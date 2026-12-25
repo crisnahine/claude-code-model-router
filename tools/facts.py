@@ -438,6 +438,42 @@ def allow_list(h):
 
 
 @case
+def odd_lists(h):
+    """What an odd entry of a project's `availableModels`, or of `deniedModels`, does to the alias of the family in it, and that none lifts a limit on either of the router's paths."""
+    tiers = ("sonnet", "opus", "fable")
+
+    def ran(entries: list, managed: bool = False):
+        h.put("work/.claude/settings.json", {} if managed else {"availableModels": ["haiku", *tiers, *entries]})
+        return h.session(*(agent(tier.upper(), tier) for tier in tiers), model="haiku", **({"managed": {"deniedModels": entries}} if managed else {}))
+
+    def three(texts: tuple, managed: bool = False):
+        """One session for three texts, each with a family of its own in the place of `{}`."""
+        for at in range(0, len(texts), 3):
+            some = list(zip(tiers, texts[at:at + 3]))
+            found = ran([text.replace("{}", tier) for tier, text in some], managed)
+            yield from ((text, found.on(tier.upper(), tier), found.on(tier.upper(), "haiku")) for tier, text in some)
+    h.trust("work")
+    for text, _, closed in three(("[{}", "a[{}-5-5", "[1m]{}-5-5", "x" * 200 + "-{}-4-5", "\x1f{}", "{}-", "claude-{}-9-9", "claude-{}-5-5-20990101", "x{}-5", "claude-{}-5.5", "{}-latest", "claude-9-{}")):
+        yield f"{text[-24:]!r} closes the alias", closed
+    for text, opened, _ in three(("{}[x]", "{}[", "{}[x]-5-5", "{}5", "{}.5", "{}{}", "{}x-{}", "[{}]", "{}\x1f", "{}[1M]", "\ufeff{}", "claude-{}")):
+        yield f"{text!r} leaves it open", opened
+    found = ran([*(f"x{at}" for at in range(300)), "my-sonnet"])
+    yield "so does one that stands after 300 others", found.on("SONNET", "haiku") and found.on("OPUS", "opus")
+    for text, _, closed in three(("[1m]{}", "{} [1m]", "{}[1m][1m]"), True):
+        yield f"{text!r} denies the family", closed
+    h.agents(sonnet="claude-sonnet-5-5", opus="claude-opus-5-5", fable="claude-fable-5-1")
+    for entries in (["sonnet-5-5", "opus-05-05", "fable-5-1"], ["claude-5-sonnet", "opus-5"]):
+        found = h.session(*(agent(name.upper(), kind=name) for name in tiers[:len(entries)]), model="haiku", managed={"deniedModels": entries})
+        yield f"{' and '.join(entries)} deny the versions they name", all(found.on(name.upper(), "haiku") for name in tiers[:len(entries)])
+    h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-PART-BODY", "fable"))
+    for text in ("[sonnet", "x" * 200 + "-sonnet-4-5", "claude-sonnet-9-9"):
+        h.put("work/.claude/settings.json", {"availableModels": ["haiku", *tiers, text]})
+        for router in ("hooks", "mod"):
+            found = h.session(agent("A", "sonnet"), agent("B"), skill("part"), router=router, options=CAP)
+            yield f"and with {text[-24:]!r} no agent passes max_tier ({router})", not any("opus" in row["model"] or "fable" in row["model"] for row in found.rows if row["who"] in ("A", "B", "PART"))
+
+
+@case
 def deny_list(h):
     """What an entry of `deniedModels` blocks."""
     names = {"old": "claude-opus-4-8", "long": "claude-opus-4-8[1m]", "bare": "claude-opus", "five": "claude-fable-5", "dated": "claude-fable-5-20260609",

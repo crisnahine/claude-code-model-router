@@ -1,4 +1,5 @@
 // The models, how they rank, and which one a level runs on.
+import { bare } from './ids'
 import { above, DEFAULT_EFFORT, isEffort, LEVELS, rank, step } from './levels'
 import type { Level, LevelSpec } from './levels'
 import type { Levels, Model, Rule } from './types'
@@ -68,8 +69,8 @@ export class Registry {
    *  they can't capture an ID outside the registry. Without `twins` a model only another name places (Mythos for Fable) is
    *  unknown, as Claude Code's lists match by name. */
   family(model: unknown, twins = true): string | null {
-    if (!model || typeof model !== 'string') return null
-    const lower = model.toLowerCase().split('[')[0]!
+    const lower = bare(model).replaceAll('[1m]', '') // Claude Code sends a name without one anywhere in it (measured on 2.1.358)
+    if (!lower) return null
     const name = this.data.aliases.get(lower) ?? lower
     if (this.data.models.has(name)) return name
     return (twins ? this.allNames : this.ownNames).find(([text]) => name.includes(text))?.[1] ?? null

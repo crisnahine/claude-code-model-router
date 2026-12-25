@@ -138,6 +138,13 @@ test('the name sent is one the lists permit, and with none the agent stops only 
   assert.equal(goes({ floor: 'opus', ...listed('haiku') }, HAIKU), null)
 })
 
+test('no request goes out on an alias that an odd entry of a project\'s list closes, since Claude Code drops it and keeps the model over the cap', () => {
+  const at = (...entries: string[]) => goes({ cap: 'sonnet', settings: { project: { availableModels: ['sonnet', 'haiku', 'opus', 'fable', ...entries] } } }, FABLE)
+  const junk = Array.from({ length: 200 }, (_, i) => `x${i}`)
+  for (const entries of [['[sonnet'], ['x[1m]sonnet'], ['\u001fsonnet'], [`${'x'.repeat(200)}-sonnet`], [...junk, 'my-sonnet']]) assert.equal(at(...entries), 'haiku', entries.at(-1)!.slice(-12))
+  for (const entry of ['sonnet[x]', 'sonnetsonnet', 'sonnet5']) assert.equal(at(entry), 'sonnet', entry)
+})
+
 test('an alias goes out only where no deny entry names a version it may run, since Claude Code drops a blocked one and keeps the model over the cap', () => {
   const at = (deniedModels: string[], more: Case = {}) => goes({ cap: 'sonnet', ...more, settings: { policy: { deniedModels } } }, OPUS)
   const ranAs = (id: string): Case => ({ marks: { sonnet: { ranAs: id } } })

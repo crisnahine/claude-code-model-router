@@ -204,6 +204,10 @@ test('what a project\'s files hold is weighed in linear time, however much it is
     ['overrides of names nobody runs', { project: { modelOverrides: many(20_000, at => [`m${at}`, 'x']) } }],
     ['overrides of one family', { project: { modelOverrides: many(20_000, at => [`claude-haiku-${at}`, 'claude-haiku-5-5']), availableModels: versions }, local: { availableModels: versions } }],
     ['blanks inside a name', { project: { availableModels: [gap, 'haiku'], fallbackModel: [gap], modelOverrides: { 'claude-opus-5-6': gap } } }],
+    ['a long list of versions', { project: { availableModels: ['haiku', ...Array.from({ length: 100_000 }, (_, at) => `claude-${['opus', 'sonnet'][at % 2]}-${at % 99}-${at}`)] } }],
+    ['a long list of what overrides name', { project: { modelOverrides: many(20_000, at => [`claude-haiku-${at}-1`, `claude-haiku-${at}-1`]), availableModels: ['haiku', ...Array.from({ length: 20_000 }, (_, at) => `claude-haiku-${at}-1`)] } }],
+    ['overrides of long names', { project: { modelOverrides: many(200, at => [`claude-haiku-${at}${'-5'.repeat(8_000)}`, 'claude-haiku-5-5']), availableModels: ['haiku', 'claude-haiku-77-7'] } }],
+    ...['-', 'a', '[1m]', '/', 'anthropic.', 'sonnet-', '5-', '-v1', '-5-5-20260101'].map(part => [`an entry of ${part}`, { project: { availableModels: ['haiku', `claude-sonnet-${part.repeat(200_000 / part.length)}x`, `${part.repeat(200_000 / part.length)}claude-sonnet-5-6`] } }] as [string, Raw['settings']]),
     ['models of its own', { project: { availableModels: versions } }, { models: many(3_000, at => [`m${at}`, { strength: 2 }]) }],
   ]
   for (const [what, settings, project] of heavy) {
@@ -214,6 +218,9 @@ test('what a project\'s files hold is weighed in linear time, however much it is
       kind: 'subagent', sessionEffort: null, spawnerEffort: null, turnEffort: null, asked: [], last: null, ...around })
     assert.ok(answer?.deny || ['haiku', 'sonnet'].includes(answer?.model ?? '') || /^claude-haiku-/.test(answer?.model ?? ''), `${what}: ${JSON.stringify(answer)}`)
     for (const name of ['haiku', 'opus']) setup.stepName(name, 'sonnet', null), setup.isTheirs(name)
+    const { from: onBedrock } = world({ settings, options: { max_tier: 'sonnet' }, files: { shipped, project }, env: { CLAUDE_CODE_USE_BEDROCK: '1' } })
+    new Setup(onBedrock(at)).isReached('sonnet')
+    new Setup({ ...from(at), isAliasOnly: true }).inside()
     assert.ok(process.cpuUsage(start).user < 1_500_000 * SLOWDOWN, what)
   }
 })

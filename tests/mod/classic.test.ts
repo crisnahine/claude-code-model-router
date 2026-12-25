@@ -3203,13 +3203,33 @@ test('on Amazon Bedrock and Mantle the person\'s own list and overrides open an 
     const [mine, theirs] = ['home/.claude/settings.json', 'repo/.claude/settings.json']
     for (const model of ['opus', 'sonnet']) {
       const ask = { from: `${own}claude-fable-5-2`, model }
-      for (const files of [{ [mine]: { ...list, ...mapped } }, { [theirs]: { ...list, ...mapped } }, managed({ ...list, ...mapped })]) {
+      for (const files of [{ [mine]: { ...list, ...mapped } }, managed({ ...list, ...mapped })]) {
         assert.equal(await sent(at(files), ask), 'as it came', `${name} ${model} ${JSON.stringify(files)}`)
       }
+      assert.equal(await sent(at({ [theirs]: { ...list, ...mapped } }), ask), 'refused', `${name} ${model}: nothing shows that Claude Code knows the versions a project's list names`)
       assert.equal(await sent(at(managed(list, { [mine]: mapped })), ask), 'refused', `${name} ${model}`)
       assert.equal(await sent(at({ [mine]: list, [theirs]: mapped }), ask), 'refused', `${name} ${model}: only the project's settings open it, and nothing shows that they are loaded`)
     }
   }
+})
+
+test('no entry in a project\'s list lifts max_tier or min_tier, however it is spelled, how long it is or how many stand before it', async () => {
+  const all = ['sonnet', 'haiku', 'opus', 'fable']
+  const at = (options: Dict, entries: string[], mine: string[] = []) =>
+    ({ options, files: { 'repo/.claude/settings.json': { availableModels: [...all, ...entries] }, ...(mine.length ? { 'home/.claude/settings.json': { availableModels: mine } } : {}) } })
+  const junk = Array.from({ length: 200 }, (_, i) => `x${i}`)
+  // Each closes the alias to Claude Code, which then runs the conversation's model (measured on 2.1.358).
+  const closing = (name: string) => [[`[${name}`], [`a[${name}-5-5`], [`[1m]${name}-5-5`], [`${'x'.repeat(200)}-${name}-4-5`], [...junk, `my-${name}`], [`claude-${name}-9-9`], [`claude-${name}-5-5-20990101`], [`x${name}-5`], [...junk, `claude-${name}-5.5`]]
+  const [opus, sonnet] = [{ from: 'claude-opus-5-6' }, { from: 'claude-sonnet-5-6' }]
+  for (const entries of closing('sonnet')) {
+    const what = entries.at(-1)!.slice(-24)
+    for (const ask of [{ model: 'sonnet' }, { model: 'opus' }, {}]) assert.equal(await sent(at({ max_tier: 'sonnet' }, entries), { ...opus, ...ask }), 'haiku', `${what} ${JSON.stringify(ask)}`)
+    assert.equal(await sent(at({ max_tier: 'sonnet' }, [...entries, '[haiku']), { ...opus, model: 'sonnet' }), 'refused', what)
+    assert.equal(await sent(at({ max_tier: 'sonnet' }, entries), { ...sonnet, model: 'sonnet' }), 'as it came', `${what}: the conversation's own model is inside`)
+  }
+  for (const entries of closing('opus')) assert.ok(['fable', 'refused'].includes(await sent(at({ min_tier: 'opus' }, entries), { ...sonnet, model: 'opus' })), entries.at(-1)!.slice(-24))
+  assert.equal(await sent(at({ max_tier: 'sonnet' }, ['claude-sonnet-5-6'], ['claude-sonnet-5-6']), { ...opus, model: 'sonnet' }), 'as it came', 'the person\'s own list has the version too')
+  assert.equal(await sent({ options: { max_tier: 'sonnet' }, files: managed({ availableModels: ['opus', 'claude-sonnet-5-6'] }) }, { ...opus, model: 'sonnet' }), 'as it came', 'so has a managed one')
 })
 
 test('under a limit on Amazon Bedrock a list opens an alias only in the form of the region or of the conversation\'s model', async () => {

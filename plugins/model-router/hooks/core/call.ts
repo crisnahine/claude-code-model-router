@@ -10,7 +10,7 @@ import type { Registry } from './registry'
 import { leftAlone, leveled } from './pick'
 import { decide } from './route'
 import { Setup } from './setup'
-import { agentName, given, OPTIONS, strip } from './text'
+import { agentName, given, OPTIONS } from './text'
 import type { Case, Decision, Definition, Earlier, Facts } from './types'
 
 const REDO = /^\s*redo:/i
@@ -41,14 +41,14 @@ const TASK = 200 // characters of a description: the conversation's record, whic
 /** What names the work a call does, whatever its prompt says: its agent and the start of its description without the redo mark; null with
  *  no description. */
 export function taskOf(agent: string, toolInput: Call['toolInput']): string | null {
-  const described = strip(String(toolInput.description ?? '').replace(/^(?:\s*redo:)+/i, '').toLowerCase()).split(/\s+/).join(' ')
+  const described = String(toolInput.description ?? '').replace(/^(?:\s*redo:)+/i, '').toLowerCase().trim().split(/\s+/).join(' ')
   return described ? `${agent}\0${described.slice(0, TASK)}` : null
 }
 
 /** The names the lists block, but for a family's own, and those outside the registry they may block, as named. The documentation doesn't say how letter
  *  case, a suffix such as [1m] or a provider's ID around an entry match, so those leave a name in doubt. */
 function blockedNames(reg: Registry, lists: Lists, names: readonly unknown[]): { blocked: Set<string>; doubtful: Set<string> } {
-  const all = names.filter((n): n is string => typeof n === 'string').map(strip)
+  const all = names.filter((n): n is string => typeof n === 'string').map(n => n.trim())
   const found = new Set(all.filter(n => n && n !== 'inherit' && !reg.family(n)))
   const page = (entry: string, name: string, prefix: boolean): boolean =>
     name === entry || (name.startsWith(`${entry}-`) && (prefix || /^\d{8}$/.test(name.slice(entry.length + 1))))
@@ -71,7 +71,7 @@ function onlyFamily(reg: Registry, lists: Lists): string | null {
   const names = (lists.allow ?? []).map(bare)
   if (!names.length || names.some(e => MODES.includes(e) || !(reg.has(e) || /(^|[./:])claude-/.test(e)))) return null
   const found = new Set(names.map(e => reg.family(e)))
-  for (const entry of lists.deny) found.delete(strip(entry).toLowerCase())
+  for (const entry of lists.deny) found.delete(entry.toLowerCase())
   const [only] = found
   return found.size === 1 && only && reg.trusted(only) ? only : null
 }
@@ -114,7 +114,7 @@ function usableFor(setup: Setup, { agent, toolInput, definition }: Call): Pick<F
     opened.set(family, id)
   }
   const fits = [...opened].filter(([family, id]) => {
-    const ran = runs.get(strip(id).toLowerCase()) ?? runs.get(family) ?? family
+    const ran = runs.get(id.trim().toLowerCase()) ?? runs.get(family) ?? family
     return !(cap && reg.stronger(ran, cap)) && !(floor && reg.stronger(floor, ran))
   }).map(([family]) => family)
   return { usable: fits.length ? reg.byStrength([...setup.usable(), ...fits]) : setup.usable(), closed, opened }
@@ -124,7 +124,7 @@ function usableFor(setup: Setup, { agent, toolInput, definition }: Call): Pick<F
 function unplacedOf({ reg, settings }: Setup, { projectPins }: Call, { blocked, doubtful }: ReturnType<typeof blockedNames>): string | null {
   const { subagentModel: set, cap, floor } = settings()
   return !set || ['inherit', 'default'].includes(set.toLowerCase()) || reg.family(set) || projectPins.has('CLAUDE_CODE_SUBAGENT_MODEL') || cap || floor
-    || blocked.has(strip(set)) || doubtful.has(strip(set)) ? null : set
+    || blocked.has(set.trim()) || doubtful.has(set.trim()) ? null : set
 }
 
 /** The most effort the agent takes over on each model, as agent_effort says. It takes all of it where it isn't certain that nobody chose its effort,

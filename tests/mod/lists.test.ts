@@ -134,11 +134,30 @@ test('a deniedModels that is no list blocks nothing, and one in it that is no te
   assert.deepEqual(open({ policy: { deniedModels: [5, null, '', 'opus'] } }), ['haiku', 'sonnet', 'fable'])
 })
 
-test('a managed list counts whole however long it is, and one that a repository may hold is cut', () => {
+test('a list counts whole, however long it or an entry is, since any entry can turn off another one', () => {
   const long = [...Array(250).fill('team-model'), 'x'.repeat(300)]
   assert.deepEqual(open(allow(...long, 'opus')), ['opus'])
   assert.deepEqual(open({ policy: { deniedModels: [...long, 'opus'] } }), ['haiku', 'sonnet', 'fable'])
-  assert.deepEqual(open({ project: { availableModels: ['haiku', ...long, 'opus'] } }), ['haiku'])
+  assert.deepEqual(open({ project: { availableModels: ['haiku', ...long, 'opus'] } }), ['haiku', 'opus'])
+  for (const last of [`${'x'.repeat(200)}-sonnet`, 'my-sonnet']) assert.deepEqual(open({ user: { availableModels: ['haiku', 'sonnet'] }, project: { availableModels: [...long, last] } }), ['haiku'], last.slice(-9))
+})
+
+test('an entry opens and turns off what Claude Code makes it, however it is spelled', () => {
+  // Measured on 2.1.358 by tools/facts.py, case odd-lists.
+  const isOpen = (...availableModels: string[]) => open({ project: { availableModels: ['haiku', ...availableModels] } }).includes('sonnet')
+  const off = ['[sonnet', '[1m]sonnet', 'x[1m]sonnet', '\u001fsonnet', 'sonnet-', 'sonnet--5', 'sonnet-[x]', '-sonnet', '!sonnet', 'claude_sonnet', 'sonnet-sonnet']
+  for (const entry of off) assert.deepEqual([isOpen('sonnet', entry), isOpen(entry)], [false, false], JSON.stringify(entry))
+  const nothing = ['sonnet[x]', 'sonnet[', 'sonnet[1m', 'sonnet[x]-5-5', 'sonnet[1m]-5-5', 'claude-sonnet[x]', 'x[sonnet]', 'sonnetsonnet', 'sonnetx-sonnet', 'sonnet5', 'sonnet.5', 'sonnet\u001f', 'sonnet\u200b', 'sonnet [1m]', 'son[1m]net']
+  for (const entry of nothing) assert.deepEqual([isOpen('sonnet', entry), isOpen(entry)], [true, false], JSON.stringify(entry))
+  for (const entry of ['sonnet[1m]', 'SONNET[1M]', ' sonnet\t', '\u00a0sonnet', '\ufeffsonnet', 'claude-sonnet[1m]']) assert.equal(isOpen(entry), true, JSON.stringify(entry))
+  assert.equal(lists({ project: { availableModels: ['sonnet-5-5'] } }).permits('sonnet', 'claude-sonnet-5-5'), true, 'one without claude- permits the version it names')
+  assert.equal(lists({ project: { availableModels: ['sonnetx-5'] } }).permits('sonnet', 'claude-sonnet-5-5'), false)
+})
+
+test('a deny entry blocks the version it names, whichever way round it is written, and wherever a [1m] stands in it', () => {
+  const blocks = (deny: string, id = 'claude-sonnet-5-5') => !lists({ policy: { deniedModels: [deny] } }).permits('sonnet', id)
+  for (const entry of ['sonnet-5-5', 'sonnet-5', '5-sonnet', 'claude-5-sonnet', 'claude-5-5-sonnet', 'sonnet-05-05', 'claude-05-05-sonnet', 'sonnet-5-5 [1m]', 'claude-sonnet[1m]-5-5', 'claude-sonnet-5-5[1m][1m]', '[1m]sonnet', 'son[1m]net']) assert.ok(blocks(entry), entry)
+  for (const entry of ['sonnet-4-6', 'sonnet-5-55', 'sonnet-5.5', 'sonnet5', 'claude-sonnet-005-6', 'sonnet[x]', 'sonnet-latest', 'claude-sonnet']) assert.ok(!blocks(entry), entry)
 })
 
 test('the lowest effort cap of any source holds, a model\'s own entry in place of its source\'s, and max is none', () => {

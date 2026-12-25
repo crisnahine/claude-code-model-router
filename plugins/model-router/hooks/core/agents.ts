@@ -1,7 +1,6 @@
 // The frontmatter of an agent's or a skill's file, as far as routing needs it. The mod is told which definition Claude Code uses (the
 // `agent.offer` event: its source and description) and finds its file by that; the settings hooks work out which file wins themselves.
 import { unseen } from './claude'
-import { strip } from './text'
 import type { Definition } from './types'
 
 /** `description` is null for an agent Claude Code hasn't offered yet. */
@@ -300,7 +299,7 @@ export function definitionAmong(agent: string, offer: Offer, folders: readonly (
   const leaf = agent.split(':').at(-1)!
   if (source === 'builtin') return { source, name: agent, model: null, effort: null }
   const named = folders.map(files => files.filter(file => file.name === leaf || (source === 'plugin' && file.stem === leaf)))
-  const plain = (text: string): string => strip(text.replaceAll('\\n', '\n')) // Claude Code reads \n in a description as a line break
+  const plain = (text: string): string => text.replaceAll('\\n', '\n').trim() // Claude Code reads \n in a description as a line break
   const offered = offer.description === null ? null : plain(offer.description)
   const nearest = (fits: (description: string | null) => boolean) => named.map(files => files.filter(file => fits(file.description))).find(files => files.length)
   // A description this reader can't take whole says nothing; another one is a file Claude Code hasn't loaded as it is now.

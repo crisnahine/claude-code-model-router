@@ -1,12 +1,12 @@
 // Model IDs: the family and the version one names, whichever provider spells it. No version of a model is listed here: each is read from an ID
 // someone else gave.
 import type { Registry } from './registry'
-import { strip } from './text'
 
 type Version = readonly number[]
 
-/** A model name as the tables key it: lower case, with no [1m] or other suffix. */
-export const bare = (model: unknown): string => (typeof model === 'string' ? strip(model).toLowerCase().split('[')[0]! : '')
+/** A model name as the tables key it: lower case, with no blanks around it and no [1m] at its end. Claude Code cuts nothing else off one in a list
+ *  (measured on 2.1.358). */
+export const bare = (model: unknown): string => (typeof model === 'string' ? model.trim().toLowerCase().replace(/\[1m\]$/, '') : '')
 
 /** `text` for a place in a pattern, where it matches itself. */
 export const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -64,7 +64,7 @@ export const formOf = (id: string): string => /^(.*)claude-/.exec(id.toLowerCase
 const AREAS = new Map([['us', 'us'], ['eu', 'eu'], ['apac', 'ap'], ['jp', 'ap'], ['au', 'ap'], ['us-gov', 'us-gov']])
 /** The part of the world where Amazon Bedrock serves the IDs that have `form` before the Claude name; null for `global.`, for a prefix nothing here
  *  knows and for none. */
-export const areaOf = (form: string | null): string | null => AREAS.get(/([a-z-]+)\.anthropic\.$/.exec(form ?? '')?.[1] ?? '') ?? null
+export const areaOf = (form: string | null): string | null => AREAS.get(/(?<![a-z-])([a-z-]+)\.anthropic\.$/.exec(form ?? '')?.[1] ?? '') ?? null
 
 /** The family of an ID as Claude Code's lists match it, by the family's own name alone. */
 export const familyIn = (reg: Registry, id: unknown): string | null => reg.family(id, false)

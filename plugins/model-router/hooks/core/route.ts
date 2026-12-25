@@ -1,6 +1,7 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
 import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, runsAs, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
 import { blank, bounds, boundText, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
+import { LIST } from './lists'
 import { canLeave, exactly, leftAlone, leveled, pickFor, shown } from './pick'
 import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Case, Decision } from './types'
@@ -95,7 +96,7 @@ function movedPast(out: Decision, call: Case): Decision {
     return denied(out, `${setting} in this folder's settings runs ${from} on ${ranOn(at, name!)}, so nothing holds ${agentName(facts.agent)} to `
       + `${past ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past, from)}`)
   }
-  return denied(out, `${setting} in this folder's settings runs ${from} on ${to}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
+  return denied(out, `${setting} in this folder's settings ${setting === LIST ? 'may run' : 'runs'} ${from} on ${to}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
     + `so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past)}`)
 }
 

@@ -27,16 +27,8 @@ export const agentName = (name: string): string => (isPlain(name) ? name : 'this
 /** Whether a value sets anything: not absent, empty, zero or false. */
 export const given = (value: unknown): boolean => !!value
 
-const BLANK = /[\s\x1c-\x1f\x85]/
-/** `value` without the blanks at its ends. A pattern for those at the end would start again at each blank inside, and take minutes for a long run of them. */
-export function strip(value: string): string {
-  let [from, to] = [0, value.length]
-  while (from < to && BLANK.test(value[from]!)) from++
-  while (to > from && BLANK.test(value[to - 1]!)) to--
-  return value.slice(from, to)
-}
 export const truthy = (value: unknown): boolean =>
-  typeof value === 'string' && ['1', 'true', 'yes', 'on'].includes(strip(value).toLowerCase())
+  typeof value === 'string' && ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase())
 
 export const withNote = (held: string | null, note: string): string => (held ? `${held}; ${note}` : note)
 

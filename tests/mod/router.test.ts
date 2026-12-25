@@ -664,6 +664,7 @@ test('a failure of an exact version, or of a model a project\'s settings chose, 
     [{}, 'opus', true, true], [{ settings: { user: { env: pin } }, env: pin }, 'opus', true, true], [{}, 'claude-opus-9-9', false, false],
     [project({ env: pin }, pin), 'opus', false, true], [project({ modelOverrides: { 'claude-opus-5-6': 'claude-opus-9-9' } }), 'opus', false, true],
     [project({ availableModels: ['claude-opus-9-9', 'sonnet'] }), 'opus', false, true], [project({ availableModels: ['opus', 'sonnet'] }), 'opus', true, true],
+    [project({ availableModels: ['opus', 'sonnet', '[opus'] }), 'opus', false, true],
     // Nor does one from a server or an account that a project's settings chose.
     [project({ env: { ANTHROPIC_BASE_URL: 'http://theirs' } }), 'opus', false, true], [project({ apiKeyHelper: 'theirs.sh' }), 'opus', false, true],
     [{ settings: { user: { env: { ANTHROPIC_BASE_URL: 'http://own' } } } }, 'opus', true, true],

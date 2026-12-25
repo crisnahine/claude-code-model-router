@@ -1,8 +1,9 @@
 // What Claude Code itself does with a call: which model a name means here and which model a subagent runs on.
 import { bare } from './ids'
 import { above, DEFAULT_EFFORT, highest, isEffort } from './levels'
+import { LIST } from './lists'
 import type { Registry } from './registry'
-import { given, isPlain, strip } from './text'
+import { given, isPlain } from './text'
 import type { Decision, Definition, Facts, Moves, Settings } from './types'
 
 export const SESSION = 'session' // the session's model, where nothing says which that is
@@ -46,7 +47,7 @@ export function runsAs(reg: Registry, facts: Pick<Facts, 'runs' | 'byVariable'>,
   if (!found || typeof model !== 'string') return found
   const name = bare(model)
   const alias = reg.has(name) || reg.data.aliases.has(name) || name === 'default'
-  return (reg.has(strip(model).toLowerCase()) ? facts : facts.byVariable).runs.get(alias ? found : name) ?? found
+  return (reg.has(model.trim().toLowerCase()) ? facts : facts.byVariable).runs.get(alias ? found : name) ?? found
 }
 
 /** The model Claude Code gives a built-in agent that CLAUDE_CODE_SUBAGENT_MODEL alone doesn't move, where the call names none (sub-agents.md,
@@ -87,9 +88,12 @@ export function ranOn({ runs, unranked }: Pick<Moves, 'runs' | 'unranked'>, key:
   return to === undefined ? runs.get(key)! : unrankedText(to)
 }
 
+/** What the setting `by` does to a name, in words: nothing here tells whether a list closes one that a project's versions alone may open. */
+export const runs = (by: string | undefined): string => `${by} ${by === LIST ? 'may run' : 'runs'}`
+
 export function movedText(reg: Registry, facts: Facts, model: unknown): string {
   const [by, key, ran] = [mover(reg, facts, model), movedKey(reg, model), runsAs(reg, facts, model)]
-  return by ? `, which ${by} runs on ${facts.unranked.has(key) ? `${ranOn(facts, key)}, counted as ${ran}` : ran}` : ''
+  return by ? `, which ${runs(by)} on ${facts.unranked.has(key) ? `${ranOn(facts, key)}, counted as ${ran}` : ran}` : ''
 }
 
 /** Whether CLAUDE_CODE_SUBAGENT_MODEL decides this agent's model where its call names none: its file names none, and Claude Code has none for it. */
@@ -104,7 +108,7 @@ export const unplacedDefault = (reg: Registry, facts: Facts): string | null => (
 /** Whether the lists close or block the model `name` names. */
 export function isShut(reg: Registry, facts: Facts, name: string): boolean {
   const family = reg.family(name)
-  return (!!family && (facts.closed.has(family) || (facts.opened.has(family) && bare(name) === family))) || facts.blocked.has(strip(name))
+  return (!!family && (facts.closed.has(family) || (facts.opened.has(family) && bare(name) === family))) || facts.blocked.has(name.trim())
 }
 
 /** Whether `name`, an alias such as `best` that the lists shut, may still run on its family: they name versions of it, and nothing here knows whether

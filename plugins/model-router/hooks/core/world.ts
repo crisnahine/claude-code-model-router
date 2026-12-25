@@ -11,7 +11,7 @@ import { healthOf } from './records'
 import type { Marks } from './records'
 import { MANTLE, optionsOf } from './setup'
 import type { Options, SetupInput } from './setup'
-import { hashOf, isDict, strip, truthy } from './text'
+import { hashOf, isDict, truthy } from './text'
 import type { Dict } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
@@ -181,9 +181,9 @@ export function worldOf(raw: Raw): World {
 
   const pins = new Map<string, string>(), ownPins = new Map<string, string>(), declared = new Map<string, string>()
   const declare = (model: unknown, family: string): void => {
-    if (typeof model !== 'string' || !strip(model)) return
+    if (typeof model !== 'string' || !model.trim()) return
     // Two families can share a deployment, one of them with [1m].
-    declared.set(strip(model).toLowerCase(), family)
+    declared.set(model.trim().toLowerCase(), family)
     declared.set(bare(model), family)
   }
   for (const source of MINE) {

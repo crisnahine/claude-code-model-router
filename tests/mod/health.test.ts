@@ -93,6 +93,8 @@ test('two runs on another family rest a model only where Claude Code would surel
     // A variable of the person's runs the name on another family, which is what the call was meant for.
     ['claude-haiku-5-5', null, { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-haiku-5-5' } }, { model: 'sonnet' }],
     ['claude-haiku-5-5', null, { settings: { user: { modelOverrides: { 'claude-sonnet-5-6': 'claude-haiku-5-5' } } } }, { model: 'sonnet' }],
+    // An entry of the project's closes the alias to Claude Code, or may.
+    ...['[sonnet', 'claude-sonnet-9-9', `${'x'.repeat(200)}-sonnet`].map(entry => ['claude-opus-5-6', null, { settings: { project: { availableModels: ['sonnet', 'haiku', 'opus', 'fable', entry] } } }, { model: 'sonnet' }] as [string, null, object, object]),
     // The list opens Mythos alone, and the rule's level sends `fable`.
     ['claude-opus-5-6', null, { settings: { user: { availableModels: ['opus', 'claude-mythos-5-2'] } }, files: { ...helper('claude-mythos-5-2').files, 'home/.claude/model-router.json': { agents: { helper: { model: 'claude-mythos-5-2', level: 'frontier' } } } } }, HELPER, theirs('userSettings')],
     ['claude-opus-5-6', null, { model: 'claude-fable-5-2', files: { 'home/.claude/model-router.json': { agents: { Explore: { route: false } } } } }, { subagent_type: 'Explore' }], // by how the person connects

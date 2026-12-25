@@ -20,19 +20,12 @@ var isPlain = (value) => typeof value === "string" && PLAIN_NAME.test(value);
 var plain = (value) => isPlain(value) ? value : HIDDEN;
 var agentName = (name) => isPlain(name) ? name : "this agent";
 var given = (value) => !!value;
-var BLANK = /[\s\x1c-\x1f\x85]/;
-function strip(value) {
-  let [from, to] = [0, value.length];
-  while (from < to && BLANK.test(value[from])) from++;
-  while (to > from && BLANK.test(value[to - 1])) to--;
-  return value.slice(from, to);
-}
-var truthy = (value) => typeof value === "string" && ["1", "true", "yes", "on"].includes(strip(value).toLowerCase());
+var truthy = (value) => typeof value === "string" && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 var withNote = (held2, note) => held2 ? `${held2}; ${note}` : note;
 var listed = (items) => items.length < 3 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 // hooks/core/ids.ts
-var bare = (model) => typeof model === "string" ? strip(model).toLowerCase().split("[")[0] : "";
+var bare = (model) => typeof model === "string" ? model.trim().toLowerCase().replace(/\[1m\]$/, "") : "";
 var escaped = (text2) => text2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function version(id, family) {
   const [name, text2] = [escaped(family), (id ?? "").toLowerCase()];
@@ -65,7 +58,7 @@ function isSame(a, b, family) {
 }
 var formOf = (id) => /^(.*)claude-/.exec(id.toLowerCase())?.[1] ?? "";
 var AREAS = /* @__PURE__ */ new Map([["us", "us"], ["eu", "eu"], ["apac", "ap"], ["jp", "ap"], ["au", "ap"], ["us-gov", "us-gov"]]);
-var areaOf = (form) => AREAS.get(/([a-z-]+)\.anthropic\.$/.exec(form ?? "")?.[1] ?? "") ?? null;
+var areaOf = (form) => AREAS.get(/(?<![a-z-])([a-z-]+)\.anthropic\.$/.exec(form ?? "")?.[1] ?? "") ?? null;
 var familyIn = (reg, id) => reg.family(id, false);
 
 // hooks/core/levels.ts
@@ -91,6 +84,312 @@ function capped(effort, cap, lock = null) {
   return above(effort, cap) ? [cap, `; effort held to ${cap} by maxEffortLevel`] : [effort, ""];
 }
 
+// hooks/core/lists.ts
+var PRECEDENCE = ["policy", "flag", "local", "project", "user"];
+var THEIRS = ["project", "local"];
+var JOINED = ["user", "project", "local", "flag"];
+var MODES = ["best", "opusplan", "default"];
+var OPENED = { best: "opus", opusplan: "sonnet" };
+var LIST = "availableModels";
+var [ENTRIES, CHARS] = [200, 200];
+var TRIED = 200;
+var LEVELS_OF = { maxEffortLevel: EFFORTS, effortLevel: EFFORTS.slice(0, 4), lockedEffortLevel: EFFORTS.slice(0, 4) };
+var ACCOUNT = /^(?:ANTHROPIC_(?!\w*MODEL)\w+|CLAUDE_CODE_(?:USE_(?:ANTHROPIC_\w+|BEDROCK|FOUNDRY|GATEWAY|MANTLE|VERTEX)|SKIP_\w+_AUTH|OAUTH_\w+|API_KEY_FILE_DESCRIPTOR|CLIENT_(?:CERT|KEY)|EXTRA_BODY)|(?:AWS|AZURE|GOOGLE|VERTEX_REGION)_\w+|GCLOUD_PROJECT|CLOUD_ML_REGION|\w+_PROXY)$/i;
+var HELPERS = ["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "proxyAuthHelper"];
+var lazy = (make) => {
+  let kept2;
+  return () => (kept2 ??= { value: make() }).value;
+};
+function byFamily(items, familyOf) {
+  const found = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    const family = familyOf(item);
+    const others = found.get(family);
+    if (others) others.push(item);
+    else found.set(family, [item]);
+  }
+  return found;
+}
+var isAlias = (entry, name) => [name, `claude-${name}`].includes(bare(entry));
+function narrows(entry, name) {
+  const [text2, at] = [bare(entry), bare(entry).indexOf(name)];
+  return at >= 0 && text2 !== name && ["", "-"].includes(text2.charAt(at + name.length));
+}
+var listed2 = (raw) => raw.filter((e) => typeof e === "string").map((e) => e.trim()).filter((e) => e);
+var cut = (raw) => listed2(raw).filter((e) => e.length <= CHARS).slice(0, ENTRIES);
+var efforts = (raw) => Object.fromEntries(Object.entries(LEVELS_OF).filter(([key, levels]) => levels.includes(raw[key])).map(([key]) => [key, raw[key]]));
+function layerOf(raw, policy) {
+  const { availableModels: allow, deniedModels: deny, availableModelsMatch: match, modelOverrides: map, modelSettings } = raw;
+  const given2 = /* @__PURE__ */ new Map();
+  for (const [key, to] of Object.entries(isDict(map) ? map : {})) if (key && typeof to === "string" && to.trim()) given2.set(key, to.trim());
+  const ids = new Map([...given2].filter(([key]) => key === key.trim().toLowerCase()));
+  const account = [...Object.entries(isDict(raw.env) ? raw.env : {}).filter(([name]) => ACCOUNT.test(name)), ...HELPERS.filter((key) => key in raw).map((key) => [key, raw[key]])];
+  const models = Object.entries(isDict(modelSettings) ? modelSettings : {}).filter(([key]) => key.length <= CHARS).slice(0, ENTRIES);
+  return {
+    // Never cut, since any entry can turn off another one.
+    ...Array.isArray(allow) ? { allow: listed2(allow) } : policy && "availableModels" in raw ? { allow: [] } : {},
+    // Claude Code drops a [1m] anywhere in one (measured on 2.1.358).
+    ...Array.isArray(deny) ? { deny: listed2(deny.map((e) => typeof e === "string" ? e.replace(/\[1m\]/gi, "") : e)) } : {},
+    exact: (match ?? "prefix") !== "prefix",
+    // Claude Code takes any other value as "exact"
+    ...Array.isArray(raw.fallbackModel) ? { fallback: cut(raw.fallbackModel) } : {},
+    ids,
+    given: given2,
+    account: new Map(account.map(([name, value]) => [name, String(value)])),
+    models: new Map(models.map(([key, value]) => [key, efforts(isDict(value) ? value : {})])),
+    ...efforts(raw)
+  };
+}
+function overridesOf(layers, skip = [], of = "ids") {
+  const found = /* @__PURE__ */ new Map();
+  for (const source of [...PRECEDENCE].reverse()) if (!skip.includes(source)) for (const [key, value] of layers[source]?.[of] ?? []) found.set(key, value);
+  return found;
+}
+var Lists = class {
+  allow;
+  // null: no source sets availableModels
+  deny;
+  exact;
+  layers;
+  ids;
+  reg;
+  pins;
+  // family: its ANTHROPIC_DEFAULT_<FAMILY>_MODEL
+  staysBlocked;
+  // what SetupInput says of the provider
+  /** A policy list applies alone, else the others join; deniedModels and availableModelsMatch count only in policy. */
+  constructor(reg, layers, pins, staysBlocked) {
+    const { policy } = layers;
+    const joined2 = JOINED.flatMap((source) => layers[source]?.allow ? [layers[source].allow] : []);
+    const allow = policy?.allow ?? (joined2.length ? joined2.flat() : null);
+    this.exact = !!policy?.exact;
+    this.allow = allow && this.exact ? allow.filter((e) => !MODES.includes(bare(e))) : allow;
+    this.deny = policy?.deny ?? [];
+    this.layers = layers;
+    this.ids = overridesOf(layers);
+    this.reg = reg;
+    this.pins = pins;
+    this.staysBlocked = staysBlocked;
+  }
+  /** The allow entries as Claude Code applies them: without a family's own name where another entry turns it off. */
+  effective = lazy(() => {
+    const all = this.allow ?? [];
+    const off = new Set(this.reg.names.filter((name) => all.some((e) => narrows(e, name))));
+    return all.filter((e) => !off.has(bare(e)));
+  });
+  /** The registry model whose alias an allow entry opens: one that names the family or a version of it, or a mode that starts on it. A
+   *  deployment's own name opens none, whatever words are in it, nor does a version's `-0`, which permits that very ID alone. */
+  opens(entry) {
+    const [name, family] = [bare(entry), familyIn(this.reg, entry)];
+    if (MODES.includes(name)) return OPENED[name] ?? null;
+    const [major, minor] = family ? version(name, family) : [];
+    return family && (isAlias(entry, family) || major !== void 0 && minor !== 0) ? family : null;
+  }
+  whole = lazy(() => new Set((this.allow ?? []).map(bare)));
+  /** Whether `name`, a name the user's own settings give a model, is an allow entry as a whole. */
+  names(name) {
+    return this.whole().has(bare(name));
+  }
+  /** Whether the lists name `to` whole and let it run, which modelOverrides runs an ID of family `name` as. */
+  namesTarget(name, to) {
+    return this.names(to) && this.allows(familyIn(this.reg, to) ?? name, to);
+  }
+  idsByFamily = lazy(() => byFamily(this.ids, ([id]) => familyIn(this.reg, id)));
+  /** What modelOverrides says of the IDs of family `name`. */
+  idsOf(name) {
+    return this.idsByFamily().get(name) ?? [];
+  }
+  /** The registry models the lists leave open. Any allow entry that names a family opens it, and so do lists that let its pin run and an
+   *  entry that equals what modelOverrides runs it as. Only a deny entry that is the family's alias closes it, and not an ID with no version, such as
+   *  claude-opus: Claude Code moves an alias off a version alone. */
+  permitted = lazy(() => {
+    const { reg, allow } = this;
+    const opened = allow && /* @__PURE__ */ new Set([
+      ...this.effective().map((e) => this.opens(e)),
+      ...reg.names.filter((name) => this.idsOf(name).some(([, to]) => this.namesTarget(name, to))),
+      ...reg.names.filter((name) => this.pins.has(name) && this.takes(name, this.pins.get(name)))
+    ]);
+    const denied2 = this.deny.map(bare);
+    return new Set(reg.names.filter((name) => (!opened || opened.has(name)) && !denied2.includes(reg.family(name))));
+  });
+  entriesByFamily = lazy(() => byFamily(this.effective().filter((e) => !MODES.includes(bare(e))), (e) => familyIn(this.reg, e)));
+  /** The allow entries that name family `name`, but for a mode that only runs on it. */
+  entriesOf(name) {
+    return this.entriesByFamily().get(name) ?? [];
+  }
+  /** Whether a mode among the allow entries opens family `name`. */
+  isByMode(name) {
+    return MODES.some((mode) => OPENED[mode] === name && this.whole().has(mode));
+  }
+  /** The IDs whose entries in modelOverrides open an alias a list names versions of: beside a managed list, only managed settings' own (measured on
+   *  2.1.357). */
+  mapped = lazy(() => byFamily((this.layers.policy?.allow ? this.layers.policy.ids : this.ids).keys(), (id) => familyIn(this.reg, id)));
+  /** The entries that name a version of family `name` they permit, and those of them that open its alias: in the provider's own form, which `isOwn`
+   *  tells, or with an override for what they name. */
+  versions(name, isOwn2) {
+    const all = this.entriesOf(name).slice(0, TRIED).filter((e) => version(e, name).length && version(e, name)[1] !== 0 && this.permits(name, e));
+    const mapped = (this.mapped().get(name) ?? []).slice(0, TRIED);
+    return { all, opening: all.filter((e) => isOwn2(e) || mapped.some((id) => this.matches(name, bare(e), id, !this.exact))) };
+  }
+  /** Whether Claude Code runs the alias of an open family `name` where an entry for a version counts only if it opens it, and else runs the
+   *  conversation's model: by a permitted pin, by the family's own name or a mode, or, where `staysBlocked`, by what modelOverrides runs any ID as.
+   *  Elsewhere only the entry for the alias's usual version does that, and nothing here knows which that is (measured on 2.1.357). An ID with no
+   *  version, such as claude-opus, opens it where that is the provider's form. `isReal` tells which entries for a version count. */
+  opensAlias(name, isOwn2, isReal = () => true) {
+    const [entries2, pin] = [this.entriesOf(name), this.pins.get(name)];
+    if (pin && (this.staysBlocked || this.takes(name, pin))) return this.takes(name, pin);
+    return this.allow === null || this.isByMode(name) || this.staysBlocked && this.idsOf(name).some(([, to]) => this.namesTarget(name, to)) || entries2.some((e) => bare(e) === name || isAlias(e, name) && isOwn2(e)) || this.versions(name, isOwn2).opening.some(isReal);
+  }
+  /** The versions of family `name` the lists name where they permit no other, the newest first, and whether its alias runs one of them: those that open
+   *  it, or all where none does. None where they permit the alias as it is, or the user's pin for it. */
+  versionsOf(name, isOwn2) {
+    const [entries2, pin] = [this.entriesOf(name), this.pins.get(name)];
+    if (entries2.some((e) => isAlias(e, name)) || this.isByMode(name) || pin && this.takes(name, pin)) return { ids: [], opens: true };
+    const { all, opening } = this.versions(name, isOwn2);
+    return { ids: (opening.length ? opening : all).sort((a, b) => compare(version(b, name), version(a, name))), opens: !!opening.length && !(pin && this.staysBlocked) };
+  }
+  /** Whether the lists let family `name` run as `given`, the user's own name for its model, which may be another family's. */
+  takes(name, given2) {
+    const own2 = familyIn(this.reg, given2) ?? name;
+    return this.allow === null || this.names(given2) ? this.undenied(own2, given2) : this.permits(own2, given2);
+  }
+  /** Whether Claude Code passes over the modelOverrides entry that runs `id` of family `name` as `given`: deniedModels blocks that, or a managed list
+   *  leaves it out and the entry isn't managed settings' own (measured on 2.1.357). */
+  passesOver(id, name, given2) {
+    const { allow, ids } = this.layers.policy ?? {};
+    return !this.undenied(familyIn(this.reg, given2) ?? name, given2) || !!allow && ids?.get(id) !== given2 && !this.takes(name, given2);
+  }
+  /** Whether the lists name `given`, what modelOverrides runs `id` of family `name` as, and deny neither. */
+  permitsTarget(name, id, given2) {
+    return this.namesTarget(name, given2) && this.undenied(name, id, given2);
+  }
+  /** Whether deniedModels leaves open every one of `ids`, each a name of one model of family `name`. One that holds no Claude ID,
+   *  such as a deployment's, is closed only by an entry that names it whole. */
+  undenied(name, ...ids) {
+    const whole = this.deny.map(bare);
+    return ids.map(bare).every((id) => id.includes("claude-") ? !this.denies(name, id) : !whole.includes(id));
+  }
+  keysByTarget = lazy(() => byFamily(overridesOf(this.layers, [], "given"), ([, to]) => bare(to)));
+  /** Whether the lists leave out a key of modelOverrides that runs as `to`. Claude Code takes a request for `to` as one for each such key, unless they
+   *  name `to` whole. Beside a managed list only managed entries count (measured on 2.1.357). */
+  isForClosed(to) {
+    const [{ policy }, keys] = [this.layers, this.keysByTarget().get(bare(to)) ?? []];
+    return keys.length > TRIED || keys.some(([key]) => (!policy?.allow || policy.given.has(key)) && !this.lists(familyIn(this.reg, key) ?? "", key));
+  }
+  /** Whether modelOverrides leaves `name`'s alias to a `turn.step` hook: Claude Code takes the alias, and the ID it runs, which nothing here knows, for
+   *  what they are given for. */
+  isPlainStep(name) {
+    const given2 = [...this.keysByTarget()].filter(([to]) => familyIn(this.reg, to) === name);
+    return given2.length <= TRIED && given2.every(([to, keys]) => this.allows(name, to) && !(to === name && keys.some(([key]) => this.denies(familyIn(this.reg, key) ?? "", key))));
+  }
+  /** Whether a `turn.step` hook can name family `name`'s alias, whichever version it runs: Claude Code moves no alias there, and drops one
+   *  whose version the lists block. So a deny entry for any version of the family rules it out, and each name modelOverrides gives must
+   *  pass. Beside a managed list, one that managed settings give passes whatever it is, and any other only where a listed family's name
+   *  stands alone in it (measured on 2.1.357). */
+  permitsStep(name) {
+    if (!this.isPlainStep(name)) return false;
+    const pin = this.pins.get(name);
+    if (pin) return this.takes(name, pin);
+    const isOpen2 = this.allow === null || this.entriesOf(name).some((e) => isAlias(e, name));
+    if (!isOpen2 || this.deny.some((e) => !MODES.includes(bare(e)) && familyIn(this.reg, e) === name)) return false;
+    const { allow, ids: own2 } = this.layers.policy ?? {};
+    const families = new Set(this.effective().map(bare));
+    const shows = (id, to) => !allow || !!own2?.has(id) || to.toLowerCase().split(/[^a-z0-9]+/).some((word2) => families.has(word2));
+    return this.idsOf(name).every(([id, to]) => (this.names(to) || shows(id, to)) && this.undenied(name, id, to));
+  }
+  /** Past an entry and a hyphen, `prefix` takes any ID, else only the entry's dated one. */
+  matches(name, entry, asked, prefix) {
+    return entry === asked || entry === name && familyIn(this.reg, asked) === name || asked.startsWith(`${entry}-`) && (prefix || /^\d{8}$/.test(asked.slice(entry.length + 1)));
+  }
+  /** The deny entries as they are, in the Claude API form, and, for one that is a family and a version in either order, with or without `claude-`, the ID
+   *  it stands for (measured on 2.1.358). */
+  denied = lazy(() => this.deny.flatMap((entry) => {
+    const [plain3, form, name] = [bare(entry), claudeForm(bare(entry)), familyIn(this.reg, entry)];
+    const found = name && new RegExp(`^(?:claude-)?(?:${escaped(name)}((?:-\\d+){1,2})|(\\d+(?:-\\d+)?)-${escaped(name)})$`).exec(form);
+    return [plain3, form, ...found ? [["claude", name, ...(found[1] ?? `-${found[2]}`).split("-").slice(1).map(Number)].join("-")] : []];
+  }));
+  /** An entry that names no version blocks no ID it only starts, and one that ends in a version's `-0` blocks that major version alone. `best`
+   *  and `opusplan` go with any of their family, since Claude Code moves them to no other version, and with none that is a mode's name (measured on
+   *  2.1.358). */
+  denies(name, id) {
+    if (MODES.includes(bare(id))) return this.deny.some((e) => !MODES.includes(bare(e)) && familyIn(this.reg, e) === name);
+    const plain3 = bare(id);
+    return [plain3, claudeForm(plain3)].some((asked) => this.denied().some((e) => {
+      const alone2 = /^(.*-\d{1,2})-0$/.exec(e)?.[1];
+      return this.matches(name, alone2 ?? e, asked, !alone2 && version(e, name).length > 0);
+    }));
+  }
+  entries = lazy(() => new Set(this.effective().map(bare)));
+  /** Whether the lists name `id` of family `name`: whole, by its start up to a hyphen, or by its family's name. An entry such as claude-opus permits
+   *  every version under `exact` too, and one without `claude-`, such as opus-5-5 or a twin's own name, its IDs without `exact` alone (measured on
+   *  2.1.358). The ID is cut and looked up, since a repository's list can hold any number of entries, and no model's ID is longer than CHARS. */
+  lists(name, id) {
+    const [all, plain3] = [this.entries(), bare(id)];
+    const isIn = (asked) => all.has(asked) || asked.length <= CHARS && [...asked.matchAll(/-/g)].some(({ index }) => {
+      const start = asked.slice(0, index);
+      return all.has(start) && (!this.exact || start === `claude-${name}` || /^\d{8}$/.test(asked.slice(index + 1)));
+    });
+    return isIn(plain3) || all.has(name) && familyIn(this.reg, plain3) === name || !this.exact && plain3.startsWith("claude-") && isIn(plain3.slice("claude-".length));
+  }
+  allows(name, id) {
+    return this.allow === null || this.names(id) && bare(id) !== name || this.lists(name, id) && !this.isForClosed(id);
+  }
+  /** Whether availableModels and deniedModels let the full ID `id` of family `name` run. Both drop a [1m] suffix from the entry and the
+   *  request. */
+  permits(name, id) {
+    return this.allows(name, id) && !this.denies(name, id);
+  }
+  /** The levels a source's modelSettings give family `name` running as `id`, those for that version first and then as they were written, `best` for Opus
+   *  and `opusplan` for Sonnet among them (measured on 2.1.358). Claude Code keys an entry by the model's canonical ID or its
+   *  alias, so one for another version doesn't apply. With no version known, a cap for one doesn't count either, as Claude Code holds the
+   *  request to it by itself, and a level does, since a project may have set it. An entry under the alias is for the version its pin names, else the
+   *  newest alone, and on Amazon Bedrock and Foundry for each (measured on 2.1.357). Nothing here knows the newest, so elsewhere it counts for all but
+   *  those isOlder knows: an entry named opus still counts for Opus 5.5 beside 5.6. */
+  levelsFor(layer, key, name, id) {
+    const [ran2, pin] = name ? [version(id, name), version(this.pins.get(name), name)] : [[], []];
+    const isAliased = !name || !ran2.length || (pin.length ? compare(pin, ran2) === 0 : this.staysBlocked || !isOlder(id, name));
+    const found = [...layer.models].flatMap(([entry, set]) => {
+      const [level, own2, alias] = [set[key], name ? version(entry, name) : [], OPENED[bare(entry)] ?? bare(entry)];
+      if (!level || !(own2.length ? familyIn(this.reg, entry) === name && (ran2.length ? compare(own2, ran2) === 0 : key === "effortLevel") : isAliased && alias === name)) return [];
+      return [{ level, isOwn: own2.length > 0 }];
+    });
+    return [true, false].flatMap((isOwn2) => found.filter((one) => one.isOwn === isOwn2));
+  }
+  /** The highest effort `name`'s family may run at as `id`, or null: the lowest cap of any source, where the lowest of its
+   *  modelSettings entries replaces its top-level one and "max" sets none. With no version known, an entry for one that lifts the source's cap counts too: it may be
+   *  the one that runs, and Claude Code holds the request to the real cap. */
+  effortCap(name, id) {
+    const found = Object.values(this.layers).flatMap((layer) => {
+      const own2 = this.levelsFor(layer, "maxEffortLevel", name, id);
+      const set = own2.length ? lowest(own2.map(({ level }) => level)) : layer.maxEffortLevel;
+      if (!set) return [];
+      const lifted = name && !version(id, name).length ? [...layer.models].flatMap(([entry, { maxEffortLevel: most }]) => most && familyIn(this.reg, entry) === name && version(entry, name).length ? [most] : []) : [];
+      const cap = highest([set, ...lifted]);
+      return cap === "max" ? [] : [cap];
+    });
+    return found.length ? lowest(found) : null;
+  }
+  /** The level managed settings lock every request to, before any cap holds it. */
+  get lockedEffort() {
+    return this.layers.policy?.lockedEffortLevel ?? null;
+  }
+  /** The effort the settings set for family `name` running as `id`: that of the first source in precedence order with a level for that model or
+   *  a top-level one, which counts in the user's own file for an older version alone. The highest that may apply where no version is known. */
+  savedEffort(name, id) {
+    const maybe = [];
+    for (const source of PRECEDENCE) {
+      const layer = this.layers[source];
+      if (!layer) continue;
+      const own2 = this.levelsFor(layer, "effortLevel", name, id);
+      if (own2.length && version(id, name).length) return own2[0].level;
+      maybe.push(...own2.map(({ level }) => level));
+      if (own2.some(({ isOwn: isOwn2 }) => !isOwn2)) return highest(maybe);
+      if (layer.effortLevel && (source !== "user" || isOlder(id, name))) return highest([...maybe, layer.effortLevel]);
+    }
+    return maybe.length ? highest([...maybe, DEFAULT_EFFORT]) : null;
+  }
+};
+
 // hooks/core/claude.ts
 var SESSION = "session";
 var OWN = { "web-fetch": "haiku", "claude-code-guide": "haiku", "statusline-setup": "sonnet" };
@@ -101,7 +400,7 @@ function authored(facts, reg, { cap, floor, subagentModel }) {
   const { definition, toolInput, projectPins, bound } = facts;
   if (!blind(definition) || !["user", "plugin"].includes(definition.source ?? "") || given(toolInput.model) || cap || floor) return false;
   const isIn = (ran2 = null) => reg.trusted(ran2) && !reg.stronger(ran2, bound);
-  const moved = [facts, facts.byVariable].flatMap(({ projectMoves, runs: runs2 }) => [...projectMoves.keys()].map((name) => runs2.get(name)));
+  const moved = [facts, facts.byVariable].flatMap(({ projectMoves, runs: runs3 }) => [...projectMoves.keys()].map((name) => runs3.get(name)));
   const theirs = projectPins.has("CLAUDE_CODE_SUBAGENT_MODEL") ? subagentModel ?? "inherit" : "inherit";
   return moved.every((ran2) => isIn(ran2)) && (["inherit", "default"].includes(theirs.toLowerCase()) || isIn(runsAs(reg, inVariable(facts), theirs)));
 }
@@ -116,7 +415,7 @@ function runsAs(reg, facts, model) {
   if (!found || typeof model !== "string") return found;
   const name = bare(model);
   const alias = reg.has(name) || reg.data.aliases.has(name) || name === "default";
-  return (reg.has(strip(model).toLowerCase()) ? facts : facts.byVariable).runs.get(alias ? found : name) ?? found;
+  return (reg.has(model.trim().toLowerCase()) ? facts : facts.byVariable).runs.get(alias ? found : name) ?? found;
 }
 function builtInModel(reg, facts) {
   const { agent, definition, parent } = facts;
@@ -124,7 +423,7 @@ function builtInModel(reg, facts) {
   if (agent === "Explore" || agent === "Plan") return agent === "Explore" && parent === "fable" ? null : parent;
   return OWN[agent] && runsAs(reg, facts, OWN[agent]);
 }
-var unmovedIn = ({ runs: runs2, projectMoves }) => ({ runs: new Map([...runs2, ...projectMoves]), unranked: /* @__PURE__ */ new Map() });
+var unmovedIn = ({ runs: runs3, projectMoves }) => ({ runs: new Map([...runs3, ...projectMoves]), unranked: /* @__PURE__ */ new Map() });
 var unmoved = (facts) => ({ ...facts, ...unmovedIn(facts), byVariable: { ...facts.byVariable, ...unmovedIn(facts.byVariable) } });
 var inVariable = (facts) => ({ ...facts, ...facts.byVariable });
 function movedKey(reg, model) {
@@ -136,13 +435,14 @@ function mover(reg, facts, model) {
   return found && runsAs(reg, facts, model) !== found ? facts.movedBy.get(movedKey(reg, model)) ?? "" : "";
 }
 var unrankedText = (to) => `${isPlain(to) ? `${to}, ` : ""}a name the router can't rank`;
-function ranOn({ runs: runs2, unranked }, key) {
+function ranOn({ runs: runs3, unranked }, key) {
   const to = unranked.get(key);
-  return to === void 0 ? runs2.get(key) : unrankedText(to);
+  return to === void 0 ? runs3.get(key) : unrankedText(to);
 }
+var runs = (by) => `${by} ${by === LIST ? "may run" : "runs"}`;
 function movedText(reg, facts, model) {
   const [by, key, ran2] = [mover(reg, facts, model), movedKey(reg, model), runsAs(reg, facts, model)];
-  return by ? `, which ${by} runs on ${facts.unranked.has(key) ? `${ranOn(facts, key)}, counted as ${ran2}` : ran2}` : "";
+  return by ? `, which ${runs(by)} on ${facts.unranked.has(key) ? `${ranOn(facts, key)}, counted as ${ran2}` : ran2}` : "";
 }
 function takesVariable(reg, facts) {
   const { agent, definition } = facts;
@@ -151,7 +451,7 @@ function takesVariable(reg, facts) {
 var unplacedDefault = (reg, facts) => takesVariable(reg, facts) ? facts.unplaced ?? null : null;
 function isShut(reg, facts, name) {
   const family = reg.family(name);
-  return !!family && (facts.closed.has(family) || facts.opened.has(family) && bare(name) === family) || facts.blocked.has(strip(name));
+  return !!family && (facts.closed.has(family) || facts.opened.has(family) && bare(name) === family) || facts.blocked.has(name.trim());
 }
 var mayRun = (reg, { closed: closed2 }, name) => reg.data.aliases.has(bare(name)) && !closed2.has(reg.family(name));
 function decided(reg, facts, settings, model) {
@@ -262,10 +562,10 @@ function outside(out, reg, settings, pin, model, kept2, shut) {
   }
   const where = bounds(reg, settings, model);
   if (!where) return "";
-  const runs2 = `${pin.name} runs every ${pin.scope} on ${named2}${pin.moved ?? ""}, ${where}`;
-  if (kept2) return `; ${runs2}, and ${kept2}`;
+  const runs3 = `${pin.name} runs every ${pin.scope} on ${named2}${pin.moved ?? ""}, ${where}`;
+  if (kept2) return `; ${runs3}, and ${kept2}`;
   const setting = pin.moved ? pin.mover : "";
-  return Object.assign(out, { action: "deny", was: model, reason: `Model Router: ${runs2}, so this agent can't start. Ask the user to ` + (setting ? `change ${setting}, or to unset ${pin.name}` : `unset ${pin.name} in this folder's settings or their environment`) + `, or to change max_tier or min_tier in ${OPTIONS}.` });
+  return Object.assign(out, { action: "deny", was: model, reason: `Model Router: ${runs3}, so this agent can't start. Ask the user to ` + (setting ? `change ${setting}, or to unset ${pin.name}` : `unset ${pin.name} in this folder's settings or their environment`) + `, or to change max_tier or min_tier in ${OPTIONS}.` });
 }
 function projectAbove(out, reg, facts, pin, model, variable2, value) {
   const theirs = !!pin.moved && facts.projectMoves.has(movedKey(reg, value));
@@ -312,7 +612,7 @@ function onSession(out, facts, model, effort, level, why, held2) {
 function movedWhy(reg, facts, settings, target, final, ran2 = final) {
   const { floor } = settings;
   const [isUnder3, short] = [reg.stronger(floor, final), !!floor && reg.stronger(floor, ran2)];
-  const pinned2 = `(${facts.movedBy.get(final)} runs ${final} on ${facts.unranked.has(final) ? ranOn(facts, final) : ran2})`;
+  const pinned2 = `(${runs(facts.movedBy.get(final))} ${final} on ${facts.unranked.has(final) ? ranOn(facts, final) : ran2})`;
   if (floor && !short && final !== target && reg.stronger(floor, target)) {
     return {
       because: { kind: "floor", on: floor },
@@ -323,7 +623,7 @@ function movedWhy(reg, facts, settings, target, final, ran2 = final) {
   const [kind, why] = (() => {
     if (where) return [settings.cap && reg.stronger(target, settings.cap) ? "cap" : "floor", `${target} is ${where}`];
     if (facts.closed.has(target)) return ["closed", `availableModels and deniedModels don't allow ${target} here`];
-    if (facts.runs.has(target)) return ["moved", `${facts.movedBy.get(target)} runs ${target} on ${ranOn(facts, target)}`];
+    if (facts.runs.has(target)) return ["moved", `${runs(facts.movedBy.get(target))} ${target} on ${ranOn(facts, target)}`];
     return ["rests", `${target} is resting after failed calls`];
   })();
   const moved = final === target ? "" : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? "the strongest usable model under it" : "the next one up"}`;
@@ -361,292 +661,6 @@ function sessionLine(reg, facts, settings, model) {
   return at ? `${model}${movedText(reg, at, model)}, ${bounds(reg, settings, runsAs(reg, at, model))}` : "";
 }
 var unreadLine = (files, agent) => `this folder's ${files.join(" and ")} can't be read, so the router can't tell whether its modelOverrides or the model variables in its env run a model outside the max_tier or min_tier the user set, and ${agentName(agent)} can't start. Call it again, or where that doesn't help, ask the user to look at the file.`;
-
-// hooks/core/lists.ts
-var PRECEDENCE = ["policy", "flag", "local", "project", "user"];
-var THEIRS = ["project", "local"];
-var JOINED = ["user", "project", "local", "flag"];
-var MODES = ["best", "opusplan", "default"];
-var OPENED = { best: "opus", opusplan: "sonnet" };
-var [ENTRIES, CHARS] = [200, 200];
-var TRIED = 200;
-var LEVELS_OF = { maxEffortLevel: EFFORTS, effortLevel: EFFORTS.slice(0, 4), lockedEffortLevel: EFFORTS.slice(0, 4) };
-var ACCOUNT = /^(?:ANTHROPIC_(?!\w*MODEL)\w+|CLAUDE_CODE_(?:USE_(?:ANTHROPIC_\w+|BEDROCK|FOUNDRY|GATEWAY|MANTLE|VERTEX)|SKIP_\w+_AUTH|OAUTH_\w+|API_KEY_FILE_DESCRIPTOR|CLIENT_(?:CERT|KEY)|EXTRA_BODY)|(?:AWS|AZURE|GOOGLE|VERTEX_REGION)_\w+|GCLOUD_PROJECT|CLOUD_ML_REGION|\w+_PROXY)$/i;
-var HELPERS = ["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "proxyAuthHelper"];
-var lazy = (make) => {
-  let kept2;
-  return () => (kept2 ??= { value: make() }).value;
-};
-function byFamily(items, familyOf) {
-  const found = /* @__PURE__ */ new Map();
-  for (const item of items) {
-    const family = familyOf(item);
-    const others = found.get(family);
-    if (others) others.push(item);
-    else found.set(family, [item]);
-  }
-  return found;
-}
-var isAlias = (entry, name) => [name, `claude-${name}`].includes(bare(entry));
-var narrows = (entry, name) => bare(entry) !== name && /^(?:-|$)/.test(bare(entry).split(name)[1] ?? ".");
-var listed2 = (raw) => raw.filter((e) => typeof e === "string").map(strip).filter((e) => e);
-var cut = (raw) => listed2(raw).filter((e) => e.length <= CHARS).slice(0, ENTRIES);
-var efforts = (raw) => Object.fromEntries(Object.entries(LEVELS_OF).filter(([key, levels]) => levels.includes(raw[key])).map(([key]) => [key, raw[key]]));
-function layerOf(raw, policy) {
-  const { availableModels: allow, deniedModels: deny, availableModelsMatch: match, modelOverrides: map, modelSettings } = raw;
-  const given2 = /* @__PURE__ */ new Map();
-  for (const [key, to] of Object.entries(isDict(map) ? map : {})) if (key && typeof to === "string" && strip(to)) given2.set(key, strip(to));
-  const ids = new Map([...given2].filter(([key]) => key === strip(key).toLowerCase()));
-  const account = [...Object.entries(isDict(raw.env) ? raw.env : {}).filter(([name]) => ACCOUNT.test(name)), ...HELPERS.filter((key) => key in raw).map((key) => [key, raw[key]])];
-  const models = Object.entries(isDict(modelSettings) ? modelSettings : {}).filter(([key]) => key.length <= CHARS).slice(0, ENTRIES);
-  return {
-    ...Array.isArray(allow) ? { allow: policy ? listed2(allow) : cut(allow) } : policy && "availableModels" in raw ? { allow: [] } : {},
-    ...Array.isArray(deny) ? { deny: listed2(deny) } : {},
-    exact: (match ?? "prefix") !== "prefix",
-    // Claude Code takes any other value as "exact"
-    ...Array.isArray(raw.fallbackModel) ? { fallback: cut(raw.fallbackModel) } : {},
-    ids,
-    given: given2,
-    account: new Map(account.map(([name, value]) => [name, String(value)])),
-    models: new Map(models.map(([key, value]) => [key, efforts(isDict(value) ? value : {})])),
-    ...efforts(raw)
-  };
-}
-function overridesOf(layers, skip = [], of = "ids") {
-  const found = /* @__PURE__ */ new Map();
-  for (const source of [...PRECEDENCE].reverse()) if (!skip.includes(source)) for (const [key, value] of layers[source]?.[of] ?? []) found.set(key, value);
-  return found;
-}
-var Lists = class {
-  allow;
-  // null: no source sets availableModels
-  deny;
-  exact;
-  layers;
-  ids;
-  reg;
-  pins;
-  // family: its ANTHROPIC_DEFAULT_<FAMILY>_MODEL
-  staysBlocked;
-  // what SetupInput says of the provider
-  /** A policy list applies alone, else the others join; deniedModels and availableModelsMatch count only in policy. */
-  constructor(reg, layers, pins, staysBlocked) {
-    const { policy } = layers;
-    const joined2 = JOINED.flatMap((source) => layers[source]?.allow ? [layers[source].allow] : []);
-    const allow = policy?.allow ?? (joined2.length ? joined2.flat() : null);
-    this.exact = !!policy?.exact;
-    this.allow = allow && this.exact ? allow.filter((e) => !MODES.includes(bare(e))) : allow;
-    this.deny = policy?.deny ?? [];
-    this.layers = layers;
-    this.ids = overridesOf(layers);
-    this.reg = reg;
-    this.pins = pins;
-    this.staysBlocked = staysBlocked;
-  }
-  /** The allow entries as Claude Code applies them: without a family's own name where another entry turns it off. */
-  effective = lazy(() => {
-    const all = this.allow ?? [];
-    const off = new Set(this.reg.names.filter((name) => all.some((e) => narrows(e, name))));
-    return all.filter((e) => !off.has(bare(e)));
-  });
-  /** The registry model whose alias an allow entry opens: one that names the family or a version of it, or a mode that starts on it. A
-   *  deployment's own name opens none, whatever words are in it, nor does a version's `-0`, which permits that very ID alone. */
-  opens(entry) {
-    const [name, family] = [bare(entry), familyIn(this.reg, entry)];
-    if (MODES.includes(name)) return OPENED[name] ?? null;
-    const [major, minor] = family ? version(name, family) : [];
-    return family && (isAlias(entry, family) || major !== void 0 && minor !== 0) ? family : null;
-  }
-  whole = lazy(() => new Set((this.allow ?? []).map(bare)));
-  /** Whether `name`, a name the user's own settings give a model, is an allow entry as a whole. */
-  names(name) {
-    return this.whole().has(bare(name));
-  }
-  /** Whether the lists name `to` whole and let it run, which modelOverrides runs an ID of family `name` as. */
-  namesTarget(name, to) {
-    return this.names(to) && this.allows(familyIn(this.reg, to) ?? name, to);
-  }
-  idsByFamily = lazy(() => byFamily(this.ids, ([id]) => familyIn(this.reg, id)));
-  /** What modelOverrides says of the IDs of family `name`. */
-  idsOf(name) {
-    return this.idsByFamily().get(name) ?? [];
-  }
-  /** The registry models the lists leave open. Any allow entry that names a family opens it, and so do lists that let its pin run and an
-   *  entry that equals what modelOverrides runs it as. Only a deny entry that is the family's alias closes it, and not an ID with no version, such as
-   *  claude-opus: Claude Code moves an alias off a version alone. */
-  permitted() {
-    const { reg, allow } = this;
-    const opened = allow && /* @__PURE__ */ new Set([
-      ...this.effective().map((e) => this.opens(e)),
-      ...reg.names.filter((name) => this.idsOf(name).some(([, to]) => this.namesTarget(name, to))),
-      ...reg.names.filter((name) => this.pins.has(name) && this.takes(name, this.pins.get(name)))
-    ]);
-    const denied2 = this.deny.map(bare);
-    return new Set(reg.names.filter((name) => (!opened || opened.has(name)) && !denied2.includes(reg.family(name))));
-  }
-  entriesByFamily = lazy(() => byFamily(this.effective().filter((e) => !MODES.includes(bare(e))), (e) => familyIn(this.reg, e)));
-  /** The allow entries that name family `name`, but for a mode that only runs on it. */
-  entriesOf(name) {
-    return this.entriesByFamily().get(name) ?? [];
-  }
-  /** Whether a mode among the allow entries opens family `name`. */
-  isByMode(name) {
-    return (this.allow ?? []).some((e) => OPENED[bare(e)] === name);
-  }
-  /** The IDs whose entries in modelOverrides open an alias a list names versions of: beside a managed list, only managed settings' own (measured on
-   *  2.1.357). */
-  mapped = lazy(() => byFamily((this.layers.policy?.allow ? this.layers.policy.ids : this.ids).keys(), (id) => familyIn(this.reg, id)));
-  /** The entries that name a version of family `name` they permit, and those of them that open its alias: in the provider's own form, which `isOwn`
-   *  tells, or with an override for what they name. */
-  versions(name, isOwn2) {
-    const all = this.entriesOf(name).filter((e) => version(e, name).length && version(e, name)[1] !== 0 && this.permits(name, e));
-    const mapped = (this.mapped().get(name) ?? []).slice(0, TRIED);
-    return { all, opening: all.filter((e) => isOwn2(e) || mapped.some((id) => this.matches(name, bare(e), id, !this.exact))) };
-  }
-  /** Whether Claude Code runs the alias of an open family `name` where an entry for a version counts only if it opens it, and else runs the
-   *  conversation's model: by a permitted pin, by the family's own name or a mode, or, where `staysBlocked`, by what modelOverrides runs any ID as.
-   *  Elsewhere only the entry for the alias's usual version does that, and nothing here knows which that is (measured on 2.1.357). An ID with no
-   *  version, such as claude-opus, opens it where that is the provider's form. */
-  opensAlias(name, isOwn2) {
-    const [entries2, pin] = [this.entriesOf(name), this.pins.get(name)];
-    if (pin && (this.staysBlocked || this.takes(name, pin))) return this.takes(name, pin);
-    return this.allow === null || this.isByMode(name) || this.staysBlocked && this.idsOf(name).some(([, to]) => this.namesTarget(name, to)) || entries2.some((e) => bare(e) === name || isAlias(e, name) && isOwn2(e)) || !!this.versions(name, isOwn2).opening.length;
-  }
-  /** The versions of family `name` the lists name where they permit no other, the newest first, and whether its alias runs one of them: those that open
-   *  it, or all where none does. None where they permit the alias as it is, or the user's pin for it. */
-  versionsOf(name, isOwn2) {
-    const [entries2, pin] = [this.entriesOf(name), this.pins.get(name)];
-    if (entries2.some((e) => isAlias(e, name)) || this.isByMode(name) || pin && this.takes(name, pin)) return { ids: [], opens: true };
-    const { all, opening } = this.versions(name, isOwn2);
-    return { ids: (opening.length ? opening : all).sort((a, b) => compare(version(b, name), version(a, name))), opens: !!opening.length && !(pin && this.staysBlocked) };
-  }
-  /** Whether the lists let family `name` run as `given`, the user's own name for its model, which may be another family's. */
-  takes(name, given2) {
-    const own2 = familyIn(this.reg, given2) ?? name;
-    return this.allow === null || this.names(given2) ? this.undenied(own2, given2) : this.permits(own2, given2);
-  }
-  /** Whether Claude Code passes over the modelOverrides entry that runs `id` of family `name` as `given`: deniedModels blocks that, or a managed list
-   *  leaves it out and the entry isn't managed settings' own (measured on 2.1.357). */
-  passesOver(id, name, given2) {
-    const { allow, ids } = this.layers.policy ?? {};
-    return !this.undenied(familyIn(this.reg, given2) ?? name, given2) || !!allow && ids?.get(id) !== given2 && !this.takes(name, given2);
-  }
-  /** Whether the lists name `given`, what modelOverrides runs `id` of family `name` as, and deny neither. */
-  permitsTarget(name, id, given2) {
-    return this.namesTarget(name, given2) && this.undenied(name, id, given2);
-  }
-  /** Whether deniedModels leaves open every one of `ids`, each a name of one model of family `name`. One that holds no Claude ID,
-   *  such as a deployment's, is closed only by an entry that names it whole. */
-  undenied(name, ...ids) {
-    const whole = this.deny.map(bare);
-    return ids.map(bare).every((id) => id.includes("claude-") ? !this.denies(name, id) : !whole.includes(id));
-  }
-  keysByTarget = lazy(() => byFamily(overridesOf(this.layers, [], "given"), ([, to]) => bare(to)));
-  /** Whether the lists leave out a key of modelOverrides that runs as `to`. Claude Code takes a request for `to` as one for each such key, unless they
-   *  name `to` whole. Beside a managed list only managed entries count (measured on 2.1.357). */
-  isForClosed(to) {
-    const [{ policy }, keys] = [this.layers, this.keysByTarget().get(bare(to)) ?? []];
-    return keys.length > TRIED || keys.some(([key]) => (!policy?.allow || policy.given.has(key)) && !this.lists(familyIn(this.reg, key) ?? "", key));
-  }
-  /** Whether modelOverrides leaves `name`'s alias to a `turn.step` hook: Claude Code takes the alias, and the ID it runs, which nothing here knows, for
-   *  what they are given for. */
-  isPlainStep(name) {
-    const given2 = [...this.keysByTarget()].filter(([to]) => familyIn(this.reg, to) === name);
-    return given2.length <= TRIED && given2.every(([to, keys]) => this.allows(name, to) && !(to === name && keys.some(([key]) => this.denies(familyIn(this.reg, key) ?? "", key))));
-  }
-  /** Whether a `turn.step` hook can name family `name`'s alias, whichever version it runs: Claude Code moves no alias there, and drops one
-   *  whose version the lists block. So a deny entry for any version of the family rules it out, and each name modelOverrides gives must
-   *  pass. Beside a managed list, one that managed settings give passes whatever it is, and any other only where a listed family's name
-   *  stands alone in it (measured on 2.1.357). */
-  permitsStep(name) {
-    if (!this.isPlainStep(name)) return false;
-    const pin = this.pins.get(name);
-    if (pin) return this.takes(name, pin);
-    const isOpen2 = this.allow === null || this.entriesOf(name).some((e) => isAlias(e, name));
-    if (!isOpen2 || this.deny.some((e) => !MODES.includes(bare(e)) && familyIn(this.reg, e) === name)) return false;
-    const { allow, ids: own2 } = this.layers.policy ?? {};
-    const families = new Set(this.effective().map(bare));
-    const shows = (id, to) => !allow || !!own2?.has(id) || to.toLowerCase().split(/[^a-z0-9]+/).some((word2) => families.has(word2));
-    return this.idsOf(name).every(([id, to]) => (this.names(to) || shows(id, to)) && this.undenied(name, id, to));
-  }
-  /** Past an entry and a hyphen, `prefix` takes any ID, else only the entry's dated one. */
-  matches(name, entry, asked, prefix) {
-    return entry === asked || entry === name && familyIn(this.reg, asked) === name || asked.startsWith(`${entry}-`) && (prefix || /^\d{8}$/.test(asked.slice(entry.length + 1)));
-  }
-  /** An entry that names no version blocks no ID it only starts, and one that ends in a version's `-0` blocks that major version alone. `best`
-   *  and `opusplan` go with any of their family, since Claude Code moves them to no other version, and with none that is a mode's name (measured on
-   *  2.1.358). */
-  denies(name, id) {
-    if (MODES.includes(bare(id))) return this.deny.some((e) => !MODES.includes(bare(e)) && familyIn(this.reg, e) === name);
-    const [denied2, plain3] = [this.deny.map(bare).flatMap((e) => [e, claudeForm(e)]), bare(id)];
-    return [plain3, claudeForm(plain3)].some((asked) => denied2.some((e) => {
-      const alone2 = /^(.*-\d{1,2})-0$/.exec(e)?.[1];
-      return this.matches(name, alone2 ?? e, asked, !alone2 && version(e, name).length > 0);
-    }));
-  }
-  /** An entry such as claude-opus permits every version under `exact` too, and a twin's own name its IDs without it. */
-  lists(name, id) {
-    const plain3 = bare(id);
-    return this.effective().map(bare).some((e) => this.matches(name, e, plain3, !this.exact || e === `claude-${name}`) || !this.exact && plain3.startsWith(`claude-${e}-`));
-  }
-  allows(name, id) {
-    return this.allow === null || this.names(id) && bare(id) !== name || this.lists(name, id) && !this.isForClosed(id);
-  }
-  /** Whether availableModels and deniedModels let the full ID `id` of family `name` run. Both drop a [1m] suffix from the entry and the
-   *  request. */
-  permits(name, id) {
-    return this.allows(name, id) && !this.denies(name, id);
-  }
-  /** The levels a source's modelSettings give family `name` running as `id`, those for that version first and then as they were written, `best` for Opus
-   *  and `opusplan` for Sonnet among them (measured on 2.1.358). Claude Code keys an entry by the model's canonical ID or its
-   *  alias, so one for another version doesn't apply. With no version known, a cap for one doesn't count either, as Claude Code holds the
-   *  request to it by itself, and a level does, since a project may have set it. An entry under the alias is for the version its pin names, else the
-   *  newest alone, and on Amazon Bedrock and Foundry for each (measured on 2.1.357). Nothing here knows the newest, so elsewhere it counts for all but
-   *  those isOlder knows: an entry named opus still counts for Opus 5.5 beside 5.6. */
-  levelsFor(layer, key, name, id) {
-    const [ran2, pin] = name ? [version(id, name), version(this.pins.get(name), name)] : [[], []];
-    const isAliased = !name || !ran2.length || (pin.length ? compare(pin, ran2) === 0 : this.staysBlocked || !isOlder(id, name));
-    const found = [...layer.models].flatMap(([entry, set]) => {
-      const [level, own2, alias] = [set[key], name ? version(entry, name) : [], OPENED[bare(entry)] ?? bare(entry)];
-      if (!level || !(own2.length ? familyIn(this.reg, entry) === name && (ran2.length ? compare(own2, ran2) === 0 : key === "effortLevel") : isAliased && alias === name)) return [];
-      return [{ level, isOwn: own2.length > 0 }];
-    });
-    return [true, false].flatMap((isOwn2) => found.filter((one) => one.isOwn === isOwn2));
-  }
-  /** The highest effort `name`'s family may run at as `id`, or null: the lowest cap of any source, where the lowest of its
-   *  modelSettings entries replaces its top-level one and "max" sets none. With no version known, an entry for one that lifts the source's cap counts too: it may be
-   *  the one that runs, and Claude Code holds the request to the real cap. */
-  effortCap(name, id) {
-    const found = Object.values(this.layers).flatMap((layer) => {
-      const own2 = this.levelsFor(layer, "maxEffortLevel", name, id);
-      const set = own2.length ? lowest(own2.map(({ level }) => level)) : layer.maxEffortLevel;
-      if (!set) return [];
-      const lifted = name && !version(id, name).length ? [...layer.models].flatMap(([entry, { maxEffortLevel: most }]) => most && familyIn(this.reg, entry) === name && version(entry, name).length ? [most] : []) : [];
-      const cap = highest([set, ...lifted]);
-      return cap === "max" ? [] : [cap];
-    });
-    return found.length ? lowest(found) : null;
-  }
-  /** The level managed settings lock every request to, before any cap holds it. */
-  get lockedEffort() {
-    return this.layers.policy?.lockedEffortLevel ?? null;
-  }
-  /** The effort the settings set for family `name` running as `id`: that of the first source in precedence order with a level for that model or
-   *  a top-level one, which counts in the user's own file for an older version alone. The highest that may apply where no version is known. */
-  savedEffort(name, id) {
-    const maybe = [];
-    for (const source of PRECEDENCE) {
-      const layer = this.layers[source];
-      if (!layer) continue;
-      const own2 = this.levelsFor(layer, "effortLevel", name, id);
-      if (own2.length && version(id, name).length) return own2[0].level;
-      maybe.push(...own2.map(({ level }) => level));
-      if (own2.some(({ isOwn: isOwn2 }) => !isOwn2)) return highest(maybe);
-      if (layer.effortLevel && (source !== "user" || isOlder(id, name))) return highest([...maybe, layer.effortLevel]);
-    }
-    return maybe.length ? highest([...maybe, DEFAULT_EFFORT]) : null;
-  }
-};
 
 // hooks/core/registry.ts
 var Registry = class _Registry {
@@ -692,8 +706,8 @@ var Registry = class _Registry {
    *  they can't capture an ID outside the registry. Without `twins` a model only another name places (Mythos for Fable) is
    *  unknown, as Claude Code's lists match by name. */
   family(model, twins = true) {
-    if (!model || typeof model !== "string") return null;
-    const lower2 = model.toLowerCase().split("[")[0];
+    const lower2 = bare(model).replaceAll("[1m]", "");
+    if (!lower2) return null;
     const name = this.data.aliases.get(lower2) ?? lower2;
     if (this.data.models.has(name)) return name;
     return (twins ? this.allNames : this.ownNames).find(([text2]) => name.includes(text2))?.[1] ?? null;
@@ -792,8 +806,8 @@ function isUnder(reg, facts, { rule, decided: decided3, effort, unsure }, floor,
   if (level ? lower(level, floor) : !reg.stronger("opus", reg.trustedModel(floor))) return true;
   if (!rule.level || decided3 || level !== floor) return false;
   const own2 = takenOver(facts, model);
-  const runs2 = sets ?? (facts.teammate ? null : facts.turnEffort) ?? (own2 === void 0 || !facts.isSame ? null : own2 ?? facts.spawnerEffort);
-  return runs2 === null ? !unsure : above(reg.effort(floor), runs2);
+  const runs3 = sets ?? (facts.teammate ? null : facts.turnEffort) ?? (own2 === void 0 || !facts.isSame ? null : own2 ?? facts.spawnerEffort);
+  return runs3 === null ? !unsure : above(reg.effort(floor), runs3);
 }
 var redoLevel = (reg, model, effort, done) => LEVELS[Math.max(rank(reg.rung(model, effort) ?? done), Math.min(rank(done), rank("standard")))];
 var canLeave = (facts, reg, settings, model) => claudeRuns(reg, facts, settings, model) === SESSION && !sessionLine(reg, facts, settings, facts.parent);
@@ -836,7 +850,7 @@ function nothingUsable(out, facts, reg, settings) {
     return denied(out, `max_tier is ${cap}, and ${by} in this folder's settings runs ${moved} on ${ranOn(facts, moved)}, so no model is sure to run at or under it and ${agentName(facts.agent)} can't start. Ask the user ${rankIt(moved, by)}`);
   }
   if (moved) {
-    return denied(out, `max_tier is ${cap}, and ${by} runs ${moved} on ${facts.runs.get(moved)}, so no model runs at or under it and ${agentName(facts.agent)} can't start. Ask the user to change ${by}, or to raise max_tier in ${OPTIONS}.`);
+    return denied(out, `max_tier is ${cap}, and ${runs(by)} ${moved} on ${facts.runs.get(moved)}, so no model ${by === LIST ? "is sure to run" : "runs"} at or under it and ${agentName(facts.agent)} can't start. Ask the user to change ${by}, or to raise max_tier in ${OPTIONS}.`);
   }
   if (opened.length && cap && opened.every((n) => reg.stronger(n, cap))) {
     return denied(out, `max_tier is ${cap}, and availableModels and deniedModels leave open only models above it (${opened.join(", ")}), so ${agentName(facts.agent)} can't start. Ask the user to raise max_tier to ${opened[0]} or higher in ${OPTIONS}, or to open a model at or under ${cap} in availableModels or deniedModels.`);
@@ -849,7 +863,7 @@ function forced(out, facts, reg, settings, asked, redo) {
   const at = inVariable(facts);
   const set = settings.subagentModel;
   const named2 = reg.family(set) ? runsAs(reg, at, set) : null;
-  if (set && !["", "inherit"].includes(strip(set).toLowerCase()) && !named2) return unplacedForce(out, reg, facts, settings, set);
+  if (set && !["", "inherit"].includes(set.trim().toLowerCase()) && !named2) return unplacedForce(out, reg, facts, settings, set);
   const shut = !!named2 && isShut(reg, facts, set) && !(mayRun(reg, facts, set) && bounds(reg, settings, named2));
   const isLeft2 = shut && !!(settings.cap || settings.floor) && canLeave(facts, reg, settings, facts.toolInput.model);
   const variable2 = isLeft2 ? null : named2;
@@ -978,10 +992,10 @@ function restsOn({ agent, definition, parent }, { builtIn: builtIn2 }, model) {
   return builtIn2 && builtIn2 !== parent ? { why: `Claude Code runs ${agentName(agent)} on ${model}`, because: { kind: "agent" } } : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: "caller" } };
 }
 function movedStart(facts, reg, settings, asked) {
-  const { agent, definition, parent, runs: runs2 } = facts;
+  const { agent, definition, parent, runs: runs3 } = facts;
   const finder2 = agent === "Explore" && definition?.source === "builtin" && parent ? reg.modelFor("lookup") : null;
-  if (finder2 && !(finder2 === "haiku" && facts.hasOldHaiku) && reg.stronger(parent, runs2.get(finder2) ?? finder2)) {
-    const target = settings.floor && runs2.get(finder2) || finder2;
+  if (finder2 && !(finder2 === "haiku" && facts.hasOldHaiku) && reg.stronger(parent, runs3.get(finder2) ?? finder2)) {
+    const target = settings.floor && runs3.get(finder2) || finder2;
     return { target, level: "lookup", source: "router", because: { kind: "finder" }, why: `${agentName(agent)} only finds, so it runs on ${target}` };
   }
   const small = unnamedModel(reg, facts, asked);
@@ -1017,7 +1031,7 @@ function heldLevel({ agent, parent }, reg, { rule, effort }, floor, base2, ends)
 }
 function namedElsewhere(facts, reg, settings, { ownModel, pinned: pinned2, envDefault }) {
   if (ownModel && !pinned2) {
-    const [isBlocked, isFile] = [facts.blocked.has(strip(ownModel)), !!facts.definition?.model];
+    const [isBlocked, isFile] = [facts.blocked.has(ownModel.trim()), !!facts.definition?.model];
     return { because: isBlocked ? { kind: "closed", on: ownModel } : { kind: isFile ? "agent" : "variable" }, stays: `${isFile ? "the agent" : VARIABLE} names a model Model Router doesn't know (${plain(ownModel)})${isBlocked ? `, which availableModels and deniedModels block, so it runs on ${shown(claudeRuns(reg, facts, settings, null))}` : ""}` };
   }
   if (pinned2) return { target: pinned2, source: "pin", why: "the agent names its own model", because: { kind: "agent" } };
@@ -1301,7 +1315,7 @@ function movedPast(out, call) {
   if (at?.unranked.has(name)) {
     return denied(out, `${setting} in this folder's settings runs ${from} on ${ranOn(at, name)}, so nothing holds ${agentName(facts.agent)} to ${past2 ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past2, from)}`);
   }
-  return denied(out, `${setting} in this folder's settings runs ${from} on ${to}, ${past2 ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past2)}`);
+  return denied(out, `${setting} in this folder's settings ${setting === LIST ? "may run" : "runs"} ${from} on ${to}, ${past2 ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past2)}`);
 }
 function routed({ facts, reg, settings }) {
   const pin = facts.workflow ? settings.workflowModel : null;
@@ -1388,7 +1402,7 @@ function forkHeld(call, isNamed4) {
 
 // hooks/core/setup.ts
 var MANTLE = "anthropic.";
-var chosen = (options, name) => strip(String(options[name] ?? "")).toLowerCase() || null;
+var chosen = (options, name) => String(options[name] ?? "").trim().toLowerCase() || null;
 function switchesOf(options, switched2 = null) {
   const mode = (value) => value === "auto" || value === "off" ? value : null;
   const savedMode = mode(chosen(options, "routing_mode")) ?? "auto";
@@ -1445,7 +1459,7 @@ var Setup = class _Setup {
   /** The family of the parent conversation's model and that model, where it names a version: a subagent naming that family's alias
    *  runs on it (sub-agents.md). */
   parents = lazy(() => {
-    const id = strip(this.input.parent ?? "").toLowerCase();
+    const id = (this.input.parent ?? "").trim().toLowerCase();
     const family = familyIn(this.reg, id);
     return new Map(family && version(id, family).length ? [[family, id]] : []);
   });
@@ -1495,6 +1509,13 @@ var Setup = class _Setup {
   isReached(name, lists = this.lists) {
     const own2 = this.parents().get(name);
     return !!own2 && lists.permits(name, own2) || lists.opensAlias(name, this.isOwn) || !!this.aliasOf(name, lists).sent;
+  }
+  vouched = lazy(() => new Set((this.ownLists().allow ?? []).map(bare)));
+  /** Whether nothing but a project's own entries for versions opens the alias of family `name`. Claude Code opens it by one for a version it knows,
+   *  which nothing here can tell, and else runs the conversation's model (measured on 2.1.358). */
+  isInDoubt(name) {
+    const { lists, isOwn: isOwn2 } = this;
+    return lists.permitted().has(name) && lists.opensAlias(name, isOwn2) && !lists.opensAlias(name, isOwn2, (entry) => this.vouched().has(bare(entry)));
   }
   /** The registry models `lists` leave open to a subagent here. Under a limit one that no agent reaches counts as closed, on the settings hooks'
    *  path and on Amazon Bedrock and Mantle: elsewhere the mod can still name a listed ID on each request. One that modelOverrides may run outside
@@ -1550,7 +1571,7 @@ var Setup = class _Setup {
    *  the session_family option stands in. */
   placed(model, session = false) {
     const { declared } = this.input;
-    return (model ? declared.get(strip(model).toLowerCase()) ?? declared.get(bare(model)) : null) ?? (session ? this.input.options.sessionFamily : null);
+    return (model ? declared.get(model.trim().toLowerCase()) ?? declared.get(bare(model)) : null) ?? (session ? this.input.options.sessionFamily : null);
   }
   /** The options a call is weighed with: a model variable that holds a name the user's own settings point a family at counts as that family. */
   settings = lazy(() => {
@@ -1626,7 +1647,7 @@ var Setup = class _Setup {
    *  their settings give it. Null for any other name, and with no limit. */
   strange(name, model) {
     const { reg, input: { ownPins, options: { cap, floor } } } = this;
-    if (!model || !(cap || floor) || reg.family(model) || strip(ownPins.get(name) ?? "") === model) return null;
+    if (!model || !(cap || floor) || reg.family(model) || ownPins.get(name)?.trim() === model) return null;
     const family = this.placed(model);
     return family ? [family] : reg.names;
   }
@@ -1637,7 +1658,7 @@ var Setup = class _Setup {
       const own2 = reg.family(id);
       return own2 && this.isAny(this.strange(own2, to)) && this.isAny(this.landing(id, own2, to));
     }).map(([, to]) => to);
-    const pinned2 = reg.names.map((name) => [name, strip(this.pinOf(name) ?? "")]).filter(([name, pin]) => this.isAny(this.strange(name, pin)));
+    const pinned2 = reg.names.map((name) => [name, (this.pinOf(name) ?? "").trim()]).filter(([name, pin]) => this.isAny(this.strange(name, pin)));
     return new Set([...mapped, ...pinned2.map(([, pin]) => pin)].map(bare));
   });
   /** The one of `families` that a name counts as where it may run as each: the strongest, but on the settings hooks' path, and where it may be any
@@ -1657,22 +1678,31 @@ var Setup = class _Setup {
     const family = this.placed(near, !nested);
     return family ? [family] : reg.names;
   }
+  /** What else the alias of family `name` may run under a limit where a project's list leaves it in doubt. The mod holds each request, so this counts on
+   *  the settings hooks' path alone. */
+  instead(name) {
+    const { reg, near, input: { isAliasOnly, nested, options: { cap, floor } } } = this;
+    if (!isAliasOnly || !(cap || floor) || !this.isInDoubt(name)) return [];
+    const parent = reg.family(near) ?? this.placed(near, !nested);
+    return parent ? [parent] : reg.names;
+  }
   /** Each name that runs on another family's model than its own, with that family and the setting that moves it: a family alias its
    *  variable or modelOverrides points there, by the ID it runs as where one is known, and a model ID modelOverrides maps there. One that may
    *  run as several counts as the strongest. Of the parent's own family, an alias that `isNamed` runs the parent's version whatever its pin
    *  says, and one in a variable goes by the pin (measured on 2.1.357). The third is the name nobody can place that the family stands in for. */
-  moves(maps, pins, isNamed4) {
+  moves(maps, pins, isNamed4, instead) {
     const { reg, strangers } = this;
     const found = /* @__PURE__ */ new Map();
     const familyOf = (to) => reg.family(to) ?? this.placed(to);
     for (const name of reg.names) {
       const { ids, sent } = this.aliasOf(name);
       const own2 = isNamed4 && !ids.length ? this.parents().get(name) : null;
-      const pin = own2 || ids.length ? "" : strip(this.pinOf(name, pins) ?? "");
+      const pin = own2 || ids.length ? "" : (this.pinOf(name, pins) ?? "").trim();
       const lost = isNamed4 && name === "opus" ? this.lostOpus() : null;
       const strange = this.strange(name, pin);
-      const top = this.worst(lost ?? strange ?? this.reach(maps, sent ?? own2 ?? (pin || name), !!own2)) ?? name;
-      const by = lost ? "the unset ANTHROPIC_DEFAULT_OPUS_MODEL" : strange || reg.family(pin) === top ? `ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL` : "modelOverrides";
+      const may = lost ?? strange ?? this.reach(maps, sent ?? own2 ?? (pin || name), !!own2);
+      const top = this.worst([...may, ...instead(name)]) ?? name;
+      const by = top !== this.worst(may) ? LIST : lost ? "the unset ANTHROPIC_DEFAULT_OPUS_MODEL" : strange || reg.family(pin) === top ? `ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL` : "modelOverrides";
       if (top === name) continue;
       const isNamedSo = by !== "modelOverrides" || !strangers.has(name) || [...maps].some(([id, to]) => reg.family(id) === name && familyOf(to) === top);
       found.set(name, [top, by, this.isAny(strange) ? pin : isNamedSo ? void 0 : strangers.get(name)]);
@@ -1687,8 +1717,8 @@ var Setup = class _Setup {
   }
   movesOf(isNamed4) {
     const { layers, pins, ownPins } = this.input;
-    const moved = this.moves(this.lists.ids, pins, isNamed4);
-    const own2 = moved.size ? this.moves(overridesOf(layers, THEIRS), ownPins, isNamed4) : moved;
+    const moved = this.moves(this.lists.ids, pins, isNamed4, (name) => this.instead(name));
+    const own2 = moved.size ? this.moves(overridesOf(layers, THEIRS), ownPins, isNamed4, () => []) : moved;
     const without2 = (name) => own2.get(name)?.[0] ?? this.reg.family(name);
     return {
       runs: new Map([...moved].map(([name, [family]]) => [name, family])),
@@ -1711,7 +1741,7 @@ var Setup = class _Setup {
   isTheirs(name) {
     const { input: { pins, ownPins } } = this;
     const own2 = this.ownLists();
-    return this.isElsewhere() || pins.get(name) !== ownPins.get(name) || this.aliasOf(name).ids.join() !== this.aliasOf(name, own2).ids.join() || this.lists.idsOf(name).some(([id, to]) => own2.ids.get(id) !== to);
+    return this.isElsewhere() || this.closedByProject().has(name) || pins.get(name) !== ownPins.get(name) || this.aliasOf(name).ids.join() !== this.aliasOf(name, own2).ids.join() || this.lists.idsOf(name).some(([id, to]) => own2.ids.get(id) !== to);
   }
   /** What a `turn.step` hook can name to run family `name` between `cap` and `floor`, or null. Claude Code moves no blocked alias there
    *  and drops a name the lists block, so where they may block the alias it is an ID they permit: the newest of the listed ones, those
@@ -1721,7 +1751,7 @@ var Setup = class _Setup {
     const { reg, lists, input: { pins, health, isOwnForm } } = this;
     if (!this.permitted().has(name)) return null;
     const { ids } = lists;
-    const pin = strip(pins.get(name) ?? "");
+    const pin = (pins.get(name) ?? "").trim();
     const isInside3 = (ran2) => !past(reg, ran2, cap) && (!reg.stronger(floor, ran2) || reg.stronger(floor, name));
     const fits = (model) => {
       const reached = this.strange(name, model) ?? this.reach(ids, model);
@@ -1741,11 +1771,11 @@ var REDO = /^\s*redo:/i;
 var markedRedo = (toolInput) => REDO.test(String(toolInput.description ?? ""));
 var TASK = 200;
 function taskOf(agent, toolInput) {
-  const described = strip(String(toolInput.description ?? "").replace(/^(?:\s*redo:)+/i, "").toLowerCase()).split(/\s+/).join(" ");
+  const described = String(toolInput.description ?? "").replace(/^(?:\s*redo:)+/i, "").toLowerCase().trim().split(/\s+/).join(" ");
   return described ? `${agent}\0${described.slice(0, TASK)}` : null;
 }
 function blockedNames(reg, lists, names) {
-  const all = names.filter((n) => typeof n === "string").map(strip);
+  const all = names.filter((n) => typeof n === "string").map((n) => n.trim());
   const found = new Set(all.filter((n) => n && n !== "inherit" && !reg.family(n)));
   const page = (entry, name, prefix) => name === entry || name.startsWith(`${entry}-`) && (prefix || /^\d{8}$/.test(name.slice(entry.length + 1)));
   const holds = (part, whole, start) => new RegExp(`${start}${escaped(part)}($|[-@:._/])`).test(whole);
@@ -1763,7 +1793,7 @@ function onlyFamily(reg, lists) {
   const names = (lists.allow ?? []).map(bare);
   if (!names.length || names.some((e) => MODES.includes(e) || !(reg.has(e) || /(^|[./:])claude-/.test(e)))) return null;
   const found = new Set(names.map((e) => reg.family(e)));
-  for (const entry of lists.deny) found.delete(strip(entry).toLowerCase());
+  for (const entry of lists.deny) found.delete(entry.toLowerCase());
   const [only] = found;
   return found.size === 1 && only && reg.trusted(only) ? only : null;
 }
@@ -1779,11 +1809,11 @@ function commonOf(setup) {
 function usableFor(setup, { agent, toolInput, definition }) {
   const { reg, lists, input: { parent, isAliasOnly } } = setup;
   const { cap, floor, subagentModel } = setup.settings();
-  const { runs: runs2 } = setup.named();
+  const { runs: runs3 } = setup.named();
   const closed2 = new Set(reg.names.filter((n) => !setup.permitted().has(n)));
   const opened = /* @__PURE__ */ new Map();
   const named2 = [toolInput.model, reg.data.rules.get(agent)?.model, definition?.model, subagentModel].filter(given);
-  const isOut = (id) => !!bounds(reg, setup.settings(), runsAs(reg, { runs: runs2, byVariable: setup.byVariable() }, id));
+  const isOut = (id) => !!bounds(reg, setup.settings(), runsAs(reg, { runs: runs3, byVariable: setup.byVariable() }, id));
   const unwritten = cap || floor ? [toolInput.model, ...[definition?.model, subagentModel].filter(isOut)].filter(given) : [toolInput.model, definition?.model, subagentModel].filter(given).slice(0, 1);
   const isOwn2 = setup.usable().length > 0 && (!named2.length || reg.family(named2[0]) === reg.family(parent) && !(isAliasOnly && subagentModel));
   for (const id of [...isAliasOnly ? unwritten : named2, isOwn2 ? parent : null]) {
@@ -1793,14 +1823,14 @@ function usableFor(setup, { agent, toolInput, definition }) {
     opened.set(family, id);
   }
   const fits = [...opened].filter(([family, id]) => {
-    const ran2 = runs2.get(strip(id).toLowerCase()) ?? runs2.get(family) ?? family;
+    const ran2 = runs3.get(id.trim().toLowerCase()) ?? runs3.get(family) ?? family;
     return !(cap && reg.stronger(ran2, cap)) && !(floor && reg.stronger(floor, ran2));
   }).map(([family]) => family);
   return { usable: fits.length ? reg.byStrength([...setup.usable(), ...fits]) : setup.usable(), closed: closed2, opened };
 }
 function unplacedOf({ reg, settings }, { projectPins }, { blocked, doubtful }) {
   const { subagentModel: set, cap, floor } = settings();
-  return !set || ["inherit", "default"].includes(set.toLowerCase()) || reg.family(set) || projectPins.has("CLAUDE_CODE_SUBAGENT_MODEL") || cap || floor || blocked.has(strip(set)) || doubtful.has(strip(set)) ? null : set;
+  return !set || ["inherit", "default"].includes(set.toLowerCase()) || reg.family(set) || projectPins.has("CLAUDE_CODE_SUBAGENT_MODEL") || cap || floor || blocked.has(set.trim()) || doubtful.has(set.trim()) ? null : set;
 }
 function takesOf({ reg, lists, settings, input }, { kind, agent, toolInput, isUnchosen }, definition) {
   const { mode, effortLevel, subagentEffort } = settings();
@@ -2107,10 +2137,10 @@ function guideOf(setup) {
   const hasOpus = lines.some(([name]) => name === "opus");
   const isKnown2 = (reg.family(parent) || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore");
   const finds = isKnown2 && explores !== "opus" ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${isHaiku ? " or a full list" : ""}.` : "";
-  const runs2 = reg.data.unnamed ? "" : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ", within the limits the user set" : ""}.`;
+  const runs3 = reg.data.unnamed ? "" : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ", within the limits the user set" : ""}.`;
   const strong = reg.family(parent) && reg.clamp(reg.family(parent), setup.inside());
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : "";
-  const then = hasOpus ? `${finds} ${own2[0].toUpperCase()}${own2.slice(1)} only for work that one agent carries for hours by itself.${runs2}` : `${runs2}${reg.data.unnamed ? "" : finds}${agents}`;
+  const then = hasOpus ? `${finds} ${own2[0].toUpperCase()}${own2.slice(1)} only for work that one agent carries for hours by itself.${runs3}` : `${runs3}${reg.data.unnamed ? "" : finds}${agents}`;
   return `## Which model
 
 If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise ${hasOpus ? "name one of these where it is cheaper than yours and fits the work" : `${own2}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ", but never `haiku` for a list that must be complete" : ""}.
@@ -2157,8 +2187,8 @@ function notices(setup, theirs, holdsSteps = true) {
   }
   if (!cap) return found;
   const above2 = (model, moves = false) => {
-    const [name, family, { runs: runs2 }] = [model.trim().toLowerCase(), reg.family(model), setup.byVariable()];
-    if (!family || !reg.stronger(runs2.get(name) ?? runs2.get(family) ?? family, cap) || !setup.permitted().has(family)) return false;
+    const [name, family, { runs: runs3 }] = [model.trim().toLowerCase(), reg.family(model), setup.byVariable()];
+    if (!family || !reg.stronger(runs3.get(name) ?? runs3.get(family) ?? family, cap) || !setup.permitted().has(family)) return false;
     const id = setup.runsAs(model);
     return !id || moves && name === family || lists.permits(family, id);
   };
@@ -2228,21 +2258,21 @@ function ran(marks, { asked: name, version: version2, isUnsure, was }, ranAs, fa
 }
 var NO_RUNS = { out: {}, done: {} };
 var newest = (table, key, value, most) => Object.fromEntries([...Object.entries(table).filter(([other]) => other !== key), [key, value]].slice(-most));
-var started = (runs2, agentId, run) => ({ ...runs2, out: newest(runs2.out, agentId, run, OUT) });
-var without = (runs2, calls) => ({ ...runs2, out: Object.fromEntries(Object.entries(runs2.out).filter(([id]) => !calls.includes(id))) });
-function requested(runs2, agentId, at) {
-  const run = runs2.out[agentId];
-  return run ? { ...runs2, out: { ...runs2.out, [agentId]: { ...run, ...at, noEffort: !isEffort(at.effort) } } } : runs2;
+var started = (runs3, agentId, run) => ({ ...runs3, out: newest(runs3.out, agentId, run, OUT) });
+var without = (runs3, calls) => ({ ...runs3, out: Object.fromEntries(Object.entries(runs3.out).filter(([id]) => !calls.includes(id))) });
+function requested(runs3, agentId, at) {
+  const run = runs3.out[agentId];
+  return run ? { ...runs3, out: { ...runs3.out, [agentId]: { ...run, ...at, noEffort: !isEffort(at.effort) } } } : runs3;
 }
-function ended(runs2, agentId, now, answered) {
-  const { [agentId]: run, ...out } = runs2.out;
-  if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs2, out };
+function ended(runs3, agentId, now, answered) {
+  const { [agentId]: run, ...out } = runs3.out;
+  if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs3, out };
   const { level, model, effort, noEffort } = run;
-  const recent = Object.fromEntries(Object.entries(runs2.done).filter(([, { at }]) => now - at < REDO2));
+  const recent = Object.fromEntries(Object.entries(runs3.done).filter(([, { at }]) => now - at < REDO2));
   return { out, done: newest(recent, run.task, { level, model, effort, ...noEffort ? { noEffort } : {}, at: now }, KEPT) };
 }
-function lastRun(runs2, task, now) {
-  const run = task === null ? void 0 : runs2.done[task];
+function lastRun(runs3, task, now) {
+  const run = task === null ? void 0 : runs3.done[task];
   return run && now - run.at >= 0 && now - run.at < REDO2 ? run : null;
 }
 function switched(models, family = () => null) {
@@ -2404,7 +2434,7 @@ var time = (raw, key) => Number.isFinite(raw[key]) ? { [key]: raw[key] } : {};
 var isWant = (value) => isDict(value) && !!(value.effort || value.most) && [value.effort, value.most].every((effort) => effort === void 0 || isEffort(effort)) && ["boolean", "undefined"].includes(typeof value.raiseOnly);
 function bookIn(raw) {
   if (!isDict(raw)) return NO_BOOK;
-  const [tally, runs2, work] = [raw.tally, raw.runs, raw.work].map((part) => isDict(part) ? part : {});
+  const [tally, runs3, work] = [raw.tally, raw.runs, raw.work].map((part) => isDict(part) ? part : {});
   return {
     switched: raw.switched === "auto" || raw.switched === "off" ? raw.switched : null,
     asked: (Array.isArray(raw.asked) ? raw.asked : []).filter(isPlain).slice(0, ASKED),
@@ -2412,7 +2442,7 @@ function bookIn(raw) {
     isNoted: raw.isNoted === true,
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line) => typeof line === "string" && line.startsWith("Model Router: ")).map((line) => line.slice(0, LINE)).slice(-LINES2),
     tally: { calls: count(tally.calls), changed: count(tally.changed), redos: count(tally.redos) },
-    runs: { out: dicts(runs2.out), done: dicts(runs2.done) },
+    runs: { out: dicts(runs3.out), done: dicts(runs3.done) },
     wants: Object.fromEntries(Object.entries(isDict(raw.wants) ? raw.wants : {}).filter((entry) => isWant(entry[1]))),
     work: { ...time(work, "edited"), ...time(work, "settled"), ...time(work, "warned"), ...isDict(work.apart) ? { apart: numbers(work.apart) } : {}, wrote: numbers(work.wrote) }
   };
@@ -2826,8 +2856,8 @@ function worldOf(raw) {
   const layers = Object.fromEntries(Object.entries(settings).map(([source, read2]) => [source, layerOf(read2, source === "policy")]));
   const pins = /* @__PURE__ */ new Map(), ownPins = /* @__PURE__ */ new Map(), declared = /* @__PURE__ */ new Map();
   const declare = (model, family) => {
-    if (typeof model !== "string" || !strip(model)) return;
-    declared.set(strip(model).toLowerCase(), family);
+    if (typeof model !== "string" || !model.trim()) return;
+    declared.set(model.trim().toLowerCase(), family);
     declared.set(bare(model), family);
   };
   for (const source of MINE) {
@@ -3248,13 +3278,13 @@ function packageChecks(name, args, where, deep) {
   if (/^(?:(?:pnpm|bun) ci|composer (?:validate|check-platform-reqs))$/.test(`${name} ${verb}`)) return false;
   if (name !== "composer" && /^analyze\b/.test(rest[0] ?? "")) return false;
   if (isTask(rest[0]) || rest[0] === "t") return !prints(args);
-  return isTool(unpinned(rest[0] ?? "")) && runs({ words: [...rest], piped: false }, where, deep);
+  return isTool(unpinned(rest[0] ?? "")) && runs2({ words: [...rest], piped: false }, where, deep);
 }
-function runs(command, where, deep) {
+function runs2(command, where, deep) {
   const { rest, task } = unwrapped(command.words);
   const [word2 = "", ...args] = rest;
   const [name, second = ""] = [base(unpinned(word2)), args[0] ?? ""];
-  const again = (more) => runs({ ...command, words: [...more] }, where, deep);
+  const again = (more) => runs2({ ...command, words: [...more] }, where, deep);
   if (!word2) return false;
   if (task && isTask(word2)) return !prints(args);
   if (name === "nix-shell") return checkIn(args[args.findIndex((arg) => /^--(?:run|command)$/.test(arg)) + 1 || args.length] ?? "", where, true, deep + 1) ?? false;
@@ -3318,7 +3348,7 @@ function checkIn(line, where, posix, deep = 0) {
     if (command.isSent && n > waits) continue;
     const before = commands[n - 1];
     const fed = command.piped && before?.input !== void 0 && before.words.join(" ") === "cat";
-    const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep);
+    const found = runs2(fed ? { ...command, input: before.input, piped: false } : command, at, deep);
     const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some((word2) => NO_FAIL.test(word2)) };
     if (own2) {
       speak += own2.isMixed ? 2 : Number(!isQuiet(own2));
@@ -3959,7 +3989,7 @@ function definitionAmong(agent, offer, folders) {
   const leaf = agent.split(":").at(-1);
   if (source === "builtin") return { source, name: agent, model: null, effort: null };
   const named2 = folders.map((files) => files.filter((file) => file.name === leaf || source === "plugin" && file.stem === leaf));
-  const plain3 = (text2) => strip(text2.replaceAll("\\n", "\n"));
+  const plain3 = (text2) => text2.replaceAll("\\n", "\n").trim();
   const offered2 = offer.description === null ? null : plain3(offer.description);
   const nearest = (fits2) => named2.map((files) => files.filter((file) => fits2(file.description))).find((files) => files.length);
   const fits = nearest((own2) => offered2 === null || own2 !== null && plain3(own2) === offered2) ?? nearest((own2) => own2 === null) ?? [];
@@ -4711,11 +4741,11 @@ async function agentStops(hook, isBack = true, found) {
     for (const started2 of settled2) work = checked(work, started2, copy);
     if (watches && reviewed) work = checked(work, log.startedAt);
     const out = without(was.book.runs, failedIn(log));
-    const runs2 = end.ran ? requested(out, agentId, end.ran) : out;
+    const runs3 = end.ran ? requested(out, agentId, end.ran) : out;
     const waits = was.shell && was.book.lines.includes(was.shell.line) ? was.shell : null;
     const told = shellLine(waits, agentId, changed.map(({ path }) => path).sort());
     const lines = told ? was.book.lines.filter((line) => line !== waits?.line) : was.book.lines;
-    const book = [outside3, told?.line ?? null].reduce(later, { ...was.book, lines, runs: ended(runs2, agentId, now, end.answered), work });
+    const book = [outside3, told?.line ?? null].reduce(later, { ...was.book, lines, runs: ended(runs3, agentId, now, end.answered), work });
     return { ...atWork(was, agentId, type, false), ends: kept(was.ends, agentId, end), book, shell: told ?? was.shell };
   });
   return null;
@@ -4772,16 +4802,16 @@ async function beforeAgent(hook) {
     const { name, model, effort } = toolInput;
     const given2 = { subagent_type: call.agent, name, ...model ? { model } : {}, ...effort ? { effort } : {}, ...markedRedo(toolInput) ? { description: "Redo:" } : {} };
     const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given: given2, ...answer2?.note ? { note: answer2.note } : {} };
-    const runs2 = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) });
-    return { ...now, book: { ...now.book, runs: runs2 }, sent: kept(now.sent, id, sent) };
+    const runs3 = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) });
+    return { ...now, book: { ...now.book, runs: runs3 }, sent: kept(now.sent, id, sent) };
   });
   if (answer2?.deny !== void 0) return { deny: answer2.deny };
   return updated ? { updated } : {};
 }
-function settle(runs2, call, agentId, end, isBack, now) {
-  const { [call]: run, ...out } = runs2.out;
-  if (!run) return runs2;
-  const next = started({ ...runs2, out }, agentId, run);
+function settle(runs3, call, agentId, end, isBack, now) {
+  const { [call]: run, ...out } = runs3.out;
+  if (!run) return runs3;
+  const next = started({ ...runs3, out }, agentId, run);
   if (!end && !isBack) return next;
   return ended(end?.ran ? requested(next, agentId, end.ran) : next, agentId, end?.at ?? now, end?.answered ?? true);
 }
@@ -4862,8 +4892,8 @@ async function afterReport(hook, found, text2) {
   await hook.store.edit((was) => {
     const { [call]: _, ...rest } = was.sent;
     end = was.ends[agentId];
-    const runs2 = isDone ? was.book.runs : ended(was.book.runs, agentId, hook.now, false);
-    return { ...was, sent: rest, book: { ...was.book, runs: runs2 } };
+    const runs3 = isDone ? was.book.runs : ended(was.book.runs, agentId, hook.now, false);
+    return { ...was, sent: rest, book: { ...was.book, runs: runs3 } };
   });
   if (!sent) return [];
   if (error !== null) return offered(hook, found, sent, {}, error);
@@ -4911,12 +4941,12 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const tiers = reg.byStrength().filter((name) => reg.trusted(name));
   const under3 = (name) => !cap || !reg.stronger(name, cap);
   const fits = (name) => under3(name) && !(floor && reg.stronger(floor, name));
-  const { runs: runs2, movedBy, unranked, projectMoves } = setup.byVariable();
+  const { runs: runs3, movedBy, unranked, projectMoves } = setup.byVariable();
   const aim = (model2) => {
     const [id, top] = [bare(model2), reg.strongest(tiers)];
     const family = placed2(model2) ?? (under3(top) && setup.unrankable().has(id) ? tiers.find((name) => !fits(name)) : options.cap && top);
     if (!family) return null;
-    const ran2 = [id, reg.data.aliases.get(id)].map((name) => runs2.get(name ?? "")).find((found) => found) ?? family;
+    const ran2 = [id, reg.data.aliases.get(id)].map((name) => runs3.get(name ?? "")).find((found) => found) ?? family;
     if (fits(ran2)) return null;
     const best = (names) => [true, false].flatMap((isWell) => names.filter((name) => setup.rests(name) !== isWell));
     const inside = tiers.filter(fits);
@@ -4934,10 +4964,10 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   if (!isMoved) {
     const model2 = open3(goes.to);
     if (model2) return { model: model2 };
-    const own3 = tiers.find((name) => setup.permitted().has(name) && (goes.isOver ? under3(name) && runs2.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name))));
+    const own3 = tiers.find((name) => setup.permitted().has(name) && (goes.isOver ? under3(name) && runs3.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name))));
     const [to, by] = [unranked, movedBy].map((found) => found.get(own3 ?? ""));
     if (!own3 || !to && goes.isOver) return goes.isOver ? { answer: NOWHERE } : null;
-    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${by} in this folder's settings runs ${own3} on ${to ? unrankedText(to) : runs2.get(own3)}, so no model is sure to run at or ${goes.isOver ? "under" : "above"} it and this agent stopped. Ask the user ${to ? rankIt(own3, by) : `to change ${by}.`}` };
+    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${by} in this folder's settings runs ${own3} on ${to ? unrankedText(to) : runs3.get(own3)}, so no model is sure to run at or ${goes.isOver ? "under" : "above"} it and this agent stopped. Ask the user ${to ? rankIt(own3, by) : `to change ${by}.`}` };
   }
   const began = step2.first ?? step2.model;
   const spent = [placed2(began), placed2(step2.sent) ?? (own2 ? aim(began)?.to[0] : null)];
@@ -5054,10 +5084,10 @@ function orderText(setup, about) {
   const { unnamed: unnamed2 } = reg.data;
   const small = unnamed2 && reg.select(unnamed2.needs);
   const isVariables = isPinned(setup) && !setup.lists.lockedEffort;
-  const { runs: runs2, refusal } = byVariable(setup, about);
+  const { runs: runs3, refusal } = byVariable(setup, about);
   const efforts2 = `The router sets an effort only on a redo and by model-router.json${takesText(setup, about)}.`;
   return [
-    force ? `${FORCE} is set, ${refusal ? `and no agent can start: ${refusal}` : `so every agent runs on ${runs2 ?? CONVERSATIONS}, whatever a call, a file or a rule names.${mode === "auto" ? ` ${efforts2}` : ""}`}` : mode !== "auto" ? "An agent runs on the model its call names, else on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else on its conversation's own." : `An agent runs on the model its call names, inside the limits. A rule in your model-router.json comes before that name, and so does a stronger model in the agent's own file, unless your own words asked for the model. With no model on the call it runs on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else ${small ? `on ${small}${unnamed2.effort ? ` at ${unnamed2.effort} effort` : ""}, which your model-router.json gives where the conversation's own is stronger, else ` : ""}on its conversation's own. ` + efforts2,
+    force ? `${FORCE} is set, ${refusal ? `and no agent can start: ${refusal}` : `so every agent runs on ${runs3 ?? CONVERSATIONS}, whatever a call, a file or a rule names.${mode === "auto" ? ` ${efforts2}` : ""}`}` : mode !== "auto" ? "An agent runs on the model its call names, else on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else on its conversation's own." : `An agent runs on the model its call names, inside the limits. A rule in your model-router.json comes before that name, and so does a stronger model in the agent's own file, unless your own words asked for the model. With no model on the call it runs on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else ${small ? `on ${small}${unnamed2.effort ? ` at ${unnamed2.effort} effort` : ""}, which your model-router.json gives where the conversation's own is stronger, else ` : ""}on its conversation's own. ` + efforts2,
     ...isVariables ? [`CLAUDE_CODE_EFFORT_LEVEL is ${plain(effortLevel)}, and it stands over every effort that a call, a file, a rule or a redo names.`] : []
   ];
 }
@@ -5552,8 +5582,8 @@ async function onStop(hook) {
   const checks = isPaused ? [] : await withOwnChecks(hook, session);
   const said = await tell(hook, (was) => {
     const book = counting(was, checks);
-    const runs2 = without(book.runs, Object.keys(book.runs.out).filter(isOver2));
-    return atStop({ ...book, runs: runs2 }, found.world.options, isPaused, hook.now);
+    const runs3 = without(book.runs, Object.keys(book.runs.out).filter(isOver2));
+    return atStop({ ...book, runs: runs3 }, found.world.options, isPaused, hook.now);
   });
   return hook.store.isKept ? { said: atEnd(said, !isAlone) } : null;
 }

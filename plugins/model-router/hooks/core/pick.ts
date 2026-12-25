@@ -1,14 +1,15 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFork, isShut, mayRun, movedKey, movedText, mover, ranOn, runsAs, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
+import { authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFork, isShut, mayRun, movedKey, movedText, mover, ranOn, runs, runsAs, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
 import { bare } from './ids'
 import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
 import { blank, bounds, boundText, denied, FORCE, keptBy, movedWhy, onSession, outside, pinned as pinnedTo, projectAbove, rankIt, refused,
   effortOn, sessionLine, unknownForce, unplacedForce, VARIABLE, WORKFLOW } from './limits'
 import type { Pin } from './limits'
+import { LIST } from './lists'
 import { lower } from './registry'
 import type { Registry } from './registry'
-import { agentName, given, OPTIONS, plain, strip, withNote } from './text'
+import { agentName, given, OPTIONS, plain, withNote } from './text'
 import type { Because, Decision, Earlier, Facts, Rule, Settings } from './types'
 
 /** The exact ID a call goes out with for `final`: the first of `names` for that model, where it runs on nothing stronger than that does or than
@@ -149,7 +150,7 @@ function nothingUsable(out: Decision, facts: Facts, reg: Registry, settings: Set
       + `and ${agentName(facts.agent)} can't start. Ask the user ${rankIt(moved, by)}`)
   }
   if (moved) {
-    return denied(out, `max_tier is ${cap}, and ${by} runs ${moved} on ${facts.runs.get(moved)}, so no model runs at or under it `
+    return denied(out, `max_tier is ${cap}, and ${runs(by)} ${moved} on ${facts.runs.get(moved)}, so no model ${by === LIST ? 'is sure to run' : 'runs'} at or under it `
       + `and ${agentName(facts.agent)} can't start. Ask the user to change ${by}, or to raise max_tier in ${OPTIONS}.`)
   }
   if (opened.length && cap && opened.every(n => reg.stronger(n, cap))) {
@@ -173,7 +174,7 @@ function forced(out: Decision, facts: Facts, reg: Registry, settings: Settings, 
   const at = inVariable(facts)
   const set = settings.subagentModel
   const named = reg.family(set) ? runsAs(reg, at, set) : null
-  if (set && !['', 'inherit'].includes(strip(set).toLowerCase()) && !named) return unplacedForce(out, reg, facts, settings, set)
+  if (set && !['', 'inherit'].includes(set.trim().toLowerCase()) && !named) return unplacedForce(out, reg, facts, settings, set)
   // Claude Code runs a closed variable's agents on their conversation's model, as with none set, which is fine wherever that is inside the limits.
   const shut = !!named && isShut(reg, facts, set!) && !(mayRun(reg, facts, set!) && bounds(reg, settings, named))
   const isLeft = shut && !!(settings.cap || settings.floor) && canLeave(facts, reg, settings, facts.toolInput.model)
@@ -394,7 +395,7 @@ function heldLevel({ agent, parent }: Facts, reg: Registry, { rule, effort }: As
 function namedElsewhere(facts: Facts, reg: Registry, settings: Settings, { ownModel, pinned, envDefault }: Asked):
   Choice | Kept | null {
   if (ownModel && !pinned) {
-    const [isBlocked, isFile] = [facts.blocked.has(strip(ownModel)), !!facts.definition?.model]
+    const [isBlocked, isFile] = [facts.blocked.has(ownModel.trim()), !!facts.definition?.model]
     return { because: isBlocked ? { kind: 'closed', on: ownModel } : { kind: isFile ? 'agent' : 'variable' }, stays: `${isFile ? 'the agent' : VARIABLE} names a model Model Router doesn't know (${plain(ownModel)})${isBlocked
       ? `, which availableModels and deniedModels block, so it runs on ${shown(claudeRuns(reg, facts, settings, null))}` : ''}` }
   }

@@ -29,6 +29,7 @@ test('a model is placed by its name, its twin\'s or an ID that holds one', () =>
   const { registry: reg } = build(shipped)
   const placed = ['claude-opus-9', 'sonnet[1m]', 'best', 'us.anthropic.claude-haiku-9-v1:0', 'claude-mythos-9', 'inherit', null, 'gpt-9', 5, ['opus']].map(name => reg.family(name))
   assert.deepEqual(placed, ['opus', 'sonnet', 'opus', 'haiku', 'fable', null, null, null, null, null])
+  assert.deepEqual(['claude-fa[1m]ble-9', '[1m]opus', 'x[claude-opus-9'].map(name => reg.family(name)), ['fable', 'opus', 'opus'], 'Claude Code sends a name without a [1m] anywhere in it')
 })
 
 test('a project\'s file adds a model, and neither ranks another anew nor takes its name', () => {

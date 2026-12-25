@@ -557,6 +557,8 @@ The router reads `availableModels`, `deniedModels`, `modelOverrides` and `maxEff
 
 Write a list of versions in the IDs your provider uses. On Amazon Bedrock they carry the prefix of your session's region, such as `us.anthropic.claude-opus-5-6`. On its Mantle endpoint they look like `anthropic.claude-opus-5-6`, and on every other provider like `claude-opus-5-6`. With an ID in another form, Claude Code runs an agent that asks for `opus` on your session's model. On Bedrock, Mantle, Foundry and Google Cloud's Agent Platform it does so too where your `ANTHROPIC_DEFAULT_OPUS_MODEL` names a version the list leaves out.
 
+Nothing tells the router which versions your Claude Code knows, and one it doesn't know opens no model. So where only a project's list names versions, with `max_tier` or `min_tier` set and [mods blocked](#where-mods-are-blocked), the router takes another model inside your limits, or refuses the call. To have those models, put the same versions in `availableModels` in your own `settings.json`.
+
 - On Bedrock and Mantle the mod sends the listed ID in its place in both cases, and on Foundry and Google Cloud's Agent Platform in the second. It doesn't send an entry with a major version alone, such as `claude-opus-5`, so write the minor version too, and the date where the ID has one.
 - Nor does it send an ID that the provider wouldn't take: on Mantle one with a region's prefix, and on Bedrock one for another part of the world, such as `us.` for a session in Europe. The call is then left to Claude Code, and under a limit the family counts as closed.
 - Where only your AWS profile names the region and the session started on a plain ID, the mod can't tell, and sends the listed ID whatever its prefix. Set `AWS_REGION` there.

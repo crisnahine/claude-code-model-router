@@ -15,6 +15,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - **Your session runs at `xhigh` or `max`, or your settings save such a level for a model?** An agent that nobody chose an effort for now runs at `high` at most. To have the old way back, set `agent_effort` to `session` in `/config`. For one piece of work, ask for the effort in your prompt. For one agent, put `effort: xhigh` in its file. On Opus 5.6 `xhigh` adds little on the published tests, and `max` adds more on some, for five times the cost and up. Opus 5.5 and Fable gain more from `xhigh`, so think about `session` if your agents run on those.
 - **Claude made your long lists on Haiku?** A list that must be complete now goes to Sonnet, which costs more. To keep an agent of yours on Haiku, put `model: haiku` in its file.
 - **You work in a Sonnet session with `max_tier` at `opus`?** A second try now goes to Opus as soon as a run at `medium` has failed. It got Sonnet at `high` first. With `max_tier` at `none` or `sonnet` it stays on Sonnet and gets more effort.
+- **Your organization blocks mods, and a project's `availableModels` names versions only?** With `max_tier` or `min_tier` set, the router no longer counts on such a model, since a version that your Claude Code doesn't know opens nothing. It takes another one inside your limits or refuses the call. To keep those models, put the same versions in your own `availableModels`.
 - **Your organization blocks mods?** In a session above `high`, the settings hook now writes the effort on the calls it holds. So in Claude Code's auto mode such a call can be denied once, with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again.
 
 ### New
@@ -42,7 +43,9 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 
 The ones that matter most:
 
-- **A project could lift your limits.** Its `.claude/model-router.json` could rank a model named `none`, and so hold every agent to Haiku or put them on Fable in an Opus session. It can no longer rank a name that you use.
+- **A project that you cloned could lift your `max_tier` or `min_tier`**, in every version before this one. The update is all you need.
+  - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.
+  - Its `.claude/model-router.json` could rank a model named `none`, and so hold every agent to Haiku or put them on Fable in an Opus session. It can no longer rank a name that you use.
 - **Where mods are blocked, a call for `fable` could run on Fable under `max_tier` at `opus`.** A project's model lists that Claude Code had dropped let it through. No limit rests on them now, and a call that only they keep inside is refused.
 - **A second try could run the same again without a word.** It now gets more than the last run really had, or Claude is told that it doesn't.
 - **A failed check could count as a pass** where its command hides the exit code, as in `npm test | tail`. Only a plain sign of a pass counts there now.
@@ -54,6 +57,7 @@ The ones that matter most:
 
 - With no limit set, a project's settings no longer take an agent whose file the router can't find above your session's model. Your `unnamed` leaves such an agent alone too.
 - A project's settings no longer take away the effort of your `unnamed`, or put an agent under your `min_tier` where `max_tier` names the same model. Where mods are blocked, they no longer take one past your session's model where your rule names an exact version.
+- A `deniedModels` entry such as `sonnet-5-5` closes that version, as in Claude Code. It closed nothing without `claude-` before it.
 - A project's rule that names a closed or resting model gives way to the next usable one up. It was dropped.
 - An agent on `opusplan` counts as Sonnet, which that name runs every agent on, in plan mode too. It counted as Opus:
   - With a limit set and mods blocked, the router itself put such an agent on Opus. Now only a `min_tier`, a rule's `level`, a redo or your own words do.
