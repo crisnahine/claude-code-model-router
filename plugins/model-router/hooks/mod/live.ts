@@ -112,7 +112,7 @@ export type Live = {
   heardStop: boolean // `classic.Stop` was heard in this turn, which Claude Code passes over in some setups
   logo: string | null // the effort Claude Code's logo names, which --effort or a saved level set
   effort: string | null // the main conversation's, from its latest request
-  turn: { steps: number; skill: Sets } // the main conversation's: its requests, and whether a skill set its effort, which nothing tells where none began here
+  turn: { steps: number; skill: Sets; model?: string } // the main conversation's: its requests, the model the last one names, and whether a skill set its effort, which nothing tells where none began here
   skills: Map<string, Sets> // the skills loaded so far, as each last was
   isShown: boolean // that request still shows the effort: no other was set since, nor another model, and no skill set it for a turn that is over
   own?: string | null | undefined // the effort of its latest request that no skill set one for, until another is set

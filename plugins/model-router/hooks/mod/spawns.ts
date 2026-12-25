@@ -7,7 +7,7 @@ import type { Call, Routed } from '../core/call'
 import { startNote } from '../core/notes'
 import { stageLeast } from '../core/pick'
 import { lastRun, started } from '../core/records'
-import type { Setup } from '../core/setup'
+import { Setup } from '../core/setup'
 import { sparedRun } from '../core/spared'
 import { holdStep } from '../core/steps'
 import { called } from '../core/usage'
@@ -17,7 +17,7 @@ import { definitionFor } from './agents'
 import { began } from './board'
 import type { Desk } from './board'
 import { aroundOf, edit, look, loopOf, noteRun, offerOf, OWN, remember, switches } from './live'
-import type { Live, Sent } from './live'
+import type { Live, Look, Sent } from './live'
 import { count } from './storage'
 
 type Spawned = AgentSpawnResult | { deny: string }
@@ -29,17 +29,25 @@ function isMovedOn({ reg }: Setup, trace: Next['trace'], sent: string | undefine
   return asked !== undefined && (reg.family(asked) ?? asked) !== (reg.family(sent) ?? sent)
 }
 
-const fromOf = (e: AgentSpawnInput): Sent['from'] => ({ parent: e.parentModel, isNested: !!e.parentAgentId })
+/** What the call finds from the conversation it comes from. In plan mode Claude Code names Sonnet for a main one on `opusplan`, though that one's
+ *  requests go out on Opus, and so does an agent that takes over its model (measured on 2.1.355 and 2.1.358). */
+async function lookFrom($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<{ found: Look; from: Sent['from'] }> {
+  const from = { parent: e.parentModel, isNested: !!e.parentAgentId }
+  const found = await look($, live, from)
+  const [{ reg, input }, { model }] = [found.setup, live.turn]
+  if (!model || from.isNested || e.permissionMode !== 'plan' || reg.family(e.parentModel) !== 'sonnet' || reg.family(model) !== 'opus') return { found, from }
+  return { found: { ...found, setup: new Setup({ ...input, parent: model, sessionModel: model }) }, from: { ...from, parent: model } }
+}
 
-async function callOf($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<{ call: Call; found: Awaited<ReturnType<typeof look>> }> {
-  const found = await look($, live, fromOf(e))
+async function callOf($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<{ call: Call; found: Look; from: Sent['from'] }> {
+  const { found, from } = await lookFrom($, live, e)
   const agent = e.subagentType
   const kind = e.workflow ? 'workflow' : e.isTeammate ? 'teammate' : 'subagent'
   const effort = live.named.get(e.tool_use_id)
   const toolInput = { subagent_type: agent, prompt: e.prompt, description: e.description, ...(e.model ? { model: e.model } : {}), ...(effort ? { effort } : {}) }
   // A workflow stage and a teammate can have a role no file defines.
   const definition = kind === 'subagent' || live.offers.has(agent) || OWN.includes(agent) ? await definitionFor($, live.seen, agent, offerOf(live, agent)) : null
-  return { found, call: { agent, toolInput, definition, kind, ...aroundOf(live, found.world, e.parentAgentId), last: lastRun(live.book.runs, taskOf(agent, toolInput), found.now) } }
+  return { found, from, call: { agent, toolInput, definition, kind, ...aroundOf(live, found.world, e.parentAgentId), last: lastRun(live.book.runs, taskOf(agent, toolInput), found.now) } }
 }
 
 /** Puts the agent that started in the view. The agents of a workflow share its call, so each stands for its own. One that runs in the cloud
@@ -51,8 +59,8 @@ function shows(desk: Desk, e: AgentSpawnInput, done: Spawned, now: number): void
 }
 
 /** Where a fork goes: to its conversation's model, or to the one that the limits send its requests on in place of that. */
-async function forkRoute($: EngineInterface, live: Live, model: string): Promise<Route> {
-  const { setup, world } = await look($, live)
+async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<Route> {
+  const { found: { setup, world }, from: { parent: model } } = await lookFrom($, live, e)
   const { reg, input: { options: { cap, floor }, sessionModel } } = setup
   const reason = "a fork runs on its conversation's model"
   const held = holdStep(setup, world, { model, first: null, sent: null, again: false })
@@ -88,12 +96,12 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   if (e.fork) {
     const done = await next(e)
     if (!e.tool_use_id || done.deny !== undefined || switches(live).mode !== 'auto') return done // one that a person starts has no call
-    remember(desk.routes, e.tool_use_id, await forkRoute($, live, e.parentModel))
+    remember(desk.routes, e.tool_use_id, await forkRoute($, live, e))
     if (done.agentId) remember(desk.calls, done.agentId, e.tool_use_id)
     shows(desk, e, done, Date.now())
     return done
   }
-  const { call, found: { world, setup, now } } = await callOf($, live, e)
+  const { call, from, found: { world, setup, now } } = await callOf($, live, e)
   if (world.options.mode !== 'auto') {
     const done = await next(e)
     shows(desk, e, done, now)
@@ -123,7 +131,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     if (id) {
       // An ID that the router itself sends in place of a family's alias stands for that alias.
       const goes = model === e.model || model === decision.version ? model : decision.model
-      const sent: Sent = { ...meantOf(setup, routed, goes), call, from: fromOf(e), was: decision.was, isMoved: isMovedOn(setup, next.trace, model), ...(e.name ? { name: e.name } : {}), ...(answer?.note ? { note: answer.note } : {}) }
+      const sent: Sent = { ...meantOf(setup, routed, goes), call, from, was: decision.was, isMoved: isMovedOn(setup, next.trace, model), ...(e.name ? { name: e.name } : {}), ...(answer?.note ? { note: answer.note } : {}) }
       remember(live.sent, id, sent)
     }
     if (agentId) {

@@ -402,6 +402,34 @@ test('a fork and a resumed run pass as they came, with no note in their brief', 
   assert.deepEqual(await fire('agent.spawn', resumed, async sent => ({ agentId: 'a9', sent })), { agentId: 'a9', sent: resumed })
 })
 
+test('in plan mode on opusplan an agent takes over the Opus its conversation runs on, inside the limits', async () => {
+  const [OPUS, SONNET] = ['claude-opus-5-6', 'claude-sonnet-5-6']
+  /** The model a call goes out for, `null` where it names none, and the one its line names. Claude Code says Sonnet, and the conversation's request went out on `asked`. */
+  const goes = async (options: Record<string, string>, { asked = OPUS as string | null, mode = 'plan', from, input = {}, files = {}, model = SONNET }: any = {}): Promise<unknown[]> => {
+    const s = await play({ isInteractive: true, options, files, model })
+    if (asked) await s.step({ model: asked })
+    const { sent } = await s.agent(input, { from, kind: { parentModel: model, spawn: { permissionMode: mode } }, runs: (e: any) => e.model ?? asked ?? model })
+    await s.rest()
+    const [route] = Object.values((await s.state.get('model-router.routes') as any).routes) as any[]
+    return [sent.model ?? null, route?.model]
+  }
+  const top = { max_tier: 'opus' }
+  const [own] = await goes(top, { mode: 'default', model: OPUS })
+  assert.equal((await goes(top))[0], own, 'as in a session on Opus')
+  assert.equal((await goes({ max_tier: 'sonnet' }))[0], 'sonnet')
+  assert.equal((await goes(top, { input: { model: 'sonnet' } }))[0], 'sonnet')
+  // A project's rule may raise an agent as far as its conversation.
+  const files = { 'repo/.claude/model-router.json': { agents: { 'general-purpose': { level: 'complex' } } } }
+  const helper = { files, input: { model: 'haiku' } }
+  assert.deepEqual([(await goes({}, helper))[0], (await goes({}, { ...helper, asked: SONNET }))[0]], ['opus', 'sonnet'])
+  // Outside plan mode, from an agent on Sonnet, and where that request named another, such as one that another mod picked, Claude Code's own word counts.
+  const plain = await goes(top, { mode: 'default', asked: SONNET })
+  for (const more of [{ mode: 'default' }, { from: 'a9' }, { asked: SONNET }, { asked: null }, { asked: 'claude-haiku-5-5' }]) assert.equal((await goes(top, more))[0], plain[0], JSON.stringify(more))
+  const small = { model: 'claude-haiku-5-5' }
+  assert.equal((await goes(top, small))[0], (await goes(top, { ...small, mode: 'default' }))[0])
+  assert.deepEqual([(await goes(top, { input: { subagent_type: 'fork' } }))[1], (await goes(top, { input: { subagent_type: 'fork' }, mode: 'default' }))[1]], [OPUS, SONNET])
+})
+
 test('a variable that pins workflow agents decides a stage whatever model its script names', async () => {
   const env = { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'haiku' }
   const runs = () => 'claude-haiku-5-5'

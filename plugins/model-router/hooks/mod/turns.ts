@@ -141,9 +141,9 @@ export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter
 /** A request of the main conversation: how many the turn has, and the effort it runs at. Where nothing else set another one since the last, a
  *  skill did, such as one of Claude Code's own, which tells nothing of its effort. Or somebody edited a settings file, so what the session had
  *  before doesn't count on. */
-export function mainStep(live: Live, { effort: sent, index }: TurnStepInput): void {
+export function mainStep(live: Live, { effort: sent, index, model }: TurnStepInput): void {
   const effort = isEffort(sent) ? sent : null
-  live.turn.steps = index + 1
+  Object.assign(live.turn, { steps: index + 1, model })
   const isOther = live.isShown && effort !== live.effort
   if (live.turn.skill === 'no') live.own = isOther ? undefined : effort
   if (isOther) live.turn.skill = 'yes'
