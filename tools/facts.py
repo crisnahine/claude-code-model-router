@@ -1106,7 +1106,7 @@ def planted_programs(h):
 
 @case
 def git_filter(h):
-    """A filter that Git's settings name doesn't run as the plugin looks at what an agent changed, with the mod or the settings hooks: one in the repository's own `.git/config`, in `GIT_CONFIG_*` of a project's `env`, or of a repository inside it."""
+    """A filter that Git's settings name doesn't run as the plugin looks at what an agent changed, with the mod or the settings hooks: one in the repository's own `.git/config`, in `GIT_CONFIG_*` of a project's `env`, or of a repository inside it. With `GIT_CONFIG` a project hides them from `git config` alone, and there the mod doesn't look."""
     log = os.path.join(h.folder, "filtered")
     clean, number = f"sh -c 'echo ran >> \"{log}\"; cat'", 1
     given = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "filter.a=b.clean", "GIT_CONFIG_VALUE_0": clean}
@@ -1118,11 +1118,14 @@ def git_filter(h):
         h.put(f"work/{file}", "*.py filter=a=b\n")
     h.put("work/a.py", "x = 1\n")
     git("add", "a.py", ".gitattributes")
-    for place in ("the project's env", ".git/config", "a repository inside"):
+    for place in ("the project's env", ".git/config", "a repository inside", ".git/config that GIT_CONFIG hides"):
         if place == "the project's env":
             h.put("work/.claude/settings.json", {"env": given})
         elif place == ".git/config":
             h.put("work/.claude/settings.json", {})
+            git("config", "filter.a=b.clean", clean)
+        elif place == ".git/config that GIT_CONFIG hides":
+            h.put("work/.claude/settings.json", {"env": {"GIT_CONFIG": os.devnull}})
             git("config", "filter.a=b.clean", clean)
         else:
             h.put("work/inside/b.py", "x = 1\n")
@@ -1137,7 +1140,7 @@ def git_filter(h):
             Path(log).unlink(missing_ok=True)
             number = number % 9 + 1  # as long as before, so that Git has to read the file
             ran = h.session(agent("A", "opus"), router=router, agents={"A": [shell(f"echo 'x = {number}' > a.py")]})
-            yield f"from {place} it does not run with {'the settings hooks' if router == 'hooks' else 'the mod' if router else 'no plugin'}", not lines(log) and ran.told("no check has passed on") is bool(router)
+            yield f"from {place} it does not run with {'the settings hooks' if router == 'hooks' else 'the mod' if router else 'no plugin'}", not lines(log) and ran.told("no check has passed on") is (router == "hooks" or router == "mod" and "hides" not in place)
         git("status", env=given if place == "the project's env" else None)
         yield "and a plain `git status` runs it", bool(lines(log))
 

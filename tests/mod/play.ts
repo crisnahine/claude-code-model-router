@@ -75,7 +75,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     hookEnv: async () => ({ CLAUDE_PID: '4242' }), open: async ({ argv }: Input) => { seen.children.push(argv); return { token: String(seen.children.length) } },
     run: async (argv: string[], { env = {} }: Input = {}) => {
       if (argv[0] !== 'git' || argv.includes('rev-parse')) return { exitCode: 0, stdout: argv[0] === 'sh' && argv.includes('4242') ? `--max-turns=\n${engine.args}` : '', stderr: '' }
-      const { status, stdout } = spawnSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } })
+      const { status, stdout } = spawnSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...world.variables, ...env } })
       return { exitCode: status ?? 1, stdout, stderr: '' }
     },
     read: async ({ token }: Input) => ({ stream: 'stdout', text: `900${token}\n` }),

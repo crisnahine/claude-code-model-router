@@ -251,8 +251,8 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
 test('where Claude Code says nothing of a working copy, Git is asked itself, starts nothing that the repository names and is left alone once it takes too long', async () => {
   const me = '-c user.name=x -c user.email=x@x'
   /** The project with a repository inside that `.gitmodules` doesn't name, both with programs in their settings. */
-  const embeds = async () => {
-    const s = await play()
+  const embeds = async (env: Record<string, string> = {}) => {
+    const s = await play({ env })
     const [at, inner, log] = [`${s.top}/repo`, `${s.top}/repo/vendor/x`, join(s.top, 'started')]
     const sh = (line: string, cwd = at): void => { execFileSync('sh', ['-c', line], { cwd, stdio: 'ignore' }) }
     const names = (cwd: string, key: string, then = 'cat'): void => { execFileSync('git', ['config', key, `sh -c 'echo ${key} >> "${log}"; ${then}'`], { cwd }) }
@@ -315,6 +315,10 @@ test('where Claude Code says nothing of a working copy, Git is asked itself, sta
   assert.equal(await asked('status', () => { throw new Error('still running') }), 1)
   assert.equal(await asked('config', () => ({ exitCode: 1, stdout: '' })), 0, 'where the settings are not known')
   assert.equal(await asked('config', () => ({ exitCode: 0, stdout: 'filter.own.cl', isStdoutTruncated: true })), 0, 'or not all of them')
+  const hidden = await embeds({ GIT_CONFIG: process.platform === 'win32' ? 'nul' : '/dev/null' })
+  hidden.plants()
+  await hidden.agent(['printf 4 > src/a.ts'])
+  assert.deepEqual(hidden.started(), [], 'or a variable hides them from the list alone')
 })
 
 test('Git is asked once as agents start and once after each command that writes, and again only where Claude ran one meanwhile', async () => {

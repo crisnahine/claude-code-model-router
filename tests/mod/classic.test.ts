@@ -1,6 +1,6 @@
 // The router where a company blocks mods: each settings hook, with real files in place of a machine.
 import assert from 'node:assert/strict'
-import childProcess, { execFile, execFileSync, spawn } from 'node:child_process'
+import childProcess, { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs, { appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
@@ -93,6 +93,17 @@ const callRow = (id: string) => ({ type: 'assistant', message: { model: 'claude-
 const ANSWER = { type: 'assistant', message: { model: 'claude-opus-5-6', content: [{ type: 'text', text: 'ok' }] } }
 const report = (agentId: string, more: Dict = {}) => ({ tool_name: 'Agent', tool_use_id: 't1', model: 'claude-opus-5-6', tool_input: { subagent_type: 'general-purpose', description: 'Fix it' },
   tool_response: { status: 'completed', agentId, resolvedModel: 'claude-sonnet-5-6' }, ...more })
+/** Runs `act` with these variables set for the hook. */
+async function withEnv(given: Record<string, string>, act: () => Promise<unknown>): Promise<void> {
+  const was = Object.keys(given).map(name => [name, process.env[name]] as const)
+  Object.assign(process.env, given)
+  try {
+    await act()
+  } finally {
+    for (const [name, value] of was) if (value === undefined) delete process.env[name]; else process.env[name] = value
+  }
+}
+
 const stops = (m: Machine, agentId: string, steps: Did[], more: Dict = {}, now = NOW + 900) => m.send('stopped', { agent_id: agentId, agent_type: 'general-purpose', model: 'claude-sonnet-5-6',
   effort: { level: 'medium' }, last_assistant_message: 'Done.', agent_transcript_path: m.write(`agents/agent-${agentId}.jsonl`, transcript(steps, { from: now - 900, cwd: join(m.root, 'repo') })), ...more }, now)
 
@@ -1552,8 +1563,34 @@ test('the look at what an agent\'s shell changed starts no program that the repo
   await stops(m, 'a1', [['Bash', { command: './gen.sh' }, 100, 200]])
   assert.match(await m.said('answered', report('a1')), /not through a file tool: `b\.ts`/)
   assert.deepEqual([before.ran, state()], [[], before])
+  // A project's `env` can set each of these. The first hides the settings from the list of them alone.
+  m.write('hidden', 'b.ts\n')
+  const planted = { GIT_CONFIG: m.write('empty', ''), GIT_TRACE: join(m.root, 'trace'), GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.excludesFile', GIT_CONFIG_VALUE_0: join(m.root, 'hidden') }
+  put(join(repo, 'c.ts'), 150)
+  await withEnv(planted, () => stops(m, 'a2', [['Bash', { command: './gen.sh' }, 100, 200]]))
+  assert.match(await m.said('answered', report('a2')), /not through a file tool: `c\.ts`/, 'and settings that a variable gives count')
+  assert.deepEqual([state(), existsSync(join(m.root, 'trace'))], [before, false])
   execFileSync('git', ['-C', repo, 'status'], { stdio: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_OPTIONAL_LOCKS: '1' } })
   assert.deepEqual([state().index > before.index, state().ran], [true, hasSpy ? ['core.fsmonitor', 'filter.a=b.clean', 'filter.inner.clean', 'filter.long.process', 'filter.own.clean'] : []], 'as Git does by itself')
+})
+
+test('the look at what an agent\'s shell changed fetches nothing that is missing, also with a Git that does not know the newer variable for that', { skip: process.platform === 'win32' && 'the stand-ins are shell scripts' }, async () => {
+  const m = machine()
+  const { repo, git, put } = copiesOf(m)
+  const [log, bin, real] = [join(m.root, 'ran'), join(m.root, 'older'), execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()]
+  const script = (path: string, text: string): string => { const at = m.write(path, `#!/bin/sh\n${text}\n`); chmodSync(at, 0o755); return at }
+  const fetches = script('fetches', `echo ran >>"${log}"; exit 1`)
+  script('older/git', `unset GIT_NO_LAZY_FETCH; exec "${real}" "$@"`)
+  put(join(repo, 'a.ts'), -9000)
+  git(repo, 'add', '-A')
+  await withEnv({ GIT_COMMITTER_DATE: '2035-01-01T00:00:00Z' }, async () => git(repo, 'commit', '-qm', 'second')) // so that the look reads it
+  const tree = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim()
+  rmSync(join(repo, '.git/objects', tree.slice(0, 2), tree.slice(2)))
+  for (const [key, value] of [['remote.origin.url', `ext::${fetches}`], ['remote.origin.promisor', 'true'], ['protocol.ext.allow', 'always'], ['core.repositoryFormatVersion', '1'], ['extensions.partialClone', 'origin']] as const) git(repo, 'config', key, value)
+  await withEnv({ PATH: `${bin}:${process.env.PATH}` }, () => stops(m, 'a1', [['Bash', { command: './gen.sh' }, 100, 200]]))
+  assert.equal(existsSync(log), false)
+  spawnSync('git', ['-C', repo, 'log', '--name-only'], { stdio: 'ignore', env: { PATH: process.env.PATH, HOME: process.env.HOME } })
+  assert.equal(existsSync(log), true, 'as Git does by itself')
 })
 
 test('an agent\'s work is noticed in a worktree of its own too, and once it was committed or brought into the project', async () => {

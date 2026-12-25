@@ -5263,10 +5263,18 @@ async function checksIn({ host: host2, input }, { steps }, root, writes, work, l
   }
   return { found, passed, away };
 }
+var PLACES = /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|CONFIG_\w+)$/i;
+var forGit = () => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name) || PLACES.test(name))),
+  GIT_OPTIONAL_LOCKS: "0",
+  GIT_NO_LAZY_FETCH: "1",
+  GIT_ALLOW_PROTOCOL: "",
+  NOTHING: ""
+});
 var listed4 = (at, ...args) => new Promise((done) => execFile2(
   "git",
   ["-C", at, ...args, "-z"],
-  { timeout: 4e3, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", NOTHING: "" } },
+  { timeout: 4e3, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
   (error, out) => done(error ? null : out.split("\0").filter(Boolean))
 ));
 async function changedIn(own2, since) {

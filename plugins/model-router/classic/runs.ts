@@ -141,9 +141,17 @@ async function checksIn({ host, input }: Hook, { steps }: Log, root: string, wri
   return { found, passed, away }
 }
 
+/** Of Git's own variables those that say where the repository and its settings lie. A project's `env` can set any, and `GIT_CONFIG` hides the settings
+ *  from `git config` alone, so that a filter they name would go unseen and run. */
+const PLACES = /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|CONFIG_\w+)$/i
+/** What the look gives Git: of the variables that start with `GIT_` only those, and its own. No protocol is allowed, since an
+ *  older Git doesn't know the variable that keeps it from fetching what a partial clone lacks. */
+const forGit = (): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name) || PLACES.test(name))),
+  GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', NOTHING: '' })
+
 /** What Git lists in the folder `at`, or null where it can't, as where that is no working copy. */
 const listed = (at: string, ...args: string[]): Promise<string[] | null> => new Promise(done =>
-  execFile('git', ['-C', at, ...args, '-z'], { timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', NOTHING: '' } },
+  execFile('git', ['-C', at, ...args, '-z'], { timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
     (error, out) => done(error ? null : out.split('\0').filter(Boolean))))
 
 /** The changed files of the working copy `own`, with those that commits since `since` hold, without those a build or an install made. Code

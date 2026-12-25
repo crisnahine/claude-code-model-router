@@ -91,10 +91,10 @@ const namesIn = ({ stdout }: ProcessRunResult): string[] => stdout.split('\0').s
 type Told = { changes?: readonly VcsChange[] | undefined; revision?: string | undefined }
 /** What Git says of the working copy `own`. Claude Code can't read one with a repository inside that `.gitmodules` doesn't name, as where somebody
  *  committed a clone. There Git is asked itself, with each filter and file monitor of the repository's settings set to nothing and the one inside left
- *  out, so that it starts no program they name. */
+ *  out, so that it starts no program they name. `GIT_CONFIG` hides them from their list alone, and a mod can take no variable away. */
 async function statusOf($: EngineInterface, live: Live, own: string): Promise<Told> {
   const told = await $.vcs.status({ path: own })
-  if (told.changes || live.slow.has(own)) return told
+  if (told.changes || live.slow.has(own) || await $.env.get('GIT_CONFIG')) return told
   try {
     const settings = await gitIn($, own, ['config', '--list', '--name-only', '-z'])
     if (settings.exitCode || settings.isStdoutTruncated) return told
