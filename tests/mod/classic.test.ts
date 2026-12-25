@@ -2258,7 +2258,7 @@ test('an agent on a name nobody can rank stops where a project\'s settings gave 
     const m = at({ max_tier: 'opus' }, { [theirs]: given }, env)
     const out = await steps(m, 'a1', told)
     assert.equal(isStopped(out), true, `${setting} ${told}`)
-    assert.match(out!.stopReason, new RegExp(`ran on team-x, a name the router can't rank that ${setting} in this folder's .claude/settings.json gives, which counts as above the max_tier the user set \\(opus\\), so it was stopped`, 'i'))
+    assert.match(out!.stopReason, new RegExp(`ran on team-x, a name the router can't rank that ${setting} in this folder's settings may give, which counts as above the max_tier the user set \\(opus\\), so it was stopped`, 'i'))
     const message = { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }
     assert.match((await m.send('message', message, NOW + 9000))!.hookSpecificOutput.permissionDecisionReason, /ran on team-x, a name .*A message would wake it there/i)
     // It counts as outside min_tier too, also for an Agent call's own agent, and under a max_tier of the strongest nothing is.
@@ -2273,6 +2273,19 @@ test('an agent on a name nobody can rank stops where a project\'s settings gave 
   const m = at({ max_tier: 'opus' }, { [theirs]: moves })
   await stops(m, 'a1', [], { model: 'team-x' })
   assert.match(await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'team-x' } })), /ran on team-x, a name the router can't rank/)
+})
+
+test('an agent\'s model counts by its name, else by who gives it, however settings spell that, and the shell guard says the same', async () => {
+  const { rows, spelled, unread } = JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/names.json', import.meta.url).href), 'utf8'))
+  for (const { what, told, own, project, shell, session, family, stops } of rows) for (const words of [...spelled, ...(project && !own ? unread.map((NAME: string) => ({ NAME })) : [])]) {
+    const [mine, theirs, set] = [own, project, shell].map(one => Object.entries<string>(words).reduce((text, [word, to]) => text.replaceAll(word, to), JSON.stringify(one ?? {})))
+    const env = Object.assign({}, ...[set, mine, theirs].map(text => JSON.parse(text!).env))
+    const m = machine({ options: { max_tier: 'sonnet', ...(family ? { session_family: family } : {}) }, env, files: { 'home/.claude/settings.json': mine, 'repo/.claude/settings.json': theirs } })
+    if (session) await m.agent({ model: 'sonnet' }, { model: session }) // which puts the session's model on record
+    const out = await steps(m, 'a1', told)
+    const why = isStopped(out) ? out!.stopReason : ''
+    assert.match(why, !stops ? /^$/ : stops === 'name' ? /a name the router can't rank that \S+ in this folder's settings may give, which counts as above/ : new RegExp(`ran on ${stops}, above`), `${what}, as ${words.NAME}`)
+  }
 })
 
 test('an agent may stay on its session\'s own model where nobody can place that, unless session_family says which it is', async () => {
@@ -2295,8 +2308,27 @@ test('a stage that names a model nobody can place is refused under max_tier, as 
   assert.match((await said('team-x', { max_tier: 'sonnet' }, { 'home/.claude/settings.json': { modelOverrides: { 'claude-opus-5-6': 'team-x' } } }))!, /so it would run on opus, above/)
   const closed = { 'managed/managed-settings.json': { availableModels: ['sonnet', 'opus'] } }
   assert.equal(await said('team-x', top, closed), null, 'a list closes it, so the stage runs on the session\'s model')
+  // The session's own model by its name, as a stage that names none runs on it.
+  for (const [session_family, model, isHeld] of [['sonnet', 'corp-llm', false], ['sonnet', 'Corp-LLM[1m]', false], ['opus', 'corp-llm', true], [undefined, 'corp-llm', false], ['sonnet', 'corp-max', true]] as const) {
+    const why = await said('corp-llm', { max_tier: 'sonnet', ...(session_family ? { session_family } : {}) }, {}, { CLAUDE_CODE_SUBAGENT_MODEL: 'fable' }, model)
+    assert.equal(why !== null, isHeld, `${session_family} ${model}`)
+    if (session_family === 'opus') assert.match(why!, /names `corp-llm`, so it would run on opus, above/)
+  }
   // `inherit` is the session's model, whatever the variable for subagents says (measured on 2.1.358).
   assert.match((await said('inherit', { max_tier: 'sonnet' }, {}, { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }, 'claude-opus-5-6'))!, /names `inherit`, so it would run on opus, above/)
+})
+
+test('a refusal names another model as the way out only where one inside the limits can run', async () => {
+  const lists = (availableModels: string[]) => ({ 'home/.claude/settings.json': { availableModels }, 'home/.claude/skills/s/SKILL.md': '---\nname: s\ndescription: x\ncontext: fork\nmodel: sonnet\n---\nGo.\n' })
+  const skill = async (options: Dict, files: Dict) => (await machine({ options, files }).send('skill', { tool_name: 'Skill', tool_input: { skill: 's' }, model: 'claude-sonnet-5-6' }))?.hookSpecificOutput?.permissionDecisionReason ?? ''
+  const fork = async (options: Dict, files: Dict) => (await machine({ options, files }).agent({ subagent_type: 'fork' }, { model: 'claude-sonnet-5-6' }))?.hookSpecificOutput?.permissionDecisionReason ?? ''
+  const LETS = /`model` in the skill's file lets it, or max_tier|`model` in `[^`]+` lets it, or max_tier/
+  assert.match(await skill({ min_tier: 'opus' }, lists(['haiku', 'sonnet', 'opus'])), LETS)
+  assert.match(await skill({ min_tier: 'opus' }, lists(['haiku', 'sonnet'])), /on sonnet, below the min_tier you set \(opus\), so it can't run\. Change max_tier or min_tier in Model Router's options \(\/config in a terminal\) to run it\.$/)
+  assert.match(await skill({ max_tier: 'haiku' }, lists(['haiku', 'sonnet'])), LETS)
+  assert.doesNotMatch(await skill({ max_tier: 'haiku' }, lists(['sonnet'])), LETS)
+  assert.match(await fork({ max_tier: 'haiku' }, lists(['haiku', 'sonnet'])), /To go on, name an agent in the call, or ask the user to change/)
+  assert.match(await fork({ max_tier: 'haiku' }, lists(['sonnet'])), /To go on, ask the user to change/)
 })
 
 test('a skill whose alias only an override of one version takes inside is refused with the ID that lets it run', async () => {

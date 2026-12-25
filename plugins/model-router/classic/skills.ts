@@ -344,7 +344,8 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
   const shown = (under?.startsWith('..') ? path : under)?.replaceAll(sep, '/') ?? null // which Windows, its shells and Claude's tools all take
   const named = shown !== null && PLAIN.test(shown) ? `\`${shown}\`` : "the skill's file"
   const says = `Model Router: this skill${where} ${starts} an agent of its own on`
-  const change = shown === null ? `Another model for this conversation lets it, or ${HOW}.`
+  const canRun = setup.inside().some(name => mayRunOn(setup, name).every(([end]) => end && !bounds(reg, setup.input.options, end)))
+  const change = !canRun ? `Change ${HOW} to run it.` : shown === null ? `Another model for this conversation lets it, or ${HOW}.`
     // A line this reader can't take stays one, whatever model it names.
     : model === undefined || (!isParents && agent === undefined) ? `To run it, write \`context: fork\` and \`model: ...\` in ${named} each on a line of its own, with no quotes, or change ${HOW}.`
       : `${model ? 'Another' : 'A'} \`model\` in ${named} lets it, or ${HOW}.`

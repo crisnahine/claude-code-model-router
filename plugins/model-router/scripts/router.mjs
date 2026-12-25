@@ -1463,13 +1463,13 @@ function unheld(out, call) {
   const [setting = null, ...more] = new Set([...facts.projectMoves.keys()].map((name) => facts.movedBy.get(name)));
   return denied(out, `no model the router can name holds ${agentName(facts.agent)} at or under ${boundText(settings, facts.bound)}${pin}, so it can't start. ${stage ? `Ask the user to set ${WORKFLOW} to haiku, sonnet, opus or fable, or to unset it.` : advice(call, more.length ? [setting, ...more].map((one) => byTheirs(facts, one)).join(" and ") : setting)}`);
 }
-function forkHeld(call, isNamed4) {
+function forkHeld(call, isNamed4, canStart) {
   const { facts, reg, settings } = call;
   const isMaybe = isFork(facts.agent, facts.definition) || facts.agent === "fork" && !!facts.definition?.unread;
   if (!isMaybe || !(settings.cap || settings.floor) || settings.mode !== "auto" || leftAlone(facts, reg)) {
     return null;
   }
-  const refusal = (why2, change, retry = "") => denied(blank(facts), `a fork runs on its conversation's model, ${why2}, so it can't start. ${retry}To go on, name an agent in the call, or ask the user to ${change}.`);
+  const refusal = (why2, change, retry = "") => denied(blank(facts), `a fork runs on its conversation's model, ${why2}, so it can't start. ${retry}To go on, ${canStart ? "name an agent in the call, or " : ""}ask the user to ${change}.`);
   if (facts.parent === null && isNamed4) {
     return refusal("which Model Router doesn't know and can't hold to the max_tier or min_tier the user set", `set session_family in ${OPTIONS} to the family of that model`);
   }
@@ -2334,7 +2334,7 @@ function strayedTo(setup, { around: around2 }, model) {
   const { reg, input: { options, sessionModel } } = setup;
   const placed2 = (name) => {
     const family2 = reg.family(name);
-    return (family2 && reg.trusted(family2) ? family2 : null) ?? setup.placed(name, !!name && name === sessionModel);
+    return (family2 && reg.trusted(family2) ? family2 : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel));
   };
   const family = placed2(model);
   const where = family && bounds(reg, options, family);
@@ -2349,11 +2349,14 @@ function unrankedAs({ reg, input: { options } }, isTheirs) {
   return where ? `which counts as ${where}` : null;
 }
 function toldOutside(setup, world, model) {
-  const [{ reg, input }, odd] = [setup, setup.unrankable()];
+  const { reg, input } = setup;
+  const { subagentModel } = input.options;
+  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !plainly(reg, subagentModel) && !setup.placed(subagentModel);
+  const odd = new Map([...isTheirs ? [[bare(subagentModel), VARIABLE]] : [], ...setup.unrankable()]);
   const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find((one) => odd.has(bare(one)));
   if (!name) return strayedTo(setup, world, ranOn2(setup, model));
   const counts = unrankedAs(setup, true);
-  return counts && `${unrankedText(reg, bare(name))} that ${byTheirs(input, odd.get(bare(name)))} gives, ${counts}`;
+  return counts && `${unrankedText(reg, bare(name))} that ${odd.get(bare(name))} in this folder's settings may give, ${counts}`;
 }
 var named = (agent) => TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
 var stoppedText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`;
@@ -5500,7 +5503,7 @@ function rewritten(setup, routed3) {
 }
 function routed2(setup, call) {
   const found = routeCall(setup, call);
-  const held2 = forkHeld({ facts: found.facts, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent);
+  const held2 = forkHeld({ facts: found.facts, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent, !!setup.inside().length);
   return held2 ? { ...found, decision: held2, answer: { deny: held2.reason, effort: null } } : found;
 }
 async function withWord(hook, found) {
@@ -5896,7 +5899,8 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
   const shown2 = (under3?.startsWith("..") ? path : under3)?.replaceAll(sep2, "/") ?? null;
   const named3 = shown2 !== null && PLAIN.test(shown2) ? `\`${shown2}\`` : "the skill's file";
   const says = `Model Router: this skill${where} ${starts2} an agent of its own on`;
-  const change = shown2 === null ? `Another model for this conversation lets it, or ${HOW}.` : model === void 0 || !isParents && agent === void 0 ? `To run it, write \`context: fork\` and \`model: ...\` in ${named3} each on a line of its own, with no quotes, or change ${HOW}.` : `${model ? "Another" : "A"} \`model\` in ${named3} lets it, or ${HOW}.`;
+  const canRun = setup.inside().some((name2) => mayRunOn(setup, name2).every(([end]) => end && !bounds(reg, setup.input.options, end)));
+  const change = !canRun ? `Change ${HOW} to run it.` : shown2 === null ? `Another model for this conversation lets it, or ${HOW}.` : model === void 0 || !isParents && agent === void 0 ? `To run it, write \`context: fork\` and \`model: ...\` in ${named3} each on a line of its own, with no quotes, or change ${HOW}.` : `${model ? "Another" : "A"} \`model\` in ${named3} lets it, or ${HOW}.`;
   const isHidden = model === void 0 || !isParents && (agent === void 0 || !model && blind(definition));
   if (isHidden || ends2.some(([one]) => one === null)) {
     const isEarly = !isHidden && !setup.input.sessionModel;
@@ -6099,9 +6103,10 @@ async function beforeWorkflow(hook) {
     const agent = type === null ? STAGE : await nameOf3(type);
     if (leftAlone({ agent, definition: type === null ? null : await define(agent) }, setup.reg)) continue;
     const isInherited = model?.toLowerCase() === "inherit";
-    const all = ends2(isInherited ? null : model ?? (variable2 || null));
     const isUnknown = !!model && !isInherited && !setup.reg.family(model) && !setup.placed(model) && !setup.blocks(model);
-    const counts = isUnknown ? unrankedAs(setup, false) : null;
+    const isSession = isUnknown && bare(model) === bare(setup.input.sessionModel);
+    const all = ends2(isInherited || isSession ? null : model ?? (variable2 || null));
+    const counts = isUnknown && !isSession ? unrankedAs(setup, false) : null;
     if (!counts && (!all.length || all.includes(null))) continue;
     const what = `${model ? `\`${plain(model)}\`` : "no model"}, ${counts ? `a name the router can't rank, ${counts}` : `so it would run on ${all[0]}`}`;
     outside3.set(what, (outside3.get(what) ?? /* @__PURE__ */ new Set()).add(`${line}`));

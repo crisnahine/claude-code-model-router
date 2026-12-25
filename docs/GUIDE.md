@@ -560,7 +560,7 @@ To choose the version yourself, set the alias's variable in `~/.claude/settings.
 }
 ```
 
-Model Router follows it, and your limits go by the model it names. Your account may have one deployment for two families, such as Opus and Fable. A name that you give to several is inside your limits where one of them is. The same name with `[1m]` at its end counts as another one. The setting applies to all of Claude Code. On Bedrock, Google Cloud's Agent Platform and Foundry, the Haiku one also moves background tasks, such as session titles, to Haiku.
+Model Router follows it, and your limits go by the model it names. A name with a family's in it counts as that family, also by chance: `octopus-7b` counts as Opus. Your account may have one deployment for two families, such as Opus and Fable. A name that you give to several is inside your limits where one of them is. The same name with `[1m]` at its end counts as another one. The setting applies to all of Claude Code. On Bedrock, Google Cloud's Agent Platform and Foundry, the Haiku one also moves background tasks, such as session titles, to Haiku.
 
 In plan mode on `opusplan`, `/model-router`, the pane and the guide take your session for Sonnet, since Claude Code says so. Limits and agents go by the model that really runs then, which is Opus.
 

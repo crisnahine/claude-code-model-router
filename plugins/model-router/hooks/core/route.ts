@@ -190,15 +190,16 @@ function unheld(out: Decision, call: Case): Decision {
 
 /** A true fork runs on its conversation's model and takes none from the call, so under a cap or a floor it starts only where
  *  that model is inside both. So does a call for `fork` where the agent files can't tell whether one has that name. Null where nothing holds it.
- *  `isNamed`: the conversation's model has a name, though nothing here may place it, so a later try tells no more. */
-export function forkHeld(call: Case, isNamed: boolean): Decision | null {
+ *  `isNamed`: the conversation's model has a name, though nothing here may place it, so a later try tells no more. `canStart`: another agent finds a model
+ *  inside. */
+export function forkHeld(call: Case, isNamed: boolean, canStart: boolean): Decision | null {
   const { facts, reg, settings } = call
   const isMaybe = isFork(facts.agent, facts.definition) || (facts.agent === 'fork' && !!facts.definition?.unread)
   if (!isMaybe || !(settings.cap || settings.floor) || settings.mode !== 'auto' || leftAlone(facts, reg)) {
     return null
   }
   const refusal = (why: string, change: string, retry = ''): Decision => denied(blank(facts), `a fork runs on its conversation's model, ${why}, so it can't start. `
-    + `${retry}To go on, name an agent in the call, or ask the user to ${change}.`)
+    + `${retry}To go on, ${canStart ? 'name an agent in the call, or ' : ''}ask the user to ${change}.`)
   if (facts.parent === null && isNamed) {
     return refusal("which Model Router doesn't know and can't hold to the max_tier or min_tier the user set", `set session_family in ${OPTIONS} to the family of that model`)
   }

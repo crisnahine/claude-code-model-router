@@ -3,6 +3,7 @@
 import { readdir } from 'node:fs/promises'
 import native, { join } from 'node:path'
 import { strayedTo, unrankedAs } from '../hooks/core/after'
+import { bare } from '../hooks/core/ids'
 import { leftAlone } from '../hooks/core/pick'
 import { isDict, listed, OPTIONS, plain } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
@@ -175,10 +176,11 @@ export async function beforeWorkflow(hook: Hook): Promise<Answer> {
     if (leftAlone({ agent, definition: type === null ? null : await define(agent) }, setup.reg)) continue
     // Where a project's settings may not have been loaded there can be several. The first is what the name itself stands for.
     const isInherited = model?.toLowerCase() === 'inherit' // the session's model, whatever the variable says (measured on 2.1.358)
-    const all = ends(isInherited ? null : model ?? (variable || null))
-    // An Agent call that names a model nobody can place goes to another. Nothing stops such a stage later, since the name could be a setting's that no hook sees.
     const isUnknown = !!model && !isInherited && !setup.reg.family(model) && !setup.placed(model) && !setup.blocks(model)
-    const counts = isUnknown ? unrankedAs(setup, false) : null
+    const isSession = isUnknown && bare(model) === bare(setup.input.sessionModel) // whose family `session_family` can tell
+    const all = ends(isInherited || isSession ? null : model ?? (variable || null))
+    // An Agent call that names a model nobody can place goes to another. Nothing stops such a stage later, since the name could be a setting's that no hook sees.
+    const counts = isUnknown && !isSession ? unrankedAs(setup, false) : null
     if (!counts && (!all.length || all.includes(null))) continue
     const what = `${model ? `\`${plain(model)}\`` : 'no model'}, ${counts ? `a name the router can't rank, ${counts}` : `so it would run on ${all[0]}`}`
     outside.set(what, (outside.get(what) ?? new Set()).add(`${line}`))

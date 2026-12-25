@@ -154,7 +154,7 @@ strings() { printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\/?/g' -e 's/\\
 # Prints the text that strings on stdin give each key named $1.
 given() { sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'; }
 call='s/.*"tool_input" *: *{//'
-# Sets `family` to the tier a model ID names, which is none where it names two.
+# Sets `family` to the tier that a model's name says itself, which is none where it says two. Mythos counts as Fable.
 family() {
   family=
   for tier in haiku sonnet opus fable; do case $1 in *"$tier"*) family=$family$tier ;; esac; done
@@ -165,58 +165,86 @@ family() {
 # stay where nobody can place its model, and where a variable that no project's file sets names that one, as managed settings can. Under min_tier
 # nothing here tells whether a stronger one is open to it.
 if [ "$event" = step ]; then
-  # The request ran on what modelOverrides give for that name, once, by a key that spells it whole (measured on 2.1.358). A project's may not have
-  # been loaded, so the strongest it could be counts, and it could be any where nobody can read a file or what a project's gives. Nothing is above
-  # the strongest.
-  case $cap in 0|4) exit 0 ;; esac
-  texts() { printf '%s' "$1" | sed 's/" *: *"/":"/g' | tr '"' '\n'; }
-  names() { tr 'A-Z' 'a-z' | sed -e 's/\[1m]//g' -e 's/^ *//' -e 's/ *$//'; } # as Claude Code reads one
+  case $cap in 0|4) exit 0 ;; esac # nothing is above the strongest
+  # A model's name as Claude Code reads it, with any [1m] in it at its end.
+  names() { tr 'A-Z' 'a-z' | sed -e '/\[1m]/{s///g;s/ *$/[1m]/;}' -e 's/^ *//' -e 's/ *$//' | tr -c ' -~\n' '?'; }
   told=$(strings 's/"tool_input".*//' | given model | names)
-  key=$(printf '%s' "$told" | sed 's/[][\\.*^$/]/\\&/g')
-  given_for() { texts "$1" | given "$key" | names; }
-  # The strongest family whose variable, or an ID of which as a key, has the name told as its value in the text $1.
-  gives() {
-    pairs=$nl$(texts "$1" | names | sed -n -e '/fable/{n;/^:$/{n;s/^/fable /p;}' -e b -e '}' -e '/mythos/{n;/^:$/{n;s/^/fable /p;}' -e b -e '}' -e '/opus/{n;/^:$/{n;s/^/opus /p;}' -e b -e '}' \
-      -e '/sonnet/{n;/^:$/{n;s/^/sonnet /p;}' -e b -e '}' -e '/haiku/{n;/^:$/{n;s/^/haiku /p;}' -e b -e '}')$nl
-    for tier in fable opus sonnet haiku; do case $pairs in *"$nl$tier $told$nl"*) printf '%s' "$tier"; return ;; esac; done
+  id=${told%"[1m]"}
+  # What the settings in the text $1 give a model for, as KEY=MODEL: the ID that an entry of modelOverrides moves, or a variable that names a model.
+  # An escape can spell each letter of both. One that spells anything else, and a letter outside ASCII, shows as `?`. Windows takes a variable in any case.
+  models() {
+    printf '%s\n' "$1" | sed -e 's/\\\\/?/g' -e 's/\\"/?/g' -e 's/\\\//\//g' -e 's/" *: *"/":"/g' | tr '"' '\n' | awk '
+      BEGIN { for (n = 32; n < 127; n++) letter[sprintf("%02x", n)] = n == 34 || n == 92 ? "?" : sprintf("%c", n) }
+      { count = split($0, part, /\\u00/); printf "%s", part[1] }
+      { for (n = 2; n <= count; n++) { hex = tolower(substr(part[n], 1, 2)); printf "%s%s", (hex in letter ? letter[hex] : "?"), substr(part[n], 3) }; print "" }' | awk -v id="$id" '
+      before == ":" && (key == id || key ~ /^claude-[a-z0-9.@:-]*$/ || tolower(key) ~ /^(anthropic_default_(haiku|sonnet|opus|fable)|claude_code_(workflow_)?subagent)_model$/) {
+        model = tolower($0); long = gsub(/\[1m]/, "", model) ? "[1m]" : ""; gsub(/^ +| +$/, "", model); gsub(/[^ -~]|\\/, "?", model)
+        print tolower(key) "=" model long
+      }
+      { key = before; before = $0 }'
   }
-  holds() { printf '%s\n' "$1" | grep -q -i -E "$2"; }
-  # A name that says by itself which model it is.
-  whole() { holds "$1" '^((([a-z-]+\.)?anthropic\.)?claude-([a-z]+-[0-9]{1,2}(-[0-9]{1,2})?|[0-9]{1,2}(-[0-9]{1,2})?-[a-z]+)([-@]20[0-9]{6})?(-v[0-9]+(:[0-9]+)?)?|haiku|sonnet|opus|fable)$'; }
-  # An escape can spell the word modelOverrides, a key and a model. This is one that a model's name can hold.
-  letter='\\u00(2[def]|3[0-9a]|4[0-9a-f]|5[0-9abdf]|6[1-9a-f]|7[0-9a])'
-  most=0 ran= odd= unranked=
-  mine=$(given_for "$own") project=$(given_for "$theirs")
-  if [ -z "$mine" ] && [ -n "$told" ] && ! whole "$told"; then
-    # Any other name stands for the family that the person's own settings give it, or their variables, or for the session's own model `session_family`.
-    # One that only a project's settings give stops the agent. The rest go by the name, since a setting that nothing here sees can give one too.
-    mine=$(gives "$own")
-    if [ -z "$mine" ] && { [ -n "$(gives "$theirs")" ] || holds "$theirs" "$letter"; }; then unranked=1; fi
-    [ -n "$mine$unranked" ] || mine=$(gives "\"haiku\":\"${ANTHROPIC_DEFAULT_HAIKU_MODEL-}\",\"sonnet\":\"${ANTHROPIC_DEFAULT_SONNET_MODEL-}\",\"opus\":\"${ANTHROPIC_DEFAULT_OPUS_MODEL-}\",\"fable\":\"${ANTHROPIC_DEFAULT_FABLE_MODEL-}\"")
-    family "$told"
-    if [ -z "$mine$unranked$family" ] && [ -n "${CLAUDE_PLUGIN_OPTION_SESSION_FAMILY-}" ]; then
-      talk=$(printf '%s' "$input" | tr '\n\r' '  ' | sed -n -e 's/"tool_input".*//' -e 's/.*"transcript_path" *: *"\([^"]*\)".*/\1/p' | sed 's/\\\\/\//g')
-      # Its two ends, since a long one takes too long to search.
-      if [ -f "$talk" ] && { head -c 2000000 "$talk"; tail -c 2000000 "$talk"; } 2>/dev/null | grep -q -i -F -e "\"requestedModel\":\"$told\"" -e "\"requestedModel\":\"$told[1m]\""; then
-        mine=$(plain "${CLAUDE_PLUGIN_OPTION_SESSION_FAMILY-}")
+  project=$nl$(models "$theirs")$nl
+  mine=$nl$(models "$own" | sed '/^claude_code_/d')$nl
+  # The variables count as the person's, but for one that a project's file sets.
+  for pair in "haiku=${ANTHROPIC_DEFAULT_HAIKU_MODEL-}" "sonnet=${ANTHROPIC_DEFAULT_SONNET_MODEL-}" "opus=${ANTHROPIC_DEFAULT_OPUS_MODEL-}" "fable=${ANTHROPIC_DEFAULT_FABLE_MODEL-}"; do
+    name=anthropic_default_${pair%%=*}_model
+    case $project in *"$nl$name="*) ;; *) mine="$mine$name=$(printf '%s' "${pair#*=}" | names)$nl" ;; esac
+  done
+  # Sets `family` to what the model $1 counts as, as in the router: what its name says, else what the person's own settings give it for, one inside
+  # max_tier before the others. The name counts as it is written, and only one that nobody wrote so goes by its other form, with [1m] or without.
+  # Else the session's own model is what `session_family` says. That one is the last that its transcript names.
+  stands() {
+    family "$1"; rank "$family"
+    [ "$rank" = 0 ] && [ -n "$1" ] || return 0
+    best=0 found= short=${1%"[1m]"}
+    for form in "$1" "$short" "${short}[1m]"; do
+      [ -z "$found" ] || break
+      for way in $mine; do
+        case $way in *"=$form") family "${way%%=*}"; rank "$family"; if [ "$rank" -le "$cap" ]; then rank=$((rank + 4)); fi; if [ "$rank" -gt "$best" ]; then best=$rank found=$family; fi ;; esac
+      done
+    done
+    if [ -z "$found" ] && [ -n "${CLAUDE_PLUGIN_OPTION_SESSION_FAMILY-}" ]; then
+      if [ -z "$latest" ]; then
+        talk=$(strings 's/"tool_input".*//' | given transcript_path | tr '?' '/')
+        [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o '"requestedModel":"[^"]*"' | tail -n 1 | sed -e 's/"$//' -e 's/.*"//' | names)
+        latest="=${latest%"[1m]"}"
       fi
+      [ "$latest" != "=$short" ] || found=$(plain "$CLAUDE_PLUGIN_OPTION_SESSION_FAMILY")
     fi
-  fi
-  [ -n "$mine" ] || mine=$told
-  for one in $mine $project; do
-    family "$one"; rank "$family"
-    if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi
+    family=$found
+  }
+  # Whether nobody but a project says what the model $1 is: its name isn't a whole ID, and the person's own settings don't give it.
+  odd() {
+    short=${1%"[1m]"}
+    case $mine in *"=$short$nl"*|*"=${short}[1m]$nl"*) return 1 ;; esac
+    family "$1"; rank "$family"
+    [ "$rank" = 0 ] || ! printf '%s\n' "$short" |
+      grep -q -E '^((([a-z-]+\.)?anthropic\.)?claude-([a-z]+-[0-9]{1,2}(-[0-9]{1,2})?|[0-9]{1,2}(-[0-9]{1,2})?-[a-z]+)([-@]20[0-9]{6})?(-v[0-9]+(:[0-9]+)?)?|haiku|sonnet|opus|fable)$'
+  }
+  most=0 ran= open= unranked= isMoved= isOdd= moves=0 latest=
+  count() { stands "$1"; rank "$family"; if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi; }
+  # The request ran on what modelOverrides give for the name told, once, by a key that spells it whole (measured on 2.1.358). A project's may not have
+  # been loaded, so the strongest it could be counts, and it could be any where nobody can read a file or what a project's gives.
+  IFS=$nl
+  for pair in $mine; do case $pair in "$id="*) isMoved=1; count "${pair#*=}" ;; esac; done
+  [ -n "$isMoved" ] || count "$told"
+  if odd "$told"; then isOdd=1; fi
+  for pair in $project; do
+    # Claude Code lets a call through once its hook takes too long, and a file can repeat a key past any count.
+    [ -z "$open" ] && [ "$moves" -lt 20 ] || { open=1; break; }
+    case $pair in
+      claude_code_workflow_*) ;; # Claude Code takes that one from no project (measured on 2.1.357)
+      "$id="*) moves=$((moves + 1)); count "${pair#*=}"; if odd "${pair#*=}"; then open=1; fi ;;
+      *"=$id"|*"=${id}[1m]"|*=*"?"*) unranked=$isOdd ;;
+    esac
   done
-  for one in $project; do whole "$one" || odd=1; done
-  case $theirs$own in *unread-file*) odd=1 ;; esac
-  case $theirs in *\\u00*)
-    if holds "$theirs" "\"$(printf modelOverrides | sed 's/./(&|\\\\u00[4-7][0-9a-f])/g')\".*$letter"; then odd=1; fi ;;
-  esac
-  if [ "$most" -le "$cap" ] && [ -z "$odd$unranked" ]; then exit 0; fi
-  for name in CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL; do
-    if [ "$name" = CLAUDE_CODE_SUBAGENT_MODEL ]; then family "$(plain "${CLAUDE_CODE_SUBAGENT_MODEL-}")"; else family "$(plain "${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}")"; fi
-    if [ -z "$odd$unranked" ] && [ "$family" = "$ran" ]; then case $theirs in *"$name"*) ;; *) exit 0 ;; esac; fi
+  case $theirs$own in *unread-file*) open=1 ;; esac
+  if [ "$most" -le "$cap" ] && [ -z "$open$unranked" ]; then exit 0; fi
+  for pair in "subagent=${CLAUDE_CODE_SUBAGENT_MODEL-}" "workflow_subagent=${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}"; do
+    stands "$(printf '%s' "${pair#*=}" | names)"
+    if [ -z "$open$unranked" ] && [ "$family" = "$ran" ]; then case $project in *"${nl}claude_code_${pair%%=*}_model="*) ;; *) exit 0 ;; esac; fi
   done
+  unset IFS
   where="ran on $ran, above the max_tier the user set"
   if [ -n "$unranked" ]; then where="ran on a name nobody can rank that this folder's settings may give, which counts as above the max_tier the user set"
   elif [ "$most" -le "$cap" ]; then where="may run on any model by the modelOverrides of a settings file, also above the max_tier the user set"; fi

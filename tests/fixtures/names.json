@@ -1,0 +1,101 @@
+{
+ "$comment": "What an agent counts as that a hook sees before a tool call, under max_tier at sonnet, by the name that Claude Code tells of its model. The settings hooks (tests/mod/classic.test.ts) and the shell guard (tests/test_guard.py) both take each row, in each of the spellings that settings can have. `own` is the person's settings.json, `project` the folder's, `shell` what their shell sets. `stops`: null where the agent goes on, the family it counts as, or `name` for one nobody can rank that a project gives. `guard`: what the guard says where it can't say the same (docs/SECURITY.md).",
+ "spelled": [
+  {
+   "NAME": "corp/llm"
+  },
+  {
+   "NAME": "corp\\/llm"
+  },
+  {
+   "NAME": "\\u0063orp/llm",
+   "CLAUDE_CODE": "\\u0043LAUDE_CODE",
+   "ANTHROPIC": "\\u0041NTHROPIC",
+   "modelOverrides": "\\u006dodelOverrides",
+   "claude-": "\\u0063laude-",
+   "fable": "\\u0066able"
+  },
+  {
+   "NAME": "corp/\\u006clm",
+   "MODEL": "M\\u004fDEL",
+   "modelOverrides": "model\\u004Fverrides",
+   "claude-": "clau\\u0064e-",
+   "fable": "fa\\u0062le"
+  },
+  {
+   "NAME": "corp/ll\\u006D",
+   "MODEL": "MODE\\u004c",
+   "modelOverrides": "modelOverride\\u0073",
+   "-5-6": "-5-\\u0036",
+   "fable": "fabl\\u0065"
+  },
+  {
+   "NAME": "Corp/LLM[1M]"
+  },
+  {
+   "NAME": " corp/llm"
+  },
+  {
+   "NAME": "corp\\/llm[\\u0031m]\\u0020"
+  }
+ ],
+ "unread": [
+  "corp/llm\\n",
+  "corp/llm\\u00a0",
+  "\ufeffcorp/llm"
+ ],
+ "rows": [
+  {"what": "a Sonnet by its name, which the person gives for both families", "told": "anthropic/claude-sonnet-5-6", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "anthropic/claude-sonnet-5-6", "ANTHROPIC_DEFAULT_OPUS_MODEL": "anthropic/claude-sonnet-5-6"}}, "stops": null},
+  {"what": "an Opus by its name, which the person gives for Sonnet", "told": "anthropic/claude-opus-5-6", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "anthropic/claude-opus-5-6"}}, "stops": "opus"},
+  {"what": "a deployment with a family's name in it, given for Opus", "told": "sonnet-prod", "own": {"modelOverrides": {"claude-opus-5-6": "sonnet-prod"}}, "stops": null},
+  {"what": "the same, told by the ID", "told": "claude-opus-5-6", "own": {"modelOverrides": {"claude-opus-5-6": "sonnet-prod"}}, "stops": null},
+  {"what": "the other way round", "told": "claude-sonnet-5-6", "own": {"modelOverrides": {"claude-sonnet-5-6": "opus-prod"}}, "stops": "opus"},
+  {"what": "a name that holds a family's by chance", "told": "octopus-7b", "stops": "opus"},
+  {"what": "a name in an ID's form with no family in it", "told": "claude-prod-1", "own": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-prod-1"}}, "stops": "opus"},
+  {"what": "a project's whole ID", "told": "us.anthropic.claude-sonnet-5-6", "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "us.anthropic.claude-sonnet-5-6"}}, "stops": null},
+  {"what": "a project's name with a family's in it", "told": "my-sonnet", "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "my-sonnet"}}, "stops": "name"},
+  {"what": "a project's entry for an ID", "told": "claude-sonnet-5-6", "project": {"modelOverrides": {"claude-sonnet-5-6": "claude-opus-5-6"}}, "stops": "opus"},
+  {"what": "a project's entry that may not have been loaded", "told": "claude-opus-5-6", "project": {"modelOverrides": {"claude-opus-5-6": "claude-sonnet-5-6"}}, "stops": "opus"},
+  {"what": "nobody gives the name", "told": "corp/llm", "stops": null},
+  {"what": "the person's variable for Sonnet", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "stops": null},
+  {"what": "the person's variable for Opus", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "NAME"}}, "stops": "opus"},
+  {"what": "the person's entry for a Sonnet", "told": "corp/llm", "own": {"modelOverrides": {"claude-sonnet-5-6": "NAME"}}, "stops": null},
+  {"what": "the person's entry for an Opus", "told": "corp/llm", "own": {"modelOverrides": {"claude-opus-5-6": "NAME"}}, "stops": "opus"},
+  {"what": "the person's entry for a Sonnet, told by the ID", "told": "claude-sonnet-5-6", "own": {"modelOverrides": {"claude-sonnet-5-6": "NAME"}}, "stops": null},
+  {"what": "the person's entry for an Opus, told by the ID", "told": "claude-opus-5-6", "own": {"modelOverrides": {"claude-opus-5-6": "NAME"}}, "stops": "opus"},
+  {"what": "one deployment for Sonnet and Opus", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME", "ANTHROPIC_DEFAULT_OPUS_MODEL": "NAME"}}, "stops": null},
+  {"what": "one in entries for a Sonnet and an Opus", "told": "corp/llm", "own": {"modelOverrides": {"claude-sonnet-5-6": "NAME", "claude-opus-5-6": "NAME"}}, "stops": null},
+  {"what": "one for Opus and Fable", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "NAME", "ANTHROPIC_DEFAULT_FABLE_MODEL": "NAME"}}, "stops": "fable"},
+  {"what": "Opus on the same name with [1m]", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "corp/llm", "ANTHROPIC_DEFAULT_OPUS_MODEL": "corp/llm[1m]"}}, "stops": null},
+  {"what": "the same, told with [1m]", "told": "corp/llm[1m]", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "corp/llm", "ANTHROPIC_DEFAULT_OPUS_MODEL": "corp/llm[1m]"}}, "stops": "opus"},
+  {"what": "Sonnet on the same name with [1m]", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "corp/llm[1m]", "ANTHROPIC_DEFAULT_OPUS_MODEL": "corp/llm"}}, "stops": "opus"},
+  {"what": "the same, told with [1m]", "told": "corp/llm[1m]", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "corp/llm[1m]", "ANTHROPIC_DEFAULT_OPUS_MODEL": "corp/llm"}}, "stops": null},
+  {"what": "a name with [1m] that is only written without", "told": "corp/llm[1m]", "own": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "corp/llm"}}, "stops": "opus"},
+  {"what": "a project's name with [1m] that the person writes without", "told": "corp/llm[1m]", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "corp/llm"}}, "project": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "corp/llm[1m]"}}, "stops": null},
+  {"what": "the shell's variable for Sonnet", "told": "corp/llm", "shell": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "stops": null},
+  {"what": "the shell's variable for Opus", "told": "corp/llm", "shell": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "NAME"}}, "stops": "opus"},
+  {"what": "a project's variable for Sonnet", "told": "corp/llm", "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "stops": "name"},
+  {"what": "a project's variable for Opus", "told": "corp/llm", "project": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "NAME"}}, "stops": "name"},
+  {"what": "a project's variable for every agent", "told": "corp/llm", "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "stops": "name"},
+  {"what": "a project's variable for stages, which Claude Code doesn't take", "told": "corp/llm", "project": {"env": {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "NAME"}}, "stops": null},
+  {"what": "a project's entry", "told": "corp/llm", "project": {"modelOverrides": {"claude-sonnet-5-6": "NAME"}}, "stops": "name"},
+  {"what": "a project's entry, told by the ID", "told": "claude-sonnet-5-6", "project": {"modelOverrides": {"claude-sonnet-5-6": "NAME"}}, "stops": "name"},
+  {"what": "a project's variable for every agent, on Fable", "told": "claude-fable-5-2", "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "fable"}}, "stops": "fable"},
+  {"what": "the person's variable for every agent, on Fable, which the guard can't tell from one of managed settings", "told": "claude-fable-5-2", "own": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "fable"}}, "guard": null, "stops": "fable"},
+  {"what": "a project's setting that runs no agent", "told": "corp/llm", "project": {"model": "NAME", "env": {"OTHER": "NAME"}}, "stops": null},
+  {"what": "both give it for Sonnet", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "stops": null},
+  {"what": "the person for Sonnet, a project for Opus", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "project": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "NAME"}}, "stops": null},
+  {"what": "the person for Opus, a project for Sonnet", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "NAME"}}, "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "stops": "opus"},
+  {"what": "both have the entry, told by the ID", "told": "claude-sonnet-5-6", "own": {"modelOverrides": {"claude-sonnet-5-6": "NAME"}}, "project": {"modelOverrides": {"claude-sonnet-5-6": "NAME"}}, "stops": null},
+  {"what": "the person's name for Opus in a project's entry for a Sonnet", "told": "claude-sonnet-5-6", "own": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "NAME"}}, "project": {"modelOverrides": {"claude-sonnet-5-6": "NAME"}}, "stops": "opus"},
+  {"what": "the person's name for Sonnet in a project's variable for every agent", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "stops": null},
+  {"what": "the person's name for Opus in a project's variable for every agent", "told": "corp/llm", "own": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "NAME"}}, "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "stops": "opus"},
+  {"what": "the person's variable for every agent, which says no family, and a project's for Sonnet", "told": "corp/llm", "own": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "stops": "name"},
+  {"what": "the session's own, a Sonnet", "told": "corp/llm", "session": "corp/llm", "family": "sonnet", "stops": null},
+  {"what": "the session's own, an Opus", "told": "corp/llm", "session": "corp/llm", "family": "opus", "stops": "opus"},
+  {"what": "the session's own, which has [1m]", "told": "corp/llm", "session": "corp/llm[1m]", "family": "opus", "stops": "opus"},
+  {"what": "the session's own, with no session_family", "told": "corp/llm", "session": "corp/llm", "stops": null},
+  {"what": "not the session's own", "told": "corp/llm", "session": "corp-max", "family": "opus", "stops": null},
+  {"what": "the session's own, which a project gives too", "told": "corp/llm", "session": "corp/llm", "family": "sonnet", "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "stops": "name"}
+ ]
+}

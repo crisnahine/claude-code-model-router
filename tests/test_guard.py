@@ -889,20 +889,55 @@ class Hook(Guarded):
             self.assertEqual(ran(sonnet, {opus: fable}, path) + ran(sonnet, {sonnet: "claude-haiku-5-5"}, path), "", "one of another model, and one inside")
         self.assertEqual(ran(opus, {opus: sonnet}, own), "", "the person's own takes it inside")
         self.assertIn("ran on opus, above", ran(opus, {opus: sonnet}, theirs), "nothing tells whether Claude Code loaded a project's")
-        self.assertEqual(ran(sonnet, {sonnet: "my-gateway"}, own), "", "as with any name nobody can place")
+        # The person's own names for their models: one that only an ID leads to is of that ID's family, whoever names it.
+        self.assertEqual(ran(sonnet, {sonnet: "my-gateway"}, own), "")
+        for moves in ({opus: "corp-profile-1"}, {opus: "corp-profile-1", sonnet: "corp-profile-2"}):
+            self.assertIn("ran on opus, above", ran(opus, moves, own), moves)
+        self.write(own, {"modelOverrides": {sonnet: "corp-profile-1"}})
+        for given in ({sonnet: "corp-profile-1"}, {sonnet: "Corp-Profile-1[1m]"}):
+            self.assertEqual(ran(sonnet, given, theirs), "", "the same in a project")
+        self.assertIn("this agent may run on any model", ran(sonnet, {sonnet: "corp-profile-2"}, theirs))
+        self.write(own, {"modelOverrides": {opus: "corp-profile-1"}})
+        self.assertIn("ran on opus, above", ran(sonnet, {sonnet: "corp-profile-1"}, theirs))
         self.assertIn("this agent may run on any model by the modelOverrides of a settings file, also above the max_tier the user set (sonnet)", ran(sonnet, {sonnet: "my-gateway"}, theirs))
         self.assertIn("this agent may run on any model", ran(sonnet, {sonnet: "claude-haiku-team"}, theirs), "a family's name in it shows nothing")
         self.assertEqual(ran(sonnet, {f"{sonnet}[1m]": opus}, theirs), "", "Claude Code takes a key as it is written")
         for path in (theirs, own):
             self.assertIn("this agent may run on any model", ran(sonnet, {"claude-opus-5-5": opus, "x": "x" * 262144}, path), "a file too large to read here")
+        self.write(theirs, '{"modelOverrides":{' + f'"{sonnet}":"claude-haiku-5-5",' * 4000 + f'"{sonnet}":"{opus}"}}}}')
+        self.assertIn("this agent may run on any model", self.hook("step", self.step(sonnet), **{CAP: "sonnet"})["stopReason"], "Claude Code waits 10 seconds for a hook")
         # An escape can spell a key or a model. One that spells anything else hides none, nor does any where no key can read modelOverrides.
         for text, stops in (('{"modelOverrides":{"claude-sonnet-5-\\u0036":"claude-opus-5-6"}}', True), ('{"\\u006dodel\\u004Fverrides":{"claude-sonnet-5-6":"claude-\\u006fpus-5-6"}}', True),
                             ('{"x":"\\u0060tick\\u0060 \\u0041","modelOverrides":{"claude-opus-5-6":"claude-haiku-5-5"}}', False), ('{"x":"\\u0060tick\\u0060 \\u0041BC"}', False),
                             ('{"modelOverrides":{"claude-opus-5-6":"claude-haiku-5-5"},"x":"\\u003cb\\u003e \\u0026 \\u2013 \\u0060"}', False)):
             self.write(theirs, text)
             out = self.hook("step", self.step(sonnet), **{CAP: "sonnet"})
-            self.assertEqual("this agent may run on any model by" in out["stopReason"] if out else False, stops, text)
+            self.assertEqual("this agent ran on opus, above" in out["stopReason"] if out else False, stops, text)
             self.assertIsNone(self.hook("step", self.step(sonnet), **{CAP: "fable"}), "nothing is above that")
+
+    def test_without_node_a_model_counts_by_its_name_else_by_who_gives_it_however_settings_spell_that(self):
+        table = json.loads((Path(__file__).parent / "fixtures/names.json").read_text(encoding="utf-8"))
+        talk = self.top / "talk.jsonl"
+        for line, row in enumerate(table["rows"]):
+            seen = []
+            for at, words in enumerate([*table["spelled"], *({"NAME": name} for name in table["unread"] if "project" in row and "own" not in row)]):
+                text = {}
+                for source in ("shell", "own", "project"):
+                    text[source] = json.dumps(row.get(source, {}))
+                    for word, to in words.items():
+                        text[source] = text[source].replace(word, to)
+                if text in seen or (at and "project" not in row and at != 1 + line % (len(table["spelled"]) - 1)):  # one other spelling each, for time
+                    continue
+                seen.append(text)
+                self.write(self.home / ".claude/settings.json", text["own"])
+                self.write(self.repo / ".claude/settings.json", text["project"])
+                self.write(talk, json.dumps({"type": "assistant", "requestedModel": row.get("session", "claude-haiku-5-5")}, separators=(",", ":")) + "\n")
+                env = {name: value for source in text.values() for name, value in json.loads(source).get("env", {}).items()}
+                with mock.patch(f"{__name__}.SHELLS", SHELLS if not at else [SHELLS[at % len(SHELLS)]]):  # each shell takes the first spelling
+                    out = self.hook("step", {"transcript_path": str(talk), **self.step(row["told"])}, **{CAP: "sonnet", "CLAUDE_PLUGIN_OPTION_SESSION_FAMILY": row.get("family", ""), **env})
+                stops = row.get("guard", row["stops"])
+                says = {None: "^$", "name": "a name nobody can rank that this folder's settings may give|may run on any model"}.get(stops, f"ran on {stops}, above")
+                self.assertRegex(out["stopReason"] if out else "", says, (row["what"], words["NAME"]))
 
     def test_without_node_an_agent_on_a_name_nobody_can_rank_stops_where_a_projects_file_gives_it(self):
         theirs, own = self.repo / ".claude/settings.json", self.home / ".claude/settings.json"
@@ -916,6 +951,9 @@ class Hook(Guarded):
             if given in (moves, pin):
                 self.assertIsNone(self.hook("step", self.step("team-x"), **{CAP: "opus"}), "the person's own say which it is")
             own.unlink()
+        for key in ("anthropic_default_opus_model", "Claude_Code_Subagent_Model"):
+            self.write(theirs, {"env": {key: "team-x"}})
+            self.assertIn("a name nobody can rank", self.hook("step", self.step("team-x"), **{CAP: "opus"})["stopReason"], "Windows takes a variable in any case")
         for given in ({"model": "team-x"}, {"env": {"OTHER": "team-x"}}, {}):
             self.write(theirs, given)
             self.assertIsNone(self.hook("step", self.step("team-x"), **{CAP: "opus"}), given)
@@ -934,9 +972,21 @@ class Hook(Guarded):
         # The variable for a family, in the shell or in a file, and an override of an ID of it.
         self.assertIn("ran on opus, above", above("corp-large", ANTHROPIC_DEFAULT_OPUS_MODEL="Corp-Large[1m]"))
         self.assertEqual(above("corp-large", ANTHROPIC_DEFAULT_SONNET_MODEL="corp-large") + above("corp-larger", ANTHROPIC_DEFAULT_OPUS_MODEL="corp-large"), "")
-        for text, family in (({"env": {"ANTHROPIC_DEFAULT_FABLE_MODEL": "corp-large"}}, "fable"), ({"modelOverrides": {"claude-opus-5-6": "corp-large", "claude-sonnet-5-6": "corp-large"}}, "opus"), ({"modelOverrides": {"claude-mythos-5-2": "corp-large"}}, "fable")):
+        for text, family in (({"env": {"ANTHROPIC_DEFAULT_FABLE_MODEL": "corp-large"}}, "fable"), ({"modelOverrides": {"claude-opus-5-6": "corp-large", "claude-fable-5-2": "corp-large"}}, "fable"), ({"modelOverrides": {"claude-mythos-5-2": "corp-large"}}, "fable")):
             self.write(own, text)
             self.assertIn(f"ran on {family}, above", above("corp-large"), text)
+        # One deployment for two families is inside where one of them is, and no other key gives any.
+        for text in ({"modelOverrides": {"claude-opus-5-6": "corp-large", "claude-sonnet-5-6": "corp-large"}}, {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "corp-large", "ANTHROPIC_DEFAULT_OPUS_MODEL": "corp-large"}},
+                     {"env": {"OPUS_FALLBACK": "corp-large", "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "corp-large", "MY_FABLE_TOOL_MODEL": "corp-large"}}):
+            self.write(own, text)
+            self.assertEqual(above("corp-large"), "", text)
+        # What a name says itself goes first.
+        for name, stops in (("anthropic/claude-sonnet-5-6", False), ("sonnet-prod", False), ("claude-sonnet-5-6-eu", False), ("anthropic/claude-opus-5-6", True), ("opus-prod", True)):
+            for text in ({"env": {f"ANTHROPIC_DEFAULT_{one}_MODEL": name for one in ("HAIKU", "SONNET", "OPUS", "FABLE")}}, {"modelOverrides": {"claude-opus-5-6": name, "claude-sonnet-5-6": name}}):
+                self.write(own, text)
+                self.assertEqual("ran on opus, above" in above(name), stops, text)
+        self.write(own, {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-prod-1"}})
+        self.assertIn("ran on opus, above", above("claude-prod-1"), "no ID of a model")
         self.write(own, {"modelOverrides": {"claude-haiku-5-5": "corp-large"}})
         self.write(theirs, {"modelOverrides": {"claude-opus-5-6": "corp-large"}})
         self.assertEqual(above("corp-large"), "", "their own says which it is")
@@ -953,6 +1003,15 @@ class Hook(Guarded):
             self.assertIn("ran on opus, above", step("corp-llm"))
             self.assertEqual(step("corp-other") + step("corp"), "")
         self.assertEqual((self.hook("step", {"transcript_path": str(talk), **self.step("corp-llm")}, **held) or {}), {}, "with no session_family nothing tells")
+        # An escape in a project's file that spells no model hides none.
+        self.write(theirs, '{"x":"\\u0041 \\u002d"}')
+        for family, stops in (("opus", True), ("sonnet", False)):
+            out = self.hook("step", {"transcript_path": str(talk), **self.step("corp-llm")}, **held, CLAUDE_PLUGIN_OPTION_SESSION_FAMILY=family)
+            self.assertEqual(out is not None, stops, family)
+        # After /model the option speaks of the new one.
+        talk.write_text(talk.read_text(encoding="utf-8") + '{"type":"assistant","requestedModel":"corp-max","message":{"model":"corp-max"}}\n', encoding="utf-8")
+        self.assertEqual(step("corp-llm"), "")
+        self.assertIn("ran on opus, above", step("corp-max"))
 
     def test_an_override_in_a_file_in_utf_16_is_seen_too(self):
         text = json.dumps({"modelOverrides": {"claude-sonnet-5-6": "claude-fable-5-2"}})
@@ -1046,6 +1105,8 @@ class Hook(Guarded):
             self.assertIsNotNone(self.hook("step", self.step("claude-fable-5-2"), **pinned))
             theirs = self.write(self.repo / ".claude/settings.json", {"env": {name: "opus"}})
             self.assertIsNotNone(self.hook("step", self.step(), **pinned), "a project's pin lifts no limit")
+            self.write(theirs, json.dumps({"env": {name: "opus"}}).replace("MODEL", "\\u004dODEL"))
+            self.assertIsNotNone(self.hook("step", self.step(), **pinned), "nor one that an escape spells")
             theirs.unlink()
         self.assertIsNone(self.hook("step", self.step("claude-haiku-5-5"), **{FLOOR: "opus"}), "nothing tells whether a stronger one is open")
         self.assertIsNotNone(self.hook("step", self.step("claude-fable-5-2"), **{CAP: "opus", FLOOR: "opus"}))
