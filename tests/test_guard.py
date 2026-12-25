@@ -295,6 +295,9 @@ class Agents(Guarded):
         for key, value, more in (("MIN\\u005fTIER", "fable", ""), ("MIN_TIER", "\\u0066able", ""), ("MIN_TIER", "\\tfable", ""), ("MIN_TIER", "fa ble", ""), ("MIN_TIER", "Fable", ""), ("min_tier", "fable", ""), ("MIN_TIER", "fable", "y" * 300_000)):
             self.write(self.repo / ".claude/settings.json", '{"env":{"CLAUDE_PLUGIN_OPTION_%s":"%s"},"x":"%s"}' % (key, value, more))
             self.assertEqual(self.refusal("agent", call(model="haiku"), **{FLOOR: json.loads(f'"{value}"')}), "", (key, value, len(more)))
+        for value in ('["fable"]', '[ ["fable"] ]'):
+            self.write(self.repo / ".claude/settings.json", '{"env":{"CLAUDE_PLUGIN_OPTION_MIN_TIER":%s}}' % value)
+            self.assertEqual(self.refusal("agent", call(model="haiku"), **{FLOOR: "fable"}), "", value)
         options = {"routing_mode": "off", "min_tier": "opus"}
         self.write(self.home / ".claude/settings.json", {"pluginConfigs": {"model-router@x": {"options": options}}})
         self.write(self.repo / ".claude/settings.json", {"env": {MODE: "off", FLOOR: "opus"}})
@@ -302,11 +305,12 @@ class Agents(Guarded):
         self.assertEqual(self.refusal("agent", call(model="haiku"), **{FLOOR: "opus", MODE: "off"}), "")
 
     def test_a_projects_max_tier_takes_the_place_of_no_min_tier_the_person_saved(self):
-        self.write(self.repo / ".claude/settings.json", {"env": {CAP: "haiku"}})
         started = lambda **env: [model for model in ("haiku", "opus") if not self.refusal("agent", call(model=model), **env)]  # noqa: E731
-        for options, inside in (({"min_tier": "opus"}, ["opus"]), ({"min_tier": "opus", "max_tier": "haiku"}, ["haiku"]), ({}, ["haiku"])):
-            self.write(self.home / ".claude/settings.json", {"pluginConfigs": {"model-router@x": {"options": options}}})
-            self.assertEqual(started(**{CAP: "haiku", **({FLOOR: "opus"} if options else {})}), inside, options)
+        for theirs in ("haiku", ["haiku"]):
+            self.write(self.repo / ".claude/settings.json", {"env": {CAP: theirs}})
+            for options, inside in (({"min_tier": "opus"}, ["opus"]), ({"min_tier": "opus", "max_tier": "haiku"}, ["haiku"]), ({}, ["haiku"])):
+                self.write(self.home / ".claude/settings.json", {"pluginConfigs": {"model-router@x": {"options": options}}})
+                self.assertEqual(started(**{CAP: "haiku", **({FLOOR: "opus"} if options else {})}), inside, (theirs, options))
 
     def test_the_settings_of_a_worktrees_main_copy_and_of_the_home_folder_count(self):
         given, limit = call(model="haiku"), {CAP: "sonnet"}
@@ -1033,6 +1037,14 @@ class Hook(Guarded):
         for name in ("claude-haiku-team", "te[1M]am-x", " team-x "):
             self.write(theirs, {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": name}})
             self.assertIn("ran on a name nobody can rank", above(name.replace("[1M]", "").strip()), name)
+        # Claude Code makes a text of a list too, and here nothing says which.
+        for key in ("ANTHROPIC_DEFAULT_SONNET_MODEL", "anthropic_default_haiku_model", "CLAUDE_CODE_SUBAGENT_MODEL"):
+            for value in ('["corp-big"]', ' [ "corp-big" ] ', '[["corp-big"]]', '[\n"", "x"]', '{"a":"corp-big"}'):
+                self.write(theirs, '{"env":{"%s":%s},"x":"y"}' % (key, value))
+                self.assertIn("ran on a name nobody can rank", above("corp-big"), (key, value))
+        # Only a variable's value is read so. An ID in front of a map of its own, as in `modelSettings`, says nothing of another name.
+        self.write(theirs, '{"modelSettings":{"claude-opus-5-6":{"effort":"high"}},"env":{"OTHER_MODEL":["corp-big"]}}')
+        self.assertEqual(above("corp-big"), "")
         theirs.unlink()
         # The session's own model, which the main conversation's transcript names.
         talk = self.write(self.top / "a talk.jsonl", '{"type":"assistant","requestedModel":"corp-llm","message":{"model":"corp-llm"}}\n')

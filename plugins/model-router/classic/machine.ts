@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { isEffort, lowest } from '../hooks/core/levels'
 import type { Source } from '../hooks/core/lists'
 import { TIERS } from '../hooks/core/steps'
-import { asText, isDict } from '../hooks/core/text'
+import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { isSame, OVERRIDES, overrideOf, OWN_MAX, PROJECT_MAX, slashed, VARIABLES } from '../hooks/core/world'
 import type { Raw } from '../hooks/core/world'
@@ -296,6 +296,9 @@ async function projectSettings(host: Host, { root, near, main, config }: Pick<Pl
   return { project, local: together([near_, top_]), apart: [project, near_, top_], lost }
 }
 
+/** The text that Claude Code makes a variable of, from a list too, null for a value of which none can be made here: it may be any. */
+const settingOf = (value: unknown): string | null => { try { return String(value) } catch { return null } }
+
 /** The options as the person set them. Claude Code writes what they set over a project's `env`, so a project's value shows in a hook's
  *  variable only for an option they left alone. As `max_tier` that is one limit more, and it can't be told from one of --settings, which
  *  no file holds, but it doesn't take the place of a `min_tier` that the person saved. Any other that a project names with the value found here counts as
@@ -307,13 +310,13 @@ function optionsIn(host: Host, { policy, user, project, local }: Partial<Record<
   }, {})
   const set = [project, local].map(one => {
     const env = isDict(one?.env) ? one.env : {}
-    return one && Object.keys(env).filter(key => /^CLAUDE_PLUGIN_OPTION_/i.test(key)).map(key => [host.platform === 'win32' ? key.toUpperCase() : key, asText(env[key])] as const)
+    return one && Object.keys(env).filter(key => /^CLAUDE_PLUGIN_OPTION_/i.test(key)).map(key => [host.platform === 'win32' ? key.toUpperCase() : key, settingOf(env[key])] as const)
   })
   const rankOf = (tier: unknown): number => TIERS.indexOf(String(tier ?? '').trim().toLowerCase())
   return Object.fromEntries(OPTIONS.map(name => {
     const variable = `CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`
     const value = host.env[variable]
-    const isTheirs = (name !== 'max_tier' || (value !== saved.max_tier && rankOf(value) < rankOf(saved.min_tier))) && set.some(one => !one || one.some(([key, text]) => key === variable && text === value))
+    const isTheirs = (name !== 'max_tier' || (value !== saved.max_tier && rankOf(value) < rankOf(saved.min_tier))) && set.some(one => !one || one.some(([key, text]) => key === variable && (text === null || text === value)))
     return [name, isTheirs ? saved[name] : value]
   }))
 }

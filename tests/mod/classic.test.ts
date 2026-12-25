@@ -332,6 +332,13 @@ test('a project\'s settings can neither set an option nor lift one', async () =>
   for (const file of ['settings', 'settings.local']) {
     assert.equal((await options(project('ROUTING_MODE', 'off', file), { routing_mode: 'off' })).routing_mode, undefined)
     assert.equal((await options({ ...user({ routing_mode: 'off' }), ...project('ROUTING_MODE', 'off', file) }, { routing_mode: 'off' })).routing_mode, 'off')
+    // Claude Code makes a text of a list too. One that no text can be made of here may be any.
+    for (const value of [['off'], [['off']], { toString: 1, valueOf: 1 }]) {
+      assert.equal((await options(project('ROUTING_MODE', value, file), { routing_mode: 'off' })).routing_mode, undefined, JSON.stringify(value))
+      assert.equal((await options({ ...user({ min_tier: 'opus' }), ...project('MAX_TIER', value, file) }, { min_tier: 'opus', max_tier: 'off' })).min_tier, 'opus', JSON.stringify(value))
+    }
+    assert.equal((await options({ ...user({ min_tier: 'opus' }), ...project('MAX_TIER', ['haiku'], file) }, { min_tier: 'opus', max_tier: 'haiku' })).max_tier, undefined)
+    assert.equal((await options(project('MIN_TIER', ['haiku'], file), { min_tier: 'opus' })).min_tier, 'opus', 'another value is the person\'s')
   }
   assert.equal((await options(project('VERIFY_GATE', false), { verify_gate: 'false' })).verify_gate, undefined)
   assert.equal((await options({ 'repo/.claude/settings.json/x': '' }, { routing_mode: 'off' })).routing_mode, undefined, 'a file that can\'t be read may set it')

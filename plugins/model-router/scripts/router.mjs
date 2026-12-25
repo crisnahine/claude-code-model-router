@@ -4698,6 +4698,13 @@ async function projectSettings(host2, { root, near, main, config }) {
   const [project2, near_, top_] = await Promise.all([read3(root, "settings.json"), read3(root, "settings.local.json"), far ? read3(top, "settings.local.json") : {}]);
   return { project: project2, local: together([near_, top_]), apart: [project2, near_, top_], lost };
 }
+var settingOf = (value) => {
+  try {
+    return String(value);
+  } catch {
+    return null;
+  }
+};
 function optionsIn(host2, { policy, user, project: project2, local }) {
   const saved = [user, policy].reduce((all, one) => {
     const configs = isDict(one?.pluginConfigs) ? Object.entries(one.pluginConfigs) : [];
@@ -4705,13 +4712,13 @@ function optionsIn(host2, { policy, user, project: project2, local }) {
   }, {});
   const set = [project2, local].map((one) => {
     const env = isDict(one?.env) ? one.env : {};
-    return one && Object.keys(env).filter((key) => /^CLAUDE_PLUGIN_OPTION_/i.test(key)).map((key) => [host2.platform === "win32" ? key.toUpperCase() : key, asText(env[key])]);
+    return one && Object.keys(env).filter((key) => /^CLAUDE_PLUGIN_OPTION_/i.test(key)).map((key) => [host2.platform === "win32" ? key.toUpperCase() : key, settingOf(env[key])]);
   });
   const rankOf = (tier) => TIERS.indexOf(String(tier ?? "").trim().toLowerCase());
   return Object.fromEntries(OPTIONS2.map((name) => {
     const variable2 = `CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`;
     const value = host2.env[variable2];
-    const isTheirs = (name !== "max_tier" || value !== saved.max_tier && rankOf(value) < rankOf(saved.min_tier)) && set.some((one) => !one || one.some(([key, text2]) => key === variable2 && text2 === value));
+    const isTheirs = (name !== "max_tier" || value !== saved.max_tier && rankOf(value) < rankOf(saved.min_tier)) && set.some((one) => !one || one.some(([key, text2]) => key === variable2 && (text2 === null || text2 === value)));
     return [name, isTheirs ? saved[name] : value];
   }));
 }

@@ -111,9 +111,9 @@ unset IFS
 theirs_set() { printf '%s\n' "$theirs" | grep -q -i -E "CLAUDE_PLUGIN_OPTION_$1|"'\\u00[4-7]|unread-file'; }
 saved() { printf '%s\n' "$own" | sed -n 's/.*"model-router@[^"]*" *: *{[^}]*"'"$1"'" *: *"\([^"]*\)".*/\1/p' | tail -n 1; }
 if [ "$mode" = off ] && theirs_set ROUTING_MODE; then mode=$(plain "$(saved routing_mode)"); fi
-if [ "$floor" != 0 ] && theirs_set 'MIN_TIER" *: *"([^"]*[ \\]|'"$limit"')'; then limit=$(plain "$(saved min_tier)"); rank "$limit"; floor=$rank; fi
+if [ "$floor" != 0 ] && theirs_set 'MIN_TIER" *:[ []*"([^"]*[ \\]|'"$limit"')'; then limit=$(plain "$(saved min_tier)"); rank "$limit"; floor=$rank; fi
 limit=$(plain "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}")
-if [ "$cap" -gt 0 ] && [ "$cap" -lt "$floor" ] && theirs_set 'MAX_TIER" *: *"([^"]*[ \\]|'"$limit"')'; then limit=$(plain "$(saved max_tier)"); rank "$limit"; cap=$rank; fi
+if [ "$cap" -gt 0 ] && [ "$cap" -lt "$floor" ] && theirs_set 'MAX_TIER" *:[ []*"([^"]*[ \\]|'"$limit"')'; then limit=$(plain "$(saved max_tier)"); rank "$limit"; cap=$rank; fi
 if [ "$mode" = off ]; then cap=0 floor=0; fi
 # The weakest model is no floor, and a cap under the floor wins.
 if [ "$floor" = 1 ] || { [ "$cap" -gt 0 ] && [ "$floor" -gt "$cap" ]; }; then floor=0; fi
@@ -167,13 +167,16 @@ family() {
 # blanks takes sed and awk time by their square.
 names() { tr 'A-Z' 'a-z' | sed -e '/.\{255\}/s/.*/?/' -e '/\[1m]/{s///g;s/ *$/[1m]/;}' -e 's/^ *//' -e 's/ *$//' | tr -c ' -~\n' '?'; }
 # What the settings in the text $1 give a model for, as KEY=MODEL: the ID that an entry of modelOverrides moves, or a variable that names a model.
-# An escape can spell each letter of both. One that spells anything else, and a letter outside ASCII, shows as `?`. Windows takes a variable in any case.
+# An escape can spell each letter of both. One that spells anything else, and a letter outside ASCII, shows as `?`, and so does a variable's list or map, of
+# which Claude Code makes a text. Windows takes a variable in any case.
 models() {
   printf '%s\n' "$1" | sed -e 's/\\\\/?/g' -e 's/\\"/?/g' -e 's/\\\//\//g' -e 's/" *: *"/":"/g' | tr '"' '\n' | awk '
     BEGIN { for (n = 32; n < 127; n++) letter[sprintf("%02x", n)] = n == 34 || n == 92 ? "?" : sprintf("%c", n) }
     { count = split($0, part, /\\u00/); printf "%s", part[1] }
     { for (n = 2; n <= count; n++) { hex = tolower(substr(part[n], 1, 2)); printf "%s%s", (hex in letter ? letter[hex] : "?"), substr(part[n], 3) }; print "" }' | awk -v id="$id" '
-    before == ":" && (key == id || key ~ /^claude-[a-z0-9.@:-]*$/ || tolower(key) ~ /^(anthropic_default_(haiku|sonnet|opus|fable)|claude_code_(workflow_)?subagent)_model$/) {
+    function sets(name) { return tolower(name) ~ /^(anthropic_default_(haiku|sonnet|opus|fable)|claude_code_(workflow_)?subagent)_model$/ }
+    /^ *: *[^ ]/ && sets(before) { print tolower(before) "=?" }
+    before == ":" && (key == id || key ~ /^claude-[a-z0-9.@:-]*$/ || sets(key)) {
       model = length($0) > 254 ? "?" : tolower($0); long = gsub(/\[1m]/, "", model) ? "[1m]" : ""; gsub(/^ +| +$/, "", model); gsub(/[^ -~]|\\/, "?", model)
       print tolower(key) "=" model long
     }
