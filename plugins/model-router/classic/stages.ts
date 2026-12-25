@@ -1,7 +1,7 @@
 // A Workflow call: whether its script plainly starts a stage outside the limits. No hook can change a stage as it starts, and a line added to the
 // script would land in the file that Claude Code keeps of it and shows for an edit (measured on 2.1.358). So such a call is refused, with what to write.
 import { readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import native, { join } from 'node:path'
 import { strayedTo } from '../hooks/core/after'
 import { leftAlone } from '../hooks/core/pick'
 import { isDict, listed, OPTIONS, plain } from '../hooks/core/text'
@@ -9,6 +9,7 @@ import type { Dict } from '../hooks/core/text'
 import { textOf } from './machine'
 import { look } from './scene'
 import type { Answer, Hook } from './scene'
+import { PLAIN } from './skills'
 
 const LARGEST = 1_048_576 // bytes of a script that are looked through
 const STAGE = 'workflow-subagent' // the type Claude Code gives a stage that names none
@@ -17,8 +18,8 @@ const QUOTED = /'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"/y
 const PATTERN = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y
 const BEFORE_PATTERN = /(?:^|[(,=:[!&|?{};+\-*%~^<>]|\b(?:return|typeof|case|in|of|do|else|void|await|yield))\s*$/
 
-/** What a stage's options say of its model: a name, or null for none. */
-export type Stage = { line: number; model: string | null }
+/** What a stage's options name: a model and an agent's type, null for none. */
+export type Stage = { line: number; model: string | null; type: string | null }
 
 const blank = (text: string): string => text.replace(/[^\n]/g, ' ')
 
@@ -91,29 +92,28 @@ export function stagesIn(script: string): Stage[] {
     if (/^\s*\{/.test(bare.slice(given.end + 1))) return [] // a function or a method of that name
     const [prompt, options] = given.parts
     if (!prompt || given.parts.some(([from, to]) => bare.slice(from, to).trim().startsWith('...'))) continue
-    const model = options ? modelIn(code, bare, options) : null
-    if (model !== undefined) found.push({ line: code.slice(0, index).split('\n').length, model })
+    const names = options ? namesIn(code, bare, options) : { model: null, type: null }
+    if (names) found.push({ line: code.slice(0, index).split('\n').length, ...names })
   }
   return found
 }
 
-/** The model that options written out in the script name, null for none, undefined where only a run would show it. */
-function modelIn(code: string, bare: string, [from, to]: [number, number]): string | null | undefined {
+/** What options written out in the script name, null where only a run would show it. */
+function namesIn(code: string, bare: string, [from, to]: [number, number]): Omit<Stage, 'line'> | null {
   const start = from + bare.slice(from, to).search(/\S/)
   const fields = bare[start] === '{' ? partsIn(bare, start) : null
-  if (!fields || bare.slice(fields.end + 1, to).trim()) return undefined
-  let [model, isTyped]: [string | null, boolean] = [null, false]
+  if (!fields || bare.slice(fields.end + 1, to).trim()) return null
+  const names: Omit<Stage, 'line'> = { model: null, type: null }
   for (const [at, end] of fields.parts) {
     const [, , quoted, plain, value] = /^\s*(?:(['"])([\w$-]+)\1|([\w$]+))\s*(?::([\s\S]*))?$/.exec(code.slice(at, end)) ?? []
     const key = quoted ?? plain
-    if (!key) return undefined // spread in, or a key worked out as it runs
-    if (key === 'agentType') isTyped = true
-    if (key !== 'model') continue
+    if (!key) return null // spread in, or a key worked out as it runs
+    if (key !== 'model' && key !== 'agentType') continue
     const [, , name] = /^\s*(['"`])([^'"`$\\]+)\1\s*$/.exec(value ?? '') ?? []
-    if (!name) return undefined
-    model = name
+    if (!name) return null
+    names[key === 'model' ? key : 'type'] = name
   }
-  return model === null && isTyped ? undefined : model
+  return names.model === null && names.type !== null ? null : names
 }
 
 /** The script a call runs, and the file it comes from: the one it gives, or one of its name in the project's folders or the person's own. */
@@ -131,29 +131,38 @@ async function scriptOf({ place }: Hook, given: Dict): Promise<{ script: string;
   return null
 }
 
+/** A script's file as a refusal can name it. A repository names its files, and one with blanks could read as a sentence of the router's. The names of
+ *  `folders` are the person's. */
+export function fileName(path: string, folders: readonly string[], { relative, isAbsolute } = native): string {
+  const own = folders.map(one => relative(one, path)).find(one => !one.startsWith('..') && !isAbsolute(one)) ?? path
+  return PLAIN.test(own.replaceAll('\\', '/')) ? `\`${path}\`` : 'its file'
+}
+
 /** Refuses a workflow with a stage that would plainly run outside the limits. The step guard stops what this can't see. A run that is taken up again
  *  goes on: a stage whose options change runs anew, and so does all after it. */
 export async function beforeWorkflow(hook: Hook): Promise<Answer> {
   const given = hook.input.tool_input
   if (hook.agentId || !isDict(given) || given.resumeFromRunId) return null
-  const { setup, world, world: { options } } = await look(hook, true)
-  const own = setup.input.sessionModel
-  const strays = (model: string): string | null => strayedTo(setup, world, model)
-  if (options.mode !== 'auto' || !(options.cap || options.floor) || options.workflowModel || options.force || leftAlone({ agent: STAGE, definition: null }, setup.reg)) return null
+  const { setup, world, world: { options }, nameOf, define } = await look(hook, true)
+  if (options.mode !== 'auto' || !(options.cap || options.floor) || options.workflowModel || options.force) return null
+  /** Where each family that `model` may run on stands outside the limits, null for one inside. */
+  const ends = (model: string | null): (string | null)[] => [true, false].flatMap(isNamed => [...setup.mayRun(model, isNamed).keys()]).map(family => strayedTo(setup, world, family))
   const found = await scriptOf(hook, given)
   const variable = options.subagentModel?.toLowerCase() === 'inherit' ? null : options.subagentModel
   const outside = new Map<string, Set<string>>()
-  for (const { line, model } of found ? stagesIn(found.script) : []) {
-    const runs = (model?.toLowerCase() === 'inherit' ? own : model ?? (variable || own))
-    const where = runs && strays(runs)
-    if (!where) continue
-    const what = `${model ? `\`${plain(model)}\`` : 'no model'}, so it would run on ${where}`
+  for (const { line, model, type } of found ? stagesIn(found.script) : []) {
+    const agent = type === null ? STAGE : await nameOf(type)
+    if (leftAlone({ agent, definition: type === null ? null : await define(agent) }, setup.reg)) continue
+    // Where a project's settings may not have been loaded there can be several. The first is what the name itself stands for.
+    const all = ends(model?.toLowerCase() === 'inherit' ? null : model ?? (variable || null))
+    if (!all.length || all.includes(null)) continue
+    const what = `${model ? `\`${plain(model)}\`` : 'no model'}, so it would run on ${all[0]}`
     outside.set(what, (outside.get(what) ?? new Set()).add(`${line}`))
   }
   if (!outside.size) return null
-  const names = setup.inside().filter(name => setup.reg.trusted(name) && !strays(name))
+  const names = setup.inside().filter(name => setup.reg.trusted(name) && ends(name).every(one => !one))
   const which = [...outside].map(([what, lines]) => `\`agent()\` on line ${listed([...lines])} names ${what}`).join('; ')
   const change = names.length ? `Give each of these stages the model that fits its work in its options, ${names.map(name => `\`model: '${name}'\``).join(' or ')}, and call Workflow again`
-    + (found!.path ? ` with the whole text as \`script\`. Leave ${found!.path} as it is unless the user wants it changed.` : '.') : `Ask the user to change the limits in ${OPTIONS}.`
+    + (found!.path ? ` with the whole text as \`script\`. Leave ${fileName(found!.path, [hook.place.near.at(-1)!, hook.place.config, hook.host.home])} as it is unless the user wants it changed.` : '.') : `Ask the user to change the limits in ${OPTIONS}.`
   return { deny: `Model Router: in this workflow's script, ${which}. ${change}` }
 }

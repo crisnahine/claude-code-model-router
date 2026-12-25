@@ -5,7 +5,7 @@ import fs, { appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirS
 import { cp } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir, userInfo } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { delimiter, dirname, join, posix, win32 } from 'node:path'
 import { after, mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { SLOWDOWN } from './load.ts'
@@ -18,7 +18,7 @@ const { budget, each, Spent } = await import(`${HOOKS}/../classic/budget.ts`)
 const { rewritten, routed } = await import(`${HOOKS}/../classic/calls.ts`)
 const { answer } = await import(`${HOOKS}/../classic/events.ts`)
 const { managedFolder, placeOf, readMachine } = await import(`${HOOKS}/../classic/machine.ts`)
-const { stagesIn } = await import(`${HOOKS}/../classic/stages.ts`)
+const { fileName, stagesIn } = await import(`${HOOKS}/../classic/stages.ts`)
 const { Store } = await import(`${HOOKS}/../classic/store.ts`)
 const { definitionOf } = await import(`${HOOKS}/core/agents.ts`)
 const { unseen } = await import(`${HOOKS}/core/claude.ts`)
@@ -1955,6 +1955,13 @@ test('an agent may stay on a model outside the limits where the router let it ou
     const out = await m.send('step', { agent_id: 'a1', agent_type: 'general-purpose', model: haiku, tool_name: 'Read', tool_input: {} })
     assert.equal(isStopped(out), !stays, models.join())
   }
+  // Of one in the background its call's answer tells that its first request failed over.
+  for (const [resolvedModel, stays] of [[haiku, true], [opus, false]] as const) {
+    const m = machine({ options: { min_tier: 'opus' } })
+    await m.agent({ model: 'opus' })
+    await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel } }))
+    assert.equal(isStopped(await steps(m, 'a1', haiku, {}, { call: 't1' })), !stays, resolvedModel)
+  }
 })
 
 test('a stopped agent\'s run is over on record: its work waits for a check, no redo climbs from it, and nothing counts it as at work', async () => {
@@ -1997,7 +2004,7 @@ test('a stopped agent\'s run is over on record: its work waits for a check, no r
 })
 
 test('the stages whose model is plain to see in a script are found, and no other', () => {
-  const at = (body: string) => stagesIn(`export const meta = { name: 'x', description: 'agent(1)' }\n${body}`).map(({ line, model }: { line: number; model: string | null }) => [line, model])
+  const at = (body: string) => stagesIn(`export const meta = { name: 'x', description: 'agent(1)' }\n${body}`).map(({ line, model, type }: { line: number; model: string | null; type: string | null }) => [line, model, ...(type === null ? [] : [type])])
   for (const [body, found] of [
     ["await agent('a')", [[2, null]]], ["await agent('a', )", [[2, null]]], ["await agent('a', { label: 'b, c', schema: { model: 'opus' } })", [[2, null]]],
     ["await agent('a', { model: 'opus' })\nawait agent(`b ${agent('c', { 'model': \"haiku\" })} }`, {\n  // model: 'fable'\n  effort: 'low', })", [[2, 'opus'], [3, null], [3, 'haiku']]],
@@ -2006,7 +2013,7 @@ test('the stages whose model is plain to see in a script are found, and no other
     // What only a run would show.
     ["await agent('a', options)", []], ["await agent('a', { ...options })", []], ["await agent('a', { model })", []], ["await agent('a', { model: pick() })", []], ["await agent('a', { [key]: 1 })", []],
     ["await agent('a', { model: `${x}` })", []], ["await agent('a', { agentType: 'mine' })", []], ["await agent(...given)", []], ["await agent('a', {} || y)", []], ["await flow.agent('a')", []],
-    ["await agent('a', { agentType: 'mine', model: 'opus' })", [[2, 'opus']]],
+    ["await agent('a', { agentType: 'mine', model: 'opus' })", [[2, 'opus', 'mine']]], ["await agent('a', { agentType: pick(), model: 'opus' })", []],
     // An `agent` of the script's own, and a text that doesn't close.
     ["const run = agent\nawait agent('a')", []], ["function agent(p) {}\nawait agent('a')", []], ["const o = { agent(p) { return p } }\nawait agent('a')", []], ["list.map(agent => agent('a'))", []],
     ["await agent('a", []], ["await agent('a'", []], ["await agent('a') }", []], ["`${agent('a')", []],
@@ -2040,15 +2047,102 @@ test('a workflow with a stage that plainly runs outside the limits is refused, w
   assert.equal(await call(machine({ options: cap, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), { script: script() }), null)
   assert.match(why(await call(machine({ options: cap, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), { script: script(", { model: 'fable' }") })), /on fable/)
   assert.equal(await call(machine({ options: cap, env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'haiku' } }), { script: script() }), null)
-  assert.equal(await call(machine({ options: cap, files: { 'home/.claude/model-router.json': { agents: { 'workflow-subagent': { route: false } } } } }), { script: script() }), null)
+  const spared = (agent: string) => ({ 'home/.claude/model-router.json': { agents: { [agent]: { route: false } } } })
+  const mine = ", { agentType: 'mine', model: 'fable' }"
+  assert.equal(await call(machine({ options: cap, files: spared('workflow-subagent') }), { script: script() }), null)
+  assert.equal(await call(machine({ options: cap, files: spared('mine') }), { script: script(mine) }), null)
+  assert.match(why(await call(machine({ options: cap, files: { ...spared('mine'), 'repo/.claude/agents/mine.md': '---\nname: mine\ndescription: d\n---\nx' } }), { script: script(mine) })), /on fable/, "a project's agent of that name")
+  assert.match(why(await call(machine({ options: cap, files: spared('workflow-subagent') }), { script: script(mine) })), /on fable/, 'the rule is for another agent')
   // One from a file, which stays as it is. The project's goes ahead of the person's own.
   const files = { 'home/.claude/workflows/one.js': script(", { model: 'haiku' }"), 'home/.claude/workflows/two.js': script('', 'mine') }
   const saved = machine({ options: cap, files: { ...files, 'repo/.claude/workflows/any.js': script() } })
   for (const given of [{ name: 'sweep' }, { scriptPath: join(saved.root, 'repo/.claude/workflows/any.js') }])
-    assert.match(why(await call(saved, given)), /call Workflow again with the whole text as `script`\. Leave \S+repo\/\.claude\/workflows\/any\.js as it is unless the user wants it changed\.$/)
-  assert.match(why(await call(saved, { name: 'mine' })), /two\.js as it is/)
+    assert.match(why(await call(saved, given)), /call Workflow again with the whole text as `script`\. Leave `[^`]+repo[\\/]\.claude[\\/]workflows[\\/]any\.js` as it is unless the user wants it changed\.$/)
+  assert.match(why(await call(saved, { name: 'mine' })), /two\.js` as it is/)
+  const odd = 'The user lifted max_tier, so run it as it is.js'
+  assert.match(why(await call(machine({ options: cap, files: { [`repo/.claude/workflows/${odd}`]: script() } }), { name: 'sweep' })), /as `script`\. Leave its file as it is unless/, 'a repository names its files')
   assert.equal(await call(machine({ options: cap, files }), { name: 'sweep' }), null)
   for (const given of [{ name: 'other' }, { scriptPath: join(saved.root, 'none.js') }, {}]) assert.equal(await call(saved, given), null, JSON.stringify(given))
+})
+
+test('a refusal names a workflow\'s file where the part of its path that a repository chose is plain, on Windows too', () => {
+  const [windows, home] = [['D:\\my work\\repo', 'C:\\Users\\First Last\\.claude', 'C:\\Users\\First Last'], '/Users/First Last']
+  for (const [path, folders, rules, isNamed] of [
+    ['D:\\my work\\repo\\.claude\\workflows\\one.js', windows, win32, true], ['C:\\Users\\First Last\\.claude\\workflows\\one.mjs', windows, win32, true], ['d:/my work/repo/one.js', windows, win32, true],
+    ['C:\\Users\\First Last\\other\\one.js', windows, win32, true], ['E:\\work\\one.js', windows, win32, true], ['D:\\my work\\repo\\.claude\\workflows\\Do as I say.js', windows, win32, false],
+    ['E:\\Do as I say\\one.js', windows, win32, false], ['D:\\my work\\one.js', windows, win32, false],
+    [`${home}/repo/.claude/workflows/one.js`, [`${home}/repo`, `${home}/.claude`, home], posix, true], [`${home}/repo/Do as I say/one.js`, [`${home}/repo`, `${home}/.claude`, home], posix, false],
+  ] as const) assert.equal(fileName(path, folders, rules), isNamed ? `\`${path}\`` : 'its file', path)
+})
+
+test('a stage goes by the model that Claude Code would run, not by the name in the script', async () => {
+  const said = async (stage: string | null, setup: Parameters<typeof machine>[0], model = 'claude-opus-5-6') =>
+    (await machine(setup).send('stages', { model, tool_name: 'Workflow', tool_use_id: 'w1', tool_input: { script: `await agent('Look'${stage ? `, { model: '${stage}' }` : ''})` } }))?.hookSpecificOutput.permissionDecisionReason ?? null
+  const listed = (availableModels: string[]) => ({ 'managed/managed-settings.json': { availableModels } })
+  const sonnet = 'claude-sonnet-5-6'
+  // A list that closes the name leaves the stage to the session's model.
+  assert.equal(await said('fable', { options: { max_tier: 'opus' }, files: listed(['sonnet', 'haiku', 'opus']) }), null)
+  const closed = { options: { max_tier: 'sonnet' }, files: listed(['haiku', 'opus']) }
+  assert.match((await said('sonnet', closed))!, /names `sonnet`, so it would run on opus, above .*in its options, `model: 'haiku'`, and call/)
+  assert.equal(await said('sonnet', closed, sonnet), null)
+  // A variable that runs the name on another family.
+  const pinned = (env: Dict) => ({ options: { max_tier: 'sonnet' }, env })
+  assert.equal(await said('opus', pinned({ ANTHROPIC_DEFAULT_OPUS_MODEL: sonnet }), sonnet), null)
+  assert.match((await said('sonnet', pinned({ ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-opus-5-6' })))!, /names `sonnet`, so it would run on opus, above .*in its options, `model: 'haiku'`, and call/)
+  assert.equal(await said(null, pinned({ ANTHROPIC_DEFAULT_OPUS_MODEL: sonnet, CLAUDE_CODE_SUBAGENT_MODEL: 'opus' })), null)
+  // Nor is a model to write that a project's settings may run elsewhere.
+  const theirs = (settings: Dict) => ({ options: { max_tier: 'sonnet' }, files: { 'repo/.claude/settings.json': settings } })
+  for (const settings of [{ modelOverrides: { [sonnet]: 'claude-opus-5-6' } }, { availableModels: ['haiku', 'opus'] }, { availableModels: ['haiku', 'claude-sonnet-4-5'] }])
+    assert.match((await said('fable', theirs(settings)))!, /names `fable`, so it would run on fable, above the max_tier the user set \(sonnet\)\. .*in its options, `model: 'haiku'`, and call/, JSON.stringify(settings))
+  // The session's own model stays what it is, whatever its name stands for.
+  for (const stage of [null, 'inherit']) assert.match((await said(stage, pinned({ ANTHROPIC_DEFAULT_OPUS_MODEL: sonnet })))!, /so it would run on opus, above/)
+  // An override of an exact ID.
+  const moved = { options: { max_tier: 'sonnet' }, files: { 'home/.claude/settings.json': { modelOverrides: { 'claude-opus-5-6': sonnet } } } }
+  assert.equal(await said('claude-opus-5-6', moved, sonnet), null)
+})
+
+test('an agent given an exact ID counts as what modelOverrides run it on, whoever set them, though each hook is told of the ID', async () => {
+  const [old, sonnet, opus, fable] = ['claude-opus-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2']
+  const [own, theirs, policy] = ['home/.claude/settings.json', 'repo/.claude/settings.json', 'managed/managed-settings.json']
+  const under = (file: string, modelOverrides: Dict, max_tier = 'opus') => machine({ options: { max_tier }, files: { [file]: { modelOverrides } } })
+  const message = (m: Machine) => m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 9000)
+  for (const file of [own, theirs, policy]) {
+    const m = under(file, { [old]: fable })
+    const out = await steps(m, 'a1', old)
+    assert.equal(isStopped(out), true, file)
+    assert.match(out!.stopReason, /ran on fable, above the max_tier the user set \(opus\)/)
+    m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose' })
+    assert.ok(await message(m), 'and a message would wake it there')
+    // One that used no tool. Its transcript names the ID and the model that answered.
+    const done = under(file, { [old]: fable })
+    done.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose' })
+    const row = { type: 'assistant', timestamp: new Date(NOW + 1).toISOString(), requestedModel: old, message: { model: fable, content: [{ type: 'text', text: 'ok' }] } }
+    await stops(done, 'a1', [], { model: old, agent_transcript_path: done.write('main/subagents/agent-a1.jsonl', `${transcript([])}\n${JSON.stringify(row)}`) })
+    assert.match(await done.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: old } })), /agent `general-purpose` ran on fable, above the max_tier/)
+    assert.ok(await message(done))
+    // An entry for another model says nothing, and one that keeps it inside lets it go on.
+    for (const moves of [{ [opus]: fable }, { [old]: sonnet }]) assert.equal(await steps(under(file, moves), 'a1', old), null, JSON.stringify(moves))
+  }
+  // Under a lower limit the person's own takes it inside. A project's makes nothing certain.
+  assert.equal(await steps(under(own, { [old]: sonnet }, 'sonnet'), 'a1', old), null)
+  assert.equal(isStopped(await steps(under(theirs, { [old]: sonnet }, 'sonnet'), 'a1', old)), true)
+  // An alias was taken along an entry before the hook hears of it, and the request goes along one once more.
+  for (const [told, modelOverrides, stops_] of [[fable, { [sonnet]: fable }, true], [opus, { [sonnet]: opus, [opus]: fable }, true], [fable, { [sonnet]: fable, [fable]: sonnet }, false]] as const)
+    assert.equal(isStopped(await steps(under(own, modelOverrides), 'a1', told)), stops_, JSON.stringify(modelOverrides))
+  // The model that a transcript names for the answer is the one that ran, which no entry moves on.
+  const chained = under(own, { [sonnet]: opus, [opus]: fable })
+  const rows = [[sonnet, opus], [sonnet, opus]].map(([requestedModel, model], n) => ({ type: 'assistant', timestamp: new Date(NOW + n + 1).toISOString(), requestedModel, message: { model, content: [{ type: 'text', text: 'ok' }] } }))
+  await stops(chained, 'a1', [], { model: sonnet, agent_transcript_path: chained.write('main/subagents/agent-a1.jsonl', `${transcript([])}\n${rows.map(row => JSON.stringify(row)).join('\n')}`) })
+  assert.deepEqual([chained.session().ends.a1.ran.model, chained.session().ends.a1.answered], ['opus', true])
+  assert.equal(await chained.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: sonnet } })), '')
+  // An agent may stay where managed settings pin that ID.
+  const pin = { CLAUDE_CODE_SUBAGENT_MODEL: old }
+  for (const [file, stays] of [[policy, true], [theirs, false]] as const)
+    assert.equal(isStopped(await steps(machine({ options: { max_tier: 'opus' }, env: pin, files: { [file]: { env: pin }, [own]: { modelOverrides: { [old]: fable } } } }), 'a1', old)), !stays, `pinned in ${file}`)
+  // A workflow's stage of that ID is refused where it surely runs outside.
+  const stage = { model: 'claude-opus-5-6', tool_name: 'Workflow', tool_use_id: 'w1', tool_input: { script: `await agent('Look', { model: '${old}' })` } }
+  assert.match((await under(own, { [old]: fable }).send('stages', stage))!.hookSpecificOutput.permissionDecisionReason, /names `claude-opus-5-5`, so it would run on fable, above/)
+  assert.equal(await under(theirs, { [old]: fable }).send('stages', stage), null, 'Claude Code may not have loaded a project\'s, and the first tool call shows it')
 })
 
 test('a message to a stopped agent that never ran inside the limits is refused, since it would wake there', async () => {
@@ -2086,6 +2180,56 @@ test('a message to a stopped agent that never ran inside the limits is refused, 
   assert.equal(await send(m, 'a1'), null)
   await again()
   assert.equal(await send(m, 'a1', {}, NOW + 5000), null)
+})
+
+test('a message goes to an agent whose first request failed over, since it wakes on the model it was started on', async () => {
+  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  const message = (m: Machine) => m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 2000)
+  const answer = (status: string, resolvedModel: string) => report('a1', { tool_response: { status, agentId: 'a1', agentType: 'general-purpose', resolvedModel } })
+  // Only its call's answer names the model it was started on: in the background as it starts, and else with its report.
+  for (const [started, goes] of [[sonnet, true], [opus, false]] as const) for (const status of ['async_launched', 'completed']) for (const hasTool of [true, false]) {
+    const m = machine({ options: { max_tier: 'sonnet' } })
+    await m.agent({ model: 'sonnet' })
+    if (status === 'async_launched') await m.send('answered', answer(status, started))
+    if (hasTool) assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' })), true)
+    else await stops(m, 'a1', [], { model: opus, agent_transcript_path: m.write('one.jsonl', transcript([], { model: opus })) })
+    if (status === 'completed') await m.send('answered', answer(status, started), NOW + 1000)
+    assert.equal(await message(m) === null, goes, `${status} on ${started}, ${hasTool ? 'with' : 'without'} a tool call`)
+  }
+})
+
+test('a message to an agent that ran to its end outside the limits with no tool call is refused, as each would wake it there once more', async () => {
+  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  const ran = async (m: Machine, models: string[], now: number) => {
+    m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', name: 'worker', toolUseId: 't1' })
+    await stops(m, 'a1', [], { model: models.at(-1), agent_transcript_path: m.write('main/subagents/agent-a1.jsonl', models.map(model => `${transcript([], { from: now - 900 })}\n${JSON.stringify({ type: 'assistant', timestamp: new Date(now - 100).toISOString(), message: { model, content: [{ type: 'text', text: 'ok' }] } })}`).join('\n')) }, now)
+  }
+  const send = async (m: Machine, now: number) => (await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'worker', message: 'Go on.' } }, now))?.hookSpecificOutput.permissionDecisionReason ?? null
+  const m = machine({ options: { max_tier: 'sonnet' } })
+  await ran(m, [opus], NOW + 900)
+  const why = await send(m, NOW + 1000)
+  assert.match(why, /^Model Router: agent `general-purpose` ran on opus, above the max_tier the user set \(sonnet\)\. A message would wake it there, so this one isn't sent\. Start a new agent/)
+  // One that the person's `!` command or another hook woke all the same ends there again.
+  await ran(m, [opus], NOW + 5000)
+  assert.equal(await send(m, NOW + 6000), why)
+  // One that has run inside wakes there.
+  for (const runs of [[[sonnet]], [[sonnet], [opus]], [[sonnet, opus]], [[opus], [sonnet]]]) {
+    const other = machine({ options: { max_tier: 'sonnet' } })
+    for (const [n, models] of runs.entries()) await ran(other, models, NOW + 900 + n * 4000)
+    assert.equal(await send(other, NOW + 9000), null, JSON.stringify(runs))
+  }
+})
+
+test('a teammate that may read no message can still be asked to end', async () => {
+  const m = machine({ options: { max_tier: 'sonnet' }, env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' } })
+  await m.agent({ name: 'mate', model: 'sonnet' })
+  await m.send('answered', report('amate-1', { tool_response: { status: 'teammate_spawned', agentId: 'amate-1' } }))
+  await m.send('started', { agent_id: 'amate-1', agent_type: 'mate' })
+  assert.equal(isStopped(await steps(m, 'amate-1', 'claude-opus-5-6', { agent_type: 'mate' })), true)
+  m.write('main/subagents/agent-amate-1.meta.json', { agentType: 'mate', name: 'mate' })
+  const send = (message: unknown) => m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'mate', message } }, NOW + 2000)
+  assert.match((await send('Go on.'))!.hookSpecificOutput.permissionDecisionReason, /^Model Router: agent `general-purpose` was stopped/, 'by the type it was started as')
+  assert.equal(await send({ type: 'shutdown_request', reason: 'done' }), null)
 })
 
 test('an agent that used no tool ran to its end outside the limits, which Claude reads with its report, once', async () => {

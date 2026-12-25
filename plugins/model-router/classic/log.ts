@@ -19,8 +19,9 @@ const ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/ // what a 
 
 /** One tool call. `end` is when it answered, `Infinity` for one still under way. */
 export type Step = { id: string; tool: string; input: Dict; at: number; end: number; isError: boolean; output: string; cwd: string }
-/** `isOver`: it ends with the row that Claude Code closes a failed or a stopped run with. */
-export type Log = { startedAt: number; models: string[]; effort: string | null; prompts: string[]; steps: Step[]; underWay: Step[]; isOver: boolean }
+/** `models`: for each reply the model its request asked for (`isAsked`), then the one that answered. `isOver`: it ends with the row that Claude Code closes a
+ *  failed or a stopped run with. */
+export type Log = { startedAt: number; models: { name: string; isAsked: boolean }[]; effort: string | null; prompts: string[]; steps: Step[]; underWay: Step[]; isOver: boolean }
 
 /** The Agent calls that came back with an error, such as one that another hook or a permission rule refused: no hook tells of those. */
 export const failedIn = ({ steps }: Log): string[] => steps.filter(({ tool, isError }) => tool === 'Agent' && isError).map(({ id }) => id)
@@ -70,7 +71,7 @@ export async function logOf(path: unknown, since = 0, most = WHOLE): Promise<Log
     if (!isDict(row.message) || !(at > since) || (row.type !== 'assistant' && row.type !== 'user')) continue
     log.startedAt ||= at
     if (row.type === 'assistant') {
-      for (const model of [row.requestedModel, row.message.model]) if (typeof model === 'string' && !model.startsWith('<')) log.models.push(model)
+      for (const [name, isAsked] of [[row.requestedModel, true], [row.message.model, false]] as const) if (typeof name === 'string' && !name.startsWith('<')) log.models.push({ name, isAsked })
       log.effort = typeof row.effort === 'string' ? row.effort : null
     } else log.prompts.push(textIn(row.message.content))
     log.isOver = row.isApiErrorMessage === true || (row.type === 'user' && CUT.test(log.prompts.at(-1)!))

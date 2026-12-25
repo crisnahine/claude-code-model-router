@@ -160,19 +160,35 @@ family() {
   for tier in haiku sonnet opus fable; do case $1 in *"$tier"*) family=$family$tier ;; esac; done
 }
 
-# An agent is about to use a tool, and the input names the model its last request went out on. One above max_tier stops, whatever started it. It may
+# An agent is about to use a tool, and the input names the model its last request asked for. One above max_tier stops, whatever started it. It may
 # stay where nobody can place its model, and where a variable that no project's file sets names that one, as managed settings can. Under min_tier
 # nothing here tells whether a stronger one is open to it.
 if [ "$event" = step ]; then
-  family "$(strings 's/"tool_input".*//' | given model)"
-  ran=$family
-  rank "$ran"
-  if [ "$cap" = 0 ] || [ "$rank" -le "$cap" ]; then exit 0; fi
+  # The request ran on what modelOverrides give for that name, once, by a key that spells it whole (measured on 2.1.358). A project's may not have
+  # been loaded, so the strongest it could be counts, and it could be any where nobody can read a file or what a project's gives.
+  told=$(strings 's/"tool_input".*//' | given model)
+  told=${told%'[1m]'}
+  key=$(printf '%s' "$told" | sed 's/[][\\.*^$/]/\\&/g')
+  given_for() { printf '%s' "$1" | sed 's/" *: *"/":"/g' | tr '"' '\n' | given "$key"; }
+  most=0 ran= odd=
+  mine=$(given_for "$own") project=$(given_for "$theirs")
+  [ -n "$mine" ] || mine=$told
+  for one in $mine $project; do
+    family "$one"; rank "$family"
+    if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi
+  done
+  for one in $project; do family "$one"; [ -n "$family" ] || odd=1; done
+  case $theirs in *modelOverrides*\\u*|*\\u*modelOverrides*|*\\u00[4-7]*) odd=1 ;; esac
+  case $theirs$own in *unread-file*) odd=1 ;; esac
+  [ "$cap" != 0 ] || exit 0
+  if [ "$most" -le "$cap" ] && [ -z "$odd" ]; then exit 0; fi
   for name in CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL; do
     if [ "$name" = CLAUDE_CODE_SUBAGENT_MODEL ]; then family "${CLAUDE_CODE_SUBAGENT_MODEL-}"; else family "${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}"; fi
-    if [ "$family" = "$ran" ]; then case $theirs in *"$name"*|*unread-file*) ;; *) exit 0 ;; esac; fi
+    if [ -z "$odd" ] && [ "$family" = "$ran" ]; then case $theirs in *"$name"*|*unread-file*) ;; *) exit 0 ;; esac; fi
   done
-  reason="Model Router: this agent ran on $ran, above the max_tier the user set ($(plain "$CLAUDE_PLUGIN_OPTION_MAX_TIER")), so it was stopped before its next tool call and its work isn't done. Start the work another way, on a model inside them, or ask the user to change them in Model Router's options (/config in a terminal)."
+  where="ran on $ran, above the max_tier the user set"
+  [ "$most" -gt "$cap" ] || where="may run on any model by the modelOverrides of a settings file, also above the max_tier the user set"
+  reason="Model Router: this agent $where ($(plain "$CLAUDE_PLUGIN_OPTION_MAX_TIER")), so it was stopped before its next tool call and its work isn't done. Start the work another way, on a model inside them, or ask the user to change them in Model Router's options (/config in a terminal)."
   stops='"continue":false,"stopReason":"'"$reason"'",'
   refuse "$reason"
 fi

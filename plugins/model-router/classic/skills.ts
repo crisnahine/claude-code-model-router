@@ -314,7 +314,7 @@ async function pluginsOf({ input }: Hook, all: readonly Root[], name: string, is
 }
 
 const HOW = `max_tier or min_tier in ${OPTIONS}`
-const PLAIN = /^[\w@.:/-]{1,100}$/ // a repository names its folders, and one with blanks could read as a sentence of the router's
+export const PLAIN = /^[\w@.:/-]{1,100}$/ // a repository names its folders, and one with blanks could read as a sentence of the router's
 
 /** What the agent of a skill may end on that starts by `name`, null for its conversation's model and undefined where nothing tells: each family with the setting
  *  that takes it there, and null where nothing tells that either. An alias in a skill's file doesn't take the conversation's version of its family, as one in an

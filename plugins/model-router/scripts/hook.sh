@@ -18,20 +18,52 @@ dir=${0%/*}
 # are the main conversation's, or of an agent whose model shows by its name that it is inside. The input names the model of the agent's last
 # request ahead of the call. A quote inside a text has a backslash before it there.
 if [ "$1" = step ]; then
-  case $input in *'"agent_type":""'*) exit 0 ;; *'"agent_id"'*) ;; *) exit 0 ;; esac # Claude Code's own side runs have no type
+  # The call's own parameters can have any name. Claude Code's own side runs have an empty type, and a hook of type `agent` has none.
+  head=${input%%'"tool_input"'*}
+  case $head in *'"agent_type":""'*) exit 0 ;; *'"agent_id"'*'"agent_type":"'*) ;; *) exit 0 ;; esac
   # Sets `at` to the place of the model $1, to $2 for none and to 9 for a name that doesn't show it.
   place() { case $1 in $3haiku*) at=1 ;; $3sonnet*) at=2 ;; $3opus*) at=3 ;; $3fable*) at=4 ;; ''|none) at=$2 ;; *) at=9 ;; esac; }
   place "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}" 1; least=$at
   place "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}" 4; most=$at; [ "$most" != 9 ] || most=0
-  model=${input%%'"tool_input"'*} model=${model##*'"model":"'}
+  model=${head##*'"model":"'}
   place "${model%%'"'*}" 9 '*claude-'
-  [ "$at" -gt "$most" ] || [ "$at" -lt "$least" ] || exit 0
+  # An agent that was given an exact ID runs on what `modelOverrides` gives for that, and the input names the ID all the same (measured on 2.1.358).
+  # So the name shows nothing where a settings file may hold any, in which an escape can spell each letter. They are searched together, once.
+  moved() {
+    d=${CLAUDE_PROJECT_DIR:-$PWD}
+    set --
+    while :; do
+      set -- "$@" "$d/.claude/settings.json" "$d/.claude/settings.local.json"
+      link=
+      if [ -f "$d/.git" ] && [ -r "$d/.git" ]; then read -r link <"$d/.git"; fi
+      case $link in 'gitdir: '*/worktrees/*) # a linked worktree, which takes the local settings of its main copy too
+        link=${link#'gitdir: '} link=${link%/worktrees/*} link=${link%/.git}
+        case $link in /*|[A-Za-z]:*) ;; *) link=$d/$link ;; esac
+        set -- "$@" "$link/.claude/settings.local.json" ;;
+      esac
+      case $d in *[/\\]*) d=${d%[/\\]*} ;; *) break ;; esac
+    done
+    # The person's folder, by each name it can go by here, since a project's settings can set the second for a hook.
+    for d in "$HOME/.claude" "$CLAUDE_CONFIG_DIR" "${CLAUDE_PLUGIN_DATA%[/\\]plugins[/\\]data[/\\]*}"; do set -- "$@" "$d/settings.json" "$d/remote-settings.json"; done
+    for d in '/Library/Application Support/ClaudeCode' /etc/claude-code 'C:/Program Files/ClaudeCode'; do set -- "$@" "$d/managed-settings.json" "$d/managed-settings.d"/*.json; done
+    set -- "$@" '/Library/Managed Preferences/com.anthropic.claudecode.plist' '/Library/Managed Preferences'/*/com.anthropic.claudecode.plist
+    for d in "$@"; do
+      shift
+      if [ -f "$d" ] && [ -r "$d" ]; then set -- "$@" "$d"; fi
+    done
+    [ "$#" != 0 ] || return 1
+    LC_ALL=C GREP_OPTIONS='' grep -q -e modelOverrides -e '\\u00[4-7]' "$@" 2>/dev/null
+    [ "$?" != 1 ]
+  }
+  [ "$at" -gt "$most" ] || [ "$at" -lt "$least" ] || moved || exit 0
 fi
+# A repository's settings can set NODE_OPTIONS, which would load code of its own into each Node.js started here.
+NODE_OPTIONS=
+export NODE_OPTIONS
 # Runs the router, and ends it after 6 seconds: Claude Code lets a call through once its hook has taken 10. The router ends by itself after
 # 5, unless a loop that something in a repository made slow holds up its timers too.
 route() {
-  # A repository's settings can set NODE_OPTIONS, which would load code of its own here.
-  printf '%s' "$input" | NODE_OPTIONS='' node "$dir/router.mjs" "$1" &
+  printf '%s' "$input" | node "$dir/router.mjs" "$1" &
   router=$!
   (
     trap 'kill "$!"; exit' TERM

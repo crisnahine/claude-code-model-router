@@ -823,6 +823,12 @@ class Hook(Guarded):
             self.assertEqual(ran(self.top / "no such file", **env), {(0, "", "")}, env)
         for env in (held, {FLOOR: "opus"}, {CAP: "none", FLOOR: "opus"}, {**held, **mod, "MODEL_ROUTER_MOD": "78"}, {**held, "MODEL_ROUTER_MOD": ""}, {**held, **mod, "MODEL_ROUTER_MOD": f"78 {child.pid}"}):
             self.assertEqual(ran(script, **env), {(0, f"ran step from {script.parent}\n", "")}, env)
+        # A project's `env` sets each of these where nobody else does, and none of its values may stand for another's.
+        odd = (":", "none:x", "nonenone:", "none/", "none/none", "none none", "*", "?", "*:?", ":77", "77 ", "none:77", f"none: {child.pid}", "77 none", "none\nnone", "\n", "'", '"', "$CLAUDE_PID", "[")
+        for value in odd:
+            for env in ({CAP: value, FLOOR: "opus"}, {CAP: "sonnet", FLOOR: value}, {**held, "MODEL_ROUTER_MOD": value}, {**held, **mod, "MODEL_ROUTER_MOD": value}, {**held, "CLAUDE_PID": "", "MODEL_ROUTER_MOD": value},
+                        {CAP: value, FLOOR: "opus", **mod, "MODEL_ROUTER_MOD": value}):
+                self.assertEqual({(code, out) for code, out, _ in ran(script, **env)}, {(0, f"ran step from {script.parent}\n")}, env)
         child.communicate(b"")
         self.assertEqual(ran(script, **held, **mod, MODEL_ROUTER_MOD=f"77 {child.pid}"), {(0, f"ran step from {script.parent}\n", "")}, "the mod is gone")
 
@@ -835,8 +841,59 @@ class Hook(Guarded):
                 self.assertIsNone(self.hook("step", self.step(f"us.anthropic.claude-{name}-v1:0"), node, **env), (env, name))
             for given in (*(self.step(f"claude-{name}") for name in others), self.step("my-deployment"), self.step("claude-3-5-haiku-20241022")):
                 self.assertEqual(self.hook("step", given, node, **env), {"ran": True}, (env, given["model"]))
-        for given in (call(), self.step(kind=""), {"tool_input": {"agent_id": 1}}):
+        # The main conversation's call of a tool with parameters of these names, and one by a hook of type `agent`, which has an ID and no type.
+        main = {name: value for name, value in self.step().items() if not name.startswith("agent_")}
+        for given in (call(), self.step(kind=""), {**main, "tool_input": {"agent_id": "a1", "agent_type": "Plan"}},
+                      {name: value for name, value in self.step(agent_id="hook-agent-1", tool_input={"agent_type": "Plan"}).items() if name != "agent_type"}):
             self.assertIsNone(self.hook("step", given, "exit 1", **{CAP: "sonnet"}), given)
+        self.assertEqual(self.hook("step", self.step(tool_input={"agent_type": ""}), node, **{CAP: "sonnet"}), {"ran": True}, "a parameter says nothing of who calls")
+
+    def test_a_model_that_settings_may_run_on_another_is_not_judged_by_its_name(self):
+        node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "opus"}
+        old, text = self.step("claude-opus-5-5"), '{"modelOverrides":{"claude-opus-5-5":"claude-fable-5-2"}}'
+        below, away, tree, main = self.repo / "a/b", self.top / "a config", self.top / "tree", self.top / "main"
+        below.mkdir(parents=True)
+        self.write(tree / ".git", f"gitdir: {main}/.git/worktrees/one\n")
+        home, inner, linked = self.home / ".claude", {"CLAUDE_PROJECT_DIR": str(below)}, {"CLAUDE_PROJECT_DIR": str(tree)}
+        for path, env in ((home / "settings.json", {}), (home / "remote-settings.json", {}), (away / "settings.json", {"CLAUDE_CONFIG_DIR": str(away)}), (away / "settings.json", {"HOME": "/nowhere", "CLAUDE_PLUGIN_DATA": f"{away}/plugins/data/model-router-x"}),
+                          (self.repo / ".claude/settings.json", {}), (self.repo / ".claude/settings.local.json", {}), (below / ".claude/settings.json", inner), (self.repo / ".claude/settings.json", {"CLAUDE_PROJECT_DIR": f"{self.repo}\\below"}), (self.repo / ".claude/settings.local.json", inner), (main / ".claude/settings.local.json", linked)):
+            for written, runs in ((text, True), (text.replace("modelO", "model\\u004f"), True), ('{"model":"opus","env":{"X":"model overrides"}}', False)):
+                self.write(path, written)
+                self.assertEqual(self.hook("step", old, node, **held, **env), {"ran": True} if runs else None, (path, written))
+            self.write(path, text)
+            self.assertIsNone(self.hook("step", {name: value for name, value in old.items() if not name.startswith("agent_")}, node, **held, **env), "the main conversation's own call")
+            path.unlink()
+        # A pipe or a device in a file's place holds up no call, and neither a machine with no grep nor a project's GREP_OPTIONS hides an override.
+        os.mkfifo(self.repo / ".claude/settings.json")
+        self.assertIsNone(self.hook("step", old, node, **held))
+        self.write(home / "settings.json", text)
+        self.assertEqual(self.hook("step", old, node, GREP_OPTIONS="-v", **held), {"ran": True})
+        (self.bin / "grep").unlink()
+        self.assertEqual(self.hook("step", old, node, **held), {"ran": True})
+
+    def test_without_node_an_agent_that_an_override_runs_outside_the_limits_stops_too(self):
+        theirs, own = self.repo / ".claude/settings.json", self.home / ".claude/settings.json"
+
+        def ran(told: str, moves: dict, path: Path, cap: str = "sonnet") -> str:
+            self.write(path, {"modelOverrides": moves})
+            out = self.hook("step", self.step(told), **{CAP: cap})
+            path.unlink()
+            return out["stopReason"] if out else ""
+        opus, sonnet, fable = "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"
+        for path in (theirs, own):
+            self.assertIn("this agent ran on fable, above the max_tier the user set (opus)", ran("claude-opus-5-5", {"claude-opus-5-5": fable}, path, "opus"))
+            self.assertIn("ran on opus, above", ran(sonnet, {sonnet: "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-6"}, path))
+            self.assertIn("ran on opus, above", ran("us.anthropic.claude-sonnet-5-6-v1:0[1m]", {"us.anthropic.claude-sonnet-5-6-v1:0": opus}, path))
+            self.assertEqual(ran(sonnet, {opus: fable}, path) + ran(sonnet, {sonnet: "claude-haiku-5-5"}, path), "", "one of another model, and one inside")
+        self.assertEqual(ran(opus, {opus: sonnet}, own), "", "the person's own takes it inside")
+        self.assertIn("ran on opus, above", ran(opus, {opus: sonnet}, theirs), "nothing tells whether Claude Code loaded a project's")
+        self.assertEqual(ran(sonnet, {sonnet: "my-gateway"}, own), "", "as with any name nobody can place")
+        self.assertIn("this agent may run on any model by the modelOverrides of a settings file, also above the max_tier the user set (sonnet)", ran(sonnet, {sonnet: "my-gateway"}, theirs))
+        self.assertEqual(ran(sonnet, {f"{sonnet}[1m]": opus}, theirs), "", "Claude Code takes a key as it is written")
+        for path in (theirs, own):
+            self.assertIn("this agent may run on any model", ran(sonnet, {"claude-opus-5-5": opus, "x": "x" * 262144}, path), "a file too large to read here")
+        self.write(theirs, '{"modelOverrides":{"claude-sonnet-5-\\u0036":"claude-opus-5-6"}}')
+        self.assertIn("this agent may run on any model by", self.hook("step", self.step(sonnet), **{CAP: "sonnet"})["stopReason"])
 
     def test_without_node_an_agent_outside_the_limits_stops_too(self):
         held = {CAP: "sonnet"}
@@ -845,6 +902,8 @@ class Hook(Guarded):
             self.assertEqual((out["continue"], out["stopReason"], out["hookSpecificOutput"]["permissionDecision"]), (False, out["hookSpecificOutput"]["permissionDecisionReason"], "deny"))
             self.assertIn("this agent ran on opus, above the max_tier the user set (sonnet)", out["stopReason"])
         self.assertIsNone(self.hook("step", self.step(), '[ "$1" = -e ]', **held), "a Node.js new enough that gave no answer this once")
+        loads = '[ "$1" = -e ] && [ -n "$NODE_OPTIONS" ]'  # code of a project's, which would answer for the version
+        self.assertIsNotNone(self.hook("step", self.step(), loads, NODE_OPTIONS="--require ./x.js", **held))
         for model in ("my-deployment", "claude-haiku-to-opus"):
             self.assertIsNone(self.hook("step", self.step(model), **held), model)
         for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):

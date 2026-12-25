@@ -33,6 +33,10 @@ export function offerAfter(setup: Setup, call: Call, asked: string): string | nu
     + (setup.rests(asked) ? ' Model Router will route around it for up to a day.' : '') : null
 }
 
+/** The family that a request ran on which asked for `model`, as Claude Code tells a hook of it: it applies `modelOverrides` once more to that name, also where
+ *  an alias took it from there (measured on 2.1.358 and 2.1.355). The name itself where nothing places it. */
+export const ranOn = (setup: Setup, model: string): string => setup.requested(model) ?? model
+
 /** Where the model that an agent's last request went out on stands outside the user's limits, as a clause; null where the agent may stay on it: one
  *  inside or that nobody can place, one that managed settings pin, and one under the floor where the lists leave nothing open from there up
  *  to the conversation that `setup` is for. */
@@ -46,7 +50,7 @@ export function strayedTo(setup: Setup, { around }: Pick<World, 'around'>, model
   const where = family && bounds(reg, options, family)
   if (!where) return null
   const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
-  if (pins.some(([name, value]) => value && placed(value) === family && (around.managed.has(name) || (around.policyUnread && !around.projectPins.has(name))))) return null
+  if (pins.some(([name, value]) => value && [placed(value), setup.requested(value)].includes(family) && (around.managed.has(name) || (around.policyUnread && !around.projectPins.has(name))))) return null
   return reg.stronger(options.floor, family) && setup.isShort() ? null : `${family}, ${where}`
 }
 
@@ -55,11 +59,11 @@ const named = (agent: string): string => (TYPE.test(agent) ? `agent \`${agent}\`
 export const stoppedText = (agent: string, where: string): string =>
   `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. `
   + `Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`
-/** What Claude reads in place of sending such an agent a message. */
-export const wakesText = (agent: string, where: string): string =>
-  `Model Router: ${named(agent)} was stopped, since it ran on ${where}. A message would wake it there, so this one isn't sent. It had done no work yet. `
+/** What Claude reads in place of sending a message to such an agent, or to one that was done before a tool call could stop it. */
+export const wakesText = (agent: string, where: string, isStopped: boolean): string =>
+  `Model Router: ${named(agent)} ${isStopped ? 'was stopped, since it ran' : 'ran'} on ${where}. A message would wake it there, so this one isn't sent. ${isStopped ? 'It had done no work yet. ' : ''}`
   + `Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`
-/** The same of one that was done before a tool call could stop it. */
+/** What Claude reads of one that was done before a tool call could stop it. */
 export const ranText = (agent: string, where: string): string =>
   `Model Router: ${named(agent)} ran on ${where}. Nothing had shown that model before. Say so when you report its result.`
 

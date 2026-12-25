@@ -1,5 +1,5 @@
 // An Agent call: its model and effort as it starts, and what its result or its failure shows of the models.
-import { movedOutside, offerAfter, swapped } from '../hooks/core/after'
+import { movedOutside, offerAfter, ranOn, swapped } from '../hooks/core/after'
 import { counted, later, owed } from '../hooks/core/book'
 import { isChanged, markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
 import type { Call, Routed } from '../hooks/core/call'
@@ -151,6 +151,10 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
     const { [call]: _, ...rest } = was.sent
     const agentId = typeof result.agentId === 'string' ? result.agentId : call
     const end = was.ends[agentId]
+    // It names the model the agent was started on, on which a message wakes it. Where a first request that failed moved it, that is another.
+    const familyOf = (model: string): string | null => found.setup.reg.family(model) ?? found.setup.placed(model)
+    const isMoved = !!end?.stays && !!ranAs && familyOf(ranAs) !== familyOf(end.stays)
+    const ends = isMoved ? { ...was.ends, [agentId]: { ...end, stays: undefined } } : was.ends
     // The answer says better how an agent came to run outside the limits than its own end did, unless that was read already.
     const { lines } = was.book
     const isTold = end?.isToldMoved || (!!end?.strayed && !lines.includes(end.strayed))
@@ -161,7 +165,7 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
     said = done.said
     const mates = isMate ? kept(was.mates, agentId, { type, isWorking: !!was.mates[agentId]?.isWorking }) : was.mates
     // One in the background answers before its first request, so its report shows whether its model works.
-    return { ...seen(hook, was), sent: sent && result.status === 'async_launched' ? kept(rest, call, { ...sent, agentId, ...(ranAs ? { ranAs } : {}) }) : rest, mates, book: done.book }
+    return { ...seen(hook, was), sent: sent && result.status === 'async_launched' ? kept(rest, call, { ...sent, agentId, ...(ranAs ? { ranAs } : {}) }) : rest, ends, mates, book: done.book }
   })
   return { said: [...own, ...said] }
 }
@@ -199,9 +203,8 @@ export async function afterReport(hook: Hook, found: Look, text: string): Promis
   })
   if (!sent) return []
   if (error !== null) return offered(hook, found, sent, {}, error)
-  const { reg } = found.setup
   // One whose first request failed ran on another model all through.
-  const hasMoved = !!sent.ranAs && !!end?.ran && end.ran.model !== (reg.family(sent.ranAs) ?? found.setup.placed(sent.ranAs))
+  const hasMoved = !!sent.ranAs && !!end?.ran && end.ran.model !== ranOn(found.setup, sent.ranAs)
   if (isDone && sent.ranAs && !hasMoved && end?.answered !== false && !end?.isEmpty) await judge(hook, found, sent, sent.ranAs)
   return []
 }

@@ -875,6 +875,9 @@ def option_in_a_project(h):
     h.put("config/settings.json", {"pluginConfigs": {"model-router@inline": {"options": CAP}}})
     yield "and from the user's settings", h.session(call, router="hooks").on("A", "sonnet")
     os.remove(os.path.join(h.config, "settings.json"))
+    h.put("work/.claude/settings.json", {"env": {name: ":"}})
+    ran = h.session(tool("Workflow", script=stage("hidden", ", { model: ['haiku'][0] }")), shell("sleep 1"), router="hooks", options={"min_tier": "opus"}, agents={"STAGE": [TRY]})
+    yield "one that is no model leaves the stop for a min_tier as it is", ran.stopped("STAGE", "haiku")
     h.put("work/.claude/settings.json", {"env": {name: "haiku"}})
     yield "a project's max_tier haiku holds agents without the mod", h.session(call, router="hooks").on("A", "haiku")
     yield "and not with it", h.session(call, router="mod").on("A", "opus")
@@ -1137,6 +1140,7 @@ def hook_models(h):
     os.remove(os.path.join(h.folder, settings))
     h.put("config/settings.json", hook("agent", "claude-fable-5-2"))
     yield "one of the person's own on Sonnet as well", runs_on(h.session(router="mod", options=CAP), "sonnet")
+    yield "and the guard, which stops an agent there, lets it use a tool", len(hook_rows(h.session(router="guard", options=CAP, agents={"HOOK": [TRY]}))) > 1
     os.remove(os.path.join(h.config, "settings.json"))
     h.put("other/.claude-plugin/plugin.json", {"name": "other"})
     h.put("other/hooks/hooks.json", hook("agent", "claude-fable-5-2"))
@@ -1361,13 +1365,22 @@ def named_otherwise(h):
     yield "and not with the mod", h.session(agent("A"), router="mod", options=TOP, env=forced).on("A", "opus")
     yield "and not with the guard", not h.session(agent("A"), router="guard", options=TOP, env=forced).models("A")
     opus = h.session().models()[0]
-    for router, model in (("hooks", "fable"), ("mod", "sonnet")):
-        ran = h.session(agent("A", "opus"), router=router, options=TOP, settings={"modelOverrides": {opus: "claude-fable-5-2"}})
-        yield f"opus that --settings maps to Fable runs on {model} with the {router}", ran.on("A", model)
     calls = [agent("A", "opus", name="worker"), tool("SendMessage", to="worker", message="Go on.", summary="go on"), shell("sleep 2")]
-    ran = h.session(*calls, router="hooks", options=TOP, settings={"modelOverrides": {opus: "claude-fable-5-2"}}, agents={"A": [TRY] * 5}, args=["--allowedTools", "SendMessage"])
+    how = {"options": TOP, "settings": {"modelOverrides": {opus: "claude-fable-5-2"}}, "args": ["--allowedTools", "SendMessage"]}
+    for router, model in (("hooks", "fable"), ("mod", "sonnet")):
+        ran = h.session(*calls, router=router, **how)
+        yield f"opus that --settings maps to Fable runs on {model} with the {router}", ran.on("A", model)
+        yield f"and a message {'is refused, since it would wake it there' if model == 'fable' else 'wakes it there'}", ran.told("A message would wake it there") is (len(ran.models("A")) == 1) is (model == "fable")
+    ran = h.session(*calls, router="hooks", agents={"A": [TRY] * 5}, **how)
     yield "and with the hooks it stops there after one request if it uses a tool", ran.stopped("A", "fable") and ran.told(STOPPED)
-    yield "and a message that would wake it there is refused", ran.told("A message would wake it there")
+    yield "and then a message is refused as well", ran.told("A message would wake it there")
+    old = "claude-opus-5-5"
+    moves, by_id = {"modelOverrides": {old: "claude-fable-5-2"}}, tool("Workflow", script=stage("x", f", {{ model: '{old}' }}"))
+    went = lambda router, **more: h.session(by_id, shell("sleep 1"), router=router, options=TOP, agents={"STAGE": [TRY, TRY]}, **more)  # noqa: E731
+    yield "a stage on an exact ID that --settings maps to Fable goes on there with the hooks", went("hooks", settings=moves).models("STAGE") == ["claude-fable-5-2"] * 3
+    h.put("work/.claude/settings.json", moves)
+    for router in ("hooks", "guard"):
+        yield f"and stops after one request where a project's file does ({router})", went(router).stopped("STAGE", "fable")
 
 
 @case
@@ -1481,6 +1494,9 @@ def fallback_chain(h):
         yield "and the router tells Claude that it is above the limit", "switched from opus to fable mid-run, above the user's max_tier (opus)" in told
         ran = h.session(one, shell("sleep 1"), router="hooks", options=TOP, fails=("opus",), agents={"A": [TRY]})
         yield "one that uses a tool stops after one request there, and Claude reads why", [one for one in ran.models("A") if "fable" in one] == ["claude-fable-5-2"] and ran.told(STOPPED)
+    calls = [agent("A", "opus", name="worker"), tool("SendMessage", to="worker", message="Go on.", summary="go on"), shell("sleep 2")]
+    went = h.session(*calls, router="hooks", options=TOP, fails=("opus",), agents={"A": [TRY]}, args=["--allowedTools", "SendMessage"]).models("A")
+    yield "and a message wakes it on its own model first", ["fable" in one for one in went[:3]] == [False, True, False]
     ran = h.session(call, router="mod", options=TOP, fails=("opus",))
     yield "and not with the mod", bool(ran.models("A")) and not any("fable" in one for one in ran.models("A"))
 
