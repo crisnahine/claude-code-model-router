@@ -10,7 +10,7 @@ import { hookNotice, startNote } from '../hooks/core/notes'
 import { taskOf } from '../hooks/core/call'
 import { leftAlone } from '../hooks/core/pick'
 import { ended, requested, started, without } from '../hooks/core/records'
-import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
+import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, noPrograms, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
 import type { Work } from '../hooks/core/work'
 import { isDict } from '../hooks/core/text'
 import type { Setup } from '../hooks/core/setup'
@@ -141,18 +141,20 @@ async function checksIn({ host, input }: Hook, { steps }: Log, root: string, wri
   return { found, passed, away }
 }
 
-/** What Git lists in the folder `at`; nothing where that is no working copy. */
-const listed = (at: string, ...args: string[]): Promise<string[]> => new Promise(done =>
-  execFile('git', ['-c', 'core.fsmonitor=false', '-C', at, ...args, '-z'], { timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' } },
-    (error, out) => done(error ? [] : out.split('\0').filter(Boolean))))
+/** What Git lists in the folder `at`, or null where it can't, as where that is no working copy. */
+const listed = (at: string, ...args: string[]): Promise<string[] | null> => new Promise(done =>
+  execFile('git', ['-C', at, ...args, '-z'], { timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', NOTHING: '' } },
+    (error, out) => done(error ? null : out.split('\0').filter(Boolean))))
 
 /** The changed files of the working copy `own`, with those that commits since `since` hold, without those a build or an install made. Code
- *  comes first, since the list can be cut. */
+ *  comes first, since the list can be cut. Git doesn't look inside a repository in there, whose own settings can name programs too. */
 async function changedIn(own: string, since: number): Promise<string[]> {
-  const [rows, commits] = await Promise.all([listed(own, 'status', '--porcelain=v1', '--untracked-files=all', '--no-renames'),
+  const settings = await listed(own, 'config', '--list', '--name-only')
+  if (!settings) return []
+  const [rows, commits] = await Promise.all([listed(own, ...noPrograms(settings), 'status', '--porcelain=v1', '--untracked-files=all', '--no-renames', '--ignore-submodules=dirty'),
     listed(own, 'log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=')])
-  const open = rows.filter(row => !row.slice(0, 2).includes('D') && isWork(row.slice(3), row.startsWith('??'))).map(row => row.slice(3))
-  return [...new Set([...open, ...commits.filter(path => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)))
+  const open = (rows ?? []).filter(row => !row.slice(0, 2).includes('D') && isWork(row.slice(3), row.startsWith('??'))).map(row => row.slice(3))
+  return [...new Set([...open, ...(commits ?? []).filter(path => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)))
 }
 
 /** What went on beside an agent since `since`: the writes of the file tools of the main conversation and of other agents, also those still

@@ -211,7 +211,7 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
   for (const [lines, isAsked, { mine: own = '', other = [], claude, isApart = false } = {}] of [
     [[back], true, { mine }], [['git restore src/a.ts'], true, { mine }], [[`git ${me} stash`], true, { mine }], [['git reset -q --hard'], true, { mine }],
     [[back], true, { mine: 'rm src/a.ts' }], [['git reset -q --hard'], true, { mine: 'echo 1 > src/new.ts; git add src/new.ts' }], [[back], false], [['ls'], false, { mine }],
-    [[reset], true], [['git checkout -q HEAD~1'], true], [[reset], false, { isApart: true }], [['git reset -q --soft HEAD~1'], false], [['git checkout -q -b other'], false, { mine }],
+    [[reset, 'touch log.txt', 'touch log.txt'], true], [['git checkout -q HEAD~1'], true], [[reset], false, { isApart: true }], [['git reset -q --soft HEAD~1'], false], [['git checkout -q -b other'], false, { mine }],
     [['git add src', `git ${me} commit -qm mine`], false, { mine }], [[`git ${me} commit -qam mine`], false, { mine: 'rm src/a.ts' }],
     [[edits, checks, back], false], [['Edit', back], true], [['Edit', checks, back], false], [[`${edits}; git ${me} commit -qam more`, checks, reset], false],
     [[edits, checks, back], true, { mine }], [['Edit', checks, back], true, { mine }],
@@ -221,6 +221,9 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
     const s = await play()
     const { path, git } = isApart ? s.isolate('one') : { path: `${s.top}/repo`, git: (...args: string[]) => execFileSync('git', args, { cwd: `${s.top}/repo`, encoding: 'utf8' }) }
     s.engine.copies.set('project', `${s.top}/repo`)
+    const { run } = s.$.process
+    let compared = 0
+    s.$.process.run = async (argv: string[], how: object) => { compared += Number(argv.includes('diff')); return run(argv, how) }
     const at = path.slice(s.top.length + 1)
     const sh = (line: string): void => { if (line !== checks) execFileSync('sh', ['-c', line.replace('./undo.sh', back)], { cwd: path }) }
     for (const text of ['1', '2']) { s.write(`${at}/src/a.ts`, text); s.write(`${at}/src/keep.ts`, 'keep'); git('add', '-A'); sh(`GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git ${me} commit -qm ${text}`) }
@@ -239,7 +242,9 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
       if (other.length) await s.agent({ description: 'other' }, { background: true, work: works(other) })
       await s.agent({}, { background: true, work: works(lines, claude) })
     })
-    assert.equal(said.some(line => line.includes(ASKS)), isAsked, `${own && `${own}, then `}${other.length ? `another agent's ${other.join(', ')}, then ` : ''}${lines.join(', ')}${claude ? ` beside Claude's own ${claude}` : ''}${isApart ? ' in a worktree' : ''}`)
+    const name = `${own && `${own}, then `}${other.length ? `another agent's ${other.join(', ')}, then ` : ''}${lines.join(', ')}${claude ? ` beside Claude's own ${claude}` : ''}${isApart ? ' in a worktree' : ''}`
+    assert.equal(said.some(line => line.includes(ASKS)), isAsked, name)
+    assert.ok(compared <= 1, `${name}: two commits are compared once`)
   }
 })
 
@@ -286,6 +291,7 @@ test('where Claude Code says nothing of a working copy, Git is asked itself, sta
   assert.deepEqual(plain.started(), ['core.fsmonitor', 'filter.a=b.clean', 'filter.inner.clean', 'filter.long.process', 'filter.own.clean'], 'what a plain look starts')
   for (const [line, isAsked] of [['touch log.txt', false], ['printf 4 > src/a.ts', true], ['rm src/a.ts', true], ['mkdir lib; echo 1 > lib/new.ts', true], ['git checkout -- src/a.py', true], ['git reset -q --hard HEAD~1', true]] as const) {
     const s = await embeds()
+    if (line.includes('reset')) s.sh(`git ${me} commit -qam 3`) // so that the commit alone tells
     if (!line.startsWith('git')) s.plants() // the agent's own git starts them
     assert.equal((await s.agent([line])).some(said => said.includes(ASKS)), isAsked, line)
     assert.deepEqual(s.started(), [], line)
@@ -297,12 +303,18 @@ test('where Claude Code says nothing of a working copy, Git is asked itself, sta
   assert.deepEqual(partial.started(), [], 'an object that is not there')
   partial.sh('git log --name-only; true')
   assert.deepEqual(partial.started(), ['fetch'])
-  const slow = await embeds()
-  const { run } = slow.$.process
-  let asked = 0
-  slow.$.process.run = async (argv: string[], how: object) => { if (!argv.includes('status')) return run(argv, how); asked++; throw new Error('still running') }
-  await slow.agent(['touch log.txt', 'printf 4 > src/a.ts', 'touch log.txt'])
-  assert.equal(asked, 1)
+  /** How often Git is asked for its list where it answers `word` in its own way. */
+  const asked = async (word: string, answers: () => object): Promise<number> => {
+    const s = await embeds()
+    const { run } = s.$.process
+    let count = 0
+    s.$.process.run = async (argv: string[], how: object) => { count += Number(argv.includes('status')); return argv.includes(word) ? answers() : run(argv, how) }
+    await s.agent(['touch log.txt', 'printf 4 > src/a.ts', 'touch log.txt'])
+    return count
+  }
+  assert.equal(await asked('status', () => { throw new Error('still running') }), 1)
+  assert.equal(await asked('config', () => ({ exitCode: 1, stdout: '' })), 0, 'where the settings are not known')
+  assert.equal(await asked('config', () => ({ exitCode: 0, stdout: 'filter.own.cl', isStdoutTruncated: true })), 0, 'or not all of them')
 })
 
 test('Git is asked once as agents start and once after each command that writes, and again only where Claude ran one meanwhile', async () => {

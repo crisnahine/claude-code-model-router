@@ -506,7 +506,7 @@ If your project's check isn't recognized, give it a name such as `run_checks.sh`
 - a file renamed only between upper and lower case, as `a.ts` to `A.ts`, on a disk that takes both for one name, as on macOS and Windows
 - code that an agent's command puts back to a commit, as `git checkout`, `git restore`, `git stash` and `git reset --hard` do, where mods are blocked. With the mod, only where the agent undoes its own change, or where a script puts back what you changed in your editor since an agent's last command
 - code that a `git merge`, a `git pull` or a change of branch brings in from older commits
-- code in a Git submodule: only the folder is named, and no ask comes
+- code in a Git submodule: no ask comes, and at most the folder is named
 - with the mod, what an agent's command changed that was still under way as the session was killed, as by closing its window. All that was changed before brings the ask once you go on with that session, as with `--resume`
 - with the mod, what is left once it has looked at 200 of the files Git lists as changed. It looks at code first
 - a new file or folder whose name starts with a dot, such as `.coverage`, unless it is under `.github`

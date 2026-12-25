@@ -2635,6 +2635,7 @@ function wrote(work, path, mtime, now, byAgent) {
 }
 var isMemory = (path) => MEMORY.test(path);
 var isWork = (path, isNew) => !NOT_WORK.test(path) && !isMemory(path) && !(isNew && HIDDEN2.test(path));
+var noPrograms = (names) => ["core.fsmonitor", ...names.filter((name) => name.startsWith("filter."))].flatMap((name) => name.includes("=") ? [`--config-env=${name}=NOTHING`] : ["-c", `${name}=`]);
 var isNamed = (line, path) => line.split(/[\s'"`;&|()<>=]+/).some((word2) => !!word2 && `/${path}`.endsWith(`/${word2.replaceAll("\\", "/").replace(/^\.\//, "")}`));
 var unsettled = (work) => Object.entries(work.wrote).filter(([, mtime]) => mtime > (work.settled ?? 0)).map(([path]) => path);
 function edited(work, now, apart) {
@@ -5203,17 +5204,19 @@ async function checksIn({ host: host2, input }, { steps }, root, writes, work, l
 }
 var listed4 = (at, ...args) => new Promise((done) => execFile2(
   "git",
-  ["-c", "core.fsmonitor=false", "-C", at, ...args, "-z"],
-  { timeout: 4e3, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1" } },
-  (error, out) => done(error ? [] : out.split("\0").filter(Boolean))
+  ["-C", at, ...args, "-z"],
+  { timeout: 4e3, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", NOTHING: "" } },
+  (error, out) => done(error ? null : out.split("\0").filter(Boolean))
 ));
 async function changedIn(own2, since) {
+  const settings = await listed4(own2, "config", "--list", "--name-only");
+  if (!settings) return [];
   const [rows, commits] = await Promise.all([
-    listed4(own2, "status", "--porcelain=v1", "--untracked-files=all", "--no-renames"),
+    listed4(own2, ...noPrograms(settings), "status", "--porcelain=v1", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty"),
     listed4(own2, "log", `--max-age=${Math.floor(since / 1e3)}`, "--no-show-signature", "--name-only", "--no-renames", "--format=")
   ]);
-  const open3 = rows.filter((row) => !row.slice(0, 2).includes("D") && isWork(row.slice(3), row.startsWith("??"))).map((row) => row.slice(3));
-  return [.../* @__PURE__ */ new Set([...open3, ...commits.filter((path) => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)));
+  const open3 = (rows ?? []).filter((row) => !row.slice(0, 2).includes("D") && isWork(row.slice(3), row.startsWith("??"))).map((row) => row.slice(3));
+  return [.../* @__PURE__ */ new Set([...open3, ...(commits ?? []).filter((path) => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)));
 }
 async function besides({ input }, since) {
   const own2 = String(input.agent_transcript_path);

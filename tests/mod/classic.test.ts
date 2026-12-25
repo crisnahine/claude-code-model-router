@@ -1496,26 +1496,34 @@ function copiesOf(m: Machine) {
   return { repo, git, isolate, put }
 }
 
-test('the look at what an agent\'s shell changed starts no program that core.fsmonitor names and leaves the person\'s index as it is', async () => {
+test('the look at what an agent\'s shell changed starts no program that the repository\'s settings name and leaves the person\'s index as it is', async () => {
   const m = machine()
   const { repo, git, put } = copiesOf(m)
-  put(join(repo, 'a.ts'), -9000)
+  const [index, log, inner, hasSpy] = [join(repo, '.git/index'), join(m.root, 'ran'), join(repo, 'vendor/x'), process.platform !== 'win32'] // the spies are shell commands
+  const names = (at: string, key: string, then = 'cat'): void => { if (hasSpy) git(at, 'config', key, `sh -c 'echo ${key} >>"${log}"; ${then}'`) }
+  m.write('repo/vendor/x/.gitattributes', '*.ts filter=inner\n')
+  put(join(inner, 'c.ts'), -9000)
+  git(inner, 'init', '-q')
+  git(inner, 'add', '-A')
+  git(inner, 'commit', '-qm', 'first')
+  m.write('repo/.gitattributes', '*.ts filter=own\n*.py filter=a=b\n*.js filter=long\n')
+  const files = ['a.ts', 'a.py', 'a.js', 'vendor/x/c.ts'].map(file => join(repo, file))
+  for (const file of files) put(file, -9000)
+  utimesSync(join(repo, '.gitattributes'), new Date(NOW - 9000), new Date(NOW - 9000))
   git(repo, 'add', '-A')
-  put(join(repo, 'a.ts'), -5000) // the same text at another time, which Git would write down
+  for (const file of files) put(file, -5000) // the same text at another time, which Git would write down
   put(join(repo, 'b.ts'), 150)
-  const [index, ran, hasSpy] = [join(repo, '.git/index'), join(m.root, 'ran'), process.platform !== 'win32'] // the spy is a shell script
-  if (hasSpy) {
-    chmodSync(m.write('spy', `#!/bin/sh\necho x >>'${ran}'\n`), 0o755)
-    git(repo, 'config', 'core.fsmonitor', join(m.root, 'spy'))
-  }
+  for (const key of ['filter.own.clean', 'filter.a=b.clean', 'filter.long.process']) names(repo, key)
+  names(repo, 'core.fsmonitor', 'false')
+  names(inner, 'filter.inner.clean')
   utimesSync(index, new Date(NOW - 1000), new Date(NOW - 1000))
-  const state = () => ({ index: statSync(index).mtimeMs, hasRun: existsSync(ran) })
+  const state = () => ({ index: statSync(index).mtimeMs, ran: existsSync(log) ? [...new Set(readFileSync(log, 'utf8').trim().split('\n'))].sort() : [] })
   const before = state()
   await stops(m, 'a1', [['Bash', { command: './gen.sh' }, 100, 200]])
   assert.match(await m.said('answered', report('a1')), /not through a file tool: `b\.ts`/)
-  assert.deepEqual(state(), before)
-  execFileSync('git', ['-C', repo, 'status'], { stdio: 'pipe', env: { ...process.env, GIT_OPTIONAL_LOCKS: '1' } })
-  assert.deepEqual([state().index > before.index, state().hasRun], [true, hasSpy], 'as Git does by itself')
+  assert.deepEqual([before.ran, state()], [[], before])
+  execFileSync('git', ['-C', repo, 'status'], { stdio: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_OPTIONAL_LOCKS: '1' } })
+  assert.deepEqual([state().index > before.index, state().ran], [true, hasSpy ? ['core.fsmonitor', 'filter.a=b.clean', 'filter.inner.clean', 'filter.long.process', 'filter.own.clean'] : []], 'as Git does by itself')
 })
 
 test('an agent\'s work is noticed in a worktree of its own too, and once it was committed or brought into the project', async () => {

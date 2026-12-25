@@ -1,7 +1,7 @@
 // What agents change in the project and what checks it: the files a tool or an agent's shell wrote, and the check commands that ran.
 import type { EngineInterface, ProcessRunResult, VcsChange } from 'claude-code'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../core/checks'
-import { byShell, checked, edited, EDITS, isCode, isMemory, isNamed, isWork, LOOKS, SHELLS, unsettled, wrote } from '../core/work'
+import { byShell, checked, edited, EDITS, isCode, isMemory, isNamed, isWork, LOOKS, noPrograms, SHELLS, unsettled, wrote } from '../core/work'
 import type { Changed } from '../core/work'
 import { isSame, joined, pathIn, slashed, under } from '../core/world'
 import { edit, loopOf, remember, switches } from './live'
@@ -91,15 +91,14 @@ const namesIn = ({ stdout }: ProcessRunResult): string[] => stdout.split('\0').s
 type Told = { changes?: readonly VcsChange[] | undefined; revision?: string | undefined }
 /** What Git says of the working copy `own`. Claude Code can't read one with a repository inside that `.gitmodules` doesn't name, as where somebody
  *  committed a clone. There Git is asked itself, with each filter and file monitor of the repository's settings set to nothing and the one inside left
- *  out, so that it starts no program they name. A Git before 2.31 knows no `--config-env` and refuses. */
+ *  out, so that it starts no program they name. */
 async function statusOf($: EngineInterface, live: Live, own: string): Promise<Told> {
   const told = await $.vcs.status({ path: own })
   if (told.changes || live.slow.has(own)) return told
   try {
     const settings = await gitIn($, own, ['config', '--list', '--name-only', '-z'])
     if (settings.exitCode || settings.isStdoutTruncated) return told
-    const off = ['core.fsmonitor', ...namesIn(settings).filter(key => key.startsWith('filter.'))].map(key => `--config-env=${key}=NOTHING`)
-    const status = await gitIn($, own, [...off, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=all'])
+    const status = await gitIn($, own, [...noPrograms(namesIn(settings)), 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=all'])
     if (status.exitCode) return told
     const changes = namesIn(status).map((row): VcsChange => ({ path: row.slice(3), state: row.startsWith('??') ? 'untracked' : row.slice(0, 2).includes('D') ? 'deleted' : 'modified' }))
     return { changes, revision: (await $.vcs.detect({ path: own }))?.revision ?? undefined }
@@ -118,6 +117,7 @@ const makerOf = (was: Listed | null, path: string, agentId: string | undefined):
 /** What Git lists now. A file that `was` listed too keeps whose it is. */
 const listedIn = ({ changes, revision }: Told, was: Listed | null): Listed | null => changes ? {
   base: was?.base ?? revision,
+  revision,
   changes: new Map(changes.filter(({ state }) => state !== 'untracked').map(({ path, state }) => [path, { isGone: state === 'deleted', by: was?.changes.get(path)?.by ?? null }])),
 } : null
 
@@ -170,7 +170,7 @@ async function changedIn($: EngineInterface, live: Live, { root, own, isApart }:
   live.listed.set(own, Promise.resolve(now))
   const undone = now && was ? [...was.changes].filter(([path, { by }]) => by !== agentId && !now.changes.has(path)).map(([path]) => path) : []
   // A worktree of the agent's own holds nobody else's work, and many a task starts there with a reset to another branch.
-  const dropped = !isApart && was?.base && status.revision && status.revision !== was.base ? await droppedIn($, own, status.revision, was.base).catch(() => []) : []
+  const dropped = !isApart && was?.base && status.revision && status.revision !== was.revision && status.revision !== was.base ? await droppedIn($, own, status.revision, was.base).catch(() => []) : []
   let left = MOST
   type Found = Changed & { isNew: boolean }
   const filesIn = async (folder: string): Promise<Found[]> => {
@@ -207,7 +207,7 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const [isUnpassed, id] = isCheck ? [isError || isOpen(check, text), backgroundOf(text)] : [false, null]
   if (id && !isMain) loopOf(live, agentId).checks.set(id, { check: check!, startedAt, copy })
   else if (isCheck && (isMain || !isUnpassed || !loopOf(live, agentId).hasChanged)) await settle($, live, startedAt, copy)
-  const was = isMain ? await live.listed.get(own) ?? { base: undefined, changes: new Map() } : before?.listed ?? null
+  const was = isMain ? await live.listed.get(own) ?? { base: undefined, revision: undefined, changes: new Map() } : before?.listed ?? null
   if (isMain && !isReadOnly) live.listed.clear()
   if (isReadOnly || !isCopy || (isMain && ![...live.underWay].some(one => one.agentId !== undefined && one.command !== undefined))) return
   const files = await changedIn($, live, place, startedAt, was, agentId)

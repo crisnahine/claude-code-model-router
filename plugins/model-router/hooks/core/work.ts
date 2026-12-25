@@ -41,6 +41,12 @@ export const isMemory = (path: string): boolean => MEMORY.test(path)
 /** Whether a changed file can be a shell's work on the project. `isNew`: Git doesn't track it. */
 export const isWork = (path: string, isNew: boolean): boolean => !NOT_WORK.test(path) && !isMemory(path) && !(isNew && HIDDEN.test(path))
 
+/** The options of Git that set each filter and file monitor of a repository's settings to nothing, so that a look at its files starts no program they
+ *  name. `names` are all its settings. `-c` ends a name at the first `=`, which a filter's own can hold, and a Git before 2.31 refuses the other
+ *  option. That one takes its value from a variable, `NOTHING`. */
+export const noPrograms = (names: readonly string[]): string[] =>
+  ['core.fsmonitor', ...names.filter(name => name.startsWith('filter.'))].flatMap(name => (name.includes('=') ? [`--config-env=${name}=NOTHING`] : ['-c', `${name}=`]))
+
 export type Changed = { path: string; mtime: number }
 
 /** Whether a command line names the file at `path`, whatever folder it runs in. */

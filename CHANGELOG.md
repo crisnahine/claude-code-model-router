@@ -108,6 +108,7 @@ The ones that matter most:
 - You are told when a project's settings put your session itself above `max_tier`, and when another plugin's mod takes an agent's request outside your limits. Claude is told when an agent's own summary or an advisor ran above `max_tier`.
 - An agent on a deployment that answers as another model is no longer said to have switched models mid-run.
 - The reason for a call says when `min_tier` leaves nothing open, when an agent's file names an unknown model, and what your limits do under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`.
+- Where mods are blocked, a repository's own Git settings could start a program of its choice as the router looked at what an agent had changed. They no longer can, nor can those of a repository inside it.
 
 #### Effort and second tries
 

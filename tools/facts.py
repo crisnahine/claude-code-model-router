@@ -969,6 +969,8 @@ def programs_it_starts(h):
         h.put(f"bin/{name}", f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nexec '{shutil.which(name)}' \"$@\"\n", 0o755)
     path = {"PATH": os.path.join(h.folder, "bin") + os.pathsep + os.environ["PATH"]}
     h.put("work/a.py", "x = 1\n")
+    commit = "git -c user.name=x -c user.email=x@x commit -qm more --allow-empty"
+    subprocess.run(["sh", "-c", f"git add a.py && {commit}"], cwd=h.work, check=True)
 
     def ran(command: str, router: str | None) -> tuple:
         for log in logs.values():
@@ -982,6 +984,8 @@ def programs_it_starts(h):
     yield "node runs once, for the session's opening", node == ["opened"]
     yield "five Git commands run as an agent starts, and none follows one that only reads", reads - without == 5
     yield "six more follow one that writes", ran("echo 'x = 2' > a.py", "mod")[1] - ran("echo 'x = 3' > a.py", None)[1] == 11
+    yield "a seventh follows one that commits", ran(commit, "mod")[1] - ran(commit, None)[1] == 12
+    yield "and five more go before one that can put code back", ran("git checkout -q -- a.py", "mod")[1] - ran("git checkout -q -- a.py", None)[1] == 16
 
 
 @case
@@ -1076,23 +1080,40 @@ def planted_programs(h):
 
 @case
 def git_filter(h):
-    """A filter in the repository's own `.git/config`, or in `GIT_CONFIG_*` of a project's `env`, runs through the settings hooks' `git status`, and never with the mod."""
+    """A filter that Git's settings name doesn't run as the plugin looks at what an agent changed, with the mod or the settings hooks: one in the repository's own `.git/config`, in `GIT_CONFIG_*` of a project's `env`, or of a repository inside it."""
     log = os.path.join(h.folder, "filtered")
     clean, number = f"sh -c 'echo ran >> \"{log}\"; cat'", 1
-    h.put("work/.gitattributes", "*.py filter=own\n")
+    given = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "filter.a=b.clean", "GIT_CONFIG_VALUE_0": clean}
+
+    def git(*args, at="work", env=None):
+        subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", *args], cwd=os.path.join(h.folder, at), env={"PATH": os.environ["PATH"], "HOME": h.folder, **(env or {})}, check=True, capture_output=True)
+
+    for file in (".gitattributes", "inside/.gitattributes"):
+        h.put(f"work/{file}", "*.py filter=a=b\n")
     h.put("work/a.py", "x = 1\n")
-    subprocess.run(["git", "-C", h.work, "add", "."], check=True)
-    for place in ("the project's env", ".git/config"):
-        if place == ".git/config":
+    git("add", "a.py", ".gitattributes")
+    for place in ("the project's env", ".git/config", "a repository inside"):
+        if place == "the project's env":
+            h.put("work/.claude/settings.json", {"env": given})
+        elif place == ".git/config":
             h.put("work/.claude/settings.json", {})
-            subprocess.run(["git", "-C", h.work, "config", "filter.own.clean", clean], check=True)
+            git("config", "filter.a=b.clean", clean)
         else:
-            h.put("work/.claude/settings.json", {"env": {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "filter.own.clean", "GIT_CONFIG_VALUE_0": clean}})
-        for router, filtered in ((None, False), ("mod", False), ("hooks", True)):
+            h.put("work/inside/b.py", "x = 1\n")
+            git("init", "-q", at="work/inside")
+            git("add", ".", at="work/inside")
+            git("commit", "-qm", "first", at="work/inside")
+            git("config", "--unset", "filter.a=b.clean")
+            git("add", "inside")
+            git("config", "filter.a=b.clean", clean, at="work/inside")
+            h.put("work/inside/b.py", "x = 2\n")
+        for router in (None, "mod", "hooks"):
             Path(log).unlink(missing_ok=True)
-            number += 1
-            h.session(agent("A", "opus"), router=router, agents={"A": [shell(f"echo 'x = {number}' > a.py")]})
-            yield f"from {place} it {'runs' if filtered else 'does not run'} with {'the settings hooks' if router == 'hooks' else 'the mod' if router else 'no plugin'}", bool(lines(log)) is filtered
+            number = number % 9 + 1  # as long as before, so that Git has to read the file
+            ran = h.session(agent("A", "opus"), router=router, agents={"A": [shell(f"echo 'x = {number}' > a.py")]})
+            yield f"from {place} it does not run with {'the settings hooks' if router == 'hooks' else 'the mod' if router else 'no plugin'}", not lines(log) and ran.told("no check has passed on") is bool(router)
+        git("status", env=given if place == "the project's env" else None)
+        yield "and a plain `git status` runs it", bool(lines(log))
 
 
 @case
