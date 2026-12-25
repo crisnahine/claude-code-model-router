@@ -98,7 +98,7 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
   }
   mkdirSync(join(base, 'home/.claude'), { recursive: true })
   mkdirSync(join(base, at), { recursive: true })
-  if (git) execFileSync('git', ['init', '-q', join(base, 'repo')])
+  if (git) execFileSync('git', ['init', '-q', '-b', 'main', join(base, 'repo')])
   for (const [path, text] of Object.entries(files)) write(path, text)
   const reads: string[] = []
   const store = table()
