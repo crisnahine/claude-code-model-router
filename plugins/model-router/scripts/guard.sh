@@ -23,8 +23,10 @@ rank() {
   case $1 in haiku) rank=1 ;; sonnet) rank=2 ;; opus) rank=3 ;; fable) rank=4 ;; *) rank=0 ;; esac
 }
 mode=$(plain "${CLAUDE_PLUGIN_OPTION_ROUTING_MODE-}")
-limit=$(plain "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}"); rank "$limit"; cap=$rank
-limit=$(plain "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}"); rank "$limit"; floor=$rank
+# Where the system starts no more processes a text comes out empty, which shows nothing. This then ends with an error, and hook.sh refuses.
+sure() { [ "$2" ] || case $1 in *[A-Za-z]*) exit 1 ;; esac; }
+limit=$(plain "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}"); sure "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}" "$limit"; rank "$limit"; cap=$rank
+limit=$(plain "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}"); sure "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}" "$limit"; rank "$limit"; floor=$rank
 [ "$event" = prompt ] || [ "$cap$floor" != 00 ] || exit 0
 # Claude Code lets a call through once its hook has taken 10 seconds, and a router that failed may have had 6 of them. So after 5 seconds, or
 # 2 more, this opens no file, and one it didn't open shows nothing.
@@ -180,7 +182,8 @@ models() {
       model = length($0) > 254 ? "?" : tolower($0); long = gsub(/\[1m]/, "", model) ? "[1m]" : ""; gsub(/^ +| +$/, "", model); gsub(/[^ -~]|\\/, "?", model)
       print tolower(key) "=" model long
     }
-    { key = before; before = $0 }'
+    { key = before; before = $0 }
+    END { print " read=" }'
 }
 # Sets `told` to the model that the input names ahead of the call, `project` to what a project's files give, and `mine` to what the person's do. What a
 # project gives every agent stands behind `=:`, and what it gives every stage is left out, since Claude Code takes that from none (measured on 2.1.357).
@@ -189,6 +192,9 @@ gather() {
   id=${told%"[1m]"}
   project=$nl$(models "$theirs" | sed -e 's/^\(claude_code_workflow_.*\)=.*/\1=-/' -e 's/^claude_code_subagent_model=/&:/')$nl
   mine=$nl$(models "$own" | sed '/^claude_code_/d')$nl
+  # With no more processes, as above.
+  case $project in *"$nl read=$nl"*) ;; *) exit 1 ;; esac
+  case $mine in *"$nl read=$nl"*) ;; *) exit 1 ;; esac
   # The variables count as the person's, but for one that a project's file sets.
   for pair in "haiku=${ANTHROPIC_DEFAULT_HAIKU_MODEL-}" "sonnet=${ANTHROPIC_DEFAULT_SONNET_MODEL-}" "opus=${ANTHROPIC_DEFAULT_OPUS_MODEL-}" "fable=${ANTHROPIC_DEFAULT_FABLE_MODEL-}"; do
     name=anthropic_default_${pair%%=*}_model
@@ -244,6 +250,7 @@ judge() { if odd "$1"; then family=; else stands "$1"; fi; }
 if [ "$event" = step ]; then
   case $cap in 0|4) exit 0 ;; esac # nothing is above the strongest
   gather
+  case ${input%%'"tool_input"'*} in *'"model":"'[!\"]*) [ -n "$told" ] || exit 1 ;; esac
   most=0 ran= open= unranked= isMoved= moves=0
   count() { stands "$1"; rank "$family"; if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi; }
   # The request ran on what modelOverrides give for the name told, once, by a key that spells it whole (measured on 2.1.358). A project's may not have

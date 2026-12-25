@@ -3,7 +3,7 @@
 # it does all of this, so nothing else starts here: the mod puts its own Claude Code's process ID in MODEL_ROUTER_MOD, and behind it
 # that of a child it holds open. Claude Code ends the child as it unloads the mod, for a crash too, and from then on this works again.
 # One thing no mod is told of in every session: the end of a hook of type `agent`, whose ID says what it was. It counts under `max_tier`.
-stands='' input='' mark=''
+stands='' input='' mark='' job=''
 [ -n "$CLAUDE_PID" ] && case $MODEL_ROUTER_MOD in
   "$CLAUDE_PID") stands=aside ;;
   "$CLAUDE_PID "[1-9]*) kill -0 "${MODEL_ROUTER_MOD#* }" 2>/dev/null && stands=aside ;;
@@ -13,6 +13,19 @@ if [ "$stands" ]; then
   case $input in *'"agent_id":"hook-agent-'*) ;; *) exit 0 ;; esac
 fi
 dir=${0%/*}
+stop() { printf '%s\n' '{"continue":false,"stopReason":"'"$1"'","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'; }
+# A shell that the system lets start no more processes ends with an error, which would let an agent go on that nothing was asked about. It can still
+# read and write by itself.
+ended() {
+  [ "$?" != 0 ] || return 0
+  kill -9 "$job" 2>/dev/null || :
+  [ -n "$input" ] || read -r input || :
+  case ${input%%'"tool_input"'*} in *'"agent_type":""'*) ;; *'"agent_id"'*'"agent_type":"'*)
+    stop "Model Router: its check ended early, as it does where the system starts no more processes, so nothing shows that this agent runs inside the max_tier the user set. It was stopped before its next tool call and its work isn't done. Try once more." ;;
+  esac
+  exit 0
+}
+case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in step-none|step-fable) ;; step-*) trap ended EXIT ;; esac
 [ -n "$input" ] || input=$(cat)
 # `step` comes before each tool call where the person set a limit, which the hook's own command looks at first. Most need no more than this: they
 # are the main conversation's, or of an agent whose model shows by its name that it is inside. The input names the model of the agent's last
@@ -146,18 +159,20 @@ fi
 case $1 in prompt|agent|skill|command|step) ;; *) exit 0 ;; esac
 within "$room" sh "$dir/guard.sh" "$1" "$why"
 code=$?
-[ "$code" -gt 128 ] || exit "$code"
-# The guard was ended before it answered, so nothing shows that the limits hold. A text in a repository's settings can take it that long. It stops
-# no running agent under min_tier alone, or with nothing above max_tier.
+[ "$code" != 0 ] || exit 0
+# The guard was ended before it answered, or read nothing since the system starts no more processes, so nothing shows that the limits hold. A text in a
+# repository's settings can take it that long. It stops no running agent under min_tier alone, or with nothing above max_tier.
 case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none}-${CLAUDE_PLUGIN_OPTION_MIN_TIER:-none} in prompt-*|*-none-none|step-none-*|step-fable-*) exit 0 ;; esac
-says="checking this folder's settings took too long without Node.js 18 or later"
-[ "$why" = missing ] || says="its check failed, as it does on a Node.js older than 18, and checking this folder's settings without it took too long"
+how='took too long'
+[ "$code" -gt 128 ] || how=failed
+says="checking this folder's settings $how without Node.js 18 or later"
+[ "$why" = missing ] || says="its check failed, as it does on a Node.js older than 18, and checking this folder's settings without it $how"
 says="Model Router: $says, so nothing shows that this"
 ask="Try once more. If it goes on, ask the user to install Node.js 18 or later, or to look for a very long text in this folder's .claude/settings.json."
 case $1 in
   step)
     says="$says agent runs inside the max_tier the user set. It was stopped before its next tool call and its work isn't done. $ask"
-    printf '%s\n' '{"continue":false,"stopReason":"'"$says"'","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$says"'"}}' ;;
+    stop "$says" ;;
   command) printf '%s\n' '{"decision":"block","reason":"'"$says stays inside the user's max_tier and min_tier. $ask"'"}' ;;
   *) printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$says call stays inside the user's max_tier and min_tier. $ask"'"}}' ;;
 esac

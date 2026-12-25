@@ -2,6 +2,7 @@
 that can't run. Each case runs under every POSIX shell found here, and under each one MODEL_ROUTER_SHELLS names, which then must be here."""
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import os
@@ -1324,6 +1325,38 @@ class Hook(Guarded):
             ended = pids.read_text(encoding="utf-8").split()
             self.assertGreater(len(ended), 9 * 2 * len(SHELLS))
         self.assert_ended(ended)
+
+    def test_a_guard_that_gets_no_process_started_shows_nothing_so_its_call_is_refused(self):
+        # What the shell does where the system refuses it one, a pipe that comes out empty, is what a tool that prints nothing does.
+        theirs = self.repo / ".claude/settings.json"
+        for tool, told in (("sed", "claude-opus-5-6"), ("awk", "corp-big"), ("tr", "claude-opus-5-6")):
+            self.write(theirs, {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "corp-big"}})
+            (self.bin / tool).unlink()
+            self.write(self.bin / tool, "#!/bin/sh\nexit 1\n").chmod(0o755)
+            with self.shells_with(tool):
+                out = self.hook("step", self.step(told), **{CAP: "sonnet"})
+                self.assertIs(out["continue"], False, tool)
+                self.assertRegex(out["stopReason"], "^Model Router: (this agent ran on a name nobody can rank|checking this folder's settings failed without Node.js 18 or later, so nothing shows that this agent runs inside)", tool)
+                self.assertIsNone(self.hook("step", self.step(told)), "with no limit there is none to hold")
+                if tool == "awk":
+                    self.assertIn("settings failed without Node.js", self.hook("agent", {**call("fork"), "model": "claude-haiku-5-5"}, **{CAP: "sonnet"})["hookSpecificOutput"]["permissionDecisionReason"])
+            (self.bin / tool).unlink()
+            (self.bin / tool).symlink_to(shutil.which(tool))
+
+    def test_a_shell_that_ends_with_an_error_stops_an_agent_under_max_tier(self):
+        env = {"PATH": str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo)}
+        self.write(self.scripts / "guard.sh", "exec sleep 60\n")
+        for shell in SHELLS:
+            # As a shell ends where it may start no process: with the input read, or before.
+            for early, (cap, given, stops) in itertools.product(("wait() { exit 2; }", "set -e; cat() { exit 2; }"), (("sonnet", self.step(), True), ("fable", self.step(), False), ("", self.step(), False), ("sonnet", {"tool_input": {}}, False))):
+                command = shell_command(shell, "-c", early + '; . "$0"', str(self.scripts / "hook.sh"), "step")
+                out = subprocess.run(command, input=json.dumps(given, separators=(",", ":")), env={**env, CAP: cap}, capture_output=True, encoding="utf-8", timeout=60 * SLOWDOWN).stdout
+                if stops:
+                    said = json.loads(out)
+                    self.assertEqual((said["continue"], said["stopReason"]), (False, said["hookSpecificOutput"]["permissionDecisionReason"]), shell)
+                    self.assertIn("its check ended early, as it does where the system starts no more processes, so nothing shows that this agent runs inside the max_tier", said["stopReason"])
+                else:
+                    self.assertEqual(out, "", (shell, cap))
 
     def test_a_ps_that_lists_nothing_holds_no_answer_back(self):
         # A project's settings can put a folder of its own first on PATH.
