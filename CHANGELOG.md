@@ -81,6 +81,8 @@ The ones that matter most:
   - where the agent's file can't be read, or model lists keep the call on its conversation's model
 - A `level` that you put on Opus or Fable also lifts an agent whose model nothing tells, such as Explore in a Fable session. No `level` takes a call to a weaker model than its own.
 - A second try takes one step from what the last run really had, also where a message had continued that run or an agent starts the redo. In a session at `max`, one whose file or call names `medium` jumped to `max`.
+- A redo of a redo climbs on also where more than 64 other agents ended since the first. It ran at the first one's effort again.
+- With the mod, an agent that a message wakes is held to `agent_effort` also where more than 50 others ended since. After a reload of the mod it could run at your session's `xhigh` or `max`.
 - Where your own words or a new limit put a second try on a weaker model, Claude is told that it got no more.
 
 #### Checks and the ask

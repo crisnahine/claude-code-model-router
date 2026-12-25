@@ -439,5 +439,5 @@ export function meantOf(setup: Setup, { facts }: Routed, goes: unknown): Meant {
 /** The model and effort a run goes on record with, for the redo that may follow. */
 export function runOf(setup: Setup, { facts, decision }: Routed): Earlier {
   const model = isFork(facts.agent, facts.definition) ? null : decision.model || decision.was
-  return { level: decision.level, model, effort: effortAt(setup, facts, decision.effort, model) }
+  return { level: decision.level, model, effort: effortAt(setup, facts, decision.effort, model), ...(decision.escalatedFrom ? { isRedo: true } : {}) }
 }

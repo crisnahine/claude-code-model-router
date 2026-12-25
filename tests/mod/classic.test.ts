@@ -2685,6 +2685,20 @@ test('a redo climbs from a run that ended without a word too', async () => {
   assert.deepEqual(efforts, ['low', 'medium', 'high', 'xhigh'])
 })
 
+test('a redo of a redo climbs on without the mod too, however many other agents ended in between', async () => {
+  const m = machine()
+  const runs = async (id: string, input: Dict, at: number) => {
+    const sent = (await m.agent(input, { tool_use_id: `t${id}`, effort: { level: 'low' } }, at))?.hookSpecificOutput.updatedInput?.effort ?? 'low'
+    await stops(m, id, [], { model: 'claude-opus-5-6', effort: { level: sent } }, at + 1)
+    await m.send('answered', report(id, { tool_use_id: `t${id}` }), at + 2)
+    return sent
+  }
+  const redo = { model: 'opus', description: 'Redo: Fix it' }
+  const efforts = [await runs('a1', { model: 'opus', description: 'Fix it' }, NOW), await runs('a2', redo, NOW + 10)]
+  for (let n = 0; n < 70; n++) await runs(`b${n}`, { model: 'opus', description: `look ${n}` }, NOW + 20 + n * 10)
+  assert.deepEqual([...efforts, await runs('a3', redo, NOW + 1000)], ['low', 'medium', 'high'])
+})
+
 test('a redo by an agent of a run that isn\'t on record gets no less than a first run would', async () => {
   for (const [session, own, effort] of [['max', 'medium', 'max'], ['xhigh', 'medium', 'max'], ['medium', 'medium', 'high'], ['low', 'high', 'xhigh']] as const) {
     const m = machine()

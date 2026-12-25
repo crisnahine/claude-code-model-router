@@ -127,13 +127,16 @@ export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level'
   return run ? { ...runs, out: { ...runs.out, [agentId]: { ...run, ...at, noEffort: !isEffort(at.effort) } } } : runs
 }
 
-/** The agent stopped. A run that answered, on one model all through, is what a redo of its task climbs from. */
+/** The agent stopped. A run that answered, on one model all through, is what a redo of its task climbs from. Past `KEPT` the oldest goes, and one
+ *  that was a redo itself only after every other: nothing but the record tells how far it had climbed. */
 export function ended(runs: Runs, agentId: string, now: number, answered: boolean): Runs {
   const { [agentId]: run, ...out } = runs.out
   if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs, out }
-  const { level, model, effort, noEffort } = run
+  const { level, model, effort, noEffort, isRedo } = run
   const recent = Object.fromEntries(Object.entries(runs.done).filter(([, { at }]) => now - at < REDO))
-  return { out, done: newest(recent, run.task, { level, model, effort, ...(noEffort ? { noEffort } : {}), at: now }, KEPT) }
+  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...(noEffort ? { noEffort } : {}), ...(isRedo ? { isRedo } : {}), at: now }, Infinity))
+  const gone = done.slice(0, -1).sort(([, a], [, b]) => Number(!!a.isRedo) - Number(!!b.isRedo)).slice(0, Math.max(0, done.length - KEPT))
+  return { out, done: Object.fromEntries(done.filter(entry => !gone.includes(entry))) }
 }
 
 export function lastRun(runs: Runs, task: string | null, now: number): Earlier | null {

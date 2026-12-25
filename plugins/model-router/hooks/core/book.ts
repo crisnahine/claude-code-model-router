@@ -36,7 +36,7 @@ export const NO_BOOK: Book = {
 
 const LINES = 8 // lines kept for the main conversation
 const LINE = 2_000
-const WANTS = 50 // of agents that ended, one of which can be woken
+const WANTS = 200 // of agents that ended, one of which can be woken, at about 35 characters each in every copy of the record
 const ASKED = 8
 
 const count = (value: unknown): number => (Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : 0)

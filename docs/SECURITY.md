@@ -111,9 +111,9 @@ What backs this:
 Claude gives each Agent call a `description` of a few words, such as "Check payroll export". The router keeps it so that a [redo](GLOSSARY.md#the-plugin) finds the run it repeats. **It is stored in plain text**, in lower case, beside the agent's name. All of this was **measured** on both paths (case `kept-files`), except the counts, which have tests:
 
 - **Where**: in the book, as `task` of each run under way and as the key of each finished one. So it is in the transcript with the mod, and in `sessions/<id>.json` without it.
-- **How many**: the newest 64 finished runs. Test: Node "the newest runs are kept, and a task done again takes the newest place".
+- **How many**: the newest 64 finished runs, where one that was itself a redo goes only after every other. Tests: Node "the newest runs are kept, and a task done again takes the newest place". Node "a run that was a redo itself outlives every other, up to as many as are kept".
 - **How long it is used**: 30 minutes after the run answered. Test: Node "a redo climbs from what the last request carried, for half an hour after the run answered".
-- **How long it stays**: a finished run stays in the book until another run ends more than 30 minutes later, or until 64 newer ones push it out. In `sessions/<id>.json` it is then gone, or with the file after 14 days. A transcript only grows, so there each older copy of the book stays as long as the transcript.
+- **How long it stays**: a finished run stays in the book until another run ends more than 30 minutes later, or until newer ones push it out. In `sessions/<id>.json` it is then gone, or with the file after 14 days. A transcript only grows, so there each older copy of the book stays as long as the transcript.
 - Claude Code writes the same description into its own transcript and into the file it keeps for each agent.
 
 The pane also shows it, from memory. If descriptions may hold sensitive words, treat `~/.claude/projects` and `~/.claude/plugins/data` alike. Claude Code's `cleanupPeriodDays` setting says how long transcripts stay ([settings](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)).

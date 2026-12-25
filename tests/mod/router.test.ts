@@ -231,6 +231,22 @@ test('a skill that an agent runs after a clear holds for that run alone', async 
   assert.deepEqual(efforts, ['high', 'max', 'high'])
 })
 
+test('the hold on the effort of an agent that ended stands behind many others, also after a reload of the mod', async () => {
+  const s = await inTurn()
+  const { id } = await s.agent({ description: 'the first' })
+  for (let n = 0; n < 62; n++) await s.agent({ description: `number ${n}` })
+  s.load()
+  await s.begins('go on')
+  assert.equal((await s.resumes({ id }, 'xhigh', { isWoken: true })).effort, 'high')
+})
+
+test('a redo of a redo climbs on, however many other agents ended in between', async () => {
+  const s = await inTurn()
+  const ran = [await s.at({ description: 'Fix it' }), await s.at({ description: 'Redo: Fix it' })]
+  for (let n = 0; n < 70; n++) await s.agent({ subagent_type: 'Explore', description: `look ${n}` })
+  assert.deepEqual([...ran, await s.at({ description: 'Redo: Fix it' })], ['high', 'xhigh', 'max'])
+})
+
 test('an agent still at work after /clear has its own agents held too, before the new conversation\'s first prompt', async () => {
   const s = await inTurn()
   assert.equal(await s.nested({}, {}, async () => { await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }) }), 'high')
@@ -1961,9 +1977,9 @@ test('code of an agent that begins to wait only once its run is over brings the 
 test('what the record keeps of agents that ended stays small, since each turn adds a copy of it to the transcript', async () => {
   const { agent, book, step } = await play(ruled({ 'general-purpose': { level: 'complex' } }))
   await step({})
-  for (let n = 0; n < 60; n++) await agent({ model: 'opus', description: `part ${n}` })
+  for (let n = 0; n < 210; n++) await agent({ model: 'opus', description: `part ${n}` })
   const { wants } = await book()
-  assert.equal(Object.keys(wants).length, 50)
+  assert.equal(Object.keys(wants).length, 200)
   assert.deepEqual(Object.values(wants).at(-1), { effort: 'high', raiseOnly: true })
 })
 

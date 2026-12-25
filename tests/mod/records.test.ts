@@ -6,6 +6,7 @@ import { handedBack } from './play.ts'
 
 const { ended, failed, healthOf, isHandBack, isModelError, lastRun, markedAt, marksAt, NO_RUNS, ran, reported, requested, sentFor, settled, started, switched, whyOut } =
   await import('../../plugins/model-router/hooks/core/records.ts')
+type Runs = typeof NO_RUNS
 
 const [NOW, MINUTE, DAY] = [1_790_000_000_000, 60_000, 86_400_000]
 const run = (more: object = {}) => ({ task: 'general-purpose\0fix it', level: 'standard', model: 'sonnet', effort: 'medium', ...more })
@@ -129,6 +130,16 @@ test('the newest runs are kept, and a task done again takes the newest place', (
   assert.deepEqual([kept.length, kept.at(-1), kept.includes('t3'), kept.includes('t5')], [64, 't10', false, true])
   runs = ended(started(runs, 'b1', run({ task: 'later' })), 'b1', NOW + 50 + 30 * MINUTE, true)
   assert.deepEqual([Object.keys(runs.done).length, runs.done.t50, runs.done.t51?.at], [19, undefined, NOW + 51], 'one too old for a redo goes')
+})
+
+test('a run that was a redo itself outlives every other, up to as many as are kept', () => {
+  const ends = (runs: Runs, task: string, isRedo?: boolean): Runs => ended(started(runs, task, run({ task, ...(isRedo ? { isRedo } : {}) })), task, NOW, true)
+  const after = (runs: Runs, count: number, isRedo?: boolean): Runs => Array.from({ length: count }, (_, i) => `n${i}`).reduce((all, task) => ends(all, task, isRedo), runs)
+  const first = ends(ends(NO_RUNS, 'once'), 'twice', true)
+  const kept = Object.keys(after(first, 70).done)
+  assert.deepEqual([kept.length, kept.slice(0, 2), kept.at(-1)], [64, ['twice', 'n7'], 'n69'])
+  assert.deepEqual(Object.keys(after(first, 64, true).done).slice(0, 1), ['n0'], 'the oldest redo goes where there are only those')
+  assert.equal(Object.keys(ends(after(NO_RUNS, 64, true), 'new').done).at(-1), 'new', 'and never the one that just ended')
 })
 
 test('each of as many agents as Claude Code runs at once is followed to its end', () => {

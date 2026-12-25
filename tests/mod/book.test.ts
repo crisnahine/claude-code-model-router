@@ -39,8 +39,8 @@ test('a request goes out at the effort the router set, and at no more than an ag
   assert.deepEqual(['a1', 'a2', 'a3', 'a4'].map(id => chosenFor(book, id).wants[id]), [undefined, { effort: 'xhigh' }, { effort: 'high' }, undefined], 'what the router set stands')
 })
 
-test('the effort an agent should run at is kept for the fifty newest, whichever was set again, and for each that is out', () => {
-  const ids = Array.from({ length: 50 }, (_, n) => `a${n}`)
+test('the effort an agent should run at is kept for the two hundred newest, whichever was set again, and for each that is out', () => {
+  const ids = Array.from({ length: 200 }, (_, n) => `a${n}`)
   const kept = (...set: string[]): string[] => Object.keys(set.reduce<Book>((book, id) => wanting(book, id, { effort: 'high' }), { ...NO_BOOK, runs: { out: { a2: { task: null } }, done: {} } }).wants)
   assert.deepEqual(kept('a0', ...ids), ids)
   assert.deepEqual(kept('a0', 'a1', 'a0', ...ids.slice(2), 'new'), ['a0', ...ids.slice(2), 'new'], 'a0 was set again after a1')

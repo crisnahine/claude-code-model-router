@@ -394,6 +394,8 @@ Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `m
 
 Claude Code keeps the effort an agent began its turn with until that turn ends, on every model but Opus 4.8. So `/effort`, or a new value of `agent_effort`, counts for an agent at work from its next turn on, such as after a message to it. One that started at `session`, or with routing off, keeps its effort.
 
+An agent that ended and that a message wakes is held again. The mod remembers how for the last 200 agents that ended, so one from before them can run at your session's effort.
+
 The default rests on published tests of Opus 5.6, which gains about 2 points at most from `xhigh`, for about 1.6 times the cost. At `max` it gains more on some of them, for five times the cost and up. Older and other models can gain more from `xhigh`: on FrontierCode Opus 5.5 gained 8 points and Fable 5.2 gained 4, each for about twice the cost. If your agents run on one of those, or your session at `max`, and the best result matters more than the cost, set `agent_effort` to `session`.
 
 [Where mods are blocked](#where-mods-are-blocked), the settings hooks see less of what an agent gets, so they lower its effort only where that is certain: for an agent that the main conversation starts on its own model. They leave an agent that another agent starts, one on another model, and one started while a skill runs that sets an effort or whose file they can't find. What they set, an agent [keeps for good](#with-nodejs).
@@ -439,7 +441,7 @@ So in an Opus session at `medium`, work that began on Sonnet goes to Opus at `me
 
 The router can't tell skipped work, which more effort mends, from a wrong approach, which needs a stronger model. From Sonnet it takes the stronger model, the better bet for both. On Opus it adds effort first, since the only stronger model does no better there. In a Sonnet session `max_tier` at `opus` is what buys the better second try. Where a limit keeps agents off your session's model, the strongest model inside it stands in. A redo that names a stronger model than the last run had runs on that one, unless your rule sets the agent's model. So does one that names the model you asked for in your own words, a weaker one too.
 
-The router finds the last run by its agent and description, once it has answered and for 30 minutes, in the same session. Where it finds none, the redo climbs from the run the call would get without the mark. A redo goes past your rule for the agent and the model in its file, so to keep agents off a costly model for good, set `max_tier`. Where a redo gets no more than the last run, Claude is told so. Workflow stages are never redone.
+The router finds the last run by its agent and description, once it has answered and for 30 minutes, in the same session. It keeps 64 runs at most, and those that were redos the longest. Where it finds none, the redo climbs from the run the call would get without the mark. A redo goes past your rule for the agent and the model in its file, so to keep agents off a costly model for good, set `max_tier`. Where a redo gets no more than the last run, Claude is told so. Workflow stages are never redone.
 
 ## The check before a turn ends
 

@@ -44,7 +44,7 @@ export type Moves = {
 }
 
 /** The run a marked redo climbs from. */
-export type Earlier = { level?: string | null; model?: string | null; effort?: string | null; noEffort?: boolean; inherited?: boolean }
+export type Earlier = { level?: string | null; model?: string | null; effort?: string | null; noEffort?: boolean; inherited?: boolean; isRedo?: boolean }
 
 export type Facts = Moves & {
   byVariable: Moves // the same for a name in a variable, which goes by its pin in a conversation of its own family too

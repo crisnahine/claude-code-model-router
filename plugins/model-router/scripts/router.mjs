@@ -2073,7 +2073,7 @@ function meantOf(setup, { facts }, goes) {
 }
 function runOf(setup, { facts, decision }) {
   const model = isFork(facts.agent, facts.definition) ? null : decision.model || decision.was;
-  return { level: decision.level, model, effort: effortAt(setup, facts, decision.effort, model) };
+  return { level: decision.level, model, effort: effortAt(setup, facts, decision.effort, model), ...decision.escalatedFrom ? { isRedo: true } : {} };
 }
 
 // hooks/core/after.ts
@@ -2269,9 +2269,11 @@ function requested(runs3, agentId, at) {
 function ended(runs3, agentId, now, answered) {
   const { [agentId]: run, ...out } = runs3.out;
   if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs3, out };
-  const { level, model, effort, noEffort } = run;
+  const { level, model, effort, noEffort, isRedo } = run;
   const recent = Object.fromEntries(Object.entries(runs3.done).filter(([, { at }]) => now - at < REDO2));
-  return { out, done: newest(recent, run.task, { level, model, effort, ...noEffort ? { noEffort } : {}, at: now }, KEPT) };
+  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...noEffort ? { noEffort } : {}, ...isRedo ? { isRedo } : {}, at: now }, Infinity));
+  const gone = done.slice(0, -1).sort(([, a], [, b]) => Number(!!a.isRedo) - Number(!!b.isRedo)).slice(0, Math.max(0, done.length - KEPT));
+  return { out, done: Object.fromEntries(done.filter((entry) => !gone.includes(entry))) };
 }
 function lastRun(runs3, task, now) {
   const run = task === null ? void 0 : runs3.done[task];
