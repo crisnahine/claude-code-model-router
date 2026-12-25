@@ -10,6 +10,7 @@ import { given, isPlain } from '../core/text'
 import { ASK, atEnd, isUnchecked } from '../core/work'
 import { hookModels } from '../core/world'
 import type { Desk } from './board'
+import { beforeShell } from './changes'
 import type { Counter } from './delegation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
@@ -132,6 +133,7 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
   turnOver(live)
   live.turn = { steps: 0, chosen }
+  live.deleted.clear()
   await load($, live)
   void dropGone($, live)
   counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
@@ -141,6 +143,7 @@ export function agentTurn($: EngineInterface, live: Live, agentId: string, { tex
   const loop = loopOf(live, agentId)
   if (!loop.startedAt) firstWant($, live, agentId, text)
   Object.assign(loop, { turnId, models: [], startedAt: Date.now(), hasRead: false, isStopped: false, isToldMoved: false })
+  void beforeShell($, live, agentId)
 }
 
 /** Tells the person of a hook that the settings don't hold, where it runs above max_tier. */

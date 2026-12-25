@@ -1,5 +1,8 @@
 // What a session shows and counts after the person changed something in it: the effort, the model, the conversation or the plugin itself.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { WINDOWS } from './host.ts'
 import './load.ts'
@@ -169,4 +172,80 @@ test('on Windows to run the file an agent wrote is its check, however the comman
     }
     assert.equal(await isAsked('PowerShell', 'python .\\src\\other.py'), true)
   }
+})
+
+const ASKS = 'no check has passed on it since'
+
+test('code that an agent deletes or moves brings the ask, and what was gone before its command does not', async () => {
+  const commits = '-c user.name=x -c user.email=x@x commit -qm more'
+  const [passed, failed] = [{ text: '# pass 1' }, { text: 'Exit code 1\n# fail 1', isError: true }]
+  for (const [command, isAsked, { before = '', ...result } = {}] of [
+    ['rm src/a.ts', true], ['git rm -q src/a.ts', true], ['mv src/a.ts lib/c.ts', true], ['git mv src/a.ts lib/c.ts', true], ['rm -r src', true],
+    [`git rm -q src/a.ts && git ${commits}`, true], [`git mv src/a.ts lib/c.ts && git ${commits}`, true], [`rm -r src && git ${commits} -a`, true],
+    ['rm src/a.ts && npm test', true, failed], ['rm src/a.ts && npm test', false, passed], ['npm test', false, failed],
+    ['rm notes.md', false], ['rm -r dist', false], ['rm src/new.ts', false],
+    ['mkdir src/__pycache__', false, { before: 'rm src/a.ts' }], ['touch log.txt', false, { before: 'rm -r src' }], [`touch src/log.txt; git ${commits} -a`, false, { before: 'rm src/a.ts' }],
+    ['rm src/b.ts', true, { before: 'rm src/a.ts' }],
+  ] as [string, boolean, { before?: string; text?: string; isError?: boolean }?][]) {
+    const s = await play()
+    const said = await s.turn(() => s.agent({}, { background: true, work: async (id: string) => {
+      const { path, git } = s.isolate(id)
+      const at = path.slice(s.top.length + 1)
+      for (const file of ['src/a.ts', 'src/b.ts', 'lib/keep.ts', 'dist/out.js', 'notes.md']) s.write(`${at}/${file}`, file)
+      const runs = (line: string): void => { execFileSync('sh', ['-c', line.replace('npm test', 'rm -f lib/keep.ts')], { cwd: path }) }
+      git('add', '-Af')
+      runs(`GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git ${commits}`)
+      s.write(`${at}/src/new.ts`, 'new')
+      if (before) runs(before)
+      await new Promise(done => setTimeout(done, 30)) // a file's time counts from 20 ms before the command
+      await s.tool('Bash', { command }, { agentId: id, ...result, run: async () => runs(command) })
+    } }))
+    assert.equal(said.some(line => line.includes(ASKS)), isAsked, `${before ? `${before}, then ` : ''}${command}: ${result.text}`)
+  }
+})
+
+test('Git is asked once as agents start and once after each command that writes, and again only where Claude ran one meanwhile', async () => {
+  const s = await play()
+  const { $, engine, top, tool, write, rest } = s
+  const { status } = $.vcs
+  let asked = 0
+  const counted = $.vcs.status = async (how: { path: string }) => { asked++; return status(how) }
+  const lists = (...gone: string[]): void => { engine.changes = gone.map(path => ({ path, state: 'deleted' })) }
+  const deletes = (path: string) => async (): Promise<void> => { rmSync(join(top, 'repo', path)); lists(...engine.changes.map(({ path }) => path), path) }
+  const since = (): number => { const was = asked; asked = 0; return was }
+  for (const path of ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts', 'src/e.ts']) write(`repo/${path}`, path)
+  await s.turn(() => Promise.all(['a', 'b', 'c'].map(description => s.agent({ description }, { background: true, work: async () => { await rest() } }))))
+  assert.equal(since(), 1, 'three agents at once')
+  const settled = async (): Promise<unknown> => tool('Bash', { command: 'npm test' })
+  const waits = async (): Promise<boolean> => { const { work } = await s.book(); return (work.edited ?? 0) > (work.settled ?? 0) }
+  await s.agent({}, { background: true, work: async (id: string) => {
+    const runs = (command: string, run: () => Promise<void>, more = {}) => tool('Bash', { command }, { agentId: id, run, ...more })
+    await runs('ls', async () => {}, { isReadOnly: true })
+    assert.deepEqual([since(), await waits()], [0, false], 'one that only reads')
+    await runs('./gen.sh', deletes('src/a.ts'))
+    assert.deepEqual([since(), await waits()], [1, true], 'the first that deletes')
+    await settled()
+    since()
+    await tool('Bash', { command: 'rm src/b.ts' }, { run: deletes('src/b.ts') })
+    await runs('./log.sh', async () => { write('repo/src/log.txt', '1') })
+    assert.deepEqual([since(), await waits()], [2, false], "after a command of Claude's own")
+    await runs('./log.sh', async () => { write('repo/src/more.txt', '1') })
+    assert.deepEqual([since(), await waits()], [1, false], 'what the last look told')
+    await runs('./log.sh', () => tool('Bash', { command: 'rm src/e.ts' }, { run: deletes('src/e.ts') }))
+    assert.equal(await waits(), false, "a file that a command of Claude's own deletes beside it")
+    $.vcs.status = async () => ({ unknown: 'no answer' })
+    await runs('./log.sh', async () => {})
+    $.vcs.status = counted
+    await runs('./gen.sh', deletes('src/c.ts'))
+    assert.equal(await waits(), false, 'where Git gave no answer before')
+    await runs('./gen.sh', deletes('src/d.ts'))
+    assert.equal(await waits(), true)
+  } })
+  since()
+  await s.turn(() => s.agent({}, { background: true, work: async () => { await rest() } }))
+  assert.equal(since(), 1, 'an agent of the next turn')
+  const off = await play({ options: { verify_gate: false } })
+  off.$.vcs.status = $.vcs.status
+  await off.agent({}, { background: true, work: (id: string) => off.tool('Bash', { command: './gen.sh' }, { agentId: id }) })
+  assert.equal(since(), 0, 'with verify_gate off')
 })

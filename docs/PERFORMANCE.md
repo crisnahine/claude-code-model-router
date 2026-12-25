@@ -46,7 +46,7 @@ With Git's `usr\bin` first on the `PATH`, Windows takes 18.9 ms for an `sh` that
 Three things take longer, and the script doesn't time them:
 
 - The mod waits up to two seconds for Claude Code's settings. A source that misses that is read without waiting from then on.
-- With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that and the mod one more, and the mod looks at up to 200 changed files, code first. A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
+- With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that and the mod one more, and the mod looks at up to 200 changed files, code first. Those five also run as an agent starts, in the background, so its first command waits only for what is left of them. In a repository of 50,000 files they take about 0.2 s, and an agent's commands took no longer there than without that start (2.1.358). A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
 - The mod asks for the summary itself when an agent that a limit holds to another model runs out of room, and [on some models](#an-agents-effort-and-the-prompt-cache) for one whose effort the router changed. That request takes the place of Claude Code's own.
 
 The pane reads the agents once a second, only while it is drawn and an agent works.

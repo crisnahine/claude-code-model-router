@@ -2,7 +2,7 @@
 import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code'
 import { atHandOff } from '../core/book'
 import { EDITS, LOOKS, SHELLS } from '../core/work'
-import { afterTool, whileUnderWay } from './changes'
+import { afterTool, beforeShell, whileUnderWay } from './changes'
 import type { Counter } from './delegation'
 import { remember, switches, tell, wake } from './live'
 import type { Live } from './live'
@@ -55,9 +55,10 @@ export async function toolCall($: EngineInterface, live: Live, counter: Counter,
   const isOn = switches(live).mode === 'auto'
   const done = await whileUnderWay(live, { tool, agentId, command: e.command, path: e.file_path ?? e.notebook_path }, async ran => {
     if (!isOn) return next(e)
+    const before = agentId !== undefined && SHELLS.includes(tool) ? await beforeShell($, live, agentId) : null
     const startedAt = Date.now()
     const done = await (tool === 'WebSearch' && agentId !== undefined ? heldSearch($, live, agentId, () => next(e), next.signal) : next(e))
-    await afterTool($, live, ran, done, startedAt)
+    await afterTool($, live, ran, done, startedAt, before)
     return done
   })
   if (!isOn || done.deny !== undefined) return done

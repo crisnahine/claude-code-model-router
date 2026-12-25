@@ -99,6 +99,9 @@ export type Chosen = 'yes' | 'no' | 'unknown'
 /** One of the main conversation's: its requests, the model the last one names, and whether a skill or the person's word set its effort, also later on. An
  *  agent that it started goes back to that when it is over, so each turn is an object of its own. */
 export type Turn = { steps: number; chosen: Chosen; model?: string }
+/** The tracked files that are gone from a working copy, or null where Git can't say. */
+export type Deleted = ReadonlySet<string> | null
+
 export type Live = {
   options: PluginOptions
   seen: Seen
@@ -115,6 +118,7 @@ export type Live = {
   underWay: Set<Doing>
   shellLine?: ShellLine // the last one said or waiting
   byShells: Map<string, number> // when each project file was found changed by an agent's shell
+  deleted: Map<string, Promise<Deleted>> // by working copy, as Git last told
   early: Map<string, number> // when Claude itself last edited each file while no agent had worked, as the call named it
   waiting: Map<string, (Want | null)[]> // the spawns under way, by the prompt each agent starts with
   loops: Map<string, Loop>
@@ -139,7 +143,7 @@ export type Live = {
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(), merged: nothingMerged(),
+  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), deleted: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(), merged: nothingMerged(),
   isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 

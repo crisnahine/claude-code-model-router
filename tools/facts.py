@@ -870,7 +870,7 @@ def agents_list(h):
 
 @case
 def programs_it_starts(h):
-    """With the mod, Node.js runs once as a session opens, and Git after an agent's shell command that isn't read-only."""
+    """With the mod, Node.js runs once as a session opens, and Git as an agent starts and after a shell command of its own that isn't read-only."""
     logs = {name: os.path.join(h.folder, f"{name}.log") for name in ("node", "git")}
     for name, log in logs.items():
         h.put(f"bin/{name}", f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nexec '{shutil.which(name)}' \"$@\"\n", 0o755)
@@ -887,8 +887,8 @@ def programs_it_starts(h):
     node, reads = ran("cat a.py", "mod")
     without = ran("cat a.py", None)[1]
     yield "node runs once, for the session's opening", node == ["opened"]
-    yield "no Git command follows one that only reads", reads == without
-    yield "six follow one that writes", ran("echo 'x = 2' > a.py", "mod")[1] - ran("echo 'x = 3' > a.py", None)[1] == 6
+    yield "five Git commands run as an agent starts, and none follows one that only reads", reads - without == 5
+    yield "six more follow one that writes", ran("echo 'x = 2' > a.py", "mod")[1] - ran("echo 'x = 3' > a.py", None)[1] == 11
 
 
 @case

@@ -492,14 +492,15 @@ A filter can still leave out what went wrong: `node --test | grep -E "pass|fail"
 
 If your project's check isn't recognized, give it a name such as `run_checks.sh`, or run it through `make check` or `npm test`.
 
-**Files changed by a shell command** are found through Git. A file that you, your editor or another session changes while an agent's command runs counts as that agent's. These changes go unnoticed, so they bring no ask:
+**Files changed by a shell command** are found through Git. A file that you, your editor or another session changes while an agent's command runs counts as that agent's. With the mod, so can one that you deleted since that agent's last command. These changes go unnoticed, so they bring no ask:
 
 - any in a folder that is no Git working copy
 - any outside the project, also those that an agent made with a file tool
 - what a command changes after it went to the background
 - code that a command changes after its own check passed, as in `pytest -q; sed -i … src/app.py`. Where the check fails, an ask comes if the command names the file
-- deleted files, files Git ignores, and build or install folders such as `node_modules` and `dist`
-- a file that was moved, renamed or copied with its old time
+- files Git ignores, and build or install folders such as `node_modules` and `dist`
+- a file that was copied with its old time, as by `cp -p`, or moved into the project
+- a file that was deleted, moved or renamed before Git tracked it. Where mods are blocked, that goes for every file
 - code that a `git merge` or `git pull` brings in from older commits
 - code in a Git submodule: only the folder is named, and no ask comes
 - with the mod, what an agent's command changed that was still under way as the session was killed, as by closing its window. All that was changed before brings the ask once you go on with that session, as with `--resume`
