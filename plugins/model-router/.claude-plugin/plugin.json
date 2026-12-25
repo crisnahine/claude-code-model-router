@@ -84,7 +84,7 @@
     "session_check": {
       "type": "string",
       "title": "Session check",
-      "description": "ask: a new session on a model or effort below what suits planning and handing out work (Opus or Fable at medium or higher, Sonnet at high or higher) brings one question that offers other setups. Your pick runs /model and /effort. In a terminal both become your default for new sessions, except max, and in an app they are for that session. off: never asks.",
+      "description": "ask: a new session on a model or effort below what suits planning and handing out work (Opus or Fable at medium or higher, Sonnet at high or higher) brings one question that offers other setups. Your pick runs /model and /effort. In a terminal both become your default for new sessions, except max. In an app both are for that session, and the model only until you close the app. off: never asks.",
       "default": "off",
       "options": [
         "off",
