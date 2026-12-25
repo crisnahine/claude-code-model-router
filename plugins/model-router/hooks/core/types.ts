@@ -28,6 +28,7 @@ export type Definition = {
   inherits?: boolean
   effort?: string | null
   unread?: boolean // a stand-in for a file no reader could read
+  isPast?: boolean // the same, where its project has more agent files than are looked at
   modelUnread?: boolean // a file whose `model` value couldn't be read
   among?: readonly string[] // with either of these, the only models that its text can name
   passed?: string | null // the model its file names, passed over since nothing here can place it

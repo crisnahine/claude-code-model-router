@@ -361,6 +361,8 @@ No call can move `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, or `CLAUDE_CODE_WORKFLOW_SU
 
 An agent whose file the router can't find or can't read for sure, such as one given with `--agents`, keeps the model and effort its author chose, also where a project's `model-router.json` has a rule for it. Where a project's settings could take it above your session's model, or its file is a project's and may name a stronger one, it runs on your session's. A model name the router can't place is left alone in a call, and in your own or a plugin's file. In a project's file it gives way to your session's model, as `default` does in any file. With `max_tier` or `min_tier` set, a name the router can't place is held inside the limits. An agent whose file it can't find or read then runs on its conversation's own model, held to your limits, even where its author chose a cheaper one. To keep that one, have the call name it, or set it under `agents.<name>.model` in your override file.
 
+The mod looks at up to 5,000 files and 4 MB of frontmatter in all of a project's `.claude/agents` folders, the nearest first. The agents of a folder that goes past that, and of those after it, run on your session's model, or on one inside your limits, and the call's result says why.
+
 [ARCHITECTURE.md](ARCHITECTURE.md#how-a-call-is-decided) has the whole order.
 
 ### The guide Claude reads

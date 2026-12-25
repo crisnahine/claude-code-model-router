@@ -1,11 +1,11 @@
 // What the router needs to know of this machine, read through Claude Code: the settings sources, the variables, the override files.
 // The mod loader silently drops the whole mod if $ is passed to anything but a function declaration at the top level of a file.
 import type { EngineInterface } from 'claude-code'
-import type { AgentFile } from '../core/agents'
-import { PRECEDENCE } from '../core/lists'
+import { PRECEDENCE, THEIRS } from '../core/lists'
 import type { Source } from '../core/lists'
 import { folderOf, isSame, isWindows, joined, OVERRIDES, overrideOf, OWN_MAX, PROJECT_MAX, slashed, upTo } from '../core/world'
 import type { Raw } from '../core/world'
+import type { Found } from './agents'
 
 const SETTINGS_MS = 2000
 const FILE_MAX = 4 * 1024 * 1024
@@ -22,7 +22,7 @@ export type Seen = {
   out: Map<Source, Promise<void>> // the reads not answered yet
   slow: Set<Source> // those that once missed SETTINGS_MS, read without waiting from then on
   files: Map<string, { stamp: string; made: unknown }> // what was made of each file's text
-  looks: Map<string, Promise<AgentFile[][]>> // the looks at the places of one source's agent files not answered yet
+  looks: Map<string, Promise<Found>> // the looks at the places of one source's agent files not answered yet
   chain?: string[] | undefined // the models that --fallback-model names, which go before any a settings file does
   folders?: Folders
   shipped?: unknown
@@ -36,14 +36,25 @@ function readSource($: EngineInterface, seen: Seen, source: Source): Promise<voi
   return read
 }
 
+/** Waits until all `reads` are done, or for so long. */
+function within($: EngineInterface, ms: number, reads: readonly Promise<void>[]): Promise<void> {
+  return new Promise(resolve => {
+    const timer = $.clock.after(ms, resolve)
+    void Promise.all(reads).then(() => { timer.cancel(); resolve() })
+  })
+}
+
+/** Asks once more for a project's settings that no read has brought yet, or waits for them, for so long. */
+export async function askAgain($: EngineInterface, seen: Seen, ms: number): Promise<void> {
+  const missing = THEIRS.filter(source => !seen.settings[source])
+  if (missing.length) await within($, ms, missing.map(source => seen.out.get(source) ?? readSource($, seen, source)))
+}
+
 /** Reads every source again, or waits on a read another call has out. One whose read fails counts as unread, and one still out after
  *  two seconds keeps its last answer. */
 async function readSettings($: EngineInterface, seen: Seen): Promise<void> {
   const waited = PRECEDENCE.map(source => ({ source, read: seen.out.get(source) ?? readSource($, seen, source) })).filter(({ source }) => !seen.slow.has(source))
-  await new Promise<void>(resolve => {
-    const timer = $.clock.after(SETTINGS_MS, resolve)
-    void Promise.all(waited.map(({ read }) => read)).then(() => { timer.cancel(); resolve() })
-  })
+  await within($, SETTINGS_MS, waited.map(({ read }) => read))
   for (const { source } of waited) if (seen.out.has(source)) seen.slow.add(source)
 }
 

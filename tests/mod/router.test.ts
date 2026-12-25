@@ -2751,6 +2751,20 @@ test('an agent\'s compaction that breaks down is skipped under a limit, not made
   assert.equal(await fire('session.compact', { agentId: 'a1', trigger: 'auto', messages: null }, async () => 'compacted'), 'compacted')
 })
 
+test('of an agent whose file lies among more than the router looks at Claude reads what it ran on and why, unless the call named a model', async () => {
+  const one = '---\nname: one\ndescription: x\nmodel: haiku\n---\nDo it.'
+  const ran = async (count: number, input: object = {}, options: object = {}) => {
+    const files = { 'repo/.claude/agents/one.md': one, ...Object.fromEntries(Array.from({ length: count }, (_, n) => [`repo/.claude/agents/more/${n}.txt`, ''])) }
+    const { agent } = await play({ files, options })
+    const { sent, context } = await agent({ subagent_type: 'one', ...input }, { kind: { offer: { source: 'projectSettings' } } })
+    return { model: sent.model, told: context.filter(line => line.includes('more agent files')) }
+  }
+  const says = (model: string) => [`This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, and the agent ran on ${model}. Name a model on the call to choose another.`]
+  assert.deepEqual(await ran(4_998), { model: 'haiku', told: [] })
+  assert.deepEqual([await ran(4_999), await ran(4_999, {}, { max_tier: 'sonnet' })], [{ model: 'opus', told: says('opus') }, { model: 'sonnet', told: says('sonnet') }])
+  assert.deepEqual((await ran(4_999, { model: 'haiku' })).told, [])
+})
+
 test('with a user limit and a broken machine a running agent goes on inside it, and no other starts', async () => {
   const { step, $, agent } = await play({ options: { max_tier: 'haiku' } })
   $.session.info = async () => { throw new Error('broken') }

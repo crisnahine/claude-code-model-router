@@ -625,6 +625,11 @@ test("a request whose check takes too long stops where a project's settings may 
   assert.match(await late({ modelOverrides: { [SONNET]: FABLE } }, SONNET), /^Model Router: its check of this agent's next request failed or took too long, .* so this agent stopped/)
   assert.deepEqual([await late({}, SONNET), await late({}, FABLE), await late({ modelOverrides: { [SONNET]: FABLE } }, SONNET, {})], [SONNET, 'sonnet', SONNET])
   assert.equal(await late({ env: { ANTHROPIC_DEFAULT_SONNET_MODEL: SONNET } }, HAIKU, undefined, 'after'), HAIKU, 'one that had gone out')
+  // After a restart of the hooks nothing has read the settings yet.
+  for (const [project, goes] of [[{}, SONNET], [new Error('no'), undefined]] as const) {
+    const session = await play({ options: { max_tier: 'sonnet' }, settings: { project }, begin: false })
+    assert.equal((await session.step({ agentId: 'a1', model: SONNET }, {}, { isLate: 'before' })).sent?.model, goes)
+  }
 })
 
 test("a project's file that Claude Code can't read lets no hook past max_tier", async () => {

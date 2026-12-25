@@ -341,16 +341,20 @@ test('an agent\'s file is looked for however deep, among five thousand entries, 
   assert.equal(await found(host({ files: more(5001, 'home') }), 'userSettings'), 'unread, user', 'still the user\'s own')
 })
 
-test('a project\'s agent files are looked at up to a bound in all its folders together, the nearest first, and the person\'s own have none for their text', async () => {
+test('a project\'s agent files are looked at up to a bound in all its folders together, the nearest first, and the person\'s own have none for their frontmatter', async () => {
   const [near, far] = ['repo/a/.claude/agents', 'repo/.claude/agents']
   const own = { [`${far}/one.md`]: agent('one', 'model: haiku\n') }
-  const more = (count: number, size = 1) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`${near}/${i}.md`, 'x'.repeat(size)]))
+  const more = (count: number, text = 'x', name = '') => Object.fromEntries(Array.from({ length: count }, (_, i) => [`${near}/${name}${i}.md`, text]))
+  const long = `---\n${'a: b\n'.repeat(4_800)}---\n` // some 24,000 characters to go through
   const at = async (files: Record<string, string>, name = 'one') => found(host({ at: 'repo/a', files: { ...own, ...files } }), 'projectSettings', name)
   assert.deepEqual([await at(more(4_999)), await at(more(5_000))], ['haiku', 'unread, project'])
-  assert.deepEqual([await at(more(83, 30_000)), await at(more(84, 30_000))], ['haiku', 'unread, project'], 'of a long file only its head counts')
+  assert.deepEqual([await at(more(150, long)), await at(more(200, long))], ['haiku', 'unread, project'], 'frontmatter is slow to read')
+  assert.deepEqual([await at(more(200, `---\n${'a'.repeat(30_000)}`)), await at(more(1_000, agent('part', 'model: opus\n') + 'Prose. '.repeat(3_500)))], ['unread, project', 'haiku'], 'and so is one that never ends, but not the text below it')
+  assert.equal(await at({ ...more(400, long), [`${near}/0.md`]: agent('two', 'model: opus\n'), [`${near}/z.md`]: agent('two', 'model: fable\n') }, 'two'), 'unread, project', 'another of its name may lie past the bound')
   assert.equal(await at({ ...more(5_000), [`${near}/two.txt`]: '' }, 'two'), 'unread, project')
   assert.equal(await at({ [`${near}/two.md`]: agent('two', 'model: opus\n'), ...Object.fromEntries(Array.from({ length: 5_000 }, (_, i) => [`${far}/${i}.txt`, ''])) }, 'two'), 'opus', 'one in a folder nearer than that')
-  const mine = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`home/.claude/agents/${i}.md`, 'x'.repeat(24_000)]))
+  assert.equal(await at({ [`${near}/two.md`]: agent('two', 'model: opus\n'), ...Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`${far}/${i}.md`, long])) }, 'two'), 'opus')
+  const mine = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`home/.claude/agents/${i}.md`, long]))
   assert.equal(await found(host({ files: { ...mine, 'home/.claude/agents/one.md': agent('one', 'model: haiku\n') } }), 'userSettings'), 'haiku')
   const its = host({ files: { 'last/.claude/agents/one.md': agent('one', 'model: haiku\n') } })
   const added = async (count: number) => {

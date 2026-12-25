@@ -229,8 +229,9 @@ const mayName = (head: string, name: string): boolean =>
 
 /** What one agent file says, its description where that is one line. A value this reader can't be sure of is marked, never guessed. For a file
  *  whose name it can't tell, `may` says which it could be. `isSound`: YAML surely takes all of it.
- *  `isSure`: Claude Code surely loads it. `isSkipped`: it doesn't, for want of a description, but for a plugin's (measured). */
-export type AgentFile = { stem: string; name: string | null | undefined; may?: (name: string) => boolean; description: string | null; isSound: boolean; isSure: boolean; isSkipped: boolean; definition: Definition }
+ *  `isSure`: Claude Code surely loads it. `isSkipped`: it doesn't, for want of a description, but for a plugin's (measured). `length`: how much of the text was
+ *  gone through. */
+export type AgentFile = { length: number; stem: string; name: string | null | undefined; may?: (name: string) => boolean; description: string | null; isSound: boolean; isSure: boolean; isSkipped: boolean; definition: Definition }
 export function agentIn(path: string, text: string): AgentFile {
   const head = headIn(text)
   const keys = head ? entries(head) : new Map<string, Entry>()
@@ -239,7 +240,7 @@ export function agentIn(path: string, text: string): AgentFile {
   const among = model === undefined && modelsIn(head!)
   const isDescribed = keys ? isText(keys.get('description')) : undefined
   return {
-    stem: path.split(/[\\/]/).at(-1)!.replace(/\.md$/i, ''), name, ...(name === undefined ? { may: other => mayName(head!, other) } : {}),
+    length: head === undefined ? text.length : head?.length ?? 0, stem: path.split(/[\\/]/).at(-1)!.replace(/\.md$/i, ''), name, ...(name === undefined ? { may: other => mayName(head!, other) } : {}),
     description: textOf(keys?.get('description')), isSound: isWhole(keys), isSure: !!keys && isDescribed === true && isLoaded(keys), isSkipped: isDescribed === false,
     definition: {
       model: inherits ? null : model ?? null, inherits, effort: effort ?? null, ...(model === undefined ? { modelUnread: true } : {}), ...(among ? { among } : {}), ...(effort === undefined ? { effortUnread: true } : {}),

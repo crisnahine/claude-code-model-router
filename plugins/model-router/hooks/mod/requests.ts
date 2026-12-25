@@ -5,6 +5,9 @@ import { blindStop, closedStep, holdStep } from '../core/steps'
 import type { Hold, Request } from '../core/steps'
 import { look, loopOf, switches } from './live'
 import type { Held, Live } from './live'
+import { askAgain } from './machine'
+
+const AGAIN = 3_000 // ms for a second try at settings that couldn't be read, since a stop ends the agent's work
 
 /** The user's cap and floor as options name them; haiku as a floor holds nothing. */
 function limitsOf({ options }: Live): { cap: string | null; floor: string | null } {
@@ -29,8 +32,9 @@ export function closedRequest(live: Live, model: string): { model: string } | nu
   return switches(live).mode === 'auto' ? closedStep(model, cap, floor) : null
 }
 
-/** The same, but a stop where a project's settings may run that name on another model. */
-export function blindHold(live: Live, model: string): Hold {
+/** The same, but a stop where a project's settings may run that name on another model. Those that no read has brought yet have `ms` for it. */
+export async function blindHold($: EngineInterface, live: Live, model: string, ms = AGAIN): Promise<Hold> {
+  if (isLimited(live)) await askAgain($, live.seen, ms).catch(() => {})
   const answer = isLimited(live) ? blindStop(live.seen.settings) : null
   return answer ? { answer } : closedRequest(live, model)
 }
@@ -41,10 +45,14 @@ export async function hold($: EngineInterface, live: Live, step: Request): Promi
   if (switches(live).mode !== 'auto') return null
   if (!cap && !floor && (step.first === null || step.first === step.model)) return null
   try {
-    const { setup, world } = await look($, live)
+    let { setup, world } = await look($, live)
+    if (isLimited(live) && world.around.unread.length) {
+      await askAgain($, live.seen, AGAIN);
+      ({ setup, world } = await look($, live))
+    }
     return holdStep(setup, world, step)
   } catch {
-    return blindHold(live, step.model)
+    return blindHold($, live, step.model)
   }
 }
 

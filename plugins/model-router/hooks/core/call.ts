@@ -406,7 +406,7 @@ export function routeCall(whole: Setup, call: Call): Routed {
   const listed = picked && !(named && setup.lists.permits(picked, named)) ? setup.aliasOf(picked).sent : null
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed
   const dropModel = !!call.toolInput.model && sendsNone(decision)
-  const note = redoNote(setup, facts, decision)
+  const note = redoNote(setup, facts, decision) ?? pastNote(call, decision)
   if (action !== 'rewrite' && !listed && !dropModel && !decision.isHeld) return { facts, decision, sent, answer: note ? { effort: null, note } : null }
   const model = sent ?? (action === 'rewrite' || listed ? picked : null)
   return { facts, decision, sent, answer: { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } }
@@ -436,6 +436,12 @@ function redoNote({ reg }: Setup, { earlier, effortCaps, effortLock }: Facts, { 
   // A limit that came since can put it on a weaker model, where a next one still gets more effort.
   const isLess = !!on && !!effort && reg.stronger(earlier?.model, on) && above(capped('max', effortCaps.get(on), effortLock)[0], effort)
   return isLess ? `${ran}, which is less than the last run got.` : `${ran}. The settings here and the models the user named allow no more, so the same call again brings nothing new.`
+}
+
+/** What Claude reads after a call for an agent whose file the router didn't get to, where that file may name the model. */
+function pastNote({ definition, toolInput }: Call, { model, was }: Decision): string | null {
+  return definition?.isPast && !given(toolInput.model) ? `This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, `
+    + `and the agent ran on ${model || was || "its conversation's model"}. Name a model on the call to choose another.` : null
 }
 
 /** What a run of this call shows of a model, where the call goes out naming `goes`, or none. */

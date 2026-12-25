@@ -2364,7 +2364,7 @@ function routeCall(whole, call) {
   const listed5 = picked && !(named3 && setup.lists.permits(picked, named3)) ? setup.aliasOf(picked).sent : null;
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed5;
   const dropModel = !!call.toolInput.model && sendsNone(decision);
-  const note = redoNote(setup, facts, decision);
+  const note = redoNote(setup, facts, decision) ?? pastNote(call, decision);
   if (action !== "rewrite" && !listed5 && !dropModel && !decision.isHeld) return { facts, decision, sent, answer: note ? { effort: null, note } : null };
   const model = sent ?? (action === "rewrite" || listed5 ? picked : null);
   return { facts, decision, sent, answer: { effort: decision.effort, ...model ? { model } : {}, ...dropModel ? { dropModel } : {}, ...note ? { note } : {} } };
@@ -2383,6 +2383,9 @@ function redoNote({ reg }, { earlier, effortCaps, effortLock }, { noStep, effort
   const [on, ran2] = [model || was, `This redo ran on ${model || was || "its model"}${effort ? ` at ${effort}` : ""}`];
   const isLess = !!on && !!effort && reg.stronger(earlier?.model, on) && above(capped("max", effortCaps.get(on), effortLock)[0], effort);
   return isLess ? `${ran2}, which is less than the last run got.` : `${ran2}. The settings here and the models the user named allow no more, so the same call again brings nothing new.`;
+}
+function pastNote({ definition, toolInput }, { model, was }) {
+  return definition?.isPast && !given(toolInput.model) ? `This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, and the agent ran on ${model || was || "its conversation's model"}. Name a model on the call to choose another.` : null;
 }
 function meantOf(setup, { facts }, goes) {
   const { reg, lists } = setup;
@@ -3209,6 +3212,7 @@ function agentIn(path, text2) {
   const among2 = model === void 0 && modelsIn2(head);
   const isDescribed = keys ? isText(keys.get("description")) : void 0;
   return {
+    length: head === void 0 ? text2.length : head?.length ?? 0,
     stem: path.split(/[\\/]/).at(-1).replace(/\.md$/i, ""),
     name,
     ...name === void 0 ? { may: (other) => mayName(head, other) } : {},

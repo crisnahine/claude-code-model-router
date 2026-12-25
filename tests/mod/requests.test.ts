@@ -128,6 +128,29 @@ test('where the machine can\'t be read, a request stops if a project\'s settings
   assert.match(((await ask(1, SONNET)) as { answer: string }).answer, /its check of this agent's next request failed .* so this agent stopped/)
 })
 
+test('a request whose look at a project\'s settings failed once or took too long has it tried once more, and stops only where that fails too', async () => {
+  const own = { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: SONNET } }
+  /** What a request goes out on where the project's file answers so at each read, and how long each wait for it may take. */
+  const at = async (answers: (() => Promise<object>)[], hears = 0) => {
+    const { ask, $ } = agent({ max_tier: 'sonnet' }, { project: own })
+    const [read, after] = [$.settings.read, $.clock.after]
+    const waits: number[] = []
+    let asked = 0
+    $.settings.read = (how: { source: string }) => (how.source === 'project' ? (answers[asked++] ?? answers.at(-1)!)() : read(how))
+    $.clock.after = (ms: number, run: () => void) => { waits.push(ms); return after(waits.length <= hears ? 0 : 5_000, run) }
+    const held = await ask(1, SONNET)
+    return { goes: held === null, stops: !!held && 'answer' in held, waits }
+  }
+  const [fails, works, never] = [async () => { throw new Error('half written') }, async () => own, () => new Promise<object>(() => {})]
+  assert.deepEqual(await at([fails, works]), { goes: true, stops: false, waits: [2000, 3000, 2000] })
+  assert.deepEqual(await at([works]), { goes: true, stops: false, waits: [2000] })
+  assert.equal((await at([fails])).stops, true)
+  // One that comes just after the first wait for it.
+  let answer = (_: object): void => {}
+  const slow = at([() => new Promise(done => { answer = done; setTimeout(() => answer(own), 50) })], 1)
+  assert.deepEqual([(await slow).goes, (await at([never], 3)).stops], [true, true])
+})
+
 test('an answered request reads as the model\'s whole reply', () => {
   const steps = answered({ turnId: 't', index: 2 }, 'Stopped.')
   assert.deepEqual(steps.next().value, { kind: 'text', index: 0, text: 'Stopped.' })
