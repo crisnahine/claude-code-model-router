@@ -139,7 +139,7 @@ function keepsVersion(out: Decision, { facts, reg, settings }: Case, model: stri
 
 /** The answer with a model on the call where `needsModel`, at or inside every known limit: the model it runs on, else the pick for an agent
  *  with no model, else a refusal. With no limit, a call on its conversation's own model stays as it came, so it
- *  keeps that model's version. */
+ *  keeps that model's version. Under one it does where that model has a name of the person's own, since the family's may run a model that isn't there. */
 function namedOnCall(out: Decision, call: Case): Decision {
   const { facts, reg, settings } = call
   if (!needsModel(call) || out.action === 'deny' || (authored(facts, reg, settings) && !out.model)) return out
@@ -149,7 +149,8 @@ function namedOnCall(out: Decision, call: Case): Decision {
   const limited = !!(settings.cap || settings.floor)
   if (within(call, out, model)) {
     if (!(out.action === 'rewrite' && out.model)) {
-      if (!limited && !out.version && !blind(definition) && keepsVersion(out, call, model)) return out
+      const mayStay = !limited || (facts.isOwnName && claudeRuns(reg, facts, settings, null) === SESSION)
+      if (mayStay && !out.version && !blind(definition) && keepsVersion(out, call, model)) return out
       // The exact ID that would have run stays for the mod to send: the one the pick has, else the variable's where that decides.
       const set = out.source !== 'rule' && takesVariable(reg, facts) ? settings.subagentModel : null
       const version = blind(definition) ? null : out.version || exactly(reg, facts, [set], model, settings.cap ?? out.bound ?? facts.bound, settings.floor)

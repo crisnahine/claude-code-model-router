@@ -307,11 +307,12 @@ test('an ID is a model\'s whole one with a date in any provider\'s form, or from
   for (const id of ['claude-sonnet-4-5', 'claude-sonnet-7', 'sonnet']) assert.equal(isWhole(id, 'sonnet'), false, id)
 })
 
-test('a conversation\'s model tells a version only where its name has one, and session_family speaks for the main one alone', () => {
+test('a conversation\'s model tells a version only where its name has one, and session_family speaks for the main one and an agent on the same name', () => {
   assert.deepEqual([made({ session: 'opus' }).setup.runsAs('opus'), made({ session: 'claude-opus-7-2' }).setup.runsAs('opus')], [null, 'claude-opus-7-2'])
   const { world } = made({ options: { session_family: 'haiku' } })
-  const own = (nested: boolean) => new Setup(world.from({ parent: 'my-gateway', nested, sessionModel: 'my-gateway' })).own()
-  assert.deepEqual([own(false), own(true)], ['haiku', null])
+  const own = (nested: boolean, parent = 'my-gateway') => new Setup(world.from({ parent, nested, sessionModel: 'my-gateway' })).own()
+  assert.deepEqual([own(false), own(true), own(true, 'my-gateway[1m]'), own(true, 'my-other')], ['haiku', 'haiku', 'haiku', null])
+  assert.equal(own(false, 'my-other'), 'haiku', 'the main one also while a turn runs on another')
 })
 
 test('with the settings hooks, an alias whose override the lists may pass over counts as what that runs and as the conversation\'s model', () => {

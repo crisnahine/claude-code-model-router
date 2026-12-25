@@ -74,6 +74,7 @@ The ones that matter most:
 - With no limit set, a project's settings can no longer:
   - take an agent above your session's model where the router can't find or read its file, or by one entry of `modelOverrides` that leads to another
   - rest Sonnet for a day in your other projects, by a model list that sent two calls to your session's model
+- A project's `.claude/model-router.json` can no longer rank the model that a calling agent runs on. By that it could send the agents of your own agent to Haiku.
 - Your `unnamed` leaves an agent alone whose file the router can't find or read. A project's rule no longer takes away the effort that `unnamed` gives where it leaves the model as it was.
 - A project's settings no longer put an agent under your `min_tier` where `max_tier` names the same model.
 - Your own model lists can close every model from `min_tier` up. With the mod, the agent of a skill then runs on the strongest one they leave open, as other agents do. It stayed on its own weaker model.
@@ -91,6 +92,7 @@ The ones that matter most:
   - In `availableModels` an odd entry such as `[sonnet` closes Sonnet, and `claude` opens every model on the Claude API. With `claude` there, the router took all for closed. So under a limit it refused agents, or where mods are blocked let a call for `fable` through.
 - A project's agent file can raise a call as far as your session's own model also while a skill that you typed, or a `fallbackModel`, runs the turn on a weaker one.
 - With the mod, a fork that no model inside your limits can run is refused before it starts. It was stopped at its first request.
+- On a gateway with names of its own, an agent that names no model stays on your session's model where your `session_family` puts that inside your limits. It was sent to a model such as `claude-opus-5-6`, which the gateway may not have.
 - With the mod and `max_tier` at `opus`, a skill on Fable was stopped where your `availableModels` opens Opus by `best` alone. It runs on Opus now, except on Amazon Bedrock and Foundry.
 - With the mod, Claude Code could drop the short name that the router put on a request, such as `sonnet`, and the agent went on past your limit. The router now sends only a name that is sure to count, such as an ID that your lists name whole, or stops the agent.
 - `/model-router explain` no longer says that a model is blocked which a project's override gives and its list opens.

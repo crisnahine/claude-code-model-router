@@ -1409,7 +1409,8 @@ function namedOnCall(out, call) {
   const limited = !!(settings.cap || settings.floor);
   if (within(call, out, model)) {
     if (!(out.action === "rewrite" && out.model)) {
-      if (!limited && !out.version && !blind(definition) && keepsVersion(out, call, model)) return out;
+      const mayStay = !limited || facts.isOwnName && claudeRuns(reg, facts, settings, null) === SESSION;
+      if (mayStay && !out.version && !blind(definition) && keepsVersion(out, call, model)) return out;
       const set = out.source !== "rule" && takesVariable(reg, facts) ? settings.subagentModel : null;
       const version2 = blind(definition) ? null : out.version || exactly(reg, facts, [set], model, settings.cap ?? out.bound ?? facts.bound, settings.floor);
       out = {
@@ -1640,10 +1641,15 @@ var Setup = class {
   /** The family of the model that the conversation runs on, null where nothing here tells it. Under a limit a name that only a project's settings give a model
    *  tells nothing, whatever words are in it. */
   own = lazy(() => {
-    const { parent, nested } = this.input;
+    const { parent } = this.input;
     const isTheirs = this.isLimited && this.unrankable().has(bare(parent));
-    return parent ? (isTheirs ? null : this.reg.family(parent)) ?? this.placed(parent, !nested) : null;
+    return parent ? (isTheirs ? null : this.reg.family(parent)) ?? this.placed(parent, this.isMain()) : null;
   });
+  /** Whether the conversation runs on the session's own model: it is the main one, or an agent on a model of the same name. */
+  isMain() {
+    const { parent, nested, sessionModel } = this.input;
+    return !nested || bare(parent) === bare(sessionModel);
+  }
   /** Whether calls go around family `name` after failed ones. The conversation's own never rests: it answers right now, and a call that
    *  names that family runs the same version. */
   rests(name) {
@@ -1882,10 +1888,10 @@ var Setup = class {
    *  can't tell that model's family (sub-agents.md, Which version a model alias selects). The mod sends an ID or holds the request, so this counts
    *  on the settings hooks' path alone, and under a limit. */
   lostOpus() {
-    const { reg, near, lists, isLimited: isLimited2, input: { isAliasOnly, isCloud, pins, nested } } = this;
+    const { reg, near, lists, isLimited: isLimited2, input: { isAliasOnly, isCloud, pins } } = this;
     const isKnown2 = [...pins.values(), ...lists.ids.values()].some((id) => bare(id) === bare(near)) || !!reg.family(near);
     if (!isAliasOnly || !isLimited2 || !isCloud || !near || pins.has("opus") || isKnown2) return null;
-    const family = this.placed(near, !nested);
+    const family = this.placed(near, this.isMain());
     return family ? [family] : reg.names;
   }
   /** Each name that runs on another family's model than its own, with that family and the setting that moves it: a family alias its variable or
@@ -1992,7 +1998,7 @@ function commonOf(setup) {
   const own2 = main(sessionModel);
   let { floor } = options;
   if (floor && reg.stronger(floor, setup.named().runs.get(floor) ?? floor) && !setup.named().projectMoves.has(floor)) floor = setup.usable()[0] ?? floor;
-  return { parent: from, session, bound: options.cap ? null : reg.strongest([session ?? own2 ?? reg.trustedModel("complex"), reg.trusted(own2) ? own2 : null, floor]) };
+  return { parent: from, isOwnName: !!parent && !reg.family(parent) && !setup.input.theirNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own2 ?? reg.trustedModel("complex"), reg.trusted(own2) ? own2 : null, floor]) };
 }
 function usableFor(setup, { agent, toolInput, definition }) {
   const { reg, lists, input: { parent, isAliasOnly } } = setup;
@@ -2183,7 +2189,7 @@ function settled(setup, facts, decision) {
     return end2 ? [end2, way.by || LIST] : null;
   };
   const past2 = outside3(goes, isLeft2 ? null : top);
-  if (!past2 && !(isAliasOnly && isLeft2)) return decision;
+  if (!past2 && !(isAliasOnly && isLeft2 && !(facts.isOwnName && !goes))) return decision;
   const isIn = (one) => reg.has(one) && !outside3(one);
   const [open3 = []] = [setup.usable(), reg.byStrength().filter((name) => reg.trusted(name) && !setup.isClosed(name))].map((names) => names.filter(isIn)).filter((names) => names.length);
   const other = isIn(facts.parent) && (isLeft2 || !open3.length) ? facts.parent : past2 && reg.clamp(decision.model ?? ran2, open3);
@@ -3186,8 +3192,8 @@ function worldOf(raw) {
     const [name, value] = [pinOf(family), env.get(pinOf(family))];
     if (!value) continue;
     pins.set(family, value);
-    const theirs = byProject(name);
-    const mine = theirs ? text2("user", name) : value;
+    const theirs2 = byProject(name);
+    const mine = theirs2 ? text2("user", name) : value;
     if (!mine) continue;
     ownPins.set(family, mine);
     declare(mine, family);
@@ -3197,6 +3203,9 @@ function worldOf(raw) {
     const found = THEIRS.filter((source) => name === LIST ? layers[source]?.allow : name === MAPS ? layers[source]?.given.size : text2(source, name));
     return found.length ? [[name, `this folder's ${found.map((source) => FILES[source]).join(" and ")}`]] : [];
   }));
+  const theirs = theirsIn(env, settings, layers, sets);
+  const theirNames = new Set((theirs.session ?? []).map(({ value }) => value).filter((name) => !MINE.some((source) => settings[source]?.model === name)).map(bare));
+  const isTheirs = (family) => !!family && !config.registry.trusted(family);
   const isGateway = ["policy", "user"].some((source) => settings[source]?.forceLoginMethod === "gateway" || !!settings[source]?.forceLoginGatewayUrl);
   const clouds = cloudsIn(env);
   const isOwnForm = clouds.some((name) => OWN_FORM.includes(name));
@@ -3204,7 +3213,7 @@ function worldOf(raw) {
     config,
     options,
     layers,
-    theirs: theirsIn(env, settings, layers, sets),
+    theirs,
     around: {
       managed: new Set(PINS.filter((name) => live(name) && text2("policy", name))),
       policyUnread: !sets.policy,
@@ -3213,8 +3222,10 @@ function worldOf(raw) {
       // A modelOverrides entry in one that wasn't read could move a model outside the limits.
       unread: THEIRS.filter((source) => !settings[source]).map((source) => `${FILES[source]} (not read)`)
     },
+    // Nothing tells who chose the model that the calling agent runs on, so a project says nothing of what that name stands for.
     from: (at) => ({
-      config,
+      theirNames,
+      config: isTheirs(config.registry.family(at.parent)) ? { ...config, registry: config.registry.own() } : config,
       options,
       layers,
       files,

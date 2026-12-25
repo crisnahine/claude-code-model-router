@@ -67,7 +67,7 @@ function onlyFamily(reg: Registry, lists: Lists): string | null {
 /** What every call of one conversation has in common: the parent's family, the main session's, and with no cap the most a call may run on where
  *  nobody outside the project chose more: the session's model, or a stronger one that this turn runs on, as by a typed skill, or that the floor sets. Where nothing tells the session's, as with
  *  a gateway's own name, the one for work that needs judgment stands in, so a project can't raise a call to the costliest. */
-export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'session' | 'bound'> {
+export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'isOwnName' | 'session' | 'bound'> {
   const { reg, lists, input: { parent, nested, sessionModel, options } } = setup
   const main = (model: string | null): string | null => (model ? reg.family(model) : onlyFamily(reg, lists)) ?? setup.placed(model, true)
   const from = parent ? setup.own() : nested ? null : main(sessionModel)
@@ -77,7 +77,7 @@ export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'session' | 'boun
   // Where the user's own settings run the floor's alias below it, the weakest model that runs at or above it stands in. A project's can't
   // raise the bound that way.
   if (floor && reg.stronger(floor, setup.named().runs.get(floor) ?? floor) && !setup.named().projectMoves.has(floor)) floor = setup.usable()[0] ?? floor
-  return { parent: from, session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, floor]) }
+  return { parent: from, isOwnName: !!parent && !reg.family(parent) && !setup.input.theirNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, floor]) }
 }
 
 /** The usable models and the families the lists close for this call. `opened` has each family whose alias they close and an exact ID opens, with
@@ -308,8 +308,9 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
     return end ? [end, way!.by || LIST] : null
   }
   const past = outside(goes, isLeft ? null : top) // the bound isn't for one that stays on its conversation's model
-  // The settings hooks can't tell either whether Claude Code loaded the person's own file, one wrong value in which drops it too.
-  if (!past && !(isAliasOnly && isLeft)) return decision
+  // The settings hooks can't tell either whether Claude Code loaded the person's own file, one wrong value in which drops it too. That matters to no call that
+  // names nothing, and on a name of the person's own such a call keeps its conversation's model.
+  if (!past && !(isAliasOnly && isLeft && !(facts.isOwnName && !goes))) return decision
   const isIn = (one: string | null): one is string => reg.has(one) && !outside(one)
   const [open = []] = [setup.usable(), reg.byStrength().filter(name => reg.trusted(name) && !setup.isClosed(name))].map(names => names.filter(isIn)).filter(names => names.length)
   const other = isIn(facts.parent) && (isLeft || !open.length) ? facts.parent : past && reg.clamp(decision.model ?? ran, open)

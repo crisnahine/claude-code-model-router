@@ -211,12 +211,15 @@ export function worldOf(raw: Raw): World {
     return found.length ? [[name, `this folder's ${found.map(source => FILES[source]).join(' and ')}`] as const] : []
   }))
 
+  const theirs = theirsIn(env, settings, layers, sets)
+  const theirNames = new Set((theirs.session ?? []).map(({ value }) => value).filter(name => !MINE.some(source => settings[source]?.model === name)).map(bare))
+  const isTheirs = (family: string | null): boolean => !!family && !config.registry.trusted(family)
   const isGateway = (['policy', 'user'] as const).some(source => settings[source]?.forceLoginMethod === 'gateway' || !!settings[source]?.forceLoginGatewayUrl)
   const clouds = cloudsIn(env)
   const isOwnForm = clouds.some(name => OWN_FORM.includes(name))
 
   return {
-    config, options, layers, theirs: theirsIn(env, settings, layers, sets),
+    config, options, layers, theirs,
     around: {
       managed: new Set(PINS.filter(name => live(name) && text('policy', name))), policyUnread: !sets.policy,
       // Claude Code takes WORKFLOW from no project (measured on 2.1.357), so the value it has is the person's.
@@ -224,7 +227,8 @@ export function worldOf(raw: Raw): World {
       // A modelOverrides entry in one that wasn't read could move a model outside the limits.
       unread: THEIRS.filter(source => !settings[source]).map(source => `${FILES[source]} (not read)`),
     },
-    from: at => ({ config, options, layers, files, whose, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
+    // Nothing tells who chose the model that the calling agent runs on, so a project says nothing of what that name stands for.
+    from: at => ({ theirNames, config: isTheirs(config.registry.family(at.parent)) ? { ...config, registry: config.registry.own() } : config, options, layers, files, whose, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
       staysBlocked: clouds.some(name => STAYS_BLOCKED.includes(name)), ...at, health: healthOf(raw.marks, now) }),
   }
 }

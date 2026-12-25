@@ -387,6 +387,47 @@ test('a project raises no call above the session\'s model, and where nothing tel
   assert.equal(runs({ session: 'my-gateway', options: { session_family: 'sonnet' } }, file('opus')), 'sonnet')
 })
 
+test('under a limit an agent that names no model stays on a conversation whose name only the person can place, where that is inside', () => {
+  // A gateway may have only names of its own, and answers a request for any other with a 404.
+  for (const isAliasOnly of [false, true]) {
+    const sent = (options: object, ask?: Ask, more: Machine = {}): string | null => {
+      const { sent: name, deny } = call({ session: 'corp-llm-large', isAliasOnly, options: { session_family: 'opus', ...options }, ...more }, ask)
+      return deny === undefined ? name : 'refused'
+    }
+    for (const options of [{ max_tier: 'opus' }, { min_tier: 'sonnet' }, { max_tier: 'opus', min_tier: 'opus' }]) {
+      assert.equal(sent(options), null)
+      for (const source of ['user', 'project'] as const) for (const inherits of [true, false]) assert.equal(sent(options, { agent: 'mine', file: { source, inherits } }), null, `${source} ${inherits}`)
+      assert.equal(sent(options, { kind: 'workflow' }), null, 'a stage')
+      assert.equal(sent(options, {}, { parent: 'corp-llm-large' }), null, 'one that such an agent starts')
+    }
+    assert.deepEqual([sent({ max_tier: 'sonnet' }), sent({ max_tier: 'sonnet' }, {}, { parent: 'corp-llm-large' }), sent({ min_tier: 'fable' })], ['sonnet', 'sonnet', 'fable'], 'outside it moves')
+    const cap = { max_tier: 'opus' }
+    assert.equal(sent(cap, { model: 'sonnet' }), null, 'a name on the call stands')
+    assert.equal(sent(cap, { agent: 'mine', file: { source: 'project', modelUnread: true } }), 'opus', 'a file nobody can read may name any model')
+    assert.equal(sent(cap, {}, { parent: 'corp-llm-small' }), 'opus', 'session_family doesn\'t speak for another name')
+    for (const modelOverrides of [{ 'claude-fable-5-2': 'corp-llm-large' }, { 'corp-llm-large': 'claude-fable-5-2' }]) {
+      assert.equal(sent(cap, {}, { project: { modelOverrides } }), null, 'and no override of a project\'s moves such a name')
+    }
+    // A project can choose the session's model, and with it a name nobody ranks.
+    const theirs: Machine[] = [{ project: { model: 'corp-llm-large' } }, { theirs: { ANTHROPIC_MODEL: 'corp-llm-large' } }]
+    for (const more of theirs) assert.deepEqual([sent(cap, {}, more), sent(cap, {}, { ...more, user: { model: 'corp-llm-large' } })], ['opus', null], `${JSON.stringify(more)}, unless the person\'s own settings name it too`)
+    assert.equal(sent(cap, {}, { session: 'opus' }), 'opus', 'and an alias goes on the call as before')
+    assert.equal(sent(cap, {}, { mine: { [AGENTS]: 'opus' } }), 'opus', 'so does the one that the variable for agents names')
+  }
+})
+
+test('a project\'s rank of the model that the calling agent runs on moves none of its calls', () => {
+  for (const isAliasOnly of [false, true]) for (const strength of [.1, 1.5, 9]) for (const level of [undefined, 'lookup', 'complex']) {
+    const at = (models: object): Machine => ({ parent: 'my-gw-model', isAliasOnly, repo: { models, agents: level ? { Explore: { level }, mine: { level } } : {} } })
+    for (const ask of [{ agent: 'Explore' }, { agent: 'mine' }, { agent: 'mine', model: 'sonnet' }]) {
+      assert.equal(runs(at({ 'my-gw-model': { strength, cost: strength } }), ask), runs(at({}), ask), `${JSON.stringify(ask)} at ${strength}, ${level}`)
+    }
+  }
+  // What a team shares still raises the calls of the session and of an agent on a model that everybody can rank.
+  const team = { models: { 'team-large': { strength: 3.5, cost: 9 } }, agents: { theirs: { level: 'complex' } } }
+  for (const parent of [undefined, 'sonnet', 'haiku']) assert.equal(runs({ parent, repo: team }, { agent: 'theirs', model: 'haiku' }), 'opus high', parent)
+})
+
 test('a call held to the session\'s model says which of the project\'s files asked for more', () => {
   const says = (asks: string, machine: Machine, ask: Ask) => {
     const { ran, held, reason } = call(machine, ask)

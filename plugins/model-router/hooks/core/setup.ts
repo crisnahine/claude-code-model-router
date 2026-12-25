@@ -65,6 +65,7 @@ export type SetupInput = {
   parent: string | null // the model of the conversation the call comes from, the session's own where that is the main one
   nested: boolean // that conversation is a subagent's
   sessionModel: string | null
+  theirNames: ReadonlySet<string> // what only a project's settings name as the session's model
   isCloud: boolean // Claude Code gets its models from a cloud provider or a gateway, where an alias may run an older version than on the Claude API
   isOwnForm: boolean // that is Amazon Bedrock or Mantle, where a list that names versions opens an alias only by the provider's own IDs, and elsewhere only by plain ones (measured on 2.1.357)
   ownForm: string | null // what those have before a model's name in this session's region, null where nothing here tells the region
@@ -252,10 +253,15 @@ export class Setup {
   /** The family of the model that the conversation runs on, null where nothing here tells it. Under a limit a name that only a project's settings give a model
    *  tells nothing, whatever words are in it. */
   readonly own = lazy((): string | null => {
-    const { parent, nested } = this.input
+    const { parent } = this.input
     const isTheirs = this.isLimited && this.unrankable().has(bare(parent))
-    return parent ? (isTheirs ? null : this.reg.family(parent)) ?? this.placed(parent, !nested) : null
+    return parent ? (isTheirs ? null : this.reg.family(parent)) ?? this.placed(parent, this.isMain()) : null
   })
+  /** Whether the conversation runs on the session's own model: it is the main one, or an agent on a model of the same name. */
+  private isMain(): boolean {
+    const { parent, nested, sessionModel } = this.input
+    return !nested || bare(parent) === bare(sessionModel)
+  }
 
   /** Whether calls go around family `name` after failed ones. The conversation's own never rests: it answers right now, and a call that
    *  names that family runs the same version. */
@@ -514,10 +520,10 @@ export class Setup {
    *  can't tell that model's family (sub-agents.md, Which version a model alias selects). The mod sends an ID or holds the request, so this counts
    *  on the settings hooks' path alone, and under a limit. */
   private lostOpus(): readonly string[] | null {
-    const { reg, near, lists, isLimited, input: { isAliasOnly, isCloud, pins, nested } } = this
+    const { reg, near, lists, isLimited, input: { isAliasOnly, isCloud, pins } } = this
     const isKnown = [...pins.values(), ...lists.ids.values()].some(id => bare(id) === bare(near)) || !!reg.family(near)
     if (!isAliasOnly || !isLimited || !isCloud || !near || pins.has('opus') || isKnown) return null
-    const family = this.placed(near, !nested)
+    const family = this.placed(near, this.isMain())
     return family ? [family] : reg.names
   }
 

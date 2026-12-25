@@ -98,7 +98,7 @@ test('no name that something of the person\'s uses means another model than with
   const uses: Record<string, (x: string) => Dict> = {
     nothing: () => ({}), gateway: () => ({ session: 'my-gateway' }), 'medium at a gateway': () => ({ session: 'my-gateway', options: { agent_effort: 'medium' } }), 'every option': x => ({ options: { max_tier: x, min_tier: x, session_family: x }, session: 'my-gateway' }),
     variable: x => ({ env: { CLAUDE_CODE_SUBAGENT_MODEL: x } }), forced: x => ({ env: { CLAUDE_CODE_SUBAGENT_MODEL: x, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }), stages: x => ({ env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: x }, kind: 'workflow' }),
-    pin: x => ({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: x } }), rule: x => ({ user: { agents: { helper: { model: x } } } }), session: x => ({ session: x }), 'an agent of an agent in that session': x => ({ session: x, parent: 'claude-opus-5-6' }),
+    pin: x => ({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: x } }), rule: x => ({ user: { agents: { helper: { model: x } } } }), session: x => ({ session: x }), 'an agent of an agent on it': x => ({ parent: x }), 'an agent of an agent in that session': x => ({ session: x, parent: 'claude-opus-5-6' }),
     'the person\'s agent file': x => ({ file: x, source: 'userSettings' }), 'a plugin\'s agent file': x => ({ file: x, source: 'plugin' }), effort: x => ({ settings: { modelSettings: { [x]: { effortLevel: 'low' } } } }),
     overrides: x => ({ settings: { modelOverrides: { 'claude-opus-5-6': x } } }), chain: x => ({ settings: { fallbackModel: [x] } }), 'their words': x => ({ asked: [x] }), list: x => ({ settings: { availableModels: [x, 'opus'] } }),
   }

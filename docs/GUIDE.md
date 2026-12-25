@@ -155,7 +155,7 @@ This file of a project can only raise an agent:
 - Its rule for a model counts only when the call names none. It is ignored for an agent that your own file has a `model` or `level` for.
 - Its `route: false` is ignored.
 - A model it adds is never used while you have a limit set. It can add 100 at most, and none whose name holds a name of Claude's models or yours, or is part of one.
-- It can't rank a name that your session, your settings, your variables or your own rules use for a model, nor a word such as `none` or `default`. Such a name counts as one the router can't place, as it does without the file.
+- It can't rank a name that your session, your settings, your variables or your own rules use for a model, nor one that the calling agent runs on, nor a word such as `none` or `default`. Such a name counts as one the router can't place, as it does without the file.
 
 A project's other files can put an agent on a weaker model: its agent files, and variables such as `CLAUDE_CODE_SUBAGENT_MODEL` in its settings. `min_tier` holds against both. A call its model lists would lower runs on your session's own model, where that is inside your limits. The exception: with no model on the call, an agent runs on the one its file names, where those lists leave that open.
 
@@ -564,7 +564,9 @@ Model Router follows it, and your limits go by the model it names. The setting a
 
 In plan mode on `opusplan`, `/model-router`, the pane and the guide take your session for Sonnet, since Claude Code says so. Limits and agents go by the model that really runs then, which is Opus.
 
-If your session's own model has a name that doesn't say its family, such as an inference profile's ARN, set `session_family`. Without it, Explore stays on your session's model, and a rule's `level` of `lookup` or `standard` counts only for an agent whose model is known. With `max_tier` or `min_tier` set, an agent that names no model runs on Opus or the nearest model inside them. [Where mods are blocked](#where-mods-are-blocked), set `ANTHROPIC_DEFAULT_OPUS_MODEL` too: without it Claude Code runs `opus` on your session's own model there, so under a limit the router takes another one. Set `session_family` there above all: without it an agent that runs on your session's own model goes on, also where that is outside your limits.
+If your session's own model has a name that doesn't say its family, such as an inference profile's ARN, set `session_family`. Without it, Explore stays on your session's model, and a rule's `level` of `lookup` or `standard` counts only for an agent whose model is known. With `max_tier` or `min_tier` set, an agent that names no model runs on Opus or the nearest model inside them. With `session_family` it stays on your session's model where that is inside, unless only a project's settings chose that model. [Where mods are blocked](#where-mods-are-blocked), set `ANTHROPIC_DEFAULT_OPUS_MODEL` too: without it Claude Code runs `opus` on your session's own model there, so under a limit the router takes another one. Set `session_family` there above all: without it an agent that runs on your session's own model goes on, also where that is outside your limits.
+
+Some gateways have only names of their own, and answer a request for `claude-opus-5-6` with an error. An agent there fails when a call names `opus`, or when a limit moves it to that model. So tell Claude Code your gateway's name for each family, in `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` and so on, as above.
 
 ## Organization allowlists
 
