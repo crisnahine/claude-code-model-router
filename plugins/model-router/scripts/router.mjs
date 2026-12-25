@@ -2389,7 +2389,7 @@ function unrankedAs({ reg, input: { options } }, isTheirs) {
 function toldOutside(setup, world, model) {
   const { reg, input } = setup;
   const { subagentModel } = input.options;
-  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel);
+  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel, bare(subagentModel) === bare(input.sessionModel));
   const odd = new Map([...isTheirs ? [[bare(subagentModel), VARIABLE]] : [], ...setup.unrankable()]);
   const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find((one) => odd.has(bare(one)));
   if (!name) return strayedTo(setup, world, ranOn2(setup, model));
@@ -5976,7 +5976,8 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
     if (id && shown2 !== null) {
       return `Model Router: this skill${where} may start an agent of its own on ${one}, ${past2 ? "above" : "below"} the ${limit}. ${MAPS} moves only the versions it names, and nothing shows which one \`${bare(name)}\` runs here. So it can't run. \`model: ${id}\` in ${named3} lets it, or ${HOW}.`;
     }
-    return `${says} ${one}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ""}, ${past2 ? "above" : "below"} the ${limit}, so it can't run. ${change}` + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : "");
+    const on = !name || placed(reg, name) || setup.placed(name) ? one : `${unrankedText(reg, name)}, counted as ${one}`;
+    return `${says} ${on}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ""}, ${past2 ? "above" : "below"} the ${limit}, so it can't run. ${change}` + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : "");
   }
   if (!answer2?.deny && definition?.isMaybe) return outside2(hook, found, { ...file, skill: { ...file.skill, agent: null } }, starts2, ", where Claude Code hasn't loaded its agent,");
   return answer2?.deny ?? null;

@@ -70,7 +70,7 @@ export function unrankedAs({ reg, input: { options } }: Setup, isTheirs: boolean
 export function toldOutside(setup: Setup, world: Pick<World, 'around'>, model: string): string | null {
   const { reg, input } = setup
   const { subagentModel } = input.options
-  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel)
+  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel, bare(subagentModel) === bare(input.sessionModel))
   const odd = new Map([...(isTheirs ? [[bare(subagentModel), VARIABLE] as const] : []), ...setup.unrankable()])
   const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find(one => odd.has(bare(one)))
   if (!name) return strayedTo(setup, world, ranOn(setup, model))

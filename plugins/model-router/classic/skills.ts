@@ -370,7 +370,8 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
       return `Model Router: this skill${where} may start an agent of its own on ${one}, ${past ? 'above' : 'below'} the ${limit}. ${MAPS} moves only the versions it names, and nothing shows which one `
         + `\`${bare(name)}\` runs here. So it can't run. \`model: ${id}\` in ${named} lets it, or ${HOW}.`
     }
-    return `${says} ${one}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ''}, ${past ? 'above' : 'below'} the ${limit}, so it can't run. ${change}`
+    const on = !name || placed(reg, name) || setup.placed(name) ? one : `${unrankedText(reg, name)}, counted as ${one}`
+    return `${says} ${on}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ''}, ${past ? 'above' : 'below'} the ${limit}, so it can't run. ${change}`
       + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : '')
   }
   if (!answer?.deny && definition?.isMaybe) return outside(hook, found, { ...file, skill: { ...file.skill, agent: null } }, starts, ", where Claude Code hasn't loaded its agent,")

@@ -100,6 +100,8 @@
   {"what": "the session's own, which has [1m]", "told": "corp/llm", "session": "corp/llm[1m]", "family": "opus", "stops": "opus"},
   {"what": "the session's own, with no session_family", "told": "corp/llm", "session": "corp/llm", "stops": null},
   {"what": "not the session's own", "told": "corp/llm", "session": "corp-max", "family": "opus", "stops": null},
-  {"what": "the session's own, which a project gives too", "told": "corp/llm", "session": "corp/llm", "family": "sonnet", "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "stops": "name"}
+  {"what": "the session's own, which a project gives too", "told": "corp/llm", "session": "corp/llm", "family": "sonnet", "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "stops": "name"},
+  {"what": "the session's own, a Sonnet, which a project gives every agent", "told": "corp/llm", "session": "corp/llm", "family": "sonnet", "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "stops": null},
+  {"what": "the session's own, an Opus, which a project gives every agent", "told": "corp/llm", "session": "corp/llm", "family": "opus", "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "stops": "opus"}
  ]
 }

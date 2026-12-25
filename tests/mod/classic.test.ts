@@ -257,12 +257,14 @@ test('under a limit no call and no skill rests on a list that Claude Code may no
   // The person's own list closes Opus and the project's opens it.
   const own = { 'home/.claude/settings.json': { availableModels: ['fable'] } }
   assert.match(await goes({ max_tier: 'sonnet' }, ['sonnet'], 'sonnet', undefined, own) ?? '', /^Model Router: availableModels in this folder's \.claude\/settings\.json may run general-purpose on opus, above the max_tier the user set \(sonnet\), so it can't start\. Ask the user to put the same availableModels in their own settings\.json, with names and versions that `\/model` shows, or /)
-  const skill = async (model: string) => {
-    const m = machine({ options: { max_tier: 'opus' }, files: { 'repo/.claude/settings.json': { availableModels: ['sonnet'] }, 'repo/.claude/skills/go/SKILL.md': `---\ndescription: x\ncontext: fork\nmodel: ${model}\nagent: general-purpose\n---\nGo.\n` } })
+  const skill = async (model: string, given: Dict = { 'repo/.claude/settings.json': { availableModels: ['sonnet'] } }) => {
+    const m = machine({ options: { max_tier: 'opus' }, files: { ...given, 'repo/.claude/skills/go/SKILL.md': `---\ndescription: x\ncontext: fork\nmodel: ${model}\nagent: general-purpose\n---\nGo.\n` } })
     return (await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'go' }, model: 'claude-opus-5-6' }))?.hookSpecificOutput.permissionDecisionReason ?? ''
   }
   assert.match(await skill('fable'), /starts an agent of its own on fable, above the max_tier you set \(opus\)/)
   assert.deepEqual([await skill('haiku'), await skill('sonnet')], ['', ''])
+  assert.match(await skill('team-large', {}), /starts an agent of its own on team-large, a name the router can't rank, counted as fable, above the max_tier you set \(opus\)/)
+  assert.match(await skill('team-large', { 'home/.claude/settings.json': { modelOverrides: { 'claude-fable-5-2': 'team-large' } } }), /starts an agent of its own on fable, above/)
 })
 
 test('no wrong list of a person\'s moves a call where settings hooks run', async () => {
