@@ -4,7 +4,7 @@ import type { Meant } from './claude'
 import { bare, compare, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
 import { bounds, byTheirs, denied, ownToo, VARIABLE } from './limits'
-import { LIST, MAPS, MODES } from './lists'
+import { LIST, MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
 import { leftAlone, leveled } from './pick'
@@ -406,7 +406,7 @@ export function routeCall(whole: Setup, call: Call): Routed {
   const listed = picked && !(named && setup.lists.permits(picked, named)) ? setup.aliasOf(picked).sent : null
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed
   const dropModel = !!call.toolInput.model && sendsNone(decision)
-  const note = redoNote(setup, facts, decision) ?? opusNote(setup, facts, decision) ?? pastNote(call, decision)
+  const note = redoNote(setup, facts, decision) ?? pastNote(call, decision)
   if (action !== 'rewrite' && !listed && !dropModel && !decision.isHeld) return { facts, decision, sent, answer: note ? { effort: null, note } : null }
   const model = sent ?? (action === 'rewrite' || listed ? picked : null)
   return { facts, decision, sent, answer: { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } }
@@ -442,26 +442,6 @@ function redoNote({ reg }: Setup, { earlier, effortCaps, effortLock }: Facts, { 
 function pastNote({ definition, toolInput }: Call, { model, was }: Decision): string | null {
   return definition?.isPast && !given(toolInput.model) ? `This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, `
     + `and the agent ran on ${model || was || "its conversation's model"}. Name a model on the call to choose another.` : null
-}
-
-/** What Claude reads where a call that would surely have Opus or more goes out on a weaker model, for the one reason that only a project's entry tells what a named
- *  `opus` runs on here. In every doubt it says nothing: a false word costs more than a missing one. */
-function opusNote(setup: Setup, facts: Facts, { model, because }: Decision): string | null {
-  const { reg, lists, input: { files, parent, options: { cap, sessionFamily } } } = setup
-  const { definition, toolInput: { model: named } } = facts
-  const isUp = (name: unknown): boolean => typeof name === 'string' && (reg.family(name) === 'opus' || (!!cap && reg.stronger(reg.family(name), 'opus')))
-  // With no max_tier an agent's file goes no higher than the session. One that asks for the session's model, or for one that nobody here can tell, asks for no Opus.
-  const isWanted = named ? isUp(named) : definition?.model ? !!cap && isUp(definition.model) : !blind(definition) && !definition?.inherits && because?.kind === 'moved'
-  if (!isWanted || !model || !reg.stronger('opus', model) || sessionFamily || !setup.isOpusTheirs() || reg.data.rules.has(facts.agent)) return null
-  if (facts.closed.has('opus') || bounds(reg, setup.settings(), 'opus')) return null
-  // What else a project or their own settings say of Opus could keep it away all the same.
-  const theirs = files.flatMap(({ ids }) => [...ids]).filter(([key]) => reg.family(key) === 'opus')
-  if (facts.whose.has(LIST) || theirs.some(([, to]) => bare(to) !== bare(parent)) || lists.idsOf('opus').length || setup.aliasOf('opus').ids.length) return null
-  // `session_family` speaks for a name of their own choice alone, and brings nothing back where the entry is one of Opus's own.
-  const other = theirs.length || !facts.isOwnName ? '' : ` or, if this conversation's model is inside their limits, set session_family in ${OPTIONS} to its family`
-  return `This agent runs on ${model}, not on opus. Only ${byTheirs(facts, MAPS)} names this conversation's model, and Claude Code may not have loaded that. `
-    + `So opus could run on this conversation's model, and nothing shows that this stays inside the user's limits. Tell the user. With the same entry in their own settings.json${other}, `
-    + 'a call for opus gets it again.'
 }
 
 /** What a run of this call shows of a model, where the call goes out naming `goes`, or none. */

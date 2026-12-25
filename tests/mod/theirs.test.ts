@@ -17,7 +17,7 @@ const { holdStep } = await import(`${PLUGIN}/hooks/core/steps.ts`)
 const { worldOf } = await import(`${PLUGIN}/hooks/core/world.ts`)
 
 type Dict = Record<string, any>
-type Machine = { limits: Dict; session: string; provider?: string; user?: Dict; managed?: Dict; project?: Dict; local?: Dict; above?: Dict; file?: string; rules?: Dict }
+type Machine = { limits: Dict; session: string; provider?: string; user?: Dict; managed?: Dict; project?: Dict; local?: Dict; above?: Dict; file?: string }
 const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable']
 const strength = (name: string): number => FAMILIES.findIndex(family => name.replace('mythos', 'fable').includes(family))
 const PROVIDERS: Dict = {
@@ -57,12 +57,11 @@ function hooks(at: Machine) {
     mkdirSync(dirname(join(root, path)), { recursive: true })
     writeFileSync(join(root, path), typeof content === 'string' ? content : JSON.stringify(content))
   }
-  const { limits, session, user = {}, managed, project, local, above, file, rules } = at
+  const { limits, session, user = {}, managed, project, local, above, file } = at
   const [data, work] = ['home/.claude/plugins/data/model-router-x', above ? 'repo/part' : 'repo']
   for (const folder of [data, 'repo/.git', 'managed', work]) mkdirSync(join(root, folder), { recursive: true })
   write('home/.claude/settings.json', { ...user, pluginConfigs: { 'model-router@x': { options: limits } } })
   for (const [path, content] of [['managed/managed-settings.json', managed], [`${work}/.claude/settings.json`, project], [`${work}/.claude/settings.local.json`, local], ['repo/.claude/settings.local.json', above]] as const) if (content) write(path, content)
-  if (rules) write('home/.claude/model-router.json', rules)
   write(`${work}/.claude/agents/helper.md`, `---\nname: helper\ndescription: d\n${file ? `model: ${file}\n` : ''}---\nx`)
   const host = {
     env: { CLAUDE_PLUGIN_DATA: join(root, data), CLAUDE_PROJECT_DIR: join(root, work), ...envOf(at), ...Object.fromEntries(Object.entries(limits).map(([name, value]) => [`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`, value])) },
@@ -489,65 +488,14 @@ test('no combination of a project\'s model settings that Claude Code reads its o
   assert.deepEqual(wrong, [])
 })
 
-test('where only a project names the session\'s model, a call that gets less than Opus says so with its result, and what brings Opus back', async () => {
-  const entryOf = (key: string): Dict => ({ modelOverrides: { [key]: 'big-prod' } })
-  const [entry, haiku, opus] = ['claude-fable-5-2', 'claude-haiku-4-5-20251001', 'claude-opus-5-6'].map(entryOf) as [Dict, Dict, Dict]
-  const on = (limits: Dict, more: Partial<Machine> = {}) => hooks({ provider: 'foundry', session: 'big-prod', limits, project: entry, ...more })
-  const told = (limits: Dict, model?: string, more: Partial<Machine> = {}) => on(limits, more).told(model)
-  const [cap, floor, both] = [{ max_tier: 'opus' }, { min_tier: 'sonnet' }, { min_tier: 'sonnet', max_tier: 'opus' }]
-  const start = String.raw`^This agent runs on sonnet, not on opus\. Only modelOverrides in this folder's \.claude\/settings\.json names .* Tell the user\. With the same entry in their own settings\.json`
-  const [says, saysOne] = [new RegExp(`${start} or, .* set session_family in .* to its family, a call for opus gets it again\\.$`), new RegExp(`${start}, a call for opus gets it again\\.$`)]
-
-  // Each way out that it names brings Opus back, and then it says nothing. It names `session_family` only where the person's own settings name the session's model.
-  type Said = [limits: Dict, model: string | undefined, project: Dict, file?: string]
-  const said: Said[] = [[cap, 'opus', entry], [cap, 'fable', entry], [cap, undefined, entry], [cap, undefined, entry, 'opus'], [floor, 'opus', entry], [floor, undefined, entry], [both, 'opus', entry], [cap, 'opus', haiku], [both, 'opus', haiku], [cap, 'opus', opus], [both, 'opus', opus]]
-  for (const [limits, model, project, file] of said) for (const mine of [{}, { model: 'big-prod' }, { env: { ANTHROPIC_MODEL: 'big-prod' } }]) {
-    const [of, more] = [JSON.stringify([limits, model, project, file, mine]), { project, user: mine, ...(file ? { file } : {}) }]
-    const isEither = project !== opus && Object.keys(mine).length > 0
-    assert.match(await told(limits, model, more), isEither ? says : saysOne, of)
-    for (const way of [on(limits, { ...more, user: { ...mine, ...project } }), ...(isEither ? ['sonnet', 'opus'].map(family => on({ ...limits, session_family: family }, more)) : [])]) {
-      assert.equal(await way.told(model), '', of)
-      assert.match(await way.call(model ?? (file ? undefined : 'opus')), /^(left|opus)$/, of)
-    }
+test('where only a project names the session\'s model, a call that gets less than Opus goes on without a word, and a refusal asks for session_family only where it isn\'t set', async () => {
+  const at = { provider: 'foundry', session: 'big-prod', project: { modelOverrides: { 'claude-fable-5-2': 'big-prod' } } }
+  // Whether Claude Code loaded that entry isn't known, so no way to have Opus back is sure.
+  for (const model of [undefined, 'opus', 'fable']) {
+    const on = hooks({ ...at, limits: { max_tier: 'opus' } })
+    assert.deepEqual([await on.call(model), await on.told(model)], ['sonnet', ''], model)
   }
-
-  assert.match(await told(cap, 'opus', { session: 'big-prod[1m]', project: opus }), saysOne)
-
-  // In every doubt it says nothing.
-  const silent: Record<string, [limits: Dict, model?: string, more?: Partial<Machine>]> = {
-    'the call names less': [cap, 'haiku'],
-    'the call names less, and the entry is Haiku\'s': [cap, 'haiku', { project: haiku }],
-    'the call names less than its agent\'s file': [cap, 'haiku', { file: 'opus' }],
-    'the file names less': [cap, undefined, { file: 'haiku' }],
-    'the file names Haiku by its ID': [cap, undefined, { file: 'claude-haiku-4-5-20251001', project: haiku }],
-    'the file asks for the session\'s model': [cap, undefined, { file: 'inherit' }],
-    'the file\'s model can\'t be read': [cap, undefined, { file: '[haiku, opus' }],
-    'the file names a model that nobody here knows': [cap, undefined, { file: 'team-x' }],
-    'no max_tier, where a file goes no higher than the session': [floor, undefined, { file: 'opus' }],
-    'no max_tier, where a call for more than Opus stays as it was': [floor, 'fable'],
-    'nothing is named, and their variable asks for less': [cap, undefined, { user: { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' } } }],
-    'both are inside max_tier': [{ max_tier: 'fable' }, 'opus'],
-    'both are inside min_tier': [{ min_tier: 'haiku' }, 'opus'],
-    'session_family puts the session inside': [{ ...cap, session_family: 'opus' }, 'opus', { user: { model: 'big-prod' } }],
-    'session_family is set, and the entry is Opus\'s own': [{ ...both, session_family: 'opus' }, 'opus', { project: opus }],
-    'the same with the model in their own settings': [{ ...cap, session_family: 'opus' }, 'opus', { project: opus, user: { model: 'big-prod' } }],
-    'the session is on plain opus, and the entry is Opus\'s own': [{ ...cap, session_family: 'opus' }, 'opus', { session: 'opus', project: { modelOverrides: { 'claude-opus-5-6': 'opus' } } }],
-    'max_tier is under Opus': [{ max_tier: 'sonnet' }, 'opus'],
-    'their own list closes Opus': [cap, 'opus', { user: { availableModels: ['haiku', 'sonnet'] } }],
-    'their own list opens one Opus by its ID': [cap, 'opus', { user: { availableModels: ['claude-opus-5-6', 'sonnet'] } }],
-    'their own entry runs Opus on another': [cap, 'opus', { user: { modelOverrides: { 'claude-opus-5-6': 'claude-sonnet-5-6' } } }],
-    'their own rule leaves the agent alone': [cap, 'opus', { rules: { agents: { helper: { route: false } } } }],
-    'their own rule gives the agent less': [cap, 'opus', { rules: { agents: { helper: { model: 'sonnet' } } } }],
-    'the project names no model': [cap, 'opus', { project: {} }],
-    'the project has a variable for Opus': [cap, 'opus', { project: { ...entry, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'team-x' } } }],
-    'the project has a list too': [cap, 'opus', { project: { ...entry, availableModels: ['haiku', 'sonnet'] } }],
-    'the project\'s list opens Opus, and their own doesn\'t': [cap, 'opus', { project: { ...entry, availableModels: ['opus', 'sonnet'] }, user: { availableModels: ['haiku', 'sonnet'] } }],
-    'the project runs another Opus on Fable': [cap, 'opus', { project: { modelOverrides: { 'claude-haiku-5-5': 'big-prod', 'claude-opus-5-5': 'claude-fable-5-2' } } }],
-  }
-  for (const [of, [limits, model, more]] of Object.entries(silent)) assert.equal(await told(limits, model, more), '', of)
-
-  // Where `session_family` says it already, a refusal doesn't ask for it.
-  assert.match(await on({ min_tier: 'opus', session_family: 'haiku' }).call(), /^refused: .* runs opus on haiku, under opus, (?!.*session_family)/)
+  assert.match(await hooks({ ...at, limits: { min_tier: 'opus', session_family: 'haiku' } }).call(), /^refused: .* runs opus on haiku, under opus, (?!.*session_family)/)
 })
 
 test('with no limit an alias in a variable counts only where the lists name it, as before', () => {

@@ -1853,7 +1853,7 @@ var Setup = class {
       return ends2;
     }
     const lost = isNamed4 && own2 === "opus" ? this.lostOpus() : null;
-    const isTheirsToo = !!lost && this.isOpusTheirs();
+    const isTheirsToo = !!lost && this.theirKeysOf(near).length > 0;
     if (lost && !(isTheirsToo && lists === this.ownLists())) add(ends2, lost, { by: UNSET });
     if (lost && !isTheirsToo) return ends2;
     if (isLimited2 && isAliasOnly) {
@@ -2005,10 +2005,6 @@ var Setup = class {
     if (!isAliasOnly || !isLimited2 || !isCloud || !near || pins.has("opus") || isKnown2) return null;
     const family = this.placed(near, this.isMain());
     return family ? [family] : reg.names;
-  }
-  /** Whether a project's entry alone tells which of the two a named `opus` runs there. */
-  isOpusTheirs() {
-    return !!this.lostOpus() && this.theirKeysOf(this.near).length > 0;
   }
   /** Each name that runs on another family's model than its own, with that family and the setting that moves it: a family alias its variable or
    *  modelOverrides points there, by the ID it runs as where one is known, and a model ID modelOverrides maps there. What the lists make of it has no
@@ -2371,7 +2367,7 @@ function routeCall(whole, call) {
   const listed5 = picked && !(named3 && setup.lists.permits(picked, named3)) ? setup.aliasOf(picked).sent : null;
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed5;
   const dropModel = !!call.toolInput.model && sendsNone(decision);
-  const note = redoNote(setup, facts, decision) ?? opusNote(setup, facts, decision) ?? pastNote(call, decision);
+  const note = redoNote(setup, facts, decision) ?? pastNote(call, decision);
   if (action !== "rewrite" && !listed5 && !dropModel && !decision.isHeld) return { facts, decision, sent, answer: note ? { effort: null, note } : null };
   const model = sent ?? (action === "rewrite" || listed5 ? picked : null);
   return { facts, decision, sent, answer: { effort: decision.effort, ...model ? { model } : {}, ...dropModel ? { dropModel } : {}, ...note ? { note } : {} } };
@@ -2393,18 +2389,6 @@ function redoNote({ reg }, { earlier, effortCaps, effortLock }, { noStep, effort
 }
 function pastNote({ definition, toolInput }, { model, was }) {
   return definition?.isPast && !given(toolInput.model) ? `This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, and the agent ran on ${model || was || "its conversation's model"}. Name a model on the call to choose another.` : null;
-}
-function opusNote(setup, facts, { model, because }) {
-  const { reg, lists, input: { files, parent, options: { cap, sessionFamily } } } = setup;
-  const { definition, toolInput: { model: named3 } } = facts;
-  const isUp = (name) => typeof name === "string" && (reg.family(name) === "opus" || !!cap && reg.stronger(reg.family(name), "opus"));
-  const isWanted = named3 ? isUp(named3) : definition?.model ? !!cap && isUp(definition.model) : !blind(definition) && !definition?.inherits && because?.kind === "moved";
-  if (!isWanted || !model || !reg.stronger("opus", model) || sessionFamily || !setup.isOpusTheirs() || reg.data.rules.has(facts.agent)) return null;
-  if (facts.closed.has("opus") || bounds(reg, setup.settings(), "opus")) return null;
-  const theirs = files.flatMap(({ ids }) => [...ids]).filter(([key]) => reg.family(key) === "opus");
-  if (facts.whose.has(LIST) || theirs.some(([, to]) => bare(to) !== bare(parent)) || lists.idsOf("opus").length || setup.aliasOf("opus").ids.length) return null;
-  const other = theirs.length || !facts.isOwnName ? "" : ` or, if this conversation's model is inside their limits, set session_family in ${OPTIONS} to its family`;
-  return `This agent runs on ${model}, not on opus. Only ${byTheirs(facts, MAPS)} names this conversation's model, and Claude Code may not have loaded that. So opus could run on this conversation's model, and nothing shows that this stays inside the user's limits. Tell the user. With the same entry in their own settings.json${other}, a call for opus gets it again.`;
 }
 function meantOf(setup, { facts }, goes) {
   const { reg, lists } = setup;

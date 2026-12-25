@@ -438,7 +438,7 @@ export class Setup {
       return ends
     }
     const lost = isNamed && own === 'opus' ? this.lostOpus() : null
-    const isTheirsToo = !!lost && this.isOpusTheirs()
+    const isTheirsToo = !!lost && this.theirKeysOf(near!).length > 0
     // A project's entry may tell it. That lets no limit go, so what the person's own settings leave open stays as it was.
     if (lost && !(isTheirsToo && lists === this.ownLists())) add(ends, lost, { by: UNSET })
     if (lost && !isTheirsToo) return ends
@@ -600,11 +600,6 @@ export class Setup {
     if (!isAliasOnly || !isLimited || !isCloud || !near || pins.has('opus') || isKnown) return null
     const family = this.placed(near, this.isMain())
     return family ? [family] : reg.names
-  }
-
-  /** Whether a project's entry alone tells which of the two a named `opus` runs there. */
-  isOpusTheirs(): boolean {
-    return !!this.lostOpus() && this.theirKeysOf(this.near!).length > 0
   }
 
   /** Each name that runs on another family's model than its own, with that family and the setting that moves it: a family alias its variable or
