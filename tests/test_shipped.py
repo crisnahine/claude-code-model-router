@@ -178,6 +178,11 @@ class Shipped(unittest.TestCase):
         self.assertEqual({name: matcher for name, matcher in matchers.items() if matcher},
                          {"opened": "startup|resume|clear|fork", "compacted": "compact", "agent": "Agent", "answered": "Agent", "failed": "Agent", "skill": "Skill", "workflow": "Workflow|Skill", "stages": "Workflow", "message": "SendMessage"})
 
+    def test_the_docs_name_each_tool_that_a_hook_matches(self):
+        row = next(line for line in (ROOT / "docs/CLAUDE_CODE_DOCS.md").read_text(encoding="utf-8").splitlines() if line.startswith("| A matcher is"))
+        tools = {name for event, groups in HOOKS["hooks"].items() if "ToolUse" in event for g in groups for name in g.get("matcher", "").split("|") if name}
+        self.assertEqual(set(re.findall(r"`([A-Z]\w+)`", row)) - {"SessionStart"}, tools)
+
     def test_the_shell_scripts_are_plain_sh_files_with_unix_line_ends(self):
         # Windows' sh reads a carriage return as part of the command.
         self.assertEqual(sorted(p.name for p in SCRIPTS.iterdir() if p.name != ".DS_Store"), ["guard.sh", "hook.sh", "router.mjs"])
