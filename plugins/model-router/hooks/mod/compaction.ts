@@ -1,7 +1,10 @@
 // No `turn.step` hook hears the request that compacts an agent's conversation, and Claude Code sends it on the agent's own model, whatever
-// its requests were held to. So under a limit a held agent's summary is made here, on the model its requests go out on.
-import type { EngineInterface, SessionCompactInput, SessionCompactResult, SessionMessage } from 'claude-code'
-import { loopOf } from './live'
+// its requests were held to. So under a limit a held agent's summary is made here, on the model its requests go out on. It goes out at the
+// session's effort too, so one is also made here where that would cost the prompt cache.
+import type { EngineInterface, ModelEffort, SessionCompactInput, SessionCompactResult, SessionMessage } from 'claude-code'
+import { hasOneEffort } from '../core/ids'
+import { isDict, truthy } from '../core/text'
+import { effortNow, look, loopOf } from './live'
 import type { Live, Loop } from './live'
 import { added, hold } from './requests'
 
@@ -95,11 +98,12 @@ const asText = (rows: readonly SessionMessage[]): string => rows.map(({ role, te
   ...(toolUses.length ? { calls: toolUses.map(({ tool, input }) => ({ tool, input })) } : {}),
   ...(toolResults.length ? { results: toolResults.map(result => ({ text: result.text, ...(result.isError ? { isError: true } : {}) })) } : {}) })).join('\n')
 
-/** The compaction of an agent's conversation with its summary made on `model`, or why there is none. `from` sends the agent's own request
- *  again with the prompt after it, as Claude Code's own compaction does. Claude Code refuses that for an agent past the 16 that answered
- *  last and in a cloud session, so an agent already left once has its conversation sent as text, which no prompt cache holds. So has one whose
- *  messages no mod can read, as a workflow's agent, from the first. Never throws. */
-async function compactOn($: EngineInterface, loop: Loop, { agentId, messages, instructions }: SessionCompactInput & { agentId: string }, model: string): Promise<SessionCompactResult | string> {
+/** The compaction of an agent's conversation with its summary made on `model`, else on the agent's own, or why there is none. `from` sends the
+ *  agent's own request again with the prompt after it, as Claude Code's own compaction does. Claude Code refuses that for an agent past the 16
+ *  that answered last and in a cloud session. Text, which no prompt cache holds, goes out with a `model` alone: for an agent already left once,
+ *  and from the first for one whose messages no mod can read, as a workflow's agent. Never throws. */
+async function compactOn($: EngineInterface, loop: Loop, { agentId, messages, instructions }: SessionCompactInput & { agentId: string }, model?: string): Promise<SessionCompactResult | string> {
+  const effort = effortNow(loop) as ModelEffort | null
   let why = 'it holds nothing before its last exchange'
   for (const cut of cuts(messages)) {
     try {
@@ -107,12 +111,15 @@ async function compactOn($: EngineInterface, loop: Loop, { agentId, messages, in
       const rows = await $.session.messages({ agentId, last: wanted })
       const upTo = Array.isArray(rows) && rows.length === wanted ? rows[0]?.uuid : undefined
       const [prompt, gone] = [summaryPrompt(instructions), messages.slice(0, cut)]
-      const fromText = () => $.model.complete({ model, prompt: `The conversation so far, a message on each line:\n${asText(gone)}\n\n${prompt}`, maxTokens: LONGEST, timeoutMs: TIMEOUT })
-      const reply = await (!upTo ? fromText() : $.model.complete({ model, from: { agentId, upTo }, prompt, timeoutMs: TIMEOUT }).catch(error => {
+      const fromText = () => {
+        if (!model) throw new Error(REFUSED)
+        return $.model.complete({ model, prompt: `The conversation so far, a message on each line:\n${asText(gone)}\n\n${prompt}`, maxTokens: LONGEST, timeoutMs: TIMEOUT })
+      }
+      const reply = await (!upTo ? fromText() : $.model.complete({ ...(model ? { model } : {}), ...(effort ? { effort } : {}), from: { agentId, upTo }, prompt, timeoutMs: TIMEOUT }).catch(error => {
         if (!loop.isLeft) throw error
         return fromText()
       }))
-      loop.summaries = { model: reply.model ?? model, ...added(loop.summaries, reply.usage) }
+      loop.summaries = { model: reply.model ?? model ?? loop.models.at(-1)!, ...added(loop.summaries, reply.usage) }
       if (reply.isAnswered || reply.reason === 'empty-reply') {
         const summary = reply.isAnswered ? summaryIn(reply.text) : null
         if (!summary) return 'the model gave no summary'
@@ -134,6 +141,17 @@ async function modelOf($: EngineInterface, agentId: string): Promise<string> {
   return listed?.model ?? $.session.model()
 }
 
+/** Whether Claude Code's own summary would find none of the agent's conversation in the prompt cache, since the router changed the effort of its
+ *  requests. Else that one is as good or better. So it is where the person has a hook on compactions, which hears of that one alone. */
+async function losesCache($: EngineInterface, live: Live, loop: Loop): Promise<boolean> {
+  const [effort, model] = [effortNow(loop), loop.models.at(-1)]
+  if (!effort || !model || effort === loop.own) return false
+  const { setup: { reg } } = await look($, live)
+  if (Object.values(live.seen.settings).some(source => isDict(source) && isDict(source.hooks) && source.hooks.PreCompact)) return false
+  const family = reg.family(model)
+  return (!!family && hasOneEffort(model, family)) || truthy(await $.env.get('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS'))
+}
+
 export const notCompacted = (why: string): string =>
   `Model Router did not compact this agent's conversation, since Claude Code would do it on a model outside max_tier or min_tier and no summary could be made inside them: ${why}.`
 
@@ -144,7 +162,10 @@ export async function compactAgent($: EngineInterface, live: Live, e: SessionCom
   const loop = loopOf(live, e.agentId)
   const isUnseen = loop.held === undefined
   const held = isUnseen ? await hold($, live, { model: await modelOf($, e.agentId), first: null, sent: null, again: false }) : loop.held
-  if (!held) return next(e)
+  if (!held) {
+    const made = await losesCache($, live, loop).catch(() => false) ? await compactOn($, loop, e) : ''
+    return typeof made === 'string' ? next(e) : made
+  }
   // Nothing waits on a precomputed one: the summary is made when it is needed.
   if (e.trigger === 'precompute') return { skip: notCompacted('it is made when the conversation is full') }
   // Left as it is, the next request goes out on the held model, and a summary it still needs is made there.

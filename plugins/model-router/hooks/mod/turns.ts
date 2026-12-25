@@ -219,7 +219,7 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: 
   const isSure = (model === e.model || !!effort) && (!isLater || (effort ?? current) === shown)
   const isLike = was?.like === asks
   const picked = isSure ? undefined : { like: isLater && !isLike ? '' : asks, at: Date.now(), effort: isLater ? (loop.models.includes(model) ? shown : null) : isLike ? was.effort : null }
-  Object.assign(loop, { effort: effort ?? current, picked })
+  Object.assign(loop, { effort: effort ?? current, own: current, picked })
   if (loop.models.at(-1) !== model || effortNow(loop) !== shown) refresh($, live, desk)
   loop.models.push(model)
   const reply = next({ ...e, model, ...(effort ? { effort } : {}) } as TurnStepInput)

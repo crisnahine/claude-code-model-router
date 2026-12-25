@@ -41,6 +41,13 @@ export function isOlder(id: string | null, family: string): boolean {
   return own.length > 0 && compare(own, STEADY) < 0
 }
 
+/** Whether Claude Code sends one effort for a whole request to `id`, a version of `family`. Another one then finds none of the conversation in the
+ *  prompt cache. Later versions get a new effort in a message after it, and keep the cache (measured on 2.1.355 and 2.1.358). */
+export function hasOneEffort(id: string, family: string): boolean {
+  const own = version(id, family)
+  return own.length > 0 && compare(own, family === 'fable' ? [5, 1] : [5, 5]) < 0
+}
+
 const afterLast = (text: string, mark: string): string => (text.includes(mark) ? text.slice(text.lastIndexOf(mark) + mark.length) : text)
 
 /** A provider's own ID, with its prefix, its date and its revision, or a profile ARN, in the Claude API form. */

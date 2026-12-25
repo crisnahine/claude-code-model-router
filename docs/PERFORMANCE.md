@@ -34,7 +34,7 @@ Three things take longer, and the script doesn't time them:
 
 - The mod waits up to two seconds for Claude Code's settings. A source that misses that is read without waiting from then on.
 - With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that and the mod one more, and the mod looks at up to 200 changed files, code first. A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
-- Under a limit, the mod asks for the summary itself when an agent it holds to another model runs out of room. That request takes the place of Claude Code's own.
+- The mod asks for the summary itself when an agent that a limit holds to another model runs out of room, and [on some models](#an-agents-effort-and-the-prompt-cache) for one whose effort the router changed. That request takes the place of Claude Code's own.
 
 The pane reads the agents once a second, only while it is drawn and an agent works.
 
@@ -90,7 +90,9 @@ Claude Code adds a copy of the record to the transcript once in each turn that c
 
 What Claude reads from the plugin, in characters. Sizes are for an Opus session with no option set. The script prints each of them.
 
-Every session reads the first three, whether it starts an agent or not. They stay the same from request to request, so they are read from the prompt cache.
+Every session reads the first three, whether it starts an agent or not. They stay the same from request to request, so they are read from the prompt cache. Each agent that can start agents reads the first two as well. With its start note that makes about 840 tokens, or about 440 where mods are blocked, since the guide isn't in the tool's description there.
+
+A guide that `/model`, an install or an update changed goes into the tool's description at the next `/compact`. The tools and the system prompt are then written to the cache once more: 9,000 to 10,800 tokens, about $0.05 on Opus 5.6.
 
 | Text | When | Characters |
 | :- | :- | -: |
@@ -106,3 +108,14 @@ Every session reads the first three, whether it starts an agent or not. They sta
 | `/model-router:route` | when you type it | 7,140, and 2,911 of policy |
 
 The guide isn't there [where Claude has nothing to choose](ARCHITECTURE.md#what-claude-is-told), as in a session on Haiku. With `routing_mode` at `off`, Claude reads only the list of agents, and `/model-router:route` when you type it.
+
+### An agent's effort and the prompt cache
+
+An agent that the router holds to an effort sends each request at that one, and so does a fork that it starts. When its conversation is full, Claude Code asks for the summary at your session's effort. What that costs depends on the model:
+
+- **From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on: nothing.** Claude Code states the other effort after the conversation, as it does after `/effort`, and [keeps the cache](https://code.claude.com/docs/en/prompt-caching#changing-effort-level). Its own summary is as good or better, so the mod leaves it alone.
+- **On an older model, or with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` set: the whole conversation.** The request would find none of it in the cache. With a full window of a million tokens that is over $5 on Opus 4.8. So the mod asks for the summary itself, at the agent's effort. Where that fails, Claude Code makes its own.
+
+A summary by the mod passes over `PreCompact` hooks. So where your settings have one, Claude Code makes the summary. The mod can't see such a hook of a plugin's, nor that your organization has a HIPAA configuration, which costs the cache too.
+
+With the Agent SDK's `agentProgressSummaries`, the requests that say how a held agent gets on go out at the session's effort. No hook hears of them.

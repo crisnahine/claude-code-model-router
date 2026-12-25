@@ -704,6 +704,24 @@ def summary_request(h):
 
 
 @case
+def effort_by_message(h):
+    """From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code states an effort in a message, and to an older model or with experimental betas off it sends one for the whole request. An agent's summary goes out at the session's."""
+    def stated(ran):
+        return [one["output_config"]["effort"] for row in ran.rows if row["who"] == "main" for one in row["body"]["messages"] if one.get("output_config")]
+
+    high = ["--effort", "high"]
+    for model in ("claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"):
+        yield f"a message states it on {model}", stated(h.session(model=model, args=high)) == ["high"]
+    for model in ("claude-fable-5", "claude-opus-5", "claude-opus-4-8", "claude-sonnet-5"):
+        ran = h.session(model=model, args=high)
+        yield f"none does on {model}", not stated(ran) and ran.rows[0]["effort"] == "high"
+    yield "nor with experimental betas off", not stated(h.session(model="claude-opus-5-6", args=high, env={"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"}))
+    held = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId ? { ...e, effort: 'high' } : e) }) }"
+    ran = h.session(agent("A"), model="claude-opus-4-8", args=["--effort", "xhigh", *h.mod("holds", held)], agents={"A": [shell("echo part1"), shell("echo part2")]}, fills={"echo part2": 990_000})
+    yield "the summary of an agent held to high is at the session's xhigh", [{row["effort"] for row in ran.rows if row["who"] == who} for who in ("A", "summary")] == [{"high"}, {"xhigh"}]
+
+
+@case
 def built_in_guard(h):
     """Where managed settings load Claude Code's built-in guard, a user's mod doesn't hear of a compaction, so a held agent's summary goes out on the agent's own model."""
     call, calls = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), {"fork": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}

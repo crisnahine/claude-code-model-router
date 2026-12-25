@@ -16,7 +16,7 @@ import { whyOf } from '../view/why'
 import { definitionFor } from './agents'
 import { began } from './board'
 import type { Desk } from './board'
-import { aroundOf, edit, look, loopOf, noteRun, offerOf, OWN, remember, switches } from './live'
+import { aroundOf, edit, look, loopOf, noteRun, offerOf, OWN, remember, switches, wantFor } from './live'
 import type { Live, Look, Sent } from './live'
 import { count } from './storage'
 
@@ -80,6 +80,19 @@ function wantOf(setup: Setup, { facts, decision, answer }: Routed): Want | null 
   return effort || most ? { ...(effort ? { effort } : {}), ...(effort && (decision.isFloor || least) ? { raiseOnly: true } : {}), ...(most ? { most } : {}) } : null
 }
 
+/** Starts an agent whose requests are to go out at `want`. The first can go out before its id is known here, so the prompt it starts with finds that. */
+async function startAt(live: Live, prompt: string, want: Want | null, start: () => Promise<Spawned>): Promise<Spawned> {
+  const waiting = live.waiting.get(prompt) ?? []
+  live.waiting.set(prompt, waiting)
+  waiting.push(want)
+  try {
+    return await start()
+  } finally {
+    waiting.splice(waiting.indexOf(want), 1)
+    if (!waiting.length) live.waiting.delete(prompt)
+  }
+}
+
 /** Starts the agent on the model the router picks. A fork runs on its conversation's model and a resumed run on its first run's, whatever
  *  a hook sends, so both go through as they are, and each request of theirs is held on its own. */
 export async function spawn($: EngineInterface, live: Live, desk: Desk, e: AgentSpawnInput, next: Next): Promise<Spawned> {
@@ -94,7 +107,14 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     return done
   }
   if (e.fork) {
-    const done = await next(e)
+    // One that an agent starts goes on at that agent's effort, or it would find none of its conversation in the prompt cache.
+    const want = e.parentAgentId ? wantFor(live, e.parentAgentId) : undefined
+    const done = await startAt(live, e.prompt, want ?? null, async () => {
+      const done = await next(e)
+      const agentId = done.deny === undefined && done.agentId
+      if (agentId && want) void edit($, live, book => wanting(book, agentId, want))
+      return done
+    })
     if (!e.tool_use_id || done.deny !== undefined || switches(live).mode !== 'auto') return done // one that a person starts has no call
     remember(desk.routes, e.tool_use_id, await forkRoute($, live, e))
     if (done.agentId) remember(desk.calls, done.agentId, e.tool_use_id)
@@ -119,11 +139,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   const prompt = said ? `${e.prompt}\n\n${said}` : e.prompt
   const want = wantOf(setup, routed)
   const run = runOf(setup, routed)
-  // The agent's first request can go out before its id is known here, so the prompt it starts with finds what it should run at.
-  const waiting = live.waiting.get(prompt) ?? []
-  live.waiting.set(prompt, waiting)
-  waiting.push(want)
-  try {
+  return startAt(live, prompt, want, async () => {
     const done = await next({ ...e, prompt, ...(model === e.model ? {} : { model }) })
     const { agentId } = done.deny === undefined ? done : { agentId: undefined }
     // A workflow's id is shared by all of its agents, so it can't tell one call from another.
@@ -150,10 +166,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     else if (agentId) remember(desk.stages ??= new Map(), agentId, route)
     shows(desk, e, done, now)
     return done
-  } finally {
-    waiting.splice(waiting.indexOf(want), 1)
-    if (!waiting.length) live.waiting.delete(prompt)
-  }
+  })
 }
 
 /** What the spawns under way with the prompt an agent's first text holds got. A workflow's agent and a teammate get theirs inside a text of

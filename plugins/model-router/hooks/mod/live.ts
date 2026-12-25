@@ -58,6 +58,7 @@ export type Loop = {
   first: string | null // the model of its first request
   models: string[] // those its requests and replies named, in order
   effort: string | null // what its last request asked for, which the agents it starts take over
+  own: string | null // what Claude Code gave that request
   picked?: Picked | undefined // that request, where it may run at another
   count: number | null // the messages of a request that hasn't been answered
   sent: string | null // the model a hold sent its first request on
@@ -139,7 +140,7 @@ export function loopOf(live: Live, agentId: string): Loop {
   // One whose agent still works is never dropped.
   const old = loops.size >= AGENTS ? [...loops].find(([, { isWorking }]) => !isWorking) : undefined
   if (old) loops.delete(old[0])
-  const loop: Loop = { agent: null, first: null, models: [], effort: null, count: null, sent: null, startedAt: 0, hasRead: false, hasChanged: false, wrote: new Set(), checks: new Map(), spent: null, isCounted: false, isWorking: false,
+  const loop: Loop = { agent: null, first: null, models: [], effort: null, own: null, count: null, sent: null, startedAt: 0, hasRead: false, hasChanged: false, wrote: new Set(), checks: new Map(), spent: null, isCounted: false, isWorking: false,
     held: undefined, isLeft: false, summaries: null }
   loops.set(agentId, loop)
   return loop

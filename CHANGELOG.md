@@ -21,7 +21,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 ### New
 
 - **The option `agent_effort`** is the most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. `high` is the default. `medium` holds it to `medium`, and on Fable to `high`. `session` holds nothing.
-  - An effort that you, a skill, an agent's file, a call or a variable chose stays as it is. Workflow stages, teammates, forks and agents with `route: false` keep theirs too. With the mod the option never raises an effort.
+  - An effort that you, a skill, an agent's file, a call or a variable chose stays as it is. Workflow stages, teammates, forks of your conversation and agents with `route: false` keep theirs too. With the mod the option never raises an effort.
   - Where mods are blocked, it holds only an agent that the main conversation starts on its own model. That agent keeps the effort for good, also after you lower the session's. It hands it on, so an agent it starts on another model can run at `high` in place of `medium`.
 
 ### Changed
@@ -88,6 +88,8 @@ The ones that matter most:
 - A redo of a redo climbs on also where more than 64 other agents ended since the first. It ran at the first one's effort again.
 - With the mod, an agent that a message wakes is held to `agent_effort` also where more than 50 others ended since. After a reload of the mod it could run at your session's `xhigh` or `max`.
 - Where your own words or a new limit put a second try on a weaker model, Claude is told that it got no more.
+- With the mod, a fork that an agent starts runs at the effort the router gave that agent. It ran at your session's, and on models before Opus 5.5 it paid for the whole conversation again.
+- On those models the summary of such an agent's full conversation did the same, at over $5 for a million tokens on Opus 4.8. The mod now makes that summary itself, at the agent's effort, unless your settings have a `PreCompact` hook.
 
 #### Checks and the ask
 

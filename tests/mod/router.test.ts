@@ -356,6 +356,58 @@ test('an agent on a model that nothing places is held too, and one that Claude C
   assert.deepEqual([first.steps[0]!.effort, (await s.resumes(first, 'xhigh', { model: 'claude-fable-5-2' })).effort, (await s.resumes(first)).effort, (await s.resumes(first, 'xhigh', { model: 'my-own-model' })).effort], ['medium', 'high', 'medium', 'high'])
 })
 
+test('a fork that a held agent starts runs at that agent\'s effort from its first request on, and one of the person\'s own conversation at the session\'s', async () => {
+  const s = await inTurn()
+  const fork = { subagent_type: 'fork' }
+  assert.deepEqual([await s.nested({}, fork), await s.nested({ effort: 'max' }, fork), await s.at(fork)], ['high', 'max', 'xhigh'])
+  /** Does `meanwhile` while another start with this brief waits for its answer. */
+  const beside = ({ fire, engine }: typeof s, prompt: string, how: object, meanwhile: () => Promise<unknown>) => fire('agent.spawn', { tool_use_id: 'toolu_0', prompt, description: 'look', parentModel: engine.model, provider: { plugin: 'engine' }, ...how },
+    async () => { await meanwhile(); return { agentId: 'a0' } })
+  let inner: any
+  await s.agent({}, { work: async (from: string) => { inner = await s.agent(fork, { from }) } })
+  assert.equal((await s.resumes(inner)).effort, 'high', 'also once a message wakes it')
+  await s.agent({}, { work: async (from: string) => beside(s, 'Look.', { subagentType: 'fork', fork: true }, async () => { inner = await s.agent({ ...fork, prompt: 'Look.' }, { from }) }) })
+  assert.equal((await s.resumes(inner)).effort, 'high', 'also where one of the conversation started with its brief')
+  const low = await inTurn({ effort: 'medium', ...ruled({ 'model-router:reviewer': { level: 'complex' } }) })
+  let own: unknown
+  // The plugin's own agents get no start note, so the brief of one can stand in the fork's.
+  await beside(low, 'Look.', { subagentType: 'model-router:reviewer' }, async () => { own = await low.at({ ...fork, prompt: 'Look. Then go on.' }) })
+  assert.deepEqual([own, (await low.resumes({ id: 'a0' })).effort], ['medium', 'high'])
+})
+
+test('an agent whose effort the router changed is summarized at that effort where the session\'s would cost the prompt cache, else by Claude Code', async () => {
+  const rows: any[] = [1, 2, 3].flatMap(n => [{ role: 'assistant', text: '', toolUses: [{ tool_use_id: `c${n}`, tool: 'Read', input: {} }], uuid: `a${n}` },
+    { role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: `c${n}`, text: 'x', isError: false }], uuid: `u${n}` }])
+  const answers = { isAnswered: true, text: '<summary>Its state</summary>', model: 'm', usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }
+  /** What the summary of the last agent of `calls` is asked for with, or `own` where Claude Code makes it. */
+  const summary = async (how: Parameters<typeof play>[0], calls: object[] = [{}], { reply = answers as object, seen = rows as unknown, isBroken = false } = {}) => {
+    const s = await inTurn(how)
+    const asked: any[] = []
+    Object.assign(s.$, { model: { complete: async (request: any) => { asked.push(request); return reply } } })
+    s.$.session.messages = async ({ last }: any) => (Array.isArray(seen) ? seen.slice(-last) : seen)
+    let done: any
+    const work = async (agentId: string) => { asked.length = 0; if (isBroken) s.$.env.get = () => { throw new Error('no answer') }; done = await s.fire('session.compact', { trigger: 'auto', agentId, messages: rows }, async () => 'own') }
+    for (const call of calls) await s.agent(call, { work, runs: (sent: any) => (sent.model ? how!.model : sent.parentModel) })
+    if (done === 'own') return ['own', asked.length]
+    assert.match(done.messages[0].text, /Its state/)
+    assert.deepEqual(done.messages.slice(1), rows.slice(4))
+    return asked.map(({ model, effort, from }) => [model, effort, from.upTo])
+  }
+  const [ours, own] = [[[undefined, 'high', 'u2']], ['own', 0]]
+  for (const model of ['claude-opus-4-8', 'us.anthropic.claude-opus-4-8-v1:0', 'claude-opus-5', 'claude-sonnet-5', 'claude-fable-5']) assert.deepEqual(await summary({ model }), ours, model)
+  for (const model of ['claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-fable-5-1', 'my-own-3']) assert.deepEqual(await summary({ model }), own, model)
+  const off = (value: string) => ({ env: { CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: value } })
+  assert.deepEqual([await summary(off('1')), await summary(off('0'))], [ours, own])
+  const old = { model: 'claude-opus-4-8' }
+  assert.deepEqual(await summary({ ...old, effort: 'medium' }, [{ description: 'part' }, { description: 'Redo: part' }]), ours, 'a redo at more than the session')
+  assert.deepEqual([await summary({ ...old, effort: 'medium' }), await summary(old, [{ effort: 'max' }]), await summary({ ...old, options: { agent_effort: 'session' } })], [own, own, own], 'one the router left as it was')
+  assert.deepEqual(await summary({ ...old, settings: { user: { hooks: { PreCompact: [{ hooks: [{ type: 'command', command: 'true' }] }] } } } }), own, 'a hook of the person\'s hears of Claude Code\'s alone')
+  assert.deepEqual(await summary(old, [{}], { reply: { isAnswered: false, reason: 'api-error', status: 529, usage: answers.usage } }), ['own', 1])
+  assert.deepEqual(await summary({ ...old, options: { max_tier: 'opus' } }, [{}], { isBroken: true }), own, 'inside a limit it is never skipped')
+  assert.deepEqual(await summary(old, [{}], { seen: { deny: 'no agent of that id' } }), own, 'its text alone would find no cache either')
+  assert.deepEqual(await summary({ model: 'claude-fable-5', options: { max_tier: 'opus' } }, [{ subagent_type: 'fork' }]), [['opus', 'xhigh', 'u2']], 'under a limit too it goes out as the agent\'s requests did')
+})
+
 test('a number that a call names as its effort is somebody\'s too, so the line under the call tells of no hold', async () => {
   const s = await inTurn({ isInteractive: true })
   const reason = async (input: object): Promise<string> => { await s.agent(input); await s.rest(); return Object.values((await s.state.get('model-router.routes') as any).routes as Record<string, any>).at(-1).reason }
