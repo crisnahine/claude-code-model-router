@@ -228,6 +228,54 @@ const FAULTS: Fault[] = [
       { of: `an alias that it gives, the ${whose}'s ${key}`, at: at({ availableModels: ['fable', 'haiku'] }, 'haiku', {}), call: { 'as it is': /^haiku$/, haiku: /^haiku$/ }, skill: { haiku: /^starts$/ }, path: 'hooks' },
     ]
   })),
+  // Claude Code runs an alias that a variable holds as soon as the lists permit the version it stands for, by whatever entry (measured on 2.1.358).
+  ...(['project', 'user'] as const).flatMap(whose => ['anthropic', 'foundry'].flatMap((provider): Fault[] => {
+    const at = (list: string[], env: Dict, more: Dict = {}): Machine => {
+      const [own, theirs]: Dict[] = [{ availableModels: list }, { env }]
+      return { provider, session: 'claude-sonnet-5-6', limits: { max_tier: 'sonnet' }, ...(whose === 'user' ? { user: { ...own, ...theirs } } : { user: own, project: theirs }), ...more }
+    }
+    const [of, up] = [`in the ${whose}'s variable, ${provider}`, { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'fable' }]
+    return [
+      ...[['claude-fable-5-2'], ['claude-fable-5'], ['claude-fable'], ['fable-5-2'], ['fable']].map((more): Fault => ({ of: `fable ${of}, beside ${more}`, at: at(['haiku', 'sonnet', ...more], up), call: { haiku: /^sonnet$/ }, skill: { haiku: REFUSED } })),
+      { of: `fable ${of}, with one version of haiku`, at: at(['claude-haiku-5-5', 'sonnet', 'claude-fable-5-2'], up), call: { haiku: /^sonnet$/ }, skill: { haiku: REFUSED }, path: 'hooks' },
+      { of: `the same where the mod sends that version, ${of}`, at: at(['claude-haiku-5-5', 'sonnet', 'claude-fable-5-2'], up), call: { haiku: provider === 'foundry' ? /^claude-haiku-5-5$/ : /^sonnet$/ }, path: 'mod' },
+      { of: `Fable[1m] ${of}`, at: at(['haiku', 'sonnet', 'claude-fable-5-2'], { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'Fable[1m]' }), call: { haiku: /^sonnet$/ }, skill: { haiku: REFUSED } },
+      { of: `opus ${of}`, at: at(['haiku', 'sonnet', 'claude-opus-5-6'], { ANTHROPIC_DEFAULT_SONNET_MODEL: 'opus' }, { session: 'claude-haiku-5-5' }), call: { sonnet: /^haiku$/ }, skill: { sonnet: REFUSED } },
+      { of: `fable ${of}, which nothing opens`, at: at(['haiku', 'sonnet', 'opus'], up), call: { haiku: provider === 'foundry' ? /^(haiku|sonnet)$/ : /^haiku$/ }, skill: { haiku: /^starts$/ } },
+    ]
+  })),
+  ...['anthropic', 'foundry'].map((provider): Fault => ({ of: `fable in a project's variable beside its list that opens every model, ${provider}`, at: { provider, session: 'claude-sonnet-5-6', limits: { max_tier: 'sonnet' }, user: { availableModels: ['haiku', 'sonnet'] },
+    project: { availableModels: ['claude'], env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'fable' } } }, call: { haiku: /^sonnet$|^refused/ }, skill: { haiku: REFUSED } })),
+  { of: 'the same beside a name that its override opens fable by', at: { session: 'claude-sonnet-5-6', limits: { max_tier: 'sonnet' }, user: { availableModels: ['haiku', 'sonnet'] },
+    project: { availableModels: ['my-fable'], modelOverrides: { 'claude-fable-5-2': 'my-fable' }, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'fable' } } }, call: { haiku: /^sonnet$/ }, skill: { haiku: REFUSED } },
+  // On a cloud `opus` with no variable of its own runs the session's model where Claude Code can't tell that one's family. An entry that gives its name tells
+  // it, whoever wrote that (measured on 2.1.358).
+  ...(['project', 'user'] as const).flatMap(whose => ['foundry', 'bedrock'].flatMap((provider): Fault[] => {
+    const at = (limits: Dict, more: Dict = {}): Machine => ({ provider, session: 'mid-prod', limits, [whose]: { modelOverrides: { 'claude-sonnet-5-6': 'mid-prod' } }, ...more })
+    const [of, low] = [`a session on a name that an entry of the ${whose}'s gives, ${provider}`, whose === 'user' ? /^sonnet$/ : /^opus$/] // Sonnet is that name, which only the person can place
+    return [
+      { of: `${of}, max_tier at sonnet`, at: at({ max_tier: 'sonnet', session_family: 'sonnet' }), call: { sonnet: /^(haiku|sonnet)$/, fable: /^(haiku|sonnet)$/, opus: /^(haiku|sonnet)$/ }, skill: { opus: REFUSED }, path: 'hooks' },
+      { of: `${of}, max_tier at opus`, at: at({ max_tier: 'opus' }), call: { opus: /^opus$/, fable: /^opus$/ }, skill: { opus: /^starts$/ }, path: 'hooks' },
+      { of: `${of}, min_tier at sonnet`, at: at({ min_tier: 'sonnet' }), call: { opus: /^opus$/, haiku: low }, skill: { opus: /^starts$/ }, path: 'hooks' },
+      { of: `${of}, opusplan in an agent's file`, at: at({ min_tier: 'sonnet' }, { file: 'opusplan' }), call: { 'as it is': low }, path: 'hooks' },
+    ]
+  })),
+  { of: 'a session on a name that nothing gives', at: { provider: 'foundry', session: 'mid-prod', limits: { max_tier: 'opus' } }, call: { opus: /^(haiku|sonnet)$/, fable: /^(haiku|sonnet)$/ }, skill: { opus: REFUSED }, path: 'hooks' },
+  // Their entry of modelOverrides opens the model alone, by the name they list. Where a project's gives that key something else, nothing opens it.
+  ...[{}, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'my-haiku' }, availableModels: ['fable', 'claude-haiku-5-5'] }].flatMap(more => ['bedrock', 'foundry', 'anthropic'].slice(0, 'env' in more ? 3 : 2).flatMap((provider): Fault[] => {
+    const own = { availableModels: ['fable', 'my-haiku'], modelOverrides: { 'claude-haiku-5-5': 'my-haiku' }, ...more }
+    const at = (to: string): Machine => ({ provider, session: `${formOf(provider)}claude-fable-5-2`, limits: { max_tier: 'opus' }, user: own, project: { modelOverrides: { 'claude-haiku-5-5': to } } })
+    const of = `${provider}${'env' in more ? ', by a variable' : ''}`
+    return [
+      { of: `the person's override that a project's replaces, ${of}`, at: at('claude-haiku-4-5-20251001'), ...(provider === 'anthropic' // where the alias goes on to the version they list
+        ? { call: everywhere(/^haiku$/), skill: { haiku: /^starts$/ } } : { call: everywhere(REFUSED), skill: { haiku: REFUSED, 'my-haiku': 'env' in more ? REFUSED : /^starts$/ } }), path: 'hooks' },
+      { of: `the same entry in both, ${of}`, at: at('my-haiku'), call: everywhere(/^haiku$/), skill: { haiku: /^starts$/ }, path: 'hooks' },
+    ]
+  })),
+  { of: 'the same beside one of managed settings, which stands over both', at: { provider: 'foundry', session: 'claude-fable-5-2', limits: { max_tier: 'opus' }, user: { availableModels: ['fable', 'my-haiku'], modelOverrides: { 'claude-haiku-5-5': 'my-haiku' } },
+    managed: { modelOverrides: { 'claude-haiku-5-5': 'my-haiku' } }, project: { modelOverrides: { 'claude-haiku-5-5': 'claude-haiku-4-5-20251001' } } }, call: everywhere(/^haiku$/), skill: { haiku: /^starts$/ }, path: 'hooks' },
+  { of: 'the same with no list, where nothing is closed', at: { session: 'claude-fable-5-2', limits: { max_tier: 'opus' }, user: { modelOverrides: { 'claude-haiku-5-5': 'my-haiku' } }, project: { modelOverrides: { 'claude-haiku-5-5': 'claude-haiku-4-5-20251001' } } },
+    call: { opus: /^opus$/, sonnet: /^sonnet$/, 'as it is': /^(opus|sonnet)$/ }, skill: { opus: /^starts$/, haiku: /^starts$/ } },
   { of: 'a key that matches no ID, to a listed one above', at: { limits: { max_tier: 'opus' }, session: 'claude-haiku-5-5', user: { availableModels: ['haiku', 'claude-fable-5-2'], modelOverrides: { 'claude-sonnet-5-6[1m]': 'claude-fable-5-2' } } },
     call: { sonnet: /^haiku$/, haiku: /^haiku$/ }, skill: { sonnet: REFUSED, haiku: /^starts$/ } },
   { of: 'the same with the mod, which holds the request, beside a listed version', at: { limits: { max_tier: 'opus' }, session: 'claude-haiku-5-5', user: { availableModels: ['haiku', 'claude-sonnet-5-5', 'claude-fable-5-2'], modelOverrides: { 'claude-sonnet-5-6[1m]': 'claude-fable-5-2' } } },
@@ -423,6 +471,15 @@ test('no combination of a project\'s model settings that Claude Code reads its o
     for (const [name, wanted] of Object.entries(request)) see('request', name, mod(at).request(name), wanted)
   }
   assert.deepEqual(wrong, [])
+})
+
+test('with no limit an alias in a variable counts only where the lists name it, as before', () => {
+  const runs = (options: Dict): string | undefined => {
+    const env = { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'fable' }
+    const world = worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), settings: { policy: {}, user: { availableModels: ['haiku', 'sonnet', 'claude-fable-5-2'], env }, project: {}, local: {}, flag: {} }, marks: {}, now: 1 } as never)
+    return new Setup(world.from({ parent: 'claude-sonnet-5-6', nested: false, sessionModel: 'claude-sonnet-5-6' })).named().runs.get('haiku')
+  }
+  assert.deepEqual([runs({ max_tier: 'sonnet' }), runs({})], ['fable', undefined])
 })
 
 test('an override whose key Claude Code can\'t match lets nothing start, and one of the person\'s own changes no answer where nothing lists what it gives, unless the conversation runs on that', async () => {

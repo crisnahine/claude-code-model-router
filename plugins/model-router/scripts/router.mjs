@@ -303,8 +303,10 @@ var Lists = class {
   // what SetupInput says of the provider
   isOwn;
   // whether an entry has the form of the provider's own IDs
+  gone;
+  // the keys of modelOverrides that open nothing, since a project's settings give them something else
   /** A policy list applies alone, else the others join; deniedModels and availableModelsMatch count only in policy. */
-  constructor(reg, layers, pins, staysBlocked, isOwn2 = isApi) {
+  constructor(reg, layers, pins, staysBlocked, isOwn2 = isApi, gone = /* @__PURE__ */ new Set()) {
     const { policy } = layers;
     const joined2 = JOINED.flatMap((source) => layers[source]?.allow ? [layers[source].allow] : []);
     const allow = policy?.allow ?? (joined2.length ? joined2.flat() : null);
@@ -317,6 +319,7 @@ var Lists = class {
     this.pins = pins;
     this.staysBlocked = staysBlocked;
     this.isOwn = isOwn2;
+    this.gone = gone;
   }
   /** Whether `entry` opens the alias of family `name` whatever version that runs: the family's own name, and where the provider's own form stands before
    *  it, `claude-` and that name or, but under an exact match, `claude` alone. In the Claude API's form both open it on any provider where an override moves an
@@ -349,6 +352,10 @@ var Lists = class {
   namesTarget(name, to) {
     return this.names(to) && this.allows(familyIn(this.reg, to) ?? name, to);
   }
+  /** Whether modelOverrides opens family `name` by such a one. */
+  isByTarget(name) {
+    return this.idsOf(name).some(([id, to]) => !this.gone.has(id) && this.namesTarget(name, to));
+  }
   idsByFamily = lazy(() => byFamily(this.ids, ([id]) => familyIn(this.reg, id)));
   /** What modelOverrides says of the IDs of family `name`. */
   idsOf(name) {
@@ -361,7 +368,7 @@ var Lists = class {
     const { reg, allow } = this;
     const opened = allow && /* @__PURE__ */ new Set([
       ...this.effective().map((e) => this.opens(e)),
-      ...reg.names.filter((name) => this.isNamed(name) || this.idsOf(name).some(([, to]) => this.namesTarget(name, to))),
+      ...reg.names.filter((name) => this.isNamed(name) || this.isByTarget(name)),
       ...reg.names.filter((name) => this.pins.has(name) && this.takesPin(name, this.pins.get(name)))
     ]);
     const denied2 = this.deny.map(bare);
@@ -402,15 +409,17 @@ var Lists = class {
   opensAlias(name, isReal = () => true) {
     const pin = this.pins.get(name);
     if (pin && (this.staysBlocked || this.takesPin(name, pin))) return this.takesPin(name, pin);
-    return this.allow === null || this.isByMode(name) || this.staysBlocked && this.idsOf(name).some(([, to]) => this.namesTarget(name, to)) || this.isNamed(name) || this.versions(name).opening.some(isReal);
+    return this.allow === null || this.isByMode(name) || this.staysBlocked && this.isByTarget(name) || this.isNamed(name) || this.versions(name).opening.some(isReal);
   }
   /** The versions of family `name` the lists name where they permit no other, the newest first, and whether its alias runs one of them: those that open
-   *  it, or all where none does. None where they permit the alias as it is, or the user's pin for it. */
+   *  it, or all where none does. An entry may leave out `claude-`, which no model's ID does. None where they permit the alias as it is, or the user's pin
+   *  for it. */
   versionsOf(name) {
     const [entries2, pin] = [this.entriesOf(name), this.pins.get(name)];
     if (this.isNamed(name) || entries2.some((e) => isAlias(e, name)) || this.isByMode(name) || pin && this.takesPin(name, pin)) return { ids: [], opens: true };
     const { all, opening } = this.versions(name);
-    return { ids: (opening.length ? opening : all).sort((a, b) => compare(version(b, name), version(a, name))), opens: !!opening.length && !(pin && this.staysBlocked) };
+    const ids = (opening.length ? opening : all).map((e) => bare(e).startsWith(`${name}-`) ? `claude-${bare(e)}` : e);
+    return { ids: ids.sort((a, b) => compare(version(b, name), version(a, name))), opens: !!opening.length && !(pin && this.staysBlocked) };
   }
   /** The same for what its variable names, which modelOverrides may open by itself. */
   takesPin(name, pin) {
@@ -441,7 +450,7 @@ var Lists = class {
   /** The keys of modelOverrides that run as `to`, in any spelling. Beside a managed list only managed entries count (measured on 2.1.357). */
   keysOf(to) {
     const { policy } = this.layers;
-    return (this.keysByTarget().get(bare(to)) ?? []).map(([key]) => key).filter((key) => !policy?.allow || policy.given.has(key));
+    return (this.keysByTarget().get(bare(to)) ?? []).map(([key]) => key).filter((key) => !this.gone.has(key) && (!policy?.allow || policy.given.has(key)));
   }
   isListed(key) {
     return this.lists(familyIn(this.reg, key) ?? "", key);
@@ -1609,7 +1618,7 @@ var Setup = class {
     const own2 = this.parents().get(name);
     return !!own2 && lists.permits(name, own2) || lists.opensAlias(name) || !!this.aliasOf(name, lists).sent;
   }
-  listsOf = (layers, pins = this.input.pins) => new Lists(this.reg, layers, pins, this.input.staysBlocked, this.isOwn);
+  listsOf = (layers, pins = this.input.pins, gone) => new Lists(this.reg, layers, pins, this.input.staysBlocked, this.isOwn, gone);
   /** The settings of a project left out. */
   ownLayers = lazy(() => {
     const { project: _, local: __, ...own2 } = this.input.layers;
@@ -1619,15 +1628,18 @@ var Setup = class {
   ownLists = lazy(() => this.listsOf(this.ownLayers(), this.input.ownPins));
   ownEntries = lazy(() => new Set((this.ownLists().allow ?? []).map(bare)));
   /** What the lists may be under a limit, that with each file last. A project's file opens a model only by an entry that anyone can read, its
-   *  modelOverrides open none, and beside a managed list it has no say. One wrong value drops a whole file and `--setting-sources` can leave each one out,
-   *  which no hook is told, so on the settings hooks' path each of them may be there or not. */
+   *  modelOverrides open none, nor does an entry of the person's that one of them replaces (measured on 2.1.358), and beside a managed list it has no
+   *  say. One wrong value drops a whole file and `--setting-sources` can leave each one out, which no hook is told, so on the settings hooks' path each
+   *  of them may be there or not. */
   readings = lazy(() => {
     const { input: { layers, files, isAliasOnly }, reg } = this;
     if (!this.isLimited) return [{ lists: this.lists, doubtful: /* @__PURE__ */ new Set(), isOdd: false }];
     const isPlain2 = (entry) => this.ownEntries().has(bare(entry)) || !!plainly(reg, entry);
-    const all = (layers.policy?.allow ? [] : files.flatMap(({ allow }) => allow ? [allow] : [])).map((allow) => {
+    const [own2, above2] = [layers.user?.given ?? EMPTY.given, overridesOf(layers, [...THEIRS, "user"], "given")];
+    const all = files.map(({ allow, given: given2 }) => {
       const [plain3, doubtful, one] = [[], /* @__PURE__ */ new Set(), { isOdd: false }];
-      for (const entry of new Set(allow)) {
+      const isList = !!allow && !layers.policy?.allow;
+      for (const entry of new Set(isList ? allow : [])) {
         if (isPlain2(entry)) plain3.push(entry);
         else {
           const names = this.namesIn(entry);
@@ -1635,12 +1647,16 @@ var Setup = class {
           for (const name of names) doubtful.add(name);
         }
       }
-      return { plain: plain3, doubtful, ...one };
-    });
+      return { plain: plain3, doubtful, ...one, isList, over: [...own2.keys()].flatMap((key) => given2.has(key) && !above2.has(key) ? [[key, given2.get(key)]] : []) };
+    }).filter(({ isList, over }) => isList || over.length);
     const some = isAliasOnly ? all.reduce((sets, file) => [...sets, ...sets.map((set) => [...set, file])], [[]]) : [all];
     const quiet = Object.fromEntries(THEIRS.map((source) => [source, { ...layers[source] ?? EMPTY, allow: void 0, ids: EMPTY.ids, given: EMPTY.given }]));
     return some.map((set) => ({
-      lists: this.listsOf({ ...layers, ...quiet, ...set.length ? { project: { ...quiet.project, allow: set.flatMap(({ plain: plain3 }) => plain3) } } : {} }),
+      lists: this.listsOf(
+        { ...layers, ...quiet, ...set.some(({ isList }) => isList) ? { project: { ...quiet.project, allow: set.flatMap(({ plain: plain3 }) => plain3) } } : {} },
+        this.input.pins,
+        new Set([...new Map(set.flatMap(({ over }) => over))].flatMap(([key, to]) => own2.get(key) === to ? [] : [key]))
+      ),
       doubtful: new Set(set.flatMap(({ doubtful }) => [...doubtful])),
       isOdd: set.some(({ isOdd }) => isOdd)
     }));
@@ -1781,15 +1797,23 @@ var Setup = class {
     }
     return { claims, touched, given: given2.map(([id, to]) => [bare(id), bare(to)]) };
   });
-  /** The family of a name that a project gives, null for one that may be any model. */
+  /** The family of a name that a project gives, null for one that may be any model. `session_family` speaks for the name that the person chose for the session,
+   *  unless that is known to run on another by now, and for no other. */
   told(name) {
-    return plainly(this.reg, name) ?? this.placed(name);
+    const { ownNames, sessionModel } = this.input;
+    return plainly(this.reg, name) ?? this.placed(name, ownNames.has(bare(name)) && (!sessionModel || bare(name) === bare(sessionModel)));
   }
   /** Adds what a project's overrides may make of family `own`, or of one `id` of it. */
   claim(ends2, own2, id) {
     const claim = this.theirs().claims.get(own2)?.get(bare(id));
     if (claim) add(ends2, claim.families, { by: MAPS, isTheirs: true });
     if (claim?.unknown) add(ends2, this.reg.names, { by: MAPS, to: claim.unknown, isTheirs: true });
+  }
+  /** Whether Claude Code may run the alias that a variable holds under a limit, though the lists don't name it: it does where they permit the version that this
+   *  stands for, by whatever entry (measured on 2.1.358), and nothing here knows which that is. */
+  mayTake(pin) {
+    const name = bare(pin);
+    return this.isLimited && this.reg.has(name) && this.readings().some(({ lists, doubtful, isOdd }) => isOdd || doubtful.has(name) || lists.permitted().has(name));
   }
   /** Adds what a request for `id` of family `own` may run as, null for whichever version its alias has here. An entry moves the ID its key spells and no
    *  other form of it, and beside a managed list only where managed settings hold it. The parent's own that an alias runs (`isAlias`) can be moved by any
@@ -1842,8 +1866,11 @@ var Setup = class {
     const isTheirs = ownPins.get(own2)?.trim() !== set;
     const family = set && this.pinned(own2, set, isTheirs);
     if (family === null) add(ends2, reg.names, { by: variable2, to: set, isTheirs });
-    else if (!set || ids.length || !lists.takes(own2, set)) this.run(ends2, lists, own2, sent ?? (version2 && bare(version2)), !sent);
-    else this.run(ends2, lists, family, bare(set), false, { by: family === own2 ? "" : variable2, isTheirs });
+    else {
+      const isTaken4 = !!set && lists.takes(own2, set);
+      if (!isTaken4) this.run(ends2, lists, own2, sent ?? (version2 && bare(version2)), !sent);
+      if (isTaken4 || !sent && this.mayTake(set)) this.run(ends2, lists, family, bare(set), false, { by: family === own2 ? "" : variable2, isTheirs });
+    }
     if (isLimited2 && set && isTheirs) for (const [end, way] of this.endsOf(name, this.ownLists(), isNamed4)) add(ends2, [end], way);
     return ends2;
   }
@@ -1851,11 +1878,10 @@ var Setup = class {
   renamed() {
     return this.reg.names.find((name) => this.near && bare(this.named().unranked.get(name)) === bare(this.near)) ?? null;
   }
-  /** What an agent on its conversation's model may end on. `session_family` speaks for no name that a project's variable or override gives that model, but for
-   *  one that the person chose too. */
+  /** What an agent on its conversation's model may end on. */
   parentEnds = lazy(() => {
     const [ends2, own2] = [/* @__PURE__ */ new Map(), this.own()];
-    const by = this.input.ownNames.has(bare(this.near)) ? null : this.unrankable().get(bare(this.near));
+    const by = this.unrankable().get(bare(this.near));
     if (own2 && !by) this.run(ends2, this.lists, own2, bare(this.near), false);
     else add(ends2, this.reg.names, by ? { by, to: this.near, isTheirs: true } : { by: "" });
     return ends2;
@@ -1900,7 +1926,7 @@ var Setup = class {
     if (isDoubtful) return null;
     const [isListed, isReached] = [lists.permitted().has(name), this.isReached(name, lists)];
     if (isListed && isReached && (!isAliasOnly || lists.opensAlias(name, (entry) => this.ownEntries().has(bare(entry)) && !this.isForOther(lists, entry, name)))) return true;
-    return isUnsure || lists.allow && this.theirs().claims.has(name) || isAliasOnly && (lists.idsOf(name).some(([, to]) => lists.takes(name, to)) || lists.byKeys(name).length) || isListed && (isReached || !(isAliasOnly || isOwnForm)) ? null : false;
+    return isUnsure || this.mayTake(given2) || lists.allow && this.theirs().claims.has(name) || isAliasOnly && (lists.idsOf(name).some(([, to]) => lists.takes(name, to)) || lists.byKeys(name).length) || isListed && (isReached || !(isAliasOnly || isOwnForm)) ? null : false;
   }
   /** The keys of a project's modelOverrides that give `id`, in any spelling. Beside a managed list none counts. */
   theirKeysOf(id) {
@@ -1968,12 +1994,12 @@ var Setup = class {
     return strict.find((family) => past(reg, family, cap)) ?? strict.find((family) => reg.stronger(floor, family)) ?? reg.strongest(all);
   }
   /** The families a named `opus` may run as where it runs the conversation's own model: on a cloud provider, with no pin for it, where Claude Code
-   *  can't tell that model's family (sub-agents.md, Which version a model alias selects). The mod sends an ID or holds the request, so this counts
-   *  on the settings hooks' path alone, and under a limit. */
+   *  can't tell that model's family (sub-agents.md, Which version a model alias selects). An entry of modelOverrides that gives its name tells it,
+   *  a project's too (measured on 2.1.358). The mod sends an ID or holds the request, so this counts on the settings hooks' path alone, and under a limit. */
   lostOpus() {
     const { reg, near, lists, isLimited: isLimited2, input: { isAliasOnly, isCloud, pins } } = this;
     const isKnown2 = [...pins.values(), ...lists.ids.values()].some((id) => bare(id) === bare(near)) || !!reg.family(near);
-    if (!isAliasOnly || !isLimited2 || !isCloud || !near || pins.has("opus") || isKnown2) return null;
+    if (!isAliasOnly || !isLimited2 || !isCloud || !near || pins.has("opus") || isKnown2 || this.theirKeysOf(near).length) return null;
     const family = this.placed(near, this.isMain());
     return family ? [family] : reg.names;
   }

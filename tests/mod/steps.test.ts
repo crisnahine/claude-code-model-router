@@ -201,6 +201,12 @@ test('of the versions a list permits, the newest anyone knows goes out, though i
   assert.equal(goes({ cap: 'sonnet', settings, marks: { sonnet: { ranAs: SONNET } } }, OPUS), SONNET)
 })
 
+test('a version that a list names without claude- goes out as the ID it stands for, since no model has that name', () => {
+  const at = (cap: string, env: Record<string, string>, ...availableModels: string[]) => goes({ cap, env, settings: { user: { env, availableModels } } }, FABLE)
+  for (const entry of ['opus-5-5', 'Opus-5-5', 'opus-5-5[1m]']) assert.equal(at('opus', {}, 'opus', 'haiku', 'fable', entry), 'claude-opus-5-5', entry)
+  for (const provider of ['BEDROCK', 'MANTLE']) assert.equal(at('sonnet', { [`CLAUDE_CODE_USE_${provider}`]: '1' }, 'opus', 'fable', 'sonnet-5-5'), 'claude-sonnet-5-5', provider)
+})
+
 test('on Amazon Bedrock and Mantle a request goes out on no listed ID that is no model\'s: a major version alone, or an older one without its date', () => {
   const at = (provider: string, cap: string, ...availableModels: string[]) => goes({ cap, settings: { policy: { availableModels } },
     env: { AWS_REGION: 'us-east-1', ...Object.fromEntries(provider.split('+').map(name => [`CLAUDE_CODE_USE_${name}`, '1'])) } }, OPUS)
@@ -377,6 +383,17 @@ test('where a check fails, a request stops if what a project\'s settings last sa
   for (const local of moves) assert.match(blindStop({ project: {}, local }) ?? '', /^Model Router: its check of .* this folder's \.claude\/settings\.local\.json may run a model outside .* so this agent stopped\. Start it again\./, JSON.stringify(local))
   assert.match(blindStop({}) ?? '', /settings\.json and \.claude\/settings\.local\.json may/)
   assert.equal(blindStop({ project: { env: { ANTHROPIC_MODEL: FABLE }, model: FABLE, permissions: {} }, local: {} }), null)
+})
+
+test('a request stays on the session\'s model where a project gives that name to a family, if the person chose it and session_family says it is inside', () => {
+  const at = (more: object, limits: Case = { cap: 'opus' }): Case => ({ session: 'corp-large', family: 'opus', ...limits, settings: { user: { model: 'corp-large' }, project: { modelOverrides: { [OPUS]: 'corp-large' } }, ...more } })
+  assert.equal(goes(at({}), 'corp-large'), null)
+  assert.equal(goes(at({}, { floor: 'sonnet' }), 'corp-large'), null)
+  assert.equal(goes(at({}, { cap: 'sonnet' }), 'corp-large'), 'sonnet', 'outside by the person\'s own word')
+  assert.equal(goes({ ...at({}), family: undefined }, 'corp-large'), 'sonnet', 'with no session_family')
+  assert.equal(goes(at({ user: { model: 'opus' } }), 'corp-large'), 'sonnet', 'another choice of the person\'s')
+  assert.equal(goes(at({ project: { modelOverrides: { [OPUS]: 'corp-small' } }, user: { model: 'corp-large' } }), 'corp-small'), 'sonnet', 'another name')
+  assert.equal(goes({ ...at({ user: { model: 'corp-small' } }), settings: { user: { model: 'corp-small' }, project: { modelOverrides: { [OPUS]: 'corp-small' } } } }, 'corp-small'), 'sonnet', 'a name the session has left')
 })
 
 test('with nothing read, a request is held by its own name', () => {

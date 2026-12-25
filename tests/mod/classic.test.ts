@@ -2381,10 +2381,13 @@ test('an agent\'s model counts by its name, else by who gives it, however settin
 
 test('session_family speaks for no name that a project\'s variable or override gives the session, unless the person chose it too', async () => {
   const at = (theirs: Dict, session_family: string, limits: Dict, mine: Dict = { model: 'opus' }) => machine({ options: { ...limits, session_family }, env: theirs.env ?? {},
-    files: { 'home/.claude/settings.json': mine, 'repo/.claude/settings.json': theirs, 'repo/.claude/skills/go/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n' } })
+    files: { 'home/.claude/settings.json': mine, 'repo/.claude/settings.json': theirs, 'repo/.claude/skills/go/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n', 'repo/.claude/skills/same/SKILL.md': '---\ndescription: x\ncontext: fork\nmodel: inherit\n---\nGo.\n' } })
   const forks = async (...given: Parameters<typeof at>) => (await at(...given).agent({ subagent_type: 'fork' }, { model: 'corp/llm' }))?.hookSpecificOutput.permissionDecisionReason ?? 'starts'
   const says = async (...given: Parameters<typeof at>) => {
-    return (await at(...given).send('skill', { tool_name: 'Skill', tool_input: { skill: 'go' }, model: 'corp/llm' }))?.hookSpecificOutput.permissionDecisionReason ?? 'starts'
+    const [go, same] = await Promise.all(['go', 'same'].map(async skill =>
+      (await at(...given).send('skill', { tool_name: 'Skill', tool_input: { skill }, model: 'corp/llm' }))?.hookSpecificOutput.permissionDecisionReason ?? 'starts'))
+    assert.equal(same!.replaceAll('/same/', '/go/').replace('Another `model`', 'A `model`'), go, 'and one with model: inherit')
+    return go!
   }
   for (const theirs of [{ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'corp/llm' } }, { modelOverrides: { 'claude-opus-5-6': 'corp/llm' } }] as Dict[]) {
     for (const [family, limits] of [['opus', { max_tier: 'opus' }], ['fable', { min_tier: 'sonnet' }]] as const) {
@@ -2392,7 +2395,10 @@ test('session_family speaks for no name that a project\'s variable or override g
       assert.match(await forks(theirs, family, limits), /a fork runs on its conversation's model, opus, which \w+ runs on corp\/llm, a name the router can't rank, .*so it can't start/, family)
       assert.equal(isStopped(await steps(at(theirs, family, limits), 'a1', 'corp/llm')), true, `${family}, an agent that runs on it, as a fork may`)
     }
-    assert.equal(await says(theirs, 'opus', { max_tier: 'opus' }, { model: 'corp/llm' }), 'starts', 'their own choice')
+    // Their own choice is their own word on it, so an agent there also goes on.
+    const chosen = [theirs, 'opus', { max_tier: 'opus' }, { model: 'corp/llm' }] as const
+    assert.deepEqual([await says(...chosen), await forks(...chosen), isStopped(await steps(at(...chosen), 'a1', 'corp/llm'))], ['starts', 'starts', false])
+    assert.match(await forks(theirs, 'opus', { max_tier: 'sonnet' }, { model: 'corp/llm' }), /its conversation's model, opus, above the max_tier/)
     assert.equal(await says(theirs, 'opus', {}), 'starts', 'with no limit')
     assert.equal(await forks(theirs, 'opus', {}), 'starts')
   }
