@@ -2733,10 +2733,11 @@ test('the model a skill\'s agent runs on is told as Claude Code picks it', async
   for (const env of [{}, { CLAUDE_CODE_USE_BEDROCK: '1' }]) assert.equal(await why({ head: 'agent: dev\n', files: theirs('claude-fable-5-2'), env, max_tier: 'opus' }), 'fable above', Object.keys(env)[0])
   const byVariable = { CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'claude-fable-5-2' }
   assert.equal(await why({ head: 'model: haiku\n', ...listed(['sonnet', 'claude-fable-5-2'], byVariable), session: SONNET }), 'fable above', 'the variable takes the place of a closed one')
-  // `opusplan` runs Opus in plan mode alone.
+  // `opusplan` is Sonnet to every agent, in plan mode too, and runs where a list names the version that it stands for.
   const floor = { max_tier: null, min_tier: 'opus' }
   assert.deepEqual([await why({ head: 'model: opusplan\n', ...floor }), await why({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opusplan' }, ...floor })], ['sonnet below', 'sonnet below'])
-  assert.deepEqual([await why({ head: 'model: opusplan\n', max_tier: null, min_tier: 'sonnet' }), await why({ head: 'model: opusplan\n', max_tier: 'opus' }), await why({ head: 'model: opusplan\n' })], [null, null, 'opus above'])
+  assert.deepEqual([await why({ head: 'model: opusplan\n', max_tier: null, min_tier: 'sonnet' }), await why({ head: 'model: opusplan\n', max_tier: 'opus' }), await why({ head: 'model: opusplan\n' })], [null, null, null])
+  assert.equal(await why({ head: 'model: opusplan\n', ...listed(['claude-sonnet-5-6', 'haiku']), session: 'claude-haiku-5-5', max_tier: 'haiku' }), 'sonnet above')
   // The built-in Explore and Plan run on the session's model whatever the variable names. Under Fable, Explore may run on Opus.
   for (const agent of ['Explore', 'Plan']) {
     assert.deepEqual([await why({ head: `agent: ${agent}\n`, session: 'claude-sonnet-5-6', env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' } }), await why({ head: `agent: ${agent}\n` })], [null, 'opus above'], agent)

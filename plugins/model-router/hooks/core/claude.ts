@@ -33,7 +33,7 @@ export const unseen = (name: string, source?: string): Definition => ({ source: 
 export const isFork = (agent: string, definition: Definition | null): boolean =>
   agent === 'fork' && (!definition || definition.source === 'builtin')
 
-/** The family a model name runs as at most. `opusplan` runs Opus for a session in plan mode, and `default` can be any default. */
+/** The family a model name runs an agent as at most: `default` can be any default. */
 export function placed(reg: Registry, model: unknown): string | null {
   const found = reg.family(model)
   return found || bare(model) !== 'default' ? found : reg.strongest(reg.names.filter(n => reg.trusted(n)))
@@ -45,16 +45,9 @@ export function runsAs(reg: Registry, facts: Pick<Facts, 'runs' | 'byVariable'>,
   const found = placed(reg, model)
   if (!found || typeof model !== 'string') return found
   const name = bare(model)
-  if (name === 'opusplan') {
-    return reg.strongest(['opus', 'sonnet'].filter(m => reg.family(m)).map(m => facts.byVariable.runs.get(m) ?? m)) ?? found
-  }
   const alias = reg.has(name) || reg.data.aliases.has(name) || name === 'default'
   return (reg.has(strip(model).toLowerCase()) ? facts : facts.byVariable).runs.get(alias ? found : name) ?? found
 }
-
-/** The family an agent runs on by `name`, which runs `most` at most: `opusplan` runs each agent on Sonnet, in plan mode too (measured on 2.1.358). */
-export const agentRuns = (facts: Pick<Facts, 'byVariable'>, name: unknown, most: string | null): string | null =>
-  (bare(name) === 'opusplan' ? facts.byVariable.runs.get('sonnet') ?? 'sonnet' : most)
 
 /** The model Claude Code gives a built-in agent that CLAUDE_CODE_SUBAGENT_MODEL alone doesn't move, where the call names none (sub-agents.md,
  *  Built-in subagents); undefined for any other agent. Null where nothing here tells it: under Fable, Explore runs on Opus or stays on Fable
@@ -114,6 +107,11 @@ export function isShut(reg: Registry, facts: Facts, name: string): boolean {
   return (!!family && (facts.closed.has(family) || (facts.opened.has(family) && bare(name) === family))) || facts.blocked.has(strip(name))
 }
 
+/** Whether `name`, an alias such as `best` that the lists shut, may still run on its family: they name versions of it, and nothing here knows whether
+ *  the one it runs is among them. */
+export const mayRun = (reg: Registry, { closed }: Pick<Facts, 'closed'>, name: string): boolean =>
+  reg.data.aliases.has(bare(name)) && !closed.has(reg.family(name)!)
+
 /** The model Claude Code runs a subagent on (sub-agents.md, Choose a model) when the call carries `model`, and the name that decides it: forced, the
  *  variable; else a workflow pin, the call's, the agent's own, then the variable. One the lists close or block gives way to
  *  the variable, then to the session's. The pin decides a built-in agent's stage too (measured on 2.1.357). */
@@ -151,8 +149,8 @@ export function surely(reg: Registry, facts: Facts, settings: Settings, model: u
 }
 
 /** What a run of a call shows of a model. `asked` is the family Claude Code gives the call. `version` is the name that decides it where that is
- *  another than the family's own: an exact ID, a name that a setting moves, or `opusplan` and `default`, which can each run several families. Its
- *  failure, or a run elsewhere, says nothing of the family. `isUnsure`: a run elsewhere says nothing either, since the call goes by its conversation's
+ *  another than the family's own: an exact ID, a name that a setting moves, `opusplan`, whose version can be another, or `default`, which can run several
+ *  families. Its failure, or a run elsewhere, says nothing of the family. `isUnsure`: a run elsewhere says nothing either, since the call goes by its conversation's
  *  model, or by settings that may run it there. */
 export type Meant = { asked: string | null; version: string | null; isUnsure?: true }
 

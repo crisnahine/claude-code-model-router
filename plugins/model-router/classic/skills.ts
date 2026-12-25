@@ -7,7 +7,7 @@ import { skillIn } from '../hooks/core/agents'
 import type { Skill } from '../hooks/core/agents'
 import { routeCall } from '../hooks/core/call'
 import type { Call } from '../hooks/core/call'
-import { blind, inVariable, movedKey, placed, ranOn, runsAs, surely, surelyDecided } from '../hooks/core/claude'
+import { blind, inVariable, mayRun, movedKey, placed, ranOn, runsAs, surely, surelyDecided } from '../hooks/core/claude'
 import { bare } from '../hooks/core/ids'
 import { isEffort } from '../hooks/core/levels'
 import type { Setup } from '../hooks/core/setup'
@@ -314,20 +314,18 @@ const HOW = `max_tier or min_tier in ${OPTIONS}`
 const PLAIN = /^[\w@.:/-]{1,100}$/ // a repository names its folders, and one with blanks could read as a sentence of the router's
 
 /** The families the agent of a skill that names `model` may run on, null for one that can't be told: the one it surely runs on, and where that
- *  takes the place of a name that counts as closed and that the lists may still permit, such as an exact ID, that one's too. `opusplan`
- *  counts as Opus, and runs on Sonnet but for plan mode. */
+ *  takes the place of a name that counts as closed and that the lists may still permit, such as an exact ID, that one's too. */
 function familiesOf(setup: Setup, facts: Facts, model: string | null): (string | null)[] {
   const [{ reg, lists }, settings] = [setup, setup.settings()]
   const nameIn = (at: Facts): string | null => surelyDecided(reg, at, settings, model)?.name ?? null
   const taken = nameIn(facts)
   const isPermitted = (name: string | null): boolean => {
     const family = reg.family(name)
-    return !!family && (reg.has(bare(name)) ? setup.permitted().has(family) : lists.permits(family, name!))
+    return !!family && (reg.has(bare(name)) ? setup.permitted().has(family) : lists.permits(family, name!) || mayRun(reg, facts, name!))
   }
   const [asked, variable] = [nameIn({ ...facts, closed: new Set(), blocked: new Set(), opened: new Map() }), settings.subagentModel]
   const other = asked === taken ? undefined : [asked, variable].find(isPermitted)
-  return [surely(reg, facts, settings, model), ...(other && other !== taken ? [runsAs(reg, other === variable ? inVariable(facts) : facts, other)] : []),
-    ...(bare(taken) === 'opusplan' ? [runsAs(reg, inVariable(facts), 'sonnet')] : [])]
+  return [surely(reg, facts, settings, model), ...(other && other !== taken ? [runsAs(reg, other === variable ? inVariable(facts) : facts, other)] : [])]
 }
 
 /** Why the agent a skill starts can't run, or null where it runs inside the limits. With `model: inherit` it runs on the conversation's

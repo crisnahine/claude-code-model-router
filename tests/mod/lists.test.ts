@@ -100,6 +100,11 @@ test('of the names of modes, best opens the alias of Opus, opusplan that of Sonn
   assert.deepEqual(open({ policy: { availableModels: ['best', 'opusplan', 'default', 'haiku'], availableModelsMatch: 'exact' } }), ['haiku'])
 })
 
+test('a deny entry that is the name of a mode closes neither `best` nor `opusplan`, and one for a version of their family closes both', () => {
+  const [best, plan] = [['opus', 'best'], ['sonnet', 'opusplan']].map(([family, name]) => (entry: string) => lists({ policy: { deniedModels: [entry] } }).permits(family!, name!))
+  assert.deepEqual([best!('best'), best!('opusplan'), plan!('best'), plan!('opusplan'), best!('claude-opus-7-1'), plan!('claude-sonnet-7-1'), plan!('claude-opus-7-1')], [true, true, true, true, false, false, true])
+})
+
 test('a family\'s alias opens by the pin where the lists take that, by a mode that runs on it, and where a blocked pin stays blocked by nothing else', () => {
   const opens = (name: string, settings: Settings, pins = {}, staysBlocked = false) =>
     new Lists(reg, { policy: layerOf(settings.policy ?? {}, true) }, new Map(Object.entries(pins)), staysBlocked).opensAlias(name, () => false)

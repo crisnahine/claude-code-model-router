@@ -1,5 +1,5 @@
 // What a person or Claude reads about the routing: how it stands, the policy and models tables, and a dry run of one call.
-import { commonOf, endsOn, routeCall } from './call'
+import { commonOf, routeCall } from './call'
 import type { Call } from './call'
 import { blind, SESSION, surelyDecided } from './claude'
 import type { Config, Dropped } from './config'
@@ -40,10 +40,10 @@ const refusalOf = ({ action, reason }: Decision): string | null => (action !== '
 /** What an agent runs on that only the variables name a model for (`ends`, where it is known), and whether that is the one they name; or why it can't start. */
 export function byVariable(setup: Setup, about: About): { runs: string | null; ends: string | null; isNamed: boolean; refusal: string | null } {
   const { reg, input: { options } } = setup
-  const routed = tried(setup, about)
-  const [set, ends] = [variableModel(options), endsOn(setup, routed)]
+  const { decision } = tried(setup, about)
+  const [set, ends] = [variableModel(options), decision.model ?? decision.was]
   const isNamed = !set || !ends || (reg.family(set) === ends && bare(set) !== 'opusplan')
-  return { runs: isNamed ? set : ends, ends, isNamed, refusal: refusalOf(routed.decision) }
+  return { runs: isNamed ? set : ends, ends, isNamed, refusal: refusalOf(decision) }
 }
 
 /** What a workflow's agents run on where CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set, once routing is on, or why none can start; null where it isn't set. */
@@ -51,16 +51,14 @@ export function stagesText(setup: Setup, about: About): string | null {
   const { reg, input } = setup
   const { options } = input
   if (options.workflowModel === null) return null
-  const on = new Setup({ ...input, options: { ...options, mode: 'auto' } })
-  const routed = tried(on, about, { kind: 'workflow' })
-  const { decision } = routed
+  const { decision } = tried(new Setup({ ...input, options: { ...options, mode: 'auto' } }), about, { kind: 'workflow' })
   const refusal = refusalOf(decision)
   if (refusal) return `No workflow agent can start: ${refusal}`
-  const [set, most, isStage] = [plain(options.workflowModel), decision.model ?? decision.was, decision.because?.kind === 'stage']
+  const [set, ran, isStage] = [plain(options.workflowModel), decision.model ?? decision.was, decision.because?.kind === 'stage']
   const always = 'whatever model its script names. `/model-router usage` shows the model each one ran on.'
-  if (isStage && (!most || most === reg.family(setup.settings().workflowModel))) return `${WORKFLOW} pins every workflow agent to ${set}, ${always}`
+  if (isStage && (!ran || ran === reg.family(setup.settings().workflowModel))) return `${WORKFLOW} pins every workflow agent to ${set}, ${always}`
   const why = options.force ? `${FORCE} is set` : isStage ? 'a setting runs that name on another model' : 'availableModels or deniedModels closes that'
-  return `${WORKFLOW} names ${set}, but ${why}, so every workflow agent runs on ${endsOn(on, routed) ?? (options.force && variableModel(options) || "the session's model")}, ${always}`
+  return `${WORKFLOW} names ${set}, but ${why}, so every workflow agent runs on ${ran ?? (options.force && variableModel(options) || "the session's model")}, ${always}`
 }
 
 /** Who picks the models, within which limits. */

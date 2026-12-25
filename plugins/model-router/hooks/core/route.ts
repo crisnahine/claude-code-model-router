@@ -1,8 +1,7 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
 import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, runsAs, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
-import { bare } from './ids'
 import { blank, bounds, boundText, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
-import { canLeave, exactly, fallsShort, leftAlone, leveled, pickFor, shown } from './pick'
+import { canLeave, exactly, leftAlone, leveled, pickFor, shown } from './pick'
 import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Case, Decision } from './types'
 
@@ -132,7 +131,7 @@ const forked = (out: Decision): Decision => ({ ...out, action: 'rewrite', effort
 function keepsVersion(out: Decision, { facts, reg, settings }: Case, model: string): boolean {
   if (claudeRuns(reg, facts, settings, null) === SESSION) return model === facts.parent
   const found = surelyDecided(reg, facts, settings, null)
-  if (!found || found.ran !== model || out.source === 'rule' || fallsShort(reg, facts, found.name) || (facts.projectPins.has(VARIABLE) && found.name === settings.subagentModel)) return false
+  if (!found || found.ran !== model || out.source === 'rule' || (facts.projectPins.has(VARIABLE) && found.name === settings.subagentModel)) return false
   const isMoved = reg.family(found.name) !== model && facts.definition?.source !== 'project'
     && ![facts, facts.byVariable].some(({ projectMoves }) => projectMoves.has(movedKey(reg, found.name)))
   return isMoved || (model === facts.parent && takesVariable(reg, facts))
@@ -155,7 +154,7 @@ function namedOnCall(out: Decision, call: Case): Decision {
       const set = out.source !== 'rule' && takesVariable(reg, facts) ? settings.subagentModel : null
       const version = blind(definition) ? null : out.version || exactly(reg, facts, [set], model, settings.cap ?? out.bound ?? facts.bound, settings.floor)
       out = { ...out, action: 'rewrite', model, noModel: false, source: out.source || 'router', version,
-        reason: `${out.reason}; the router writes ${!facts.saved && bare(version) === 'opusplan' ? 'opusplan' : model} on the call` }
+        reason: `${out.reason}; the router writes ${model} on the call` }
     }
     return out
   }

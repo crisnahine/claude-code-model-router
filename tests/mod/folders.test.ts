@@ -55,7 +55,7 @@ test('no folder\'s settings run an agent past what the user allows', () => {
       continue
     }
     count.went += 1
-    const named = isTheirs ? 0 : model === 'best' || model === 'opusplan' ? 3 : strength(model)
+    const named = isTheirs ? 0 : model === 'best' ? 3 : model === 'opusplan' ? 2 : strength(model)
     const most = options.cap ? strength(options.cap) : Math.max(strength(family), strength(options.floor), strength(mine), named, strength(setup.call))
     if ((strength(ran) || 9) > most) past.push({ ...setup, ran, reason })
   }

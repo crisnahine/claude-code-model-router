@@ -69,7 +69,7 @@ test('how the routing stands names the variable that picks the models in Claude\
     '**Routing is on**. An agent that no model is named for runs on **sonnet**, where CLAUDE_CODE_SUBAGENT_MODEL names **opus**, no higher than **sonnet**.')
 })
 
-test('an agent that goes by `opusplan` is said to run on Sonnet, as each does, and on Opus where the router puts it there', () => {
+test('an agent that goes by `opusplan` runs on Sonnet and is said to, but where min_tier asks for more', () => {
   const [name, tally] = ['CLAUDE_CODE_SUBAGENT_MODEL', { calls: 0, changed: 0, redos: 0 }]
   const says = (options: object, { isAliasOnly = false, env = {}, file = 'opusplan', user }: { isAliasOnly?: boolean; env?: Record<string, string>; file?: string | null; user?: object } = {}) => {
     const made = new Setup({ ...setup(options, undefined, { env, user }).input, isAliasOnly })
@@ -79,12 +79,10 @@ test('an agent that goes by `opusplan` is said to run on Sonnet, as each does, a
   }
   const [set, forced] = [{ env: { [name]: 'opusplan' }, file: null }, { env: { [name]: 'opusplan', [`${name}_FORCE`]: '1' } }]
   for (const isAliasOnly of [false, true]) {
-    assert.deepEqual([says({}, { isAliasOnly }), says({}, { isAliasOnly, ...set }), says({ max_tier: 'opus' }, { isAliasOnly, ...forced }), says({}, { isAliasOnly, user: { agents: { mine: { route: false } } } })], Array(4).fill(['sonnet', null]))
-    assert.deepEqual(says({ max_tier: 'sonnet' }, { isAliasOnly }), ['sonnet', null])
+    assert.deepEqual([says({}, { isAliasOnly }), says({}, { isAliasOnly, ...set }), says({ max_tier: 'sonnet' }, { isAliasOnly, ...forced }), says({}, { isAliasOnly, user: { agents: { mine: { route: false } } } })], Array(4).fill(['sonnet', null]))
+    for (const options of [{ max_tier: 'opus' }, { max_tier: 'sonnet' }, { min_tier: 'sonnet' }]) for (const how of [{}, set]) assert.deepEqual(says(options, { isAliasOnly, ...how }), ['sonnet', 'sonnet'])
+    assert.deepEqual([says({ min_tier: 'opus' }, { isAliasOnly }), says({ min_tier: 'opus' }, { isAliasOnly, ...forced })], [['opus', null], [null, null]], 'forced, it starts none')
   }
-  // The settings hooks can write only an alias under a limit, and the mod holds each request to min_tier.
-  assert.deepEqual([says({ max_tier: 'opus' }), says({ max_tier: 'opus' }, { isAliasOnly: true })], [['sonnet', 'opusplan'], ['opus', 'opus']])
-  assert.deepEqual([says({ min_tier: 'opus' }), says({ min_tier: 'opus' }, forced), says({ min_tier: 'opus' }, { isAliasOnly: true, ...forced })], [['opus', 'opusplan'], ['opus', null], ['sonnet', null]])
   assert.match(statusText(setup({}, undefined, set), tally, null, true), /An agent that no model is named for runs on \*\*sonnet\*\*, where CLAUDE_CODE_SUBAGENT_MODEL names \*\*opusplan\*\*\./)
   assert.match(statusText(setup({ min_tier: 'opus' }, undefined, set), tally, null, true), /runs on \*\*opus\*\*, where CLAUDE_CODE_SUBAGENT_MODEL names \*\*opusplan\*\*, no lower than \*\*opus\*\*\./)
   assert.match(statusText(setup({}, undefined, forced), tally, null, true), /Every agent runs on \*\*sonnet\*\*, since/)

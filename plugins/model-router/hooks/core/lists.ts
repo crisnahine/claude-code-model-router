@@ -268,9 +268,10 @@ export class Lists {
   }
 
   /** An entry that names no version blocks no ID it only starts, and one that ends in a version's `-0` blocks that major version alone. `best`
-   *  goes with any of its family, since Claude Code moves it to no other version (measured on 2.1.357). */
+   *  and `opusplan` go with any of their family, since Claude Code moves them to no other version, and with none that is a mode's name (measured on
+   *  2.1.358). */
   private denies(name: string, id: string): boolean {
-    if (MODES.includes(bare(id))) return this.deny.some(e => familyIn(this.reg, e) === name)
+    if (MODES.includes(bare(id))) return this.deny.some(e => !MODES.includes(bare(e)) && familyIn(this.reg, e) === name)
     const [denied, plain] = [this.deny.map(bare).flatMap(e => [e, claudeForm(e)]), bare(id)]
     return [plain, claudeForm(plain)].some(asked => denied.some(e => {
       const alone = /^(.*-\d{1,2})-0$/.exec(e)?.[1]

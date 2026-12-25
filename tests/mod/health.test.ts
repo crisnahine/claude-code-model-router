@@ -45,11 +45,12 @@ test('no run counts against a model where each one works, also where a file here
     const isExplore = agent === 'Explore' && definition?.source === 'builtin' && !goes && facts.parent === 'fable' // which can run on Opus there
     const byVariable = name !== goes && name !== own
     const moves = byVariable || (name && !reg.has(name.toLowerCase())) ? facts.byVariable.runs : facts.runs
-    // `best` is `opus`, `opusplan` runs it in plan mode alone, `default` is what the account has, a settings file that can't be read may close
+    // To an agent `best` is `opus` and `opusplan` is `sonnet`, `default` is what the account has, a settings file that can't be read may close
     // or move any of them, and modelOverrides may move the version that an alias runs.
     const bare = name?.trim().toLowerCase().split('[')[0]
-    const any = facts.unread.length || facts.policyUnread || bare === 'default' ? reg.names : bare === 'opusplan' ? ['opus', 'sonnet'] : bare === 'best' ? [facts.byVariable.runs.get('opus') ?? 'opus'] : null
-    const targets = reg.has(bare ?? '') || bare === 'best' ? setup.lists.idsOf(any?.[0] ?? bare!).map(([, to]) => reg.family(to)).filter(to => to !== null) : []
+    const stands = bare === 'best' ? 'opus' : bare === 'opusplan' ? 'sonnet' : null
+    const any = facts.unread.length || facts.policyUnread || bare === 'default' ? reg.names : stands ? [facts.byVariable.runs.get(stands) ?? stands] : null
+    const targets = reg.has(bare ?? '') || stands ? setup.lists.idsOf(any?.[0] ?? bare!).map(([, to]) => reg.family(to)).filter(to => to !== null) : []
     const family = targets.length ? targets[n % targets.length]! : any ? any[n % any.length]! : name ? moves.get(name.toLowerCase().split('[')[0]!) ?? reg.family(name) : isExplore ? 'opus' : facts.parent
     if (!family || !reg.has(family)) continue
 

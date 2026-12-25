@@ -782,17 +782,32 @@ test('`opusplan` stands under a rule\'s level as the Sonnet it runs an agent on,
   for (const isAliasOnly of [false, true]) {
     const sent = (level: string, more: Machine = {}, file: Ask['file'] = { model: 'opusplan' }) => goes({ isAliasOnly, own: { agents: { mine: { level } } }, ...more }, { agent: 'mine', file })
     assert.deepEqual([sent('complex'), sent('complex', {}, { model: 'opusplan', effort: 'low' }), sent('complex', { mine: { [AGENTS]: 'opusplan', CLAUDE_CODE_SUBAGENT_EFFORT: 'low' } }, {})], ['opus high', 'opus null', 'opus null'])
-    assert.deepEqual([sent('standard'), sent('lookup')], ['sonnet medium', 'opusplan null'])
+    assert.deepEqual([sent('standard'), sent('lookup')], ['opusplan medium', 'opusplan null'])
     assert.equal(goes({ isAliasOnly, own: { agents: { mine: { level: 'complex' } } }, mine: { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' } }, { agent: 'mine', kind: 'workflow', model: 'opusplan' }), 'opus null', 'a stage whose script names it too')
   }
 })
 
-test('a redo of an agent that `opusplan` ran on Sonnet goes to `opus`, or one step up where it ran there', () => {
+test('a redo of an agent that goes by `opusplan` climbs from Sonnet, or one step up where it ran on Opus', () => {
   for (const isAliasOnly of [false, true]) for (const [mine, file] of [[{}, { model: 'opusplan' }], [{ [AGENTS]: 'opusplan' }, {}]] as const) {
     const redo = (session: string, ...last: [string, string]) => goes({ isAliasOnly, session, mine }, { agent: 'mine', file, ...after(...last) })
-    assert.deepEqual([redo('opus', 'sonnet', 'medium'), redo('sonnet', 'sonnet', 'high'), redo('fable', 'sonnet', 'max'), redo('opus', 'opus', 'high')], ['opus null', 'opus medium', 'opus xhigh', 'opus xhigh'])
+    assert.deepEqual([redo('opus', 'sonnet', 'medium'), redo('sonnet', 'sonnet', 'high'), redo('fable', 'sonnet', 'max'), redo('opus', 'opus', 'high')], ['opus null', 'opusplan xhigh', 'opus xhigh', 'opus xhigh'])
     assert.equal(goes({ isAliasOnly, session: 'fable', mine }, { agent: 'mine', file, description: REDO }), 'opus null', 'with no run on record it ran on Sonnet too')
     assert.equal(redo('opus', 'haiku', 'medium'), 'opus null', 'and Sonnet is weaker than its conversation\'s model')
+  }
+})
+
+test('forced on every agent, `opusplan` and `best` start none where the family they stand for is outside the limits, though a list names versions of it alone', () => {
+  // Claude Code runs either on the version it stands for where the list has that one, and else on the conversation's model.
+  const at = (model: string, session: string, options: object, policy: object, isAliasOnly: boolean) =>
+    call({ isAliasOnly, session, options, policy, mine: { [AGENTS]: model, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }, { agent: 'mine', file: {} })
+  const listed = { availableModels: ['claude-sonnet-7-1', 'claude-opus-7-1', 'haiku'] }
+  for (const isAliasOnly of [false, true]) {
+    assert.match(at('opusplan', 'haiku', { max_tier: 'haiku' }, listed, isAliasOnly).deny!, /_FORCE runs every subagent on sonnet, above the max_tier the user set \(haiku\)/)
+    assert.match(at('best', 'haiku', { max_tier: 'sonnet' }, listed, isAliasOnly).deny!, /_FORCE runs every subagent on opus, above the max_tier the user set \(sonnet\)/)
+    assert.match(at('opusplan', 'haiku', { max_tier: 'haiku' }, { deniedModels: ['claude-sonnet-6'] }, isAliasOnly).deny!, /on sonnet, above/)
+    for (const [model, options, policy] of [['opusplan', { max_tier: 'sonnet' }, listed], ['opusplan', { max_tier: 'haiku' }, { availableModels: ['opus', 'haiku'] }]] as const) {
+      assert.equal(at(model, 'haiku', options, policy, isAliasOnly).deny, undefined, 'inside them either way, or surely on the conversation\'s')
+    }
   }
 })
 

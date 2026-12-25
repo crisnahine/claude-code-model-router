@@ -55,6 +55,11 @@ The ones that matter most:
 - With no limit set, a project's settings no longer take an agent whose file the router can't find above your session's model. Your `unnamed` leaves such an agent alone too.
 - A project's settings no longer take away the effort of your `unnamed`, or put an agent under your `min_tier` where `max_tier` names the same model. Where mods are blocked, they no longer take one past your session's model where your rule names an exact version.
 - A project's rule that names a closed or resting model gives way to the next usable one up. It was dropped.
+- An agent on `opusplan` counts as Sonnet, which that name runs every agent on, in plan mode too. It counted as Opus:
+  - With a limit set and mods blocked, the router itself put such an agent on Opus. Now only a `min_tier`, a rule's `level`, a redo or your own words do.
+  - `max_tier` at `sonnet` refused one that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` puts on every agent. `min_tier` at `opus` let it run on Sonnet where mods are blocked, and refuses it now.
+  - `/model-router explain`, the policy and the pane said Opus, and a second try ran on Sonnet again.
+- Where mods are blocked, `best` or `opusplan` could pass `max_tier` where your model lists name only versions of its model. That took a forked skill that names it, or `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`.
 - Agents start again where managed settings force one model on them all and their list opens none inside your limits.
 - Where Claude Code fell back to an older version of a model, a limit no longer sends agents to the one that isn't there, and `/model-router models` names the one that answered.
 - An agent on a model that your settings give an ARN or a deployment's name now shows whether that model works, and a redo of it climbs.
@@ -68,7 +73,6 @@ The ones that matter most:
   - over a lower effort that is saved for the model or named by a workflow's script
   - where the agent's file can't be read, or model lists keep the call on its conversation's model
 - A `level` that you put on Opus or Fable also lifts an agent whose model nothing tells, such as Explore in a Fable session. No `level` takes a call to a weaker model than its own.
-- An agent on `opusplan` runs on Sonnet, in plan mode too. `explain`, the policy and the pane now say so, and a redo of it goes to Opus instead of Sonnet again.
 - A second try takes one step from what the last run really had, also where a message had continued that run or an agent starts the redo. In a session at `max`, one whose file or call names `medium` jumped to `max`.
 - Where your own words or a new limit put a second try on a weaker model, Claude is told that it got no more.
 

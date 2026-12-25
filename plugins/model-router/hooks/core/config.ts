@@ -177,7 +177,7 @@ export const isNewer = (file: unknown): boolean => {
 }
 
 /** Words that name no model, though each can stand where a model's name does: in an option, a variable, a call or an agent's file. */
-const WORDS = ['', 'none', 'default', 'inherit', SESSION, 'opusplan']
+const WORDS = ['', 'none', 'default', 'inherit', SESSION]
 
 /** `named`: the names of models that something of the person's holds. A project says nothing of those. */
 export function build(shipped: unknown, user: unknown = {}, project: unknown = {}, named: readonly string[] = []): Config {

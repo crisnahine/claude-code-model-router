@@ -25,7 +25,8 @@
     }
   },
   "aliases": {
-    "best": "opus"
+    "best": "opus",
+    "opusplan": "sonnet"
   },
   "session": {
     "$comment": "The main session's recommended setups: each family's lowest effort for the session that plans and delegates. A family left out is never recommended. The session check offers them in this order. Read from this file only.",

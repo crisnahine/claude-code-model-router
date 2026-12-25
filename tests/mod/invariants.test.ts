@@ -44,12 +44,11 @@ function usualIn({ env, sources, parent, nested, call }: Pick<Case, 'env' | 'sou
   return isAlias || bareId(name) === bareId(parent) ? call.sessionEffort : null
 }
 
-/** The family Claude Code runs an agent on whose call goes out naming `goes`. `opusplan` runs each on Sonnet (measured on 2.1.358), and the mod holds
- *  that one's requests to a min_tier above it. */
+/** The family Claude Code runs an agent on whose call goes out naming `goes`. `opusplan` runs each on Sonnet (measured on 2.1.358). */
 function ranOn(setup: InstanceType<typeof Setup>, facts: ReturnType<typeof routeCall>['facts'], goes: unknown): string | null {
-  const { reg, input: { isAliasOnly, options: { floor } } } = setup
+  const { reg } = setup
   const ran = claudeRuns(reg, facts, setup.settings(), goes)
-  const isPlan = /^\s*opusplan(?:\[|\s*$)/i.test(surelyDecided(reg, facts, setup.settings(), goes)?.name ?? '') && (isAliasOnly || !reg.stronger(floor, 'sonnet'))
+  const isPlan = /^\s*opusplan(?:\[|\s*$)/i.test(surelyDecided(reg, facts, setup.settings(), goes)?.name ?? '')
   return ran === SESSION ? facts.parent : isPlan ? facts.byVariable.runs.get('sonnet') ?? 'sonnet' : ran
 }
 

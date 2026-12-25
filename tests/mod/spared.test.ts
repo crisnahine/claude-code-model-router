@@ -68,16 +68,16 @@ test('the pane and the line under the call name the limit that holds an agent wi
   assert.deepEqual(await shown({ max_tier: 'opus' }, { model: 'opus' }, 'claude-opus-5-6'), ['Opus 5.6 · a rule leaves it alone', 'Opus 5.6 · a rule leaves it alone', `${alone}.`])
 })
 
-test('the pane shows an agent that goes by `opusplan` on Sonnet, moved by nobody', async () => {
+test('the pane shows an agent that goes by `opusplan` on Sonnet, moved by nobody but min_tier', async () => {
   for (const [rule, options, runs, shown] of [[{}, {}, 'claude-sonnet-5-6', "Sonnet 5.6 · the agent's own model"], [ruled(), {}, 'claude-sonnet-5-6', 'Sonnet 5.6 · a rule leaves it alone'],
-    [ruled(), { min_tier: 'opus' }, 'claude-sonnet-5-6', 'Opus · your minimum is Opus']] as const) {
+    [ruled(), { min_tier: 'opus' }, 'claude-sonnet-5-6', 'Opus · from Sonnet: your minimum is Opus']] as const) {
     const s = await session({ options, rule, head: 'model: opusplan\n' })
     await s.offers()
     const { id } = await s.start({}, runs)
     await s.rest()
     const [view, board] = [await s.state.get('model-router.routes') as any, await s.state.get('model-router.board') as any]
     const route = view.routes[board.agents.find((one: any) => one.id === id).call]
-    assert.equal(route.model, route.was)
+    assert.equal(route.was, 'sonnet')
     assert.equal(textOf(callParts(route, 'app')).replaceAll('\u00a0', ' ').split(' · ').slice(0, 2).join(' · '), shown)
   }
 })

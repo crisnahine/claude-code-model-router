@@ -135,9 +135,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     // The view comes last, so where it fails nothing of the routing's own is lost.
     const spared = sparedRun(setup, call, routed, done.deny === undefined ? done.model : undefined)
     const [ends, why] = [spared ? spared.model : run.model, whyOf(spared ?? decision)]
-    // One that nobody moved was meant for the model it runs on: `opusplan` counts as Opus and runs Sonnet.
-    const was = run.model && (decision.model || decision.was) === decision.was ? run.model : decision.was
-    const route: Route = { ...(ends ? { model: ends } : {}), ...(was ? { was } : {}),
+    const route: Route = { ...(ends ? { model: ends } : {}), ...(decision.was ? { was: decision.was } : {}),
       ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why } : {}), reason: spared?.reason ?? decision.reason }
     if (id) remember(desk.routes, id, route)
     if (agentId && id) remember(desk.calls, agentId, id)

@@ -1,5 +1,5 @@
 // One Agent call: the facts its routing needs, and what the mod sets on it.
-import { agentRuns, blind, isFork, meantBy, runsAs, runsAt, sendsNone, SESSION, surely, surelyDecided, takenOver } from './claude'
+import { blind, isFork, meantBy, runsAs, runsAt, sendsNone, SESSION, surely, surelyDecided, takenOver } from './claude'
 import type { Meant } from './claude'
 import { bare, compare, escaped, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
@@ -213,7 +213,7 @@ function factsOf(setup: Setup, call: Call): Facts {
     const redoes = { ...found, redoes: parseLevel(earlier.level) }
     // Claude names a model on every call, so the same one named again must not repeat the run.
     const plain = decidedFor(setup, redoes, call)
-    const named = plain.action === 'deny' ? null : endsOn(setup, { facts: redoes, decision: plain })
+    const named = plain.action === 'deny' ? null : plain.model || plain.was
     // One that names none takes the redo's own steps, as the guide tells Claude, and neither a weaker model that a default sets nor its
     // conversation's, where one before that is for the hardest work.
     const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named) || (plain.because?.kind === 'caller' && reg.stronger(common.parent, reg.trustedModel('hardest'))))
@@ -238,9 +238,7 @@ function getsMore(setup: Setup, facts: Facts, call: Call, decision: Decision, ea
   const { reg, input: { isAliasOnly } } = setup
   const efforts = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map(at => runsAt(decision.effort, at, facts.definition, setup.settings()))
   const effort = !decision.isHeld && efforts.every(isEffort) ? lowest(efforts) : null
-  const goes = goesAs(setup, facts, decision)
-  const model = agentRuns(facts, surelyDecided(reg, facts, setup.settings(), goes)?.name, surely(reg, facts, setup.settings(), goes))
-  const ran = reg.family(earlier.model)
+  const [model, ran] = [surely(reg, facts, setup.settings(), goesAs(setup, facts, decision)), reg.family(earlier.model)]
   if (!model || !ran || !parseLevel(earlier.level)) return null
   const at = (level: string | null): string | null => capped(level, facts.effortCaps.get(model), facts.effortLock)[0]
   return model === ran ? !earlier.noEffort && above(at(effort), at(isEffort(earlier.effort) ? earlier.effort : DEFAULT_EFFORT)) : reg.stronger(model, ran)
@@ -339,9 +337,8 @@ function mayTake(setup: Setup, call: Call, facts: Facts, model: string | null): 
 }
 
 /** The effort the agent is held to where nobody chose one, for a dry run that can't tell whether it is. Null where that is known. */
-export function mayHold(setup: Setup, call: Call, routed: Routed): string | null {
-  const { facts, decision: { action, effort } } = routed
-  const model = endsOn(setup, routed)
+export function mayHold(setup: Setup, call: Call, { facts, decision: { action, model: picked, was, effort } }: Routed): string | null {
+  const model = picked ?? was
   if (effort || action === 'deny') return null
   const { level, most } = mayTake(setup, call, facts, model)
   return most && above(level, most) && !above(most, facts.effortCaps.get(model ?? '')) ? most : null
@@ -361,7 +358,7 @@ export function mayRise(setup: Setup, call: Call, { facts, decision: { model: pi
 function unmarkedRun(setup: Setup, facts: Facts, call: Call): Earlier | null {
   const plain = decidedFor(setup, facts, call)
   if (plain.action === 'deny') return null
-  const model = endsOn(setup, { facts, decision: plain })
+  const model = plain.model || plain.was
   const effort = effortAt(setup, facts, plain.effort, model)
   // The settings hooks can't tell whether somebody chose the effort of the agent that calls. Where nobody did, a run on the session's model took the
   // session's, which they hold on no nested call.
@@ -439,16 +436,8 @@ export function meantOf(setup: Setup, { facts }: Routed, goes: unknown): Meant {
   return isUnsure ? { ...meant, isUnsure } : meant
 }
 
-/** The model an agent runs on that goes out as decided. The mod holds its requests to a min_tier above that one. */
-export function endsOn(setup: Setup, { facts, decision }: Pick<Routed, 'facts' | 'decision'>): string | null {
-  const { reg, input: { isAliasOnly, options: { mode, floor } } } = setup
-  const most = decision.model || decision.was
-  const ran = agentRuns(facts, surelyDecided(reg, facts, setup.settings(), goesAs(setup, facts, decision))?.name, most)
-  return mode === 'auto' && !isAliasOnly && reg.stronger(floor, ran) ? most : ran
-}
-
 /** The model and effort a run goes on record with, for the redo that may follow. */
 export function runOf(setup: Setup, { facts, decision }: Routed): Earlier {
-  const model = isFork(facts.agent, facts.definition) ? null : endsOn(setup, { facts, decision })
+  const model = isFork(facts.agent, facts.definition) ? null : decision.model || decision.was
   return { level: decision.level, model, effort: effortAt(setup, facts, decision.effort, model) }
 }
