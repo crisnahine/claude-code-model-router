@@ -413,6 +413,12 @@ def moved_ids(h):
     for keys in ((usual, "claude-opus-5-6"), ("claude-opus-5-6", usual)):
         ran = h.session(agent("GIVEN", kind="given"), model="haiku", settings={"availableModels": ["haiku", usual], "modelOverrides": dict.fromkeys(keys, new)})
         yield f"given for a listed one and one that isn't, it counts as the first, {keys[0]}", ran.on("GIVEN", new if keys[0] == usual else "haiku")
+    pin = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5"}
+    for key in (usual, f"{usual}[1m]"):
+        ran = h.session(agent("BACK", "sonnet"), model="claude-opus-5-6", env=pin, settings={"modelOverrides": {key: "claude-opus-5-6"}})
+        yield f"sonnet runs the session's own model where the key {key} gives that, whatever its variable says", ran.on("BACK", "claude-opus-5-6")
+    ran = h.session(agent("BACK", "sonnet"), model="fable", env=pin, settings={"modelOverrides": {usual: "claude-opus-5-6"}})
+    yield "and its variable's in another session", ran.on("BACK", "claude-sonnet-5-5")
     ran = h.session(agent("GLUED", kind="glued"), agent("WORD", kind="word"), settings={"availableModels": ["haiku", "opus"]})
     yield "a listed family opens a name it stands alone in, and none that runs on in letters or digits", ran.on("WORD", "team/haiku-prod") and ran.on("GLUED", "opus")
     for more, model in (([], new), (["sonnet"], usual)):

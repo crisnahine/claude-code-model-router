@@ -104,6 +104,7 @@ The ones that matter most:
   - `max_tier` at `sonnet` refused one that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` puts on every agent, and lets it run now. `min_tier` at `opus` let it run on Sonnet where mods are blocked, and refuses it now.
   - `/model-router explain`, the policy and the pane said Opus, and a second try ran on Sonnet again.
 - In plan mode on `opusplan`, with the mod and `max_tier` at `opus`, an agent that takes over the conversation's model ran on Sonnet. It runs on Opus now, as in Claude Code.
+- Where mods are blocked, an entry of `modelOverrides` could take an agent past `max_tier` if it gave your session's own model for a weaker one, such as `claude-opus-5-6` for `claude-sonnet-5-6`. A call for `sonnet` then ran on Opus. That took a variable that names another Sonnet, a gateway's name for the session's model, or a key of your own with a `[1m]` or capitals in it.
 - Where mods are blocked, `best` or `opusplan` could pass `max_tier` where your model lists name only versions of its model. That took a forked skill that names it, or `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`.
 - Agents start where managed settings force one model on them all and their list opens none inside your limits. They were refused.
 - Where Claude Code fell back to an older version of a model, a limit no longer sends agents to the one that isn't there, and `/model-router models` names the one that answered.

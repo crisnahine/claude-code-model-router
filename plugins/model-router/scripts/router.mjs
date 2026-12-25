@@ -1747,7 +1747,7 @@ var Setup = class {
     for (const [key, to] of lists.idsOf(family)) this.follow(ends2, lists, family, key, to, 1);
     return ends2;
   }
-  /** What a project's modelOverrides may make of a family under a limit, by the version of the ID they move, '' for any. Only a name that anyone can read, or
+  /** What a project's modelOverrides may make of a family under a limit, by the ID they move, '' for any. Only a name that anyone can read, or
    *  that the person's own settings give a family, tells what an ID runs as, and none that another override moves on. */
   theirs = lazy(() => {
     const { reg, input: { layers, files } } = this;
@@ -1762,7 +1762,7 @@ var Setup = class {
       const family = keys.has(bare(to)) || reg.has(bare(to)) && moved.has(bare(to)) ? null : this.told(to);
       for (const name of [own2, ...family ? [family] : this.namesIn(to)]) touched.add(name);
       const all = claims.get(own2) ?? claims.set(own2, /* @__PURE__ */ new Map()).get(own2);
-      for (const at of /* @__PURE__ */ new Set(["", version(id, own2).join("-")])) {
+      for (const at of ["", bare(id)]) {
         const claim = all.get(at) ?? all.set(at, { families: /* @__PURE__ */ new Set() }).get(at);
         if (family) claim.families.add(family);
         else claim.unknown ??= to;
@@ -1776,7 +1776,7 @@ var Setup = class {
   }
   /** Adds what a project's overrides may make of family `own`, or of one `id` of it. */
   claim(ends2, own2, id) {
-    const claim = this.theirs().claims.get(own2)?.get(version(id, own2).join("-"));
+    const claim = this.theirs().claims.get(own2)?.get(bare(id));
     if (claim) add(ends2, claim.families, { by: MAPS, isTheirs: true });
     if (claim?.unknown) add(ends2, this.reg.names, { by: MAPS, to: claim.unknown, isTheirs: true });
   }
@@ -1804,7 +1804,7 @@ var Setup = class {
    *  (`isNamed`) runs the parent's version whatever its pin says, and one in a variable, in a skill's file or in a `turn.step` answer goes by the pin (measured
    *  on 2.1.357). The person's own lists stand for their own settings alone. */
   endsOf(name, lists, isNamed4) {
-    const { reg, near, isLimited: isLimited2, input: { ownPins, isAliasOnly, sessionModel } } = this;
+    const { reg, near, isLimited: isLimited2, input: { ownPins, isAliasOnly } } = this;
     const pins = lists === this.ownLists() ? ownPins : this.input.pins;
     const [ends2, own2, text2] = [/* @__PURE__ */ new Map(), this.familyOf(name), bare(name)];
     if (!(reg.has(text2) || reg.data.aliases.has(text2) || text2 === "default")) {
@@ -1818,8 +1818,13 @@ var Setup = class {
       add(ends2, lost, { by: "the unset ANTHROPIC_DEFAULT_OPUS_MODEL" });
       return ends2;
     }
-    const given2 = isLimited2 && isAliasOnly && lists !== this.ownLists() ? [near, sessionModel ?? ""].find((on) => this.unrankable().has(bare(on)) && this.namesIn(on).includes(own2)) : null;
-    if (given2) add(ends2, reg.names, { by: this.unrankable().get(bare(given2)), to: given2, isTheirs: true });
+    if (isLimited2 && isAliasOnly) {
+      const [by, isOwn2] = [this.unrankable().get(bare(near)), lists === this.ownLists()];
+      const isGiven = [...lists.keysOf(near), ...isOwn2 ? [] : this.theirKeysOf(near)].some((key) => reg.family(key) === own2);
+      if (by) {
+        if (!isOwn2 && (isGiven || this.namesIn(near).includes(own2))) add(ends2, reg.names, { by, to: near, isTheirs: true });
+      } else if (isGiven && this.familyOf(near) !== own2) add(ends2, [this.familyOf(near)], { by: MAPS, isTheirs: !this.ownLists().keysOf(near).length });
+    }
     const { ids, sent } = this.aliasOf(own2, lists);
     const version2 = isNamed4 && !ids.length ? this.parents().get(own2) ?? null : null;
     const [set, variable2] = [version2 ? "" : pins.get(own2)?.trim() ?? "", variableOf(own2)];

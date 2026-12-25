@@ -238,6 +238,15 @@ const FAULTS: Fault[] = [
     skill: { 'us.anthropic.claude-fable-5-2': REFUSED, 'us.anthropic.claude-opus-5-6': /^starts$/, 'us.anthropic.claude-sonnet-5-6': /^starts$/ }, call: { haiku: /^haiku$/, sonnet: /^sonnet$/, opus: /^opus$/, fable: /^opus$/ } })),
   { of: 'the same with a variable for each family', at: { provider: 'bedrock', session: 'us.anthropic.claude-opus-5-6', limits: { max_tier: 'opus' }, user: { ...MAPPED, env: Object.fromEntries(FAMILIES.map((name, n) => [`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`, `us.anthropic.${WHOLE[n]}`])) } },
     call: { haiku: /^haiku$/, sonnet: /^sonnet$/, opus: /^opus$/, fable: /^opus$/ }, skill: { sonnet: /^starts$/, fable: REFUSED } },
+  { of: "a team's entry for another spelling of the ID in the person's own variable, which it leaves alone", at: { provider: 'bedrock', limits: { max_tier: 'sonnet' }, session: 'us.anthropic.claude-opus-5-6',
+    user: { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'us.anthropic.claude-sonnet-5-6-v1:0' } }, project: { modelOverrides: { 'claude-sonnet-5-6': `${ARN}team` } } }, call: { sonnet: /^sonnet$/ }, skill: { sonnet: /^starts$/ } },
+  // Claude Code takes the conversation's model for the one that an entry gives it for, and an alias of that family on a call then runs it.
+  ...[['claude-opus-5-6', 'project'], ['claude-opus-5-6', 'user'], ['team-x', 'project']].map(([session, whose]): Fault => ({ of: `a ${whose}'s entry that gives ${session}, the session's own model, for another Sonnet than the variable's`, path: 'hooks',
+    at: { limits: { max_tier: 'sonnet' }, session: session!, user: { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5-5' } }, [whose!]: { ...(whose === 'user' ? { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5-5' } } : {}), modelOverrides: { 'claude-sonnet-5-6': session } } },
+    call: { sonnet: /^haiku$/ }, ...(whose === 'user' ? { skill: { sonnet: /on opus, above/ } } : {}) })),
+  { of: 'the same downwards, under min_tier', path: 'hooks', at: { limits: { min_tier: 'opus' }, session: 'claude-haiku-5-5', user: { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-4-8' } }, project: { modelOverrides: { 'claude-opus-5-5': 'claude-haiku-5-5' } } }, call: { opus: REFUSED } },
+  { of: "the same for a Sonnet in a session on another, where max_tier is under both", at: { limits: { max_tier: 'haiku' }, session: 'claude-sonnet-5-5', project: { modelOverrides: { 'claude-sonnet-5-6': 'claude-sonnet-5-5' } } }, skill: { sonnet: /^refused: Model Router: this skill starts an agent of its own on sonnet, above/ } },
+  { of: 'the same in another session, which it leaves alone', path: 'hooks', at: { limits: { max_tier: 'sonnet' }, session: 'claude-fable-5-2', user: { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5-5' } }, project: { modelOverrides: { 'claude-sonnet-5-6': 'claude-opus-5-6' } } }, call: { sonnet: /^sonnet$/ } },
   { of: 'a variable for Fable with a denied Opus that is given for a listed Haiku', at: { limits: { min_tier: 'opus' }, session: 'claude-sonnet-5-6', managed: { deniedModels: ['opus'] },
     user: { availableModels: ['haiku', 'claude-sonnet-5-6'], modelOverrides: { 'claude-haiku-5-5': 'claude-opus-5-5' }, env: { ANTHROPIC_DEFAULT_FABLE_MODEL: 'claude-opus-5-5' } } }, call: { fable: /^sonnet$/ } },
   { of: "the person's own Sonnet on Haiku, and their haiku on Opus, which min_tier then goes by", at: { limits: { min_tier: 'sonnet' }, session: 'claude-haiku-4-5-20251001',
@@ -408,7 +417,7 @@ test('no combination of a project\'s model settings that Claude Code reads its o
   assert.deepEqual(wrong, [])
 })
 
-test('an override whose key Claude Code can\'t match lets nothing start, and one of the person\'s own changes no answer where nothing lists what it gives', async () => {
+test('an override whose key Claude Code can\'t match lets nothing start, and one of the person\'s own changes no answer where nothing lists what it gives, unless the conversation runs on that', async () => {
   const wrong: string[] = []
   const on = (at: Machine): Dict => ({ mod: mod(at), hooks: hooks(at) })
   for (const key of ['claude-ID[1m]', 'claude-[1m]ID', 'Claude-ID', ' claude-ID']) for (const [id, to] of [['opus-5-5', 'claude-sonnet-5-6'], ['sonnet-5-6', 'claude-opus-5-6'], ['sonnet-5-6', 'team-s'], ['haiku-5-5', 'claude-opus-5-6']] as const) {
@@ -421,7 +430,9 @@ test('an override whose key Claude Code can\'t match lets nothing start, and one
         ...[undefined, 'haiku', 'sonnet'].flatMap(name => ['mod', 'hooks'].map((path): Ask => [`${path} ${name}`, paths => paths[path].call(name)]))]
       for (const [how, ask] of asks) {
         const [before, now] = [await ask(was), await ask(is)].map(said => said.replace(/^(refused|stopped): .*$/s, '$1')) as [string, string]
-        if (whose === 'user' && !list ? now !== before : /^(refused|stopped)$/.test(before) && now !== before) wrong.push(`${whose} ${key.replace('ID', id)} to ${to}, ${JSON.stringify(limits)}, list ${list}, ${how}: ${before}, now ${now}`)
+        // A call for the key's family runs the conversation's own model where the entry gives that (measured on 2.1.358 and 2.1.355), which the mod holds on each request.
+        const isBack = whose === 'user' && !list && how.startsWith('hooks') && to === plain.session
+        if (isBack ? now === id.split('-')[0] : whose === 'user' && !list ? now !== before : /^(refused|stopped)$/.test(before) && now !== before) wrong.push(`${whose} ${key.replace('ID', id)} to ${to}, ${JSON.stringify(limits)}, list ${list}, ${how}: ${before}, now ${now}`)
       }
     }
   }

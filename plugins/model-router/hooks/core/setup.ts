@@ -342,7 +342,7 @@ export class Setup {
     return ends
   }
 
-  /** What a project's modelOverrides may make of a family under a limit, by the version of the ID they move, '' for any. Only a name that anyone can read, or
+  /** What a project's modelOverrides may make of a family under a limit, by the ID they move, '' for any. Only a name that anyone can read, or
    *  that the person's own settings give a family, tells what an ID runs as, and none that another override moves on. */
   private readonly theirs = lazy((): { claims: ReadonlyMap<string, ReadonlyMap<string, Claim>>; given: readonly (readonly [string, string])[]; touched: ReadonlySet<string> } => {
     const { reg, input: { layers, files } } = this
@@ -357,7 +357,7 @@ export class Setup {
       const family = keys.has(bare(to)) || (reg.has(bare(to)) && moved.has(bare(to))) ? null : this.told(to)
       for (const name of [own, ...(family ? [family] : this.namesIn(to))]) touched.add(name)
       const all = claims.get(own) ?? claims.set(own, new Map()).get(own)!
-      for (const at of new Set(['', version(id, own).join('-')])) {
+      for (const at of ['', bare(id)]) {
         const claim = all.get(at) ?? all.set(at, { families: new Set() }).get(at)!
         if (family) claim.families.add(family)
         else claim.unknown ??= to
@@ -371,7 +371,7 @@ export class Setup {
   }
   /** Adds what a project's overrides may make of family `own`, or of one `id` of it. */
   private claim(ends: Ends, own: string, id: string | null): void {
-    const claim = this.theirs().claims.get(own)?.get(version(id, own).join('-'))
+    const claim = this.theirs().claims.get(own)?.get(bare(id))
     if (claim) add(ends, claim.families, { by: MAPS, isTheirs: true })
     if (claim?.unknown) add(ends, this.reg.names, { by: MAPS, to: claim.unknown, isTheirs: true })
   }
@@ -403,7 +403,7 @@ export class Setup {
    *  (`isNamed`) runs the parent's version whatever its pin says, and one in a variable, in a skill's file or in a `turn.step` answer goes by the pin (measured
    *  on 2.1.357). The person's own lists stand for their own settings alone. */
   private endsOf(name: string, lists: Lists, isNamed: boolean): Ends {
-    const { reg, near, isLimited, input: { ownPins, isAliasOnly, sessionModel } } = this
+    const { reg, near, isLimited, input: { ownPins, isAliasOnly } } = this
     const pins = lists === this.ownLists() ? ownPins : this.input.pins
     const [ends, own, text]: [Ends, string, string] = [new Map(), this.familyOf(name)!, bare(name)]
     if (!(reg.has(text) || reg.data.aliases.has(text) || text === 'default')) {
@@ -417,10 +417,14 @@ export class Setup {
       add(ends, lost, { by: 'the unset ANTHROPIC_DEFAULT_OPUS_MODEL' })
       return ends
     }
-    // Claude Code may run an alias on the conversation's own model where its family's name stands in that one, whatever a project's settings call so (measured on
-    // 2.1.358). An alias that the mod puts on a request goes by its usual version there.
-    const given = isLimited && isAliasOnly && lists !== this.ownLists() ? [near, sessionModel ?? ''].find(on => this.unrankable().has(bare(on)) && this.namesIn(on).includes(own)) : null
-    if (given) add(ends, reg.names, { by: this.unrankable().get(bare(given))!, to: given, isTheirs: true })
+    // Claude Code may run an alias on its conversation's own model where the family's name stands in that one, whatever a project's settings call so, and does
+    // where an entry gives that model for one of the family's (measured on 2.1.358). An alias that the mod puts on a request goes by its usual version there.
+    if (isLimited && isAliasOnly) {
+      const [by, isOwn] = [this.unrankable().get(bare(near)), lists === this.ownLists()]
+      const isGiven = [...lists.keysOf(near), ...(isOwn ? [] : this.theirKeysOf(near))].some(key => reg.family(key) === own)
+      if (by) { if (!isOwn && (isGiven || this.namesIn(near).includes(own))) add(ends, reg.names, { by, to: near, isTheirs: true }) }
+      else if (isGiven && this.familyOf(near) !== own) add(ends, [this.familyOf(near)!], { by: MAPS, isTheirs: !this.ownLists().keysOf(near).length })
+    }
     const { ids, sent } = this.aliasOf(own, lists)
     const version = isNamed && !ids.length ? this.parents().get(own) ?? null : null
     const [set, variable] = [version ? '' : pins.get(own)?.trim() ?? '', variableOf(own)]
