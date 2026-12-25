@@ -89,7 +89,7 @@ GATES = {
     "test": ["python -m unittest discover -s tests -v"],
     "mod": ['node --experimental-strip-types --test "tests/mod/*.test.ts"'],
     "scripts": ["sh tools/bundle.sh --check", 'MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard'],
-    "node18": ["python3 tools/skill_probe.py"],
+    "node18": ["sh tests/mod/node18.sh", "python3 tools/skill_probe.py"],
     "typecheck": ["sh tests/mod/typecheck.sh"],
     "validate": ["claude plugin validate --strict .", "claude plugin validate --strict plugins/model-router",
                  "claude plugin test plugins/model-router"],
@@ -261,13 +261,14 @@ class Workflows(unittest.TestCase):
         self.assertEqual(len(installs), 2)
 
     def test_the_settings_hooks_are_checked_against_the_oldest_node_the_docs_promise(self):
-        # esbuild lowers syntax to Node.js 18 and leaves a call to a newer API as it is, so one job runs the hooks there.
+        # esbuild lowers syntax to Node.js 18 and leaves a call to a newer API as it is, so one job runs the hooks and their tests there.
         promised = re.search(r"Node\.js (\d+) or later for more than the limits", (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")).group(1)
         self.assertIn(f'node-version: "{promised}.0.0"\n', self.jobs()["node18"])
         types = (ROOT / "tests" / "mod" / "typecheck.sh").read_text(encoding="utf-8")
-        self.assertRegex(types, rf'npm install [^\n]*--prefix "\$work/node{promised}" [^\n]*@types/node@{promised}\.')
+        # The types of a later 18 have what the first one lacks or passes over, such as `recursive` for readdir.
+        self.assertRegex(types, rf'npm install [^\n]*--prefix "\$work/node{promised}" [^\n]*@types/node@{promised}\.0\.')
         self.assertEqual(re.findall(r'"typeRoots": \["\$work/node(\d*)/', types), [promised])
-        self.assertEqual(len(re.findall(r'^"\$work/node_modules/\.bin/tsc" -p ', types, re.M)), 2)
+        self.assertEqual(re.findall(r'^"\$work/(.*)node_modules/\.bin/tsc" -p ', types, re.M), ["", f"node{promised}/"])
 
     def test_only_a_pull_request_run_is_cancelled_by_a_newer_one(self):
         self.assertEqual(blocks(self.workflows()["ci.yml"], "concurrency"), ["group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n"
@@ -320,8 +321,8 @@ class Workflows(unittest.TestCase):
     def test_the_probe_job_has_a_time_limit_that_fits_every_session_it_can_start(self):
         limit = {name: int(re.search(r"^    timeout-minutes: (\d+)$", self.jobs()[name], re.M).group(1)) * 60 for name in ("probe", "node18")}
         skill = len(skill_probe.sessions("x")) * skill_probe.SESSION_TIMEOUT + VERSION_TIMEOUT
-        # The live probe's five passes, with the version call and the four that install the crew pass's plugins, then the live check.
-        live = 6 * live_probe.SESSION_TIMEOUT + 6 * VERSION_TIMEOUT
+        # The live probe's six passes, with the version calls and the four that install the plugins of each crew pass, then the live check.
+        live = 7 * live_probe.SESSION_TIMEOUT + 10 * VERSION_TIMEOUT
         self.assertGreaterEqual(limit["probe"], live + skill + 300)
         self.assertGreaterEqual(limit["node18"], skill + 300)
 

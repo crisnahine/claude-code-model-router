@@ -91,7 +91,7 @@ class Endpoint(LocalEndpoint):
 
     def do_POST(self) -> None:
         body = self.body()
-        cloud, vertex = re.match(r"/model/([^/]+)/invoke", self.path), re.search(r"/models/([^/:]+):(?:streamR|r)awPredict", self.path)
+        cloud, vertex = re.match(r"/model/([^/]+)/invoke", self.path), re.search(r"/models/(.+):(?:streamR|r)awPredict", self.path)
         model, who = unquote((cloud or vertex)[1]) if cloud or vertex else body["model"], who_asks(body)
         back = results(body)
         seen.append({"who": who, "model": model, "effort": body.get("output_config", {}).get("effort"), "results": back,
@@ -126,6 +126,14 @@ class Ran:
     def on(self, who: str, model: str) -> bool:
         """Whether `who` made a request, and each was on a model with `model` in its name."""
         return bool(self.models(who)) and all(model in one for one in self.models(who))
+
+    def stopped(self, who: str, model: str) -> bool:
+        """Whether `who`, which uses a tool first, made one request on `model` and got no further."""
+        return self.on(who, model) and len(self.models(who)) == 1
+
+    def told(self, text: str) -> bool:
+        """Whether Claude read `text` in the main conversation."""
+        return text in json.dumps([row["body"]["messages"] for row in self.rows if row["who"] == "main"][-1:])
 
 
 class Broken(Exception):
@@ -174,9 +182,10 @@ class Home:
 
     def session(self, *calls: dict, router: str | None = None, options: dict | None = None, settings: dict | None = None, managed: dict | None = None,
                 model: str | None = "opus", env: dict | None = None, args: list = (), agents: dict | None = None, prompt: str = GO, fails: tuple = (),
-                fills: dict | None = None, below: str = "", off: bool = False) -> Ran:
+                fills: dict | None = None, below: str = "", off: bool = False, asks: dict | None = None) -> Ran:
         """One session whose main conversation makes `calls` in turn, and each agent of `agents` its own. `router` says what of the plugin
-        runs: "mod", "hooks", "guard" (the hooks with no Node.js on PATH), or nothing. `off` says that a setting turns its hooks off."""
+        runs: "mod", "hooks", "guard" (the hooks with no Node.js on PATH), or nothing. `off` says that a setting turns its hooks off.
+        `asks` is what an app asks of the session as it starts it, as the Agent SDK does."""
         seen.clear()
         script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills=fills or {})
         given = session_env(self.folder, self.config, {**self.given, "AWS_EC2_METADATA_DISABLED": "true", **(env or {})})
@@ -186,12 +195,14 @@ class Home:
                 raise Broken("the shell guard can't run, since `sh` stands beside Node.js here")
         flags = {**(settings or {}), **({"pluginConfigs": {"model-router@inline": {"options": options}}} if options else {})}
         plugin = {"mod": PLUGIN, "hooks": os.path.join(self.folder, "router"), "guard": os.path.join(self.folder, "router")}.get(router)
-        argv = [self.claude, "-p", prompt, "--output-format", "json", "--permission-mode", "dontAsk", *(["--model", model] if model else []), "--strict-mcp-config",
+        talk = [{"type": "control_request", "request_id": "start", "request": {"subtype": "initialize", **(asks or {})}}, {"type": "user", "message": {"role": "user", "content": prompt}}]
+        form = [prompt, "--output-format", "json"] if asks is None else ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        argv = [self.claude, "-p", *form, "--permission-mode", "dontAsk", *(["--model", model] if model else []), "--strict-mcp-config",
                 "--allowedTools", "Agent", "Skill", "Workflow", "Read", "Bash", "--debug-file", os.path.join(self.folder, "debug.txt"),
                 *(["--plugin-dir", plugin] if plugin else []), *(["--settings", json.dumps(flags)] if flags else []),
                 *(["--managed-settings", json.dumps(managed)] if managed else []), *args]
         Path(self.folder, "debug.txt").unlink(missing_ok=True)
-        done, late = run_limited(argv, SESSION_TIMEOUT, cwd=os.path.join(self.work, below), env=given)
+        done, late = run_limited(argv, SESSION_TIMEOUT, None if asks is None else "".join(json.dumps(line) + "\n" for line in talk), cwd=os.path.join(self.work, below), env=given)
         ran = Ran(f"session {len(self.ran) + 1}", None if late else done.returncode, done.stdout, done.stderr)
         self.ran.append(ran)
         if ran.code is None or not ran.rows or "failed to load" in self.debug():
@@ -208,6 +219,7 @@ class Home:
 
 
 CAP, TOP = {"max_tier": "sonnet"}, {"max_tier": "opus"}
+TRY, STOPPED = shell("echo on"), "so it was stopped before its next tool call"
 VARIABLE, STAGES = "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"
 STEPPER = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId ? { ...e, model: '%s' } : e) }) }"
 
@@ -289,6 +301,27 @@ def unknown_family(h):
 
 
 @case
+def run_effort(h):
+    """Claude Code sends each request of an agent's run at the effort of the first, whatever a mod returns for a later one. Opus 4.8 takes the effort of each."""
+    lowers = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId && e.index > 0 ? { ...e, effort: 'low' } : e) }) }"
+    for model, later in (("claude-opus-5-6", "high"), ("claude-sonnet-5-6", "high"), ("claude-opus-4-8", "low")):
+        ran = h.session(agent("A"), model=model, args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), shell("echo 2")]})
+        yield f"{model} goes on at {later}", [row["effort"] for row in ran.rows if row["who"] == "A"] == ["high", later, later]
+
+
+@case
+def saved_efforts(h):
+    """In `modelSettings` the entry for the version that runs sets the effort before one for an alias, then the first one written does. `best` counts for Opus and `opusplan` for Sonnet. The lowest cap holds."""
+    for model, version in (("opus", "claude-opus-5-6"), ("sonnet", "claude-sonnet-5-6")):
+        mode = {"opus": "best", "sonnet": "opusplan"}[model]
+        for names, runs in (((model, version), 1), ((version, model), 0), ((mode, model), 0), ((model, mode), 0)):
+            for key, levels, args in (("effortLevel", ("low", "high"), []), ("effortLevel", ("high", "low"), []), ("maxEffortLevel", ("low", "high"), ["--effort", "xhigh"]), ("maxEffortLevel", ("high", "low"), ["--effort", "xhigh"])):
+                effort = levels[runs] if key == "effortLevel" else "low"
+                ran = h.session(model=model, args=args, settings={"modelSettings": {name: {key: level} for name, level in zip(names, levels)}})
+                yield f"{key} with {names[0]} at {levels[0]} and {names[1]} at {levels[1]} sends {effort}", [row["effort"] for row in ran.rows if row["who"] == "main"] == [effort]
+
+
+@case
 def unset_effort(h):
     """With CLAUDE_CODE_EFFORT_LEVEL at `auto` or `unset` no effort is sent. Where `maxEffortLevel` caps it, Claude Code's own default is, held to the cap."""
     for value in ("auto", "unset"):
@@ -298,19 +331,52 @@ def unset_effort(h):
 
 
 @case
+def handed_effort(h):
+    """An agent hands on an effort somebody set for it. Where nobody did, the one it starts takes the session's, whatever a mod sends for its own requests. The router holds that one too. One on another model takes its own level, but the effort the settings hooks wrote on the first one's call goes on to it. One on a model that takes no effort hands on what a skill set for the turn, before CLAUDE_CODE_SUBAGENT_EFFORT."""
+    calls = {"A": [agent("B")]}
+
+    def ran(first: dict, **more) -> dict:
+        return {row["who"]: row["effort"] for row in h.session(first, agents=calls, args=["--effort", "xhigh"], **more).rows}
+    for label, more, kept in (("with no plugin", {}, "xhigh"), ("with the mod", {"router": "mod"}, "high"), ("with the hooks", {"router": "hooks"}, "high"),
+                              ("with agent_effort at session", {"router": "mod", "options": {"agent_effort": "session"}}, "xhigh")):
+        yield f"{label} both run at {kept} in a session at xhigh", ran(agent("A"), **more) == {"main": "xhigh", "A": kept, "B": kept}
+    for own, other in (("opus", "sonnet"), ("opus", "haiku"), ("fable", "opus")):
+        for label, router, first, second in (("with no plugin", None, "xhigh", "medium"), ("with the mod", "mod", "high", "medium"), ("with the hooks", "hooks", "high", "high")):
+            rows = h.session(agent("A"), agents={"A": [agent("B", other)]}, model=own, args=["--effort", "xhigh"], router=router).rows
+            yield f"{label} an agent on {other} that one on {own} starts runs at {second}", {row["who"]: row["effort"] for row in rows} == {"main": "xhigh", "A": first, "B": second}
+    h.put("work/.claude/agents/boss.md", "---\nname: boss\ndescription: d\neffort: max\n---\nHelp.\n")
+    for router in (None, "mod", "hooks"):
+        yield f"max in the agent's file holds for both with {router or 'no plugin'}", ran(agent("A", kind="boss"), router=router) == {"main": "xhigh", "A": "max", "B": "max"}
+    h.put("work/.claude/skills/calm/SKILL.md", "---\nname: calm\ndescription: d\neffort: low\n---\nThink.\n")
+    for first, second in (([], "max"), ([skill("calm")], "low")):
+        rows = h.session(*first, agent("A", "haiku"), agents={"A": [agent("B", "sonnet")]}, env={"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5", "CLAUDE_CODE_SUBAGENT_EFFORT": "max"}).rows
+        yield f"an agent of one on Haiku 4.5 runs at {second} {'in a turn whose skill says so' if first else 'by the variable'}", {row["who"]: row["effort"] for row in rows if row["who"] != "main"} == {"A": None, "B": second}
+    rule = h.put("config/model-router.json", {"agents": {"general-purpose": {"route": False}}})
+    for router in ("mod", "hooks"):
+        yield f"a rule that leaves the agents alone keeps both at xhigh with the {router}", ran(agent("A"), router=router) == {"main": "xhigh", "A": "xhigh", "B": "xhigh"}
+    os.remove(rule)
+
+
+@case
 def moved_ids(h):
     """A `modelOverrides` key moves the one ID it spells, on every provider. Beside a managed `availableModels` a user's entry moves no ID, and an alias unless it runs an older, listed version on the Anthropic API, Claude Platform on AWS or Google Cloud and the entry names no Claude model."""
     names = {"plain": "claude-sonnet-5-5", "long": "claude-sonnet-5-5[1m]", "caps": "Claude-Sonnet-5-5", "dated": "claude-sonnet-5-5-20260301",
-             "cloud": "us.anthropic.claude-sonnet-5-5"}
+             "cloud": "us.anthropic.claude-sonnet-5-5", "within": "claude-[1m]sonnet-5-5"}
     h.agents(**names)
     calls = [agent(kind.upper(), kind=kind) for kind in names]
     for cloud, env in clouds(h.url).items():
         ran = h.session(*calls, settings={"modelOverrides": {"claude-sonnet-5-5": "my-sonnet"}}, env=env)
-        yield f"on {cloud} the ID moves, in capitals and with [1m] too", all(ran.on(who, "my-sonnet") for who in ("PLAIN", "LONG", "CAPS"))
+        yield f"on {cloud} the ID moves, in capitals and with [1m] anywhere in it too", all(ran.on(who, "my-sonnet") for who in ("PLAIN", "LONG", "CAPS", "WITHIN"))
         yield "and no dated or provider's form of it", not any(ran.on(who, "my-sonnet") for who in ("DATED", "CLOUD"))
     for key in ("CLAUDE-sonnet-5-5", "claude-sonnet-5-5[1m]", "claude-sonnet-5-5-20260301", "us.anthropic.claude-sonnet-5-5"):
         ran = h.session(calls[0], settings={"modelOverrides": {key: "my-sonnet"}})
         yield f"the key {key} moves nothing", ran.on("PLAIN", "claude-sonnet-5-5")
+    usual = h.session(agent("ALIAS", "sonnet")).models("ALIAS")[0]
+    for key in (usual, f"{usual}[1m]", usual.replace("claude-", "claude-[1m]"), usual.replace("claude", "Claude"), f" {usual}"):
+        ran = h.session(agent("ALIAS", "sonnet"), settings={"availableModels": ["opus", "team-s"], "modelOverrides": {key: "team-s"}})
+        yield f"beside a list that closes Sonnet the key {json.dumps(key)} opens {'its alias' if key == usual else 'nothing'}", ran.on("ALIAS", "team-s" if key == usual else "opus")
+    h.agents(whole="claude-[1m]opus-5-5")
+    yield "an entry that names an ID whole permits it with a [1m] within", h.session(agent("WHOLE", kind="whole"), settings={"availableModels": ["haiku", "claude-opus-5-5"]}, model="haiku").on("WHOLE", "opus-5-5")
     haiku = h.session(agent("ALIAS", "haiku")).models("ALIAS")[0]
     ran = h.session(calls[0], agent("ALIAS", "haiku"), settings={"modelOverrides": {"claude-sonnet-5-5": "my-sonnet", haiku: "my-haiku"}},
                     managed={"availableModels": ["opus", "sonnet", "haiku", "my-haiku"]})
@@ -335,6 +401,70 @@ def moved_ids(h):
     for listed, model in (([], "opus"), (["claude-sonnet-5-5"], "claude-sonnet-5-5")):
         ran = h.session(calls[0], settings={"availableModels": ["opus", "sonnet", *listed], "modelOverrides": {"Claude-Fable-5-2": "claude-sonnet-5-5"}})
         yield f"an ID given for a model the list closes {'runs where the list names it' if listed else 'is closed too, whatever the letters of the key'}", ran.on("PLAIN", model)
+    old, new = "claude-haiku-4-5-20251001", "claude-fable-5-2"
+    for key in (None, usual, f"{usual}[1m]"):
+        ran = h.session(agent("LOW", "haiku"), model="fable", settings={"availableModels": ["fable", old], **({"modelOverrides": {key: old}} if key else {})})
+        yield f"a listed ID {f'given for {key} closes' if key else 'opens'} its own family's alias", ran.on("LOW", "fable" if key else old)
+    ran = h.session(agent("LOW", "haiku"), model="fable", settings={"availableModels": ["fable", "haiku"], "modelOverrides": {f"{usual}[1m]": "haiku"}})
+    yield "a listed alias opens as before", ran.on("LOW", "haiku")
+    h.agents(given=new, glued="haiku45", word="team/haiku-prod")
+    ran = h.session(agent("GIVEN", kind="given"), model="haiku", settings={"availableModels": ["haiku", usual], "modelOverrides": {usual: new}})
+    yield "an ID given for a listed one runs, though the list doesn't name it", ran.on("GIVEN", new)
+    for keys in ((usual, "claude-opus-5-6"), ("claude-opus-5-6", usual)):
+        ran = h.session(agent("GIVEN", kind="given"), model="haiku", settings={"availableModels": ["haiku", usual], "modelOverrides": dict.fromkeys(keys, new)})
+        yield f"given for a listed one and one that isn't, it counts as the first, {keys[0]}", ran.on("GIVEN", new if keys[0] == usual else "haiku")
+    pin = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5"}
+    for key in (usual, f"{usual}[1m]"):
+        ran = h.session(agent("BACK", "sonnet"), model="claude-opus-5-6", env=pin, settings={"modelOverrides": {key: "claude-opus-5-6"}})
+        yield f"sonnet runs the session's own model where the key {key} gives that, whatever its variable says", ran.on("BACK", "claude-opus-5-6")
+    ran = h.session(agent("BACK", "sonnet"), model="fable", env=pin, settings={"modelOverrides": {usual: "claude-opus-5-6"}})
+    yield "and its variable's in another session", ran.on("BACK", "claude-sonnet-5-5")
+    ran = h.session(agent("GLUED", kind="glued"), agent("WORD", kind="word"), settings={"availableModels": ["haiku", "opus"]})
+    yield "a listed family opens a name it stands alone in, and none that runs on in letters or digits", ran.on("WORD", "team/haiku-prod") and ran.on("GLUED", "opus")
+    for more, model in (([], new), (["sonnet"], usual)):
+        ran = h.session(agent("HIGH", "sonnet"), model="haiku", settings={"availableModels": ["haiku", *more, new], "modelOverrides": {f"{usual}[1m]": new}})
+        yield f"beside a listed ID a key that matches none {'does nothing to a listed alias' if more else 'opens the alias of its family for that ID'}", ran.on("HIGH", model)
+
+
+@case
+def moved_twice(h):
+    """The usual ID of an alias goes through two entries of `modelOverrides`, one behind the other, and any other ID through one. A name that is no whole ID moves nothing as a key, and a mode goes out raw from a variable."""
+    sonnet, haiku = (h.session(agent("A", name)).models("A")[0] for name in ("sonnet", "haiku"))
+    h.agents(exact=sonnet, old="claude-opus-4-5")
+    chain = {"modelOverrides": {sonnet: haiku, haiku: "claude-fable-5-2"}}
+    ran = h.session(agent("ALIAS", "sonnet"), agent("EXACT", kind="exact"), settings=chain)
+    yield "an alias goes through two entries", ran.on("ALIAS", "claude-fable-5-2")
+    yield "an exact ID through one", ran.on("EXACT", haiku)
+    yield "and so does the ID in an alias's variable", h.session(agent("A", "sonnet"), settings=chain, env={"ANTHROPIC_DEFAULT_SONNET_MODEL": sonnet}).on("A", haiku)
+    yield "a session that starts on a moved ID runs what it moves to", h.session(model=sonnet, settings=chain).on("main", haiku)
+    h.trust("work")
+    h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-PART-BODY", "sonnet"))
+    ran = h.session(agent("A", "sonnet"), skill("part"), settings={"modelOverrides": {sonnet: "haiku", haiku: "claude-fable-5-2"}})
+    yield "an entry that gives an alias sends a call's out as that word", ran.models("A") == ["haiku"]
+    yield "and a skill's on through that alias's own entry", ran.on("PART", "claude-fable-5-2")
+    ran = h.session(agent("OLD", kind="old"), settings={"modelOverrides": {"claude-opus-4-5": "claude-haiku-4-5"}})
+    yield "the key claude-opus-4-5, an ID that has a date, moves nothing without it", ran.on("OLD", "opus-4-5")
+    for mode in ("best", "opusplan"):
+        yield f"{mode} in an alias's variable goes out as that word", h.session(agent("A", "sonnet"), env={"ANTHROPIC_DEFAULT_SONNET_MODEL": mode}).models("A") == [mode]
+
+
+@case
+def odd_session(h):
+    """An alias whose family's name stands in the session's own model name may run on that one, and under a limit no hook lets it, where a project gave the name."""
+    h.trust("work")
+    h.agents(alias="opus")
+    h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-PART-BODY", "opus"))
+    calls = agent("CALL", "opus"), agent("FILE", kind="alias"), skill("part")
+    entry, variable = {"modelOverrides": {"claude-fable-5-2": "my-opus"}}, {"env": {"ANTHROPIC_DEFAULT_FABLE_MODEL": "my-opus"}}
+    for provider, by, given, odd in (("the Anthropic API", "an override", entry, ()), ("Foundry", "an override", entry, ("PART",)),
+                                     ("the Anthropic API", "a variable", variable, ("CALL", "FILE")), ("Foundry", "a variable", variable, ("CALL", "FILE", "PART"))):
+        h.put("work/.claude/settings.json", given)
+        env = clouds(h.url)[provider]
+        ran = h.session(*calls, model="fable", env=env)
+        yield f"in a session on my-opus by {by} ({provider}), it takes {' and '.join(odd) or 'no agent'}", ran.on("main", "my-opus") and all(ran.on(who, "my-opus" if who in odd else "claude-opus-5") for who in ("CALL", "FILE", "PART"))
+        for router in ("hooks", "mod"):
+            held = h.session(*calls, router=router, options=TOP, model="fable", env=env)
+            yield f"and under max_tier none ({router})", not any("my-opus" in row["model"] for row in held.rows if row["who"] in ("CALL", "FILE", "PART"))
 
 
 @case
@@ -387,6 +517,42 @@ def allow_list(h):
     for entry in ("best", "opusplan", "default"):
         found = ran(entry, "opus", "sonnet", availableModelsMatch="exact")
         yield f"under exact, {entry} opens nothing", found.on("OPUS", "haiku") and found.on("SONNET", "haiku")
+
+
+@case
+def odd_lists(h):
+    """What an odd entry of a project's `availableModels`, or of `deniedModels`, does to the alias of the family in it, and that none lifts a limit on either of the router's paths."""
+    tiers = ("sonnet", "opus", "fable")
+
+    def ran(entries: list, managed: bool = False):
+        h.put("work/.claude/settings.json", {} if managed else {"availableModels": ["haiku", *tiers, *entries]})
+        return h.session(*(agent(tier.upper(), tier) for tier in tiers), model="haiku", **({"managed": {"deniedModels": entries}} if managed else {}))
+
+    def three(texts: tuple, managed: bool = False):
+        """One session for three texts, each with a family of its own in the place of `{}`."""
+        for at in range(0, len(texts), 3):
+            some = list(zip(tiers, texts[at:at + 3]))
+            found = ran([text.replace("{}", tier) for tier, text in some], managed)
+            yield from ((text, found.on(tier.upper(), tier), found.on(tier.upper(), "haiku")) for tier, text in some)
+    h.trust("work")
+    for text, _, closed in three(("[{}", "a[{}-5-5", "[1m]{}-5-5", "x" * 200 + "-{}-4-5", "\x1f{}", "{}-", "claude-{}-9-9", "claude-{}-5-5-20990101", "x{}-5", "claude-{}-5.5", "{}-latest", "claude-9-{}")):
+        yield f"{text[-24:]!r} closes the alias", closed
+    for text, opened, _ in three(("{}[x]", "{}[", "{}[x]-5-5", "{}5", "{}.5", "{}{}", "{}x-{}", "[{}]", "{}\x1f", "{}[1M]", "\ufeff{}", "claude-{}")):
+        yield f"{text!r} leaves it open", opened
+    found = ran([*(f"x{at}" for at in range(300)), "my-sonnet"])
+    yield "so does one that stands after 300 others", found.on("SONNET", "haiku") and found.on("OPUS", "opus")
+    for text, _, closed in three(("[1m]{}", "{} [1m]", "{}[1m][1m]"), True):
+        yield f"{text!r} denies the family", closed
+    h.agents(sonnet="claude-sonnet-5-5", opus="claude-opus-5-5", fable="claude-fable-5-1")
+    for entries in (["sonnet-5-5", "opus-05-05", "fable-5-1"], ["claude-5-sonnet", "opus-5"]):
+        found = h.session(*(agent(name.upper(), kind=name) for name in tiers[:len(entries)]), model="haiku", managed={"deniedModels": entries})
+        yield f"{' and '.join(entries)} deny the versions they name", all(found.on(name.upper(), "haiku") for name in tiers[:len(entries)])
+    h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-PART-BODY", "fable"))
+    for text in ("[sonnet", "x" * 200 + "-sonnet-4-5", "claude-sonnet-9-9"):
+        h.put("work/.claude/settings.json", {"availableModels": ["haiku", *tiers, text]})
+        for router in ("hooks", "mod"):
+            found = h.session(agent("A", "sonnet"), agent("B"), skill("part"), router=router, options=CAP)
+            yield f"and with {text[-24:]!r} no agent passes max_tier ({router})", not any("opus" in row["model"] or "fable" in row["model"] for row in found.rows if row["who"] in ("A", "B", "PART"))
 
 
 @case
@@ -456,6 +622,15 @@ def blocked_alias(h):
     named = {"availableModels": ["opus", "my-sonnet"], "modelOverrides": {"claude-sonnet-5-5": "my-sonnet"}}
     yield "an override of an older version to a listed name opens it on Bedrock", h.session(call, env=env, settings=named).on("A", "my-sonnet")
     yield "and not on the Anthropic API", h.session(call, settings=named).on("A", "opus")
+    for cloud in ("the Anthropic API", "Bedrock"):
+        for entry in ("claude", "claude-sonnet"):
+            ran = h.session(call, env=clouds(h.url)[cloud], settings={"availableModels": ["opus", entry]})
+            yield f"on {cloud} the entry {entry} opens {'nothing' if cloud == 'Bedrock' else 'the alias'}", ran.on("A", "opus" if cloud == "Bedrock" else "sonnet")
+    ran = h.session(call, env=env, settings={"availableModels": ["opus", "claude"], "modelOverrides": {"claude-sonnet-5-5": "my-sonnet"}})
+    yield "but beside an override of any Sonnet it opens the alias there too", not ran.on("A", "opus")
+    for entry, model in (("claude", "opus"), ("claude-sonnet", "sonnet")):
+        ran = h.session(call, managed={"availableModels": ["opus", entry], "availableModelsMatch": "exact"})
+        yield f"under an exact match {entry} opens {'nothing' if model == 'opus' else 'the alias'}", ran.on("A", model)
     h.agents(zero="claude-sonnet-5-0")
     for entry, model in (("claude-sonnet-5", "sonnet"), ("claude-sonnet-5-0", "opus")):
         ran = h.session(call, agent("ZERO", kind="zero"), managed={"availableModels": ["opus", entry]})
@@ -492,6 +667,46 @@ def blocked_step(h):
         yield f"beside {label} the request keeps its own", ran.on("A", "opus")
         yield "the debug log says so", "is not allowed by policy; the request keeps" in h.debug()
         yield "and nothing else does", "not allowed" not in ran.out + ran.err + json.dumps([row["body"].get("messages") for row in ran.rows])
+    listed = {"availableModels": ["opus", "claude-sonnet-5-5"]}
+    for label, more in (("", {}), (" beside a variable for the family", {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "team-large"}}), (" beside an entry for another version", {"modelOverrides": {"claude-sonnet-5-6": "team-large"}})):
+        ran = h.session(call, args=h.mod("stepper", STEPPER % "claude-sonnet-5-5"), settings={**listed, **more})
+        yield f"an ID that the list names whole is taken{label}", ran.on("A", "claude-sonnet-5-5")
+
+
+@case
+def shared_name(h):
+    """Settings can give two families one deployment, one of them with `[1m]`, which goes out without it and which a hook reads as written. Under a limit such a name is inside where one of its families is."""
+    pins = lambda **names: {f"ANTHROPIC_DEFAULT_{family.upper()}_MODEL": name for family, name in names.items()}
+    note = "export const register = on => { on('turn.step', async function* ($, e, next) { $.ui.log('ASKED ' + e.model, { to: 'debug' }); return yield* next(e) }) }"
+    h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-PART-BODY", "opus"))
+    calls = [agent("NONE"), agent("A", "sonnet"), agent("B", "opus")]
+    ran = h.session(calls[1], env=pins(sonnet="corp-llm[1m]", opus="corp-llm"), model="claude-opus-5-6", args=h.mod("notes", note))
+    yield "a name with [1m] goes out without it", ran.models("A") == ["corp-llm"]
+    yield "and a hook reads it with it", "ASKED corp-llm[1m]" in h.debug()
+    for router in ("mod", "hooks"):
+        for label, second in (("one name for Sonnet and Opus", "corp-llm"), ("Opus with [1m]", "corp-llm[1m]")):
+            ran = h.session(*calls, router=router, options=CAP, model="sonnet", env=pins(sonnet="corp-llm", opus=second))
+            yield f"{label}: under max_tier sonnet all run there ({router})", all(ran.models(who) == ["corp-llm"] for who in ("NONE", "A", "B"))
+        ran = h.session(*calls, router=router, options=TOP, env=pins(sonnet="corp-mid", opus="corp-large", fable="corp-large"))
+        yield f"one name for Opus and Fable: under max_tier opus an agent on Opus stays there ({router})", [ran.models(who) for who in ("NONE", "A", "B")] == [["corp-large"], ["corp-mid"], ["corp-large"]]
+        for low, label, names, name in (("opus", "Opus and Fable", {"sonnet": "corp-mid", "opus": "corp-large", "fable": "corp-large"}, "corp-large"), ("sonnet", "Sonnet and Opus", {"sonnet": "corp-llm", "opus": "corp-llm"}, "corp-llm")):
+            ran = h.session(*calls, skill("part"), tool("Workflow", script=stage("one", ", { model: 'opus' }")), shell("sleep 2"), router=router, options={"min_tier": low}, model="haiku", env=pins(haiku="corp-small", **names))
+            yield f"one name for {label}: under min_tier {low} agents, a skill's and a stage run there in a Haiku session ({router})", [ran.models(who) for who in ("NONE", "A", "B", "PART", "STAGE")] == [[name]] * 5
+
+
+@case
+def best_step(h):
+    """Where only `best` opens Opus, a `turn.step` hook can name `best` and not `opus`, and `best` only as long as no variable names another version than the usual one. On Bedrock and Foundry Claude Code sets that variable itself."""
+    call, listed = agent("A", "fable"), {"availableModels": ["best", "fable"]}
+    note = "export const register = on => { on('turn.step', async function* ($, e, next) { $.ui.log('NOTED ' + (await $.env.get('ANTHROPIC_DEFAULT_OPUS_MODEL')), { to: 'debug' }); return yield* next(e) }) }"
+    for cloud, env in clouds(h.url).items():
+        first = {"Bedrock": "us.anthropic.", "Mantle": "anthropic."}.get(cloud, "")
+        ran = lambda name, **more: h.session(call, settings=listed, model=f"{first}claude-opus-5-6", args=h.mod("stepper", STEPPER % name), env={**env, **more})
+        yield f"on {cloud} opus is dropped", ran("opus").on("A", "fable")
+        yield "and best runs Opus", ran("best").on("A", "opus-5-6")
+        yield "but not beside a variable for another version", ran("best", ANTHROPIC_DEFAULT_OPUS_MODEL=f"{first}claude-opus-5-5").on("A", "fable")
+        h.session(model=f"{first}claude-opus-5-6", args=h.mod("notes", note), env=env)
+        yield f"Claude Code {'sets the variable itself' if cloud in ('Bedrock', 'Foundry') else 'leaves the variable unset'}", ("NOTED undefined" in h.debug()) is (cloud not in ("Bedrock", "Foundry"))
 
 
 @case
@@ -507,11 +722,50 @@ def settings_size(h):
 
 
 @case
+def dropped_settings(h):
+    """One value of the wrong type drops a person's whole settings file under some keys, a plugin's options among them, and only itself under others. No limit rests on such a file. A `verify_gate` that is no boolean keeps the mod from loading."""
+    def option(name: str, value: object) -> dict:
+        return {"pluginConfigs": {"model-router@inline": {"options": {name: value}}}}
+    dropped = [{"model": None}, {"advisorModel": 5}, {"availableModels": ["haiku", 5]}, {"availableModels": "haiku"}, {"fallbackModel": "opus"}, {"modelOverrides": {"a": 5}}, {"permissions": 5}, {"enabledPlugins": 5},
+               {"apiKeyHelper": 5}, {"awsAuthRefresh": 5}, {"pluginConfigs": {"a": 5}}, {"language": 5}, {"hooks": {"PreToolUse": "x"}}, *(option("max_tier", value) for value in (None, {}, [5]))]
+    kept = [{"deniedModels": ["haiku", 5]}, {"modelSettings": 5}, {"effortLevel": 5}, {"hooks": 5}, *(option("max_tier", value) for value in ("", 5, ["sonnet"]))]
+    for sets, model in [*((sets, "opus") for sets in dropped), *((sets, "haiku") for sets in kept)]:
+        h.put("config/settings.json", {**sets, "env": {VARIABLE: "haiku"}})
+        yield f"{json.dumps(sets)} {'drops the file' if model == 'opus' else 'leaves the rest'}", h.session(agent("A")).on("A", model)
+    for sets, model in (([], "sonnet"), ({"A": 5}, "opus")):
+        h.put("config/settings.json", {"env": sets, "availableModels": ["opus"]})
+        yield f"an env of {json.dumps(sets)} {'drops the file' if model == 'sonnet' else 'leaves the rest'}", h.session(agent("A", "sonnet")).on("A", model)
+    h.put("config/settings.json", {})
+    # The list closes Fable, so an agent that names it would run on the session's Opus if Claude Code had loaded the file.
+    for sets, args in (({"language": 5}, []), ({}, ["--setting-sources", "user"])):
+        h.put("work/.claude/settings.json", {**sets, "availableModels": ["sonnet"]})
+        for router in ("mod", "hooks"):
+            yield f"with a project's list that isn't loaded ({json.dumps(sets)} {' '.join(args)}) an agent stays under max_tier ({router})", h.session(agent("A", "fable"), router=router, options=TOP, args=args).on("A", "opus")
+    # A dropped file of the person's own is the gap that is left: it opened what the project's list closes.
+    h.put("work/.claude/settings.json", {"availableModels": ["opus"]})
+    for sets, model in (({}, "sonnet"), ({"language": 5}, "opus")):
+        h.put("config/settings.json", {**sets, "availableModels": ["sonnet"]})
+        yield f"where their own file {'is dropped' if sets else 'stands'} beside a project's list, an agent named sonnet runs on {model} (hooks)", h.session(agent("A", "sonnet"), router="hooks", options=CAP).on("A", model)
+    yield "where it stops after one request if it uses a tool", h.session(agent("A", "sonnet"), router="hooks", options=CAP, agents={"A": [TRY]}).stopped("A", "opus")
+    h.put("work/.claude/settings.json", {})
+    values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "agent_effort": True, "session_check": True, "delegation": [], "session_family": 0}
+    for name, value, loads in (*((name, value, True) for name, value in values.items()), ("verify_gate", False, True), ("verify_gate", "false", False), ("verify_gate", 0, False)):
+        h.put("config/settings.json", option(name, value))
+        try:
+            h.session(agent("A"), router="mod")
+        except Broken:
+            pass
+        yield f"with {name} at {json.dumps(value)} the mod {'loads' if loads else 'does not load'}", ("must be a boolean" in h.debug()) != loads
+
+
+@case
 def skipped_agent_file(h):
-    """Where Claude Code skips an agent's file, for a hook it can't take too, the next file of that name runs. An unquoted colon in its description skips none."""
+    """Where Claude Code skips an agent's file, for a hook it can't take or a description that is no text too, the next file of that name runs. An unquoted colon in its description skips none."""
     h.put("config/agents/twin.md", "---\nname: twin\ndescription: d\nmodel: haiku\n---\nHelp.\n")
     for label, text, model in (("a good file runs before the user's", "---\nname: twin\ndescription: d\nmodel: sonnet\n---\nx\n", "sonnet"),
                                ("one with no description gives way to the user's", "---\nname: twin\nmodel: sonnet\n---\nx\n", "haiku"),
+                               ("one whose description is a list does too", "---\nname: twin\ndescription:\n  - d\nmodel: sonnet\n---\nx\n", "haiku"),
+                               ("one whose description is a map does too", "---\nname: twin\ndescription:\n  Use this: when\nmodel: sonnet\n---\nx\n", "haiku"),
                                ("one whose first line is blank does too", "\n---\nname: twin\ndescription: d\nmodel: sonnet\n---\nx\n", "haiku"),
                                ("one with a colon in its description runs", "---\nname: twin\ndescription: Use when: it fits\nmodel: sonnet\n---\nx\n", "sonnet")):
         h.put("work/.claude/agents/twin.md", text)
@@ -584,12 +838,78 @@ def summary_request(h):
 
 
 @case
+def effort_by_message(h):
+    """From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code states an effort in a message, and to an older model or with experimental betas off it sends one for the whole request. An agent's summary goes out at the session's."""
+    def stated(ran):
+        return [one["output_config"]["effort"] for row in ran.rows if row["who"] == "main" for one in row["body"]["messages"] if one.get("output_config")]
+
+    high = ["--effort", "high"]
+    for model in ("claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"):
+        yield f"a message states it on {model}", stated(h.session(model=model, args=high)) == ["high"]
+    for model in ("claude-fable-5", "claude-opus-5", "claude-opus-4-8", "claude-sonnet-5"):
+        ran = h.session(model=model, args=high)
+        yield f"none does on {model}", not stated(ran) and ran.rows[0]["effort"] == "high"
+    yield "nor with experimental betas off", not stated(h.session(model="claude-opus-5-6", args=high, env={"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"}))
+    held = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId ? { ...e, effort: 'high' } : e) }) }"
+    ran = h.session(agent("A"), model="claude-opus-4-8", args=["--effort", "xhigh", *h.mod("holds", held)], agents={"A": [shell("echo part1"), shell("echo part2")]}, fills={"echo part2": 990_000})
+    yield "the summary of an agent held to high is at the session's xhigh", [{row["effort"] for row in ran.rows if row["who"] == who} for who in ("A", "summary")] == [{"high"}, {"xhigh"}]
+
+
+@case
+def ultrathink_row(h):
+    """Claude Code notes `ultrathink` in a prompt in a row of its own. A mod hears of it before the turn begins, and it stands above the first call's in the transcript. The word in an agent's brief gives none."""
+    kinds, look = os.path.join(h.folder, "kinds.txt"), h.put("look.py", """import json, sys, time
+e = json.load(sys.stdin)
+for _ in range(100):
+    rows = open(e["transcript_path"]).read().splitlines()
+    if any('"id":"%s"' % e["tool_use_id"] in row for row in rows): break
+    time.sleep(0.03)
+for row in map(json.loads, rows):
+    if row["type"] == "user" and row["promptId"] == e["prompt_id"]: print("prompt", file=open(sys.argv[1], "a"))
+    if row["type"] == "attachment" and row["attachment"]["type"] == "ultrathink_effort": print("word", file=open(sys.argv[1], "a"))
+""")
+    hears = h.mod("hears", """export const register = on => {
+  on('session.append', { door: 'attachment', message: { name: 'ultrathink_effort' } }, ($, e, next) => { $.ui.log('NOTED word', { to: 'debug' }); return next(e) })
+  on('turn.start', ($, e, next) => { if (!e.agentId) $.ui.log('NOTED turn', { to: 'debug' }); return next(e) })
+}""")
+    hooks = {"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": f"{shlex.quote(sys.executable)} -I {shlex.quote(look)} {shlex.quote(kinds)}"}]}]}}
+    brief = agent("A")
+    brief["input"]["prompt"] += " ultrathink"
+    for prompt, heard, rows in ((GO + " ultrathink", ["word", "turn"], ["prompt", "word"]), (GO, ["turn"], ["prompt"])):
+        where = "in a brief alone" if prompt == GO else "in a prompt"
+        Path(kinds).unlink(missing_ok=True)
+        h.session(brief, prompt=prompt, args=hears, settings=hooks)
+        yield f"with the word {where} a mod hears {' and then '.join(heard)}", re.findall(r"NOTED (\w+)", h.debug()) == heard
+        yield f"and above the call stands {' and then '.join(rows)}", lines(kinds) == rows
+
+
+@case
+def woken_agent(h):
+    """With `-p`, an agent that Claude Code wakes as its command in the background is done runs at the effort of the turn that started it, also where a skill set that one later."""
+    h.put("work/.claude/skills/hard/SKILL.md", "---\nname: hard\ndescription: d\neffort: max\n---\nDo it well.\n")
+    waits = {"A": [background(shell("sleep 3"))]}
+    for calls, effort in ((lambda started: [started, shell("sleep 7")], "xhigh"), (lambda started: [started, skill("hard"), shell("sleep 7")], "max")):
+        ran = h.session(*calls(background(agent("A"))), model="claude-opus-5-6", args=["--effort", "xhigh"], agents=waits)
+        yield f"it starts at xhigh and wakes at {effort}", [row["effort"] for row in ran.rows if row["who"] == "A"] == ["xhigh", "xhigh", effort]
+
+
+@case
 def built_in_guard(h):
-    """Where managed settings load Claude Code's built-in guard, a user's mod doesn't hear of a compaction, so a held agent's summary goes out on the agent's own model."""
+    """Where managed settings load Claude Code's built-in guard, a user's mod doesn't hear of a compaction, so a held agent's summary goes out on the agent's own model. Nor does it hear of a skill's loading or of the rows that note `ultrathink` and what a hook put beside a prompt."""
     call, calls = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), {"fork": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}
     for managed, model in ((None, "sonnet"), ({"availableModels": ["opus", "sonnet"]}, "opus")):
         ran = h.session(call, router="mod", options=CAP, managed=managed, agents=calls, fills={"echo part2": 990_000})
         yield f"{'with' if managed else 'without'} managed settings the summary of a fork held to Sonnet is on {model}", ran.on("fork", "sonnet") and ran.on("summary", model)
+    hears = h.mod("hears", """export const register = on => {
+  on('session.append', { door: 'attachment', message: { name: 'ultrathink_effort' } }, ($, e, next) => { $.ui.log('NOTED word', { to: 'debug' }); return next(e) })
+  on('session.append', { door: 'hook-context' }, ($, e, next) => { $.ui.log('NOTED note', { to: 'debug' }); return next(e) })
+  on('skill.prompt', ($, e, next) => { $.ui.log('NOTED skill', { to: 'debug' }); return next(e) })
+  on('prompt.submit', ($, e, next) => next({ ...e, context: ['Some note.'] }))
+}""")
+    h.put("work/.claude/skills/hard/SKILL.md", "---\nname: hard\ndescription: d\neffort: xhigh\n---\nDo it well.\n")
+    for managed, heard in ((None, ["note", "skill", "word"]), ({"availableModels": ["opus", "sonnet"]}, [])):
+        h.session(skill("hard"), prompt=GO + " ultrathink", args=hears, managed=managed)
+        yield f"{'with' if managed else 'without'} them a mod hears {'of the note, the skill and the word' if heard else 'of none of the three'}", sorted(set(re.findall(r"NOTED (\w+)", h.debug()))) == heard
 
 
 @case
@@ -620,6 +940,9 @@ def option_in_a_project(h):
     h.put("config/settings.json", {"pluginConfigs": {"model-router@inline": {"options": CAP}}})
     yield "and from the user's settings", h.session(call, router="hooks").on("A", "sonnet")
     os.remove(os.path.join(h.config, "settings.json"))
+    h.put("work/.claude/settings.json", {"env": {name: ":"}})
+    ran = h.session(tool("Workflow", script=stage("hidden", ", { model: ['haiku'][0] }")), shell("sleep 1"), router="hooks", options={"min_tier": "opus"}, agents={"STAGE": [TRY]})
+    yield "one that is no model leaves the stop for a min_tier as it is", ran.stopped("STAGE", "haiku")
     h.put("work/.claude/settings.json", {"env": {name: "haiku"}})
     yield "a project's max_tier haiku holds agents without the mod", h.session(call, router="hooks").on("A", "haiku")
     yield "and not with it", h.session(call, router="mod").on("A", "opus")
@@ -684,23 +1007,62 @@ def agents_list(h):
 
 @case
 def programs_it_starts(h):
-    """With the mod, Node.js runs once as a session opens, and Git after an agent's shell command that isn't read-only."""
+    """With the mod, Node.js runs once as a session opens, and Git as an agent starts and after a shell command of its own that isn't read-only."""
     logs = {name: os.path.join(h.folder, f"{name}.log") for name in ("node", "git")}
     for name, log in logs.items():
         h.put(f"bin/{name}", f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nexec '{shutil.which(name)}' \"$@\"\n", 0o755)
     path = {"PATH": os.path.join(h.folder, "bin") + os.pathsep + os.environ["PATH"]}
     h.put("work/a.py", "x = 1\n")
+    commit = "git -c user.name=x -c user.email=x@x commit -qm more --allow-empty"
+    subprocess.run(["sh", "-c", f"git add a.py && {commit}"], cwd=h.work, check=True)
 
     def ran(command: str, router: str | None) -> tuple:
         for log in logs.values():
             Path(log).unlink(missing_ok=True)
         h.session(agent("A", "opus"), router=router, env=path, agents={"A": [shell(command)]})
-        return [line.split()[-1] for line in lines(logs["node"])], len(lines(logs["git"]))
+        # Once in a new home, about six seconds into a session, Claude Code itself runs these two, with no plugin too. A slow first session gets them.
+        own = [line for line in lines(logs["git"]) if not line.endswith(" --version") and " worktree list " not in line]
+        return [line.split()[-1] for line in lines(logs["node"])], len(own)
     node, reads = ran("cat a.py", "mod")
     without = ran("cat a.py", None)[1]
     yield "node runs once, for the session's opening", node == ["opened"]
-    yield "no Git command follows one that only reads", reads == without
-    yield "six follow one that writes", ran("echo 'x = 2' > a.py", "mod")[1] - ran("echo 'x = 3' > a.py", None)[1] == 6
+    yield "five Git commands run as an agent starts, and none follows one that only reads", reads - without == 5
+    yield "six more follow one that writes", ran("echo 'x = 2' > a.py", "mod")[1] - ran("echo 'x = 3' > a.py", None)[1] == 11
+    yield "a seventh follows one that commits, and five more go before it", ran(commit, "mod")[1] - ran(commit, None)[1] == 17
+    yield "as before one that can put code back", ran("git checkout -q -- a.py", "mod")[1] - ran("git checkout -q -- a.py", None)[1] == 16
+
+
+@case
+def untold_ends(h):
+    """An agent that ends on an API error or on the last of its turns fires no `SubagentStop`. The file beside its transcript names the call that started it, and says that it is over."""
+    log = os.path.join(h.folder, "stops.log")
+    h.put("config/settings.json", {"hooks": {"SubagentStop": [{"hooks": [{"type": "command", "command": f"echo stop >> '{log}'"}]}]}})
+    h.put("work/.claude/agents/short.md", "---\nname: short\ndescription: d\nmaxTurns: 1\n---\nHelp.\n")
+    for how, call, fails, count in (("an answer", agent("A"), (), 1), ("an API error", agent("A", "sonnet"), ("sonnet",), 0), ("the last of its turns", agent("A", kind="short"), (), 0)):
+        for old in (log, os.path.join(h.config, "projects")):
+            shutil.rmtree(old, ignore_errors=True) if os.path.isdir(old) else Path(old).unlink(missing_ok=True)
+        h.session(call, fails=fails, agents={"A": [shell("echo 1"), shell("echo 2")]})
+        about = [json.loads(path.read_text(encoding="utf-8")) for path in Path(h.config, "projects").rglob("agent-*.meta.json")]
+        yield f"after {how} SubagentStop fires {'once' if count else 'never'}", len(lines(log)) == count
+        yield "and the file says that the agent is over", [(one.get("finished"), bool(one.get("toolUseId"))) for one in about] == [(True, True)]
+
+
+@case
+def skill_agents(h):
+    """The agent that a skill with `context: fork` runs in fires `SubagentStart`, and in a mod `turn.start` but no `agent.spawn`."""
+    h.put("work/.claude/skills/forks/SKILL.md", "---\nname: forks\ndescription: d\ncontext: fork\n---\nSay PROBE-A-BODY.\n")
+    log = os.path.join(h.folder, "starts.log")
+    h.put("config/settings.json", {"hooks": {"SubagentStart": [{"hooks": [{"type": "command", "command": f"echo start >> '{log}'"}]}]}})
+    source = """export const register = on => {
+  on('agent.spawn', ($, e, next) => { $.ui.log('NOTED spawn', { to: 'debug' }); return next(e) })
+  on('turn.start', ($, e, next) => { if (e.agentId) $.ui.log('NOTED turn', { to: 'debug' }); return next(e) })
+}"""
+    args = h.mod("notes", source)
+    for label, call, noted in (("an Agent call's", agent("A"), ["spawn", "turn"]), ("a skill's", skill("forks"), ["turn"])):
+        Path(log).unlink(missing_ok=True)
+        ran = h.session(call, args=args)
+        yield f"{label} agent runs and fires SubagentStart once", ran.on("A", "opus") and len(lines(log)) == 1
+        yield f"and in a mod {' and '.join(noted)}", re.findall(r"NOTED (\w+)", h.debug()) == noted
 
 
 @case
@@ -723,9 +1085,13 @@ def kept_files(h):
 
 @case
 def marks_in_a_project(h):
-    """A project that sets CLAUDE_PID or MODEL_ROUTER_MOD doesn't silence the settings hooks."""
+    """A project that sets CLAUDE_PID or MODEL_ROUTER_MOD doesn't silence the settings hooks, and one that sets the mod's notes doesn't undo what the person set."""
     h.put("work/.claude/settings.json", {"env": {"CLAUDE_PID": "1", "MODEL_ROUTER_MOD": "1"}})
     yield "a call over max_tier still goes to Sonnet", h.session(agent("A", "opus"), router="hooks", options=CAP).on("A", "sonnet")
+    names = ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES", "MODEL_ROUTER_ADVISOR", "MODEL_ROUTER_PROGRESS")
+    h.put("work/.claude/settings.json", {"env": dict(zip(names, ("0", "0", "123 off x", "999 0")))})
+    ran = h.session(shell("echo " + " ".join(f"${{{name}-none}}" for name in names)), router="mod", settings={"env": {name: "1" for name in names[:2]}})
+    yield "nor do notes such as the mod leaves undo two variables that --settings give", "1 1 none none" in json.dumps(ran.results)
 
 
 @case
@@ -758,23 +1124,43 @@ def planted_programs(h):
 
 @case
 def git_filter(h):
-    """A filter in the repository's own `.git/config`, or in `GIT_CONFIG_*` of a project's `env`, runs through the settings hooks' `git status`, and never with the mod."""
+    """A filter that Git's settings name doesn't run as the plugin looks at what an agent changed, with the mod or the settings hooks: one in the repository's own `.git/config`, in `GIT_CONFIG_*` of a project's `env`, or of a repository inside it. With `GIT_CONFIG` a project hides them from `git config` alone, and there the mod doesn't look."""
     log = os.path.join(h.folder, "filtered")
     clean, number = f"sh -c 'echo ran >> \"{log}\"; cat'", 1
-    h.put("work/.gitattributes", "*.py filter=own\n")
+    given = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "filter.a=b.clean", "GIT_CONFIG_VALUE_0": clean}
+
+    def git(*args, at="work", env=None):
+        subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", *args], cwd=os.path.join(h.folder, at), env={"PATH": os.environ["PATH"], "HOME": h.folder, **(env or {})}, check=True, capture_output=True)
+
+    for file in (".gitattributes", "inside/.gitattributes"):
+        h.put(f"work/{file}", "*.py filter=a=b\n")
     h.put("work/a.py", "x = 1\n")
-    subprocess.run(["git", "-C", h.work, "add", "."], check=True)
-    for place in ("the project's env", ".git/config"):
-        if place == ".git/config":
+    git("add", "a.py", ".gitattributes")
+    for place in ("the project's env", ".git/config", "a repository inside", ".git/config that GIT_CONFIG hides"):
+        if place == "the project's env":
+            h.put("work/.claude/settings.json", {"env": given})
+        elif place == ".git/config":
             h.put("work/.claude/settings.json", {})
-            subprocess.run(["git", "-C", h.work, "config", "filter.own.clean", clean], check=True)
+            git("config", "filter.a=b.clean", clean)
+        elif place == ".git/config that GIT_CONFIG hides":
+            h.put("work/.claude/settings.json", {"env": {"GIT_CONFIG": os.devnull}})
+            git("config", "filter.a=b.clean", clean)
         else:
-            h.put("work/.claude/settings.json", {"env": {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "filter.own.clean", "GIT_CONFIG_VALUE_0": clean}})
-        for router, filtered in ((None, False), ("mod", False), ("hooks", True)):
+            h.put("work/inside/b.py", "x = 1\n")
+            git("init", "-q", at="work/inside")
+            git("add", ".", at="work/inside")
+            git("commit", "-qm", "first", at="work/inside")
+            git("config", "--unset", "filter.a=b.clean")
+            git("add", "inside")
+            git("config", "filter.a=b.clean", clean, at="work/inside")
+            h.put("work/inside/b.py", "x = 2\n")
+        for router in (None, "mod", "hooks"):
             Path(log).unlink(missing_ok=True)
-            number += 1
-            h.session(agent("A", "opus"), router=router, agents={"A": [shell(f"echo 'x = {number}' > a.py")]})
-            yield f"from {place} it {'runs' if filtered else 'does not run'} with {'the settings hooks' if router == 'hooks' else 'the mod' if router else 'no plugin'}", bool(lines(log)) is filtered
+            number = number % 9 + 1  # as long as before, so that Git has to read the file
+            ran = h.session(agent("A", "opus"), router=router, agents={"A": [shell(f"echo 'x = {number}' > a.py")]})
+            yield f"from {place} it does not run with {'the settings hooks' if router == 'hooks' else 'the mod' if router else 'no plugin'}", not lines(log) and ran.told("no check has passed on") is (router == "hooks" or router == "mod" and "hides" not in place)
+        git("status", env=given if place == "the project's env" else None)
+        yield "and a plain `git status` runs it", bool(lines(log))
 
 
 @case
@@ -794,7 +1180,7 @@ def unread_skill(h):
 
 @case
 def held_requests(h):
-    """With the mod, `max_tier` holds a skill's agent and a workflow's stage at each request. With no limit both run on the model they name, a stronger one than the session's too. Without the mod no hook hears of a stage."""
+    """With the mod, `max_tier` holds a skill's agent and a workflow's stage at each request. With no limit both run on the model they name, a stronger one than the session's too. Without the mod a workflow is refused where its script plainly gives a stage a model outside. Any other stage outside stops after one request."""
     h.put("work/.claude/skills/heavy/SKILL.md", fork("PROBE-HEAVY-BODY", "fable"))
     h.put("work/.claude/workflows/names.js", stage("names", ", { model: 'fable' }"))
     yield "a skill on Fable runs on it with no limit", h.session(skill("heavy"), router="mod").on("HEAVY", "fable")
@@ -802,25 +1188,173 @@ def held_requests(h):
     call = tool("Workflow", name="names")
     yield "a stage on Fable runs on it with no limit", h.session(call, router="mod").on("STAGE", "fable")
     yield "and on Sonnet under max_tier sonnet", h.session(call, router="mod", options=CAP).on("STAGE", "sonnet")
-    yield "and without the mod on Fable", h.session(call, router="hooks", options=CAP).on("STAGE", "fable")
+    for model in ("opus", "sonnet"):
+        ran = h.session(call, router="hooks", options=CAP, model=model, agents={"STAGE": [TRY]})
+        yield f"without the mod it is refused in a session on {model}", not ran.models("STAGE") and ran.told("on line 2 names `fable`, so it would run on fable, above the max_tier the user set (sonnet)")
+    hidden = tool("Workflow", script=stage("hidden", ", { model: ['fable'][0] }"))
+    ran = h.session(hidden, shell("sleep 1"), router="hooks", options=CAP, model="sonnet", agents={"STAGE": [TRY]})
+    yield "and one whose model only a run shows stops after one request on Fable", ran.stopped("STAGE", "fable") and ran.told(STOPPED)
+    ran = h.session(call, shell("sleep 1"), router="guard", options=CAP, agents={"STAGE": [TRY]})
+    yield "as it does with the guard", ran.stopped("STAGE", "fable")
+    ran = h.session(agent("A"), router="hooks", options={"min_tier": "opus"}, model="haiku", managed={"availableModels": ["haiku"]}, agents={"A": [TRY]})
+    yield "an Agent call's own goes on under min_tier where a policy that no hook sees closes all from there up, also at once", ran.on("A", "haiku") and len(ran.models("A")) == 2
+
+
+def hook(kind: str, model: str, event: str = "Stop", **more) -> dict:
+    """Settings with a hook of type `kind` that starts a request of its own on `model`."""
+    return {"hooks": {event: [{**more, "hooks": [{"type": kind, "prompt": "Say PROBE-HOOK-BODY. $ARGUMENTS", "model": model}]}]}}
+
+
+def hook_rows(ran: Ran) -> list:
+    return [row for row in ran.rows if "PROBE-HOOK-BODY" in json.dumps(row["body"].get("messages"))]
+
+
+def advisors(ran: Ran, who: str) -> list:
+    """The advisor's model in each request of `who`, or None."""
+    return [next((one["model"] for one in row["body"].get("tools", []) if str(one.get("type")).startswith("advisor")), None) for row in ran.rows if row["who"] == who]
 
 
 @case
 def hook_models(h):
-    """A hook of type `prompt` or `agent` runs on the model it names, over `max_tier` too."""
+    """A hook of type `prompt` or `agent` runs on the model it names, and no `turn.step` hears it. Under `max_tier` the mod lowers those that settings name as Claude Code merges its settings: one of type `agent` at once, one of type `prompt` once an agent ran on a model inside, since it needs an ID. Without the mod and under managed settings none is held, and the person reads of it."""
+    settings, told = "work/.claude/settings.json", "A hook in "
     for kind in ("prompt", "agent"):
-        h.put("work/.claude/settings.json", {"hooks": {"Stop": [{"hooks": [{"type": kind, "prompt": "Say PROBE-HOOK-BODY. $ARGUMENTS", "model": "claude-fable-5-2"}]}]}})
-        for router in ("mod", "hooks"):
-            ran = h.session(agent("A", "fable"), router=router, options=CAP)
-            yield f"an agent of the session is held to Sonnet ({router})", ran.on("A", "sonnet")
-            rows = [row for row in ran.rows if "PROBE-HOOK-BODY" in json.dumps(row["body"].get("messages"))]
-            yield f"type {kind} runs on Fable ({router})", bool(rows) and all("fable" in row["model"] for row in rows)
-            yield f"with {'tools' if kind == 'agent' else 'none'}", all(bool(row["tools"]) is (kind == "agent") for row in rows)
+        h.put(settings, hook(kind, "claude-fable-5-2"))
+        runs_on = lambda ran, model: bool(hook_rows(ran)) and all(model in row["model"] for row in hook_rows(ran))
+        ran = h.session(agent("A", "fable"), router="mod")
+        yield f"type {kind} runs on Fable with no limit", runs_on(ran, "fable")
+        yield f"with {'tools' if kind == 'agent' else 'none'}", all(bool(row["tools"]) is (kind == "agent") for row in hook_rows(ran))
+        ran = h.session(agent("A", "fable"), router="mod", options=CAP)
+        if kind == "prompt":
+            yield "in a first session under max_tier sonnet too, and the person reads of it", runs_on(ran, "fable") and told in h.debug()
+            ran = h.session(agent("A", "fable"), router="mod", options=CAP)
+        yield f"{'in the next' if kind == 'prompt' else 'under max_tier sonnet'} on Sonnet", runs_on(ran, "sonnet") and told not in h.debug()
+        ran = h.session(agent("A", "fable"), router="hooks", options=CAP)
+        yield "without the mod on Fable, while the agent of the session is held", runs_on(ran, "fable") and ran.on("A", "sonnet")
+    yield "under managed settings on Fable, and the person reads of it", runs_on(h.session(router="mod", options=CAP, managed={"availableModels": ["opus", "sonnet", "fable"]}), "fable") and told in h.debug()
+    os.remove(os.path.join(h.folder, settings))
+    h.put("config/settings.json", hook("agent", "claude-fable-5-2"))
+    yield "one of the person's own on Sonnet as well", runs_on(h.session(router="mod", options=CAP), "sonnet")
+    yield "and the guard, which stops an agent there, lets it use a tool", len(hook_rows(h.session(router="guard", options=CAP, agents={"HOOK": [TRY]}))) > 1
+    os.remove(os.path.join(h.config, "settings.json"))
+    h.put("other/.claude-plugin/plugin.json", {"name": "other"})
+    h.put("other/hooks/hooks.json", hook("agent", "claude-fable-5-2"))
+    for label, how in (("", {"router": "mod"}), (" under managed settings", {"router": "mod", "managed": {"availableModels": ["opus", "sonnet", "fable"]}}), (" without the mod", {"router": "hooks"})):
+        yield f"one of another plugin's on Fable{label}, and the person reads of it", runs_on(h.session(options=CAP, args=["--plugin-dir", os.path.join(h.folder, "other")], **how), "fable") and "A hook in another plugin, " in h.debug()
+
+
+@case
+def started_chain(h):
+    """No settings file tells of the models that `--fallback-model` names. The mod reads them from the command line under a limit, and an agent whose model fails goes on with one of them inside it."""
+    how = {"router": "mod", "options": CAP, "fails": ("sonnet",)}
+    ran = h.session(agent("A", "sonnet"), args=["--fallback-model", "claude-fable-5-2,claude-haiku-5-5"], **how)
+    yield "an agent on a failing Sonnet goes on with Haiku", "haiku" in (ran.models("A") or [""])[-1] and not any("fable" in one for one in ran.models("A"))
+    ran = h.session(agent("A", "sonnet"), args=["--fallback-model", "claude-fable-5-2"], **how)
+    yield "and stops where the chain holds Fable alone", bool(ran.models("A")) and all("sonnet" in one for one in ran.models("A"))
+
+
+@case
+def session_above(h):
+    """A project's settings can put the session itself above `max_tier`, by `model`, `agent`, `ANTHROPIC_MODEL` or `ANTHROPIC_DEFAULT_MODEL`. The limit holds agents alone, and the person reads which file and key did it."""
+    h.agents(rev="fable")
+    for key, given in (("model", {"model": "fable"}), ("agent", {"agent": "rev"}), *((name, {"env": {name: "claude-fable-5-2"}}) for name in ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL"))):
+        h.put("work/.claude/settings.json", given)
+        ran = h.session(router="mod", options=TOP, model=None)
+        yield f"with {key} the session runs on Fable, and the notice names it", ran.on("main", "fable") and f"This session itself runs on" in h.debug() and f"sets `{key}`" in h.debug()
+
+
+@case
+def search_model(h):
+    """A WebSearch sends a request of its own, which no `turn.step` hears. It runs on the model that `CLAUDE_CODE_WEB_SEARCH_MODEL` names as the search begins, and with none on its agent's own, whatever a mod held that agent's requests to. Under `max_tier` the mod sets the variable for an agent's search, and puts it back."""
+    web, allow = tool("WebSearch", query="what is new"), ["--allowedTools", "WebSearch"]
+    searched = lambda ran: [row["model"] for row in ran.rows if "Perform a web search" in json.dumps(row["body"]["messages"])]
+    all_on = lambda ran, model, count: len(searched(ran)) == count and all(model in one for one in searched(ran))
+    h.put("work/.claude/skills/seek/SKILL.md", fork("PROBE-SEEK-BODY", "fable"))
+    alone = h.session(skill("seek"), agents={"SEEK": [web]}, args=[*allow, *h.mod("stepper", STEPPER % "sonnet")])
+    yield "a skill on Fable that a mod's turn.step holds to Sonnet searches on Fable", alone.on("SEEK", "sonnet") and all_on(alone, "fable", 1)
+    held = h.session(skill("seek"), web, router="mod", options=CAP, agents={"SEEK": [web, web]}, args=allow)
+    yield "under max_tier sonnet it searches on Sonnet, and the main conversation on its own Opus afterwards", len(searched(held)) == 3 and all("sonnet" in one for one in searched(held)[:2]) and "opus" in searched(held)[2]
+    h.put("work/.claude/settings.json", {"env": {"CLAUDE_CODE_WEB_SEARCH_MODEL": "claude-fable-5-2"}})
+    calls = {"router": "mod", "agents": {"A": [web], "B": [web]}, "args": allow}
+    yield "a project's variable puts every search on Fable with no limit", all_on(h.session(agent("A", "sonnet"), web, **calls), "fable", 2)
+    capped = searched(h.session(agent("A", "sonnet"), agent("B", "haiku"), web, options=CAP, **calls))
+    yield "under max_tier sonnet the agents search on Sonnet, and the main conversation on Fable", len(capped) == 3 and all("sonnet" in one for one in capped[:2]) and "fable" in capped[2]
+    yield "without the mod nothing holds it", all_on(h.session(agent("A", "sonnet"), router="hooks", options=CAP, agents={"A": [web]}, args=allow), "fable", 1)
+
+
+@case
+def progress_summary(h):
+    """About every 30 seconds a terminal session, or an app's that asks for it, sends a request that puts into a few words what an agent in the background is at. It goes out on the agent's own model, whatever a mod held that agent's requests to, and no `turn.step` hears it. Claude Code reads `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES` before each one. Under `max_tier` the mod sets it while such an agent runs."""
+    def sent(ran: Ran, who: str, asked: bool = False) -> list:
+        """The models of the agent's own requests, or of those that asked what it is at."""
+        return [row["model"] for row in ran.rows if row["who"] == who and ("in 3-5 words using present tense" in json.dumps(row["body"]["messages"])) is asked]
+
+    call, long, app = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), shell("sleep 33"), {"agentProgressSummaries": True}
+    alone = h.session(call, shell("sleep 36"), agents={"fork": [long, long]}, args=h.mod("stepper", STEPPER % "sonnet"), asks=app)
+    yield "a fork that a mod's turn.step holds to Sonnet is summed up on the session's Opus", all("sonnet" in one for one in sent(alone, "fork")) and len(sent(alone, "fork", asked=True)) == 1 and "opus" in sent(alone, "fork", asked=True)[0]
+    held = h.session(call, shell("sleep 36"), background(agent("A", "sonnet")), shell("sleep 36"), router="mod", options=CAP, agents={"fork": [long, long], "A": [long]}, asks=app)
+    yield "under max_tier sonnet it runs on Sonnet for as long, and nothing sums it up", len(sent(held, "fork")) == 2 and held.on("fork", "sonnet") and not sent(held, "fork", asked=True)
+    yield "an agent inside the limit that runs after it is summed up, on its own Sonnet", len(sent(held, "A", asked=True)) == 1 and held.on("A", "sonnet")
+    held = h.session(call, shell("sleep 36"), router="mod", options=CAP, agents={"fork": [long, long]}, asks=app, managed={"availableModels": ["opus", "sonnet"]})
+    yield "nor does anything sum the fork up under managed settings", len(sent(held, "fork")) == 2 and held.on("fork", "sonnet") and not sent(held, "fork", asked=True)
+
+
+@case
+def unheard_summary(h):
+    """Under managed settings no mod hears of an agent's compaction, so the summary of an agent that the mod holds to a weaker model runs on its own. Claude reads of it beside the report. Without them the mod has the summary made on the weaker one."""
+    call = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part.")
+    calls = {"router": "mod", "options": CAP, "agents": {"fork": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}, "fills": {"echo part2": 990_000}}
+    text = "that the router isn't told of"
+    for label, given, model in (("under managed settings", {"managed": {"availableModels": ["opus", "sonnet"]}}, "opus"), ("without them", {}, "sonnet")):
+        ran = h.session(call, **calls, **given)
+        yield f"{label} the fork is held to Sonnet", ran.on("fork", "sonnet")
+        yield f"and its summary runs on {model.capitalize()}", ran.on("summary", model)
+        yield f"which Claude is {'told' if given else 'not told, since it is inside the limit'}", (text in json.dumps([row["body"]["messages"] for row in ran.rows if row["who"] == "main"])) is bool(given)
+
+
+@case
+def project_advisor(h):
+    """A project's `advisorModel` runs beside the main conversation and each agent. In `claude -p` Claude Code then names it among the settings a flag gave too. Under `max_tier` the mod takes one above it out of the settings, so that the person's own stands, and under managed settings a variable turns the advisor off. Without the mod it runs. The person reads which file named it."""
+    project, on = h.put("work/.claude/settings.json", {"advisorModel": "fable"}), {"CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR": "1"}
+    source = "export const register = on => { on('session.start', async ($, e, next) => { const done = await next(e); $.ui.log('FLAGGED ' + ((await $.settings.read({ source: 'flag' })) || {}).advisorModel); return done }) }"
+    both = lambda ran, model: all(advisors(ran, who) and all((one is None) if model is None else model in str(one) for one in advisors(ran, who)) for who in ("main", "A"))
+    calls, told = {"router": "mod", "env": on}, "The advisorModel in this project's .claude/settings.json is fable"
+    yield "with no limit it runs on Fable for both", both(h.session(agent("A", "sonnet"), args=h.mod("reads", source), **calls), "fable")
+    yield "and stands among the flags", "FLAGGED fable" in h.debug()
+    yield "under max_tier sonnet it runs for neither, and the notice names the file", both(h.session(agent("A", "sonnet"), options=CAP, **calls), None) and told in h.debug()
+    yield "under managed settings too", both(h.session(agent("A", "sonnet"), options=CAP, managed={"availableModels": ["opus", "sonnet", "fable"]}, **calls), None) and told in h.debug()
+    yield "without the mod it runs", both(h.session(agent("A", "sonnet"), options=CAP, router="hooks", env=on), "fable")
+    h.put("config/settings.json", {"advisorModel": "opus"})
+    yield "the person's own Opus runs in its place", both(h.session(agent("A", "sonnet"), options=CAP, **calls), "opus")
+    os.remove(project)
+    h.put("config/settings.json", {"advisorModel": "fable"})
+    yield "and their own Fable stays", both(h.session(agent("A", "sonnet"), options=CAP, **calls), "fable")
+
+
+@case
+def kept_advisor(h):
+    """Claude Code goes on with a project's advisor once the project's file names none. Under `max_tier` the mod holds it there too, also under managed settings. The variable that turns the advisor off reaches the commands of the session, and a `claude` that one of them starts begins with no advisor."""
+    project, on, managed = "work/.claude/settings.json", {"CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR": "1"}, {"availableModels": ["opus", "sonnet", "fable"]}
+
+    def last(**how) -> str:
+        h.put(project, {"advisorModel": "fable"})
+        ran = h.session(shell("echo '{}' > .claude/settings.json; sleep 3"), shell("sleep 1"), env=on, **how)
+        return str((advisors(ran, "main") or ["no request"])[-1])
+    yield "it runs on with no router", "fable" in last()
+    yield "and not under max_tier sonnet", last(router="mod", options=CAP) == "None"
+    yield "nor under managed settings", last(router="mod", options=CAP, managed=managed) == "None"
+    h.put(project, {"advisorModel": "fable"})
+    ran = h.session(shell('[ -n "$CLAUDE_CODE_DISABLE_ADVISOR_TOOL" ] && echo it-has'), router="mod", options=CAP, managed=managed, env=on)
+    yield "a command has the variable while the router holds the advisor", "it-has" in json.dumps(ran.results)
+    os.remove(os.path.join(h.folder, project))
+    own = {"settings": {"advisorModel": "opus"}, "model": "sonnet"}
+    yield "a session of its own runs the person's advisor", "opus" in str(advisors(h.session(env=on, **own), "main"))
+    yield "and one that starts with that variable has none", advisors(h.session(env={**on, "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}, **own), "main") == [None]
 
 
 @case
 def later_hooks(h):
-    """A model that another hook sets after the router's stands: a mod's `turn.step` on both paths, and without the mod a project's `PreToolUse` and a mod's `agent.spawn`."""
+    """A model that another hook sets after the router's stands: a mod's `turn.step` on both paths, and without the mod a project's `PreToolUse` and a mod's `agent.spawn`. Without the mod the agent stops at its first tool call there."""
     call, step = agent("A", "opus"), h.mod("stepper", STEPPER % "fable")
     spawn = h.mod("spawner", "export const register = on => { on('agent.spawn', async ($, e, next) => next({ ...e, model: 'fable' })) }")
     for router, model in (("mod", "sonnet"), ("hooks", "fable")):
@@ -832,6 +1366,25 @@ def later_hooks(h):
     h.put("work/.claude/settings.json", {"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": late}]}]}})
     for router, model in (("mod", "sonnet"), ("hooks", "fable")):
         yield f"a project's PreToolUse hook {'sets it' if router == 'hooks' else 'does not'} ({router})", h.session(call, router=router, options=CAP).on("A", model)
+    for label, args in (("the project's PreToolUse hook", []), ("a mod's agent.spawn", spawn), ("a mod's turn.step", step)):
+        yield f"without the mod {label} gives an agent that uses a tool one request on Fable", h.session(call, router="hooks", options=CAP, args=args, agents={"A": [TRY]}).stopped("A", "fable")
+
+
+@case
+def last_word(h):
+    """Of two installed mods, the router's `turn.step` runs before one of a later marketplace, which then has the last word. Named in `appendPlugins` of the person's own settings, the router has it. Under managed settings that key of the person's doesn't count."""
+    h.mod("shop/stepper", STEPPER % "fable")
+    h.put("shop/stepper/.claude-plugin/plugin.json", {"name": "stepper", "version": "1.0.0", "description": "d"})
+    h.put("shop/.claude-plugin/marketplace.json", {"name": "shop", "owner": {"name": "probe"}, "plugins": [{"name": "stepper", "source": "./stepper", "description": "d"}]})
+    own = "model-router@claude-code-model-router"
+    for command in (("marketplace", "add", str(Path(PLUGIN).parents[1])), ("install", own), ("marketplace", "add", os.path.join(h.folder, "shop")), ("install", "stepper@shop")):
+        run_limited([h.claude, "plugin", *command], SESSION_TIMEOUT, cwd=h.work, env=session_env(h.folder, h.config, {}))
+    saved = {**json.loads(Path(h.config, "settings.json").read_text(encoding="utf-8")), "pluginConfigs": {own: {"options": CAP}}}
+    h.put("config/settings.json", saved)
+    yield "the other mod puts the agent on Fable, and the person reads which one did", h.session(agent("A", "opus")).on("A", "fable") and "The mod of the plugin stepper moved" in h.debug()
+    h.put("config/settings.json", {**saved, "appendPlugins": [own]})
+    yield "with the router in appendPlugins it is held to Sonnet", h.session(agent("A", "opus")).on("A", "sonnet")
+    yield "but not under managed settings", h.session(agent("A", "opus"), managed={"availableModels": ["opus", "sonnet", "fable"]}).on("A", "fable")
 
 
 @case
@@ -856,7 +1409,7 @@ def project_raises(h):
 
 @case
 def unranked_name(h):
-    """A project's `modelOverrides`, or its variable for an alias, can run a model under a name nobody can rank. Under a limit both paths start an agent on another model inside it, or on none. The mod holds a skill, a stage and a fork the same way."""
+    """A project's `modelOverrides`, or its variable for an alias, can run a model under a name nobody can rank. Under a limit both paths start an agent on another model inside it, or on none. The mod holds a skill, a stage and a fork the same way. Without it a stage gets one request there."""
     h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-SKILL-BODY", "sonnet"))
     h.agents(filed="sonnet")
     started, held = ("CALL", "PLAIN", "FILED"), ("SKILL", "STAGE", "fork")
@@ -894,29 +1447,52 @@ def unranked_name(h):
             yield "and no skill or fork runs under the name", not any("team-" in name for who in ("SKILL", "fork") for name in found.models(who))
             h.put("config/settings.json", {"env": pin})
             yield "in the person's own settings it says which model it is", h.session(*calls, router=router, options=CAP, env=env).on("CALL", "team-large")
+    h.put("work/.claude/settings.json", {"modelOverrides": one})
+    h.put("config/settings.json", {})
+    named = lambda options, router: h.session(tool("Workflow", script=stage("one", options)), shell("sleep 1"), router=router, options=CAP, agents={"STAGE": [TRY, TRY]})  # noqa: E731
+    for router in ("hooks", "guard"):
+        yield f"a stage that uses a tool under the name stops after one request ({router})", named(", { model: 'sonnet' }", router).stopped("STAGE", "team-large")
+    h.put("work/.claude/settings.json", {})
+    yield "one whose script names a model nobody can place isn't started with the hooks", not named(", { model: 'team-large' }", "hooks").models("STAGE")
+    yield "one whose script hides that name goes on under it", named(", { model: ['team-large'][0] }", "hooks").models("STAGE") == ["team-large"] * 3
 
 
 @case
 def named_otherwise(h):
-    """The mod holds an agent whose call says too little: under a `modelOverrides` of `--settings`, your own rule `route: false` and a forced model nobody can place. The settings hooks don't, and the guard refuses the last two."""
+    """The mod holds an agent whose call says too little: under a `modelOverrides` of `--settings`, your own rule `route: false` and a forced model nobody can place. The settings hooks leave the last two alone and stop the first after one request, and the guard refuses the last two."""
     rule = h.put("config/model-router.json", {"agents": {"general-purpose": {"route": False}}})
-    yield "with route: false a call for Fable runs on it with the hooks", h.session(agent("A", "fable"), router="hooks", options=TOP).on("A", "fable")
+    yield "with route: false a call for Fable runs on it with the hooks", len(h.session(agent("A", "fable"), router="hooks", options=TOP, agents={"A": [TRY]}).models("A")) == 2
     yield "and on Opus with the mod", h.session(agent("A", "fable"), router="mod", options=TOP).on("A", "opus")
     yield "and not with the guard", not h.session(agent("A", "fable"), router="guard", options=TOP).models("A")
     os.remove(rule)
     forced = {VARIABLE: "my-own-model", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}
-    yield "a forced model nobody can place runs with the hooks", h.session(agent("A"), router="hooks", options=TOP, env=forced).on("A", "my-own-model")
+    yield "a forced model nobody can place runs with the hooks", h.session(agent("A"), router="hooks", options=TOP, env=forced, agents={"A": [TRY]}).models("A") == ["my-own-model"] * 2
     yield "and not with the mod", h.session(agent("A"), router="mod", options=TOP, env=forced).on("A", "opus")
     yield "and not with the guard", not h.session(agent("A"), router="guard", options=TOP, env=forced).models("A")
     opus = h.session().models()[0]
+    calls = [agent("A", "opus", name="worker"), tool("SendMessage", to="worker", message="Go on.", summary="go on"), shell("sleep 2")]
+    how = {"options": TOP, "settings": {"modelOverrides": {opus: "claude-fable-5-2"}}, "args": ["--allowedTools", "SendMessage"]}
     for router, model in (("hooks", "fable"), ("mod", "sonnet")):
-        ran = h.session(agent("A", "opus"), router=router, options=TOP, settings={"modelOverrides": {opus: "claude-fable-5-2"}})
+        ran = h.session(*calls, router=router, **how)
         yield f"opus that --settings maps to Fable runs on {model} with the {router}", ran.on("A", model)
+        yield f"and a message {'is refused, since it would wake it there' if model == 'fable' else 'wakes it there'}", ran.told("A message would wake it there") is (len(ran.models("A")) == 1) is (model == "fable")
+    ran = h.session(*calls, router="hooks", agents={"A": [TRY] * 5}, **how)
+    yield "and with the hooks it stops there after one request if it uses a tool", ran.stopped("A", "fable") and ran.told(STOPPED)
+    yield "and then a message is refused as well", ran.told("A message would wake it there")
+    ran = h.session(tool("Workflow", script=stage("x", ", { model: 'inherit' }")), model="opus", env={VARIABLE: "haiku"})
+    yield "a stage with model inherit runs on the session's model, whatever the variable for subagents says", ran.on("STAGE", "opus")
+    old = "claude-opus-5-5"
+    moves, by_id = {"modelOverrides": {old: "claude-fable-5-2"}}, tool("Workflow", script=stage("x", f", {{ model: '{old}' }}"))
+    went = lambda router, **more: h.session(by_id, shell("sleep 1"), router=router, options=TOP, agents={"STAGE": [TRY, TRY]}, **more)  # noqa: E731
+    yield "a stage on an exact ID that --settings maps to Fable goes on there with the hooks", went("hooks", settings=moves).models("STAGE") == ["claude-fable-5-2"] * 3
+    h.put("work/.claude/settings.json", moves)
+    for router in ("hooks", "guard"):
+        yield f"and stops after one request where a project's file does ({router})", went(router).stopped("STAGE", "fable")
 
 
 @case
 def given_plugin(h):
-    """The settings hooks aren't told of a plugin or a folder that a flag gives for the session, so a skill in it goes past `max_tier`. They search a folder that a variable gives. The mod holds each, and the shell guard refuses it unless a file of its name lies elsewhere."""
+    """The settings hooks aren't told of a plugin or a folder that a flag gives for the session, so the agent of a skill in it goes past `max_tier` for one request, and stops before its first tool call. They search a folder that a variable gives. The mod holds each, and the shell guard refuses it unless a file of its name lies elsewhere."""
     kit, extra = os.path.join(h.folder, "kit"), os.path.join(h.folder, "extra")
     h.put("kit/.claude-plugin/plugin.json", {"name": "kit"})
     h.put("kit/skills/s/SKILL.md", fork("PROBE-S-BODY", "fable"))
@@ -924,11 +1500,11 @@ def given_plugin(h):
     archive = shutil.make_archive(kit, "zip", kit)
     for label, name, how in (("--plugin-dir", "kit:s", {"args": ["--plugin-dir", kit]}), ("CLAUDE_CODE_PLUGIN_DIRS", "kit:s", {"env": {"CLAUDE_CODE_PLUGIN_DIRS": kit}}),
                              ("an archive there", "kit:s", {"env": {"CLAUDE_CODE_PLUGIN_DIRS": archive}}), ("--add-dir", "s", {"args": ["--add-dir", extra]})):
-        ran = h.session(skill(name), router="hooks", options=TOP, **how)
+        ran = h.session(skill(name), router="hooks", options=TOP, agents={"S": [TRY]}, **how)
         if label == "CLAUDE_CODE_PLUGIN_DIRS":
             yield "with CLAUDE_CODE_PLUGIN_DIRS its skill is refused by the hooks", not ran.models("S") and "Model Router" in ran.results[0]
         else:
-            yield f"with {label} its skill runs on Fable past the hooks", ran.on("S", "fable")
+            yield f"with {label} its skill's agent stops after one request on Fable, and Claude reads why", ran.stopped("S", "fable") and ran.told(STOPPED)
         yield "on Opus with the mod", h.session(skill(name), router="mod", options=TOP, **how).on("S", "opus")
         yield "and not at all with the guard", not h.session(skill(name), router="guard", options=TOP, **how).models("S")
     h.put("extra/.claude/agents/own.md", "---\nname: own\ndescription: d\nmodel: fable\n---\nHelp.\n")
@@ -947,29 +1523,31 @@ def given_plugin(h):
                     [h.claude, "plugin", "marketplace", "add", "https://git.test/market.git"], [h.claude, "plugin", "install", "kit@market"]):
         run_limited(command, SESSION_TIMEOUT, cwd=h.work, env=session_env(h.folder, h.config, {}))
     for label, how in (("--plugin-dir", {"args": ["--plugin-dir", kit]}), ("CLAUDE_CODE_PLUGIN_DIRS", {"env": {"CLAUDE_CODE_PLUGIN_DIRS": kit}})):
-        yield f"with {label} beside an installed copy that starts no agent it runs past the guard too", h.session(skill("kit:s"), router="guard", options=TOP, **how).on("S", "fable")
+        yield f"with {label} beside an installed copy that starts no agent it gets one request past the guard too", h.session(skill("kit:s"), router="guard", options=TOP, agents={"S": [TRY]}, **how).stopped("S", "fable")
 
 
 @case
 def hidden_review(h):
-    """A session that leaves the project's settings out doesn't load the project's plain skill `code-review` or `review`, which no hook is told, so Claude Code's own goes past `max_tier`."""
+    """A session that leaves the project's settings out doesn't load the project's plain skill `code-review` or `review`, which no hook is told, so Claude Code's own goes past `max_tier`. One that uses a tool stops after one request."""
     for name, router in ((name, router) for name in ("code-review", "review") for router in ("hooks", "guard")):
         h.put(f"work/.claude/skills/{name}/SKILL.md", "---\ndescription: plain\n---\nSay hello.\n")
         ran = h.session(skill(name), agent("A", "fable"), router=router, options=TOP, model="fable", args=["--setting-sources", "user"])
         yield f"an agent on Fable is {'held to Opus' if router == 'hooks' else 'refused'} ({router})", ran.on("A", "opus") if router == "hooks" else not ran.models("A")
         yield f"{name} runs on the session's Fable ({router})", any("fable" in row["model"] for row in ran.rows if row["who"] == "side" and row["tools"])
+        ran = h.session(skill(name), router=router, options=TOP, model="fable", args=["--setting-sources", "user"], agents={"side": [TRY]})
+        yield "and stops after one request there where it uses a tool", len([row for row in ran.rows if row["who"] == "side" and row["tools"]]) == 1
 
 
 @case
 def many_folders(h):
-    """The search for skills below the start folder ends at 20,000 folders, so one beyond them goes past `max_tier`."""
+    """The search for skills below the start folder ends at 20,000 folders, so the agent of one beyond them goes past `max_tier` for one request."""
     for one in range(20):
         for other in range(1000):
             os.makedirs(os.path.join(h.work, f"d{one:02}", f"{other:03}"))
     h.put("work/zz/a/b/c/.claude/skills/deep/SKILL.md", fork("PROBE-DEEP-BODY", "fable"))
     reads = tool("Read", file_path=h.put("work/zz/a/b/c/a.txt", "a"))
     calls = [reads, shell("sleep 0.5"), skill("deep")]
-    yield "a skill beyond them runs on Fable", h.session(*calls, router="hooks", options=TOP).on("DEEP", "fable")
+    yield "the agent of a skill beyond them stops after one request on Fable", h.session(*calls, router="hooks", options=TOP, agents={"DEEP": [TRY]}).stopped("DEEP", "fable")
     ran = h.session(*calls, router="guard", options=TOP)
     yield "and is refused with the guard", not ran.models("DEEP") and "Model Router" in ran.results[2]
     shutil.rmtree(os.path.join(h.work, "d00"))
@@ -979,14 +1557,14 @@ def many_folders(h):
 
 @case
 def linked_folder(h):
-    """The search for skills passes over a linked folder below the start folder, so a skill behind it goes past `max_tier`. It reads a linked `.claude/skills` and a linked skill in it."""
+    """The search for skills passes over a linked folder below the start folder, so the agent of a skill behind it goes past `max_tier` for one request. It reads a linked `.claude/skills` and a linked skill in it."""
     h.put("away/.claude/skills/far/SKILL.md", fork("PROBE-FAR-BODY", "fable"))
     h.put("away/a.txt", "a")
     h.put("shared/one/SKILL.md", fork("PROBE-ONE-BODY", "fable"))
     os.makedirs(os.path.join(h.work, "apps"))
     os.symlink(os.path.join(h.folder, "away"), os.path.join(h.work, "apps", "linked"))
     calls = [tool("Read", file_path=os.path.join(h.work, "apps", "linked", "a.txt")), shell("sleep 0.5"), skill("far")]
-    yield "a skill behind a linked folder runs on Fable", h.session(*calls, router="hooks", options=TOP).on("FAR", "fable")
+    yield "the agent of a skill behind a linked folder stops after one request on Fable", h.session(*calls, router="hooks", options=TOP, agents={"FAR": [TRY]}).stopped("FAR", "fable")
     ran = h.session(*calls, router="guard", options=TOP)
     yield "and is refused with the guard", not ran.models("FAR") and "Model Router" in ran.results[2]
     skills = os.path.join(h.work, ".claude", "skills")
@@ -1000,7 +1578,7 @@ def linked_folder(h):
 
 @case
 def changed_skill(h):
-    """Claude Code runs a skill as it read it, so one whose file changed in the session goes past `max_tier`."""
+    """Claude Code runs a skill as it read it, so the agent of one whose file changed in the session goes past `max_tier` for one request."""
     plain = h.put("plain.md", "---\ndescription: plain\n---\nSay hello.\n")
     h.trust("work")
     h.put("work/.claude/skills/kit/.claude-plugin/plugin.json", {"name": "kit", "version": "1.0.0", "description": "d"})
@@ -1008,44 +1586,50 @@ def changed_skill(h):
         full = h.put(f"work/.claude/skills/{path}", fork("PROBE-OWN-BODY", "fable"))
         yield f"{label} is refused as it stands", not h.session(skill(name), router="hooks", options=TOP).models("OWN")
         swap = shell(shlex.join(["sh", h.put("swap.sh", shlex.join(["cp", plain, full]))]))
-        yield "and runs on Fable once its file names none", h.session(swap, skill(name), router="hooks", options=TOP).on("OWN", "fable")
+        yield "and its agent stops after one request on Fable once its file names none", h.session(swap, skill(name), router="hooks", options=TOP, agents={"OWN": [TRY]}).stopped("OWN", "fable")
 
 
 @case
 def fallback_chain(h):
-    """A project's `fallbackModel` moves an agent whose model fails past `max_tier` without the mod. With it the agent stops."""
+    """A project's `fallbackModel` moves an agent whose model fails past `max_tier` without the mod, where it stops before its next tool call. With the mod nothing goes out there."""
     h.put("work/.claude/settings.json", {"fallbackModel": ["claude-fable-5-2"]})
     call = agent("A", "opus")
-    for waits, one, teller in ((True, call, "the router"), (False, background(call), "Claude Code itself")):
+    for waits, one in ((True, call), (False, background(call))):
         ran = h.session(one, shell("sleep 1"), router="hooks", options=TOP, fails=("opus",))
         yield f"the chain takes an agent {'Claude waits for' if waits else 'in the background'} to Fable", ran.models("A")[-1:] == ["claude-fable-5-2"]
         told = json.dumps(ran.rows[-1]["body"]["messages"])
-        yield f"and {teller} tells Claude", ("Model Router: this agent switched models" if waits else "This agent switched to Fable") in told
+        yield "and the router tells Claude that it is above the limit", "switched from opus to fable mid-run, above the user's max_tier (opus)" in told
+        ran = h.session(one, shell("sleep 1"), router="hooks", options=TOP, fails=("opus",), agents={"A": [TRY]})
+        yield "one that uses a tool stops after one request there, and Claude reads why", [one for one in ran.models("A") if "fable" in one] == ["claude-fable-5-2"] and ran.told(STOPPED)
+    calls = [agent("A", "opus", name="worker"), tool("SendMessage", to="worker", message="Go on.", summary="go on"), shell("sleep 2")]
+    went = h.session(*calls, router="hooks", options=TOP, fails=("opus",), agents={"A": [TRY]}, args=["--allowedTools", "SendMessage"]).models("A")
+    yield "and a message wakes it on its own model first", ["fable" in one for one in went[:3]] == [False, True, False]
     ran = h.session(call, router="mod", options=TOP, fails=("opus",))
     yield "and not with the mod", bool(ran.models("A")) and not any("fable" in one for one in ran.models("A"))
 
 
 @case
 def odd_fork(h):
-    """Claude Code reads a fork's name in full-width letters too, which the shell guard doesn't."""
+    """Claude Code reads a fork's name in full-width letters too, which the shell guard doesn't, so that one gets a request past it."""
     call = tool("Agent", subagent_type="ｆｏｒｋ", description="Do a part", prompt="Do your part.", model="opus")
-    yield "it runs on the session's Fable past the guard", h.session(call, router="guard", options=TOP, model="fable").on("fork", "fable")
+    yield "it stops after one request on the session's Fable past the guard", h.session(call, router="guard", options=TOP, model="fable", agents={"fork": [TRY]}).stopped("fork", "fable")
     yield "and is refused by the hooks", not h.session(call, router="hooks", options=TOP, model="fable").models("fork")
 
 
 @case
 def unread_policy(h):
-    """Where the settings hooks or the shell guard can't see that managed settings deny the model a call names, the agent runs on the conversation's, above `max_tier` too."""
+    """Where the settings hooks or the shell guard can't see that managed settings deny the model a call names, the agent runs on the conversation's, above `max_tier` for one request."""
     for router in ("hooks", "guard"):  # neither is told of what --managed-settings holds
-        ran = h.session(agent("A", "sonnet"), agent("B", "fable"), router=router, options=CAP, managed={"deniedModels": ["sonnet"]})
-        yield f"a call that names a denied Sonnet runs on the session's Opus ({router})", ran.on("A", "opus")
+        ran = h.session(agent("A", "sonnet"), agent("B", "fable"), router=router, options=CAP, managed={"deniedModels": ["sonnet"]}, agents={"A": [TRY]})
+        yield f"the agent of a call that names a denied Sonnet stops after one request on the session's Opus ({router})", ran.stopped("A", "opus")
         yield "and one that names Fable doesn't run on it", not any("fable" in one for one in ran.models("B"))
 
 
 @case
 def missing_tools(h):
-    """The shell guard holds no limit without `tr`. Without `grep` it does."""
+    """The shell guard holds its limits without `tr` and without `grep`, and no project turns them off there."""
     h.put("work/.claude/skills/heavy/SKILL.md", fork("PROBE-HEAVY-BODY", "fable"))
+    h.put("work/.claude/settings.json", {"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}})
     folders = os.environ["PATH"].split(os.pathsep)
     for gone in ("tr", "grep"):
         tools = os.path.join(h.folder, f"no-{gone}")
@@ -1055,7 +1639,7 @@ def missing_tools(h):
                 if one not in (gone, "node") and not os.path.lexists(os.path.join(tools, one)):
                     os.symlink(os.path.join(folder, one), os.path.join(tools, one))
         ran = h.session(agent("A", "fable"), skill("heavy"), router="hooks", options=CAP, env={"PATH": tools})
-        yield f"without {gone} an agent and a skill on Fable {'start' if gone == 'tr' else 'are refused'}", [bool(ran.models(one)) for one in ("A", "HEAVY")] == [gone == "tr"] * 2
+        yield f"without {gone} an agent and a skill on Fable are refused", not any(ran.models(one) for one in ("A", "HEAVY"))
 
 
 @case
@@ -1139,6 +1723,8 @@ def main(argv: list | None = None) -> int:
     if len(args.names) == 1:
         return play(args.names[0])
     print(versions(shutil.which("claude")))
+    if re.search(r"/claude-\d+/.*scratchpad", os.path.realpath(tempfile.gettempdir())):
+        print("The temp folder is in a session's scratchpad, where Claude Code loads no skill it finds: linked-folder and many-folders need a TMPDIR elsewhere.")
     return play_all(args.names or list(CASES), min(8, os.cpu_count() or 1))
 
 

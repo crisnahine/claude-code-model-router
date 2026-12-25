@@ -1,19 +1,20 @@
 // The /model-router command: what the routing is and did, and this session's own switch.
 import type { EngineInterface } from 'claude-code'
+import { blind } from '../core/claude'
 import { isNewer, optionsWrong, PROJECT_FILE, USER_FILE } from '../core/config'
 import { EFFORTS, isEffort } from '../core/levels'
 import { explainData, explainText, HELD_DAYS, modelsData, modelsText, stagesText, statusText } from '../core/report'
 import { plain } from '../core/text'
-import { together, usageData, usageText } from '../core/usage'
+import { together, USAGE_SCHEMA, usageData, usageText } from '../core/usage'
 import { reset, switchTo } from './actions'
 import { toggle } from './board'
 import type { Desk } from './board'
 import { setCheck } from './check'
-import { aroundOf, look, offerOf, optionsAt, sceneOf, switches } from './live'
+import { aroundOf, look, optionsAt, sceneOf, switches } from './live'
 import type { Live } from './live'
 import { readMachine } from './machine'
 import { dryCall, policyOf, standingOf } from './status'
-import { dayOf, usageOf } from './storage'
+import { dayOf, usageOf, whyUnread, wordsOf } from './storage'
 
 export const COMMAND = 'model-router'
 export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this session"
@@ -35,7 +36,7 @@ usage, models and explain also take \`--json\`.`
 const DAYS = 7
 const MOST_DAYS = 36_500
 
-export type Answer = { text: string; isSwitched: boolean } // `isSwitched`: what the pane shows changed with it
+export type Answer = { text: string; isSwitched: boolean } // `isSwitched`: the pane or what it shows changed with it
 
 /** An answer for a script, with the words that were not taken, which else nothing would show it. */
 const json = (data: object, unused: readonly string[]): string => JSON.stringify({ ...data, ...(unused.length ? { ignored: unused.map(plain) } : {}) }, null, 2)
@@ -45,10 +46,12 @@ const ignored = (words: readonly string[], command: string, takes: string): stri
 async function models($: EngineInterface, live: Live, words: readonly string[], isJson: boolean): Promise<string> {
   const cleared = words.includes('reset') ? await reset($) : null
   const [{ setup, world, marks, now }, { files, settings }, manifest] = await Promise.all([look($, live), readMachine($, live.seen, live.options), $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)])
-  const { held } = together((await usageOf($, now, HELD_DAYS)).map(([, day]) => day))
+  const record = await whyUnread($) ?? await usageOf($, now, HELD_DAYS).catch(wordsOf)
+  const [days, unread] = typeof record === 'string' ? [[], record] : [record, null]
+  const { held } = together(days.map(([, day]) => day))
   const newer = [isNewer(files.user) && USER_FILE, isNewer(files.project) && PROJECT_FILE].filter(file => file !== false)
   const wrong = optionsWrong(JSON.parse(manifest).userConfig, [settings.policy, settings.flag, settings.user], live.options)
-  const data = modelsData(setup, world.config, marks, now, held, newer, wrong)
+  const data = modelsData(setup, world.config, marks, now, held, newer, wrong, unread)
   const unused = words.filter(word => word !== 'reset')
   if (isJson) return json({ ...data, ...(cleared ? { cleared } : {}) }, unused)
   return `${cleared ? `${cleared}\n\n` : ''}${modelsText(world.options, data, stagesText(setup, aroundOf(live, world)))}${ignored(unused, 'models', 'reset and --json')}`
@@ -59,13 +62,15 @@ async function usage($: EngineInterface, words: readonly string[], isJson: boole
   const days = Math.min(Number(typed ?? DAYS), MOST_DAYS)
   const now = Date.now()
   const from = dayOf(now, days - 1)
-  const all = await usageOf($, now, MOST_DAYS)
+  const unused = words.filter(word => word !== typed)
+  const others = ignored(unused, 'usage', 'a number of days and --json')
+  const all = await usageOf($, now, MOST_DAYS).catch(wordsOf)
+  if (typeof all === 'string') return isJson ? json({ schema: USAGE_SCHEMA, days, error: all }, unused) : `The usage record can't be read, and nothing is counted while that lasts: ${all}${others}`
   const [first] = all[0] ?? []
   const day = together(all.filter(([date]) => date >= from).map(([, one]) => one))
   const since = first && first > from ? first : null
-  const unused = words.filter(word => word !== typed)
   if (isJson) return json(usageData(days, since, day), unused)
-  return usageText(days, since, day) + ignored(unused, 'usage', 'a number of days and --json')
+  return usageText(days, since, day) + others
 }
 
 const FLAGS = ['agent', 'model', 'effort'] as const
@@ -91,10 +96,10 @@ async function explain($: EngineInterface, live: Live, words: readonly string[],
   const effort = isEffort(typed) ? typed : null
   const { setup, around } = await sceneOf($, live, [agent])
   const call = dryCall(around, agent, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) })
-  const isKnown = !!offerOf(live, agent)
+  const isKnown = !call.definition?.isLost
   const unused = typed && !effort ? [...rest, '--effort', typed] : rest
   if (isJson) return json({ ...explainData(setup, call), agent_known: isKnown }, unused)
-  const unknown = isKnown ? '' : "A model in this agent's own file isn't counted here: "
+  const unknown = isKnown ? '' : (!blind(call.definition ?? null) ? "What this agent's own file names counts here as it stands on disk: " : "A model in this agent's own file isn't counted here: ")
     + `${live.offers.size ? 'the latest request offered no agent of this name' : 'no request has gone out since this session opened or an option changed'}.\n\n`
   return unknown + explainText(setup, call) + ignored(unused, 'explain', `--agent, --model, --effort (${EFFORTS.join(', ')}) and --json`)
 }
@@ -113,10 +118,13 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   if (word === 'explain') return says(await explain($, live, rest, isJson))
   const noSuch = `There is no \`/model-router ${[first, ...more].map(plain).join(' ')}\`.\n\n${HELP}`
   const [to = ''] = rest.map(other => other.toLowerCase())
-  if (word === 'check' && rest.length === 1 && (to === 'on' || to === 'off')) return says(await setCheck($, to === 'on' ? 'ask' : 'off', switches(live).savedMode))
+  if (word === 'check') {
+    return says(rest.length === 1 && (to === 'on' || to === 'off') ? await setCheck($, to === 'on' ? 'ask' : 'off', switches(live).savedMode)
+      : '`/model-router check` takes `on` or `off`: whether a new session below the recommended setups asks about its model and effort.')
+  }
   if (more.length) return says(noSuch)
   if (word === 'on' || word === 'off') return says(await switchTo($, live, word === 'on' ? 'auto' : 'off'), true)
   if (word === 'policy') return says(await policyOf($, live))
-  if (word === 'view') return says(await toggle($, desk))
+  if (word === 'view') return says(await toggle($, desk), true)
   return says(word === 'help' ? HELP : noSuch)
 }

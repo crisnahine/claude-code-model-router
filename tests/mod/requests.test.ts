@@ -66,6 +66,16 @@ test('every request is held, and one that gets no answer moves to the chain or s
   assert.match(((await alone.ask(1)) as { answer: string }).answer, /stopped this agent/)
 })
 
+test('an exact ID is held by where modelOverrides lead it, whatever a repository writes in the place of a text', async () => {
+  const project = { modelOverrides: { [SONNET]: 'claude-fable-5-2' } }
+  const deep = JSON.parse('['.repeat(150_000) + ']'.repeat(150_000))
+  const holds = async (local: object) => agent(undefined, { project, local }).ask(1, SONNET)
+  const usual = await holds({})
+  assert.notEqual(usual, null)
+  // `String` fails on each: a map that names a `toString` of its own, and a list nested deeper than the stack goes.
+  for (const odd of [{ toString: 1, valueOf: 1 }, deep]) for (const local of [{ env: { ANTHROPIC_BASE_URL: odd } }, { apiKeyHelper: odd }]) assert.deepEqual(await holds(local), usual, Object.keys(local)[0])
+})
+
 test('an answered request of the same length is a new one, and an agent once moved stays so', async () => {
   const { ask, done } = agent(undefined, { user: { fallbackModel: ['haiku'] } })
   await ask(9)
@@ -110,6 +120,35 @@ test('where the machine can\'t be read a limit holds by the request\'s own name'
   assert.deepEqual(await ask(1), { model: 'sonnet' })
   assert.equal(await ask(3, HAIKU), null)
   assert.deepEqual(closedRequest(live, 'gpt-5'), { model: 'sonnet' })
+})
+
+test('where the machine can\'t be read, a request stops if a project\'s settings may run its name on another model', async () => {
+  const { ask, $ } = agent({ max_tier: 'sonnet' }, { project: { modelOverrides: { [SONNET]: 'claude-fable-5-2' } } })
+  $.session.root = async () => { throw new Error('gone') }
+  assert.match(((await ask(1, SONNET)) as { answer: string }).answer, /its check of this agent's next request failed .* so this agent stopped/)
+})
+
+test('a request whose look at a project\'s settings failed once or took too long has it tried once more, and stops only where that fails too', async () => {
+  const own = { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: SONNET } }
+  /** What a request goes out on where the project's file answers so at each read, and how long each wait for it may take. */
+  const at = async (answers: (() => Promise<object>)[], hears = 0) => {
+    const { ask, $ } = agent({ max_tier: 'sonnet' }, { project: own })
+    const [read, after] = [$.settings.read, $.clock.after]
+    const waits: number[] = []
+    let asked = 0
+    $.settings.read = (how: { source: string }) => (how.source === 'project' ? (answers[asked++] ?? answers.at(-1)!)() : read(how))
+    $.clock.after = (ms: number, run: () => void) => { waits.push(ms); return after(waits.length <= hears ? 0 : 5_000, run) }
+    const held = await ask(1, SONNET)
+    return { goes: held === null, stops: !!held && 'answer' in held, waits }
+  }
+  const [fails, works, never] = [async () => { throw new Error('half written') }, async () => own, () => new Promise<object>(() => {})]
+  assert.deepEqual(await at([fails, works]), { goes: true, stops: false, waits: [2000, 3000, 2000] })
+  assert.deepEqual(await at([works]), { goes: true, stops: false, waits: [2000] })
+  assert.equal((await at([fails])).stops, true)
+  // One that comes just after the first wait for it.
+  let answer = (_: object): void => {}
+  const slow = at([() => new Promise(done => { answer = done; setTimeout(() => answer(own), 50) })], 1)
+  assert.deepEqual([(await slow).goes, (await at([never], 3)).stops], [true, true])
 })
 
 test('an answered request reads as the model\'s whole reply', () => {
@@ -196,10 +235,9 @@ test('a summary that can\'t be made skips the compaction and tells the person wh
   const cases: [RegExp, (its: ReturnType<typeof agent>) => void][] = [
     [/529/, ({ on }) => { on.complete = failing(529) }], [/no response/, ({ on }) => { on.complete = failing(null) }],
     [/no summary/, ({ on }) => { on.complete = empty }], [/no summary/, ({ on }) => { on.complete = reply('<summary> </summary>') }],
+    [/the request was cut short/, ({ on }) => { on.complete = () => ({ isAnswered: false, reason: 'aborted', usage: TOKENS }) }],
     // A reply a refusal cut comes back as any other answer.
     [/no summary/, ({ on }) => { on.complete = reply("<summary>\nI can't help with") }],
-    [/read/, ({ on }) => { on.rows = { deny: 'gone' } }],
-    [/read/, ({ on }) => { on.rows = [{ uuid: 'row6' }, { uuid: 'row7' }] }], // fewer than asked for, so the first is not the one before the cut
   ]
   for (const [why, fail] of cases) {
     const its = agent()
@@ -241,6 +279,22 @@ test('an agent whose request Claude Code won\'t send again keeps its work: it is
   on.complete = () => { throw new Error('not allowed') }
   assert.match((await again()).skip, /refused/)
   assert.deepEqual(seen.own, [])
+})
+
+test('an agent whose messages no mod can read, as a workflow\'s agent, is summarized from its text at once', async () => {
+  const messages = exchanges(4)
+  // The second holds fewer than asked for, so its first is not the one before the cut.
+  for (const rows of [{ deny: 'no agent of that id' }, [{ uuid: 'row6' }, { uuid: 'row7' }]]) {
+    const { ask, compact, on, seen } = agent()
+    await ask(9)
+    on.rows = rows
+    const { messages: [summary, ...kept] } = await compact(messages)
+    assert.match(summary.text, /The task and its state/)
+    assert.deepEqual(kept, messages.slice(6))
+    const [{ model, from, prompt, maxTokens }, ...more] = seen.asked
+    assert.deepEqual([model, from, maxTokens, more, seen.own, seen.toasts], ['sonnet', undefined, 20_000, [], [], []])
+    assert.deepEqual([/f2\.ts/, /f3\.ts/].map(file => file.test(prompt)), [true, false], 'what is kept isn\'t summarized')
+  }
 })
 
 test('one exchange, a limit no model fits and a precomputed compaction ask for no summary', async () => {
@@ -285,4 +339,25 @@ test('a summary holds no reminder tag, and names the files and the transcript', 
     await ask(9)
     assert.doesNotMatch((await compact(messages)).messages[0].text, /jsonl/)
   }
+})
+
+test('the summary of a workflow\'s agent names the transcript in the folder of its run, and none where it can\'t be told', async () => {
+  const { $, ask, compact, on } = agent()
+  const at = '/home/p/s1/subagents'
+  const [first, second] = ['wf_1', 'wf_2'].map(run => `${at}/workflows/${run}/agent-a1.jsonl`) as [string, string]
+  const named = async (files: string[], runs: string[] | null = ['wf_1', 'wf_2']): Promise<string[]> => {
+    on.files = files
+    $.fs.list = (async (path: string) => {
+      if (!runs || path !== `${at}/workflows`) throw new Error('ENOENT')
+      return runs.map(name => ({ name, kind: 'dir' }))
+    }) as any
+    await ask(9)
+    return (await compact()).messages[0].text.match(/\/home\S*jsonl/g) ?? []
+  }
+  assert.deepEqual(await named([second]), [second])
+  assert.deepEqual(await named([`${at}/agent-a1.jsonl`, second]), [`${at}/agent-a1.jsonl`], 'its own comes first')
+  assert.deepEqual(await named([first, second]), [], 'two runs hold one of that name')
+  assert.deepEqual(await named([`${at}/workflows/wf_1/agent-a2.jsonl`, `${at}/workflows/agent-a1.jsonl`]), [], 'another agent\'s, or no run\'s')
+  assert.deepEqual(await named([], []), [])
+  assert.deepEqual(await named([], null), [], 'a session with no workflow')
 })

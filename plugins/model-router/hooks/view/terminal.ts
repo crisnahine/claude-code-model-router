@@ -123,7 +123,9 @@ function agentRow(kit: Kit, agent: Agent, shown: Shown, width: number): Block {
 /** An agent for a screen reader: each state a word, and no clock, which would have the pane read out again. */
 function spokenCard(kit: Kit, agent: Agent, shown: Shown, width: number): Block {
   const facts = [stateOf(agent.status), timeOf(agent, undefined), costOf(agent)].filter(Boolean).map((text): Part[] => [{ text }])
-  return agentBlock(kit, agent, shown, width, [words(kit, joined([[{ text: agent.name, strong: true }], ...facts, runParts(agent, shown)], shown.look), width)], unfolded(kit, agent, shown, width, 0))
+  const more = unfolded(kit, agent, shown, width, 0)
+  const parts = [...joined([[{ text: agent.name, strong: true }], ...facts, runParts(agent, shown)], shown.look), ...(more.length ? [{ text: '.' }] : [])]
+  return agentBlock(kit, agent, shown, width, [words(kit, parts, width)], more)
 }
 
 const HOW = 'Ctrl+X, then Tab to a button' // a click works at any time

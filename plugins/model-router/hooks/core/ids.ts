@@ -1,12 +1,19 @@
 // Model IDs: the family and the version one names, whichever provider spells it. No version of a model is listed here: each is read from an ID
 // someone else gave.
 import type { Registry } from './registry'
-import { strip } from './text'
 
 type Version = readonly number[]
 
-/** A model name as the tables key it: lower case, with no [1m] or other suffix. */
-export const bare = (model: unknown): string => (typeof model === 'string' ? strip(model).toLowerCase().split('[')[0]! : '')
+/** A model name as the tables key it: lower case, with no blanks around it and no [1m] at its end. Claude Code cuts nothing else off one in a list
+ *  (measured on 2.1.358). */
+export const bare = (model: unknown): string => (typeof model === 'string' ? model.trim().toLowerCase().replace(/\[1m\]$/, '') : '')
+
+/** The name of a model to run with any [1m] in it at its end: Claude Code cuts it out wherever it stands, and goes by what is left (measured on 2.1.355 and
+ *  2.1.358). */
+export function tidy(model: string): string {
+  const name = model.replace(/\[1m\]/gi, '')
+  return name === model ? model : `${name}[1m]`
+}
 
 /** `text` for a place in a pattern, where it matches itself. */
 export const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -41,6 +48,13 @@ export function isOlder(id: string | null, family: string): boolean {
   return own.length > 0 && compare(own, STEADY) < 0
 }
 
+/** Whether Claude Code sends one effort for a whole request to `id`, a version of `family`. Another one then finds none of the conversation in the
+ *  prompt cache. Later versions get a new effort in a message after it, and keep the cache (measured on 2.1.355 and 2.1.358). */
+export function hasOneEffort(id: string, family: string): boolean {
+  const own = version(id, family)
+  return own.length > 0 && compare(own, family === 'fable' ? [5, 1] : [5, 5]) < 0
+}
+
 const afterLast = (text: string, mark: string): string => (text.includes(mark) ? text.slice(text.lastIndexOf(mark) + mark.length) : text)
 
 /** A provider's own ID, with its prefix, its date and its revision, or a profile ARN, in the Claude API form. */
@@ -48,13 +62,32 @@ export const claudeForm = (entry: string): string => afterLast(afterLast(entry, 
   // One that names a major version alone keeps its date: without it, it would stand for each minor version too.
   .replace(/(-\d{1,2}-\d{1,2})[-@]20\d{6}$/, '$1')
 
+/** Whether two names can be one model. A reply can spell it otherwise than the request did, as Amazon Bedrock and gateways do: with a prefix, a
+ *  date or a dot in its version, or by a name of their own that tells no version. `family` tells whose a name is. */
+export function isSame(a: string, b: string, family: (name: string) => string | null): boolean {
+  const [one, other] = [a, b].map(name => claudeForm(bare(name).replace(/(\d)[._](?=\d)/g, '$1-'))) as [string, string]
+  const own = family(a)
+  if (one === other || !own || own !== family(b)) return one === other
+  const [was, now] = [one, other].map(name => (name.includes('claude') ? version(name, own) : []).join().replace(/,0$/, ''))
+  return !was || !now || was === now
+}
+
 /** What a provider puts before the Claude name, such as a region; '' for the Claude API form and for a name that is no ID. */
 export const formOf = (id: string): string => /^(.*)claude-/.exec(id.toLowerCase())?.[1] ?? ''
 
 const AREAS = new Map([['us', 'us'], ['eu', 'eu'], ['apac', 'ap'], ['jp', 'ap'], ['au', 'ap'], ['us-gov', 'us-gov']])
 /** The part of the world where Amazon Bedrock serves the IDs that have `form` before the Claude name; null for `global.`, for a prefix nothing here
  *  knows and for none. */
-export const areaOf = (form: string | null): string | null => AREAS.get(/([a-z-]+)\.anthropic\.$/.exec(form ?? '')?.[1] ?? '') ?? null
+export const areaOf = (form: string | null): string | null => AREAS.get(/(?<![a-z-])([a-z-]+)\.anthropic\.$/.exec(form ?? '')?.[1] ?? '') ?? null
 
 /** The family of an ID as Claude Code's lists match it, by the family's own name alone. */
 export const familyIn = (reg: Registry, id: unknown): string | null => reg.family(id, false)
+
+const WHOLE = /^(?:(?:[a-z-]+\.)?anthropic\.)?claude-(?:[a-z]+-\d{1,2}(?:-\d{1,2})?|\d{1,2}(?:-\d{1,2})?-[a-z]+)(?:[-@]20\d{6})?(?:-v\d+(?::\d+)?)?$/
+/** The family of a name that tells by itself which model it is: a family's own name, or a whole ID in the form of the Claude API, of Amazon Bedrock or
+ *  of Google Cloud. Null for every other one, such as a mode, a deployment's name or an ID with anything around it. */
+export function plainly(reg: Registry, name: string): string | null {
+  const text = bare(name)
+  const family = reg.has(text) || WHOLE.test(text) ? reg.family(text) : null
+  return reg.trusted(family) ? family : null
+}

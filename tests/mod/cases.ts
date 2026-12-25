@@ -58,7 +58,7 @@ export function cases(count: number, seed: number): Case[] {
     ...(chance(0.22) ? { availableModels: chance(0.96) ? listed(5) : 'opus' } : {}),
     ...(chance(source === 'policy' ? 0.3 : 0.05) ? { deniedModels: listed(3) } : {}),
     ...maybe(0.1, { availableModelsMatch: one(['exact', 'prefix']), maxEffortLevel: level(), effortLevel: level(), lockedEffortLevel: level() }),
-    ...maybe(0.12, { modelOverrides: { [one(IDS)]: one([...IDS, 'my-deployment', 'gpt-5']) }, modelSettings: { [model()]: one<unknown>([{ maxEffortLevel: level() }, 5]) } }),
+    ...maybe(0.12, { modelOverrides: { [one(IDS)]: one([...IDS, 'my-deployment', 'gpt-5']) }, modelSettings: { [model()]: one<unknown>([{ maxEffortLevel: level() }, { effortLevel: level() }, 5]) } }),
   })
   const definition = (agent: string): Dict | null => {
     if (['general-purpose', 'Explore', 'Plan', 'fork', 'web-fetch'].includes(agent)) return { source: 'builtin', name: agent, model: null }
@@ -74,9 +74,10 @@ export function cases(count: number, seed: number): Case[] {
     const parent = some(0.8, () => one([...IDS, 'gpt-5', 'opus'])) ?? (nested ? null : sessionModel) // the main conversation's model is known where the session's is
     const pins = some(0.3, () => several(NAMES, 1.3).map(name => [name, one([...IDS, 'my-deployment', ...NAMES])] as [string, string])) ?? []
     const limits = { max_tier: one([...NAMES, 'none', ' Opus ']), min_tier: one([...NAMES, 'none']), routing_mode: one(['off', 'auto', 'auto', 'x']),
-      delegation: one(['on', 'off', 'x']), verify_gate: one(['false', 'true']), session_family: one(NAMES) }
+      delegation: one(['on', 'off', 'x']), verify_gate: one(['false', 'true']), session_family: one(NAMES), agent_effort: one(['high', 'medium', 'session', 'x']) }
     const variables = { [PINS[0]!]: model(), [PINS[1]!]: one(EFFORTS), [PINS[2]!]: model(), [PINS[3]!]: one([...EFFORTS, 'auto']), [PINS[4]!]: one(['1', '0']) }
     const sources = Object.fromEntries((chance(0.8) ? ['policy', 'user', 'project', 'local'] : []).map(source => [source, settings(source)]))
+    const turnEffort = some(0.06, () => one(EFFORTS))
     return {
       user: some(0.3, () => file(agent)), project: some(0.3, () => file(agent)), options: maybe(0.25, limits),
       env: Object.entries({ ...maybe(0.1, variables), ...Object.fromEntries(pins.map(([name, value]) => [`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`, value])) }) as [string, string][],
@@ -85,7 +86,7 @@ export function cases(count: number, seed: number): Case[] {
       call: {
         agent, definition: definition(agent),
         toolInput: { prompt: 'x', description: `${chance(0.25) ? one(['Redo: ', 'redo:redo: ', ' REDO:']) : ''}Fix the bug`, ...maybe(0.35, { model: model(), effort: one(EFFORTS) }) },
-        sessionEffort: some(0.3, () => one(EFFORTS)), spawnerEffort: nested ? some(0.3, () => one(EFFORTS)) : null, turnEffort: some(0.06, () => one(EFFORTS)), asked: chance(0.12) ? [one(NAMES)] : [],
+        sessionEffort: some(0.6, () => one(EFFORTS)), spawnerEffort: nested ? some(0.3, () => one(EFFORTS)) : null, turnEffort, isUnchosen: !turnEffort && chance(0.9), isGuessed: chance(0.05), asked: chance(0.12) ? [one(NAMES)] : [],
         last: some(0.3, () => ({ level: one([...LEVELS, null]), model: one(NAMES), effort: one([...EFFORTS, null]) })),
       },
     }

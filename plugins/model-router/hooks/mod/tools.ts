@@ -1,13 +1,14 @@
 // One tool call: the count of the main conversation's own work, and what Claude reads beside a result.
 import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code'
 import { atHandOff } from '../core/book'
-import { isEffort } from '../core/levels'
 import { EDITS, LOOKS, SHELLS } from '../core/work'
-import { afterTool, whileUnderWay } from './changes'
+import { afterTool, beforeShell, whileUnderWay } from './changes'
 import type { Counter } from './delegation'
 import { remember, switches, tell, wake } from './live'
 import type { Live } from './live'
 import { afterAgent, afterWorkflow } from './results'
+import { heldSearch } from './searches'
+import { skillRan } from './turns'
 
 const WORK: readonly string[] = [...LOOKS, ...EDITS, 'WebFetch', 'WebSearch']
 // A shell command that runs code or writes a file. A false match, such as `grep make src`, only gives the conversation more room.
@@ -16,7 +17,7 @@ const RUNS = /<<|(?<![\w./-])(?:python[\d.]*|py|node|deno|bun|ruby|perl|php|java
 export const FETCHER = 'web-fetch'
 
 type Call = ToolCallInput & Record<string, unknown>
-type Next = ((e: ToolCallInput) => Promise<ToolCallResult>) & { origin?: { plugin?: string } }
+type Next = ((e: ToolCallInput) => Promise<ToolCallResult>) & { origin?: { plugin?: string }; signal?: AbortSignal }
 
 /** Whether a hook's event came from the main conversation itself: another mod's own calls carry that mod's name. */
 export const isOwn = (agentId: string | undefined, next: { origin?: { plugin?: string } }): boolean =>
@@ -50,16 +51,19 @@ async function beside($: EngineInterface, live: Live, counter: Counter, e: Call,
 
 export async function toolCall($: EngineInterface, live: Live, counter: Counter, e: Call, next: Next): Promise<ToolCallResult> {
   const { tool, tool_use_id: id, agentId } = e
-  if (tool === 'Agent' && id && isEffort(e.effort)) remember(live.named, id, e.effort)
+  if (tool === 'Agent' && id && e.effort !== undefined) remember(live.named, id, e.effort)
   await wake($, live)
-  if (switches(live).mode !== 'auto') return next(e)
+  const isOn = switches(live).mode === 'auto'
   const done = await whileUnderWay(live, { tool, agentId, command: e.command, path: e.file_path ?? e.notebook_path }, async ran => {
+    if (!isOn) return next(e)
+    const before = agentId !== undefined && SHELLS.includes(tool) ? await beforeShell($, live, agentId, e.command) : null
     const startedAt = Date.now()
-    const done = await next(e)
-    await afterTool($, live, ran, done, startedAt)
+    const done = await (tool === 'WebSearch' && (agentId !== undefined || live.mate) ? heldSearch($, live, agentId, () => next(e), next.signal) : next(e))
+    await afterTool($, live, ran, done, startedAt, before)
+    if (tool === 'Skill' && done.deny === undefined && !done.isError) skillRan($, live, agentId)
     return done
   })
-  if (done.deny !== undefined) return done
+  if (!isOn || done.deny !== undefined) return done
   // What waits for Claude would reach only the mod whose call this is.
   const said = await beside($, live, counter, e, isOwn(agentId, next), done).catch(() => [])
   return said.length ? { ...done, context: [...(done.context ?? []), ...said] } : done

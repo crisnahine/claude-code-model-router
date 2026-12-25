@@ -83,16 +83,18 @@ const BACKSLASHED = /^(?:[A-Za-z]:)?(?:[^\\:*?"'<>|;=\n]*\\)+[^\\*?"'<>|;=\n]*$/
 const PATH = 1_024 // characters of the longest folder that a `cd` is followed to, as macOS takes no longer one
 
 /** One simple command: its words with quotes gone, and the heredoc it reads. `isSent`: a lone `&` sends it off, so the line doesn't wait for it.
- *  `then` is what stands between it and the next one. `isAway`: some of its output goes elsewhere. */
-type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; isAway?: true }
+ *  `then` is what stands between it and the next one. `isAway`: some of its output goes elsewhere. `isElse`: a line that ends well may not have
+ *  run it, since it stands behind `||`. */
+type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; isAway?: true; isElse?: true }
 
 /** The simple commands of a line, those inside `$(...)` and `(...)` too, or null when a quote or a bracket never closes. */
 function commandsOf(text: string, posix: boolean): Command[] | null {
   const found: Command[] = []
-  const outer: { command: Command; word: string | null; quoted: boolean; joined: boolean; list: number; start: number }[] = []
+  const outer: { command: Command; word: string | null; quoted: boolean; joined: boolean; list: number; start: number; isElse: boolean; isInElse: boolean }[] = []
   let [command, word, quoted, drop]: [Command, string | null, boolean, boolean] = [{ words: [], piped: false }, null, false, false]
   let heredocs: { command: Command; tag: string; tabs: boolean }[] = []
   let [list, joint] = [0, -1] // where in `found` the list begins that a `&` sends off, and where its last `&&`, `||` or `|` stands
+  let [isElse, isInElse] = [false, false] // whether `||` stands before this command, and before the brackets it is in
   const endWord = (): void => {
     if (word !== null && !drop && command.words.length < WORDS) command.words.push(word)
     if (word !== null) drop = false
@@ -100,15 +102,18 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
   }
   const endCommand = (then?: string): void => {
     endWord()
+    const last = command.words.length ? command : found.at(-1)
     if (command.words.length) found.push(command)
-    const last = found.at(-1)
+    if (command.words.length && isElse) command.isElse = true
+    // A row that ends right behind an operator ends no list.
+    if (then && (then !== ';' || command.words.length || !/^[|&]/.test(last?.then ?? ''))) isElse = then === '||' || (then === '|' && isElse) || isInElse
     if (last && then) last.then ??= then
     ;[command, drop] = [{ words: [], piped: then === '|' }, false]
   }
   const open = (joined: boolean): void => {
     if (!joined) endCommand()
-    outer.push({ command, word: joined ? word ?? '' : null, quoted, joined, list, start: found.length })
-    ;[command, word, quoted, drop, list] = [{ words: [], piped: false }, null, false, false, found.length]
+    outer.push({ command, word: joined ? word ?? '' : null, quoted, joined, list, start: found.length, isElse, isInElse })
+    ;[command, word, quoted, drop, list, isInElse] = [{ words: [], piped: false }, null, false, false, found.length, isElse]
   }
   const sendOff = (): void => {
     const from = /^(?:\}|fi|done|esac)$/.test(found.at(-1)?.words[0] ?? '') ? outer.at(-1)?.start ?? 0 : list // a whole group or loop
@@ -157,7 +162,7 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
       if (!back) [command, word] = [{ words: [], piped: false }, null] // a pattern of a `case`
       else {
         endCommand(back.joined ? '$(' : undefined) // `$(npm test)` hands on its output, and not its exit code
-        ;({ command, word, quoted, list } = back)
+        ;({ command, word, quoted, list, isElse, isInElse } = back)
       }
     } else if (c === '\n') {
       endCommand(';')
@@ -350,9 +355,12 @@ function runs(command: Command, where: Where, deep: number): boolean | Check {
 }
 
 /** The check that a command line runs: its simple commands and which of them that is. `isLost`: what comes after it, or a flag of its own,
- *  keeps its exit code from being the line's. */
-export type Check = { commands: readonly Command[]; at: number; isLost: boolean; isOneOf?: true }
-const NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/ // `ruff check --exit-zero`
+ *  keeps its exit code from being the line's. `isElse`: the line can end well without it. `isOneOf`: another check follows it. `isMixed`: two of
+ *  them print something where they pass, and nothing tells whose word it is. */
+export type Check = { commands: readonly Command[]; at: number; isLost: boolean; isElse: boolean; isOneOf?: true; isMixed?: boolean }
+const NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/ // `ruff check --exit-zero`; and a `!` before a command turns its code round
+
+const among = (check: Check, isMixed: boolean): Check => ({ ...check, isOneOf: true, isMixed })
 
 /** The first check in a command line, down to 3 shells inside shells. */
 export function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | null {
@@ -362,14 +370,18 @@ export function checkIn(line: string, where: Where, posix: boolean, deep = 0): C
   const waits = commands.map(({ words }) => words[0]).lastIndexOf('wait')
   const loses = commands.map(({ then = '&&' }, n) => then !== '&&' && (then !== ';' || n < commands.length - 1)).lastIndexOf(true)
   let first: Check | null = null
+  let speak = 0 // the checks that say something where they pass
   for (const [n, command] of commands.slice(0, COMMANDS).entries()) {
     if (command.isSent && n > waits) continue
     const before = commands[n - 1]
     const fed = command.piped && before?.input !== undefined && before.words.join(' ') === 'cat' // `cat <<EOF | python3`
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep)
-    if (found && first) return { ...first, isOneOf: true }
-    if (found) first = found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some(word => NO_FAIL.test(word)) }
-    if (first && !first.isLost) return first
+    const own: Check | null = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some(word => word === '!' || NO_FAIL.test(word)), isElse: !!command.isElse || (found !== true && found.isElse) }
+    if (own) {
+      speak += own.isMixed ? 2 : Number(!isQuiet(own))
+      first = !first || (!first.isLost && !own.isLost && !own.isElse) ? own : among(first, speak > 1)
+    }
+    if (first && !first.isLost && !first.isElse) return first
     const { rest } = unwrapped(command.words)
     if (/^(?:cd|pushd|chdir|Set-Location|sl|Push-Location)$/i.test(rest[0] ?? '')) {
       const cwd = resolve(afterFlags(rest.slice(1))[0] ?? '~', at)
@@ -382,8 +394,8 @@ export function checkIn(line: string, where: Where, posix: boolean, deep = 0): C
 /** Whether a line runs a check whatever was changed. A script that is one only since it was changed can be what rewrote other files. */
 export const isCheckAnyway = (line: string, where: Where, posix: boolean): boolean => checkIn(line, { ...where, changed: new Set() }, posix) !== null
 
-/** A call that was refused. */
-const REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error)/
+/** A call that was refused, never began or was cut off. */
+const REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error|<tool_use_error>|\[Tool call |Exit code 137\n(?:[^]*\n)?\[Request interrupted )/
 /** A tool, script, task or folder that wasn't there, or a line that the shell refused. */
 const UNSTARTED = [
   /^(?:.{0,200}: )?[Cc]ommand not found(?:: \S+)?$/m, /^\S{0,300}python\S{0,20}: (?:No module named \S+$|can't open file )/im,
@@ -394,17 +406,27 @@ const UNSTARTED = [
   // The folder holds no project of the tool's.
   /\b(?:could not|couldn't) (?:find|locate) (?:an? |`)?(?:(?:package|composer|deno)\.json|(?:pyproject|Cargo)\.toml|Package\.swift|Gemfile)\b/i, /\bNo (?:justfile|Rakefile|package\.json)\b.* found\b|\bno POM in this directory\b/,
   /\bgo\.mod file not found\b|\bcannot find main module\b|\bdoes not contain (?:main module|a Gradle build|a project or solution file)\b|^tsc: The TypeScript Compiler - /m,
+  // What the tool runs on isn't there: TypeScript itself, Docker or Java.
+  /\bThis is not the tsc command you are looking for\b|\bCannot connect to the Docker daemon\b|\bfailed to connect to the docker API\b|\bUnable to locate a Java Runtime\b|\bJAVA_HOME (?:is (?:not set|set to an invalid directory)|environment variable is not defined)\b/,
+  /^docker: unknown command: |^Could not open input file: |\bpackage\.json script "[^"\n]+" was not found\b/m,
 ]
 /** Go's last lines on a package that it couldn't load, a missing module's too. */
 const NOT_SET_UP = /^FAIL\t.*\[setup failed\]\n(?:FAIL$)?/gm
 /** A run that had nothing to test. */
 const ONLY_MAKE = /^(?:g?make(?:\[\d+\])?: (?=.*(?:Nothing to be done for|is up to date)).*(?:\n|$))+$/
 const NOTHING = [
-  /\bno (?:[\w.-]+ ){0,2}?(?:tests?|examples?|files?|tasks?|projects?|packages?|modules?)\b.{0,40}?\b(?:found|match(?:ed|es|ing)|ran|run|executed|available|to (?:run|test|check))\b/i, /\[no test files\]$/m, /^No stale tests$|^Result: NOTESTS$/m,
-  /(?<![\d.,/])0 (?:tests?(?! failed)|examples?|tasks|passing|successes)\b|\btests[:= ] *0\b/i, /^ok \| 0 passed\b/m, /^=* ?\d+ deselected\b/m, /^ *Tests:? +(?:\d+ (?:skipped|todo)[,| ]+)+(?:\d+ total|\(\d+\))$/m, /^None of the (?:selected )?packages has a |^There are no \.py\[i\] files |^\[INFO\] Tests are skipped\.$|^> Task \S*:test NO-SOURCE$/m,
+  /\bno (?:[\w.-]+ ){0,2}?(?:tests?|examples?|files?|tasks?|projects?|packages?|modules?)\b.{0,40}?\b(?:found|match(?:ed|es|ing)|ran|run|executed|available|to (?:run|test|check))\b/i, /\[no test files\]$/m, /^No stale tests$|^Result: NOTESTS$|^# TOTAL: 0$/m,
+  /(?<![\d.,/])0 (?:tests?(?! failed)|examples?|tasks|passing|successes|runs)\b|\btests[:= ] *0\b/i, /^ok \| 0 passed\b/m, /^=* ?\d+ deselected\b/m, /^ *Tests:? +(?:\d+ (?:skipped|todo)[,| ]+)+(?:\d+ total|\(\d+\))$/m, /^None of the (?:selected )?packages has a |^There are no \.py\[i\] files |^\[INFO\] Tests are skipped\.$|^> Task \S*:test NO-SOURCE$/m,
 ]
+/** The summary of a run that skipped all its tests: pytest's, unittest's, RSpec's, Minitest's and Node's, which counts one still to do by itself, while
+ *  Jest's and Vitest's stand above. A run of any other tool that skipped them all counts as one that passed. */
+const SKIPPED = /^[= ]*[1-9]\d* skipped(?:, \d+ (?:deselected|warnings?))* in [\d.]+s\b.*$|^Ran ([1-9]\d*) tests? in .*\n+OK \(skipped=\1\)$|^([1-9]\d*) examples?, 0 failures, \2 pending$|^([1-9]\d*) runs, 0 assertions, 0 failures, 0 errors, \3 skips$|^(?:#|\u2139) tests ([1-9]\d*)\n(?:(?:#|\u2139) (?:suites \d+|(?:pass|fail|cancelled) 0)\n)+(?:#|\u2139) skipped \4$|^(?:#|\u2139) tests [1-9]\d*\n(?:#|\u2139) suites \d+\n(?:(?:#|\u2139) (?:pass|fail|cancelled) 0\n){3}(?:#|\u2139) skipped \d+\n(?:#|\u2139) todo \d+$/gm
+/** A test or a suite in Node's other form, which counts a suite of skipped tests as one that is well. */
+const NODES = /^ *ok \d+ .*(?:# SKIP\b.*|\n +---)$/gm
+/** What shows beside such a summary that something was checked: a test that passed in unittest's rows, which may count fewer than it skipped, or a linter's word. */
+const DID = /^[sxu]*\.[.sxu]*\n-{60,}$|\.\.\. ok$|^(?:Success: no issues found\b|All checks passed!$)/m
 /** What a run that did test something prints: the same output can say of one package or suite that it has no tests. */
-const RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b/m
+const RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass|TOTAL:) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b(?!\n(?:coverage: .*\n)?ok .*\[no tests to run\]$)/m
 /** All that `| tail -5` leaves of `cargo test` in a library without tests in its docs, which it comes to only once the others passed. */
 const DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/
 /** Claude Code's own words in a result. */
@@ -418,19 +440,50 @@ export function neverRan({ commands, at, isLost }: Check, output: string, isErro
   if (REFUSED.test(output)) return true
   const text = plain(output)
   const says = (list: readonly RegExp[], shown = text): boolean => list.some(one => one.test(text)) && !RAN.test(shown)
+  const others = text.replace(SKIPPED, '')
   if (!text.trim() && commands[at]!.words.includes('--if-present')) return true
-  return ONLY_MAKE.test(text.trimStart()) || ((isError || isLost) && says(UNSTARTED, text.replace(NOT_SET_UP, ''))) || (says(NOTHING) && !(DOC_TESTS.test(text) && commands.some(({ words }) => words[0] === 'tail')))
+  return ONLY_MAKE.test(text.trimStart()) || ((isError || isLost) && says(UNSTARTED, text.replace(NOT_SET_UP, ''))) || (others !== text && !DID.test(text) && !RAN.test(others.replace(NODES, ''))) || (says(NOTHING) && !(DOC_TESTS.test(text) && commands.some(({ words }) => words[0] === 'tail')))
 }
 
 /** How a result says that its command goes on in the background, with the id that names its output file. */
 const BACKGROUND = /^Command .{0,80}\bbackground(?:ed by user)? (?:with |\()ID: (\w+)/m
 const PERSISTED = /^<persisted-output>/ // too long: only its first 2 KB are here
 /** Lines that report one passed test or name what ran, and a name can hold any words. */
-const PASSED = /^[ \t]*(?:ok \d|# Subtest: |[\u2713\u2714\u221A] (?! *All specs )).*$|^Ran all test suites.*$|^\? .*\[no test files\]$|^.* PASSED(?: +\[ *\d+%\])?$|^.* \.\.\. ok$/gm
+const PASSED = /^[ \t]*(?:ok \d|# Subtest: |[\u2713\u2714\u221A] (?! *(?:All specs|Test run with|No ESLint) )).*$|^Ran all test suites.*$|^\? .*\[no test files\]$|^.* PASSED(?: +\[ *\d+%\])?$|^.* \.\.\. ok$/gm
 /** What npm, pnpm, Yarn and Deno put around the output of a script or a tool. */
 const AROUND = /^(?:[$>] .*|yarn run v[\d.]+|Done in [\d.]+m?s\.|Check file:.*)$/
-/** Tools that end a run that failed with a line of their own, so one without it passed. */
-const TELLS = /^(?:g?make|just|task|ninja)$/
+/** Tools that end a run that failed with a line of their own, so one without it passed, and the end of the help that they print in its place for a
+ *  flag they don't know. */
+const [TELLS, HELP] = [/^(?:g?make|just|task|ninja)$/, /^(?:Report bugs to <|[Uu]sage: (?:\S*\/)?(?:g?make|just|task|ninja)\b|For more information, try |unknown (?:shorthand )?flag: | +-w FLAG )/m]
+/** Checks that say nothing where all is well, by their tool or the script's name. A test runner always says something, so its silence is no pass. */
+const SILENT = /(?:^|[\s:/._-])(?:\w*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i
+/** What a command runs, each by its name: a tool, a script's file or a task, and nothing of what that is given. */
+function namesIn(words: readonly string[]): string[] {
+  const { rest } = unwrapped(words)
+  const tool = base(rest[0] ?? '')
+  const line = /^(?:cmd|powershell|pwsh)$/i.test(tool) || SHELLS.has(tool) ? rest.find(word => /\s/.test(word)) : undefined
+  if (line !== undefined) return (commandsOf(line, SHELLS.has(tool)) ?? []).flatMap(one => namesIn(one.words))
+  if (rest.includes('--test')) return [] // Node's own runner
+  const names = rest.filter((_, n) => !VALUED.has(rest[n - 1] ?? '') || (tool === 'pnpm' && /^-[rw]$/.test(rest[n - 1]!))).flatMap((word, n, all) => {
+    const name = MODULE_FILE.exec(word)?.[1] ?? base(unpinned(word))
+    const own = [word, word.replace(/^.*:/, '')].find(isTask)
+    if (SUBCOMMANDS.has(name)) return [`${name} ${afterFlags(all.slice(n + 1))[0]}`]
+    return RUNNERS.has(name.toLowerCase()) || SCRIPT.test(word) || BARE_SCRIPT.test(word) ? [name] : own ? [TASK_FIRST.has(tool) ? `${tool} ${own}` : own] : []
+  })
+  return TASK_ANY.has(tool) ? names : names.slice(0, 1)
+}
+const TESTS = /(?:^|[_.-])(?:tests?|specs?)[\w.-]*\.\w+$/i // a file of tests, whose runner says something
+function isQuiet({ commands, at }: Check): boolean {
+  const names = namesIn(commands[at]!.words)
+  return names.length > 0 && names.every(name => SILENT.test(name) && !TESTS.test(name))
+}
+/** An end of the output so short that the blank row which many tools put last can be all of it, and one that is a single row. */
+const endOf = (rows: string): RegExp => new RegExp(`^(?:tail|Select-Object|select) .*(?:-|-n ?|--lines[= ]|-Last )${rows}(?!\\S)`, 'i')
+const [SHORT, ROW] = [endOf('[1-3]'), endOf('1')]
+/** A row that would count what failed too, as pytest's last one does. */
+const TOLD = /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?)\b|\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b|\bpassed\b.* in [\d.]+m?s\b/i
+/** Playwright's count of what passed, which stands last and below what failed. It says that nothing did only where the blank row or the dots above it show. */
+const LAST_COUNT = /^(?<!^ *[\u00B7\u00B0\u00B1\u00D7TF]*\n(?: +\d+ skipped\n)?) +\d+ passed \([\d.]+(?:ms|[smh])\)$/gm
 
 // What a run that failed prints, or a tool that found something. A passing test can log a count or an error as well, so these read whole
 // lines, and a count is one of a summary: only other counts and a summary's words stand before it, and no sentence goes on after it.
@@ -440,7 +493,7 @@ const COUNT = new RegExp('^(?![^\\w\\n]*\\d+ (?:errors?|failures?)[^\\w\\n]*$)(?
   + `Summary(?: \\[ *[\\d.]+s\\]|:)|\\[(?:ERROR|doctest)\\]|[^\\w\\n]|\\d+ \\||\\d+ errors?\\b|(?:\\d+%? )?${BESIDE})*?([1-9]\\d*)(?: (?:out )?of \\d+)?(?: tests?)? (?:failed|FAILED|fail|failing|failures?|errors?|offenses?|issues?|diagnostics?)\\b`
   + '(?! \\(\\d+ fixed, 0 remaining\\)| detected, \\1 offenses? corrected|[,:;]? (?!(?:in|out|found|(?:is )?detected|generated|occurred|and)\\b)[A-Za-z])', 'm')
 const FAILED = [
-  COUNT, /\b(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]])| (?:failure|(?:doc)?tests?\b|propert))/m,
+  COUNT, /\b(?<!\b[Ee]xpected )(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]]|-->)| (?:failure|(?:doc)?tests?\b|propert))/m,
   /\bFAIL(?:ED|URES?)?\b(?![-_]|(?: *[:=])? *0\b| (?:to|is|if|on)\b)/, /\bnot ok \d(?!.*# (?:SKIP|TODO))/i, /^(?:!{5,} |INTERNALERROR> )/m, /\bthreshold\b.{0,200} not met\b|\bcoverage\b.{0,200} (?:less than|not reached)\b/i,
   /^[^\w\n]*(?:error\b.* (?:failed|exited with|could not compile)\b|npm (?:ERR!|error) |lerna ERR! |g?make\S*: \*\*\* |ERROR +run failed)|\bELIFECYCLE\b|^Found [1-9]\d* problems?$/m, /\b(?:[Tt]ests?|[Ss]uite|[Rr]un)\b.{0,60}(?<!\d|\b0 tests?) [Ff]ailed\b(?!(?: *[:=])? *0\b)|\.\.\.Failed$/m,
   // One thing that a linter or a compiler found, by its place in a file.
@@ -448,16 +501,83 @@ const FAILED = [
 ]
 /** What shows plainly that a run passed: a count of what passed or of no fault, or a line that says so of the whole. */
 const CLEAR = [
-  /(?<![\d.,/])[1-9]\d*%? (?:\w+ )?(?:pass(?:ed|ing)?|succe(?:eded|sses|ssful|ss))\b/i, /\b(?:pass(?:ed)?|succeeded|ok)\b(?:[:=]| *\])? *(?:Total )?[1-9]/i,
-  /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,2}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?|violations?|vulnerabilities|remaining)\b/i, /\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b/i,
+  /(?<![\d.,/])(?:100%|[1-9]\d*) (?:\w+ )?(?:pass(?:ed|ing)?|succe(?:eded|sses|ssful|ss))\b/i, /(?<![\w./,-])([1-9][\d,]*) ?\/ ?\1 (?:\([\d.]+ ?%\) )?(?:[\w-]+ ){0,2}pass(?:ed|ing)?\b/i, /\b(?:pass(?:ed)?|succeeded|ok)\b(?:[:=]| *\])? *(?:Total )?(?:100%|[1-9](?![\d.]*%))/i,
+  /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?|violations?|vulnerabilities|remaining)\b/i, /\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b/i, /^# ERROR: 0$/, // the last is Automake's
   /^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)/, /^(?:\W*|Result: )(?:OK|PASS)(?: \(.*\))?\W*$/, /\.\.\.Passed$| PASSED in [\d.]+s$/, /(?<!\bnot )\b(?:all|everything)\b.{0,80}\b(?:pass(?:ed|es)?|ok|good|clean|fine|green)\W*$/i,
   /\bBUILD SUCCESS(?:FUL)?\b|\bTEST SUCCEEDED\b|^Build succeeded|^Success! |\bSuccessfully ran target|\bcongratulations :\)|\brated at 10\.00\/10|^Checked \d+ files?(?: in .*\. No fixes applied\.)?$|\bAll specs passed!|\bwas successful\b|: success$|^ *Finished `?\w+`? .*target\(s\)/,
 ]
-const SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i
+const SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:(?!expected )\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i
+// A row with a cross, but for ESLint's count of warnings alone and one that says 0; Node's count where nothing passed; and `2 not passed`.
+const LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /^# XPASS: +[1-9]/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i]
+/** The row by which a tool says that its run was cut off, or counts what no failure tells of: a timeout, a crash or a pass that wasn't expected. Such
+ *  words can stand in a log too, so each is as its tool writes it. The count of what passed often stands below, and can be all that looks like an end. */
+const CUT_OFF = [
+  // dotnet test in its two forms, the second of which counts a test program that crashed as `error: 1`; Meson and Ninja.
+  /\bTest Run (?:Aborted|Canceled)(?:\.| with error )|^(?:Total tests: Unknown$| *Test run summary: (?:Aborted|Minimum expected )| {2}error: [1-9]\d*$)/m, /^(?:(?:Timeout|Unexpected Pass): {3,}[1-9]\d* *$|ninja: build stopped: )/m,
+  // Jest, RSpec, Minitest, Jasmine, ExUnit and behave; pytest, Vitest and AVA.
+  /\bTest run was interrupted\.$|^(?:RSpec is shutting down and will print the summary report|Incomplete: [a-z]|Aborting test suite, |[.EFS]*(?:Interrupted\. Exiting\.\.\.$|ABORTED: ))|\b[1-9]\d* (?:hook|cleanup)_error\b/m,
+  /^(?:Tests pass, but maximum allowed warnings exceeded\b| *Leaks +[1-9]| *[1-9]\d* (?:tests? remained pending after a timeout|unhandled rejections?)$)/m,
+  // nextest, which names a total only where it ran fewer; nox; and ScalaTest.
+  /^ *Summary \[ *[\d.]+s\] (?:\d+\/\d+ (?:test|benchmark)s? run: |.*; cancelled due to )/m, /^nox > \* .*: (?:failed|aborted)\b/m, /\*\*\* (?:RUN|\d+ SUITES?) ABORTED \*\*\*|\bSuites: completed \d+, aborted [1-9]|^(?:\[\w+\] )?Run aborted(?:\.$| after )/m,
+]
+// A count of what passed out of a total. A step or a try has a number and no count: `Attempt 1 of 3 passed`.
+const SOME = String.raw`(?<![\w./,-]|\b(?:attempt|try|run|step|stage|phase|shard|part|round|iteration|job|batch|task|test|suite|check) #?)(\d+(?:,\d{3})*)`
+const PASSES = 'pass(?:e[ds]|ing)?|succe(?:eded|ssful|ss)'
+const [ALL, GOOD] = [String.raw`(?:the )?(\d[\d,]*)(?![\d/-]|\.\d)`, String.raw`\b(?:${PASSES})\b`]
+const COUNTS = [String.raw`${SOME}(?: ?/ ?| (?:\w+ ){0,2}of )${ALL}(?: \([\d.]+ ?%\))? (?:(?!all\b|every|\d)[\w-]+ ){0,3}(?:${GOOD}|ok\b)`, String.raw`(?:${GOOD}|\bok(?=:))[:=]? *${SOME}(?: ?/ ?| (?:\w+ ){0,2}of )${ALL}`,
+  String.raw`${SOME} (?:\w+ )?${GOOD} (?:out )?of ${ALL}`].map(source => new RegExp(source, 'gi'))
+// The counts of a summary's row, each before its word or after it, and its total: `3 passed, 4 total` and `Total: 4, Passed: 3`.
+const LOST = 'timed[ -]?out|timeouts|crashed|hung'
+/** What a run that passed can count beside what did, conftest's exceptions among it. */
+const LEFT = String.raw`skip(?:s|ped)?|todos?|pending|disabled|ignored|excluded|deselected|omitted|not ?run|inconclusive|incomplete|risky|warn(?:ed|ings?)?|no-op|reused|cached|written|updated|expected fail(?:ures?)?|failed as expected`
+  + String.raw`|x(?:fail|pass)(?:ed)?|flaky|retr(?:y|ies)|(?<=\bfailures?, \d+ )exceptions?`
+const [COUNTED, NOUN] = [`(${PASSES}|${LOST}|${LEFT}|fail(?:ed|ures?)?|errors?)`, '(?:tests?|specs?|scenarios?|examples?|(?:test )?cases?)']
+const AFTER = String.raw`(\d+(?:,\d{3})*)(?![\w%/]|[.,]\d)`
+const TALLY = new RegExp(String.raw`${SOME} (?:${NOUN} )?(?:was |were )?${COUNTED}\b(?! ?[:=])|\b${COUNTED}[ :=]*${AFTER}`, 'gi')
+const END = String.raw`(?= *(?:$|[,;|()\]]|[.:](?!\w)|[a-z]+ *[:=]))`
+const TOTAL = new RegExp([String.raw`${SOME} (?:total(?: ${NOUN})?|${NOUN}(?: (?:run|total|in total|executed))?)${END}`, String.raw`\b(?:total(?: ${NOUN})?(?: run)?\b[ :=]*|${NOUN}(?: (?:run|count|total))? *[:=] *)${AFTER}${END}`,
+  String.raw`^\W*Test(?:s| Files) .*\((\d+)\) *$`].join('|'), 'gi') // the last is Vitest's
+const numberOf = (text: string): number => Number(text.replaceAll(',', ''))
+const isAll = (words: string): RegExp => new RegExp(`^(?:${words})$`, 'i')
+const [IS_PASSED, IS_LOST, IS_BAD] = [isAll(PASSES), isAll(LOST), /^(?:fail(?:ed|ures?)?|errors?)$/i]
+/** How many a summary's row says passed, null where it doesn't, how many it leaves out, and whether some are lost, which nextest writes in brackets
+ *  behind those that passed for a test that may take longer. */
+function tally(row: string): { passed: number | null; left: number; isLost: boolean } {
+  let [passed, left, isLost]: [number | null, number, boolean] = [null, 0, false]
+  for (const { 1: before, 2: first, 3: last, 4: after, index } of row.matchAll(TALLY)) {
+    const [word, count] = [first ?? last!, numberOf(before ?? after!)]
+    if (IS_PASSED.test(word)) passed = (passed ?? 0) + count
+    else if (IS_LOST.test(word)) isLost ||= count > 0 && !/\([^()]*$/.test(row.slice(Math.max(0, index - 80), index))
+    else if (!IS_BAD.test(word)) left += count
+  }
+  return { passed, left, isLost: isLost && (passed !== null || !/[a-z]/i.test(row.replace(TALLY, ''))) }
+}
+/** Whether a row counts fewer passed than there are, and no row of the same words after it that all of as many did, as the last of a growing count
+ *  does. What the row leaves out isn't missing. */
+function isShort(rows: readonly string[]): boolean {
+  const totals = new Map<string, Set<number>>()
+  for (const row of [...rows].reverse()) {
+    const words = row.replace(/[\d.,]+/g, '')
+    const whole = totals.get(words) ?? new Set<number>()
+    totals.set(words, whole)
+    const { passed, left, isLost } = tally(row)
+    if (isLost) return true
+    const pairs = COUNTS.flatMap(count => [...row.matchAll(count)].map(([, some, all]) => [numberOf(some!), numberOf(all!)] as const))
+    if (passed !== null) for (const [, before, after, own] of row.matchAll(TOTAL)) pairs.push([passed, numberOf((before ?? after ?? own)!)])
+    for (const [some, total] of pairs) {
+      if (some + left >= total) whole.add(total)
+      else if (!whole.has(total)) return true
+    }
+  }
+  return false
+}
 /** A word of trouble, or a place in a file, in what stands below the last sign of a pass. */
 const TROUBLE = /(?:\b|[a-z])(?:error|fail(?:ed|ure|s|ing)?|exception|fatal|panic(?:ked)?|abort(?:ed|ing)?|killed|terminated|traceback)s?\b|\bERR[!_]|\b(?:exit(?:ed)?|rc|status)\b.{0,20}?[1-9]|segmentation|\b(?:not found|no such|no module named|unrecogni[sz]ed|went wrong|does not (?:contain|exist)|can(?:no|')t|could(?: not|n't))\b|[^\s\d:]:\d/i
-/** The commands that hand on all they read, or an end of it. */
-const HANDS_ON = /^(?:tail|head|cat|tee|less|more|sort|uniq|Select-Object|select|Out-(?:String|Host))$/i
+/** The commands that hand on all they read, or its end, and those that can cut that end off. Any other picks rows. */
+const HANDS_ON = /^(?:tail|cat|tee|less|more|sort|uniq|Select-Object|select|Out-(?:String|Host))(?!\S)/i
+const CUTS = /^(?:head(?!\S)|(?:Select-Object|select)\b(?!.* -Last ))/i
+/** The commands that show the file a check's output went to. */
+const SHOWS = /^(?:tail|head|cat|[ef]?grep|rg|sed|g?awk|cut|sort|uniq)$/
 const ECHOS = 100 // commands of a line that are looked at for what they print
 const ECHOES = /^(?:echo|printf|Write-(?:Host|Output))$/i
 const CODE = /^(?:[^$]*\\n)?([^$]*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pipestatus\[1)\])\}?([^$]*)$/i
@@ -492,33 +612,38 @@ function heard({ commands, at }: Check, rows: readonly string[]): { rest: readon
   return { rest: rows.filter((_, n) => bare[n] && !own.has(bare[n]!)), says }
 }
 
-/** Whether the output of a check whose exit code is lost shows plainly that it passed. */
+/** Node's word on tests that tested nothing: beside it, one on those that ran has to show, which `tail -5` cuts off. */
+const LEFT_OUT = /^(?:#|\u2139) (?:skipped|todo) [1-9]/m
+/** Whether the output of a check whose exit code is lost, or that may not have run, shows plainly that it passed. */
 function showsPass(check: Check, output: string): boolean {
   const { commands, at } = check
-  const text = plain(output).replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(PASSED, '').trimEnd()
+  const text = plain(output).replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(PASSED, '').replace(LAST_COUNT, ' ?').trimEnd()
   const rows = text.split('\n')
   const { rest, says } = heard(check, rows)
   const shown = rest.join('\n')
   if (PERSISTED.test(output) || says === false || FAILED.some(one => one.test(shown))) return false
-  if (says) return true
-  const ends = commands.findIndex(({ then }, n) => n >= at && then !== '|')
-  const pipe = commands.slice(at + 1, ends + 1).map(({ words }) => words)
-  const last = pipe.at(-1)
-  if (last?.[0] === 'head' && ends === commands.length - 1) { // it may have cut off what matters
-    const most = Number(/(?:^| )-(?:n ?)?(\d+)/.exec(last.join(' '))?.[1] ?? 10)
-    if (rows.length + (AROUND.test(rows[0]!) ? 2 : 0) >= most) return false
-  }
-  const picks = pipe.filter(([name = '']) => !HANDS_ON.test(name)).map(words => words.join(' '))
+  if (says && !check.isElse) return true
+  if ([...LACKING, ...CUT_OFF].some(one => one.test(shown)) || isShort(rest) || (LEFT_OUT.test(shown) && !RAN.test(shown))) return false
+  const isAway = commands.slice(at).some(command => command.isAway)
+  // What the output went through: the rest of the pipe, or what shows the file it went to.
+  let isIn = true
+  const pipe = commands.slice(at + 1).flatMap(({ words }, n) => {
+    if (commands[at + n]!.then !== '|') isIn = isAway && SHOWS.test(words[0] ?? '')
+    return isIn ? [words.join(' ')] : []
+  })
+  const picks = pipe.filter(one => !HANDS_ON.test(one))
+  if (check.isMixed || pipe.some(one => CUTS.test(one)) || (picks.length && !picks.some(one => /fail|err|-v/i.test(one)))) return false
   const clear = rest.map(row => CLEAR.some(one => one.test(row)) && !SOME_BAD.test(row))
   const isTroubled = (from: number): boolean => rest.some((row, n) => n >= from && !clear[n] && (TROUBLE.test(row) || SOME_BAD.test(row)))
-  if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!picks.length || picks.some(words => /fail|err|-v/i.test(words)))
+  if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some(one => ROW.test(one)) || rest.some(row => TOLD.test(row)))
   // It says nothing, or nothing of a failure where a tool would.
-  if (picks.length || commands.slice(at).some(({ isAway, then }) => isAway || then === '$(')) return false
-  return rest.every(row => AROUND.test(row)) || (TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !isTroubled(0))
+  if (picks.length || isAway || commands.slice(at).some(({ then }) => then === '$(')) return false
+  if (check.isElse && !rest.length) return false
+  return (rest.every(row => AROUND.test(row)) && isQuiet(check) && !pipe.some(one => SHORT.test(one))) || (!check.isElse && TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !HELP.test(shown) && !isTroubled(0))
 }
-/** Whether a check that came back without an error leaves open how it went: it still runs, or its exit code is lost and its output doesn't
- *  show that it passed. */
-export const isOpen = (check: Check, output: string): boolean => BACKGROUND.test(output) || (check.isLost && !showsPass(check, output))
+/** Whether a check that came back without an error leaves open how it went: it still runs, or its exit code is lost or can be that of a line
+ *  without it, and its output doesn't show that it passed. */
+export const isOpen = (check: Check, output: string): boolean => BACKGROUND.test(output) || ((check.isLost || check.isElse) && !showsPass(check, output))
 /** The id of the background run that a result tells of. */
 export const backgroundOf = (output: string): string | null => BACKGROUND.exec(output)?.[1] ?? null
 /** Whether what an agent read of such a run's output file shows that the check ended and passed. Claude Code closes the file with the

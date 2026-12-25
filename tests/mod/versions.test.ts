@@ -1,24 +1,24 @@
 // The plugin knows model families and no version, so a new release needs no change to it.
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import './load.ts'
+import { filesUnder, ROOT } from './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
 const { meantOf, routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
+const { unseen } = await import('../../plugins/model-router/hooks/core/claude.ts')
 const { guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
 const { claudeForm, isWhole, version } = await import('../../plugins/model-router/hooks/core/ids.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
-const PLUGIN = resolve(import.meta.dirname, '../../plugins/model-router')
+const PLUGIN = join(ROOT, 'plugins/model-router')
 
 test('no file of the plugin names a version of a model', () => {
-  const named = ['hooks', 'config', 'skills', 'agents', 'classic', 'scripts'].flatMap(folder => readdirSync(join(PLUGIN, folder), { recursive: true, withFileTypes: true })
-    .filter(file => file.isFile() && !file.name.endsWith('.test.ts')).map(file => join(file.parentPath, file.name).slice(PLUGIN.length + 1).replaceAll('\\', '/')))
+  const named = ['hooks', 'config', 'skills', 'agents', 'classic', 'scripts'].flatMap(folder => filesUnder(join(PLUGIN, folder)).filter(path => !/\.test\.\w+$/.test(path)).map(path => path.slice(PLUGIN.length + 1).replaceAll('\\', '/')))
     .filter(path => /claude-(?:haiku|sonnet|opus|fable|mythos)-\d/.test(readFileSync(join(PLUGIN, path), 'utf8')))
   assert.deepEqual(named, [])
 })
@@ -204,6 +204,7 @@ test('on Amazon Bedrock the form of the provider\'s own IDs is that of the model
     ['us-gov.', plain, { AWS_REGION: 'us-gov-west-1', ANTHROPIC_BEDROCK_REGION_PREFIX: 'global' }], ['global.', plain, { AWS_REGION: 'us-east-1', ANTHROPIC_BEDROCK_REGION_PREFIX: 'global' }, 'us'],
     ['us.', plain, { AWS_REGION: 'ca-central-1', ANTHROPIC_BEDROCK_REGION_PREFIX: 'us' }], ['jp.', plain, { AWS_REGION: 'ap-northeast-1', ANTHROPIC_BEDROCK_REGION_PREFIX: 'jp' }], ['eu.', plain, { ANTHROPIC_BEDROCK_REGION_PREFIX: 'eu' }],
     ['us.', plain, { AWS_REGION: 'us-east-1', ANTHROPIC_BEDROCK_REGION_PREFIX: 'mars' }], ['eu.', plain, { AWS_REGION: 'a/b', AWS_DEFAULT_REGION: 'eu-west-1' }],
+    ['eu.', plain, { AWS_REGION: '', AWS_DEFAULT_REGION: 'eu-west-1' }], ['none known', plain, {}],
     ['us.', 'anthropic.claude-fable-7-1', { AWS_REGION: 'us-east-1' }], ['us.', 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc', { AWS_REGION: 'us-east-1' }],
     ['global.', 'global.anthropic.claude-fable-7-1', { AWS_REGION: 'us-east-1' }, 'us'], ['global.', 'global.anthropic.claude-fable-7-1', {}], ['us.', 'us.anthropic.claude-fable-7-1', { AWS_REGION: 'eu-west-1' }], ['jp.', 'jp.anthropic.claude-fable-7-1', {}],
     ['global.', 'arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.anthropic.claude-fable-7-1', { AWS_REGION: 'us-east-1' }, 'us'],
@@ -305,11 +306,12 @@ test('an ID is a model\'s whole one with a date in any provider\'s form, or from
   for (const id of ['claude-sonnet-4-5', 'claude-sonnet-7', 'sonnet']) assert.equal(isWhole(id, 'sonnet'), false, id)
 })
 
-test('a conversation\'s model tells a version only where its name has one, and session_family speaks for the main one alone', () => {
+test('a conversation\'s model tells a version only where its name has one, and session_family speaks for the main one and an agent on the same name', () => {
   assert.deepEqual([made({ session: 'opus' }).setup.runsAs('opus'), made({ session: 'claude-opus-7-2' }).setup.runsAs('opus')], [null, 'claude-opus-7-2'])
   const { world } = made({ options: { session_family: 'haiku' } })
-  const own = (nested: boolean) => new Setup(world.from({ parent: 'my-gateway', nested, sessionModel: 'my-gateway' })).own()
-  assert.deepEqual([own(false), own(true)], ['haiku', null])
+  const own = (nested: boolean, parent = 'my-gateway') => new Setup(world.from({ parent, nested, sessionModel: 'my-gateway' })).own()
+  assert.deepEqual([own(false), own(true), own(true, 'my-gateway[1m]'), own(true, 'my-other')], ['haiku', 'haiku', 'haiku', null])
+  assert.equal(own(false, 'my-other'), 'haiku', 'the main one also while a turn runs on another')
 })
 
 test('with the settings hooks, an alias whose override the lists may pass over counts as what that runs and as the conversation\'s model', () => {
@@ -317,6 +319,15 @@ test('with the settings hooks, an alias whose override the lists may pass over c
   const past = at(['claude-opus-7-1'], { 'claude-sonnet-7-1': 'claude-opus-7-1' }, 'claude-opus-7-1')
   assert.match(routed(past, { model: 'opus' }).answer?.deny ?? '', /modelOverrides runs sonnet on opus, so no model runs at or under it/, 'one that only that opens is told of')
   assert.match(routed(at(['sonnet'], { 'claude-sonnet-7-1': 'claude-haiku-7-1' }, 'claude-opus-7-1'), { model: 'sonnet' }).answer?.deny ?? '', /modelOverrides runs sonnet on opus, so no model runs at or under it/)
+})
+
+test('with the settings hooks and a limit, a family that no agent reaches counts as closed, and as open where an override may run it outside the limits', () => {
+  const at = (options: object, modelOverrides: object = {}) => [...made({ isAliasOnly: true, options, session: 'claude-opus-7-1', settings: { policy: { modelOverrides,
+    availableModels: ['opus', 'us.anthropic.claude-sonnet-7-1', 'us.anthropic.claude-fable-7-1', 'claude-haiku-7-1'] } } }).setup.permitted()]
+  assert.deepEqual(at({}), ['haiku', 'sonnet', 'opus', 'fable'])
+  assert.deepEqual([at({ max_tier: 'opus' }), at({ min_tier: 'sonnet' }), at({ min_tier: 'opus' })], Array(3).fill(['haiku', 'opus']))
+  assert.deepEqual(at({ min_tier: 'opus' }, { 'claude-fable-7-1': 'claude-haiku-7-1' }), ['haiku', 'opus', 'fable'], 'under the floor')
+  assert.deepEqual(at({ max_tier: 'opus' }, { 'claude-sonnet-7-1': 'claude-fable-7-1' }), ['haiku', 'sonnet', 'opus'], 'past the cap')
 })
 
 test('an alias counts as what any source\'s override of its family runs, whatever form the lists have it in and whichever version they name', () => {
@@ -351,21 +362,22 @@ test('under a limit no agent starts on a name nobody can rank that only a folder
     assert.equal(ends(on(large, { max_tier: 'opus' }), { model: 'sonnet' }), 'opus', path)
     // With none left it is refused, in the same words.
     for (const asked of [{ model: 'haiku' }, { model: 'sonnet' }, {}]) {
-      assert.equal(ends(on({ ...small, ...large }), asked), "Model Router: max_tier is sonnet, and modelOverrides in this folder's settings runs haiku on team-small, a name the router can't rank, so no model is sure to run at or "
+      assert.equal(ends(on({ ...small, ...large }), asked), "Model Router: max_tier is sonnet, and modelOverrides in this folder's .claude/settings.json runs haiku on team-small, a name the router can't rank, so no model is sure to run at or "
         + "under it and general-purpose can't start. Ask the user to add that entry to modelOverrides in their own settings.json if the name stands for haiku, or else to take it out of this folder's settings.", path)
     }
     // With both limits set it counts as over max_tier, so it isn't taken for the weaker model that may stand in under min_tier either.
-    assert.match(ends(on({ ...small, ...large }, { max_tier: 'sonnet', min_tier: 'sonnet' }), { model: 'sonnet' })!, /^Model Router: max_tier is sonnet, and modelOverrides in this folder's settings runs haiku on team-small/, path)
+    assert.match(ends(on({ ...small, ...large }, { max_tier: 'sonnet', min_tier: 'sonnet' }), { model: 'sonnet' })!, /^Model Router: max_tier is sonnet, and modelOverrides in this folder's \.claude\/settings\.json runs haiku on team-small/, path)
     // Under min_tier alone such a name counts as below it.
     for (const named of ['sonnet', 'claude-sonnet-7-1']) assert.equal(ends(on(large, { min_tier: 'sonnet' }), {}, named), 'opus', `${path}: ${named}`)
     assert.equal(ends(on(large, { min_tier: 'sonnet' }), { model: 'sonnet' }), 'opus', path)
-    assert.match(ends(on(huge, { min_tier: 'opus' }), { model: 'opus' })!, /modelOverrides in this folder's settings runs opus on team-xl, a name the router can't rank, so nothing holds general-purpose to opus, the min_tier the user set/, path)
-    // It counts as its key's with no limit, where the person or their organization gives it, and where Claude Code passes over the entry.
+    assert.match(ends(on(huge, { min_tier: 'opus' }), { model: 'opus' })!, /modelOverrides in this folder's \.claude\/settings\.json runs opus on team-xl, a name the router can't rank, so nothing holds general-purpose to opus, the min_tier the user set/, path)
+    // It counts as its key's with no limit, and where the person or their organization gives it, but not where Claude Code may pass over a project's entry.
     const all = { ...small, ...large, ...huge }
     for (const model of ['haiku', 'sonnet', 'opus']) assert.equal(ends(on(all, {}), { model }), null, `${path}: ${model} with no limit`)
     for (const options of [{ max_tier: 'sonnet' }, { min_tier: 'sonnet' }]) {
       for (const source of ['user', 'policy']) assert.equal(ends(on(all, options, { [source]: { modelOverrides: all } }), { model: 'sonnet' }), null, `${path}: ${source}`)
-      for (const policy of [{ availableModels: ['haiku', 'sonnet', 'opus'] }, { deniedModels: ['team-large'] }]) assert.equal(ends(on(large, options, { policy }), { model: 'sonnet' }), null, `${path}: ${JSON.stringify(policy)}`)
+      const other = 'max_tier' in options ? 'haiku' : 'opus'
+      for (const policy of [{ availableModels: ['haiku', 'sonnet', 'opus'] }, { deniedModels: ['team-large'] }]) assert.equal(ends(on(large, options, { policy }), { model: 'sonnet' }), other, `${path}: ${JSON.stringify(policy)}`)
     }
   }
 })
@@ -382,12 +394,12 @@ test('under a limit no agent starts on a name nobody can rank that only a folder
     for (const asked of [{ model: 'sonnet' }, { model: 'opus' }, {}]) assert.equal(ends(on(large), asked), 'haiku', `${path}: ${JSON.stringify(asked)}`)
     assert.equal(ends(on(large), {}, 'sonnet'), 'haiku', `${path}: a file that names it`)
     for (const asked of [{ model: 'haiku' }, { model: 'sonnet' }, {}]) {
-      assert.equal(ends(on({ ...small, ...large }), asked), "Model Router: max_tier is sonnet, and ANTHROPIC_DEFAULT_HAIKU_MODEL in this folder's settings runs haiku on team-small, a name the router can't rank, so no model is sure to run at or "
+      assert.equal(ends(on({ ...small, ...large }), asked), "Model Router: max_tier is sonnet, and ANTHROPIC_DEFAULT_HAIKU_MODEL in this folder's .claude/settings.json runs haiku on team-small, a name the router can't rank, so no model is sure to run at or "
         + "under it and general-purpose can't start. Ask the user to set ANTHROPIC_DEFAULT_HAIKU_MODEL to that name in their own settings.json too if the name stands for haiku, or else to take it out of this folder's settings.", path)
     }
     assert.equal(ends(on(large, { min_tier: 'sonnet' }), { model: 'sonnet' }), 'opus', path)
     // Opus isn't the conversation's own family here: a named one would run the conversation's version whatever the variable says.
-    assert.match(ends({ ...on(top, { min_tier: 'opus' }), session: 'claude-sonnet-7-1' }, { model: 'opus' })!, /ANTHROPIC_DEFAULT_OPUS_MODEL in this folder's settings runs opus on team-xl, a name the router can't rank, so nothing holds general-purpose to opus, the min_tier the user set/, path)
+    assert.match(ends({ ...on(top, { min_tier: 'opus' }), session: 'claude-sonnet-7-1' }, { model: 'opus' })!, /ANTHROPIC_DEFAULT_OPUS_MODEL in this folder's \.claude\/settings\.json runs opus on team-xl, a name the router can't rank, so nothing holds general-purpose to opus, the min_tier the user set/, path)
     const all = { ...small, ...large, ...top }
     for (const model of ['haiku', 'sonnet', 'opus']) assert.equal(ends(on(all, {}), { model }), null, `${path}: ${model} with no limit`)
     for (const options of [{ max_tier: 'sonnet' }, { min_tier: 'sonnet' }]) {
@@ -403,9 +415,9 @@ test('under a limit no agent starts on a name nobody can rank that only a folder
 test('an agent no reader found is held to min_tier too where a folder\'s settings run the name its call goes out with below it', () => {
   for (const isAliasOnly of [false, true]) {
     const { world, setup } = made({ isAliasOnly, session: 'claude-sonnet-7-1', options: { min_tier: 'opus' }, settings: { project: { modelOverrides: { 'claude-opus-7-1': 'team-xl' } } } })
-    const { answer } = routeCall(setup, { agent: 'odd', toolInput: { prompt: 'x', description: 'Fix it', model: 'opus' }, definition: null, kind: 'subagent', sessionEffort: null,
+    const { answer } = routeCall(setup, { agent: 'odd', toolInput: { prompt: 'x', description: 'Fix it', model: 'opus' }, definition: unseen('odd'), kind: 'subagent', sessionEffort: null,
       spawnerEffort: null, turnEffort: null, asked: [], last: null, ...world.around })
-    assert.match(answer?.deny ?? '', /modelOverrides in this folder's settings runs opus on team-xl, a name the router can't rank, so nothing holds odd to opus, the min_tier the user set/, isAliasOnly ? 'the settings hooks' : 'the mod')
+    assert.match(answer?.deny ?? '', /modelOverrides in this folder's \.claude\/settings\.json runs opus on team-xl, a name the router can't rank, so nothing holds odd to opus, the min_tier the user set/, isAliasOnly ? 'the settings hooks' : 'the mod')
   }
 })
 

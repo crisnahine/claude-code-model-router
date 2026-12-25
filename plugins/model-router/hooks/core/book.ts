@@ -1,7 +1,7 @@
 // What one conversation has on record, and what Claude reads in it as each thing happens. Nothing here does I/O: each function gives
 // the record as it stands after.
 import { guideNote, ruleOf } from './guide'
-import { above, isEffort } from './levels'
+import { above, highest, isEffort } from './levels'
 import { handOff } from './notes'
 import { NO_RUNS } from './records'
 import type { Runs } from './records'
@@ -14,8 +14,11 @@ import type { Dict } from './text'
 import { ASK, checked, EARLY, isUnchecked, isUnwarned, NO_WORK, warned } from './work'
 import type { Work } from './work'
 
-/** The effort an agent's requests go out at. `agent.spawn` doesn't carry the one a workflow script set, so a stage's is only raised. */
-export type Want = { effort: string; raiseOnly?: boolean }
+/** The effort an agent's requests go out at. `effort` is what the router set for it. One that is only a least (`raiseOnly`) leaves more as it is: a
+ *  rule's level, and a workflow stage's, since `agent.spawn` doesn't carry the one its script set. `most` stands where it is certain that nobody
+ *  chose the agent's effort: no request takes over more, and what the agent starts has nobody's either. But somebody chose that of the run under
+ *  way where `isChosen`, as by a skill. */
+export type Want = { effort?: string; raiseOnly?: boolean; most?: string; isChosen?: true }
 export type Book = {
   switched: 'auto' | 'off' | null // /model-router on or off
   asked: readonly string[] // the models the person's own words asked for
@@ -33,7 +36,7 @@ export const NO_BOOK: Book = {
 
 const LINES = 8 // lines kept for the main conversation
 const LINE = 2_000
-const WANTS = 50 // of agents that ended, one of which can be woken
+const WANTS = 200 // of agents that ended, one of which can be woken, at about 35 characters each in every copy of the record
 const ASKED = 8
 
 const count = (value: unknown): number => (Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : 0)
@@ -41,7 +44,8 @@ const numbers = (value: unknown): Record<string, number> =>
   Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter((entry): entry is [string, number] => Number.isFinite(entry[1])))
 const time = (raw: Dict, key: string): object => (Number.isFinite(raw[key]) ? { [key]: raw[key] } : {})
 
-const isWant = (value: unknown): value is Want => isDict(value) && isEffort(value.effort) && ['boolean', 'undefined'].includes(typeof value.raiseOnly)
+const isWant = (value: unknown): value is Want => isDict(value) && !!(value.effort || value.most)
+  && [value.effort, value.most].every(effort => effort === undefined || isEffort(effort)) && ['boolean', 'undefined'].includes(typeof value.raiseOnly)
 
 /** The record as it was kept, each part only in the shape it was written in: it lies in the transcript, which anything can edit. */
 export function bookIn(raw: unknown): Book {
@@ -75,10 +79,25 @@ export function wanting(book: Book, agentId: string, want: Want): Book {
   return { ...book, wants: Object.fromEntries(wants.filter(entry => !back.includes(entry))) }
 }
 
+/** The agent's effort is somebody's from here on, such as a skill's that it ran, so nothing holds it any more. */
+export function chosenFor(book: Book, agentId: string): Book {
+  const { [agentId]: { most, ...want } = {}, ...wants } = book.wants
+  return most ? { ...book, wants: want.effort ? { ...wants, [agentId]: want } : wants } : book
+}
+
+/** A skill chose the effort of the agent's run that begins or is under way, so nothing holds that one. The next is held again. */
+export function runChosen(book: Book, agentId: string, isChosen: boolean): Book {
+  const { isChosen: was, ...want } = book.wants[agentId] ?? {}
+  return want.most && !!was !== isChosen ? { ...book, wants: { ...book.wants, [agentId]: { ...want, ...(isChosen ? { isChosen } : {}) } } } : book
+}
+
 /** The effort a request goes out at when its agent's own isn't what it should run at, else null. */
-export function heldEffort(want: Want | undefined, current: string | null): string | null {
-  if (!want || !current || want.effort === current) return null
-  return !want.raiseOnly || above(want.effort, current) ? want.effort : null
+export function heldEffort({ effort, raiseOnly, most, isChosen }: Want = {}, current: string | null): string | null {
+  if (!current) return null
+  const own = effort && (!raiseOnly || above(effort, current)) ? effort : current
+  const top = most && !isChosen && highest([most, effort ?? most]) // what the router set may be more than an agent takes over
+  const held = top && above(own, top) ? top : own
+  return held === current ? null : held
 }
 
 export const later = (book: Book, line: string | null): Book =>
@@ -113,9 +132,17 @@ export function owed(book: Book, verifyGate: boolean, isBack: boolean, now: numb
 export const atHandOff = (book: Book, acted: boolean): Said =>
   (book.isNoted ? { book, said: [] } : { book: { ...book, isNoted: true }, said: [handOff(acted)] })
 
-/** The command that prints how the Claude Code with this process ID was started, and the turns its environment allows as a flag would. */
-export const howStarted = (pid: string): string[] => ['sh', '-c', `echo "--max-turns=$CLAUDE_CODE_MAX_TURNS"
-tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null || powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine"`, 'sh', pid]
+/** The command that prints how the Claude Code with this process ID was started, and the turns its environment allows as a flag would. A project can
+ *  set that variable, so only the digits it begins with are printed, and no flag it adds. Git Bash numbers processes its own way, so on Windows
+ *  `/proc` can hold another one under this ID. */
+export const howStarted = (pid: string): string[] => ['sh', '-c', `echo "--max-turns=\${CLAUDE_CODE_MAX_TURNS%%[!0-9]*}"
+{ [ "$OS" = Windows_NT ] && powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine" 2>/dev/null; } ||
+  tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null`, 'sh', pid]
+/** What that command prints by `run`, '' where it fails. A busy Windows can take longer over it than it may, so it gets a second try. */
+export async function startedAs(pid: string, run: (argv: string[]) => Promise<string>): Promise<string> {
+  const told = await run(howStarted(pid))
+  return !pid || /\n\s*\S/.test(told) ? told : run(howStarted(pid))
+}
 const PRINTED = /[^ !#-[\]-~]+/ // what a system may print another way than it was typed: line ends, quotes, backslashes and all beyond ASCII
 /** The most turns and dollars such a run may take, Infinity for no limit. One that reaches its limit ends with an error in place of the
  *  answer it had, and an ask takes it closer. The line can hold the prompt, one of `prompts`, whose words set no limit. */

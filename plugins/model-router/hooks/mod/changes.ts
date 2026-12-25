@@ -1,16 +1,18 @@
 // What agents change in the project and what checks it: the files a tool or an agent's shell wrote, and the check commands that ran.
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, ProcessRunResult, VcsChange } from 'claude-code'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../core/checks'
-import { byShell, checked, edited, EDITS, isCode, isMemory, isNamed, isWork, LOOKS, SHELLS, unsettled, wrote } from '../core/work'
+import { byShell, checked, edited, EDITS, isCode, isMemory, isNamed, isWork, LOOKS, noPrograms, SHELLS, unsettled, wrote } from '../core/work'
 import type { Changed } from '../core/work'
 import { isSame, joined, pathIn, slashed, under } from '../core/world'
 import { edit, loopOf, remember, switches } from './live'
-import type { Doing, Live, Loop } from './live'
+import type { Doing, Listed, Live, Loop } from './live'
 import { homes, landed } from './machine'
 import type { Answered } from './results'
 
 const MOST = 200 // changed files looked at after one shell call
 const GIT_MS = 4000
+/** Git, or one of its commands that can put code back to a commit or move the working copy to another one. */
+const MOVES = /\b(?:(git)|am|checkout|cherry-pick|commit|merge|pull|rebase|reset|restore|revert|stash|switch)\b/g
 
 type Done = Answered & { isReadOnly?: true }
 type Ran = { tool: string; agentId?: string; command?: unknown; path?: unknown }
@@ -18,7 +20,7 @@ type Ran = { tool: string; agentId?: string; command?: unknown; path?: unknown }
 /** Runs one tool call, known as under way until what it changed is on record. */
 export async function whileUnderWay<T>(live: Live, ran: Ran, run: (ran: Ran) => Promise<T>): Promise<T> {
   const { tool, agentId, path, command } = ran
-  const doing: Doing = { agentId, ...(EDITS.includes(tool) && typeof path === 'string' ? { path } : {}), ...(SHELLS.includes(tool) && typeof command === 'string' ? { command } : {}) }
+  const doing: Doing = { agentId, ...(EDITS.includes(tool) && typeof path === 'string' ? { path } : {}), ...(SHELLS.includes(tool) && typeof command === 'string' ? { command } : {}), ...(tool === 'Skill' ? { isSkill: true } : {}) }
   live.underWay.add(doing)
   try {
     return await run(ran)
@@ -72,23 +74,161 @@ async function afterEdit($: EngineInterface, live: Live, path: string, agentId: 
     loop.hasChanged = true
     if (isCode(file)) changedCode(loop, now, copy)
   }
+  const listed = await live.listed.get(own)
+  const ownPath = under(full, own)
+  if (listed && ownPath) listed.changes.set(ownPath, { isGone: false, by: makerOf(listed, ownPath, agentId) })
   await edit($, live, book => {
     const work = wrote(book.work, file, mtimeMs, now, agentId !== undefined && !isApart)
     return { ...book, work: copy ? edited(work, now, copy) : work }
   })
 }
 
+/** Runs Git in the working copy `own`. It fetches no object that a partial clone lacks, since the repository's settings can name what does that. */
+function gitIn($: EngineInterface, own: string, args: readonly string[]): Promise<ProcessRunResult> {
+  return $.process.run(['git', '-C', own, ...args], { env: { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', NOTHING: '' }, timeoutMs: GIT_MS })
+}
+const namesIn = ({ stdout }: ProcessRunResult): string[] => stdout.split('\0').slice(0, -1)
+
+/** How many calls of Git that can do so a line may hold: each such command after a `git` of its own. It reads the line once, however long that is. */
+export function movesIn(line: string): number {
+  let [count, isGit] = [0, false]
+  for (const [, git] of line.matchAll(MOVES)) {
+    if (!git && isGit) count++
+    isGit = !!git
+  }
+  return count
+}
+
+type Told = { changes?: readonly VcsChange[] | undefined; revision?: string | undefined; branch?: string | null | undefined }
+/** The commit and the branch as Git tells them. Claude Code tells neither on a branch whose name has a sign beyond ASCII's letters, digits and `./_@+-`,
+ *  such as `fix#12`. */
+async function headIn($: EngineInterface, own: string): Promise<Pick<Told, 'revision' | 'branch'>> {
+  const { stdout } = await gitIn($, own, ['log', '-1', '--no-show-signature', '--format=%H %D'])
+  const [, revision, branch = null] = /^(\w+)(?: HEAD -> (.+?)(?:, |$))?/.exec(stdout.trim()) ?? []
+  return { revision, branch }
+}
+
+/** What Git says of the working copy `own`. Claude Code can't read one with a repository inside that `.gitmodules` doesn't name, as where somebody
+ *  committed a clone. There Git is asked itself, with each filter and file monitor of the repository's settings set to nothing and the one inside left
+ *  out, so that it starts no program they name. `GIT_CONFIG` hides them from their list alone, and a mod can take no variable away. */
+async function statusOf($: EngineInterface, live: Live, own: string): Promise<Told> {
+  const [status, copy] = await Promise.all([$.vcs.status({ path: own }), $.vcs.detect({ path: own }).catch(() => null)])
+  const told = { ...status, branch: copy?.branch, ...(status.changes && !status.revision ? await headIn($, own).catch(() => ({})) : {}) }
+  if (told.changes || live.slow.has(own) || await $.env.get('GIT_CONFIG')) return told
+  try {
+    const settings = await gitIn($, own, ['config', '--list', '--name-only', '-z'])
+    if (settings.exitCode || settings.isStdoutTruncated) return told
+    const rows = await gitIn($, own, [...noPrograms(namesIn(settings)), 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=all'])
+    if (rows.exitCode) return told
+    const changes = namesIn(rows).map((row): VcsChange => ({ path: row.slice(3), state: row.startsWith('??') ? 'untracked' : row.slice(0, 2).includes('D') ? 'deleted' : 'modified' }))
+    return { changes, ...(copy?.revision ? { revision: copy.revision, branch: copy.branch } : await headIn($, own)) }
+  } catch {
+    live.slow.add(own)
+    return told
+  }
+}
+
+/** Whose a file is once `agentId` changed it. */
+const makerOf = (was: Listed | null, path: string, agentId: string | undefined): string | null => {
+  const one = was?.changes.get(path)
+  return one && one.by !== agentId ? null : agentId ?? null
+}
+
+/** What Git lists now. A file that `was` listed too keeps whose it is. `moved` is for a command since then that can have moved the commit. Without one,
+ *  somebody else did. */
+const listedIn = ({ changes, revision, branch }: Told, was: Listed | null, moved?: Listed['moved']): Listed | null => changes ? {
+  revision,
+  branch,
+  moved: revision === was?.revision ? was?.moved : moved,
+  changes: new Map(changes.filter(({ state }) => state !== 'untracked').map(({ path, state }) => [path, { isGone: state === 'deleted', by: was?.changes.get(path)?.by ?? null }])),
+} : null
+
+/** Where an agent's next command works, and what was changed or gone there already, so that only what goes or is put back later counts as that
+ *  command's. */
+export type Before = { place: Place; listed: Listed | null }
+
+/** What holds before an agent's next command, or null outside Git. Git takes 0.2 s to say what is changed in a repository of 50,000 files. So it is
+ *  asked as an agent starts, while nothing waits, and from then on the look after each command tells the next one. Before one that `movesIn` counts
+ *  it is asked again, since the person may have changed or committed some code meanwhile. Never throws. */
+export async function beforeShell($: EngineInterface, live: Live, agentId: string, command?: unknown): Promise<Before | null> {
+  const { mode, verifyGate } = switches(live)
+  if (mode !== 'auto' || !verifyGate) return null
+  try {
+    const place = await placeOf($, agentId)
+    if (!place.isCopy) return null
+    const { own } = place
+    const was = await live.listed.get(own) ?? null
+    if (!live.listed.has(own) || movesIn(String(command))) live.listed.set(own, statusOf($, live, own).then(now => listedIn(now, was), () => null))
+    return { place, listed: await live.listed.get(own)! }
+  } catch {
+    return null
+  }
+}
+
+/** When something last went from the folder of a file that is gone or came to it, or to the nearest folder above that is left. */
+async function deletedAt($: EngineInterface, own: string, path: string): Promise<number> {
+  const folder = path.slice(0, Math.max(path.lastIndexOf('/'), 0))
+  return $.fs.stat(folder ? joined(own, folder) : own).then(({ mtimeMs }) => mtimeMs, () => (folder ? deletedAt($, own, folder) : 0))
+}
+
 /** The files that commits since `since` hold: a command that commits what it wrote, as a script or a cherry-pick can too, leaves Git nothing to
  *  list as changed. */
 async function committedIn($: EngineInterface, own: string, since: number): Promise<string[]> {
-  const argv = ['git', '-C', own, 'log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--format=', '-z']
-  return (await $.process.run(argv, { timeoutMs: GIT_MS })).stdout.split('\0').filter(Boolean)
+  return namesIn(await gitIn($, own, ['log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=', '-z'])).filter(Boolean)
+}
+
+type Passed = { commit: string; end: string }
+/** The commits that a command run since `since` switched to, the last one first and without its own, each with where it left that branch, as in
+ *  `git switch feature && git reset --hard HEAD~1`. The reflog tells. */
+async function passedIn($: EngineInterface, own: string, since: number): Promise<Passed[]> {
+  const at = Math.floor(since / 1000)
+  const rows = namesIn(await gitIn($, own, ['log', '-g', `--max-age=${at}`, '--no-show-signature', '--format=%ct %H %gs', '-z'])).map(row => row.split(' '))
+  const passed: Passed[] = []
+  let end = rows[0]?.[1]
+  for (const [i, [made, commit, how]] of rows.entries()) {
+    if (how !== 'checkout:') continue
+    if (Number(made) < at) passed.push({ commit: commit!, end: end! })
+    end = rows[i + 1]?.[1]
+  }
+  return passed
+}
+
+/** The files of the commits that led to `from` and that neither `now` nor a branch holds any more. An agent that only leaves a branch again loses none. */
+async function lostIn($: EngineInterface, own: string, now: string, from: readonly string[]): Promise<string[]> {
+  const left = [...new Set(from)].filter(commit => commit !== now)
+  return left.length ? namesIn(await gitIn($, own, ['log', '--no-show-signature', '--name-only', '--no-renames', '--format=', '-z', ...left, '--not', now, '--branches'])).filter(Boolean) : []
+}
+
+/** The files of the commits that a branch held at `commit` and no longer does at `end`, as after `git reset --hard` to an earlier one, whatever other
+ *  branch holds them. */
+async function droppedIn($: EngineInterface, own: string, passed: readonly Passed[]): Promise<string[]> {
+  const pairs = new Set(passed.filter(({ commit, end }) => commit !== end).map(({ commit, end }) => `${end}...${commit}`))
+  return (await Promise.all([...pairs].map(pair => gitIn($, own, ['diff', '--name-only', '--no-renames', '-z', pair])))).flatMap(namesIn)
 }
 
 /** The files of the working copy `own` that a command run since `since` can have changed, up to `MOST` with code first, by their paths under
- *  `root`. Git gives a folder it tracks nothing of as one entry, so its files are looked up. */
-async function changedIn($: EngineInterface, { root, own }: Place, since: number): Promise<Changed[]> {
-  const [{ changes = [] }, commits] = await Promise.all([$.vcs.status({ path: own }), committedIn($, own, since).catch(() => [])])
+ *  `root`. Git gives a folder it tracks nothing of as one entry, so its files are looked up. `was` is what it listed before the command. What Git
+ *  no longer lists, the command can have put back, and the times tell: to commit a file leaves its own. An agent that undoes its own change or commit
+ *  leaves the code as it found it. */
+async function changedIn($: EngineInterface, live: Live, { root, own, isApart }: Place, since: number, was: Listed | null, agentId: string | undefined, line: string): Promise<Changed[]> {
+  const cameTo = was?.moved && was.moved.by === agentId ? was.moved.from : was?.revision
+  const [status, commits, switched] = await Promise.all([statusOf($, live, own), committedIn($, own, since).catch(() => []), !isApart && movesIn(line) > 1 ? passedIn($, own, since).catch(() => []) : []])
+  const { revision, branch } = status
+  // A branch made at the agent's own commit began at that one, but what counts is the last commit that isn't its own.
+  const passed = switched.map(({ commit, end }) => ({ commit: cameTo && commit === was?.revision ? cameTo : commit, end }))
+  const stays = !!branch && branch === was?.branch
+  const start = passed.find(({ end }) => end === revision)?.commit ?? (commits.length ? undefined : revision)
+  const from = stays || !start ? cameTo : start
+  const now = listedIn(status, was, agentId !== undefined && from && movesIn(line) ? { by: agentId, from } : undefined)
+  live.listed.set(own, Promise.resolve(now))
+  const undone = now && was ? [...was.changes].filter(([path, { by }]) => by !== agentId && !now.changes.has(path)).map(([path]) => path) : []
+  // A worktree of the agent's own holds nobody else's work, and many a task starts there with a reset to another branch.
+  const gone = isApart || !cameTo || revision === was?.revision ? [] : [cameTo]
+  const isSwitch = !!branch && !stays
+  const dropped = !revision ? [] : (await Promise.all([
+    droppedIn($, own, [...isSwitch ? [] : gone.map(commit => ({ commit, end: revision })), ...passed]).catch(() => []),
+    lostIn($, own, revision, [...isSwitch ? gone : [], ...passed.map(({ commit }) => commit)]).catch(() => []),
+  ])).flat()
   let left = MOST
   type Found = Changed & { isNew: boolean }
   const filesIn = async (folder: string): Promise<Found[]> => {
@@ -96,17 +236,19 @@ async function changedIn($: EngineInterface, { root, own }: Place, since: number
     left -= entries.length
     return (await Promise.all(entries.map(({ name, kind, isLink, mtimeMs }) => (kind === 'dir' && !isLink ? filesIn(`${folder}/${name}`) : [{ path: `${folder}/${name}`, mtime: mtimeMs, isNew: true }])))).flat()
   }
-  const listed = [...changes.filter(({ state }) => state !== 'deleted'), ...commits.map(path => ({ path, state: 'modified' }))].filter(({ path, state }) => isWork(path, state === 'untracked'))
+  // One that is only listed as changed and can't be read is a temporary file that went meanwhile.
+  const isGoneSince = (path: string, state: string): boolean => (state === 'deleted' || state === 'clean') && was !== null && !was.changes.get(path)?.isGone
+  const listed = [...status.changes ?? [], ...[...commits, ...undone, ...dropped].map(path => ({ path, state: 'clean' }))].filter(({ path, state }) => isWork(path, state === 'untracked') && (state !== 'deleted' || isGoneSince(path, state)))
   const isLast = ({ path }: { path: string }): number => Number(!isCode(path) && !path.endsWith('/'))
   const found = await Promise.all(listed.sort((a, b) => isLast(a) - isLast(b)).slice(0, MOST).map(async ({ path, state }) =>
-    (path.endsWith('/') ? filesIn(path.slice(0, -1)) : [{ path, mtime: await $.fs.stat(joined(own, path)).then(({ mtimeMs }) => mtimeMs, () => 0), isNew: state === 'untracked' }])))
+    (path.endsWith('/') ? filesIn(path.slice(0, -1)) : [{ path, mtime: await $.fs.stat(joined(own, path)).then(({ mtimeMs }) => mtimeMs, () => (isGoneSince(path, state) ? deletedAt($, own, path) : 0)), isNew: state === 'untracked' }])))
   return found.flat().filter(({ path, isNew }) => isWork(path, isNew)).map(({ path, mtime }) => ({ path: under(joined(own, path), root)!, mtime }))
 }
 
-async function afterShell($: EngineInterface, live: Live, { tool, command, agentId }: Ran, { text = '', isError, isReadOnly }: Done, startedAt: number): Promise<void> {
+async function afterShell($: EngineInterface, live: Live, { tool, command, agentId }: Ran, { text = '', isError, isReadOnly }: Done, startedAt: number, before: Before | null): Promise<void> {
   const endedAt = Date.now()
   const line = typeof command === 'string' ? command : ''
-  const place = await placeOf($, agentId)
+  const place = before?.place ?? await placeOf($, agentId)
   const { root, own, isCopy, isApart } = place
   const [cwd, { home }] = await Promise.all([$.session.cwd(), homes($)])
   const { work } = live.book
@@ -118,13 +260,15 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const isCheck = check !== null && !neverRan(check, text, isError)
   const copy = isApart ? own : undefined
   const isMain = agentId === undefined
-  // One that failed or still runs for the agent whose work it checks settles nothing, since Claude has only that agent's word on it.
-  if (isCheck && !isMain && loopOf(live, agentId).hasChanged && (isError || isOpen(check, text))) {
-    const id = backgroundOf(text)
-    if (id) loopOf(live, agentId).checks.set(id, { check, startedAt, copy })
-  } else if (isCheck) await settle($, live, startedAt, copy)
+  // One that failed for the agent whose work it checks settles nothing, since Claude has only that agent's word on it. Nor does one that an
+  // agent leaves running, until it reads that it passed.
+  const [isUnpassed, id] = isCheck ? [isError || isOpen(check, text), backgroundOf(text)] : [false, null]
+  if (id && !isMain) loopOf(live, agentId).checks.set(id, { check: check!, startedAt, copy })
+  else if (isCheck && (isMain || !isUnpassed || !loopOf(live, agentId).hasChanged)) await settle($, live, startedAt, copy)
+  const was = isMain ? await live.listed.get(own) ?? { revision: undefined, branch: undefined, moved: undefined, changes: new Map() } : before?.listed ?? null
+  if (isMain && !isReadOnly) live.listed.clear()
   if (isReadOnly || !isCopy || (isMain && ![...live.underWay].some(one => one.agentId !== undefined && one.command !== undefined))) return
-  const files = await changedIn($, place, startedAt)
+  const files = await changedIn($, live, place, startedAt, was, agentId, line)
   const others = [...live.underWay]
   const beingWritten = await Promise.all(others.flatMap(({ path }) => (path === undefined ? [] : [fileAt($, path)])))
   const changedNow = byShell(live.book.work, files, startedAt, endedAt).filter(path => !beingWritten.some(one => isSame(one, joined(root, path))))
@@ -137,13 +281,26 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const found = isApart ? changedNow : changedNow.filter(path => !others.some(one => one.agentId === undefined && one.command !== undefined && isNamed(one.command, path)))
   if (!found.length) return
   const loop = loopOf(live, agentId)
-  for (const path of found) loop.wrote.add(path)
-  if ((isCheck && isCheckAnyway(line, where, tool === 'Bash')) || !found.some(isCode)) return // the report or snapshot a check writes needs no check of its own, nor does a document
-  const now = Date.now()
+  const listed = await live.listed.get(own)
+  for (const path of found) {
+    loop.wrote.add(path)
+    const ownPath = under(joined(root, path), own)!
+    const one = listed?.changes.get(ownPath)
+    if (one) one.by = makerOf(was, ownPath, agentId)
+  }
+  // The report or snapshot a check writes needs no check of its own, nor does a document. But code that the line of an unpassed one names was
+  // changed there first.
+  const isOwn = check !== null && isCheck && isCheckAnyway(line, where, tool === 'Bash')
+  const named = files.filter(({ path }) => found.includes(path) && isCode(path) && isUnpassed && isNamed(line, path))
+  if (isOwn ? !named.length : !found.some(isCode)) return
+  // The check began once they were written. It can go on for long before this, and covers nothing that others change by then. On Linux the time
+  // of a file can lie before that of the command that wrote it.
+  const at = isOwn ? Math.max(startedAt + 1, ...named.map(({ mtime }) => mtime)) : Date.now()
+  if (isOwn && id) loop.checks.set(id, { check, startedAt: at, copy })
   loop.hasChanged = true
-  changedCode(loop, now, copy)
-  for (const path of found) remember(live.byShells, path, now)
-  await edit($, live, book => ({ ...book, work: edited(book.work, now, copy) }))
+  changedCode(loop, at, copy)
+  for (const path of found) remember(live.byShells, path, at)
+  await edit($, live, book => ({ ...book, work: edited(book.work, at, copy) }))
 }
 
 /** An agent looked at something: the end of the output of its own check in the background tells how that went. */
@@ -159,7 +316,7 @@ async function afterLook($: EngineInterface, live: Live, { path, command }: Ran,
 const hasAgents = ({ loops, book: { runs, work } }: Live): boolean => loops.size > 0 || work.edited !== undefined || work.apart !== undefined || Object.keys(runs.out).length > 0
 
 /** One tool call that ran. What it changed is found before its result goes on, so the next call or the report sees it. Never throws. */
-export async function afterTool($: EngineInterface, live: Live, e: Ran, done: Done, startedAt: number): Promise<void> {
+export async function afterTool($: EngineInterface, live: Live, e: Ran, done: Done, startedAt: number, before: Before | null): Promise<void> {
   const { mode, verifyGate } = switches(live)
   if (mode !== 'auto' || !verifyGate || done.deny !== undefined) return
   const edits = EDITS.includes(e.tool) && !done.isError && typeof e.path === 'string' ? e.path : null
@@ -171,10 +328,10 @@ export async function afterTool($: EngineInterface, live: Live, e: Ran, done: Do
   try {
     if (e.agentId !== undefined && LOOKS.includes(e.tool)) {
       const loop = loopOf(live, e.agentId)
-      loop.hasRead = true
+      if (!done.isError) loop.hasRead = true
       await afterLook($, live, e, done, loop)
     }
-    if (SHELLS.includes(e.tool)) await afterShell($, live, e, done, startedAt)
+    if (SHELLS.includes(e.tool)) await afterShell($, live, e, done, startedAt, before)
     if (edits !== null) await afterEdit($, live, edits, e.agentId)
   } catch {}
 }

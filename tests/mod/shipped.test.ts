@@ -8,10 +8,12 @@ import shipped from '../../plugins/model-router/config/models.json' with { type:
 import manifest from '../../plugins/model-router/.claude-plugin/plugin.json' with { type: 'json' }
 
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
+const { build } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
 const { HANDOFF } = await import('../../plugins/model-router/hooks/core/notes.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
+const { ARGUMENTS } = await import('../../plugins/model-router/hooks/mod/command.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const ROOT = resolve(import.meta.dirname, '../..')
@@ -65,8 +67,10 @@ test('each option\'s default and choices are those the router takes', () => {
   const [none, set] = [world().options, world(defaults).options]
   assert.deepEqual(set, none, 'what /config shows as the default is what an unset option does')
   const models = Object.keys(shipped.models)
-  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], session_check: ['off', 'ask'], delegation: ['off', 'on'], session_family: ['none', ...models] }
+  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], agent_effort: ['high', 'medium', 'session'], session_check: ['off', 'ask'], delegation: ['off', 'on'], session_family: ['none', ...models] }
   assert.deepEqual(Object.keys(fields).sort(), [...Object.keys(choices), 'verify_gate'].sort())
+  const reg = new Setup(world().from({ parent: null, nested: false, sessionModel: null })).reg
+  assert.deepEqual(choices.agent_effort.map(most => models.map(name => reg.takesOn(name, most))), [models.map(() => 'high'), ['medium', 'medium', 'medium', 'high'], models.map(() => null)])
   for (const [name, options] of Object.entries(choices)) {
     assert.deepEqual(fields[name]!.options, options, name)
     // Each choice but the default changes what the router reads.
@@ -79,6 +83,33 @@ test('the delegation option and the guide name the numbers in force', () => {
   const [after, acted, each] = [HANDOFF.after, HANDOFF.acted, HANDOFF.each].map(n => n.toLocaleString('en-US'))
   assert.deepEqual(numbers(manifest.userConfig.delegation.description), [after, acted, each])
   assert.deepEqual(numbers(/^It comes when the main conversation's own .*$/m.exec(read('docs/GUIDE.md'))![0]), [after, acted, each])
+})
+
+test('the user guide lists each option, command, key of an override file, level and role agent as the code has it', () => {
+  const guide = read('docs/GUIDE.md')
+  /** The rows of the table under a head, each as its cells. */
+  const rows = (head: string) => guide.split(`\n${head}\n`)[1]!.split('\n\n')[0]!.split('\n').slice(1).map(row => row.slice(2, -2).split(' | '))
+  const words = (cell: string | undefined) => [...cell!.matchAll(/`([^`]+)`/g)].map(([, word]) => word!)
+  const fields: Record<string, { default: unknown; options?: string[] }> = manifest.userConfig
+  const options = Object.entries(fields).map(([name, one]) => [name, [...new Set([one.default, ...(one.options ?? [true, false])].map(String))]])
+  assert.deepEqual(rows('| Option | Values, the default first | What it does |').map(([name, values]) => [words(name)[0], words(values)]), options)
+  const commands = rows('| Command | What it does |').flatMap(([command]) => /^`\/model-router( \w+)?/.exec(command!)![1]?.trim() ?? [])
+  assert.deepEqual([...new Set(commands)].sort(), ['help', ...new Set(ARGUMENTS.match(/\w+/g)!.filter(word => word !== 'off'))].sort())
+  // The code names the keys it takes where it meets one it doesn't.
+  const x = { x: 1 }
+  const { problems } = build(shipped, { ...x, agents: { a: x }, levels: { lookup: x }, models: { m: x }, unnamed: x })
+  const keys = problems.flatMap(text => /is not a known key \((.*)\)/.exec(text)?.[1]!.split(', ') ?? [])
+  assert.ok(keys.length > 10, problems.join('\n'))
+  const told = guide.split('\n| Key | What it does |\n')[1]!.split('\n\n').slice(0, 2).flatMap(part => words(part)).flatMap(word => word.split('.'))
+  assert.deepEqual(keys.filter(key => !told.includes(key)), [])
+  assert.deepEqual(rows('| Level | Model | Effort |').map(([level, model, effort]) => [words(level)[0], [model!.toLowerCase(), words(effort)[0]]]), Object.entries(at))
+  for (const [cell, , model, effort] of rows('| Agent | For | Model | Effort |')) {
+    const agent = words(cell)[0]!
+    const file = definitionOf(agent, { source: 'plugin', description: null }, [{ path: 'a.md', text: plugin('agents', `${agent.split(':')[1]}.md`) }])
+    assert.deepEqual([model!.toLowerCase(), /^`(\w+)`$/.exec(effort!)?.[1] ?? null], [file.model, file.effort], agent)
+  }
+  const schemas = (text: string) => [...new Set(text.match(/model-router\.\w+\/\d+/g))].sort()
+  assert.deepEqual(schemas(guide), schemas(plugin('hooks/core/usage.ts') + plugin('hooks/core/report.ts')))
 })
 
 /** The prompt and what the frontmatter says each of its Agent calls runs on, for every case that tests the routing. */

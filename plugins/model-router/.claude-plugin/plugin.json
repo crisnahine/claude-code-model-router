@@ -1,7 +1,7 @@
 {
   "name": "model-router",
   "displayName": "Model Router",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Helps Claude choose a model for each agent it starts, holds that choice to the limits you set, and shows what ran, why and at what cost.",
   "author": {
     "name": "Cris Nahine",
@@ -32,7 +32,7 @@
     "routing_mode": {
       "type": "string",
       "title": "Routing mode",
-      "description": "auto: Claude gets a short guide for choosing each agent's model, and the router keeps that choice inside your limits. An agent whose call names none runs on its file's model or your session's own. The built-in Explore, which only finds, runs on Haiku where that is 5.5 or later. off: every call is left as it is. Your limits, the notes and the checks stop too.",
+      "description": "auto: Claude gets a short guide for choosing each agent's model, and Model Router keeps that choice inside your limits. An agent whose call names none runs on its file's model or your session's own. The built-in Explore, which only finds, runs on Haiku where that is 5.5 or later. off: every call is left as it is. Your limits, the notes and the checks stop too.",
       "default": "auto",
       "options": [
         "auto",
@@ -42,7 +42,7 @@
     "max_tier": {
       "type": "string",
       "title": "Strongest model allowed",
-      "description": "The strongest model an agent may run on. A stronger one is lowered to it, whoever named it. An agent that can't be lowered, such as one a CLAUDE_CODE_SUBAGENT_MODEL_FORCE variable pins, doesn't start. Where your organization blocks mods, forks that Claude starts and skills that start an agent are refused unless their model is known to be inside. It doesn't hold the main conversation. none: Claude's choice stands, and a redo or a project's rule goes no higher than your session's own model.",
+      "description": "The strongest model an agent may run on. A stronger one is lowered to it, whoever named it. An agent that can't be lowered, such as one a CLAUDE_CODE_SUBAGENT_MODEL_FORCE variable pins, doesn't start. What your organization's managed settings pin stays. Where mods run, this also holds an agent's web searches, a project's advisor and the hooks of type agent or prompt that settings give a model. Under managed settings or a Team or Enterprise login those hooks stay as they are. Where your organization blocks mods, forks that Claude starts and skills that start an agent are refused unless their model is known to be inside, and an agent that runs above it all the same is stopped at its next tool call. It doesn't hold the main conversation. none: Claude's choice stands, and a redo or a project's rule goes no higher than your session's own model.",
       "default": "none",
       "options": [
         "none",
@@ -55,13 +55,24 @@
     "min_tier": {
       "type": "string",
       "title": "Weakest model allowed",
-      "description": "The weakest model an agent may run on. A weaker one is raised to it. An agent that can't be raised doesn't start. If the strongest model allowed is weaker than this, that one wins. none: any model may run.",
+      "description": "The weakest model an agent may run on. A weaker one is raised to it, or doesn't start where a setting keeps it weaker. Where availableModels or deniedModels close every model from this one up, the strongest open one below runs. If the strongest model allowed is weaker than this, that one wins. none: no model is too weak.",
       "default": "none",
       "options": [
         "none",
         "sonnet",
         "opus",
         "fable"
+      ]
+    },
+    "agent_effort": {
+      "type": "string",
+      "title": "Agent effort",
+      "description": "The most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. high: in a session at xhigh or max, an agent runs at high. On published tests of Opus 5.6, xhigh solves little more than high and costs much more. Opus 5.5 and Fable can gain more from xhigh, so for them consider session. medium: it runs at medium, and at high on Fable or a model Model Router can't place. session: it runs at the session's own level. Where mods run, none of them raises an effort. One you ask for, or one that a skill, the agent's file or a variable sets, holds with each. These keep theirs: workflow stages, teammates, forks, the agent of a skill with context: fork, one your rule leaves alone, and one whose file can't be read.",
+      "default": "high",
+      "options": [
+        "high",
+        "medium",
+        "session"
       ]
     },
     "verify_gate": {
@@ -73,7 +84,7 @@
     "session_check": {
       "type": "string",
       "title": "Session check",
-      "description": "ask: a new session on a model or effort below what suits planning and handing out work (Opus or Fable at medium or higher, Sonnet at high or higher) brings one question that offers other setups. Your pick runs /model and /effort. In a terminal both become your default for new sessions, except max, and in an app they are for that session. off: never asks.",
+      "description": "ask: a new session on a model or effort below what suits planning and handing out work (Opus or Fable at medium or higher, Sonnet at high or higher) brings one question that offers other setups. Your pick runs /model and /effort. In a terminal both become your default for new sessions, except max. In an app both are for that session, and the model only until you close the app. off: never asks.",
       "default": "off",
       "options": [
         "off",

@@ -1,6 +1,7 @@
 // What earlier runs showed: which models failed or ran as another, and the runs a redo climbs from. Nothing here writes: each
 // function gives the record as it stands after.
 import type { Meant } from './claude'
+import { isSame, version } from './ids'
 import { isEffort, parseLevel } from './levels'
 import type { Health } from './setup'
 import { isDict, isPlain, plain } from './text'
@@ -116,6 +117,9 @@ export const newest = <T>(table: Readonly<Record<string, T>>, key: string, value
 
 export const started = (runs: Runs, agentId: string, run: Run): Runs => ({ ...runs, out: newest(runs.out, agentId, run, OUT) })
 
+/** The runs under way without `calls`, which started none. */
+export const without = (runs: Runs, calls: readonly string[]): Runs => ({ ...runs, out: Object.fromEntries(Object.entries(runs.out).filter(([id]) => !calls.includes(id))) })
+
 /** What the agent's last request carried, which is what its run ran at whatever was set on the call. */
 export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level' | 'model' | 'effort'>): Runs {
   const run = runs.out[agentId]
@@ -123,13 +127,16 @@ export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level'
   return run ? { ...runs, out: { ...runs.out, [agentId]: { ...run, ...at, noEffort: !isEffort(at.effort) } } } : runs
 }
 
-/** The agent stopped. A run that answered, on one model all through, is what a redo of its task climbs from. */
+/** The agent stopped. A run that answered, on one model all through, is what a redo of its task climbs from. Past `KEPT` the oldest goes, and one
+ *  that was a redo itself only after every other: nothing but the record tells how far it had climbed. */
 export function ended(runs: Runs, agentId: string, now: number, answered: boolean): Runs {
   const { [agentId]: run, ...out } = runs.out
   if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs, out }
-  const { level, model, effort, noEffort } = run
+  const { level, model, effort, noEffort, isRedo } = run
   const recent = Object.fromEntries(Object.entries(runs.done).filter(([, { at }]) => now - at < REDO))
-  return { out, done: newest(recent, run.task, { level, model, effort, ...(noEffort ? { noEffort } : {}), at: now }, KEPT) }
+  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...(noEffort ? { noEffort } : {}), ...(isRedo ? { isRedo } : {}), at: now }, Infinity))
+  const gone = done.slice(0, -1).sort(([, a], [, b]) => Number(!!a.isRedo) - Number(!!b.isRedo)).slice(0, Math.max(0, done.length - KEPT))
+  return { out, done: Object.fromEntries(done.filter(entry => !gone.includes(entry))) }
 }
 
 export function lastRun(runs: Runs, task: string | null, now: number): Earlier | null {
@@ -137,8 +144,14 @@ export function lastRun(runs: Runs, task: string | null, now: number): Earlier |
   return run && now - run.at >= 0 && now - run.at < REDO ? run : null
 }
 
-/** The models a run switched between, in order, each said once; none for a run that stayed on one. */
-export function switched(models: readonly unknown[]): string[] {
-  const seen = [...new Set(models.filter(isPlain))]
+/** The models a run switched between, in order, each said once; none for a run that stayed on one. One model can have several names there: the
+ *  provider's own, the plain one that answered to it, and an alias, which names no version. `family` tells whose a name is. */
+export function switched(models: readonly unknown[], family: (model: string) => string | null = () => null): string[] {
+  const seen: string[] = []
+  for (const name of models.filter(isPlain)) {
+    const at = seen.findIndex(was => isSame(was, name, family))
+    if (at < 0) seen.push(name)
+    else if (!version(seen[at], family(name) ?? '').length) seen[at] = name
+  }
   return seen.length > 1 ? seen : []
 }

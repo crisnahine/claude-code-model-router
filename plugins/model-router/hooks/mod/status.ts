@@ -11,13 +11,14 @@ import { statusParts } from '../view/facts'
 import type { Board } from '../view/ladder'
 import { textOf } from '../view/marks'
 import { blockOf, rungsOf } from '../view/why'
-import { publish, snapshot } from './board'
+import { PANE, publish, snapshot } from './board'
 import type { Desk } from './board'
-import { startsAt } from './check'
+import { noteChange, startsAt } from './check'
 import { aroundOf, look, offerOf, OWN, sceneOf } from './live'
 import type { Live } from './live'
 
 const TICK_MS = 1000
+const WATCH_MS = 2000
 
 type Standing = { setup: Setup; about: ReturnType<typeof aroundOf>; running: Running | null; isSeen: boolean; rungs: ReturnType<typeof rungsOf>; blocked: ReturnType<typeof blockOf> }
 /** The routing and the main conversation's setup as they stand. `isSeen`: a request showed the effort, which is an estimate before, and after the person changed it. */
@@ -53,9 +54,11 @@ export function again($: EngineInterface, desk: Desk): void {
 
 async function draw($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   const { setup, running, rungs, blocked } = await standingOf($, live)
-  const { cap, floor } = setup.input.options
+  const { sessionModel, options: { cap, floor } } = setup.input
+  desk.model = sessionModel
   const board = await publish($, desk, { cap, floor, session: { model: running?.model ?? null, effort: running?.effort ?? null }, rungs, blocked })
   await pin($, desk, board)
+  if ((await $.session.surfaces()).includes('desktop')) watchModel($, live, desk)
 }
 
 async function drawAll($: EngineInterface, live: Live, desk: Desk): Promise<void> {
@@ -72,6 +75,26 @@ export function refresh($: EngineInterface, live: Live, desk: Desk): void {
   const isUnderWay = !!desk.drawing
   desk.drawing = 'again'
   if (!isUnderWay) $.clock.after(0, () => { void drawAll($, live, desk) })
+}
+
+/** Draws the status anew where the session is on another model than the one drawn. It ends once the pane is closed, and a drawing begins it again. */
+async function lookAtModel($: EngineInterface, live: Live, desk: Desk): Promise<void> {
+  if (!(await $.ui.panes()).some(({ id }) => id === PANE)) return
+  watchModel($, live, desk)
+  if (await $.session.model() === desk.model) return
+  noteChange(live)
+  refresh($, live, desk)
+}
+
+/** Looks at the session's model every two seconds while the pane is open in the desktop app: no event there tells the mod of a typed /model.
+ *  The app can show a pane from its own memory with no `ui.render`, as where `/model-router view` opens it again, so `draw` begins it too. */
+export function watchModel($: EngineInterface, live: Live, desk: Desk): void {
+  if (desk.isWatching) return
+  desk.isWatching = true
+  $.clock.after(WATCH_MS, () => {
+    desk.isWatching = false
+    void lookAtModel($, live, desk).catch(() => {})
+  })
 }
 
 /** A call of the main conversation as it would be made now. */

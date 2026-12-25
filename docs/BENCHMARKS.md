@@ -4,7 +4,7 @@
 
 # Benchmarks
 
-Model Router 0.3.0 has not been measured yet, so we claim no saving and no gain in quality for it.
+Model Router 0.3.1 has not been measured yet, so we claim no saving and no gain in quality for it.
 
 [The page at the tag v0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md) has the last published round. It measured 0.2.9, which chose models by other rules, and its verdict was "no difference shown". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. 5 of the round's checks could fail a right answer, so read those numbers with care.
 
@@ -16,8 +16,8 @@ Two questions: does a session cost less with the router, and is its work as good
 - `plugin`: Model Router as shipped, told to hand the work to subagents.
 - `defaults-plain`: No plugin, sent the task alone, as a user would type it.
 - `defaults`: No plugin, told to hand the work to subagents, which inherit the session's model.
-- `haiku-medium`: No plugin, told to hand the work to subagents, every one forced to Haiku, at medium effort unless a call names another.
-- `sonnet-medium`: No plugin, told to hand the work to subagents, every one forced to Sonnet, at medium effort unless a call names another.
+- `haiku-medium`: No plugin, told to hand the work to subagents, every one but a fork forced to Haiku, at medium effort unless a call names another.
+- `sonnet-medium`: No plugin, told to hand the work to subagents, every one but a fork forced to Sonnet, at medium effort unless a call names another.
 
 The router is judged against Claude Code without it, given the same prompt: `plugin-plain` against `defaults-plain` and `plugin` against `defaults`. The configurations that force one model on every agent show what a simpler choice would do.
 

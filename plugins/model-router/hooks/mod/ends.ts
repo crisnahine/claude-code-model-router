@@ -4,20 +4,21 @@ import type { AgentInfo, AgentReportInput, EngineInterface, ModelUsage, TurnComp
 import { movedOutside } from '../core/after'
 import { later } from '../core/book'
 import type { Book } from '../core/book'
-import { ended, newest, requested } from '../core/records'
+import { unseenText } from '../core/notes'
+import { ended, requested } from '../core/records'
 import type { Setup } from '../core/setup'
 import { finished, spent } from '../core/usage'
 import type { Spent } from '../core/usage'
 import { checked, edited, isReviewer, shellLine } from '../core/work'
 import { began, noted } from './board'
 import type { Desk } from './board'
-import { edit, effortNow, look, loopOf, switches } from './live'
+import { AGENTS, edit, effortNow, look, loopOf, switches } from './live'
 import type { Live, Loop } from './live'
 import { ranAt } from './spawns'
 import { count } from './storage'
 
 const COUNTED = { plugin: 'model-router', key: 'counted' } as const
-const KEPT = 200 // agents
+const TYPES = { plugin: 'model-router', key: 'types' } as const
 
 type Used = ModelUsage & { model: string }
 type End = TurnCompleteInput & { agentId: string }
@@ -42,24 +43,46 @@ async function onPlan($: EngineInterface): Promise<boolean> {
   return $.session.usage().then(({ rateLimits }) => !!rateLimits?.some(({ kind }) => kind === 'five_hour' || kind === 'seven_day'), () => false)
 }
 
+/** A table by agent with what it holds of some of them now, for the newest agents alone. */
+function withNow<T>(was: Readonly<Record<string, T>> = {}, now: readonly (readonly [string, T])[]): Record<string, T> {
+  const ids = new Set(now.map(([id]) => id))
+  return Object.fromEntries([...Object.entries(was).filter(([id]) => !ids.has(id)), ...now].slice(-AGENTS))
+}
+
 /** Keeps what these agents had used as they were last counted, for the next load of the mod. A session's end waits for it. */
 export function keepCounted($: EngineInterface, live: Live, ids: Iterable<string> = live.loops.keys()): void {
   const now = [...ids].flatMap(id => { const spent = live.loops.get(id)?.spent; return spent ? [[id, spent] as const] : [] })
-  if (now.length) live.saving = live.saving.then(() => update($, COUNTED, (was = {}) => now.reduce((all, [id, spent]) => newest(all, id, spent, KEPT), was))).then(() => {}, () => {})
+  if (now.length) live.saving = live.saving.then(() => update($, COUNTED, was => withNow(was, now))).then(() => {}, () => {})
 }
+
+/** Keeps the types of these agents in the same way: of a workflow's, which Claude Code never lists, nothing tells it again. */
+export function keepTypes($: EngineInterface, live: Live, ids: Iterable<string> = live.loops.keys()): void {
+  const now = [...ids].flatMap(id => { const type = live.loops.get(id)?.agent; return type ? [[id, type] as const] : [] })
+  if (now.length) live.saving = live.saving.then(() => update($, TYPES, was => withNow(was, now))).then(() => {}, () => {})
+}
+
+const isRunning = ({ status, taskStatus }: AgentInfo): boolean => status === 'running' || taskStatus === 'running'
 
 /** Takes what each agent had used as an earlier load of the mod last counted it. One at work that none counted is on its first run. A clear
  *  or a quit may come before this load hears a request of one at work, so what they need of it is taken too. */
 export async function takeStock($: EngineInterface, live: Live): Promise<void> {
-  const [listed, counted] = await Promise.all([agents($), $.state.get(COUNTED).then(({ value = {} }) => value, () => ({} as Record<string, Spent>))])
+  const kept = <T>(read: Promise<{ value?: Record<string, T> }>): Promise<Record<string, T>> => read.then(({ value = {} }) => value, () => ({}))
+  const [listed, counted, types] = await Promise.all([agents($), kept<Spent>($.state.get(COUNTED)), kept<string>($.state.get(TYPES))])
+  const known = (id: string): Loop => Object.assign(loopOf(live, id), { hasChanged: true, isOld: true }) // for all this load can tell
   for (const agent of listed) {
-    const loop = loopOf(live, agent.id)
-    const isOver = agent.status !== 'running' && agent.taskStatus !== 'running'
+    const loop = known(agent.id)
+    const isOver = !isRunning(agent)
     if (!isOver) Object.assign(loop, { isWorking: true, row: loop.row ?? agent, want: loop.want ?? live.book.wants[agent.id] })
     if (loop.isCounted) continue
     const spent = counted[agent.id] ?? (isOver && agent.usage?.length ? spentOf(agent.usage, agent.cost, false) : null)
     Object.assign(loop, { agent: loop.agent ?? agent.type, spent, isCounted: !!spent })
   }
+  // Claude Code soon drops an agent that Claude waited for from its list, and a message can still wake it.
+  for (const [id, spent] of Object.entries(counted)) {
+    const loop = known(id)
+    if (!loop.isCounted) Object.assign(loop, { spent, isCounted: true })
+  }
+  for (const [id, type] of Object.entries(types)) known(id).agent ??= type
 }
 
 /** Whether an agent's turn is over while its own work in the background goes on, which wakes it. */
@@ -119,36 +142,45 @@ function ranOn(loop: Loop, agent: AgentInfo | undefined, used?: string): { name:
 }
 
 /** Puts on the record what a run leaves: its end, for a redo to climb from, and what Claude reads beside its report. Nothing goes there
- *  twice, so its report and its end each bring what is still left. */
-function settle($: EngineInterface, live: Live, agentId: string, { setup, agent, used, isAnswered }: { setup: Setup; agent: AgentInfo | undefined; used?: string; isAnswered: boolean }): Promise<void> {
+ *  twice, so its report and its end each bring what is still left. `text` is its answer, null for a run that came to none. */
+function settle($: EngineInterface, live: Live, agentId: string, { setup, agent, used, text }: { setup: Setup; agent: AgentInfo | undefined; used?: string; text: string | null }): Promise<void> {
   const [loop, now, { reg }] = [loopOf(live, agentId), Date.now(), setup]
   const { name, model, effort } = ranOn(loop, agent, used)
-  const oneModel = new Set(loop.models.map(one => reg.family(one) ?? one)).size <= 1
+  const familyOf = (model: string): string => reg.family(model) ?? setup.placed(model) ?? model
+  const oneModel = new Set(loop.models.map(familyOf)).size <= 1
   const at = ranAt(setup, model, effort)
   const { mode, cap, floor } = setup.input.options
   const waiting = live.shellLine && live.book.lines.includes(live.shellLine.line) ? live.shellLine : null
   const shell = mode === 'auto' && switches(live).verifyGate ? shellLine(waiting, agentId, loop.wrote) : null
   if (shell) live.shellLine = shell
   const moved = mode === 'auto' && (cap || floor) && !loop.isToldMoved ? movedOutside(setup, name, loop.models) : null
-  const lines = [moved, shell?.line ?? null]
-  const { startedAt, codeAt, apart } = loop
-  // A clear while it waits for its own agent takes the record's.
-  Object.assign(loop, { codeAt: agent && isWaiting(agent) ? codeAt : undefined, apart: undefined, isToldMoved: loop.isToldMoved || !!moved })
-  const reviewed = isAnswered && loop.hasRead && !!name && isReviewer(name)
+  // Of an agent that was at work before this load of the mod, nothing here says what was heard.
+  const heard = new Set([...loop.heard ?? []].map(familyOf))
+  const unheard = mode === 'auto' && loop.heard && !loop.isOld ? (agent?.usage ?? []).map(one => one.model).filter(one => !heard.has(familyOf(one))) : []
+  for (const one of unheard) loop.heard!.add(one)
+  const lines = [moved, unseenText(setup, name, unheard), shell?.line ?? null]
+  const { startedAt, codeAt } = loop
+  // Until it ended, a check of the project could cover nothing of what it changed in its own copy.
+  const apart = loop.apart && { ...loop.apart, at: loop.apart.isBack ? loop.apart.at : now, isBack: true as const }
+  // Both times stay: it can wait for its own work now, and a clear would take the record's.
+  Object.assign(loop, { apart, isToldMoved: loop.isToldMoved || !!moved })
+  // One that the router stopped answers with the router's words, and one out of turns with none.
+  const isAnswered = text !== null && !loop.isStopped
+  const reviewed = isAnswered && !!text.trim() && loop.hasRead && !!name && isReviewer(name)
   loop.wrote.clear()
   return edit($, live, (book: Book) => {
     const known = codeAt === undefined ? book.work : edited(book.work, codeAt) // the record began after that where the conversation was cleared
+    const left = apart ? edited(known, apart.at, apart.copy) : known
     const next = { ...book, lines: shell ? book.lines.filter(line => line !== waiting?.line) : book.lines, runs: ended(at ? requested(book.runs, agentId, at) : book.runs, agentId, now, isAnswered && oneModel),
-      // Until it ended, a check of the project could cover nothing of what it changed in its own copy.
-      work: reviewed ? checked(known, startedAt) : apart ? edited(known, now, apart.copy) : known }
+      work: reviewed ? checked(left, startedAt) : left }
     return lines.reduce(later, next)
   })
 }
 
 /** An agent's report is on its way. Claude Code waits for this, and not for the hooks on the run's end, before the one that gets it goes on. */
-export async function reports($: EngineInterface, live: Live, { agentId, status }: AgentReportInput): Promise<void> {
+export async function reports($: EngineInterface, live: Live, { agentId, status, text }: AgentReportInput): Promise<void> {
   const [{ setup }] = await Promise.all([look($, live), keepRow($, live, agentId)])
-  void settle($, live, agentId, { setup, agent: loopOf(live, agentId).row, isAnswered: status === 'completed' })
+  void settle($, live, agentId, { setup, agent: loopOf(live, agentId).row, text: status === 'completed' ? text : null })
 }
 
 /** One run ended: what it used, how the view shows it, and what no report left on the record. A workflow's agent and a teammate have none. */
@@ -170,10 +202,10 @@ export async function runEnded($: EngineInterface, live: Live, desk: Desk, e: En
     loop.summaries = null
     record($, live, e.agentId, name, now, model, effort, turn)
   }
-  const saved = settle($, live, e.agentId, { setup, agent, used: e.usage?.model, isAnswered: e.reason === 'answer' })
+  const saved = settle($, live, e.agentId, { setup, agent, used: e.usage?.model, text: e.reason === 'answer' ? e.answer : null })
   // The view comes last, so where it fails nothing of the routing's own is lost.
   // One with no call, such as a fork the person started, is known only by Claude Code's own row, which goes soon after this.
   if (isLast && agent && !desk.old?.has(e.agentId)) began(desk, e.agentId, undefined, { name: agent.description, type: agent.type, now: agent.startTime })
-  if (isLast) noted(desk, e.agentId, { status: STATUS[e.reason], now, cost: agent?.cost, model, effort })
+  if (isLast) noted(desk, e.agentId, { status: loop.isStopped ? 'killed' : STATUS[e.reason], now, cost: agent?.cost, model, effort })
   await saved
 }

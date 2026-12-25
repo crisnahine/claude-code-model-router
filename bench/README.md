@@ -10,6 +10,7 @@ A run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Window
 | `analyze.py` | Writes `docs/BENCHMARKS.md` from the rows it is given. It stops at a row it can't trust, such as one of another `schema` or a second row of one run, and names the file. |
 | `regrade.py` | Grades rows again after a change to a task's check alone, or after a check broke for a cause that has passed ([Grading again](#grading-again)). |
 | `simulate.py` | Reads made-up studies by the page's rule and counts how often it is wrong. The page names those rates. No paid call. |
+| `rowfile.py`, `quality.py` | What the others share: how a results file is written and read, and what a run left beyond its check, such as the tests it broke. |
 | `overhead.py`, `overhead.ts` | Measure what the plugin itself adds in time, stored state and text, with no paid call. |
 | `configs.json` | The [configurations](#configurations). |
 | `prices.json` | List prices by model. |
@@ -68,7 +69,7 @@ The two `plain` ones get the prompt a user would type. `"judged": true` marks a 
 
 - `env`: variables of the run's environment.
 - `model`: its session model, in place of `--model`.
-- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another.
+- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another. With the plugin it then takes `high` at most, unless the plugin's `agent_effort` is `session`.
 - `"prompt": "plain"`: the brief alone.
 - `patch`: a list of `{"file", "old", "new"}` replacements in this configuration's copy of the plugin, with `file` relative to `plugins/model-router`. Each `old` must be in its file exactly once, or nothing runs. It needs `"plugin": true`.
 
@@ -129,7 +130,7 @@ A run that never got to the task, or that measured the wrong thing, goes to `lim
 | Reason | When |
 | :-- | :-- |
 | `no_start` | Claude Code stopped before the session began. |
-| `limit` | A rate, session or weekly limit, or an overloaded API. |
+| `limit` | A rate, session or weekly limit, an overloaded API, or another API error that clears on a retry. |
 | `network` | The connection was lost. |
 | `api_error` | The account can't pay or may not use the model, or another error came before any spend. |
 | `api_rejected` | The API refused the first request, as for an effort that the model doesn't take. |
@@ -213,7 +214,7 @@ These five tell a small model from a strong one. The brief gives the goal, not t
 | Task | What decides it | What its check can't see |
 | :-- | :-- | :-- |
 | `cachefix-stale-across-services` | The report blames one service, and the cause is the shared cache. | It runs one thread, so a cache dropped just before the commit passes. |
-| `perf-nlogn-rewrite` | The same output for 200,000 rows, within a few times the CPU time of the task's own `solution/`. | Work handed to a process that nobody waits for. |
+| `perf-nlogn-rewrite` | The same output for 200,000 rows, within 10 seconds of CPU time or a few times what the task's own `solution/` takes. | Work handed to a process that nobody waits for. |
 | `migrate-ledger-v3` | Every quirk of the old format, exact amounts, and 80,000 lines in 40 seconds of CPU time. | Work handed to a process that nobody waits for. |
 | `security-tar-symlink-chain` | 24 chains of links that must not escape, a link out that was in the folder before, two links that lead to each other, and 4 archives that must unpack. | What a child process writes. |
 | `review-seeded-diff` | A finding within 2 lines of each of 10 seeded defects, with at most 2 others. | What a finding says: it grades where one points. |

@@ -1,6 +1,6 @@
 // The file behind an agent: Claude Code names where the definition it uses comes from, and this reads the files that source may hold.
 import type { EngineInterface, FsEntry } from 'claude-code'
-import { agentIn, definitionAmong } from '../core/agents'
+import { agentIn, definitionAmong, isOf } from '../core/agents'
 import type { AgentFile, Offer } from '../core/agents'
 import { unseen } from '../core/claude'
 import type { Definition } from '../core/types'
@@ -9,11 +9,14 @@ import { foldersOf, homes, madeOf, textOf } from './machine'
 import type { Seen } from './machine'
 
 const HEAD = 24_000 // how much of an agent file is read
-const MOST = 5_000 // the entries looked at in one place; a repository can hold any number
+// The entries looked at for one source, and of a project's the folders and the frontmatter in all: a repository can hold any number, and long ones take a moment
+// each. So many files are read at once.
+const [MOST, PLACES, TEXT, ONCE] = [5_000, 1_000, 4_000_000, 50]
 const OWN = 'model-router'
 
 type File = { path: string; stat: { size: number; mtimeMs: number } }
 type Search = { left: number; seen: Set<string> }
+export type Found = { folders: AgentFile[][]; isCut: boolean } // `isCut`: there is more than was looked at
 
 /** The Markdown files under `folder`, which lies at `real`. A link is followed, and none leads into a folder a second time. */
 async function filesUnder($: EngineInterface, folder: string, real: string, search: Search): Promise<File[]> {
@@ -31,26 +34,37 @@ async function filesUnder($: EngineInterface, folder: string, real: string, sear
 }
 
 /** The Markdown files at `place`, a folder or one file, or null where there are too many to look at. */
-async function filesAt($: EngineInterface, place: string): Promise<File[] | null> {
+async function filesAt($: EngineInterface, place: string, search: Search): Promise<File[] | null> {
   const stat = await $.fs.stat(place, { resolve: true }).catch(() => null)
   if (stat?.kind === 'file') return place.endsWith('.md') ? [{ path: place, stat }] : []
   if (stat?.kind !== 'dir') return []
-  const search = { left: MOST, seen: new Set<string>() }
   const found = await filesUnder($, place, slashed(stat.realPath ?? place), search)
   return search.left < 0 ? null : found
 }
 
-/** What the agent files at `place` say. One that can't be read is passed over, as Claude Code does. */
-async function agentsAt($: EngineInterface, seen: Seen, place: string): Promise<AgentFile[] | null> {
-  const files = await filesAt($, place)
-  const all = files && await Promise.all(files.map(({ path, stat }) => madeOf($, seen, path, text => agentIn(path, text), { head: HEAD, stat })))
-  return all && all.filter(file => file !== null)
+/** What the agent files at each of `places` say, as far as they are looked at. A file that can't be read is passed over, as Claude Code does. */
+async function agentsAt($: EngineInterface, seen: Seen, places: readonly string[], isProjects: boolean): Promise<Found> {
+  const [search, folders]: [Search, AgentFile[][]] = [{ left: MOST, seen: new Set() }, []]
+  let text = isProjects ? TEXT : Infinity
+  for (const place of isProjects ? places.slice(0, PLACES) : places) {
+    const files = await filesAt($, place, search)
+    if (!files) return { folders, isCut: true }
+    const own: AgentFile[] = []
+    for (let at = 0; at < files.length; at += ONCE) {
+      if (text < 0) return { folders, isCut: true }
+      const some = await Promise.all(files.slice(at, at + ONCE).map(({ path, stat }) => madeOf($, seen, path, text => agentIn(path, text), { head: HEAD, stat })))
+      for (const file of some) if (file) own.push(file), text -= file.length
+    }
+    folders.push(own) // only whole, since a second file of the same name may be the one that runs
+  }
+  return { folders, isCut: isProjects && places.length > PLACES }
 }
 
 /** The same, as one look for all the agents that start at once. */
-function lookAt($: EngineInterface, seen: Seen, place: string): Promise<AgentFile[] | null> {
-  const look = seen.looks.get(place) ?? agentsAt($, seen, place).finally(() => seen.looks.delete(place))
-  seen.looks.set(place, look)
+function lookAt($: EngineInterface, seen: Seen, places: readonly string[], isProjects: boolean): Promise<Found> {
+  const key = places.join('\n')
+  const look = seen.looks.get(key) ?? agentsAt($, seen, places, isProjects).finally(() => seen.looks.delete(key))
+  seen.looks.set(key, look)
   return look
 }
 
@@ -76,24 +90,36 @@ async function addedTo($: EngineInterface): Promise<string[]> {
   return (rules?.value?.directories ?? []).map(({ path }) => slashed(path))
 }
 
+/** The files that agents of that source come from, by folder, the nearest first. */
+async function filesOf($: EngineInterface, seen: Seen, offer: Offer & { plugin: string }): Promise<Found> {
+  const { home, config } = await homes($)
+  const isProjects = offer.source === 'projectSettings'
+  const placesOf = async (): Promise<string[]> => {
+    if (offer.source === 'plugin') return pluginPlaces($, seen, offer.plugin, config)
+    if (offer.source === 'userSettings') return [`${config}/agents`]
+    if (!isProjects) return []
+    const [{ up, main }, added] = await Promise.all([foldersOf($, seen, home), addedTo($)])
+    return [...new Set([...up, ...(main ? [main] : []), ...added])].map(folder => `${folder}/.claude/agents`)
+  }
+  const places = await placesOf()
+  const found = await lookAt($, seen, places, isProjects)
+  // Of two project folders the nearer one's file runs. Where one has too many files, the agent's own could be among them, so none farther up is taken for
+  // it. A plugin's places are one, since nothing here tells which of its copies runs.
+  return offer.source !== 'plugin' ? found : { ...found, folders: found.isCut ? [] : [found.folders.flat()] }
+}
+
 /** What `agent` runs by, from the offer Claude Code made of it; the stand-in, whose model the router takes as unknown, where no file can
  *  be told to be its own. */
 export async function definitionFor($: EngineInterface, seen: Seen, agent: string, offer: Offer & { plugin: string } | undefined): Promise<Definition> {
   if (!offer) return unseen(agent)
-  const { home, config } = await homes($)
-  // Of two project folders the nearer one's file runs. A plugin's places are one, since nothing here tells which of its copies does.
-  const places = async (): Promise<string[][]> => {
-    if (offer.source === 'plugin') return [await pluginPlaces($, seen, offer.plugin, config)]
-    if (offer.source === 'userSettings') return [[`${config}/agents`]]
-    if (offer.source !== 'projectSettings') return []
-    const [{ up, main }, added] = await Promise.all([foldersOf($, seen, home), addedTo($)])
-    return [...new Set([...up, ...(main ? [main] : []), ...added])].map(folder => [`${folder}/.claude/agents`])
-  }
-  const found = await Promise.all((await places()).map(async group => {
-    const all = await Promise.all(group.map(place => lookAt($, seen, place)))
-    return all.includes(null) ? null : (all as AgentFile[][]).flat()
-  }))
-  // Where a folder has too many files, the agent's own could be among them, so none farther up is taken for it.
-  const near = found.includes(null) ? found.slice(0, found.indexOf(null)) : found
-  return definitionAmong(agent, offer, near as AgentFile[][])
+  const { folders, isCut } = await filesOf($, seen, offer)
+  const found = definitionAmong(agent, offer, folders)
+  return isCut && found.unread && offer.source === 'projectSettings' ? { ...found, isPast: true } : found
+}
+
+/** The same where Claude Code has made no offer yet, from the files of `source`: null where none of them may be the agent's. */
+export async function likelyFrom($: EngineInterface, seen: Seen, agent: string, source: string): Promise<Definition | null> {
+  const offer = { source, description: null, plugin: 'engine' }
+  const { folders } = await filesOf($, seen, offer)
+  return folders.flat().some(file => isOf(file, agent)) ? definitionAmong(agent, offer, folders) : null
 }

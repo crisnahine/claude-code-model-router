@@ -138,8 +138,15 @@ test('a managed list that is no list closes every model, and the user\'s own is 
 })
 
 test('a name counts as declared once it is text, as it is written and without its suffix', () => {
-  const declared = (to: unknown) => [...world({ settings: { user: { modelOverrides: { 'claude-opus-5-6': to } } } }).from(at).declared]
+  type Named = ReadonlyMap<string, { family: string; most: string }>
+  const counts = (found: Named, as: 'family' | 'most' = 'family') => [...found].map(([name, given]) => [name, given[as]] as const)
+  const declared = (to: unknown) => counts(world({ settings: { user: { modelOverrides: { 'claude-opus-5-6': to } } } }).from(at).declared)
   assert.deepEqual([declared(' One[1m] '), declared('  '), declared(5)], [[['one[1m]', 'opus'], ['one', 'opus']], [], []])
+  const pair = (sonnet: string, opus: string, options = {}, as: 'family' | 'most' = 'family') => Object.fromEntries(counts(world({ options, env: { ANTHROPIC_DEFAULT_SONNET_MODEL: sonnet, [PIN]: opus } }).from(at).declared, as))
+  assert.deepEqual([pair('One', 'one[1m]'), pair('one[1m]', 'one')], [{ one: 'sonnet', 'one[1m]': 'opus' }, { one: 'opus', 'one[1m]': 'sonnet' }], 'as each is written')
+  assert.deepEqual([{}, { max_tier: 'sonnet' }, { max_tier: 'opus' }, { min_tier: 'opus' }, { max_tier: 'haiku' }, { min_tier: 'sonnet' }, { min_tier: 'sonnet', max_tier: 'opus' }, { min_tier: 'fable' }].map(options => pair('one', 'one', options).one), ['opus', 'sonnet', 'opus', 'opus', 'opus', 'sonnet', 'opus', 'opus'])
+  assert.deepEqual([{ min_tier: 'sonnet' }, { max_tier: 'sonnet' }].map(options => pair('one', 'one', options, 'most').one), ['opus', 'sonnet'], 'as the name of a session')
+  assert.deepEqual(pair('gw/claude-opus-5-6', 'gw/claude-opus-5-6', { max_tier: 'sonnet' }), { 'gw/claude-opus-5-6': 'opus' }, 'what the name says goes first')
   const { pins, ownPins } = world({ env: { [PIN]: 'claude-opus-5-5' }, settings: { project: { env: { [PIN]: 'claude-opus-5-5' } } } }).from(at)
   assert.deepEqual([pins.size, ownPins.size], [1, 0], 'only a project sets it')
 })
@@ -196,6 +203,16 @@ test('an option left as it is, blank or misspelled keeps its default, and a cap 
   assert.equal(of({ max_tier: 'claude-opus-7' }).cap, null, 'only a name /config lists')
 })
 
+test('a project\'s file that holds too much counts as unread, also where the hooks hand it on apart', () => {
+  const [local, small] = [{ availableModels: Array(1_001).fill('haiku'), advisorModel: 'fable' }, { modelOverrides: { 'claude-opus-5-6': 'x' } }]
+  const { around, layers, theirs, from } = world({ settings: { local, project: small }, apart: [small, local], options: { min_tier: 'sonnet' } })
+  assert.deepEqual([around.unread, Object.keys(layers).includes('local'), from(at).files.length], [['.claude/settings.local.json (too much in it)'], false, 1])
+  assert.deepEqual([theirs.vast, theirs.advisor], [['.claude/settings.local.json'], { model: 'fable', file: '.claude/settings.local.json' }])
+  assert.equal(world({ settings: { project: small }, options: { max_tier: 'opus' } }).theirs.vast, undefined)
+  const free = world({ settings: { local, project: small }, apart: [small, local] })
+  assert.deepEqual([free.around.unread, Object.keys(free.layers).includes('local'), free.from(at).files.length, free.theirs.vast], [[], true, 2, undefined], 'with no limit it is gone by')
+})
+
 test('what a project\'s files hold is weighed in linear time, however much it is, and the limit holds', () => {
   const many = (count: number, entry: (at: number) => [string, unknown]) => Object.fromEntries(Array.from({ length: count }, (_, at) => entry(at)))
   const versions = ['haiku', ...Array.from({ length: 190 }, (_, at) => `claude-opus-${at % 99}-${at % 90}`)]
@@ -204,9 +221,17 @@ test('what a project\'s files hold is weighed in linear time, however much it is
     ['overrides of names nobody runs', { project: { modelOverrides: many(20_000, at => [`m${at}`, 'x']) } }],
     ['overrides of one family', { project: { modelOverrides: many(20_000, at => [`claude-haiku-${at}`, 'claude-haiku-5-5']), availableModels: versions }, local: { availableModels: versions } }],
     ['blanks inside a name', { project: { availableModels: [gap, 'haiku'], fallbackModel: [gap], modelOverrides: { 'claude-opus-5-6': gap } } }],
+    ['a long list of versions', { project: { availableModels: ['haiku', ...Array.from({ length: 50_000 }, (_, at) => `claude-${['opus', 'sonnet'][at % 2]}-${at % 99}-${at}`)] } }],
+    ['a long list of what overrides name', { project: { modelOverrides: many(20_000, at => [`claude-haiku-${at}-1`, `claude-haiku-${at}-1`]), availableModels: ['haiku', ...Array.from({ length: 20_000 }, (_, at) => `claude-haiku-${at}-1`)] } }],
+    ['overrides that name an alias with overrides', { project: { modelOverrides: { ...many(10_000, at => [`claude-sonnet-${at}-1`, 'opus']), ...many(10_000, at => [`claude-opus-${at}-1`, 'fable']) } } }],
+    ['the same of the person\'s own', { user: { modelOverrides: { ...many(10_000, at => [`claude-sonnet-${at}-1`, 'opus']), ...many(10_000, at => [`claude-opus-${at}-1`, 'fable']) } } }],
+    ['a long list beside overrides to others', { project: { modelOverrides: many(5_000, at => [`claude-sonnet-${at}-1`, `claude-opus-${at}-0`]), availableModels: ['haiku', ...Array.from({ length: 5_000 }, (_, at) => `claude-sonnet-${at}-1`)] } }],
+    ['overrides of long names', { project: { modelOverrides: many(200, at => [`claude-haiku-${at}${'-5'.repeat(8_000)}`, 'claude-haiku-5-5']), availableModels: ['haiku', 'claude-haiku-77-7'] } }],
+    ...['-', 'a', '[1m]', '/', 'anthropic.', 'sonnet-', '5-', '-v1', '-5-5-20260101'].map(part => [`an entry of ${part}`, { project: { availableModels: ['haiku', `claude-sonnet-${part.repeat(200_000 / part.length)}x`, `${part.repeat(200_000 / part.length)}claude-sonnet-5-6`] } }] as [string, Raw['settings']]),
     ['models of its own', { project: { availableModels: versions } }, { models: many(3_000, at => [`m${at}`, { strength: 2 }]) }],
   ]
-  for (const [what, settings, project] of heavy) {
+  // A project's file with so much is worked through no more, and the person's own is.
+  for (const [what, settings, project] of heavy.flatMap(([what, settings, own]): typeof heavy => [[what, settings, own], ...(settings.project ? [[`${what}, the person's own`, { user: settings.project }, own]] as typeof heavy : [])])) {
     const start = process.cpuUsage()
     const { from, around } = world({ settings, options: { max_tier: 'sonnet' }, files: { shipped, project } })
     const setup = new Setup(from(at))
@@ -214,6 +239,14 @@ test('what a project\'s files hold is weighed in linear time, however much it is
       kind: 'subagent', sessionEffort: null, spawnerEffort: null, turnEffort: null, asked: [], last: null, ...around })
     assert.ok(answer?.deny || ['haiku', 'sonnet'].includes(answer?.model ?? '') || /^claude-haiku-/.test(answer?.model ?? ''), `${what}: ${JSON.stringify(answer)}`)
     for (const name of ['haiku', 'opus']) setup.stepName(name, 'sonnet', null), setup.isTheirs(name)
-    assert.ok(process.cpuUsage(start).user < 1_500_000 * SLOWDOWN, what)
+    const { from: onBedrock } = world({ settings, options: { max_tier: 'sonnet' }, files: { shipped, project }, env: { CLAUDE_CODE_USE_BEDROCK: '1' } })
+    new Setup(onBedrock(at)).isReached('sonnet')
+    new Setup({ ...from(at), isAliasOnly: true }).inside()
+    assert.ok(process.cpuUsage(start).user < (settings.user ? 2_500_000 : 1_500_000) * SLOWDOWN, what)
+  }
+  for (const part of ['/', '//', '//@', '?', '#', 'a@/']) {
+    const start = process.cpuUsage()
+    for (const end of ['x', '\n x']) serverOf({ env: new Map([['ANTHROPIC_BASE_URL', `http://x${part.repeat(200_000 / part.length)}${end}`]]), settings: EMPTY })
+    assert.ok(process.cpuUsage(start).user < 500_000 * SLOWDOWN, `a server of ${part}`)
   }
 })

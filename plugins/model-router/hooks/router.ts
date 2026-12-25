@@ -2,22 +2,25 @@
 // it came. Claude Code silently drops the whole mod if $ is passed to anything but a function declaration at the top level of a file.
 import type { EngineInterface, Register } from 'claude-code'
 import { reset, switchTo } from './mod/actions'
-import { forget, keepClosed, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
+import { forget, keepClosed, labelNow, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
 import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { Counter } from './mod/delegation'
-import { countSoFar, keepCounted, reports, runEnded, waits } from './mod/ends'
+import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described } from './mod/guide'
 import { begin, effortNow, forgetSession, load, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
-import { closedRequest, isLimited } from './mod/requests'
-import { spawn } from './mod/spawns'
-import { again, refresh } from './mod/status'
+import { holdProgress } from './mod/progress'
+import { answered, blindHold, isLimited } from './mod/requests'
+import { giveBack } from './mod/searches'
+import { notStarted, spawn } from './mod/spawns'
+import { heldSettings, holdAdvisor } from './mod/settings'
+import { again, refresh, watchModel } from './mod/status'
 import { written } from './mod/storage'
 import { FETCHER, isOwn, toolCall } from './mod/tools'
-import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, handedOver, mainStep, mainTurn, notRead, opened } from './mod/turns'
+import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
 import { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
 
@@ -49,7 +52,7 @@ export const register: Register = (on, options) => {
     const loop = live.loops.get(id)
     return loop && { models: loop.models, effort: effortNow(loop) }
   }
-  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, sent: {} }
+  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, sent: {}, isQuiet: () => !!live.isQuiet }
 
   on('session.start', async ($, e, next) => {
     const done = await next(e)
@@ -76,9 +79,14 @@ export const register: Register = (on, options) => {
     const isLast = e.reason !== 'clear' && e.reason !== 'resume'
     // Turned off, and maybe on again, while an agent is on its first run: that run is counted whole once it ends.
     const listed = await (e.reason === 'unload' ? leaveStages($) : countSoFar($, live, isLast)) ?? []
-    await Promise.all([live.saving, written()])
-    if (isLast) return next(e)
-    // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs.
+    await live.saving
+    if (e.reason === 'unload') await Promise.all([giveBack($, live), holdAdvisor($, live), holdProgress($, live, true)]) // no variable stays as this mod set it
+    if (isLast) {
+      await written()
+      return next(e)
+    }
+    // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs. The store's writes go on by
+    // themselves.
     forgetSession(live, (id, { isWorking }) => isWorking || waits(listed, id))
     counter.restart()
     forget(desk, listed)
@@ -93,7 +101,9 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (done.skip === undefined) {
       afterwards($, () => {
-        keepCounted($, live) // of the agents that go on in another conversation
+        // Of the agents that go on in another conversation.
+        keepCounted($, live)
+        keepTypes($, live)
         return load($, live).then(() => refresh($, live, desk))
       })
     }
@@ -109,8 +119,9 @@ export const register: Register = (on, options) => {
     return done
   }).catch(($, e, next) => next(e))
 
-  on('session.append', { door: 'hook-context' }, ($, e, next) => {
-    handedOver(live, e.message.content)
+  on('session.append', { door: ['hook-context', 'attachment'] }, ($, e, next) => {
+    if (e.door === 'hook-context') handedOver(live, e.message.content)
+    else if (e.message.name === 'ultrathink_effort' && e.agentId === undefined) live.isAsked = true
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -127,10 +138,18 @@ export const register: Register = (on, options) => {
   on('agent.spawn', async ($, e, next) => {
     await wake($, live)
     const done = await spawn($, live, desk, e, next)
+    if (e.workflow && done?.deny === undefined && done.agentId) keepTypes($, live, [done.agentId])
     // A fork runs on the session's own model, so it is no hand-off, and neither is a page read or another mod's call.
     if (done?.deny === undefined && !e.fork && isOwn(e.parentAgentId, next) && e.subagentType !== FETCHER) counter.restart()
     refresh($, live, desk)
     return done
+    // Each request of a run that goes on is held by itself.
+  }).catch(($, e, next) => (next.called || e.resume || !isLimited(live) ? next(e) : { deny: notStarted }))
+
+  on('skill.prompt', async ($, e, next) => {
+    await wake($, live)
+    skillLoaded($, live, e)
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {
@@ -140,21 +159,23 @@ export const register: Register = (on, options) => {
       woke(desk, e.agentId, e.text, Date.now())
       refresh($, live, desk)
     } else {
-      await mainTurn($, live, counter)
+      await mainTurn($, live, counter, e)
     }
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('turn.step', async function* ($, e, next) {
     const { agentId } = e
+    await checkAdvisor($, live)
     if (agentId === undefined) {
       mainStep(live, e)
-      return yield* next(e)
+      return yield* live.mate ? mateStep($, live, live.mate, e, next) : next(e)
     }
     await wake($, live)
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {
-    const held = e.agentId === undefined || next.called ? null : closedRequest(live, e.model)
+    const held = next.called || (e.agentId === undefined && !live.mate) ? null : await blindHold($, live, e.model, 700) // of the second it has
+    if (held && 'answer' in held) return yield* answered(e, held.answer)
     return yield* next(held ? { ...e, model: held.model } : e)
   })
 
@@ -168,11 +189,16 @@ export const register: Register = (on, options) => {
     const { agentId } = e
     if (agentId !== undefined) {
       await wake($, live)
-      await runEnded($, live, desk, { ...e, agentId })
+      try {
+        await runEnded($, live, desk, { ...e, agentId })
+      } finally {
+        if (isLimited(live)) await holdProgress($, live)
+      }
       refresh($, live, desk)
       return next(e)
     }
     const done = await next(e)
+    turnOver(live)
     if (e.reason === 'answer') await afterTurn($, live)
     refresh($, live, desk)
     return done
@@ -221,8 +247,9 @@ export const register: Register = (on, options) => {
   // Claude Code reads its settings again once one changed. An app's own control for the effort sets it there, and nothing else tells of it.
   on('settings.read', async ($, e, next) => {
     const done = await next(e)
-    if (next.origin.plugin === 'engine' && noteFlag(live, e.layers.find(({ source }) => source === 'flag')?.settings.effortLevel)) refresh($, live, desk)
-    return done
+    if (next.origin.plugin !== 'engine') return done
+    if (noteFlag(live, e.layers.find(({ source }) => source === 'flag')?.settings.effortLevel)) refresh($, live, desk)
+    return done.value ? { value: await heldSettings($, live, e.layers, done.value) } : done
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Welcome' }, ($, e, next) => {
@@ -232,11 +259,17 @@ export const register: Register = (on, options) => {
   // Drawn for the person only.
   on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => drawCall($, e, await next(e)))
     .catch(($, e, next) => next(e))
-  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawPane($, e, actsOf($, live, desk), () => again($, desk)))
+  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
+    if (e.surface === 'desktop') watchModel($, live, desk)
+    return drawPane($, e, actsOf($, live, desk), () => again($, desk))
+  })
     .catch(($, e, next) => next(e))
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => drawStatus($, e, await next(e)))
     .catch(($, e, next) => next(e))
-  on('ui.render', { component: 'AgentRow' }, async ($, e, next) => next({ ...e, props: { ...e.props, label: await labelled($, e) } }))
+  on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
+    const props = { ...e.props, label: labelNow(desk, e.props) }
+    return next({ ...e, props: { ...props, label: await labelled($, { ...e, props }) } })
+  })
     .catch(($, e, next) => next(e))
   on('ui.render', { component: 'CommandOutput', props: { command: COMMAND } }, async ($, e, next) => await drawAnswer($, e) ?? next(e))
     .catch(($, e, next) => next(e))

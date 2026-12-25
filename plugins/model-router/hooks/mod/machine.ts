@@ -1,16 +1,15 @@
 // What the router needs to know of this machine, read through Claude Code: the settings sources, the variables, the override files.
 // The mod loader silently drops the whole mod if $ is passed to anything but a function declaration at the top level of a file.
 import type { EngineInterface } from 'claude-code'
-import type { AgentFile } from '../core/agents'
-import { PRECEDENCE } from '../core/lists'
+import { PRECEDENCE, THEIRS } from '../core/lists'
 import type { Source } from '../core/lists'
-import { folderOf, isSame, isWindows, joined, OVERRIDES, overrideOf, slashed, upTo } from '../core/world'
+import { folderOf, isSame, isWindows, joined, OVERRIDES, overrideOf, OWN_MAX, PROJECT_MAX, slashed, upTo } from '../core/world'
 import type { Raw } from '../core/world'
+import type { Found } from './agents'
 
 const SETTINGS_MS = 2000
-const PROJECT_MAX = 64 * 1024 // a repository's file can be any size
 const FILE_MAX = 4 * 1024 * 1024
-const KEPT = 6_000 // files, more than the agent files of one place, or each call would read them all again
+const KEPT = 6_000 // files, more than the agent files of one source, or each call would read them all again
 
 /** Where a project's files are looked for, nearest first. `near` goes from where the session started up to its repository's root: a home
  *  folder kept in Git and a repository of another user's are no project beyond the first. `up` has the folders whose agents Claude Code
@@ -23,27 +22,39 @@ export type Seen = {
   out: Map<Source, Promise<void>> // the reads not answered yet
   slow: Set<Source> // those that once missed SETTINGS_MS, read without waiting from then on
   files: Map<string, { stamp: string; made: unknown }> // what was made of each file's text
-  looks: Map<string, Promise<AgentFile[] | null>> // the looks at a place of agent files not answered yet
+  looks: Map<string, Promise<Found>> // the looks at the places of one source's agent files not answered yet
+  chain?: string[] | undefined // the models that --fallback-model names, which go before any a settings file does
   folders?: Folders
   shipped?: unknown
 }
 export const nothingSeen = (): Seen => ({ settings: {}, out: new Map(), slow: new Set(), files: new Map(), looks: new Map() })
 
 function readSource($: EngineInterface, seen: Seen, source: Source): Promise<void> {
-  const read = $.settings.read({ source }).then(found => { seen.settings[source] = found }, () => { delete seen.settings[source] })
+  const read = $.settings.read({ source }).then(found => { seen.settings[source] = source === 'flag' && seen.chain ? { ...found, fallbackModel: seen.chain } : found }, () => { delete seen.settings[source] })
     .finally(() => seen.out.delete(source))
   seen.out.set(source, read)
   return read
+}
+
+/** Waits until all `reads` are done, or for so long. */
+function within($: EngineInterface, ms: number, reads: readonly Promise<void>[]): Promise<void> {
+  return new Promise(resolve => {
+    const timer = $.clock.after(ms, resolve)
+    void Promise.all(reads).then(() => { timer.cancel(); resolve() })
+  })
+}
+
+/** Asks once more for a project's settings that no read has brought yet, or waits for them, for so long. */
+export async function askAgain($: EngineInterface, seen: Seen, ms: number): Promise<void> {
+  const missing = THEIRS.filter(source => !seen.settings[source])
+  if (missing.length) await within($, ms, missing.map(source => seen.out.get(source) ?? readSource($, seen, source)))
 }
 
 /** Reads every source again, or waits on a read another call has out. One whose read fails counts as unread, and one still out after
  *  two seconds keeps its last answer. */
 async function readSettings($: EngineInterface, seen: Seen): Promise<void> {
   const waited = PRECEDENCE.map(source => ({ source, read: seen.out.get(source) ?? readSource($, seen, source) })).filter(({ source }) => !seen.slow.has(source))
-  await new Promise<void>(resolve => {
-    const timer = $.clock.after(SETTINGS_MS, resolve)
-    void Promise.all(waited.map(({ read }) => read)).then(() => { timer.cancel(); resolve() })
-  })
+  await within($, SETTINGS_MS, waited.map(({ read }) => read))
   for (const { source } of waited) if (seen.out.has(source)) seen.slow.add(source)
 }
 
@@ -56,6 +67,8 @@ async function variables($: EngineInterface): Promise<ReadonlyMap<string, string
     CLAUDE_CODE_SUBAGENT_EFFORT: $.env.get('CLAUDE_CODE_SUBAGENT_EFFORT'),
     CLAUDE_CODE_EFFORT_LEVEL: $.env.get('CLAUDE_CODE_EFFORT_LEVEL'),
     CLAUDE_CODE_WEB_SEARCH_MODEL: $.env.get('CLAUDE_CODE_WEB_SEARCH_MODEL'),
+    ANTHROPIC_MODEL: $.env.get('ANTHROPIC_MODEL'),
+    ANTHROPIC_DEFAULT_MODEL: $.env.get('ANTHROPIC_DEFAULT_MODEL'),
     ANTHROPIC_DEFAULT_HAIKU_MODEL: $.env.get('ANTHROPIC_DEFAULT_HAIKU_MODEL'),
     ANTHROPIC_DEFAULT_SONNET_MODEL: $.env.get('ANTHROPIC_DEFAULT_SONNET_MODEL'),
     ANTHROPIC_DEFAULT_OPUS_MODEL: $.env.get('ANTHROPIC_DEFAULT_OPUS_MODEL'),
@@ -103,7 +116,10 @@ export async function madeOf<T>($: EngineInterface, seen: Seen, path: string, ma
     const stamp = `${found.mtimeMs} ${found.size}`
     const kept = seen.files.get(path)
     if (kept?.stamp === stamp) return kept.made as T
-    const made = make(head ? await $.fs.read(path, { offset: 0, length: head }) : await $.fs.read(path))
+    // A link can lead to a file of the system's that tells no size and hardly ends, such as Linux's /proc/self/pagemap.
+    const text = await $.fs.read(path, { offset: 0, length: head ?? Math.min(max + 1, FILE_MAX) })
+    if (!head && text.length > max) return null
+    const made = make(text)
     seen.files.delete(path)
     seen.files.set(path, { stamp, made })
     if (seen.files.size > KEPT) seen.files.delete(seen.files.keys().next().value!)
@@ -150,15 +166,19 @@ export async function foldersOf($: EngineInterface, seen: Seen, home: string): P
 async function overrides($: EngineInterface, seen: Seen, { home, config }: { home: string; config: string }): Promise<Omit<Raw['files'], 'shipped'>> {
   const own = config && `${config}/${OVERRIDES}`
   const there = own ? await $.fs.stat(own).catch(() => null) : null
-  const text = there && await textOf($, seen, own, { stat: there })
-  const user = there && text === null ? null : overrideOf(text) // one that is there and can't be read is told of
+  // One that is there and can't be read, or is too big, is null, and told of.
+  const read = async (path: string, max: number, stat: Reading['stat']): Promise<unknown> => {
+    const text = await textOf($, seen, path, { max, stat })
+    return text === null ? null : overrideOf(text)
+  }
+  const user = there ? await read(own, OWN_MAX, there) : undefined
   for (const folder of (await foldersOf($, seen, home)).near) {
     const path = `${folder}/.claude/${OVERRIDES}`
     const found = await $.fs.stat(path, { resolve: true }).catch(() => null)
     if (found?.kind !== 'file') continue
     // Started in the home folder, the project's file is the user's own.
     if (own && isSame(slashed(found.realPath ?? path), await landed($, own))) return { user }
-    return { user, project: overrideOf(await textOf($, seen, path, { max: PROJECT_MAX, stat: found })) }
+    return { user, project: await read(path, PROJECT_MAX, found) }
   }
   return { user }
 }

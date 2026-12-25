@@ -1,9 +1,10 @@
 // What a person or Claude reads about the routing: how it stands, the policy and models tables, and a dry run of one call.
-import { commonOf, isChanged, routeCall } from './call'
+import { commonOf, routeCall } from './call'
 import type { Call } from './call'
 import { blind, SESSION, surelyDecided } from './claude'
 import type { Config, Dropped } from './config'
 import { guideOf } from './guide'
+import { bare } from './ids'
 import { capped, isEffort, LEVELS } from './levels'
 import type { Level } from './levels'
 import { FORCE, VARIABLE, WORKFLOW } from './limits'
@@ -13,6 +14,8 @@ import { isPinned, setupsText } from './session'
 import type { Running } from './session'
 import { Setup } from './setup'
 import type { Options } from './setup'
+import { endOf } from './spared'
+import type { End } from './spared'
 import { listed, plain } from './text'
 import type { Decision } from './types'
 
@@ -30,7 +33,7 @@ const CONVERSATIONS = "its conversation's own model"
 export type About = Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'>
 /** How a call goes here that names no model, for an agent with no file of its own, but for what `more` says of it. */
 export const tried = (setup: Setup, about: About, more: Partial<Call> = {}): ReturnType<typeof routeCall> =>
-  routeCall(setup, { ...about, agent: '', toolInput: {}, definition: { source: 'built-in' }, kind: 'subagent', last: null, ...more })
+  routeCall(setup, { ...about, agent: '', toolInput: {}, definition: { source: 'builtin' }, kind: 'subagent', last: null, ...more })
 /** Why a call is refused, in words for the person; null for one that goes out. */
 const refusalOf = ({ action, reason }: Decision): string | null => (action !== 'deny' ? null
   : reason.replace(/^Model Router: /, '').replace('Ask the user to ', 'A way out is to ').replaceAll('the user set', 'you set').replace(/\btheir (?=environment|own settings)/g, 'your '))
@@ -39,7 +42,7 @@ export function byVariable(setup: Setup, about: About): { runs: string | null; e
   const { reg, input: { options } } = setup
   const { decision } = tried(setup, about)
   const [set, ends] = [variableModel(options), decision.model ?? decision.was]
-  const isNamed = !set || !ends || reg.family(set) === ends
+  const isNamed = !set || !ends || (reg.family(set) === ends && bare(set) !== 'opusplan')
   return { runs: isNamed ? set : ends, ends, isNamed, refusal: refusalOf(decision) }
 }
 
@@ -104,6 +107,12 @@ export function switchedText({ mode, savedMode, cap, floor }: Options, place: Pl
     : `Routing is ${state} for this session.${mode !== 'auto' && (cap || floor) ? ` ${NO_LIMITS}` : ''} To keep it ${state}, ${toSet('Routing mode', place)}.`
 }
 
+/** What a switch of the routing changes only later, as `what` names it: Claude Code merges its settings again once one changed. */
+export function lateText(isOn: boolean, what: readonly string[]): string {
+  const named = what.join(' or ')
+  return `${named.charAt(0).toUpperCase()}${named.slice(1)} ${isOn ? 'above max_tier is held' : 'that the router held comes back'} once a settings file changes, or when you start Claude Code again.`
+}
+
 /** The family a call that names `name` runs on here, or the one it counts as where nobody can rank what a setting gives it. */
 const runsHere = (setup: Setup, name: string): string => setup.named().runs.get(name) ?? name
 
@@ -134,6 +143,17 @@ function atLevel(setup: Setup, level: Level): { model: string | null } & Held {
   return { model, ...heldFor(setup, model, reg.effort(level)) }
 }
 
+/** What the router holds the effort to that nobody chose, after what else it sets one for: nothing where one level is set for every request. */
+function takesText(setup: Setup, about: About): string {
+  const { reg, lists, input: { isAliasOnly, options: { agentEffort: most, force } } } = setup
+  if (!isEffort(most) || lists.lockedEffort || isPinned(setup)) return ''
+  if (isAliasOnly && force && !tried(setup, { ...about, sessionEffort: 'max', isUnchosen: true }).decision.isHeld) return ''
+  const more = reg.byStrength().filter(name => reg.takesOn(name, most) !== most).map(name => `, or ${reg.takesOn(name, most)} on ${name}`)
+  // The settings hooks can hold only what the main conversation starts, at an effort they know.
+  const what = isAliasOnly ? 'an agent that the main conversation starts on its own model' : 'an agent'
+  return `, and where nobody chose one, ${what} runs at ${most} at most${more.join('')}, as the option agent_effort says`
+}
+
 /** How an agent comes by its model and effort here, and which of the person's variables decides over that. */
 function orderText(setup: Setup, about: About): string[] {
   const { reg, input: { options } } = setup
@@ -142,22 +162,37 @@ function orderText(setup: Setup, about: About): string[] {
   const small = unnamed && reg.select(unnamed.needs)
   const isVariables = isPinned(setup) && !setup.lists.lockedEffort // the managed level comes before the variable
   const { runs, refusal } = byVariable(setup, about)
+  const efforts = `The router sets an effort only on a redo and by model-router.json${takesText(setup, about)}.`
   return [
-    force ? `${FORCE} is set, ${refusal ? `and no agent can start: ${refusal}` : `so every agent runs on ${runs ?? CONVERSATIONS}, whatever a call, a file or a rule names.`}`
+    force ? `${FORCE} is set, ${refusal ? `and no agent can start: ${refusal}` : `so every agent runs on ${runs ?? CONVERSATIONS}, whatever a call, a file or a rule names.${mode === 'auto' ? ` ${efforts}` : ''}`}`
       : mode !== 'auto' ? "An agent runs on the model its call names, else on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else on its conversation's own."
       : "An agent runs on the model its call names, inside the limits. A rule in your model-router.json comes before that name, and so does a stronger model in the agent's own file, unless your own words "
       + "asked for the model. With no model on the call it runs on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else "
       + `${small ? `on ${small}${unnamed.effort ? ` at ${unnamed.effort} effort` : ''}, which your model-router.json gives where the conversation's own is stronger, else ` : ''}on its conversation's own. `
-      + 'The router sets an effort only on a redo and by model-router.json.',
+      + efforts,
     ...(isVariables ? [`CLAUDE_CODE_EFFORT_LEVEL is ${plain(effortLevel!)}, and it stands over every effort that a call, a file, a rule or a redo names.`] : []),
   ]
 }
 
 const AS_IS = 'as Claude Code sets it'
+const OPEN = 'not known yet' // whether the user's rule counts for the agent
 /** The effort the agent's own file names, which it runs at on `model` where nothing sets another. */
 const inFile = (setup: Setup, { definition }: Call, model: string | null): Held | null => {
   const effort = definition?.effort?.toLowerCase()
   return isEffort(effort) && !isPinned(setup) ? heldFor(setup, model, effort) : null
+}
+
+/** Where a call ends as far as that is known while nothing tells the session's model, as before its first answer: where it ends the same on each,
+ *  or on the session's own whichever that is. */
+function knownEnd(setup: Setup, call: Call, end: End): End {
+  const { reg, input } = setup
+  if (input.parent || input.sessionModel) return end
+  const ends = reg.names.map(model => new Setup({ ...input, parent: model, sessionModel: model })).map(one => endOf(one, call, routeCall(one, call)))
+  const [first] = ends as [End]
+  const [isOne, isOwn] = [ends.every(({ model }) => model === first.model), ends.every(({ model }, n) => model === reg.names[n])]
+  const isLevel = ends.every(({ effort, isLeast }) => effort === first.effort && isLeast === first.isLeast)
+  return { ...(ends.every(({ action }) => action === 'deny') ? first : end), model: isOne ? first.model : null, isOpen: !isOne && !isOwn,
+    effort: isLevel ? first.effort : null, isLeast: isLevel && first.isLeast, isEffortOpen: !isLevel }
 }
 
 /** The routing as it stands here, for the route skill. */
@@ -173,10 +208,11 @@ export function policyText(setup: Setup, about: About, agents: readonly Call[]):
     orderText(setup, about).join('\n\n'),
     '', '| A call that names no model, to | Runs on | Effort |', '| :- | :- | :- |',
     ...agents.map(call => {
-      const { facts, decision: { action, model, was, effort } } = routeCall(setup, call)
-      const own = effort ? null : inFile(setup, call, model ?? was)
-      const unknown = surelyDecided(reg, facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS
-      return `| ${plain(call.agent)} | ${action === 'deny' ? 'refused' : model ?? was ?? unknown} | ${effort ?? own?.effort ?? AS_IS}${own?.held ? ` (${own.held})` : ''} |`
+      const routed = routeCall(setup, call)
+      const { action, model, effort, isStopped, isOpen, isEffortOpen, isLeast } = knownEnd(setup, call, endOf(setup, call, routed))
+      const own = effort ? null : inFile(setup, call, model)
+      const unknown = surelyDecided(reg, routed.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS
+      return `| ${plain(call.agent)} | ${action === 'deny' ? 'refused' : isStopped ? 'stopped at its first request' : model ?? (isOpen ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own?.effort ?? (isEffortOpen || (isOpen && !model) ? OPEN : AS_IS)}${own?.held ? ` (${own.held})` : ''} |`
     }),
     ...(isOn ? ['', "| A rule's level | Lifts a call to | At least at |", '| :- | :- | :- |', ...LEVELS.map(level => {
       const { model, effort, held } = atLevel(setup, level)
@@ -186,17 +222,17 @@ export function policyText(setup: Setup, about: About, agents: readonly Call[]):
   ].join('\n')
 }
 
-const WRITTEN = /; the router writes \S+ on the call/
+const WRITTEN = /(?:; the router writes \S+ on the call)+/
 
 /** What one call would run on here, and why, in the `model-router.explain/1` shape. */
-export function explainData(setup: Setup, call: Call, { decision } = routeCall(setup, call)) {
-  const { level, action, model, was, effort } = decision
+export function explainData(setup: Setup, call: Call, end = endOf(setup, call, routeCall(setup, call))) {
+  const { level, action, model, effort } = end
   const { cap, floor } = setup.input.options
   // The model it would run on anyway, written down for the record alone: no limit holds it there, and its file was read.
-  const isSame = !isChanged(decision) && !cap && !floor && !blind(call.definition)
-  const reason = isSame ? decision.reason?.replace(WRITTEN, '') : decision.reason
+  const isSame = action && !end.isChanged && !cap && !floor && !blind(call.definition)
+  const reason = isSame ? end.reason.replace(WRITTEN, '') : end.reason
   return {
-    schema: 'model-router.explain/1', agent: plain(call.agent), level, action: isSame ? 'keep' : action, model: action === 'deny' ? null : model || was, effort,
+    schema: 'model-router.explain/1', agent: plain(call.agent), level, action: isSame ? 'keep' : action, model, effort,
     reason: `${(reason ?? '').replace(/\.+$/, '')}.`, models_in_use: setup.usable(),
   }
 }
@@ -215,31 +251,36 @@ function effortText(setup: Setup, call: Call, model: string | null): string {
 }
 
 export function explainText(setup: Setup, call: Call): string {
-  const routed = routeCall(setup, call)
-  const { agent, action, model, effort, reason, models_in_use: usable } = explainData(setup, call, routed)
+  const end = endOf(setup, call, routeCall(setup, call))
+  const { agent, action, model, effort, reason, models_in_use: usable } = explainData(setup, call, end)
   const { mode, cap, floor } = setup.input.options
   const isMoved = [...setup.permitted()].some(name => setup.named().runs.has(name) && !setup.reg.stronger(name, cap))
   const none = `none${isMoved ? ' is sure to run inside the limits' : ': availableModels and deniedModels leave no model open'}`
-  const does = isChanged(routed.decision) ? ' The router changes the call.' : WRITTEN.test(reason) ? '' : ' The router leaves the call as it is.'
+  const does = end.isChanged ? ' The router changes the call.' : end.isChanged === null || WRITTEN.test(reason) ? '' : ' The router leaves the call as it is.'
   return [
     action === 'deny' ? `The router refuses this call of \`${agent}\`, so the agent doesn't start.`
-      : `\`${agent}\` runs on ${model ? `**${model}**` : 'a model nothing here can tell'}, ${effort ? `at **${effort}** effort` : effortText(setup, call, model)}.${does}`,
+      : end.isStopped ? `\`${agent}\` starts and is stopped before its first request.${does}`
+      : end.isOpen && !model ? `Nothing here tells yet what \`${agent}\` runs on${end.isEffortOpen ? ', nor at what effort' : ''}.`
+      : `\`${agent}\` runs on ${model ? `**${model}**` : 'a model nothing here can tell'}, ${effort ? `at **${effort}** effort${end.isLeast ? ' at least' : ''}` : end.isEffortOpen ? 'at an effort nothing here can tell' : effortText(setup, call, model)}.${does}`,
     `Why: ${reason}`,
     ...(mode === 'auto' ? [`Models in use: ${usable.join(', ') || none}.`] : cap || floor ? [NO_LIMITS] : []),
   ].join('\n')
 }
 
+/** Each model there is a state of, the weakest first, those that aren't used in their place among the others. */
+export const modelsOf = ({ reg: { data } }: Setup): string[] => [...data.models.values(), ...(data.idle?.values() ?? [])]
+  .sort((a, b) => a.strength - b.strength || (a.name < b.name ? -1 : 1)).map(({ name }) => name)
+
 type State = readonly [status: string, detail: string]
 /** What a model does here: in use or not, and why. */
 export function stateOf(setup: Setup, marks: Marks, name: string, now: number): State {
   const { reg, input: { options: { cap, floor } } } = setup
+  if (reg.data.idle?.has(name)) return cap ? ['project_model_under_cap', 'added by this project, so not used while a limit is set'] : ['project_model_under_floor', 'added by this project, so not used while a minimum is set']
   const why = name === setup.own() ? null : whyOut(marks, name, now) // the session runs on it right now
   const ran = runsHere(setup, name)
   const moved = ran === name ? '' : 'set to another model here, which counts as '
   if (cap && reg.stronger(ran, cap)) return ['above_cap', `${moved}above your limit`]
   if (floor && reg.stronger(floor, ran) && !setup.usable().includes(name)) return ['below_floor', `${moved}below your minimum`]
-  if (cap && !reg.trusted(name)) return ['project_model_under_cap', 'added by this project, so not used while a limit is set']
-  if (floor && !reg.trusted(name)) return ['project_model_under_floor', 'added by this project, so not used while a minimum is set']
   if (!setup.permitted().has(name)) return ['not_permitted', 'not permitted by the availableModels or deniedModels setting']
   if (why) return ['routed_around', `resting until it is tried again (${why})`]
   return marks[name]?.ranAs ? ['working', 'open, and has run'] : ['not_used', 'open, no Agent call on record']
@@ -247,19 +288,21 @@ export function stateOf(setup: Setup, marks: Marks, name: string, now: number): 
 
 export const HELD_DAYS = 7 // how far back a project's asks that weren't followed are listed
 /** The `model-router.models/4` shape. `asks`: what projects' files asked for in those days and didn't get, by agent. `newer`: the override
- *  files a newer Model Router wrote. `optionProblems`: what `optionsWrong` found. */
+ *  files a newer Model Router wrote. `optionProblems`: what `optionsWrong` found. `unread`: why the record of earlier runs can't be read, so that
+ *  `marks` and `asks` tell of none, or null. */
 export function modelsData(setup: Setup, { problems, held }: Config, marks: Marks, now: number, asks: Readonly<Record<string, string>>, newer: readonly string[],
-  optionProblems: readonly string[] = []) {
-  const { reg, input: { options } } = setup
+  optionProblems: readonly string[] = [], unread: string | null = null) {
+  const { options } = setup.input
   const past = Object.entries(asks).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, reason]) => ({ kind: 'rule' as const, name, reason, within_days: HELD_DAYS }))
   return {
     schema: 'model-router.models/4', cap: options.cap, floor: options.floor, floor_ignored: options.floorIgnored, strongest_in_use: strongest(setup),
-    models: reg.byStrength().map(name => {
+    models: modelsOf(setup).map(name => {
       const [status, detail] = stateOf(setup, marks, name, now)
-      return { model: name, last_ran_as: marks[name]?.ranAs ?? null, status, detail }
+      return { model: name, last_ran_as: marks[name]?.ranAs ?? null, status, detail: unread !== null && status === 'not_used' ? 'open' : detail }
     }),
     workflow_model: options.workflowModel === null ? null : plain(options.workflowModel),
     config_problems: problems, option_problems: optionProblems, held_back: [...held, ...past] as (Dropped & { within_days?: number })[], newer_config: newer,
+    ...(unread === null ? {} : { error: unread }),
   }
 }
 
@@ -287,5 +330,6 @@ export function modelsText(options: Options, data: ReturnType<typeof modelsData>
   if (data.newer_config.length) {
     lines.push('', `Written for a newer Model Router, so only the settings this release understands apply: ${data.newer_config.join(', ')}. Update the plugin to use the rest.`)
   }
+  if (data.error !== undefined) lines.push('', `The record of earlier runs can't be read, so neither a resting model nor what projects asked for in vain shows here: ${data.error}`)
   return lines.join('\n')
 }

@@ -37,6 +37,14 @@ export function startEffort(setup: Setup, model: string, flag: string | null = n
   return capped(lists.lockedEffort ?? chosen, cap)[0]
 }
 
+/** The same where that is certain, else null: a flag that nothing shows may stand over a saved level or a default, and an older version may not have
+ *  the effort. `set` is the one that the session shows was set for it. */
+export function sureEffort(setup: Setup, model: string, set: string | null): string | null {
+  const family = setup.reg.family(model)
+  const isSet = !!setup.lists.lockedEffort || isPinned(setup) || !!set
+  return isSet && family && !isOlder(setup.runsAs(model), family) ? startEffort(setup, model, set) : null
+}
+
 /** What the main conversation runs on, and whether the registry recommends it, as it may at an effort not known; null for a model no family
  *  places. */
 export function running(setup: Setup, model: string, effort: string | null): Running | null {
@@ -74,11 +82,14 @@ type Offer = Omit<Option, 'label'> & { family: string; efforts: string[] }
 function offer(setup: Setup, current: string, name: string, flag: string | null, isKept: boolean): Offer | null {
   const efforts = effortsFor(setup, name)
   if (!efforts.length || !setup.permitted().has(name)) return null
-  const [runs, isUsual] = [startEffort(setup, name, flag), startsAtDefault(setup, setup.runsAs(name), name)]
+  const [id, runs] = [setup.runsAs(name), startEffort(setup, name, flag)]
+  const isUsual = startsAtDefault(setup, id, name)
+  // A saved level may be for another version than the one that `/model` brings.
+  const isSure = !!id || !!setup.lists.lockedEffort || isPinned(setup) || !setup.lists.savedEffort(name, null)
   const picks = efforts.map((effort, i): Option => ({
     label: effort + remarks(!i && 'Recommended', isUsual && effort === DEFAULT_EFFORT && "Claude Code's default", effort === 'max' && 'this session only'),
     done: nowOn(name, effort),
-    ...(effort !== runs ? { effort } : {}),
+    ...(isSure && effort === runs ? {} : { effort }),
   }))
   const choice = { family: name, ...(name === current ? {} : { model: name }), efforts }
   if (picks.length === 1) { // the dialog pads a single option with Yes and No, so one effort goes with the model
@@ -86,7 +97,7 @@ function offer(setup: Setup, current: string, name: string, flag: string | null,
     return { ...choice, ...only }
   }
   return { ...choice, then: { header: HEADER, options: picks,
-    question: `Which effort for ${titled(name)}? ${isKept ? 'Claude Code keeps this model and effort as your default for new sessions.' : 'This model and effort are for this session only.'}` } }
+    question: `Which effort for ${titled(name)}? ${isKept ? 'Claude Code keeps this model and effort as your default for new sessions.' : 'This model and effort are for this session, and the model only until you close the app.'}` } }
 }
 
 /** The question for a session that starts on `model` at `effort`, below the recommended setups; null to ask nothing. `locked`:

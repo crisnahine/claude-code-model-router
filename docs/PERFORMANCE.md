@@ -6,7 +6,7 @@
 
 What Model Router costs in time, disk and context. The times and sizes come from `python3 bench/overhead.py`, which needs Node.js 22.15 or later and Git, calls no model and works in throwaway folders. `--json` prints JSON.
 
-Measured on 2026-12-24 at commit `9a4293f9`: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.357. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.2 as it began and 2.9 as it ended.
+Measured on 2026-12-25 at commit `926e7cb0`: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.6 as it began and 3.7 as it ended.
 
 None of these is what a person waits in a real session: Claude Code's own part is left out. Nobody has measured that on this version yet.
 
@@ -19,24 +19,46 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 | Handler | Median, ms |
 | :- | -: |
 | `tool.describe`, for the `Agent` tool, once until a compaction | 0.1 |
-| `prompt.submit`, at a prompt of yours | 0.09 |
+| `prompt.submit`, at a prompt of yours | 0.1 |
 | `agent.spawn`, as an agent starts | 0.6 |
-| `turn.step`, at a request of the main conversation | 0.002 |
-| `turn.step`, at a request of an agent under `max_tier` | 0.07 |
+| `turn.step`, at a request of the main conversation | 0.003 |
+| `turn.step`, at a request of an agent under `max_tier` | 0.2 |
 | `tool.call`, at a Read of the main conversation | 0.002 |
-| `tool.call`, at a shell command of an agent | 8 |
+| `tool.call`, at a shell command of an agent | 10 |
 
 The last one runs a `git log`, which takes nearly all of its time. The mod's own part is about 0.1 ms.
 
-Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after about 4 ms. An `Agent` call has four of them.
+Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after about 4 ms. With `max_tier` set there is one exception: `stopped` starts Node.js where it was a hook of type `agent` that ended. An `Agent` call has five of them, a `Skill` call three, a `Workflow` call three and a `SendMessage` call two. Every other tool call has one, `step`.
+
+### Before each tool call
+
+`step` is there for a session in which mods are blocked and you set `max_tier` or `min_tier`. Claude Code can't start a hook for those sessions alone, so one `sh` starts before each tool call of everybody. It looks at four variables at most and ends, with no file read and nothing else started. With a limit and no mod it goes on to read the call. Medians of 100 calls, in ms, timed apart from the script on GitHub's machines on 2026-12-25, with a Windows that has Git's `bin` folder on its `PATH`:
+
+| | Windows | macOS | Linux |
+| :- | -: | -: | -: |
+| An `sh` that does nothing | 27.9 | 7.9 | 0.6 |
+| No limit set | 28.1 | 7.2 | 0.6 |
+| A limit, and the mod runs | 28.1 | 7.5 | 0.6 |
+| A limit, and mods are blocked, at a call of the main conversation | 43.2 | 11.7 | 2.9 |
+
+With Git's `usr\bin` first on the `PATH`, Windows takes 18.9 ms for an `sh` that does nothing, and 34.4 ms in the last row.
+
+An agent's own call takes longer there. A `head`, a `tr` and a `grep` look for `modelOverrides` in the settings files. Node.js starts too where the agent's model may be outside your limits: its name doesn't show that it is inside, or one of those files has such an entry. Medians of 100 calls of an agent inside the limit, in ms, from another run on GitHub's machines that day:
+
+| | Windows | macOS | Linux |
+| :- | -: | -: | -: |
+| An `sh` that does nothing | 22.5 | 9.3 | 1.0 |
+| No limit set | 21.7 | 9.3 | 0.7 |
+| A limit, and mods are blocked | 103.9 | 19.8 | 7.2 |
+| The same, with `modelOverrides` in the project's settings | 276.2 | 107.7 | 70.9 |
 
 Three things take longer, and the script doesn't time them:
 
 - The mod waits up to two seconds for Claude Code's settings. A source that misses that is read without waiting from then on.
-- With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that and the mod one more, and the mod looks at up to 200 changed files, code first. A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
-- Under a limit, the mod asks for the summary itself when an agent it holds to another model runs out of room. That request takes the place of Claude Code's own.
+- With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that and the mod one more, and the mod looks at up to 200 changed files, code first. One more follows a command that moved the working copy to another commit, and up to two after one that names two Git calls which can do so. Those five also run as an agent starts, in the background, so its first command waits only for what is left of them. A command that names a Git call which can put code back or move to another commit, such as `git checkout` or `git commit`, waits for them once more before it runs. In a repository of 50,000 files they take about 0.2 s, and an agent's commands took no longer there than without that start (2.1.358). In a repository with another one inside that `.gitmodules` doesn't name, two more follow the five each time. The mod gives each Git command of its own four seconds, and asks for no list again where one took longer. A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
+- The mod asks for the summary itself when an agent that a limit holds to another model runs out of room, and [on some models](#an-agents-effort-and-the-prompt-cache) for one whose effort the router changed. That request takes the place of Claude Code's own.
 
-The pane reads the agents once a second, only while it is drawn and an agent works.
+The pane reads the agents once a second, only while it is drawn and an agent works. While it is open in the desktop app, the mod also reads the session's model every two seconds, and draws nothing unless that changed.
 
 ## Where mods are blocked
 
@@ -44,31 +66,39 @@ Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run
 
 | Hook | Cold, ms | Warm, ms |
 | :- | -: | -: |
-| `opened`, at a session's start | 43 | 43 |
-| `compacted`, after a compaction | 48 | 48 |
-| `switched`, at a change of model | 43 | 42 |
-| `prompt`, at each prompt | 50 | 51 |
-| `command`, at a typed command or skill | 50 | 49 |
-| `agent`, before an `Agent` call | 51 | 50 |
-| `skill`, before a `Skill` call | 50 | 50 |
-| `answered`, after an `Agent` call | 47 | 48 |
-| `workflow`, after a `Workflow` call | 48 | 47 |
-| `failed`, after an `Agent` call failed | 43 | 42 |
-| `started`, as an agent starts | 47 | 46 |
-| `stopped`, as an agent stops | 76 | 76 |
-| `stop`, before a turn ends | 48 | 48 |
+| `opened`, at a session's start | 46 | 46 |
+| `compacted`, after a compaction | 51 | 51 |
+| `switched`, at a change of model | 46 | 46 |
+| `prompt`, at each prompt | 55 | 54 |
+| `command`, at a typed command or skill | 54 | 54 |
+| `agent`, before an `Agent` call | 54 | 55 |
+| `skill`, before a `Skill` call | 54 | 54 |
+| `answered`, after an `Agent` call | 50 | 51 |
+| `stages`, before a `Workflow` call | 49 | 49 |
+| `message`, before a `SendMessage` call | 49 | 49 |
+| `workflow`, after a `Workflow` call | 50 | 50 |
+| `failed`, after an `Agent` call failed | 45 | 45 |
+| `started`, as an agent starts | 49 | 49 |
+| `stopped`, as an agent stops | 88 | 89 |
+| `stop`, before a turn ends | 51 | 50 |
 
-So an `Agent` call takes 221 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 99 ms more (`prompt`, `stop`). An edit, a read or a shell command starts no hook.
+So an `Agent` call takes 243 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 104 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook runs after a `Skill` call too.
 
-Three hooks read transcripts, so their times grow with those:
+Eight hooks can read transcripts, and then their times grow with those:
 
-- `stopped` reads the agent's, up to 48 MiB. Where the agent's shell changed files, it also reads the last 4 MiB of the conversation's and of up to 20 other agents'.
+- `stopped` reads the agent's, up to 48 MiB. Where the agent's shell changed files, it also reads the last 4 MiB of the conversation's and of up to 20 other agents'. `step` reads the same, but only of an agent outside your limits.
+- `agent` reads the last 1 MiB of the conversation's to see whether you typed `ultrathink`, and up to 48 MiB where the turn is longer. It does so only where your session's effort is above `agent_effort`. It waits up to 0.4 seconds for the row of its own call, with that word or without it, since only that row shows that nothing is still to come. That took up to 70 ms for each call (measured by hand on 2.1.355 and 2.1.358).
 - `prompt` reads the last 1 MiB of the conversation's, and goes further back only where that doesn't show which guide Claude read, up to 48 MiB.
 - `stop`, and the `prompt` that brings a report, read the last 4 MiB of the conversation's while an agent's work is unchecked.
+- `answered`, and that `prompt` too, read as much until Claude was told that no check has passed. A call that another hook refused shows only there.
+- `started` reads as much after a skill that starts an agent, to tell that agent from one that Claude called.
+- `stop` goes back up to 48 MiB where the turn ended on another model than the session's, to see what brought it. It does so in `claude -p` too, while an agent's work is unchecked, to tell the run's own limits from words of a prompt.
+
+For an agent that ended with no `SubagentStop`, the hook that learns of it reads what `stopped` would: `answered`, `failed`, `prompt` or `stop`. It waits up to 0.4 seconds for the last rows.
 
 The script times `stopped` and `prompt` on a transcript of 1 MB, and none of the rest.
 
-Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. Without Node.js, `guard.sh` answers alone. The whole hook then takes 32 to 82 ms, `hook.sh` included.
+Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step` it does so from an agent's second failure in a row, and for `stages` and `message` nobody does, since the agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 33 to 78 ms, `hook.sh` included, and about 30 ms more for a call whose name a variable such as `ANTHROPIC_DEFAULT_SONNET_MODEL` gives a model. `hook.sh` ends a guard that hasn't answered after 7 seconds.
 
 ## On disk
 
@@ -78,7 +108,7 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 | :- | -: | :- |
 | The session's record, one copy (mod) | 7,006 | with the transcript |
 | One day's counts, in the plugin's store (mod) | 13,598 | 180 days, 100 names a day |
-| `sessions/<id>.json` (settings hooks) | 17,786 | 14 days, 100 calls and 100 agents |
+| `sessions/<id>.json` (settings hooks) | 17,832 | 14 days, 100 calls and 100 agents |
 
 Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,656 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes.
 
@@ -88,19 +118,32 @@ Claude Code adds a copy of the record to the transcript once in each turn that c
 
 What Claude reads from the plugin, in characters. Sizes are for an Opus session with no option set. The script prints each of them.
 
-Every session reads the first three, whether it starts an agent or not. They stay the same from request to request, so they are read from the prompt cache.
+Every session reads the first three, whether it starts an agent or not. They stay the same from request to request, so they are read from the prompt cache. Each agent that can start agents reads the first two as well. With its start note that makes about 840 tokens, or about 440 where mods are blocked, since the guide isn't in the tool's description there.
+
+A guide that `/model`, an install or an update changed goes into the tool's description at the next `/compact`. The tools and the system prompt are then written to the cache once more: 9,000 to 10,800 tokens, about $0.05 on Opus 5.6.
 
 | Text | When | Characters |
 | :- | :- | -: |
-| The plugin's five agents: names, descriptions and tools | with the list of agents | 918 |
-| The [guide](GLOSSARY.md#the-plugin) for choosing a model | in the `Agent` tool's description. Without the mod, as a note at the first prompt and after a compaction | 1,080, or 996 to 1,112 under `max_tier` |
+| The plugin's five agents: names, descriptions and tools | with the list of agents | 948 |
+| The [guide](GLOSSARY.md#the-plugin) for choosing a model | in the `Agent` tool's description. Without the mod, as a note at the first prompt and after a compaction | 1,620, or 1,309 to 1,652 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod only) | 103 |
 | Start note, read by the agent | as an agent starts | 772 for `general-purpose` (183 with `verify_gate` off), 183 for `Explore` and `Plan`, 81 for others, none for the plugin's own |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522 |
 | No check has passed | once for each batch, beside the agent's report | 161 |
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |
 | Delegation note (mod only) | once in a conversation, with `delegation` at `on`, in a [long turn](ARCHITECTURE.md#what-claude-is-told) | 881 |
-| The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,238, or 1,270 under `max_tier: opus`, or 168 where none holds any more |
-| `/model-router:route` | when you type it | 6,051, and 2,279 of policy |
+| The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,778, or 1,810 under `max_tier: opus`, or 168 where none holds any more |
+| `/model-router:route` | when you type it | 7,140, and 2,911 of policy |
 
 The guide isn't there [where Claude has nothing to choose](ARCHITECTURE.md#what-claude-is-told), as in a session on Haiku. With `routing_mode` at `off`, Claude reads only the list of agents, and `/model-router:route` when you type it.
+
+### An agent's effort and the prompt cache
+
+An agent that the router holds to an effort sends each request at that one, and so does a fork that it starts. When its conversation is full, Claude Code asks for the summary at your session's effort. What that costs depends on the model:
+
+- **From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on: nothing.** Claude Code states the other effort after the conversation, as it does after `/effort`, and [keeps the cache](https://code.claude.com/docs/en/prompt-caching#changing-effort-level). Its own summary is as good or better, so the mod leaves it alone.
+- **On an older model, or with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` set: the whole conversation.** The request would find none of it in the cache. With a full window of a million tokens that is over $5 on Opus 4.8. So the mod asks for the summary itself, at the agent's effort. Where that fails, Claude Code makes its own.
+
+A summary by the mod passes over `PreCompact` hooks. So where your settings have one, Claude Code makes the summary. The mod can't see such a hook of a plugin's, nor that your organization has a HIPAA configuration, which costs the cache too.
+
+The requests that say how an agent in the background gets on go out at `low` effort in a terminal, and at the session's with the Agent SDK's `agentProgressSummaries`. No hook hears of them.

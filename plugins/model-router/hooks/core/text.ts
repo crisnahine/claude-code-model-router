@@ -24,19 +24,15 @@ export const plain = (value: unknown): string => (isPlain(value) ? value : HIDDE
 /** An agent's name as a sentence of the router's can hold it: a repository names its agents, and one with blanks could read as the router's own words. */
 export const agentName = (name: string): string => (isPlain(name) ? name : 'this agent')
 
+/** A setting's value as a text, null for a list, a map or nothing: a repository's can be nested so deep that `String` fails on it, or name a `toString`
+ *  of its own. */
+export const asText = (value: unknown): string | null => (['string', 'number', 'boolean'].includes(typeof value) ? String(value) : null)
+
 /** Whether a value sets anything: not absent, empty, zero or false. */
 export const given = (value: unknown): boolean => !!value
 
-const BLANK = /[\s\x1c-\x1f\x85]/
-/** `value` without the blanks at its ends. A pattern for those at the end would start again at each blank inside, and take minutes for a long run of them. */
-export function strip(value: string): string {
-  let [from, to] = [0, value.length]
-  while (from < to && BLANK.test(value[from]!)) from++
-  while (to > from && BLANK.test(value[to - 1]!)) to--
-  return value.slice(from, to)
-}
 export const truthy = (value: unknown): boolean =>
-  typeof value === 'string' && ['1', 'true', 'yes', 'on'].includes(strip(value).toLowerCase())
+  typeof value === 'string' && ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase())
 
 export const withNote = (held: string | null, note: string): string => (held ? `${held}; ${note}` : note)
 

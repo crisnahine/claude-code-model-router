@@ -1,5 +1,6 @@
 // The models, how they rank, and which one a level runs on.
-import { DEFAULT_EFFORT, LEVELS, rank, step } from './levels'
+import { bare } from './ids'
+import { above, DEFAULT_EFFORT, isEffort, LEVELS, rank, step } from './levels'
 import type { Level, LevelSpec } from './levels'
 import type { Levels, Model, Rule } from './types'
 
@@ -10,6 +11,7 @@ type RegistryData = {
   aliases: ReadonlyMap<string, string>
   rules: ReadonlyMap<string, Rule>
   unnamed: LevelSpec | null // what the user's file runs a call on that names neither a model nor an effort
+  idle?: ReadonlyMap<string, Model> // the models a project's file added that aren't used, since a limit is set
 }
 
 /** What an ID is looked through for, with the model each text stands for. */
@@ -36,9 +38,15 @@ export class Registry {
     return typeof name === 'string' && this.data.models.has(name)
   }
 
-  trusted(name: string): boolean {
-    const model = this.data.models.get(name)
+  trusted(name: string | null): boolean {
+    const model = this.data.models.get(name ?? '')
     return !!model && !model.project
+  }
+
+  /** The same without the models that a project's file added. */
+  own(): Registry {
+    const those = (isOwn: boolean) => new Map([...this.data.models].filter(([name]) => this.trusted(name) === isOwn))
+    return new Registry({ ...this.data, models: those(true), idle: those(false) })
   }
 
   strength(name: string | null | undefined): number {
@@ -62,8 +70,8 @@ export class Registry {
    *  they can't capture an ID outside the registry. Without `twins` a model only another name places (Mythos for Fable) is
    *  unknown, as Claude Code's lists match by name. */
   family(model: unknown, twins = true): string | null {
-    if (!model || typeof model !== 'string') return null
-    const lower = model.toLowerCase().split('[')[0]!
+    const lower = bare(model).replaceAll('[1m]', '') // Claude Code sends a name without one anywhere in it (measured on 2.1.358)
+    if (!lower) return null
     const name = this.data.aliases.get(lower) ?? lower
     if (this.data.models.has(name)) return name
     return (twins ? this.allNames : this.ownNames).find(([text]) => name.includes(text))?.[1] ?? null
@@ -91,6 +99,18 @@ export class Registry {
 
   modelFor(level: Level): string {
     return this.select(this.data.levels.get(level)!.needs)
+  }
+
+  /** Whether a failed run of `model` at `effort` may gain from one effort step more there, before the next stronger model. */
+  climbsOn(model: string, effort: string): boolean {
+    return step(effort) < step(this.data.models.get(model)?.climbs ?? 'high')
+  }
+
+  /** The most effort an agent on `model` takes over where the agent_effort option says `most`; null for all of it. A model nobody can place may be the
+   *  strongest. */
+  takesOn(model: string | null, most: string): string | null {
+    const { starts } = this.data.models.get(model ?? this.strongest(this.names.filter(name => this.trusted(name)))!) ?? {}
+    return isEffort(most) ? (above(starts, most) ? starts! : most) : null
   }
 
   /** The model `level` runs on without a project's file. */

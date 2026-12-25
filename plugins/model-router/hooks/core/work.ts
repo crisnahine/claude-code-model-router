@@ -19,7 +19,7 @@ const HIDDEN = /(?:^|\/)\.(?!github(?:\/|$))[^/]*[^./][^/]*(?:\/|$)/i
 /** Files a project's own check can cover: code, and the files that say how it is built. The rest (a document, data, an answer) has none to
  *  run, and an ask there only started reviews that changed nothing. */
 const CODE = new RegExp('\\.(?:[cm]?[jt]sx?|vue|svelte|astro|pyi?|ipynb|rb|php|go|rs|java|kts?|scala|sbt|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|cu|mm?|swift|cs|fs|vb|(?:cs|fs|vb)proj|dart|exs?|erl|hs|mli?|clj[cs]?|lua|p[lm]|r|jl|'
-  + 'sh|bash|zsh|fish|psm?1|bat|cmd|sql|tf|hcl|proto|graphql|sol|zig|nim|sv|vhdl?|gleam|cr|elm|[fc]sx|pyx|f90|hxx|ino|nix|rkt|tcl|lisp)$|(?:^|/)(?:package\\.json|tsconfig[\\w.-]*\\.json|pyproject\\.toml|setup\\.cfg|requirements[\\w.-]*\\.txt|Cargo\\.toml|go\\.mod|CMakeLists\\.txt|pom\\.xml|composer\\.json|Gemfile|Rakefile|Makefile|justfile|Dockerfile(?:\\.(?!md$)[\\w-]+)?)$', 'i')
+  + 'sh|bash|zsh|fish|psm?1|bat|cmd|sql|tf|hcl|proto|graphql|gql|sol|zig|nim|sv|vhdl?|gleam|cr|elm|[fc]sx|pyx|f90|hxx|ino|nix|rkt|tcl|lisp)$|(?:^|/)(?:package\\.json|tsconfig[\\w.-]*\\.json|pyproject\\.toml|setup\\.cfg|requirements[\\w.-]*\\.txt|Cargo\\.toml|go\\.mod|CMakeLists\\.txt|pom\\.xml|composer\\.json|Gemfile|Rakefile|Makefile|justfile|Dockerfile(?:\\.(?!md$)[\\w-]+)?)$', 'i')
 
 export type Work = {
   edited?: number // when an agent last changed code
@@ -40,6 +40,12 @@ export function wrote(work: Work, path: string, mtime: number, now: number, byAg
 export const isMemory = (path: string): boolean => MEMORY.test(path)
 /** Whether a changed file can be a shell's work on the project. `isNew`: Git doesn't track it. */
 export const isWork = (path: string, isNew: boolean): boolean => !NOT_WORK.test(path) && !isMemory(path) && !(isNew && HIDDEN.test(path))
+
+/** The options of Git that set each filter and file monitor of a repository's settings to nothing, so that a look at its files starts no program they
+ *  name. `names` are all its settings. `-c` ends a name at the first `=`, which a filter's own can hold, and a Git before 2.31 refuses the other
+ *  option. That one takes its value from a variable, `NOTHING`. */
+export const noPrograms = (names: readonly string[]): string[] =>
+  ['core.fsmonitor', ...names.filter(name => name.startsWith('filter.'))].flatMap(name => (name.includes('=') ? [`--config-env=${name}=NOTHING`] : ['-c', `${name}=`]))
 
 export type Changed = { path: string; mtime: number }
 
@@ -69,11 +75,13 @@ export const warned = (work: Work, now: number): Work => ({ ...work, warned: now
 
 const changedAt = ({ edited = 0, apart = {} }: Work): number => Math.max(edited, ...Object.values(apart))
 export const isUnchecked = (work: Work): boolean => changedAt(work) > (work.settled ?? 0)
+/** When an agent last changed code, where no check covers that yet and no ask was made, else null. */
+export const openSince = (work: Work): number | null => (isUnchecked(work) ? changedAt(work) : null)
 /** Whether an agent's work came back unchecked and nothing has said so. */
 export const isUnwarned = (work: Work): boolean => isUnchecked(work) && changedAt(work) > (work.warned ?? 0)
 
-/** Whether an agent reviews, by the last part of its name: `code-reviewer`, `lab:review`, not `preview-builder`. */
-export const isReviewer = (agent: string): boolean => /(?:^|[^a-z])review/i.test(agent.split(':').at(-1)!)
+/** Whether an agent reviews, by the last part of its name: `code-reviewer`, `codeReviewer`, `lab:review`, not `preview-builder`. */
+export const isReviewer = (agent: string): boolean => /(?:^|[^a-z])review/i.test(agent.split(':').at(-1)!.replace(/([a-z])([A-Z])/g, '$1-$2'))
 
 export const ASK = 'Model Router: an agent changed code and no check has passed on it since, so its report is the only word on it. '
   + "Run the project's own check that covers it before the turn ends: its tests, type check or linter. A build alone, or reading it over, is no check. "

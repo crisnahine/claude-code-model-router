@@ -2,7 +2,7 @@
 import { UNNAMED, worksOf } from '../core/guide'
 import type { Call } from '../core/call'
 import type { Marks } from '../core/records'
-import { byVariable, stateOf, tried, variableModel } from '../core/report'
+import { byVariable, modelsOf, stateOf, tried, variableModel } from '../core/report'
 import type { About } from '../core/report'
 import type { Setup } from '../core/setup'
 import type { Because, Decision } from '../core/types'
@@ -19,12 +19,12 @@ const WORDS: Readonly<Record<Because['kind'], string>> = {
   call: 'Claude picked it', rule: 'a rule picks it', agent: "the agent's own model", finder: 'it only finds and reads', caller: "its conversation's model",
   claude: "Claude Code's own choice", variable: 'the default for agents', force: 'set for every agent', stage: 'set for every workflow agent',
   cap: 'your limit is …', floor: 'your minimum is …', short: "your minimum can't be held here", project: "a project's file can't raise it higher",
-  closed: OUT.not_permitted!, rests: OUT.routed_around!, ranked: OUT.project_model_under_cap!, moved: 'set to another model here',
+  closed: OUT.not_permitted!, rests: OUT.routed_around!, moved: 'set to another model here',
   up: 'one step up', same: 'no step left', spared: 'a rule leaves it alone', off: 'routing is off', none: 'no other model is allowed here',
   unplaced: "your limits don't know the model Claude named", unread: "its file can't be read here", settings: "this folder's settings can't be read",
   unknown: "its conversation's model isn't known",
 }
-const OF_ONE: readonly Because['kind'][] = ['closed', 'rests', 'ranked', 'moved'] // what holds for one model, which the words then name
+const OF_ONE: readonly Because['kind'][] = ['closed', 'rests', 'moved'] // what holds for one model, which the words then name
 
 /** Why a call runs on the model it does; undefined for one that doesn't start. */
 export function whyOf({ because, was, escalatedFrom }: Pick<Decision, 'because'> & Partial<Decision>): string | undefined {
@@ -50,7 +50,7 @@ export function blockOf(setup: Setup, about: About, marks: Marks, now: number): 
   const { reg, lists, input: { options: { force } } } = setup
   const { facts, decision } = tried(setup, about)
   const others = (): Partial<Call>[] => [...[...reg.byStrength(), ...lists.allow ?? []].map(model => ({ toolInput: { model } })),
-    ...[...reg.data.rules.keys()].map(agent => ({ agent })), { definition: { source: 'user', inherits: true } }]
+    ...[...reg.data.rules.keys()].map(agent => ({ agent, definition: { source: 'user' } })), { definition: { source: 'user', inherits: true } }]
   if (decision.action !== 'deny' || others().some(more => tried(setup, about, more).decision.action !== 'deny')) return undefined
   if (facts.unread.length) return WORDS.settings
   if (!force || !setup.inside().length) return 'no model inside your limits is allowed here'
@@ -60,7 +60,8 @@ export function blockOf(setup: Setup, about: About, marks: Marks, now: number): 
 
 /** The models from the weakest up, with the work each one gets, or why it gets none. With routing off only Claude Code's own lists hold. */
 export function rungsOf(setup: Setup, about: About, marks: Marks, now: number): NonNullable<Routes['rungs']> {
-  if (setup.input.options.mode !== 'auto') return setup.reg.byStrength().map(name => ({ name, ...(setup.permitted().has(name) ? {} : { out: OUT.not_permitted! }) }))
+  const isClosed = (name: string): boolean => setup.reg.has(name) && !setup.permitted().has(name) // nothing tells it of one that a limit leaves unused
+  if (setup.input.options.mode !== 'auto') return modelsOf(setup).map(name => ({ name, ...(isClosed(name) ? { out: OUT.not_permitted! } : {}) }))
   const { reg, input: { parent, options: { cap, force } } } = setup
   const works = workOf(setup, about)
   // A model above the one that calls with no name run on has no work of its own, but Claude can name it, and under a limit a redo climbs there.
@@ -71,7 +72,7 @@ export function rungsOf(setup: Setup, about: About, marks: Marks, now: number): 
     const { action, model, was } = tried(setup, about, { toolInput: { model: name } }).decision
     return action !== 'deny' && (model ?? was) === name
   }
-  return reg.byStrength().map(name => {
+  return modelsOf(setup).map(name => {
     const [status] = stateOf(setup, marks, name, now)
     const work = works.get(name) ?? (isSpare(name) ? `when Claude names it${cap ? ', or a redo' : ''}` : undefined)
     // One outside the limits has work only where managed settings give it.

@@ -1,4 +1,4 @@
-// The models a person's prompt asks for. Who wrote the prompt is the engine's to say (`prompt.submit`'s origin).
+// The models a person's prompt asks for, and the word for more thinking. Who wrote the prompt is the engine's to say (`prompt.submit`'s origin).
 import { escaped } from './ids'
 import type { Registry } from './registry'
 
@@ -92,3 +92,6 @@ export function modelsIn(reg: Registry, prompt: string): string[] {
   }
   return [...new Set(found)]
 }
+
+/** Whether a prompt has the word that asks Claude Code for more thinking. */
+export const hasUltrathink = (prompt: string): boolean => /\bultrathink\b/i.test(prompt)

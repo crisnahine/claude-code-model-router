@@ -29,6 +29,7 @@ test('a model is placed by its name, its twin\'s or an ID that holds one', () =>
   const { registry: reg } = build(shipped)
   const placed = ['claude-opus-9', 'sonnet[1m]', 'best', 'us.anthropic.claude-haiku-9-v1:0', 'claude-mythos-9', 'inherit', null, 'gpt-9', 5, ['opus']].map(name => reg.family(name))
   assert.deepEqual(placed, ['opus', 'sonnet', 'opus', 'haiku', 'fable', null, null, null, null, null])
+  assert.deepEqual(['claude-fa[1m]ble-9', '[1m]opus', 'x[claude-opus-9'].map(name => reg.family(name)), ['fable', 'opus', 'opus'], 'Claude Code sends a name without a [1m] anywhere in it')
 })
 
 test('a project\'s file adds a model, and neither ranks another anew nor takes its name', () => {
@@ -103,7 +104,7 @@ test('what a file has wrong is dropped and named, and the rest of it holds', () 
   for (const file of [null, [], 'x', 5]) {
     const { registry, problems } = build(shipped, file, file)
     assert.deepEqual(plain(registry.data.levels), shipped.levels)
-    assert.deepEqual(problems, ['your', "the project's"].map(whose => `${whose} model-router.json can't be read as a JSON object, so none of it is used`))
+    assert.deepEqual(problems, [['your', '4 MiB'], ["the project's", '64 KiB']].map(([whose, most]) => `${whose} model-router.json can't be read as a JSON object of at most ${most}, so none of it is used`))
   }
 })
 
@@ -191,4 +192,15 @@ test('a file from a newer release is read as far as it is understood', () => {
 test('no file can change the recommended setups of the main session', () => {
   const file = { session: { haiku: 'low' } }
   assert.deepEqual(plain(build(shipped, file, file).session), plain(build(shipped).session))
+})
+
+test('a word that names no model of its own is none that a file can rank', () => {
+  const words = ['', 'none', 'default', 'inherit', 'session', 'opusplan', 'best']
+  const models = Object.fromEntries(words.map(name => [name, { strength: 9 }]))
+  const [mine, theirs] = [build(shipped, { models }), build(shipped, {}, { models })]
+  assert.deepEqual([mine.registry.names, theirs.registry.names], [Object.keys(shipped.models), Object.keys(shipped.models)])
+  assert.match(mine.problems.join(), /models\.none is a word that names no model of its own, so it is left out/)
+  // The empty name isn't plain, and `opusplan` holds a shipped model's name.
+  assert.deepEqual(theirs.held.map(({ name, reason }) => [name, reason]), ['none', 'default', 'inherit', 'session', 'opusplan', 'best'].map(name =>
+    [name, name === 'opusplan' ? "its name overlaps a shipped or your own model's, so it is ignored" : 'it is a word that names no model of its own, so it is ignored']))
 })

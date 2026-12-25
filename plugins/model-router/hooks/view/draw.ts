@@ -5,7 +5,7 @@ import type { Asking } from '../mod/board'
 import { appPane, modelMark } from './app'
 import { climbLines, statusParts } from './facts'
 import type { Acts } from './facts'
-import { runsOn } from './ladder'
+import { modelOf, routeOf, runsOn } from './ladder'
 import type { Routes } from './ladder'
 import { chip, dot, plainName, sign, size, textOf } from './marks'
 import type { Look } from './marks'
@@ -86,10 +86,13 @@ export async function drawStatus($: EngineInterface, e: RenderInput<'StatusLine'
   return kit.Box({ flexDirection: 'column', children: [...(e.props.text ? [own] : []), line(kit, [...mark, ...parts], 'wrap')] })
 }
 
-/** An agent's row in Claude Code's own list, with the model it runs on before what it does. */
-export async function labelled($: EngineInterface, { surface, props: { model, label } }: RenderInput<'AgentRow'>): Promise<string> {
-  const name = plainName(model)
+/** An agent's row in Claude Code's own list, with the model that the pane shows for it before what it does. Claude Code's own field goes on naming the
+ *  one it started with where the router moves each of its requests. */
+export async function labelled($: EngineInterface, { surface, props: { id, model, lastRequest, label } }: RenderInput<'AgentRow'>): Promise<string> {
+  const [{ value: view }, { value: board }] = await Promise.all([$.state.get(ROUTES), $.state.get(BOARD)])
+  const agent = board?.agents.find(one => one.id === id)
+  const name = (agent && modelOf(agent, routeOf(view, agent))) ?? plainName(lastRequest?.model ?? model)
   if (!name) return label
-  const look = await lookOf($, surface, (await $.state.get(ROUTES)).value)
+  const look = await lookOf($, surface, view)
   return textOf([...chip(name, look), dot(look), { text: label }])
 }

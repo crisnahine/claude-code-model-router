@@ -2,7 +2,9 @@
 import type { Level, LevelSpec } from './levels'
 import type { Registry } from './registry'
 
-export type Model = { name: string; strength: number; cost?: number | null; project: boolean; twins: readonly string[] }
+export type Model = { name: string; strength: number; cost?: number | null; project: boolean; twins: readonly string[]
+  climbs?: string // the effort from which a redo goes to the next stronger model
+  starts?: string } // the effort that agent_effort holds no agent on it under
 
 /** What an override file says about one agent. The user's `model` and `route` apply in full and its `level` is a floor;
  *  a project's only raises: `floor`, and a `suggested` model no weaker than the call's own. */
@@ -26,7 +28,12 @@ export type Definition = {
   inherits?: boolean
   effort?: string | null
   unread?: boolean // a stand-in for a file no reader could read
+  isPast?: boolean // the same, where its project has more agent files than are looked at
   modelUnread?: boolean // a file whose `model` value couldn't be read
+  among?: readonly string[] // with either of these, the only models that its text can name
+  passed?: string | null // the model its file names, passed over since nothing here can place it
+  effortUnread?: boolean // the same of its `effort`
+  isLost?: boolean // nothing tells for sure whose file it is: `source` is the likely one, or with no file found the one that is trusted least
 }
 
 /** Where settings run a name on another family's model than its own: that family, the setting that does it, and for the names a project's settings
@@ -39,7 +46,7 @@ export type Moves = {
 }
 
 /** The run a marked redo climbs from. */
-export type Earlier = { level?: string | null; model?: string | null; effort?: string | null; noEffort?: boolean; inherited?: boolean }
+export type Earlier = { level?: string | null; model?: string | null; effort?: string | null; noEffort?: boolean; inherited?: boolean; isRedo?: boolean }
 
 export type Facts = Moves & {
   byVariable: Moves // the same for a name in a variable, which goes by its pin in a conversation of its own family too
@@ -53,6 +60,7 @@ export type Facts = Moves & {
   listed: ReadonlySet<string> // a closed family whose exact ID a project's rule names and the lists permit
   definition: Definition | null
   parent: string | null // the model an agent without one inherits
+  isOwnName: boolean // that model has a name that tells no family, as at a gateway, where Claude's own names may not work
   earlier: Earlier | null
   onRecord: boolean // false when `earlier` is what a marked redo would run at unmarked, not a finished run
   redoes: Level | null // the level of the run a redo that runs as named redoes
@@ -62,6 +70,11 @@ export type Facts = Moves & {
   spawnerEffort: string | null
   turnEffort: string | null
   effortCaps: ReadonlyMap<string, string> // maxEffortLevel per registry model
+  takes: ReadonlyMap<string, string> // the most effort the agent takes over on each model, and as '' on one nobody can place; empty where it takes all, as where somebody chose its effort or may have
+  saved: ReadonlyMap<string, string | null> | null // the most effort the settings may save for the version of each model that runs; null with the mod, whose least leaves a request that has more
+  isOtherVersion: boolean // the call or its agent's file names another version of the model that `parent` is of
+  isSame: boolean // where the agent runs on `parent`, that is for sure its conversation's own version
+  isGuessed: boolean // nothing tells for sure that the conversation runs on `parent`
   effortLock: string | null // lockedEffortLevel
   managed: ReadonlySet<string> // the model variables managed settings set
   policyUnread: boolean
@@ -73,6 +86,7 @@ export type Facts = Moves & {
   asked: readonly string[] // the models the person's own words named in this conversation
   hasOldHaiku: boolean // `haiku` runs one older than 5.5 here, as at a cloud provider, or the conversation's model
   unread: readonly string[] // project settings files no reader could read
+  whose: ReadonlyMap<string, string> // the file of a project's that holds each model setting, in words
 }
 
 /** One call as it is decided: what is known of it, the models, and what the user set. */
@@ -82,7 +96,7 @@ export type Case = { facts: Facts; reg: Registry; settings: Settings }
  *  the one chosen, `up` and `same` are a redo's, and the last left it as it came. `on` is the limit, or the model that is closed, rests or runs as another. */
 export type Because = {
   kind: 'call' | 'rule' | 'agent' | 'finder' | 'caller' | 'claude' | 'variable' | 'force' | 'stage'
-    | 'cap' | 'floor' | 'short' | 'closed' | 'rests' | 'moved' | 'ranked' | 'project' | 'up' | 'same'
+    | 'cap' | 'floor' | 'short' | 'closed' | 'rests' | 'moved' | 'project' | 'up' | 'same'
     | 'spared' | 'off' | 'none' | 'unplaced' | 'unread' | 'settings' | 'unknown'
   on?: string
 }
@@ -100,6 +114,8 @@ export type Decision = {
   version: string | null // an exact model ID the caller, the agent or the user's rule named
   held: string | null // what a project's rule asked for that this call didn't take, and why
   noStep: boolean // a redo that gets no more than the run it redoes
+  isHeld: boolean // nobody chose its effort, and `effort` is the most it takes over from the session
+  isFloor: boolean // `effort` is that of a rule's level, which the agent may run over
   bound: string | null
   noModel: boolean // the call goes out with no model and runs on the session's
 }

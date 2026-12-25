@@ -29,7 +29,7 @@
   },
   {
     "id": "haiku-medium",
-    "description": "No plugin, told to hand the work to subagents, every one forced to Haiku, at medium effort unless a call names another",
+    "description": "No plugin, told to hand the work to subagents, every one but a fork forced to Haiku, at medium effort unless a call names another",
     "plugin": false,
     "control": true,
     "env": {
@@ -40,7 +40,7 @@
   },
   {
     "id": "sonnet-medium",
-    "description": "No plugin, told to hand the work to subagents, every one forced to Sonnet, at medium effort unless a call names another",
+    "description": "No plugin, told to hand the work to subagents, every one but a fork forced to Sonnet, at medium effort unless a call names another",
     "plugin": false,
     "control": true,
     "env": {

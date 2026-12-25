@@ -15,7 +15,7 @@ import type { Decision } from '../../plugins/model-router/hooks/core/types.ts'
 import { cases } from './cases.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
-const { began, boardOf, forget, leaveStages, keepClosed, noted, openAtStart, PANE, publish, shut, snapshot, toggle, unfold, woke } = await import('../../plugins/model-router/hooks/mod/board.ts')
+const { began, boardOf, labelNow, forget, leaveStages, keepClosed, noted, openAtStart, PANE, publish, shut, snapshot, toggle, unfold, woke } = await import('../../plugins/model-router/hooks/mod/board.ts')
 const { again } = await import('../../plugins/model-router/hooks/mod/status.ts')
 const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/answers.ts')
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
@@ -41,7 +41,7 @@ const textOf = (parts: readonly Part[]): string => plainly(written(parts))
 const NOW = 1_800_000_000_000
 const ASCII = /^[\x20-\x7e]*$/
 const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable']
-const RUNGS = [{ name: 'haiku', work: 'finding, reading, running checks' }, { name: 'sonnet', work: 'writing to a clear brief' }, { name: 'opus', work: 'design, review, research' }, { name: 'fable', work: 'the hardest work alone' }]
+const RUNGS = [{ name: 'haiku', work: 'finding one thing, running checks' }, { name: 'sonnet', work: 'full lists, rules, clear briefs' }, { name: 'opus', work: 'builds, designs, reviews' }, { name: 'fable', work: 'hours of work alone' }]
 const VIEW: Routes = {
   session: { model: 'opus', effort: 'medium' }, rungs: RUNGS,
   routes: {
@@ -207,7 +207,7 @@ test('the pane in a terminal draws its ladder in the order the agents started, a
 
 test('a ladder with no agent says what each model is for, and one that is out says why', () => {
   assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 60, 'bars')).map(line => line.trimEnd()),
-    ['▇ Fable   the hardest work alone', '▅ Opus    design, review, research', '▃ Sonnet  writing to a clear brief', '▁ Haiku   finding, reading, running checks'])
+    ['▇ Fable   hours of work alone', '▅ Opus    builds, designs, reviews', '▃ Sonnet  full lists, rules, clear briefs', '▁ Haiku   finding one thing, running checks'])
   const capped = { ...VIEW, rungs: [...RUNGS.slice(0, 3), { name: 'fable', out: 'above your limit' }] }
   assert.match(lines(ladderLines(ladderOf(capped, BOARD.agents), 60, 'bars'))[0]!, /^▇ Fable   above your limit/)
   const rests = { ...VIEW, rungs: RUNGS.map(one => (one.name === 'sonnet' ? { name: 'sonnet', out: 'resting after failed calls' } : one)) }
@@ -285,8 +285,8 @@ test('a reader that can\'t see an app\'s marks hears each state and model once',
 })
 
 test('what has no room in a narrow pane wraps, so nothing is cut off, and no button drops out', () => {
-  assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 34, 'bars').slice(-2)), ['▁ Haiku   finding, reading,', '          running checks'])
-  assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 34, 'plain').slice(-2)), ['. Haiku   finding, reading,', '          running checks'])
+  assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 34, 'bars').slice(-2)), ['▁ Haiku   finding one thing,', '          running checks'])
+  assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 34, 'plain').slice(-2)), ['. Haiku   finding one thing,', '          running checks'])
   const wraps = (more: Partial<Shown>): Record<string, string> => Object.fromEntries(all(terminalPane(kit(), shown(more), 60, 40), 'Text').filter(one => one.props.wrap).map(one => [said(one)[0]!, one.props.wrap]))
   const view = { ...VIEW, cap: 'opus', floor: 'sonnet' }
   assert.equal(wraps({ view })['This session: ▅ Opus 5.5, medium effort · limit ▅ Opus · minimum ▃ Sonnet'], 'wrap')
@@ -317,6 +317,8 @@ test('an agent on a model that is on no rung stands on one of its own, and its c
   assert.deepEqual([rungs.at(-1)!.name, rungs.at(-1)!.count, rungs.at(-1)!.usd, beads[0]!.at], ['other', 1, 0, 4])
   assert.equal(total(odd), 'at least $0.004')
   assert.equal(ladderOf({ ...VIEW, rungs: [...RUNGS, { name: 'nova' }] }, odd).rungs[0]!.count, 1)
+  // A model that the person named `other` takes no agent from one whose own name says where it ran.
+  assert.equal(ladderOf({ ...VIEW, rungs: [{ name: 'titan' }, { name: 'other' }] }, [agent('n2', { model: 'other-titan' })]).beads[0]!.at, 1)
   assert.ok(inApp({ board: { ...BOARD, agents: odd } }).includes('no price'))
   const moved = ladderOf({ ...VIEW, routes: { t1: { model: 'team/large', was: 'team/small' } } }, [agent('n2', { call: 't1', model: 'team/large' })])
   assert.deepEqual(moved.beads, [{ state: 'done', at: 4 }], 'no way is drawn from a rung to itself')
@@ -387,7 +389,9 @@ test('the light runs along the rail of an agent at work, and stands still where 
   const seen = surface.state
   surface.beat()
   assert.equal(surface.state, seen)
-  surface.isMotionReduced = true
+  Object.assign(surface, { isWindowFocused: true, isMotionReduced: true })
+  surface.beat()
+  assert.equal(surface.state, seen)
   assert.equal(frame(), lines(ladderLines(props.ladder, 60, 'bars')).join('\n'))
 })
 
@@ -396,7 +400,7 @@ test('an app\'s map says in words what it shows, moves only while an agent works
   assert.equal(map(BOARD.agents).alt, 'Where the agents ran. Fable: no agent. Opus: 1 working, 1 moved from Sonnet. Sonnet: 1 failed, 1 moved from Opus. Haiku: 1 done.')
   assert.equal(map([DONE, FAILED]).alt, 'Where the agents ran. Fable: no agent. Opus: no agent. Sonnet: 1 failed, 1 moved from Opus, $0.061. Haiku: 1 done, $0.004.')
   assert.equal(map([], { ...VIEW, rungs: [...RUNGS.slice(0, 3), { name: 'fable', out: 'above your limit' }] }).alt,
-    'The models, the strongest first. Fable: above your limit. Opus: design, review, research. Sonnet: writing to a clear brief. Haiku: finding, reading, running checks.')
+    'The models, the strongest first. Fable: above your limit. Opus: builds, designs, reviews. Sonnet: full lists, rules, clear briefs. Haiku: finding one thing, running checks.')
   assert.match(map(BOARD.agents).source, /prefers-reduced-motion:reduce/)
   assert.doesNotMatch(map([DONE, FAILED]).source, /animation/)
   assert.equal(map([DONE, { ...WORKING, usd: 9 }]).source, map([DONE, WORKING]).source)
@@ -519,8 +523,8 @@ test('in the narrowest pane of an app a line breaks at any space of a card, and 
 test('an app\'s map keeps its words inside, in as many lines as they need, beside the longest name', () => {
   const words = (width: number, names = FAMILIES) => [...mapOf(ladderOf({ ...VIEW, rungs: names.map((name, at) => ({ name, work: RUNGS[at]!.work! })) }, []), width).source
     .matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="12.5"[^>]*>([^<]+)</g)].map(([, x, y, text]) => ({ x: Number(x), y: Number(y), text: text! }))
-  assert.deepEqual(words(220).map(({ text }) => text), ['the hardest work', 'alone', 'design, review,', 'research', 'writing to a clear', 'brief', 'finding, reading,', 'running checks'])
-  assert.deepEqual(words(320).map(({ text }) => text), ['the hardest work alone', 'design, review, research', 'writing to a clear brief', 'finding, reading, running checks'])
+  assert.deepEqual(words(220).map(({ text }) => text), ['hours of work', 'alone', 'builds, designs,', 'reviews', 'full lists, rules,', 'clear briefs', 'finding one thing,', 'running checks'])
+  assert.deepEqual(words(320).map(({ text }) => text), RUNGS.map(({ work }) => work).reverse())
   for (const width of [220, 260, 320, 640]) for (const { x, text } of words(width)) assert.ok(x + 6 * text.length <= width - 16, `${width}: ${text}`)
   assert.deepEqual([words(320).map(({ y }) => y), words(220).slice(0, 2).map(({ y }) => y)], [[29, 63, 97, 131], [22, 36]], 'level with the model they are of')
   assert.ok(words(220).every(({ y }, at, all) => !at || y - all[at - 1]!.y >= 14), 'no line stands on another')
@@ -550,8 +554,8 @@ test('the pane in an app: the same facts, with the map as a picture and a card f
       'Opus 5.5 · from Sonnet: a second try, one step up · high effort', "Costs are Claude Code's own estimates."]) assert.ok(drawn.includes(line), `${surface}: ${line}\n\n${drawn.join('\n')}`)
     assert.equal(drawn.filter(line => line.startsWith('(Where the agents ran.')).length, 1)
     assert.equal(drawn.includes('[Show details]'), surface !== 'desktop', 'the desktop app presses the card itself')
+    assert.equal(all(appPane(kit(), shown({ look: 'app' }), surface), 'Button').filter(({ props }) => props.key.startsWith('agent-')).length, surface === 'desktop' ? 3 : 0, 'the others would draw no card inside a button')
   }
-  assert.equal(all(appPane(kit(), shown({ look: 'app' }), 'desktop'), 'Button').filter(({ props }) => props.key.startsWith('agent-')).length, 3)
   const label = (unfolded: string): string => inApp({ unfolded }, 'vscode').find(line => line.endsWith('details]'))!
   assert.deepEqual([label('a1'), label('all')], ['[Show details]', '[Hide details]'], 'one agent that a terminal unfolded is not all of them')
 })
@@ -613,7 +617,7 @@ test('with routing off no limit is shown as one that holds', () => {
   assert.equal(textOf(sessionParts(shown({ ...off, view }))), 'This session: ▅ Opus 5.5, medium effort')
   assert.deepEqual(notices(shown({ ...off, view })), ["Routing is off: the router leaves the model of each agent as it is. Your limits don't hold until it is on again."])
   assert.deepEqual(notices(shown({ ...off, view: { ...VIEW, floor: 'sonnet' } })), notices(shown({ ...off, view })), 'a minimum alone is a limit too')
-  const setup = (mode: string): any => ({ reg: { byStrength: () => FAMILIES }, permitted: () => new Set(['haiku', 'opus', 'fable']), input: { options: { mode, cap: 'opus', floor: 'opus' } } })
+  const setup = (mode: string): any => ({ reg: { data: { models: new Map(FAMILIES.map((name, strength) => [name, { name, strength }])) }, has: () => true }, permitted: () => new Set(['haiku', 'opus', 'fable']), input: { options: { mode, cap: 'opus', floor: 'opus' } } })
   assert.deepEqual(rungsOf(setup('off'), {} as any, { opus: { until: NOW + 1 } } as any, NOW), [{ name: 'haiku' }, { name: 'sonnet', out: 'not allowed here' }, { name: 'opus' }, { name: 'fable' }])
 })
 
@@ -632,19 +636,23 @@ test('where every call is refused, the pane and the line say that no agent can s
   const { $ } = engine(state)
   await publish($, mine, given({ blocked: 'x' }))
   assert.equal(state.board.blocked, 'x')
+  // The agents are read again before the draw that a switch brings.
+  await snapshot($, { ...mine, routing: () => false })
+  assert.deepEqual([state.board.routing, 'blocked' in state.board], [false, false])
   await publish($, mine, given())
   assert.equal('blocked' in state.board, false)
 })
 
 test('no agent is said to be able to start only where the router refuses every call, on any machine', () => {
-  const says = (session: string, options = {}, env: Record<string, string> = {}, policy: object = {}, sources: object = {}): string | undefined => {
-    const world = worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {}, ...sources } })
+  const says = (session: string, options = {}, env: Record<string, string> = {}, policy: object = {}, sources: object = {}, user: object = {}): string | undefined => {
+    const world = worldOf({ files: { shipped, user }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {}, ...sources } })
     return blockOf(new Setup(world.from({ parent: session, nested: false, sessionModel: session })), aroundOf(begin(options), world), {}, NOW)
   }
   const force = (model: string) => ({ CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: model })
   assert.deepEqual([says('claude-opus-5-6'), says('claude-opus-5-6', { max_tier: 'sonnet' }), says('claude-opus-5-6', { max_tier: 'sonnet' }, force('haiku'))], [undefined, undefined, undefined])
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus')), 'each has to run on Opus, above your limit')
   assert.equal(says('claude-opus-5-6', { min_tier: 'sonnet' }, force('haiku')), 'each has to run on Haiku, below your minimum')
+  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus'), {}, {}, { agents: { fork: { level: 'lookup' } } }), 'each has to run on Opus, above your limit', 'a fork is left out, also where a rule names it')
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, { availableModels: ['opus', 'fable'] }), 'no model inside your limits is allowed here')
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet', routing_mode: 'off' }, force('opus')), undefined)
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, {}, { local: undefined }), "this folder's settings can't be read")
@@ -691,8 +699,9 @@ test('each open model says when it gets work, also one stronger than the session
     const world = worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {} } })
     return rungsOf(new Setup(world.from({ parent: session, nested: false, sessionModel: session })), aroundOf(begin(options), world), {}, NOW).map(({ work, out }) => out ?? work)
   }
-  const [checks, brief, rest, named] = ['finding, listing, running checks', 'writing to a clear brief', 'agents no model is named for', 'when Claude names it']
+  const [checks, brief, rest, named] = ['finding one thing, running checks', 'full lists, rules, clear briefs', 'agents no model is named for', 'when Claude names it']
   assert.deepEqual(says('claude-opus-5-6'), [checks, brief, 'design, review, research', named])
+  assert.deepEqual(says('claude-fable-5-2'), RUNGS.map(({ work }) => work), 'what the drawings here are tested with')
   assert.deepEqual(says('claude-sonnet-5-6'), [checks, 'everything else', named, named])
   assert.deepEqual(says('claude-haiku-5-5', { max_tier: 'opus' }), [rest, `${named}, or a redo`, `${named}, or a redo`, 'above your limit'])
   const variable = { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' }
@@ -708,12 +717,16 @@ test('each open model says when it gets work, also one stronger than the session
 })
 
 test('a model that only the project ranks gets no work under a limit, and is not said to be past it', () => {
-  const nova = (options: object, project: object = { models: { nova: { strength: 2.5 } } }) => {
+  const rungs = (options: object, project: object = { models: { nova: { strength: 2.5 } } }) => {
     const world = worldOf({ files: { shipped, project }, options: { ...options }, env: new Map(), now: NOW, marks: {}, settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} } })
-    return rungsOf(new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })), aroundOf(begin({ ...options }), world), {}, NOW).find(({ name }) => name === 'nova')
+    return rungsOf(new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })), aroundOf(begin({ ...options }), world), {}, NOW)
   }
+  const nova = (...given: Parameters<typeof rungs>) => rungs(...given).find(({ name }) => name === 'nova')
   assert.deepEqual([nova({ max_tier: 'opus' }), nova({ min_tier: 'sonnet' }), nova({})], [{ name: 'nova', out: 'not used while a limit is set' }, { name: 'nova', out: 'not used while a minimum is set' }, { name: 'nova' }])
-  assert.deepEqual(nova({ max_tier: 'opus' }, { models: { nova: { strength: 5 } } }), { name: 'nova', out: 'above your limit' })
+  assert.deepEqual(nova({ max_tier: 'opus' }, { models: { nova: { strength: 5 } } }), { name: 'nova', out: 'not used while a limit is set' })
+  const off = { max_tier: 'opus', routing_mode: 'off' }
+  assert.deepEqual(nova(off), { name: 'nova' }, 'with routing off no limit holds')
+  for (const options of [{}, { max_tier: 'opus' }, { min_tier: 'sonnet' }, off]) assert.deepEqual(rungs(options).map(({ name }) => name), ['haiku', 'sonnet', 'nova', 'opus', 'fable'], `by strength, used or not: ${JSON.stringify(options)}`)
 })
 
 test('a model that rests after failed calls is named, with a button that tries it again', async () => {
@@ -969,6 +982,8 @@ test('for a screen reader the pane is flat text with each state a word, and noth
   assert.deepEqual(said(pane), ['Model Router, routing on', 'This session: Opus 5.5, medium effort, limit Opus', 'Fable: above your limit', 'Opus: 1 agent, $0.200', 'Sonnet: 1 agent, $0.061', 'Haiku: 1 agent, $0.004',
     '1 working, 1 failed, 1 done, $0.265 est.', 'fix it again, working, $0.200, Opus 5.5, from Sonnet: a second try, one step up, high effort',
     'fix the flaky test, failed, 1m 37s, $0.061, Sonnet 5.5, from Opus: your limit is Sonnet, medium effort', 'map the module, done, 21s, $0.004, Haiku 5.5, it only finds and reads, medium effort', '[turn routing off]', '[close]', 'Ctrl+X, then Tab to a button'])
+  const open = said(terminalPane(kit(), shown({ look: 'spoken', unfolded: 'a1' }), 100, 40))
+  assert.deepEqual(open.slice(open.findIndex(line => line.startsWith('map the module'))).slice(0, 2), ['map the module, done, 21s, $0.004, Haiku 5.5, it only finds and reads, medium effort.', 'Explore only finds, so it runs on haiku.'])
   let asked = 0
   const $ = (isScreenReader: boolean): any => ({ session: { info: async () => ({ isScreenReader }) }, state: { get: async ({ key }: { key: string }) => ({ value: { routes: VIEW, board: BOARD }[key] }) }, ui: { resolve: kit } })
   const draw = (isOn: boolean) => drawPane($(isOn), { surface: 'terminal', props: { bodyColumns: 100 } } as any, shown().acts, () => { asked++ })
@@ -1052,6 +1067,22 @@ test('Claude Code\'s own list of agents names the model each runs on', async () 
   const { $ } = engine({ routes: VIEW })
   const label = async (model: unknown, surface = 'terminal') => plainly(await labelled($, { surface, props: { model, label: 'fix it' } } as any))
   assert.deepEqual([await label('claude-sonnet-5-5'), await label('claude-sonnet-5-5', 'desktop'), await label('odd\u001b[2J'), await label(undefined)], ['▃ Sonnet 5.5 · fix it', 'Sonnet 5.5 · fix it', 'fix it', 'fix it'])
+})
+
+test('that list names the model the pane shows for an agent, and not the one that a held agent started with', async () => {
+  const moved = { ...WORKING, id: 'a4', call: 't2', model: undefined } // nothing but its route tells of it yet
+  const { $ } = engine({ routes: VIEW, board: { ...BOARD, agents: [{ ...DONE, model: 'claude-sonnet-5-6' }, { ...WORKING, model: 'claude-sonnet-5-6' }, moved] } })
+  const label = async (id: string, lastRequest?: object) => plainly(await labelled($, { surface: 'desktop', props: { id, model: 'claude-opus-5-6', label: 'fix it', lastRequest } } as any))
+  assert.deepEqual([await label('a1'), await label('a3'), await label('a4')], ['Sonnet 5.6 · fix it', 'Sonnet 5.6 · fix it', 'Sonnet · fix it'], 'one that ended, one at work and one the call moved')
+  assert.deepEqual([await label('a9'), await label('a9', { model: 'claude-sonnet-5-6' })], ['Opus 5.6 · fix it', 'Sonnet 5.6 · fix it'], 'one the pane has no row for goes by its latest request')
+
+  // A fork starts on its conversation's model, whatever a hook says, and a limit holds each of its requests.
+  const s = await play({ isInteractive: true, options: { max_tier: 'sonnet' } })
+  const rows: string[] = []
+  const row = async (id: string): Promise<void> => { await s.rest(); rows.push(plainly(await labelled(s.$, { surface: 'desktop', props: { id, model: 'claude-opus-5-6', label: 'fix it' } } as any))) }
+  const { id, steps } = await s.agent({ subagent_type: 'fork' }, { runs: () => 'claude-opus-5-6', background: true, work: row })
+  await row(id)
+  assert.deepEqual([steps[0]!.model, ...rows], ['sonnet', 'Sonnet · fix it', 'Sonnet · fix it'])
 })
 
 test('an answer is drawn from its Markdown: bold, code, models and tables, with no marks left over', () => {
@@ -1297,7 +1328,7 @@ test('the picture of a terminal on the site is what the plugin draws of the same
 
   const [haiku, sonnet, opus] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6']
   const redo = { description: 'Redo: x', last: { level: 'standard', model: 'sonnet', effort: 'medium' } }
-  const calls = ([['find every webhook caller', haiku, 21, 0.004, { agent: 'Explore' }], ['write the retry helper', sonnet, 184, 0.118, { model: 'sonnet' }], ['fix the flaky webhook test', sonnet, 97, 0.061, { model: 'sonnet' }],
+  const calls = ([['find the webhook endpoint', haiku, 21, 0.004, { agent: 'Explore' }], ['write the retry helper', sonnet, 184, 0.118, { model: 'sonnet' }], ['fix the flaky webhook test', sonnet, 97, 0.061, { model: 'sonnet' }],
     ['review the retry design', opus, 263, 0.412, {}], ['Redo: fix the flaky webhook test', opus, 72, 0.136, redo, true], ['update the API docs', sonnet, 41, 0.034, { model: 'sonnet' }, true]] as const)
     .map(([name, ran, seconds, usd, call, isWorking]) => ({ name, usd, ms: seconds * 1000, isWorking, route: { ...routed(opus, {}, call), ran, effort: 'medium' } }))
   const view = { ...VIEW, routes: Object.fromEntries(calls.map(({ route }, at) => [`c${at}`, route])) }
@@ -1317,6 +1348,20 @@ test('the picture of a terminal on the site is what the plugin draws of the same
   for (const [columns, html] of [[120, status], [48, status.replace(/<span class="wide">.*?<\/span>/, '')]] as const) {
     assert.deepEqual(inked(onPage(html)), inked([...sign('bars'), ...statusParts(board, 'bars', columns - 9)].map(part => [lookOf(part), part.text])), `${columns} columns`)
   }
+})
+
+test('the pane in the README is what the plugin draws of the same calls', () => {
+  const wordsOf = (node: any): string => (typeof node === 'string' ? node : node.type === 'Client' ? ladderLines(node.props.props.ladder, node.props.props.width, 'bars').map(written).join('')
+    : node.props.label ? `[ ${node.props.label} ]` : below(node).map(wordsOf).join(''))
+  const opus = 'claude-opus-5-6'
+  const calls = ([['find the webhook endpoint', 'claude-haiku-5-5', 21, 0.004, { agent: 'Explore' }], ['fix the flaky webhook test', 'claude-sonnet-5-6', 97, 0.061, { model: 'sonnet' }], ['review the retry design', opus, 263, 0.412, {}]] as const)
+    .map(([name, model, seconds, usd, call], at) => ({ row: agent(`c${at}`, { name, call: `c${at}`, model, usd, ms: seconds * 1000 }), route: { ...routed(opus, {}, call), ran: model, effort: 'medium' } }))
+  const view = { ...VIEW, routes: Object.fromEntries(calls.map(({ route }, at) => [`c${at}`, route])) }
+  const { now: _, ...rest } = BOARD
+  const page = readFileSync(fileURLToPath(new URL('../../README.md', import.meta.url).href), 'utf8').replace(/\r/g, '')
+  const drawn = /```text\n(▁▃▅▇ Model Router[^]*?)```/.exec(page)![1]!
+  const pane = terminalPane(kit(), shown({ view, board: { ...rest, model: opus, agents: calls.map(({ row }) => row) } }), Math.max(...drawn.split('\n').map(line => line.length)) + 5, 80)
+  assert.equal(drawn.replace(/\s/g, ''), wordsOf(pane).replace(/\s/g, ''))
 })
 
 test('the short reason says what decided where a call ended, on any machine and for any call', () => {
@@ -1356,11 +1401,11 @@ test('the short reason says what decided where a call ended, on any machine and 
     // A pin can run a model named under the floor inside it.
     const runsBelow = reg.stronger(floor, runsAs(reg, facts, decision.version ?? decision.model ?? (was === facts.parent && reg.family(parent) ? parent : was)))
     const isBelow = runsBelow || reg.stronger(floor, ended)
-    /** Without the limit the call is refused, ends elsewhere or is decided another way, or something else that holds it takes the limit's place. */
+    /** Without the limit the call is refused, ends elsewhere, goes out as it came or is decided another way, or something else that holds it takes the limit's place. */
     const isHeldBy = (limit: string): boolean => {
       const free = routed({ ...options, [limit]: 'none' }).decision
       const first = ({ reason }: Decision): string => reason.split(';')[0]!
-      return !free.because || (free.model ?? free.was) !== ended || free.was !== was || first(free) !== first(decision) || ['closed', 'rests', 'moved', 'project', 'none', 'cap', 'floor', 'short', 'up', 'same'].includes(free.because.kind)
+      return !free.because || (free.model ?? free.was) !== ended || (free.action === 'keep' && decision.action === 'rewrite') || free.was !== was || first(free) !== first(decision) || ['closed', 'rests', 'moved', 'project', 'none', 'cap', 'floor', 'short', 'up', 'same'].includes(free.because.kind)
         || (free.because.kind === 'rule' && (!!escalatedFrom || / the user set /.test(decision.reason))) // it brings the call or its redo to the same model
     }
     const holds: Record<typeof by, () => boolean> = {
@@ -1379,7 +1424,6 @@ test('the short reason says what decided where a call ended, on any machine and 
       closed: () => isShut && ended !== on,
       rests: () => health.down.includes(on) && ended !== on,
       moved: () => facts.runs.has(on) && ended !== on,
-      ranked: () => !reg.trusted(on) && ended !== on,
       project: () => !!decision.held || (!!escalatedFrom && !!decision.bound),
       up: () => !!escalatedFrom && !noStep && !(reg.stronger(ran, ended) && reg.stronger(ran, runs(ended))),
       same: () => noStep && ended === ran,
@@ -1498,6 +1542,36 @@ test('what an agent is doing goes once Claude Code no longer says it, and as the
   assert.deepEqual([doing(), doing(reads), doing({ ...reads, status: 'completed' })], [undefined, undefined, undefined], 'the label stays')
 })
 
+test('an agent that ended before its first answer keeps the model its requests went out on', () => {
+  const shown = (before: string | undefined, more: object): string | undefined => {
+    const mine = desk()
+    start(mine, 'a')
+    boardOf([LISTED('a', { model: 'claude-opus-5-6' })], mine, undefined, undefined, NOW)
+    noted(mine, 'a', { status: 'failed', now: NOW + 5, model: before })
+    return boardOf([LISTED('a', { model: 'claude-opus-5-6', status: 'failed', ...more })], mine, undefined, undefined, NOW + 9).agents[0]!.model
+  }
+  assert.equal(shown('claude-sonnet-5-6', {}), 'claude-sonnet-5-6', "Claude Code lists only the agent's own then")
+  assert.equal(shown('claude-sonnet-5-6', { lastRequest: { model: 'claude-haiku-5-5' } }), 'claude-haiku-5-5', 'the request that was answered counts')
+  assert.equal(shown(undefined, {}), 'claude-opus-5-6', 'where nothing else tells')
+})
+
+test("while this mod has Claude Code's summaries off an agent's last one is left out, and comes back with the next", () => {
+  let isQuiet = false
+  const mine = { ...desk(), isQuiet: () => isQuiet }
+  start(mine, 'a')
+  const drawn = (label: string): unknown[] => {
+    const [row] = boardOf([LISTED('a', { label })], mine, undefined, undefined, NOW).agents
+    return [row!.name, row!.doing, labelNow(mine, LISTED('a', { label }))]
+  }
+  const own = ['task a', undefined, 'task a']
+  assert.deepEqual([drawn('task a'), drawn('Reading')], [own, ['task a', 'Reading', 'Reading']])
+  isQuiet = true
+  assert.deepEqual([drawn('Reading'), drawn('Testing')], [own, own], 'one that was under way too')
+  isQuiet = false
+  assert.deepEqual([drawn('Testing'), drawn('Writing'), drawn('Testing')], [own, ['task a', 'Writing', 'Writing'], ['task a', 'Testing', 'Testing']])
+  assert.equal(labelNow({ isQuiet: () => true }, { id: 'b', label: 'Reading', description: '' }), 'Reading', 'one with no description has no other name')
+})
+
 test('an agent Claude Code no longer lists stays as it was last seen, also where the mod loads again', () => {
   const mine = desk()
   for (const id of ['a', 'b']) start(mine, id)
@@ -1601,7 +1675,7 @@ test('past thirty agents each is counted once while Claude Code still lists it, 
     start(mine, id)
     noted(mine, id, { status: 'completed', now: NOW + 5000, cost: { usd: 0.1 }, model: 'claude-opus-5-5' })
   }
-  const say = (on: Desk, list = listed, prior?: Board): string => textOf(statusParts(boardOf(list, on, undefined, prior, NOW), 'bars'))
+  const say = (on: Desk, list = listed, prior?: Board): string => textOf(statusParts(boardOf(list, on, undefined, prior, NOW, prior && [...mine.dropped!.values()]), 'bars'))
   const all = 'routing on · 36 done · $3.60 est.'
   assert.deepEqual([say(mine), say(mine), say(mine)], [all, all, all])
   const last = boardOf(listed, mine, undefined, undefined, NOW)
@@ -1612,7 +1686,7 @@ test('past thirty agents each is counted once while Claude Code still lists it, 
   const again = (one: object) => [{ ...listed[0], ...one }, ...listed.slice(1)]
   for (const on of [mine, loaded]) {
     woke(on, 't0', 'go on', NOW + 9000)
-    assert.equal(on.seen.get('t0')!.started, NOW + (on === mine ? 4000 : 9000), 'with the 5 s it had, which a reload forgets')
+    assert.equal(on.seen.get('t0')!.started, NOW + 4000, 'with the 5 s it had')
     assert.deepEqual([say(on, again({ status: 'running' })), say(on, again({ status: 'completed', cost: { usd: 0.3 } }))], ['routing on · 1 working · 35 done · $3.60 est.', 'routing on · 36 done · $3.80 est.'])
     forget(on)
     assert.equal(say(on), 'routing on')
@@ -1629,6 +1703,32 @@ test('past thirty agents each is counted once while Claude Code still lists it, 
   assert.deepEqual([agents.length, agents[0]!.id, agents.every(one => one.ms === 5000), total(agents, past)], [30, 't6', true, '$7.20'], 'the newest keep their rows')
 })
 
+test('after a reload an agent that has no row counts once, however far the last load got and whatever ended since', () => {
+  const mine = desk()
+  const ends = (on: Desk, id: string): void => {
+    start(on, id)
+    noted(on, id, { status: 'completed', now: NOW, cost: { usd: 0.1 }, model: 'claude-opus-5-5' })
+  }
+  for (let at = 0; at < 33; at++) ends(mine, `t${at}`)
+  const last = boardOf([], mine, undefined, undefined, NOW)
+  const gone = [...mine.dropped!.values()]
+  const count = (board: Board): number => board.agents.length + (board.past ?? []).reduce((all, one) => all + one.count, 0)
+  assert.deepEqual([count(last), [...mine.dropped!.keys()]], [33, ['t0', 't1', 't2']])
+  // The mod was loaded again after it had kept this one as gone, and before the board that has no row for it.
+  const early = desk()
+  assert.equal(count(boardOf([], early, undefined, last, NOW, [...gone, { row: last.agents[0]!, past: gone[0]!.past }])), 33)
+  assert.deepEqual([early.dropped!.has('t0'), early.dropped!.has('t3')], [true, false])
+  woke(early, 't3', 'go on', NOW)
+  assert.equal(count(boardOf([], early, undefined, undefined, NOW)), 33)
+  // More ended since than have a row, before the first look at the last board.
+  const late = desk()
+  for (let at = 0; at < 31; at++) ends(late, `n${at}`)
+  assert.equal(count(boardOf([], late, undefined, last, NOW, gone)), 64)
+  for (const id of ['t0', 'n0']) woke(late, id, 'go on', NOW)
+  assert.equal(count(boardOf([], late, undefined, undefined, NOW)), 64)
+  assert.deepEqual(['t0', 'n0'].map(id => late.seen.get(id)?.status), ['running', 'running'])
+})
+
 test('nothing is written, so nothing is drawn again, until something changed', async () => {
   const { $, did, state } = engine()
   const mine = desk()
@@ -1643,6 +1743,14 @@ test('nothing is written, so nothing is drawn again, until something changed', a
   for (const key of Object.keys(state)) delete state[key]
   await publish($, mine, given({ cap: 'opus' }))
   assert.equal(did.sets.length, 5)
+  for (let at = 0; at < 31; at++) start(mine, `t${at}`)
+  for (let at = 0; at < 31; at++) noted(mine, `t${at}`, { status: 'completed', now: NOW })
+  for (let n = 0; n < 2; n++) await publish($, mine, given({ cap: 'opus' }))
+  assert.deepEqual(did.sets.slice(5).map(([key]) => key), ['gone', 'board'])
+  // The one that had no row works again.
+  woke(mine, 't0', 'go on', NOW)
+  await publish($, mine, given({ cap: 'opus' }))
+  assert.deepEqual((state.gone as { row: { id: string } }[]).map(({ row }) => row.id), ['t1'])
 })
 
 test('a mod that loads again keeps the agents and why each call went where it did, but for those of a conversation that was cleared', async () => {
@@ -1817,6 +1925,9 @@ test('the view command says when the pane waits for room, when it can\'t open, a
   const { $, did } = engine({ board: BOARD }, { panes: [{ id: PANE, isPlaced: true }] })
   $.store.set = async () => { throw new Error('store busy') }
   assert.equal(await toggle($, desk()), "The view is closed. New sessions still open it, since Claude Code couldn't save that.")
+  const { $: unread } = engine({ board: BOARD }, { panes: [{ id: PANE, isPlaced: true }] })
+  unread.store.get = async () => { throw new Error('store.json is malformed') }
+  assert.equal(await toggle(unread, desk()), "The view is closed. New sessions start without it while Claude Code can't read what it saved for Model Router.", 'which keeps the pane from opening')
   $.ui.open = async () => { throw new Error('no panes here') }
   assert.equal(await toggle($, desk()), "The view can't open here.")
   $.agent.list = async () => { throw new Error('no list') }

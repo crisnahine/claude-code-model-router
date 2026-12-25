@@ -1,6 +1,11 @@
 // What Claude reads after an agent call failed on its model, or after an agent was moved outside the user's limits mid-run.
 import { type Call, routeCall } from './call'
+import { unrankedText } from './claude'
+import { bare } from './ids'
+import { bounds, VARIABLE, WORKFLOW } from './limits'
 import type { Setup } from './setup'
+import { isPlain, OPTIONS } from './text'
+import type { World } from './world'
 
 const TYPE = /^[\w:-]{1,80}$/ // a plugin's agents are `plugin:agent`
 
@@ -30,19 +35,96 @@ export function offerAfter(setup: Setup, call: Call, asked: string): string | nu
     + (setup.rests(asked) ? ' Model Router will route around it for up to a day.' : '') : null
 }
 
+/** The family that a request ran on which asked for `model`, as Claude Code tells a hook of it: it applies `modelOverrides` once more to that name, also where
+ *  an alias took it from there (measured on 2.1.358 and 2.1.355). The name itself where nothing places it. */
+export const ranOn = (setup: Setup, model: string): string => setup.requested(model) ?? model
+
+/** The family that a name counts as, null where nothing the person vouches for tells it. */
+function placedIn(setup: Setup, name: string | null): string | null {
+  const { reg, input: { sessionModel } } = setup
+  const family = reg.family(name)
+  return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel))
+}
+/** Whether managed settings pin agents to `family`, or may, which outranks the user's limits. */
+function isManaged(setup: Setup, { managed, policyUnread, projectPins }: World['around'], family: string): boolean {
+  const { options } = setup.input
+  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
+  return pins.some(([name, value]) => value && [placedIn(setup, value), setup.requested(value)].includes(family) && (managed.has(name) || (policyUnread && !projectPins.has(name))))
+}
+
+/** Where the model that an agent's last request went out on stands outside the user's limits, as a clause; null where the agent may stay on it: one
+ *  inside or that nobody can place, one that managed settings pin, and one under the floor where the lists leave nothing open from there up
+ *  to the conversation that `setup` is for. */
+export function strayedTo(setup: Setup, { around }: Pick<World, 'around'>, model: string): string | null {
+  const { reg, input: { options } } = setup
+  const family = placedIn(setup, model)
+  const where = family && bounds(reg, options, family)
+  if (!where || isManaged(setup, around, family)) return null
+  return reg.stronger(options.floor, family) && setup.isShort() ? null : `${family}, ${where}`
+}
+
+/** What a name nobody can rank counts as, as a clause: outside max_tier, and one that a project's settings give (`isTheirs`) outside min_tier too. Null where no
+ *  model is outside. */
+export function unrankedAs({ reg, input: { options } }: Setup, isTheirs: boolean): string | null {
+  const all = reg.byStrength().filter(name => reg.trusted(name)).reverse()
+  const where = all.map(name => bounds(reg, isTheirs ? options : { ...options, floor: null }, name)).find(Boolean)
+  return where ? `which counts as ${where}` : null
+}
+
+/** The same as `strayedTo` of the name that Claude Code tells a hook an agent's last request asked for. A name nobody can rank counts as outside where a project's
+ *  settings give it, as with the mod: to an ID or a family, or to every agent where it says no family itself, as in a project's agent files. Any other can
+ *  come from a setting that no hook sees, such as an organization's in the Windows registry. Nor does anything tell which of several files gave it. */
+export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'>, model: string): string | null {
+  const { reg, input } = setup
+  const { vast } = world.theirs
+  if (vast) {
+    // Any name may run on another model there.
+    const [family, seems] = [placedIn(setup, model), unrankedAs(setup, true)]
+    return !seems || (family && isManaged(setup, world.around, family)) ? null : `a model that nothing here tells, with too much in this folder's ${vast.join(' and ')} to work through, ${seems}`
+  }
+  const { subagentModel } = input.options
+  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel, bare(subagentModel) === bare(input.sessionModel))
+  const odd = new Map([...(isTheirs ? [[bare(subagentModel), VARIABLE] as const] : []), ...setup.unrankable()])
+  const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find(one => odd.has(bare(one)))
+  if (!name) return strayedTo(setup, world, ranOn(setup, model))
+  const counts = unrankedAs(setup, true)
+  return counts && `${unrankedText(reg, bare(name))} that ${odd.get(bare(name))} in this folder's settings may give, ${counts}`
+}
+
+const named = (agent: string): string => (TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent')
+/** What Claude reads of an agent that was stopped for it. */
+export const stoppedText = (agent: string, where: string): string =>
+  `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. `
+  + `Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`
+/** What Claude reads in place of sending a message to such an agent, or to one that was done before a tool call could stop it. */
+export const wakesText = (agent: string, where: string, isStopped: boolean): string =>
+  `Model Router: ${named(agent)} ${isStopped ? 'was stopped, since it ran' : 'ran'} on ${where}. A message would wake it there, so this one isn't sent. ${isStopped ? 'It had done no work yet. ' : ''}`
+  + `Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`
+/** What Claude reads of one that was done before a tool call could stop it. */
+export const ranText = (agent: string, where: string): string =>
+  `Model Router: ${named(agent)} ran on ${where}. Nothing had shown that model before. Say so when you report its result.`
+
 /** A line for the conversation that gets the report, when the agent's requests or the replies to them, in order, moved to a model
  *  outside the user's limits; null when none did. */
 export function movedOutside(setup: Setup, agent: string | null, models: readonly string[]): string | null {
   const { reg, input: { options: { cap, floor } } } = setup
   const familyOf = (model: string): string | null => reg.family(model) || setup.placed(model)
   const start = models[0] ? familyOf(models[0]) : null
-  for (const model of [...models].reverse()) {
+  for (const [at, model] of [...models.entries()].reverse()) {
     const family = familyOf(model)
-    if (!family || family === start) continue // a dated ID, a [1m] name or an alias of the family it began on
+    const asked = models[at - 1]
+    // A dated ID, a [1m] name or an alias of the family it began on, or an answer to a [1m] name, which leaves that out (measured on 2.1.355 and 2.1.358).
+    if (!family || family === start || bare(asked) === bare(model)) continue
     const where = cap && reg.stronger(family, cap) ? `above the user's max_tier (${cap})`
       : floor && reg.stronger(floor, family) ? `below the user's min_tier (${floor})` : null
     if (!where) continue
-    return `Model Router: ${agent && TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent'} switched ${start ? `from ${start} ` : ''}to `
+    const who = agent && TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent'
+    // A deployment's own name says nothing of the model behind it, and its answers name that one from the first on.
+    if (asked && !reg.family(asked)) {
+      return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : 'a deployment'}${setup.placed(asked) ? `, which is set as ${setup.placed(asked)} here,` : ''} and answered as ${family}, ${where}. `
+        + `Either that deployment serves ${family}, or Claude Code moved the agent along a fallbackModel chain. Say so when you report its result.`
+    }
+    return `Model Router: ${who} switched ${start ? `from ${start} ` : ''}to `
       + `${family} mid-run, ${where}. Claude Code moves an agent along a fallbackModel chain when its model is overloaded, and to a `
       + 'fallback model when a safety classifier flags a request. Say so when you report its result.'
   }

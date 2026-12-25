@@ -1,10 +1,13 @@
 // Each request of a running agent is held to the user's limits, whatever started the agent: a fork, a skill or a fallback has no spawn.
 import type { EngineInterface, ModelUsage, TurnStepResult } from 'claude-code'
 import { chosen } from '../core/setup'
-import { closedStep, holdStep } from '../core/steps'
+import { blindStop, closedStep, holdStep } from '../core/steps'
 import type { Hold, Request } from '../core/steps'
 import { look, loopOf, switches } from './live'
-import type { Live } from './live'
+import type { Held, Live } from './live'
+import { askAgain } from './machine'
+
+const AGAIN = 3_000 // ms for a second try at settings that couldn't be read, since a stop ends the agent's work
 
 /** The user's cap and floor as options name them; haiku as a floor holds nothing. */
 function limitsOf({ options }: Live): { cap: string | null; floor: string | null } {
@@ -18,10 +21,22 @@ export function isLimited(live: Live): boolean {
   return switches(live).mode === 'auto' && !!(cap || floor)
 }
 
+/** The cap that the person set, also while routing is off, or null. */
+export const capSet = (live: Live): string | null => limitsOf(live).cap
+/** The cap that holds now, or null. */
+export const capOf = (live: Live): string | null => (switches(live).mode === 'auto' ? limitsOf(live).cap : null)
+
 /** The hold for a request by its own name alone, where nothing else can be read. */
 export function closedRequest(live: Live, model: string): { model: string } | null {
   const { cap, floor } = limitsOf(live)
   return switches(live).mode === 'auto' ? closedStep(model, cap, floor) : null
+}
+
+/** The same, but a stop where a project's settings may run that name on another model. Those that no read has brought yet have `ms` for it. */
+export async function blindHold($: EngineInterface, live: Live, model: string, ms = AGAIN): Promise<Hold> {
+  if (isLimited(live)) await askAgain($, live.seen, ms).catch(() => {})
+  const answer = isLimited(live) ? blindStop(live.seen.settings) : null
+  return answer ? { answer } : closedRequest(live, model)
 }
 
 /** What one request goes out on. With no limit, only one Claude Code moved off its agent's first model is looked at. Never throws. */
@@ -30,22 +45,32 @@ export async function hold($: EngineInterface, live: Live, step: Request): Promi
   if (switches(live).mode !== 'auto') return null
   if (!cap && !floor && (step.first === null || step.first === step.model)) return null
   try {
-    const { setup, world } = await look($, live)
+    let { setup, world } = await look($, live)
+    if (isLimited(live) && world.around.unread.length) {
+      await askAgain($, live.seen, AGAIN);
+      ({ setup, world } = await look($, live))
+    }
     return holdStep(setup, world, step)
   } catch {
-    return closedRequest(live, step.model)
+    return blindHold($, live, step.model)
   }
 }
 
+/** What a hold goes by from one request to the next: the agent's, or without an id those of a session that is a teammate itself. */
+export const heldBy = (live: Live, agentId: string | undefined): Held => (agentId === undefined ? live.mate! : loopOf(live, agentId))
+
 /** The hold for an agent's next request. Never throws. */
-export async function holdRequest($: EngineInterface, live: Live, { agentId, model, messageCount }: { agentId: string; model: string; messageCount: number }): Promise<Hold> {
-  const loop = loopOf(live, agentId)
+export async function holdRequest($: EngineInterface, live: Live, { agentId, model, messageCount }: { agentId?: string | undefined; model: string; messageCount: number }): Promise<Hold> {
+  const loop = heldBy(live, agentId)
   const step = { model, first: loop.first, sent: loop.sent, again: loop.count === messageCount }
   loop.first ??= model
   loop.count = messageCount
   const held = await hold($, live, step)
   if (held && 'model' in held && !step.again && loop.first === model) loop.sent = held.model
   loop.held = switches(live).mode === 'auto' ? held : undefined
+  const { floor } = limitsOf(live)
+  // Not one that min_tier raised. It stays so on a fallback chain's other model, since the agent's own is the same.
+  loop.isOver = capOf(live) ? loop.isOver || (!!held && 'model' in held && !(floor && closedStep(model, null, floor))) : undefined
   return held
 }
 
@@ -59,8 +84,8 @@ export function added(total: ModelUsage | null, more: ModelUsage): ModelUsage {
 }
 
 /** An agent's request is over. Only one that got no answer, or a refusal, is sent again: after a compaction a new one can be as long as this one. */
-export function requestDone(live: Live, agentId: string, { usage, stopReason }: TurnStepResult): void {
-  if (usage && stopReason !== 'refusal') loopOf(live, agentId).count = null
+export function requestDone(live: Live, agentId: string | undefined, { usage, stopReason }: TurnStepResult): void {
+  if (usage && stopReason !== 'refusal') heldBy(live, agentId).count = null
 }
 
 /** The text as the model's whole response to a request that was never sent. */

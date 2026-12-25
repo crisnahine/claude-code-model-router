@@ -10,7 +10,7 @@ body:
     attributes:
       label: Model Router version
       description: "`claude plugin list` prints it, and the plugin's entry in the app shows it."
-      placeholder: 0.3.0
+      placeholder: 0.3.1
     validations:
       required: true
   - type: input
@@ -47,7 +47,7 @@ body:
     id: models
     attributes:
       label: Output of /model-router models
-      description: Run it in the session where the problem happened and paste what it prints, or say that the command isn't there. It shows file paths, so edit out anything private.
+      description: Run it in the session where the problem happened and paste what it prints, or say that the command isn't there. It can show the names of your models and agents, so edit out anything private.
       render: text
     validations:
       required: true

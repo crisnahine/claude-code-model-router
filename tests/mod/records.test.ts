@@ -6,6 +6,7 @@ import { handedBack } from './play.ts'
 
 const { ended, failed, healthOf, isHandBack, isModelError, lastRun, markedAt, marksAt, NO_RUNS, ran, reported, requested, sentFor, settled, started, switched, whyOut } =
   await import('../../plugins/model-router/hooks/core/records.ts')
+type Runs = typeof NO_RUNS
 
 const [NOW, MINUTE, DAY] = [1_790_000_000_000, 60_000, 86_400_000]
 const run = (more: object = {}) => ({ task: 'general-purpose\0fix it', level: 'standard', model: 'sonnet', effort: 'medium', ...more })
@@ -131,6 +132,16 @@ test('the newest runs are kept, and a task done again takes the newest place', (
   assert.deepEqual([Object.keys(runs.done).length, runs.done.t50, runs.done.t51?.at], [19, undefined, NOW + 51], 'one too old for a redo goes')
 })
 
+test('a run that was a redo itself outlives every other, up to as many as are kept', () => {
+  const ends = (runs: Runs, task: string, isRedo?: boolean): Runs => ended(started(runs, task, run({ task, ...(isRedo ? { isRedo } : {}) })), task, NOW, true)
+  const after = (runs: Runs, count: number, isRedo?: boolean): Runs => Array.from({ length: count }, (_, i) => `n${i}`).reduce((all, task) => ends(all, task, isRedo), runs)
+  const first = ends(ends(NO_RUNS, 'once'), 'twice', true)
+  const kept = Object.keys(after(first, 70).done)
+  assert.deepEqual([kept.length, kept.slice(0, 2), kept.at(-1)], [64, ['twice', 'n7'], 'n69'])
+  assert.deepEqual(Object.keys(after(first, 64, true).done).slice(0, 1), ['n0'], 'the oldest redo goes where there are only those')
+  assert.equal(Object.keys(ends(after(NO_RUNS, 64, true), 'new').done).at(-1), 'new', 'and never the one that just ended')
+})
+
 test('each of as many agents as Claude Code runs at once is followed to its end', () => {
   const all = Array.from({ length: 64 }, (_, i) => i)
   const out = all.reduce((runs, i) => started(runs, `a${i}`, run({ task: `t${i}` })), NO_RUNS)
@@ -140,6 +151,18 @@ test('each of as many agents as Claude Code runs at once is followed to its end'
 test('a run that stayed on one model switched none', () => {
   assert.deepEqual(switched(['claude-opus-5-6', 'claude-opus-5-6']), [])
   assert.deepEqual(switched(['claude-opus-5-6', 'bad name!', null, 'claude-haiku-5-5', 'claude-opus-5-6']), ['claude-opus-5-6', 'claude-haiku-5-5'])
+  // The names of one model: the provider's, the plain one that answers to it, one with its date and an alias.
+  const [aws, plain, dated] = ['us.anthropic.claude-opus-5-6-v1:0', 'claude-opus-5-6', 'claude-opus-5-6-20261001']
+  const family = (name: string): string | null => (name.includes('opus') ? 'opus' : null)
+  for (const names of [[aws, plain], [plain, dated], ['opus', plain], [plain, 'opus', plain]]) assert.deepEqual(switched(names, family), [], names.join())
+  // What gateways and cloud providers answer with, each beside the ID that the request named.
+  for (const name of ['claude-opus-5.6', 'anthropic/claude-opus-5.6', 'us.anthropic.claude-opus-5-6-20261001-v1:0', 'claude-opus-5-6@20261001', 'Claude-Opus-5-6[1m]', 'claude-opus-5_6', 'claude-5.6-opus', 'anthropic/claude-opus-5.6:beta', 'prod-opus-2'])
+    for (const names of [[plain, name], [name, plain]]) assert.deepEqual(switched(names, family), [], names.join())
+  assert.deepEqual(switched(['claude-opus-4-0', 'claude-opus-4-20250514'], family), [])
+  // Another version is another model, however it is spelled, and so is a name of another family.
+  for (const name of ['claude-opus-5.5', 'claude-opus-5', 'anthropic/claude-opus-5.5', 'claude-opus-5-20260301', 'claude-opus-5-60', 'claude-haiku-5.6', 'gpt-5.6']) assert.deepEqual(switched([plain, name], family), [plain, name], name)
+  assert.deepEqual([switched(['gpt-5.6', 'gpt-5-6']), switched(['gpt-5.6', 'gpt-5.5'])], [[], ['gpt-5.6', 'gpt-5.5']])
+  for (const first of [[aws, plain], ['opus', plain]]) assert.deepEqual(switched([...first, 'claude-opus-5-5'], family), [first[0] === aws ? aws : plain, 'claude-opus-5-5'], first.join())
 })
 
 test('one more failure of a model that is routed around makes that no longer', () => {

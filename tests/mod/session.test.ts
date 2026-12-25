@@ -7,7 +7,7 @@ import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
-const { question, running, startEffort } = await import('../../plugins/model-router/hooks/core/session.ts')
+const { question, running, startEffort, sureEffort } = await import('../../plugins/model-router/hooks/core/session.ts')
 
 type Made = { env?: Record<string, string>; settings?: Raw['settings']; model?: string }
 const made = ({ env = {}, settings = {}, model = 'claude-haiku-5-5' }: Made = {}) =>
@@ -99,4 +99,13 @@ test('each family the lists leave open is offered by its alias, on any provider 
   assert.deepEqual(asked({ settings: { user: { availableModels: ['claude-opus-4-1', 'haiku'] } } })!.options.map(option => option.model), ['opus', undefined])
   assert.deepEqual(labels({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-4-6' } }), ALL)
   for (const name of ['BEDROCK', 'MANTLE', 'ANTHROPIC_AWS']) assert.deepEqual(labels({ env: { [`CLAUDE_CODE_USE_${name}`]: '1' } }), ALL, name)
+})
+
+test('the effort the main conversation surely runs at is what a managed level, the variable or the session itself shows, and never a guess', () => {
+  const at = (set: string | null, more: Made = {}, model = 'claude-opus-5-6') => sureEffort(made({ model, ...more }), model, set)
+  assert.deepEqual([at(null), at('xhigh'), at('xhigh', { settings: { user: { maxEffortLevel: 'high' } } })], [null, 'xhigh', 'high'])
+  assert.equal(at(null, { settings: { user: { modelSettings: { opus: { effortLevel: 'xhigh' } } } } }), null, 'a flag may stand over it')
+  assert.deepEqual([at('low', { settings: { policy: { lockedEffortLevel: 'xhigh' } } }), at(null, { settings: { policy: { lockedEffortLevel: 'xhigh' } } })], ['xhigh', 'xhigh'])
+  assert.deepEqual([at('low', { env: { [LEVEL]: 'max' } }), at(null, { env: { [LEVEL]: 'max' } }), at('low', { env: { [LEVEL]: 'auto' } })], ['max', 'max', null])
+  assert.deepEqual([at('xhigh', {}, 'claude-opus-4-8'), at('xhigh', {}, 'my-gateway')], [null, null], 'an older version may not have it')
 })

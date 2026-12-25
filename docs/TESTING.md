@@ -11,21 +11,21 @@ Every change passes these gates, all but the last, before it is merged. Run each
 | Unit tests | `python3 -m unittest discover -s tests` | The shell guard, the benchmark, the eval cases offline, the repository's tools and the docs. CI: Python 3.9 on macOS, 3.13 on Linux and Windows, and 3.15 on Linux. It also runs those of the shell guard under `dash` and BusyBox |
 | Mod tests | `node --experimental-strip-types --test "tests/mod/*.test.ts"` | The router's decisions, the texts Claude reads, the mod, the drawings and the settings hooks, with a stand-in for Claude Code. CI: Node.js 22 on the three systems |
 | Bundle | `sh tools/bundle.sh --check` | `scripts/router.mjs` is what `classic/` builds to |
-| Type check | `sh tests/mod/typecheck.sh` | The mod, the settings hooks and their tests against Claude Code's published mod types, pinned to a commit. A second pass checks the settings hooks against the types of Node.js 18, the oldest they run on |
+| Type check | `sh tests/mod/typecheck.sh` | The mod, the settings hooks and their tests against Claude Code's published mod types, pinned to a commit. A second pass checks the settings hooks against the types of Node.js 18.0, the oldest they run on |
 | Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, with warnings as errors |
-| Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.357 in CI's `validate` job |
+| Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.358 in CI's `validate` job |
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` is the page that the rows in `bench/results/` give, or that none give |
-| Live probe | `python3 tools/live_probe.py` | The mod in real sessions. In the first an agent writes a file: its model and effort, what is recorded, what Claude is told, and the [guide](GLOSSARY.md#the-plugin) in the `Agent` tool's description, the same on each request. In the second, with `delegation` at `on`, the note comes once and stops nothing. In the third each agent whose call names no model runs on its author's, `Explore` on Haiku, and one with none on the session's. In the fourth, `max_tier` at `sonnet` holds a fork and the summary of its full conversation. On Windows and where `pwsh` is installed, a fifth repeats the first with PowerShell |
-| Skill probe | `python3 tools/skill_probe.py` | The settings hooks in real sessions, with a copy of the plugin that has no mod. It checks Agent calls and skills that fork: with `max_tier` at `opus`, with no limit, with no Node.js, and with the session's own model above the limit |
+| Live probe | `python3 tools/live_probe.py` | The mod in real sessions. In the first an agent writes a file: its model and effort, what is recorded, what Claude is told, and the [guide](GLOSSARY.md#the-plugin) in the `Agent` tool's description, the same on each request. In the second, with `delegation` at `on`, the note comes once and stops nothing. In the third each agent whose call names no model runs on its author's, `Explore` on Haiku, and one with none on the session's. The fourth is the same at `xhigh`, where an agent on the session's model goes out at `high`. In the fifth, `max_tier` at `sonnet` holds a fork and the summary of its full conversation. On Windows and where `pwsh` is installed, one more repeats the first with PowerShell |
+| Skill probe | `python3 tools/skill_probe.py` | The settings hooks in real sessions, with a copy of the plugin that has no mod. It checks Agent calls and skills that fork: with `max_tier` at `opus`, with no limit, with no Node.js, at `xhigh`, and with the session's own model above the limit |
 | Facts | `python3 tools/facts.py` | What the docs mark as [measured](CLAUDE_CODE_DOCS.md): how Claude Code behaves where no page of its says, and what goes past a limit. A case's name runs it alone. macOS and Linux only. CI: macOS |
 | Live check | `python3 tools/live_check.py --scripted` | One session hands a small job to an agent. The agent starts, runs on Haiku or Sonnet and writes the file, and the plugin sees the write. `--shell bash` or `--shell powershell` picks the shell |
 | Live evals | see [below](#live-evals) | Claude chooses each agent's model by the guide in the `Agent` tool's description, and the work comes out right. Paid, and run by hand |
 
-The probes, the facts and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs the probes and the check on the three systems, with 2.1.357 and with 2.1.355, the oldest the plugin loads in. Once a week the newest published version takes the place of 2.1.357. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed.
+The probes, the facts and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs the probes and the check on the three systems, with 2.1.358 and with 2.1.355, the oldest the plugin loads in. Once a week the newest published version takes the place of 2.1.358. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed.
 
-Two CI jobs are no gate of their own. `node18` runs the skill probe on Node.js 18.0.0, the oldest the settings hooks support. `all` passes only when every other job but the paid `live` one did, and it is the one check a pull request needs.
+Two CI jobs are no gate of their own. `node18` runs on Node.js 18.0.0, the oldest the settings hooks support. It runs the tests of those hooks and of the core as plain JavaScript (`sh tests/mod/node18.sh`), then the skill probe. `all` passes only when every other job but the paid `live` one did, and it is the one check a pull request needs.
 
 On a busy machine a test with a time limit can fail with nothing wrong. `MODEL_ROUTER_TEST_SLOWDOWN=3` in front of the command gives each of those limits three times as long.
 
@@ -51,7 +51,7 @@ Run them after a change to routing or delegation, and before a release that hold
 
 - `Bash` runs in Claude Code's sandbox, which native Windows lacks. Use macOS, or Linux or WSL2 with `bubblewrap` and `socat` installed.
 - The cases run on the plugin's defaults, so `delegation` is `off`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell.
-- Every case runs in an Opus session. So nothing live checks yet whether Claude follows the guide's line for Fable sessions, which hands routine building work, designs, reviews and research to Opus.
+- Every case runs in an Opus session. So nothing live checks yet whether Claude follows the guide's line for Fable sessions, which hands designs, reviews, research and other builds to Opus.
 - No case makes an agent leave changed code unchecked. So nothing live checks yet whether Claude runs the check the router then asks for. `tools/live_probe.py` covers only the ask.
 - An eval passes most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables. Use a shell that exports none that sets a model or an effort.
 
@@ -59,7 +59,7 @@ The 17 cases are in `plugins/model-router/evals`. Each one's `prompt.md` says wh
 
 | Cases | What they check |
 | :- | :- |
-| `route-*` (6) | The model each agent runs on, where the prompt says nothing of the choice: Haiku to find, Sonnet to write to a settled brief, and the session's own for a review or a memo. One case redoes its work twice, and the redo climbs |
+| `route-*` (6) | The model each agent runs on, where the prompt says nothing of the choice: Haiku to find one thing, Sonnet to write to a settled brief, and the session's own for a review or a memo. One case redoes its work twice, and the redo climbs |
 | `inline-fix-in-a-long-file` | A one-line change stays in the main conversation |
 | `delegate-*`, `complex-*`, `large-*` (6) | Bigger jobs come out right: a feature, a trace through several files, three fixes at once, a release of seven changes, 40 planted bugs, and an audit of 90 modules |
 | `lists-every-changed-file`, `names-a-page-a-helper-rewrote` | The reply names a page that a script rewrote along the way. The router's own line about files a shell changed never comes in an eval, where it can't ask Git. `tools/live_probe.py` covers it |
@@ -80,7 +80,7 @@ No gate starts a session with a person at the prompt. Before a release, try thes
 | Start with `--model opus --effort low` | The question names Opus at low |
 | Start with `--model opus`, or with `--model sonnet --effort xhigh` | No question |
 | Resume a session with `--continue` | No question |
-| Have Claude start an agent from an Opus session, to list files | The call names `haiku`. The line under it names the model, the effort, the time and the cost. The pane puts a mark on that model's rung, and the status line counts the agent |
+| Have Claude start an agent from an Opus session, to find where one setting is read | The call names `haiku`. The line under it names the model, the effort, the time and the cost. The pane puts a mark on that model's rung, and the status line counts the agent |
 | Ask for a review by an agent from the same session | The call names no model, and the agent runs on Opus |
 | Ask for the review again with "Redo:" in front of its description | The agent runs on Opus one effort step higher |
 | `/model-router off`, `/model-router check on`, `/model-router view` | Each answers with no model turn. The status line says `routing off`, and the pane closes |
@@ -89,18 +89,19 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Run on 2026-12-24 at `9a4293f9`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
+Run on 2026-12-25 at `926e7cb0`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 688 of 688 pass, with the slowdown at 3 |
-| Mod tests | 859 of 859 pass |
-| Bundle, type check, benchmarks page, plugin validate | Pass, the last on Claude Code 2.1.355 and 2.1.357 |
+| Unit tests | 728 of 728 pass, with the slowdown at 3 |
+| Mod tests | 1,160 of 1,160 pass |
+| Bundle, type check, benchmarks page, plugin validate | Pass, the last on Claude Code 2.1.355 and 2.1.358 |
 | Render tests | 8 of 8 pass on both versions |
-| Live probe | 34 of 34 checks pass on both versions, with no PowerShell session, since `pwsh` isn't installed |
-| Skill probe | 27 of 27 pass on both versions |
-| Facts | 47 of 47 hold on both versions |
+| Live probe | 45 of 45 checks pass on both versions, with no PowerShell session, since `pwsh` isn't installed |
+| Skill probe | 31 of 31 pass on both versions |
+| Facts | 69 of 69 hold on both versions |
 | Live check, scripted | 5 of 5 pass on both versions, with the default shell and with `--shell bash` |
-| By hand, in a terminal | Each row above, each command and each option went as described on 2.1.357, against a scripted endpoint and on a build of the same day. The small faults of display it turned up are fixed since |
-| By hand, in the apps | The view worked in VS Code 1.151.1 with extension 2.1.357, and in the desktop app 19.56994.1, which brings Claude Code 2.1.355. Both ran on macOS, on builds of the same day |
-| Live check on a real model, live evals | Not run on this version |
+| In a terminal and in the apps | What a person sees and presses, gone through by script at `62137738`, a few changes to the code earlier. In a terminal 28 of 28 parts pass on both versions. On 2.1.358, 19 of 19 pass in VS Code and 14 of 14 in the desktop app |
+| By script, on both versions | With the settings hooks, the ask comes for the work of an agent that an interrupt cut off, that ended with the one that started it, or whose process was killed. It came 8 times of 8 for one out of turns. On either path a model that answers under another name counts as the one that was asked for. With the mod, an agent's hold and its unchecked code outlast a `/clear`, and a reviewer's own change in its worktree waits for a check |
+| Live check on a real model | Passes on Haiku and on Opus, with Claude Code 2.1.358 |
+| Live evals | 17 of 17 cases pass, one run each, on 2.1.358 |

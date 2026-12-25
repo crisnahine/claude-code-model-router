@@ -9,6 +9,7 @@ export type Route = Routes['routes'][string]
 export type Board = PluginState['model-router']['board']
 export type Agent = Board['agents'][number]
 export type Past = NonNullable<Board['past']>[number]
+export type Gone = PluginState['model-router']['gone'][number]
 type Listed = NonNullable<Routes['rungs']>[number]
 
 /** `usd` is 0 where nothing is known of it, and `isShort` where it is only the least it can be. */

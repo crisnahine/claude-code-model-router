@@ -4,12 +4,14 @@ import { chmodSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import './load.ts'
-import { host } from './host.ts'
+import { host, table } from './host.ts'
 
 const { definitionFor } = await import('../../plugins/model-router/hooks/mod/agents.ts')
 const { begin, look, loopOf } = await import('../../plugins/model-router/hooks/mod/live.ts')
+const { keepCounted } = await import('../../plugins/model-router/hooks/mod/ends.ts')
 const { foldersOf, homes, nothingSeen, readMachine, textOf } = await import('../../plugins/model-router/hooks/mod/machine.ts')
-const { count, mark, marksIn, sweep, usageOf, written } = await import('../../plugins/model-router/hooks/mod/storage.ts')
+const { count, keepOpen, mark, marksIn, openIn, sweep, usageOf, written } = await import('../../plugins/model-router/hooks/mod/storage.ts')
+const { NO_AGENT } = await import('../../plugins/model-router/hooks/core/usage.ts')
 const { slashed, VARIABLES } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const NOW = Date.parse('2026-12-23T12:00:00') // noon wherever this runs, since a day of use is the person's own
@@ -31,6 +33,14 @@ test('the nearest project file is used, up to the repository\'s root', async () 
   assert.equal((await read({ theirs: true })).project, undefined, 'a repository Git takes for another user\'s')
   assert.equal((await read({ git: false })).project, undefined)
   assert.deepEqual((await read({ files: { 'repo/a/b/.claude/model-router.json': 'not JSON' } })).project, null)
+})
+
+test('no more of a file is read than counts, whatever size Claude Code tells for it', async () => {
+  const { $ } = host({ files: { 'repo/.claude/model-router.json': `{}${' '.repeat(70_000)}` } })
+  const [{ stat, read }, asked] = [$.fs, [] as unknown[]]
+  Object.assign($.fs, { stat: async (...how: unknown[]) => ({ ...await stat(...how), size: 0 }), read: async (path: string, range?: { length: number }) => { asked.push(range?.length); return read(path, range) } })
+  assert.equal((await readMachine($, nothingSeen(), {})).files.project, null)
+  assert.deepEqual(asked.filter(length => length === undefined).length, 1, 'only of its own list of models, which comes with the mod')
 })
 
 test('a session started in the home folder has the user\'s file alone', async () => {
@@ -95,22 +105,23 @@ test('counts and marks made at once all land, from two sessions too', async () =
   assert.deepEqual(await marksIn($), { 'a:1': { opus: { fails: 2 } }, 'b:2': { opus: { fails: 1 } } })
 })
 
-test('changes that wait behind a write go out as one, and a store that is busy or that others write to is tried again', async () => {
+test('changes that wait behind a write go out as one, again where another session wrote first, and not after an error', async () => {
   const { $, store } = host()
   await count($, NOW, day => ({ ...day }))
-  let [writes, busy] = [0, 3]
+  let [writes, busy, isBroken] = [0, 3, false]
   $.store = { ...store, set: async (...args: [string, unknown, any]) => {
     writes++
-    if (busy-- > 0) {
-      if (busy === 1) throw new Error('no lock in time')
-      await store.set(args[0], await store.get(args[0]))
-    }
+    if (isBroken) throw new Error('EIO')
+    if (busy-- > 0) await store.set(args[0], await store.get(args[0]))
     return store.set(...args)
   } }
   for (let n = 0; n < 40; n++) void count($, NOW, day => ({ ...day, errors: day.errors + 1 }))
   await written()
   assert.equal((await usageOf($, NOW, 1))[0]![1].errors, 40)
   assert.equal(writes, 4)
+  isBroken = true
+  await count($, NOW, day => ({ ...day, errors: 0 }))
+  assert.equal(writes, 5)
 })
 
 test('a store that fails costs the count alone', async () => {
@@ -118,7 +129,8 @@ test('a store that fails costs the count alone', async () => {
   $.store = { get: async () => { throw new Error('full') }, keys: async () => { throw new Error('full') } }
   await count($, NOW, day => ({ ...day, errors: 1 }))
   await sweep($, NOW)
-  assert.deepEqual([await marksIn($), await usageOf($, NOW, 7)], [{}, []])
+  assert.deepEqual(await marksIn($), {})
+  await assert.rejects(usageOf($, NOW, 7), /full/, 'who asks for the usage hears of it')
 })
 
 test('what is damaged in a record counts for nothing and is written over, and the rest stands', async () => {
@@ -127,6 +139,10 @@ test('what is damaged in a record counts for nothing and is written over, and th
   const key = (await store.keys())[0]!
   const whole = await store.get(key) as object
   const { noPrice: _, ...lacks } = whole as { noPrice: unknown }
+  const [row, counts] = [{ ...NO_AGENT, calls: 2 }, { opus: 1 }]
+  const damages = { opus: 1, haiku: {}, sonnet: '2', fable: null }
+  await store.set(key, { ...whole, runs: damages, tokens: damages, redos: damages, agents: { Explore: { ...row, levels: damages, efforts: damages, ranOn: damages } } })
+  assert.deepEqual((await usageOf($, NOW, 1))[0]![1], { ...whole, runs: counts, tokens: counts, redos: counts, agents: { Explore: { ...row, levels: counts, efforts: counts, ranOn: counts } } })
   const cases: [unknown, number][] = [[5, 0], ['x', 0], [[], 0], [{}, 0], [{ ...whole, agents: null }, 1], [{ ...whole, agents: [] }, 1], [lacks, 1]]
   for (const [damaged, errors] of cases) {
     await store.set(key, damaged)
@@ -138,6 +154,33 @@ test('what is damaged in a record counts for nothing and is written over, and th
   assert.deepEqual(await marksIn($), {})
 })
 
+test('a mark counts from the moment it is made, while the one before it is written and where the store refused that one', async () => {
+  const { $, store } = host()
+  for (const isRefused of [false, true]) {
+    const [one, two] = [`one:${isRefused}`, `two:${isRefused}`]
+    const lets: (() => void)[] = []
+    const waits = [1, 2].map(() => new Promise<void>(done => lets.push(done)))
+    let writes = 0
+    $.store = { ...store, set: async (...args: Parameters<typeof store.set>) => {
+      const at = writes++
+      await waits[at]
+      if (isRefused && !at) throw new Error('EIO')
+      return store.set(...args)
+    } }
+    const known = async () => { const marks = await marksIn($); return [one, two].map(server => server in marks) }
+    const first = mark($, one, marks => ({ ...marks, opus: {} }))
+    while (!writes) await new Promise(setImmediate)
+    const second = mark($, two, marks => ({ ...marks, opus: {} }))
+    assert.deepEqual(await known(), [true, true], `both under way, the first refused: ${isRefused}`)
+    lets[0]!()
+    await first
+    assert.deepEqual(await known(), [true, true], `the second under way, the first refused: ${isRefused}`)
+    lets[1]!()
+    await second
+    assert.deepEqual([await known(), one in (await store.get('health') as object)], [[true, true], !isRefused])
+  }
+})
+
 test('usage is kept by day and dropped after half a year', async () => {
   const { $ } = host()
   const DAY = 86_400_000
@@ -147,6 +190,25 @@ test('usage is kept by day and dropped after half a year', async () => {
   await sweep($, NOW)
   assert.deepEqual(await $.store.get('health'), { kept: true }, 'and what is known of failing models stays')
   assert.deepEqual((await usageOf($, NOW, 365)).map(([day]) => day), ['2026-06-26', '2026-12-16', '2026-12-17', '2026-12-23'])
+})
+
+test('open work is kept for the newest fifty sessions, for half a year at most, and what is damaged there counts for nothing', async () => {
+  const { $, store } = host()
+  const DAY = 86_400_000
+  for (const [id, ago] of [['old', 181], ['last', 180], ['new', 0]] as const) await keepOpen($, id, NOW - ago * DAY)
+  await sweep($, NOW)
+  assert.deepEqual([await openIn($, 'old'), await openIn($, 'last'), await openIn($, 'new'), await openIn($, 'other')], [null, NOW - 180 * DAY, NOW, null])
+  await keepOpen($, 'new', null)
+  assert.deepEqual(await store.get('open'), { last: NOW - 180 * DAY })
+  for (let n = 0; n < 50; n++) await keepOpen($, `s${n}`, NOW)
+  const kept = Object.keys(await store.get('open') as object)
+  assert.deepEqual([kept.length, kept[0]], [50, 's0'])
+  await store.set('open', { text: 'x', none: null, good: NOW })
+  assert.deepEqual([await openIn($, 'text'), await openIn($, 'none'), await openIn($, 'constructor'), await openIn($, 'good')], [null, null, null, NOW])
+  await sweep($, NOW)
+  assert.deepEqual(await store.get('open'), { good: NOW })
+  await store.set('open', 5)
+  assert.equal(await openIn($, 'good'), null)
 })
 
 test('the folders follow the config folder and a linked worktree\'s main copy', async () => {
@@ -190,7 +252,7 @@ test('a file past its limit is not read, and one read by its head is', async () 
   assert.deepEqual([await text('a.md', { max: 5 }), await text('a.md', { max: 4 }), await text('a.md', { max: 4, head: 3 })], ['12345', null, '123'])
   assert.deepEqual([await text('folder', {}), await text('none.md', {})], [null, null])
   const project = async (size: number) => (await readMachine(host({ files: { 'repo/.claude/model-router.json': '{"schema":1}'.padEnd(size) } }).$, nothingSeen(), {})).files.project
-  assert.deepEqual([await project(64 * 1024), await project(64 * 1024 + 1)], [{ schema: 1 }, undefined])
+  assert.deepEqual([await project(64 * 1024), await project(64 * 1024 + 1)], [{ schema: 1 }, null])
   const { $: big } = host({ files: { 'home/.claude/model-router.json': '{"schema":1}'.padEnd(4 * 1024 * 1024 + 1) } })
   assert.deepEqual((await readMachine(big, nothingSeen(), {})).files.user, null, 'one that is there and can\'t be read')
 })
@@ -279,6 +341,38 @@ test('an agent\'s file is looked for however deep, among five thousand entries, 
   assert.equal(await found(host({ files: more(5001, 'home') }), 'userSettings'), 'unread, user', 'still the user\'s own')
 })
 
+test('a project\'s agent files are looked at up to a bound in all its folders together, the nearest first, and the person\'s own have none for their frontmatter', async () => {
+  const [near, far] = ['repo/a/.claude/agents', 'repo/.claude/agents']
+  const own = { [`${far}/one.md`]: agent('one', 'model: haiku\n') }
+  const more = (count: number, text = 'x', name = '') => Object.fromEntries(Array.from({ length: count }, (_, i) => [`${near}/${name}${i}.md`, text]))
+  const long = `---\n${'a: b\n'.repeat(4_800)}---\n` // some 24,000 characters to go through
+  const at = async (files: Record<string, string>, name = 'one') => found(host({ at: 'repo/a', files: { ...own, ...files } }), 'projectSettings', name)
+  assert.deepEqual([await at(more(4_999)), await at(more(5_000))], ['haiku', 'unread, project'])
+  assert.deepEqual([await at(more(150, long)), await at(more(200, long))], ['haiku', 'unread, project'], 'frontmatter is slow to read')
+  assert.deepEqual([await at(more(200, `---\n${'a'.repeat(30_000)}`)), await at(more(1_000, agent('part', 'model: opus\n') + 'Prose. '.repeat(3_500)))], ['unread, project', 'haiku'], 'and so is one that never ends, but not the text below it')
+  assert.equal(await at({ ...more(400, long), [`${near}/0.md`]: agent('two', 'model: opus\n'), [`${near}/z.md`]: agent('two', 'model: fable\n') }, 'two'), 'unread, project', 'another of its name may lie past the bound')
+  assert.equal(await at({ ...more(5_000), [`${near}/two.txt`]: '' }, 'two'), 'unread, project')
+  assert.equal(await at({ [`${near}/two.md`]: agent('two', 'model: opus\n'), ...Object.fromEntries(Array.from({ length: 5_000 }, (_, i) => [`${far}/${i}.txt`, ''])) }, 'two'), 'opus', 'one in a folder nearer than that')
+  assert.equal(await at({ [`${near}/two.md`]: agent('two', 'model: opus\n'), ...Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`${far}/${i}.md`, long])) }, 'two'), 'opus')
+  const mine = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`home/.claude/agents/${i}.md`, long]))
+  assert.equal(await found(host({ files: { ...mine, 'home/.claude/agents/one.md': agent('one', 'model: haiku\n') } }), 'userSettings'), 'haiku')
+  const its = host({ files: { 'last/.claude/agents/one.md': agent('one', 'model: haiku\n') } })
+  const added = async (count: number) => {
+    its.$.state = { get: async () => ({ value: { directories: [...Array.from({ length: count }, (_, i) => ({ path: join(its.top, `none${i}`) })), { path: join(its.top, 'last') }] } }) }
+    return found(its)
+  }
+  assert.deepEqual([await added(998), await added(999)], ['haiku', 'unread, project'], 'a thousand folders with the session\'s own')
+})
+
+test('of a plugin\'s agents with too many files beside them none is told apart', async () => {
+  const at = async (count: number) => {
+    const { $, top, write } = host({ files: { 'kit/agents/one.md': agent('one', 'model: opus\n'), 'kit/.claude-plugin/plugin.json': { agents: ['./more'] }, ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`kit/more/${i}.txt`, ''])) } })
+    write('home/.claude/plugins/installed_plugins.json', { plugins: { 'kit@market': [{ installPath: join(top, 'kit') }] } })
+    return (await definitionFor($, nothingSeen(), 'kit:one', offer('plugin', 'one', 'kit@market'))).model ?? 'unread'
+  }
+  assert.deepEqual([await at(4_999), await at(5_000)], ['opus', 'unread'])
+})
+
 test('a folder of agents that a link leads back to is looked through once', async () => {
   const its = host({ files: { 'repo/.claude/agents/one.md': agent('one', 'model: opus\n'), 'repo/.claude/agents/sub/x.md': 'x', 'pack/two.md': agent('two', 'model: haiku\n') } })
   for (const [name, to] of [['l0', '.'], ['l1', '../agents'], ['sub/up', '..'], ['pack', join(its.top, 'pack')], ['pack2', join(its.top, 'pack')]]) symlinkSync(to!, join(its.top, 'repo/.claude/agents', name!))
@@ -335,6 +429,10 @@ test('of two project folders with an agent of one name, the nearer one\'s file r
   assert.equal(await its({ [near]: one('sonnet', '|\n  Does one.'), [far]: one('haiku') }), 'haiku', 'before one whose description can\'t be read')
   assert.equal(await its({ [near]: one('sonnet', '|\n  Does one.'), [far]: one('haiku', '|\n  Does one.') }), 'sonnet')
   assert.equal(await its({ [near]: one('sonnet'), 'repo/a/.claude/agents/sub/one.md': one('haiku'), [far]: one('haiku') }), 'unread, project', 'nothing tells which of two in one folder runs')
+  // Claude Code skips a file for what YAML breaks at further in, and one that this reader can't take leaves a sound one alone.
+  assert.equal(await its({ [near]: one('sonnet\nskills:\n  - *'), [far]: one('haiku') }), 'unread, project')
+  assert.equal(await its({ [near]: one('haiku\nskills:\n  - *'), [far]: one('haiku') }), 'haiku', 'either way')
+  for (const odd of [one('sonnet', '"Does" one.'), one('sonnet', '"Does" one.').replace('name: one', 'name: one-more')]) assert.equal(await its({ [near]: odd, [far]: one('haiku') }), 'haiku', odd)
   const many = Object.fromEntries(Array.from({ length: 5001 }, (_, i) => [`repo/a/.claude/agents/${i}.txt`, '']))
   assert.equal(await its({ ...many, [far]: one('haiku') }), 'unread, project', 'it could be among those too many to look at')
 })
@@ -400,8 +498,22 @@ test('looks that overlap share one read, and each reads alone where that one fai
 test('what is known of an agent at work is never dropped for the number of others', () => {
   const live = begin({})
   loopOf(live, 'works').isWorking = true
-  for (let n = 0; n < 600; n++) loopOf(live, `a${n}`)
-  assert.deepEqual([live.loops.has('works'), live.loops.has('a0'), live.loops.has('a599'), live.loops.size], [true, false, true, 500])
+  for (let n = 0; n < 2_100; n++) loopOf(live, `a${n}`)
+  assert.deepEqual([live.loops.has('works'), live.loops.has('a0'), live.loops.has('a2099'), live.loops.size], [true, false, true, 2_000])
+})
+
+test('an agent that a message woke is kept as a new one is, before those that ended since its first run', async () => {
+  const [state, live] = [table(), begin({})]
+  const $: any = { state: { get: async ({ key }: any) => state.get(key, { isVersioned: true }), set: async ({ key }: any, value: unknown, how: any) => state.set(key, value, how) } }
+  const ends = async (id: string, usd: number): Promise<void> => {
+    loopOf(live, id).spent = { tokens: {}, usd, noPrice: false, plan: false }
+    keepCounted($, live, [id])
+    await live.saving
+  }
+  await state.set('counted', Object.fromEntries(Array.from({ length: 1_999 }, (_, n) => [`a${n}`, { usd: 1 }])))
+  for (const [id, usd] of [['a0', 2], ['b', 1], ['c', 1]] as const) await ends(id, usd)
+  const now = await state.get('counted') as Record<string, { usd: number }>
+  assert.deepEqual([Object.keys(now).length, now.a0?.usd, 'a1' in now, 'a2' in now, 'c' in now], [2_000, 2, false, true, true])
 })
 
 test('a write that other sessions keep beating is tried eight times', async () => {
@@ -410,7 +522,7 @@ test('a write that other sessions keep beating is tried eight times', async () =
     let left = lost
     $.store = { ...store, set: async (...args: Parameters<typeof store.set>) => (left-- > 0 ? { isSet: false, version: 0 } : store.set(...args)) }
     await mark($, `lost:${lost}`, marks => ({ ...marks, opus: {} }))
-    return `lost:${lost}` in await marksIn($)
+    return `lost:${lost}` in (await store.get('health') as object)
   }
   assert.deepEqual([await landed(7), await landed(8)], [true, false])
 })

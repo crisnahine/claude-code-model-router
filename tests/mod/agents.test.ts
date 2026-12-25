@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SLOWDOWN } from './load.ts'
 
-const { defines, definitionOf, leafIn, nameIn, skillIn } = await import('../../plugins/model-router/hooks/core/agents.ts')
+const { agentIn, defines, definitionAmong, definitionOf, leafIn, nameIn, skillIn } = await import('../../plugins/model-router/hooks/core/agents.ts')
 const { blind } = await import('../../plugins/model-router/hooks/core/claude.ts')
 
 const PROJECT = { source: 'projectSettings', description: 'Reads code' }
@@ -28,8 +28,8 @@ test('a model is read however YAML may write one word', () => {
 })
 
 test('a model this reader cannot be sure of is marked and never guessed', () => {
-  for (const body of ['model: >-\n  opus', 'model: [opus]', 'model: *name', 'model: &name opus', 'model: opus: x', 'model: yes', 'model: 5',
-    'model: opus\nmodel: haiku', 'color: "red\nmodel: opus', 'color: "red\nmodel: opus\nend"\nskills: a', 'model:\n  opus', '\tmodel: opus',
+  for (const body of ['model: >\n  opus', 'model: >-\n  opus\n  haiku', 'model: [opus]', 'model: {a: opus}', 'skills: [a # why\n  b]\nmodel: opus', 'model: opus # why\n\t\ncolor: red', 'model: *name', 'model: opus: x', 'model: yes', 'model: 5', 'model: !!str opus', '? model\n: opus', '<<: {model: opus}',
+    'model:\n  a: b\nmodel: opus', 'color: "red\nmodel: opus', 'color: "red\nmodel: opus\nend"\nskills: a', '\tmodel: opus', 'color: "\\q"\nmodel: opus', 'color: &a red\n  and blue\nmodel: opus', 'color: |3\n  red\nmodel: opus',
     'color: a: b\nmodel: opus # why', 'model: @opus', 'stray text\nmodel: opus', 'color: "a" [b]\nmodel: opus', 'color: red\n  a: b\nmodel: opus',
     'color: red\n- a\nmodel: opus', 'color: a: b\nskills: >-\n  a\nmodel: opus', 'color: a: b\nskills: a\n  b\nmodel: opus',
     'skills:\n  - a\n  b\nmodel: opus', 'skills:\n    - a\n  - b\nmodel: opus', 'skills:\n  - a\n b\nmodel: opus', '  model: opus']) {
@@ -42,6 +42,85 @@ test('a list or a block of text under another key leaves the model readable', ()
   for (const body of ['skills:\n  - a\n  - b\nmodel: opus', 'skills:\n- a\n- b\nmodel: opus', 'hooks:\n  - matcher: x\n    run: y\nmodel: opus',
     'hooks:\n  Stop:\n    - run: y\nmodel: opus', 'color: |\n  a: b\nmodel: opus', 'color: red\n  and blue\nmodel: opus', '# note\n\nmodel: opus', 'color: a: b\nmodel: opus'])
     assert.equal(read(body).model, 'opus', body)
+})
+
+// Each of these files ran on Opus at low effort with 2.1.355 and 2.1.358, in a session on another model and level.
+test('a file is read in the other forms that YAML has for a key, a text and a list', () => {
+  const plain = 'model: opus\neffort: low'
+  for (const body of ['model : opus\neffort : low', '"model": opus\n\'effort\': low', 'model: haiku\neffort: max\nmodel: opus\neffort: low', 'model:\n  opus\neffort: >-\n  low', 'model: &m opus\neffort: &e low', 'x: &m opus\nmodel: *m\neffort: low',
+    ...['"Reads the code\n  and # says\n\n  more"', '"one \\\n  two" # why', "'it''s\n  model: haiku'", '[\n  Write, # why\n  # so\n  "a, b" # and\n]', '[a, [b, {c: d}]]', '{"a": {"command": "x", "args": ["y"]}}', '{a: b,\n  model: haiku}', '|2\n  a', '>-2\n    a', '| # note\n  a: b'].map(value => `x: ${value}\n${plain}`)]) {
+    const found = read(body)
+    assert.deepEqual([blind(found), found.model, found.effort], [false, 'opus', 'low'], body)
+  }
+  assert.equal(definitionOf('scout', { ...PROJECT, source: 'plugin' }, [{ path: '/lab/agents/scout.md', text: '---\ndescription: "Reads\n  code"\nmodel: opus\n---\n' }]).model, 'opus')
+})
+
+// Each form went through 2.1.358, on an agent that a project's file and the user's own both define, and in a skill.
+test('a description that is a list, a map or a number has its file skipped, on the key\'s line or below it', () => {
+  const text = (line: string) => `---\nname: scout\n${line}\nmodel: opus\n---\n`
+  const own = { path: '/me/.claude/agents/scout.md', text: file('model: haiku').text }
+  const says = (line: string) => [nameIn(text(line)), defines(text(line), 'scout', true), agentIn('/a.md', text(line)).isSure]
+  for (const line of ['color: red', 'description:', 'description: null', 'description: ~', 'description: 5', 'description: .inf', 'description: true', 'description: ""', "description: ''", 'description: >-', 'description: # why', 'description: [a, b]', 'description: {a: b}', 'description: []', 'description:\n  - a\n  - b', 'description:\n- a', 'description:\n  - a: b\n    c: d', 'description:\n  a: b', 'description:\n  a: b\n  c: d', 'description:\n  Use this: when',
+    "description:\n  'a': b", 'description:\n  ? a\n  : b', 'description:\n  [a, b]', 'description:\n  {a: b}', 'description:\n  5', 'description:\n  true', 'description:\n  null', 'description:\n  # why\n  - a', 'description:\n  - a\ncolor: a: b']) {
+    assert.deepEqual(says(line), [null, false, false], line)
+    const among = [text(line), own.text].map((text, n) => [agentIn(`/${n}.md`, text)])
+    for (const offer of [PROJECT, { ...PROJECT, description: null }]) assert.equal(definitionAmong('scout', offer, among).model, 'haiku', line)
+    const block = agentIn('/b.md', '---\nname: scout\ndescription: >-\n  Reads code\nmodel: fable\n---\n')
+    assert.equal(definitionAmong('scout', PROJECT, [among[0]!, [block]]).model, 'fable', line)
+  }
+  assert.equal(definitionOf('lab:scout', { source: 'plugin', description: null }, [{ path: '/lab/agents/scout.md', text: text('color: red') }]).model, 'opus', 'a plugin\'s file is loaded all the same')
+  for (const line of ['description: a', 'description:\n  a', 'description:\n  "quoted: text"', 'description:\n  "quoted\n  text"', 'description:\n  https://a.b/c', 'description:\n  a:b', 'description: >-\n\n  text', 'description:\n  a # why: so', 'description:\n  5\n  a']) assert.deepEqual(says(line), ['scout', true, true], line)
+  for (const line of ['description:\n  Reads code\n  - and lists', 'description:\n  Reads code\n  note: this', 'description:\n  "a: b\n  c"', 'description:\n  "a b": c', 'description:\n  yes']) assert.deepEqual(says(line).slice(1), [undefined, false], line)
+})
+
+test('a text that begins with a blank row is no effort and no other word, while a model is trimmed', () => {
+  for (const mark of ['>-', '|-']) for (const gap of ['\n', '\n\n']) {
+    const found = read(`model: ${mark}\n${gap}  opus\neffort: ${mark}\n${gap}  low`)
+    assert.deepEqual([found.model, blind(found), found.effort, found.effortUnread], ['opus', false, null, true], JSON.stringify(mark + gap))
+    const { model, effort, agent, forks } = skillIn(`---\nname: x\nmodel: ${mark}\n\n  haiku\neffort: ${mark}\n\n  low\nagent: ${mark}\n\n  scout\ncontext: fork\n---\n`)
+    assert.deepEqual([model, effort, agent, forks], ['haiku', undefined, undefined, true], mark)
+  }
+  for (const effort of ['\n\n  low', ' >-\n  low\n\n']) assert.equal(read(`effort:${effort}`).effort, 'low', effort)
+})
+
+test('a file that can\'t be read tells which models it can name, and none where one may be hidden', () => {
+  const among = (body: string) => { const { among, model } = agentIn('/a.md', file(`color: !x red\n${body}`).text).definition; return [model, among && [...among].sort()] }
+  for (const [body, models] of [['model: opus', ['opus']], ['tools: Read', []], ['model: inherit', []], ['model: "opus" # why', ['opus']], ['"model": opus', ['opus']], ['model: !!str opus', ['opus']], ['? model\n: opus', ['opus']], ['model: opus\nx: {model: fable}', ['fable', 'opus']], ['<<: {model: opus}', ['opus']], ['"mod\\x65l": opus', ['opus']],
+    ['model: >-\n  opus', ['opus']], ['x: a model: b here', []], ['x: &a fable\nmodel: *a', undefined], ['x: &a model\n*a : opus', undefined], ['? model # why\n: fable', undefined]] as const) assert.deepEqual(among(body), [null, models], body)
+  assert.equal(among('model: "f\\x61ble"')[1]!.includes('fable'), true)
+})
+
+test('a broken file leaves a sound one of another name its model, and only its own name unsure', () => {
+  const broken = (name: string, stem = 'code-scout') => ({ path: `/repo/.claude/agents/${stem}.md`, text: `---\nname: ${name}\ndescription: "Reads" it\nmodel: fable\n---\nAsk scout.\n` })
+  const sound = file('model: haiku')
+  for (const name of ['code-scout', 'scouting: x', '"code-scout"', 'other # scout']) assert.equal(definitionOf('scout', PROJECT, [sound, broken(name)]).model, 'haiku', name)
+  for (const [name, stem] of [['scout', 'scout'], ['Scout', 'b'], ['"sc\\x6fut"', 'b'], ['!!str scout', 'b'], ['{a: scout', 'b']] as const) {
+    assert.equal(defines(broken(name, stem).text, 'scout'), undefined, name)
+    assert.deepEqual(definitionOf('scout', PROJECT, [broken(name, stem)]), { source: 'project', name: 'scout', unread: true, among: ['fable'] }, name)
+  }
+  // Claude Code gives the sound file's description, and skips the broken one.
+  assert.equal(definitionOf('scout', PROJECT, [sound, broken('scout', 'b')]).model, 'haiku')
+})
+
+test('files of which Claude Code may run any give the models that they can name together', () => {
+  const [haiku, opus, odd] = [file('model: haiku'), file('model: opus', '/repo/.claude/agents/b.md'), file('color: !x red\nmodel: sonnet', '/repo/.claude/agents/c.md')]
+  const unsure = (...files: (typeof haiku)[]) => definitionOf('scout', { ...PROJECT, description: null }, files)
+  assert.deepEqual(unsure(haiku, opus), { source: 'project', name: 'scout', unread: true, among: ['haiku', 'opus'] })
+  assert.deepEqual(unsure(haiku, odd).among, ['haiku', 'sonnet'])
+  assert.equal(unsure(haiku, file('x: &a fable\nmodel: *a\ncolor: !x red', '/d.md')).among, undefined, 'one of them may name any')
+  // Claude Code skips the first for its hooks, and one it may skip is the one that runs where there is no other.
+  const near = (body: string) => definitionAmong('scout', PROJECT, [[file(`model: haiku\n${body}`)], [opus]].map(files => files.map(({ path, text }) => agentIn(path, text))))
+  assert.deepEqual([near('hooks: []').among, near('hooks:').model, read('model: haiku\nhooks: []').model], [['haiku', 'opus'], 'haiku', 'haiku'])
+})
+
+// Measured with 2.1.355 and 2.1.358: the first ran on the session's model and level, and the others on their own.
+test('a plugin\'s file that YAML breaks at further in gives no model, as Claude Code runs its agent on none of the file\'s', () => {
+  const inPlugin = (body: string) => definitionOf('lab:scout', { ...PROJECT, source: 'plugin' }, [file(body, '/lab/agents/scout.md')])
+  for (const body of ['tools:\n  - *', 'x:\n  a: b: c', 'x:\n  - @a', 'tools:\n  - "\\q"', 'mcpServers:\n  - lab:\n      args: ["-y" "x"]']) {
+    const found = inPlugin(`model: haiku\neffort: low\n${body}`)
+    assert.deepEqual([found.model, found.effort, blind(found), found.effortUnread], [null, null, true, true], body)
+  }
+  for (const body of ['tools:\n  - Read', 'hooks:\n  PreToolUse:\n    - matcher: 3', 'mcpServers:\n  - lab:\n      args: ["-y", "x"]', 'color: a: b']) assert.deepEqual([inPlugin(`model: haiku\n${body}`).model, blind(inPlugin(`model: haiku\n${body}`))], ['haiku', false], body)
 })
 
 test('an apostrophe that single quotes double is one, as Claude Code gives it', () => {
@@ -126,16 +205,23 @@ test('a skill\'s name that YAML reads as a number is the one Claude Code writes 
 })
 
 test('a file a repository made to be slow to read takes no longer than another', () => {
-  const N = 24_000
+  const [N, FAR] = [24_000, 200_000]
   const spent = (line: string): number => {
     const [text, from] = [`---\nname: x\ndescription: d\n${line}\n---\n`, process.cpuUsage()]
     definitionOf('x', { source: 'projectSettings', description: '' }, [{ path: 'x.md', text }])
     skillIn(text)
+    leafIn(text, 'x')
+    defines(text, 'x', true)
     const { user, system } = process.cpuUsage(from)
     return (user + system) / 1000
   }
   spent('model: opus')
-  for (const line of [`model: a${' '.repeat(N)}b`, `model: a${'\t'.repeat(N)}b`, `model:${'\t'.repeat(N)}\u2028b`, `name: ${'1'.repeat(N)}x`]) assert.ok(spent(line) < 300 * SLOWDOWN, line.slice(0, 12))
+  for (const line of [`model: a${' '.repeat(N)}b`, `model: a${'\t'.repeat(N)}b`, `model:${'\t'.repeat(N)}\u2028b`, `name: ${'1'.repeat(N)}x`, `tools:\n  - a${' #'.repeat(N * 2)}\u2028b`]) assert.ok(spent(line) < 300 * SLOWDOWN, line.slice(0, 12))
+  // Quotes, brackets, names and marks that nothing closes, each as often as a file of that length can hold them.
+  for (const [start, piece, end = ''] of [['x: [', '"\\'], ['x: [', '" \\'], ['x: ["', '\\"', '\\q"'], ['x: "', '\\"'], ['x: [', '[a, '], ['x: [', '[]'], ['x: ', '{a: '], ['x: "a\n', '  \\"\n'], ['x: !y a\n', 'model: '], ['x: !y a\n', 'name:\n'], ['x: !y a\nmodel: ', '&a '], ['x: |\n', '  a\n'], ['', 'a: b\n'], ['x: a: b\n', '"a": b\n'], ['x: !y ', '\\u0041']] as const) {
+    const line = start + piece.repeat(Math.ceil(FAR / piece.length)) + end
+    assert.ok(spent(line) < 2_000 * SLOWDOWN, `${start}${piece} ${spent(line)}`)
+  }
 })
 
 test('a file of the project\'s local settings is a project\'s, one with a byte order mark reads, and two that differ in effort alone are unsure', () => {
@@ -154,19 +240,21 @@ test('a file Claude Code skips for its hooks, or for YAML it can\'t take further
     'hooks:', 'hooks: {}', 'hooks: null', 'hooks:\n  PreToolUse:', 'hooks:\n  PreToolUse: []', hook(RUN), hook(RUN, 'matcher: "Edit|Write"'), hook(RUN, 'matcher: ""'), hook(`${RUN}\ntimeout: 5\nonce: true\nif: Bash(git *)\nshell: bash\nargs: ["a"]`),
     hook('type: prompt\nprompt: Is it ok?'), hook('type: http\nurl: https://x.invalid/\nheaders:\n  A: b\nallowedEnvVars: [A]'), hook('type: mcp_tool\nserver: a\ntool: b'), hook('type: command\ncommand: |\n  set -e\n  # go\n  ./x: y'),
     'hooks:\n  Stop:\n  - hooks:\n    - type: command\n      command: ./x.sh', hook('type: nope', 'matcher: 3', 'Stop'), // only the hooks that decide on a tool cost a file its agent
-    'mcpServers:\n  - lab:\n      command: npx\n      args: ["-y", "x"]\n      env:\n        A: "b"\n  - other', 'tools:\n  - Read\n  - Bash(git *)', 'tools: [Read, "Bash(git *)"]', 'initialPrompt: |\n  Do:\n  - x', 'color: blue # x',
+    'mcpServers:\n  - lab:\n      command: npx\n      args: ["-y", "x"]\n      env:\n        A: "b"\n  - other', 'tools:\n  - Read\n  - Bash(git *)', 'tools: [Read, "Bash(git *)"]', 'initialPrompt: |\n  Do:\n  - x', 'color: blue # x', 'color:\n  a b', 'color:\n  a\n  b # x', 'color:\n  "a: b"',
   ]
   const skipped = [
     'hooks: []', 'hooks: 3', 'hooks: true', 'hooks: x', 'hooks:\n  - type: command\n    command: x', 'hooks:\n  PreToolUse: x', 'hooks:\n  PreToolUse:\n    - matcher: Bash', 'hooks:\n  PreToolUse:\n    - type: command\n      command: x',
     ...['3', 'true', 'null', '~', '[Bash]', '*', '.inf', ''].map(name => hook(RUN, `matcher: ${name}`)), hook('command: x'), hook('type: nope\ncommand: x'), hook('type: command'), hook('type: command\ncommand: 3'), hook('type: http\nurl: x'),
     ...['timeout: 0', 'timeout: "5"', 'once: 3', 'async: x', 'if: 3', 'shell: nope', 'args: 3', 'args: [3]', 'args:\n  a: b', 'rewakeMessage: 3'].map(line => hook(`${RUN}\n${line}`)), hook('type: nope', undefined, 'PermissionRequest'),
     hook(RUN).replace('hooks:', 'hoks:'), 'PreToolUse: x', 'x:\n  a:\n    PreToolUse: x', 'hooks:\n  Stop:\n  - hooks:\n    - type: command\n      command: x\n    PermissionRequest:\n    - matcher: Bash',
-    'x: "\\ud800"', 'x: "\\q"', 'tools:\n  - "\\ud800"', 'x: a\0b', 'mcpServers:\n  - lab:\n      args: ["-y" "x"]', 'x:\n  a: |\n    b\n   c: d', 'x:\n  a: |\n    b\n# note\n    c', 'color: blue #\n x', 'x1: a: b',
+    'x: "\\ud800"', 'x: "\\q"', 'tools:\n  - "\\ud800"', 'x: a\0b', 'mcpServers:\n  - lab:\n      args: ["-y" "x"]', 'x:\n  a: |\n    b\n   c: d', 'x:\n  a: |\n    b\n# note\n    c', 'color:\n  a # x\n  b', 'color:\n  a: b: c', 'color:\n  "a" b', 'color: blue #\n x', 'x1: a: b',
   ]
   assert.deepEqual(loaded.filter(body => is(body) !== true), [])
   assert.deepEqual(skipped.filter(body => is(body) !== undefined), [])
   const [about, name] = [(value: string) => defines(`---\nname: dev\ndescription: ${value}\n---\n`, 'dev', true), (value: string) => defines(`---\nname: ${value}\ndescription: x\n---\n`, 'dev', true)]
   assert.deepEqual(['.inf', '.nan', '0x10', '"\\ud800"', 'Use when:'].filter(value => about(value) === true), [])
+  // On YAML's first try the list is sound and this is a comment, and on the second it would be text.
+  assert.equal(defines('---\nname: dev\ndescription: #12\nx: {k:1}\n---\n', 'dev', true), undefined)
   assert.deepEqual(['0b1', '"\\ud83d\\ude80 go"', 'Use it: when asked', 'Use it # so:'].filter(value => about(value) !== true), [])
   assert.deepEqual(['dev\u00a0', '\u00a0dev', 'dev\u2003', 'dev\v'].filter(value => name(value) === true), [], 'blanks that belong to the name')
 })

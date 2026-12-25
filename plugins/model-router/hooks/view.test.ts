@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 // Run with `claude plugin test plugins/model-router`: Claude Code loads the mod and draws each surface's tree, and refuses one it can't draw.
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 const NOW = 1_800_000_000_000
-const RUNGS = [{ name: 'haiku', work: 'finding, reading, running checks' }, { name: 'sonnet', work: 'writing to a clear brief' }, { name: 'opus', work: 'design, review, research' }, { name: 'fable', work: 'the hardest work alone' }]
+const RUNGS = [{ name: 'haiku', work: 'finding one thing, running checks' }, { name: 'sonnet', work: 'full lists, rules, clear briefs' }, { name: 'opus', work: 'builds, designs, reviews' }, { name: 'fable', work: 'hours of work alone' }]
 const ROUTES = {
   session: { model: 'opus', effort: 'medium' }, rungs: RUNGS,
   routes: {

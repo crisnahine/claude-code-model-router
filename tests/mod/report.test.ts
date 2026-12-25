@@ -69,6 +69,27 @@ test('how the routing stands names the variable that picks the models in Claude\
     '**Routing is on**. An agent that no model is named for runs on **sonnet**, where CLAUDE_CODE_SUBAGENT_MODEL names **opus**, no higher than **sonnet**.')
 })
 
+test('an agent that goes by `opusplan` runs on Sonnet and is said to, but where min_tier asks for more', () => {
+  const [name, tally] = ['CLAUDE_CODE_SUBAGENT_MODEL', { calls: 0, changed: 0, redos: 0 }]
+  const says = (options: object, { isAliasOnly = false, env = {}, file = 'opusplan', user }: { isAliasOnly?: boolean; env?: Record<string, string>; file?: string | null; user?: object } = {}) => {
+    const made = new Setup({ ...setup(options, undefined, { env, user }).input, isAliasOnly })
+    const { model, reason } = explainData(made, { ...call('mine'), definition: { source: 'user', name: 'mine', model: file } })
+    assert.equal(/nobody chose its effort/.test(reason), model === 'opus', 'the most it takes over is for the session\'s own model')
+    return [model, /writes (\w+) on the call/.exec(reason)?.[1] ?? null]
+  }
+  const [set, forced] = [{ env: { [name]: 'opusplan' }, file: null }, { env: { [name]: 'opusplan', [`${name}_FORCE`]: '1' } }]
+  for (const isAliasOnly of [false, true]) {
+    assert.deepEqual([says({}, { isAliasOnly }), says({}, { isAliasOnly, ...set }), says({ max_tier: 'sonnet' }, { isAliasOnly, ...forced }), says({}, { isAliasOnly, user: { agents: { mine: { route: false } } } })], Array(4).fill(['sonnet', null]))
+    for (const options of [{ max_tier: 'opus' }, { max_tier: 'sonnet' }, { min_tier: 'sonnet' }]) for (const how of [{}, set]) assert.deepEqual(says(options, { isAliasOnly, ...how }), ['sonnet', 'sonnet'])
+    assert.deepEqual([says({ min_tier: 'opus' }, { isAliasOnly }), says({ min_tier: 'opus' }, { isAliasOnly, ...forced })], [['opus', null], [null, null]], 'forced, it starts none')
+  }
+  assert.match(statusText(setup({}, undefined, set), tally, null, true), /An agent that no model is named for runs on \*\*sonnet\*\*, where CLAUDE_CODE_SUBAGENT_MODEL names \*\*opusplan\*\*\./)
+  assert.match(statusText(setup({ min_tier: 'opus' }, undefined, set), tally, null, true), /runs on \*\*opus\*\*, where CLAUDE_CODE_SUBAGENT_MODEL names \*\*opusplan\*\*, no lower than \*\*opus\*\*\./)
+  assert.match(statusText(setup({}, undefined, forced), tally, null, true), /Every agent runs on \*\*sonnet\*\*, since/)
+  assert.match(policyText(setup({}, undefined, set), [call('mine')]), /\| mine \| sonnet \| as Claude Code sets it \|/)
+  assert.match(stagesText(setup({}, undefined, { env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'fable', [name]: 'opusplan' }, settings: { policy: { deniedModels: ['fable'] } } }), call(''))!, /so every workflow agent runs on sonnet,/)
+})
+
 test('where the forced model is outside the limits, how the routing stands and the policy say that no agent can start, and why', () => {
   const [force, outside] = [{ CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, "so this agent can't start. A way out is to unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
   for (const [options, env, runs] of [[{ max_tier: 'sonnet' }, { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }, 'opus, above the max_tier you set (sonnet)'],
@@ -159,7 +180,7 @@ test('the policy shows where the user\'s own setting for unnamed calls runs them
   assert.match(text, /else on CLAUDE_CODE_SUBAGENT_MODEL, else on sonnet at high effort, which your model-router\.json gives where the conversation's own is stronger, else on its conversation's own\./)
   // A standard level the person moved stands in for that setting, and it can leave the effort open.
   assert.match(policyText(setup({}, undefined, { user: { levels: { standard: { needs: 1, effort: null } } } }), []), /, else on haiku, which your model-router\.json gives where /)
-  assert.match(text, /\nName your own above all for a design/)
+  assert.match(text, /\nFor a design [^\n]*, name your own model, /)
 })
 
 test('a dry run says what a call would run on and why', () => {
@@ -167,7 +188,7 @@ test('a dry run says what a call would run on and why', () => {
   assert.match(text, /^`general-purpose` runs on \*\*sonnet\*\*, at the effort the call names\. The router changes the call\.\nWhy: .+[^.]\.\nModels in use: haiku, sonnet\.$/)
   assert.match(explainText(setup(), call('general-purpose', { model: 'haiku', effort: 'high' })), /^`general-purpose` runs on \*\*haiku\*\*, at the effort the call names\. The router leaves the call as it is\.\n/)
   assert.match(explainText(setup({}, undefined, { user: { agents: { 'general-purpose': { level: 'complex' } } } }), call('general-purpose', { model: 'haiku' })), /^`general-purpose` runs on \*\*opus\*\*, at \*\*high\*\* effort\. The router changes the call\.\n/)
-  assert.match(explainText(setup(), call('general-purpose', {})), /^`general-purpose` runs on \*\*opus\*\*, at the effort Claude Code sets\. The router leaves the call as it is\.\n/)
+  assert.match(explainText(setup(), { ...call('general-purpose', {}), sessionEffort: 'medium' }), /^`general-purpose` runs on \*\*opus\*\*, at the effort Claude Code sets\. The router leaves the call as it is\.\nWhy: [^;]*\.\n/)
   const closed = { settings: { policy: { availableModels: ['opus'] } } }
   assert.match(explainText(setup({ max_tier: 'haiku' }, undefined, closed), call('general-purpose')), /^The router refuses this call of `general-purpose`, so the agent doesn't start\.\nWhy: .+\nModels in use: none: availableModels and deniedModels leave no model open\.$/)
   const moved = { settings: { project: { modelOverrides: { 'claude-haiku-5-5': 'team-small', 'claude-sonnet-5-6': 'claude-opus-5-6' } } } }
@@ -188,13 +209,72 @@ test('a dry run says what a cap, a managed level or a variable makes of the effo
   assert.match(explainText(setup(), mine), /, at the effort the call names\./)
 })
 
+test('an effort held to agent_effort is said in the policy and in a dry run, but not where a managed level or the variable sets each one', () => {
+  const held = (options: object = {}, more: More = {}, isAliasOnly = false) => {
+    const { input } = setup(options, undefined, more)
+    return /by model-router\.json(.*?)\.\n/.exec(policyText(new Setup({ ...input, isAliasOnly }), []))?.[1]
+  }
+  assert.equal(held(), ', and where nobody chose one, an agent runs at high at most, as the option agent_effort says')
+  assert.equal(held({ agent_effort: 'medium' }), ', and where nobody chose one, an agent runs at medium at most, or high on fable, as the option agent_effort says')
+  assert.equal(held({}, {}, true), ', and where nobody chose one, an agent that the main conversation starts on its own model runs at high at most, as the option agent_effort says', 'settings hooks hold no other')
+  const force = { env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'opus' } }
+  assert.equal(held({}, force), held(), 'also where one model is forced for all')
+  const ownId = { env: { ...force.env, CLAUDE_CODE_SUBAGENT_MODEL: 'claude-opus-5-6' } }
+  assert.deepEqual([held({}, force, true), held({}, ownId, true)], ['', held({}, {}, true)], 'the hooks hold it where that surely is the session\'s own version')
+  assert.doesNotMatch(policyText(setup({}, undefined, { ...force, switched: 'off' }), []), /sets an effort/)
+  assert.deepEqual([held({ agent_effort: 'session' }), held({}, { settings: { policy: { lockedEffortLevel: 'xhigh' } } }), held({}, { env: { CLAUDE_CODE_EFFORT_LEVEL: 'max' } })], ['', '', ''])
+  const [made, taken] = [setup(), { ...call('general-purpose'), sessionEffort: 'max', isUnchosen: true }]
+  assert.match(explainText(made, taken), /^`general-purpose` runs on \*\*opus\*\*, at \*\*high\*\* effort\. The router changes the call\.\nWhy: .*nobody chose its effort, so it runs at high, the most that the option agent_effort allows, and not at the session's max\.\n/)
+  assert.deepEqual([explainData(made, taken).action, explainData(made, taken).effort], ['rewrite', 'high'])
+  assert.deepEqual([explainData(setup({ agent_effort: 'session' }), taken).action, explainData(made, { ...taken, isUnchosen: false }).action], ['keep', 'keep'])
+  // Where nothing tells yet whether it is held, that is said, and only there.
+  const may = (more: object = {}, options: object = {}, rest: More = {}) => /; where nobody chose its effort, it runs at (\S+) at most, as the option agent_effort says\.\n/.exec(explainText(setup(options, undefined, rest), { ...taken, ...more }))?.[1]
+  const file = (more: object) => ({ definition: { source: 'user', name: 'mine', ...more } })
+  const saved = (level: string, model = 'sonnet') => ({ settings: { user: { modelSettings: { [model]: { effortLevel: level } } } } })
+  assert.deepEqual([may({ sessionEffort: null }), may({ sessionEffort: null }, { agent_effort: 'medium' }), may({ sessionEffort: 'medium' })], ['high', 'medium', undefined], 'before the first request nothing tells the session\'s')
+  assert.deepEqual([may(file({ source: 'project', unread: true, isLost: true })), may(file({ source: 'project', unread: true, isLost: true }), { agent_effort: 'session' }), may(file({ model: 'opus', unread: true })), may(file({ effort: 'low' }))], ['high', undefined, undefined, undefined], 'one with a file nobody can read keeps its effort')
+  assert.deepEqual([may({ toolInput: { model: 'claude-opus-5-5' } }), may({ toolInput: { model: 'claude-opus-5-5' } }, {}, saved('xhigh', 'claude-opus-5-5')), may({ toolInput: { model: 'sonnet' } }), may({ toolInput: { model: 'sonnet' } }, {}, saved('high')), may({ toolInput: { model: 'sonnet' } }, {}, saved('xhigh'))], [undefined, 'high', undefined, undefined, 'high'], 'another version or model, by what is saved for it')
+  assert.deepEqual([may({ sessionEffort: null, toolInput: { effort: 'max' } }), may({ sessionEffort: null, turnEffort: 'max' }), may({ sessionEffort: null }, { routing_mode: 'off' }), may({ sessionEffort: null }, {}, { settings: { user: { maxEffortLevel: 'medium' } } })], [undefined, undefined, undefined, undefined])
+  assert.doesNotMatch(explainText(made, { ...taken, sessionEffort: null }), /The router/)
+  assert.match(explainText(setup({}, 'my-own-model'), { ...taken, sessionEffort: null }), /; where nobody chose its effort, it runs at high at most, as the option agent_effort says\.\n/, 'also on a model that nothing places')
+})
+
+test('a dry run says that a rule\'s level is the least effort where the agent may take over more, and how much', () => {
+  const at = (more: object = {}, options: object = {}, rest: More = {}, isAliasOnly = false) => {
+    const { input } = setup(options, undefined, { user: { agents: { mine: { level: 'standard' } } }, ...rest })
+    const made = new Setup({ ...input, isAliasOnly })
+    const one = { ...call('mine', { model: 'haiku' }), definition: { source: 'user', name: 'mine' }, sessionEffort: 'medium', isUnchosen: true, ...more }
+    const [text, { effort, action }] = [explainText(made, one), explainData(made, one)]
+    assert.deepEqual([effort, action], ['medium', 'rewrite'])
+    return [/, at \*\*(\w+)\*\* effort( at least)?\. /.exec(text)!.slice(1).join(''), /; where it takes over more there, it runs at that, up to (\w+)\.\n/.exec(text)?.[1]]
+  }
+  const saved = (level: string, more: object = {}) => ({ settings: { user: { modelSettings: { sonnet: { effortLevel: level } }, ...more } } })
+  assert.deepEqual(at(), ['medium', undefined], 'nothing is saved for the model')
+  assert.deepEqual(at({}, {}, saved('low')), ['medium', undefined])
+  assert.deepEqual(at({}, {}, saved('xhigh')), ['medium at least', 'high'])
+  assert.deepEqual(at({}, { agent_effort: 'medium' }, saved('xhigh')), ['medium', undefined])
+  assert.deepEqual(at({}, { agent_effort: 'session' }, saved('xhigh')), ['medium at least', 'xhigh'])
+  assert.deepEqual(at({}, { agent_effort: 'session' }, saved('xhigh', { maxEffortLevel: 'high' })), ['medium at least', 'high'])
+  assert.deepEqual(at({ turnEffort: 'max' }), ['medium at least', 'max'], 'what a skill set for the turn')
+  const forced = { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }
+  assert.deepEqual([at({}, {}, { ...saved('xhigh'), ...forced }), at({}, {}, forced)], [['medium at least', 'high'], ['medium', undefined]], 'also on a model that is forced')
+  const locked = { settings: { ...saved('xhigh').settings, policy: { lockedEffortLevel: 'medium' } } }
+  assert.deepEqual([at({}, {}, locked), at({ turnEffort: 'max' }, {}, locked)], [['medium', undefined], ['medium', undefined]], 'nor past a managed lock')
+  assert.deepEqual(at({}, {}, saved('low'), true), ['medium', undefined], 'the settings hooks write the effort on the call')
+  const unnamed = { user: { unnamed: { needs: 2, effort: 'medium' } }, ...saved('xhigh') }
+  assert.deepEqual(at({ ...call('mine') }, {}, unnamed), ['medium', undefined], 'an effort that no level gives is what it runs at')
+  const [one, lifted] = [{ ...call('mine'), definition: { source: 'user' as const, model: 'sonnet' } }, { user: { agents: { mine: { level: 'complex' } } } }]
+  assert.match(policyText(setup({}, undefined, lifted), [one]), /\n\| mine \| opus \| high \|\n/)
+  assert.match(policyText(setup({ agent_effort: 'session' }, undefined, lifted), [one]), /\n\| mine \| opus \| high at least \|\n/, 'nothing tells the session\'s effort yet')
+})
+
 test('a dry run for a program names the agent only where its name is plain, and a refused call no model', () => {
   const made = setup({ max_tier: 'sonnet' })
   assert.deepEqual(explainData(made, call('general-purpose', { model: 'opus', effort: 'high' })), { schema: 'model-router.explain/1', agent: 'general-purpose', level: 'complex',
     action: 'rewrite', model: 'sonnet', effort: null, reason: explainData(made, call('general-purpose', { model: 'opus', effort: 'high' })).reason, models_in_use: ['haiku', 'sonnet'] })
   assert.equal(explainData(made, call('x | y')).agent, 'not a plain name')
   // A model written down for the record alone is no change, as the text says too.
-  const [own, reviewer] = [setup(), { ...call('worker'), definition: { source: 'user' as const, model: 'opus' } }]
+  const [own, reviewer] = [setup(), { ...call('worker'), sessionEffort: 'medium', definition: { source: 'user' as const, model: 'opus' } }]
   assert.match(explainText(own, reviewer), / The router leaves the call as it is\./)
   assert.equal(explainData(own, reviewer).action, 'keep')
   const closed = setup({ max_tier: 'haiku' }, undefined, { settings: { policy: { availableModels: ['opus'] } } })
@@ -219,14 +299,16 @@ test('the models table says which model is routed around, and what a project ask
   assert.match(text, /Written for a newer Model Router, .*~\/\.claude\/model-router\.json/)
   const out = { until: NOW + 1000, why: 'calls failed' }
   assert.deepEqual(models(made, { haiku: out, opus: out }).models.map(m => m.status), ['routed_around', 'not_used', 'not_used', 'above_cap'], 'the session runs on Opus right now')
-  assert.doesNotMatch(modelsText(setup().input.options, models(setup())), /models reset|did not apply|newer Model Router|Left out|WORKFLOW/)
+  assert.doesNotMatch(modelsText(setup().input.options, models(setup())), /models reset|did not apply|newer Model Router|Mistakes in|WORKFLOW/)
 })
 
 test('each model that is not in use says which limit or list keeps it out', () => {
   const project = { models: { titan: { strength: 9 } } }
   assert.deepEqual(states(setup({ min_tier: 'opus' }, undefined, { project })), { haiku: 'below_floor', sonnet: 'below_floor', opus: 'not_used', fable: 'not_used', titan: 'project_model_under_floor' })
-  assert.deepEqual(states(setup({ max_tier: 'fable' }, undefined, { project })), { haiku: 'not_used', sonnet: 'not_used', opus: 'not_used', fable: 'not_used', titan: 'above_cap' })
+  assert.deepEqual(states(setup({ max_tier: 'fable' }, undefined, { project })), { haiku: 'not_used', sonnet: 'not_used', opus: 'not_used', fable: 'not_used', titan: 'project_model_under_cap' })
   assert.equal(states(setup({ max_tier: 'opus' }, undefined, { project: { models: { pebble: { strength: 2 } } } })).pebble, 'project_model_under_cap')
+  const [added, inOrder] = [{ models: { pebble: { strength: 2 }, zephyr: { strength: 2.5 }, titan: { strength: 9 } } }, ['haiku', 'pebble', 'sonnet', 'zephyr', 'opus', 'fable', 'titan']]
+  for (const options of [{}, { max_tier: 'opus' }, { min_tier: 'sonnet' }]) assert.deepEqual(Object.keys(states(setup(options, undefined, { project: added }))), inOrder, `by strength, used or not: ${JSON.stringify(options)}`)
   assert.deepEqual(states(setup({}, undefined, { settings: { user: { availableModels: ['opus', 'haiku'] } } })), { haiku: 'not_used', sonnet: 'not_permitted', opus: 'not_used', fable: 'not_permitted' })
   // Below the floor, but the only one the list leaves: it is what runs.
   assert.equal(states(setup({ min_tier: 'opus' }, undefined, { settings: { user: { availableModels: ['sonnet'] } } })).sonnet, 'not_used')
@@ -301,7 +383,7 @@ test('the effort an agent\'s own file names is shown, and nothing says that a ca
   // A limit or a file nobody could read is what makes the name on the call count.
   const says = /^`mine` runs on \*\*opus\*\*, at [^.]+\.\nWhy: .*; the router writes opus on the call\.\n/
   assert.match(explainText(setup({ max_tier: 'opus' }, 'claude-fable-5-2'), mine), says)
-  assert.match(explainText(setup(), { ...call('mine'), definition: { source: 'project', name: 'mine', unread: true } }), says)
+  assert.match(explainText(setup(), { ...call('mine'), sessionEffort: 'medium', definition: { source: 'project', name: 'mine', unread: true } }), says)
   assert.match(policyText(made, [mine]), /\| mine \| opus \| high \|/)
   // It is held as Claude Code holds it, and a word that is no effort is none.
   for (const [source, text] of [[{ user: { maxEffortLevel: 'medium' } }, 'medium* effort, with its file\'s effort held to medium by maxEffortLevel'], [{ policy: { lockedEffortLevel: 'low' } }, 'low* effort, with its file\'s effort set to low by lockedEffortLevel']] as const) {

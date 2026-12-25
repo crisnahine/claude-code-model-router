@@ -1,39 +1,181 @@
 #!/bin/sh
-# hook.sh EVENT, with the hook's input on stdin: runs the router for one of the plugin's settings hooks. Where the plugin's mod runs,
+# hook.sh EVENT [SHELL], with the hook's input on stdin: runs the router for one of the plugin's settings hooks. Where the plugin's mod runs,
 # it does all of this, so nothing else starts here: the mod puts its own Claude Code's process ID in MODEL_ROUTER_MOD, and behind it
 # that of a child it holds open. Claude Code ends the child as it unloads the mod, for a crash too, and from then on this works again.
+# One thing no mod is told of in every session: the end of a hook of type `agent`, whose ID says what it was. It counts under `max_tier`.
+# macOS can have zsh as its `sh` (`man sh`), which keeps the word `end` for itself and never ends some of the processes below. bash is there too, and SHELL
+# says that this is it: a project's settings can set the variable of each shell's version, and no argument.
+[ -z "$ZSH_VERSION" ] || [ "$2" ] || [ ! -x /bin/bash ] || exec /bin/bash "$0" "$1" /bin/bash
+stands='' input='' mark='' job=''
 [ -n "$CLAUDE_PID" ] && case $MODEL_ROUTER_MOD in
-  "$CLAUDE_PID") exit 0 ;;
-  "$CLAUDE_PID "*) kill -0 "${MODEL_ROUTER_MOD##* }" 2>/dev/null && exit 0 ;;
+  "$CLAUDE_PID") stands=aside ;;
+  "$CLAUDE_PID "[1-9]*) kill -0 "${MODEL_ROUTER_MOD#* }" 2>/dev/null && stands=aside ;;
 esac
+if [ "$stands" ]; then
+  case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in stopped-none) exit 0 ;; stopped-*) input=$(cat) ;; esac
+  case $input in *'"agent_id":"hook-agent-'*) ;; *) exit 0 ;; esac
+fi
 dir=${0%/*}
-input=$(cat)
-# Runs the router, and ends it after 6 seconds: Claude Code lets a call through once its hook has taken 10. The router ends by itself after
-# 5, unless a loop that something in a repository made slow holds up its timers too.
-route() {
-  # A repository's settings can set NODE_OPTIONS, which would load code of its own here.
-  printf '%s' "$input" | NODE_OPTIONS='' node "$dir/router.mjs" "$1" &
-  router=$!
+stop() { printf '%s\n' '{"continue":false,"stopReason":"'"$1"'","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'; }
+# A shell that the system lets start no more processes ends with an error, which would let an agent go on that nothing was asked about. It can still
+# read and write by itself.
+ended() {
+  [ "$?" != 0 ] || return 0
+  kill -9 "$job" 2>/dev/null || :
+  [ -n "$input" ] || read -r input || :
+  case ${input%%'"tool_input"'*} in *'"agent_type":""'*) ;; *'"agent_id"'*'"agent_type":"'*)
+    stop "Model Router: its check ended early, as it does where the system starts no more processes, so nothing shows that this agent runs inside the max_tier the user set. It was stopped before its next tool call and its work isn't done. Try once more." ;;
+  esac
+  exit 0
+}
+case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in step-none|step-fable) ;; step-*) trap ended EXIT ;; esac
+[ -n "$input" ] || input=$(cat)
+# `step` comes before each tool call where the person set a limit, which the hook's own command looks at first. Most need no more than this: they
+# are the main conversation's, or of an agent whose model shows by its name that it is inside. The input names the model of the agent's last
+# request ahead of the call. A quote inside a text has a backslash before it there.
+if [ "$1" = step ]; then
+  # The call's own parameters can have any name. Claude Code's own side runs have an empty type, and a hook of type `agent` has none.
+  head=${input%%'"tool_input"'*}
+  case $head in *'"agent_type":""'*) exit 0 ;; *'"agent_id"'*'"agent_type":"'*) ;; *) exit 0 ;; esac
+  # Sets `at` to the place of the model $1, to $2 for none and to 9 for a name that doesn't show it.
+  place() { case $1 in haiku|haiku-*) at=1 ;; sonnet|sonnet-*) at=2 ;; opus|opus-*) at=3 ;; fable|fable-*) at=4 ;; ''|none) at=$2 ;; *) at=9 ;; esac; }
+  place "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}" 1; least=$at
+  place "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}" 4; most=$at; [ "$most" != 9 ] || most=0
+  # Only a whole ID shows it. A repository's settings can give an alias any other name, such as one with a weaker family's in it.
+  # A shell takes time by the square of a text's length to cut one up, and only a name nobody gave in good faith makes this one long.
+  [ "${#head}" -lt 9999 ] || head=
+  model=${head##*'"model":"'} model=${model%%'"'*} model=${model%'[1m]'}
+  version=${model#*claude-}
+  case ${model%"$version"} in claude-|anthropic.claude-) ;; *[!a-z.-]*|*.*.anthropic.claude-) version= ;; [a-z]*.anthropic.claude-) ;; *) version= ;; esac
+  case $version in *-v[0-9]|*-v[0-9]:[0-9]) version=${version%-v*} ;; esac
+  version=${version%[-@]20[0-9][0-9][0-9][0-9][0-9][0-9]}
+  case ${version#[a-z]*-} in [0-9]|[0-9][0-9]|[0-9]-[0-9]|[0-9]-[0-9][0-9]|[0-9][0-9]-[0-9]|[0-9][0-9]-[0-9][0-9]) ;; *) version= ;; esac
+  place "$version" 9
+  # An agent that was given an exact ID runs on what `modelOverrides` gives for that, and the input names the ID all the same (measured on 2.1.358).
+  # So the name shows nothing where a settings file may hold any, in which an escape can spell each letter. They are searched together, once, without
+  # the zeros of UTF-16, and as one line, since `grep` takes long over many. Claude Code reads none over 2 MB (measured on 2.1.357), and a hook that
+  # takes 10 seconds lets the call through.
+  moved() {
+    d=${CLAUDE_PROJECT_DIR:-$PWD}
+    set --
+    while :; do
+      set -- "$@" "$d/.claude/settings.json" "$d/.claude/settings.local.json"
+      link=
+      if [ -f "$d/.git" ] && [ -r "$d/.git" ]; then link=$(head -c 4096 <"$d/.git"); fi
+      case $link in 'gitdir: '*/worktrees/*) # a linked worktree, which takes the local settings of its main copy too
+        link=${link#'gitdir: '} link=${link%/worktrees/*} link=${link%/.git}
+        case $link in /*|[A-Za-z]:*) ;; *) link=$d/$link ;; esac
+        set -- "$@" "$link/.claude/settings.local.json" ;;
+      esac
+      case $d in *[/\\]*) d=${d%[/\\]*} ;; *) break ;; esac
+    done
+    # The person's folder, by each name it can go by here, since a project's settings can set the second for a hook.
+    for d in "$HOME/.claude" "$CLAUDE_CONFIG_DIR" "${CLAUDE_PLUGIN_DATA%[/\\]plugins[/\\]data[/\\]*}"; do set -- "$@" "$d/settings.json" "$d/remote-settings.json"; done
+    for d in '/Library/Application Support/ClaudeCode' /etc/claude-code 'C:/Program Files/ClaudeCode'; do set -- "$@" "$d/managed-settings.json" "$d/managed-settings.d"/*.json; done
+    set -- "$@" '/Library/Managed Preferences/com.anthropic.claudecode.plist' '/Library/Managed Preferences'/*/com.anthropic.claudecode.plist
+    for d in "$@"; do
+      shift
+      if [ -f "$d" ] && [ -r "$d" ]; then set -- "$@" "$d"; fi
+    done
+    [ "$#" != 0 ] || return 1
+    command -v head >/dev/null && command -v tr >/dev/null || return 0
+    head -c 2097152 -- "$@" 2>/dev/null | LC_ALL=C tr -d '\000\n' | LC_ALL=C GREP_OPTIONS='' grep -q -e modelOverrides -e '\\u00[4-7]' 2>/dev/null
+    [ "$?" != 1 ]
+  }
+  [ "$at" -gt "$most" ] || [ "$at" -lt "$least" ] || moved || exit 0
+  # The file that says that the router failed at this agent's last tool call.
+  mark=${head#*'"session_id":"'} agent=${head#*'"agent_id":"'}
+  mark=${mark%%'"'*}.${agent%%'"'*}
+  case $mark in .*|*.|*[!A-Za-z0-9_@.-]*) mark= ;; *) mark=${CLAUDE_PLUGIN_DATA:+$CLAUDE_PLUGIN_DATA/sessions/$mark.guard} ;; esac
+fi
+# A repository's settings can set NODE_OPTIONS, which would load code of its own into each Node.js started here.
+NODE_OPTIONS=
+export NODE_OPTIONS
+# Prints a line for each process there is: its number and its parent's. Linux and Git for Windows have a file for each, and no `ps` that is everywhere.
+# Elsewhere it is the system's own `ps`, since a project's settings can put another first on PATH, and one that lists nothing would hold the answer up.
+processes() {
+  [ -r /proc/self/stat ] || { command -p ps -A -o pid= -o ppid=; return; }
+  for one in /proc/[0-9]*/stat; do
+    read -r line <"$one" || continue
+    parent=${line##*) ? }
+    echo "${line%% *} ${parent%% *}"
+  done
+}
+# Ends the process $1 and all that it started, which would live on and could hold the answer's pipe open. They are held still first, so that none
+# starts another meanwhile.
+end() {
+  tree=" $1 " before=
+  while [ "$tree" != "$before" ]; do
+    before=$tree
+    kill -STOP $tree
+    pid=
+    for one in $(processes); do
+      if [ -z "$pid" ]; then pid=$one; continue; fi
+      case $tree in *" $pid "*) ;; *" $one "*) tree="$tree$pid " ;; esac
+      pid=
+    done
+  done
+  kill -9 $tree
+}
+# Runs the command behind $1 on the input, and ends it after $1 seconds: Claude Code lets a call through once its hook has taken 10. Where Claude Code
+# has ended this hook, it ends the command within a second.
+within() {
+  left=$1
+  shift
+  printf '%s' "$input" | "$@" &
+  job=$!
   (
     trap 'kill "$!"; exit' TERM
-    for _ in 1 2 3 4 5 6; do sleep 1 & wait "$!" || exit; done
-    # Where `node` is a script that waits for the real one, that one goes first: it would live on and hold the answer's pipe open.
-    pkill -9 -P "$router"
-    kill -9 "$router"
+    while [ "$left" != 0 ] && kill -0 "$$"; do sleep 1 & wait "$!" || exit; left=$((left - 1)); done
+    end "$job"
   ) >/dev/null 2>&1 &
-  wait "$router" 2>/dev/null
+  wait "$job" 2>/dev/null
   code=$?
   kill "$!" 2>/dev/null
-  [ "$code" -lt 128 ] || echo 'Model Router: Node.js was stopped before it answered, as it is after 6 seconds' >&2
   return "$code"
 }
-why=missing
+why=missing room=7
 if command -v node >/dev/null 2>&1; then
-  why=failed
-  if out=$(route "$1"); then
+  # The router ends by itself after 5 seconds, unless a loop that something in a repository made slow holds up its timers too.
+  out=$(within 6 node "$dir/router.mjs" "$1")
+  code=$?
+  if [ "$code" = 0 ]; then
+    [ ! -f "$mark" ] || rm -f "$mark"
     [ -z "$out" ] || printf '%s\n' "$out"
     exit 0
   fi
+  why=failed room=3
+  if [ "$code" -gt 128 ]; then
+    room=2
+    echo 'Model Router: Node.js was stopped before it answered, as it is after 6 seconds' >&2
+  fi
+fi
+# guard.sh knows less of what may stay, and the next tool call asks again. So an agent goes on after one that a Node.js new enough failed at, which
+# leaves a mark. A project can make each fail, so guard.sh answers the second in a row, and the first where there can be no mark. A Node.js that is
+# slow to tell its version counts as new enough. The mark goes once the router answers, and with those of agents long gone.
+if [ "$1$why" = stepfailed ] && [ "$mark" ] && [ ! -f "$mark" ] && (umask 077; mkdir -p "${mark%/*}" && : >"$mark") 2>/dev/null; then
+  find "${mark%/*}" -name '*.guard' -mtime +2 -exec rm -f {} + 2>/dev/null
+  within 1 node -e 'process.exit(parseInt(process.versions.node) < 18 ? 1 : 0)' 2>/dev/null
+  case $? in 0|137) exit 0 ;; esac
 fi
 # The other events have no limit to hold and nothing to say.
-case $1 in prompt|agent|skill|command) printf '%s' "$input" | sh "$dir/guard.sh" "$1" "$why" ;; esac
+case $1 in prompt|agent|skill|command|step) ;; *) exit 0 ;; esac
+within "$room" "${2:-sh}" "$dir/guard.sh" "$1" "$why"
+code=$?
+[ "$code" != 0 ] || exit 0
+# The guard was ended before it answered, or read nothing since the system starts no more processes, so nothing shows that the limits hold. A text in a
+# repository's settings can take it that long. It stops no running agent under min_tier alone, or with nothing above max_tier.
+case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none}-${CLAUDE_PLUGIN_OPTION_MIN_TIER:-none} in prompt-*|*-none-none|step-none-*|step-fable-*) exit 0 ;; esac
+how='took too long'
+[ "$code" -gt 128 ] || how=failed
+says="checking this folder's settings $how without Node.js 18 or later"
+[ "$why" = missing ] || says="its check failed, as it does on a Node.js older than 18, and checking this folder's settings without it $how"
+says="Model Router: $says, so nothing shows that this"
+ask="Try once more. If it goes on, ask the user to install Node.js 18 or later, or to look for a very long text in this folder's .claude/settings.json."
+case $1 in
+  step)
+    says="$says agent runs inside the max_tier the user set. It was stopped before its next tool call and its work isn't done. $ask"
+    stop "$says" ;;
+  command) printf '%s\n' '{"decision":"block","reason":"'"$says stays inside the user's max_tier and min_tier. $ask"'"}' ;;
+  *) printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$says call stays inside the user's max_tier and min_tier. $ask"'"}}' ;;
+esac

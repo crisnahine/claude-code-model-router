@@ -1,7 +1,7 @@
 // A session of Claude Code as the mod hears it: its events in the order Claude Code sends them and with what it lists of an agent by then
 // (both seen live on 2.1.357), over the machine of host.ts. A test plays prompts, tool calls and agents, and reads what reached Claude Code and Claude.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { host, moment, table, watched } from './host.ts'
 import { register } from './load.ts'
 
@@ -40,13 +40,17 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const { $: heard, rest } = watched($)
   const state = table()
   const seen = { toasts: [] as string[], logs: [] as string[], lines: [] as string[], asked: [] as Input[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
-  const engine = { model, effort, efforts: {} as Record<string, string>, agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], args: '', usd: 0,
+  const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
+    agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], args: '', usd: 0,
     agentType: undefined as string | undefined, answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
-  const ranAt = new Map<string, { model: string; effort: string }>() // each agent's last request: what the agents it starts take, where nothing else says (seen live on 2.1.357)
+  // What each agent's run is at. Claude Code sends all its requests at the effort of the first, whatever they ask for, but on Opus 4.8, and until the
+  // agent runs a skill that sets another (seen live on 2.1.358).
+  const underWay = new Map<string, { index: number; effort: string; isOpen: boolean }>()
+  const ranAt = new Map<string, { model: string; effort: string }>() // each agent's last request: the model the agents it starts take, where nothing else says. Their effort is what was set for it, else the session's (tools/facts.py, handed-effort)
   const key = ({ plugin, key }: { plugin: string; key: string }): string => `${plugin}.${key}`
   Object.assign($.session, {
-    surfaces: async () => (isInteractive ? ['terminal'] : []), model: async () => engine.model, cwd: async () => engine.copies.get(caller.getStore() ?? '') ?? $.session.root(), id: async () => 's1', turns: async () => engine.turns, usage: async () => ({ rateLimits: [], cost: { usd: engine.usd } }),
+    surfaces: async () => (isInteractive ? ['terminal'] : []), model: async () => engine.model, cwd: async () => engine.copies.get(caller.getStore() ?? '') ?? $.session.root(), id: async () => engine.id, turns: async () => engine.turns, usage: async () => ({ rateLimits: [], cost: { usd: engine.usd } }),
     info: async () => ({ transcriptPath: '', platform: machine.windows ? 'windows' : 'macos', agentType: engine.agentType }), messages: async () => engine.messages,
   })
   Object.assign($, {
@@ -61,18 +65,30 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     config: { list: async () => [{ key: 'model-router.session_check', value: 'ask', isLocked: false }], set: async () => ({}) },
   })
   $.clock.every = () => ({ cancel: () => {} })
-  $.env.set = async (name: string, value: string) => { seen.env[name] = value }
+  $.env.set = async (name: string, value: string | undefined) => {
+    seen.env[name] = value
+    if (value === undefined) delete world.variables[name]
+    else world.variables[name] = value
+    return {}
+  }
   Object.assign($.process, {
     hookEnv: async () => ({ CLAUDE_PID: '4242' }), open: async ({ argv }: Input) => { seen.children.push(argv); return { token: String(seen.children.length) } },
-    run: async (argv: string[]) => ({ exitCode: 0, stdout: argv.includes('log') ? execFileSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : argv[0] === 'sh' && argv.includes('4242') ? engine.args : '', stderr: '' }),
+    run: async (argv: string[], { env = {} }: Input = {}) => {
+      if (argv[0] !== 'git' || argv.includes('rev-parse')) return { exitCode: 0, stdout: argv[0] === 'sh' && argv.includes('4242') ? `--max-turns=\n${engine.args}` : '', stderr: '' }
+      const { status, stdout } = spawnSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...world.variables, ...env } })
+      return { exitCode: status ?? 1, stdout, stderr: '' }
+    },
     read: async ({ token }: Input) => ({ stream: 'stdout', text: `900${token}\n` }),
   })
   const { detect } = $.vcs
   // However a path is spelled, it is one folder to Git. A worktree's file names its main copy as Git spells it.
   const isCopy = (path: string): boolean => [...engine.copies.values()].some(copy => slashed(disk(copy)) === slashed(disk(path)))
-  $.vcs.detect = async (how: Input) => (isCopy(how.path) ? { vcs: 'git', root: how.path, mainRoot: `${machine.windows?.git ?? top}/repo` } : detect(how))
-  $.vcs.status = async ({ path }: Input) => ({ changes: isCopy(path)
-    ? git(disk(path), 'status', '--porcelain', '-z').split('\0').filter(Boolean).map(row => ({ path: row.slice(3), state: row.startsWith('??') ? 'untracked' : 'modified' })) : engine.changes })
+  const branchOf = (path: string): string | null => { try { return git(disk(path), 'symbolic-ref', '-q', '--short', 'HEAD').trim() } catch { return null } }
+  // On a branch with any other sign in its name Claude Code tells neither that nor the commit.
+  const isTold = (path: string): boolean => /^[\w./@+-]*$/.test(branchOf(path) ?? '')
+  $.vcs.detect = async (how: Input) => (isCopy(how.path) ? { vcs: 'git', root: how.path, mainRoot: `${machine.windows?.git ?? top}/repo`, branch: isTold(how.path) ? branchOf(how.path) : null } : detect(how))
+  $.vcs.status = async ({ path }: Input) => ({ ...(isCopy(path) && isTold(path) ? { revision: git(disk(path), 'rev-parse', 'HEAD').trim() } : {}), changes: isCopy(path)
+    ? git(disk(path), 'status', '--porcelain', '--no-renames', '-z').split('\0').filter(Boolean).map(row => ({ path: row.slice(3), state: row.startsWith('??') ? 'untracked' : /^(?:D|.D)/.test(row) ? 'deleted' : 'modified' })) : engine.changes })
   /** Gives an agent a worktree of its own at `at`, and runs git there. */
   const isolate = (id: string, at = `repo/.claude/worktrees/agent-${id}`) => {
     const [path, own] = [`${top}/${at}`, `${base}/${at}`]
@@ -92,8 +108,10 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     }
     register(on as any, now as any)
   }
-  /** Fires one event through the mod down to `core`, as Claude Code answers it. */
-  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e } = {}): Promise<any> => {
+  /** Fires one event through the mod down to `core`, as Claude Code answers it. With `isLate` the hook ran out of its time before or after it went on, so
+   *  its `.catch` is asked. */
+  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = undefined as AbortSignal | undefined, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
+    if (event === 'turn.start' && e.agentId) underWay.set(e.agentId, { index: 0, effort: '', isOpen: true })
     const hook = hooks.get(event)?.find(({ matcher }) => fits(matcher, e))
     if (!hook) return core(e)
     let answer: Promise<any> | undefined
@@ -101,20 +119,25 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     const next: any = (sent: Input) => {
       next.called = true
       trace.push({ plugin: 'engine', received: moved(sent) })
+      if (event === 'session.end' && sent.reason === 'clear') engine.id += '+' // another session
       return answer ??= core(sent)
     }
-    Object.assign(next, { origin: { plugin: by }, trace })
+    Object.assign(next, { origin: { plugin: by }, trace, signal })
     try {
-      return await caller.run(e.agentId, () => hook.run(heard, e, next))
+      if (isLate === 'before') throw new Error('timeout')
+      const done = await caller.run(e.agentId, () => hook.run(heard, e, next))
+      if (isLate) throw new Error('timeout')
+      return done
     } catch (error) {
       if (!hook.caught) throw error
       return hook.caught(heard, e, next)
     }
   }
 
-  /** One request, which the hook hears; one that `isLate` ran out of its time, so its `.catch` is asked. Where a hook moves it to another
-   *  model and leaves the effort as it was, it goes out at what `engine.efforts` has for that model. `waits` holds the reply back. */
-  const step = async (e: Input, reply: Input = {}, { isLate = false, waits = async () => {} } = {}): Promise<Input> => {
+  /** One request, which the hook hears, and as `sent` what goes out; one that `isLate` ran out of its time before or after it went on, so its `.catch` is asked. Where a hook moves
+   *  it to another model and leaves the effort as it was, it goes out at what `engine.efforts` has for that model. `waits` holds the reply back, and
+   *  `moved` is what a later mod, `other`, makes of the request. */
+  const step = async (e: Input, reply: Input = {}, { isLate = undefined as 'before' | 'after' | undefined, waits = async () => {}, moved = undefined as ((e: Input) => Input) | undefined } = {}): Promise<Input> => {
     if (e.agentId === undefined && !engine.messages.length) await described('Agent')
     if (e.agentId === undefined) engine.messages.push({ role: 'assistant', text: 'ok', toolUses: [] })
     let sent: Input | undefined
@@ -124,39 +147,51 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       const reply = async function* () { const done = await answer(e); yield { kind: 'engine' }; end(done); return done }
       return Object.assign(reply(), { result })
     }
+    const at = underWay.get(e.agentId)
     const answer = async (e: Input): Promise<Input> => {
-      sent = e
-      const [row, at] = [e.agentId === undefined ? undefined : engine.agents.find(({ id }) => id === e.agentId), Date.now()]
+      const [row, since] = [e.agentId === undefined ? undefined : engine.agents.find(({ id }) => id === e.agentId), Date.now()]
       await waits()
-      const effort = e.model !== event.model && e.effort === event.effort ? engine.efforts[e.model] ?? e.effort : e.effort
-      if (row && reply.usage !== null) Object.assign(row, { model: e.model, lastRequest: { at, model: e.model, effort } }) // listed once the reply begins
+      const asks = e.model !== event.model && e.effort === event.effort ? engine.efforts[e.model] ?? e.effort : e.effort
+      const effort = at && !at.isOpen && !e.model.includes('opus-4-8') ? at.effort : asks
+      if (at) Object.assign(at, { effort, isOpen: false })
+      sent = { ...e, effort }
+      if (row && reply.usage !== null) Object.assign(row, { model: event.model, lastRequest: { at: since, model: e.model, effort } }) // listed once the reply begins, its own model too where a hook moved the request
       if (e.agentId !== undefined) ranAt.set(e.agentId, { model: e.model, effort })
       return { answer: 'ok', stopReason: 'end_turn', usage: { model: e.model, input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...reply }
     }
     const hook = hooks.get('turn.step')![0]!
-    const next: any = (e: Input) => { next.called = true; return run(e) }
-    const event = { turnId: 't', index: 0, model: engine.model, effort: engine.effort, messageCount: count += 2, ...e }
+    let first: ReturnType<typeof run> | undefined
+    const next: any = (e: Input) => {
+      if (first) return (async function* () { return await first.result })() // the same again, with nothing sent
+      next.called = true
+      next.trace = [...(moved ? [{ plugin: 'other', received: e }] : []), { plugin: 'engine', received: moved?.(e) ?? e }]
+      return first = run(moved?.(e) ?? e)
+    }
+    const event = { turnId: 't', index: at ? at.index++ : 0, model: engine.model, effort: engine.effort, messageCount: count += 2, ...e }
     const drive = async (steps: AsyncGenerator<any, any>): Promise<any> => { for (;;) { const { done, value } = await steps.next(); if (done) return value } }
-    const done = await (isLate ? Promise.reject(new Error('timeout')) : drive(hook.run(heard, event, next))).catch(() => drive(hook.caught!(heard, event, next)))
+    const late = async (): Promise<never> => { throw new Error('timeout') }
+    const done = await (isLate === 'before' ? late() : drive(hook.run(heard, event, next)).then(done => (isLate ? late() : done))).catch(() => drive(hook.caught!(heard, event, next)))
     return { sent, done }
   }
 
   /** One tool call. A model's reply stands before each and after it, so it shares no millisecond with what comes before or next. */
-  const tool = async (name: string, input: Input = {}, { agentId, by, text = 'ok', run = async () => {}, ...answer }: Input = {}) => {
+  const tool = async (name: string, input: Input = {}, { agentId, by, signal, text = 'ok', run = async () => {}, ...answer }: Input = {}) => {
     await moment()
     const done = await fire('tool.call', { tool: name, tool_use_id: `toolu_${++ids}`, ...input, ...(agentId ? { agentId } : {}) },
-      async () => { await run(); return { result: {}, text, ...answer } }, { by })
+      async () => { await run(); return { result: {}, text, ...answer } }, { by, signal })
     await moment()
     return { ...done, context: (done.context ?? []) as string[] }
   }
 
   /** One Agent call: its spawn, its run with `work`, and its answer. `runs` is the model it resolves to; a `background` one answers as it starts,
    *  also where it `fails` later, and its `report` is the prompt that comes once it ended. `moved` is what a later mod makes of the spawn.
-   *  `isLate`: another mod holds the end of its turn, which `completes` then tells of. */
+   *  `says` is its last text, none where it ran out of turns. `unheard` are the models of requests of its that no mod hears of. `isLate`: another mod holds the end of its turn, which `completes` then tells of. */
   const agent = async (input: Input, { runs = (sent: Input) => sent.model ?? sent.parentModel, work = async (_: string) => {}, waits, from, background = false, fails, reason = fails ? 'error' : 'answer', by,
-    result = {}, workflow, kind = {}, moved, isLate = false }: any = {}): Promise<Played> => {
+    result = {}, workflow, kind = {}, moved, isLate = false, says = 'done', unheard = [] }: any = {}): Promise<Played> => {
     const [tool_use_id, id] = [`toolu_${++ids}`, `a${ids}`]
     const played: any = { sent: null, steps: [], id, context: [] }
+    const own = input.effort ?? engine.given[from]
+    if (own) engine.given[id] = own
     const row: Input = { id, status: 'running', taskStatus: 'running', kind: 'local_agent', startTime: ids, tokenCount: 0, cost: { usd: 0 }, ...(input.effort ? { effort: input.effort } : {}), ...(from ? { parentId: from } : {}) }
     let ending: Promise<void> = Promise.resolve()
     /** Its first turn starts before its spawn answers. Claude Code lists no workflow's agent. */
@@ -167,15 +202,15 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     }
     const life = async (sent: Input): Promise<void> => {
       const model = runs(sent)
-      const { sent: out } = await step({ agentId: id, model, effort: input.effort ?? ranAt.get(from)?.effort ?? engine.effort }, fails ? { answer: '', stopReason: null, usage: null } : {}, { waits })
+      const { sent: out } = await step({ agentId: id, model, effort: engine.given[id] ?? engine.effort }, fails ? { answer: '', stopReason: null, usage: null } : {}, { waits })
       if (out) played.steps.push(out)
       await work(id)
       const usage = fails ? undefined : { model: out?.model ?? model, input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
-      if (usage) Object.assign(row, { usage: [usage], cost: { usd: 0.01 } })
+      if (usage) Object.assign(row, { usage: [usage, ...unheard.map((model: string) => ({ ...usage, model }))], cost: { usd: 0.01 } })
       const [status, report] = ({ answer: ['completed', 'completed'], aborted: ['killed', 'stopped'] } as Record<string, string[]>)[reason] ?? ['failed', 'failed']
       const over = { status, taskStatus: status }
-      const completes = () => fire('turn.complete', { agentId: id, turnId: id, reason, answer: fails ? '' : 'done', durationMs: 1, isAborted: reason === 'aborted', ...(usage ? { usage } : {}) })
-      const reports = async () => { if (!workflow) await fire('agent.report', { agentId: id, subagentType: sent.subagentType, status: report, text: 'done' }, async e => ({ text: e.text })) }
+      const completes = () => fire('turn.complete', { agentId: id, turnId: id, reason, answer: fails ? '' : says, durationMs: 1, isAborted: reason === 'aborted', ...(usage ? { usage } : {}) })
+      const reports = async () => { if (!workflow) await fire('agent.report', { agentId: id, subagentType: sent.subagentType, status: report, text: says }, async e => ({ text: e.text })) }
       if (!background || reason !== 'answer') Object.assign(row, over)
       // Both start at once, and Claude Code waits for the report alone. Then it drops one Claude waited for from its list, which a busy machine may do before the mod looks there.
       if (isLate) played.completes = completes
@@ -227,6 +262,21 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     engine.turns++
     return said.additionalContext ?? []
   }
+  /** Claude Code loads a skill, whose file says `frontmatter` above its text. Its guard keeps that from the mod. */
+  const loads = async (skill: string, frontmatter: Input = {}, more: Input = {}): Promise<Input> => {
+    const run = underWay.get(caller.getStore() ?? '')
+    if (run && frontmatter.effort && frontmatter.context !== 'fork') run.isOpen = true
+    return engine.guard ? { text: 'Work.' } : fire('skill.prompt', { skill, text: 'Work.', frontmatter, source: 'projectSettings', ...more }, async () => ({ text: 'Work.' }))
+  }
+  /** The text of the turn that a typed skill starts. */
+  const typed = (skill: string): string => `<command-message>${skill}</command-message>\n<command-name>/${skill}</command-name>`
+  /** An agent that ended runs again: its next request, at what Claude Code gives it then. Somebody sends it a message, or Claude Code wakes it (`isWoken`)
+   *  as what it waited for is done, with no call. */
+  const resumes = async ({ id }: Pick<Played, 'id'>, effort = engine.effort, { isWoken = false, description = 'd', ...e }: Input = {}): Promise<Input> => {
+    await fire('agent.spawn', { tool_use_id: isWoken ? '' : `toolu_${++ids}`, prompt: 'more', description, subagentType: 'general-purpose', parentModel: engine.model, fork: false, background: true, resume: { agentId: id }, provider: { plugin: 'engine' } }, async () => ({ agentId: id }))
+    await fire('turn.start', { text: 'more', turnId: `${id}-2`, agentId: id })
+    return (await step({ agentId: id, effort, ...e })).sent!
+  }
   /** A tool's description as Claude reads it. */
   const described = async (tool: string): Promise<string> => (await fire('tool.describe', { tool }, async () => ({ description: `What ${tool} does.` }))).description
   /** What the record holds once every write to it is done. */
@@ -238,5 +288,5 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
 
   load()
   if (begin) await fire('session.start', { cwd: `${top}/repo`, surface: null, isInteractive })
-  return { ...world, rest, engine, isolate, seen, state, load, fire, step, tool, agent, prompt, turn, described, book, day }
+  return { ...world, rest, engine, isolate, seen, state, load, fire, step, tool, agent, prompt, turn, loads, typed, resumes, described, book, day }
 }

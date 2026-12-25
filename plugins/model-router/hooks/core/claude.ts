@@ -1,29 +1,40 @@
 // What Claude Code itself does with a call: which model a name means here and which model a subagent runs on.
-import { bare } from './ids'
-import { isEffort } from './levels'
+import { bare, plainly } from './ids'
+import { above, DEFAULT_EFFORT, highest, isEffort } from './levels'
 import type { Registry } from './registry'
-import { given, isPlain, strip } from './text'
+import { given, isPlain } from './text'
 import type { Decision, Definition, Facts, Moves, Settings } from './types'
 
 export const SESSION = 'session' // the session's model, where nothing says which that is
 const OWN: Readonly<Record<string, string>> = { 'web-fetch': 'haiku', 'claude-code-guide': 'haiku', 'statusline-setup': 'sonnet' }
+/** The built-in agents of every session, but for two variables that take some away. */
+export const COMMON: readonly string[] = ['general-purpose', 'Explore', 'Plan']
+/** Those and the ones that some sessions lack. */
+export const BUILT_IN: readonly string[] = [...COMMON, 'claude', ...Object.keys(OWN)]
 
 /** Whether the agent's file may set a model no reader here can see. */
 export const blind = (definition: Definition | null): boolean => !!(definition?.unread || definition?.modelUnread)
 
-/** An agent of the person's, of a plugin or of managed settings whose file may name a model or an effort nobody here can see, called with
- *  no model. With no limit to hold it to, its author's choice stands. */
-export const authored = ({ definition, toolInput }: Pick<Facts, 'definition' | 'toolInput'>, { cap, floor }: Settings): boolean =>
-  blind(definition) && ['user', 'plugin'].includes(definition!.source ?? '') && !given(toolInput.model) && !cap && !floor
+/** An agent whose file may name a model or an effort nobody here can see, called with no model. With no limit to hold it to, its author's choice
+ *  stands, but where a project's settings could take it past the session's bound, or its file, where that is a project's. */
+export function authored(facts: Facts, reg: Registry, { cap, floor, subagentModel }: Settings): boolean {
+  const { definition, toolInput, projectPins, bound } = facts
+  if (!blind(definition) || given(toolInput.model) || cap || floor) return false
+  const isIn = (ran: string | null = null): boolean => reg.trusted(ran) && !reg.stronger(ran, bound)
+  if (!['user', 'plugin'].includes(definition!.source ?? '') && !definition!.among?.every(name => isIn(runsAs(reg, facts, name)))) return false
+  const moved = [facts, facts.byVariable].flatMap(({ projectMoves, runs }) => [...projectMoves.keys()].map(name => runs.get(name)))
+  const theirs = projectPins.has('CLAUDE_CODE_SUBAGENT_MODEL') ? subagentModel ?? 'inherit' : 'inherit'
+  return moved.every(ran => isIn(ran)) && (['inherit', 'default'].includes(theirs.toLowerCase()) || isIn(runsAs(reg, inVariable(facts), theirs)))
+}
 
-/** The stand-in for an agent Claude Code may know that no file was found for. */
-export const unseen = (name: string): Definition => ({ source: 'project', name, unread: true })
+/** The stand-in for an agent Claude Code may know that no file was found for. Where nothing tells its source either, it counts as a project's. */
+export const unseen = (name: string, source?: string): Definition => ({ source: source ?? 'project', name, unread: true, ...(source ? {} : { isLost: true }) })
 
 /** A call Claude Code runs as a fork of the conversation: `fork` with no project or user file of that name. */
 export const isFork = (agent: string, definition: Definition | null): boolean =>
   agent === 'fork' && (!definition || definition.source === 'builtin')
 
-/** The family a model name runs as at most. `opusplan` runs Opus in plan mode, and `default` can be any default. */
+/** The family a model name runs an agent as at most: `default` can be any default. */
 export function placed(reg: Registry, model: unknown): string | null {
   const found = reg.family(model)
   return found || bare(model) !== 'default' ? found : reg.strongest(reg.names.filter(n => reg.trusted(n)))
@@ -35,11 +46,8 @@ export function runsAs(reg: Registry, facts: Pick<Facts, 'runs' | 'byVariable'>,
   const found = placed(reg, model)
   if (!found || typeof model !== 'string') return found
   const name = bare(model)
-  if (name === 'opusplan') {
-    return reg.strongest(['opus', 'sonnet'].filter(m => reg.family(m)).map(m => facts.byVariable.runs.get(m) ?? m)) ?? found
-  }
   const alias = reg.has(name) || reg.data.aliases.has(name) || name === 'default'
-  return (reg.has(strip(model).toLowerCase()) ? facts : facts.byVariable).runs.get(alias ? found : name) ?? found
+  return (reg.has(model.trim().toLowerCase()) ? facts : facts.byVariable).runs.get(alias ? found : name) ?? found
 }
 
 /** The model Claude Code gives a built-in agent that CLAUDE_CODE_SUBAGENT_MODEL alone doesn't move, where the call names none (sub-agents.md,
@@ -71,18 +79,20 @@ export function mover(reg: Registry, facts: Facts, model: unknown): string {
   return found && runsAs(reg, facts, model) !== found ? facts.movedBy.get(movedKey(reg, model)) ?? '' : ''
 }
 
-/** A name nobody can rank, in words: a repository chose it. */
-export const unrankedText = (to: string): string => `${isPlain(to) ? `${to}, ` : ''}a name the router can't rank`
+/** What a setting runs a name on where nobody can tell the model, in words: a name the router can't rank, which a repository may have chosen, or one that another
+ *  setting moves on. */
+export const unrankedText = (reg: Registry, to: string): string =>
+  plainly(reg, to) ? `${bare(to)}, which another setting moves on` : `${isPlain(to) ? `${to}, ` : ''}a name the router can't rank`
 
 /** What a setting runs the name `key` of `runs` on, in words: that family, or a name nobody can rank. */
-export function ranOn({ runs, unranked }: Pick<Moves, 'runs' | 'unranked'>, key: string): string {
+export function ranOn(reg: Registry, { runs, unranked }: Pick<Moves, 'runs' | 'unranked'>, key: string): string {
   const to = unranked.get(key)
-  return to === undefined ? runs.get(key)! : unrankedText(to)
+  return to === undefined ? runs.get(key)! : unrankedText(reg, to)
 }
 
 export function movedText(reg: Registry, facts: Facts, model: unknown): string {
   const [by, key, ran] = [mover(reg, facts, model), movedKey(reg, model), runsAs(reg, facts, model)]
-  return by ? `, which ${by} runs on ${facts.unranked.has(key) ? `${ranOn(facts, key)}, counted as ${ran}` : ran}` : ''
+  return by ? `, which ${by} runs on ${facts.unranked.has(key) ? `${ranOn(reg, facts, key)}, counted as ${ran}` : ran}` : ''
 }
 
 /** Whether CLAUDE_CODE_SUBAGENT_MODEL decides this agent's model where its call names none: its file names none, and Claude Code has none for it. */
@@ -97,8 +107,13 @@ export const unplacedDefault = (reg: Registry, facts: Facts): string | null => (
 /** Whether the lists close or block the model `name` names. */
 export function isShut(reg: Registry, facts: Facts, name: string): boolean {
   const family = reg.family(name)
-  return (!!family && (facts.closed.has(family) || (facts.opened.has(family) && bare(name) === family))) || facts.blocked.has(strip(name))
+  return (!!family && (facts.closed.has(family) || (facts.opened.has(family) && bare(name) === family))) || facts.blocked.has(name.trim())
 }
+
+/** Whether `name`, an alias such as `best` that the lists shut, may still run on its family: they name versions of it, and nothing here knows whether
+ *  the one it runs is among them. */
+export const mayRun = (reg: Registry, { closed }: Pick<Facts, 'closed'>, name: string): boolean =>
+  reg.data.aliases.has(bare(name)) && !closed.has(reg.family(name)!)
 
 /** The model Claude Code runs a subagent on (sub-agents.md, Choose a model) when the call carries `model`, and the name that decides it: forced, the
  *  variable; else a workflow pin, the call's, the agent's own, then the variable. One the lists close or block gives way to
@@ -137,8 +152,8 @@ export function surely(reg: Registry, facts: Facts, settings: Settings, model: u
 }
 
 /** What a run of a call shows of a model. `asked` is the family Claude Code gives the call. `version` is the name that decides it where that is
- *  another than the family's own: an exact ID, a name that a setting moves, or `opusplan` and `default`, which can each run several families. Its
- *  failure, or a run elsewhere, says nothing of the family. `isUnsure`: a run elsewhere says nothing either, since the call goes by its conversation's
+ *  another than the family's own: an exact ID, a name that a setting moves, `opusplan`, whose version can be another, or `default`, which can run several
+ *  families. Its failure, or a run elsewhere, says nothing of the family. `isUnsure`: a run elsewhere says nothing either, since the call goes by its conversation's
  *  model, or by settings that may run it there. */
 export type Meant = { asked: string | null; version: string | null; isUnsure?: true }
 
@@ -160,6 +175,24 @@ export function runsAt(effort: string | null, facts: Pick<Facts, 'toolInput' | '
   const chosen = [effort, facts.toolInput.effort, definition?.effort, mate ? null : facts.spawnerEffort,
     mate ? null : facts.turnEffort, mate ? null : settings.subagentEffort]
   return chosen.filter(given).map(value => String(value).toLowerCase()).find(isEffort) ?? null
+}
+
+/** What an agent on `model` takes over of its conversation's effort where it names none: null where nothing tells that effort, and undefined on
+ *  another model or version, which it isn't for. */
+export function takenOver({ parent, sessionEffort, takes, isOtherVersion }: Pick<Facts, 'parent' | 'sessionEffort' | 'takes' | 'isOtherVersion'>, model: string | null): string | null | undefined {
+  if (!model || model !== parent || isOtherVersion) return undefined
+  const most = takes.get(model)
+  return most && above(sessionEffort, most) ? most : sessionEffort
+}
+
+/** The most effort that one which the settings hooks write may take the place of: the turn's, else what the agent takes over, what is saved for the
+ *  model or its default, or the calling agent's, which nothing tells whether somebody chose. */
+export function replaced({ parent, saved, takes, teammate, turnEffort, sessionEffort, spawnerEffort, isSame }: Facts, model: string | null): string | null {
+  if (!saved) return null
+  const [most, isOwn] = [takes.get(model ?? ''), model === parent]
+  const free = [isOwn ? sessionEffort : null, isOwn && isSame ? null : saved.get(model ?? '') ?? DEFAULT_EFFORT].map(effort => (above(effort, most) ? most : effort))
+  const efforts = [...(turnEffort && !teammate ? [turnEffort] : free), spawnerEffort].filter(isEffort)
+  return efforts.length ? highest(efforts) : null
 }
 
 /** The user's environment sets the effort. CLAUDE_CODE_SUBAGENT_EFFORT skips teammates. */

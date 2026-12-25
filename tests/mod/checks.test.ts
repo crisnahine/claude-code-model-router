@@ -234,11 +234,29 @@ test('a check that was refused, never started or found no tests did not run', ()
     '[ERROR] The goal you specified requires a project to execute but there is no POM in this directory (/x).', "Directory '/x' does not contain a Gradle build.", 'MSBUILD : error MSB1003: Specify a project or solution file. The current working directory does not contain a project or solution file.',
     "go: go.mod file not found in current directory or any parent directory; see 'go help modules'", 'go: cannot find main module, but found .git/config in /x', 'Version 6.0.3\ntsc: The TypeScript Compiler - Version 6.0.3\n\nCOMMON COMMANDS\n\n  tsc\n', 'pattern ./...: directory prefix . does not contain main module or its selected dependencies',
     '# ./...\npattern ./...: directory prefix . does not contain main module or its selected dependencies\nFAIL\t./... [setup failed]\nFAIL',
+    // Something the tool runs on isn't there: from the tools themselves,
+    '\u001B[41m\u001B[37m                This is not the tsc command you are looking for                \u001B[0m\n\nTo get access to the TypeScript compiler, \u001B[34mtsc\u001B[0m, from the command line either:\n\n- Use \u001B[1mnpm install typescript\u001B[0m to first add TypeScript to your project \u001B[1mbefore\u001B[0m using npx',
+    'failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory',
+    // and typed.
+    'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?', 'The operation couldn\u2019t be completed. Unable to locate a Java Runtime.\nPlease visit http://www.java.com for information on installing Java.',
+    "\nERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH.\n\nPlease set the JAVA_HOME variable in your environment to match the\nlocation of your Java installation.", 'ERROR: JAVA_HOME is set to an invalid directory: /x',
+    // from the tools again,
+    "docker: unknown command: docker compose\n\nRun 'docker --help' for more information", 'Could not open input file: artisan',
+    // and as a reviewer saw it.
+    'error: a package.json script "test" was not found',
+    'The JAVA_HOME environment variable is not defined correctly,\nthis environment variable is needed to run this program.',
     "# x.go\nno required module provides package x.go: go.mod file not found in current directory or any parent directory; see 'go help modules'\nFAIL\tx.go [setup failed]\nFAIL\n"]
   for (const text of unstarted) for (const own of [text, text.replaceAll('\n', '\r\n')]) {
     assert.equal(neverRan(plain, own, true), true, own)
     assert.equal(neverRan(piped, own), true, own)
   }
+  // So are one that Claude Code didn't take, and one that a person or it cut off, whatever that had shown by then.
+  const cut = ['<tool_use_error>InputValidationError: Bash failed due to the following issue:\nThe parameter `timeout` type is expected as `number`</tool_use_error>', '<tool_use_error>Error: No such tool available: Bash</tool_use_error>', 'Exit code 137\n[Request interrupted by user for tool use]',
+    'Exit code 137\n1 failed, 3 passed\n[Request interrupted by user for tool use]', '[Tool call not completed: your task was stopped before this call was done.]', '[Tool call interrupted: the session ended before this call\'s result was recorded]', '[Tool call skipped: the turn paused before this call ran.]',
+    '[Tool call did not complete: the turn was ended to deliver the message that follows. Nothing refused it; re-run it if still needed.]', '<tool_use_error>Error calling tool (Bash): interrupt</tool_use_error>']
+  for (const text of cut) for (const check of [plain, piped]) assert.equal(neverRan(check, text, true), true, text)
+  // Out of memory, a check ends with the same code by itself.
+  for (const text of ['Exit code 137', 'Exit code 137\nKilled', 'Exit code 1\n1 failed: shows [Request interrupted by user]']) assert.equal(neverRan(plain, text, true), false, text)
   const nothing = ["make: Nothing to be done for `test'.", "make[1]: Nothing to be done for 'lint'.\nmake: 'test' is up to date.\n", 'no tests ran in 0.01s', 'Ran 0 tests in 0.000s', 'No tests found, exiting with code 1', 'No test files found, exiting with code 1', '?   \texample.com/x\t[no test files]', 'ok  \texample.com/x\t0.095s [no tests to run]',
     '\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored', 'No tests were found!!!', '\u001B[0m\u001B[1m\u001B[31merror\u001B[0m: No test modules found', 'Error: No tests found',
     '# tests 0\n# suites 0\n# pass 0\n# fail 0', '\u2139 tests 0\n\u2139 pass 0', '\n\n  0 passing (1ms)\n', 'No examples found.\n\n0 examples, 0 failures', 'No tests executed!', '[INFO] No tests to run.',
@@ -246,12 +264,25 @@ test('a check that was refused, never started or found no tests did not run', ()
     '   \u2022 Running test in 1 package\n\n WARNING  No tasks were executed as part of this run.\n\n Tasks:    0 successful, 0 total\nCached:    0 cached, 0 total\n  Time:    13ms ', '\n\u001B[7m\u001B[1m\u001B[32m NX \u001B[39m\u001B[22m\u001B[27m  \u001B[32m0 tasks: 0 succeeded\u001B[39m\n', ' NX   No tasks were run',
     '[WARNING] Unstaged files detected.\nmypy.................................................(no files to check)Skipped\n[INFO] Restored changes from /x.', 'There are no tests to run', 'No stale tests', 'No test matches the given testcase filter `FullyQualifiedName~X` in /a/x.dll',
     '[info] No tests to run for Test / test\n[success] Total time: 0 s, completed', 'Files=0, Tests=0,  0 wallclock secs ( 0.00 usr +  0.00 sys =  0.00 CPU)\nResult: NOTESTS', '\n0 successes / 0 failures / 0 errors / 0 pending : 0.0 seconds', 'Finished in 0.0 seconds\nResult: 0 tests',
-    '===> Performing EUnit tests...\n0 tests', '===> Running Common Test suites...\nAll 0 tests passed.',
+    '# TOTAL: 0\n# PASS:  0\n# SKIP:  0\n# XFAIL: 0\n# FAIL:  0\n# XPASS: 0\n# ERROR: 0', '===> Performing EUnit tests...\n0 tests', '===> Running Common Test suites...\nAll 0 tests passed.',
     // Those that exit as if all were well.
     'Test Suites: 1 skipped, 0 of 1 total\nTests:       2 skipped, 2 total\nSnapshots:   0 total', ' \u2193 a.test.ts (2 tests | 2 skipped)\n\n Test Files  1 skipped (1)\n      Tests  2 skipped (2)', 'running 0 tests from ./a_test.ts\n\nok | 0 passed | 0 failed | 3 filtered out (2ms)',
     '===== 4 deselected in 0.03s =====', 'No projects matched the filters in "/x"', 'None of the selected packages has a "test" script', 'warning: No Python files found under the given path(s)\nAll checks passed!', "There are no .py[i] files in directory 'docs'\nNothing to do?!",
     '\u2714 Test run with 0 tests in 0 suites passed after 0.001 seconds.', '[INFO] --- surefire:3.2.5:test (default-test) @ x ---\n[INFO] Tests are skipped.\n[INFO] BUILD SUCCESS', '> Task :compileJava\n> Task :test NO-SOURCE\n\nBUILD SUCCESSFUL in 1s', 'lerna success run No packages found with the lifecycle script "test"',
-    'go: warning: "./..." matched no packages\nno packages to test']
+    'go: warning: "./..." matched no packages\nno packages to test',
+    // Those whose tests were all skipped, from the tools themselves,
+    'sss                                                                      [100%]\n3 skipped in 0.00s', 'test_a.py sss                                                            [100%]\n\n============================== 3 skipped in 0.00s ==============================',
+    'test_a.py::T::test_b SKIPPED (later)                                     [100%]\n\n======================== 1 skipped, 1 warning in 0.00s =========================', '1 skipped, 2 deselected in 61.20s (0:01:01)',
+    "ss\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nOK (skipped=2)", "test_a (test_a.T) ... skipped 'later'\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK (skipped=1)",
+    'TAP version 13\n# Subtest: later\nok 1 - later # SKIP\n  ---\n  duration_ms: 0.327709\n  type: \'test\'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 1\n# todo 0\n# duration_ms 43.037292',
+    '\uFE63 later (0.329375ms) # SKIP\n\u2139 tests 2\n\u2139 suites 0\n\u2139 pass 0\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 2\n\u2139 todo 0\n\u2139 duration_ms 39.610917',
+    "Pending: (Failures listed here are expected and do not affect your suite's status)\n\n  1) x a\n     # later\n\n2 examples, 0 failures, 2 pending",
+    'S\n\nFinished in 0.000243s, 4115.2261 runs/s, 0.0000 assertions/s.\n\n1 runs, 0 assertions, 0 failures, 0 errors, 1 skips\n\nYou have skipped tests. Run with --verbose for details.',
+    'TAP version 13\n# Subtest: g\n    # Subtest: a\n    ok 1 - a # SKIP\n      ---\n      duration_ms: 0.269\n      type: \'test\'\n      ...\n    1..1\nok 1 - g\n  ---\n  duration_ms: 0.794542\n  type: \'suite\'\n  ...\n1..1\n# tests 1\n# suites 1\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 1\n# todo 0',
+    '\u25B6 g\n  \uFE63 a (0.286709ms) # SKIP\n\u2714 g (0.876625ms)\n\u2139 tests 1\n\u2139 suites 1\n\u2139 pass 0\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 1\n\u2139 todo 0',
+    // and those that had none.
+    'Run options: --seed 32691\n\n# Running:\n\n\n\nFinished in 0.000280s, 0.0000 runs/s, 0.0000 assertions/s.\n\n0 runs, 0 assertions, 0 failures, 0 errors, 0 skips', 's\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nOK (skipped=1)',
+    'testing: warning: no tests to run\nPASS\nok  \tx\t0.336s [no tests to run]', 'testing: warning: no tests to run\nPASS\ncoverage: [no statements]\nok  \tx\t0.297s\tcoverage: [no statements] [no tests to run]']
   for (const text of nothing) for (const own of [text, text.replaceAll('\n', '\r\n')]) for (const check of [plain, piped]) assert.equal(neverRan(check, own), true, own)
   for (const line of ['npm run lint --if-present', 'npm test --if-present 2>&1 | tail -3']) for (const [text, never] of [['', true], ['(Bash completed with no output)', true], ['> x@1.0.0 lint\n> eslint .', false]] as const) assert.equal(neverRan(checkOf(line), text), never, `${line}: ${text}`)
   // What `cargo test` ends with in a library without tests in its docs, which it comes to only once all others passed.
@@ -259,8 +290,21 @@ test('a check that was refused, never started or found no tests did not run', ()
   for (const [line, never] of [['cargo test 2>&1 | tail -5', false], ['cargo test', true]] as const) assert.equal(neverRan(checkOf(line), `   Doc-tests a\n${docs}\n`), never, line)
   assert.equal(isOpen(checkOf('cargo test 2>&1 | tail -5'), docs.slice(1)), false)
   for (const text of ['deploy.sh: command not found, skipped', 'bash: line 1: jq: command not found']) assert.equal(neverRan(plain, text), false, `${text}, from a run that passed`)
+  // Of tests that were skipped, one that ran is enough.
+  for (const text of ['s.                                                                       [100%]\n1 passed, 1 skipped in 0.00s', 'xs                                                                       [100%]\n1 skipped, 1 xfailed in 0.01s', 's.\n---\nRan 2 tests in 0.000s\n\nOK (skipped=1)',
+    'Ran 2 tests in 0.0s\n\nOK (skipped=2)\nRan 12 tests in 0.1s\n\nOK', '3 skipped in 0.00s\n5 passed in 0.01s', '1 failed, 3 skipped in 0.1s', 'ok 1 - later # SKIP\nok 2 - now\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 1', 'ok 9 - later # SKIP\n1..9',
+    '\u2714 now (0.049292ms)\n\u2139 tests 2\n\u2139 suites 0\n\u2139 pass 1\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 1', '3 examples, 0 failures, 2 pending', '2 runs, 1 assertions, 0 failures, 0 errors, 1 skips',
+    'running 3 tests from ./a_test.ts\nok | 1 passed | 0 failed | 2 ignored (5ms)', 'testing: warning: no tests to run\nPASS\nok  \tx\t0.336s [no tests to run]\nPASS\nok  \tx/b\t0.1s',
+    // unittest leaves a class that skips itself out of the tests it counts, and a linter that passed stands beside tests that didn't run.
+    's.\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK (skipped=1)', "skipped 'x'\ntest_b (t_x.T) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK (skipped=1)",
+    'Success: no issues found in 3 source files\ns                                                                        [100%]\n1 skipped in 0.00s', 'All checks passed!\n1 skipped in 0.00s',
+    // Of any other tool one that skipped them all counts too: Deno's, and these are typed: Cargo's, the end of it that a doc test leaves, and Playwright's.
+    'running 2 tests from ./d_test.ts\nx ... ignored (0ms)\ny ... ignored (0ms)\n\nok | 0 passed | 0 failed | 2 ignored (5ms)',
+    '\nrunning 3 tests\ntest a ... ignored\n\ntest result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s', 'test src/lib.rs - f (line 3) ... ignored\n\ntest result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s',
+    '\nRunning 2 tests using 1 worker\n\n  2 skipped\n', '\nRunning 2 tests using 1 worker\n\n  1 flaky\n    [chromium] \u203A a.spec.ts:3:1 \u203A a\n  1 skipped\n'])
+    for (const check of [plain, piped]) assert.equal(neverRan(check, text), false, text)
   for (const text of ['E   ModuleNotFoundError: No module named app\n1 failed in 0.2s', 'FAILED (failures=1)', '3 passed', '', '?   \tx\t[no test files]\nok  \tx/b\t0.317s', '?   \tx\t[no test files]\n--- FAIL: TestA (0.00s)',
-    'running 12 tests\n\ntest result: ok. 12 passed\n\nrunning 0 tests', "make[1]: Nothing to be done for 'all'.\nAll good", '(eval):source:1: no such file or directory: .venv/bin/activate\n4 passed in 0.1s',
+    '# TOTAL: 3\n# PASS:  3\n# SKIP:  0\nMaking check in doc\n# TOTAL: 0\n# PASS:  0', 'running 12 tests\n\ntest result: ok. 12 passed\n\nrunning 0 tests', "make[1]: Nothing to be done for 'all'.\nAll good", '(eval):source:1: no such file or directory: .venv/bin/activate\n4 passed in 0.1s',
     // Go found a package it can't load, or one of several outside the module.
     '# x/a\na.go:3:8: package nope is not in std\nFAIL\tx/a [setup failed]\nFAIL', '?   \tx/b\t[no test files]\n# x/a\na.go:3:8: package nope is not in std\nFAIL\tx/a [setup failed]\nFAIL',
     'ok  \tx/b\t0.3s\npattern ../y: directory prefix ../y does not contain main module\nFAIL\t../y [setup failed]\nFAIL', '--- FAIL: TestA (0.0s)\nFAIL\tx/b\t0.3s\nFAIL\t../y [setup failed]\nFAIL\ngo: go.mod file not found in current directory',
@@ -311,22 +355,25 @@ const FAILS = ['1 failed, 2 passed in 0.2s', '==== 1 failed, 1 xfailed, 1 error 
   "a.py:1:1 'os' imported but unused", '[*] 1 fixable with the `--fix` option.', '1 file would be reformatted', '1 scenario (1 undefined)\n3 steps (3 undefined)', '{"numFailedTests":1,"numPassedTests":2,"success":false}', '..',
   // and one whose tests passed.
   'Jest: "global" coverage threshold for lines (80%) not met: 50%\n\nTests:       3 passed, 3 total', '  3 passing (4ms)\n\nERROR: Coverage for lines (50%) does not meet global threshold (90%)', 'FAIL Required test coverage of 80% not reached. Total coverage: 50.00%\n3 passed in 0.1s', 'INTERNALERROR> KeyError: 1\n\n===== 1 passed in 0.02s =====', '!!!!!!!!!! KeyboardInterrupt !!!!!!!!!!\n===== 3 passed in 1.02s =====',
-  'Found 1 problem\nChecked 1 file', 'npm ERR! code ELIFECYCLE', 'npm ERR! Test failed.  See above for more details.', 'npm error Lifecycle script `test` failed with error:', ' ELIFECYCLE  Test failed. See above for more details.', 'error: script "lint" exited with code 1', '    raise Exception("x")\nException: x', 'exit=1', 'EXIT CODE: 2', 'rc=1', 'status=1']
+  'Found 1 problem\nChecked 1 file', '<!-- tests 3 -->\n<!-- pass 1 -->\n<!-- fail 0 -->\n<!-- cancelled 2 -->', 'npm ERR! code ELIFECYCLE', 'npm ERR! Test failed.  See above for more details.', 'npm error Lifecycle script `test` failed with error:', ' ELIFECYCLE  Test failed. See above for more details.', 'error: script "lint" exited with code 1', '    raise Exception("x")\nException: x', 'exit=1', 'EXIT CODE: 2', 'rc=1', 'status=1']
 /** What one that passed can print: a test's name or a log line holds any words, and some tools count what they mended. */
-const PASSES = ['3 passed', '0 failed, 3 passed', '# fail 0', 'not ok 2 - later # TODO', 'not ok 2 - later # SKIP no network', 'Tests: 2, Failures: 0', '2 passed, 1 xfailed', '0 errors, 3 warnings', '', '1 example, 0 failures', ' Executed 1 test, with 0 failures (0 unexpected)',
-  'ok 1 - reports 2 errors when both fields are empty\n# fail 0', '# Subtest: shows error TS2304\nok 1 - shows error TS2304', '  \u2713 1 failed (3 ms)\n  \u2713 shows error TS2304\nTests:       2 passed, 2 total', 'test_a.py::test_shows[error TS2304] PASSED [100%]', 'test returns_2_errors ... ok','  shows 2 errors\n1 example, 0 failures',
+const PASSES = ['3 passed', '100% passed', 'passed: 100%', '<!-- pass 3 -->\n<!-- fail 0 -->\n<!-- cancelled 0 -->', '0 failed, 3 passed', '# fail 0', 'not ok 2 - later # TODO', 'not ok 2 - later # SKIP no network', 'Tests: 2, Failures: 0', '2 passed, 1 xfailed', '0 errors, 3 warnings', '1 example, 0 failures', ' Executed 1 test, with 0 failures (0 unexpected)',
+  'ok 1 - reports 2 errors when both fields are empty\n# fail 0', '  \u2713 1 failed (3 ms)\n  \u2713 shows error TS2304\nTests:       2 passed, 2 total', '  shows 2 errors\n1 example, 0 failures',
   '# Status: 404\n# pass 2\n# fail 0', 'status: 200\n3 passing (20ms)', 'retry 1: 1 failure, trying again\n4 passed in 0.10s', '2026/12/23 21:37:00 2 errors\nok  \tx\t0.3s', '2 errors\n1 passed', 'error: 2 errors\ntest result: ok. 3 passed; 0 failed',
   'ok 1 - exits\n# exit code 2\n# pass 1\n# fail 0', "thread 't::panics' (1) panicked at src/lib.rs:2:5:\nboom\ntest result: ok. 3 passed; 0 failed", 'Error: Command failed with exit code 1: x\n3 passing',
   'Found 1 error (1 fixed, 0 remaining).', '\u2716 1 problem (0 errors, 1 warning)\n  0 errors and 1 warning potentially fixable with the `--fix` option.',
   ' [OK] No errors', 'Tests Passed: 5, Failed: 0, Skipped: 1', '     Passed: 3\n     Failed: 0', 'test cases: 3 | 3 passed', 'Summary: 0 error(s)', 'Spec Files:\t 2 passed, 2 total', '[ FAIL 0 | WARN 0 | SKIP 0 | PASS 3 ]', '00:02 +4: All tests passed!', 'Failed: 3 logins were refused\n4 passed', '[  PASSED  ] 3 tests.', 'Result: PASS', 'Ok:   2\nFail: 0', '//a:t    PASSED in 0.1s', 'Your code has been rated at 10.00/10', 'Result: 3 passed (1 doctest, 2 tests)', '1 doctest, 2 tests, 0 failures', '\u2714 Test run with 3 tests in 1 suite passed after 0.001 seconds.', 'Suite result: ok. 2 passed; 0 failed; 0 skipped',
-  '[info] Passed: Total 5, Failed 0, Errors 0, Passed 5\n[success] Total time: 3 s', 'No issues found! (ran in 1.0s)', '0 issues.', 'All checks passed!', 'Error: the login failed\n3 passed', 'error: rejected\n[info] Passed: Total 5, Failed 0', ' NX   Successfully ran target test for 2 projects', 'errors: 0', '0 failed',
+  '[info] Passed: Total 5, Failed 0, Errors 0, Passed 5\n[success] Total time: 3 s', 'No issues found! (ran in 1.0s)', '0 issues.', '\nRunning 3 tests using 1 worker\n\n  1 skipped\n  2 passed (1.2s)\n', '\u00B7\u00B7\u00B7\n  3 passed (900ms)', 'All checks passed!', 'Error: the login failed\n3 passed', 'error: rejected\n[info] Passed: Total 5, Failed 0', ' NX   Successfully ran target test for 2 projects', 'errors: 0', '0 failed',
   'server process exited with code 1\n4 passed in 0.1s', '[unit] Tests:       2 passed, 2 total', 'ok  \tx\t(cached)', 'Success: no issues found in 3 source files', '0 errors, 0 warnings, 0 informations', '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0\n[INFO] BUILD SUCCESS\n[INFO] Total time:  2 s', 'BUILD SUCCESSFUL in 1s\n3 actionable tasks: 3 executed',
   '==== 4 passed in 0.02s ====', 'PASS src/a.test.js\n\nTest Suites: 1 passed, 1 total\nTests:       2 passed, 2 total\nSnapshots:   0 total\nTime:        0.3 s\nRan all test suites.', ' Test Files  1 passed (1)\n      Tests  4 passed (4)\n   Start at  21:37:00\n   Duration  120ms (transform 10ms, setup 0ms, tests 2ms)',
-  'Tests:       2 passed, 2 total\nRan all test suites matching /errors/i.', 'ok  \tx/a\t0.3s\n?   \tx/errors\t[no test files]', '100% tests passed, 0 tests failed out of 3\n\nTotal Test time (real) =   0.01 sec', 'nox > Session tests was successful in 2 seconds.', 'nox > * tests: success\nnox > * lint: success', 'Checked 3 files', 'Check file:///w/a.ts',
+  ' Test Files  1 passed (1)\n      Tests  3 passed | 1 expected fail (4)', '# TOTAL: 3\n# PASS:  3\n# SKIP:  0\n# XFAIL: 0\n# FAIL:  0\n# XPASS: 0\n# ERROR: 0\n============================',
+  'Tests:       2 passed, 2 total\nRan all test suites matching /errors/i.', 'ok  \tx/a\t0.3s\n?   \tx/errors\t[no test files]', '100% tests passed, 0 tests failed out of 3\n\nTotal Test time (real) =   0.01 sec', 'nox > Session tests was successful in 2 seconds.', 'nox > * tests: success\nnox > * lint: success', 'Checked 3 files',
   '  \u2502 \u2714  a.cy.js                 00:01        2        2        -        -        - \u2502\n    \u2714  All specs passed!                        00:01        2        2        -        -        -', 'warning: `x` (lib) generated 2 warnings\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.05s', '\u2714 No ESLint warnings or errors',
-  'ruff.....................Passed\nmypy.....................(no files to check)Skipped', 'Checked 4 files in 1457\u00B5s. No fixes applied.', '> x@1.0.0 lint\n> eslint .', '(Bash completed with no output)']
+  'ruff.....................Passed\nmypy.....................(no files to check)Skipped', 'Checked 4 files in 1457\u00B5s. No fixes applied.']
+/** What says nothing of how the run ended: it passed only where the check is one that keeps quiet then. */
+const SILENCE = ['# Subtest: shows error TS2304\nok 1 - shows error TS2304', '', '\n\n\n', '(Bash completed with no output)', '> x@1.0.0 lint\n> eslint .', 'Check file:///w/a.ts', 'Ran all test suites.', 'ok 2 b', 'test_a.py::test_shows[error TS2304] PASSED [100%]', 'test returns_2_errors ... ok']
 /** What says too little either way, so that one more run is asked for. */
-const UNCLEAR = ['exit=0', 'fail-fast is on', '10.1 errors a day', 'FAILED to connect, trying again', 'FAIL-FAST is on', '1 failed login is logged', 'Ran 1 test in 0.001s\n\nOK\n  x\nValueError: 2 errors', 'Error: 1 failed\n  shows 2 errors', 'Node.js v22.22.3\n# tests 1', 'fx.rb:3:6: C: [Corrected] Style/StringLiterals: Prefer single-quoted strings\n1 file inspected, 1 offense detected, 1 offense corrected', 'make: [ok] Error 1 (ignored)\nok', 'Found 1 warning.', 'src/app.js:1:1 no-unused-vars', '0/3 failed',
+const UNCLEAR = ['exit=0', '50% passed', '99.5% passed', 'passed: 50%', 'passed: 99.5%', 'fail-fast is on', '10.1 errors a day', 'FAILED to connect, trying again', 'FAIL-FAST is on', '1 failed login is logged', 'Ran 1 test in 0.001s\n\nOK\n  x\nValueError: 2 errors', 'Error: 1 failed\n  shows 2 errors', 'Node.js v22.22.3\n# tests 1', 'fx.rb:3:6: C: [Corrected] Style/StringLiterals: Prefer single-quoted strings\n1 file inspected, 1 offense detected, 1 offense corrected', 'make: [ok] Error 1 (ignored)\nok', 'Found 1 warning.', 'src/app.js:1:1 no-unused-vars', '0/3 failed',
   'compiled', 'warning: `x` (bin "x") generated 1 warning', '1 passed\nstarting the next part\nTypeError: x is not a function']
 
 
@@ -335,14 +382,29 @@ test('a line that hides its exit code counts only where its output shows a pass,
     const check = checkOf(line)
     for (const text of FAILS) assert.equal(isOpen(check, text), true, `${line}: ${text}`)
     for (const text of PASSES) assert.equal(isOpen(check, text), false, `${line}: ${text}`)
+    for (const text of SILENCE) assert.equal(isOpen(check, text), !line.startsWith('golangci-lint'), `${line}: ${text}`)
   }
+  for (const line of ['npm run lint', 'yarn lint', 'npx eslint .', 'npx tsc --noEmit', 'npx vue-tsc', 'npm run type-check', 'go vet ./...', 'python3 -m flake8', 'shellcheck a.sh', 'deno check a.ts', 'npx stylelint a.css', 'sh lint.sh', 'pnpm -r lint', 'bash -c "cd web && npx tsc"', 'npx turbo run lint', 'npx nx run web:lint', 'node node_modules/eslint/bin/eslint.js .', 'npx eslint@8 .', 'npx biome lint src', 'npm run lint -- tests', 'tools/typecheck.sh tests/a.test.ts', 'bin/lint', 'cmd /c "npx tsc"']) {
+    for (const text of SILENCE) for (const [end, open] of [['tail', false], ['tail -5', false], ['tail -n 30', false], ['tail -1', true], ['tail -n 3', true], ['tail -n2', true], ['tail --lines=1', true], ['Select-Object -Last 3', true]] as const) {
+      assert.equal(isOpen(checkOf(`${line} | ${end}`), text), open, `${line} | ${end}: ${text}`)
+    }
+  }
+  // What a runner is given says nothing of the runner: a file, a folder, a filter or a flag's value that is named as a linter is.
+  for (const line of ['pytest -q tests/test_types.py', 'npx vitest run src/types.test.ts', 'pytest -k types', 'npm test -- src/lint.test.ts', 'npm --prefix lint test', 'python3 -m pytest types', 'python3 tests/test_types.py', 'node node_modules/jest/bin/jest.js types.test.ts',
+    'node --test tests/lint.js', 'bash -c "pytest tests/test_types.py"', 'go test ./types', 'npx turbo run lint test', 'sh lint/run_checks.sh', 'npx nx run types:test']) assert.equal(isOpen(checkOf(`${line} 2>&1 | tail -20`), ''), true, line)
+  for (const file of ['src/types.test.ts', 'src/a.test.ts']) assert.equal(isOpen(checkOf(`(npx vitest run ${file}; pytest -q) 2>&1 | tail -3`), '3 passed in 0.02s'), true, file)
+  assert.equal(isOpen(checkOf('(npx tsc --noEmit; pytest -q) 2>&1 | tail -3'), '3 passed in 0.02s'), false)
+  for (const line of ['npx mocha | tail -20', 'bundle exec rspec | tail', 'npx vitest run | tail', 'sh run_checks.sh | tail', 'pytest -q | tail -5', 'npx playwright test | tail', 'bats t | tail', 'go test ./... | tail']) for (const text of SILENCE) assert.equal(isOpen(checkOf(line), text), true, `${line}: ${text}`)
+  // Playwright counts what passed below what failed.
+  for (const text of ['  1 passed (1.2s)', '    [chromium] \u203A a.spec.ts:3:1 \u203A b\n  1 passed (1.2s)', '  1 flaky\n    [chromium] \u203A a.spec.ts:3:1 \u203A b\n  1 passed (1.2s)', '    [chromium] \u203A a.spec.ts:3:1 \u203A b\n  1 skipped\n  1 passed (2.0m)']) assert.equal(isOpen(checkOf('npx playwright test | tail -3'), text), true, text)
+  for (const [text, open] of [['3 passed in 0.02s', false], ['1 failed, 3 passed in 0.02s', true]] as const) assert.equal(isOpen(checkOf('pytest -q | tail -1'), text), open, text)
   for (const text of UNCLEAR) assert.equal(isOpen(checkOf('npm test 2>&1 | tail -20'), text), true, text)
   for (const line of ['npm test', 'npm test 2>&1', 'cd web && npm test && echo done', 'npm test &> out.txt', 'cd web; npm test', 'npm test;', "bash -c 'cd web && npm test'"]) for (const text of FAILS) assert.equal(isOpen(checkOf(line), text), false, `${line}: its exit code says it passed`)
   // The code that the line itself prints is read by the words before it.
   for (const [line, text, open] of [['npm run lint; echo "lint: $?"', 'a.js bad\nlint: 1', true], ['npm run lint; echo "lint: $?"', '# exit code 2\n1 passed\nlint: 0', false], ['npm run lint; echo $?', 'a.js bad\n1', true], ['npm run lint; echo $?', '1\n0', false], ['npm run lint; echo exit=$?', 'compiled\nexit=0', false],
     ['npm test; echo exit=$?', '3 passed\nexit=1', true], ['npm run lint | tail -3; echo "code ${PIPESTATUS[0]}"', 'code 2', true], ['npm run lint | tail -3; echo "code $pipestatus[1]"', 'code 2', true], ['npm run lint | tail -3; echo "code ${PIPESTATUS[0]}"', 'compiled\ncode 0', false],
     // This one is the code of `tail`.
-    ['npm run lint | tail -3; echo "code $?"', 'compiled\ncode 0', true], ['npm run lint | tail -3; echo "code $?"', 'code 0', false],
+    ['npm run lint | tail -3; echo "code $?"', 'compiled\ncode 0', true], ['npm run lint | tail -4; echo "code $?"', 'code 0', false], ['npm run lint | tail -3; echo "code $?"', 'code 0', true],
     // So are the words that stand for one end or the other.
     ['command -v ruff > /dev/null && ruff check . || echo "ruff is not installed"', 'ruff is not installed', true], ['npx tsc --noEmit || echo "All checks passed!"', 'All checks passed!', true], ['npm run lint > /dev/null 2>&1 && echo clean || echo dirty', 'clean', false], ['npm run lint > /dev/null 2>&1 && echo clean || echo dirty', 'dirty', true],
     ['if npm run lint; then echo fine; else echo broken; fi', 'broken', true], ['rm x || echo "nothing to remove"; npx tsc | tail', 'nothing to remove', false], ['npm test 2>&1 | tail -3; echo "3 passed"', 'compiled\n3 passed', true],
@@ -350,10 +412,17 @@ test('a line that hides its exit code counts only where its output shows a pass,
     ['npx tsc --noEmit | tail -20', '', false], ['npx tsc --noEmit | grep error', '', true], ['npx tsc --noEmit > out.txt; echo done', 'done', true], ['npx tsc --noEmit | wc -l', '0', true], ['npx tsc --noEmit; echo done', 'done', false], ['x=$(npx tsc --noEmit)', '', true],
     // These end a failed run with a line of their own, so they passed where there is none.
     ['make lint 2>&1 | tail', 'go vet ./...', false], ['make lint 2>&1 | tail', "a.go:3: x\nmake: *** [lint] Error 1", true], ['just lint 2>&1 | tail', 'npx eslint .', false], ['task lint | tail', 'task: [lint] eslint .', false], ['make lint 2> err.txt | tail', 'go vet ./...', true], ['npm run lint | tail', 'go vet ./...', true],
-    // A filter that shows no failure has to look for one, and `head` can cut it off.
-    ['npm test | grep passed', '3 passed', true], ['npm test | grep -E "passed|failed"', '3 passed', false], ['npm test | head -2', '3 passed\nnext part', true], ['npm test | head -20', '3 passed\nnext part', false],
+    // A filter that shows no failure has to look for one, and `head` can cut it off, however few rows there are.
+    ['npm test | grep passed', '3 passed', true], ['npm test | grep -E "passed|failed"', '3 passed', false], ['npm test | tail -20 | grep passed', '3 passed', true],
+    ['npm test | head -20', '3 passed', true], ['npm test | head -n 20 | cat', '3 passed', true], ['npm test | head; echo ---', '3 passed\n---', true], ['npm test | tail -50 | head', '3 passed', true], ['npm test | Select-Object -First 20', '3 passed', true], ['npm test | Select-Object -Last 20', '3 passed', false], ['npm test | tail; git log | head -3', '3 passed', false], ['npm test | tail; head -3 notes.txt', '3 passed', false],
+    // The same holds where the output goes to a file that the line then shows.
+    ['npm test > out.txt 2>&1; tail -5 out.txt', '3 passed', false], ['npm test > out.txt 2>&1; tail -5 out.txt', '1 failed, 3 passed', true], ['npm test > out.txt 2>&1; head -5 out.txt', '3 passed', true], ['npm test > out.txt; cat out.txt | head', '3 passed', true], ['npm test > out.txt; grep passed out.txt', '3 passed', true], ['npm test > out.txt; grep -E "passed|failed" out.txt', '3 passed', false],
+    ['npm test > out.txt; tail -1 out.txt', 'Checked 1 file', true],
+    // A single row has to count what failed too.
+    ['deno lint | tail -1', 'Checked 1 file', true], ['deno lint | tail -2', 'Checked 1 file', false], ['ruff check . | tail -n 1', 'All checks passed!', true], ['mypy . | tail -1', 'Success: no issues found in 3 source files', false], ['cargo test | tail -1', 'test result: ok. 3 passed; 0 failed', false],
     // With two checks in a line, the pass of the last says nothing of the first.
-    ['npx eslint . | tail; npm test | tail', 'ESLint found too many warnings (maximum: 0).\n3 passed', true], ['npx eslint . | tail; npm test | tail', '3 passed', false]] as const) assert.equal(isOpen(checkOf(line), text), open, `${line}: ${text}`)
+    ['npx eslint . | tail; npm test | tail', 'ESLint found too many warnings (maximum: 0).\n3 passed', true], ['npx eslint . | tail; npm test | tail', '3 passed', false], ['node --test | tail -3; ruff check . | tail -3', 'All checks passed!', true], ['node --test | tail -3; ruff check .', 'All checks passed!', true],
+    ['npx tsc | tail; node --test | tail; ruff check . | tail', 'All checks passed!', true], ['npx tsc | tail; bash -c "node --test | tail; ruff check . | tail"', 'All checks passed!', true], ['npx tsc | tail; npx eslint . | tail; npm test | tail', '3 passed', false], ['npm test; echo $?; ruff check . | tail', '3 passed\n0\nAll checks passed!', false]] as const) assert.equal(isOpen(checkOf(line), text), open, `${line}: ${text}`)
   // Of a long output only the start is there.
   const long = (text: string): string => `<persisted-output>\nOutput too large (120KB). Full output saved to: /x/a.txt\n\nPreview (first 2KB):\n${text}\n...\n</persisted-output>`
   for (const [line, open] of [['sh run_checks.sh; echo exit=$?', true], ['sh run_checks.sh', false]] as const) assert.equal(isOpen(checkOf(line), long('3 passed')), open, line)
@@ -368,6 +437,118 @@ test('a line that hides its exit code counts only where its output shows a pass,
   assert.equal(backgroundOf('3 passed'), null)
 })
 
+// What node --test, make 3.81, just and unittest print here is their own, and the rest is typed.
+test('a count of fewer passed than there are, a row with a cross and a tool\'s help in place of a run show no pass', () => {
+  const tail = 'npm test 2>&1 | tail -20'
+  const makeHelp = '  -N OPTION, --NeXT-option=OPTION\n                              Turn on value of NeXT OPTION.\n\nThis program built for i386-apple-darwin11.3.0\nReport bugs to <bug-make@gnu.org>'
+  for (const text of ['Passed: 1/2', '1 of 2 tests passed', '3 out of 5 passed', '1 test out of 2 passed', '1 passed out of 2', 'passed 1 of 2', 'OK: 1/2', '1/2 (50%) tests passed', 'Tests passed: 1/2 (50%)', '1,234 of 2,000 tests passed', '0 of 2 passed', 'Unit: 1/2 passed\nE2E: 2/2 passed', '2/2 lint checks passed\n1/2 tests passed',
+    '2 not passed', '3 passed, 2 not passed', '2 tests not passed\n3 passed', '\u2717 b', '\u2713 a\n\u2717 b\n1 passed', '  \u2715 adds (3 ms)\n1 passed', '\u274C Failed: 10\n3 passed', 'Executed 2 out of 2 tests: 1 test passes and 1 fails locally.',
+    '# tests 1\n# suites 0\n# pass 0\n# fail 0\n# cancelled 1', '# pass 0\n# fail 0', '\u2139 pass 0\n\u2139 fail 0']) assert.equal(isOpen(checkOf(tail), text), true, text)
+  for (const text of ['2 of 2 passed', 'Passed: 2/2', '2/2 passed', '10/10 (100%) tests passed', '2 out of 2 tests passed', '5 passed, 0 not passed', '1/2 passed\n2/2 passed', 'step 1/2 passed\nstep 2/2 passed\n2 passed', 'Attempt 1 of 3 passed\n3 passed', 'Executed 1 out of 2 tests: 2 tests pass.',
+    '[1/2] building\n[2/2] testing\n3 passed', 'Running 1/2 of the suite\nAll tests passed', '3 passed (1/2 workers)', '10/10 tests passed in 1/2 s', '..   65 / 130 ( 50%)\n..  130 / 130 (100%)\n\nOK (130 tests, 200 assertions)', '1/2 Test #1: a ....   Passed    0.01 sec\n2/2 Test #2: b ....   Passed    0.01 sec\n\n100% tests passed, 0 tests failed out of 2',
+    '2026/12/25 3 tests passed', '12/25/2026 all tests passed', '3 passed on 12/25', 'tested v1.2/3.4: 3 passed', 'node 20.1/x64\n3 passed', 'src/1/2 ok\n3 passed', 'Book 1/2\n3 passed', '\u2705 Passed: 5\n\u274C Failed: 0', '\u2717 0 failed\n5 passed', '\u2716 3 problems (0 errors, 3 warnings)', '# pass 10\n# fail 0', '----\nRan 2 tests in 0.000s\n\nOK']) assert.equal(isOpen(checkOf(tail), text), false, text)
+  // An exit code that is seen decides, and `!` turns it round.
+  for (const [line, text, open] of [['npm test', 'Passed: 1/2\n\u2717 b\n2 not passed', false], ['npm test 2>&1 | tail; echo "code ${PIPESTATUS[0]}"', 'Passed: 1/2\n\u2717 b\n2 not passed\ncode 0', false], ['! npm test', '1 failed, 1 passed', true], ['if ! npm test; then echo broken; fi', 'Passed: 1/2', true], ['! npm test', '2 passed', false],
+    ['make test -x 2>&1 | tail -5', makeHelp, true], ['make test -x 2>&1 | tail -1', 'Report bugs to <bug-make@gnu.org>', true], ['make test -x 2>&1 | head -40 | tail -3', 'Usage: make [options] [target] ...', true], ['just --nope test 2>&1 | tail -5', "  tip: to pass '--nope' as a value, use '-- --nope'\n\nUsage: just --one [ARGUMENTS]...\n\nFor more information, try '--help'.", true],
+    ['make test 2>&1 | tail -5', 'cc -o x x.c\n./x', false], ['make test 2>&1 | tail -5', './x\nUsage: x FILE', false]] as const) assert.equal(isOpen(checkOf(line), text), open, `${line}: ${text}`)
+})
+
+// The rows of tools below are typed after each tool's own form.
+test('a total in the row of what passed shows no pass where some are missing that were not skipped, nor does a count of what timed out', () => {
+  const tail = 'npm test 2>&1 | tail -20'
+  for (const text of ['3 passed, 4 total', 'Total: 4, Passed: 3', '4 tests, 3 passed', '2 passed, 1 timed out', 'Tests:       3 passed, 4 total', 'Tests:       1 skipped, 2 passed, 4 total', 'Test Suites: 1 passed, 1 of 2 total', '      Tests  3 passed (4)', '      Tests  3 passed (4)  \nDone', '3 passed (4 total)', '4 tests run: 3 passed, 0 skipped',
+    '     Summary [   0.1s] 4 tests run: 3 passed, 1 timed out, 0 skipped', 'Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     4, Duration: 4 ms', 'Test summary: total: 4, failed: 0, succeeded: 3, skipped: 0, duration: 1.2s', '4 scenarios (3 passed)', 'Tasks:    3 successful, 4 total', 'Total tests run: 4, Passes: 3, Failures: 0, Skips: 0',
+    'Done. PASS=3 WARN=0 ERROR=0 SKIP=0 TOTAL=4', '1,200 passed, 1,234 total', '4 total, 3 passed', 'Tests: 4, Passed: 3', '3 passed\n1 timed out', '1 test timed out\n3 passed', 'Passed: 3, Timed out: 1', '3 passed, 1 crashed', 'Unit: 3 passed, 4 total\nE2E: 2 passed, 2 total', '3 tests passed, 1 did not run, 4 total', '1/3 tests passed; 1 skipped'])
+    assert.equal(isOpen(checkOf(tail), text), true, text)
+  for (const text of ['Tests: 1 skipped, 3 passed, 4 total', 'Tests:       1 skipped, 1 todo, 3 passed, 5 total', 'Test Suites: 1 skipped, 2 passed, 2 of 3 total\nTests:       5 skipped, 3 passed, 8 total\nSnapshots:   1 written, 2 passed, 3 total', 'Snapshots:   1 obsolete, 1 updated, 2 passed, 3 total\nTests:       3 passed, 3 total', '      Tests  3 passed | 1 skipped | 1 todo (5)',
+    '3 passed, 3 total', 'Total: 3, Passed: 3', '3 tests, 3 passed', 'Passed!  - Failed:     0, Passed:     3, Skipped:     1, Total:     4, Duration: 4 ms', 'Test summary: total: 4, failed: 0, succeeded: 3, skipped: 1, duration: 1.2s', '[info] Passed: Total 5, Failed 0, Errors 0, Passed 4, Skipped 1',
+    'Total tests run: 4, Passes: 3, Failures: 0, Skips: 1', 'Total tests run: 5, Passes: 4, Failures: 0, Skips: 0, Retries: 1', 'Test Count: 6, Passed: 3, Failed: 0, Warnings: 1, Inconclusive: 1, Skipped: 1', 'Done. PASS=3 WARN=0 ERROR=0 SKIP=1 NO-OP=1 TOTAL=5', '4 tests, 3 passed, 1 warning, 0 failures, 0 exceptions', '4 tests, 3 passed, 0 warnings, 0 failures, 1 exception',
+    '4 tests, 3 passed, 0 failed, 1 skipped', '4 critical tests, 4 passed, 0 failed\n4 tests total, 4 passed, 0 failed', '4 tests run: 4 passed, 1 skipped', '     Summary [   0.1s] 4 tests run: 4 passed (1 timed out), 3 skipped', '     Summary [   0.1s] 4 tests run: 4 passed (1 slow, 1 flaky), 0 skipped', 'Test run with 4 tests in 1 suite passed after 0.001 seconds.\n4 passed',
+    'ok | 3 passed (4 steps) | 0 failed (2ms)', 'Tests:    3 passed (4 assertions)', 'Tests:    10 deprecated, 3 passed (4 assertions)', '4 scenarios (1 skipped, 3 passed)\n12 steps (2 skipped, 10 passed)', '4 examples (3 passed, 1 pending)', 'test cases: 4 | 3 passed | 1 skipped', '[doctest] test cases: 3 | 3 passed | 0 failed | 1 skipped',
+    'Ran 1 test suite in 5ms: 3 tests passed, 0 failed, 1 skipped (4 total tests)', 'Executed 1 out of 4 tests: 3 tests pass and 1 was skipped.', '3 of 4 tests passed, 1 skipped', 'TOTAL: 4 SUCCESS', 'Test result: OK. Total tests: 4; passed: 4; failed: 0', 'Specs:   1 passed, 0 failed, 1 total\nTests:   3 passed, 0 failed, 1 ignored, 4 total', 'Tasks:    4 successful, 4 total\nCached:    0 cached, 4 total',
+    'Spec Files:\t 1 passed, 1 retries, 1 total (100% completed) in 00:00:03', '4 test cases: 1 skipped, 3 succeeded in 00:00:01', '3 tests passed. 0 tests failed. 5 tests ignored.', '3 passed, 1 deselected, 1 xfailed, 1 xpassed in 0.1s', 'Totals: 4 passed, 0 failed, 1 skipped, 0 blacklisted, 5ms', '100% tests passed, 0 tests failed out of 4', 'Total: 1,234, Passed: 1,234', 'attempt 1 timed out, trying again\n3 passed', 'request 1 timed out\n3 passed in 0.2s', '3 passed, total 4.2 s', '3 passed, total: 4:05', '3 passed in 5s, 4 tests per file',
+    'Tests: 3 passed, 4 total\nTests: 4 passed, 4 total', '3 passed, 0 timed out', '4 suites, 10 passed', '3 passed in 4 files', '3 checks passed for 4 tests in the plan'])
+    assert.equal(isOpen(checkOf(tail), text), false, text)
+  assert.equal(isOpen(checkOf('npm test'), '3 passed, 4 total'), false, 'an exit code that is seen decides')
+})
+
+// Minitest, RSpec and unittest printed theirs here, and each other row is put together from the format strings in its tool's own source.
+test('the row by which a tool says that its run was cut off, or counts what timed out beside no failure, shows no pass, wherever it stands', () => {
+  const meson = (...counts: string[]): string => ['Ok:                 2   ', ...counts, '', 'Full log written to /w/build/meson-logs/testlog.txt'].join('\n')
+  const [none, vstest, platform] = ['Fail:               0   ', 'Total tests: Unknown\n     Passed: 5\n Total time: 1.2345 Seconds', '\n  total: 5\n  failed: 0\n  succeeded: 5\n  skipped: 0\n  duration: 1s 20ms']
+  const passed = (file: string): string => `Passed!  - Failed:     0, Passed:     5, Skipped:     0, Total:     5, Duration: 12 ms - ${file} (net10.0)`
+  const scala = (aborted: number): string => `[info] Total number of tests run: 3\n[info] Suites: completed 2, aborted ${aborted}\n[info] Tests: succeeded 3, failed 0, canceled 0, ignored 0, pending 0`
+  const behave = (left: string): string => `1 feature passed, 0 failed, ${left}\n3 scenarios passed, 0 failed, ${left}\n5 steps passed, 0 failed, 0 skipped\nTook 0min 0.001s`
+  for (const [tool, ...texts] of [
+    ['meson test -C build', `3/3 c        TIMEOUT        30.02s   killed by signal 15 SIGTERM\n\n${meson(none, 'Timeout:            1   ')}`, meson(none, 'Unexpected Pass:    1   '), meson('Expected Fail:      1   ', none, 'Unexpected Pass:    0   ', 'Skipped:            0   ', 'Timeout:           12   ')],
+    ['make check', '# TOTAL: 3\n# PASS:  2\n# SKIP:  0\n# XFAIL: 0\n# FAIL:  0\n# XPASS: 1\n# ERROR: 0'],
+    ['ninja -C build test', meson(none, 'Timeout:            1   '), '[2/3] cc -c a.c\nninja: build stopped: interrupted by user.'],
+    ['dotnet test', `Test Run Aborted.\n${vstest}`, `Test Run Canceled.\n${vstest}`, `Test Run Aborted with error System.Exception: x.\n${vstest}`, vstest, `${passed('a.dll')}\nTest Run Aborted.\n${passed('b.dll')}`,
+      '/w/a.csproj : error TESTRUNCANCEL: Test Run Canceled.\nTest summary: total: 5, failed: 0, succeeded: 5, skipped: 0, duration: 1.2s',
+      `Test run summary: Aborted${platform}`, `Test run summary: Aborted - bin/x.dll (net10.0|x64)${platform}`, `Test run summary: Minimum expected tests policy violation, tests ran 5, minimum expected 9${platform}`, `Test run summary: Failed!\n  error: 1\n${platform}`, `  error: 1\n${platform}`],
+    ['pytest', 'Tests pass, but maximum allowed warnings exceeded: 4 > 0\n===== 3 passed, 4 warnings in 1.02s =====', '!!!!!!! _pytest.outcomes.Exit: x !!!!!!!\n===== 3 passed in 1.02s ====='],
+    ['npx jest', 'Tests:       3 passed, 3 total\nTime:        1.2 s\nTest run was interrupted.', 'web:test: Test run was interrupted.\napi:test: Tests:       3 passed, 3 total'],
+    ['npx vitest run', ' Test Files  1 passed (1)\n      Tests  3 passed (3)\n      Leaks  2 leaks\n   Start at  21:37:00', ' Test Files  1 passed (1)\n      Tests  3 passed (3)\n     Errors  1 error\n   Start at  21:37:00'],
+    ['npx playwright test', '\u00B7\u00B7\u00B7\n\n  1 interrupted\n    a.spec.ts:3:1 \u203A a\n  3 passed (1.2s)', '\u00B7\u00B7\u00B7\n\n  2 did not run\n  3 passed (1.2s)', '\n  3 passed (1.2s)\n  1 error was not a part of any test, see above for details'],
+    ['bundle exec rspec', '.\nRSpec is shutting down and will print the summary report... Interrupt again to force quit (warning: at_exit hooks will be skipped if you force quit).\n.\n\nFinished in 0.31497 seconds (files took 0.16864 seconds to load)\n2 examples, 0 failures', '3 examples, 0 failures, 1 error occurred outside of examples'],
+    ['rake test', '.Interrupted. Exiting...\n\n\nFinished in 0.006072s, 164.6904 runs/s, 164.6904 assertions/s.\n\n1 runs, 1 assertions, 0 failures, 0 errors, 0 skips'],
+    ['cargo nextest run', '     Summary [   0.105s] 3/5 tests run: 3 passed, 0 skipped\nwarning: 2/5 tests were not run due to interrupt', '     Summary [   0.105s] 3/5 stress run iterations: 3 passed; cancelled due to interrupt', '     Summary [   0.105s] 4 tests run: 3 passed, 1 exec failed, 0 skipped'],
+    ['nox', 'nox > Ran 2 sessions in 3 seconds:\nnox > * lint: failed\nnox > * tests: success', 'nox > Ran 2 sessions in 3 seconds:\nnox > * lint: aborted (x) in 1 second\nnox > * tests: success'],
+    ['behave', `ABORTED: KeyboardInterrupt\n\n${behave('0 skipped, 1 untested')}`, behave('1 hook_error, 0 skipped'), behave('1 cleanup_error, 0 skipped')],
+    ['npx jasmine', '3 specs, 0 failures\nFinished in 0.01 seconds\nIncomplete: fit() or fdescribe() was found'],
+    ['npx ava', '  3 tests passed\n  1 test remained pending after a timeout', '  3 tests passed\n  1 unhandled rejection'],
+    ['mix test', 'Aborting test suite, showing results so far...\n\nFinished in 0.02 seconds\nResult: 3 passed'],
+    ['sbt test', scala(1), `[info] *** RUN ABORTED ***\n${scala(0)}`, `[info] Run aborted.\n${scala(0)}`, `${scala(1)}\n[info] *** 1 SUITE ABORTED ***\n${scala(0)}`],
+  ] as const) for (const text of texts) {
+    assert.equal(isOpen(checkOf(`${tool} | tail -20`), text), true, `${tool}: ${text}`)
+    assert.equal(isOpen(checkOf(tool), text), false, `${tool}: its exit code says it passed`)
+  }
+  for (const [tool, ...texts] of [
+    // Meson printed every count, 0 too, up to 1.7.
+    ['meson test -C build', `1/2 timeout        OK              0.01s\n\n${meson(none)}`, meson('Expected Fail:      0   ', none, 'Unexpected Pass:    0   ', 'Skipped:            0   ', 'Timeout:            0   '), meson('Expected Fail:      1   ', none, 'Skipped:            1   ', 'Ignored:            1   ')],
+    ['dotnet test', 'Test Run Successful.\nTotal tests: 5\n     Passed: 5\n Total time: 1.2345 Seconds', passed('a.dll'), `Test run summary: Passed! - bin/x.dll (net10.0|x64)${platform}`],
+    ['npx vitest run', ' Test Files  1 passed (1)\n      Tests  3 passed (3)\nType Errors  no errors\n   Start at  21:37:00'],
+    ['python3 -m unittest', '.xs\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nOK (skipped=1, expected failures=1)'],
+    ['cargo nextest run', '     Summary [   0.105s] 5/5 stress run iterations: 5 passed', '     Summary [   0.105s] 4 tests run: 4 passed (1 slow, 1 flaky, 1 leaky), 0 skipped'],
+    ['nox', 'nox > Ran 2 sessions in 3 seconds:\nnox > * lint: skipped (Python 3.9 not found)\nnox > * tests: success'],
+    ['behave', behave('0 skipped')], ['npx jasmine', '3 specs, 0 failures\nFinished in 0.01 seconds'], ['sbt test', `[info] Run completed in 1 second.\n${scala(0)}\n[info] All tests passed.`],
+    // A test can log such words.
+    ['npm test', 'Timeout: 30\n3 passed', 'Interrupted: trying again\n3 passed', 'the test run was aborted, as it should be\n3 passed', 'upload aborted\n3 passed', 'Summary: 1/2 parts\n3 passed'],
+  ] as const) for (const text of texts) assert.equal(isOpen(checkOf(`${tool} | tail -20`), text), false, `${tool}: ${text}`)
+  assert.equal(isOpen(checkOf('dotnet test | tail; echo "code ${PIPESTATUS[0]}"'), `Test Run Aborted.\n${vstest}\ncode 0`), false, 'an exit code that is seen decides')
+})
+
+// Node 22.22.3 printed these for files of skipped tests, of `todo` ones and of both, in each of its two forms.
+test('a Node run that tested nothing shows no pass, whether its tests were skipped or are still to do, and also where `tail` cuts off that none passed', () => {
+  const summary = (mark: string, tests: number, pass: number, skipped: number, todo: number, suites = 0) =>
+    ['tests', 'suites', 'pass', 'fail', 'cancelled', 'skipped', 'todo', 'duration_ms'].map((name, n) => `${mark} ${name} ${[tests, suites, pass, 0, 0, skipped, todo, 44.99][n]}`).join('\n')
+  const [line, cut] = [checkOf('node --test x.test.mjs'), checkOf('node --test x.test.mjs 2>&1 | tail -5')]
+  const last = (text: string) => text.split('\n').slice(-5).join('\n')
+  const rows = '  ---\n  duration_ms: 0.073083\n  type: \'test\'\n  ...\n'
+  for (const text of [`TAP version 13\n# Subtest: later\nnot ok 1 - later # TODO\n${rows}# Subtest: named only\nok 2 - named only # TODO soon\n${rows}1..2\n${summary('#', 2, 0, 0, 2)}`,
+    `\u2716 later (0.412916ms) # TODO\n\u2714 named only (0.073625ms) # soon\n${summary('\u2139', 2, 0, 0, 2)}\n\n\u2716 failing tests:\n\ntest at todo.test.mjs:2:1\n\u2716 later (0.412916ms) # TODO\n  Error: x`,
+    `TAP version 13\n# Subtest: s\n    # Subtest: later\n    ok 1 - later # TODO\n      ---\n      duration_ms: 0.303\n      ...\n    # Subtest: no\n    ok 2 - no # SKIP\n      ---\n      duration_ms: 0.046417\n      ...\n    1..2\nok 1 - s\n${rows}1..1\n${summary('#', 2, 0, 1, 1, 1)}`,
+    `\u25B6 s\n  \u2714 later (0.255208ms) # TODO\n  \uFE63 no (0.044542ms) # SKIP\n\u2714 s (0.767417ms)\n${summary('\u2139', 2, 0, 1, 1, 1)}`]) assert.equal(neverRan(line, text), true, text)
+  for (const mark of ['#', '\u2139']) {
+    for (const [skipped, todo] of [[2, 0], [0, 2], [1, 1]] as const) assert.equal(isOpen(cut, last(summary(mark, 2, 0, skipped, todo))), true, `${mark} ${skipped} ${todo}`)
+    // One that tested something goes on counting, also where another's summary above it is cut.
+    for (const text of [last(summary(mark, 3, 3, 0, 0)), summary(mark, 5, 3, 1, 1), summary(mark, 5, 3, 1, 1).split('\n').slice(2).join('\n'), `${last(summary(mark, 2, 1, 1, 0))}\n${summary(mark, 3, 3, 0, 0)}`]) assert.deepEqual([neverRan(cut, text), isOpen(cut, text)], [false, false], text)
+    assert.deepEqual([neverRan(line, summary(mark, 5, 3, 1, 1)), isOpen(line, last(summary(mark, 3, 1, 1, 1)))], [false, false], 'an exit code that is seen decides')
+  }
+})
+
+test('a check behind `||` counts only where its output shows that it ran and passed', () => {
+  const says = (line: string, text: string) => isOpen(checkOf(line), text)
+  for (const line of ['foo || npm test', 'foo ||\n npm test', 'foo || # why\n npm test', 'foo && bar || npm test', 'foo || bash -c "npm test"', 'bash -c "foo || npm test"', 'foo || (cd a && npm test)', 'foo || (bar; npm test)', '(foo || npm test) && bar', 'foo || npm test && bar', 'foo || make test', 'foo || npx tsc --noEmit', 'foo || npm test; echo $?']) {
+    for (const text of ['', 'foo is there', '0']) assert.equal(says(line, text), true, `${line}: ${text}`)
+    assert.equal(says(line, line.includes('tsc') ? 'No errors found' : '3 passed'), false, line)
+  }
+  assert.equal(says('foo || npm run lint', '> x@1.0.0 lint\n> eslint .'), false, 'npm names what it ran')
+  // Here the exit code still says that the check ran.
+  for (const line of ['npm test', 'foo && npm test', 'foo; npm test', 'foo || bar; npm test', 'foo || bar\nnpm test', 'foo || bar && npm test', '(foo || bar) && npm test', '(foo || bar)\nnpm test', 'foo || (bar; baz) && npm test', '[ -d node_modules ] || npm ci && npm test', 'cd app || exit 1; npm test', 'x=$(foo || bar) && npm test', 'foo | bar && npm test', 'foo || npm run lint && npm test'])
+    for (const text of ['', 'done']) assert.equal(says(line, text), false, `${line}: ${text}`)
+})
+
 test('what an agent read of a run in the background shows whether that ended and passed', () => {
   const numbered = (text: string): string => text.split('\n').map((row, n) => `${n + 1}\t${row}`).join('\n')
   for (const [line, text, passed] of [['npm test', '# pass 1\n# fail 0\n\n[exited with code 0]\n', true], ['npm run lint', '\n[exited with code 0]', true], ['npm test', '# pass 1\n# fail 0', false], ['npm test', '# fail 1\n[exited with code 1]', false], ['npm test', '# pass 1\n[killed]', false],
@@ -378,6 +559,12 @@ test('what an agent read of a run in the background shows whether that ended and
   }
 })
 
+test('a command whose quote or backtick is never closed is no check', () => {
+  // The shell runs none of it. A reader that took the end of the text for the closing mark would start over at the first character, for good.
+  for (const line of ['echo `date', 'pytest `', "pytest 'a", 'npm test && echo `date', '`']) assert.equal(isCheck(line), false, line)
+  for (const line of ['pytest `date`', "pytest 'a'"]) assert.equal(isCheck(line), true, line)
+})
+
 test('a long or odd command gets an answer at once', () => {
   const start = process.cpuUsage() // the time this process ran, whatever else keeps the machine busy
   for (const piece of ['(', '$(', '`', '"', '<<', 'a ', 'env ', '-x ', 'cd a;', 'bash -c ', "'", '{ ', 'a=(', '((', 'a::', '\n', 'a & ', '} &', '(a &', ')&', 'npx a@1 ', '@a']) isCheck(piece.repeat(20_000))
@@ -386,7 +573,7 @@ test('a long or odd command gets an answer at once', () => {
   assert.equal(isCheck(`make test_${'a_'.repeat(20_000)}`), true)
   const nested = (deep: number): string => Array.from({ length: deep }).reduceRight((inside: string, _, n) => `sh <<E${n}\n${inside}\nE${n}`, 'pytest')
   assert.equal(isCheck(nested(3)), true)
-  for (const text of [nested(2_000), 'npx '.repeat(20_000), 'cd a;'.repeat(20_000), 'cat <<a\na\n'.repeat(10_000), `cat ${'<<a '.repeat(10_000)}\n${'a\n'.repeat(10_000)}`,
+  for (const text of [nested(2_000), `cd ${'x/'.repeat(5_000)};`.repeat(200), 'npx '.repeat(20_000), 'cd a;'.repeat(20_000), 'cat <<a\na\n'.repeat(10_000), `cat ${'<<a '.repeat(10_000)}\n${'a\n'.repeat(10_000)}`,
     `bash -${'c'.repeat(100_000)}! x`, `python3 -c "${'\n'.repeat(31_000)}x"`]) assert.equal(isCheck(text, where), false, text.slice(0, 20))
   for (const line of ['echo ', 'echo "$', '$?', '; ', 'echo $?;', 'echo a;', '&& echo a ', '| ', '(', 'npm test;']) for (const head of ['npm test; ', 'npm test | tail; ']) {
     const check = checkIn(head + line.repeat(20_000), WHERE, true)
@@ -395,7 +582,7 @@ test('a long or odd command gets an answer at once', () => {
   const piped = checkOf('npm test | tail; echo exit=$?')
   const [made, odd] = ['make: a is up to date is up to date is up to date\n', 'x']
   for (const text of [made.repeat(800) + odd, `${'make: is up to date '.repeat(2_000)}\n${odd}`, `exit${' '.repeat(39_000)}x`, `cancelled${' '.repeat(39_000)}x`, `FAIL${' '.repeat(39_000)}x`, `test failed${' '.repeat(39_000)}x`, '\r'.repeat(39_000)]) assert.equal(neverRan(piped, text) || isOpen(checkOf('npm test'), text), false, text.slice(0, 20)), isOpen(piped, text)
-  for (const piece of ['make: ', 'make: x\n', '\n', ' ', '=', 'exit ', '1 ', 'sh', 'python', 'a: ', 'error', '\u001B[', 'no tests ', '1', 'Command "', '\r', '\u2028', '1 failed ', '1 error, ', 'with ', 'Summary [ 1', 'a.', 'a:1:2 ', '  a\nb.', "thread '", ' PASSED [', 'error[a', 'a failed ', 'Test run with 1 failed after', '1 | ERROR ', '1 issue found', 'FOUND 1 ', 'Result: 1/', '1 , 1 invalid ', '(no files to check) ', '...Passed', 'Passed: Total ', 'Command background ', '1\t', '[killed]\n', 'all ', 'no a ', '0 a ', 'exit ', 'test ', 'error 1:', '> Task :', '1 skipped, ', 'Tests: 1 skipped, ', '!!!!! ', 'coverage ', '\u001B[1;', 'a: ok ', '1 a ']) for (const text of [piece.repeat(20_000), `x${piece.repeat(20_000)}`]) isOpen(piped, text), neverRan(piped, text), hasPassed(piped, text), backgroundOf(text)
+  for (const piece of ['Summary [ 1.0s] 1/2 ', 'Timeout:   ', '\nTimeout:    1 ', 'nox > * a: ', '*** 1 SUITE ', 'Suites: completed 1', '  1 test remained ', '1 hook_', 'Test Run ', 'Expected Fail: 1', '1/2 passed ','1,1 passed of ', 'passed 1/1.', '1 a a of 2 ', '\n\u2717 a a ', '\n2/2 passed', 'Usage: /', '.s', 's.\n', '  1 skipped\n', 'ok 1 a\n   --', '1 skipped, 2 warnings', '\u00B7', 'make: ', 'make: x\n', '\n', ' ', '=', 'exit ', '1 ', 'sh', 'python', 'a: ', 'error', '\u001B[', 'no tests ', '1', 'Command "', '\r', '\u2028', '1 failed ', '1 error, ', 'with ', 'Summary [ 1', 'a.', 'a:1:2 ', '  a\nb.', "thread '", ' PASSED [', 'error[a', 'a failed ', 'Test run with 1 failed after', '1 | ERROR ', '1 issue found', 'FOUND 1 ', 'Result: 1/', '1 , 1 invalid ', '(no files to check) ', '...Passed', 'Passed: Total ', 'Command background ', '1\t', '[killed]\n', 'all ', 'no a ', '0 a ', 'exit ', 'test ', 'error 1:', '> Task :', '1 skipped, ', 'Tests: 1 skipped, ', '!!!!! ', 'coverage ', '\u001B[1;', 'a: ok ', '1 a ']) for (const text of [piece.repeat(20_000), `x${piece.repeat(20_000)}`]) isOpen(piped, text), neverRan(piped, text), hasPassed(piped, text), backgroundOf(text)
   const far = { cwd: 'C:/w', root: 'C:/w', changed: new Set(Array.from({ length: 2_000 }, (_, n) => `C:/w/src/part/f${n}.py`)) }
   for (let n = 0; n < 200; n++) isCheck(`python3 other${n}.py`, far)
   for (const piece of ['a\\', 'C:\\a', '\\ ', '\\', 'a ']) isCheck(`python3 '${piece.repeat(20_000)}?'`, far)

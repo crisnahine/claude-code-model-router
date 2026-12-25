@@ -1,14 +1,16 @@
 // The frontmatter of an agent's or a skill's file, as far as routing needs it. The mod is told which definition Claude Code uses (the
 // `agent.offer` event: its source and description) and finds its file by that; the settings hooks work out which file wins themselves.
 import { unseen } from './claude'
-import { strip } from './text'
 import type { Definition } from './types'
 
 /** `description` is null for an agent Claude Code hasn't offered yet. */
 export type Offer = { source: string; description: string | null }
 
 const OPENER = /^\ufeff?---[^\S\n]*\n/
-const KEY = /^([A-Za-z_][\w-]*):(?:[ \t]+(?![ \t])(.*))?$/ // a long run of blanks is taken whole, not tried again at each length
+const KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/ // a long run of blanks is taken whole, not tried again at each length
+const BLOCK = /(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/ // a text that goes on below, with how far in it stands and how it ends
+const ANCHOR = /^&([\w-]+)[ \t]+(?=[\w"'])/
+const UNSURE = '? ' // stands for a value that is text on one try and none on the next, and before one that is text either way
 const NO_VALUE = /^(?:null|Null|NULL|~)?$/
 const BREAKS = /^(?:[,\]}&!]|[-?:](?:\s|$))/ // YAML's own marks, or no value at all
 const NESTED = /:(?:\s|$)/ // nor holds this unquoted: Claude Code reads the file again with such values quoted
@@ -17,8 +19,8 @@ const NOT_TEXT = /^(?:true|false|null|yes|no|on|off|y|n)$/i // and these it does
 const NUMBER = /^[-+]?(?:0x[\da-fA-F]+|0o[0-7]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|\.(?:inf|Inf|INF|nan|NaN|NAN))$/
 const SOURCES: Readonly<Record<string, string>> = { 'built-in': 'builtin', plugin: 'plugin', projectSettings: 'project', localSettings: 'project' }
 
-/** One top-level key: the text on its line, whether a comment was cut from it, whether Claude Code quotes it where YAML breaks, and the
- *  lines under it. */
+/** One top-level key: the text on its line, whether a comment or an anchor was cut from it, whether Claude Code quotes it where YAML breaks, and
+ *  the lines under it, for text in quotes or brackets those it goes on over. A blank row is among them only where a text below begins with it. */
 type Entry = { value: string; isCut: boolean; isMarked: boolean; below: string[] }
 
 /** The text without the blanks at its end that YAML passes over, which are fewer than `trimEnd` takes. */
@@ -29,29 +31,48 @@ function cut(text: string): string {
 }
 
 /** The top-level keys, or null where the lines can't be read for sure, such as a quote left open, which could hold every line after
- *  it. Where Claude Code reads the file again with values quoted, a value with a comment is left unsure. It quotes only one with a mark in
- *  it, none of a key with a digit and, as `isInner` says, none further in (measured). */
+ *  it. The last of two with one name counts. Where Claude Code reads the file again with values quoted, a value with a comment is left unsure. It
+ *  quotes only one with a mark in it, none of a key with a digit or of one that is itself quoted or has a blank after it, and, as `isInner`
+ *  says, none further in (measured). */
 function entries(text: string, isInner = false): Map<string, Entry> | null {
   if (/[\0\r]/.test(text)) return null
-  const found = new Map<string, Entry>()
+  const [found, all, anchors] = [new Map<string, Entry>(), [] as Entry[], new Map<string, Entry>()]
   let last: Entry | undefined
-  // The column of a key or a dash whose text goes on below, that of the text, and whether a comment ended the value.
-  let [block, first, isOver] = [-1, 0, false]
+  // The column of a key or a dash whose text goes on below, that of the text, whether a comment ended the value, and the quote that is open.
+  // Whether a blank row stands before that text, too.
+  let [block, first, isOver, open, isLow] = [-1, 0, false, '', false]
   for (const raw of text.split('\n')) {
     const line = cut(raw)
-    if (!line) continue
+    if (open) {
+      if (line && !line.startsWith(' ')) return null
+      last!.below.push(line)
+      if (ends(open, line)) open = ''
+      continue
+    }
+    if (!line && raw && last && ((block >= 0 && !(first && last.below.length)) || raw.includes('\t'))) return null // blanks before a text say how far in it stands
+    if (!line) {
+      isLow ||= block >= 0 && !!last && !last.below.length && /^[|>]/.test(last.value)
+      continue
+    }
+    if (last && /^[[{]/.test(last.value) && /^(?: |[\]}][\]} ]*(?:$| #))/.test(line)) {
+      last.below.push(line)
+      continue
+    }
     if (last && block >= 0 && indent(line) > block) {
       first ||= indent(line)
       if (isOver || indent(line) < first) return null
-      last.below.push(line)
+      last.below.push(...(isLow ? [''] : []), line)
+      isLow = false
       continue
     }
     if (/^[ \t]*#/.test(line)) {
       isOver = block >= 0 || !!last?.value
       continue
     }
-    block = /(?:^|[: -])[|>][+-]?$/.test(line) ? line.search(/[^ -]/) : -1
-    first = 0
+    isLow = false
+    const opener = BLOCK.exec(line)
+    block = opener ? line.search(/[^ -]/) : -1
+    first = block ? 0 : Number(/\d/.exec(opener![0].slice(0, 4))?.[0] ?? 0)
     const key = KEY.exec(line)
     if (!key) {
       if (!last || isOver || /^[|>]/.test(last.value) || !/^(?: |-(?: |$))/.test(line)) return null
@@ -59,45 +80,69 @@ function entries(text: string, isInner = false): Map<string, Entry> | null {
       continue
     }
     isOver = false
-    if (found.has(key[1]!)) return null
-    const value = uncommented(key[2] ?? '')
-    found.set(key[1]!, last = { value, isCut: value !== (key[2] ?? ''), isMarked: /[{}[\]*&#!|>%@`]|: /.test(raw.slice(key[1]!.length + 2)), below: [] })
+    const [name, written] = [key[1] ?? key[2] ?? key[3]!, key[5] ?? '']
+    if (found.has(name) && (isInner || found.get(name)!.below.length)) return null
+    const anchor = ANCHOR.exec(written)
+    const value = uncommented(written.slice(anchor?.[0].length ?? 0))
+    last = anchors.get(value.slice(1)) && value.startsWith('*') ? { ...anchors.get(value.slice(1))!, isCut: true }
+      : { value, isCut: value !== written, isMarked: key[1] !== undefined && !key[4] && !/\d/.test(name) && /[{}[\]*&#!|>%@`]|: /.test(raw.slice(raw.indexOf(':') + 2)), below: [] }
+    if (anchor) anchors.set(anchor[1]!, last)
+    found.set(name, last)
+    all.push(last)
+    if (/^["']/.test(value) && !ends(value[0]!, value.slice(1))) open = value[0]!
   }
-  const all = [...found.values()]
-  if (!all.every(sound) || all.some(({ value, isCut, below }) => (isCut || isInner) && /^[^|>]/.test(value) && below.length)) return null
-  const again = [...found].filter(([, { value }]) => needsQuotes(value))
+  if (open || !all.every(sound) || all.some(({ value, isCut, below }) => (isCut || isInner) && /^[^|>"'[{]/.test(value) && below.length)) return null
+  const again = all.filter(({ value, below }) => needsQuotes(value) && !(below.length && /^[[{]/.test(value)))
   if (again.length && all.some(({ value, below }) => /^[|>]/.test(value) || (value && below.length))) return null
-  if (again.some(([key, { isMarked }]) => isInner || !isMarked || /\d/.test(key))) return null
-  if (again.length) for (const entry of all) if (entry.isCut || /^[[{]/.test(entry.value)) entry.value = '?'
+  if (again.some(({ isMarked }) => isInner || !isMarked)) return null
+  if (again.length) for (const entry of all) if (entry.isCut || /^[[{]/.test(entry.value)) entry.value = isText(entry) ? `${UNSURE}text` : UNSURE
   return found
 }
+
+/** Whether a line holds the end of a text in quotes. */
+const ends = (quote: string, line: string): boolean => (quote === '"' ? /^(?:[^"\\]|\\.)*"/ : /^(?:[^']|'')*'(?!')/).test(line)
 
 /** Whether YAML takes the value and the lines under it as they stand, or once the value is quoted. */
 function sound({ value, below }: Pick<Entry, 'value' | 'below'>): boolean {
   if (BREAKS.test(value)) return false
-  if (/^["'[{]/.test(value)) return (closed(value) || needsQuotes(value)) && !below.length
-  if (/^[|>]/.test(value)) return /^[|>][+-]?$/.test(value)
-  if (value) return !below.some(line => NESTED.test(line) || !line.startsWith(' '))
+  if (/^["']/.test(value)) return WRITTEN.test([value, ...below].join('\n'))
+  if (/^[[{]/.test(value)) return !below.length || isFlow([value, ...below].join('\n'))
+  if (/^[|>]/.test(value)) return /^.(?:[+-]?[1-9]?|[1-9][+-])$/.test(value)
+  if (value) return !below.some((line, n) => NESTED.test(line) || !line.startsWith(' ') || (/[ \t]#/.test(line) && n < below.length - 1))
   const [first] = below
   return !first || !/^\s*-/.test(first) || below.every(line => (/^\s*-(?:\s|$)/.test(line) ? indent(line) >= indent(first) : indent(line) > indent(first)))
 }
 
 const indent = (line: string): number => line.search(/[^ ]/)
-/** Whether YAML breaks at a value unless it is in quotes, as at text after a closed bracket. */
-const needsQuotes = (value: string): boolean =>
-  /^[*@`%]/.test(value) || (/^[[{]/.test(value) ? TOKEN.test(value) && !closed(value) : !/^["']/.test(value) && NESTED.test(value))
-// Text in double quotes, with the escapes for which YAML doesn't take the whole file for broken.
-const STRING = /"(?:[^"\\]|\\(?:[0abt\tnvfre "/\\N_LP]|x[\da-fA-F]{2}|u(?![dD][89a-fA-F])[\da-fA-F]{4}|u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2}))*"/
-// A value in quotes or brackets, whole.
-const TOKEN = new RegExp(`^(?:${STRING.source}|${/'(?:[^']|'')*'|\[(?:[^[\]{}"']|"[^"\\]*"|'[^']*')*\]|\{[^[\]{}"']*\}/.source})`)
-const closed = (value: string): boolean => TOKEN.exec(value)?.[0] === value
-
-/** The value without a YAML comment: a # at the start or after a blank, outside quotes. */
-function uncommented(text: string): string {
-  const token = TOKEN.exec(text)?.[0]
-  if (token) return /^[ \t]+#/.test(text.slice(token.length)) ? token : text
-  return cut(text.replace(/(?:^|[ \t])#.*$/, ''))
+/** Whether YAML may break at a value unless it is in quotes, as at text after a closed bracket. */
+const needsQuotes = (value: string): boolean => /^[*@`%]/.test(value) || (/^[[{]/.test(value) ? !isFlow(value) : !/^["']/.test(value) && NESTED.test(value))
+// Text in quotes, in double ones with the escapes for which YAML doesn't take the whole file for broken.
+const STRING = /"(?:[^"\\]|\\(?:[0abt\tnvfre "/\\N_LP\n]|x[\da-fA-F]{2}|u(?![dD][89a-fA-F])[\da-fA-F]{4}|u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2}))*"|'(?:[^']|'')*'/
+const WRITTEN = new RegExp(`^(?:${STRING.source})(?:[ \\t]+#.*)?$`)
+const QUOTED = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|'(?:[^']|'')*'/g // whatever its escapes, and to the end where nothing closes it
+// What can stand in a list or a map in brackets, and one that holds no other. Each text in quotes is `""` there.
+const ITEM = String.raw`(?:"" *|(?:[\w$/.~(]|-(?=[\w-]))(?:[^\0,:#[\]{}"']|:(?=[\w*/]))*)`
+const PAIR = String.raw`(?:"" *:|[\w-]+ *:(?= )) *${ITEM}`
+const FLOW = new RegExp(String.raw`\[ *(?:${ITEM}(?:, *${ITEM})*(?:, *)?)?\]|\{ *(?:${PAIR}(?:, *${PAIR})*(?:, *)?)?\}`, 'g')
+const DEEP = 12
+/** Whether YAML surely takes a list or a map in brackets, over any number of lines. It is read from the inside out. A comment, `\0` here, can stand
+ *  beside a comma or a bracket, and breaks a word off that goes on after it. */
+function isFlow(text: string): boolean {
+  let now = text.replace(QUOTED, own => (WRITTEN.test(own) && !/\n[^ \n]/.test(own) ? '""' : '?'))
+    .replace(/(^|[ \t\n])#.*/g, '$1\0').replace(/[ \t\n]+/g, ' ').replace(/(?:\0 ?)+/g, '\0').replace(/([,[{] ?)\0|\0(?=[,\]}]|$)/g, '$1').replace(/ $/, '')
+  for (let n = 0; n < DEEP && now !== '""'; n++) now = now.replace(FLOW, '""')
+  return now === '""'
 }
+
+/** The value without a YAML comment: a # at the start or after a blank, outside quotes. Text whose quote or bracket closes further down keeps its own. */
+function uncommented(text: string): string {
+  if (/^["'[{]/.test(text)) {
+    const token = TOKEN.exec(text)?.[0]
+    return token && /^[ \t]+#/.test(text.slice(token.length)) ? token : text
+  }
+  return cut(text.replace(/(?:^|[ \t])#[^]*/, ''))
+}
+const TOKEN = new RegExp(`^(?:${STRING.source}|${/\[(?:[^[\]{}"']|"[^"\\]*"|'[^']*')*\]|\{[^[\]{}"']*\}/.source})`)
 
 /** The text of a one-line value, or null where it goes on below or has an escape this reader doesn't take. */
 function textOf(entry: Entry | undefined): string | null {
@@ -111,10 +156,12 @@ function textOf(entry: Entry | undefined): string | null {
   }
 }
 
-/** A key's one word: null where it has none, undefined where this reader can't tell. */
-function word(entry: Entry | undefined): string | null | undefined {
+/** A key's one word, on its line or alone on the next: null where it has none, undefined where this reader can't tell. Claude Code trims a
+ *  model alone, so any other word that begins with a blank row is none that it knows (measured). */
+function word(entry: Entry | undefined, isModel = false): string | null | undefined {
   if (!entry) return null
-  if (entry.below.length) return undefined
+  if (isModel && entry.below[0] === '') return word({ ...entry, below: entry.below.slice(1) })
+  if (entry.below.length) return entry.below.length === 1 && /^(?:[|>]-)?$/.test(entry.value) ? word({ ...entry, value: entry.below[0]!.trim(), below: [] }) ?? undefined : undefined
   if (NO_VALUE.test(entry.value)) return null
   const quoted = /^["']/.test(entry.value)
   const text = quoted ? entry.value.slice(1, -1) : entry.value
@@ -153,20 +200,50 @@ export function skillIn(text: string): Skill {
   const typed = keys.get('disable-model-invocation')
   return { name: nameOf(keys.get('name')), forks: context === undefined || context === 'fork', waits: keys.has('paths'),
     typed: !!typed && (typed.value !== 'false' || typed.below.length > 0),
-    agent: word(keys.get('agent')), model: word(keys.get('model')), effort: word(keys.get('effort')) }
+    agent: word(keys.get('agent')), model: word(keys.get('model'), true), effort: word(keys.get('effort')) }
 }
 
-/** What one agent file says, its description where that is one line. A value this reader can't be sure of is marked, never guessed. */
-export type AgentFile = { stem: string; name: string | null; description: string | null; definition: Definition }
+// What can keep a key or its value from standing in the text in its own letters: a comment before the colon, and an alias of an anchor.
+const [COLON, ANCHORED, ALIASED] = [/\n[ \t]*:/, /(?:^|[\s,[{:])&[\w-]/, /\*[\w-]+ *:/]
+/** The first word of each value that `key` can have in lines this reader can't take, and whether another word follows: null where one may be hidden. */
+function wordsAfter(head: string, key: 'name' | 'model'): { word: string; isMore: boolean }[] | null {
+  const hasAnchor = ANCHORED.test(head)
+  if ((COLON.test(head) && head.includes('#')) || (hasAnchor && ALIASED.test(head))) return null
+  const search = new RegExp(String.raw`(?<![\w-])${key}["']?\s*:(?=\s*(?:[&!|>][^\s:,{}"']*\s+)*["']?\s*([^\s:,{}"']*)([ \t]+[A-Za-z])?)`, 'g')
+  const all = [head, spelled(head)].flatMap(text => [...text.matchAll(search)].map(([, word, more]) => ({ word: word!, isMore: !!more })))
+  return hasAnchor && all.some(({ word }) => word.startsWith('*')) ? null : all
+}
+/** The text with the letters that an escape stands for. */
+const spelled = (head: string): string => head.replace(/\\(?:\\|x([\da-fA-F]{2})|u([\da-fA-F]{4})|U0{3}([\da-fA-F]{5})|\n[ \t]*)/g, (own, ...codes: (string | undefined)[]) => {
+  const code = codes.slice(0, 3).find(Boolean)
+  return code ? String.fromCodePoint(parseInt(code, 16)) : own === '\\\\' ? own : ''
+})
+/** The models such a file can name, null where nothing tells. No model's name has two words. */
+function modelsIn(head: string): string[] | null {
+  const all = wordsAfter(head, 'model')?.filter(({ word, isMore }) => word && !isMore && word.toLowerCase() !== 'inherit')
+  return all ? [...new Set(all.map(({ word }) => word))] : null
+}
+/** Whether its agent may be `name`. */
+const mayName = (head: string, name: string): boolean =>
+  wordsAfter(head, 'name')?.some(({ word }) => loose(name).startsWith(loose(word))) ?? loose(spelled(head)).includes(loose(name))
+
+/** What one agent file says, its description where that is one line. A value this reader can't be sure of is marked, never guessed. For a file
+ *  whose name it can't tell, `may` says which it could be. `isSound`: YAML surely takes all of it.
+ *  `isSure`: Claude Code surely loads it. `isSkipped`: it doesn't, for want of a description, but for a plugin's (measured). `length`: how much of the text was
+ *  gone through. */
+export type AgentFile = { length: number; stem: string; name: string | null | undefined; may?: (name: string) => boolean; description: string | null; isSound: boolean; isSure: boolean; isSkipped: boolean; definition: Definition }
 export function agentIn(path: string, text: string): AgentFile {
   const head = headIn(text)
   const keys = head ? entries(head) : new Map<string, Entry>()
-  const [model, effort] = [word(keys?.get('model')), word(keys?.get('effort'))]
+  const [name, model, effort] = [keys ? ownName(keys.get('name')) : undefined, keys ? word(keys.get('model'), true) : undefined, keys ? word(keys.get('effort')) : undefined]
   const inherits = model?.toLowerCase() === 'inherit'
+  const among = model === undefined && modelsIn(head!)
+  const isDescribed = keys ? isText(keys.get('description')) : undefined
   return {
-    stem: path.split(/[\\/]/).at(-1)!.replace(/\.md$/i, ''), name: ownName(keys?.get('name')) ?? null, description: textOf(keys?.get('description')),
+    length: head === undefined ? text.length : head?.length ?? 0, stem: path.split(/[\\/]/).at(-1)!.replace(/\.md$/i, ''), name, ...(name === undefined ? { may: other => mayName(head!, other) } : {}),
+    description: textOf(keys?.get('description')), isSound: isWhole(keys), isSure: !!keys && isDescribed === true && isLoaded(keys), isSkipped: isDescribed === false,
     definition: {
-      model: inherits ? null : model ?? null, inherits, effort: effort ?? null, ...(keys && model !== undefined ? {} : { modelUnread: true }),
+      model: inherits ? null : model ?? null, inherits, effort: effort ?? null, ...(model === undefined ? { modelUnread: true } : {}), ...(among ? { among } : {}), ...(effort === undefined ? { effortUnread: true } : {}),
     },
   }
 }
@@ -175,10 +252,19 @@ export function agentIn(path: string, text: string): AgentFile {
 function isText(entry: Entry | undefined): boolean | undefined {
   if (!entry) return false
   const { value, below } = entry
-  if (!value && below.some(line => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return undefined
-  if (!value || /^[|>]/.test(value) || below.length) return below.length > 0
+  if (!value && below.length) {
+    // A list, a map and a value that is no text are none on the lines below either (measured).
+    const first = uncommented(below[0]!.trim())
+    const isQuoted = /^["']/.test(first)
+    if (/^(?:[-?](?:\s|$)|[[{])/.test(first) || (isQuoted ? KEY : NESTED).test(first)) return false
+    if (below.length === 1) return BREAKS.test(first) || (isQuoted && !WRITTEN.test(first)) ? undefined : isText({ ...entry, value: first, below: [] })
+    if (below.some(line => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return undefined
+  }
+  if (value === UNSURE) return undefined
+  if (/^[[{]/.test(value)) return false
+  if (!value || /^[|>]/.test(value) || below.length) return below.length > 0 || (value.includes('+') ? undefined : false) // which keeps blank lines
   if (/^["']/.test(value)) return value.length > 2
-  if (/^[[{]/.test(value) || NO_VALUE.test(value) || /^(?:true|True|TRUE|false|False|FALSE)$/.test(value) || NUMBER.test(value)) return false
+  if (NO_VALUE.test(value) || /^(?:true|True|TRUE|false|False|FALSE)$/.test(value) || NUMBER.test(value)) return false
   return NOT_TEXT.test(value) ? undefined : true
 }
 
@@ -215,17 +301,18 @@ function inner(lines: readonly string[]): Map<string, Entry> | null {
   const at = indent(lines[0] ?? '')
   return lines.every(line => indent(line) >= at) ? entries(lines.map(line => line.slice(at)).join('\n'), true) : null
 }
-// A list or a map on one line, of words and quoted text.
-const ITEM = String.raw`(?:(?:${STRING.source}|'(?:[^']|'')*') *|(?:[\w$/.~(]|-(?=[\w-]))(?:[^,:#[\]{}"']|:(?=[\w*]))*)`
-const FLOW = new RegExp(String.raw`^(?:\[ *(?:${ITEM}(?:, *${ITEM})*)?\]|\{ *(?:[\w-]+: +${ITEM}(?:, *[\w-]+: +${ITEM})*)?\})$`)
-const isTaken = (value: string): boolean => sound({ value, below: [] }) && (!/^[[{]/.test(value) || FLOW.test(value))
+const isTaken = (entry: Pick<Entry, 'value' | 'below'>): boolean => sound(entry) && (!/^[[{]/.test(entry.value) || isFlow([entry.value, ...entry.below].join('\n')))
 /** Whether YAML surely takes a map, all the way in. */
-const isWhole = (keys: Map<string, Entry> | null): boolean => !!keys && [...keys.values()].every(({ value, below }) => (value ? value === '?' || isTaken(value) : !below.length || areWhole(below)))
+const isWhole = (keys: Map<string, Entry> | null): boolean => !!keys && [...keys.values()].every(entry => (entry.value ? entry.value.startsWith(UNSURE) || isTaken(entry) : !entry.below.length || areWhole(entry.below)))
 /** The same of the lines under a key. */
 function areWhole(below: readonly string[]): boolean {
   const isAlone = (item: readonly string[]): boolean => item.length === 1 && !KEY.test(item[0]!.trim())
-  const isOne = (value: string): boolean => isTaken(value) && !needsQuotes(value)
-  return itemsOf(below)?.every(item => (isAlone(item) ? isOne(uncommented(item[0]!.trim())) : isWhole(inner(item)))) ?? isWhole(inner(below))
+  const isOne = (value: string, more: string[] = []): boolean => isTaken({ value, below: more }) && !needsQuotes(value)
+  const isTextBelow = ([line = '', ...more]: readonly string[]): boolean => {
+    const [first, value] = [line.trim(), uncommented(line.trim())]
+    return !KEY.test(first) && !/^[|>]/.test(first) && (!more.length || value === first) && isOne(value, more)
+  }
+  return itemsOf(below)?.every(item => (isAlone(item) ? isOne(uncommented(item[0]!.trim())) : isWhole(inner(item)))) ?? (isTextBelow(below) || isWhole(inner(below)))
 }
 
 // What a hook of each type has to have, and what each key of a hook or its group holds. Claude Code skips the file for another kind (measured).
@@ -259,7 +346,7 @@ function isLoaded(keys: Map<string, Entry>): boolean {
   const { hooks, ...others } = Object.fromEntries(keys)
   const holds = ({ value, below }: Entry, mark: RegExp): boolean => [/^[[{]/.test(value) ? value : '', ...below].some(text => mark.test(text))
   if (!isWhole(keys) || Object.entries(others).some(([name, entry]) => DECIDING.test(`${name}:`) || holds(entry, DECIDING) || holds(entry, /hooks["']? *:/))) return false
-  if (!hooks?.below.length) return !hooks || NO_VALUE.test(hooks.value) || /^\{ *\}$/.test(hooks.value)
+  if (!hooks?.below.length || hooks.value) return !hooks || (!hooks.below.length && (NO_VALUE.test(hooks.value) || /^\{ *\}$/.test(hooks.value)))
   const isHook = (keys: Map<string, Entry>): boolean => !!HOOKS.get(word(keys.get('type')) ?? '')?.every(key => isWritten(keys.get(key)))
   return [...inner(hooks.below) ?? [['hooks', hooks] as const]].every(([name, event]) => name !== 'hooks' && /^ *-|^$/.test(event.below[0] ?? '') && !holds(event, DECIDING)
     && (!DECIDING.test(`${name}:`) || (!event.value && !event.below.length) || areAll(event, group => !!group.get('hooks') && areAll(group.get('hooks')!, isHook))))
@@ -275,8 +362,7 @@ export function defines(text: string, name: string, isSure = false): boolean | u
     return isSure && !isLoaded(keys) ? undefined : isText(keys.get('description'))
   }
   const head = headIn(text)
-  // Only an escape hides a name from a search for it.
-  return head === undefined || loose(head!).includes(loose(name)) || /\\[xuU\n]/.test(head!) ? undefined : false
+  return head === undefined || mayName(head!, name) ? undefined : false
 }
 
 /** The last part of the name that a plugin's file gives its agent, `stem` where it names none: undefined where this reader can't tell. Claude
@@ -292,23 +378,38 @@ export function leafIn(text: string, stem: string): string | undefined {
 /** A name as Claude Code compares one that no agent has to the letter: `General_Purpose` starts general-purpose. */
 export const loose = (name: string): string => name.normalize('NFKC').toLowerCase().replace(/[\p{White_Space}\p{Pd}_]/gu, '')
 
+/** Whether the file may be that of `leaf`, an agent's name without its plugin's. */
+export const isOf = (file: AgentFile, leaf: string, isPlugin = false): boolean => (isPlugin ? file.name === leaf || file.stem === leaf : !file.isSkipped && (file.name === leaf || !!file.may?.(leaf)))
+
 /** The definition Claude Code runs for `agent`: of the files its source may hold, the one with the offer's name and description, from the
  *  first of `folders` that has one. An agent that comes from no file, or that one folder's files can't tell apart, gives the stand-in,
- *  whose model the router takes as unknown. */
+ *  whose model the router takes as unknown, with the models that these files can name. */
 export function definitionAmong(agent: string, offer: Offer, folders: readonly (readonly AgentFile[])[]): Definition {
   const source = SOURCES[offer.source] ?? 'user'
   const leaf = agent.split(':').at(-1)!
   if (source === 'builtin') return { source, name: agent, model: null, effort: null }
-  const named = folders.map(files => files.filter(file => file.name === leaf || (source === 'plugin' && file.stem === leaf)))
-  const plain = (text: string): string => strip(text.replaceAll('\\n', '\n')) // Claude Code reads \n in a description as a line break
+  const named = folders.map(files => files.filter(file => isOf(file, leaf, source === 'plugin')))
+  const plain = (text: string): string => text.replaceAll('\\n', '\n').trim() // Claude Code reads \n in a description as a line break
   const offered = offer.description === null ? null : plain(offer.description)
-  const nearest = (fits: (description: string | null) => boolean) => named.map(files => files.filter(file => fits(file.description))).find(files => files.length)
+  // Past files that Claude Code may skip, the next folder's count too.
+  const last = (files: readonly AgentFile[]): boolean => files.some(({ isSure }) => isSure || source === 'plugin')
+  const nearest = (fits: (description: string | null) => boolean): AgentFile[] | undefined => {
+    const own = named.map(files => files.filter(file => fits(file.description))).filter(files => files.length)
+    const end = own.findIndex(last)
+    return own.length ? own.slice(0, end < 0 ? undefined : end + 1).flat() : undefined
+  }
   // A description this reader can't take whole says nothing; another one is a file Claude Code hasn't loaded as it is now.
-  const fits = nearest(own => offered === null || (own !== null && plain(own) === offered)) ?? nearest(own => own === null) ?? []
-  const [first, ...others] = fits.map(file => file.definition)
-  const alike = others.every(other => ['model', 'inherits', 'effort', 'modelUnread'].every(key =>
-    other[key as keyof Definition] === first![key as keyof Definition]))
-  return first && alike ? { ...first, source, name: leaf } : { ...unseen(agent), source }
+  const near = nearest(own => offered === null || (own !== null && plain(own) === offered)) ?? nearest(own => own === null) ?? []
+  const isKnown = near.every(file => file.name !== undefined || source === 'plugin')
+  const fits = (isKnown ? near : named.flat().filter(file => near.includes(file) || file.description === null || offered === null))
+    // Claude Code runs a plugin's agent on no model of its file where YAML breaks at anything in that (measured).
+    .map(({ definition, isSound }): Definition => (!isSound && source === 'plugin' ? { model: null, effort: null, modelUnread: true, effortUnread: true } : definition))
+  const [first, ...others] = fits
+  const alike = others.every(other => ['model', 'inherits', 'effort', 'among', 'modelUnread', 'effortUnread'].every(key =>
+    String(other[key as keyof Definition]) === String(first![key as keyof Definition])))
+  if (first && alike && isKnown) return { ...first, source, name: leaf }
+  const models = fits.flatMap(({ model, modelUnread, among }) => modelUnread ? among ?? [] : model ?? [])
+  return { ...unseen(agent, source), ...(first && !fits.some(({ modelUnread, among }) => modelUnread && !among) ? { among: models } : {}) }
 }
 
 /** The same from the text of files that lie in one folder. */

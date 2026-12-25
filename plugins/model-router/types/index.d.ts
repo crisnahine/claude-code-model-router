@@ -41,12 +41,22 @@ declare module 'claude-code' {
         past?: { status: string; model?: string; count: number; usd: number; isOpen?: true }[]
         old?: string[] // the agents of cleared conversations that Claude Code still lists
       }
+      // The agents behind the board's `past`, each with the row it had and what it added there. A message can wake one, also after the mod
+      // was loaded again.
+      gone: {
+        row: PluginState['model-router']['board']['agents'][number]
+        past: NonNullable<PluginState['model-router']['board']['past']>[number]
+      }[]
       // What each agent had used as it was last counted, by its id.
       counted: Record<string, { tokens: Readonly<Record<string, number>>; usd: number | null; noPrice: boolean; plan: boolean }>
+      // The type of each workflow's agent, by its id, and of each agent that went on across a clear.
+      types: Record<string, string>
       // What the person has seen in this session, which a reload of the mod would show again: the session check, by the session it asked,
       // and the notices of its start.
       asked: { session: string }
       noticed: { lines: string[] }
+      // What CLAUDE_CODE_WEB_SEARCH_MODEL said before an agent's search was held, null where it was unset, and what the mod set it to until the search is over.
+      search: { was: string | null; set: string } | null
       // The agent the person unfolded in the pane.
       unfolded: { id: string | null }
     }

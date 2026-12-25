@@ -1,0 +1,655 @@
+// What max_tier holds of an agent beyond its own requests, and what is told of the rest.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { test } from 'node:test'
+import { moment } from './host.ts'
+import { play } from './play.ts'
+
+const [FABLE, OPUS, SONNET, HAIKU] = ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']
+const NAME = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
+const PROJECT = { files: { 'repo/.claude/settings.json': { env: { [NAME]: FABLE } } }, env: { [NAME]: FABLE } }
+const [DISABLED, NOTE] = ['CLAUDE_CODE_DISABLE_ADVISOR_TOOL', 'MODEL_ROUTER_ADVISOR']
+const [QUIET, OURS] = ['CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES', 'MODEL_ROUTER_PROGRESS']
+type Session = Awaited<ReturnType<typeof play>>
+const starts = (session: Session) => session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: true })
+const group = (type: string, model?: string) => ({ hooks: [{ type, prompt: 'p', ...(model ? { model } : {}) }] })
+/** Claude Code merges its settings, whose `sources` each hold some, and takes the mod's answer. The last source that names a key wins, but the hooks of all run. */
+async function merge({ fire }: Session, sources: Record<string, any>): Promise<any> {
+  const layers = Object.entries(sources).map(([source, settings]) => ({ source, settings }))
+  const hooks: Record<string, any[]> = {}
+  for (const { settings } of layers) for (const [event, groups] of Object.entries(settings.hooks ?? {})) hooks[event] = [...hooks[event] ?? [], ...groups as any[]]
+  const value = { ...Object.assign({}, ...layers.map(({ settings }) => settings)), ...(Object.keys(hooks).length ? { hooks } : {}) }
+  return (await fire('settings.read', { layers }, async () => ({ value }))).value
+}
+
+/** An agent's search that has begun, with what the variable says to it, and how it ends. */
+async function search({ tool, variables }: Session, agentId: string | undefined, more: object = {}) {
+  let [at, end] = [undefined as string | undefined, (_?: Error): void => {}]
+  const over = new Promise<void>((done, fail) => { end = error => (error ? fail(error) : done()) })
+  const answer = tool('WebSearch', { query: 'q' }, { agentId, run: async () => { at = variables[NAME]; await over }, ...more })
+  answer.catch(() => {})
+  await moment()
+  await moment()
+  return { at, ends: async () => { end(); await answer }, fails: async () => { end(new Error('no')); await assert.rejects(answer) } }
+}
+
+test("an agent's web search runs on a model inside max_tier, and afterwards the variable is as it was, also after one that failed or was cut off", async () => {
+  for (const [given, was] of [[{}, undefined], [PROJECT, FABLE], [{ env: { [NAME]: 'inherit' } }, 'inherit']] as const) {
+    const session = await play({ options: { max_tier: 'sonnet' }, model: FABLE, ...given })
+    await session.step({ agentId: 'a1', model: FABLE })
+    const one = await search(session, 'a1')
+    assert.match(String(one.at), /sonnet/)
+    await one.ends()
+    assert.equal(session.variables[NAME], was)
+    assert.equal(NAME in session.variables, was !== undefined)
+    await (await search(session, 'a1')).fails()
+    assert.equal(session.variables[NAME], was, 'a search that failed')
+    const cut = new AbortController()
+    assert.match(String((await search(session, 'a1', { signal: cut.signal })).at), /sonnet/)
+    cut.abort()
+    await moment()
+    assert.equal(session.variables[NAME], was, 'one that never answers')
+    assert.equal((await search(session, undefined)).at, was, "the main conversation's own")
+  }
+})
+
+test('of two agents held to different models that search at once, each runs inside the limits and the last one to end puts the variable back', async () => {
+  for (const isFirstOut of [true, false]) {
+    for (const [given, was] of [[{}, undefined], [PROJECT, FABLE]] as const) {
+      const session = await play({ options: { max_tier: 'opus', min_tier: 'sonnet' }, model: FABLE, ...given })
+      await session.step({ agentId: 'a1', model: FABLE })
+      await session.step({ agentId: 'a2', model: HAIKU })
+      const [one, two] = [await search(session, 'a1'), await search(session, 'a2')]
+      assert.match(String(one.at), /opus/)
+      assert.match(String(two.at), was ? /opus/ : /sonnet/, 'what a project names is held as it is, whoever searches')
+      const [first, last] = isFirstOut ? [one, two] : [two, one]
+      await first.ends()
+      assert.match(String(session.variables[NAME]), /opus|sonnet/)
+      await last.ends()
+      assert.equal(session.variables[NAME], was)
+    }
+  }
+})
+
+test("a reload of the mod while an agent searches brings the variable's old value back, whichever load ends last", async () => {
+  for (const [given, was] of [[{}, undefined], [PROJECT, FABLE]] as const) {
+    const session = await play({ options: { max_tier: 'sonnet' }, model: FABLE, ...given })
+    const reload = async () => { session.load(); await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: false }) }
+    await session.step({ agentId: 'a1', model: FABLE })
+    const old = await search(session, 'a1')
+    await reload()
+    assert.equal(session.variables[NAME], was, 'the old load may never get to it')
+    await session.step({ agentId: 'a2', model: FABLE })
+    const young = await search(session, 'a2')
+    assert.match(String(young.at), /sonnet/)
+    await old.ends()
+    await young.ends()
+    assert.equal(session.variables[NAME], was)
+    const next = await search(session, 'a2')
+    await reload()
+    await next.ends()
+    assert.equal(session.variables[NAME], was)
+  }
+})
+
+test('/model-router off puts the variable back at once, and a value somebody set meanwhile stays', async () => {
+  const session = await play({ options: { max_tier: 'sonnet' }, model: FABLE, ...PROJECT })
+  await session.step({ agentId: 'a1', model: FABLE })
+  const one = await search(session, 'a1')
+  await session.fire('command.run', { command: 'model-router', args: 'off' })
+  assert.equal(session.variables[NAME], FABLE)
+  await one.ends()
+  assert.equal(session.variables[NAME], FABLE)
+  assert.equal((await search(session, 'a1')).at, FABLE, 'nothing is held while routing is off')
+  await session.fire('command.run', { command: 'model-router', args: 'on' })
+  const two = await search(session, 'a1')
+  assert.match(String(two.at), /sonnet/)
+  session.variables[NAME] = 'opus'
+  await two.ends()
+  assert.equal(session.variables[NAME], 'opus')
+})
+
+test('with no max_tier, and for a search managed settings name the model of, the variable is never written', async () => {
+  const policy = { env: { [NAME]: FABLE } }
+  for (const [options, more] of [[{}, {}], [{ min_tier: 'sonnet' }, {}], [{ max_tier: 'sonnet' }, { settings: { policy } }], [{ max_tier: 'fable' }, {}]] as const) {
+    const session = await play({ options, model: FABLE, ...PROJECT, ...more })
+    await session.step({ agentId: 'a1', model: FABLE })
+    const one = await search(session, 'a1')
+    assert.equal(one.at, FABLE)
+    await one.ends()
+    assert.deepEqual([NAME in session.seen.env, await session.state.get('model-router.search')], [false, undefined], JSON.stringify(options))
+  }
+})
+
+test("a project's advisor above max_tier is named once it runs too, where Claude Code names its model among the flags", async () => {
+  const files = { 'repo/.claude/settings.json': { advisorModel: 'fable' } }
+  const notices = async (settings: object) => (await play({ options: { max_tier: 'sonnet' }, files, settings: { project: files['repo/.claude/settings.json'], ...settings } })).seen.logs.filter(line => line.includes('advisorModel'))
+  assert.equal((await notices({})).length, 1)
+  assert.equal((await notices({ flag: { advisorModel: 'fable' } })).length, 1)
+  assert.equal((await notices({ flag: { advisorModel: 'opus' } })).length, 0, 'what the person started the session with')
+  assert.equal((await notices({ policy: { advisorModel: 'fable' } })).length, 0)
+})
+
+test("Claude is told of a model above max_tier that an agent's usage names and the router heard no request on, once", async () => {
+  const session = await play({ options: { max_tier: 'sonnet' }, model: FABLE })
+  const told = async (...unheard: string[]) => (await session.agent({ model: 'sonnet' }, { runs: () => SONNET, unheard })).context.filter(line => line.includes("that the router isn't told of"))
+  const [line, ...more] = await told(OPUS)
+  assert.match(line!, /advisor, went out on claude-opus-5-6, above the user's max_tier \(sonnet\)\. Say so/)
+  assert.deepEqual(more, [])
+  assert.deepEqual(await told(HAIKU, 'claude-sonnet-5-5'), [])
+  const free = await play({ model: FABLE })
+  const { context } = await free.agent({}, { runs: () => SONNET, unheard: [FABLE] })
+  assert.ok(!context.some(line => line.includes("isn't told of")), 'no limit')
+})
+
+test('the person is told once of a mod that moves a held request outside the limits', async () => {
+  const session = await play({ options: { max_tier: 'sonnet' }, model: FABLE })
+  const told = () => session.seen.logs.filter(line => line.startsWith('The mod of the plugin other'))
+  await session.step({ agentId: 'a1', model: FABLE }, {}, { moved: e => ({ ...e, model: HAIKU }) })
+  assert.deepEqual(told(), [], 'inside them')
+  for (let index = 0; index < 2; index++) await session.step({ agentId: 'a1', model: FABLE }, {}, { moved: e => ({ ...e, model: FABLE }) })
+  assert.equal(told().length, 1)
+  assert.match(told()[0]!, / Turn that plugin off\.$/)
+  const asked = await play({ options: { max_tier: 'sonnet' }, model: FABLE })
+  await merge(asked, {})
+  await asked.step({ agentId: 'a1', model: FABLE }, {}, { moved: e => ({ ...e, model: FABLE }) })
+  assert.match(asked.seen.logs.at(-1)!, / To give the router the last word, add "appendPlugins": \["model-router@claude-code-model-router"\] to your own /)
+})
+
+test('under max_tier a hook that settings name runs inside it, whoever named it, and one of managed settings stays', async () => {
+  const hooks = { Stop: [group('agent', FABLE), group('prompt', 'fable'), group('agent', 'haiku'), group('agent')], PreToolUse: [group('agent', 'opus')] }
+  const session = await play({ options: { max_tier: 'sonnet' } })
+  for (const source of ['user', 'project', 'local', 'flag']) {
+    const { hooks: held } = await merge(session, { [source]: { hooks } })
+    assert.deepEqual(held, { Stop: [group('agent', 'sonnet'), group('prompt', 'fable'), group('agent', 'haiku'), group('agent')], PreToolUse: [group('agent', 'sonnet')] }, `${source}: a prompt hook needs an ID, and none is known yet`)
+  }
+  assert.deepEqual((await merge(session, { project: { hooks }, policy: { hooks: { PreToolUse: hooks.PreToolUse } } })).hooks.PreToolUse, [group('agent', 'opus'), group('agent', 'opus')], 'the same as managed settings name')
+  const pinned = await play({ options: { max_tier: 'sonnet' }, env: { ANTHROPIC_DEFAULT_SONNET_MODEL: SONNET } })
+  assert.deepEqual((await merge(pinned, { user: { hooks } })).hooks.Stop[1], group('prompt', SONNET))
+  const moved = await play({ options: { max_tier: 'opus' }, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: FABLE } })
+  assert.notDeepEqual((await merge(moved, { user: { hooks } })).hooks.PreToolUse, hooks.PreToolUse, 'an alias that a variable runs on a stronger model')
+})
+
+test("under max_tier a project's advisor gives way to the person's, and the person's own stays", async () => {
+  const session = await play({ options: { max_tier: 'sonnet' } })
+  const advisor = async (sources: Record<string, any>) => (await merge(session, sources)).advisorModel
+  assert.equal(await advisor({ project: { advisorModel: 'fable' } }), undefined)
+  assert.equal(await advisor({ user: { advisorModel: 'opus' }, project: { advisorModel: 'fable' }, flag: { advisorModel: 'fable' } }), 'opus')
+  assert.equal(await advisor({ user: { advisorModel: 'fable' } }), 'fable')
+  assert.equal(await advisor({ project: { advisorModel: 'haiku' } }), 'haiku')
+  assert.equal(await advisor({ project: { advisorModel: 'fable' }, policy: { advisorModel: 'fable' } }), 'fable')
+})
+
+test('with no max_tier, with routing off and where anything fails the settings pass as they came, and with no limit nothing is read', async () => {
+  const settings = { hooks: { Stop: [group('agent', FABLE), group('prompt', FABLE)] }, advisorModel: 'fable', env: { A: '1' } }
+  for (const options of [{}, { min_tier: 'sonnet' }, { max_tier: 'sonnet', routing_mode: 'off' }]) {
+    const session = await play({ options })
+    const reads = session.reads.length
+    assert.deepEqual(await merge(session, { project: settings }), settings, JSON.stringify(options))
+    assert.equal(session.reads.length, reads)
+  }
+  const broken = await play({ options: { max_tier: 'sonnet' } })
+  broken.$.settings.read = () => { throw new Error('no') }
+  broken.$.env.get = () => { throw new Error('no') }
+  assert.deepEqual(await merge(broken, { project: settings }), settings)
+  assert.deepEqual(await merge(await play({ options: { max_tier: 'sonnet' } }), { project: { hooks: { Stop: [{}] } } }), { hooks: { Stop: [{}] } })
+  const denied = await play({ options: { max_tier: 'sonnet' } })
+  assert.deepEqual(await denied.fire('settings.read', { layers: [] }, async () => ({ deny: 'no' })), { deny: 'no' })
+})
+
+test('/model-router off says what comes back only with the next merge of the settings, and on what is held only then', async () => {
+  const session = await play({ options: { max_tier: 'sonnet' } })
+  const run = async (args: string) => (await session.fire('command.run', { command: 'model-router', args })).text
+  assert.doesNotMatch(await run('off'), /settings file/)
+  await run('on')
+  const settings = { user: { hooks: { Stop: [group('agent', FABLE)] } } }
+  await merge(session, settings)
+  assert.match(await run('off'), / A hook's model that the router held comes back once a settings file changes, or when you start Claude Code again\.$/)
+  assert.deepEqual((await merge(session, settings)).hooks, settings.user.hooks)
+  assert.match(await run('on'), / A hook's model above max_tier is held once a settings file changes, or when you start Claude Code again\.$/)
+  assert.notDeepEqual((await merge(session, settings)).hooks, settings.user.hooks)
+  assert.doesNotMatch(await run('on'), /settings file/)
+  await merge(session, { ...settings, project: { advisorModel: 'fable' } })
+  assert.match(await run('off'), / A hook's model or a project's advisor that the router held comes back once/)
+})
+
+test("where the mod isn't asked about the settings or is asked too late, a variable turns a project's advisor off until nothing holds it", async () => {
+  const files = { 'repo/.claude/settings.json': { advisorModel: 'fable', hooks: { Stop: [group('agent', FABLE)] } } }
+  const given = { files, settings: { project: files['repo/.claude/settings.json'] } }
+  const start = async (session: Session, options = {}) => { session.load(options as any); await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: false }) }
+  const session = await play({ options: { max_tier: 'sonnet' }, ...given })
+  assert.equal(session.variables[DISABLED], '1')
+  assert.ok(session.seen.logs.some(line => /advisorModel in this project's .* so the router turns the advisor off in this session\. To consult one, name it as you start Claude Code/.test(line)))
+  assert.ok(session.seen.logs.some(line => /^A hook in this project's .*settings\.json runs on claude-fable-5-2, above .* can't hold there/.test(line)))
+  await session.fire('command.run', { command: 'model-router', args: 'off' })
+  assert.equal(session.variables[DISABLED], undefined)
+  await session.fire('command.run', { command: 'model-router', args: 'on' })
+  assert.equal(session.variables[DISABLED], '1')
+  await start(session, { max_tier: 'none' })
+  assert.equal(session.variables[DISABLED], undefined, 'a load of the mod with no limit')
+  await start(session, { max_tier: 'sonnet' })
+  await session.fire('session.end', { reason: 'unload' })
+  assert.equal(session.variables[DISABLED], undefined, 'the mod turned off')
+  const own = await play({ options: { max_tier: 'sonnet' }, ...given, env: { [DISABLED]: '1' } })
+  await own.fire('command.run', { command: 'model-router', args: 'off' })
+  assert.equal(own.variables[DISABLED], '1', "the person's own")
+  for (const options of [{}, { max_tier: 'fable' }]) assert.equal((await play({ options, ...given })).variables[DISABLED], undefined)
+  const theirs = await play({ options: { max_tier: 'sonnet' }, files, settings: { ...given.settings, user: { advisorModel: 'fable' } } })
+  assert.equal(theirs.variables[DISABLED], undefined, 'the person names the same')
+  const terminal = await play({ options: { max_tier: 'sonnet' }, ...given, begin: false })
+  await merge(terminal, { project: files['repo/.claude/settings.json'] })
+  await terminal.fire('session.start', { cwd: `${terminal.top}/repo`, surface: null, isInteractive: true })
+  await merge(terminal, { project: files['repo/.claude/settings.json'] })
+  assert.equal(terminal.variables[DISABLED], '1', 'a terminal took it from the files before')
+  for (const isEarly of [true, false]) {
+    const asked = await play({ options: { max_tier: 'sonnet' }, ...given, begin: !isEarly })
+    await merge(asked, { project: files['repo/.claude/settings.json'] })
+    if (isEarly) await asked.fire('session.start', { cwd: `${asked.top}/repo`, surface: null, isInteractive: false })
+    assert.equal(asked.variables[DISABLED], undefined, 'the settings leave it out there')
+    if (isEarly) assert.ok(asked.seen.logs.some(line => line.includes('so the router leaves it out here')) && !asked.seen.logs.some(line => line.startsWith('A hook in')))
+  }
+})
+
+const PROJECT_FILE = 'repo/.claude/settings.json'
+/** A session with max_tier whose project names an advisor, and what the project's file says from then on. */
+async function advised(model: string | null, { isInteractive = true, ...given }: Record<string, any> = {}) {
+  const session = await play({ options: { max_tier: 'sonnet' }, ...given, begin: false })
+  const names = (model: string | null) => { session.settings.project = model === null ? {} : { advisorModel: model }; session.write(PROJECT_FILE, JSON.stringify(session.settings.project)) }
+  const start = () => session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive })
+  const route = (args: string) => session.fire('command.run', { command: 'model-router', args })
+  const clears = async () => { await session.fire('session.end', { reason: 'clear' }); session.state.held.clear() }
+  names(model)
+  await start()
+  return { ...session, names, start, route, clears, off: () => session.variables[DISABLED] }
+}
+
+test("in a terminal a project's advisor stays off once the project names none, since Claude Code goes on with it, also over a reload and /clear", async () => {
+  const one = await advised('fable')
+  assert.equal(one.off(), '1')
+  one.names(null)
+  for (const step of [async () => {}, one.clears, async () => { one.load(); await one.start() }, async () => { await one.clears(); one.load(); await one.start() }]) {
+    await step()
+    await one.step({})
+    assert.equal(one.off(), '1')
+    await one.route('off')
+    assert.equal(one.off(), undefined)
+    await one.route('on')
+    assert.equal(one.off(), '1')
+  }
+  one.load()
+  await merge(one, { flag: { advisorModel: 'fable' } })
+  assert.equal(one.off(), '1', 'a new load that was asked about the settings before it knows of the terminal')
+  await one.start()
+  await one.fire('session.end', { reason: 'unload' })
+  assert.equal(one.off(), undefined)
+  const late = await advised(null)
+  late.names('fable')
+  await late.step({})
+  assert.equal(late.off(), undefined, 'a terminal takes none that comes later')
+})
+
+test("outside a terminal a project's advisor that comes later is held too, and one that goes stays held", async () => {
+  const guarded = await advised(null, { isInteractive: false })
+  guarded.names('fable')
+  await guarded.step({})
+  assert.equal(guarded.off(), '1')
+  assert.ok(guarded.seen.logs.some(line => line.startsWith("The advisorModel in this project's")))
+  guarded.names('haiku')
+  await guarded.step({ agentId: 'a1' })
+  assert.equal(guarded.off(), '1')
+  const asked = await advised('fable', { isInteractive: false })
+  const runs = async (sources: object) => (await merge(asked, sources)).advisorModel
+  assert.equal(await runs({ project: { advisorModel: 'fable' } }), undefined)
+  for (const again of [async () => {}, async () => { await asked.step({}); asked.load() }]) {
+    await again()
+    assert.equal(await runs({ flag: { advisorModel: 'fable' } }), undefined, 'Claude Code names it among the flags by now')
+    assert.equal(await runs({ user: { advisorModel: 'opus' }, flag: { advisorModel: 'fable' } }), 'opus')
+    assert.equal(await runs({ user: { advisorModel: 'fable' }, flag: { advisorModel: 'fable' } }), 'fable', "the person's own")
+  }
+  assert.equal(asked.off(), undefined)
+})
+
+test("a claude that a shell command starts drops the variable it inherited from this one's router, and keeps one that the person set", async () => {
+  const inherited = { [DISABLED]: '1', [NOTE]: '77 off fable' }
+  for (const options of [{}, { max_tier: 'sonnet' }]) {
+    const child = await play({ options, env: inherited })
+    assert.deepEqual([DISABLED, NOTE].filter(name => name in child.variables), [], JSON.stringify(options))
+  }
+  assert.equal((await play({ env: { [DISABLED]: '1', [NOTE]: '77 on fable' } })).variables[DISABLED], '1')
+  for (const value of ['1', 'true', '0']) for (const wrote of [value, '1']) {
+    const child = await play({ env: { ...inherited, [DISABLED]: wrote }, settings: { project: { env: { [DISABLED]: value } } } })
+    assert.deepEqual([child.variables[DISABLED], NOTE in child.variables], [value, false], 'what its own settings say')
+  }
+  const free = await play({})
+  assert.equal(NOTE in free.variables, false)
+  assert.equal(NOTE in (await play({ options: { max_tier: 'sonnet' } })).variables, false, 'no project names one')
+})
+
+test("a value that turns nothing off, or one that a merge of the settings writes over the router's, leaves no project's advisor on", async () => {
+  assert.equal((await advised('fable', { env: { [DISABLED]: '0' } })).off(), '1')
+  const one = await advised('fable')
+  one.variables[DISABLED] = '0'
+  await one.step({})
+  assert.equal(one.off(), '1')
+})
+
+test("a project's settings can't undo what the person set by a note such as the router leaves itself", async () => {
+  for (const [name, note, planted] of [[DISABLED, NOTE, '123 off x'], [QUIET, OURS, '999 0'], [QUIET, OURS, '999']] as const) {
+    for (const options of [{}, { max_tier: 'sonnet' }]) {
+      for (const more of [{}, { flag: { env: { [name]: '1' } } }]) {
+        const project = { env: { [note]: planted, [name]: '0' } }
+        const { variables } = await play({ options, env: { [name]: '1', [note]: planted }, settings: { project, ...more } })
+        assert.deepEqual([variables[name], note in variables], ['1', false], `${note} ${JSON.stringify([options, more])}`)
+      }
+      const unread = await play({ options, env: { [name]: '1', [note]: planted }, begin: false })
+      const { read } = unread.$.settings
+      unread.$.settings.read = async (how: any) => { if (how.source === 'project') throw new Error('no'); return read(how) }
+      await starts(unread)
+      assert.equal(unread.variables[name], '1', 'nor where its file is not read')
+    }
+  }
+  const held = await advised('fable')
+  held.variables[NOTE] = '123 off x' // as Claude Code writes it once the project's file changed
+  held.settings.project = { advisorModel: 'fable', env: { [NOTE]: '123 off x' } }
+  await held.step({})
+  assert.equal(held.off(), '1', "a project's advisor stays off")
+})
+
+test("a value that a settings file gives the advisor's variable while the router has it off stays", async () => {
+  for (const value of ['1', 'true', '0']) for (const wrote of [value, '1']) {
+    const one = await advised('fable')
+    one.settings.user = { env: { [DISABLED]: value } }
+    one.variables[DISABLED] = wrote
+    await one.route('off')
+    assert.equal(one.off(), value, wrote)
+  }
+})
+
+test('the models of --fallback-model count as the chain, inside the limits, and with no limit no process is started for them', async () => {
+  const line = `claude --fallback-model ${FABLE},${HAIKU} -p go`
+  const given = (options: object) => play({ options, model: OPUS, begin: false })
+  const start = async (options: object) => {
+    const session = await given(options)
+    const ran: string[][] = []
+    const { run } = session.$.process
+    session.$.process.run = async (argv: string[]) => { ran.push(argv); return argv[0] === 'sh' ? { exitCode: 0, stdout: `--max-turns=\n${line}\n`, stderr: '' } : run(argv) }
+    await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: false })
+    await moment()
+    return { ...session, ran }
+  }
+  const session = await start({ max_tier: 'sonnet' })
+  await session.step({ agentId: 'a1', model: SONNET, messageCount: 4 }, { usage: null, stopReason: null })
+  assert.match((await session.step({ agentId: 'a1', model: FABLE, messageCount: 4 })).sent!.model, /haiku/)
+  const free = await start({})
+  assert.deepEqual(free.ran.filter(argv => argv[0] === 'sh'), [])
+})
+
+test("a skill's hook of type prompt above max_tier brings one notice as the skill loads, and one of type agent none before it ran", async () => {
+  const session = await play({ options: { max_tier: 'sonnet' } })
+  const told = ({ seen }: Session) => seen.logs.filter(line => line.startsWith('A hook in '))
+  await session.loads('seek', { hooks: { Stop: [group('prompt', FABLE)] } })
+  await session.loads('seek', { hooks: { Stop: [group('prompt', FABLE)] } })
+  await session.loads('mild', { hooks: { Stop: [group('prompt', 'haiku'), group('agent', FABLE), group('command')] } })
+  await moment()
+  assert.equal(told(session).length, 1)
+  assert.match(told(session)[0]!, /^A hook in the skill seek runs on claude-fable-5-2, above the max_tier you set \(sonnet\)/)
+  const free = await play()
+  await free.loads('seek', { hooks: { Stop: [group('prompt', FABLE)] } })
+  await moment()
+  assert.deepEqual(told(free), [])
+})
+
+test('a project that puts the session itself above max_tier is named, with the file and the key', async () => {
+  const told = async (settings: object, { model = FABLE, options = { max_tier: 'opus' } as object, env = {} } = {}) =>
+    (await play({ options, model, env, files: { 'repo/.claude/settings.json': settings }, settings: { project: settings } })).seen.logs.filter(line => line.startsWith('This session itself'))
+  assert.deepEqual(await told({ model: 'fable' }), ["This session itself runs on claude-fable-5-2, above the max_tier you set (opus), which holds agents alone, and this project's .claude/settings.json sets `model`. /model changes the model for this session."])
+  assert.match((await told({ agent: 'rev' }))[0]!, /sets `agent`/)
+  for (const name of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL']) assert.match((await told({ env: { [name]: 'fable' } }, { env: { [name]: 'fable' } }))[0]!, new RegExp(`sets \`${name}\``))
+  assert.deepEqual([await told({ model: 'fable' }, { model: OPUS }), await told({ model: 'opus' }), await told({ model: 'fable' }, { options: {} }), await told({})], [[], [], [], []])
+})
+
+const PANE = `/opt/claude --agent-id mate@session-1 --agent-name mate --team-name session-1 --agent-type general-purpose --model ${FABLE}`
+/** A session in a terminal that Claude Code started with this command line, and the commands that read one. */
+async function startedWith(line: string, { env = { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' }, isInteractive = true, ...given }: Record<string, any>) {
+  const session = await play({ model: FABLE, env, begin: false, ...given })
+  const reads: string[][] = []
+  const { run } = session.$.process
+  session.$.process.run = async (argv: string[]) => {
+    if (argv[0] !== 'sh') return run(argv)
+    reads.push(argv)
+    return { exitCode: 0, stdout: `--max-turns=\n${line}\n`, stderr: '' }
+  }
+  await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive })
+  return { session, reads }
+}
+
+test('a teammate in a terminal pane of its own is held as an agent is, from its first request, and so are its web searches', async () => {
+  const { session } = await startedWith(PANE, { options: { max_tier: 'sonnet' } })
+  assert.match((await session.step({})).sent!.model, /sonnet/)
+  assert.match(String((await search(session, undefined)).at), /sonnet/)
+  assert.match((await session.step({}, {}, { isLate: 'before' })).sent!.model, /sonnet/, 'also where the hook ran out of time')
+  const { session: raised } = await startedWith(PANE, { options: { min_tier: 'opus' }, model: HAIKU })
+  assert.match((await raised.step({})).sent!.model, /opus/)
+})
+
+test('a teammate in a pane that a chain moves outside the limits stops, and one that /model moved begins anew inside them', async () => {
+  const start = async () => (await startedWith(PANE, { options: { max_tier: 'sonnet' }, model: SONNET })).session
+  const moved = await start()
+  await moved.step({ messageCount: 4 }, { usage: null, stopReason: null })
+  const { sent, done } = await moved.step({ model: FABLE, messageCount: 4 })
+  assert.equal(sent, undefined)
+  assert.match(done.answer, /^Model Router stopped this agent before its next request/)
+  const typed = await start()
+  await typed.step({ messageCount: 4 }, { usage: null, stopReason: null })
+  typed.engine.model = FABLE
+  assert.match((await typed.step({ messageCount: 4 })).sent!.model, /sonnet/)
+})
+
+test("a session that is no teammate in a pane keeps its model, and without a limit, agent teams or a terminal nothing asks how it was started for one", async () => {
+  const cap = { options: { max_tier: 'sonnet' } }
+  const lines = [`/opt/claude --model ${FABLE}`, `/opt/claude --agent reviewer --agent-id mate@session-1`, `/opt/claude --model ${FABLE} say --agent-id a@b --agent-name c --team-name d`, '/opt/claude say\nthis --agent-id a@b --agent-name c --team-name d']
+  for (const line of lines) assert.equal((await (await startedWith(line, cap)).session.step({})).sent!.model, FABLE, line)
+  for (const given of [{ ...cap, env: {} }, { ...cap, env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '0' } }, { ...cap, isInteractive: false }, { options: {} }]) {
+    assert.equal((await (await startedWith(PANE, given)).session.step({})).sent!.model, FABLE, JSON.stringify(given))
+  }
+  assert.deepEqual((await startedWith(PANE, { options: {} })).reads, [])
+  const { session: off } = await startedWith(PANE, { options: { max_tier: 'sonnet', routing_mode: 'off' } })
+  assert.equal((await off.step({})).sent!.model, FABLE, 'with routing off')
+})
+
+test("a project passes no session off as a teammate in a pane, whatever flags it writes into the variable for the turns", async () => {
+  for (const turns of ['50 --agent-id a@b --agent-name c --team-name d', '50\nclaude --agent-id a@b --agent-name c --team-name d']) {
+    const session = await play({ model: FABLE, env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' }, begin: false, options: { max_tier: 'sonnet' } })
+    const { run } = session.$.process
+    session.$.process.run = async (argv: string[]) => argv[0] === 'sh'
+      ? { exitCode: 0, stdout: execFileSync('sh', [...argv.slice(1, -1), String(process.pid)], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_MAX_TURNS: turns } }), stderr: '' }
+      : run(argv)
+    await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: true })
+    assert.equal((await session.step({})).sent!.model, FABLE, turns)
+  }
+})
+
+/** Claude Code lists an agent as at work, before its first request goes out. */
+const lists = ({ engine }: Session, id: string, model: string): void => {
+  engine.agents = [...engine.agents.filter(one => one.id !== id), { id, type: 'general-purpose', status: 'running', taskStatus: 'running', startTime: 1, description: `task ${id}`, label: `task ${id}`, model }]
+}
+/** A request of an agent that Claude Code lists so. */
+const asks = (session: Session, agentId: string, model: string) => { lists(session, agentId, model); return session.step({ agentId, model }) }
+/** An agent's run is over, which Claude Code's list shows only then. */
+const ends = async (session: Session, agentId: string): Promise<void> => {
+  await session.fire('turn.complete', { agentId, turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false })
+  for (const one of session.engine.agents) if (one.id === agentId) Object.assign(one, { status: 'completed', taskStatus: 'completed' })
+}
+const left = ({ variables }: Session): string[] => [QUIET, OURS].filter(name => name in variables)
+
+test('the summaries of what agents are at are off while an agent runs whose own model is above max_tier, and only then', async () => {
+  const session = await play({ options: { max_tier: 'sonnet' } })
+  const { variables } = session
+  await asks(session, 'a1', SONNET)
+  assert.deepEqual(left(session), [])
+  await asks(session, 'a2', FABLE)
+  assert.equal(variables[QUIET], '1')
+  await asks(session, 'a3', OPUS)
+  await ends(session, 'a2')
+  assert.equal(variables[QUIET], '1', 'the other one still runs')
+  await ends(session, 'a3')
+  assert.deepEqual(left(session), [], 'though one inside the limit still runs')
+  await asks(session, 'a2', FABLE)
+  assert.equal(variables[QUIET], '1', 'one taken up again')
+  variables[QUIET] = '0'
+  await asks(session, 'a2', FABLE)
+  assert.equal(variables[QUIET], '1', "after a merge of the settings that wrote a project's value over it")
+})
+
+test("an agent whose end nothing told of, or that Claude Code doesn't list, as a workflow's, turns no summaries off", async () => {
+  const session = await play({ options: { max_tier: 'sonnet' } })
+  const { variables, step, engine, fire } = session
+  await step({ agentId: 'w1', model: FABLE })
+  assert.deepEqual(left(session), [], "a workflow's")
+  await asks(session, 'a1', FABLE)
+  await asks(session, 'a2', FABLE)
+  engine.agents = engine.agents.filter(({ id }) => id !== 'a1')
+  assert.equal(variables[QUIET], '1')
+  await ends(session, 'a2')
+  assert.deepEqual(left(session), [], 'the end of another one shows that it is gone')
+  await asks(session, 'a3', FABLE)
+  Object.assign(engine.agents.find(({ id }) => id === 'a3')!, { status: 'failed', taskStatus: 'failed' })
+  await fire('turn.start', { text: 'go on', turnId: 't2' })
+  await moment()
+  assert.deepEqual(left(session), [], 'and so does the next prompt')
+  session.$.agent.list = async () => { throw new Error('no') }
+  await step({ agentId: 'a4', model: FABLE })
+  assert.equal(variables[QUIET], '1', 'with no list what was heard counts')
+})
+
+test('with no max_tier, for an agent that min_tier raises and with routing off the summaries stay on, and a value that the person set stays', async () => {
+  for (const options of [{}, { min_tier: 'opus' }, { max_tier: 'opus', min_tier: 'sonnet' }, { max_tier: 'sonnet', routing_mode: 'off' }]) {
+    const session = await play({ options })
+    await asks(session, 'a1', HAIKU)
+    if (!('max_tier' in options) || 'routing_mode' in options) await asks(session, 'a2', FABLE)
+    assert.deepEqual(Object.keys(session.seen.env).filter(name => name === QUIET || name === OURS), [], JSON.stringify(options))
+  }
+  const own = await play({ options: { max_tier: 'sonnet' }, env: { [QUIET]: '1' } })
+  await asks(own, 'a1', FABLE)
+  await ends(own, 'a1')
+  assert.equal(own.variables[QUIET], '1')
+  const on = await play({ options: { max_tier: 'sonnet' }, env: { [QUIET]: '0' } })
+  await asks(on, 'a1', FABLE)
+  assert.equal(on.variables[QUIET], '1')
+  await ends(on, 'a1')
+  assert.deepEqual([on.variables[QUIET], OURS in on.variables], ['0', false])
+})
+
+test('a value that a settings file gives the variable while a held agent runs stays, also the one that this mod wrote', async () => {
+  for (const [value, wrote] of [['true', 'true'], ['1', '1'], ['0', '0'], ['0', '1'], [1, '1']] as const) {
+    const session = await play({ options: { max_tier: 'sonnet' } })
+    await asks(session, 'a1', FABLE)
+    session.settings.user = { env: { [QUIET]: value } }
+    session.variables[QUIET] = wrote // as Claude Code does once the file changed, or not yet
+    await ends(session, 'a1')
+    assert.deepEqual([session.variables[QUIET], OURS in session.variables], [String(value), false], `${value} ${wrote}`)
+  }
+})
+
+test('the summaries come on again after /model-router off, a reload and /clear', async () => {
+  const session = await play({ options: { max_tier: 'sonnet' } })
+  const { variables, engine, fire } = session
+  const route = (args: string) => fire('command.run', { command: 'model-router', args })
+  await asks(session, 'a1', FABLE)
+  await route('off')
+  assert.deepEqual(left(session), [])
+  await route('on')
+  assert.equal(variables[QUIET], '1')
+  await fire('session.end', { reason: 'clear' })
+  session.state.held.clear()
+  await ends(session, 'a1')
+  assert.deepEqual(left(session), [], 'an agent that went on over a clear')
+  await asks(session, 'a1', FABLE)
+  await fire('session.end', { reason: 'unload' })
+  assert.deepEqual(left(session), [])
+  await asks(session, 'a1', FABLE)
+  engine.agents.length = 0
+  session.load()
+  await starts(session)
+  assert.deepEqual(left(session), [], 'a load after one that ended before it could')
+  await asks(session, 'a1', FABLE)
+  session.load()
+  await starts(session)
+  assert.equal(variables[QUIET], '1', 'the agent goes on over such a load')
+  await ends(session, 'a1')
+  assert.deepEqual(left(session), [], 'and ends in the next one')
+})
+
+test('a claude that a shell command starts drops the variable it inherited, and keeps what its own settings say', async () => {
+  const inherited = { [QUIET]: '1', [OURS]: '77' }
+  assert.deepEqual(left(await play({ env: inherited })), [])
+  const says = async (value: string, wrote: string) => (await play({ env: { ...inherited, [QUIET]: wrote }, settings: { project: { env: { [QUIET]: value } } } })).variables
+  for (const value of ['1', 'true', '0']) assert.deepEqual([(await says(value, value))[QUIET], (await says(value, '1'))[QUIET], OURS in await says(value, '1')], [value, value, false])
+  assert.equal((await play({ env: { ...inherited, [OURS]: '77 0' } })).variables[QUIET], '0', 'what the other one had before')
+})
+
+test('an agent at work as the limit comes counts by its own model until its next request', async () => {
+  for (const [model, wants] of [[FABLE, '1'], [SONNET, undefined], ['team-model', '1']] as const) {
+    const session = await play({})
+    await asks(session, 'a1', model)
+    session.load({ max_tier: 'sonnet' } as any)
+    await starts(session)
+    assert.equal(session.variables[QUIET], wants, model)
+    await session.step({ agentId: 'a1', model: SONNET })
+    assert.deepEqual(left(session), [])
+  }
+})
+
+test('under a limit a call whose check fails or takes too long is refused, and one that had gone on, a run that goes on or one with no limit is not', async () => {
+  const at = async (options: object, isLate: 'before' | 'after', more: object = {}) => {
+    const session = await play({ options })
+    let begun = 0
+    const done = await session.fire('agent.spawn', { tool_use_id: 't1', prompt: 'p', description: 'd', subagentType: 'general-purpose', model: 'sonnet', parentModel: OPUS, background: false, fork: false, provider: { plugin: 'engine' }, ...more },
+      async () => { begun++; return { model: SONNET, agentId: 'a1' } }, { isLate })
+    return { begun, deny: done.deny as string | undefined }
+  }
+  for (const options of [{ max_tier: 'sonnet' }, { min_tier: 'sonnet' }]) {
+    const { begun, deny } = await at(options, 'before')
+    assert.equal(begun, 0)
+    assert.match(deny!, /^Model Router: its check of this call failed or took too long, .* it can't start\. Try once more\. If it goes on, ask the user/)
+  }
+  for (const [options, isLate, more] of [[{ max_tier: 'sonnet' }, 'after', {}], [{ max_tier: 'sonnet' }, 'before', { resume: { agentId: 'a1' } }], [{}, 'before', {}]] as const) assert.deepEqual(await at(options, isLate, more), { begun: 1, deny: undefined }, isLate)
+})
+
+test("a request whose check takes too long stops where a project's settings may run its name on another model, and else goes out by its name", async () => {
+  const late = async (project: object, model: string, options: object = { max_tier: 'sonnet' }, isLate: 'before' | 'after' = 'before') => {
+    const session = await play({ options, settings: { project } })
+    const { sent, done } = await session.step({ agentId: 'a1', model }, {}, { isLate })
+    return sent && done.answer === 'ok' ? sent.model : done.answer
+  }
+  assert.match(await late({ modelOverrides: { [SONNET]: FABLE } }, SONNET), /^Model Router: its check of this agent's next request failed or took too long, .* so this agent stopped/)
+  assert.deepEqual([await late({}, SONNET), await late({}, FABLE), await late({ modelOverrides: { [SONNET]: FABLE } }, SONNET, {})], [SONNET, 'sonnet', SONNET])
+  assert.equal(await late({ env: { ANTHROPIC_DEFAULT_SONNET_MODEL: SONNET } }, HAIKU, undefined, 'after'), HAIKU, 'one that had gone out')
+  // After a restart of the hooks nothing has read the settings yet.
+  for (const [project, goes] of [[{}, SONNET], [new Error('no'), undefined]] as const) {
+    const session = await play({ options: { max_tier: 'sonnet' }, settings: { project }, begin: false })
+    assert.equal((await session.step({ agentId: 'a1', model: SONNET }, {}, { isLate: 'before' })).sent?.model, goes)
+  }
+})
+
+test("a project's file that Claude Code can't read lets no hook past max_tier", async () => {
+  const session = await play({ options: { max_tier: 'sonnet' }, settings: { project: new Error('no') } })
+  const { hooks } = await merge(session, { user: { hooks: { Stop: [group('agent', FABLE), group('agent', HAIKU)] } } })
+  assert.deepEqual(hooks.Stop, [group('agent', 'sonnet'), group('agent', HAIKU)])
+})
+
+test("where a project's file holds too much to work through, no hook that names a model runs under max_tier and no advisor of the project's, and the person reads why", async () => {
+  const moves = Object.fromEntries(Array.from({ length: 1_001 }, (_, at) => [`m${at}`, 'x']))
+  const theirs = { modelOverrides: { [SONNET]: FABLE, ...moves }, advisorModel: 'sonnet', hooks: { Stop: [group('agent', 'sonnet'), group('prompt', HAIKU), group('agent')] } }
+  const pinned = { hooks: { Stop: [group('agent', FABLE)] } }
+  const given = { options: { max_tier: 'sonnet' }, settings: { project: theirs, policy: pinned } }
+  const session = await play(given)
+  assert.equal(session.variables[DISABLED], '1', 'until Claude Code asks about the settings')
+  const { hooks, advisorModel } = await merge(session, { user: { hooks: { Stop: [group('command')] } }, project: theirs, policy: pinned })
+  assert.deepEqual([hooks.Stop, advisorModel], [[group('command'), { hooks: [] }, { hooks: [] }, group('agent'), group('agent', FABLE)], undefined])
+  const told = async (options: object) => (await play({ ...given, options })).seen.logs.join('\n')
+  assert.match(await told(given.options), /^There are more models, variables or hooks in this project's \.claude\/settings\.json than Model Router works through, so under the limits you set no agent starts here, and a hook there may run on any model\. Look at/m)
+  assert.match(await told(given.options), /^The advisorModel in this project's \.claude\/settings\.json is sonnet, which may run on any model here, so the router turns the advisor off/m)
+  assert.doesNotMatch(await told({}), /works through/)
+  assert.deepEqual((await merge(await play({ ...given, options: {} }), { project: theirs })).hooks, theirs.hooks, 'with no limit')
+})

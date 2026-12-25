@@ -1399,7 +1399,7 @@ def _empty_page(results: Results) -> dict:
     own, left_out = pairs(results.configs), _left_out(results)
     return {"header": "\n".join([
         "# Benchmarks", "",
-        "Model Router 0.3.0 has not been measured yet, so we claim no saving and no gain in quality for it.", "",
+        "Model Router 0.3.1 has not been measured yet, so we claim no saving and no gain in quality for it.", "",
         f"[The page at the tag v0.2.9]({OLD_ROUND}) has the last published round. It measured 0.2.9, which chose models by other rules, "
         "and its verdict was \"no difference shown\". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. 5 of the round's checks "
         "could fail a right answer, so read those numbers with care."]),

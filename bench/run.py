@@ -1522,7 +1522,7 @@ def _round(argv: list[str] | None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--keep", type=Path, help="copy each run's scratch folder and transcripts here")
     parser.add_argument("--no-warm", dest="warm", action="store_false",
-                        help="skip the one unrecorded request per arm and model that fills the prompt cache first")
+                        help="skip the one request per arm and model that fills the prompt cache first")
     args = parser.parse_args(argv)
     if not can_start(0, args.budget, args.max_total):
         parser.error(f"--max-total {args.max_total:g} is below twice --budget {args.budget:g}, so no run can start; "

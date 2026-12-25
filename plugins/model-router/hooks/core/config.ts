@@ -1,5 +1,7 @@
 // The registry, built from the shipped config/models.json, the user's override file (trusted in full) and a project's, which
 // may add models and raise levels or agent rules but never re-rank or lower.
+import { SESSION } from './claude'
+import { bare } from './ids'
 import { DEFAULT_EFFORT, EFFORTS, isEffort, LEVELS, parseLevel, step } from './levels'
 import type { Level, LevelSpec } from './levels'
 import { Registry } from './registry'
@@ -32,7 +34,7 @@ type RuleEntry = { model?: string; level?: Level; route?: boolean }
 type Clean = { models: Specs<ModelEntry>; levels: Map<Level, LevelEntry>; agents: Specs<RuleEntry> }
 /** config/models.json. */
 type Shipped = {
-  models: Record<string, { strength: number; cost: number; twins?: string[] }>
+  models: Record<string, { strength: number; cost: number; twins?: string[]; climbs?: string; starts?: string }>
   levels: Record<Level, LevelSpec>
   aliases: Record<string, string>
   session: Record<string, string> // with a `$comment` among them
@@ -43,7 +45,7 @@ type Shipped = {
 function clean(file: unknown, source: string, problems: string[], project = false): Clean {
   const out: Clean = { models: new Map(), levels: new Map(), agents: new Map() }
   const override = dict(file)
-  if (!isDict(file)) problems.push(`${source} can't be read as a JSON object, so none of it is used`)
+  if (!isDict(file)) problems.push(`${source} can't be read as a JSON object of at most ${project ? '64 KiB' : '4 MiB'}, so none of it is used`)
   const bad = (where: string, why: string): void => void problems.push(`${source}: ${where} ${why}, dropped`)
   /** Notes each key nothing reads, as a misspelt one is. A newer release may know it, and `$comment` and its like are for people. */
   const known = (at: string, spec: Dict, keys: string): void => {
@@ -174,14 +176,24 @@ export const isNewer = (file: unknown): boolean => {
   return typeof schema === 'number' && Number.isInteger(schema) && schema > SCHEMA
 }
 
-export function build(shipped: unknown, user: unknown = {}, project: unknown = {}): Config {
+/** Words that name no model, though each can stand where a model's name does: in an option, a variable, a call or an agent's file. */
+const WORDS = ['', 'none', 'default', 'inherit', SESSION]
+
+/** `named`: the names of models that something of the person's holds. A project says nothing of those. */
+export function build(shipped: unknown, user: unknown = {}, project: unknown = {}, named: readonly string[] = []): Config {
   const problems: string[] = []
   const held: Dropped[] = []
   const base = shipped as Shipped
   const mine = clean(user, USER_FILE, problems)
   const theirs = clean(project, PROJECT_FILE, problems, true)
-  const models = new Map<string, Model>(Object.entries(base.models).map(([name, { strength, cost, twins = [] }]) => [name, { name, strength, cost, project: false, twins }]))
+  const models = new Map<string, Model>(Object.entries(base.models).map(([name, { twins = [], ...model }]) => [name, { name, ...model, project: false, twins }]))
   const vouched = [...models.keys(), ...mine.models.keys(), ...[...models.values()].flatMap(({ twins }) => twins)]
+  const words = new Set([...WORDS, ...Object.keys(base.aliases)])
+  for (const name of [...mine.models.keys()].filter(name => words.has(name))) {
+    problems.push(`${USER_FILE}: models.${name} is a word that names no model of its own, so it is left out`)
+    mine.models.delete(name)
+  }
+  const theirsNot = new Set([...named, ...[...mine.agents.values()].flatMap(({ model }) => model ?? [])].map(bare))
   const added: Clean['models'] = new Map()
   for (const [name, spec] of theirs.models) {
     if (added.size === ADDED) {
@@ -191,6 +203,10 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
     // A name around a trusted one would take over that model's IDs, and one inside it could be taken for it.
     if (vouched.some(own => own.includes(name) || name.includes(own))) {
       held.push({ kind: 'model', name, reason: "its name overlaps a shipped or your own model's, so it is ignored" })
+    } else if (words.has(name)) {
+      held.push({ kind: 'model', name, reason: 'it is a word that names no model of its own, so it is ignored' })
+    } else if (theirsNot.has(name)) {
+      held.push({ kind: 'model', name, reason: 'your session or your own settings use that name, so only your own model-router.json can rank it' })
     } else added.set(name, spec)
   }
   for (const [name, spec] of [...mine.models, ...added]) {
@@ -220,7 +236,8 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
   return { registry, problems, held, session: new Map(Object.entries(base.session).filter(([, effort]) => isEffort(effort))) }
 }
 
-/** The plugin's options that the settings give a value they don't take, so that Claude Code puts the default in its place without a word. `declared` is the
+/** The plugin's options that the settings give a value they don't take, so that Claude Code puts the default in its place without a word. That is so of each
+ *  that lists its values. A `verify_gate` that is no boolean keeps the whole mod from loading, so nothing here sees one (measured on 2.1.358). `declared` is the
  *  plugin's own `userConfig`, `sources` the settings that can set one, the first that does deciding, and `options` what Claude Code made of them. */
 export function optionsWrong(declared: unknown, sources: readonly unknown[], options: Readonly<Record<string, unknown>>): string[] {
   const written = sources.flatMap(one => Object.entries(dicts(isDict(one) ? one.pluginConfigs : null)))

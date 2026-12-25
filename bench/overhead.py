@@ -37,16 +37,19 @@ INPUTS = {
     "switched": {"from_model": "claude-sonnet-5-6", "to_model": MODEL, "source": "command"},
     "prompt": {"prompt": "fix the race condition in the payments service"},
     "command": {"command_name": "simplify"},
+    "step": {**RUN, "model": MODEL, "tool_name": "Read", "tool_input": {"file_path": "README.md"}},
     "agent": CALL,
     "skill": {"tool_name": "Skill", "tool_input": {"skill": "simplify"}},
     "answered": {**CALL, "tool_response": {"status": "completed", "agentId": "a1", "resolvedModel": "claude-sonnet-5-6"}},
+    "stages": {"tool_name": "Workflow", "tool_input": {"script": "await agent('fix')"}},
+    "message": {"tool_name": "SendMessage", "tool_input": {"to": "a1", "message": "go on"}},
     "workflow": {"tool_name": "Workflow", "tool_input": {"script": "await agent('fix')"}, "tool_response": {}},
     "failed": {**CALL, "error": "API Error: 404 not_found_error: model: claude-fable-5-2"},
     "started": RUN,
     "stopped": {**RUN, "last_assistant_message": "done"},
     "stop": {"stop_hook_active": False},
 }
-GUARDED = ("prompt", "agent", "skill", "command")  # what hook.sh starts guard.sh for
+GUARDED = ("prompt", "agent", "skill", "command", "step")  # what hook.sh starts guard.sh for: `step` only where the agent's model isn't plainly inside
 TOOLS = ("awk", "cat", "date", "df", "find", "grep", "head", "mkdir", "rm", "sed", "sh", "sleep", "tail", "tr", "wc")  # all that the two start
 
 

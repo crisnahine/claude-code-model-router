@@ -87,6 +87,126 @@ test('an effort or a model the person changes shows at once, in the answer and i
   assert.deepEqual(await says(), ['low', true])
 })
 
+test('in the desktop app, which tells the mod of no typed /model, the open pane names the new one within two seconds and is drawn for nothing else', async () => {
+  const s = await play({ effort: 'high', settings: { user: { modelSettings: { 'claude-sonnet-5-6': { effortLevel: 'low' } } } } })
+  await s.fire('session.attach', { surface: 'desktop' })
+  await s.turn()
+  await s.rest()
+  const { clock, session, ui, agent } = s.$
+  const [{ after }, { model }, { list }] = [clock, session, agent]
+  const beats: (() => void)[] = []
+  let drawn = 0
+  clock.after = (ms: number, run: () => void) => {
+    if (ms !== 2000) return after(ms, run)
+    beats.push(run)
+    return { cancel: () => { beats.splice(beats.indexOf(run), 1) } }
+  }
+  agent.list = async () => { drawn++; return list() }
+  ui.panes = async () => [{ id: 'model-router' }]
+  ui.resolve = () => Object.fromEntries(['Box', 'Text', 'Button', 'Client', 'Svg'].map(type => [type, (props: object) => ({ type, props })]))
+  const draw = (surface: string): Promise<unknown> => s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface, props: { placement: 'dock', bodyColumns: 80, scroll: { offset: 0, bodyRows: 40 }, view: {} } })
+  const beat = async (): Promise<unknown[]> => {
+    for (const run of beats.splice(0)) run()
+    await s.rest()
+    const { session: { model, effort } } = await s.state.get('model-router.routes') as any
+    return [`${model} at ${effort}`, drawn, beats.length]
+  }
+  for (const surface of ['terminal', 'vscode', 'mobile']) await draw(surface)
+  assert.deepEqual(await beat(), ['opus at high', 0, 0], 'the others tell of it')
+  await draw('desktop')
+  await draw('desktop')
+  assert.deepEqual([beats.length, await beat(), await beat()], [1, ['opus at high', 0, 1], ['opus at high', 0, 1]])
+  s.engine.model = 'claude-sonnet-5-6'
+  assert.deepEqual([await beat(), await beat()], [['sonnet at low', 1, 1], ['sonnet at low', 1, 1]])
+  session.model = async () => { throw new Error('no model') }
+  assert.deepEqual(await beat(), ['sonnet at low', 1, 1])
+  session.model = model
+  s.engine.model = 'claude-opus-5-6'
+  ui.panes = async () => []
+  assert.deepEqual(await beat(), ['sonnet at low', 1, 0], 'nobody sees it')
+  // The app shows a pane that it knows from its own memory and asks for no drawing, as where the command opens it again or the mod loads anew.
+  const opens = async (...surfaces: string[]): Promise<number> => {
+    session.surfaces = async () => surfaces
+    ui.panes = async () => []
+    ui.open = async () => { ui.panes = async () => [{ id: 'model-router', isPlaced: true }]; return { isPlaced: true } }
+    await s.fire('command.run', { command: 'model-router', args: 'view' })
+    await s.rest()
+    return beats.length
+  }
+  assert.deepEqual([await opens('terminal'), await opens('vscode'), await opens('desktop')], [0, 0, 1])
+  s.engine.model = 'claude-sonnet-5-6'
+  assert.deepEqual((await beat())[0], 'sonnet at low')
+  beats.splice(0)
+  const anew = await play()
+  Object.assign(anew.$.session, { surfaces: async () => ['desktop'] })
+  const { after: later } = anew.$.clock
+  anew.$.clock.after = (ms: number, run: () => void) => (ms === 2000 ? { cancel: () => { beats.splice(beats.indexOf(run), 1) }, at: beats.push(run) } : later(ms, run))
+  await anew.fire('session.attach', { surface: 'desktop' })
+  await anew.rest()
+  assert.equal(beats.length, 1)
+})
+
+test('explain and the policy go by the effort the next agent takes over, and not by the last request once another was set', async () => {
+  const s = await play({ effort: 'xhigh' })
+  const run = async (args: string): Promise<string> => (await s.fire('command.run', { command: 'model-router', args })).text
+  const says = async (): Promise<unknown[]> => {
+    const { effort, reason } = JSON.parse(await run('explain --json'))
+    const [, shown] = / at (\w+) effort/.exec(await run(''))!
+    return [effort, /not at the session's (\w+)|runs at (\w+ at most)/.exec(reason)?.slice(1).find(Boolean) ?? null, /\n\| general-purpose \| opus \| ([^|]*) \|/.exec(await run('policy'))![1], shown]
+  }
+  const sets = async (args: string): Promise<void> => { await s.fire('command.run', { command: 'effort', args }); s.engine.effort = args }
+  const next = async (): Promise<unknown> => { let ran; await s.turn(async () => { ran = (await s.agent({})).steps[0]!.effort }); return ran }
+  const asSet = 'as Claude Code sets it'
+  assert.equal(await next(), 'high')
+  assert.deepEqual(await says(), ['high', 'xhigh', 'high', 'xhigh'])
+  await sets('medium')
+  assert.deepEqual([await says(), await next()], [[null, null, asSet, 'medium'], 'medium'])
+  await sets('max')
+  assert.deepEqual([await says(), await next()], [['high', 'max', 'high', 'max'], 'high'])
+  // The turn of a skill leaves the session's own effort as it was.
+  const skilled = async (own: string, during = async () => {}): Promise<void> => {
+    await s.loads('deep', { effort: 'max' })
+    s.engine.effort = 'max'
+    await s.turn(during, { text: s.typed('deep') })
+    s.engine.effort = own
+  }
+  await s.fire('command.run', { command: 'effort', args: 'auto' })
+  s.engine.effort = 'low' // as a flag sets it, which nothing here sees
+  await next()
+  await skilled('low')
+  assert.deepEqual([await says(), await next()], [[null, null, asSet, 'low'], 'low'])
+  await skilled('xhigh', async () => { await s.fire('command.run', { command: 'effort', args: 'xhigh' }); await s.step({ effort: 'max' }) })
+  assert.deepEqual([await says(), await next()], [['high', 'xhigh', 'high', 'xhigh'], 'high'], 'unless another was set in it')
+  // One of Claude Code's own that tells nothing, or a settings file that somebody edited: which of the two isn't known.
+  s.engine.effort = 'xhigh'
+  await s.fire('command.run', { command: 'effort', args: 'auto' })
+  await next()
+  s.engine.effort = 'max'
+  await s.turn()
+  assert.deepEqual((await says()).slice(0, 3), [null, 'high at most', asSet])
+  assert.deepEqual([await next(), (await says()).slice(0, 2)], ['high', ['high', 'max']])
+  // A terminal's logo names the effort anew, also one that the slider of /effort set.
+  const terminal = await play({ effort: 'medium', isInteractive: true })
+  const logo = (effort: string) => terminal.fire('ui.render', { component: 'Welcome', props: { model: `Opus 5.6 with ${effort} effort`, agent: null, isLive: true } })
+  const reason = async (): Promise<string> => JSON.parse((await terminal.fire('command.run', { command: 'model-router', args: 'explain --json' })).text).reason
+  await terminal.turn()
+  await terminal.fire('command.run', { command: 'effort', args: 'max' })
+  assert.match(await reason(), /not at the session's max/)
+  await logo('low')
+  assert.doesNotMatch(await reason(), /effort/)
+  await terminal.step({ effort: 'low' })
+  await terminal.loads('deep', { effort: 'max' })
+  await terminal.turn(async () => { await logo('xhigh'); await terminal.step({ effort: 'max' }) }, { text: terminal.typed('deep') })
+  assert.match(await reason(), /not at the session's xhigh/)
+  // A level that a flag may stand over tells nothing for sure, and neither does one for an older version, which may not have it.
+  const fresh = await play({ settings: { user: { modelSettings: { opus: { effortLevel: 'low' } } } } })
+  assert.match((await fresh.fire('command.run', { command: 'model-router', args: 'explain' })).text, /; where nobody chose its effort, it runs at high at most, /)
+  const older = await play({ model: 'claude-opus-4-8', effort: 'medium', isInteractive: true })
+  await older.turn()
+  await older.fire('command.run', { command: 'effort', args: 'xhigh' })
+  assert.match((await older.fire('command.run', { command: 'model-router', args: 'explain' })).text, /; where nobody chose its effort, it runs at high at most, /)
+})
+
 test('on and off switch this session, kept with the conversation, and say whether it lasts', async () => {
   const { $, live, desk, run } = session()
   assert.deepEqual(await runCommand($, live, desk, 'OFF'), { text: 'Routing is off for this session. To keep it off, set Routing mode in /config.', isSwitched: true })
@@ -153,7 +273,10 @@ test('words it does not take get the list of those it does', async () => {
   const { run, did } = session()
   const help = await run('help')
   assert.match(help, /^`\/model-router` alone says how the routing stands\./)
-  for (const words of ['chekc on', 'check', 'check Maybe', 'check off tomorrow', 'on now', 'policy --json']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
+  for (const words of ['chekc on', 'on now', 'policy --json']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
+  for (const words of ['check', 'check Maybe', 'check off tomorrow']) {
+    assert.equal(await run(words), '`/model-router check` takes `on` or `off`: whether a new session below the recommended setups asks about its model and effort.')
+  }
   for (const word of ARGUMENTS.slice(1, -1).split(' | ')) assert.ok(help.includes(word), word)
   assert.deepEqual(did.set, [])
 })
@@ -174,6 +297,52 @@ test('usage adds up the days asked for, and says when the record starts inside t
   assert.match(await run('usage 0 weeks'), /last 7 days\*\*\n[^]*Ignored 0 weeks: usage takes only a number of days and --json\.$/)
   const data = JSON.parse(await run('usage --json 30'))
   assert.deepEqual([data.schema, data.days, data.since, data.agents.length], ['model-router.usage/2', 30, dayOf(now, 9).slice(6), 2])
+})
+
+test('a damaged row of an agent in the usage stops neither command, and the next count writes over it', async () => {
+  const { $, run, store } = session()
+  const now = Date.now()
+  const { agents: { Explore } } = finished(called(NO_DAY, { agent: 'Explore', level: 'lookup', changed: true }), 'Explore', 'claude-haiku-5-5', 'medium')
+  await store.set(dayOf(now), { ...NO_DAY, agents: { Explore, gone: null, cut: { calls: 3, ranOn: 'x' } } })
+  assert.match(await run('usage'), /\| cut \| 3 \| 0 \| - \| - \|\n\| Explore \| 1 \| 1 \| claude-haiku-5-5 x1 \| - \|/)
+  assert.deepEqual(JSON.parse(await run('usage --json')).agents.map(({ agent }: { agent: string }) => agent), ['cut', 'Explore'])
+  assert.match(await run('models'), /\| haiku \|/)
+  await count($, now, day => called(day, { agent: 'cut', level: 'lookup', changed: false }))
+  assert.deepEqual(Object.keys((await store.get(dayOf(now)) as typeof NO_DAY).agents), ['Explore', 'cut'])
+  assert.match(await run('usage'), /\| cut \| 4 \|/)
+})
+
+test('usage says that its record can\'t be read, and not that nothing went on', async () => {
+  for (const damaged of ['keys', 'get'] as const) {
+    const { $, run, store } = session()
+    await store.set(dayOf(Date.now()), finished(called(NO_DAY, { agent: 'Explore', level: 'lookup', changed: true }), 'Explore', 'claude-haiku-5-5', 'medium'))
+    Object.assign($.store, { [damaged]: async () => { throw new Error('store.json is malformed') } })
+    assert.equal(await run('usage'), "The usage record can't be read, and nothing is counted while that lasts: store.json is malformed", damaged)
+    assert.deepEqual(JSON.parse(await run('usage --json 3 days')), { schema: 'model-router.usage/2', days: 3, error: 'store.json is malformed', ignored: ['days'] })
+    assert.match(await run('usage 3 days'), /: store\.json is malformed\n\nIgnored days: usage takes only a number of days and --json\.$/)
+  }
+})
+
+test('models says that the record of earlier runs can\'t be read, and a reset not that there is nothing to clear', async () => {
+  const { $, run, store } = session({ options: { max_tier: 'opus' } })
+  await store.set('health', { [USUAL]: { haiku: { ranAs: 'claude-haiku-5-5' } } })
+  assert.equal(JSON.parse(await run('models --json')).error, undefined)
+  Object.assign($.store, Object.fromEntries(['keys', 'get', 'set'].map(name => [name, async () => { throw new Error('store.json is malformed') }])))
+  const why = "The record of earlier runs can't be read, so neither a resting model nor what projects asked for in vain shows here: store.json is malformed"
+  const text = await run('models')
+  assert.match(text, /^Strongest model allowed: \*\*opus\*\*\.[^]*\| haiku \| - \| open \|\n[^]*\| fable \| - \| above your limit \|/)
+  assert.ok(text.endsWith(`\n\n${why}`), text)
+  const data = JSON.parse(await run('models --json x'))
+  assert.deepEqual([data.schema, data.error, data.ignored, data.models.length], ['model-router.models/4', 'store.json is malformed', ['x'], 4])
+  const cleared = "Nothing is cleared, since the record of earlier runs can't be read."
+  assert.ok((await run('models reset')).startsWith(`${cleared}\n\nStrongest model allowed: `))
+  assert.equal(JSON.parse(await run('models reset --json')).cleared, cleared)
+})
+
+test('no subcommand goes without an answer where the store can\'t be read', async () => {
+  const { $, run } = session()
+  Object.assign($.store, Object.fromEntries(['keys', 'get', 'set', 'delete'].map(name => [name, async () => { throw new Error('store.json is malformed') }])))
+  for (const words of ['', 'on', 'off', 'view', 'models', 'models reset', 'usage', 'explain', 'policy', 'check', 'check on', 'check off', 'help']) assert.ok(await run(words), words)
 })
 
 test("a day of the usage is the person's own, from midnight to midnight, also where the clock is set forward or back", async () => {
@@ -224,7 +393,7 @@ test('a reset reaches the pane at once', async () => {
 })
 
 test('models names an override file that is no JSON, such as one with a comma too many, and one that can\'t be read', async () => {
-  const says = /Mistakes in a model-router\.json file, left out until they are corrected: your model-router\.json can't be read as a JSON object, so none of it is used\./
+  const says = /Mistakes in a model-router\.json file, left out until they are corrected: your model-router\.json can't be read as a JSON object of at most 4 MiB, so none of it is used\./
   const { run } = session({ files: { 'home/.claude/model-router.json': '{ "agents": { "scout": { "model": "opus" }, } }' } })
   assert.match(await run('models'), says)
   assert.match(await session({ files: { 'home/.claude/model-router.json/a': '' } }).run('models'), says, 'a folder')
@@ -233,6 +402,18 @@ test('models names an override file that is no JSON, such as one with a comma to
   assert.match(await locked.run('models'), says, 'one of another owner')
   assert.doesNotMatch(await session().run('models'), /Mistakes/)
   assert.doesNotMatch(await session({ files: { 'home/.claude/model-router.json': ' \n' } }).run('models'), /Mistakes/)
+})
+
+test("models names a project's override file that is over 64 KiB or can't be read, and none that is no file", async () => {
+  const problems = async (size: number, change = (_: any): void => {}): Promise<string[]> => {
+    const { $, run } = session({ files: { 'repo/.claude/model-router.json': '{"agents":{"scout":{"level":"complex"}}}'.padEnd(size) } })
+    change($)
+    return JSON.parse(await run('models --json')).config_problems
+  }
+  const dropped = ["the project's model-router.json can't be read as a JSON object of at most 64 KiB, so none of it is used"]
+  assert.deepEqual([await problems(64 * 1024), await problems(64 * 1024 + 1)], [[], dropped])
+  assert.deepEqual(await problems(0, $ => { $.fs.read = async (path: string) => { if (path.endsWith('model-router.json')) throw new Error('EACCES'); return readFileSync(path, 'utf8') } }), dropped)
+  assert.doesNotMatch(await session({ files: { 'repo/.claude/model-router.json/a': '' } }).run('models'), /Mistakes/)
 })
 
 test('models says so where no workflow agent can start on the model a variable gives them', async () => {
@@ -269,6 +450,24 @@ test("models lists what a project's files asked for in vain, and the files a new
   assert.deepEqual(held.map((one: any) => [one.name, one.reason]), [['lab:one', 'weaker than the call'], ['lab:two', 'weaker than the call']])
   assert.deepEqual(newer, ['your model-router.json'])
   assert.match(await run('models twice'), /Ignored twice: models takes only reset and --json\.$/)
+})
+
+test("before a request names the agents, explain counts a project's file that can't be read as it does once one has", async () => {
+  const file = (name: string, body: string): string => `---\nname: ${name}\ndescription: d\n${body}\n---\nHelp.\n`
+  const odd = { haik: 'model: haiku', fabl: 'model: fable', nome: 'tools: Read', anyy: 'x: &a fable\nmodel: *a', Explore: 'model: haiku', 'statusline-setup': 'model: haiku' }
+  const files = { ...Object.fromEntries(Object.entries(odd).map(([name, body]) => [`repo/.claude/agents/x${name}.md`, file(name, `color: !x red\n${body}`)])),
+    'home/.claude/agents/haik.md': file('haik', 'model: fable'), 'home/.claude/model-router.json': { unnamed: { needs: 2, effort: 'medium' } } }
+  for (const limit of ['', 'max_tier', 'min_tier']) {
+    const { run, live } = session({ options: limit ? { [limit]: 'sonnet' } : {}, files })
+    for (const agent of Object.keys(odd)) {
+      const says = async (): Promise<object> => JSON.parse(await run(`explain --json --agent ${agent}`))
+      const { agent_known: isKnown, ...first } = await says() as { agent_known: boolean }
+      live.offers.set(agent, { source: 'projectSettings', description: 'd', plugin: 'engine' })
+      assert.deepEqual([{ ...first, agent_known: true }, isKnown], [await says(), false], `${agent} ${limit}`)
+      live.offers.clear()
+    }
+  }
+  assert.match(await session({ files }).run('explain --agent haik'), /^A model in this agent's own file isn't counted here: [^]*\. The router leaves the call as it is\./)
 })
 
 test('explain says what a call would run on, by its agent, model and effort', async () => {
@@ -329,7 +528,7 @@ test('the routes and an app\'s line are drawn after the hook, once for all that 
   assert.deepEqual(did.lines, ['routing on'])
   const { value } = await $.state.get({ key: 'routes' })
   assert.deepEqual([value.cap, value.session, Object.keys(value.routes).length], ['opus', { model: 'opus', effort: 'medium' }, 50])
-  assert.deepEqual(value.rungs, [{ name: 'haiku', work: 'finding, listing, running checks' }, { name: 'sonnet', out: 'resting after failed calls', retry: true },
+  assert.deepEqual(value.rungs, [{ name: 'haiku', work: 'finding one thing, running checks' }, { name: 'sonnet', out: 'resting after failed calls', retry: true },
     { name: 'opus', work: 'design, review, research' }, { name: 'fable', out: 'above your limit' }])
   assert.ok(value.routes.toolu_59 && !value.routes.toolu_9)
   desk.routing = () => false

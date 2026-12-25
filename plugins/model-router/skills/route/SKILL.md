@@ -17,15 +17,15 @@ Model Router adds its policy beside this prompt, under the line "Model Router's 
 
 ## Which model fits the work
 
-If the user, `CLAUDE.md`, a skill or the agent's file names a model, use that one. Otherwise judge the work by whether a check would show its faults, and not by its size. Work that fits neither of the first two rows belongs in the last:
+If the user, `CLAUDE.md`, a skill or the agent's file names a model, use that one. Otherwise judge the work by what settles it, the files, written rules and a clear brief or somebody's judgment, and not by its size. Work that fits neither of the first two rows belongs in the last. Where you would name a cheaper model without this table, name that one, but not for the work in the last row, and never `haiku` for a list that must be complete.
 
 | Work | `model` on the call | For example |
 | :- | :- | :- |
-| To find, list or extract what plainly stands in files or pages, or to run checks and report what they print | `haiku` | the files that import a module, the open invoices in a sheet, a test run with what failed |
-| To write or fix one well-scoped thing to a brief that settles the approach, where a check can show it works | `sonnet` | a function to its spec, a bug fixed against a failing test, a refactor inside one module, a sheet whose totals can be recomputed |
-| A design or review, open research, a cause nobody has found, a conclusion drawn from what was read, a larger build, and other work whose faults no check would show, however small | none, on an agent type with no model of its own such as `general-purpose`, so it runs on this session's model | two designs compared, a diff reviewed for security, a bug with no reproduction, how a module handles retries, a change across many files |
+| To find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print | `haiku` | where a setting is read, the total on an invoice, a test run with what failed |
+| To find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a stated figure or quote against its source, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault | `sonnet` | invoices checked against a price list, requests sorted into queues, a question answered from a folder of notes, a function to its spec, a bug fixed whose cause is known, a library upgrade by its notes |
+| A design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, work on security or concurrency, and any judgment that no written rule or brief settles, such as a build whose approach is open | none, on an agent type with no model of its own such as `general-purpose`, so it runs on this session's model | two designs compared, a diff reviewed for security, a test suite that later rewrites must pass (not the tests that come with a fix or a feature), a failing test nobody can explain, a lock changed, advice on a contract |
 
-The built-in Explore runs on `haiku`, so give it nothing of the last row. In a Fable session, name `opus` for a larger build and for a routine design, review or piece of research. Name an `effort` only when the user asks for one: Claude Code gives each agent the effort that fits its model.
+The built-in Explore runs on `haiku`, so give it nothing of the last row and no list that must be complete. In a Fable session, name `opus` for the last row, and leave `model` out only for work that one agent carries for hours by itself. Name an `effort` only when the user asks for one: Claude Code gives each agent the effort that fits its model.
 
 ## What the router does with a call
 
@@ -33,7 +33,7 @@ While routing is on:
 
 - It keeps the model a call names, inside the user's limits. The user's own rule for the agent comes before that name, and so does a stronger model in the agent's own file, unless the user's own words asked for the model.
 - With no model on the call, the agent runs on its file's model, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on this session's own. That variable leaves out the built-in Explore and Plan. Explore, which only finds, runs on `haiku` where that is a current one.
-- It sets an effort only on a redo and by what `model-router.json` says. It never reads the brief.
+- It sets an effort only on a redo and by what `model-router.json` says. Where nobody chose one, an agent takes over at most `high` from the session, or what the user's `agent_effort` option says. It never reads the brief.
 - Under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` every agent runs on one model, whatever a call names.
 
 `/model-router explain` shows the user what one call would run on and why, with `--agent <name>`, `--model <model>` or `--effort <effort>` for what the call names. It is the user's command and not a tool, so name it, with those flags filled in, when the user wants the exact answer for a call.
@@ -50,7 +50,7 @@ While routing is on:
 ## Redo or continue
 
 - Mark a redo only when a check failed or the report shows a gap, such as a part left out or no output from the check it was asked to run. Put "Redo:" in front of the same `description`, on the same agent, so the redo is found however its brief is rewritten. Workflow stages are never redone.
-- Name no `model` on a redo. It then runs on this session's own model, or, where the run it redoes was there already, one `effort` step up, and from `high` on the next stronger model where the user's `max_tier` allows one, else one more `effort` step. A redo that names a stronger model than that run's runs on it as named, unless the user's rule sets the agent's model. One that names the model the user asked for always does, within their limits.
+- Name no `model` on a redo. After a run on a weaker model than this session's it runs on this session's own, in a Fable session on `opus` first. After one on either it gets one `effort` step more. From `xhigh` on Opus, and from `medium` on Sonnet or Haiku, it goes to the next stronger model instead, but only in a Fable session or where the user's `max_tier` names a stronger one. A redo that names a stronger model than that run's runs on it as named, unless the user's rule sets the agent's model. One that names the model the user asked for always does, within their limits.
 - The run it redoes is the one of the same agent and `description` that finished in this session in the last 30 minutes. With none on record, the redo climbs from what the call would run on unmarked.
 - Continue a run cut short by its turn limit or an API error with `SendMessage` to its agent ID, which keeps its history. Don't send it again.
 

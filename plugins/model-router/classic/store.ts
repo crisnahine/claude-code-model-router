@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { bookIn } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
+import type { Check } from '../hooks/core/checks'
 import type { Meant } from '../hooks/core/claude'
 import { newest } from '../hooks/core/records'
 import type { Servers } from '../hooks/core/records'
@@ -30,17 +31,26 @@ export type Sent = Meant & {
   agentId?: string // of a call in the background
   ranAs?: string // what that one said it would run on
 }
-/** How an agent's last run ended. */
-export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean }
+/** Checks an agent left running in the background, by the id that names the output file, each with when it started. */
+export type Away = Readonly<Record<string, { check: Check; at: number }>>
+/** How an agent's last run ended. `isEmpty`: with no word of its own, which proves nothing of its model. `hasChanged`: that run or one before it changed the project's files.
+ *  `isToldMoved`: Claude is told that it moved outside the limits. `stopped`: what Claude reads where the router stopped it for that,
+ *  `stays` the model of one that never ran inside, on which a message would wake it, and `strayed` where it ran outside them to its end. */
+export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean; isEmpty?: true; hasChanged?: true; isToldMoved?: true; stopped?: string; stays?: string; strayed?: string; away?: Away }
 /** A teammate, by the type it was started as. Claude Code lists it as running also while it waits for work. */
 type Mate = { type: string; isWorking: boolean }
+/** `other` where only a session's start has named the model: of `opusplan` it says Sonnet in plan mode too, where that runs Opus (measured on 2.1.358). */
+export const OPUSPLAN = 'opusplan'
 export type Session = {
   book: Book
   isOpen: boolean // the person was told what a session's start says
-  model: string | null // the main conversation's, from the last hook that named it
+  isHookTold: boolean // the person was told of a hook of type `agent` that ran above max_tier
+  model: string | null // the session's own, which the next prompt runs on
+  other: string | null // another it may be on: that of a turn that hasn't ended, the one before a turn that nothing explains, or OPUSPLAN
   effort: string | null
   isResumed: boolean // it goes on in another Claude Code, where `model` may be another: nothing has named it there yet
-  turn: { prompt: string; effort: string } | null // the level a skill set, for the prompt it came with
+  turn: { prompt: string; effort: string | null } | null // the prompt whose turn a skill or the person's word gave an effort, or may have: null where nothing tells which
+  forks: boolean // a skill that runs in an agent of its own was called, and that agent hasn't started yet
   sent: Readonly<Record<string, Sent>> // by tool_use_id
   ends: Readonly<Record<string, End>> // by agent
   mates: Readonly<Record<string, Mate>> // by agent
@@ -55,13 +65,13 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 
 function sessionIn(raw: unknown): Session {
   const found = isDict(raw) ? raw : {}
-  const turn = isDict(found.turn) && isPlain(found.turn.prompt) && isPlain(found.turn.effort) ? { prompt: found.turn.prompt, effort: found.turn.effort } : null
+  const turn = isDict(found.turn) && isPlain(found.turn.prompt) ? { prompt: found.turn.prompt, effort: text(found.turn.effort) } : null
   const { line, by, files } = isDict(found.shell) ? found.shell : {}
   const shell = typeof line === 'string' && [by, files].every(all => Array.isArray(all) && all.every(one => typeof one === 'string')) ? { line, by: by as string[], files: files as string[] } : null
   const { at, rule } = isDict(found.stood) ? found.stood : {}
   const stood = isPlain(at) ? { at, ...(rule === null || isPlain(rule) ? { rule } : {}) } : null
   const brought = (Array.isArray(found.brought) ? found.brought : []).filter((one): one is string => typeof one === 'string')
-  return { book: bookIn(found.book), isOpen: found.isOpen === true, model: text(found.model), effort: text(found.effort), isResumed: found.isResumed === true, turn, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought }
+  return { book: bookIn(found.book), isOpen: found.isOpen === true, isHookTold: found.isHookTold === true, model: text(found.model), other: text(found.other), effort: text(found.effort), isResumed: found.isResumed === true, turn, forks: found.forks === true, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought }
 }
 const sharedIn = (raw: unknown): Shared =>
   ({ marks: dicts(isDict(raw) ? raw.marks : null), told: isDict(raw) && Number.isFinite(raw.told) ? raw.told as number : 0 })
@@ -189,6 +199,7 @@ export class Store {
   private readonly session: string | null
   private readonly shared: string
   isKept = true // whether every change so far could be written
+  private readonly last = new Map<string, Promise<unknown>>() // a hook's changes of a file go one after another: hundreds at once would wait for its lock too long
 
   constructor(data: string, sessionId: unknown) {
     this.folder = join(data, 'sessions')
@@ -209,7 +220,9 @@ export class Store {
     return this.change(this.shared, sharedIn, change)
   }
   private async change<T>(path: string, shape: (raw: unknown) => T, change: (was: T) => T): Promise<T> {
-    const { now, isKept } = await update(path, shape, change)
+    const turn = (this.last.get(path) ?? Promise.resolve()).then(() => update(path, shape, change))
+    this.last.set(path, turn.catch(() => {}))
+    const { now, isKept } = await turn
     this.isKept &&= isKept
     return now
   }

@@ -1,32 +1,41 @@
 // One run of an agent: the note it starts with, and once it stops, what its transcript shows it did.
 import { execFile } from 'node:child_process'
-import { readdir, realpath, stat } from 'node:fs/promises'
+import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { movedOutside } from '../hooks/core/after'
+import { movedOutside, ranOn, ranText, stoppedText, toldOutside, wakesText } from '../hooks/core/after'
+import { loose } from '../hooks/core/agents'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
-import type { Check } from '../hooks/core/checks'
-import { startNote } from '../hooks/core/notes'
-import { ended, requested } from '../hooks/core/records'
-import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
+import { hookNotice, startNote } from '../hooks/core/notes'
+import { taskOf } from '../hooks/core/call'
+import { lazy } from '../hooks/core/lists'
+import { leftAlone } from '../hooks/core/pick'
+import { ended, requested, started, without } from '../hooks/core/records'
+import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, noPrograms, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
 import type { Work } from '../hooks/core/work'
-import { isSame, joined, pathIn, slashed, under } from '../hooks/core/world'
+import { isDict } from '../hooks/core/text'
+import type { Setup } from '../hooks/core/setup'
+import type { Dict } from '../hooks/core/text'
+import { hookModels, isSame, joined, pathIn, slashed, under } from '../hooks/core/world'
 import { agentOf } from './calls'
-import { logOf, TAIL } from './log'
+import { failedIn, late, logOf, TAIL } from './log'
 import type { Log, Step } from './log'
 import { projectOf } from './machine'
 import type { Place } from './machine'
-import { look } from './scene'
-import type { Answer, Hook } from './scene'
+import { look, under as asOn } from './scene'
+import type { Answer, Hook, Look } from './scene'
 import { kept } from './store'
-import type { End, Session } from './store'
+import type { Away, End, Session } from './store'
 
 const READS = /^(?:\s*$|\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|diff|log|show))\b[^>;&|`$]*$)/ // a row of a command that surely changes nothing
 const MOST = 200 // changed files of one run that are kept
 const LOOKED = 20_000 // files whose time is read for that, which takes a tenth of a second
 const SIBLINGS = 20 // other agents' transcripts looked at
+const FOLDERS = 1_000 // folders of transcripts looked through, of which each workflow has one
+const LINE = 4_000 // characters of a check in the background that is kept for the agent's next run
 const SLACK = 20 // ms a file's time and a transcript's may lie apart
+const LONGEST = 120_000 // ms that Claude Code lets a command run which names no time of its own
 
 /** The type a teammate was started as, null for any other agent. Its hooks carry its name, which Claude Code numbers where that is taken
  *  (`mate-2`), and the first of them may run before the call's own hook has the agent's id. */
@@ -39,13 +48,28 @@ function mateType({ mates, sent }: Session, agentId: string | null, name: string
 const atWork = (was: Session, agentId: string, type: string | null, isWorking: boolean): Session =>
   (type === null ? was : { ...was, mates: kept(was.mates, agentId, { type, isWorking }) })
 
+/** Whether the agent of this type that starts can be one that an Agent call waits for. No hook tells of a call that another one refused. */
+async function isCalled({ input, agentId }: Hook, { sent, book }: Session, name: string): Promise<boolean> {
+  const calls = Object.entries(sent).filter(([id, one]) => (one.agentId ? one.agentId === agentId : agentOf(one.given) === name && (name === 'fork' || Object.hasOwn(book.runs.out, id)))).map(([id]) => id)
+  const failed = calls.length ? failedIn(await logOf(input.transcript_path, 0, TAIL)) : []
+  return calls.some(id => !failed.includes(id))
+}
+
 export async function agentStarts(hook: Hook): Promise<Answer> {
   const { store, agentId } = hook
   const { world: { options: { mode, verifyGate } }, session } = await look(hook)
   const name = String(hook.input.agent_type ?? '')
   const type = mateType(session, agentId, name)
   if (agentId && type !== null) await store.edit(was => atWork(was, agentId, type, true))
-  const note = mode === 'auto' && name !== 'fork' ? startNote(type ?? name, verifyGate) : null
+  // One that a message continues: a redo of its task climbs from this run too, once its end tells what it ran at.
+  const isContinued = !!agentId && !!session.ends[agentId]
+  const about = isContinued && type === null ? await aboutAgent(agentsIn(hook), agentId) : null
+  if (about && agentId) await store.edit(was => ({ ...was, book: { ...was.book, runs: started(was.book.runs, agentId, { task: taskOf(name, { description: about.description }) }) } }))
+  // The agent of a skill has the skill's own text for its brief, and the mod isn't told of its start. No call names it, so it goes on record here:
+  // where nothing tells of its end, `Stop` looks for its work.
+  const isSkills = session.forks && type === null && !isContinued && !await isCalled(hook, session, name)
+  if (isSkills) await store.edit(was => ({ ...was, forks: false, book: { ...was.book, runs: started(was.book.runs, agentId!, { task: null }) } }))
+  const note = mode === 'auto' && name !== 'fork' && !isSkills && !isContinued ? startNote(type ?? name, verifyGate) : null
   return note ? { said: [note] } : null
 }
 
@@ -84,19 +108,25 @@ async function writesIn(log: Log, within: Within): Promise<Change[]> {
 }
 
 type Ran = Step & { isAnyway: boolean }
+type Open = Away[string] & { ran?: Ran } // `ran` for one of this log
+type Checks = { found: Ran[]; passed: number[]; away: Map<string, Open> }
 /** The check commands in the log. To run a file that was written since the last check, in this log (`writes`) or before it, is a check too,
- *  though not of what that run writes itself: `isAnyway` tells those apart that are a check whatever was written. One in the background is
- *  open until the end of its output was read. */
-async function checksIn({ host, input }: Hook, { steps }: Log, root: string, writes: readonly Change[], work: Work): Promise<Ran[]> {
+ *  though not of what that run writes itself: `isAnyway` tells those apart that are a check whatever was written. `away` are those in the
+ *  background until the end of their output was read, with those that an earlier run of the agent left there (`left`): of these `passed` says
+ *  when they started. */
+async function checksIn({ host, input }: Hook, { steps }: Log, root: string, writes: readonly Change[], work: Work, left: Away = {}): Promise<Checks> {
   const [found, changed, folders]: [Ran[], Set<string>, Map<string, string>] = [[], new Set(unsettled(work).map(path => joined(root, path))), new Map()]
-  const away = new Map<string, { ran: Check; check: Step }>() // by the id that names the output file
+  const [away, passed] = [new Map<string, Open>(Object.entries(left)), [] as number[]]
   // In the order things ran, so one set grows with the files: a run can hold thousands of commands.
   const inOrder = [...writes].sort((a, b) => a.at - b.at)
   let next = 0
   for (const step of [...steps].sort((a, b) => a.at - b.at)) {
     const { tool, input: { command }, cwd, output, at } = step
-    for (const [id, { ran, check }] of away) {
-      if (LOOKS.includes(tool) && String(fileOf(step) ?? command).includes(`${id}.output`) && hasPassed(ran, output)) check.isError = false
+    for (const [id, { check, at: started, ran }] of LOOKS.includes(tool) ? away : []) {
+      if (!String(fileOf(step) ?? command).includes(`${id}.output`) || !hasPassed(check, output)) continue
+      away.delete(id)
+      if (ran) ran.isError = false
+      else passed.push(started)
     }
     if (!SHELLS.includes(tool) || typeof command !== 'string') continue
     for (; next < inOrder.length && inOrder[next]!.at <= at; next++) changed.add(joined(root, inOrder[next]!.path))
@@ -105,36 +135,57 @@ async function checksIn({ host, input }: Hook, { steps }: Log, root: string, wri
     const where = { cwd: folders.get(folder)!, root, home: slashed(host.home), changed }
     const ran = checkIn(command, where, tool === 'Bash')
     if (!ran || neverRan(ran, output, step.isError)) continue
-    const check = { ...step, isError: step.isError || isOpen(ran, output), isAnyway: isCheckAnyway(command, where, tool === 'Bash') }
-    found.push(check)
+    const own = { ...step, isError: step.isError || isOpen(ran, output), isAnyway: isCheckAnyway(command, where, tool === 'Bash') }
+    found.push(own)
     const id = backgroundOf(output)
-    if (id) away.set(id, { ran, check })
-    if (!check.isError) changed.clear()
+    if (id) away.set(id, { check: ran, at, ran: own })
+    if (!own.isError) changed.clear()
   }
-  return found
+  return { found, passed, away }
 }
 
-/** What Git lists in the folder `at`; nothing where that is no working copy. */
-const listed = (at: string, ...args: string[]): Promise<string[]> => new Promise(done =>
-  execFile('git', ['-c', 'core.fsmonitor=false', '-C', at, ...args, '-z'], { timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' } },
-    (error, out) => done(error ? [] : out.split('\0').filter(Boolean))))
+/** Of Git's own variables those that say where the repository and its settings lie. A project's `env` can set any, and `GIT_CONFIG` hides the settings
+ *  from `git config` alone, so that a filter they name would go unseen and run. */
+const PLACES = /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|CONFIG_\w+)$/i
+/** What the look gives Git: of the variables that start with `GIT_` only those, and its own. No protocol is allowed, since an
+ *  older Git doesn't know the variable that keeps it from fetching what a partial clone lacks. */
+const forGit = (): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name) || PLACES.test(name))),
+  GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', NOTHING: '' })
+
+/** What Git lists in the folder `at`, or null where it can't, as where that is no working copy. */
+const listed = (at: string, ...args: string[]): Promise<string[] | null> => new Promise(done =>
+  execFile('git', ['-C', at, ...args, '-z'], { timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
+    (error, out) => done(error ? null : out.split('\0').filter(Boolean))))
 
 /** The changed files of the working copy `own`, with those that commits since `since` hold, without those a build or an install made. Code
- *  comes first, since the list can be cut. */
+ *  comes first, since the list can be cut. Git doesn't look inside a repository in there, whose own settings can name programs too. */
 async function changedIn(own: string, since: number): Promise<string[]> {
-  const [rows, commits] = await Promise.all([listed(own, 'status', '--porcelain=v1', '--untracked-files=all', '--no-renames'),
+  const settings = await listed(own, 'config', '--list', '--name-only')
+  if (!settings) return []
+  const [rows, commits] = await Promise.all([listed(own, ...noPrograms(settings), 'status', '--porcelain=v1', '--untracked-files=all', '--no-renames', '--ignore-submodules=dirty'),
     listed(own, 'log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=')])
-  const open = rows.filter(row => !row.slice(0, 2).includes('D') && isWork(row.slice(3), row.startsWith('??'))).map(row => row.slice(3))
-  return [...new Set([...open, ...commits.filter(path => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)))
+  const open = (rows ?? []).filter(row => !row.slice(0, 2).includes('D') && isWork(row.slice(3), row.startsWith('??'))).map(row => row.slice(3))
+  return [...new Set([...open, ...(commits ?? []).filter(path => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)))
+}
+
+/** The files under the `folder` of the agents that `fits` by name, at any depth: a workflow's have a folder of their own below that of the others. Node.js
+ *  knows `recursive` for this only since 18.17, and before it passes over the word. */
+async function filesIn(folder: string, fits: (name: string) => boolean): Promise<string[]> {
+  const [found, folders]: [string[], string[]] = [[], [folder]]
+  for (const at of folders) for (const entry of await readdir(at, { withFileTypes: true }).catch(() => [])) {
+    if (fits(entry.name)) found.push(join(at, entry.name))
+    else if (entry.isDirectory() && folders.length < FOLDERS) folders.push(join(at, entry.name))
+  }
+  return found
 }
 
 /** What went on beside an agent since `since`: the writes of the file tools of the main conversation and of other agents, also those still
  *  under way, and the main conversation's shell commands. */
 async function besides({ input }: Hook, since: number): Promise<{ edits: Step[]; commands: Step[] }> {
   const own = String(input.agent_transcript_path)
-  const folder = dirname(own)
-  const names = (await readdir(folder).catch(() => [])).filter(name => name.endsWith('.jsonl') && join(folder, name) !== own)
-  const live = await Promise.all(names.map(async name => ({ path: join(folder, name), at: await stat(join(folder, name)).then(({ mtimeMs }) => mtimeMs, () => 0) })))
+  const folder = /^(.*[\\/]subagents)[\\/]/.exec(own)?.[1] ?? dirname(own)
+  const others = (await filesIn(folder, name => name.endsWith('.jsonl'))).filter(path => path !== own)
+  const live = await Promise.all(others.map(async path => ({ path, at: await stat(path).then(({ mtimeMs }) => mtimeMs, () => 0) })))
   const paths = live.filter(({ at }) => at >= since).sort((a, b) => b.at - a.at).slice(0, SIBLINGS).map(({ path }) => path)
   const calls = (await Promise.all([input.transcript_path, ...paths].map(path => logOf(path, since, TAIL)))).map(({ steps, underWay }) => [...steps, ...underWay])
   return { edits: calls.flatMap(editsIn), commands: changers(calls[0]!) }
@@ -143,11 +194,13 @@ async function besides({ input }: Hook, since: number): Promise<{ edits: Step[];
 /** The shell commands that may have changed a file. */
 const changers = (steps: readonly Step[]): Step[] => steps.filter(({ tool, input: { command } }) => SHELLS.includes(tool) && !String(command).split('\n').every(row => READS.test(row)))
 const isDuring = ({ at }: Change, step: Step): boolean => at >= step.at - SLACK && at <= step.end + SLACK
+/** Whether the command of a check names the file it changed, which it then did first. */
+const isBefore = (file: Change, step: Step): boolean => isDuring(file, step) && isNamed(String(step.input.command), file.path)
 
 /** The project files the agent's shell changed: those whose time lies inside one of its commands, that no file tool wrote then and that no
  *  command of the main conversation's names, run at that time. Such a command runs in the project's copy, so it changed no file in another. */
 async function byItsShell(hook: Hook, log: Log, { root, own, isApart, within }: Project): Promise<Change[]> {
-  const ran = changers(log.steps)
+  const ran = changers([...log.steps, ...log.underWay])
   if (!ran.length) return []
   const files = await Promise.all((await changedIn(own, log.startedAt)).slice(0, LOOKED).map(async path =>
     ({ path: under(joined(own, path), root)!, at: await stat(join(own, path)).then(({ mtimeMs }) => mtimeMs, () => 0) })))
@@ -158,53 +211,217 @@ async function byItsShell(hook: Hook, log: Log, { root, own, isApart, within }: 
   return inside.filter(file => !byTools.some(({ step, path }) => path === file.path && isDuring(file, step)) && (isApart || !commands.some(step => isDuring(file, step) && isNamed(String(step.input.command), file.path))))
 }
 
-/** An agent stopped. Its report reaches the conversation after this. */
-export async function agentStops(hook: Hook): Promise<Answer> {
+/** The folder of the transcripts of this session's agents. */
+const agentsIn = ({ input }: Hook): string => join(String(input.transcript_path ?? '').replace(/\.jsonl$/, ''), 'subagents')
+/** What Claude Code keeps of an agent beside its transcript; null where nothing can be read there. */
+async function aboutAgent(folder: string, agentId: string): Promise<Dict | null> {
+  const found: unknown = await readFile(join(folder, `agent-${agentId}.meta.json`), 'utf8').then(JSON.parse).catch(() => null)
+  return isDict(found) ? found : null
+}
+
+/** Where the transcript of an agent at work lies, with what Claude Code keeps beside it. That stands there as the agent starts. The transcript itself came up
+ *  to 20 ms after the hook of the first tool call had looked for it (measured on 2.1.355 and 2.1.358). */
+const ownFiles = (folder: string, agentId: string): Promise<{ path?: string; about: Dict | null }> => late(async () => {
+  const [one] = await filesIn(folder, name => name === `agent-${agentId}.meta.json` || name === `agent-${agentId}.jsonl`)
+  return one ? { path: join(dirname(one), `agent-${agentId}.jsonl`), about: await aboutAgent(dirname(one), agentId) } : { about: null }
+}, ({ about }) => !!about)
+
+/** The agents of which Claude Code keeps `value` under `key`. */
+async function agentsWith(folder: string, key: 'toolUseId' | 'name', value: string): Promise<string[]> {
+  const ids = (await readdir(folder).catch(() => [])).flatMap(name => /^agent-([\w-]+)\.meta\.json$/.exec(name)?.[1] ?? [])
+  const values = await Promise.all(ids.map(async id => (await aboutAgent(folder, id))?.[key]))
+  return ids.filter((_, at) => values[at] === value)
+}
+/** The agent that an Agent call started, null where none did. A call that failed doesn't say. */
+const startedBy = async (folder: string, call: string): Promise<string | null> => (await agentsWith(folder, 'toolUseId', call))[0] ?? null
+
+/** The log of a run that is over, once its last rows are there: those of the `calls` that Claude Code counted, or the one that closes it. */
+async function wholeLog(path: string, since: number, calls = Infinity): Promise<Log> {
+  return late(() => logOf(path, since), log => {
+    const isTold = !!since && !log.startedAt // nothing came after the end that a hook told of
+    return log.isOver || isTold || (log.steps.length >= calls && !log.underWay.length)
+  })
+}
+
+/** Where the model an agent runs on stands outside the limits, null where it may stay: also one that the person's own rule leaves alone, and one that
+ *  the router itself let its call go out on. `about` reads what Claude Code keeps of it. The agents' files are searched last, and only where a rule of
+ *  the person's may be for this one, since a repository can make that long. */
+async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
+  const where = world.options.mode === 'auto' ? toldOutside(asOn(setup, setup.input.sessionModel), world, model) : null
+  if (!where) return null
+  const call = (await about())?.toolUseId
+  const sent = (typeof call === 'string' ? session.sent[call] : undefined) ?? Object.values(session.sent).find(one => one.agentId === agentId)
+  if (sent?.asked && sent.asked === ranOn(setup, model)) return null
+  if (![...setup.reg.data.rules].some(([agent, { route }]) => route === false && loose(agent) === loose(name))) return where
+  const agent = await nameOf(name)
+  return leftAlone({ agent, definition: await define(agent) }, setup.reg) ? null : where
+}
+
+/** What the requests of a transcript ran on, by family where one is known. An answer names that itself, so no override moves it on. */
+const ranIn = (setup: Setup, { models }: Log): string[] => models.map(({ name, isAsked }) => (isAsked ? ranOn(setup, name) : setup.reg.family(name) ?? setup.placed(name) ?? name))
+
+/** The model that a call in the background said its agent would run on, null where nothing did. */
+const startedOn = ({ sent }: Session, agentId: string): string | null => Object.values(sent).find(one => one.agentId === agentId)?.ranAs ?? null
+
+/** An agent is about to use a tool. No hook hears of its model as it starts, but each call names the one that its last request went out on, after every
+ *  setting and fallback had a say. One outside the limits stops here, whatever started it. */
+export async function onStep(hook: Hook): Promise<Answer> {
+  const { agentId, model, input: { agent_type: called } } = hook
+  if (!agentId || !model || !called) return null
+  const found = await look(hook)
+  const { session } = found
+  const files = lazy(() => ownFiles(agentsIn(hook), agentId))
+  const name = mateType(session, agentId, String(called)) ?? String(called)
+  const where = await strayOf(hook, found, name, model, async () => (await files()).about)
+  const { machine: { lost: [error] }, world: { options: { mode } } } = found
+  // hook.sh takes no answer for the word that the agent may stay, which nothing shows where Claude Code may have read a file that this didn't.
+  if (!where && mode === 'auto' && error) throw error
+  if (!where) return null
+  const log = lazy(async () => logOf((await files()).path, session.ends[agentId]?.at ?? 0))
+  const { setup, setup: { reg, input: { options: { floor } } } } = found
+  const [now, from] = [ranOn(setup, model), startedOn(session, agentId)]
+  // An Agent call goes out inside the limits. Where its agent runs under the floor from its first request, a policy that nothing here can read leaves no
+  // more open, and the next one would run there too. Claude reads of it with the report.
+  const isUnder = reg.has(now) && reg.stronger(floor, now) && typeof (await files()).about?.toolUseId === 'string'
+  if (isUnder && [...(from ? [ranOn(setup, from)] : []), ...ranIn(setup, await log())].every(one => one === now)) return null
+  const line = stoppedText(name, where)
+  // Git and the logs that the record below takes can be slow, and nothing of them changes the answer.
+  hook.tell({ deny: line })
+  // No SubagentStop comes after this, so its run ends here. None of the calls it made with this one runs.
+  await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: (await files()).path, last_assistant_message: undefined } }, false, { ...await log(), underWay: [] }, line, found)
+  return { deny: line }
+}
+
+/** A message is about to go to an agent. One that never ran inside the limits would wake on the same model, for one to three requests more, so the
+ *  message is refused, whether it was stopped or had ended. One that a fallback had moved wakes on its own model and goes on there, also where that
+ *  was its first request (all measured on 2.1.358). A request to a teammate, such as the one that ends it, is no text and always goes. */
+export async function beforeMessage(hook: Hook): Promise<Answer> {
+  const given = hook.input.tool_input
+  if (!isDict(given) || typeof given.to !== 'string' || isDict(given.message)) return null
+  const found = await look(hook)
+  const { session, session: { ends } } = found
+  if (!Object.values(ends).some(({ stays }) => stays)) return null
+  const folder = agentsIn(hook)
+  // Of two agents with one name nothing here tells which gets it.
+  const ids = Object.hasOwn(ends, given.to) ? [given.to] : await agentsWith(folder, 'name', given.to)
+  const [agentId] = ids
+  const stays = ids.length === 1 ? ends[agentId!]?.stays : null
+  if (!stays) return null
+  const called = String((await aboutAgent(folder, agentId!))?.agentType ?? '')
+  const name = mateType(session, agentId!, called) ?? called
+  const where = await strayOf({ ...hook, agentId: agentId! }, found, name, stays, async () => null)
+  return where ? { deny: wakesText(name, where, !!ends[agentId!]!.stopped) } : null
+}
+
+/** Puts a run on record that no SubagentStop told of: that of an agent which failed, was stopped or ran out of turns (measured on 2.1.358). It
+ *  goes by the agent's ID or, where nothing told that, by the call's. `isBack`: a report came back. `calls`: how many it made, where that is known. */
+export async function endsUntold(hook: Hook, { agentId, call, isBack, calls }: { agentId?: string; call?: string; isBack: boolean; calls?: number }): Promise<void> {
+  const folder = agentsIn(hook)
+  const id = agentId ?? await startedBy(folder, call!)
+  const about = id && /^[\w-]+$/.test(id) ? await aboutAgent(folder, id) : null
+  // One that a message continued is at work again, and has no such mark until it ends.
+  if (!id || !about || (isBack && !about.finished)) return
+  const path = join(folder, `agent-${id}.jsonl`)
+  const log = await wholeLog(path, (await hook.store.load()).ends[id]?.at ?? 0, calls)
+  // What ran as Claude Code was killed has no result, and may have changed files as long as a command can take.
+  const underWay = log.underWay.map(step => ({ ...step, end: step.at + (Number(step.input.timeout) || LONGEST) }))
+  const last = [...log.steps, ...underWay].at(-1)
+  if (!last) return
+  await agentStops({ ...hook, agentId: id, model: null, effort: null, input: { ...hook.input, agent_type: about.agentType, agent_transcript_path: path, cwd: last.cwd || undefined, last_assistant_message: undefined } }, isBack, { ...log, underWay })
+}
+
+/** A hook of type `agent` has run. The person is told once in a session where that was above `max_tier`, and not of one that a project's settings
+ *  name, which the session's start tells of, or managed ones. `hook.sh` comes here in a session with the mod too: no event tells a mod of it where
+ *  the built-in guard is on. */
+async function hookRan(hook: Hook): Promise<Answer> {
+  const { store, model } = hook
+  if (!model) return null
+  const { setup, world: { options, theirs }, machine: { settings } } = await look(hook)
+  const named = [...(theirs.hooks ?? []).map(one => one.model), ...hookModels((settings.policy as Dict | null | undefined)?.hooks)]
+  const [line] = hookNotice(setup, "another plugin, a skill, an agent's file or your own settings", [model])
+  if (!line || options.mode !== 'auto' || named.some(one => setup.reg.family(one) === setup.reg.family(model))) return null
+  let isNew = false
+  await store.edit(was => {
+    isNew = !was.isHookTold
+    return { ...was, isHookTold: true }
+  })
+  return isNew ? { shown: `Model Router: ${line}` } : null
+}
+
+/** An agent stopped. Its report reaches the conversation after this, an empty one too. `isBack`: false for a run that failed or was cut off, which
+ *  no hook told of. `found`: its log, where that was read. `stopped`: what Claude reads of one that the router stopped. `looked`: the look it took. */
+export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped?: string, looked?: Look): Promise<Answer> {
   const { input, store, now, agentId, model, effort } = hook
+  if (agentId?.startsWith('hook-agent-')) return hookRan(hook)
   // Claude Code's own side runs, such as the one that suggests a prompt, stop with no type. In a session started with --agent they stop with
   // that agent's, and then leave an entry in `ends` that nothing reads.
   if (!agentId || !input.agent_type) return null
-  const { setup, world: { options }, session } = await look(hook)
+  const seen = looked ?? await look(hook)
+  const { setup, world: { options }, session } = seen
   const { reg } = setup
-  const log = await logOf(input.agent_transcript_path, session.ends[agentId]?.at ?? 0)
+  const last = session.ends[agentId]
+  const log = found ?? await logOf(input.agent_transcript_path, last?.at ?? 0)
   const isAuto = options.mode === 'auto'
   const watches = isAuto && options.verifyGate
   const called = String(input.agent_type)
   const type = mateType(session, agentId, called)
   const name = type ?? called
-  const answered = typeof input.last_assistant_message === 'string' && !!input.last_assistant_message.trim()
+  const isWritten = typeof input.last_assistant_message === 'string' && !!input.last_assistant_message.trim()
   const where = await project(hook)
   const { root, own, isApart, within } = where
 
   const edits = watches ? await writesIn(log, within) : []
   const changed = watches ? await byItsShell(hook, log, where) : []
-  const checks = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work) : []
-  // What a check writes itself, such as a report or a snapshot, needs none.
-  const others = changers(log.steps).filter(step => !checks.some(({ at, isAnyway }) => isAnyway && at === step.at))
-  const shell = changed.filter(file => others.some(step => isDuring(file, step)))
-  // One that failed or still runs on the agent's own work settles nothing, since Claude has only that agent's word on it.
-  const settled = checks.filter(({ isError, at }) => !isError || ![...edits, ...shell].some(one => one.at <= at)).map(({ at }) => at)
-  const reviewed = answered && isReviewer(name) && log.steps.some(({ tool }) => LOOKS.includes(tool))
+  const { found: checks, passed, away } = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work, last?.away) : { found: [], passed: [], away: new Map<string, Open>() }
+  // What a check writes itself, such as a report or a snapshot, needs none. But code that the line of an unpassed one names was changed there first.
+  const others = changers([...log.steps, ...log.underWay]).filter(step => !checks.some(({ at, isAnyway }) => isAnyway && at === step.at))
+  const unpassed = checks.filter(({ isAnyway, isError }) => isAnyway && isError)
+  const shell = changed.filter(file => others.some(step => isDuring(file, step)) || unpassed.some(step => isBefore(file, step)))
+  // One that failed on the agent's own work, of this run or one before it, settles nothing, since Claude has only that agent's word on it. Nor
+  // does one that an agent leaves running, until it reads that it passed.
+  const settled = [...passed, ...checks.filter(({ isError, at, output }) => !isError || !(last?.hasChanged || backgroundOf(output) || [...edits, ...shell].some(one => one.at <= at))).map(({ at }) => at)]
+  // One that goes on covers what its own command changed before it, as in the mod.
+  const open: Away = Object.fromEntries([...away].map(([id, { check, at, ran }]) => [id, { check, at: Math.max(at, ...(ran ? shell.filter(file => isBefore(file, ran)).map(file => file.at) : [])) }] as const)
+    .filter(([, one]) => JSON.stringify(one).length <= LINE))
+  const reviewed = isWritten && isReviewer(name) && log.steps.some(({ tool, isError }) => LOOKS.includes(tool) && !isError)
   // Its work in a worktree of its own reaches the project after its report, so no check that ran elsewhere before now covers that.
-  const [copy, last] = [isApart ? own : undefined, Math.max(0, ...settled)]
-  const code = [...edits, ...shell].filter(({ path }) => isCode(path)).map(({ at }) => (isApart && at > last ? now : at))
-  const outside = isAuto && (options.cap || options.floor) ? movedOutside(setup, name, log.models) : null
+  const [copy, latest] = [isApart ? own : undefined, Math.max(0, ...settled)]
+  const code = [...edits, ...shell].filter(({ path }) => isCode(path)).map(({ at }) => (isApart && at > latest ? now : at))
+  // A first request that failed leaves no row in the transcript. What the agent was to run on is what its last run ended on, and for a call in the
+  // background what its answer named.
+  const startedAs = startedOn(session, agentId)
+  const from = last?.ran?.model ?? (startedAs && ranOn(setup, startedAs))
+  const models = ranIn(setup, log)
+  const moved = isAuto && !stopped ? movedOutside(setup, name, models) ?? (reg.has(from) ? movedOutside(setup, name, [from!, ...models]) : null) : null
 
-  const family = reg.family(model ?? log.models.at(-1))
+  // One that used no tool ran to its end, wherever that was.
+  const isNew = isAuto && !moved && !found && !!model && !last?.isToldMoved && !last?.strayed
+  const strayed = isNew ? await strayOf(hook, seen, name, model, async () => (typeof input.agent_transcript_path === 'string' ? aboutAgent(dirname(input.agent_transcript_path), agentId!) : null)) : null
+  const ranOut = strayed && ranText(name, strayed)
+  const outside = stopped ?? moved
+  // One that never ran inside the limits. For a call that Claude waited for, only its answer tells of a first request that failed.
+  const on = model ?? log.models.filter(one => one.isAsked).at(-1)?.name ?? null
+  const isFirst = (!last || last.stays) && [from, ...models].every(one => one === null || one === (on && ranOn(setup, on)))
+  const stays = isFirst && (stopped || strayed || last?.stays) ? on : null
+
+  const family = reg.family(model ? ranOn(setup, model) : models.at(-1))
   const at = log.effort ?? effort
-  const isOneModel = new Set(log.models.map(one => reg.family(one) ?? one)).size <= 1
-  const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: answered && isOneModel }
+  const isOneModel = new Set(models).size <= 1
+  const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: isBack && isOneModel,
+    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(stays ? { stays } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work
     for (const { path, at } of [...edits, ...changed]) work = wrote(work, path, at, at, false)
     for (const at of code) work = edited(work, at, copy)
     for (const started of settled) work = checked(work, started, copy)
     if (watches && reviewed) work = checked(work, log.startedAt)
-    const runs = end.ran ? requested(was.book.runs, agentId, end.ran) : was.book.runs
+    // Calls of its own that were refused started no agent, and no hook tells of them.
+    const out = without(was.book.runs, failedIn(log))
+    const runs = end.ran ? requested(out, agentId, end.ran) : out
     const waits = was.shell && was.book.lines.includes(was.shell.line) ? was.shell : null
     const told = shellLine(waits, agentId, changed.map(({ path }) => path).sort())
     const lines = told ? was.book.lines.filter(line => line !== waits?.line) : was.book.lines
-    const book: Book = [outside, told?.line ?? null].reduce(later, { ...was.book, lines, runs: ended(runs, agentId, now, end.answered), work })
+    const book: Book = [outside, ranOut, told?.line ?? null].reduce(later, { ...was.book, lines, runs: ended(runs, agentId, now, end.answered), work })
     return { ...atWork(was, agentId, type, false), ends: kept(was.ends, agentId, end), book, shell: told ?? was.shell }
   })
   return null
@@ -214,5 +431,5 @@ export async function agentStops(hook: Hook): Promise<Answer> {
 export async function ownChecks(hook: Hook, book: Book): Promise<number[]> {
   const { root, within } = await project(hook)
   const log = await logOf(hook.input.transcript_path, book.work.settled, TAIL)
-  return (await checksIn(hook, log, root, await writesIn(log, within), book.work)).map(({ at }) => at)
+  return (await checksIn(hook, log, root, await writesIn(log, within), book.work)).found.map(({ at }) => at)
 }

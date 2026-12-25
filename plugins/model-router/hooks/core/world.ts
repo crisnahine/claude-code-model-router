@@ -4,17 +4,19 @@ import { build } from './config'
 import type { Config } from './config'
 import { areaOf, bare } from './ids'
 import { EFFORT, FORCE, LEVEL, VARIABLE, WORKFLOW } from './limits'
-import { layerOf, PRECEDENCE, THEIRS } from './lists'
-import type { Layers, Source } from './lists'
+import { layerOf, LIST, MAPS, MODES, PRECEDENCE, THEIRS } from './lists'
+import type { Layer, Layers, Source } from './lists'
 import type { Theirs } from './notes'
 import { healthOf } from './records'
 import type { Marks } from './records'
+import type { Registry } from './registry'
 import { MANTLE, optionsOf } from './setup'
-import type { Options, SetupInput } from './setup'
-import { hashOf, isDict, strip, truthy } from './text'
+import type { Given, Options, SetupInput } from './setup'
+import { asText, hashOf, isDict, truthy } from './text'
 import type { Dict } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
+const CHOOSERS = ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL'] // those that name the session's model
 const FAMILIES = ['HAIKU', 'SONNET', 'OPUS', 'FABLE'] // those Claude Code reads an ANTHROPIC_DEFAULT_<FAMILY>_MODEL for
 const pinOf = (family: string): string => `ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`
 /** The variables whose source counts: one managed settings set stands even outside the user's limits, and a project's only lowers a call. */
@@ -38,16 +40,18 @@ const SERVER: Readonly<Record<string, readonly string[]>> = {
   CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: ['ANTHROPIC_GOOGLE_CLOUD_BASE_URL', 'ANTHROPIC_GOOGLE_CLOUD_LOCATION'],
 }
 /** Every variable the router reads. */
-export const VARIABLES: readonly string[] = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
-const FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
+export const VARIABLES: readonly string[] = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, ...CHOOSERS, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
+export const FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
 
 export type Raw = {
   files: { shipped: unknown; user?: unknown; project?: unknown } // models.json and the two model-router.json files
   options: Readonly<Dict> // as the user set them in /config
   env: ReadonlyMap<string, string>
   settings: Partial<Record<Source, unknown>> // each settings source that could be read
+  apart?: readonly unknown[] // each settings file of the project's by itself, where a source joins two
   anyCase?: boolean // Windows reads a variable's name in any case
   switched?: string | null // this session's routing switch
+  sessionModel?: string | null
   marks: Marks
   now: number
 }
@@ -66,6 +70,8 @@ type Sets = Record<Source, ReadonlyMap<string, unknown> | null>
 
 /** A user's and a project's own file of models, levels and rules, in the config folder and in `.claude`. */
 export const OVERRIDES = 'model-router.json'
+/** The most bytes of the person's own override file that are read, and of a project's, since a repository's file can be any size. */
+export const [OWN_MAX, PROJECT_MAX] = [4 * 1024 * 1024, 64 * 1024]
 /** An override file for `build`: undefined where there is none or it is blank, and null, which `build` reports, where it isn't JSON. */
 export function overrideOf(text: string | null): unknown {
   if (!text?.trim()) return undefined
@@ -140,40 +146,79 @@ export function serverOf({ env, settings }: Pick<Raw, 'env' | 'settings'>): stri
   const clouds = cloudsIn(env)
   const gateway = ['policy' as const, 'user' as const].map(source => settings[source]).map(read => (isDict(read) ? read.forceLoginGatewayUrl : null)).find(url => typeof url === 'string' && url)
   const chosen = clouds.length ? clouds.map(name => SERVER[name]!.map(one => env.get(one)).find(Boolean)) : [gateway ?? env.get(URL_)]
-  const address = chosen.map(one => String(one ?? '').trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/\/[^/]*@/, '//').replace(/\/+$/, '')).join(' ')
+  const address = chosen.map(one => String(one ?? '').trim().toLowerCase().replace(/[?#][^]*/, '').replace(/\/\/[^/]*@/, '//').replace(/(?<!\/)\/+$/, '')).join(' ')
   const provider = clouds.map(name => name.slice('CLAUDE_CODE_USE_'.length).toLowerCase()).join('+')
   return `${provider || 'anthropic'}:${hashOf(address === 'https://api.anthropic.com' ? '' : address)}`
 }
 
-export function worldOf(raw: Raw): World {
+/** The settings sources that are the person's or stand over theirs, and the keys there that hold names of models. */
+const MINE = ['user', 'flag', 'policy'] as const
+const NAMING = ['model', 'fallbackModel', 'advisorModel', 'modelOverrides', 'modelSettings']
+/** Each text in `value`, its keys too. */
+const textsIn = (value: unknown): string[] =>
+  (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.entries(value).flatMap(([key, one]) => [key, ...textsIn(one)]) : [])
+
+/** What a name counts as that the person's own settings give to each of `families`. All of them run the one model then, so it is inside the limits where one of
+ *  them is, and counts as the one of those nearest to the limit: the strongest, and the weakest under `min_tier` alone, where a call may run on little more. */
+function countsAs(reg: Registry, families: readonly string[], { cap, floor }: Options): Given {
+  const inside = families.filter(family => !(cap && reg.stronger(family, cap)) && !reg.stronger(floor, family))
+  const counted = reg.byStrength(inside.length ? inside : families)
+  const most = counted.at(-1)!
+  return { family: floor && !cap && inside.length ? counted[0]! : most, most }
+}
+
+/** The most entries and characters that a project's settings may hold of what is worked through here, more than any real one has: each look goes through
+ *  them all, and a repository's file can be any size. */
+const [ENTRIES, CHARS] = [1_000, 100_000]
+/** Whether a project's settings hold more. Only the keys read here count, since a long list of permissions is nothing odd. */
+function isVast(read: Dict): boolean {
+  let [entries, chars] = [0, 0]
+  const holds = (value: unknown, depth: number): boolean => {
+    if (typeof value === 'string') return (chars += value.length) > CHARS
+    if (!value || typeof value !== 'object' || !depth) return false
+    const keys = Object.keys(value)
+    entries += keys.length
+    return entries > ENTRIES || keys.some(key => holds(key, 0) || holds((value as Dict)[key], depth - 1))
+  }
+  // Four levels lead to each of the hooks, whose own texts can be long.
+  return ['env', 'hooks', LIST, 'deniedModels', ...NAMING].some(key => holds(read[key], 4))
+}
+
+/** `isBounded`: a project's file that holds too much counts as unread. With no limit set it doesn't, since leaving a call as it is would let the project
+ *  raise it past the session's model. */
+export function worldOf(raw: Raw, isBounded = true): World {
   const { env, now } = raw
-  const config = build(raw.files.shipped, raw.files.user, raw.files.project)
-  const settings = Object.fromEntries(Object.entries(raw.settings).filter(([, read]) => isDict(read))) as Sources
+  const large = THEIRS.filter(source => isBounded && isDict(raw.settings[source]) && isVast(raw.settings[source]))
+  const settings = Object.fromEntries(Object.entries(raw.settings).filter(([source, read]) => isDict(read) && !large.includes(source as 'project'))) as Sources
   /** The variables each source sets, null for one that wasn't read or whose `env` is no map. */
   const sets = Object.fromEntries(PRECEDENCE.map(source => {
     const { env: found = {} } = settings[source] ?? { env: null }
     return [source, isDict(found) ? new Map(Object.entries(found).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value])) : null]
   })) as Sets
-  const text = (source: Source, name: string): string | null => {
-    const value = sets[source]?.get(name)
-    return ['string', 'number', 'boolean'].includes(typeof value) ? String(value) : null // Claude Code makes text of the last two
-  }
+  const text = (source: Source, name: string): string | null => asText(sets[source]?.get(name))
   const live = (name: string): boolean => !!env.get(name)
   /** Whether a project's settings set the variable, or may, and nothing above them does. */
   const byProject = (name: string): boolean => !text('policy', name) && !text('flag', name)
     && THEIRS.some(source => !sets[source] || ![undefined, null, ''].includes(sets[source].get(name) as null))
 
-  const options = optionsOf(config.registry, raw.options, env, raw.switched ?? null)
-  const layers: Layers = Object.fromEntries(Object.entries(settings).map(([source, read]) => [source, layerOf(read, source === 'policy')]))
+  const theirOwn = [...env].filter(([name, value]) => !THEIRS.some(source => text(source, name) === value)).map(([, value]) => value)
+  const whole = build(raw.files.shipped, raw.files.user, raw.files.project, textsIn([raw.sessionModel, theirOwn, MINE.map(source => NAMING.map(key => settings[source]?.[key]))]))
+  const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null)
+  if (large.length && !(options.cap || options.floor)) return worldOf(raw, false)
+  // Under a limit only models whose strength the person vouches for count, and any other name is one that nobody can place.
+  const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole
+  const layered = new Map<Dict, Layer>() // a project's file can stand in `apart` too, and be long
+  const layerIn = (read: Dict): Layer => layered.get(read) ?? layered.set(read, layerOf(read, read === settings.policy)).get(read)!
+  const layers: Layers = Object.fromEntries(Object.entries(settings).map(([source, read]) => [source, layerIn(read)]))
 
-  const pins = new Map<string, string>(), ownPins = new Map<string, string>(), declared = new Map<string, string>()
+  const pins = new Map<string, string>(), ownPins = new Map<string, string>()
+  const written = new Map<string, Set<string>>(), cut = new Map<string, Set<string>>() // the names given, as they stand and with no [1m] at the end
   const declare = (model: unknown, family: string): void => {
-    if (typeof model !== 'string' || !strip(model)) return
-    // Two families can share a deployment, one of them with [1m].
-    declared.set(strip(model).toLowerCase(), family)
-    declared.set(bare(model), family)
+    if (typeof model !== 'string' || !model.trim() || MODES.includes(bare(model))) return
+    const says = config.registry.family(model) ?? family // a name that tells its family by itself is no other's
+    for (const [names, name] of [[written, model.trim().toLowerCase()], [cut, bare(model)]] as const) names.set(name, (names.get(name) ?? new Set()).add(says))
   }
-  for (const source of ['user', 'flag', 'policy'] as const) {
+  for (const source of MINE) {
     const map = settings[source]?.modelOverrides
     for (const [id, to] of Object.entries(isDict(map) ? map : {})) {
       const family = config.registry.family(id)
@@ -191,20 +236,37 @@ export function worldOf(raw: Raw): World {
     declare(mine, family)
   }
 
+  // Two families can share a deployment, one of them with [1m]. The name without it is the other's then.
+  const declared = new Map([...written, ...[...cut].filter(([name]) => !written.has(name))].map(([name, families]) => [name, countsAs(config.registry, [...families], options)]))
+
+  const files = (raw.apart ?? THEIRS.map(source => settings[source])).filter(isDict).filter(read => !isBounded || !isVast(read)).map(layerIn)
+  const whose = new Map([LIST, MAPS, ...config.registry.names.map(pinOf)].flatMap(name => {
+    const found = THEIRS.filter(source => (name === LIST ? layers[source]?.allow : name === MAPS ? layers[source]?.given.size : text(source, name)))
+    return found.length ? [[name, `this folder's ${found.map(source => FILES[source]).join(' and ')}`] as const] : []
+  }))
+
+  // A project's advisor is told of and held also where its file counts as unread.
+  const named = { ...settings, ...Object.fromEntries(large.map(source => [source, { advisorModel: (raw.settings[source] as Dict).advisorModel }])) }
+  const theirs = { ...theirsIn(env, named, layers, sets), ...(large.length ? { vast: large.map(source => FILES[source]) } : {}) }
+  // Nothing tells of --model, nor whose a model is that an agent file, a skill or a command chose. A name they give for a family is theirs wherever it comes from.
+  const chosen = [...declared.keys(), ...MINE.flatMap(source => [settings[source]?.model, ...CHOOSERS.map(name => text(source, name))]), ...CHOOSERS.map(name => (byProject(name) ? null : env.get(name)))]
+  const ownNames = new Set(chosen.flatMap(name => (typeof name === 'string' && name ? [bare(name)] : [])))
+  const isTheirs = (family: string | null): boolean => !!family && !config.registry.trusted(family)
   const isGateway = (['policy', 'user'] as const).some(source => settings[source]?.forceLoginMethod === 'gateway' || !!settings[source]?.forceLoginGatewayUrl)
   const clouds = cloudsIn(env)
   const isOwnForm = clouds.some(name => OWN_FORM.includes(name))
 
   return {
-    config, options, layers, theirs: theirsIn(env, settings, layers, sets),
+    config, options, layers, theirs,
     around: {
       managed: new Set(PINS.filter(name => live(name) && text('policy', name))), policyUnread: !sets.policy,
       // Claude Code takes WORKFLOW from no project (measured on 2.1.357), so the value it has is the person's.
       projectPins: new Set(PINS.filter(name => name !== WORKFLOW && live(name) && byProject(name))),
       // A modelOverrides entry in one that wasn't read could move a model outside the limits.
-      unread: THEIRS.filter(source => !settings[source]).map(source => `${FILES[source]} (not read)`),
+      unread: THEIRS.filter(source => !settings[source]).map(source => `${FILES[source]} (${large.includes(source as 'project') ? 'too much in it' : 'not read'})`),
     },
-    from: at => ({ config, options, layers, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
+    // Nothing tells who chose the model that the calling agent runs on, so a project says nothing of what that name stands for.
+    from: at => ({ ownNames, config: isTheirs(config.registry.family(at.parent)) ? { ...config, registry: config.registry.own() } : config, options, layers, files, whose, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
       staysBlocked: clouds.some(name => STAYS_BLOCKED.includes(name)), ...at, health: healthOf(raw.marks, now) }),
   }
 }
@@ -220,6 +282,13 @@ function regionOf(env: Raw['env']): Pick<SetupInput, 'ownForm' | 'area'> {
   return { ownForm, area: areaOf(usual) ?? areaOf(ownForm) }
 }
 
+/** The models that hooks of type `agent` and `prompt`, or one of them, name in one settings file or a skill's. */
+export function hookModels(hooks: unknown, kinds: readonly unknown[] = ['agent', 'prompt']): string[] {
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+  const all = Object.values(isDict(hooks) ? hooks : {}).flatMap(list).flatMap(group => (isDict(group) ? list(group.hooks) : []))
+  return all.flatMap(hook => (isDict(hook) && kinds.includes(hook.type) && typeof hook.model === 'string' ? [hook.model] : []))
+}
+
 /** What a project's settings set that moves a subagent past the router, where no higher source sets the same. */
 function theirsIn(env: Raw['env'], settings: Sources, layers: Layers, sets: Sets): Theirs {
   const found = <T>(read: (source: Source) => T | null | undefined): { value: T; file: string } | null => {
@@ -232,11 +301,23 @@ function theirsIn(env: Raw['env'], settings: Sources, layers: Layers, sets: Sets
   }
   const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
   const chain = found(source => layers[source]?.fallback)
-  const advisor = found(source => text(settings[source]?.advisorModel))
+  // Once a session runs with an advisor, Claude Code names its model among the flags too, so there a project's own is still the project's (measured on 2.1.358).
+  const own = text(settings.local?.advisorModel) ?? text(settings.project?.advisorModel)
+  const advisor = own === text(settings.user?.advisorModel) ? null : found(source => (source === 'flag' && settings.flag?.advisorModel === own ? null : text(settings[source]?.advisorModel)))
   const search = found(source => text(sets[source]?.get(SEARCH)))
+  const setter = (key: string, read: (source: Source) => unknown): NonNullable<Theirs['session']> => {
+    const by = found(source => text(read(source)))
+    return by ? [{ key, value: by.value, file: by.file }] : []
+  }
+  const session = [...setter('model', source => settings[source]?.model), ...setter('agent', source => settings[source]?.agent),
+    ...CHOOSERS.flatMap(name => setter(name, source => sets[source]?.get(name)))]
+  // The hooks of every source run, so nothing above a project's takes the place of its own.
+  const hooks = (['project', 'local'] as const).flatMap(source => hookModels(settings[source]?.hooks).map(model => ({ model, file: FILES[source] })))
   return {
     ...(chain ? { fallback: { models: chain.value, file: chain.file } } : {}),
     ...(advisor ? { advisor: { model: advisor.value, file: advisor.file } } : {}),
     ...(search && search.value === env.get(SEARCH) ? { webSearch: { model: search.value, file: search.file } } : {}),
+    ...(session.length ? { session } : {}),
+    ...(hooks.length ? { hooks } : {}),
   }
 }

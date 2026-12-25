@@ -1,27 +1,32 @@
 {
-  "$comment": "The models and levels Model Router decides by. To change one, write your own ~/.claude/model-router.json, and see docs/GUIDE.md, \"Rules files\". `strength` and `cost` are ranks, not prices. A model's name is an alias the Agent tool accepts, and Claude Code's alias of that name runs its newest version, so a release changes nothing here. `twins` are other names of the same model: the limits treat them as one, and availableModels and deniedModels match each by its own name. A level runs on the cheapest model at or above the strength it `needs`, at its `effort`. `schema` is the version of this shape, and docs/ARCHITECTURE.md, \"Compatibility\", says what changes it.",
+  "$comment": "The models and levels Model Router decides by. To change one, write your own ~/.claude/model-router.json, and see docs/GUIDE.md, \"Rules files\". `strength` and `cost` are ranks, not prices. A model's name is an alias the Agent tool accepts, and Claude Code's alias of that name runs its newest version, so a release changes nothing here. `twins` are other names of the same model: the limits treat them as one, and availableModels and deniedModels match each by its own name. `climbs` is the effort from which a redo goes to the next stronger model and no longer to more effort on this one, and where nothing says it, that is high. `starts` is the effort that the agent_effort option holds no agent on the model under: Fable loses too much below high. Both are read from this file only. A level runs on the cheapest model at or above the strength it `needs`, at its `effort`. `schema` is the version of this shape, and docs/ARCHITECTURE.md, \"Compatibility\", says what changes it.",
   "schema": 1,
   "models": {
     "haiku": {
       "strength": 1,
-      "cost": 1
+      "cost": 1,
+      "climbs": "medium"
     },
     "sonnet": {
       "strength": 2,
-      "cost": 2
+      "cost": 2,
+      "climbs": "medium"
     },
     "opus": {
       "strength": 3,
-      "cost": 3
+      "cost": 3,
+      "climbs": "xhigh"
     },
     "fable": {
       "strength": 4,
       "cost": 4,
+      "starts": "high",
       "twins": ["mythos"]
     }
   },
   "aliases": {
-    "best": "opus"
+    "best": "opus",
+    "opusplan": "sonnet"
   },
   "session": {
     "$comment": "The main session's recommended setups: each family's lowest effort for the session that plans and delegates. A family left out is never recommended. The session check offers them in this order. Read from this file only.",

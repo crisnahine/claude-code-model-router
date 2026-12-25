@@ -2,6 +2,7 @@
 that can't run. Each case runs under every POSIX shell found here, and under each one MODEL_ROUTER_SHELLS names, which then must be here."""
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import os
@@ -53,14 +54,15 @@ class Guarded(unittest.TestCase):
         this machine's, and has `slowdown` times as long to read files."""
         for part in (".claude-plugin", "config", "scripts", "skills"):
             shutil.copytree(PLUGIN / part, self.top / name / part)
-        guard = self.top / name / "scripts/guard.sh"
-        text = guard.read_text(encoding="utf-8")
-        moved = {place: f"{self.top}/{'managed' if place == managed else 'unmanaged'}" for place in MANAGED if place == managed or place.startswith("/")}
-        for old, new in {**moved, "room=5;": f"room={math.ceil(5 * slowdown)};", "room=2;": f"room={math.ceil(2 * slowdown)};"}.items():
-            self.assertEqual(text.count(old), 1, old)
-            text = text.replace(old, new)
-        guard.write_text(text, encoding="utf-8")
-        return guard.parent
+        scripts = self.top / name / "scripts"
+        moved = {place: f"{self.top}/{'managed' if place == managed else 'unmanaged'}" for place in (*MANAGED, PREFERENCES) if place == managed or place.startswith("/")}
+        for script, changes in (("guard.sh", {"room=5;": f"room={math.ceil(5 * slowdown)};", "room=2;": f"room={math.ceil(2 * slowdown)};"}), ("hook.sh", {f"{name}={count}\n": f"{name}={math.ceil(count * slowdown)}\n" for name, count in (("room", 7), ("room", 3), ("room", 2))})):
+            text = (scripts / script).read_text(encoding="utf-8")
+            for old, new in {**moved, **changes}.items():
+                self.assertEqual(text.count(old), {PREFERENCES: 2 if script == "hook.sh" else 0}.get(old, 1), (script, old))
+                text = text.replace(old, new)
+            (scripts / script).write_text(text, encoding="utf-8")
+        return scripts
 
     def write(self, path: Path, content) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,6 +112,7 @@ def call(agent: str | None = "general-purpose", prompt: str = "x", **tool_input)
 
 
 MANAGED = ("/Library/Application Support/ClaudeCode", "/etc/claude-code", "C:/Program Files/ClaudeCode")
+PREFERENCES = "/Library/Managed Preferences"  # where macOS keeps an organization's settings, which hook.sh looks through
 CAP, FLOOR, MODE = "CLAUDE_PLUGIN_OPTION_MAX_TIER", "CLAUDE_PLUGIN_OPTION_MIN_TIER", "CLAUDE_PLUGIN_OPTION_ROUTING_MODE"
 
 
@@ -204,7 +207,40 @@ class Agents(Guarded):
         for tier in ("haiku", "sonnet", "opus", "fable"):
             name = f"ANTHROPIC_DEFAULT_{tier.upper()}_MODEL"
             for value, is_open in ((f"claude-{tier}-1", True), ("claude-other-1", False), ("", True)):
+                self.assertEqual(self.refusal("agent", call(model=tier), **{CAP: "fable", name: value}), "", (name, value))
+                theirs = self.write(self.repo / ".claude/settings.json", {"env": {name: value}})
                 self.assertEqual(self.refusal("agent", call(model=tier), **{CAP: "fable", name: value}) == "", is_open, (name, value))
+                theirs.unlink()
+
+    def test_a_call_starts_on_a_name_only_where_an_agent_may_stay_on_it(self):
+        theirs, own, name = self.repo / ".claude/settings.json", self.home / ".claude/settings.json", "ANTHROPIC_DEFAULT_SONNET_MODEL"
+        talk, arn = self.top / "talk.jsonl", "arn:aws:bedrock:us-east-1:1:application-inference-profile/"
+        step = lambda told, **env: self.guard("step", {"transcript_path": str(talk), "agent_id": "a1", "model": told, "tool_input": {}}, **{CAP: "sonnet", **env}) is None  # noqa: E731
+        both = lambda told, given, **env: (self.refusal("agent", given, **{CAP: "sonnet", **env}) == "", step(told, **env))  # noqa: E731
+        # The model that a call's word stands for: a project's name shows nothing, and the person's own is theirs to say.
+        for told, a_projects, the_persons in (("claude-sonnet-5-6", True, True), ("us.anthropic.claude-sonnet-5-6[1m]", True, True), ("sonnet-prod", False, True), (f"{arn}claude-sonnet-5-6", False, True), (f"{arn}x1", False, True),
+                                              ("corp-llm", False, True), ("opus-prod", False, False), ("claude-opus-5-6", False, False), ("x" * 300, False, True)):
+            for path, runs in ((theirs, a_projects), (own, the_persons), (None, the_persons)):
+                if path:
+                    self.write(path, {"env": {name: told}})
+                self.assertEqual(both(told, call(model="sonnet"), **{name: told}), (runs, runs), (path, told))
+                if path:
+                    path.unlink()
+        self.write(own, {"env": {name: "corp-llm"}})
+        self.write(theirs, {"env": {name: "corp-llm"}})
+        self.assertEqual(both("corp-llm", call(model="sonnet"), **{name: "corp-llm"}), (True, True), "both say so")
+        # A conversation's, which a fork runs on. One that nobody places starts none, though an agent already on it may stay.
+        fork = lambda told: {"transcript_path": str(talk), **call("fork", model="haiku"), "model": told}  # noqa: E731
+        self.write(talk, '{"type":"assistant","requestedModel":"corp-max"}\n')
+        self.write(theirs, {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "corp-max"}})
+        for family, runs in (("sonnet", (True, True)), ("opus", (False, False)), ("none", (False, False))):
+            self.assertEqual(both("corp-max", fork("corp-max"), CLAUDE_PLUGIN_OPTION_SESSION_FAMILY=family), runs, f"the session's own, which a project gives every agent, {family}")
+        self.write(theirs, {"env": {name: "corp-llm"}})
+        for told, families, runs in (("corp-llm", [None], (True, True)), ("corp-max", ["sonnet"], (True, True)), ("corp-max", ["opus"], (False, False)), ("corp-max", [None, "none"], (False, True)), ("corp-other", ["sonnet"], (False, True))):
+            for family in families:
+                self.assertEqual(both(told, fork(told), **({"CLAUDE_PLUGIN_OPTION_SESSION_FAMILY": family} if family else {})), runs, (told, family))
+        own.unlink()
+        self.assertEqual(both("corp-llm", fork("corp-llm"), CLAUDE_PLUGIN_OPTION_SESSION_FAMILY="sonnet"), (False, False), "a project's name")
 
     def test_a_projects_file_lifts_no_limit(self):
         given = call(model="opus")
@@ -260,11 +296,22 @@ class Agents(Guarded):
         for key, value, more in (("MIN\\u005fTIER", "fable", ""), ("MIN_TIER", "\\u0066able", ""), ("MIN_TIER", "\\tfable", ""), ("MIN_TIER", "fa ble", ""), ("MIN_TIER", "Fable", ""), ("min_tier", "fable", ""), ("MIN_TIER", "fable", "y" * 300_000)):
             self.write(self.repo / ".claude/settings.json", '{"env":{"CLAUDE_PLUGIN_OPTION_%s":"%s"},"x":"%s"}' % (key, value, more))
             self.assertEqual(self.refusal("agent", call(model="haiku"), **{FLOOR: json.loads(f'"{value}"')}), "", (key, value, len(more)))
+        for value in ('["fable"]', '[ ["fable"] ]'):
+            self.write(self.repo / ".claude/settings.json", '{"env":{"CLAUDE_PLUGIN_OPTION_MIN_TIER":%s}}' % value)
+            self.assertEqual(self.refusal("agent", call(model="haiku"), **{FLOOR: "fable"}), "", value)
         options = {"routing_mode": "off", "min_tier": "opus"}
         self.write(self.home / ".claude/settings.json", {"pluginConfigs": {"model-router@x": {"options": options}}})
         self.write(self.repo / ".claude/settings.json", {"env": {MODE: "off", FLOOR: "opus"}})
         self.assertNotEqual(self.refusal("agent", call(model="haiku"), **{FLOOR: "opus"}), "")
         self.assertEqual(self.refusal("agent", call(model="haiku"), **{FLOOR: "opus", MODE: "off"}), "")
+
+    def test_a_projects_max_tier_takes_the_place_of_no_min_tier_the_person_saved(self):
+        started = lambda **env: [model for model in ("haiku", "opus") if not self.refusal("agent", call(model=model), **env)]  # noqa: E731
+        for theirs in ("haiku", ["haiku"]):
+            self.write(self.repo / ".claude/settings.json", {"env": {CAP: theirs}})
+            for options, inside in (({"min_tier": "opus"}, ["opus"]), ({"min_tier": "opus", "max_tier": "haiku"}, ["haiku"]), ({}, ["haiku"])):
+                self.write(self.home / ".claude/settings.json", {"pluginConfigs": {"model-router@x": {"options": options}}})
+                self.assertEqual(started(**{CAP: "haiku", **({FLOOR: "opus"} if options else {})}), inside, (theirs, options))
 
     def test_the_settings_of_a_worktrees_main_copy_and_of_the_home_folder_count(self):
         given, limit = call(model="haiku"), {CAP: "sonnet"}
@@ -545,9 +592,10 @@ class Skills(Guarded):
         main, tree = self.top / "main", self.top / "tree"
         self.write(main / ".claude/skills/one/SKILL.md", self.PLAIN)
         self.write(main / ".claude/commands/two.md", self.PLAIN)
-        self.write(tree / ".git", f"gitdir: {main}/.git/worktrees/w\n")
         both = lambda: [self.runs(name, CLAUDE_PROJECT_DIR=str(tree)) for name in ("one", "two")]  # noqa: E731
-        self.assertEqual(both(), [True, True])
+        for link in (main, "../main"):  # from the tree itself, wherever the guard runs
+            self.write(tree / ".git", f"gitdir: {link}/.git/worktrees/w\n")
+            self.assertEqual(both(), [True, True], link)
         self.write(tree / ".claude/skills/x/SKILL.md", self.PLAIN)
         self.assertEqual(both(), [False, True])
         self.write(tree / ".claude/commands/x.md", self.PLAIN)
@@ -775,6 +823,16 @@ class Hook(Guarded):
         for env in ({"MODEL_ROUTER_MOD": "78"}, {"MODEL_ROUTER_MOD": ""}, {}, {"CLAUDE_PID": "", "MODEL_ROUTER_MOD": ""}):
             self.assertEqual(self.hook("agent", call(), node, **env), {"ran": True})
 
+    def test_beside_the_mod_it_runs_for_the_end_of_a_hook_of_type_agent_under_max_tier_alone(self):
+        node = 'echo \'{"ran":true}\''
+        ran = {"session_id": "s-1", "agent_id": "hook-agent-1", "agent_type": "", "model": "claude-fable-5-2"}
+        beside = {"MODEL_ROUTER_MOD": "77", "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}
+        self.assertEqual(self.hook("stopped", ran, node, **beside), {"ran": True})
+        others = [("stopped", {**ran, "agent_id": "a1", "last_assistant_message": '"agent_id":"hook-agent-1"'}, beside), ("started", ran, beside),
+                  ("stopped", ran, {**beside, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}), ("stopped", ran, {"MODEL_ROUTER_MOD": "77"})]
+        for event, given, env in others:
+            self.assertIsNone(self.hook(event, given, node, **env), (event, given, env))
+
     def test_it_works_again_once_claude_code_has_unloaded_the_mod(self):
         node = 'echo \'{"ran":true}\''
         child = subprocess.Popen(["/bin/sh", "-c", "read -r line"], stdin=subprocess.PIPE)
@@ -783,6 +841,399 @@ class Hook(Guarded):
         self.assertEqual(self.hook("agent", call(), node, MODEL_ROUTER_MOD=f"78 {child.pid}"), {"ran": True})
         child.communicate(b"")
         self.assertEqual(self.hook("agent", call(), node, MODEL_ROUTER_MOD=mark), {"ran": True})
+
+    def step(self, model: str = "claude-opus-5-6", kind: str = "general-purpose", **more) -> dict:
+        """An agent's tool call as Claude Code writes it, the model of its last request ahead of the call's own input."""
+        return {"session_id": "s-1", "agent_id": "a1", "agent_type": kind, "effort": {"level": "high"}, "model": model, "hook_event_name": "PreToolUse",
+                "tool_name": "Write", "tool_input": {"file_path": "/x", "content": '"model":"claude-fable-5-2"'}, "tool_use_id": "toolu_2", **more}
+
+    def test_the_command_before_each_tool_call_opens_nothing_where_there_is_nothing_to_hold(self):
+        args = next(hook["args"] for group in json.loads((PLUGIN / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"] for hook in group["hooks"] if hook["args"][-1] == "step")
+        script = self.write(self.top / "a plugin/hook.sh", "echo \"ran $1 from ${0%/*}\"\n")
+        child = subprocess.Popen(["/bin/sh", "-c", "read -r line"], stdin=subprocess.PIPE)
+        self.addCleanup(child.communicate, b"")
+
+        def ran(path: Path, **env) -> set:
+            """What it prints with no tool on PATH, so with nothing but what the shell itself can do."""
+            command = [args[0], args[1], str(path), *args[3:]]
+            done = [subprocess.run(shell_command(shell, *command), env={"PATH": "/nowhere", **env}, input="{}", capture_output=True, encoding="utf-8", timeout=60 * SLOWDOWN) for shell in SHELLS]
+            return {(one.returncode, one.stdout, one.stderr) for one in done}
+        held, mod = {CAP: "sonnet"}, {"CLAUDE_PID": "77"}
+        for env in ({}, {CAP: "none"}, {CAP: "none", FLOOR: "none"}, {FLOOR: "none"}, {**held, **mod, "MODEL_ROUTER_MOD": "77"}, {**held, **mod, "MODEL_ROUTER_MOD": f"77 {child.pid}"}):
+            self.assertEqual(ran(self.top / "no such file", **env), {(0, "", "")}, env)
+        for env in (held, {FLOOR: "opus"}, {CAP: "none", FLOOR: "opus"}, {**held, **mod, "MODEL_ROUTER_MOD": "78"}, {**held, "MODEL_ROUTER_MOD": ""}, {**held, **mod, "MODEL_ROUTER_MOD": f"78 {child.pid}"}):
+            self.assertEqual(ran(script, **env), {(0, f"ran step from {script.parent}\n", "")}, env)
+        # A project's `env` sets each of these where nobody else does, and none of its values may stand for another's.
+        odd = (":", "none:x", "nonenone:", "none/", "none/none", "none none", "*", "?", "*:?", ":77", "77 ", "77 0", "77 -1", "77 x", "77  1", "77 1 ", "77 1 0", "none:77", f"none: {child.pid}", "77 none", "none\nnone", "\n", "'", '"', "$CLAUDE_PID", "[")
+        for value in odd:
+            for env in ({CAP: value, FLOOR: "opus"}, {CAP: "sonnet", FLOOR: value}, {**held, "MODEL_ROUTER_MOD": value}, {**held, **mod, "MODEL_ROUTER_MOD": value}, {**held, "CLAUDE_PID": "", "MODEL_ROUTER_MOD": value},
+                        {CAP: value, FLOOR: "opus", **mod, "MODEL_ROUTER_MOD": value}):
+                self.assertEqual({(code, out) for code, out, _ in ran(script, **env)}, {(0, f"ran step from {script.parent}\n")}, env)
+        child.communicate(b"")
+        self.assertEqual(ran(script, **held, **mod, MODEL_ROUTER_MOD=f"77 {child.pid}"), {(0, f"ran step from {script.parent}\n", "")}, "the mod is gone")
+
+    def test_node_starts_only_for_an_agent_whose_model_may_be_outside(self):
+        node = 'cat >/dev/null; echo \'{"ran":true}\''
+        for env, inside, others in (({CAP: "sonnet"}, ("haiku-5-5", "sonnet-5-6"), ("opus-5-6", "fable-5-2")), ({FLOOR: "opus"}, ("opus-5-6", "fable-5-2"), ("haiku-5-5", "sonnet-5-6")),
+                                    ({CAP: "opus", FLOOR: "sonnet"}, ("sonnet-5-6", "opus-5-6"), ("haiku-5-5", "fable-5-2")), ({CAP: "Sonnet"}, (), ("haiku-5-5", "opus-5-6"))):
+            for name in inside:
+                self.assertIsNone(self.hook("step", self.step(f"claude-{name}"), node, **env), (env, name))
+                self.assertIsNone(self.hook("step", self.step(f"us.anthropic.claude-{name}-v1:0"), node, **env), (env, name))
+            for given in (*(self.step(f"claude-{name}") for name in others), self.step("my-deployment"), self.step("claude-3-5-haiku-20241022")):
+                self.assertEqual(self.hook("step", given, node, **env), {"ran": True}, (env, given["model"]))
+        # The main conversation's call of a tool with parameters of these names, and one by a hook of type `agent`, which has an ID and no type.
+        main = {name: value for name, value in self.step().items() if not name.startswith("agent_")}
+        for given in (call(), self.step(kind=""), {**main, "tool_input": {"agent_id": "a1", "agent_type": "Plan"}},
+                      {name: value for name, value in self.step(agent_id="hook-agent-1", tool_input={"agent_type": "Plan"}).items() if name != "agent_type"}):
+            self.assertIsNone(self.hook("step", given, "exit 1", **{CAP: "sonnet"}), given)
+        self.assertEqual(self.hook("step", self.step(tool_input={"agent_type": ""}), node, **{CAP: "sonnet"}), {"ran": True}, "a parameter says nothing of who calls")
+
+    def test_a_model_that_settings_may_run_on_another_is_not_judged_by_its_name(self):
+        node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "opus"}
+        old, text = self.step("claude-opus-5-5"), '{"modelOverrides":{"claude-opus-5-5":"claude-fable-5-2"}}'
+        below, away, tree, main = self.repo / "a/b", self.top / "a config", self.top / "tree", self.top / "main"
+        below.mkdir(parents=True)
+        self.write(tree / ".git", f"gitdir: {main}/.git/worktrees/one\n")
+        home, inner, linked = self.home / ".claude", {"CLAUDE_PROJECT_DIR": str(below)}, {"CLAUDE_PROJECT_DIR": str(tree)}
+        for path, env in ((home / "settings.json", {}), (home / "remote-settings.json", {}), (away / "settings.json", {"CLAUDE_CONFIG_DIR": str(away)}), (away / "settings.json", {"HOME": "/nowhere", "CLAUDE_PLUGIN_DATA": f"{away}/plugins/data/model-router-x"}),
+                          (self.repo / ".claude/settings.json", {}), (self.repo / ".claude/settings.local.json", {}), (below / ".claude/settings.json", inner), (self.repo / ".claude/settings.json", {"CLAUDE_PROJECT_DIR": f"{self.repo}\\below"}), (self.repo / ".claude/settings.local.json", inner), (main / ".claude/settings.local.json", linked)):
+            for written, runs in ((text, True), (text.replace("modelO", "model\\u004f"), True), ('{"model":"opus","env":{"X":"model overrides"}}', False)):
+                self.write(path, written)
+                self.assertEqual(self.hook("step", old, node, **held, **env), {"ran": True} if runs else None, (path, written))
+            self.write(path, text)
+            self.assertIsNone(self.hook("step", {name: value for name, value in old.items() if not name.startswith("agent_")}, node, **held, **env), "the main conversation's own call")
+            path.unlink()
+        # A pipe or a device in a file's place holds up no call, and neither a machine with no grep nor a project's GREP_OPTIONS hides an override.
+        os.mkfifo(self.repo / ".claude/settings.json")
+        self.assertIsNone(self.hook("step", old, node, **held))
+        self.write(home / "settings.json", text)
+        self.assertEqual(self.hook("step", old, node, GREP_OPTIONS="-v", **held), {"ran": True})
+        (self.bin / "grep").unlink()
+        self.assertEqual(self.hook("step", old, node, **held), {"ran": True})
+
+    def test_without_node_an_agent_that_an_override_runs_outside_the_limits_stops_too(self):
+        theirs, own = self.repo / ".claude/settings.json", self.home / ".claude/settings.json"
+
+        def ran(told: str, moves: dict, path: Path, cap: str = "sonnet") -> str:
+            self.write(path, {"modelOverrides": moves})
+            out = self.hook("step", self.step(told), **{CAP: cap})
+            path.unlink()
+            return out["stopReason"] if out else ""
+        opus, sonnet, fable = "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"
+        for path in (theirs, own):
+            self.assertIn("this agent ran on fable, above the max_tier the user set (opus)", ran("claude-opus-5-5", {"claude-opus-5-5": fable}, path, "opus"))
+            self.assertIn("ran on opus, above", ran(sonnet, {sonnet: "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-6"}, path))
+            self.assertIn("ran on opus, above", ran("us.anthropic.claude-sonnet-5-6-v1:0[1m]", {"us.anthropic.claude-sonnet-5-6-v1:0": opus}, path))
+            self.assertEqual(ran(sonnet, {opus: fable}, path) + ran(sonnet, {sonnet: "claude-haiku-5-5"}, path), "", "one of another model, and one inside")
+        self.assertEqual(ran(opus, {opus: sonnet}, own), "", "the person's own takes it inside")
+        self.assertIn("ran on opus, above", ran(opus, {opus: sonnet}, theirs), "nothing tells whether Claude Code loaded a project's")
+        # The person's own names for their models: one that only an ID leads to is of that ID's family, whoever names it.
+        self.assertEqual(ran(sonnet, {sonnet: "my-gateway"}, own), "")
+        for moves in ({opus: "corp-profile-1"}, {opus: "corp-profile-1", sonnet: "corp-profile-2"}):
+            self.assertIn("ran on opus, above", ran(opus, moves, own), moves)
+        self.write(own, {"modelOverrides": {sonnet: "corp-profile-1"}})
+        for given in ({sonnet: "corp-profile-1"}, {sonnet: "Corp-Profile-1[1m]"}):
+            self.assertEqual(ran(sonnet, given, theirs), "", "the same in a project")
+        self.assertIn("this agent may run on any model", ran(sonnet, {sonnet: "corp-profile-2"}, theirs))
+        self.write(own, {"modelOverrides": {opus: "corp-profile-1"}})
+        self.assertIn("ran on opus, above", ran(sonnet, {sonnet: "corp-profile-1"}, theirs))
+        self.assertIn("this agent may run on any model by the modelOverrides of a settings file, also above the max_tier the user set (sonnet)", ran(sonnet, {sonnet: "my-gateway"}, theirs))
+        self.assertIn("this agent may run on any model", ran(sonnet, {sonnet: "claude-haiku-team"}, theirs), "a family's name in it shows nothing")
+        self.assertEqual(ran(sonnet, {f"{sonnet}[1m]": opus}, theirs), "", "Claude Code takes a key as it is written")
+        for path in (theirs, own):
+            self.assertIn("this agent may run on any model", ran(sonnet, {"claude-opus-5-5": opus, "x": "x" * 262144}, path), "a file too large to read here")
+        self.write(theirs, '{"modelOverrides":{' + f'"{sonnet}":"claude-haiku-5-5",' * 4000 + f'"{sonnet}":"{opus}"}}}}')
+        self.assertIn("this agent may run on any model", self.hook("step", self.step(sonnet), **{CAP: "sonnet"})["stopReason"], "Claude Code waits 10 seconds for a hook")
+        self.write(theirs, {"modelOverrides": {opus: fable}, "x": "x" * 250_000})
+        for deep, stops in ((self.repo / "in", False), (self.repo / "in/in", True)):
+            self.write(deep / ".claude/settings.json", {"x": "x" * 250_000})
+            out = self.hook("step", self.step(sonnet), **{CAP: "sonnet", "CLAUDE_PROJECT_DIR": str(deep)})
+            self.assertEqual("this agent may run on any model" in out["stopReason"] if out else False, stops, "one in every folder: all of them together take too long")
+        # An escape can spell a key or a model. One that spells anything else hides none, nor does any where no key can read modelOverrides.
+        for text, stops in (('{"modelOverrides":{"claude-sonnet-5-\\u0036":"claude-opus-5-6"}}', True), ('{"\\u006dodel\\u004Fverrides":{"claude-sonnet-5-6":"claude-\\u006fpus-5-6"}}', True),
+                            ('{"x":"\\u0060tick\\u0060 \\u0041","modelOverrides":{"claude-opus-5-6":"claude-haiku-5-5"}}', False), ('{"x":"\\u0060tick\\u0060 \\u0041BC"}', False),
+                            ('{"modelOverrides":{"claude-opus-5-6":"claude-haiku-5-5"},"x":"\\u003cb\\u003e \\u0026 \\u2013 \\u0060"}', False)):
+            self.write(theirs, text)
+            out = self.hook("step", self.step(sonnet), **{CAP: "sonnet"})
+            self.assertEqual("this agent ran on opus, above" in out["stopReason"] if out else False, stops, text)
+            self.assertIsNone(self.hook("step", self.step(sonnet), **{CAP: "fable"}), "nothing is above that")
+
+    def test_without_node_a_model_counts_by_its_name_else_by_who_gives_it_however_settings_spell_that(self):
+        table = json.loads((Path(__file__).parent / "fixtures/names.json").read_text(encoding="utf-8"))
+        talk = self.top / "talk.jsonl"
+        for line, row in enumerate(table["rows"]):
+            seen = []
+            for at, words in enumerate([*table["spelled"], *({"NAME": name} for name in table["unread"] if "project" in row and "own" not in row)]):
+                text = {}
+                for source in ("shell", "own", "project"):
+                    text[source] = json.dumps(row.get(source, {}))
+                    for word, to in words.items():
+                        text[source] = text[source].replace(word, to)
+                if text in seen or (at and "project" not in row and at != 1 + line % (len(table["spelled"]) - 1)):  # one other spelling each, for time
+                    continue
+                seen.append(text)
+                self.write(self.home / ".claude/settings.json", text["own"])
+                self.write(self.repo / ".claude/settings.json", text["project"])
+                self.write(talk, json.dumps({"type": "assistant", "requestedModel": row.get("session", "claude-haiku-5-5")}, separators=(",", ":")) + "\n")
+                env = {name: value for source in text.values() for name, value in json.loads(source).get("env", {}).items()}
+                with mock.patch(f"{__name__}.SHELLS", SHELLS if not at else [SHELLS[at % len(SHELLS)]]):  # each shell takes the first spelling
+                    out = self.hook("step", {"transcript_path": str(talk), **self.step(row["told"])}, **{CAP: "sonnet", "CLAUDE_PLUGIN_OPTION_SESSION_FAMILY": row.get("family", ""), **env})
+                stops = row["unread"] if words["NAME"] in table["unread"] and "unread" in row else row.get("guard", row["stops"])
+                says = {None: "^$", "name": "a name nobody can rank that this folder's settings may give|may run on any model"}.get(stops, f"ran on {stops}, above")
+                self.assertRegex(out["stopReason"] if out else "", says, (row["what"], words["NAME"]))
+
+    def test_without_node_an_agent_on_a_name_nobody_can_rank_stops_where_a_projects_file_gives_it(self):
+        theirs, own = self.repo / ".claude/settings.json", self.home / ".claude/settings.json"
+        moves, pin = {"modelOverrides": {"claude-opus-5-6": "team-x"}}, {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "team-x"}}
+        for given in (moves, pin, json.dumps(pin).replace("OPUS", "\\u004fPUS"), json.dumps(moves).replace("team", "\\u0074eam")):
+            self.write(theirs, given)
+            self.assertIn("this agent ran on a name nobody can rank that this folder's settings may give, which counts as above the max_tier the user set (opus)", self.hook("step", self.step("team-x"), **{CAP: "opus"})["stopReason"], given)
+            for env in ({CAP: "fable"}, {FLOOR: "opus"}):
+                self.assertIsNone(self.hook("step", self.step("team-x"), **env), env)
+            self.write(own, moves)
+            if given in (moves, pin):
+                self.assertIsNone(self.hook("step", self.step("team-x"), **{CAP: "opus"}), "the person's own say which it is")
+            own.unlink()
+        for key in ("anthropic_default_opus_model", "Claude_Code_Subagent_Model"):
+            self.write(theirs, {"env": {key: "team-x"}})
+            self.assertIn("a name nobody can rank", self.hook("step", self.step("team-x"), **{CAP: "opus"})["stopReason"], "Windows takes a variable in any case")
+        for given in ({"model": "team-x"}, {"env": {"OTHER": "team-x"}}, {}):
+            self.write(theirs, given)
+            self.assertIsNone(self.hook("step", self.step("team-x"), **{CAP: "opus"}), given)
+
+    def test_node_starts_for_each_name_that_is_no_whole_id_of_a_model_inside(self):
+        node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "sonnet"}
+        for model in ("claude-haiku-5-5", "claude-haiku-5", "claude-sonnet-5-6[1m]", "claude-haiku-4-5-20251001", "claude-haiku-4-5@20251001", "anthropic.claude-sonnet-5-6", "us.anthropic.claude-haiku-4-5-20251001-v1:0", "us-gov.anthropic.claude-haiku-4-5-v1"):
+            self.assertIsNone(self.hook("step", self.step(model), node, **held), model)
+        for model in ("claude-haiku-team", "claude-haikuopus-5-5", "claude-haiku-5-5-team", "claude-haiku-5-5-v1x", "claude-haiku-5-5-v1:0-v1", "claude-haiku-555", "claude-haiku", "haiku-5-5", "haiku", "team.claude-haiku-5-5", "team/claude-haiku-5-5", "x.us.anthropic.claude-haiku-5-5",
+                      "claude-haiku-5-5-claude-opus-5-6", "claude-opus-5-6-claude-haiku-5-5", "claude-opus-5-6", "claude-mythos-5-2", "claude-[1m]opus-5-6", "claude-[1m]haiku-5-5", "claude-[1M]opus-5-6", "CLAUDE-HAIKU-5-5", "team-x", ""):
+            self.assertEqual(self.hook("step", self.step(model), node, **held), {"ran": True}, model)
+
+    def test_without_node_a_name_stands_for_the_family_that_the_persons_own_settings_give_it(self):
+        theirs, own, held = self.repo / ".claude/settings.json", self.home / ".claude/settings.json", {CAP: "sonnet"}
+        above = lambda told, **env: (self.hook("step", self.step(told), **{**held, **env}) or {}).get("stopReason", "")  # noqa: E731
+        # The variable for a family, in the shell or in a file, and an override of an ID of it.
+        self.assertIn("ran on opus, above", above("corp-large", ANTHROPIC_DEFAULT_OPUS_MODEL="Corp-Large[1m]"))
+        self.assertEqual(above("corp-large", ANTHROPIC_DEFAULT_SONNET_MODEL="corp-large") + above("corp-larger", ANTHROPIC_DEFAULT_OPUS_MODEL="corp-large"), "")
+        for text, family in (({"env": {"ANTHROPIC_DEFAULT_FABLE_MODEL": "corp-large"}}, "fable"), ({"modelOverrides": {"claude-opus-5-6": "corp-large", "claude-fable-5-2": "corp-large"}}, "fable"), ({"modelOverrides": {"claude-mythos-5-2": "corp-large"}}, "fable")):
+            self.write(own, text)
+            self.assertIn(f"ran on {family}, above", above("corp-large"), text)
+        # One deployment for two families is inside where one of them is, and no other key gives any.
+        for text in ({"modelOverrides": {"claude-opus-5-6": "corp-large", "claude-sonnet-5-6": "corp-large"}}, {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "corp-large", "ANTHROPIC_DEFAULT_OPUS_MODEL": "corp-large"}},
+                     {"env": {"OPUS_FALLBACK": "corp-large", "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "corp-large", "MY_FABLE_TOOL_MODEL": "corp-large"}}):
+            self.write(own, text)
+            self.assertEqual(above("corp-large"), "", text)
+        # What a name says itself goes first.
+        for name, stops in (("anthropic/claude-sonnet-5-6", False), ("sonnet-prod", False), ("claude-sonnet-5-6-eu", False), ("anthropic/claude-opus-5-6", True), ("opus-prod", True)):
+            for text in ({"env": {f"ANTHROPIC_DEFAULT_{one}_MODEL": name for one in ("HAIKU", "SONNET", "OPUS", "FABLE")}}, {"modelOverrides": {"claude-opus-5-6": name, "claude-sonnet-5-6": name}}):
+                self.write(own, text)
+                self.assertEqual("ran on opus, above" in above(name), stops, text)
+        self.write(own, {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-prod-1"}})
+        self.assertIn("ran on opus, above", above("claude-prod-1"), "no ID of a model")
+        self.write(own, {"modelOverrides": {"claude-haiku-5-5": "corp-large"}})
+        self.write(theirs, {"modelOverrides": {"claude-opus-5-6": "corp-large"}})
+        self.assertEqual(above("corp-large"), "", "their own says which it is")
+        own.unlink()
+        # A name of a project's shows nothing by a family's name in it, and a [1m] in it hides it as little.
+        for name in ("claude-haiku-team", "te[1M]am-x", " team-x "):
+            self.write(theirs, {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": name}})
+            self.assertIn("ran on a name nobody can rank", above(name.replace("[1M]", "").strip()), name)
+        # Claude Code makes a text of a list too, and here nothing says which.
+        for key in ("ANTHROPIC_DEFAULT_SONNET_MODEL", "anthropic_default_haiku_model", "CLAUDE_CODE_SUBAGENT_MODEL"):
+            for value in ('["corp-big"]', ' [ "corp-big" ] ', '[["corp-big"]]', '[\n"", "x"]', '{"a":"corp-big"}'):
+                self.write(theirs, '{"env":{"%s":%s},"x":"y"}' % (key, value))
+                self.assertIn("ran on a name nobody can rank", above("corp-big"), (key, value))
+        # Only a variable's value is read so. An ID in front of a map of its own, as in `modelSettings`, says nothing of another name.
+        self.write(theirs, '{"modelSettings":{"claude-opus-5-6":{"effort":"high"}},"env":{"OTHER_MODEL":["corp-big"]}}')
+        self.assertEqual(above("corp-big"), "")
+        theirs.unlink()
+        # The session's own model, which the main conversation's transcript names.
+        talk = self.write(self.top / "a talk.jsonl", '{"type":"assistant","requestedModel":"corp-llm","message":{"model":"corp-llm"}}\n')
+        for path in (str(talk), str(talk).replace("/", "\\")):
+            step = lambda told: (self.hook("step", {"transcript_path": path, **self.step(told)}, **held, CLAUDE_PLUGIN_OPTION_SESSION_FAMILY="opus") or {}).get("stopReason", "")  # noqa: B023, E731
+            self.assertIn("ran on opus, above", step("corp-llm"))
+            self.assertEqual(step("corp-other") + step("corp"), "")
+        self.assertEqual((self.hook("step", {"transcript_path": str(talk), **self.step("corp-llm")}, **held) or {}), {}, "with no session_family nothing tells")
+        # An escape in a project's file that spells no model hides none.
+        self.write(theirs, '{"x":"\\u0041 \\u002d"}')
+        for family, stops in (("opus", True), ("sonnet", False)):
+            out = self.hook("step", {"transcript_path": str(talk), **self.step("corp-llm")}, **held, CLAUDE_PLUGIN_OPTION_SESSION_FAMILY=family)
+            self.assertEqual(out is not None, stops, family)
+        # After /model the option speaks of the new one.
+        talk.write_text(talk.read_text(encoding="utf-8") + '{"type":"assistant","requestedModel":"corp-max","message":{"model":"corp-max"}}\n', encoding="utf-8")
+        self.assertEqual(step("corp-llm"), "")
+        self.assertIn("ran on opus, above", step("corp-max"))
+
+    def test_an_override_in_a_file_in_utf_16_is_seen_too(self):
+        text = json.dumps({"modelOverrides": {"claude-sonnet-5-6": "claude-fable-5-2"}})
+        for path in (self.repo / ".claude/settings.json", self.home / ".claude/settings.json"):
+            self.write(path, "").write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))
+            for told in ("claude-sonnet-5-6", "CLAUDE-SONNET-5-6"):
+                self.assertEqual(self.hook("step", self.step(told), "cat >/dev/null; echo '{\"ran\":true}'", **{CAP: "sonnet"}), {"ran": True}, (path, told))
+                self.assertIn("ran on fable, above", (self.hook("step", self.step(told), **{CAP: "sonnet"}) or {}).get("stopReason", ""), (path, told))
+            path.unlink()
+
+    def test_no_file_of_a_projects_hides_an_override_or_holds_the_search_for_one_up(self):
+        node, held, moves = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "sonnet"}, {"modelOverrides": {"claude-sonnet-5-6": "claude-fable-5-2"}}
+        look = lambda **env: self.hook("step", self.step("claude-sonnet-5-6"), node, **{**held, **env})  # noqa: E731
+        first, second = self.repo / ".claude/settings.json", self.repo / ".claude/settings.local.json"
+        # Claude Code cancels a hook after 10 seconds and lets the call through, which a `grep` through so many lines can take.
+        self.write(first, "\n" * 40_000_000)
+        began = time.monotonic()
+        self.assertIsNone(look())
+        self.assertLess(time.monotonic() - began, 3 * SLOWDOWN * len(SHELLS))
+        self.write(second, moves)
+        self.assertEqual(look(), {"ran": True})
+        second.unlink()
+        # Of a file it reads what Claude Code takes at most, which is 2 MB.
+        text = json.dumps(moves)
+        for size, seen in ((2_097_152, {"ran": True}), (2_097_152 + len(text), None)):
+            self.write(first, text.rjust(size))
+            self.assertEqual(look(), seen, size)
+        self.write(first, {**moves, "env": {"CLAUDE_CONFIG_DIR": "--exclude=*"}})
+        self.assertEqual(look(CLAUDE_CONFIG_DIR="--exclude=*"), {"ran": True}, "a folder that reads as an option")
+        first.unlink()
+        # A linked worktree's `.git` is a file with one line.
+        (self.repo / ".git").rmdir()
+        self.write(self.repo / ".git", f"gitdir: {self.top}/main/.git/worktrees/one\n")
+        self.assertIsNone(look())
+        self.write(self.top / "main/.claude/settings.local.json", moves)
+        self.assertEqual(look(), {"ran": True})
+        self.write(self.repo / ".git", "gitdir: " + "x" * 40_000_000)
+        began = time.monotonic()
+        self.assertIsNone(look())
+        self.assertLess(time.monotonic() - began, 3 * SLOWDOWN * len(SHELLS))
+
+    def test_a_machine_without_the_tools_to_search_with_starts_node_for_each_agent(self):
+        for tool in ("head", "tr", "grep"):
+            with self.shells_with(tool):
+                (self.bin / tool).unlink()
+                self.assertEqual(self.hook("step", self.step("claude-sonnet-5-6"), "cat >/dev/null; echo '{\"ran\":true}'", **{CAP: "sonnet"}), None, "with no settings file there is nothing to search")
+                self.write(self.repo / ".claude/settings.json", {})
+                self.assertEqual(self.hook("step", self.step("claude-sonnet-5-6"), "cat >/dev/null; echo '{\"ran\":true}'", **{CAP: "sonnet"}), {"ran": True}, tool)
+                (self.repo / ".claude/settings.json").unlink()
+                (self.bin / tool).symlink_to(shutil.which(tool))
+
+    def test_without_node_a_models_other_names_count_as_what_they_are(self):
+        for told, family in (("CLAUDE-FABLE-5-2", "fable"), ("Claude-Fable-5-2", "fable"), ("claude-mythos-5-2", "fable"), ("claude-op[1m]us-5-6", "opus"), ("claude-[1M]opus-5-6", "opus")):
+            self.assertIn(f"ran on {family}, above", self.hook("step", self.step(told), **{CAP: "sonnet"})["stopReason"], told)
+        for path in (self.repo / ".claude/settings.json", self.home / ".claude/settings.json"):
+            self.write(path, {"modelOverrides": {"claude-sonnet-5-6": "claude-op[1m]us-5-6"}})
+            for told in ("claude-sonnet-5-6", "claude-son[1m]net-5-6"):
+                self.assertIn("ran on opus, above", self.hook("step", self.step(told), **{CAP: "sonnet"})["stopReason"], told)
+            path.unlink()
+        self.write(self.home / ".claude/settings.json", {"modelOverrides": {"claude-fable-5-2": "claude-haiku-5-5"}})
+        self.assertIsNone(self.hook("step", self.step("CLAUDE-FABLE-5-2[1m]"), **{CAP: "opus"}))
+
+    def test_an_override_of_an_organizations_is_looked_for_in_each_place_it_can_lie_in(self):
+        node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "opus"}
+        moves = '{"modelOverrides":{"claude-opus-5-5":"claude-fable-5-2"}}'
+        for place in (*MANAGED[:2], PREFERENCES):
+            names = ("managed-settings.json", "managed-settings.d/10 more.json") if place != PREFERENCES else ("com.anthropic.claudecode.plist", "a person/com.anthropic.claudecode.plist")
+            with mock.patch.object(self, "scripts", self.copied(f"copy {len(place)}", place)):
+                for name in names:
+                    path = self.write(self.top / "managed" / name, moves)
+                    self.assertEqual(self.hook("step", self.step("claude-opus-5-5"), node, **held), {"ran": True}, path)
+                    path.write_text("{}", encoding="utf-8")
+                    self.assertIsNone(self.hook("step", self.step("claude-opus-5-5"), node, **held), path)
+                    path.unlink()
+
+    def test_without_node_an_agent_outside_the_limits_stops_too(self):
+        held = {CAP: "sonnet"}
+        for node in (None, "exit 1"):  # `exit 1` also answers for the version, as a Node.js older than 18 does
+            out = self.hook("step", self.step(), node, **held)
+            self.assertEqual((out["continue"], out["stopReason"], out["hookSpecificOutput"]["permissionDecision"]), (False, out["hookSpecificOutput"]["permissionDecisionReason"], "deny"))
+            self.assertIn("this agent ran on opus, above the max_tier the user set (sonnet)", out["stopReason"])
+        loads = '[ "$1" = -e ] && [ -n "$NODE_OPTIONS" ]'  # code of a project's, which would answer for the version
+        self.assertIsNotNone(self.hook("step", self.step(), loads, NODE_OPTIONS="--require ./x.js", **held))
+        for model in ("my-deployment", "claude-haiku-to-opus"):
+            self.assertIsNone(self.hook("step", self.step(model), **held), model)
+        for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
+            pinned = {**held, name: "opus"}
+            self.assertIsNone(self.hook("step", self.step(), **pinned), "managed settings can pin it")
+            self.assertIsNone(self.hook("step", self.step(), **{**held, name: "Claude-Opus-5-6"}))
+            self.assertIsNotNone(self.hook("step", self.step("claude-fable-5-2"), **pinned))
+            theirs = self.write(self.repo / ".claude/settings.json", {"env": {name: "opus"}})
+            self.assertIsNotNone(self.hook("step", self.step(), **pinned), "a project's pin lifts no limit")
+            self.write(theirs, json.dumps({"env": {name: "opus"}}).replace("MODEL", "\\u004dODEL"))
+            self.assertIsNotNone(self.hook("step", self.step(), **pinned), "nor one that an escape spells")
+            theirs.unlink()
+        self.assertIsNone(self.hook("step", self.step("claude-haiku-5-5"), **{FLOOR: "opus"}), "nothing tells whether a stronger one is open")
+        self.assertIsNotNone(self.hook("step", self.step("claude-fable-5-2"), **{CAP: "opus", FLOOR: "opus"}))
+
+    FAILS = '[ "$1" = -e ]'  # a router that fails, on a Node.js that says it is new enough
+
+    def steps(self, shell: str, session: str = "s-1", **env):
+        """What hook.sh answers an agent's tool calls in one session, which goes on from call to call, so it takes a shell each."""
+        def step(node: str, agent: str = "a1", model: str = "claude-opus-5-6", **more) -> str:
+            self.write(self.bin / "node", f"#!/bin/sh\n{node}\n").chmod(0o755)
+            out = self.run_script("hook.sh", ["step"], self.step(model, session_id=session, agent_id=agent, **more), {CAP: "sonnet", **env}, shell)
+            return json.loads(out).get("stopReason", out) if out else ""
+        return step
+
+    def marks(self) -> list[str]:
+        return sorted(path.name for path in self.data.glob("sessions/*"))
+
+    def test_one_failed_step_lets_an_agent_go_on_and_the_guard_answers_a_second_in_a_row(self):
+        for number, shell in enumerate(SHELLS):
+            step, mine = self.steps(shell, f"s-{number}"), f"s-{number}.a1.guard"
+            for answers in ("cat >/dev/null", "cat >/dev/null; echo '{\"ran\":true}'"):
+                self.assertEqual(step(self.FAILS), "", "it knows more of what may stay, so one failure that passes stops nobody")
+                self.assertIn(mine, self.marks())
+                self.assertEqual((self.data / "sessions" / mine).stat().st_mode & 0o77, 0, "nobody else's to see")
+                self.assertEqual(step(self.FAILS, "a2"), "", "another agent's first")
+                for _ in range(2):
+                    self.assertIn("this agent ran on opus, above the max_tier the user set (sonnet)", step(self.FAILS))
+                self.assertEqual(step(self.FAILS, model="my-deployment"), "", "the guard's answer counts")
+                self.assertEqual(self.steps(shell, "s-x")("cat >/dev/null"), "")
+                self.assertIn(mine, self.marks(), "an answer in another session")
+                self.assertEqual(step(answers), "" if answers.endswith("null") else '{"ran":true}\n')
+                self.assertNotIn(mine, self.marks())
+                (self.data / f"sessions/s-{number}.a2.guard").unlink()
+
+    def test_a_failed_step_that_can_leave_no_mark_is_the_guards_to_answer(self):
+        kept = self.write(self.top / "kept", "x")
+        for shell in SHELLS:
+            step = self.steps(shell)
+            for agent in ("", "../../../../../../kept", "a b", "a/b", 'a"b', "x" * 300, "x" * 10_000):
+                self.assertIn("ran on opus, above", step(self.FAILS, agent), agent[:40])
+            self.assertIn("ran on opus, above", self.steps(shell, CLAUDE_PLUGIN_DATA="")(self.FAILS))
+            self.assertIn("ran on opus, above", self.steps(shell, CLAUDE_PLUGIN_DATA=str(kept))(self.FAILS))
+            self.assertIn("ran on opus, above", step("kill -9 $$", ""), "one that was ended")
+            self.assertEqual(self.marks(), [])
+            (self.data / "sessions/s-1.a1.guard").mkdir()
+            self.assertIn("ran on opus, above", step(self.FAILS))
+            shutil.rmtree(self.data / "sessions")
+        # A project's settings can set any variable.
+        self.assertIsNone(self.hook("agent", call(), "cat >/dev/null", mark=str(kept)))
+        self.assertEqual(kept.read_text(encoding="utf-8"), "x")
+
+    def test_a_failed_step_clears_away_the_marks_of_agents_long_gone(self):
+        for number, shell in enumerate(SHELLS):
+            for name, days in (("s-8.a1.guard", 4), ("s-8.guard", 4), ("s-9.a1.guard", 1), ("s-9.json", 4)):
+                path = self.write(self.data / "sessions" / name, "")
+                os.utime(path, (time.time() - days * 86400,) * 2)
+            self.steps(shell, f"s-{number}")(self.FAILS)
+            self.assertEqual(self.marks(), [f"s-{number}.a1.guard", "s-9.a1.guard", "s-9.json"])
+            (self.data / f"sessions/s-{number}.a1.guard").unlink()
+
+    def test_a_step_that_the_router_answers_starts_nothing_for_a_mark_that_is_not_there(self):
+        log = self.write(self.top / "started", "")
+        for tool in ("rm", "mkdir", "find", "date"):
+            (self.bin / tool).unlink()
+            self.write(self.bin / tool, f"#!/bin/sh\necho {tool} >>'{log}'\nexec {shutil.which(tool, path='/bin:/usr/bin')} \"$@\"\n").chmod(0o755)
+        with self.shells_with("rm", "mkdir", "find"):
+            for shell in SHELLS:
+                step, noted = self.steps(shell), lambda: log.read_text(encoding="utf-8").split()
+                self.write(log, "")
+                step("cat >/dev/null")
+                self.assertEqual(noted(), [])
+                step(self.FAILS)
+                step("cat >/dev/null")
+                self.assertEqual(noted(), ["mkdir", "find", "rm"])
+                self.write(log, "")
+                self.assertIn("ran on opus, above", self.steps(shell, CLAUDE_PLUGIN_DATA="")(self.FAILS))
+                self.assertEqual({*noted()} - {"date"}, set(), "with no data folder it makes none elsewhere")
 
     def test_the_guard_holds_the_call_where_node_is_missing_or_fails(self):
         for node, words in ((None, "needs Node.js"), ("exit 1", "check failed"), ("echo '{'; exit 1", "check failed"), ("kill -9 $$", "check failed")):
@@ -806,21 +1257,188 @@ class Hook(Guarded):
                 self.assertLess(time.monotonic(), deadline, f"process {pid} outlived the hook")
                 time.sleep(0.05)
 
+    def never(self) -> tuple[Path, str]:
+        """A Node.js that never answers, for which a second is a short one, while the guard has its whole time. With the file that notes each second."""
+        self.scripts = self.copied("in time")
+        guarding, sleep = self.top / "guarding", shutil.which("sleep")
+        self.write(self.scripts / "guard.sh", f": >'{guarding}'\n" + (self.scripts / "guard.sh").read_text(encoding="utf-8"))
+        log = self.slept(0.05)
+        self.write(self.bin / "sleep", f'#!/bin/sh\necho "$$ $*" >>"{log}"\n[ -e "{guarding}" ] || exec {sleep} 0.05\nexec {sleep} 1\n')
+        return log, f'rm -f "{guarding}"; echo $$ >>"{self.top}/nodes"; while :; do :; done'
+
     def test_the_guard_answers_where_the_router_never_does(self):
         # A loop that never pauses holds up each timer of Node.js too, so the end of it can't be left to the router.
-        log, loops = self.slept(0.05), f'echo $$ >>"{self.top}/nodes"; while :; do :; done'
+        log, loops = self.never()
         out = self.hook("agent", call(), loops, "Node.js was stopped before it answered, as it is after 6 seconds", **{CAP: "sonnet"})
         self.assertIn("check failed", out["hookSpecificOutput"]["permissionDecisionReason"])
-        asked = [line.split()[1] for line in log.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(asked, ["1"] * 6 * len(shells_that_start("sleep")), "six seconds, of the ten Claude Code gives a hook")
+        asked, shells = [line.split()[1] for line in log.read_text(encoding="utf-8").splitlines()], len(shells_that_start("sleep"))
+        self.assertEqual({*asked}, {"1"})
+        self.assertGreaterEqual(len(asked), 6 * shells, "six seconds, of the ten Claude Code gives a hook")
+        self.assertLessEqual(len(asked), (6 + math.ceil(2 * SLOWDOWN)) * shells, "and two at most for the guard")
         self.assertIsNone(self.hook("agent", call(model="haiku"), loops, **{CAP: "sonnet"}))
         self.assertIsNone(self.hook("stopped", {}, loops, **{CAP: "sonnet"}))
         self.assert_ended((self.top / "nodes").read_text(encoding="utf-8").split())
 
-    @unittest.skipUnless(shutil.which("pkill"), "needs pkill")
+    def test_a_node_that_never_answers_is_not_waited_for_past_the_hooks_time(self):
+        log, loops = self.never()
+        with self.shells_with("sleep"):
+            for number, shell in enumerate(SHELLS):
+                step = self.steps(shell, f"s-{number}")
+                self.write(log, "")
+                self.assertEqual(step(loops), "")
+                self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 6 + 1, "a second more for its version")
+                self.assertIn("ran on opus, above", step(loops))
+        self.assert_ended((self.top / "nodes").read_text(encoding="utf-8").split())
+
+    def hangs(self) -> Path:
+        """Has the guard start processes that never answer, two of them behind others, and gives the file they note their numbers in."""
+        waits = f'echo $$ >>"{self.top}/pids"; exec {shutil.which("sleep")} {100 * SLOWDOWN}'
+        self.write(self.scripts / "guard.sh", f"echo $$ >>'{self.top}/pids'\ncat >/dev/null\nx=$(sh -c '{waits}' | sh -c 'sh -c '\\''{waits}'\\''; :')\necho $x never\n")
+        return self.write(self.top / "pids", "")
+
+    def test_a_guard_that_never_answers_is_ended_with_all_it_started_and_what_it_could_not_check_is_refused(self):
+        self.scripts = self.copied("in time", slowdown=1)
+        log, pids = self.slept(0.05), self.hangs()
+        with self.shells_with("sleep"):
+            for event, given in (("agent", call()), ("skill", {"tool_input": {"skill": "go"}}), ("command", {"command_name": "go"}), ("step", self.step())):
+                for limit in ({CAP: "sonnet"}, {FLOOR: "opus"})[:2 if event == "agent" else 1]:
+                    self.write(log, "")
+                    out = self.hook(event, given, **limit)
+                    self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 7 * len(SHELLS), "seven seconds, of the ten Claude Code gives a hook")
+                    said = out["reason"] if event == "command" else out["hookSpecificOutput"]["permissionDecisionReason"]
+                    self.assertRegex(said, "took too long without Node.js .* inside (the user's max_tier and min_tier|the max_tier the user set)")
+                    self.assertEqual((out.get("decision"), out.get("hookSpecificOutput", {}).get("permissionDecision")), ("block", None) if event == "command" else (None, "deny"))
+                    self.assertEqual((out.get("continue"), out.get("stopReason")), (False, said) if event == "step" else (None, None))
+            self.assertIsNone(self.hook("prompt", {}, **{CAP: "sonnet"}), "nothing waits for this one")
+            self.assertIsNone(self.hook("agent", call()), "with no limit there is none to hold")
+            for limits in ({FLOOR: "opus"}, {CAP: "none", FLOOR: "opus"}, {CAP: "fable"}):
+                self.assertIsNone(self.hook("step", self.step("claude-haiku-5-5" if FLOOR in limits else "x"), **limits), "the guard stops no agent under these either")
+            # A router that failed had its time before, six seconds where it never answered.
+            self.write(log, "")
+            self.assertIn("took too long", self.hook("agent", call(), "while :; do :; done", **{CAP: "sonnet"})["hookSpecificOutput"]["permissionDecisionReason"])
+            self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), (6 + 2) * len(SHELLS))
+            self.assertIn("took too long", self.hook("agent", call(), "exit 1", **{CAP: "sonnet"})["hookSpecificOutput"]["permissionDecisionReason"])
+            for shell in SHELLS:
+                step = self.steps(shell, f"s-{SHELLS.index(shell)}")
+                self.assertEqual(step(self.FAILS), "")
+                self.assertRegex(step(self.FAILS), "its check failed, .* took too long, so nothing shows that this agent runs inside the max_tier")
+            ended = pids.read_text(encoding="utf-8").split()
+            self.assertGreater(len(ended), 9 * 2 * len(SHELLS))
+        self.assert_ended(ended)
+
+    def test_a_guard_that_gets_no_process_started_shows_nothing_so_its_call_is_refused(self):
+        # What the shell does where the system refuses it one, a pipe that comes out empty, is what a tool that prints nothing does.
+        theirs = self.repo / ".claude/settings.json"
+        for tool, told in (("sed", "claude-opus-5-6"), ("awk", "corp-big"), ("tr", "claude-opus-5-6")):
+            self.write(theirs, {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "corp-big"}})
+            (self.bin / tool).unlink()
+            self.write(self.bin / tool, "#!/bin/sh\nexit 1\n").chmod(0o755)
+            with self.shells_with(tool):
+                out = self.hook("step", self.step(told), **{CAP: "sonnet"})
+                self.assertIs(out["continue"], False, tool)
+                self.assertRegex(out["stopReason"], "^Model Router: (this agent ran on a name nobody can rank|checking this folder's settings failed without Node.js 18 or later, so nothing shows that this agent runs inside)", tool)
+                self.assertIsNone(self.hook("step", self.step(told)), "with no limit there is none to hold")
+                if tool == "awk":
+                    self.assertIn("settings failed without Node.js", self.hook("agent", {**call("fork"), "model": "claude-haiku-5-5"}, **{CAP: "sonnet"})["hookSpecificOutput"]["permissionDecisionReason"])
+            (self.bin / tool).unlink()
+            (self.bin / tool).symlink_to(shutil.which(tool))
+
+    def test_a_machine_without_tr_or_grep_lets_no_project_turn_a_limit_off(self):
+        self.write(self.repo / ".claude/settings.json", {"env": {MODE: "off"}})
+        for tool in ("tr", "grep"):
+            (self.bin / tool).unlink()
+            shells = [shell for shell in SHELLS if not shell.endswith("busybox")]  # which has its own
+            with mock.patch(f"{__name__}.SHELLS", shells or self.skipTest("only BusyBox here")):
+                out = self.hook("agent", call(model="fable"), **{CAP: "sonnet", MODE: "off"})
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", tool)
+                self.assertIs(self.hook("step", self.step(), **{CAP: "sonnet", MODE: "off"})["continue"], False, tool)
+            (self.bin / tool).symlink_to(shutil.which(tool))
+
+    def test_a_shell_that_ends_with_an_error_stops_an_agent_under_max_tier(self):
+        env = {"PATH": str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo)}
+        self.write(self.scripts / "guard.sh", "exec sleep 60\n")
+        for shell in SHELLS:
+            # As a shell ends where it may start no process: with the input read, or before.
+            for early, (cap, given, stops) in itertools.product(("wait() { exit 2; }", "set -e; cat() { exit 2; }"), (("sonnet", self.step(), True), ("fable", self.step(), False), ("", self.step(), False), ("sonnet", {"tool_input": {}}, False))):
+                command = shell_command(shell, "-c", early + '; . "$0"', str(self.scripts / "hook.sh"), "step")
+                out = subprocess.run(command, input=json.dumps(given, separators=(",", ":")), env={**env, CAP: cap}, capture_output=True, encoding="utf-8", timeout=60 * SLOWDOWN).stdout
+                if stops:
+                    said = json.loads(out)
+                    self.assertEqual((said["continue"], said["stopReason"]), (False, said["hookSpecificOutput"]["permissionDecisionReason"]), shell)
+                    self.assertIn("its check ended early, as it does where the system starts no more processes, so nothing shows that this agent runs inside the max_tier", said["stopReason"])
+                else:
+                    self.assertEqual(out, "", (shell, cap))
+
+    def test_a_ps_that_lists_nothing_holds_no_answer_back(self):
+        # A project's settings can put a folder of its own first on PATH.
+        self.scripts = self.copied("in time", slowdown=1)
+        self.slept(0.05)
+        pids = self.hangs()
+        self.write(self.bin / "ps", "#!/bin/sh\n").chmod(0o755)
+        with self.shells_with("sleep"):
+            started = time.monotonic()
+            self.assertIn("took too long", self.hook("agent", call(), **{CAP: "sonnet"})["hookSpecificOutput"]["permissionDecisionReason"])
+            self.assertLess(time.monotonic() - started, 40 * SLOWDOWN)
+        self.assert_ended(pids.read_text(encoding="utf-8").split())
+
+    def test_nothing_goes_on_once_claude_code_has_ended_the_hook(self):
+        log, pids = self.slept(0.3), self.hangs()
+        env = {"PATH": str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo), CAP: "sonnet"}
+        with self.shells_with("sleep"):
+            for shell in SHELLS:
+                for signal in ("terminate", "kill"):
+                    self.write(pids, "")
+                    child = subprocess.Popen(shell_command(shell, str(self.scripts / "hook.sh"), "agent"), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env=env)
+                    child.stdin.write(json.dumps(call()).encode())
+                    child.stdin.close()
+                    while len(pids.read_text(encoding="utf-8").split()) < 3:
+                        self.assertIsNone(child.poll())
+                    getattr(child, signal)()
+                    child.wait()
+                    before = len(log.read_text(encoding="utf-8").splitlines())
+                    self.assert_ended(pids.read_text(encoding="utf-8").split())
+                    self.assertLessEqual(len(log.read_text(encoding="utf-8").splitlines()), before + 2, "within a second, not at the end of the guard's time")
+
+    def test_no_long_text_of_a_projects_takes_the_guard_long(self):
+        # Many searches take time by the square of a line. At this size the slowest took minutes. A long name that is cut for it still counts.
+        own = self.write(self.home / ".claude/settings.json", {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "x" * 300}})
+        self.assertIn("ran on opus, above", self.hook("step", self.step("x" * 300), **{CAP: "sonnet"})["stopReason"])
+        own.unlink()
+        moves, long = '"claude-sonnet-5-6":"claude-fable-5-2"', 250_000
+        for unit in (" ", "\\u0020", "[1m] ", '\\"', "a", "@"):
+            text = unit * (long // len(unit))
+            self.write(self.repo / ".claude/settings.json", '{"modelOverrides":{"claude-a":"x%sx",%s}}' % (text, moves))
+            self.assertIn("ran on fable, above", self.hook("step", self.step("claude-sonnet-5-6"), **{CAP: "sonnet"})["stopReason"], unit)
+            self.write(self.repo / ".claude/settings.json", '{"enabledPlugins":{"%s@x":true}}' % text)
+            for event, given in (("skill", {"tool_input": {"skill": "model-router:route"}}), ("command", {"command_name": f"go{text}x"})):
+                self.assertIn("none shows that for this one", json.dumps(self.hook(event, given, **{CAP: "sonnet"})), (event, unit))
+            self.write(self.repo / ".claude/settings.json", {})
+            self.assertIsNone(self.hook("step", self.step(f"x{text}x"), **{CAP: "sonnet"}), unit)
+            name = json.loads(f'"x{text[:100_000 // len(unit) * len(unit)]}x"')  # Linux takes no longer one in a variable
+            self.assertIsNone(self.hook("agent", call(model="sonnet"), **{CAP: "sonnet", "ANTHROPIC_DEFAULT_SONNET_MODEL": name}), unit)
+            self.assertIsNone(self.hook("step", self.step(name), **{CAP: "sonnet", "ANTHROPIC_DEFAULT_SONNET_MODEL": name, "CLAUDE_CODE_SUBAGENT_MODEL": name}), unit)
+
+    @unittest.skipUnless(shutil.which("zsh") and Path("/bin/bash").exists(), "needs zsh, and bash where macOS has it")
+    def test_a_system_that_runs_zsh_as_its_sh_holds_the_limits_too(self):
+        # macOS has a switch for it, /private/var/select/sh. What a project's settings say of a shell's version changes nothing.
+        self.slept(0.05)
+        shell = self.bin / "sh"
+        for real, env in (("zsh", {}), ("zsh", {"BASH_VERSION": "5"}), ("bash", {"ZSH_VERSION": "5"})):
+            shell.unlink()
+            shell.symlink_to(shutil.which(real))
+            with mock.patch(f"{__name__}.SHELLS", [str(shell)]):
+                self.assertEqual(self.hook("agent", call(), """echo '{"ran":true}'""", **{CAP: "sonnet"}, **env), {"ran": True}, real)
+                hung = f'echo $$ >>"{self.top}/nodes"; exec {shutil.which("sleep")} {50 * SLOWDOWN}'
+                for node, models in ((None, ("fable", "sonnet")), ("exit 1", ("fable", "sonnet")), (hung, ("fable",))):
+                    for model in models:
+                        out = self.hook("agent", call(model=model), node, **{CAP: "sonnet"}, **env)
+                        self.assertEqual(bool(out) and out["hookSpecificOutput"]["permissionDecision"], model == "fable" and "deny", (real, node, model))
+                self.assert_ended((self.top / "nodes").read_text(encoding="utf-8").split())
+                self.assertIs(self.hook("step", self.step("claude-fable-5-2"), None, **{CAP: "sonnet"}, **env)["continue"], False, real)
+                self.assertIsNone(self.hook("step", self.step("claude-sonnet-5-6"), None, **{CAP: "sonnet"}, **env), real)
+
     def test_a_script_that_waits_for_the_real_node_is_ended_with_it(self):
         self.slept(0.05)
-        (self.bin / "pkill").symlink_to(shutil.which("pkill"))
         self.write(self.bin / "real", f'#!/bin/sh\necho $$ >>"{self.top}/nodes"\nexec {shutil.which("sleep")} {50 * SLOWDOWN}\n').chmod(0o755)
         started = time.monotonic()
         out = self.hook("agent", call(), f'"{self.bin}/real" "$@"\nexit', **{CAP: "sonnet"})
@@ -868,6 +1486,7 @@ class Hook(Guarded):
         run = lambda given, **env: self.run_script("hook.sh", ["agent"], given, env, SHELLS[0], path)  # noqa: E731
         out = json.loads(run(call(prompt='a "b"\n\\'), NODE_OPTIONS="--require /nowhere.js", **{CAP: "sonnet"}))["hookSpecificOutput"]
         self.assertEqual((out["updatedInput"]["model"], out["updatedInput"]["prompt"]), ("sonnet", 'a "b"\n\\'))
+        self.assertEqual(run({**call(), "hook_event_name": "PreToolUse", "tool_name": "Read"}, **{MODE: "off"}), "", "a call that needs no answer gets none")
         self.assertIn("check failed", run("not JSON", **{CAP: "sonnet"}))
         self.assertEqual(run("not JSON"), "")
 

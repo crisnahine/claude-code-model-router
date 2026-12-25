@@ -6,23 +6,28 @@ import { basename, dirname, join, relative, sep } from 'node:path'
 import { skillIn } from '../hooks/core/agents'
 import type { Skill } from '../hooks/core/agents'
 import { routeCall } from '../hooks/core/call'
-import { blind, inVariable, movedKey, placed, ranOn, runsAs, surely, surelyDecided } from '../hooks/core/claude'
-import { bare } from '../hooks/core/ids'
+import type { Call } from '../hooks/core/call'
+import { blind, placed, SESSION, surelyDecided, unrankedText } from '../hooks/core/claude'
+import { bare, plainly } from '../hooks/core/ids'
 import { isEffort } from '../hooks/core/levels'
+import { bounds, byTheirs } from '../hooks/core/limits'
+import { MAPS } from '../hooks/core/lists'
 import type { Setup } from '../hooks/core/setup'
 import { OPTIONS, truthy } from '../hooks/core/text'
-import type { Facts } from '../hooks/core/types'
+
 import { filesIn, headOf } from './agents'
-import { budget, each, Spent } from './budget'
+import { budgetOf, each, Spent } from './budget'
 import type { Spend } from './budget'
 import { isMissing, mainFor, wordOf } from './machine'
 import { isInside, lockOf, partsOf, rootsOf } from './plugins'
 import type { Root } from './plugins'
-import { aroundOf, look } from './scene'
+import { aroundOf, look, under } from './scene'
 import type { Hook, Look } from './scene'
+import { OPUSPLAN } from './store'
 
 const SKILLS = 2_000 // the most skills read in one folder
 const MANY = "a folder of skills or commands here can't be read, or holds too many of them"
+const LONG = 'there are too many folders and files here to look through in time'
 const FOLDERS = 20_000 // the most of a project's folders searched for skills below the start folder
 const LARGEST = 1_000_000 // bytes in the largest file Claude Code loads (measured)
 const LAST = ['node_modules', '.git'] // searched after all others: Claude Code loads skills from both, from the first where Git doesn't ignore it
@@ -160,7 +165,7 @@ async function filesOf(hook: Hook, found: Look, name: string, isHeld: boolean): 
   const [near, added] = isProjects ? [place.up.map(at), place.added.map(at)] : [[], []]
   const mainOf = async (kind: 'skills' | 'commands'): Promise<string[]> => (isProjects ? (await mainFor(place, kind)).map(at) : [])
 
-  const spend = budget()
+  const spend = budgetOf(host)
   const pathsIn = async (folder: string, kind: 'skills' | 'commands'): Promise<string[]> => {
     if (kind === 'commands') return commandsIn(join(folder, kind), name, spend)
     return (await namesIn(join(folder, kind))).includes(name) ? [join(folder, kind, name, 'SKILL.md')] : []
@@ -175,7 +180,7 @@ async function filesOf(hook: Hook, found: Look, name: string, isHeld: boolean): 
     for (const folder of [place.config, ...everywhere]) {
       for (const kind of isSkill ? ['skills'] : ['skills', 'commands']) {
         spend(1)
-        const paths = await (kind === 'skills' ? skillsIn(join(folder, kind)) : filesIn(join(folder, kind), () => { isLinked = true }))
+        const paths = await (kind === 'skills' ? skillsIn(join(folder, kind)) : filesIn(join(folder, kind), () => { isLinked = true }, false, spend))
         if (!paths || isLinked) return true
         others.push(...paths.filter(one => nameOf(join(folder, kind), one) !== name))
       }
@@ -197,6 +202,7 @@ async function filesOf(hook: Hook, found: Look, name: string, isHeld: boolean): 
   }
   // Claude Code can leave an added folder out.
   files.push(...await readIn(added, 'skills'), ...await readIn(added, 'commands'))
+  if (isProjects && place.hasMore) return LONG
 
   const isBundled = bundled.length > 0 && !told.length
   const sure = [...near, ...await mainOf('skills'), ...own].map(folder => join(folder, 'skills'))
@@ -262,7 +268,7 @@ async function commandsOf(root: Root, spend: Spend): Promise<Given[] | null> {
       continue
     }
     let isUnsure = false
-    const paths = await filesIn(top, () => { isUnsure = true }, false, name => name.endsWith('.md') || isHead(name))
+    const paths = await filesIn(top, () => { isUnsure = true }, false, spend, name => name.endsWith('.md') || isHead(name))
     if (!paths) return null
     const isFile = paths[0] === top
     const heads = new Set<string>()
@@ -310,28 +316,19 @@ async function pluginsOf({ input }: Hook, all: readonly Root[], name: string, is
 }
 
 const HOW = `max_tier or min_tier in ${OPTIONS}`
-const PLAIN = /^[\w@.:/-]{1,100}$/ // a repository names its folders, and one with blanks could read as a sentence of the router's
+export const PLAIN = /^[\w@.:/-]{1,100}$/ // a repository names its folders, and one with blanks could read as a sentence of the router's
 
-/** The families the agent of a skill that names `model` may run on, null for one that can't be told: the one it surely runs on, and where that
- *  takes the place of a name that counts as closed and that the lists may still permit, such as an exact ID, that one's too. `opusplan`
- *  counts as Opus, and runs on Sonnet but for plan mode. */
-function familiesOf(setup: Setup, facts: Facts, model: string | null): (string | null)[] {
-  const [{ reg, lists }, settings] = [setup, setup.settings()]
-  const nameIn = (at: Facts): string | null => surelyDecided(reg, at, settings, model)?.name ?? null
-  const taken = nameIn(facts)
-  const isPermitted = (name: string | null): boolean => {
-    const family = reg.family(name)
-    return !!family && (reg.has(bare(name)) ? setup.permitted().has(family) : lists.permits(family, name!))
-  }
-  const [asked, variable] = [nameIn({ ...facts, closed: new Set(), blocked: new Set(), opened: new Map() }), settings.subagentModel]
-  const other = asked === taken ? undefined : [asked, variable].find(isPermitted)
-  return [surely(reg, facts, settings, model), ...(other && other !== taken ? [runsAs(reg, other === variable ? inVariable(facts) : facts, other)] : []),
-    ...(bare(taken) === 'opusplan' ? [runsAs(reg, inVariable(facts), 'sonnet')] : [])]
+/** What the agent of a skill may end on that starts by `name`, null for its conversation's model and undefined where nothing tells: each family with the setting
+ *  that takes it there, and null where nothing tells that either. An alias in a skill's file doesn't take the conversation's version of its family, as one in an
+ *  agent's does (measured on 2.1.358). */
+function mayRunOn(setup: Setup, name: string | null | undefined): [family: string | null, by: string, to?: string][] {
+  const ends = name === undefined ? new Map() : new Map([true, false].flatMap(isNamed => [...setup.mayRun(name, isNamed)]))
+  return !ends.size || (setup.own() === null && ends.size === setup.reg.names.length) ? [[null, '']] : [...ends].map(([family, { by, to }]) => [family, by, to])
 }
 
 /** Why the agent a skill starts can't run, or null where it runs inside the limits. With `model: inherit` it runs on the conversation's
  *  model as a fork does, whatever the agent's file or a forced variable names (sub-agents.md, Run every subagent on one model). */
-async function outside(hook: Hook, found: Look, file: File, where = ''): Promise<string | null> {
+async function outside(hook: Hook, found: Look, file: File, starts = 'starts', where = ''): Promise<string | null> {
   const { path, skill: { agent, model }, plugin = null } = file
   const { setup } = found
   const { reg, input: { options: { cap, floor } } } = setup
@@ -340,56 +337,83 @@ async function outside(hook: Hook, found: Look, file: File, where = ''): Promise
   const type = isParents ? 'fork' : agent && await found.define(agent, plugin) ? agent : 'general-purpose'
   const toolInput = { subagent_type: type, prompt: '', description: '', ...(model && !isParents ? { model } : {}) }
   const definition = isParents ? null : await found.define(type, plugin)
-  const { answer, facts } = routeCall(setup, { agent: type, toolInput, definition, kind: 'subagent', ...aroundOf(hook, found), last: null })
-  const all = isParents ? [facts.parent] : familiesOf(setup, facts, model ?? null)
+  const call: Call = { agent: type, toolInput, definition, kind: 'subagent', ...aroundOf(hook, found), last: null }
+  const { answer, facts } = routeCall(setup, call)
+  const by = isParents ? SESSION : surelyDecided(reg, { ...facts, closed: new Set(), blocked: new Set(), opened: new Map() }, setup.settings(), model ?? null)?.name
+  const name = by === SESSION ? null : by
+  const ends = mayRunOn(setup, name)
   const under = path && relative(hook.place.near.at(-1)!, path)
   const shown = (under?.startsWith('..') ? path : under)?.replaceAll(sep, '/') ?? null // which Windows, its shells and Claude's tools all take
   const named = shown !== null && PLAIN.test(shown) ? `\`${shown}\`` : "the skill's file"
-  const starts = `Model Router: this skill${where} starts an agent of its own on`
-  const change = shown === null ? `Another model for this conversation lets it, or ${HOW}.`
+  const says = `Model Router: this skill${where} ${starts} an agent of its own on`
+  const canRun = setup.inside().some(name => mayRunOn(setup, name).every(([end]) => end && !bounds(reg, setup.input.options, end)))
+  const change = !canRun ? `Change ${HOW} to run it.` : shown === null ? `Another model for this conversation lets it, or ${HOW}.`
     // A line this reader can't take stays one, whatever model it names.
     : model === undefined || (!isParents && agent === undefined) ? `To run it, write \`context: fork\` and \`model: ...\` in ${named} each on a line of its own, with no quotes, or change ${HOW}.`
       : `${model ? 'Another' : 'A'} \`model\` in ${named} lets it, or ${HOW}.`
   const isHidden = model === undefined || (!isParents && (agent === undefined || (!model && blind(definition))))
-  if (isHidden || !all.every(one => reg.has(one))) {
+  if (isHidden || ends.some(([one]) => one === null)) {
     const isEarly = !isHidden && !setup.input.sessionModel
-    return `${starts} a model that can't be told${isEarly ? ' before Claude has answered here once' : ''}, so nothing shows it stays inside your `
+    return `${says} a model that can't be told${isEarly ? ' before Claude has answered here once' : ''}, so nothing shows it stays inside your `
       + `max_tier and min_tier, and it can't run${isEarly ? ' yet. Ask Claude for it in words, or send another prompt first' : ''}.${isEarly && shown === null ? '' : ` ${change}`}`
+      + (isHidden || !setup.input.sessionModel || setup.own() !== null ? '' : ` So may session_family in ${OPTIONS}, set to the family of this conversation's model.`)
   }
-  const [past, below] = [all.find(one => cap && reg.stronger(one, cap)), all.find(one => floor && reg.stronger(floor, one))]
-  const asked = isParents || setup.settings().force ? null : surelyDecided(reg, facts, setup.settings(), model)?.name
-  const key = movedKey(reg, asked)
-  if ((past || below) && facts.unranked.has(key)) {
-    const [own, by] = [placed(reg, asked), facts.movedBy.get(key)]
-    const entry = by === 'modelOverrides' ? 'that entry in modelOverrides' : `${by} set to that name`
-    return `Model Router: ${by} in this folder's settings runs ${own} on ${ranOn(facts, key)}, so nothing shows that the agent this skill starts stays inside `
-      + `the ${past ? `max_tier you set (${cap})` : `min_tier you set (${floor})`}, and it can't run. Another \`model\` in ${named} lets it. So does ${entry} in your own settings.json, if the name stands for ${own}.`
+  const [past, below] = [ends.find(([one]) => cap && reg.stronger(one, cap)), ends.find(([one]) => floor && reg.stronger(floor, one))]
+  if (past || below) {
+    const [one, from, to] = (past ?? below)!
+    const limit = past ? `max_tier you set (${cap})` : `min_tier you set (${floor})`
+    const own = placed(reg, name ?? null) ?? setup.renamed() ?? facts.parent
+    if (to !== undefined) {
+      return `Model Router: ${byTheirs(facts, from)} runs ${own} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}`
+        + (plainly(reg, to) ? '' : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own}.`)
+    }
+    // Nothing here knows the version that an alias runs, and an entry of modelOverrides moves the one it names. The ID in place of the alias makes that sure.
+    const id = !from && name && reg.has(bare(name)) ? setup.lists.idsOf(one!).map(([key]) => key).find(key => PLAIN.test(key) && mayRunOn(setup, key).every(([end]) => end && !bounds(reg, setup.input.options, end))) : undefined
+    if (id && shown !== null) {
+      return `Model Router: this skill${where} may start an agent of its own on ${one}, ${past ? 'above' : 'below'} the ${limit}. ${MAPS} moves only the versions it names, and nothing shows which one `
+        + `\`${bare(name)}\` runs here. So it can't run. \`model: ${id}\` in ${named} lets it, or ${HOW}.`
+    }
+    const on = !name || placed(reg, name) || setup.placed(name) ? one : `${unrankedText(reg, name)}, counted as ${one}`
+    return `${says} ${on}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ''}, ${past ? 'above' : 'below'} the ${limit}, so it can't run. ${change}`
+      + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : '')
   }
-  if (past) return `${starts} ${past}, above the max_tier you set (${cap}), so it can't run. ${change}`
-  if (below) return `${starts} ${below}, below the min_tier you set (${floor}), so it can't run. ${change}`
-  if (!answer?.deny && definition?.isMaybe) return outside(hook, found, { ...file, skill: { ...file.skill, agent: null } }, ", where Claude Code hasn't loaded its agent,")
+  if (!answer?.deny && definition?.isMaybe) return outside(hook, found, { ...file, skill: { ...file.skill, agent: null } }, starts, ", where Claude Code hasn't loaded its agent,")
   return answer?.deny ?? null
 }
 
-/** What a skill's start brings: a refusal, and for one that runs in the conversation the effort it sets for the turn. */
+/** Another model than the one on record that a conversation may be on as the person types a skill, which names none. */
+function mayBeOn({ model, input }: Hook, { setup: { reg, input: { sessionModel } }, session: { other } }: Look): string | null {
+  if (model || !sessionModel) return null
+  if (other !== OPUSPLAN) return other
+  return input.permission_mode === 'plan' && reg.family(sessionModel) === 'sonnet' ? 'opus' : null
+}
+
+/** What a skill's start brings: a refusal, for one that forks that its agent comes next, and for one that runs in the conversation the effort it sets for the
+ *  turn, null for one that may set another than the levels, or whose file nothing shows. */
 export async function startsSkill(hook: Hook, name: string): Promise<string | null> {
   const found = await look(hook, true)
   const { mode, cap, floor } = found.world.options
   if (mode !== 'auto') return null
   const isHeld = !!cap || !!floor
+  const other = mayBeOn(hook, found)
   const files = await filesOf(hook, found, name, isHeld).catch((error: unknown) => {
-    if (error instanceof Spent) return 'there are too many folders and files here to look through in time'
+    if (error instanceof Spent) return LONG
     throw error
   })
   if (isHeld) {
     if (typeof files === 'string') return `Model Router: ${files}, so nothing shows whether this one stays inside your max_tier and min_tier, and it can't run. Change ${HOW} to run it.`
     for (const file of files) {
-      const refused = file.skill.forks ? await outside(hook, found, file) : null
+      if (!file.skill.forks) continue
+      const refused = await outside(hook, found, file) ?? (other ? await outside(hook, { ...found, setup: under(found.setup, other) }, file, 'may start') : null)
       if (refused) return refused
     }
   }
-  const { forks, effort } = (typeof files === 'string' ? undefined : files[0]?.skill) ?? {}
+  const skills = typeof files === 'string' ? [] : files.map(({ skill }) => skill)
+  if (skills.some(({ forks }) => forks)) await hook.store.edit(was => ({ ...was, forks: true }))
+  const [first] = skills
+  const isPlain = skills.length > 0 && skills.every(({ forks, effort }) => forks || effort === null)
   const prompt = hook.input.prompt_id
-  if (!forks && isEffort(effort) && !hook.agentId && typeof prompt === 'string') await hook.store.edit(was => ({ ...was, turn: { prompt, effort } }))
+  const effort = first && !first.forks && isEffort(first.effort) ? first.effort : null
+  if (!isPlain && !hook.agentId && typeof prompt === 'string') await hook.store.edit(was => ({ ...was, turn: { prompt, effort } }))
   return null
 }

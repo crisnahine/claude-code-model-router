@@ -3,12 +3,12 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, lstatSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve, win32 } from 'node:path'
-import { SLOWDOWN } from './load.ts'
+import { dirname, join, win32 } from 'node:path'
+import { ROOT, SLOWDOWN } from './load.ts'
 
 const { slashed } = await import('../../plugins/model-router/hooks/core/world.ts')
 
-const PLUGIN = resolve(import.meta.dirname, '../../plugins/model-router')
+const PLUGIN = join(ROOT, 'plugins/model-router')
 
 const made: string[] = []
 process.on('exit', () => { for (const folder of made) rmSync(folder, { recursive: true, force: true }) })
@@ -98,7 +98,7 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
   }
   mkdirSync(join(base, 'home/.claude'), { recursive: true })
   mkdirSync(join(base, at), { recursive: true })
-  if (git) execFileSync('git', ['init', '-q', join(base, 'repo')])
+  if (git) execFileSync('git', ['init', '-q', '-b', 'main', join(base, 'repo')])
   for (const [path, text] of Object.entries(files)) write(path, text)
   const reads: string[] = []
   const store = table()
@@ -140,7 +140,7 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
 export function person($: any, { model = 'claude-opus-5-6', answers = [], switches = {} }: { model?: string | null; answers?: string[]; switches?: Record<string, string> } = {}) {
   const row = { key: 'model-router.session_check', value: 'ask', isLocked: false }
   const did = { model, row, asked: [] as { question: string; options: string[] }[], ran: [] as string[], set: [] as unknown[], toasts: [] as string[],
-    lines: [] as string[], fails: null as string | null }
+    lines: [] as string[], logged: [] as string[], box: '', fails: null as string | null }
   const state = table()
   Object.assign($.session, {
     surfaces: async () => ['terminal'], model: async () => { if (did.model === null) throw new Error('no model'); return did.model }, id: async () => 's1', turns: async () => 0, cwd: async () => $.session.root(),
@@ -152,6 +152,13 @@ export function person($: any, { model = 'claude-opus-5-6', answers = [], switch
       set: async ({ key }: { key: string }, value: unknown, how?: { ifVersion?: number }) => state.set(key, value, how),
     },
     agent: { list: async () => [] },
+    prompt: {
+      read: async () => ({ text: did.box, cursor: did.box.length }),
+      fill: async ({ text, mode }: { text: string; mode?: string }) => {
+        did.box = mode === 'append' ? did.box + text : text
+        return { isFilled: true, text: did.box, cursor: did.box.length }
+      },
+    },
     config: {
       list: async () => [row],
       set: async ({ value }: { value: string }) => {
@@ -166,7 +173,7 @@ export function person($: any, { model = 'claude-opus-5-6', answers = [], switch
       if (command === 'model') did.model = switches[args] ?? `claude-${args}-5-6`
     } },
     ui: {
-      status: (line: string) => { did.lines.push(line) }, toast: (text: string) => { did.toasts.push(text) }, invalidate: () => {}, panes: async () => [],
+      status: (line: string) => { did.lines.push(line) }, toast: (text: string) => { did.toasts.push(text) }, log: (line: string) => { did.logged.push(line) }, invalidate: () => {}, panes: async () => [],
       open: async () => ({ isPlaced: true }), close: async () => {},
       ask: async (question: string, { options }: { options: string[] }) => {
         did.asked.push({ question, options })

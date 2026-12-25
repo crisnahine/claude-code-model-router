@@ -39,6 +39,9 @@ const handlers: [string, Parameters<typeof play>[0], (p: Session, n: number) => 
 const times: Record<string, number[]> = {}
 for (const [name, setting, run] of handlers) {
   const p = await session(setting)
+  // Claude Code tells the commit too, unless the branch has an odd name. Without it the mod asks Git once more.
+  const { status } = p.$.vcs
+  p.$.vcs.status = async (how: Input) => ({ revision: 'a'.repeat(40), ...await status(how) })
   if (name.includes('an agent') && !name.startsWith('agent.spawn')) await spawn(p, 0)
   times[name] = []
   for (let n = -20; n < runs; n++) {

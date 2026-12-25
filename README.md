@@ -3,7 +3,7 @@
 Model Router is a Claude Code plugin. When Claude starts an agent, it helps Claude choose a model that fits the work, holds that choice to limits you set, and shows you what ran and why.
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.0"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.1"></a>
   <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.355 or later"></a>
   <a href="#requirements"><img src="docs/assets/badge-node.svg" height="28" alt="Node.js 18 or later, only where mods are blocked"></a>
   <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none"></a>
@@ -15,11 +15,11 @@ Model Router is a Claude Code plugin. When Claude starts an agent, it helps Clau
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-That is for a terminal or VS Code. The guide says how to [install it in the desktop app](docs/GUIDE.md#install-update-and-uninstall). It works as installed and has nothing to set up first. Check the [requirements](#requirements): it needs a current Claude Code.
+That is for a terminal or VS Code. The guide says how to [install it in the desktop app](docs/GUIDE.md#install-update-and-uninstall). It works as installed. Check the [requirements](#requirements): it needs a current Claude Code.
 
 ## Is it for you?
 
-An agent is a helper Claude starts for a part of the work: a subagent, a teammate or a workflow stage. When nothing names a model for one, it runs on your session's own. So in an Opus session, a plain file search runs on Opus too.
+An agent is a helper Claude starts for a part of the work: a subagent, a teammate in an agent team, or a stage of a workflow. When nothing names a model for one, it runs on your session's own. So in an Opus session, a plain file search runs on Opus too.
 
 **It helps if**
 
@@ -36,14 +36,16 @@ An agent is a helper Claude starts for a part of the work: a subagent, a teammat
 
 ## What it does
 
-- **Claude picks, by a short guide.** The plugin adds the guide to the tool Claude starts agents with. Haiku finds things and runs checks. Sonnet writes to a clear brief that a check can test. Everything else stays on your session's model, or in a Fable session goes to Opus where it is routine.
-- **Your limits hold.** You set the strongest and the weakest model an agent may use, and the router holds agents to them as they start and while they run.
-- **A second try gets more.** When Claude sends failed work out again, the new run goes to your session's model, or gets more effort if it was there already.
+- **Claude picks, by a short guide.** The plugin adds the guide to the tool Claude starts agents with. Haiku finds single things and runs checks. Sonnet makes complete lists, applies written rules, answers from given files and writes to a clear brief (the task as Claude words it for the agent). Everything else stays on your session's model, or in a Fable session goes to Opus.
+- **Your limits hold.** You set the strongest and the weakest model an agent may use, and the plugin holds each agent to them as it starts and while it runs.
+- **A second try gets more.** When Claude sends failed work out again, the new run goes to your session's model, in a Fable session to Opus first, or gets more effort if it was there already.
+- **Agents don't take over your highest effort.** In a session at `xhigh` or `max`, a subagent nobody chose an effort for runs at `high`, and so does one on a model you saved a higher level for. `agent_effort` changes that. [Forks, teammates and workflow stages](docs/GUIDE.md#effort) keep theirs.
 - **Agents' code gets a check.** When an agent changed code and no check has run on it since, Claude is asked once to run the project's own.
+- **Five agents come with it.** `scout` and `verifier` run on Haiku, `implementer` on Sonnet, and `architect` and `reviewer` on Opus. Claude picks one when it fits, and [you can name them](docs/GUIDE.md#role-agents).
 
 ## What you see
 
-A pane beside the chat, or above the prompt in Claude Code's classic renderer, draws the models as a ladder, with a mark for each agent on the one it runs on. The figures here are made up:
+A pane beside the chat, or above the prompt in Claude Code's classic renderer, draws the models as a ladder, with a mark for each agent on the one it runs on. It opens by itself in a terminal of [144 columns or more](docs/GUIDE.md#the-routing-pane). The figures here are made up:
 
 ```text
 ▁▃▅▇ Model Router                                          routing on
@@ -62,7 +64,7 @@ This session: ▅ Opus 5.6, medium effort
 ✓ fix the flaky webhook test                         1m 37s    $0.061
   ▃ Sonnet 5.6 · Claude picked it · medium effort
 
-✓ find every webhook caller                             21s    $0.004
+✓ find the webhook endpoint                             21s    $0.004
   ▁ Haiku 5.5 · from Opus: it only finds and reads · medium effort
 
 Costs are Claude Code's own estimates.
@@ -70,15 +72,15 @@ Costs are Claude Code's own estimates.
 [ turn routing off ]   [ close ]   Ctrl+X, then Tab to a button
 ```
 
-A line under each agent call says the same in short. The desktop app and VS Code show it all as cards and buttons. Claude reads none of it, so it costs no tokens. The guide says [what each part means](docs/GUIDE.md#in-a-session).
+A line under each agent call says the same in short, and one under the prompt counts the agents and what they cost. The desktop app and VS Code show it all as cards and buttons. Claude reads none of it, so it costs no tokens. The guide says [what each part means](docs/GUIDE.md#in-a-session).
 
 ## Requirements
 
 - Claude Code 2.1.355 or later. In a terminal, `claude --version` shows yours and `claude update` updates it. On the `stable` channel or with Homebrew [it takes another step](docs/FAQ.md#what-happens-on-an-older-claude-code). The desktop app has a copy of its own: type `/status` in the Code tab and read the Claude Code row, and update the app if it is older. The VS Code panel has its own copy too, with the version number of the extension: update the extension if it is older.
 - `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
-- Node.js 18 or later, only where your organization blocks mods (plugin code that runs inside Claude Code). [Less works there](docs/GUIDE.md#where-mods-are-blocked): your limits hold as an agent starts, but there is no pane and no `/model-router`.
+- Node.js 18 or later, only where your organization blocks mods (plugin code that runs inside Claude Code). [Less works there](docs/GUIDE.md#where-mods-are-blocked). Your limits hold as an agent starts, and one that runs outside them all the same is stopped at its next tool call. There is no pane and no `/model-router`.
 
-Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
+Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
 
 ## Change something
 
@@ -96,13 +98,13 @@ VS Code and the desktop app keep the options [in another place](docs/GUIDE.md#co
 
 ## Benchmark
 
-0.3.0 isn't measured yet, so nothing here claims that it saves money or does better work. [BENCHMARKS.md](docs/BENCHMARKS.md) says where that stands.
+0.3.1 isn't measured yet, so nothing here claims that it saves money or does better work. [BENCHMARKS.md](docs/BENCHMARKS.md) says where that stands.
 
-## Limits
+## What it doesn't do
 
-- Claude makes the choice, and it can choose badly. The plugin doesn't read the brief to correct it. It holds the choice to your rules and limits.
+- Claude makes the choice, and it can choose badly. The plugin doesn't read the brief to correct it.
 - It doesn't try a failed call again, and it doesn't step in when a model is overloaded. For that, set `fallbackModel` in Claude Code.
-- A repository's settings can turn the plugin off, and nothing in the plugin can see that. A few of its settings can also pass a limit, such as the model for web searches. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way.
+- A repository's settings can turn the plugin off, and nothing in the plugin can see that. They can also choose the model of your main conversation's web searches, which `max_tier` doesn't hold. [SECURITY.md](docs/SECURITY.md#what-a-repository-can-do) says what else they can do, and lists [every known way past a limit](docs/SECURITY.md#known-ways-past-a-limit).
 
 It opens no network connection of its own, and stores no prompt and no brief. What it keeps stays on your machine: [counts, models, costs, names of changed files and each agent call's short description](docs/SECURITY.md#what-it-stores).
 

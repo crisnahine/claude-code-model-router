@@ -391,16 +391,17 @@ class ProbeExit(unittest.TestCase):
 class CrewExit(unittest.TestCase):
     """run_crew with a fake claude whose session leaves one request for each agent it starts."""
 
-    def crew(self, installs: int = 0, **changed: tuple) -> tuple[int, str]:
+    def crew(self, installs: int = 0, over: str | None = None, main: str | None = None, **changed: tuple) -> tuple[int, str]:
         def run(argv, timeout, **kwargs):
             if argv[1] == "plugin":
                 return subprocess.CompletedProcess(argv, installs, "", ""), False
+            live_probe.seen.append({"who": "main", "model": "claude-opus-5", "effort": main or over or "medium"})
             for name, ran in live_probe.CREW_RUNS.items():
                 model, effort = changed.get(name.split(":")[-1], ran)
                 live_probe.seen.append({"who": name, "model": f"claude-{model}-5", "effort": effort})
             return ENDED
         with unittest.mock.patch.object(live_probe, "run_limited", run):
-            return printed(lambda: live_probe.run_crew("claude", {}))
+            return printed(lambda: live_probe.run_crew("claude", {}, *([over] if over else [])))
 
     def test_it_passes_only_where_every_agent_ran_as_it_should_and_both_plugins_went_in(self):
         self.assertEqual(self.crew()[0], 0)
@@ -408,6 +409,12 @@ class CrewExit(unittest.TestCase):
             code, out = self.crew(helper=ran)
             self.assertEqual((code, re.findall("FAIL (.*)", out)), (1, ["kit:helper ran on haiku at low"]), out)
         self.assertEqual(self.crew(installs=1)[0], 1)
+
+    def test_in_a_session_at_xhigh_an_agent_on_its_model_goes_out_at_high(self):
+        held = {"reviewer": ("opus", "high"), "architect": ("opus", "high"), "general-purpose": ("opus", "high")}
+        self.assertEqual(self.crew(over="xhigh", **held)[0], 0)
+        self.assertEqual(re.findall("FAIL (.*)", self.crew(over="xhigh", **{**held, "reviewer": ("opus", "xhigh")})[1]), ["model-router:reviewer ran on opus at high"])
+        self.assertEqual(self.crew(over="xhigh", main="medium", **held)[0], 1, "the session itself ran lower")
 
 
 class ProbeMains(unittest.TestCase):

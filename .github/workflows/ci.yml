@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  SUPPORTED: "2.1.357"  # the newest Claude Code, which this version is checked against (compat/baseline.json)
+  SUPPORTED: "2.1.358"  # the newest Claude Code, which this version is checked against (compat/baseline.json)
   OLDEST: "2.1.355"  # the oldest one it loads in, which the newest desktop app brings (engines in plugin.json)
   MODEL_ROUTER_TEST_SLOWDOWN: "3"  # GitHub's machines are slower than a developer's, and share their cores
 
@@ -110,8 +110,8 @@ jobs:
   node18:
     # The settings hooks on the oldest Node.js the docs promise. The mod runs inside Claude Code and needs none.
     runs-on: ubuntu-latest
-    # Four sessions, each held to 120 s by the probe itself, and the setup.
-    timeout-minutes: 15
+    # Five sessions, each held to 120 s by the probe itself, and the setup.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,6 +119,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "18.0.0"
+      - name: Tests of the settings hooks on Node.js 18
+        run: sh tests/mod/node18.sh
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code@${{ env.SUPPORTED }}
       - name: Skill probe on Node.js 18
@@ -165,9 +167,9 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         claude: [newest, oldest]
     runs-on: ${{ matrix.os }}
-    # Six sessions of the live probe and check, each held to 300 s by the tools themselves, four of the skill probe, each held to
-    # 120 s, 210 s for the calls around them, and the setup.
-    timeout-minutes: 50
+    # Seven sessions of the live probe and check, each held to 300 s by the tools themselves, five of the skill probe, each held to
+    # 120 s, 330 s for the calls around them, and the setup.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

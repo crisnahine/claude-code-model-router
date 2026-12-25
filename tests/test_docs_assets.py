@@ -116,6 +116,34 @@ class DocsAssets(unittest.TestCase):
                         missing.append(f"{page}: {path}")
         self.assertEqual(missing, [])
 
+    def test_the_pages_on_the_code_and_on_the_benchmark_name_each_file(self):
+        page, plugin = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8"), ROOT / "plugins/model-router"
+        # The mod's part also has the drawings. A name such as `guide.ts` stands in two folders, so each is looked for in its own part.
+        for folder, part in (("hooks/core", "hooks/core"), ("hooks/mod", "hooks/mod"), ("hooks/view", "hooks/mod"), ("classic", "classic")):
+            told = page.split(f"\n### `{part}`", 1)[1].split("\n## ", 1)[0].split("\n### ", 1)[0]
+            files = {path.name for path in (plugin / folder).glob("*.ts")}
+            self.assertGreater(len(files), 5)
+            self.assertEqual(files - set(re.findall(r"`([\w.]+)`", told)), set(), folder)
+        told = (ROOT / "bench/README.md").read_text(encoding="utf-8").split("\n## ", 1)[0]
+        self.assertEqual({path.name for path in (ROOT / "bench").glob("*.*")} - set(re.findall(r"`([\w.]+)`", told)), {"README.md"})
+
+    def test_each_function_that_the_architecture_page_places_in_a_file_is_there(self):
+        page, plugin = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8"), ROOT / "plugins/model-router"
+        placed = re.findall(r"`([A-Za-z]+)` in `(\w+\.ts)`", page)
+        self.assertGreater(len(placed), 10)
+        self.assertEqual([f"{name} in {file}" for name, file in placed
+                          if not any(re.search(rf"\b{name}\b", path.read_text(encoding="utf-8")) for path in plugin.rglob(file))], [])
+
+    def test_the_performance_page_counts_the_hooks_of_a_tool_call(self):
+        hooks = json.loads((ROOT / "plugins/model-router/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
+        words = ("no", "one", "two", "three", "four", "five", "six")
+
+        def count(tool: str, *more: str) -> str:
+            groups = [group for event in ("PreToolUse", "PostToolUse") for group in hooks[event] if re.fullmatch(group.get("matcher") or ".*", tool)]
+            return words[sum(len(group["hooks"]) for group in [*groups, *(group for event in more for group in hooks[event])])]
+        self.assertIn(f"An `Agent` call has {count('Agent', 'SubagentStart', 'SubagentStop')} of them, a `Skill` call {count('Skill')}, a `Workflow` call "
+                      f"{count('Workflow')} and a `SendMessage` call {count('SendMessage')}. Every other tool call has {count('Read')}, `step`.", (ROOT / "docs/PERFORMANCE.md").read_text(encoding="utf-8"))
+
     def test_the_contributing_page_lists_the_command_of_every_free_gate(self):
         rows = re.findall(r"^\| ([^|]+) \| (`[^|]+`) \|", (ROOT / "docs/TESTING.md").read_text(encoding="utf-8").split("\n## ", 1)[0], re.M)
         listed = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8").split("\n## Checks\n", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
@@ -182,6 +210,25 @@ class DocsAssets(unittest.TestCase):
         for work, *_ in docs_assets.WORKS:
             self.assertIn(work, text)
 
+    def test_the_lists_of_options_and_commands_are_the_plugins_own(self):
+        llms, readme = ((ROOT / path).read_text(encoding="utf-8") for path in ("site/llms.txt", "plugins/model-router/README.md"))
+        options = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["userConfig"]
+        first = {name: json.dumps(field["default"]).strip('"') for name, field in options.items()}
+        choices = {name: sorted(field.get("options", ["true", "false"]), key=lambda value: value != first[name]) for name, field in options.items()}
+        said = re.findall(r"(\w+) \(([\w, ]+)\)", re.search(r"^- Options, .*$", llms, re.M).group(0))
+        self.assertEqual({name: values.split(", ") for name, values in said}, choices)
+        self.assertEqual(dict(re.findall(r"`(\w+)` \(`(\w+)`\)", re.search(r"^\*\*What you set\.\*\*.*$", readme, re.M).group(0))), first)
+        listed = re.search(r"^export const ARGUMENTS = '\[(.*)\]'$", (PLUGIN / "hooks/mod/command.ts").read_text(encoding="utf-8"), re.M).group(1)
+        words = re.findall(r"[a-z ]+", re.search(r"^- Commands: /model-router, with (.*?)\. ", llms, re.M).group(1).replace(" or ", ", "))
+        self.assertLessEqual({*listed.split(" | "), "help"}, {word.strip() for word in words})
+
+    def test_the_readmes_name_each_agent_with_its_model(self):
+        models = {path.stem: re.search(r"^model: (\w+)$", path.read_text(encoding="utf-8"), re.M).group(1).title() for path in (PLUGIN / "agents").glob("*.md")}
+        for page, line in (("README.md", r"^- \*\*Five agents.*$"), ("plugins/model-router/README.md", r"^\*\*What it adds\.\*\*.*$")):
+            said = re.search(line, (ROOT / page).read_text(encoding="utf-8"), re.M).group(0)
+            told = {name.split(":")[-1]: model for names, model in re.findall(r"((?:`[\w:-]+`(?:,? and |, )?)+)(?: run)? ?on (\w+)", said) for name in re.findall(r"`([\w:-]+)`", names)}
+            self.assertEqual(told, models, page)
+
     def test_every_structured_data_reference_names_a_node(self):
         graph = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>',
                                      self.build()["site/index.html"], re.S).group(1))["@graph"]
@@ -198,7 +245,7 @@ class DocsAssets(unittest.TestCase):
 
     def test_a_rule_whose_words_or_model_moved_away_from_the_picture_stops_the_build(self):
         docs_assets.check_works_against_guide(self.snap.guide)
-        for old, new in (("to find, list", "to search, list"), ("['sonnet', 'to write", "['opus', 'to write"), ("a cause nobody has found", "an unknown cause")):
+        for old, new in (("to find one thing, read out", "to search, read out"), ("['sonnet', 'to find or list", "['opus', 'to find or list"), ("a cause nobody has found", "an unknown cause")):
             self.assertIn(old, self.snap.guide)
             with self.assertRaises(SystemExit) as raised:
                 docs_assets.check_works_against_guide(self.snap.guide.replace(old, new))
@@ -288,6 +335,28 @@ class CitedTests(unittest.TestCase):
 
 
 class Diagrams(unittest.TestCase):
+    def test_no_line_of_a_diagram_runs_over_the_edge_of_its_card(self):
+        for draw in (docs_assets.diagram_works, docs_assets.diagram_redo, docs_assets.diagram_precedence, docs_assets.diagram_stop_checks):
+            root = ET.fromstring(draw())
+            boxes = [[float(box.get(k)) for k in ("x", "y", "width", "height")] for box in root.iter(f"{SVG}rect") if "card" in box.get("class", "")]
+            for line in root.iter(f"{SVG}text"):
+                x, y, kind = float(line.get("x")), float(line.get("y")), line.get("class", "").split()
+                if line.get("text-anchor"):
+                    continue
+                _, left, across = min((w * h, left, w) for left, top, w, h in boxes if left <= x <= left + w and top <= y <= top + h)
+                end = x + docs_assets.width_of(line.text, float(line.get("font-size")), "mono" in kind, "b" in kind)
+                self.assertLessEqual(end, left + across - 4, f"{draw.__name__}: {line.text}")
+
+    def test_no_line_of_a_diagram_runs_into_a_card_beside_it(self):
+        for draw in (docs_assets.diagram_works, docs_assets.diagram_redo, docs_assets.diagram_precedence, docs_assets.diagram_stop_checks, docs_assets.diagram_two_paths):
+            root = ET.fromstring(draw())
+            boxes = [[float(box.get(k)) for k in ("x", "y", "width", "height")] for box in root.iter(f"{SVG}rect") if "card" in box.get("class", "")]
+            for line in root.iter(f"{SVG}text"):
+                x, y, size, kind = float(line.get("x")), float(line.get("y")), float(line.get("font-size")), line.get("class", "").split()
+                end = x + docs_assets.width_of(line.text, size, "mono" in kind, "b" in kind)
+                hit = [box for box in boxes if x < box[0] < end and box[1] < y and y - size < box[1] + box[3]]
+                self.assertFalse(hit if not line.get("text-anchor") else [], f"{draw.__name__}: {line.text}")
+
     def test_each_diagram_is_a_titled_svg_that_its_page_links(self):
         for page, names in (("ARCHITECTURE.md", ("two-paths.svg", "works.svg", "redo-escalation.svg")),
                             ("GUIDE.md", ("precedence.svg", "stop-checks.svg"))):
@@ -304,8 +373,13 @@ class Diagrams(unittest.TestCase):
 
     def test_the_picture_of_who_decides_the_model_says_which_agents_the_variable_does_not_move(self):
         svg = docs_assets.diagram_precedence()
-        self.assertIn("name none, but not for Explore or Plan", svg)
-        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL, which leaves out the built-in Explore and Plan", svg)
+        self.assertIn("where neither names one, except for Explore, Plan and 3 more built-ins", svg)
+        source = (PLUGIN / "hooks/core/claude.ts").read_text(encoding="utf-8")
+        others = re.findall(r"'([\w-]+)':", re.search(r"^const OWN\b.*$", source, re.M).group(0))
+        self.assertEqual(len(others), 3)
+        said = f"which leaves out the built-in Explore, Plan, {others[0]}, {others[1]} and {others[2]}"
+        self.assertIn(f"CLAUDE_CODE_SUBAGENT_MODEL, {said}", svg)
+        self.assertIn(f"CLAUDE_CODE_SUBAGENT_MODEL ({said})", (ROOT / "site/llms.txt").read_text(encoding="utf-8"))
 
     def test_the_picture_of_a_redo_says_that_a_stronger_model_takes_a_limit_the_user_set(self):
         svg = docs_assets.diagram_redo()

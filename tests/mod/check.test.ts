@@ -13,6 +13,7 @@ const ON = { session_check: 'ask' }
 /** A session that opens on Haiku with the check on unless told otherwise, asked as its first screen is drawn. */
 async function open({ options = {}, settings, env, logo, ...more }: Setting = {}, change: (made: { $: any; live: any; did: ReturnType<typeof person>; desk: Pick<Desk, 'asking'> }) => void = () => {}) {
   const { $, store } = host({ settings, env })
+  $.clock.sleep = async () => {}
   const did = person($, { model: 'claude-haiku-5-5', ...more })
   const live = begin({ ...ON, ...options })
   if (logo) noteLogo(live, { model: logo, agent: null, isLive: true })
@@ -56,13 +57,27 @@ test('in an app, whose session names the new model a moment after /model ran, th
   })
   assert.deepEqual([did.ran, did.toasts], [['/model opus', '/effort high'], ['This session is now on Opus at high.']])
   const effort = (await open({ answers: ['Opus', 'high'] })).did.asked[1]!.question
-  assert.deepEqual([did.asked[1]!.question, effort], ['Which effort for Opus? This model and effort are for this session only.',
+  assert.deepEqual([did.asked[1]!.question, effort], ['Which effort for Opus? This model and effort are for this session, and the model only until you close the app.',
     'Which effort for Opus? Claude Code keeps this model and effort as your default for new sessions.'])
 })
 
 test('an effort the model starts at anyway runs no /effort', async () => {
   const { did } = await open({ answers: ['Opus', 'medium'] })
   assert.deepEqual([did.ran, did.toasts], [['/model opus'], ['This session is now on Opus at medium.']])
+})
+
+test('an effort saved for some version of the picked model is set all the same, unless that version is known to run', async () => {
+  const saved = (id: string) => ({ settings: { user: { modelSettings: { [id]: { effortLevel: 'high' } } } }, answers: ['Opus', 'high'] })
+  for (const id of ['claude-opus-5-5', 'claude-opus-5-6', 'opus']) {
+    const { did } = await open(saved(id))
+    assert.deepEqual([did.ran, did.toasts], [['/model opus', '/effort high'], ['This session is now on Opus at high.']], id)
+  }
+  const { did } = await open({ ...saved('claude-opus-5-5'), switches: { opus: 'claude-opus-5-5' }, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5' } })
+  assert.deepEqual([did.ran, did.toasts], [['/model opus'], ['This session is now on Opus at high.']])
+  for (const [label, more] of Object.entries({ locked: { settings: { ...saved('claude-opus-5-5').settings, policy: { lockedEffortLevel: 'high' } } }, 'by the variable': { ...saved('claude-opus-5-5'), env: { CLAUDE_CODE_EFFORT_LEVEL: 'high' } } })) {
+    const { did: fixed } = await open({ ...more, answers: ['Opus'] })
+    assert.deepEqual([fixed.ran, fixed.toasts], [['/model opus'], ['This session is now on Opus at high.']], label)
+  }
 })
 
 test('a dismissal, or an answer that is no label, switches nothing', async () => {
@@ -72,6 +87,46 @@ test('a dismissal, or an answer that is no label, switches nothing', async () =>
   }
 })
 
+test('words typed while a question stands go back into the prompt box, and into the transcript where no box takes them', async () => {
+  const words = 'Fix the two tests that fail.'
+  for (const answers of [[words], ['Opus', words]]) {
+    const { did } = await open({ answers })
+    assert.deepEqual([did.box, did.logged, did.ran], [words, [], []], answers.join())
+  }
+  // In an app the box can hold words while the question stands.
+  for (const [held, isRead, box] of [['Fix ', true, 'Fix the tests.'], ['Fix\n', true, 'Fix\nthe tests.'], ['Fix', true, 'Fix the tests.'], ['Fix', false, 'Fix the tests.']] as const) {
+    const { did } = await open({ answers: ['the tests.'] }, ({ $, did }) => {
+      const { ask } = $.ui
+      if (!isRead) $.prompt.read = async () => { throw new Error('no box') }
+      $.ui.ask = async (...args: unknown[]) => { did.box = held; return ask(...args) }
+    })
+    assert.equal(did.box, box, JSON.stringify([held, isRead]))
+  }
+  const refused = async () => ({ isFilled: false, refusal: 'no_composer', text: '', cursor: 0 })
+  const read = async () => ({ text: '', cursor: 0 })
+  for (const prompt of [{ read, fill: refused }, { read, fill: async () => { throw new Error('no box') } }, undefined]) {
+    const { did } = await open({ answers: [words] }, ({ $ }) => { $.prompt = prompt })
+    assert.deepEqual([did.asked.length, did.logged, did.ran], [1, [`Model Router's question took these words, so they were not sent: ${words}`], []])
+  }
+  const { did: dismissed } = await open()
+  assert.deepEqual([dismissed.box, dismissed.logged], ['', []])
+})
+
+test('once a prompt was sent, an answer to a question that still stands switches nothing and says so', async () => {
+  const after = async (count: number, ...answers: string[]) => (await open({ answers }, ({ $, live }) => {
+    const { ask } = $.ui
+    let asked = 0
+    $.ui.ask = async (...args: unknown[]) => { if (++asked === count) live.hasPrompt = true; return ask(...args) }
+  })).did
+  const said = 'Model Router switched nothing, since you had sent a prompt before you answered. /model and /effort switch this session.'
+  for (const [count, ...answers] of [[1, 'Opus', 'high'], [2, 'Opus', 'high'], [2, 'Stay on', "Don't ask again"]] as [number, ...string[]][]) {
+    const did = await after(count, ...answers)
+    assert.deepEqual([did.asked.length, did.ran, did.set, did.toasts], [count, [], [], [said]], `${count}: ${answers.join()}`)
+  }
+  const typed = await after(1, 'And now the docs.')
+  assert.deepEqual([typed.box, typed.ran, typed.toasts], ['And now the docs.', [], []])
+})
+
 test('nothing is asked on a recommended setup, or where the check or routing is off, or the session is no new one of the person', async () => {
   const quiet = async (setting: Setting, change?: Parameters<typeof open>[1]) => (await open(setting, change)).did.asked.length
   assert.equal(await quiet({ model: 'claude-opus-5-6' }), 0)
@@ -79,7 +134,18 @@ test('nothing is asked on a recommended setup, or where the check or routing is 
   assert.equal(await quiet({ options: { routing_mode: 'off' } }), 0)
   assert.equal(await quiet({}, ({ $ }) => { $.session.turns = async () => 3 }), 0, 'resumed')
   assert.equal(await quiet({}, ({ live }) => { live.runsAsAgent = true }), 0)
-  assert.equal(await quiet({}, ({ live }) => { live.hasPrompt = true }), 0, 'started with a prompt')
+  // `claude "a prompt"` sends it a moment after the session starts, and a wait of 300 ms or less ends with it.
+  const sentAfter = async (wait: number): Promise<[asked: number, waited: number]> => {
+    let waited = 0
+    const asked = await quiet({}, ({ $, live }) => {
+      live.hasPrompt = wait === 0
+      $.clock.sleep = async (ms: number) => { if ((waited += ms) >= wait) live.hasPrompt = true }
+    })
+    return [asked, waited]
+  }
+  assert.deepEqual([await sentAfter(0), await sentAfter(71), await sentAfter(300)], [[0, 0], [0, 100], [0, 300]], 'started with a prompt')
+  assert.deepEqual(await sentAfter(301), [1, 300], 'started with none')
+  assert.equal(await quiet({}, ({ did }) => { did.box = 'Fix the' }), 0, 'a prompt is begun')
   assert.equal(await quiet({ model: null }), 0)
   assert.equal(await quiet({}), 1)
 })
@@ -95,6 +161,14 @@ test('a session is asked once, also where the mod loads again', async () => {
   const other = await open()
   await askAtStart($, begin(ON), {})
   assert.deepEqual([did.asked.length, other.did.asked.length], [2, 1])
+  // To turn the check on loads the mod again too, and its answer speaks of a new session.
+  $.session.id = async () => 's3'
+  await setCheck($, 'ask')
+  await askAtStart($, begin(ON), {})
+  assert.equal(did.asked.length, 2)
+  $.session.id = async () => 's4'
+  await askAtStart($, begin(ON), {})
+  assert.equal(did.asked.length, 3)
 })
 
 test('the effort --effort set is read off the logo, and an effort it would run at anyway is not taken for the flag', async () => {
@@ -137,7 +211,9 @@ test('only the logo of the main conversation counts, and one that names no effor
 
 test("staying and then not asking again turns the check off, which managed settings can't be asked for", async () => {
   const { did } = await open({ answers: ['Stay on', "Don't ask again"] })
-  assert.deepEqual([did.set, did.toasts], [['off'], ['Session check is off. /model-router check on turns it back on.']])
+  assert.deepEqual([did.set, did.toasts], [['off'], []], 'the change loads the mod again, which would drop a line')
+  const { did: denied } = await open({ answers: ['Stay on', "Don't ask again"] }, ({ $ }) => { $.config.set = async () => ({ deny: 'refused by another plugin' }) })
+  assert.deepEqual(denied.toasts, ['Session check stays as it is: refused by another plugin'])
   const { did: owned } = await open({ answers: ['Stay on'] }, ({ did }) => { did.row.isLocked = true })
   assert.equal(owned.asked.length, 1)
   for (const list of [async () => { throw new Error('no list') }, async () => []]) { // `claude -p` lists no plugin's options
