@@ -2394,12 +2394,17 @@ function redoNote({ reg }, { earlier, effortCaps, effortLock }, { noStep, effort
 function pastNote({ definition, toolInput }, { model, was }) {
   return definition?.isPast && !given(toolInput.model) ? `This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, and the agent ran on ${model || was || "its conversation's model"}. Name a model on the call to choose another.` : null;
 }
-function opusNote(setup, facts, { model, level }) {
-  const { reg } = setup;
-  const asked = [facts.toolInput.model, facts.definition?.model].map((name) => typeof name === "string" ? reg.family(name) : null);
-  const isLess = reg.stronger("opus", model) && [level && reg.modelFor(level), ...asked].some((name) => name && !reg.stronger("opus", name));
-  if (!isLess || facts.closed.has("opus") || bounds(reg, setup.settings(), "opus") || !setup.isOpusTheirs()) return null;
-  return `This agent runs on ${model}, not on opus. Only ${byTheirs(facts, MAPS)} names this conversation's model, and Claude Code may not have loaded that. So opus could run on this conversation's model, and nothing shows that this stays inside the user's limits. Tell the user. To have opus back, they can put the same entry into their own settings.json or, if this conversation's model is inside their limits, set session_family in ${OPTIONS} to its family.`;
+function opusNote(setup, facts, { model, because }) {
+  const { reg, lists, input: { files, parent, options: { cap, sessionFamily } } } = setup;
+  const { definition, toolInput: { model: named3 } } = facts;
+  const isUp = (name) => typeof name === "string" && (reg.family(name) === "opus" || !!cap && reg.stronger(reg.family(name), "opus"));
+  const isWanted = named3 ? isUp(named3) : definition?.model ? !!cap && isUp(definition.model) : !blind(definition) && !definition?.inherits && because?.kind === "moved";
+  if (!isWanted || !model || !reg.stronger("opus", model) || sessionFamily || !setup.isOpusTheirs() || reg.data.rules.has(facts.agent)) return null;
+  if (facts.closed.has("opus") || bounds(reg, setup.settings(), "opus")) return null;
+  const theirs = files.flatMap(({ ids }) => [...ids]).filter(([key]) => reg.family(key) === "opus");
+  if (facts.whose.has(LIST) || theirs.some(([, to]) => bare(to) !== bare(parent)) || lists.idsOf("opus").length || setup.aliasOf("opus").ids.length) return null;
+  const other = theirs.length || !facts.isOwnName ? "" : ` or, if this conversation's model is inside their limits, set session_family in ${OPTIONS} to its family`;
+  return `This agent runs on ${model}, not on opus. Only ${byTheirs(facts, MAPS)} names this conversation's model, and Claude Code may not have loaded that. So opus could run on this conversation's model, and nothing shows that this stays inside the user's limits. Tell the user. With the same entry in their own settings.json${other}, a call for opus gets it again.`;
 }
 function meantOf(setup, { facts }, goes) {
   const { reg, lists } = setup;

@@ -444,15 +444,24 @@ function pastNote({ definition, toolInput }: Call, { model, was }: Decision): st
     + `and the agent ran on ${model || was || "its conversation's model"}. Name a model on the call to choose another.` : null
 }
 
-/** What Claude reads where a call that would have Opus or more gets less, since only a project's entry tells what a named `opus` runs on here. */
-function opusNote(setup: Setup, facts: Facts, { model, level }: Decision): string | null {
-  const { reg } = setup
-  const asked = [facts.toolInput.model, facts.definition?.model].map(name => (typeof name === 'string' ? reg.family(name) : null))
-  const isLess = reg.stronger('opus', model) && [level && reg.modelFor(level), ...asked].some(name => name && !reg.stronger('opus', name))
-  if (!isLess || facts.closed.has('opus') || bounds(reg, setup.settings(), 'opus') || !setup.isOpusTheirs()) return null
+/** What Claude reads where a call that would surely have Opus or more goes out on a weaker model, for the one reason that only a project's entry tells what a named
+ *  `opus` runs on here. In every doubt it says nothing: a false word costs more than a missing one. */
+function opusNote(setup: Setup, facts: Facts, { model, because }: Decision): string | null {
+  const { reg, lists, input: { files, parent, options: { cap, sessionFamily } } } = setup
+  const { definition, toolInput: { model: named } } = facts
+  const isUp = (name: unknown): boolean => typeof name === 'string' && (reg.family(name) === 'opus' || (!!cap && reg.stronger(reg.family(name), 'opus')))
+  // With no max_tier an agent's file goes no higher than the session. One that asks for the session's model, or for one that nobody here can tell, asks for no Opus.
+  const isWanted = named ? isUp(named) : definition?.model ? !!cap && isUp(definition.model) : !blind(definition) && !definition?.inherits && because?.kind === 'moved'
+  if (!isWanted || !model || !reg.stronger('opus', model) || sessionFamily || !setup.isOpusTheirs() || reg.data.rules.has(facts.agent)) return null
+  if (facts.closed.has('opus') || bounds(reg, setup.settings(), 'opus')) return null
+  // What else a project or their own settings say of Opus could keep it away all the same.
+  const theirs = files.flatMap(({ ids }) => [...ids]).filter(([key]) => reg.family(key) === 'opus')
+  if (facts.whose.has(LIST) || theirs.some(([, to]) => bare(to) !== bare(parent)) || lists.idsOf('opus').length || setup.aliasOf('opus').ids.length) return null
+  // `session_family` speaks for a name of their own choice alone, and brings nothing back where the entry is one of Opus's own.
+  const other = theirs.length || !facts.isOwnName ? '' : ` or, if this conversation's model is inside their limits, set session_family in ${OPTIONS} to its family`
   return `This agent runs on ${model}, not on opus. Only ${byTheirs(facts, MAPS)} names this conversation's model, and Claude Code may not have loaded that. `
-    + `So opus could run on this conversation's model, and nothing shows that this stays inside the user's limits. Tell the user. To have opus back, they can put the same entry `
-    + `into their own settings.json or, if this conversation's model is inside their limits, set session_family in ${OPTIONS} to its family.`
+    + `So opus could run on this conversation's model, and nothing shows that this stays inside the user's limits. Tell the user. With the same entry in their own settings.json${other}, `
+    + 'a call for opus gets it again.'
 }
 
 /** What a run of this call shows of a model, where the call goes out naming `goes`, or none. */
