@@ -2485,6 +2485,7 @@ var NEAR = 1024 * 1024;
 var OUTPUT = 4e4;
 var CUT = /^\[Request interrupted by user/;
 var MESSAGE = /"type":\s*"(?:assistant|user)"/;
+var CAUSE = /"type":"(?:user|command_permissions)"|"subtype":"model_fallback"/;
 var ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/;
 var failedIn = ({ steps }) => steps.filter(({ tool, isError }) => tool === "Agent" && isError).map(({ id }) => id);
 async function lastLines(path, most) {
@@ -2546,6 +2547,25 @@ async function logOf(path, since = 0, most = WHOLE2) {
   log.underWay = [...open3.values()];
   return log;
 }
+async function causeOf(path, id) {
+  for (const most of typeof path === "string" ? [NEAR, 8 * NEAR, WHOLE2] : []) {
+    const part = await lastLines(path, most);
+    if (!part) break;
+    let [found, cause] = [null, void 0];
+    for (const line of part.lines.reverse()) {
+      const row = CAUSE.test(line) ? rowOf(line) : null;
+      if (!row || row.isSidechain) continue;
+      const { type, model } = isDict(row.attachment) ? row.attachment : {};
+      if (type === "command_permissions" && model) found = { own: null };
+      if (row.subtype === "model_fallback" && typeof row.originalModel === "string") found = { own: row.originalModel };
+      if (row.type !== "user" || typeof row.promptId !== "string") continue;
+      if (row.promptId !== id) return cause;
+      cause = found;
+    }
+    if (!part.isCut) return cause;
+  }
+  return void 0;
+}
 function toldBy({ lines, isCut }, known, isEnough) {
   const notes = [];
   let last = null;
@@ -2560,7 +2580,8 @@ function toldBy({ lines, isCut }, known, isEnough) {
     if (row.uuid === known) return { last, notes, from: "known" };
     if (type === "hook_additional_context") notes.push([content].flat().join("\n\n"));
     if (notes.length && isEnough(notes.at(-1))) return { last, notes, from: "note" };
-    if (typeof row.parentUuid !== "string") return { last, notes, from: "start" };
+    const isFirst = row.type === "user" && isDict(row.turnPosition) && row.turnPosition.turnIndex === 1;
+    if (isFirst || typeof row.parentUuid !== "string") return { last, notes, from: "start" };
     next = row.parentUuid;
   }
   return { last, notes, from: last || isCut ? null : "start" };
@@ -4345,6 +4366,7 @@ var KEPT3 = 100;
 var NEWEST = 20;
 var DAYS = 14;
 var DAY2 = 864e5;
+var OPUSPLAN = "opusplan";
 var text = (value) => typeof value === "string" && value ? value : null;
 function sessionIn(raw) {
   const found = isDict(raw) ? raw : {};
@@ -4354,7 +4376,7 @@ function sessionIn(raw) {
   const { at, rule } = isDict(found.stood) ? found.stood : {};
   const stood = isPlain(at) ? { at, ...rule === null || isPlain(rule) ? { rule } : {} } : null;
   const brought = (Array.isArray(found.brought) ? found.brought : []).filter((one) => typeof one === "string");
-  return { book: bookIn(found.book), isOpen: found.isOpen === true, model: text(found.model), effort: text(found.effort), isResumed: found.isResumed === true, turn: turn2, forks: found.forks === true, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought };
+  return { book: bookIn(found.book), isOpen: found.isOpen === true, model: text(found.model), other: text(found.other), effort: text(found.effort), isResumed: found.isResumed === true, turn: turn2, forks: found.forks === true, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought };
 }
 var sharedIn = (raw) => ({ marks: dicts(isDict(raw) ? raw.marks : null), told: isDict(raw) && Number.isFinite(raw.told) ? raw.told : 0 });
 var kept = (table, key, value) => newest(table, key, value, KEPT3);
@@ -4521,7 +4543,7 @@ async function look({ host: host2, store, place, now, agentId, model }, isSure =
   const [machine, session, shared] = await Promise.all([readMachine(host2, place), store.load(), store.loadShared()]);
   const server = serverOf(machine);
   const marks = settled(marksAt(shared.marks, server), now);
-  const last = isSure && session.isResumed ? null : session.model;
+  const last = isSure ? session.isResumed ? null : session.model : session.isResumed && session.other || (session.model ?? session.other);
   const sessionModel = agentId ? last : model ?? last;
   const world = worldOf({ ...machine, marks, now, switched: session.book.switched, sessionModel });
   const from = { ...world.from({ parent: agentId ? model : sessionModel, nested: !!agentId, sessionModel }), isAliasOnly: true };
@@ -4542,10 +4564,20 @@ function aroundOf({ input, agentId, model, effort }, { world, session }) {
     ...world.around
   };
 }
-var seen = ({ agentId, model, effort }, session) => {
-  if (agentId || (!model || model === session.model && !session.isResumed) && (!effort || effort === session.effort)) return session;
-  return { ...session, model: model ?? session.model, effort: effort ?? session.effort, isResumed: session.isResumed && !model };
+var under2 = ({ input }, model) => new Setup({ ...input, parent: model, sessionModel: model });
+var seen = ({ input, agentId, model, effort }, session) => {
+  if (agentId) return session;
+  const isOwn2 = !model || model === session.model;
+  const isTurns = session.turn?.prompt === input.prompt_id || !isOwn2 && session.model !== null;
+  const [other, now] = [!model ? session.other : isOwn2 ? null : model, isTurns ? session.effort : effort ?? session.effort];
+  return other === session.other && now === session.effort ? session : { ...session, other, effort: now };
 };
+async function ownAfter({ input, model }, { model: own2, isResumed }) {
+  if (!model || model === own2 && !isResumed) return {};
+  const cause = await causeOf(input.transcript_path, input.prompt_id);
+  if (cause && !cause.own) return { other: null };
+  return { model: cause?.own ?? model, other: cause === void 0 ? own2 : null, isResumed: false };
+}
 
 // classic/runs.ts
 var READS2 = /^(?:\s*$|\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|diff|log|show))\b[^>;&|`$]*$)/;
@@ -5383,7 +5415,7 @@ function familiesOf(setup, facts, model) {
   const other = asked === taken2 ? void 0 : [asked, variable2].find(isPermitted);
   return [surely(reg, facts, settings, model), ...other && other !== taken2 ? [runsAs(reg, other === variable2 ? inVariable(facts) : facts, other)] : []];
 }
-async function outside2(hook, found, file, where = "") {
+async function outside2(hook, found, file, starts = "starts", where = "") {
   const { path, skill: { agent, model }, plugin = null } = file;
   const { setup } = found;
   const { reg, input: { options: { cap, floor } } } = setup;
@@ -5398,12 +5430,12 @@ async function outside2(hook, found, file, where = "") {
   const under3 = path && relative2(hook.place.near.at(-1), path);
   const shown2 = (under3?.startsWith("..") ? path : under3)?.replaceAll(sep2, "/") ?? null;
   const named2 = shown2 !== null && PLAIN.test(shown2) ? `\`${shown2}\`` : "the skill's file";
-  const starts = `Model Router: this skill${where} starts an agent of its own on`;
+  const says = `Model Router: this skill${where} ${starts} an agent of its own on`;
   const change = shown2 === null ? `Another model for this conversation lets it, or ${HOW}.` : model === void 0 || !isParents && agent === void 0 ? `To run it, write \`context: fork\` and \`model: ...\` in ${named2} each on a line of its own, with no quotes, or change ${HOW}.` : `${model ? "Another" : "A"} \`model\` in ${named2} lets it, or ${HOW}.`;
   const isHidden = model === void 0 || !isParents && (agent === void 0 || !model && blind(definition));
   if (isHidden || !all.every((one) => reg.has(one))) {
     const isEarly = !isHidden && !setup.input.sessionModel;
-    return `${starts} a model that can't be told${isEarly ? " before Claude has answered here once" : ""}, so nothing shows it stays inside your max_tier and min_tier, and it can't run${isEarly ? " yet. Ask Claude for it in words, or send another prompt first" : ""}.${isEarly && shown2 === null ? "" : ` ${change}`}`;
+    return `${says} a model that can't be told${isEarly ? " before Claude has answered here once" : ""}, so nothing shows it stays inside your max_tier and min_tier, and it can't run${isEarly ? " yet. Ask Claude for it in words, or send another prompt first" : ""}.${isEarly && shown2 === null ? "" : ` ${change}`}`;
   }
   const [past2, below2] = [all.find((one) => cap && reg.stronger(one, cap)), all.find((one) => floor && reg.stronger(floor, one))];
   const asked = isParents || setup.settings().force ? null : surelyDecided(reg, facts, setup.settings(), model)?.name;
@@ -5413,16 +5445,22 @@ async function outside2(hook, found, file, where = "") {
     const entry = by === "modelOverrides" ? "that entry in modelOverrides" : `${by} set to that name`;
     return `Model Router: ${by} in this folder's settings runs ${own3} on ${ranOn(facts, key)}, so nothing shows that the agent this skill starts stays inside the ${past2 ? `max_tier you set (${cap})` : `min_tier you set (${floor})`}, and it can't run. Another \`model\` in ${named2} lets it. So does ${entry} in your own settings.json, if the name stands for ${own3}.`;
   }
-  if (past2) return `${starts} ${past2}, above the max_tier you set (${cap}), so it can't run. ${change}`;
-  if (below2) return `${starts} ${below2}, below the min_tier you set (${floor}), so it can't run. ${change}`;
-  if (!answer2?.deny && definition?.isMaybe) return outside2(hook, found, { ...file, skill: { ...file.skill, agent: null } }, ", where Claude Code hasn't loaded its agent,");
+  if (past2) return `${says} ${past2}, above the max_tier you set (${cap}), so it can't run. ${change}`;
+  if (below2) return `${says} ${below2}, below the min_tier you set (${floor}), so it can't run. ${change}`;
+  if (!answer2?.deny && definition?.isMaybe) return outside2(hook, found, { ...file, skill: { ...file.skill, agent: null } }, starts, ", where Claude Code hasn't loaded its agent,");
   return answer2?.deny ?? null;
+}
+function mayBeOn({ model, input }, { setup: { reg, input: { sessionModel } }, session: { other } }) {
+  if (model || !sessionModel) return null;
+  if (other !== OPUSPLAN) return other;
+  return input.permission_mode === "plan" && reg.family(sessionModel) === "sonnet" ? "opus" : null;
 }
 async function startsSkill(hook, name) {
   const found = await look(hook, true);
   const { mode, cap, floor } = found.world.options;
   if (mode !== "auto") return null;
   const isHeld2 = !!cap || !!floor;
+  const other = mayBeOn(hook, found);
   const files = await filesOf(hook, found, name, isHeld2).catch((error) => {
     if (error instanceof Spent) return "there are too many folders and files here to look through in time";
     throw error;
@@ -5430,7 +5468,8 @@ async function startsSkill(hook, name) {
   if (isHeld2) {
     if (typeof files === "string") return `Model Router: ${files}, so nothing shows whether this one stays inside your max_tier and min_tier, and it can't run. Change ${HOW} to run it.`;
     for (const file of files) {
-      const refused2 = file.skill.forks ? await outside2(hook, found, file) : null;
+      if (!file.skill.forks) continue;
+      const refused2 = await outside2(hook, found, file) ?? (other ? await outside2(hook, { ...found, setup: under2(found.setup, other) }, file, "may start") : null);
       if (refused2) return refused2;
     }
   }
@@ -5456,7 +5495,6 @@ var REPORT2 = /^\s*<task-notification(?![\w-])/;
 var ALONE = /^(?:sdk-|claude-code-github-action$)/;
 var isPersons = (source, text2) => (source === void 0 || source === "user" || source === "sdk") && !DELIVERED.test(text2) && !MACHINE.test(text2);
 var RULE = /^Model Router: (?:(?:how to choose|from now on, choose) the `model`|what stands under "Which model")/m;
-var under2 = ({ input }, model) => new Setup({ ...input, parent: model, sessionModel: model });
 function standing({ notes, from }, { isOpen: isOpen2, book, stood }, setup) {
   if (from === null) return isOpen2 ? book.rule : void 0;
   if (from !== "note") return from === "known" ? stood?.rule : void 0;
@@ -5520,7 +5558,7 @@ async function onPrompt(hook) {
 }
 async function onModel(hook) {
   const { to_model: to } = hook.input;
-  await hook.store.edit((was) => seen(typeof to === "string" && to ? { ...hook, model: to } : hook, was));
+  if (typeof to === "string" && to) await hook.store.edit((was) => ({ ...was, model: to, other: null, isResumed: false }));
   return null;
 }
 async function onOpen(hook) {
@@ -5528,8 +5566,18 @@ async function onOpen(hook) {
   await store.sweep(hook.now);
   const isBranch = source === "fork" && !!model;
   const last = process2 && (source === "clear" || isBranch) ? await store.before(process2) : null;
-  const own2 = { ...hook, model: model ?? last?.model ?? null, effort: effort ?? last?.effort ?? null };
-  await store.edit((was) => ({ ...seen(own2, isBranch && last ? last : was), process: process2, isResumed: source === "resume" && !model }));
+  await store.edit((was) => {
+    const from = isBranch && last ? last : was;
+    return {
+      ...from,
+      process: process2,
+      model: model ?? last?.model ?? from.model,
+      other: model ? OPUSPLAN : last?.other ?? null,
+      effort: effort ?? last?.effort ?? from.effort,
+      // Started with --resume or --continue, a session may run on another model than before, and this hook isn't told which.
+      isResumed: source === "resume" && !model
+    };
+  });
   return null;
 }
 async function onCommand(hook) {
@@ -5584,10 +5632,11 @@ async function onStop(hook) {
   const session = left.length ? await hook.store.load() : found.session;
   const isPaused = isBusy || isAlone && isUnchecked(session.book.work) && await isLimited(hook);
   const checks = isPaused ? [] : await withOwnChecks(hook, session);
+  const own2 = await ownAfter(hook, session);
   const said = await tell(hook, (was) => {
     const book = counting(was, checks);
     const runs3 = without(book.runs, Object.keys(book.runs.out).filter(isOver2));
-    return atStop({ ...book, runs: runs3 }, found.world.options, isPaused, hook.now);
+    return { ...atStop({ ...book, runs: runs3 }, found.world.options, isPaused, hook.now), ...own2 };
   });
   return hook.store.isKept ? { said: atEnd(said, !isAlone) } : null;
 }

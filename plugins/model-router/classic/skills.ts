@@ -19,8 +19,9 @@ import type { Spend } from './budget'
 import { isMissing, mainFor, wordOf } from './machine'
 import { isInside, lockOf, partsOf, rootsOf } from './plugins'
 import type { Root } from './plugins'
-import { aroundOf, look } from './scene'
+import { aroundOf, look, under } from './scene'
 import type { Hook, Look } from './scene'
+import { OPUSPLAN } from './store'
 
 const SKILLS = 2_000 // the most skills read in one folder
 const MANY = "a folder of skills or commands here can't be read, or holds too many of them"
@@ -330,7 +331,7 @@ function familiesOf(setup: Setup, facts: Facts, model: string | null): (string |
 
 /** Why the agent a skill starts can't run, or null where it runs inside the limits. With `model: inherit` it runs on the conversation's
  *  model as a fork does, whatever the agent's file or a forced variable names (sub-agents.md, Run every subagent on one model). */
-async function outside(hook: Hook, found: Look, file: File, where = ''): Promise<string | null> {
+async function outside(hook: Hook, found: Look, file: File, starts = 'starts', where = ''): Promise<string | null> {
   const { path, skill: { agent, model }, plugin = null } = file
   const { setup } = found
   const { reg, input: { options: { cap, floor } } } = setup
@@ -347,7 +348,7 @@ async function outside(hook: Hook, found: Look, file: File, where = ''): Promise
   const under = path && relative(hook.place.near.at(-1)!, path)
   const shown = (under?.startsWith('..') ? path : under)?.replaceAll(sep, '/') ?? null // which Windows, its shells and Claude's tools all take
   const named = shown !== null && PLAIN.test(shown) ? `\`${shown}\`` : "the skill's file"
-  const starts = `Model Router: this skill${where} starts an agent of its own on`
+  const says = `Model Router: this skill${where} ${starts} an agent of its own on`
   const change = shown === null ? `Another model for this conversation lets it, or ${HOW}.`
     // A line this reader can't take stays one, whatever model it names.
     : model === undefined || (!isParents && agent === undefined) ? `To run it, write \`context: fork\` and \`model: ...\` in ${named} each on a line of its own, with no quotes, or change ${HOW}.`
@@ -355,7 +356,7 @@ async function outside(hook: Hook, found: Look, file: File, where = ''): Promise
   const isHidden = model === undefined || (!isParents && (agent === undefined || (!model && blind(definition))))
   if (isHidden || !all.every(one => reg.has(one))) {
     const isEarly = !isHidden && !setup.input.sessionModel
-    return `${starts} a model that can't be told${isEarly ? ' before Claude has answered here once' : ''}, so nothing shows it stays inside your `
+    return `${says} a model that can't be told${isEarly ? ' before Claude has answered here once' : ''}, so nothing shows it stays inside your `
       + `max_tier and min_tier, and it can't run${isEarly ? ' yet. Ask Claude for it in words, or send another prompt first' : ''}.${isEarly && shown === null ? '' : ` ${change}`}`
   }
   const [past, below] = [all.find(one => cap && reg.stronger(one, cap)), all.find(one => floor && reg.stronger(floor, one))]
@@ -367,10 +368,17 @@ async function outside(hook: Hook, found: Look, file: File, where = ''): Promise
     return `Model Router: ${by} in this folder's settings runs ${own} on ${ranOn(facts, key)}, so nothing shows that the agent this skill starts stays inside `
       + `the ${past ? `max_tier you set (${cap})` : `min_tier you set (${floor})`}, and it can't run. Another \`model\` in ${named} lets it. So does ${entry} in your own settings.json, if the name stands for ${own}.`
   }
-  if (past) return `${starts} ${past}, above the max_tier you set (${cap}), so it can't run. ${change}`
-  if (below) return `${starts} ${below}, below the min_tier you set (${floor}), so it can't run. ${change}`
-  if (!answer?.deny && definition?.isMaybe) return outside(hook, found, { ...file, skill: { ...file.skill, agent: null } }, ", where Claude Code hasn't loaded its agent,")
+  if (past) return `${says} ${past}, above the max_tier you set (${cap}), so it can't run. ${change}`
+  if (below) return `${says} ${below}, below the min_tier you set (${floor}), so it can't run. ${change}`
+  if (!answer?.deny && definition?.isMaybe) return outside(hook, found, { ...file, skill: { ...file.skill, agent: null } }, starts, ", where Claude Code hasn't loaded its agent,")
   return answer?.deny ?? null
+}
+
+/** Another model than the one on record that a conversation may be on as the person types a skill, which names none. */
+function mayBeOn({ model, input }: Hook, { setup: { reg, input: { sessionModel } }, session: { other } }: Look): string | null {
+  if (model || !sessionModel) return null
+  if (other !== OPUSPLAN) return other
+  return input.permission_mode === 'plan' && reg.family(sessionModel) === 'sonnet' ? 'opus' : null
 }
 
 /** What a skill's start brings: a refusal, for one that forks that its agent comes next, and for one that runs in the conversation the effort it sets for the
@@ -380,6 +388,7 @@ export async function startsSkill(hook: Hook, name: string): Promise<string | nu
   const { mode, cap, floor } = found.world.options
   if (mode !== 'auto') return null
   const isHeld = !!cap || !!floor
+  const other = mayBeOn(hook, found)
   const files = await filesOf(hook, found, name, isHeld).catch((error: unknown) => {
     if (error instanceof Spent) return 'there are too many folders and files here to look through in time'
     throw error
@@ -387,7 +396,8 @@ export async function startsSkill(hook: Hook, name: string): Promise<string | nu
   if (isHeld) {
     if (typeof files === 'string') return `Model Router: ${files}, so nothing shows whether this one stays inside your max_tier and min_tier, and it can't run. Change ${HOW} to run it.`
     for (const file of files) {
-      const refused = file.skill.forks ? await outside(hook, found, file) : null
+      if (!file.skill.forks) continue
+      const refused = await outside(hook, found, file) ?? (other ? await outside(hook, { ...found, setup: under(found.setup, other) }, file, 'may start') : null)
       if (refused) return refused
     }
   }

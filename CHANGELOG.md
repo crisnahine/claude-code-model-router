@@ -47,6 +47,9 @@ The ones that matter most:
   - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.
   - Its `.claude/model-router.json` could rank a model named `none`, and so hold every agent to Haiku or put them on Fable in an Opus session. It can no longer rank a name that you use.
 - **Where mods are blocked, a call for `fable` could run on Fable under `max_tier` at `opus`.** A project's model lists that Claude Code had dropped let it through. No limit rests on them now, and a call that only they keep inside is refused.
+- **Where mods are blocked, one turn on another model counted as a change of your session's**, in 0.3.0 too. A skill or command that you type with a `model` of its own brings such a turn, and so does a `fallbackModel`.
+  - The next skill with `context: fork` that names no model could run past your limits, or was refused inside them.
+  - Claude was told that the guide no longer holds, and then got all of it again.
 - **A second try could run the same again without a word.** It now gets more than the last run really had, or Claude is told that it doesn't.
 - **A failed check could count as a pass** where its command hides the exit code, as in `npm test | tail`. Only a plain sign of a pass counts there now.
 - **Where mods are blocked, nobody asked for a check of what some agents had changed**: those that failed, were stopped, ran out of turns, or were cut off with Esc or with their session.
@@ -105,6 +108,8 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - A check in the same message as a change covers it. A file that a workflow's agent wrote no longer counts as another agent's change.
 - A call that another hook refused no longer keeps back the word that no check has passed.
 - The agent of a skill with `context: fork` starts with the skill's own text alone.
+- In a session that starts on `opusplan` in plan mode, such a skill that names no model could run on Opus under `max_tier` at `sonnet`. It is refused there until Claude has answered once.
+- The guide comes again after a `/rewind` to a session's first prompt. It stayed away from then on.
 - An `availableModels` with an entry that is no text, such as `["opus", 5]`, sets nothing, as in Claude Code. With `max_tier` it could refuse every agent.
 - The word that the mod isn't loaded names a second cause: a `verify_gate` other than `true` or `false`, such as one in quotes.
 

@@ -5,7 +5,7 @@ import { guideNote, guideOf, ruleOf } from '../hooks/core/guide'
 import { notices } from '../hooks/core/notes'
 import { isHandBack, without } from '../hooks/core/records'
 import { policyText } from '../hooks/core/report'
-import { Setup } from '../hooks/core/setup'
+import type { Setup } from '../hooks/core/setup'
 import { isDict } from '../hooks/core/text'
 import { atEnd, checked, isUnchecked } from '../hooks/core/work'
 import { afterReport, neverStarted } from './calls'
@@ -13,9 +13,10 @@ import { logOf, toldIn } from './log'
 import type { Told } from './log'
 import { printed } from './machine'
 import { endsUntold, ownChecks } from './runs'
-import { aroundOf, look, seen } from './scene'
+import { aroundOf, look, ownAfter, seen, under } from './scene'
 import type { Answer, Hook, Look } from './scene'
 import { startsSkill } from './skills'
+import { OPUSPLAN } from './store'
 import type { Session } from './store'
 
 const WEEK = 7 * 86_400_000
@@ -37,7 +38,6 @@ const isPersons = (source: unknown, text: string): boolean =>
 
 // How each note begins that gives a rule or takes it back (`guideNote`).
 const RULE = /^Model Router: (?:(?:how to choose|from now on, choose) the `model`|what stands under "Which model")/m
-const under = ({ input }: Setup, model: string | null): Setup => new Setup({ ...input, parent: model, sessionModel: model })
 /** The rule that stands in the conversation, as `Book.rule` has it; undefined where none was given or what gave it was taken out. One for
  *  other limits needs no name of its own. */
 function standing({ notes, from }: Told, { isOpen, book, stood }: Session, setup: Setup): string | null | undefined {
@@ -120,7 +120,7 @@ export async function onPrompt(hook: Hook): Promise<Answer> {
 /** The model a session starts on or was switched to. A typed command tells none, and it may start an agent on it. */
 export async function onModel(hook: Hook): Promise<Answer> {
   const { to_model: to } = hook.input
-  await hook.store.edit(was => seen(typeof to === 'string' && to ? { ...hook, model: to } : hook, was))
+  if (typeof to === 'string' && to) await hook.store.edit(was => ({ ...was, model: to, other: null, isResumed: false }))
   return null
 }
 
@@ -132,9 +132,12 @@ export async function onOpen(hook: Hook): Promise<Answer> {
   // the model either, which is still the last one's, and a branch goes on with all that is on record.
   const isBranch = source === 'fork' && !!model
   const last = process && (source === 'clear' || isBranch) ? await store.before(process) : null
-  const own = { ...hook, model: model ?? last?.model ?? null, effort: effort ?? last?.effort ?? null }
-  // Started with --resume or --continue, a session may run on another model than before, and this hook isn't told which.
-  await store.edit(was => ({ ...seen(own, isBranch && last ? last : was), process, isResumed: source === 'resume' && !model }))
+  await store.edit(was => {
+    const from = isBranch && last ? last : was
+    return { ...from, process, model: model ?? last?.model ?? from.model, other: model ? OPUSPLAN : last?.other ?? null, effort: effort ?? last?.effort ?? from.effort,
+      // Started with --resume or --continue, a session may run on another model than before, and this hook isn't told which.
+      isResumed: source === 'resume' && !model }
+  })
   return null
 }
 
@@ -193,11 +196,12 @@ export async function onStop(hook: Hook): Promise<Answer> {
   const session = left.length ? await hook.store.load() : found.session
   const isPaused = isBusy || (isAlone && isUnchecked(session.book.work) && await isLimited(hook))
   const checks = isPaused ? [] : await withOwnChecks(hook, session)
+  const own = await ownAfter(hook, session)
   const said = await tell(hook, was => {
     const book = counting(was, checks)
     // Nor of a call that was refused.
     const runs = without(book.runs, Object.keys(book.runs.out).filter(isOver))
-    return atStop({ ...book, runs }, found.world.options, isPaused, hook.now)
+    return { ...atStop({ ...book, runs }, found.world.options, isPaused, hook.now), ...own }
   })
   // An ask that isn't on record would come again at every end of the turn.
   return hook.store.isKept ? { said: atEnd(said, !isAlone) } : null

@@ -12,6 +12,7 @@ import { serverOf, worldOf } from '../hooks/core/world'
 import type { World } from '../hooks/core/world'
 import { finder } from './agents'
 import type { Agents } from './agents'
+import { causeOf } from './log'
 import { placeOf, readMachine } from './machine'
 import type { Host, Place } from './machine'
 import { Store } from './store'
@@ -46,7 +47,7 @@ export async function look({ host, store, place, now, agentId, model }: Hook, is
   const [machine, session, shared] = await Promise.all([readMachine(host, place), store.load(), store.loadShared()])
   const server = serverOf(machine)
   const marks = settled(marksAt(shared.marks, server), now)
-  const last = isSure && session.isResumed ? null : session.model
+  const last = isSure ? (session.isResumed ? null : session.model) : (session.isResumed && session.other) || (session.model ?? session.other)
   const sessionModel = agentId ? last : model ?? last
   const world = worldOf({ ...machine, marks, now, switched: session.book.switched, sessionModel })
   const from: SetupInput = { ...world.from({ parent: agentId ? model : sessionModel, nested: !!agentId, sessionModel }), isAliasOnly: true }
@@ -67,10 +68,26 @@ export function aroundOf({ input, agentId, model, effort }: Hook, { world, sessi
   }
 }
 
-/** The main conversation's model and effort, as far as this hook tells them. */
-export const seen = ({ agentId, model, effort }: Hook, session: Session): Session => {
-  if (agentId || ((!model || (model === session.model && !session.isResumed)) && (!effort || effort === session.effort))) return session
-  return { ...session, model: model ?? session.model, effort: effort ?? session.effort, isResumed: session.isResumed && !model }
+/** The setup as it would be for a conversation on `model`. */
+export const under = ({ input }: Setup, model: string | null): Setup => new Setup({ ...input, parent: model, sessionModel: model })
+
+/** The record with what this hook tells of the main conversation. A model it names can be this turn's alone, and so can an effort that comes with such a
+ *  one or with a skill: only `ownAfter` says whose it is. */
+export const seen = ({ input, agentId, model, effort }: Hook, session: Session): Session => {
+  if (agentId) return session
+  const isOwn = !model || model === session.model
+  const isTurns = session.turn?.prompt === input.prompt_id || (!isOwn && session.model !== null)
+  const [other, now] = [!model ? session.other : isOwn ? null : model, isTurns ? session.effort : effort ?? session.effort]
+  return other === session.other && now === session.effort ? session : { ...session, other, effort: now }
+}
+
+/** Whose model it is that a turn ended on. A skill or command that the person typed can name one for its turn, and a fallback can stand in for the
+ *  session's own; the next prompt is back on that. Of any other, `/model` or plan mode for one, a hook has told already. */
+export async function ownAfter({ input, model }: Hook, { model: own, isResumed }: Session): Promise<Partial<Session>> {
+  if (!model || (model === own && !isResumed)) return {}
+  const cause = await causeOf(input.transcript_path, input.prompt_id)
+  if (cause && !cause.own) return { other: null }
+  return { model: cause?.own ?? model, other: cause === undefined ? own : null, isResumed: false }
 }
 
 /** What one hook answers with; null leaves everything as it is. */

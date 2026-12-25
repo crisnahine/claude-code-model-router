@@ -38,10 +38,13 @@ export type Away = Readonly<Record<string, { check: Check; at: number }>>
 export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean; isEmpty?: true; hasChanged?: true; isToldMoved?: true; away?: Away }
 /** A teammate, by the type it was started as. Claude Code lists it as running also while it waits for work. */
 type Mate = { type: string; isWorking: boolean }
+/** `other` where only a session's start has named the model: of `opusplan` it says Sonnet in plan mode too, where that runs Opus (measured on 2.1.358). */
+export const OPUSPLAN = 'opusplan'
 export type Session = {
   book: Book
   isOpen: boolean // the person was told what a session's start says
-  model: string | null // the main conversation's, from the last hook that named it
+  model: string | null // the session's own, which the next prompt runs on
+  other: string | null // another it may be on: that of a turn that hasn't ended, the one before a turn that nothing explains, or OPUSPLAN
   effort: string | null
   isResumed: boolean // it goes on in another Claude Code, where `model` may be another: nothing has named it there yet
   turn: { prompt: string; effort: string | null } | null // the prompt a skill came with that set an effort, or may have: null where nothing tells which
@@ -66,7 +69,7 @@ function sessionIn(raw: unknown): Session {
   const { at, rule } = isDict(found.stood) ? found.stood : {}
   const stood = isPlain(at) ? { at, ...(rule === null || isPlain(rule) ? { rule } : {}) } : null
   const brought = (Array.isArray(found.brought) ? found.brought : []).filter((one): one is string => typeof one === 'string')
-  return { book: bookIn(found.book), isOpen: found.isOpen === true, model: text(found.model), effort: text(found.effort), isResumed: found.isResumed === true, turn, forks: found.forks === true, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought }
+  return { book: bookIn(found.book), isOpen: found.isOpen === true, model: text(found.model), other: text(found.other), effort: text(found.effort), isResumed: found.isResumed === true, turn, forks: found.forks === true, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought }
 }
 const sharedIn = (raw: unknown): Shared =>
   ({ marks: dicts(isDict(raw) ? raw.marks : null), told: isDict(raw) && Number.isFinite(raw.told) ? raw.told as number : 0 })

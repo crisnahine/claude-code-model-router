@@ -9,6 +9,7 @@ const NEAR = 1024 * 1024 // holds most turns
 const OUTPUT = 40_000 // characters of a result that are looked at
 const CUT = /^\[Request interrupted by user/ // what a run that was stopped ends with
 const MESSAGE = /"type":\s*"(?:assistant|user)"/
+const CAUSE = /"type":"(?:user|command_permissions)"|"subtype":"model_fallback"/
 const ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/ // what a conversation can end with as a prompt enters: a hook's note after a compaction, too
 
 /** One tool call. `end` is when it answered, `Infinity` for one still under way. */
@@ -85,6 +86,31 @@ export async function logOf(path: unknown, since = 0, most = WHOLE): Promise<Log
   return log
 }
 
+type Cause = { own: string | null } | null
+/** What gave the turn of the prompt `id` a model that isn't the session's own, by its rows in the transcript at `path`: a typed skill or command that
+ *  names one, or a fallback, whose row tells the `own` it stood in for. Null for neither, undefined where the transcript can't tell. By the end of a
+ *  turn its rows are written, and a prompt typed meanwhile goes by the same `id` (measured on 2.1.355 and 2.1.358). */
+export async function causeOf(path: unknown, id: unknown): Promise<Cause | undefined> {
+  for (const most of typeof path === 'string' ? [NEAR, 8 * NEAR, WHOLE] : []) {
+    const part = await lastLines(path as string, most)
+    if (!part) break
+    let [found, cause]: [Cause, Cause | undefined] = [null, undefined] // a cause counts once a row of its own turn stands above it
+    for (const line of part.lines.reverse()) {
+      const row = CAUSE.test(line) ? rowOf(line) : null
+      if (!row || row.isSidechain) continue
+      const { type, model } = isDict(row.attachment) ? row.attachment : {}
+      // The first of a turn's counts: a skill's model can fall over too, and one in a chain again.
+      if (type === 'command_permissions' && model) found = { own: null }
+      if (row.subtype === 'model_fallback' && typeof row.originalModel === 'string') found = { own: row.originalModel }
+      if (row.type !== 'user' || typeof row.promptId !== 'string') continue
+      if (row.promptId !== id) return cause
+      cause = found
+    }
+    if (!part.isCut) return cause
+  }
+  return undefined
+}
+
 /** What hooks told the main conversation, as far as it still holds it. `last` is the message it ends with, `notes` what stands above that,
  *  the newest first, and `from` where the search ended: at a note that was enough, at a message `known` before, or where the conversation
  *  or its last compaction starts; null where the transcript can't tell. */
@@ -104,7 +130,10 @@ function toldBy({ lines, isCut }: { lines: string[]; isCut: boolean }, known: st
     if (row.uuid === known) return { last, notes, from: 'known' }
     if (type === 'hook_additional_context') notes.push([content].flat().join('\n\n'))
     if (notes.length && isEnough(notes.at(-1)!)) return { last, notes, from: 'note' }
-    if (typeof row.parentUuid !== 'string') return { last, notes, from: 'start' }
+    // After a rewind to the first prompt, the new one names a row that was taken out as the one before it (measured on 2.1.355 and 2.1.358). Its
+    // `promptIndex` won't do: that is 1 also for the first prompt typed in a session that `claude -p` or a skill's agent began.
+    const isFirst = row.type === 'user' && isDict(row.turnPosition) && row.turnPosition.turnIndex === 1
+    if (isFirst || typeof row.parentUuid !== 'string') return { last, notes, from: 'start' }
     next = row.parentUuid
   }
   return { last, notes, from: last || isCut ? null : 'start' }

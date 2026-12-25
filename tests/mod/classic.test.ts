@@ -653,6 +653,105 @@ test('a call from a subagent runs on that agent\'s model, a redo goes no higher,
   const from = { agent_id: 'a9', agent_type: 'general-purpose', model: 'claude-haiku-5-5' }
   assert.deepEqual([await m.agent({}, from), await m.agent({ model: 'opus' }, from)], [null, null])
   assert.equal(m.session().model, 'claude-sonnet-5-6', 'an agent\'s model is not the session\'s')
+  // Resumed on another model, the session is on that one from its first call on, and a project's rule may raise an agent as far.
+  const resumed = machine({ files: { 'repo/.claude/model-router.json': { agents: { 'general-purpose': { model: 'opus' } } } } })
+  await resumed.send('stop', { model: 'claude-haiku-5-5' })
+  await resumed.send('opened', { source: 'resume' })
+  await resumed.agent({ model: 'haiku', subagent_type: 'Explore' }, { model: 'claude-opus-5-6' })
+  assert.equal((await resumed.agent({}, { ...from, tool_use_id: 't2' }))?.hookSpecificOutput.updatedInput.model, 'opus')
+})
+
+test('a model that a typed skill or a fallback gave one turn is not taken for the session\'s', async () => {
+  const [HAIKU, SONNET, OPUS, FABLE] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2']
+  const files = Object.fromEntries(Object.entries({ fk: 'context: fork', low: 'effort: low' }).map(([name, more]) => [`repo/.claude/skills/${name}/SKILL.md`, `---\ndescription: x\n${more}\n---\nGo.\n`]))
+  // As 2.1.355 and 2.1.358 write them.
+  const skill = (model?: string) => ({ type: 'attachment', attachment: { type: 'command_permissions', allowedTools: [], ...(model ? { model } : {}) } })
+  const fallback = (originalModel: string) => ({ type: 'system', subtype: 'model_fallback', trigger: 'overloaded', originalModel, fallbackModel: OPUS })
+  const start = async (options: Dict = {}, own: string | null = null) => {
+    const m = machine({ files, options })
+    if (own) await m.send('opened', { source: 'startup', model: own })
+    const rows: Dict[] = []
+    let turns = 0
+    /** One turn, from its prompt to its end on `model`, and what its prompt brought. `more`: its rows beside the usual ones, or why the transcript has none. */
+    const turn = async (model: string, more: Dict[] | 'unwritten' | 'unreadable' = [], effort = 'high') => {
+      const prompt_id = `p${++turns}`
+      const said = await m.said('prompt', { prompt: 'go', prompt_id })
+      rows.push(user('go', { promptId: prompt_id }), ...(said ? [note(said)] : []), ANSWER, user('a result', { promptId: prompt_id }), ...(typeof more === 'string' ? [] : more), ANSWER)
+      if (typeof more !== 'string') m.write('main.jsonl', chain(rows))
+      await m.send('stop', { model, prompt_id, effort: { level: effort }, ...(more === 'unreadable' ? { transcript_path: 'none' } : {}) })
+      return said
+    }
+    const forks = async (more: Dict = {}) => /agent of its own on (?:a model that can't be told|\w+)|$/.exec((await m.send('command', { command_name: 'fk', prompt_id: 'fk', ...more }))?.reason ?? '')![0]
+    return { m, turn, forks }
+  }
+
+  // With no limit, the guide neither goes nor comes again, and an agent takes over no effort of that turn's.
+  const calm = await start({}, OPUS)
+  assert.match(await calm.turn(OPUS), /how to choose/)
+  for (const [model, rows] of [[HAIKU, [skill(HAIKU)]], [OPUS, []], [FABLE, [skill(FABLE)]], [SONNET, [fallback(OPUS)]], [OPUS, [skill()]]] as const) {
+    assert.equal(await calm.turn(model, [...rows], model === OPUS ? 'high' : 'low'), '')
+    assert.deepEqual([calm.m.session().model, calm.m.session().other, calm.m.session().effort], [OPUS, null, 'high'])
+  }
+  await calm.m.send('command', { command_name: 'low', prompt_id: 'p7' })
+  await calm.turn(OPUS, [skill()], 'low')
+  assert.equal(calm.m.session().effort, 'high', 'nor that of a skill with an effort alone')
+  // As the first prompt of a `claude -p` run, whose start names none: the next turn tells.
+  const first = await start({ max_tier: 'opus' })
+  await first.turn(HAIKU, [skill(HAIKU)])
+  assert.equal(first.m.session().model, null)
+  assert.equal(await first.forks(), "agent of its own on a model that can't be told")
+  await first.turn(FABLE)
+  assert.equal(await first.forks(), 'agent of its own on fable')
+
+  // Under a limit, an agent that names no model is held by the model it runs on, the session's.
+  const after = async (options: Dict, own: string, model: string, rows: Dict[] | 'unwritten' | 'unreadable') => {
+    const { turn, forks } = await start(options, own)
+    await turn(own)
+    await turn(model, rows)
+    return forks()
+  }
+  const [far, others] = [Array.from({ length: 4 }, () => ({ ...ANSWER, pad: 'x'.repeat(400_000) })), user('x', { promptId: 'other', isSidechain: true })]
+  for (const rows of [[skill(OPUS)], [fallback(FABLE)], [fallback(FABLE), others], [fallback(FABLE), fallback(SONNET)]]) assert.equal(await after({ max_tier: 'opus' }, FABLE, OPUS, rows), 'agent of its own on fable')
+  assert.equal(await after({ min_tier: 'opus' }, SONNET, OPUS, [skill(OPUS)]), 'agent of its own on sonnet')
+  for (const rows of [[skill(FABLE)], [skill(FABLE), ...far]]) assert.equal(await after({ max_tier: 'sonnet' }, SONNET, FABLE, rows), '')
+  assert.equal(await after({ max_tier: 'opus' }, OPUS, SONNET, [skill(FABLE), fallback(FABLE)]), '', 'a skill\'s model that fell over')
+  const late = await start({ max_tier: 'opus' }, OPUS)
+  await late.turn(HAIKU, [skill(HAIKU)])
+  await late.turn(FABLE, 'unwritten')
+  assert.equal(await late.forks(), 'agent of its own on fable', 'the turn before is no reason')
+  const fell = await start({ max_tier: 'opus' })
+  await fell.turn(OPUS, [fallback(FABLE)])
+  assert.equal(await fell.forks(), 'agent of its own on fable', 'the first turn of all fell over')
+  // A turn that names another for no such reason is on the session's own, and where nothing tells the reason, both have to be inside.
+  for (const rows of [[], [skill()], [others]]) assert.deepEqual([await after({ max_tier: 'opus' }, FABLE, OPUS, rows), await after({ max_tier: 'opus' }, OPUS, FABLE, rows)], ['', 'agent of its own on fable'])
+  for (const rows of ['unwritten', 'unreadable'] as const) for (const [own, model] of [[FABLE, OPUS], [OPUS, FABLE]] as const) assert.equal(await after({ max_tier: 'opus' }, own, model, rows), 'agent of its own on fable', rows)
+  // A turn that was stopped had no end to tell by.
+  const cut = await start({ max_tier: 'opus' }, FABLE)
+  await cut.m.agent({ model: 'haiku' }, { model: OPUS })
+  assert.deepEqual([cut.m.session().model, await cut.forks()], [FABLE, 'agent of its own on fable'])
+  // `/clear` goes on with the session's own.
+  Object.assign(calm.m.host.env, { CLAUDE_PID: '7' })
+  await calm.m.send('opened', { source: 'startup', model: OPUS })
+  await calm.turn(HAIKU, [skill(HAIKU)])
+  await calm.m.send('opened', { source: 'clear', session_id: 's2' })
+  assert.match(await calm.m.said('prompt', { prompt: 'go', session_id: 's2', transcript_path: 'none' }), /how to choose/)
+})
+
+test('a session that starts on opusplan in plan mode may run a skill\'s agent on Opus, though its start says Sonnet', async () => {
+  const typed = async (permission_mode: string, { model = 'claude-sonnet-5-6', options = { max_tier: 'sonnet' }, to = '', isCleared = false }: { model?: string; options?: Dict; to?: string; isCleared?: boolean } = {}) => {
+    const m = machine({ env: { CLAUDE_PID: '7' }, files: { 'repo/.claude/skills/fk/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n' }, options })
+    await m.send('opened', { source: 'startup', model })
+    if (to) await m.send('switched', { from_model: model, to_model: to, source: 'auto' })
+    const at = { session_id: isCleared ? 's2' : 's1' }
+    if (isCleared) await m.send('opened', { source: 'clear', ...at })
+    return (await m.send('command', { command_name: 'fk', permission_mode, ...at }))?.reason ?? ''
+  }
+  assert.match(await typed('plan'), /this skill may start an agent of its own on opus, above the max_tier you set \(sonnet\)/)
+  assert.equal(await typed('default'), '')
+  assert.equal(await typed('plan', { model: 'claude-haiku-5-5' }), '')
+  assert.equal(await typed('plan', { options: { min_tier: 'sonnet' } }), '')
+  assert.equal(await typed('plan', { model: 'claude-opus-5-6', to: 'claude-sonnet-5-6' }), '', 'a switch says which it is')
+  assert.match(await typed('plan', { isCleared: true }), /may start/)
 })
 
 test('a named call starts a teammate only with agent teams on, which the variable for subagents\' effort skips', async () => {
@@ -1162,7 +1261,8 @@ test('the rule for choosing a model stands in the conversation once, whatever be
   }
   const { rule } = await start()
   const [first, second] = [[user('go'), note(rule)], [user('more'), ANSWER]]
-  // Each of these is how 2.1.357 wrote it down.
+  // Each of these is how 2.1.357 wrote it down, and the ones with a turn's number how 2.1.355 and 2.1.358 do.
+  const numbered = (promptIndex: number, turnIndex: number) => ({ turnPosition: { promptIndex, turnIndex } })
   const cases: [string, Dict[], string][] = [
     ['answered', [...first, ANSWER], ''],
     ['answered twice', [...first, ANSWER, ...second], ''],
@@ -1170,7 +1270,9 @@ test('the rule for choosing a model stands in the conversation once, whatever be
     ['taken back before the answer', first, 'rule'],
     ['blocked by another hook', [{ type: 'system', subtype: 'informational' }], 'rule'],
     ['a skill that forks', [user('<command-name>/light</command-name>'), user('<local-command-stdout>ok</local-command-stdout>')], 'rule'],
-    ['rewound to the first prompt', [...first, ANSWER, user('other', { parentUuid: null }), ANSWER], 'rule'],
+    ['rewound to the first prompt', [...first, ANSWER, user('other', numbered(1, 1)), ANSWER], 'rule'],
+    ['rewound to a later one', [...first, ANSWER, ...second, user('other', { parentUuid: 'u2', ...numbered(2, 2) }), ANSWER], ''],
+    ['begun by claude -p, then typed in', [user('go', numbered(0, 1)), note(rule), ANSWER, user('more', numbered(1, 2)), ANSWER], ''],
     ['compacted', [...first, ANSWER, { type: 'system', subtype: 'compact_boundary', parentUuid: null }, user('summary'), note(rule, 'SessionStart')], ''],
     ['compacted with no note', [...first, ANSWER, { type: 'system', subtype: 'compact_boundary', parentUuid: null }, user('summary')], 'rule'],
     ['an agent\'s own rows', [...first, ANSWER, user('x', { parentUuid: null, isSidechain: true })], ''],
