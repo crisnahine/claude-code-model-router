@@ -291,7 +291,7 @@ test('where Claude Code says nothing of a working copy, Git is asked itself, sta
     assert.deepEqual(s.started(), [], line)
   }
   const partial = await embeds()
-  partial.sh(`git config remote.origin.url "ext::sh -c echo% fetch% >>% ${partial.top}/started"; git config remote.origin.promisor true; git config protocol.ext.allow always; git config extensions.partialClone origin; git config core.repositoryformatversion 1`)
+  partial.sh(`git config remote.origin.url "ext::sh -c echo% fetch% >>% ${partial.top.replaceAll('\\', '/')}/started"; git config remote.origin.promisor true; git config protocol.ext.allow always; git config extensions.partialClone origin; git config core.repositoryformatversion 1`)
   partial.sh(`tree=$(git rev-parse 'HEAD^{tree}'); rm -f .git/objects/$(echo $tree | cut -c1-2)/$(echo $tree | cut -c3-)`)
   await partial.agent(['printf 4 > src/a.ts'])
   assert.deepEqual(partial.started(), [], 'an object that is not there')
