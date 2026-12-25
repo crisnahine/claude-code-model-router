@@ -423,7 +423,7 @@ export class Setup {
       const [by, isOwn] = [this.unrankable().get(bare(near)), lists === this.ownLists()]
       const isGiven = [...lists.keysOf(near), ...(isOwn ? [] : this.theirKeysOf(near))].some(key => reg.family(key) === own)
       if (by) { if (!isOwn && (isGiven || this.namesIn(near).includes(own))) add(ends, reg.names, { by, to: near, isTheirs: true }) }
-      else if (isGiven && this.familyOf(near) !== own) add(ends, [this.familyOf(near)!], { by: MAPS, isTheirs: !this.ownLists().keysOf(near).length })
+      else if (isGiven && this.familyOf(near) !== own) add(ends, [this.familyOf(near)!], { by: MAPS })
     }
     const { ids, sent } = this.aliasOf(own, lists)
     const version = isNamed && !ids.length ? this.parents().get(own) ?? null : null
@@ -622,8 +622,8 @@ export class Setup {
 
   /** What a `turn.step` hook can name to run family `name` between `cap` and `floor`, or null. Claude Code moves no blocked alias there
    *  and drops a name the lists block, so where they may block the alias it is an ID they permit: the newest of the listed ones, those
-   *  modelOverrides names, the parent's own and the one the family last ran as, else what modelOverrides runs one as, but for a name nobody can
-   *  rank. On Bedrock and Mantle a listed one that the provider doesn't take is left out. Under a limit, for a family that a project's settings touch
+   *  modelOverrides names, the parent's own and the one the family last ran as, else what the variable names if an entry opens that, or what modelOverrides runs
+   *  one as, but for a name nobody can rank. On Bedrock and Mantle a listed one that the provider doesn't take is left out. Under a limit, for a family that a project's settings touch
    *  beside a list, it is only an ID that an entry names whole: Claude Code takes that one there, and may drop any other (measured on 2.1.358). So
    *  it is for one with an entry of a project's that nobody can read, which may close it. Where only `best` opens the family, that is the name it takes. */
   stepName(name: string, cap: string | null, floor: string | null): string | null {
@@ -637,7 +637,9 @@ export class Setup {
     const newest = (a: string, b: string): number => compare(version(b, name), version(a, name))
     const mapped = pins.has(name) ? [] : lists.idsOf(name).slice(0, TRIED).sort(([a], [b]) => newest(a, b))
     const known = [this.parents().get(name), health.ranAs(name)].filter((id): id is string => version(id, name).length > 0)
+    const pin = pins.get(name)
     return [...listed, ...mapped.map(([id]) => id), ...known].filter(id => lists.permits(name, id) && (!isTouched || lists.names(id))).sort(newest).find(fits)
+      ?? (pin && !isTouched && lists.isGivenOpen(reg.family(pin) ?? name, pin) && fits(pin) ? pin : null)
       ?? (isTouched ? [] : mapped).find(([id, to]) => (reg.family(to) || this.placed(to)) && fits(to) && lists.permitsTarget(name, id, to))?.[1]
       ?? (!isTouched && lists.isByBest(name) && fits('best') ? 'best' : null)
   }

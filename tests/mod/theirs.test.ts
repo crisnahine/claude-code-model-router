@@ -167,6 +167,7 @@ test('a name that the person gives to several families is inside the limits wher
 type Fault = { of: string; at: Machine; call?: Dict; skill?: Dict; request?: Dict; path?: 'mod' | 'hooks' }
 const REFUSED = /^refused: /, STOPPED = /^stopped: /
 const BEDROCK = { provider: 'bedrock', session: 'us.anthropic.claude-fable-5-2' }
+const DEPLOYED = { modelOverrides: { 'claude-haiku-5-5': 'corp-1', 'claude-sonnet-5-6': 'corp-2', 'claude-opus-5-6': 'corp-3' }, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'corp-1', ANTHROPIC_DEFAULT_SONNET_MODEL: 'corp-2', ANTHROPIC_DEFAULT_OPUS_MODEL: 'corp-3' } }
 const everywhere = (of: RegExp): Dict => Object.fromEntries(['as it is', ...FAMILIES].map(name => [name, of]))
 const CHAIN = { modelOverrides: { 'claude-sonnet-5-6': 'claude-haiku-5-5', 'claude-haiku-5-5': 'claude-opus-5-6' } }
 const SECOND = { modelOverrides: { 'claude-opus-5-6': 'claude-sonnet-5-6', 'claude-sonnet-5-6': 'claude-fable-5-2' } }
@@ -238,6 +239,13 @@ const FAULTS: Fault[] = [
     skill: { 'us.anthropic.claude-fable-5-2': REFUSED, 'us.anthropic.claude-opus-5-6': /^starts$/, 'us.anthropic.claude-sonnet-5-6': /^starts$/ }, call: { haiku: /^haiku$/, sonnet: /^sonnet$/, opus: /^opus$/, fable: /^opus$/ } })),
   { of: 'the same with a variable for each family', at: { provider: 'bedrock', session: 'us.anthropic.claude-opus-5-6', limits: { max_tier: 'opus' }, user: { ...MAPPED, env: Object.fromEntries(FAMILIES.map((name, n) => [`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`, `us.anthropic.${WHOLE[n]}`])) } },
     call: { haiku: /^haiku$/, sonnet: /^sonnet$/, opus: /^opus$/, fable: /^opus$/ }, skill: { sonnet: /^starts$/, fable: REFUSED } },
+  // A request can't name an alias that only an entry opens, and goes out on what the variable names.
+  ...[['whole IDs', ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6']], ['prefixes', ['claude-haiku', 'claude-sonnet', 'claude-opus']], ['aliases', ['haiku', 'sonnet', 'opus']]].map(([what, availableModels]): Fault => ({
+    of: `a deployment for each family, by variables and entries, and a list of ${what as string}`, at: { limits: { max_tier: 'sonnet' }, session: 'corp-3', user: { ...DEPLOYED, availableModels } }, request: { 'corp-3': /^corp-2$/ }, skill: { sonnet: /^starts$/ } })),
+  { of: "the same with a project's entry for the one that would run", at: { limits: { max_tier: 'sonnet' }, session: 'corp-3', user: { ...DEPLOYED, availableModels: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'] }, project: { modelOverrides: { 'claude-sonnet-5-6': 'dep-x' } } }, request: { 'corp-3': /^corp-1$/ } },
+  { of: "the same with the person's Sonnet on Fable", at: { limits: { max_tier: 'sonnet' }, session: 'corp-3', user: { availableModels: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'], modelOverrides: { ...DEPLOYED.modelOverrides, 'claude-sonnet-5-6': 'claude-fable-5-2' }, env: { ...DEPLOYED.env, ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-fable-5-2' } } }, request: { 'corp-3': /^corp-1$/ } },
+  { of: "the same with the person's Sonnet on a Haiku that is denied", at: { limits: { max_tier: 'sonnet' }, session: 'corp-3', managed: { deniedModels: ['haiku'] }, user: { availableModels: ['claude-haiku', 'claude-sonnet', 'claude-opus'],
+    modelOverrides: { ...DEPLOYED.modelOverrides, 'claude-sonnet-5-6': 'claude-haiku-4-5-20251001' }, env: { ...DEPLOYED.env, ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-haiku-4-5-20251001' } } }, request: { 'corp-3': STOPPED } },
   { of: "a team's entry for another spelling of the ID in the person's own variable, which it leaves alone", at: { provider: 'bedrock', limits: { max_tier: 'sonnet' }, session: 'us.anthropic.claude-opus-5-6',
     user: { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'us.anthropic.claude-sonnet-5-6-v1:0' } }, project: { modelOverrides: { 'claude-sonnet-5-6': `${ARN}team` } } }, call: { sonnet: /^sonnet$/ }, skill: { sonnet: /^starts$/ } },
   // Claude Code takes the conversation's model for the one that an entry gives it for, and an alias of that family on a call then runs it.

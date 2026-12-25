@@ -1823,7 +1823,7 @@ var Setup = class {
       const isGiven = [...lists.keysOf(near), ...isOwn2 ? [] : this.theirKeysOf(near)].some((key) => reg.family(key) === own2);
       if (by) {
         if (!isOwn2 && (isGiven || this.namesIn(near).includes(own2))) add(ends2, reg.names, { by, to: near, isTheirs: true });
-      } else if (isGiven && this.familyOf(near) !== own2) add(ends2, [this.familyOf(near)], { by: MAPS, isTheirs: !this.ownLists().keysOf(near).length });
+      } else if (isGiven && this.familyOf(near) !== own2) add(ends2, [this.familyOf(near)], { by: MAPS });
     }
     const { ids, sent } = this.aliasOf(own2, lists);
     const version2 = isNamed4 && !ids.length ? this.parents().get(own2) ?? null : null;
@@ -2008,8 +2008,8 @@ var Setup = class {
   }
   /** What a `turn.step` hook can name to run family `name` between `cap` and `floor`, or null. Claude Code moves no blocked alias there
    *  and drops a name the lists block, so where they may block the alias it is an ID they permit: the newest of the listed ones, those
-   *  modelOverrides names, the parent's own and the one the family last ran as, else what modelOverrides runs one as, but for a name nobody can
-   *  rank. On Bedrock and Mantle a listed one that the provider doesn't take is left out. Under a limit, for a family that a project's settings touch
+   *  modelOverrides names, the parent's own and the one the family last ran as, else what the variable names if an entry opens that, or what modelOverrides runs
+   *  one as, but for a name nobody can rank. On Bedrock and Mantle a listed one that the provider doesn't take is left out. Under a limit, for a family that a project's settings touch
    *  beside a list, it is only an ID that an entry names whole: Claude Code takes that one there, and may drop any other (measured on 2.1.358). So
    *  it is for one with an entry of a project's that nobody can read, which may close it. Where only `best` opens the family, that is the name it takes. */
   stepName(name, cap, floor) {
@@ -2023,7 +2023,8 @@ var Setup = class {
     const newest2 = (a, b) => compare(version(b, name), version(a, name));
     const mapped = pins.has(name) ? [] : lists.idsOf(name).slice(0, TRIED).sort(([a], [b]) => newest2(a, b));
     const known = [this.parents().get(name), health.ranAs(name)].filter((id) => version(id, name).length > 0);
-    return [...listed5, ...mapped.map(([id]) => id), ...known].filter((id) => lists.permits(name, id) && (!isTouched || lists.names(id))).sort(newest2).find(fits) ?? (isTouched ? [] : mapped).find(([id, to]) => (reg.family(to) || this.placed(to)) && fits(to) && lists.permitsTarget(name, id, to))?.[1] ?? (!isTouched && lists.isByBest(name) && fits("best") ? "best" : null);
+    const pin = pins.get(name);
+    return [...listed5, ...mapped.map(([id]) => id), ...known].filter((id) => lists.permits(name, id) && (!isTouched || lists.names(id))).sort(newest2).find(fits) ?? (pin && !isTouched && lists.isGivenOpen(reg.family(pin) ?? name, pin) && fits(pin) ? pin : null) ?? (isTouched ? [] : mapped).find(([id, to]) => (reg.family(to) || this.placed(to)) && fits(to) && lists.permitsTarget(name, id, to))?.[1] ?? (!isTouched && lists.isByBest(name) && fits("best") ? "best" : null);
   }
 };
 
