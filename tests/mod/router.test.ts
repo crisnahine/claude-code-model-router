@@ -1202,6 +1202,14 @@ test('code that an agent changed in the very command whose check then failed wai
     const asked = await turn(() => agent({}, { work: (id: string) => tool('Bash', { command }, { agentId: id, ...result, run: async () => { write('repo/src/a.py', '2') } }) }))
     assert.equal(said(asked, 'no check has passed on it since'), isAsked, `${command}: ${result.text}`)
   }
+  // On Linux a file can have a time from before its command began.
+  const { agent, turn, tool, write, top, engine } = await play()
+  engine.changes = [{ path: 'src/a.py', state: 'modified' }]
+  const early = await turn(() => agent({}, { work: (id: string) => tool('Bash', { command: "sed -i 's/1/2/' src/a.py && pytest -q" }, { agentId: id, ...failed, run: async () => {
+    write('repo/src/a.py', '2')
+    utimesSync(join(top, 'repo/src/a.py'), new Date(), new Date(Date.now() - 10))
+  } }) }))
+  assert.equal(said(early, 'no check has passed on it since'), true, 'a time from before the command')
   for (const [shown, isAsked] of [['# fail 1\n[exited with code 1]', true], ['# pass 1\n[exited with code 0]', false]] as const) {
     const { agent, turn, tool, write, engine } = await play()
     engine.changes = [{ path: 'src/a.py', state: 'modified' }]
@@ -1226,6 +1234,7 @@ test('a check that goes to the background covers what was changed as it began, a
       await agent({ prompt: 'one' }, { work: async (id: string) => {
         await tool('Bash', { command: 'sed -i s/1/2/ src/a.py && npm test' }, { agentId: id, text: AWAY, run: async () => {
           write('repo/src/a.py', '2')
+          await new Promise(done => setTimeout(done, 20)) // two writes in one millisecond can't be told apart
           if (isBeside) await tool('Edit', { file_path: `${top}/repo/b.ts` }, { agentId: other.id })
         } })
         await tool('Read', { file_path: '/t/b1.output' }, { agentId: id, text: PASSED })

@@ -143,8 +143,9 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const isOwn = check !== null && isCheck && isCheckAnyway(line, where, tool === 'Bash')
   const named = files.filter(({ path }) => found.includes(path) && isCode(path) && isUnpassed && isNamed(line, path))
   if (isOwn ? !named.length : !found.some(isCode)) return
-  // The check began once they were written. It can go on for long before this, and covers nothing that others change by then.
-  const at = isOwn ? Math.max(...named.map(({ mtime }) => mtime)) : Date.now()
+  // The check began once they were written. It can go on for long before this, and covers nothing that others change by then. On Linux the time
+  // of a file can lie before that of the command that wrote it.
+  const at = isOwn ? Math.max(startedAt + 1, ...named.map(({ mtime }) => mtime)) : Date.now()
   if (isOwn && id) loop.checks.set(id, { check, startedAt: at, copy })
   loop.hasChanged = true
   changedCode(loop, at, copy)
