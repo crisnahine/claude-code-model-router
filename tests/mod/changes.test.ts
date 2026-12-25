@@ -207,13 +207,18 @@ test('code that an agent deletes or moves brings the ask, and what was gone befo
 test('code that an agent puts back to a commit brings the ask, but not where it undoes its own change', async () => {
   const me = '-c user.name=x -c user.email=x@x'
   const [mine, edits, checks, back, reset] = ['echo mine > src/a.ts', 'echo 3 > src/a.ts', 'npm test', 'git checkout -- src/a.ts', 'git reset -q --hard HEAD~1']
+  const [commits, again, twoBack] = [`${edits}; git ${me} commit -qam more`, `echo 4 > src/a.ts; git ${me} commit -qam again`, 'git reset -q --hard HEAD~2']
   type Other = { mine?: string; other?: string[]; claude?: string; isApart?: boolean }
   for (const [lines, isAsked, { mine: own = '', other = [], claude, isApart = false } = {}] of [
     [[back], true, { mine }], [['git restore src/a.ts'], true, { mine }], [[`git ${me} stash`], true, { mine }], [['git reset -q --hard'], true, { mine }],
     [[back], true, { mine: 'rm src/a.ts' }], [['git reset -q --hard'], true, { mine: 'echo 1 > src/new.ts; git add src/new.ts' }], [[back], false], [['ls'], false, { mine }],
     [[reset, 'touch log.txt', 'touch log.txt'], true], [['git checkout -q HEAD~1'], true], [[reset], false, { isApart: true }], [['git reset -q --soft HEAD~1'], false], [['git checkout -q -b other'], false, { mine }],
     [['git add src', `git ${me} commit -qm mine`], false, { mine }], [[`git ${me} commit -qam mine`], false, { mine: 'rm src/a.ts' }],
-    [[edits, checks, back], false], [['Edit', back], true], [['Edit', checks, back], false], [[`${edits}; git ${me} commit -qam more`, checks, reset], false],
+    [[edits, checks, back], false], [['Edit', back], true], [['Edit', checks, back], false],
+    // Whose commit goes. The person makes theirs in a terminal of their own, also while a command of the agent runs.
+    [[commits, checks, reset], false], [[commits, checks, 'touch log.txt', reset], false], [[commits, again, checks, twoBack], false],
+    [['touch log.txt', 'person commits', reset], true], [['touch log.txt', 'person commits', 'touch log.txt', reset], true], [['touch log.txt', 'person commits', 'git add src', reset], true],
+    [['touch log.txt', 'person commits', commits, checks, twoBack], true], [['./slow.sh', reset], true, { mine }], [[commits, checks, 'person commits', reset], true], [[reset], true, { other: [commits, checks] }], [[again, checks, twoBack], true, { other: [commits, checks] }],
     [[edits, checks, back], true, { mine }], [['Edit', checks, back], true, { mine }],
     [[back], true, { other: [edits, checks] }], [[back], true, { other: ['Edit', checks] }], [['touch log.txt', checks, back], true, { other: ['Edit'] }],
     [['Claude', './undo.sh'], true, { other: ['ls'] }], [['touch log.txt', 'person', back], true], [['Edit', 'Claude', checks, back], true], [['sleep 0.1'], false, { mine, claude: back }],
@@ -222,10 +227,10 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
     const { path, git } = isApart ? s.isolate('one') : { path: `${s.top}/repo`, git: (...args: string[]) => execFileSync('git', args, { cwd: `${s.top}/repo`, encoding: 'utf8' }) }
     s.engine.copies.set('project', `${s.top}/repo`)
     const { run } = s.$.process
-    let compared = 0
-    s.$.process.run = async (argv: string[], how: object) => { compared += Number(argv.includes('diff')); return run(argv, how) }
+    const compared: string[] = []
+    s.$.process.run = async (argv: string[], how: object) => { if (argv.includes('diff')) compared.push(argv.at(-1)!); return run(argv, how) }
     const at = path.slice(s.top.length + 1)
-    const sh = (line: string): void => { if (line !== checks) execFileSync('sh', ['-c', line.replace('./undo.sh', back)], { cwd: path }) }
+    const sh = (line: string): void => { if (line !== checks) execFileSync('sh', ['-c', line.replace('./undo.sh', back).replace('./slow.sh', `git ${me} commit -qam mine`)], { cwd: path }) }
     for (const text of ['1', '2']) { s.write(`${at}/src/a.ts`, text); s.write(`${at}/src/keep.ts`, 'keep'); git('add', '-A'); sh(`GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git ${me} commit -qm ${text}`) }
     if (own) sh(own)
     const works = (all: string[], beside?: string) => async (id: string): Promise<void> => {
@@ -234,6 +239,7 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
         await new Promise(done => setTimeout(done, 30)) // a file's time counts from 20 ms before the command
         const writes = async (): Promise<void> => { s.write(`${at}/src/a.ts`, line) }
         if (line === 'person') await writes()
+        else if (line === 'person commits') { await writes(); sh(`GIT_COMMITTER_DATE='@${Math.floor(Date.now() / 1000) - 5} +0000' git ${me} commit -qam mine`) }
         else if (line === 'Edit' || line === 'Claude') await s.tool('Edit', { file_path: `${path}/src/a.ts` }, { ...(line === 'Edit' ? { agentId: id } : {}), run: writes })
         else await s.tool('Bash', { command: line }, { agentId: id, text: line === checks ? '# pass 1' : '', run: async () => { sh(line); if (beside) await s.tool('Bash', { command: beside }, { run: async () => { sh(beside) } }) } })
       }
@@ -244,7 +250,7 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
     })
     const name = `${own && `${own}, then `}${other.length ? `another agent's ${other.join(', ')}, then ` : ''}${lines.join(', ')}${claude ? ` beside Claude's own ${claude}` : ''}${isApart ? ' in a worktree' : ''}`
     assert.equal(said.some(line => line.includes(ASKS)), isAsked, name)
-    assert.ok(compared <= 1, `${name}: two commits are compared once`)
+    assert.equal(new Set(compared).size, compared.length, `${name}: two commits are compared once`)
   }
 })
 

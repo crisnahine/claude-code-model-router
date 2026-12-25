@@ -11,7 +11,8 @@ import type { Answered } from './results'
 
 const MOST = 200 // changed files looked at after one shell call
 const GIT_MS = 4000
-const PUTS_BACK = /\bgit\b.*\b(?:checkout|restore|reset|stash|switch)\b/s
+/** The calls of Git that can put code back to a commit or move the working copy to another one. */
+const MOVES = /\bgit\b.*\b(?:am|checkout|cherry-pick|commit|merge|pull|rebase|reset|restore|revert|stash|switch)\b/s
 
 type Done = Answered & { isReadOnly?: true }
 type Ran = { tool: string; agentId?: string; command?: unknown; path?: unknown }
@@ -114,10 +115,11 @@ const makerOf = (was: Listed | null, path: string, agentId: string | undefined):
   return one && one.by !== agentId ? null : agentId ?? null
 }
 
-/** What Git lists now. A file that `was` listed too keeps whose it is. */
-const listedIn = ({ changes, revision }: Told, was: Listed | null): Listed | null => changes ? {
-  base: was?.base ?? revision,
+/** What Git lists now. A file that `was` listed too keeps whose it is. `mover` is the agent whose command ran since then, where that can have moved
+ *  the commit. Without one, somebody else did. */
+const listedIn = ({ changes, revision }: Told, was: Listed | null, mover?: string): Listed | null => changes ? {
   revision,
+  moved: revision === was?.revision ? was?.moved : mover ? { by: mover, from: was?.moved?.by === mover ? was.moved.from : was?.revision } : undefined,
   changes: new Map(changes.filter(({ state }) => state !== 'untracked').map(({ path, state }) => [path, { isGone: state === 'deleted', by: was?.changes.get(path)?.by ?? null }])),
 } : null
 
@@ -126,8 +128,8 @@ const listedIn = ({ changes, revision }: Told, was: Listed | null): Listed | nul
 export type Before = { place: Place; listed: Listed | null }
 
 /** What holds before an agent's next command, or null outside Git. Git takes 0.2 s to say what is changed in a repository of 50,000 files. So it is
- *  asked as an agent starts, while nothing waits, and from then on the look after each command tells the next one. Before a command that can put
- *  code back it is asked again, since the person may have changed some in their editor meanwhile. Never throws. */
+ *  asked as an agent starts, while nothing waits, and from then on the look after each command tells the next one. Before one of `MOVES` it is asked
+ *  again, since the person may have changed or committed some code meanwhile. Never throws. */
 export async function beforeShell($: EngineInterface, live: Live, agentId: string, command?: unknown): Promise<Before | null> {
   const { mode, verifyGate } = switches(live)
   if (mode !== 'auto' || !verifyGate) return null
@@ -136,7 +138,7 @@ export async function beforeShell($: EngineInterface, live: Live, agentId: strin
     if (!place.isCopy) return null
     const { own } = place
     const was = await live.listed.get(own) ?? null
-    if (!live.listed.has(own) || PUTS_BACK.test(String(command))) live.listed.set(own, statusOf($, live, own).then(now => listedIn(now, was), () => null))
+    if (!live.listed.has(own) || MOVES.test(String(command))) live.listed.set(own, statusOf($, live, own).then(now => listedIn(now, was), () => null))
     return { place, listed: await live.listed.get(own)! }
   } catch {
     return null
@@ -155,22 +157,23 @@ async function committedIn($: EngineInterface, own: string, since: number): Prom
   return namesIn(await gitIn($, own, ['log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=', '-z'])).filter(Boolean)
 }
 
-/** The files of the commits that `base` holds and `now` doesn't, as after `git reset --hard` to an earlier one. */
-async function droppedIn($: EngineInterface, own: string, now: string, base: string): Promise<string[]> {
-  return namesIn(await gitIn($, own, ['diff', '--name-only', '--no-renames', '-z', `${now}...${base}`]))
+/** The files of the commits that `from` holds and `now` doesn't, as after `git reset --hard` to an earlier one. */
+async function droppedIn($: EngineInterface, own: string, now: string, from: string): Promise<string[]> {
+  return namesIn(await gitIn($, own, ['diff', '--name-only', '--no-renames', '-z', `${now}...${from}`]))
 }
 
 /** The files of the working copy `own` that a command run since `since` can have changed, up to `MOST` with code first, by their paths under
  *  `root`. Git gives a folder it tracks nothing of as one entry, so its files are looked up. `was` is what it listed before the command. What Git
- *  no longer lists, the command can have put back, and the times tell: to commit a file leaves its own. An agent that undoes its own change leaves
- *  the code as it found it. */
-async function changedIn($: EngineInterface, live: Live, { root, own, isApart }: Place, since: number, was: Listed | null, agentId: string | undefined): Promise<Changed[]> {
+ *  no longer lists, the command can have put back, and the times tell: to commit a file leaves its own. An agent that undoes its own change or commit
+ *  leaves the code as it found it. */
+async function changedIn($: EngineInterface, live: Live, { root, own, isApart }: Place, since: number, was: Listed | null, agentId: string | undefined, line: string): Promise<Changed[]> {
   const [status, commits] = await Promise.all([statusOf($, live, own), committedIn($, own, since).catch(() => [])])
-  const now = listedIn(status, was)
+  const now = listedIn(status, was, MOVES.test(line) ? agentId : undefined)
   live.listed.set(own, Promise.resolve(now))
   const undone = now && was ? [...was.changes].filter(([path, { by }]) => by !== agentId && !now.changes.has(path)).map(([path]) => path) : []
   // A worktree of the agent's own holds nobody else's work, and many a task starts there with a reset to another branch.
-  const dropped = !isApart && was?.base && status.revision && status.revision !== was.revision && status.revision !== was.base ? await droppedIn($, own, status.revision, was.base).catch(() => []) : []
+  const from = was?.moved && was.moved.by === agentId ? was.moved.from : was?.revision
+  const dropped = !isApart && from && status.revision && status.revision !== was?.revision && status.revision !== from ? await droppedIn($, own, status.revision, from).catch(() => []) : []
   let left = MOST
   type Found = Changed & { isNew: boolean }
   const filesIn = async (folder: string): Promise<Found[]> => {
@@ -207,10 +210,10 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const [isUnpassed, id] = isCheck ? [isError || isOpen(check, text), backgroundOf(text)] : [false, null]
   if (id && !isMain) loopOf(live, agentId).checks.set(id, { check: check!, startedAt, copy })
   else if (isCheck && (isMain || !isUnpassed || !loopOf(live, agentId).hasChanged)) await settle($, live, startedAt, copy)
-  const was = isMain ? await live.listed.get(own) ?? { base: undefined, revision: undefined, changes: new Map() } : before?.listed ?? null
+  const was = isMain ? await live.listed.get(own) ?? { revision: undefined, moved: undefined, changes: new Map() } : before?.listed ?? null
   if (isMain && !isReadOnly) live.listed.clear()
   if (isReadOnly || !isCopy || (isMain && ![...live.underWay].some(one => one.agentId !== undefined && one.command !== undefined))) return
-  const files = await changedIn($, live, place, startedAt, was, agentId)
+  const files = await changedIn($, live, place, startedAt, was, agentId, line)
   const others = [...live.underWay]
   const beingWritten = await Promise.all(others.flatMap(({ path }) => (path === undefined ? [] : [fileAt($, path)])))
   const changedNow = byShell(live.book.work, files, startedAt, endedAt).filter(path => !beingWritten.some(one => isSame(one, joined(root, path))))

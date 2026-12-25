@@ -1010,8 +1010,8 @@ def programs_it_starts(h):
     yield "node runs once, for the session's opening", node == ["opened"]
     yield "five Git commands run as an agent starts, and none follows one that only reads", reads - without == 5
     yield "six more follow one that writes", ran("echo 'x = 2' > a.py", "mod")[1] - ran("echo 'x = 3' > a.py", None)[1] == 11
-    yield "a seventh follows one that commits", ran(commit, "mod")[1] - ran(commit, None)[1] == 12
-    yield "and five more go before one that can put code back", ran("git checkout -q -- a.py", "mod")[1] - ran("git checkout -q -- a.py", None)[1] == 16
+    yield "a seventh follows one that commits, and five more go before it", ran(commit, "mod")[1] - ran(commit, None)[1] == 17
+    yield "as before one that can put code back", ran("git checkout -q -- a.py", "mod")[1] - ran("git checkout -q -- a.py", None)[1] == 16
 
 
 @case
