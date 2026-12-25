@@ -641,6 +641,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 - The effort of a rule's `level` stands for good too. The hooks write that level's, or a higher one that the agent might run at without it, up to `agent_effort`. They can't tell which version of a model runs, so a level saved for another version counts as well. An effort in a file that can't be read gives way to the level's.
 - Claude Code also drops your own settings file for one wrong value, and the hooks notice only one in `availableModels`. Where a project sets a list too, an agent for which a call names a model that only your file opens then runs on your session's model, for one request also above `max_tier`.
 - The Stop check reads only the last 4 MiB of the conversation's transcript, so in a long session it can ask for a check that did run.
+- An agent that merges its own branch after its check passed can bring the ask again.
 - A `claude -p` run with a limit on turns or dollars gets no ask at all, since nothing here tells how much of it is used.
 - A conversation forked with `--fork-session` starts without the first one's record: the runs a redo climbs from, the models you asked for and the unchecked work.
 
