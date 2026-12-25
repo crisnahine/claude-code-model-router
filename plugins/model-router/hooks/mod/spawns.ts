@@ -58,13 +58,15 @@ function shows(desk: Desk, e: AgentSpawnInput, done: Spawned, now: number): void
   began(desk, agentId, e.workflow ? agentId : e.tool_use_id, { name: e.description, type: e.subagentType, model, now })
 }
 
-/** Where a fork goes: to its conversation's model, or to the one that the limits send its requests on in place of that. */
-async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<Route> {
+/** Where a fork goes: to its conversation's model, or to the one that the limits send its requests on in place of that. Where its first request would only be
+ *  answered with why it stops, it doesn't start. */
+async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<Route | { deny: string }> {
   const { found: { setup, world }, from: { parent: model } } = await lookFrom($, live, e)
   const { reg, input: { options: { cap, floor }, sessionModel } } = setup
   const reason = "a fork runs on its conversation's model"
   const held = holdStep(setup, world, { model, first: null, sent: null, again: false })
-  if (!held || 'answer' in held) return { model, why: whyOf({ because: { kind: 'caller' } }), reason }
+  if (held && 'answer' in held) return { deny: held.answer.replace('this agent stopped', "a fork can't start") }
+  if (!held) return { model, why: whyOf({ because: { kind: 'caller' } }), reason }
   // Only a setting can tell which family a name such as a cloud deployment's is of.
   const own = reg.family(model) ?? setup.placed(model, model === sessionModel)
   const isRaised = !!own && reg.stronger(reg.family(held.model), own)
@@ -109,6 +111,8 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   }
   const turn = e.parentAgentId ? live.loops.get(e.parentAgentId)?.turn : live.turn
   if (e.fork) {
+    const route = e.tool_use_id && switches(live).mode === 'auto' ? await forkRoute($, live, e) : null // one that a person starts has no call
+    if (route && 'deny' in route) return route
     // One that an agent starts goes on at that agent's effort, or it would find none of its conversation in the prompt cache.
     const want = e.parentAgentId ? wantFor(live, e.parentAgentId) : undefined
     const done = await startAt(live, e.prompt, want ?? null, async () => {
@@ -118,8 +122,8 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
       if (agentId && want) void edit($, live, book => wanting(book, agentId, want))
       return done
     })
-    if (!e.tool_use_id || done.deny !== undefined || switches(live).mode !== 'auto') return done // one that a person starts has no call
-    remember(desk.routes, e.tool_use_id, await forkRoute($, live, e))
+    if (!route || done.deny !== undefined) return done
+    remember(desk.routes, e.tool_use_id, route)
     if (done.agentId) remember(desk.calls, done.agentId, e.tool_use_id)
     shows(desk, e, done, Date.now())
     return done

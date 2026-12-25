@@ -1,9 +1,9 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFork, isShut, mayRun, movedKey, movedText, mover, ranOn, runs, runsAs, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
+import { authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFork, isShut, mayRun, movedKey, movedText, mover, ranOn, runsAs, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
 import { bare } from './ids'
 import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
-import { blank, bounds, boundText, denied, FORCE, keptBy, movedWhy, onSession, outside, pinned as pinnedTo, projectAbove, rankIt, refused,
+import { blank, bounds, boundText, byTheirs, denied, FORCE, keptBy, movedWhy, onSession, outside, ownToo, pinned as pinnedTo, projectAbove, rankIt, refused,
   effortOn, sessionLine, unknownForce, unplacedForce, VARIABLE, WORKFLOW } from './limits'
 import type { Pin } from './limits'
 import { LIST } from './lists'
@@ -114,11 +114,14 @@ function betterLeft(facts: Facts, reg: Registry, settings: Settings, target: str
     : reg.stronger(parent, from) ? `a call can name no model from ${from} up to ${parent} here` : `a call can't name ${from} here`}, so this runs on its conversation's model` }
 }
 
-/** A call that is left on `model`, for which no call can name another here: a rule's level still sets its effort. */
-export function leveled(out: Decision, facts: Facts, reg: Registry, settings: Settings, model: string | null): Decision {
+/** A call that is left on the first of `models`, for which no call can name another here, and that may end on the others: a rule's level still sets its
+ *  effort, the most that any of them asks for. */
+export function leveled(out: Decision, facts: Facts, reg: Registry, settings: Settings, ...models: (string | null)[]): Decision {
   const asked = askedOf(facts, reg, settings)
   const { level } = asked.rule
-  const [effort, why] = level && isUnder(reg, facts, asked, level, model) ? effortOn(ruledEffort(reg, asked), model, facts, true) : [null, '']
+  if (!level || !models.some(model => isUnder(reg, facts, asked, level, model))) return out
+  const [most, why] = models.map(model => effortOn(ruledEffort(reg, asked), model, facts, true)).reduce((a, b) => (above(b[0], a[0]) ? b : a))
+  const [effort] = capped(most, facts.effortCaps.get(models[0] ?? ''), facts.effortLock)
   return effort ? { ...out, action: 'rewrite', effort, isFloor: true, reason: `${out.reason}; a rule in model-router.json sets its effort${why}` } : out
 }
 
@@ -146,12 +149,12 @@ function nothingUsable(out: Decision, facts: Facts, reg: Registry, settings: Set
   const moved = cap ? opened.find(n => facts.runs.has(n) && !reg.stronger(n, cap)) : undefined
   const by = facts.movedBy.get(moved ?? '')
   if (moved && facts.unranked.has(moved)) {
-    return denied(out, `max_tier is ${cap}, and ${by} in this folder's settings runs ${moved} on ${ranOn(facts, moved)}, so no model is sure to run at or under it `
+    return denied(out, `max_tier is ${cap}, and ${byTheirs(facts, by!)} runs ${moved} on ${ranOn(facts, moved)}, so no model is sure to run at or under it `
       + `and ${agentName(facts.agent)} can't start. Ask the user ${rankIt(moved, by)}`)
   }
   if (moved) {
-    return denied(out, `max_tier is ${cap}, and ${runs(by)} ${moved} on ${facts.runs.get(moved)}, so no model ${by === LIST ? 'is sure to run' : 'runs'} at or under it `
-      + `and ${agentName(facts.agent)} can't start. Ask the user to change ${by}, or to raise max_tier in ${OPTIONS}.`)
+    return denied(out, `max_tier is ${cap}, and ${byTheirs(facts, by!)} ${by === LIST ? 'may run' : 'runs'} ${moved} on ${facts.runs.get(moved)}, so no model ${by === LIST ? 'is sure to run' : 'runs'} at or under it `
+      + `and ${agentName(facts.agent)} can't start. Ask the user ${by === LIST ? ownToo(facts, by) : `to change ${by}`}, or to raise max_tier in ${OPTIONS}.`)
   }
   if (opened.length && cap && opened.every(n => reg.stronger(n, cap))) {
     return denied(out, `max_tier is ${cap}, and availableModels and deniedModels leave open only models above it (${opened.join(', ')}), `

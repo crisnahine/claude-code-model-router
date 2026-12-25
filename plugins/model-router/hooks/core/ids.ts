@@ -75,3 +75,12 @@ export const areaOf = (form: string | null): string | null => AREAS.get(/(?<![a-
 
 /** The family of an ID as Claude Code's lists match it, by the family's own name alone. */
 export const familyIn = (reg: Registry, id: unknown): string | null => reg.family(id, false)
+
+const WHOLE = /^(?:(?:[a-z-]+\.)?anthropic\.)?claude-(?:[a-z]+-\d{1,2}(?:-\d{1,2})?|\d{1,2}(?:-\d{1,2})?-[a-z]+)(?:[-@]20\d{6})?(?:-v\d+(?::\d+)?)?$/
+/** The family of a name that tells by itself which model it is: a family's own name, or a whole ID in the form of the Claude API, of Amazon Bedrock or
+ *  of Google Cloud. Null for every other one, such as a mode, a deployment's name or an ID with anything around it. */
+export function plainly(reg: Registry, name: string): string | null {
+  const text = bare(name)
+  const family = reg.has(text) || WHOLE.test(text) ? reg.family(text) : null
+  return reg.trusted(family) ? family : null
+}

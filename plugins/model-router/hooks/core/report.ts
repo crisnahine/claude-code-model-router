@@ -222,7 +222,7 @@ export function policyText(setup: Setup, about: About, agents: readonly Call[]):
   ].join('\n')
 }
 
-const WRITTEN = /; the router writes \S+ on the call/
+const WRITTEN = /(?:; the router writes \S+ on the call)+/
 
 /** What one call would run on here, and why, in the `model-router.explain/1` shape. */
 export function explainData(setup: Setup, call: Call, end = endOf(setup, call, routeCall(setup, call))) {

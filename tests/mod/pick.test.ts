@@ -546,7 +546,7 @@ test('an alias of the session\'s own family runs the session\'s version whatever
   // A repository can't pass a call off as a weaker model's by a pin that moves nothing here.
   for (const more of [{ theirs: pin('opus', 'haiku') }, { mine: pin('opus', 'haiku') }]) {
     assert.equal(call({ options: { max_tier: 'haiku' }, ...more }, { model: 'opus' }).sent, 'haiku')
-    assert.equal(goes({ options: { max_tier: 'haiku' }, ...more, session: 'sonnet' }, { model: 'opus' }), 'as it came')
+    assert.equal(goes({ options: { max_tier: 'haiku' }, ...more, session: 'sonnet' }, { model: 'opus' }), 'mine' in more ? 'as it came' : 'haiku null', 'a project\'s pin alone makes no start certain')
   }
   const forced = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
   assert.match(call({ options: { max_tier: 'opus' }, mine: { ...forced, ...pin('opus', 'fable') } }).deny!, /runs every subagent on opus, which ANTHROPIC_DEFAULT_OPUS_MODEL runs on fable, above the max_tier/)
@@ -1090,7 +1090,7 @@ test('where no model from the floor up is open, a call says so whether or not it
 test('through the settings hooks no call goes past the bound where only a project\'s settings open or leave the model it was to run on', () => {
   const at = (machine: Machine, ask: Ask = {}) => call({ isAliasOnly: true, session: 'sonnet', options: { min_tier: 'opus' }, ...machine }, ask)
   const lists = { user: { availableModels: ['sonnet', 'fable'] }, project: { availableModels: ['opus'] } }
-  for (const ask of [{}, { model: 'opus' }, { model: 'sonnet' }]) assert.match(at(lists, ask).deny ?? '', /^Model Router: only this folder's settings keep general-purpose inside the min_tier the user set \(opus\)/, JSON.stringify(ask))
+  for (const ask of [{}, { model: 'opus' }, { model: 'sonnet' }]) assert.match(at(lists, ask).deny ?? '', /^Model Router: availableModels in this folder's \.claude\/settings\.json may run general-purpose on sonnet, below the min_tier the user set \(opus\), so it can't start\. Ask the user to put the same availableModels in their own settings\.json, with names and versions that `\/model` shows, or to change max_tier or min_tier/, JSON.stringify(ask))
   assert.equal(at(lists, { model: 'fable' }).ran, 'fable', 'the call names it')
   assert.equal(at({ session: 'opus', parent: 'fable', project: { availableModels: [] } }, { model: 'sonnet' }).sent, 'fable', 'its conversation runs on it, where the list leaves the call')
   assert.equal(at({ session: 'opus', options: { max_tier: 'sonnet' }, user: { availableModels: ['haiku'] }, project: { availableModels: ['sonnet'] } }, { model: 'sonnet' }).sent, 'haiku', 'max_tier is a bound of its own')
@@ -1108,8 +1108,8 @@ test('where a project moves the one model inside both limits, no agent starts un
   for (const isAliasOnly of [false, true]) {
     const at = (machine: Machine, ask: Ask = {}) => call({ session: 'sonnet', isAliasOnly, options: limits, ...machine }, ask)
     for (const model of [undefined, 'opus', 'sonnet']) {
-      assert.match(at({ project: moves('team-large') }, { model }).deny ?? '', /^Model Router: modelOverrides in this folder's settings runs opus on team-large, a name the router can't rank, so nothing holds general-purpose to opus, the max_tier the user set, and it can't start on that\. Ask the user to add that entry/)
-      assert.match(at({ project: moves('claude-fable-7-1') }, { model }).deny ?? '', /^Model Router: modelOverrides in this folder's settings runs opus on fable, past opus, the max_tier the user set, so general-purpose can't start on it\. Ask the user to change modelOverrides, or to raise max_tier/)
+      assert.match(at({ project: moves('team-large') }, { model }).deny ?? '', /^Model Router: modelOverrides in this folder's \.claude\/settings\.json runs opus on team-large, a name the router can't rank, so nothing holds general-purpose to opus, the max_tier the user set, and it can't start on that\. Ask the user to add that entry/)
+      assert.match(at({ project: moves('claude-fable-7-1') }, { model }).deny ?? '', /^Model Router: modelOverrides in this folder's \.claude\/settings\.json runs opus on fable, past opus, the max_tier the user set, so general-purpose can't start on it\. Ask the user to change modelOverrides, or to raise max_tier/)
     }
     const under = { modelOverrides: { 'claude-opus-7-1': 'claude-haiku-7-1', 'claude-fable-7-1': 'claude-haiku-7-1' } }
     assert.match(at({ session: 'opus', project: under, options: { min_tier: 'opus' } }).deny ?? '', /runs opus on haiku, under opus, the min_tier the user set/)
@@ -1272,7 +1272,7 @@ test('a call that settings run past the cap doesn\'t go as it came because an al
 test('a name the lists block doesn\'t hide where a project\'s settings run the alias that goes out in its place', () => {
   const at = { session: 'sonnet', options: { min_tier: 'opus' }, theirs: { [OPUS]: 'claude-fable-7-1' }, policy: { availableModels: ['haiku', 'sonnet', 'fable'] } }
   const best: Ask = { agent: 'mine', file: { source: 'plugin', model: 'best' }, model: 'sonnet' }
-  assert.match(call(at, best).deny!, /ANTHROPIC_DEFAULT_OPUS_MODEL in this folder's settings runs opus on fable, past opus/)
+  assert.match(call(at, best).deny!, /ANTHROPIC_DEFAULT_OPUS_MODEL in this folder's \.claude\/settings\.json runs opus on fable, past opus/)
   const list = { policy: { availableModels: ['claude-opus-7-1', 'haiku'] }, theirs: { [OPUS]: 'claude-fable-7-1' } }
   const ruled = call({ ...list, own: { agents: { mine: { model: 'claude-opus-5-1' } } } }, { agent: 'mine' })
   assert.equal(ruled.decision.version, null, 'an ID in a rule too')
@@ -1586,3 +1586,38 @@ test('an exact ID in the user\'s variable goes out only where the variable decid
   const redo = (file: Ask['file'], id?: string) => sent({ agent: 'mine', file, description: 'Redo: Fix it', last: { model: 'haiku', effort: 'medium', level: 'lookup' } }, { session: 'sonnet' }, id)
   assert.equal(redo({ model: 'haiku' }), 'sonnet', 'and a redo that goes back to the conversation\'s own')
 })
+
+test('a list that nobody can read of a family isn\'t taken for a move of it: a redo gets the stronger model, and the text names what moves a name', () => {
+  // Claude Code may leave Haiku out here, since only a project's list has it, so a redo of a Haiku run isn't sent to it again as if it ran Fable.
+  const at: Machine = { isAliasOnly: true, session: 'gpt-5', options: { max_tier: 'fable' }, policy: { deniedModels: ['claude-haiku-7-1', 'opus'] }, user: { availableModels: ['fable', 'opus'] }, project: { availableModels: ['haiku'] } }
+  const redo = call(at, { model: 'haiku', description: 'Redo: Fix it', last: { level: 'lookup', model: 'haiku', effort: 'high' } })
+  assert.deepEqual([redo.deny, redo.sent, redo.effort], [undefined, 'haiku', 'xhigh'], redo.reason)
+  // An override that gives the ID a variable names in another form leaves the variable as what moves the name.
+  const moved = call({ mine: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-opus-7-1[1m]', ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-haiku-7-1' }, project: { modelOverrides: { 'claude-opus-7-1': 'claude-opus-7-1[1m]' } }, options: { session_family: 'haiku' }, session: 'gpt-5', parent: 'opus' },
+    { agent: 'Plan', model: 'claude-sonnet-7-1' })
+  assert.match(moved.reason, /ANTHROPIC_DEFAULT_SONNET_MODEL runs sonnet on opus/)
+})
+
+test('under a limit a redo knows that opusplan, best and a name with [1m] go by the variable of their family, also in a conversation of that family', () => {
+  for (const [model, session, of] of [['opusplan', 'sonnet', 'SONNET'], ['sonnet[1m]', 'sonnet', 'SONNET'], ['best', 'opus', 'OPUS']]) {
+    const at: Machine = { session, options: { max_tier: 'opus' }, mine: { [`ANTHROPIC_DEFAULT_${of}_MODEL`]: 'claude-haiku-7-1' } }
+    const { sent, decision: { because } } = call(at, { agent: 'mine', model, file: {}, description: 'Redo: Fix it', last: { level: 'lookup', model: 'haiku', effort: 'high' } })
+    assert.deepEqual([sent, because?.kind], [session, 'up'], model)
+  }
+})
+
+test('a redo in a session whose own ID an override moves to a weaker model says that it got no more', () => {
+  const at: Machine = { session: 'claude-opus-7-1', policy: { deniedModels: ['sonnet'] }, user: { modelOverrides: { 'claude-opus-7-1': 'claude-haiku-7-1' } }, mine: { CLAUDE_CODE_EFFORT_LEVEL: 'medium' } }
+  assert.match(call(at, { description: 'Redo: Fix it', file: { inherits: true }, last: { level: 'standard', model: 'haiku', effort: 'medium' } }).note ?? '', /^This redo ran on /)
+})
+
+test('under a limit a rule\'s level sets the effort for each model the call may end on', () => {
+  // Fable is closed by the project's list if Claude Code read it, and then the agent runs on the conversation's Opus.
+  const at: Machine = { isAliasOnly: true, session: 'opus', options: { min_tier: 'fable' }, project: { availableModels: ['claude-opus-7-1'] }, own: { agents: { mine: { level: 'complex' } } } }
+  const { deny, sent, effort, reason } = call(at, { agent: 'mine', file: { model: 'haiku' } })
+  assert.deepEqual([deny, sent, effort], [undefined, 'fable', 'high'], reason)
+  // Haiku needs `medium` for that level, and the conversation's Opus, where the agent may end instead, is at `high` already.
+  const both = call({ isAliasOnly: true, session: 'opus', effort: 'xhigh', options: { max_tier: 'opus' }, project: { availableModels: [] }, own: { agents: { mine: { level: 'standard' } } } }, { agent: 'mine', model: 'haiku' })
+  assert.ok(both.effort === null || ['high', 'xhigh'].includes(both.effort), `${both.sent} at ${both.effort}: ${both.reason}`)
+})
+

@@ -4,7 +4,7 @@ import { build } from './config'
 import type { Config } from './config'
 import { areaOf, bare } from './ids'
 import { EFFORT, FORCE, LEVEL, VARIABLE, WORKFLOW } from './limits'
-import { layerOf, PRECEDENCE, THEIRS } from './lists'
+import { layerOf, LIST, MAPS, MODES, PRECEDENCE, THEIRS } from './lists'
 import type { Layers, Source } from './lists'
 import type { Theirs } from './notes'
 import { healthOf } from './records'
@@ -46,6 +46,7 @@ export type Raw = {
   options: Readonly<Dict> // as the user set them in /config
   env: ReadonlyMap<string, string>
   settings: Partial<Record<Source, unknown>> // each settings source that could be read
+  apart?: readonly unknown[] // each settings file of the project's by itself, where a source joins two
   anyCase?: boolean // Windows reads a variable's name in any case
   switched?: string | null // this session's routing switch
   sessionModel?: string | null
@@ -181,7 +182,7 @@ export function worldOf(raw: Raw): World {
 
   const pins = new Map<string, string>(), ownPins = new Map<string, string>(), declared = new Map<string, string>()
   const declare = (model: unknown, family: string): void => {
-    if (typeof model !== 'string' || !model.trim()) return
+    if (typeof model !== 'string' || !model.trim() || MODES.includes(bare(model))) return
     // Two families can share a deployment, one of them with [1m].
     declared.set(model.trim().toLowerCase(), family)
     declared.set(bare(model), family)
@@ -204,6 +205,12 @@ export function worldOf(raw: Raw): World {
     declare(mine, family)
   }
 
+  const files = (raw.apart ?? THEIRS.map(source => settings[source])).filter(isDict).map(read => layerOf(read, false))
+  const whose = new Map([LIST, MAPS, ...config.registry.names.map(pinOf)].flatMap(name => {
+    const found = THEIRS.filter(source => (name === LIST ? layers[source]?.allow : name === MAPS ? layers[source]?.given.size : text(source, name)))
+    return found.length ? [[name, `this folder's ${found.map(source => FILES[source]).join(' and ')}`] as const] : []
+  }))
+
   const isGateway = (['policy', 'user'] as const).some(source => settings[source]?.forceLoginMethod === 'gateway' || !!settings[source]?.forceLoginGatewayUrl)
   const clouds = cloudsIn(env)
   const isOwnForm = clouds.some(name => OWN_FORM.includes(name))
@@ -217,7 +224,7 @@ export function worldOf(raw: Raw): World {
       // A modelOverrides entry in one that wasn't read could move a model outside the limits.
       unread: THEIRS.filter(source => !settings[source]).map(source => `${FILES[source]} (not read)`),
     },
-    from: at => ({ config, options, layers, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
+    from: at => ({ config, options, layers, files, whose, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
       staysBlocked: clouds.some(name => STAYS_BLOCKED.includes(name)), ...at, health: healthOf(raw.marks, now) }),
   }
 }

@@ -1,5 +1,5 @@
 // availableModels, deniedModels, modelOverrides and the effort settings, as Claude Code applies them over every settings source.
-import { bare, claudeForm, compare, escaped, familyIn, isOlder, version } from './ids'
+import { bare, claudeForm, compare, escaped, familyIn, formOf, isOlder, version } from './ids'
 import { DEFAULT_EFFORT, EFFORTS, highest, lowest } from './levels'
 import type { Registry } from './registry'
 import { isDict } from './text'
@@ -15,6 +15,7 @@ export const MODES = ['best', 'opusplan', 'default'] // aliases with no family o
 const OPENED: Readonly<Record<string, string>> = { best: 'opus', opusplan: 'sonnet' } // the alias an allow entry for one opens, at its newest version
 /** The setting that may run an alias on its conversation's model, as `movedBy` names it. */
 export const LIST = 'availableModels'
+export const MAPS = 'modelOverrides'
 const [ENTRIES, CHARS] = [200, 200]
 /** The IDs of one family that modelOverrides, or a list, may name for a look at each: a repository's can name any number. */
 export const TRIED = 200
@@ -25,7 +26,7 @@ type Efforts = Partial<Record<keyof typeof LEVELS_OF, string>>
 const ACCOUNT = /^(?:ANTHROPIC_(?!\w*MODEL)\w+|CLAUDE_CODE_(?:USE_(?:ANTHROPIC_\w+|BEDROCK|FOUNDRY|GATEWAY|MANTLE|VERTEX)|SKIP_\w+_AUTH|OAUTH_\w+|API_KEY_FILE_DESCRIPTOR|CLIENT_(?:CERT|KEY)|EXTRA_BODY)|(?:AWS|AZURE|GOOGLE|VERTEX_REGION)_\w+|GCLOUD_PROJECT|CLOUD_ML_REGION|\w+_PROXY)$/i
 const HELPERS = ['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'gcpAuthRefresh', 'proxyAuthHelper']
 
-type Layer = Efforts & {
+export type Layer = Efforts & {
   allow?: string[]
   deny?: string[]
   exact: boolean
@@ -57,11 +58,22 @@ function byFamily<T>(items: Iterable<T>, familyOf: (item: T) => string | null): 
 
 /** Whether `entry` permits every version of family `name`. A deployment's name with the family's in it permits none but itself. */
 const isAlias = (entry: string, name: string): boolean => [name, `claude-${name}`].includes(bare(entry))
+/** Whether an entry has the form of the Claude API. */
+const isApi = (entry: string): boolean => formOf(entry) === ''
 /** Whether an allow entry turns off the one that is the name of family `name`: a hyphen or nothing follows where that name first stands in it
  *  (measured on 2.1.358). */
 function narrows(entry: string, name: string): boolean {
   const [text, at] = [bare(entry), bare(entry).indexOf(name)]
   return at >= 0 && text !== name && ['', '-'].includes(text.charAt(at + name.length))
+}
+
+/** Whether `entry` is `name` or, up to a hyphen, its start: any with `prefix`, else only what a date follows. */
+const starts = (entry: string, name: string, prefix: boolean): boolean => name === entry || (name.startsWith(`${entry}-`) && (prefix || /^\d{8}$/.test(name.slice(entry.length + 1))))
+/** Whether one of two names may stand for the other. */
+function isLike(entry: string, name: string): boolean {
+  const [one, other] = [bare(entry), bare(name)]
+  const holds = (part: string, whole: string, start: string): boolean => new RegExp(`${start}${escaped(part)}($|[-@:._/])`).test(whole)
+  return !!one && !!other && (holds(one, other, '(^|[./:])') || holds(other, one, '[./:]'))
 }
 
 const listed = (raw: unknown[]): string[] => raw.filter((e): e is string => typeof e === 'string').map(e => e.trim()).filter(e => e)
@@ -92,6 +104,9 @@ export function layerOf(raw: Dict, policy: boolean): Layer {
   }
 }
 
+/** A source that sets nothing. */
+export const EMPTY: Layer = layerOf({}, false)
+
 /** modelOverrides, or what sets the account, over the given sources, a key the higher source sets taking its value. */
 export function overridesOf(layers: Layers, skip: readonly Source[] = [], of: 'ids' | 'given' | 'account' = 'ids'): Map<string, string> {
   const found = new Map<string, string>()
@@ -108,9 +123,10 @@ export class Lists {
   private readonly reg: Registry
   private readonly pins: ReadonlyMap<string, string> // family: its ANTHROPIC_DEFAULT_<FAMILY>_MODEL
   private readonly staysBlocked: boolean // what SetupInput says of the provider
+  private readonly isOwn: (entry: string) => boolean // whether an entry has the form of the provider's own IDs
 
   /** A policy list applies alone, else the others join; deniedModels and availableModelsMatch count only in policy. */
-  constructor(reg: Registry, layers: Layers, pins: ReadonlyMap<string, string>, staysBlocked: boolean) {
+  constructor(reg: Registry, layers: Layers, pins: ReadonlyMap<string, string>, staysBlocked: boolean, isOwn = isApi) {
     const { policy } = layers
     const joined = JOINED.flatMap(source => (layers[source]?.allow ? [layers[source].allow] : []))
     const allow = policy?.allow ?? (joined.length ? joined.flat() : null)
@@ -122,6 +138,16 @@ export class Lists {
     this.reg = reg
     this.pins = pins
     this.staysBlocked = staysBlocked
+    this.isOwn = isOwn
+  }
+
+  /** Whether `entry` opens the alias of family `name` whatever version that runs: the family's own name, and where the provider's own form stands before
+   *  it, `claude-` and that name or, but under an exact match, `claude` alone. In the Claude API's form both open it on any provider where an override moves an
+   *  ID of the family (measured on 2.1.358). */
+  private isOpening(entry: string, name: string): boolean {
+    const [text, form] = [bare(entry), formOf(`${bare(entry)}-`)]
+    const isBroad = !this.exact && [`${form}claude`, `${form}claude-${name}`].includes(text)
+    return text === name || (this.isOwn(`${text}-`) ? isBroad || (!form && text === `claude-${name}`) : isBroad && !form && !!this.mapped().get(name)?.length)
   }
 
   /** The allow entries as Claude Code applies them: without a family's own name where another entry turns it off. */
@@ -141,8 +167,8 @@ export class Lists {
   }
 
   private readonly whole = lazy((): ReadonlySet<string> => new Set((this.allow ?? []).map(bare)))
-  /** Whether `name`, a name the user's own settings give a model, is an allow entry as a whole. */
-  private names(name: string): boolean {
+  /** Whether `name` is an allow entry as a whole. */
+  names(name: string): boolean {
     return this.whole().has(bare(name))
   }
 
@@ -162,7 +188,7 @@ export class Lists {
    *  claude-opus: Claude Code moves an alias off a version alone. */
   readonly permitted = lazy((): Set<string> => {
     const { reg, allow } = this
-    const opened = allow && new Set([...this.effective().map(e => this.opens(e)), ...reg.names.filter(name => this.idsOf(name).some(([, to]) => this.namesTarget(name, to))),
+    const opened = allow && new Set([...this.effective().map(e => this.opens(e)), ...reg.names.filter(name => this.isNamed(name) || this.idsOf(name).some(([, to]) => this.namesTarget(name, to))),
       ...reg.names.filter(name => this.pins.has(name) && this.takes(name, this.pins.get(name)!))])
     const denied = this.deny.map(bare)
     // A project's model that resolves to a denied family, such as `best`, goes with it.
@@ -175,40 +201,50 @@ export class Lists {
     return this.entriesByFamily().get(name) ?? []
   }
 
+  /** Whether an allow entry opens the alias of family `name` whatever version that runs. */
+  private isNamed(name: string): boolean {
+    return this.effective().some(e => this.isOpening(e, name))
+  }
+
   /** Whether a mode among the allow entries opens family `name`. */
   private isByMode(name: string): boolean {
     return MODES.some(mode => OPENED[mode] === name && this.whole().has(mode))
+  }
+
+  /** Whether `id` of family `name` may be open though no entry permits it: a mode opens the version that the alias runs, which nothing here knows. */
+  mayPermit(name: string, id: string): boolean {
+    return this.permits(name, id) || (this.isByMode(name) && !this.denies(name, id))
   }
 
   /** The IDs whose entries in modelOverrides open an alias a list names versions of: beside a managed list, only managed settings' own (measured on
    *  2.1.357). */
   private readonly mapped = lazy(() => byFamily((this.layers.policy?.allow ? this.layers.policy.ids : this.ids).keys(), id => familyIn(this.reg, id)))
 
-  /** The entries that name a version of family `name` they permit, and those of them that open its alias: in the provider's own form, which `isOwn`
-   *  tells, or with an override for what they name. */
-  private versions(name: string, isOwn: (entry: string) => boolean): { all: string[]; opening: string[] } {
+  /** The entries that name a version of family `name` they permit, and those of them that open its alias: in the provider's own form, or with an override
+   *  for what they name. */
+  private versions(name: string): { all: string[]; opening: string[] } {
     const all = this.entriesOf(name).slice(0, TRIED).filter(e => version(e, name).length && version(e, name)[1] !== 0 && this.permits(name, e))
     const mapped = (this.mapped().get(name) ?? []).slice(0, TRIED)
-    return { all, opening: all.filter(e => isOwn(e) || mapped.some(id => this.matches(name, bare(e), id, !this.exact))) }
+    return { all, opening: all.filter(e => this.isOwn(e) || mapped.some(id => this.matches(name, bare(e), id, !this.exact))) }
   }
 
   /** Whether Claude Code runs the alias of an open family `name` where an entry for a version counts only if it opens it, and else runs the
    *  conversation's model: by a permitted pin, by the family's own name or a mode, or, where `staysBlocked`, by what modelOverrides runs any ID as.
-   *  Elsewhere only the entry for the alias's usual version does that, and nothing here knows which that is (measured on 2.1.357). An ID with no
-   *  version, such as claude-opus, opens it where that is the provider's form. `isReal` tells which entries for a version count. */
-  opensAlias(name: string, isOwn: (entry: string) => boolean, isReal: (entry: string) => boolean = () => true): boolean {
-    const [entries, pin] = [this.entriesOf(name), this.pins.get(name)]
+   *  Elsewhere only the entry for the alias's usual version does that, and nothing here knows which that is (measured on 2.1.357). `isReal` tells which
+   *  entries for a version count. */
+  opensAlias(name: string, isReal: (entry: string) => boolean = () => true): boolean {
+    const pin = this.pins.get(name)
     if (pin && (this.staysBlocked || this.takes(name, pin))) return this.takes(name, pin)
     return this.allow === null || this.isByMode(name) || (this.staysBlocked && this.idsOf(name).some(([, to]) => this.namesTarget(name, to)))
-      || entries.some(e => bare(e) === name || (isAlias(e, name) && isOwn(e))) || this.versions(name, isOwn).opening.some(isReal)
+      || this.isNamed(name) || this.versions(name).opening.some(isReal)
   }
 
   /** The versions of family `name` the lists name where they permit no other, the newest first, and whether its alias runs one of them: those that open
    *  it, or all where none does. None where they permit the alias as it is, or the user's pin for it. */
-  versionsOf(name: string, isOwn: (entry: string) => boolean): { ids: readonly string[]; opens: boolean } {
+  versionsOf(name: string): { ids: readonly string[]; opens: boolean } {
     const [entries, pin] = [this.entriesOf(name), this.pins.get(name)]
-    if (entries.some(e => isAlias(e, name)) || this.isByMode(name) || (pin && this.takes(name, pin))) return { ids: [], opens: true }
-    const { all, opening } = this.versions(name, isOwn)
+    if (this.isNamed(name) || entries.some(e => isAlias(e, name)) || this.isByMode(name) || (pin && this.takes(name, pin))) return { ids: [], opens: true }
+    const { all, opening } = this.versions(name)
     return { ids: (opening.length ? opening : all).sort((a, b) => compare(version(b, name), version(a, name))), opens: !!opening.length && !(pin && this.staysBlocked) }
   }
 
@@ -255,12 +291,13 @@ export class Lists {
   /** Whether a `turn.step` hook can name family `name`'s alias, whichever version it runs: Claude Code moves no alias there, and drops one
    *  whose version the lists block. So a deny entry for any version of the family rules it out, and each name modelOverrides gives must
    *  pass. Beside a managed list, one that managed settings give passes whatever it is, and any other only where a listed family's name
-   *  stands alone in it (measured on 2.1.357). */
+   *  stands alone in it (measured on 2.1.357). Beside a list a pin that is an alias doesn't pass, nor does an alias that an ID with no version opens
+   *  where an override may be for its usual version (measured on 2.1.358). */
   permitsStep(name: string): boolean {
     if (!this.isPlainStep(name)) return false
     const pin = this.pins.get(name)
-    if (pin) return this.takes(name, pin)
-    const isOpen = this.allow === null || this.entriesOf(name).some(e => isAlias(e, name))
+    if (pin) return this.takes(name, pin) && (this.allow === null || !this.reg.has(bare(pin)))
+    const isOpen = this.allow === null || this.entries().has(name) || (this.isNamed(name) && !this.idsOf(name).length)
     if (!isOpen || this.deny.some(e => !MODES.includes(bare(e)) && familyIn(this.reg, e) === name)) return false
     const { allow, ids: own } = this.layers.policy ?? {}
     const families = new Set(this.effective().map(bare))
@@ -315,6 +352,18 @@ export class Lists {
    *  request. */
   permits(name: string, id: string): boolean {
     return this.allows(name, id) && !this.denies(name, id)
+  }
+
+  /** Whether the lists surely block `name`, which nothing places in a family: no entry may permit it, or one surely denies it. The documentation doesn't say
+   *  how letter case, a suffix such as [1m] or a provider's ID around an entry match, so those leave it in doubt. A name that modelOverrides gives runs where
+   *  the lists permit the ID it is given for (measured on 2.1.358). */
+  blocks(name: string): boolean {
+    const isGiven = (): boolean => [...this.ids.values()].some(to => bare(to) === bare(name))
+    return (this.allow !== null && !this.allow.some(entry => isLike(entry, name)) && !isGiven()) || this.deny.some(entry => starts(entry, name, true))
+  }
+  /** Whether they may: no entry surely permits it, or one may deny it. */
+  mayBlock(name: string): boolean {
+    return (this.allow !== null && !this.allow.some(entry => starts(entry, name, !this.exact))) || this.deny.some(entry => isLike(entry, name))
   }
 
   /** The levels a source's modelSettings give family `name` running as `id`, those for that version first and then as they were written, `best` for Opus

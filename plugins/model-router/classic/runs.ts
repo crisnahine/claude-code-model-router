@@ -20,7 +20,7 @@ import { failedIn, late, logOf, TAIL } from './log'
 import type { Log, Step } from './log'
 import { projectOf } from './machine'
 import type { Place } from './machine'
-import { look } from './scene'
+import { look, under as asOn } from './scene'
 import type { Answer, Hook, Look } from './scene'
 import { kept } from './store'
 import type { Away, End, Session } from './store'
@@ -215,7 +215,7 @@ async function wholeLog(path: string, since: number, calls = Infinity): Promise<
 /** Where the model an agent runs on stands outside the limits, null where it may stay: also one that the person's own rule leaves alone, and one that
  *  the router itself let its call go out on. `folder` holds its transcript. */
 async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, folder: string | null): Promise<string | null> {
-  const where = world.options.mode === 'auto' ? strayedTo(setup, world, model) : null
+  const where = world.options.mode === 'auto' ? strayedTo(asOn(setup, setup.input.sessionModel), world, model) : null
   if (!where) return null
   const agent = await nameOf(name)
   if (leftAlone({ agent, definition: await define(agent) }, setup.reg)) return null

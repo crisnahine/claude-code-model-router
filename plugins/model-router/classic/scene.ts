@@ -54,6 +54,17 @@ export async function look({ host, store, place, now, agentId, model }: Hook, is
   return { machine, world, setup: new Setup(from), session, server, marks, ...finder(host, place, machine.settings) }
 }
 
+/** The same for a call of the main conversation while a typed skill or a fallback runs the turn on another model: a project's files may raise the call as far as
+ *  the session's own. Where the transcript doesn't tell that yet, the turn's stays the most, since a `/model` names another too. */
+export async function lookOwn(hook: Hook): Promise<Look> {
+  const found = await look(hook)
+  const { input: { transcript_path, prompt_id }, agentId, model } = hook
+  const { setup: { input }, session: { model: own, isResumed } } = found
+  if (agentId || !model || !own || isResumed || model === own || input.options.cap) return found
+  const cause = await causeOf(transcript_path, prompt_id)
+  return cause ? { ...found, setup: new Setup({ ...input, sessionModel: cause.own ?? own }) } : found
+}
+
 /** The setup with another record of what earlier runs showed. */
 export const withMarks = ({ setup }: Look, marks: Marks, now: number): Setup => new Setup({ ...setup.input, health: healthOf(marks, now) })
 

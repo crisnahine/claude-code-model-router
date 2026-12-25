@@ -55,7 +55,7 @@
     "min_tier": {
       "type": "string",
       "title": "Weakest model allowed",
-      "description": "The weakest model an agent may run on. A weaker one is raised to it. An agent that can't be raised doesn't start. If the strongest model allowed is weaker than this, that one wins. none: any model may run.",
+      "description": "The weakest model an agent may run on. A weaker one is raised to it, or doesn't start where a setting keeps it weaker. Where your model lists close every model from this one up, the strongest open one below runs. If the strongest model allowed is weaker than this, that one wins. none: any model may run.",
       "default": "none",
       "options": [
         "none",

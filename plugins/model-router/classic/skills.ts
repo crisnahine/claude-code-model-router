@@ -7,12 +7,13 @@ import { skillIn } from '../hooks/core/agents'
 import type { Skill } from '../hooks/core/agents'
 import { routeCall } from '../hooks/core/call'
 import type { Call } from '../hooks/core/call'
-import { blind, inVariable, mayRun, movedKey, placed, ranOn, runsAs, surely, surelyDecided } from '../hooks/core/claude'
-import { bare } from '../hooks/core/ids'
+import { blind, placed, SESSION, surelyDecided, unrankedText } from '../hooks/core/claude'
 import { isEffort } from '../hooks/core/levels'
+import { byTheirs } from '../hooks/core/limits'
+import { MAPS } from '../hooks/core/lists'
 import type { Setup } from '../hooks/core/setup'
 import { OPTIONS, truthy } from '../hooks/core/text'
-import type { Facts } from '../hooks/core/types'
+
 import { filesIn, headOf } from './agents'
 import { budget, each, Spent } from './budget'
 import type { Spend } from './budget'
@@ -314,19 +315,12 @@ async function pluginsOf({ input }: Hook, all: readonly Root[], name: string, is
 const HOW = `max_tier or min_tier in ${OPTIONS}`
 const PLAIN = /^[\w@.:/-]{1,100}$/ // a repository names its folders, and one with blanks could read as a sentence of the router's
 
-/** The families the agent of a skill that names `model` may run on, null for one that can't be told: the one it surely runs on, and where that
- *  takes the place of a name that counts as closed and that the lists may still permit, such as an exact ID, that one's too. */
-function familiesOf(setup: Setup, facts: Facts, model: string | null): (string | null)[] {
-  const [{ reg, lists }, settings] = [setup, setup.settings()]
-  const nameIn = (at: Facts): string | null => surelyDecided(reg, at, settings, model)?.name ?? null
-  const taken = nameIn(facts)
-  const isPermitted = (name: string | null): boolean => {
-    const family = reg.family(name)
-    return !!family && (reg.has(bare(name)) ? setup.permitted().has(family) : lists.permits(family, name!) || mayRun(reg, facts, name!))
-  }
-  const [asked, variable] = [nameIn({ ...facts, closed: new Set(), blocked: new Set(), opened: new Map() }), settings.subagentModel]
-  const other = asked === taken ? undefined : [asked, variable].find(isPermitted)
-  return [surely(reg, facts, settings, model), ...(other && other !== taken ? [runsAs(reg, other === variable ? inVariable(facts) : facts, other)] : [])]
+/** What the agent of a skill may end on that starts by `name`, null for its conversation's model and undefined where nothing tells: each family with the setting
+ *  that takes it there, and null where nothing tells that either. An alias in a skill's file doesn't take the conversation's version of its family, as one in an
+ *  agent's does (measured on 2.1.358). */
+function mayRunOn(setup: Setup, name: string | null | undefined): [family: string | null, by: string, to?: string][] {
+  const ends = name === undefined ? new Map() : new Map([true, false].flatMap(isNamed => [...setup.mayRun(name, isNamed)]))
+  return !ends.size || (setup.own() === null && ends.size === setup.reg.names.length) ? [[null, '']] : [...ends].map(([family, { by, to }]) => [family, by, to])
 }
 
 /** Why the agent a skill starts can't run, or null where it runs inside the limits. With `model: inherit` it runs on the conversation's
@@ -342,9 +336,9 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
   const definition = isParents ? null : await found.define(type, plugin)
   const call: Call = { agent: type, toolInput, definition, kind: 'subagent', ...aroundOf(hook, found), last: null }
   const { answer, facts } = routeCall(setup, call)
-  // Nothing tells whether Claude Code has loaded the project's settings, so it has to run inside without their lists too.
-  const own = setup.withoutProject()
-  const all = isParents ? [facts.parent] : [...familiesOf(setup, facts, model ?? null), ...familiesOf(own, routeCall(own, call).facts, model ?? null)]
+  const by = isParents ? SESSION : surelyDecided(reg, { ...facts, closed: new Set(), blocked: new Set(), opened: new Map() }, setup.settings(), model ?? null)?.name
+  const name = by === SESSION ? null : by
+  const ends = mayRunOn(setup, name)
   const under = path && relative(hook.place.near.at(-1)!, path)
   const shown = (under?.startsWith('..') ? path : under)?.replaceAll(sep, '/') ?? null // which Windows, its shells and Claude's tools all take
   const named = shown !== null && PLAIN.test(shown) ? `\`${shown}\`` : "the skill's file"
@@ -354,22 +348,23 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
     : model === undefined || (!isParents && agent === undefined) ? `To run it, write \`context: fork\` and \`model: ...\` in ${named} each on a line of its own, with no quotes, or change ${HOW}.`
       : `${model ? 'Another' : 'A'} \`model\` in ${named} lets it, or ${HOW}.`
   const isHidden = model === undefined || (!isParents && (agent === undefined || (!model && blind(definition))))
-  if (isHidden || !all.every(one => reg.has(one))) {
+  if (isHidden || ends.some(([one]) => one === null)) {
     const isEarly = !isHidden && !setup.input.sessionModel
     return `${says} a model that can't be told${isEarly ? ' before Claude has answered here once' : ''}, so nothing shows it stays inside your `
       + `max_tier and min_tier, and it can't run${isEarly ? ' yet. Ask Claude for it in words, or send another prompt first' : ''}.${isEarly && shown === null ? '' : ` ${change}`}`
   }
-  const [past, below] = [all.find(one => cap && reg.stronger(one, cap)), all.find(one => floor && reg.stronger(floor, one))]
-  const asked = isParents || setup.settings().force ? null : surelyDecided(reg, facts, setup.settings(), model)?.name
-  const key = movedKey(reg, asked)
-  if ((past || below) && facts.unranked.has(key)) {
-    const [own, by] = [placed(reg, asked), facts.movedBy.get(key)]
-    const entry = by === 'modelOverrides' ? 'that entry in modelOverrides' : `${by} set to that name`
-    return `Model Router: ${by} in this folder's settings runs ${own} on ${ranOn(facts, key)}, so nothing shows that the agent this skill starts stays inside `
-      + `the ${past ? `max_tier you set (${cap})` : `min_tier you set (${floor})`}, and it can't run. Another \`model\` in ${named} lets it. So does ${entry} in your own settings.json, if the name stands for ${own}.`
+  const [past, below] = [ends.find(([one]) => cap && reg.stronger(one, cap)), ends.find(([one]) => floor && reg.stronger(floor, one))]
+  if (past || below) {
+    const [one, from, to] = (past ?? below)!
+    const limit = past ? `max_tier you set (${cap})` : `min_tier you set (${floor})`
+    const own = placed(reg, name ?? null) ?? facts.parent
+    if (to !== undefined) {
+      return `Model Router: ${byTheirs(facts, from)} runs ${own} on ${unrankedText(to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. `
+        + `${change} So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own}.`
+    }
+    return `${says} ${one}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ''}, ${past ? 'above' : 'below'} the ${limit}, so it can't run. ${change}`
+      + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : '')
   }
-  if (past) return `${says} ${past}, above the max_tier you set (${cap}), so it can't run. ${change}`
-  if (below) return `${says} ${below}, below the min_tier you set (${floor}), so it can't run. ${change}`
   if (!answer?.deny && definition?.isMaybe) return outside(hook, found, { ...file, skill: { ...file.skill, agent: null } }, starts, ", where Claude Code hasn't loaded its agent,")
   return answer?.deny ?? null
 }

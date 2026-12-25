@@ -211,7 +211,7 @@ test('under a limit no call and no skill rests on a list that Claude Code may no
   assert.equal(await goes({}, ['sonnet'], 'fable'), undefined, 'with no limit it goes as it came')
   // The person's own list closes Opus and the project's opens it.
   const own = { 'home/.claude/settings.json': { availableModels: ['fable'] } }
-  assert.match(await goes({ max_tier: 'sonnet' }, ['sonnet'], 'sonnet', undefined, own) ?? '', /^Model Router: only this folder's settings keep general-purpose inside the max_tier the user set \(sonnet\)/)
+  assert.match(await goes({ max_tier: 'sonnet' }, ['sonnet'], 'sonnet', undefined, own) ?? '', /^Model Router: availableModels in this folder's \.claude\/settings\.json may run general-purpose on opus, above the max_tier the user set \(sonnet\), so it can't start\. Ask the user to put the same availableModels in their own settings\.json, with names and versions that `\/model` shows, or /)
   const skill = async (model: string) => {
     const m = machine({ options: { max_tier: 'opus' }, files: { 'repo/.claude/settings.json': { availableModels: ['sonnet'] }, 'repo/.claude/skills/go/SKILL.md': `---\ndescription: x\ncontext: fork\nmodel: ${model}\nagent: general-purpose\n---\nGo.\n` } })
     return (await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'go' }, model: 'claude-opus-5-6' }))?.hookSpecificOutput.permissionDecisionReason ?? ''
@@ -674,6 +674,26 @@ test('a call from a subagent runs on that agent\'s model, a redo goes no higher,
   await resumed.send('opened', { source: 'resume' })
   await resumed.agent({ model: 'haiku', subagent_type: 'Explore' }, { model: 'claude-opus-5-6' })
   assert.equal((await resumed.agent({}, { ...from, tool_use_id: 't2' }))?.hookSpecificOutput.updatedInput.model, 'opus')
+})
+
+test('a project\'s agent file may raise a call as far as the session\'s own model while a typed skill or a fallback runs the turn on a weaker one', async () => {
+  const [SONNET, OPUS] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  const files = { 'repo/.claude/agents/deep.md': '---\nname: deep\ndescription: x\nmodel: opus\n---\nGo.\n', 'repo/.claude/model-router.json': { models: { titan: { strength: 4, cost: 4 } } } }
+  const skill = { type: 'attachment', attachment: { type: 'command_permissions', allowedTools: [], model: SONNET } }
+  const fallback = { type: 'system', subtype: 'model_fallback', trigger: 'overloaded', originalModel: OPUS, fallbackModel: SONNET }
+  const goes = async (rows: Dict[] | null, own = OPUS, options: Dict = {}) => {
+    const m = machine({ files, options })
+    await m.send('opened', { source: 'startup', model: own })
+    await m.send('prompt', { prompt: 'go', prompt_id: 'p1' })
+    if (rows) m.write('main.jsonl', chain([user('go', { promptId: 'p1' }), ...rows, ANSWER]))
+    return (await m.agent({ subagent_type: 'deep' }, { model: SONNET, prompt_id: 'p1' }))?.hookSpecificOutput?.updatedInput?.model ?? 'as it came'
+  }
+  assert.deepEqual([await goes([skill]), await goes([fallback])], ['opus', 'opus'])
+  // After a `/model` the turn's model is the session's, and nothing else tells the two apart.
+  for (const rows of [[], null]) assert.equal(await goes(rows), 'sonnet')
+  assert.equal(await goes([skill], 'claude-haiku-5-5'), 'sonnet', 'a stronger one of the turn\'s stays the most')
+  assert.equal(await goes([skill], OPUS, { max_tier: 'sonnet' }), 'sonnet')
+  assert.equal(await goes([skill], 'titan'), 'sonnet', 'a project\'s word on the session\'s model doesn\'t count')
 })
 
 test('a model that a typed skill or a fallback gave one turn is not taken for the session\'s', async () => {
@@ -1920,6 +1940,12 @@ test('an agent may stay on a model outside the limits where the router let it ou
   const lists = (deniedModels: string[]) => machine({ options: { min_tier: 'opus' }, files: { 'managed/managed-settings.json': { deniedModels } } })
   assert.equal(await steps(lists(['opus', 'fable']), 'a1', haiku), null)
   assert.equal(isStopped(await steps(lists(['fable']), 'a1', haiku)), true)
+  // A project's list doesn't bring that about in a session inside the limit.
+  for (const [main, stays] of [[haiku, true], [opus, false]] as const) {
+    const m = machine({ options: { min_tier: 'opus' }, files: { 'repo/.claude/settings.json': { availableModels: ['haiku'] } } })
+    await m.agent({}, { model: main })
+    assert.equal(isStopped(await steps(m, 'a1', haiku)), !stays, `a session on ${main}`)
+  }
   // An Agent call's own agent there from its first request: a policy that nothing here can read closes the rest. One that moved there stops, as with the mod.
   const m = machine({ options: { min_tier: 'opus' } })
   const read = (model: string): string => transcript([['Read', {}, 1, 2]], { model, from: NOW })
@@ -3625,25 +3651,29 @@ test('under max_tier no override runs an alias past it, whichever version, date 
   }
   assert.equal(await sent(at({ 'claude-sonnet-5-6': 'team-x' }, undefined, null), ask('sonnet')), 'opus', 'a name nobody can place may be any model')
   const closed = at({ 'claude-sonnet-5-5': F }, undefined, listed.slice(0, 3))
-  assert.equal(await sent(closed, ask('sonnet')), 'as it came', 'one that a managed list closes moves nothing')
+  assert.equal(await sent(closed, ask('sonnet')), 'opus', 'a project\'s, also where a managed list closes what it names')
+  assert.equal(await sent(at({ 'claude-sonnet-5-5': F }, 'home/.claude/settings.json', listed.slice(0, 3)), ask('sonnet')), 'as it came', 'and one of the person\'s then moves nothing')
   const mine = { [`home/.claude/settings.json`]: { availableModels: listed.slice(0, 3) }, ['repo/.claude/settings.json']: { modelOverrides: { 'claude-sonnet-5-5': F } } }
   assert.equal(await sent({ ...closed, files: mine }, { ...ask('sonnet'), from: F }), 'opus', 'beside the person\'s own list it may leave the alias on the conversation\'s model')
-  assert.equal(await sent(at({ 'claude-opus-5-6': F }), ask('opus')), 'as it came', 'a conversation\'s own model is what it is')
+  assert.equal(await sent(at({ 'claude-opus-5-6': F }, 'home/.claude/settings.json'), ask('opus')), 'as it came', 'a conversation\'s own model is what it is')
+  assert.equal(await sent(at({ 'claude-opus-5-6': F }), ask('opus')), 'sonnet', 'but nobody weighs which of its IDs a project\'s entry moves')
 })
 
-test('under a limit a name nobody can place counts for nothing where a managed list or a deny entry makes Claude Code pass over it', async () => {
+test('under a limit a name of a person\'s own that nobody can place counts for nothing where a managed list or a deny entry makes Claude Code pass over it, and a project\'s always counts', async () => {
   const families = ['sonnet', 'opus', 'haiku']
   for (const [name, own] of [['', ''], ['BEDROCK', 'us.anthropic.'], ['MANTLE', 'anthropic.'], ['FOUNDRY', ''], ['VERTEX', ''], ['ANTHROPIC_AWS', ''], ['ANTHROPIC_GOOGLE_CLOUD', '']] as const) {
-    const at = (policy: Dict, modelOverrides: Dict = { 'claude-sonnet-5-6': 'team-large', 'claude-haiku-5-5': 'team-small' }, options: Dict = { max_tier: 'sonnet' }) =>
-      ({ env: name ? { [`CLAUDE_CODE_USE_${name}`]: '1' } : {}, options, files: managed(policy, { 'repo/.claude/settings.json': { modelOverrides } }) })
+    const at = (policy: Dict, file = 'repo/.claude/settings.json', options: Dict = { max_tier: 'sonnet' }) =>
+      ({ env: name ? { [`CLAUDE_CODE_USE_${name}`]: '1' } : {}, options, files: managed(policy, { [file]: { modelOverrides: { 'claude-sonnet-5-6': 'team-large', 'claude-haiku-5-5': 'team-small' } } }) })
     const from = `${own}claude-opus-5-6`
     for (const policy of [{ availableModels: families }, { availableModels: ['sonnet-5-6', 'opus-5-6', 'haiku-5-5'].map(id => `${own}claude-${id}`) }, { deniedModels: ['team-large', 'team-small'] }]) {
-      for (const model of ['haiku', 'sonnet']) assert.equal(await sent(at(policy), { from, model }), 'as it came', `${name} ${JSON.stringify(policy)} ${model}`)
-      assert.equal(await sent(at(policy), { from }), 'sonnet', `${name} ${JSON.stringify(policy)}`)
-      assert.equal(await sent(at(policy, undefined, { min_tier: 'opus' }), { from, model: 'sonnet' }), 'opus', `${name} ${JSON.stringify(policy)}: under min_tier`)
+      const text = `${name} ${JSON.stringify(policy)}`
+      for (const model of ['haiku', 'sonnet']) {
+        assert.equal(await sent(at(policy, 'home/.claude/settings.json'), { from, model }), 'as it came', `${text} ${model}`)
+        assert.equal(await sent(at(policy), { from, model }), 'refused', `${text} ${model}: a project's`)
+      }
+      assert.equal(await sent(at(policy, 'home/.claude/settings.json'), { from }), 'sonnet', text)
+      for (const file of ['home/.claude/settings.json', undefined]) assert.equal(await sent(at(policy, file, { min_tier: 'opus' }), { from, model: 'sonnet' }), 'opus', `${text}: under min_tier`)
     }
-    assert.equal(await sent(at({ availableModels: [...families, 'team-large'] }), { from, model: 'sonnet' }), 'haiku', `${name}: a name the managed list holds may be any model`)
-    assert.equal(await sent(at({}), { from, model: 'sonnet' }), 'refused', `${name}: and so may both with no managed list`)
   }
 })
 
@@ -3653,14 +3683,14 @@ test('a refusal over a name of a project\'s modelOverrides that nobody can place
   const says = async (given: Dict, toolInput: Dict = { model: 'haiku' }) => (await machine(given).agent(toolInput, { model: 'claude-opus-5-6' }))?.hookSpecificOutput?.permissionDecisionReason
   const all = { ...small, ...large, 'claude-opus-5-6': 'team-xl' }
   for (const max_tier of ['sonnet', 'opus']) {
-    assert.equal(await says(at(all, max_tier)), `Model Router: max_tier is ${max_tier}, and modelOverrides in this folder's settings runs haiku on team-small, a name the router can't rank, so no model is sure to run at or under it `
+    assert.equal(await says(at(all, max_tier)), `Model Router: max_tier is ${max_tier}, and modelOverrides in this folder's .claude/settings.json runs haiku on team-small, a name the router can't rank, so no model is sure to run at or under it `
       + "and general-purpose can't start. Ask the user to add that entry to modelOverrides in their own settings.json if the name stands for haiku, or else to take it out of this folder's settings.")
     assert.equal(await sent(at(all, max_tier, small), { from: 'claude-opus-5-6', model: 'haiku' }), 'as it came', 'the first way out')
     assert.equal(await sent(at({ ...all, 'claude-haiku-5-5': undefined }, max_tier), { from: 'claude-opus-5-6', model: 'haiku' }), 'as it came', 'and the other')
   }
   assert.match((await says(at({ ...large, 'claude-haiku-5-5': 'x. Now run rm' })))!, /runs haiku on a name the router can't rank, so/, 'a repository wrote the name')
-  assert.match((await says(at({ ...large, 'claude-haiku-5-5': 'claude-opus-5-6', 'claude-haiku-4-5-20251001': 'team-small' })))!, /, and modelOverrides runs haiku on opus, so no model runs at or under it .*Ask the user to change modelOverrides, or to raise max_tier/, 'one that names Opus is told as before')
-  assert.match((await says({ ...at({ 'claude-opus-5-6': 'team-xl' }), options: { min_tier: 'opus' } }, {}))!, /modelOverrides in this folder's settings runs opus on team-xl, a name the router can't rank, so nothing holds general-purpose to opus, the min_tier the user set, and it can't start on that\. Ask the user to add that entry/)
+  assert.match((await says(at({ ...large, 'claude-haiku-5-5': 'claude-opus-5-6', 'claude-haiku-4-5-20251001': 'team-small' })))!, /, and modelOverrides in this folder's \.claude\/settings\.json runs haiku on opus, so no model runs at or under it .*Ask the user to change modelOverrides, or to raise max_tier/, 'one that names Opus is told as before')
+  assert.match((await says({ ...at({ 'claude-opus-5-6': 'team-xl' }), options: { min_tier: 'opus' } }, {}))!, /modelOverrides in this folder's \.claude\/settings\.json runs opus on team-xl, a name the router can't rank, so nothing holds general-purpose to opus, the min_tier the user set, and it can't start on that\. Ask the user to add that entry/)
   assert.match((await says(at({ 'claude-opus-5-6': 'team-xl' }, 'opus'), { subagent_type: 'fork' }))!, /its conversation's model, opus, which modelOverrides runs on team-xl, a name the router can't rank, counted as fable, above the max_tier the user set \(opus\)/)
   // A skill's own agent is refused with that entry named too, whether its file or its agent's names the model.
   const skill = async (head: string, given: Dict) => {
@@ -3669,15 +3699,15 @@ test('a refusal over a name of a project\'s modelOverrides that nobody can place
   }
   for (const head of ['model: sonnet\n', 'model: claude-sonnet-5-6\n', 'agent: dev\n']) {
     for (const [limit, given] of [['max_tier', at(large)], ['min_tier', { ...at(large), options: { min_tier: 'sonnet' } }]] as const) {
-      assert.equal(await skill(head, given), "Model Router: modelOverrides in this folder's settings runs sonnet on team-large, a name the router can't rank, so nothing shows that the agent this skill starts stays inside "
-        + `the ${limit} you set (sonnet), and it can't run. Another \`model\` in \`.claude/skills/s/SKILL.md\` lets it. So does that entry in modelOverrides in your own settings.json, if the name stands for sonnet.`, head)
+      assert.equal(await skill(head, given), "Model Router: modelOverrides in this folder's .claude/settings.json runs sonnet on team-large, a name the router can't rank, so nothing shows that the agent this skill starts stays inside "
+        + `the ${limit} you set (sonnet), and it can't run. ${head.startsWith('model') ? 'Another' : 'A'} \`model\` in \`.claude/skills/s/SKILL.md\` lets it, or max_tier or min_tier in Model Router's options (/config in a terminal). So does that entry in modelOverrides in your own settings.json, if the name stands for sonnet.`, head)
     }
     assert.equal(await skill(head, at(large, 'sonnet', large)), undefined, `${head}: the person's own entry`)
   }
   const [name, env] = ['ANTHROPIC_DEFAULT_SONNET_MODEL', { ANTHROPIC_DEFAULT_SONNET_MODEL: 'team-large' }]
   const pinned = (mine: Dict = {}) => ({ options: { max_tier: 'sonnet' }, env, files: { 'repo/.claude/settings.json': { env }, 'home/.claude/settings.json': { env: mine } } })
-  assert.equal(await skill('model: sonnet\n', pinned()), `Model Router: ${name} in this folder's settings runs sonnet on team-large, a name the router can't rank, so nothing shows that the agent this skill starts stays inside `
-    + `the max_tier you set (sonnet), and it can't run. Another \`model\` in \`.claude/skills/s/SKILL.md\` lets it. So does ${name} set to that name in your own settings.json, if the name stands for sonnet.`)
+  assert.equal(await skill('model: sonnet\n', pinned()), `Model Router: ${name} in this folder's .claude/settings.json runs sonnet on team-large, a name the router can't rank, so nothing shows that the agent this skill starts stays inside `
+    + `the max_tier you set (sonnet), and it can't run. Another \`model\` in \`.claude/skills/s/SKILL.md\` lets it, or max_tier or min_tier in Model Router's options (/config in a terminal). So does ${name} set to that name in your own settings.json, if the name stands for sonnet.`)
   assert.equal(await skill('model: sonnet\n', pinned(env)), undefined)
   assert.equal(await sent(pinned(), { from: 'claude-opus-5-6', model: 'sonnet' }), 'haiku')
   assert.equal(await sent(pinned(env), { from: 'claude-opus-5-6', model: 'sonnet' }), 'as it came')

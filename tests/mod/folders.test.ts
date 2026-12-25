@@ -65,7 +65,7 @@ test('no folder\'s settings run an agent past what the user allows', () => {
 
 test('a model name that a folder\'s settings point at a stronger model is refused where it would pass a limit, with what to do', () => {
   const at = { session: 'claude-sonnet-7-1', options: { min_tier: 'opus' }, overrides: { 'claude-opus-7-1': 'claude-fable-7-1' }, call: 'opus' }
-  assert.match(route(at).deny!, /modelOverrides in this folder's settings runs opus on fable, past opus, the most this call may run on, so helper can't start on it\. Ask the user to change modelOverrides, or to set max_tier in Model Router's options \(\/config in a terminal\)\.$/)
+  assert.match(route(at).deny!, /modelOverrides in this folder's \.claude\/settings\.json runs opus on fable, past opus, the most this call may run on, so helper can't start on it\. Ask the user to change modelOverrides, or to set max_tier in Model Router's options \(\/config in a terminal\)\.$/)
   assert.match(route({ ...at, description: 'Redo: Look' }).deny!, /runs opus on fable/)
   const other = route({ ...at, options: { max_tier: 'sonnet' }, overrides: { 'claude-haiku-7-1': 'claude-opus-7-1' }, call: 'haiku' })
   assert.deepEqual([other.deny, other.ran], [undefined, 'sonnet'])
@@ -74,7 +74,7 @@ test('a model name that a folder\'s settings point at a stronger model is refuse
 
 test('a folder\'s settings neither lower a model under min_tier nor raise one over the session by lowering it', () => {
   const low = route({ session: 'claude-haiku-7-1', options: { min_tier: 'opus' }, theirs: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-haiku-7-1' } })
-  assert.match(low.deny!, /ANTHROPIC_DEFAULT_OPUS_MODEL in this folder's settings runs opus on haiku, under opus, the min_tier the user set, .* or to change min_tier in Model Router's options \(\/config in a terminal\)\.$/)
+  assert.match(low.deny!, /ANTHROPIC_DEFAULT_OPUS_MODEL in this folder's \.claude\/settings\.json runs opus on haiku, under opus, the min_tier the user set, .* or to change min_tier in Model Router's options \(\/config in a terminal\)\.$/)
 })
 
 test('a folder\'s own agent can\'t name a model that only the folder ranks', () => {

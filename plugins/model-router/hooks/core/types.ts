@@ -84,6 +84,7 @@ export type Facts = Moves & {
   asked: readonly string[] // the models the person's own words named in this conversation
   hasOldHaiku: boolean // `haiku` runs one older than 5.5 here, as at a cloud provider, or the conversation's model
   unread: readonly string[] // project settings files no reader could read
+  whose: ReadonlyMap<string, string> // the file of a project's that holds each model setting, in words
 }
 
 /** One call as it is decided: what is known of it, the models, and what the user set. */

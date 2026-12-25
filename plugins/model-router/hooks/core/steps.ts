@@ -2,15 +2,15 @@
 // agent to another model mid-run, so each request is held to the user's limits on its own.
 import { unrankedText } from './claude'
 import { bare } from './ids'
-import { rankIt, VARIABLE, WORKFLOW } from './limits'
+import { byTheirs, rankIt, VARIABLE, WORKFLOW } from './limits'
 import { PRECEDENCE } from './lists'
 import type { Setup } from './setup'
 import { isPlain, OPTIONS } from './text'
 import type { World } from './world'
 
 const SETTING = 'availableModels, deniedModels, an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides'
-const NOWHERE = `Model Router: no model runs at or under max_tier here, since ${SETTING} rules each tier out, so this agent stopped. Ask the user to change that `
-  + `setting or max_tier in ${OPTIONS}.`
+const nowhere = (isOver: boolean): string => `Model Router: no model ${isOver ? 'runs at or under max_tier' : 'is sure to run at or above min_tier'} here, since ${SETTING} rules each tier out, `
+  + `so this agent stopped. Ask the user to change that setting or ${isOver ? 'max_tier' : 'min_tier'} in ${OPTIONS}.`
 
 /** The model to send a request on, or the text that answers it with no request; null leaves it as it is. */
 export type Hold = { model: string } | { answer: string } | null
@@ -47,21 +47,20 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   const fits = (name: string | null): boolean => under(name) && !(floor && reg.stronger(floor, name))
 
   const { runs, movedBy, unranked, projectMoves } = setup.byVariable()
+  const inside = tiers.filter(fits)
   /** Where a model may go, best first; null where it may stay. One on no tier counts as the strongest under the user's cap, and one that a
    *  project's settings give counts as outside the floor too. */
   const aim = (model: string | null): { to: string[]; isOver: boolean } | null => {
-    const [id, top] = [bare(model), reg.strongest(tiers)]
-    const family = placed(model) ?? (under(top) && setup.unrankable().has(id) ? tiers.find(name => !fits(name)) : options.cap && top)
+    const [isTheirs, top] = [own && setup.unrankable().has(bare(model)), reg.strongest(tiers)]
+    const family = isTheirs ? (under(top) ? tiers.find(name => !fits(name)) : top) : placed(model) ?? (options.cap && top)
     if (!family) return null
-    // A variable moves the alias alone, and an override the one ID it names.
-    const ran = [id, reg.data.aliases.get(id)].map(name => runs.get(name ?? '')).find(found => found) ?? family
+    const ran = (!isTheirs && model && setup.requested(model)) || family
     if (fits(ran)) return null
     // One that rests after failed calls comes after the others.
     const best = (names: string[]): string[] => [true, false].flatMap(isWell => names.filter(name => setup.rests(name) !== isWell))
-    const inside = tiers.filter(fits)
-    // Over the cap, the tiers under the floor come last.
-    return under(ran) ? { to: best(inside), isOver: false }
-      : { to: [...best(inside.reverse()), ...best(tiers.filter(name => under(name) && !fits(name)).reverse())], isOver: true }
+    // Over the cap, the tiers under the floor come last, and only where the lists surely close each one inside.
+    const low = inside.every(name => setup.isClosed(name)) ? tiers.filter(name => under(name) && !fits(name)) : []
+    return under(ran) ? { to: best(inside), isOver: false } : { to: [...best([...inside].reverse()), ...best(low.reverse())], isOver: true }
   }
   const goes = aim(step.model)
   if (!goes) return null
@@ -78,8 +77,8 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
     // The weakest tier inside that a setting moves shows what the person can change, as for a call.
     const own = tiers.find(name => setup.permitted().has(name) && (goes.isOver ? under(name) && runs.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name)!)))
     const [to, by] = [unranked, movedBy].map(found => found.get(own ?? ''))
-    if (!own || (!to && goes.isOver)) return goes.isOver ? { answer: NOWHERE } : null
-    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${by} in this folder's settings runs ${own} on ${to ? unrankedText(to) : runs.get(own)}, `
+    if (!own || (!to && goes.isOver)) return goes.isOver || !setup.isShort() ? { answer: nowhere(goes.isOver) } : null
+    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${byTheirs(setup.input, by!)} runs ${own} on ${to ? unrankedText(to) : runs.get(own)}, `
       + `so no model is sure to run at or ${goes.isOver ? 'under' : 'above'} it and this agent stopped. Ask the user ${to ? rankIt(own, by) : `to change ${by}.`}` }
   }
   // Claude Code forgets a rewrite, so each request comes back on its own model. One moved off the agent's first model, or sent again,
@@ -91,7 +90,7 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   return model ? { model } : { answer: movedText(step.model, !own) }
 }
 
-const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
+export const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
 /** The hold by the request's own name alone, for when nothing else can be read: a name inside the limits, or one that makes it so. */
 export function closedStep(model: string, cap: string | null, floor: string | null): { model: string } | null {
   const [most, least] = [TIERS.indexOf(cap ?? ''), TIERS.indexOf(floor ?? '')]

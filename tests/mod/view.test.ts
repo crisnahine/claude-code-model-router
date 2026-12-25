@@ -1383,11 +1383,11 @@ test('the short reason says what decided where a call ended, on any machine and 
     // A pin can run a model named under the floor inside it.
     const runsBelow = reg.stronger(floor, runsAs(reg, facts, decision.version ?? decision.model ?? (was === facts.parent && reg.family(parent) ? parent : was)))
     const isBelow = runsBelow || reg.stronger(floor, ended)
-    /** Without the limit the call is refused, ends elsewhere or is decided another way, or something else that holds it takes the limit's place. */
+    /** Without the limit the call is refused, ends elsewhere, goes out as it came or is decided another way, or something else that holds it takes the limit's place. */
     const isHeldBy = (limit: string): boolean => {
       const free = routed({ ...options, [limit]: 'none' }).decision
       const first = ({ reason }: Decision): string => reason.split(';')[0]!
-      return !free.because || (free.model ?? free.was) !== ended || free.was !== was || first(free) !== first(decision) || ['closed', 'rests', 'moved', 'project', 'none', 'cap', 'floor', 'short', 'up', 'same'].includes(free.because.kind)
+      return !free.because || (free.model ?? free.was) !== ended || (free.action === 'keep' && decision.action === 'rewrite') || free.was !== was || first(free) !== first(decision) || ['closed', 'rests', 'moved', 'project', 'none', 'cap', 'floor', 'short', 'up', 'same'].includes(free.because.kind)
         || (free.because.kind === 'rule' && (!!escalatedFrom || / the user set /.test(decision.reason))) // it brings the call or its redo to the same model
     }
     const holds: Record<typeof by, () => boolean> = {

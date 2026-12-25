@@ -44,12 +44,21 @@ function usualIn({ env, sources, parent, nested, call }: Pick<Case, 'env' | 'sou
   return isAlias || bareId(name) === bareId(parent) ? call.sessionEffort : null
 }
 
+/** The family the conversation really runs on: one on an ID that modelOverrides moves runs on what it moves to (measured on 2.1.358). */
+function mainOn({ input: { parent } }: InstanceType<typeof Setup>, facts: ReturnType<typeof routeCall>['facts']): string | null {
+  const id = parent?.trim().toLowerCase().replace(/\[1m\]$/, '') ?? ''
+  return (/\d/.test(id) && facts.runs.get(id)) || facts.parent
+}
 /** The family Claude Code runs an agent on whose call goes out naming `goes`. `opusplan` runs each on Sonnet (measured on 2.1.358). */
 function ranOn(setup: InstanceType<typeof Setup>, facts: ReturnType<typeof routeCall>['facts'], goes: unknown): string | null {
   const { reg } = setup
   const ran = claudeRuns(reg, facts, setup.settings(), goes)
+  // Beside a list that has the word, `mythos` goes out so, whatever closes the family's alias, and a closed alias runs the variable's model (both measured on 2.1.358).
+  const asked = surelyDecided(reg, { ...facts, closed: new Set(), blocked: new Set(), opened: new Map() }, setup.settings(), goes)?.name ?? ''
+  const names = [asked, ran === SESSION && asked !== SESSION ? setup.settings().subagentModel : null]
+  if (names.some(name => /^\s*mythos\s*$/i.test(name ?? '')) && setup.lists.names('mythos')) return 'fable'
   const isPlan = /^\s*opusplan(?:\[|\s*$)/i.test(surelyDecided(reg, facts, setup.settings(), goes)?.name ?? '')
-  return ran === SESSION ? facts.parent : isPlan ? facts.byVariable.runs.get('sonnet') ?? 'sonnet' : ran
+  return ran === SESSION ? mainOn(setup, facts) : isPlan ? facts.byVariable.runs.get('sonnet') ?? 'sonnet' : ran
 }
 
 test('no answer sends a call outside the limits, the lists, the session\'s bound or the effort caps', () => {
@@ -62,18 +71,18 @@ test('no answer sends a call outside the limits, the lists, the session\'s bound
     const { facts, decision, answer } = routeCall(setup, { ...call, kind: 'subagent', ...world.around } as Call)
     if (mode !== 'auto') continue
     if (answer?.deny !== undefined) { seen.denied++; assert.ok(answer.deny, `a refusal says why: ${n}`); continue }
-    // Known gaps, on settings no one is likely to have: a family moved onto one that is moved itself, and an ID moved below the floor.
     const { runs: moved } = facts
-    if ([...moved].some(([name, to]) => !reg.has(name) || moved.has(to))) continue
     const wrong = (what: string) => broken.push({ n, what, decision, answer })
-    /** The family a name runs on. */
-    const family = (name: string | null | undefined) => { const own = reg.family(name); return own && (moved.get(own) ?? own) }
+    /** The family a name runs on: by what moves it, an alias or a whole ID, else by itself. */
+    const family = (name: string | null | undefined) => { const own = reg.family(name); return own && (moved.get(/\d/.test(name!) ? name!.trim().toLowerCase().replace(/\[1m\]$/, '') : own) ?? own) }
     /** Below the floor, where a model inside the limits is not, though it may rest, and the floor's own alias runs what it says. */
     const isBelow = (name: string) => !!floor && reg.stronger(floor, family(name)) && family(floor) === floor && setup.inside().some(other => !reg.stronger(floor, family(other)))
     const sent = answer?.model
     if (sent) {
       seen.sent++
-      if (reg.has(sent) && facts.closed.has(sent)) wrong('the lists close it')
+      // The conversation's own family runs there whether that is open or not, and of any other a project's list may tell nothing.
+      if (reg.has(sent) && facts.closed.has(sent) && sent !== facts.parent && setup.isClosed(sent)) wrong('the lists close it')
+      if ((cap || floor) && !facts.managed.size && facts.closed.has(sent) && [...setup.mayRun(sent).keys()].some(end => (cap && reg.stronger(end, cap)) || (floor && reg.stronger(floor, end)))) wrong('closed, and it may end outside')
       if (!reg.has(sent) && !setup.lists.permits(reg.family(sent) ?? '', sent) && sent !== call.toolInput.model) wrong('the lists close the version')
       if (cap && reg.stronger(family(sent), cap)) wrong('above the cap')
       if (isBelow(sent)) wrong('below the floor')
@@ -83,7 +92,7 @@ test('no answer sends a call outside the limits, the lists, the session\'s bound
       const pinned = call.agent === 'web-fetch' ? [setup.input.ownPins.get('haiku'), ...overrides].map(id => reg.family(id)) : []
       if (facts.bound && !pinned.includes(reg.family(sent)) && !user && !call.last && !call.toolInput.model && !call.definition?.model && !subagentModel && !nested) {
         seen.bound++
-        if (reg.stronger(reg.family(sent), facts.bound)) wrong('above the session\'s bound')
+        if (reg.stronger(family(sent), facts.bound)) wrong('above the session\'s bound')
       }
     }
     const effort = answer?.effort
@@ -133,10 +142,15 @@ test('without the mod, no call under a limit rests on a project\'s settings, whi
     if (loaded.routed.answer?.deny !== undefined) { seen.denied++; continue }
     const goes = (rewritten(loaded.setup, loaded.routed) ?? drawn.toolInput).model
     const [runs, other] = [loaded, dropped].map(({ setup, routed: { facts } }) => { const ran = claudeRuns(reg, facts, setup.settings(), goes); return ran === SESSION ? facts.parent : ran })
-    const isIn = (name: string | null | undefined): boolean => reg.has(name) && !(cap && reg.stronger(name, cap)) && !(floor && reg.stronger(floor, name))
-    if (isIn(runs) && !isIn(other)) broken.push({ n, goes, runs, other, cap, floor })
-    // Nor past the session's bound, but where the person's own settings move the name.
-    const { decision: { bound }, facts: { projectMoves } } = loaded.routed
+    // A model that nobody knows is inside only where every model is. SECURITY.md, How a limit is held: one that nobody can place "counts as the strongest
+    // under `max_tier`", so with `max_tier` at the strongest and no min_tier it is inside, and nowhere else.
+    const isIn = (name: string | null | undefined, low = floor): boolean => (reg.has(name) ? [name] : reg.names).every(one => !(cap && reg.stronger(one, cap)) && !(low && reg.stronger(low, one)))
+    // min_tier alone is let go, and only where the person's own settings, with every project file left out, leave no model from it up. GUIDE.md, Organization allowlists:
+    // "Under `min_tier`, where every model from it up is closed, the strongest open one below it runs." A project's list never lets it go.
+    if (isIn(runs) && !isIn(other, dropped.setup.isShort() ? null : floor)) broken.push({ n, goes, runs, other, cap, floor })
+    // Nor past the session's bound, but where the person's own settings move the name. A session on an ID that an override moves runs on what it moves to.
+    const { decision: { bound: most }, facts: { parent: main, projectMoves } } = loaded.routed
+    const bound = most === main ? reg.strongest([most, mainOn(loaded.setup, loaded.routed.facts)]) : most
     if (bound && reg.stronger(runs, bound) && (goes === runs || projectMoves.has(String(goes).trim().toLowerCase().replace(/\[1m\]$/, '')))) broken.push({ n, goes, runs, bound, floor })
   }
   console.log(`# ${JSON.stringify(seen)}`)

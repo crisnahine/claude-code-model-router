@@ -2,6 +2,7 @@
 import { mover, movedKey, movedText, placed, ranOn, replaced, runs, runsAs, takenOver, unmoved } from './claude'
 import type { Level } from './levels'
 import { above, capped, isEffort } from './levels'
+import { LIST } from './lists'
 import type { Registry } from './registry'
 import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Decision, Facts, Settings } from './types'
@@ -22,6 +23,12 @@ export function blank(facts: Facts): Decision {
 
 export const denied = (out: Decision, reason: string, more: Partial<Decision> = {}): Decision =>
   Object.assign(out, { action: 'deny', effort: null, because: null, ...more, reason: `Model Router: ${reason}` })
+
+/** A model setting, with the file of a project's that holds it. */
+export const byTheirs = ({ whose }: Pick<Facts, 'whose'>, by: string): string => (whose.has(by) ? `${by} in ${whose.get(by)}` : by)
+/** What the person can do about a setting that runs a model outside the limits, or may. Of a project's, the same in their own settings is sure. */
+export const ownToo = ({ whose }: Pick<Facts, 'whose'>, by: string): string =>
+  whose.has(by) ? `to put the same ${by} in their own settings.json${by === LIST ? ', with names and versions that `/model` shows' : ''}` : `to change ${by}`
 
 /** What the person can do about a name nobody can rank that a project runs `family` on by the setting `by`. */
 export const rankIt = (family: string, by = 'modelOverrides'): string =>

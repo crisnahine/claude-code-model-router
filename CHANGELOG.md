@@ -15,7 +15,8 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - **Your session runs at `xhigh` or `max`, or your settings save such a level for a model?** An agent that nobody chose an effort for now runs at `high` at most. To have the old way back, set `agent_effort` to `session` in `/config`. For one piece of work, ask for the effort in your prompt. For one agent, put `effort: xhigh` in its file. On Opus 5.6 `xhigh` adds little on the published tests, and `max` adds more on some, for five times the cost and up. Opus 5.5 and Fable gain more from `xhigh`, so think about `session` if your agents run on those.
 - **Claude made your long lists on Haiku?** A list that must be complete now goes to Sonnet, which costs more. To keep an agent of yours on Haiku, put `model: haiku` in its file.
 - **You work in a Sonnet session with `max_tier` at `opus` or `fable`?** A second try now goes to Opus as soon as a run at `medium` has failed. It got Sonnet at `high` first. With `max_tier` at `none` or `sonnet` it stays on Sonnet and gets more effort.
-- **Your organization blocks mods, and a project's `availableModels` names versions only?** With `max_tier` or `min_tier` set, the router no longer counts on such a model, since a version that your Claude Code doesn't know opens nothing. It takes another one inside your limits or refuses the call. To keep those models, put the same versions in your own `availableModels`.
+- **Your organization blocks mods, and a project's `availableModels` names versions only?** With `max_tier` or `min_tier` set, the router no longer counts on such a model, since a version that your Claude Code doesn't know opens nothing. It takes another one inside your limits or refuses the call. To keep those models, put the same versions in your own `availableModels`, but only ones that `/model` shows. An unknown one there turns its model off, and those agents run on your session's.
+- **You set `max_tier` or `min_tier`, and a project's settings give models names of their own?** An agent there can be refused now, where such a name could run a model outside your limits. That goes for a deployment's name, an ARN or `best` in the project's `modelOverrides`, `availableModels` or model variables. The message names the file. If the setting is right for you, put the same one into your own `settings.json`.
 - **Your organization blocks mods?** In a session above `high`, the settings hook now writes the effort on the calls it holds. So in Claude Code's auto mode such a call can be denied once, with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again.
 
 ### New
@@ -51,6 +52,8 @@ The ones that matter most:
   - A hook above it that a skill, an agent's file or another plugin brings can't be held, and under managed settings none can. You get a notice once such a hook of type `agent` has run, also where mods are blocked.
   - After `/model-router off` a hook that was held gets its own model back only once a settings file changes or you start Claude Code again. The command says so.
 - **A project that you cloned could lift your `max_tier` or `min_tier`** in 0.3.0. The update is all you need.
+  - Its model settings can now take a model away from your agents, and never make a start certain. Only a family's own name or a model's whole ID counts there, and each file is weighed alone and with the others.
+  - One entry of its `modelOverrides` could lead on to another, two of its files could each give a part, and a word such as `opusplan` could stand where a model belongs. Claude Code then ran an agent on Fable, or on Haiku under a `min_tier`, by a name that the router took for one inside.
   - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.
   - Its `.claude/model-router.json` could rank a model named `none`, and so hold every agent to Haiku or put them on Fable in an Opus session. It can no longer rank a name that you use.
 - **Where mods are blocked, a call for `fable` could run on Fable under `max_tier` at `opus`.** A project's model lists that Claude Code had dropped let it through. No limit rests on them now, and a call that only they keep inside is refused.
@@ -74,6 +77,14 @@ The ones that matter most:
 - A project could hold a session up, or keep a settings hook from its answer, with a very long `ANTHROPIC_BASE_URL` or one long line in an agent's file.
 - A `deniedModels` entry such as `sonnet-5-5` closes that version, as in Claude Code. It closed nothing without `claude-` before it.
 - A project's rule that names a closed or resting model gives way to the next usable one up. It was dropped.
+- Your own `modelOverrides` count as far as Claude Code follows them: through two entries from an alias, and through one from an ID. An entry with a key that Claude Code ignores, such as `claude-opus-4-5` without its date, counts for nothing.
+- An entry such as `claude` in your own `availableModels` opens what it opens in Claude Code. The router took every model for closed there and refused each agent under a limit.
+- With no limit set, a project's `modelOverrides` can no longer take a call above your session's model by one entry that leads to another.
+- A project's agent file can raise a call as far as your session's own model also while a skill that you typed, or a `fallbackModel`, runs the turn on a weaker one.
+- With the mod, a fork that no model inside your limits can run is refused before it starts. It was stopped at its first request.
+- With the mod, Claude Code could drop the short name that the router put on a request, such as `sonnet`, and the agent went on past your limit. The router now sends an ID there that your lists name whole, or stops the agent.
+- Where mods are blocked, a project's `max_tier` no longer takes the place of a `min_tier` that you saved.
+- `/model-router explain` no longer says that a model is blocked which a project's override gives and its list opens.
 - An agent on `opusplan` counts as Sonnet, which that name runs every agent on, in plan mode too. It counted as Opus:
   - With a limit set and mods blocked, the router itself put such an agent on Opus. Now only a `min_tier`, a rule's `level`, a redo or your own words do.
   - `max_tier` at `sonnet` refused one that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` puts on every agent, and lets it run now. `min_tier` at `opus` let it run on Sonnet where mods are blocked, and refuses it now.
@@ -95,7 +106,7 @@ The ones that matter most:
   - under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, on `opusplan` and on older versions
   - over a lower effort that is saved for the model or named by a workflow's script
   - where the agent's file can't be read, or model lists keep the call on its conversation's model
-- A `level` that your own `levels` put on Opus or Fable also lifts an agent whose model nothing tells, such as one in a session on a gateway's own name. No `level` takes a call to a weaker model than its own.
+- A `level` that your own `levels` put on Opus or Fable also lifts an agent whose model nothing tells, such as one in a session on a gateway's own name. No `level` takes a call to a weaker model than its own, but for an agent given with `--agents`, whose file the router can't see.
 - A second try takes one step from what the last run really had, also where a message had continued that run or an agent starts the redo. In a session at `max`, one whose file or call names `medium` jumped to `max`.
 - A redo of a redo climbs on also where more than 64 other agents ended since the first. It ran at the first one's effort again.
 - With the mod, an agent that a message wakes keeps the effort the router gave it, such as that of a redo, also where up to 200 others ended since. That was 50.

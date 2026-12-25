@@ -6,6 +6,7 @@ import { userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isEffort, lowest } from '../hooks/core/levels'
 import type { Source } from '../hooks/core/lists'
+import { TIERS } from '../hooks/core/steps'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { isSame, OVERRIDES, overrideOf, OWN_MAX, PROJECT_MAX, slashed, VARIABLES } from '../hooks/core/world'
@@ -63,7 +64,7 @@ export async function textOf(path: string, max = SETTINGS_MAX): Promise<string |
 }
 
 /** Whether the models a file allows are a list of names. With anything else there, Claude Code drops a user's or a project's whole file, as it does for
- *  one wrong value under many other keys (measured on 2.1.358). Those aren't looked for: under a limit no call rests on such a file (`listless`). */
+ *  one wrong value under many other keys (measured on 2.1.358). Those aren't looked for: under a limit no call rests on such a file (`mayRun`). */
 const isTaken = ({ availableModels: list = [] }: Dict): boolean => Array.isArray(list) && list.every(one => typeof one === 'string')
 
 /** One settings file: {} for one that isn't there, null for one that can't be read. Claude Code ignores a user's or a project's file
@@ -245,8 +246,8 @@ export async function projectOf(host: Host, root: string): Promise<Pick<Place, '
 }
 
 /** The project's two settings files. The local one lies in the repository's main copy and in the folder the session started in, the
- *  first winning. The person's own config folder holds no project's. */
-async function projectSettings(host: Host, { root, near, main, config }: Omit<Place, 'added'>): Promise<{ project: Dict | null; local: Dict | null }> {
+ *  first winning. The person's own config folder holds no project's. `apart` has each of the three by itself. */
+async function projectSettings(host: Host, { root, near, main, config }: Omit<Place, 'added'>): Promise<{ project: Dict | null; local: Dict | null; apart: (Dict | null)[] }> {
   const own = await real(config)
   const top = main ?? near.at(-1)!
   const read = async (folder: string, name: string): Promise<Dict | null> => {
@@ -256,21 +257,23 @@ async function projectSettings(host: Host, { root, near, main, config }: Omit<Pl
   }
   const far = top !== root && host.platform !== 'win32' && await isOwn(host, top)
   const [project, near_, top_] = await Promise.all([read(root, 'settings.json'), read(root, 'settings.local.json'), far ? read(top, 'settings.local.json') : {}])
-  return { project, local: together([near_, top_]) }
+  return { project, local: together([near_, top_]), apart: [project, near_, top_] }
 }
 
 /** The options as the person set them. Claude Code writes what they set over a project's `env`, so a project's value shows in a hook's
  *  variable only for an option they left alone. As `max_tier` that is one limit more, and it can't be told from one of --settings, which
- *  no file holds. Any other that a project names with the value found here counts as Claude Code saved it. */
+ *  no file holds, but it doesn't take the place of a `min_tier` that the person saved. Any other that a project names with the value found here counts as
+ *  Claude Code saved it. */
 function optionsIn(host: Host, { policy, user, project, local }: Partial<Record<Source, Dict | null>>): Dict {
   const saved = [user, policy].reduce<Dict>((all, one) => {
     const configs = isDict(one?.pluginConfigs) ? Object.entries(one.pluginConfigs) : []
     return configs.reduce((held, [id, entry]) => (id.split('@')[0] === PLUGIN && isDict(entry) && isDict(entry.options) ? { ...held, ...entry.options } : held), all)
   }, {})
+  const rankOf = (tier: unknown): number => TIERS.indexOf(String(tier ?? '').trim().toLowerCase())
   return Object.fromEntries(OPTIONS.map(name => {
     const variable = `CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`
     const value = host.env[variable]
-    const isTheirs = name !== 'max_tier' && [project, local].some(one => !one || Object.entries(isDict(one.env) ? one.env : {})
+    const isTheirs = (name !== 'max_tier' || (value !== saved.max_tier && rankOf(value) < rankOf(saved.min_tier))) && [project, local].some(one => !one || Object.entries(isDict(one.env) ? one.env : {})
       .some(([key, set]) => (host.platform === 'win32' ? key.toUpperCase() : key) === variable && String(set) === value))
     return [name, isTheirs ? saved[name] : value]
   }))
@@ -293,8 +296,9 @@ export async function readMachine(host: Host, place: Place): Promise<Omit<Raw, '
   const env = new Map(VARIABLES.flatMap(name => (host.env[name] ? [[name, host.env[name]] as const] : [])))
   const [policy, user, theirs, files, shipped] = await Promise.all([policyOf(host, place.config), settingsIn(join(place.config, 'settings.json')),
     projectSettings(host, place), overrides(place), readFile(join(host.plugin, 'config/models.json'), 'utf8')])
-  const settings = Object.fromEntries(Object.entries({ policy, user, ...theirs }).filter(([, found]) => found))
+  const { apart, ...both } = theirs
+  const settings = Object.fromEntries(Object.entries({ policy, user, ...both }).filter(([, found]) => found))
   return {
-    files: { shipped: JSON.parse(shipped), ...files }, options: optionsIn(host, { policy, user, ...theirs }), env, settings, anyCase: host.platform === 'win32',
+    files: { shipped: JSON.parse(shipped), ...files }, options: optionsIn(host, { policy, user, ...both }), env, settings, apart, anyCase: host.platform === 'win32',
   }
 }

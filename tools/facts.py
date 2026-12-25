@@ -91,7 +91,7 @@ class Endpoint(LocalEndpoint):
 
     def do_POST(self) -> None:
         body = self.body()
-        cloud, vertex = re.match(r"/model/([^/]+)/invoke", self.path), re.search(r"/models/([^/:]+):(?:streamR|r)awPredict", self.path)
+        cloud, vertex = re.match(r"/model/([^/]+)/invoke", self.path), re.search(r"/models/(.+):(?:streamR|r)awPredict", self.path)
         model, who = unquote((cloud or vertex)[1]) if cloud or vertex else body["model"], who_asks(body)
         back = results(body)
         seen.append({"who": who, "model": model, "effort": body.get("output_config", {}).get("effort"), "results": back,
@@ -395,6 +395,28 @@ def moved_ids(h):
 
 
 @case
+def moved_twice(h):
+    """The usual ID of an alias goes through two entries of `modelOverrides`, one behind the other, and any other ID through one. A name that is no whole ID moves nothing as a key, and a mode goes out raw from a variable."""
+    sonnet, haiku = (h.session(agent("A", name)).models("A")[0] for name in ("sonnet", "haiku"))
+    h.agents(exact=sonnet, old="claude-opus-4-5")
+    chain = {"modelOverrides": {sonnet: haiku, haiku: "claude-fable-5-2"}}
+    ran = h.session(agent("ALIAS", "sonnet"), agent("EXACT", kind="exact"), settings=chain)
+    yield "an alias goes through two entries", ran.on("ALIAS", "claude-fable-5-2")
+    yield "an exact ID through one", ran.on("EXACT", haiku)
+    yield "and so does the ID in an alias's variable", h.session(agent("A", "sonnet"), settings=chain, env={"ANTHROPIC_DEFAULT_SONNET_MODEL": sonnet}).on("A", haiku)
+    yield "a session that starts on a moved ID runs what it moves to", h.session(model=sonnet, settings=chain).on("main", haiku)
+    h.trust("work")
+    h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-PART-BODY", "sonnet"))
+    ran = h.session(agent("A", "sonnet"), skill("part"), settings={"modelOverrides": {sonnet: "haiku", haiku: "claude-fable-5-2"}})
+    yield "an entry that gives an alias sends a call's out as that word", ran.models("A") == ["haiku"]
+    yield "and a skill's on through that alias's own entry", ran.on("PART", "claude-fable-5-2")
+    ran = h.session(agent("OLD", kind="old"), settings={"modelOverrides": {"claude-opus-4-5": "claude-haiku-4-5"}})
+    yield "the key claude-opus-4-5, an ID that has a date, moves nothing without it", ran.on("OLD", "opus-4-5")
+    for mode in ("best", "opusplan"):
+        yield f"{mode} in an alias's variable goes out as that word", h.session(agent("A", "sonnet"), env={"ANTHROPIC_DEFAULT_SONNET_MODEL": mode}).models("A") == [mode]
+
+
+@case
 def named_agent(h):
     """Under `claude -p` a named agent is no teammate, with agent teams on too: its report comes back to the call."""
     call = agent("MATE", "sonnet", name="mate")
@@ -549,6 +571,15 @@ def blocked_alias(h):
     named = {"availableModels": ["opus", "my-sonnet"], "modelOverrides": {"claude-sonnet-5-5": "my-sonnet"}}
     yield "an override of an older version to a listed name opens it on Bedrock", h.session(call, env=env, settings=named).on("A", "my-sonnet")
     yield "and not on the Anthropic API", h.session(call, settings=named).on("A", "opus")
+    for cloud in ("the Anthropic API", "Bedrock"):
+        for entry in ("claude", "claude-sonnet"):
+            ran = h.session(call, env=clouds(h.url)[cloud], settings={"availableModels": ["opus", entry]})
+            yield f"on {cloud} the entry {entry} opens {'nothing' if cloud == 'Bedrock' else 'the alias'}", ran.on("A", "opus" if cloud == "Bedrock" else "sonnet")
+    ran = h.session(call, env=env, settings={"availableModels": ["opus", "claude"], "modelOverrides": {"claude-sonnet-5-5": "my-sonnet"}})
+    yield "but beside an override of any Sonnet it opens the alias there too", not ran.on("A", "opus")
+    for entry, model in (("claude", "opus"), ("claude-sonnet", "sonnet")):
+        ran = h.session(call, managed={"availableModels": ["opus", entry], "availableModelsMatch": "exact"})
+        yield f"under an exact match {entry} opens {'nothing' if model == 'opus' else 'the alias'}", ran.on("A", model)
     h.agents(zero="claude-sonnet-5-0")
     for entry, model in (("claude-sonnet-5", "sonnet"), ("claude-sonnet-5-0", "opus")):
         ran = h.session(call, agent("ZERO", kind="zero"), managed={"availableModels": ["opus", entry]})
@@ -585,6 +616,10 @@ def blocked_step(h):
         yield f"beside {label} the request keeps its own", ran.on("A", "opus")
         yield "the debug log says so", "is not allowed by policy; the request keeps" in h.debug()
         yield "and nothing else does", "not allowed" not in ran.out + ran.err + json.dumps([row["body"].get("messages") for row in ran.rows])
+    listed = {"availableModels": ["opus", "claude-sonnet-5-5"]}
+    for label, more in (("", {}), (" beside a variable for the family", {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "team-large"}}), (" beside an entry for another version", {"modelOverrides": {"claude-sonnet-5-6": "team-large"}})):
+        ran = h.session(call, args=h.mod("stepper", STEPPER % "claude-sonnet-5-5"), settings={**listed, **more})
+        yield f"an ID that the list names whole is taken{label}", ran.on("A", "claude-sonnet-5-5")
 
 
 @case

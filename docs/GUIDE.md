@@ -150,7 +150,7 @@ A project can have a `.claude/model-router.json` too, with the same keys except 
 
 This file of a project can only raise an agent:
 
-- It raises an agent no higher than your session's model, or than `max_tier` when you set one. Where Model Router can't tell your session's model, as with some gateways, Opus is the most.
+- It raises an agent no higher than your session's model, or than `max_tier` when you set one. That stays the measure where a skill that you type, or a `fallbackModel`, runs one turn on another model. Where Model Router can't tell your session's model, as with some gateways, Opus is the most.
 - Its `level` counts by the model alone: an agent that already runs on that model or a stronger one keeps its effort.
 - Its rule for a model counts only when the call names none. It is ignored for an agent that your own file has a `model` or `level` for.
 - Its `route: false` is ignored.
@@ -174,7 +174,7 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 | An agent runs on a stronger model than you want | Claude or the agent's file named it, or it is a [redo](#redo). Set `max_tier` |
 | An agent runs at a lower effort than your session, or than the level you saved for its model | Nobody chose an effort for it, so Model Router holds it to `high`, or to what [`agent_effort`](#effort) says. Ask for the effort in your prompt, put it in the agent's file, or set `agent_effort` to `session` |
 | Every agent runs on one model | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is `1`, and the model is in `CLAUDE_CODE_SUBAGENT_MODEL`. Unset both. With the second alone, only agents that nothing names a model for run on it |
-| "… can't start" | The message names the setting that would run the agent outside your limits, or the list that leaves no model open. Change that one, or `max_tier` or `min_tier` |
+| "… can't start" | The message names the setting that would run the agent outside your limits, or the list that leaves no model open. Change that one, or `max_tier` or `min_tier`. Where a project's file holds it, the message names the file, and the same setting in your own `settings.json` [lets the agent start](#a-projects-model-settings-under-a-limit) |
 | "this folder's … can't be read" | You set a limit, and a project's settings file that can't be opened could hide a model setting. Make the file readable. Where the mod runs, Claude Code's read of it failed or took too long, so try again first |
 | "Model Router stopped this agent before its next request" | Claude Code moved the agent to a model outside your limits, and none inside could take over. Start it again with a model inside them. With no limit set, a project's `fallbackModel` chain moved it to a model stronger than your session's: look at that chain in the project's settings |
 | "resting after failed calls" | Two calls in a row failed because the model isn't available to you, or Claude Code twice ran another one in its place. It is tried again after a day, or at once with `/model-router models reset`. A model rests only for the provider and address where it failed, and never while your session runs on it. Where your limits leave no other model, agents still run on it, and the pane says so |
@@ -560,23 +560,31 @@ To choose the version yourself, set the alias's variable in `~/.claude/settings.
 
 Model Router follows it, and your limits go by the model it names. The setting applies to all of Claude Code. On Bedrock, Google Cloud's Agent Platform and Foundry, the Haiku one also moves background tasks, such as session titles, to Haiku.
 
-If your session's own model has a name that doesn't say its family, such as an inference profile's ARN, set `session_family`. Without it, Explore stays on your session's model, and a rule's `level` of `lookup` or `standard` counts only for an agent whose model is known. With `max_tier` or `min_tier` set, an agent that names no model runs on Opus or the nearest model inside them. [Where mods are blocked](#where-mods-are-blocked), set `ANTHROPIC_DEFAULT_OPUS_MODEL` too: without it Claude Code runs `opus` on your session's own model there, so under a limit the router takes another one.
+In plan mode on `opusplan`, `/model-router`, the pane and the guide take your session for Sonnet, since Claude Code says so. Limits and agents go by the model that really runs then, which is Opus.
 
-A project's `modelOverrides` or its variable for an alias can run a model under a name the router can't rank, such as a deployment's. With `max_tier` or `min_tier` set, an agent then runs on another model inside them, or on none. If you know which model the name stands for, put the same entry or variable in your own `settings.json`.
+If your session's own model has a name that doesn't say its family, such as an inference profile's ARN, set `session_family`. Without it, Explore stays on your session's model, and a rule's `level` of `lookup` or `standard` counts only for an agent whose model is known. With `max_tier` or `min_tier` set, an agent that names no model runs on Opus or the nearest model inside them. [Where mods are blocked](#where-mods-are-blocked), set `ANTHROPIC_DEFAULT_OPUS_MODEL` too: without it Claude Code runs `opus` on your session's own model there, so under a limit the router takes another one.
 
 ## Organization allowlists
 
-The router reads `availableModels`, `deniedModels`, `modelOverrides` and `maxEffortLevel`, and never picks a model they close. Where they leave nothing open that fits, the call goes on as Claude Code runs it. Under `max_tier`, where nothing at or below that is open, it runs on your session's model if that is inside, and else it is refused. Under `min_tier`, where every model from it up is closed, the strongest open one below it runs. Where the only open ones from it up are stronger than your session's model, the call is refused. The message names the models that are open and what to change.
+The router reads `availableModels`, `deniedModels`, `modelOverrides` and `maxEffortLevel`, and never picks a model they close. Where they leave nothing open that fits, the call goes on as Claude Code runs it. Under `max_tier`, where nothing at or below that is open, it runs on your session's model if that is inside, and else it is refused. Under `min_tier`, where your own and managed lists close every model from it up, the strongest open one below it runs. Where the only open ones from it up are stronger than your session's model, the call is refused. The message names the models that are open and what to change.
 
 Write a list of versions in the IDs your provider uses. On Amazon Bedrock they carry the prefix of your session's region, such as `us.anthropic.claude-opus-5-6`. On its Mantle endpoint they look like `anthropic.claude-opus-5-6`, and on every other provider like `claude-opus-5-6`. With an ID in another form, Claude Code runs an agent that asks for `opus` on your session's model. On Bedrock, Mantle, Foundry and Google Cloud's Agent Platform it does so too where your `ANTHROPIC_DEFAULT_OPUS_MODEL` names a version the list leaves out.
-
-Nothing tells the router which versions your Claude Code knows, and one it doesn't know opens no model. So where only a project's list names versions, with `max_tier` or `min_tier` set and [mods blocked](#where-mods-are-blocked), the router takes another model inside your limits, or refuses the call. To have those models, put the same versions in `availableModels` in your own `settings.json`.
 
 - On Bedrock and Mantle the mod sends the listed ID in its place in both cases, and on Foundry and Google Cloud's Agent Platform in the second. It doesn't send an entry with a major version alone, such as `claude-opus-5`, so write the minor version too, and the date where the ID has one.
 - Nor does it send an ID that the provider wouldn't take: on Mantle one with a region's prefix, and on Bedrock one for another part of the world, such as `us.` for a session in Europe. The call is then left to Claude Code, and under a limit the family counts as closed.
 - Where only your AWS profile names the region and the session started on a plain ID, the mod can't tell, and sends the listed ID whatever its prefix. Set `AWS_REGION` there.
 - The settings hooks can send no ID, so under a limit they count that family as closed. On Bedrock they do the same where they can't tell the region.
 - A deployment's name with a family's name in it, such as `my-opus`, turns the plain entry `opus` off. List the model's ID beside it, such as `claude-opus-5-6`, and give that ID the name in `modelOverrides`. Then `opus` runs your deployment, also after a new version comes out.
+
+### A project's model settings under a limit
+
+With `max_tier` or `min_tier` set, a project's `availableModels`, `modelOverrides` and `ANTHROPIC_DEFAULT_*_MODEL` can take a model away from your agents, and never make a start certain. The router counts on such an entry only where it is a family's own name, such as `opus`, or a model's whole ID, such as `claude-opus-5-6`. Anything else in it could be any model: a deployment's name, `best`, `claude`, or an ID that another entry moves on.
+
+An agent then runs on another model inside your limits. Where none is sure, it doesn't start, and the message names the file. If the project's setting is right for you, put the same into your own `settings.json`: there it says which model a name stands for.
+
+Nothing tells the router which versions your Claude Code knows, and one that it doesn't know opens no model. So [where mods are blocked](#where-mods-are-blocked), it doesn't count on a model that a project's list names by a version only. When you copy such a list, take only versions that `/model` shows. An unknown one in your own list turns that model off, and its agents run on your session's.
+
+In your own settings an override can lead on to another one. Claude Code follows two of them for an alias and one for an ID, and your limits go by where that ends.
 
 An organization can also stop the plugin's code from running. `allowManagedModsOnly` blocks its mod, which the next section is about. A managed `disableAllHooks` stops its settings hooks as well, and so does `allowManagedHooksOnly` where managed settings don't turn the plugin on themselves. Then nothing routes and no limit holds.
 

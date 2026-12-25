@@ -1,6 +1,6 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
 import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, runsAs, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
-import { blank, bounds, boundText, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
+import { blank, bounds, boundText, byTheirs, denied, FORCE, ownToo, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
 import { LIST } from './lists'
 import { canLeave, exactly, leftAlone, leveled, pickFor, shown } from './pick'
 import { agentName, given, OPTIONS, plain } from './text'
@@ -70,7 +70,7 @@ function advice(call: Case, setting: string | null, isLow = false, unranked: str
     && ![isOver, isUnder].some(is => is(call, runsAs(reg, facts, name))))
   const change = isLow ? 'to change min_tier' : settings.cap ? 'to raise max_tier' : 'to set max_tier'
   return `${others.length ? `Call it again and name ${others.join(' or ')}, or ask` : 'Ask'} the user `
-    + (unranked && setting ? rankIt(unranked, setting) : `${setting ? `to change ${setting}, or ` : ''}${change} in ${OPTIONS}.`)
+    + (unranked && setting ? rankIt(unranked, setting) : `${setting ? `${setting === LIST ? ownToo(facts, LIST) : `to change ${setting}`}, or ` : ''}${change} in ${OPTIONS}.`)
 }
 
 /** A name that a project's settings run past the cap or the session's bound, or under the floor, refuses the spawn: every limit up to here
@@ -93,10 +93,10 @@ function movedPast(out: Decision, call: Case): Decision {
   const past = lost ? isOver(call, to!) : isPast
   const setting = at?.movedBy.get(name!) ?? 'modelOverrides'
   if (at?.unranked.has(name!)) {
-    return denied(out, `${setting} in this folder's settings runs ${from} on ${ranOn(at, name!)}, so nothing holds ${agentName(facts.agent)} to `
+    return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${ranOn(at, name!)}, so nothing holds ${agentName(facts.agent)} to `
       + `${past ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past, from)}`)
   }
-  return denied(out, `${setting} in this folder's settings ${setting === LIST ? 'may run' : 'runs'} ${from} on ${to}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
+  return denied(out, `${byTheirs(facts, setting)} ${setting === LIST ? 'may run' : 'runs'} ${from} on ${to}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
     + `so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past)}`)
 }
 
@@ -182,10 +182,10 @@ function unheld(out: Decision, call: Case): Decision {
   if (moved.action === 'deny') return moved
   const stage = facts.workflow ? settings.workflowModel : null
   const pin = stage ? `: ${WORKFLOW} runs it on ${plain(stage)}, a model Model Router doesn't know` : ''
-  const setting = [...new Set([...facts.projectMoves.keys()].map(name => facts.movedBy.get(name)))].join(' and ')
+  const [setting = null, ...more] = new Set([...facts.projectMoves.keys()].map(name => facts.movedBy.get(name)!))
   return denied(out, `no model the router can name holds ${agentName(facts.agent)} at or under ${boundText(settings, facts.bound)}${pin}, `
     + `so it can't start. ${stage ? `Ask the user to set ${WORKFLOW} to haiku, sonnet, opus or fable, or to unset it.`
-      : advice(call, setting ? `${setting} in this folder's settings` : null)}`)
+      : advice(call, more.length ? [setting!, ...more].map(one => byTheirs(facts, one)).join(' and ') : setting)}`)
 }
 
 /** A true fork runs on its conversation's model and takes none from the call, so under a cap or a floor it starts only where

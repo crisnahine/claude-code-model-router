@@ -14,7 +14,7 @@ import type { Dict } from '../hooks/core/text'
 import { isUnwarned } from '../hooks/core/work'
 import { askedIn, failedIn, late, logOf, TAIL } from './log'
 import { endsUntold } from './runs'
-import { aroundOf, look, seen, withMarks } from './scene'
+import { aroundOf, look, lookOwn, seen, withMarks } from './scene'
 import type { Answer, Hook, Look } from './scene'
 import { kept } from './store'
 import type { End, Sent, Session } from './store'
@@ -62,7 +62,7 @@ async function withWord(hook: Hook, found: Look): Promise<Look> {
 export async function beforeAgent(hook: Hook): Promise<Answer> {
   const { input: { tool_input: toolInput, tool_use_id }, store } = hook
   if (!isDict(toolInput)) return null
-  const plain = await look(hook)
+  const plain = await lookOwn(hook)
   const { setup, world } = plain
   if (world.options.mode !== 'auto') return null
   const found = await withWord(hook, plain)

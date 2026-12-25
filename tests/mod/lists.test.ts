@@ -107,7 +107,7 @@ test('a deny entry that is the name of a mode closes neither `best` nor `opuspla
 
 test('a family\'s alias opens by the pin where the lists take that, by a mode that runs on it, and where a blocked pin stays blocked by nothing else', () => {
   const opens = (name: string, settings: Settings, pins = {}, staysBlocked = false) =>
-    new Lists(reg, { policy: layerOf(settings.policy ?? {}, true) }, new Map(Object.entries(pins)), staysBlocked).opensAlias(name, () => false)
+    new Lists(reg, { policy: layerOf(settings.policy ?? {}, true) }, new Map(Object.entries(pins)), staysBlocked, () => false).opensAlias(name)
   const [listed, pin] = [allow('claude-opus-7-1'), { opus: 'claude-opus-7-1' }]
   assert.deepEqual([opens('opus', listed), opens('opus', listed, pin), opens('opus', listed, { opus: 'claude-opus-7-2' })], [false, true, false])
   const denied = { policy: { deniedModels: ['claude-opus-7-1'] } }
@@ -218,4 +218,21 @@ test('only managed settings lock the effort', () => {
 test('a key modelOverrides can\'t match maps nothing, and the higher source\'s value for a key stands', () => {
   const { ids } = lists({ user: { modelOverrides: { 'claude-opus-7': 'one', 'Claude-Opus-8': 'x', ' claude-opus-9': 'x', 'claude-opus-6': 5, 'claude-opus-5': ' ' } }, local: { modelOverrides: { 'claude-opus-7': ' two ' } } })
   assert.deepEqual([...ids], [['claude-opus-7', 'two']])
+})
+
+test('an entry in the Claude API\'s form opens an alias on every provider once an override moves an ID it begins', () => {
+  // Each pair was measured with real sessions of 2.1.358 on Bedrock and Mantle.
+  const at = (entry: string, modelOverrides: Record<string, string>, form: string, more: Settings = {}) =>
+    new Lists(reg, { user: layerOf({ availableModels: ['haiku', entry], modelOverrides }, false), ...Object.fromEntries(Object.entries(more).map(([source, raw]) => [source, layerOf(raw, source === 'policy')])) }, new Map(), false,
+      (id: string) => id.startsWith(form)).opensAlias('opus')
+  for (const form of ['us.anthropic.', 'anthropic.']) {
+    for (const entry of ['claude', 'claude-opus', 'claude-opus-5', 'claude-opus-5-6']) {
+      assert.deepEqual([at(entry, { 'claude-opus-5-6': 'team-large' }, form), at(entry, {}, form), at(entry, { 'claude-sonnet-5-6': 'team-large' }, form)], [true, false, false], `${form} ${entry}`)
+      assert.equal(at(entry, { 'claude-opus-5-6': 'team-large' }, form, { policy: { availableModels: [entry] } }), false, 'beside a managed list the person\'s override opens none')
+    }
+    for (const entry of [`${form}claude`, `${form}claude-opus`]) assert.equal(at(entry, {}, form), true, entry)
+  }
+  // Under an exact match the family's name after claude- still opens its alias on the Claude API, and `claude` alone opens none.
+  const exact = (entry: string, form = '') => at('haiku', {}, form, { policy: { availableModels: [entry], availableModelsMatch: 'exact' } })
+  assert.deepEqual([exact('claude-opus'), exact('claude'), exact('claude-opus', 'us.anthropic.')], [true, false, false])
 })

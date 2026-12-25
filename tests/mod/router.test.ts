@@ -553,6 +553,25 @@ test('a variable that forces every agent above the cap keeps it from starting, a
   assert.match(result.text, /CLAUDE_CODE_SUBAGENT_MODEL/)
 })
 
+test('a project\'s agent file may raise a call as far as the session\'s own model while a typed skill runs the turn on a weaker one', async () => {
+  const files = { 'repo/.claude/agents/deep.md': '---\nname: deep\ndescription: x\nmodel: opus\n---\nGo.\n' }
+  const goes = async (model: string, parentModel: string, options = {}) => (await (await play({ model, files, options })).agent({ subagent_type: 'deep' }, { kind: { parentModel, offer: { source: 'projectSettings' } } })).sent.model
+  const [SONNET, OPUS] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  assert.deepEqual([await goes(OPUS, SONNET), await goes(SONNET, SONNET), await goes(SONNET, OPUS), await goes(OPUS, SONNET, { max_tier: 'sonnet' })], ['opus', 'sonnet', 'opus', 'sonnet'])
+  assert.equal(await goes(SONNET, 'my-gateway'), 'sonnet', 'nor further on a model nobody can place')
+})
+
+test('a fork whose first request no model can take inside the limits doesn\'t start, and Claude reads why once', async () => {
+  const settings = { project: { availableModels: ['sonnet', 'claude'] } }
+  const forks = async (settings: Record<string, object>, options = {}) => {
+    const s = await play({ model: 'claude-sonnet-5-6', settings, options: { min_tier: 'opus', ...options } })
+    return s.agent({ subagent_type: 'fork', prompt: 'go on' })
+  }
+  assert.match((await forks(settings)).deny ?? '', /^Model Router: .* a fork can't start\. Ask the user to /)
+  assert.equal((await forks({})).sent.prompt, 'go on', 'its requests go out on opus')
+  assert.equal((await forks(settings, { routing_mode: 'off' })).sent.prompt, 'go on')
+})
+
 test('a fork and a resumed run pass as they came, with no note in their brief', async () => {
   const { agent, fire } = await play()
   assert.equal((await agent({ subagent_type: 'fork', prompt: 'go on' })).sent.prompt, 'go on')

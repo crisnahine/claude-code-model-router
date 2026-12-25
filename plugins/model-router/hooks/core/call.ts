@@ -1,17 +1,17 @@
 // One Agent call: the facts its routing needs, and what the mod sets on it.
 import { blind, isFork, meantBy, runsAs, runsAt, sendsNone, SESSION, surely, surelyDecided, takenOver } from './claude'
 import type { Meant } from './claude'
-import { bare, compare, escaped, familyIn, version } from './ids'
+import { bare, compare, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
-import { bounds, denied, VARIABLE } from './limits'
-import { MODES } from './lists'
+import { bounds, byTheirs, denied, ownToo, VARIABLE } from './limits'
+import { LIST, MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
 import { leftAlone, leveled } from './pick'
 import { decide } from './route'
 import { Setup } from './setup'
 import { agentName, given, OPTIONS } from './text'
-import type { Case, Decision, Definition, Earlier, Facts } from './types'
+import type { Because, Case, Decision, Definition, Earlier, Facts } from './types'
 
 const REDO = /^\s*redo:/i
 
@@ -45,25 +45,13 @@ export function taskOf(agent: string, toolInput: Call['toolInput']): string | nu
   return described ? `${agent}\0${described.slice(0, TASK)}` : null
 }
 
-/** The names the lists block, but for a family's own, and those outside the registry they may block, as named. The documentation doesn't say how letter
- *  case, a suffix such as [1m] or a provider's ID around an entry match, so those leave a name in doubt. */
-function blockedNames(reg: Registry, lists: Lists, names: readonly unknown[]): { blocked: Set<string>; doubtful: Set<string> } {
+/** The names the lists block, but for a family's own, and those outside the registry they may block, as named. */
+function blockedNames(setup: Setup, names: readonly unknown[]): { blocked: Set<string>; doubtful: Set<string> } {
+  const { reg, lists } = setup
   const all = names.filter((n): n is string => typeof n === 'string').map(n => n.trim())
   const found = new Set(all.filter(n => n && n !== 'inherit' && !reg.family(n)))
-  const page = (entry: string, name: string, prefix: boolean): boolean =>
-    name === entry || (name.startsWith(`${entry}-`) && (prefix || /^\d{8}$/.test(name.slice(entry.length + 1))))
-  const holds = (part: string, whole: string, start: string): boolean =>
-    new RegExp(`${start}${escaped(part)}($|[-@:._/])`).test(whole)
-  const maybe = (entry: string, name: string): boolean => {
-    const [e, n] = [bare(entry), bare(name)]
-    return !!e && !!n && (holds(e, n, '(^|[./:])') || holds(n, e, '[./:]'))
-  }
-  const { deny } = lists
-  // Blocked under every reading: no entry may permit it, or one surely denies it; under some: the reverse.
-  const sure = (n: string): boolean => (lists.allow !== null && !lists.allow.some(e => maybe(e, n))) || deny.some(e => page(e, n, true))
-  const some = (n: string): boolean => (lists.allow !== null && !lists.allow.some(e => page(e, n, !lists.exact))) || deny.some(e => maybe(e, n))
-  const blocked = new Set([...[...found].filter(sure), ...all.filter(n => reg.family(n) && !reg.has(bare(n)) && !lists.permits(reg.family(n)!, n.toLowerCase()))])
-  return { blocked, doubtful: new Set([...found].filter(n => some(n) && !blocked.has(n))) }
+  const blocked = new Set([...[...found].filter(n => setup.blocks(n)), ...all.filter(n => reg.family(n) && !reg.has(bare(n)) && !lists.permits(reg.family(n)!, n.toLowerCase()))])
+  return { blocked, doubtful: new Set([...found].filter(n => lists.mayBlock(n) && !blocked.has(n))) }
 }
 
 /** The family the main session runs when availableModels names that one alone: the list binds the session's model too. */
@@ -77,18 +65,19 @@ function onlyFamily(reg: Registry, lists: Lists): string | null {
 }
 
 /** What every call of one conversation has in common: the parent's family, the main session's, and with no cap the most a call may run on where
- *  nobody outside the project chose more: the session's model, or a stronger one the floor sets. Where nothing tells the session's, as with
+ *  nobody outside the project chose more: the session's model, or a stronger one that this turn runs on, as by a typed skill, or that the floor sets. Where nothing tells the session's, as with
  *  a gateway's own name, the one for work that needs judgment stands in, so a project can't raise a call to the costliest. */
 export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'session' | 'bound'> {
   const { reg, lists, input: { parent, nested, sessionModel, options } } = setup
   const main = (model: string | null): string | null => (model ? reg.family(model) : onlyFamily(reg, lists)) ?? setup.placed(model, true)
   const from = parent ? setup.own() : nested ? null : main(sessionModel)
   const session = nested ? main(sessionModel) : from
+  const own = main(sessionModel)
   let { floor } = options
   // Where the user's own settings run the floor's alias below it, the weakest model that runs at or above it stands in. A project's can't
   // raise the bound that way.
   if (floor && reg.stronger(floor, setup.named().runs.get(floor) ?? floor) && !setup.named().projectMoves.has(floor)) floor = setup.usable()[0] ?? floor
-  return { parent: from, session, bound: options.cap ? null : reg.strongest([session ?? reg.trustedModel('complex'), floor]) }
+  return { parent: from, session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, floor]) }
 }
 
 /** The usable models and the families the lists close for this call. `opened` has each family whose alias they close and an exact ID opens, with
@@ -114,8 +103,8 @@ function usableFor(setup: Setup, { agent, toolInput, definition }: Call): Pick<F
     opened.set(family, id)
   }
   const fits = [...opened].filter(([family, id]) => {
-    const ran = runs.get(id.trim().toLowerCase()) ?? runs.get(family) ?? family
-    return !(cap && reg.stronger(ran, cap)) && !(floor && reg.stronger(floor, ran))
+    const ends = cap || floor ? [...setup.mayRun(id).keys()] : [runs.get(id.trim().toLowerCase()) ?? family]
+    return !ends.some(ran => (cap && reg.stronger(ran, cap)) || (floor && reg.stronger(floor, ran)))
   }).map(([family]) => family)
   return { usable: fits.length ? reg.byStrength([...setup.usable(), ...fits]) : setup.usable(), closed, opened }
 }
@@ -172,7 +161,7 @@ function factsOf(setup: Setup, call: Call): Facts {
     // A model is routed around only where another one is inside the bound.
     if (!(usable = named(usable)).some(n => !reg.stronger(n, bound))) usable = named(reg.byStrength(new Set([...usable, ...setup.inside()])))
   }
-  const names = blockedNames(reg, lists, [toolInput.model, definition?.model, options.subagentModel, options.workflowModel, reg.data.rules.get(agent)?.model])
+  const names = blockedNames(setup, [toolInput.model, definition?.model, options.subagentModel, options.workflowModel, reg.data.rules.get(agent)?.model])
   const suggested = reg.data.rules.get(agent)?.suggested ?? null
   const family = reg.family(suggested)
   const listed = !!family && closed.has(family) && suggested!.toLowerCase() !== family && lists.permits(family, suggested!)
@@ -193,7 +182,7 @@ function factsOf(setup: Setup, call: Call): Facts {
     turnEffort: nested && isEffort(call.spawnerEffort) ? null : turnOf(call),
     managed: call.managed, policyUnread: call.policyUnread,
     projectPins: call.projectPins,
-    ...setup.named(), byVariable: setup.byVariable(), unread: call.unread,
+    ...setup.named(), byVariable: setup.byVariable(), unread: call.unread, whose: setup.input.whose,
     earlier: null, onRecord: true, redoes: null,
     asked: call.asked, hasOldHaiku: setup.hasOldHaiku(),
     opensNoOther: !!lists.allow?.every(entry => [parent, sessionModel].some(own => own && bare(own) === bare(entry))),
@@ -238,10 +227,17 @@ function getsMore(setup: Setup, facts: Facts, call: Call, decision: Decision, ea
   const { reg, input: { isAliasOnly } } = setup
   const efforts = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map(at => runsAt(decision.effort, at, facts.definition, setup.settings()))
   const effort = !decision.isHeld && efforts.every(isEffort) ? lowest(efforts) : null
-  const [model, ran] = [surely(reg, facts, setup.settings(), goesAs(setup, facts, decision)), reg.family(earlier.model)]
+  const [goes, ran] = [goesAs(setup, facts, decision), reg.family(earlier.model)]
+  const [ends, isLeft] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION]
+  const model = ends ? reg.byStrength(ends.keys())[0] : isLeft ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes)
   if (!model || !ran || !parseLevel(earlier.level)) return null
   const at = (level: string | null): string | null => capped(level, facts.effortCaps.get(model), facts.effortLock)[0]
   return model === ran ? !earlier.noEffort && above(at(effort), at(isEffort(earlier.effort) ? earlier.effort : DEFAULT_EFFORT)) : reg.stronger(model, ran)
+}
+
+/** The family the conversation runs on: on an ID that an override moves, what it moves to (measured on 2.1.358). */
+function mainOn({ reg, input: { parent } }: Setup, facts: Facts): string | null {
+  return (!reg.has(bare(parent)) && facts.runs.get(bare(parent))) || facts.parent
 }
 
 /** The effort a call runs at as far as the router can tell: one that somebody chose, else what the agent takes over on the session's own model. */
@@ -254,6 +250,16 @@ function goesAs(setup: Setup, facts: Facts, decision: Decision): unknown {
   const { action, model, version, noModel } = decision
   const id = setup.input.isAliasOnly && !runsUnwritten(setup, facts, decision) ? null : version
   return noModel ? null : action === 'rewrite' && model ? id ?? model : facts.toolInput.model
+}
+
+/** Where a call that goes out naming `goes` may end under a limit, by the first name that has a say, whether the lists close that or not. Null with no limit and
+ *  where nothing tells the name. */
+function mayEnd(setup: Setup, facts: Facts, goes: unknown): ReturnType<Setup['mayRun']> | null {
+  const { cap, floor, force } = setup.settings()
+  const name = cap || floor ? surelyDecided(setup.reg, { ...facts, closed: new Set(), blocked: new Set(), opened: new Map() }, setup.settings(), goes)?.name : undefined
+  // `opusplan`, `best` and an alias with `[1m]` go by the family's variable also where a call or a file names them (measured on 2.1.357).
+  const isNamed = !force && [goes, facts.definition?.model].includes(name) && setup.reg.has(name?.trim().toLowerCase() ?? '')
+  return name === undefined ? null : setup.mayRun(name === SESSION ? null : name, isNamed)
 }
 
 /** Whether the exact model the router keeps runs with nothing written, on the settings hooks' path, which can write only an alias: the call names it,
@@ -281,39 +287,47 @@ function isOnOwn(setup: Setup, facts: Facts, decision: Decision): boolean {
   return own === bare(parent) || (isNamed && own === ran && setup.runsAs(ran) === setup.parents().get(ran))
 }
 
-/** The families that the call runs on, sent with `name`: with the project's settings, and without them. Null for one that can't be told. */
-export function eitherWay(setup: Setup, call: Call, facts: Facts, name: unknown): (string | null)[] {
-  const own = setup.withoutProject()
-  return [[setup, facts] as const, [own, factsOf(own, call)] as const].map(([at, facts]) => surely(at.reg, facts, at.settings(), name))
-}
-
-/** The decision for the settings hooks under a limit, which rests on no list that Claude Code may not have loaded: one wrong value drops a settings
- *  file, and `--setting-sources` leaves the project's out. So a call that a list sends back to its conversation's model names that model, and one
- *  that only a project's settings keep inside the limits names another, with no max_tier none past its bound but the one it is left on, or is refused. */
-function listless(setup: Setup, call: Call, facts: Facts, decision: Decision): Decision {
-  const { reg, input: { isAliasOnly, isOwnAlone, options: { mode, cap, floor } } } = setup
-  if (!isAliasOnly || isOwnAlone || mode !== 'auto' || !(cap || floor) || decision.action === 'deny' || isFork(facts.agent, facts.definition) || leftAlone(facts, reg)) return decision
-  const isIn = (name: string | null): boolean => reg.has(name) && !bounds(reg, setup.settings(), name)
-  const goes = goesAs(setup, facts, decision)
-  const isLeft = surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION
-  const [here, there] = eitherWay(setup, call, facts, goes)
-  if (!isIn(here!) || (isIn(there!) && !isLeft)) return decision
-  const top = cap ? null : decision.bound || facts.bound
-  const isPast = (ran: string | null): boolean => !!top && reg.stronger(ran, top) && !(isLeft && ran === facts.parent)
-  const name = [facts.parent, ...setup.inside()].find(name => reg.has(name) && eitherWay(setup, call, facts, name).every(ran => isIn(ran) && !isPast(ran)))
-  if (name) {
-    const written: Decision = { ...decision, action: 'rewrite', model: name, version: null, noModel: false, reason: `${decision.reason}; the router writes ${name} on the call` }
-    if (name === decision.model || (decision.effort && !decision.isFloor)) return written
-    return leveled({ ...written, effort: null, isFloor: false }, facts, reg, setup.settings(), name) // the user's level is weighed again on another model
+/** The decision under a limit, which rests on nothing that a project's settings leave open. The call may start by a name that these may run outside the limits, or
+ *  that only they close, which sends it back to its conversation's model. Then it names another one, with no max_tier none past its bound but the one it is
+ *  left on, or is refused. */
+function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
+  const { reg, input: { isAliasOnly, options: { mode, cap, floor } } } = setup
+  if (mode !== 'auto' || !(cap || floor) || decision.action === 'deny' || isFork(facts.agent, facts.definition) || leftAlone(facts, reg)) return decision
+  const [settings, goes] = [setup.settings(), goesAs(setup, facts, decision)]
+  const ran = surely(reg, facts, settings, goes)
+  if (!ran || (bounds(reg, settings, ran) && ((cap && reg.stronger(ran, cap)) || facts.managed.size))) return decision
+  const isLeft = surelyDecided(reg, facts, settings, goes)?.ran === SESSION
+  const bound = cap ? null : decision.bound || facts.bound
+  // What its conversation really runs on is no step past the bound: where that is the session, or the call stays on it.
+  const top = bound && (isLeft || bound === facts.parent) ? reg.strongest([bound, mainOn(setup, facts)]) : bound
+  /** Where an agent may end outside that goes out naming `name`, and the setting that takes it there. */
+  const outside = (name: unknown, most = top): readonly [string, string] | null => {
+    const [end, way] = [...mayEnd(setup, facts, name) ?? []].find(([end, { isShort }]) => (bounds(reg, settings, end) && !(isShort && reg.stronger(floor, end))) || (!!most && reg.stronger(end, most))) ?? []
+    return end ? [end, way!.by || LIST] : null
   }
-  return isIn(there!) ? decision : denied({ ...decision }, `only this folder's settings keep ${agentName(facts.agent)} inside the ${cap ? `max_tier the user set (${cap})` : `min_tier the user set (${floor})`}, and nothing here shows that `
-    + `Claude Code has loaded them, so it can't start. Ask the user to put their availableModels and modelOverrides in their own settings.json too, or to change max_tier or min_tier in ${OPTIONS}.`)
+  const past = outside(goes, isLeft ? null : top) // the bound isn't for one that stays on its conversation's model
+  // The settings hooks can't tell either whether Claude Code loaded the person's own file, one wrong value in which drops it too.
+  if (!past && !(isAliasOnly && isLeft)) return decision
+  const isIn = (one: string | null): one is string => reg.has(one) && !outside(one)
+  const [open = []] = [setup.usable(), reg.byStrength().filter(name => reg.trusted(name) && !setup.isClosed(name))].map(names => names.filter(isIn)).filter(names => names.length)
+  const other = isIn(facts.parent) && (isLeft || !open.length) ? facts.parent : past && reg.clamp(decision.model ?? ran, open)
+  if (!past && !other) return decision
+  if (isIn(other)) {
+    const [end] = past ?? []
+    const because: Because | null = !end || !bounds(reg, settings, end) ? decision.because : cap && reg.stronger(end, cap) ? { kind: 'cap', on: cap } : { kind: 'floor', on: floor! }
+    const written: Decision = { ...decision, action: 'rewrite', model: other, version: null, noModel: false, because, reason: `${decision.reason}; the router writes ${other} on the call` }
+    if (other === decision.model || (decision.effort && !decision.isFloor)) return written
+    return leveled({ ...written, effort: null, isFloor: false }, facts, reg, settings, other, ...mayEnd(setup, facts, other)?.keys() ?? []) // the user's level is weighed again on another model
+  }
+  const [end, by] = past!
+  return denied({ ...decision }, `${byTheirs(facts, by)} may run ${agentName(facts.agent)} on ${end}, ${bounds(reg, settings, end) || `past ${top}`}, so it can't start. Ask the user ${ownToo(facts, by)}, `
+    + `or to change max_tier or min_tier in ${OPTIONS}.`)
 }
 
 /** The decision, with the agent held to the most effort it takes over from its conversation. Only where it is certain that nobody chose its effort
  *  and certain that it would get more: in every other case nothing changes. The mod holds the others at their requests, which show what they get. */
 function decidedFor(setup: Setup, facts: Facts, call: Call): Decision {
-  const out = listless(setup, call, facts, decide(caseOf(setup, facts)))
+  const out = settled(setup, facts, decide(caseOf(setup, facts)))
   const model = out.model ?? out.was
   // One that runs as the person's own words name it can get less too.
   const earlier = facts.earlier ?? (facts.redoes && facts.asked.includes(setup.reg.family(facts.toolInput.model) ?? '') ? call.last : null)

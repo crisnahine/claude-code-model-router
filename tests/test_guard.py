@@ -266,6 +266,13 @@ class Agents(Guarded):
         self.assertNotEqual(self.refusal("agent", call(model="haiku"), **{FLOOR: "opus"}), "")
         self.assertEqual(self.refusal("agent", call(model="haiku"), **{FLOOR: "opus", MODE: "off"}), "")
 
+    def test_a_projects_max_tier_takes_the_place_of_no_min_tier_the_person_saved(self):
+        self.write(self.repo / ".claude/settings.json", {"env": {CAP: "haiku"}})
+        started = lambda **env: [model for model in ("haiku", "opus") if not self.refusal("agent", call(model=model), **env)]  # noqa: E731
+        for options, inside in (({"min_tier": "opus"}, ["opus"]), ({"min_tier": "opus", "max_tier": "haiku"}, ["haiku"]), ({}, ["haiku"])):
+            self.write(self.home / ".claude/settings.json", {"pluginConfigs": {"model-router@x": {"options": options}}})
+            self.assertEqual(started(**{CAP: "haiku", **({FLOOR: "opus"} if options else {})}), inside, options)
+
     def test_the_settings_of_a_worktrees_main_copy_and_of_the_home_folder_count(self):
         given, limit = call(model="haiku"), {CAP: "sonnet"}
         tree = self.top / "trees/one"

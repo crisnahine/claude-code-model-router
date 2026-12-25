@@ -17,7 +17,7 @@ const setup = (options: object = {}, env: Record<string, string> = {}, { sources
   const made = build(shipped, user, null)
   return new Setup({
     config: made, options: optionsOf(made.registry, { ...options }, new Map(Object.entries(env)), null), pins: new Map(Object.entries(pins)), ownPins: new Map(),
-    layers: Object.fromEntries(Object.entries(sources).map(([source, raw]) => [source, layerOf(raw, source === 'policy')])), declared: new Map(),
+    layers: Object.fromEntries(Object.entries(sources).map(([source, raw]) => [source, layerOf(raw, source === 'policy')])), files: [], whose: new Map(), declared: new Map(),
     parent: session, nested: false, sessionModel: session, isCloud, isOwnForm: false, ownForm: null, area: null, onMantle: false, staysBlocked: false, isAliasOnly: false, health: { healthy: () => true, ranAs: () => null },
   })
 }
