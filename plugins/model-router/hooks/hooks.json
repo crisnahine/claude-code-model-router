@@ -86,7 +86,7 @@
             "command": "sh",
             "args": [
               "-c",
-              "case ${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none}/${CLAUDE_PLUGIN_OPTION_MIN_TIER:-none} in none/none) exit 0 ;; esac; [ -z \"$CLAUDE_PID\" ] || case $MODEL_ROUTER_MOD in \"$CLAUDE_PID\") exit 0 ;; \"$CLAUDE_PID \"*) kill -0 \"${MODEL_ROUTER_MOD##* }\" 2>/dev/null && exit 0 ;; esac; . \"$0\"",
+              "case ${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none}/${CLAUDE_PLUGIN_OPTION_MIN_TIER:-none} in none/none) exit 0 ;; esac; [ -z \"$CLAUDE_PID\" ] || case $MODEL_ROUTER_MOD in \"$CLAUDE_PID\") exit 0 ;; \"$CLAUDE_PID \"[1-9]*) kill -0 \"${MODEL_ROUTER_MOD#* }\" 2>/dev/null && exit 0 ;; esac; . \"$0\"",
               "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
               "step"
             ],

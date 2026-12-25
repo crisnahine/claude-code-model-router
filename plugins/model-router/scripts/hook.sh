@@ -6,7 +6,7 @@
 stands='' input=''
 [ -n "$CLAUDE_PID" ] && case $MODEL_ROUTER_MOD in
   "$CLAUDE_PID") stands=aside ;;
-  "$CLAUDE_PID "*) kill -0 "${MODEL_ROUTER_MOD##* }" 2>/dev/null && stands=aside ;;
+  "$CLAUDE_PID "[1-9]*) kill -0 "${MODEL_ROUTER_MOD#* }" 2>/dev/null && stands=aside ;;
 esac
 if [ "$stands" ]; then
   case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in stopped-none) exit 0 ;; stopped-*) input=$(cat) ;; esac

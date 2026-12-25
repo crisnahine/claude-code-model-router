@@ -824,7 +824,7 @@ class Hook(Guarded):
         for env in (held, {FLOOR: "opus"}, {CAP: "none", FLOOR: "opus"}, {**held, **mod, "MODEL_ROUTER_MOD": "78"}, {**held, "MODEL_ROUTER_MOD": ""}, {**held, **mod, "MODEL_ROUTER_MOD": f"78 {child.pid}"}):
             self.assertEqual(ran(script, **env), {(0, f"ran step from {script.parent}\n", "")}, env)
         # A project's `env` sets each of these where nobody else does, and none of its values may stand for another's.
-        odd = (":", "none:x", "nonenone:", "none/", "none/none", "none none", "*", "?", "*:?", ":77", "77 ", "none:77", f"none: {child.pid}", "77 none", "none\nnone", "\n", "'", '"', "$CLAUDE_PID", "[")
+        odd = (":", "none:x", "nonenone:", "none/", "none/none", "none none", "*", "?", "*:?", ":77", "77 ", "77 0", "77 -1", "77 x", "77  1", "77 1 ", "77 1 0", "none:77", f"none: {child.pid}", "77 none", "none\nnone", "\n", "'", '"', "$CLAUDE_PID", "[")
         for value in odd:
             for env in ({CAP: value, FLOOR: "opus"}, {CAP: "sonnet", FLOOR: value}, {**held, "MODEL_ROUTER_MOD": value}, {**held, **mod, "MODEL_ROUTER_MOD": value}, {**held, "CLAUDE_PID": "", "MODEL_ROUTER_MOD": value},
                         {CAP: value, FLOOR: "opus", **mod, "MODEL_ROUTER_MOD": value}):
