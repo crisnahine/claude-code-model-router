@@ -65,7 +65,12 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     config: { list: async () => [{ key: 'model-router.session_check', value: 'ask', isLocked: false }], set: async () => ({}) },
   })
   $.clock.every = () => ({ cancel: () => {} })
-  $.env.set = async (name: string, value: string) => { seen.env[name] = value }
+  $.env.set = async (name: string, value: string | undefined) => {
+    seen.env[name] = value
+    if (value === undefined) delete world.variables[name]
+    else world.variables[name] = value
+    return {}
+  }
   Object.assign($.process, {
     hookEnv: async () => ({ CLAUDE_PID: '4242' }), open: async ({ argv }: Input) => { seen.children.push(argv); return { token: String(seen.children.length) } },
     run: async (argv: string[]) => ({ exitCode: 0, stdout: argv.includes('log') ? execFileSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : argv[0] === 'sh' && argv.includes('4242') ? `--max-turns=\n${engine.args}` : '', stderr: '' }),
@@ -97,7 +102,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     register(on as any, now as any)
   }
   /** Fires one event through the mod down to `core`, as Claude Code answers it. */
-  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e } = {}): Promise<any> => {
+  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = undefined as AbortSignal | undefined } = {}): Promise<any> => {
     if (event === 'turn.start' && e.agentId) underWay.set(e.agentId, { index: 0, effort: '', isOpen: true })
     const hook = hooks.get(event)?.find(({ matcher }) => fits(matcher, e))
     if (!hook) return core(e)
@@ -108,7 +113,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       trace.push({ plugin: 'engine', received: moved(sent) })
       return answer ??= core(sent)
     }
-    Object.assign(next, { origin: { plugin: by }, trace })
+    Object.assign(next, { origin: { plugin: by }, trace, signal })
     try {
       return await caller.run(e.agentId, () => hook.run(heard, e, next))
     } catch (error) {
@@ -118,8 +123,9 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   }
 
   /** One request, which the hook hears, and as `sent` what goes out; one that `isLate` ran out of its time, so its `.catch` is asked. Where a hook moves
-   *  it to another model and leaves the effort as it was, it goes out at what `engine.efforts` has for that model. `waits` holds the reply back. */
-  const step = async (e: Input, reply: Input = {}, { isLate = false, waits = async () => {} } = {}): Promise<Input> => {
+   *  it to another model and leaves the effort as it was, it goes out at what `engine.efforts` has for that model. `waits` holds the reply back, and
+   *  `moved` is what a later mod, `other`, makes of the request. */
+  const step = async (e: Input, reply: Input = {}, { isLate = false, waits = async () => {}, moved = undefined as ((e: Input) => Input) | undefined } = {}): Promise<Input> => {
     if (e.agentId === undefined && !engine.messages.length) await described('Agent')
     if (e.agentId === undefined) engine.messages.push({ role: 'assistant', text: 'ok', toolUses: [] })
     let sent: Input | undefined
@@ -142,7 +148,11 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       return { answer: 'ok', stopReason: 'end_turn', usage: { model: e.model, input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...reply }
     }
     const hook = hooks.get('turn.step')![0]!
-    const next: any = (e: Input) => { next.called = true; return run(e) }
+    const next: any = (e: Input) => {
+      next.called = true
+      next.trace = [...(moved ? [{ plugin: 'other', received: e }] : []), { plugin: 'engine', received: moved?.(e) ?? e }]
+      return run(moved?.(e) ?? e)
+    }
     const event = { turnId: 't', index: at ? at.index++ : 0, model: engine.model, effort: engine.effort, messageCount: count += 2, ...e }
     const drive = async (steps: AsyncGenerator<any, any>): Promise<any> => { for (;;) { const { done, value } = await steps.next(); if (done) return value } }
     const done = await (isLate ? Promise.reject(new Error('timeout')) : drive(hook.run(heard, event, next))).catch(() => drive(hook.caught!(heard, event, next)))
@@ -150,19 +160,19 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   }
 
   /** One tool call. A model's reply stands before each and after it, so it shares no millisecond with what comes before or next. */
-  const tool = async (name: string, input: Input = {}, { agentId, by, text = 'ok', run = async () => {}, ...answer }: Input = {}) => {
+  const tool = async (name: string, input: Input = {}, { agentId, by, signal, text = 'ok', run = async () => {}, ...answer }: Input = {}) => {
     await moment()
     const done = await fire('tool.call', { tool: name, tool_use_id: `toolu_${++ids}`, ...input, ...(agentId ? { agentId } : {}) },
-      async () => { await run(); return { result: {}, text, ...answer } }, { by })
+      async () => { await run(); return { result: {}, text, ...answer } }, { by, signal })
     await moment()
     return { ...done, context: (done.context ?? []) as string[] }
   }
 
   /** One Agent call: its spawn, its run with `work`, and its answer. `runs` is the model it resolves to; a `background` one answers as it starts,
    *  also where it `fails` later, and its `report` is the prompt that comes once it ended. `moved` is what a later mod makes of the spawn.
-   *  `says` is its last text, none where it ran out of turns. `isLate`: another mod holds the end of its turn, which `completes` then tells of. */
+   *  `says` is its last text, none where it ran out of turns. `unheard` are the models of requests of its that no mod hears of. `isLate`: another mod holds the end of its turn, which `completes` then tells of. */
   const agent = async (input: Input, { runs = (sent: Input) => sent.model ?? sent.parentModel, work = async (_: string) => {}, waits, from, background = false, fails, reason = fails ? 'error' : 'answer', by,
-    result = {}, workflow, kind = {}, moved, isLate = false, says = 'done' }: any = {}): Promise<Played> => {
+    result = {}, workflow, kind = {}, moved, isLate = false, says = 'done', unheard = [] }: any = {}): Promise<Played> => {
     const [tool_use_id, id] = [`toolu_${++ids}`, `a${ids}`]
     const played: any = { sent: null, steps: [], id, context: [] }
     const own = input.effort ?? engine.given[from]
@@ -181,7 +191,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       if (out) played.steps.push(out)
       await work(id)
       const usage = fails ? undefined : { model: out?.model ?? model, input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
-      if (usage) Object.assign(row, { usage: [usage], cost: { usd: 0.01 } })
+      if (usage) Object.assign(row, { usage: [usage, ...unheard.map((model: string) => ({ ...usage, model }))], cost: { usd: 0.01 } })
       const [status, report] = ({ answer: ['completed', 'completed'], aborted: ['killed', 'stopped'] } as Record<string, string[]>)[reason] ?? ['failed', 'failed']
       const over = { status, taskStatus: status }
       const completes = () => fire('turn.complete', { agentId: id, turnId: id, reason, answer: fails ? '' : says, durationMs: 1, isAborted: reason === 'aborted', ...(usage ? { usage } : {}) })

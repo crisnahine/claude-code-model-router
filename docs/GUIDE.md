@@ -633,7 +633,8 @@ With Node.js in place, the shell guard also answers for a single hook that fails
 
 ## What it can't do
 
-- It doesn't hold these to your limits: a WebSearch request (`CLAUDE_CODE_WEB_SEARCH_MODEL`), the advisor (`advisorModel`), a teammate in a terminal pane of its own, and a session started with `claude --agent`. When a project sets one of the first two above `max_tier`, you get a notice as the session starts. [SECURITY.md](SECURITY.md#known-ways-past-a-limit) has every known way past a limit.
+- It doesn't hold these to your limits: the advisor (`advisorModel`), a teammate in a terminal pane of its own, and a session started with `claude --agent`. When a project sets an advisor above `max_tier`, you get a notice as the session starts. [SECURITY.md](SECURITY.md#known-ways-past-a-limit) has every known way past a limit.
+- It holds an agent's web searches to `max_tier`, but not to `min_tier`, and only with the mod. While one of those runs, a search of your main conversation runs on that model too.
 - It doesn't try a failed call again, and doesn't rest an overloaded model. Set `fallbackModel` in Claude Code for that.
 - It never changes which agent runs and never approves a tool call. If another plugin's hook rewrites the same Agent call, Claude Code doesn't say which one wins.
 - It doesn't run under `claude --bare`, which starts no plugin hooks or mods.

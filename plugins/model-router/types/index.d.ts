@@ -55,6 +55,8 @@ declare module 'claude-code' {
       // and the notices of its start.
       asked: { session: string }
       noticed: { lines: string[] }
+      // What CLAUDE_CODE_WEB_SEARCH_MODEL said before an agent's search was held, null where it was unset, and what the mod set it to until the search is over.
+      search: { was: string | null; set: string } | null
       // The agent the person unfolded in the pane.
       unfolded: { id: string | null }
     }

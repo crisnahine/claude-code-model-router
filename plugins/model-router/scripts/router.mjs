@@ -2100,12 +2100,17 @@ function movedOutside(setup, agent, models) {
   const { reg, input: { options: { cap, floor } } } = setup;
   const familyOf = (model) => reg.family(model) || setup.placed(model);
   const start = models[0] ? familyOf(models[0]) : null;
-  for (const model of [...models].reverse()) {
+  for (const [at, model] of [...models.entries()].reverse()) {
     const family = familyOf(model);
     if (!family || family === start) continue;
     const where = cap && reg.stronger(family, cap) ? `above the user's max_tier (${cap})` : floor && reg.stronger(floor, family) ? `below the user's min_tier (${floor})` : null;
     if (!where) continue;
-    return `Model Router: ${agent && TYPE.test(agent) ? `agent \`${agent}\`` : "an agent"} switched ${start ? `from ${start} ` : ""}to ${family} mid-run, ${where}. Claude Code moves an agent along a fallbackModel chain when its model is overloaded, and to a fallback model when a safety classifier flags a request. Say so when you report its result.`;
+    const who = agent && TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
+    const asked = models[at - 1];
+    if (asked && !reg.family(asked)) {
+      return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : "a deployment"}${setup.placed(asked) ? `, which is set as ${setup.placed(asked)} here,` : ""} and answered as ${family}, ${where}. Either that deployment serves ${family}, or Claude Code moved the agent along a fallbackModel chain. Say so when you report its result.`;
+    }
+    return `Model Router: ${who} switched ${start ? `from ${start} ` : ""}to ${family} mid-run, ${where}. Claude Code moves an agent along a fallbackModel chain when its model is overloaded, and to a fallback model when a safety classifier flags a request. Say so when you report its result.`;
   }
   return null;
 }
@@ -2203,7 +2208,7 @@ function notices(setup, theirs, holdsSteps = true) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, "a model")}, above the max_tier you set (${cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`);
   }
   if (webSearch && above2(webSearch.model)) {
-    found.push(`The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's ${webSearch.file} is ${named(webSearch.model, "a model")}, above the max_tier you set (${cap}): every WebSearch runs on it, a subagent's too, which the router can't hold. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`);
+    found.push(`The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's ${webSearch.file} is ${named(webSearch.model, "a model")}, above the max_tier you set (${cap}): every ${holdsSteps ? "WebSearch of the main conversation runs on it, while a subagent's is held to your limits" : "WebSearch runs on it, a subagent's too, which the router can't hold"}. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`);
   }
   return found;
 }
@@ -2984,7 +2989,8 @@ function theirsIn(env, settings, layers, sets) {
   };
   const text2 = (value) => typeof value === "string" ? value : null;
   const chain = found((source) => layers[source]?.fallback);
-  const advisor = found((source) => text2(settings[source]?.advisorModel));
+  const own2 = text2(settings.local?.advisorModel) ?? text2(settings.project?.advisorModel);
+  const advisor = found((source) => source === "flag" && settings.flag?.advisorModel === own2 ? null : text2(settings[source]?.advisorModel));
   const search = found((source) => text2(sets[source]?.get(SEARCH)));
   return {
     ...chain ? { fallback: { models: chain.value, file: chain.file } } : {},

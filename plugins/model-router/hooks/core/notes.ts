@@ -38,8 +38,21 @@ const moved = (acted: boolean): string => `this session's own tool calls have mo
 /** The note that names what agents are good for. */
 export const handOff = (acted: boolean): string => `Model Router: ${moved(acted)}. ${HAND_OFF}\nAn agent sees none of this conversation, so its brief carries what it needs. ${PRINCIPLE}`
 
+/** A line for the conversation that gets the report, where Claude Code counts requests of the agent on `models` that the router heard nothing of, and
+ *  one of them is above `max_tier`; null where none is. */
+export function unseenText(setup: Setup, agent: string | null, models: readonly string[]): string | null {
+  const { reg, input: { options: { cap } } } = setup
+  const above = cap ? models.filter(model => { const family = reg.family(model) ?? setup.placed(model); return family && reg.stronger(family, cap) }) : []
+  return above.length ? `Model Router: a request of ${isPlain(agent) ? `agent \`${agent}\`` : 'an agent'} that the router isn't told of, such as the summary of its own conversation or an advisor, went out on `
+    + `${above.map(model => named(model, 'a stronger model')).join(' and ')}, above the user's max_tier (${cap}). Say so when you report its result.` : null
+}
+
+/** What the person is told of another mod, whose hook runs after the router's. */
+export const moverText = (plugin: string): string => `The mod of the plugin ${named(plugin, 'another plugin')} moved an agent's request outside your max_tier or min_tier, after the router had held it. `
+  + 'Turn that plugin off, or have it leave the model of an agent\'s requests alone.'
+
 /** What the person is told as a session opens: a variable or a project's setting that moves subagents past what the router holds.
- *  `theirs` is what a project's settings set, with the file that sets each. `holdsSteps`: running agents' requests are held too. */
+ *  `theirs` is what a project's settings set, with the file that sets each. `holdsSteps`: running agents' requests and searches are held too. */
 export type Theirs = { fallback?: { models: readonly string[]; file: string }; advisor?: { model: string; file: string }; webSearch?: { model: string; file: string } }
 export function notices(setup: Setup, theirs: Theirs, holdsSteps = true): string[] {
   const { reg, lists, input: { options: { cap, floor, force, subagentModel, workflowModel } } } = setup
@@ -78,7 +91,7 @@ export function notices(setup: Setup, theirs: Theirs, holdsSteps = true): string
   // `opusplan` searches on Sonnet, in plan mode too, and `default` goes out as that name, which is no model's (measured on 2.1.358).
   if (webSearch && above(webSearch.model)) {
     found.push(`The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's ${webSearch.file} is ${named(webSearch.model, 'a model')}, above the max_tier you set (${cap}): every `
-      + `WebSearch runs on it, a subagent's too, which the router can't hold. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`)
+      + `${holdsSteps ? "WebSearch of the main conversation runs on it, while a subagent's is held to your limits" : "WebSearch runs on it, a subagent's too, which the router can't hold"}. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`)
   }
   return found
 }

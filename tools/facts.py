@@ -1030,6 +1030,49 @@ def hook_models(h):
 
 
 @case
+def search_model(h):
+    """A WebSearch sends a request of its own, which no `turn.step` hears. It runs on the model that `CLAUDE_CODE_WEB_SEARCH_MODEL` names as the search begins, and with none on its agent's own, whatever a mod held that agent's requests to. Under `max_tier` the mod sets the variable for an agent's search, and puts it back."""
+    web, allow = tool("WebSearch", query="what is new"), ["--allowedTools", "WebSearch"]
+    searched = lambda ran: [row["model"] for row in ran.rows if "Perform a web search" in json.dumps(row["body"]["messages"])]
+    all_on = lambda ran, model, count: len(searched(ran)) == count and all(model in one for one in searched(ran))
+    h.put("work/.claude/skills/seek/SKILL.md", fork("PROBE-SEEK-BODY", "fable"))
+    alone = h.session(skill("seek"), agents={"SEEK": [web]}, args=[*allow, *h.mod("stepper", STEPPER % "sonnet")])
+    yield "a skill on Fable that a mod's turn.step holds to Sonnet searches on Fable", alone.on("SEEK", "sonnet") and all_on(alone, "fable", 1)
+    held = h.session(skill("seek"), web, router="mod", options=CAP, agents={"SEEK": [web, web]}, args=allow)
+    yield "under max_tier sonnet it searches on Sonnet, and the main conversation on its own Opus afterwards", len(searched(held)) == 3 and all("sonnet" in one for one in searched(held)[:2]) and "opus" in searched(held)[2]
+    h.put("work/.claude/settings.json", {"env": {"CLAUDE_CODE_WEB_SEARCH_MODEL": "claude-fable-5-2"}})
+    calls = {"router": "mod", "agents": {"A": [web], "B": [web]}, "args": allow}
+    yield "a project's variable puts every search on Fable with no limit", all_on(h.session(agent("A", "sonnet"), web, **calls), "fable", 2)
+    capped = searched(h.session(agent("A", "sonnet"), agent("B", "haiku"), web, options=CAP, **calls))
+    yield "under max_tier sonnet the agents search on Sonnet, and the main conversation on Fable", len(capped) == 3 and all("sonnet" in one for one in capped[:2]) and "fable" in capped[2]
+    yield "without the mod nothing holds it", all_on(h.session(agent("A", "sonnet"), router="hooks", options=CAP, agents={"A": [web]}, args=allow), "fable", 1)
+
+
+@case
+def unheard_summary(h):
+    """Under managed settings no mod hears of an agent's compaction, so the summary of an agent that the mod holds to a weaker model runs on its own. Claude reads of it beside the report. Without them the mod has the summary made on the weaker one."""
+    call = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part.")
+    calls = {"router": "mod", "options": CAP, "agents": {"fork": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}, "fills": {"echo part2": 990_000}}
+    text = "that the router isn't told of"
+    for label, given, model in (("under managed settings", {"managed": {"availableModels": ["opus", "sonnet"]}}, "opus"), ("without them", {}, "sonnet")):
+        ran = h.session(call, **calls, **given)
+        yield f"{label} the fork is held to Sonnet", ran.on("fork", "sonnet")
+        yield f"and its summary runs on {model.capitalize()}", ran.on("summary", model)
+        yield f"which Claude is {'told' if given else 'not told, since it is inside the limit'}", (text in json.dumps([row["body"]["messages"] for row in ran.rows if row["who"] == "main"])) is bool(given)
+
+
+@case
+def project_advisor(h):
+    """Once a session runs with an advisor, Claude Code names its model among the settings a flag gave too. The mod still knows a project's own, and names the file."""
+    h.put("work/.claude/settings.json", {"advisorModel": "fable"})
+    on = {"CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR": "1"}
+    source = "export const register = on => { on('session.start', async ($, e, next) => { const done = await next(e); $.ui.log('FLAGGED ' + ((await $.settings.read({ source: 'flag' })) || {}).advisorModel); return done }) }"
+    ran = h.session(agent("A", "sonnet"), router="mod", options=CAP, env=on, args=h.mod("reads", source))
+    yield "the advisor stands among the flags", "FLAGGED fable" in h.debug()
+    yield "and the notice names the project's file", "The advisorModel in this project's .claude/settings.json is fable" in h.debug() and ran.on("A", "sonnet")
+
+
+@case
 def later_hooks(h):
     """A model that another hook sets after the router's stands: a mod's `turn.step` on both paths, and without the mod a project's `PreToolUse` and a mod's `agent.spawn`."""
     call, step = agent("A", "opus"), h.mod("stepper", STEPPER % "fable")

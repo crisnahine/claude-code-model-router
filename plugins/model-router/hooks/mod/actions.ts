@@ -4,14 +4,16 @@ import { whyOut } from '../core/records'
 import { switchedText, toSet } from '../core/report'
 import { switchesOf } from '../core/setup'
 import { isDict, listed, plain } from '../core/text'
-import { edit, load, look, optionsAt } from './live'
+import { edit, load, look, optionsAt, switches } from './live'
 import type { Live } from './live'
+import { giveBack } from './searches'
 import { clearMarks, marksIn } from './storage'
 
 /** Turns the routing on or off for this session, and says so. */
 export async function switchTo($: EngineInterface, live: Live, mode: 'auto' | 'off'): Promise<string> {
   await edit($, live, book => ({ ...book, switched: switchesOf(live.options).savedMode === mode ? null : mode }))
   await load($, live) // the record as it was kept: Claude Code can refuse a write
+  if (switches(live).mode === 'off') await giveBack($, live)
   const [{ setup: { input: { options } } }, place] = await Promise.all([look($, live), optionsAt($)])
   return options.mode === mode ? switchedText(options, place)
     : `Routing is still ${options.mode === 'auto' ? 'on' : 'off'}, since Claude Code couldn't save the switch. Run the command again, or ${toSet('Routing mode', place)}.`

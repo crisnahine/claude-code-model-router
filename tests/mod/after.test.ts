@@ -56,7 +56,9 @@ test('only a model the agent moved to counts, by its family', () => {
   assert.equal(movedOutside(floored, 'x', ['claude-opus-5-6', 'claude-sonnet-5-6']), null)
   assert.equal(movedOutside(floored, 'x', ['claude-opus-5-6', 'my-deployment']), null, 'a model no family places')
   assert.match(movedOutside(capped, 'x', ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'])!, /from sonnet to fable mid-run/)
-  assert.match(movedOutside(capped, null, ['my-deployment', 'claude-opus-5-6'])!, /^Model Router: an agent switched to opus mid-run/)
+  assert.match(movedOutside(capped, null, ['my-deployment', 'claude-opus-5-6'])!, /^Model Router: an agent was sent to `my-deployment` and answered as opus, above the user's max_tier \(sonnet\)\./)
+  const served = made({ max_tier: 'sonnet' }, { ANTHROPIC_DEFAULT_SONNET_MODEL: 'my-deployment' }).setup
+  assert.match(movedOutside(served, 'x', ['my-deployment', 'claude-fable-5-2'])!, /^Model Router: agent `x` was sent to `my-deployment`, which is set as sonnet here, and answered as fable, above .* Either that deployment serves fable, or /)
   const declared = made({ max_tier: 'sonnet' }, { ANTHROPIC_DEFAULT_OPUS_MODEL: 'my-deployment' }).setup
   assert.match(movedOutside(declared, 'x', ['claude-sonnet-5-6', 'my-deployment'])!, /from sonnet to opus mid-run/)
 })

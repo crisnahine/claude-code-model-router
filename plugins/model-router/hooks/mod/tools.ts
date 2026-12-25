@@ -7,6 +7,7 @@ import type { Counter } from './delegation'
 import { remember, switches, tell, wake } from './live'
 import type { Live } from './live'
 import { afterAgent, afterWorkflow } from './results'
+import { heldSearch } from './searches'
 
 const WORK: readonly string[] = [...LOOKS, ...EDITS, 'WebFetch', 'WebSearch']
 // A shell command that runs code or writes a file. A false match, such as `grep make src`, only gives the conversation more room.
@@ -15,7 +16,7 @@ const RUNS = /<<|(?<![\w./-])(?:python[\d.]*|py|node|deno|bun|ruby|perl|php|java
 export const FETCHER = 'web-fetch'
 
 type Call = ToolCallInput & Record<string, unknown>
-type Next = ((e: ToolCallInput) => Promise<ToolCallResult>) & { origin?: { plugin?: string } }
+type Next = ((e: ToolCallInput) => Promise<ToolCallResult>) & { origin?: { plugin?: string }; signal?: AbortSignal }
 
 /** Whether a hook's event came from the main conversation itself: another mod's own calls carry that mod's name. */
 export const isOwn = (agentId: string | undefined, next: { origin?: { plugin?: string } }): boolean =>
@@ -55,7 +56,7 @@ export async function toolCall($: EngineInterface, live: Live, counter: Counter,
   const done = await whileUnderWay(live, { tool, agentId, command: e.command, path: e.file_path ?? e.notebook_path }, async ran => {
     if (!isOn) return next(e)
     const startedAt = Date.now()
-    const done = await next(e)
+    const done = await (tool === 'WebSearch' && agentId !== undefined ? heldSearch($, live, agentId, () => next(e), next.signal) : next(e))
     await afterTool($, live, ran, done, startedAt)
     return done
   })

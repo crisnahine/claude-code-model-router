@@ -4,6 +4,7 @@ import type { AgentInfo, AgentReportInput, EngineInterface, ModelUsage, TurnComp
 import { movedOutside } from '../core/after'
 import { later } from '../core/book'
 import type { Book } from '../core/book'
+import { unseenText } from '../core/notes'
 import { ended, requested } from '../core/records'
 import type { Setup } from '../core/setup'
 import { finished, spent } from '../core/usage'
@@ -65,7 +66,7 @@ export function keepTypes($: EngineInterface, live: Live, ids: Iterable<string> 
 export async function takeStock($: EngineInterface, live: Live): Promise<void> {
   const kept = <T>(read: Promise<{ value?: Record<string, T> }>): Promise<Record<string, T>> => read.then(({ value = {} }) => value, () => ({}))
   const [listed, counted, types] = await Promise.all([agents($), kept<Spent>($.state.get(COUNTED)), kept<string>($.state.get(TYPES))])
-  const known = (id: string): Loop => Object.assign(loopOf(live, id), { hasChanged: true }) // for all this load can tell
+  const known = (id: string): Loop => Object.assign(loopOf(live, id), { hasChanged: true, isOld: true }) // for all this load can tell
   for (const agent of listed) {
     const loop = known(agent.id)
     const isOver = agent.status !== 'running' && agent.taskStatus !== 'running'
@@ -143,14 +144,19 @@ function ranOn(loop: Loop, agent: AgentInfo | undefined, used?: string): { name:
 function settle($: EngineInterface, live: Live, agentId: string, { setup, agent, used, text }: { setup: Setup; agent: AgentInfo | undefined; used?: string; text: string | null }): Promise<void> {
   const [loop, now, { reg }] = [loopOf(live, agentId), Date.now(), setup]
   const { name, model, effort } = ranOn(loop, agent, used)
-  const oneModel = new Set(loop.models.map(one => reg.family(one) ?? setup.placed(one) ?? one)).size <= 1
+  const familyOf = (model: string): string => reg.family(model) ?? setup.placed(model) ?? model
+  const oneModel = new Set(loop.models.map(familyOf)).size <= 1
   const at = ranAt(setup, model, effort)
   const { mode, cap, floor } = setup.input.options
   const waiting = live.shellLine && live.book.lines.includes(live.shellLine.line) ? live.shellLine : null
   const shell = mode === 'auto' && switches(live).verifyGate ? shellLine(waiting, agentId, loop.wrote) : null
   if (shell) live.shellLine = shell
   const moved = mode === 'auto' && (cap || floor) && !loop.isToldMoved ? movedOutside(setup, name, loop.models) : null
-  const lines = [moved, shell?.line ?? null]
+  // Of an agent that was at work before this load of the mod, nothing here says what was heard.
+  const heard = new Set([...loop.heard ?? []].map(familyOf))
+  const unheard = mode === 'auto' && loop.heard && !loop.isOld ? (agent?.usage ?? []).map(one => one.model).filter(one => !heard.has(familyOf(one))) : []
+  for (const one of unheard) loop.heard!.add(one)
+  const lines = [moved, unseenText(setup, name, unheard), shell?.line ?? null]
   const { startedAt, codeAt } = loop
   // Until it ended, a check of the project could cover nothing of what it changed in its own copy.
   const apart = loop.apart && { ...loop.apart, at: loop.apart.isBack ? loop.apart.at : now, isBack: true as const }

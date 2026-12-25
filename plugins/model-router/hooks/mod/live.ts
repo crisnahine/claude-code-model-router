@@ -24,6 +24,8 @@ import type { World } from '../core/world'
 import { definitionFor } from './agents'
 import { nothingSeen, readMachine } from './machine'
 import type { Seen } from './machine'
+import { noSearches } from './searches'
+import type { Searches } from './searches'
 import { marksIn } from './storage'
 
 const BOOK = { plugin: 'model-router', key: 'book' } as const
@@ -67,9 +69,11 @@ export type Loop = {
   hasRead: boolean // that run looked at something
   isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
   hasChanged: boolean // it changed a project file, or may have before this load of the mod
+  isOld?: boolean // it was at work before this load of the mod
   codeAt?: number | undefined // when it last changed code of the project's copy
   apart?: { copy: string; at: number; isBack?: true } | undefined // the same in a worktree of its own, while no check there has covered it. `isBack`: it reached the project then, as the run ended
   isToldMoved?: boolean // Claude is told that this run left the user's limits
+  heard?: Set<string> // the models of the requests this mod heard of it, and those Claude is told of
   wrote: Set<string> // the files its shell changed
   checks: Map<string, Started> // those it runs in the background, by the id that names the output file
   spent: Spent | null // what it had used at its last stop
@@ -109,6 +113,7 @@ export type Live = {
   early: Map<string, number> // when Claude itself last edited each file while no agent had worked, as the call named it
   waiting: Map<string, (Want | null)[]> // the spawns under way, by the prompt each agent starts with
   loops: Map<string, Loop>
+  searches: Searches // the web searches of agents under way
   isInteractive: boolean // a person sees the session, in a terminal or in an app
   runsAsAgent: boolean
   isMarked: boolean // the settings hooks were told that this load of the mod does their work
@@ -127,7 +132,7 @@ export type Live = {
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(),
+  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(),
   isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
@@ -211,7 +216,7 @@ export function forgetSession(live: Live, goesOn: (agentId: string, loop: Loop) 
     if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
     if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
   }
-  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
+  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]

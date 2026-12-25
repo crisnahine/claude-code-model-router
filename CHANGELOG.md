@@ -43,6 +43,8 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 
 The ones that matter most:
 
+- **With the mod, a web search went past `max_tier`**, in 0.3.0 too. The router held each request of an agent, but not the one that WebSearch sends beside them. So an agent whose skill, fork or stage asked for Fable worked on Sonnet and searched on Fable, and a project could put every search on Fable with `CLAUDE_CODE_WEB_SEARCH_MODEL`. An agent's searches now stay inside `max_tier` as well. Your main conversation's own still run on the model they did.
+- **The notice of a project's advisor above your `max_tier` came only where no advisor ran**, in 0.3.0 too. Once one ran, the router took the project's `advisorModel` for your own and said nothing.
 - **A project that you cloned could lift your `max_tier` or `min_tier`**, in every version before this one. The update is all you need.
   - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.
   - Its `.claude/model-router.json` could rank a model named `none`, and so hold every agent to Haiku or put them on Fable in an Opus session. It can no longer rank a name that you use.

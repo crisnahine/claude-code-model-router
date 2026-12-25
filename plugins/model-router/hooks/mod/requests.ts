@@ -18,6 +18,9 @@ export function isLimited(live: Live): boolean {
   return switches(live).mode === 'auto' && !!(cap || floor)
 }
 
+/** The cap that holds now, or null. */
+export const capOf = (live: Live): string | null => (switches(live).mode === 'auto' ? limitsOf(live).cap : null)
+
 /** The hold for a request by its own name alone, where nothing else can be read. */
 export function closedRequest(live: Live, model: string): { model: string } | null {
   const { cap, floor } = limitsOf(live)

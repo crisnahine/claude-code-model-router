@@ -1,6 +1,7 @@
 // What Claude reads after an agent call failed on its model, or after an agent was moved outside the user's limits mid-run.
 import { type Call, routeCall } from './call'
 import type { Setup } from './setup'
+import { isPlain } from './text'
 
 const TYPE = /^[\w:-]{1,80}$/ // a plugin's agents are `plugin:agent`
 
@@ -36,13 +37,20 @@ export function movedOutside(setup: Setup, agent: string | null, models: readonl
   const { reg, input: { options: { cap, floor } } } = setup
   const familyOf = (model: string): string | null => reg.family(model) || setup.placed(model)
   const start = models[0] ? familyOf(models[0]) : null
-  for (const model of [...models].reverse()) {
+  for (const [at, model] of [...models.entries()].reverse()) {
     const family = familyOf(model)
     if (!family || family === start) continue // a dated ID, a [1m] name or an alias of the family it began on
     const where = cap && reg.stronger(family, cap) ? `above the user's max_tier (${cap})`
       : floor && reg.stronger(floor, family) ? `below the user's min_tier (${floor})` : null
     if (!where) continue
-    return `Model Router: ${agent && TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent'} switched ${start ? `from ${start} ` : ''}to `
+    const who = agent && TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent'
+    const asked = models[at - 1]
+    // A deployment's own name says nothing of the model behind it, and its answers name that one from the first on.
+    if (asked && !reg.family(asked)) {
+      return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : 'a deployment'}${setup.placed(asked) ? `, which is set as ${setup.placed(asked)} here,` : ''} and answered as ${family}, ${where}. `
+        + `Either that deployment serves ${family}, or Claude Code moved the agent along a fallbackModel chain. Say so when you report its result.`
+    }
+    return `Model Router: ${who} switched ${start ? `from ${start} ` : ''}to `
       + `${family} mid-run, ${where}. Claude Code moves an agent along a fallbackModel chain when its model is overloaded, and to a `
       + 'fallback model when a safety classifier flags a request. Say so when you report its result.'
   }

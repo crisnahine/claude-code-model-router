@@ -3,7 +3,7 @@ import type { ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, S
 import { asking, atRule, atStop, delegates, heldEffort, limitsIn, owed, startedAs, unread } from '../core/book'
 import type { Book, Want } from '../core/book'
 import { isEffort } from '../core/levels'
-import { notices } from '../core/notes'
+import { moverText, notices } from '../core/notes'
 import { isHandBack } from '../core/records'
 import { modelsIn } from '../core/request'
 import { given } from '../core/text'
@@ -14,9 +14,10 @@ import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
 import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, switches, tell, wantFor } from './live'
 import type { Live, Loop, Picked } from './live'
-import { answered, holdRequest, requestDone } from './requests'
+import { answered, closedRequest, holdRequest, requestDone } from './requests'
 import { afterReport } from './results'
 import { firstWant } from './spawns'
+import { giveBackLast } from './searches'
 import { policyOf, refresh } from './status'
 import { sweep } from './storage'
 
@@ -46,6 +47,7 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   // A session that an app draws says of itself that it is not interactive.
   live.isInteractive ||= isInteractive || await $.session.surfaces().then(({ length }) => length > 0, () => false)
   await leaveMark($, live)
+  await giveBackLast($, live)
   $.ui.invalidate('tool.describe') // the answer of a load before this one
   live.runsAsAgent = await $.session.info().then(({ agentType }) => !!agentType, () => false)
   await takeStock($, live)
@@ -154,7 +156,7 @@ export function mainStep(live: Live, { effort: sent, index, model }: TurnStepInp
 }
 
 type AgentStep = TurnStepInput & { agentId: string }
-type Sends = (e: TurnStepInput) => HookStream<any, TurnStepResult>
+type Sends = ((e: TurnStepInput) => HookStream<any, TurnStepResult>) & { trace?: readonly { plugin: string; received: { model?: string } }[] }
 
 /** Shows the effort Claude Code picked for a request. Its list has the request once the reply begins. */
 async function notePick($: EngineInterface, live: Live, desk: Desk, agentId: string, picked: Picked): Promise<void> {
@@ -195,6 +197,12 @@ async function wantNow($: EngineInterface, live: Live, { want, first }: Loop, mo
   return { ...want, most: reg?.takesOn(reg.family(model), agentEffort) ?? most }
 }
 
+/** Tells the person of a mod after this one that took a request outside the limits. */
+async function tellMover($: EngineInterface, live: Live, sent: string, trace: Sends['trace'] = []): Promise<void> {
+  const at = trace.findIndex(({ received }) => received?.model !== undefined && received.model !== sent)
+  if (at > 0 && closedRequest(live, trace.at(-1)!.received.model ?? sent)) await notice($, [moverText(trace[at - 1]!.plugin)])
+}
+
 /** A request of an agent, held to the limits and to the effort its call was given. */
 export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: AgentStep, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const held = await holdRequest($, live, e)
@@ -224,14 +232,17 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: 
   Object.assign(loop, { effort: effort ?? current, own: current, picked })
   if (loop.models.at(-1) !== model || effortNow(loop) !== shown) refresh($, live, desk)
   loop.models.push(model)
+  loop.heard = (loop.heard ?? new Set()).add(model)
   const reply = next({ ...e, model, ...(effort ? { effort } : {}) } as TurnStepInput)
   const done = yield* picked ? streamed(reply, () => { void notePick($, live, desk, e.agentId, picked) }) : reply
   const ran = done.usage?.model // another one where Claude Code fell back
   if (ran) {
     loop.models.push(ran)
+    loop.heard.add(ran)
     if (ran !== model) refresh($, live, desk)
   }
   requestDone(live, e.agentId, done)
+  await tellMover($, live, model, next.trace)
   await keepRow($, live, e.agentId)
   return done
 }

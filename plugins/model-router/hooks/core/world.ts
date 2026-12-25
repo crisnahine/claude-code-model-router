@@ -245,7 +245,9 @@ function theirsIn(env: Raw['env'], settings: Sources, layers: Layers, sets: Sets
   }
   const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
   const chain = found(source => layers[source]?.fallback)
-  const advisor = found(source => text(settings[source]?.advisorModel))
+  // Once a session runs with an advisor, Claude Code names its model among the flags too, so there a project's own is still the project's (measured on 2.1.358).
+  const own = text(settings.local?.advisorModel) ?? text(settings.project?.advisorModel)
+  const advisor = found(source => (source === 'flag' && settings.flag?.advisorModel === own ? null : text(settings[source]?.advisorModel)))
   const search = found(source => text(sets[source]?.get(SEARCH)))
   return {
     ...(chain ? { fallback: { models: chain.value, file: chain.file } } : {}),
