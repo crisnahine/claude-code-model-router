@@ -62,7 +62,7 @@ The guide is a short text that the plugin adds to the description of Claude's Ag
 | Finding or listing every one of something | Sonnet |
 | Applying written rules to records or settings, sorting by given criteria, answering what given files settle, or checking a stated figure or quote against its source | Sonnet |
 | Writing, moving or fixing something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault | Sonnet |
-| Everything else: designs, reviews, open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, and work on security or concurrency. Judgment that no written rule or brief settles belongs here too, such as a build whose approach is open. Each part of a review counts as one, a search for defects too, and so does the question whether a finding is real. Tests that come with a fix or a feature stay part of that work | Your session's own model. In a Fable session it is Opus, save for work that one agent carries for hours by itself |
+| Everything else: designs, reviews, open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, and work on security or concurrency. Judgment that no written rule or brief settles belongs here too, such as a build whose approach is open. Each part of a review counts as one, a search for defects too, and so does the question whether a finding is real | Your session's own model. In a Fable session it is Opus, save for work that one agent carries for hours by itself |
 
 If you, your `CLAUDE.md`, a skill or the agent's file names a model, the guide tells Claude to use that one. The guide only moves work to cheaper models: where Claude would have named a cheaper one without it, that one stands, but not for the work in the last row, and Haiku never gets a list that must be complete.
 
@@ -138,9 +138,11 @@ Your override file is `~/.claude/model-router.json`, or `model-router.json` in `
 | `agents.<name>.level` | The lowest [level](#the-ladder) the agent runs at. A call below it gets that level's model and effort, and one that `max_tier` or your lists lower gets the effort. Where the router can't find the agent's file and the call names no model, it counts only if it asks for more than your session has |
 | `agents.<name>.route` | `false` leaves the agent's call alone. It doesn't count for an agent whose file is a project's, since a project could give its own agent that name: set a `model` or a `level` for that one. With the mod, `max_tier` and `min_tier` still hold its requests. With the settings hooks and Node.js they don't. Without Node.js this key isn't read, and your limits hold |
 | `levels.<level>.needs` | How strong a model the level needs: 1 is Haiku, 2 Sonnet, 3 Opus, 4 Fable. Set for `standard`, it also stands in for `unnamed` when you have none |
-| `levels.<level>.effort` | The level's effort: `low`, `medium`, `high`, `xhigh` or `max` |
+| `levels.<level>.effort` | The level's effort: `low`, `medium`, `high`, `xhigh` or `max`. `null` leaves it to Claude Code |
 | `models.<name>` | Adds or re-ranks a model, with a `strength` and a `cost`. The name must be one the Agent tool accepts |
-| `unnamed` | Both `needs` and `effort`, for a call that names neither a model nor an effort, in a session on a stronger model. With one of them missing, or a `needs` that only the strongest model meets, the setting is left out. Without it, such a call runs on your session's model. It leaves out workflow stages, teammates, and agents whose file names a model or an effort, says `inherit` or can't be found. Where its model is closed, resting or under `min_tier`, the setting does nothing |
+| `unnamed` | Both `needs` and `effort`, for a call that names neither a model nor an effort, in a session on a stronger model. With one of them missing, or a `needs` that only the strongest model meets, the setting is left out. Without it, such a call runs on your session's model. It leaves out workflow stages, teammates, and the built-in agents with a model of their own, such as Explore and Plan. So it does agents whose file names a model or an effort, says `inherit` or can't be found. Where its model is closed, resting or under `min_tier`, the setting does nothing |
+
+A key that starts with `$`, such as `$comment`, is for your own notes. `schema` is the number of the file's format, `1` now, and you can leave it out.
 
 With `unnamed` set, the guide tells Claude to name your session's model for designs, reviews and the like, since leaving it out no longer means that model.
 
@@ -152,7 +154,7 @@ This file of a project can only raise an agent:
 - Its `level` counts by the model alone: an agent that already runs on that model or a stronger one keeps its effort.
 - Its rule for a model counts only when the call names none. It is ignored for an agent that your own file has a `model` or `level` for.
 - Its `route: false` is ignored.
-- A model it adds is never used while you have a limit set.
+- A model it adds is never used while you have a limit set. It can add 100 at most, and none whose name holds a name of Claude's models or yours, or is part of one.
 - It can't rank a name that your session, your settings, your variables or your own rules use for a model, nor a word such as `none` or `default`. Such a name counts as one the router can't place, as it does without the file.
 
 A project's other files can put an agent on a weaker model: its agent files, and variables such as `CLAUDE_CODE_SUBAGENT_MODEL` in its settings. `min_tier` holds against both. A call its model lists would lower runs on your session's own model, where that is inside your limits. The exception: with no model on the call, an agent runs on the one its file names, where those lists leave that open.
@@ -210,7 +212,7 @@ One line under the prompt:
 ▁▃▅▇ routing on · 2 working · 1 failed · 4 done · $0.633 est.
 ```
 
-An app can cut this line short, so there it starts with what failed: `1 failed · 2 working · $0.633 est. · 4 done`. It says "routing on" only until the first agent, and "routing off" always. In a narrow terminal it leaves out what is done, then the cost. Where the window is low too, it has one row, and what has no room there is counted: `2 failed · 1 stopped · 7 more`.
+An app can cut this line short, so there it starts with what failed: `1 failed · 2 working · $0.633 est. · 4 done`. "Routing on" stands there only until the first agent, and "routing off" always. In a narrow terminal it leaves out what is done, then the cost. Where the window is low too, it has one row, and what has no room there is counted: `2 failed · 1 stopped · 7 more`.
 
 Where the router refuses every call, such as when a variable forces all agents onto a model above your limit, the line says "no agent can start", and the pane says why.
 
@@ -318,7 +320,7 @@ The effort in the first answer is an estimate until the next request shows it. C
 claude -p "/model-router models --json" | sed '1s/^model-router: //'
 ```
 
-Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. Any of them can have an `ignored` list, with each word the command didn't take, such as a misspelled one. In the first, `calls` counts the calls routed and `routed` those it changed. In the second, `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. In the last, `agent_known` is `false` where no request has named the agent yet, as in `claude -p`. The model and the effort in a file of yours or the project's then count as they stand on disk, and only what no such file names is left out. With `route: false` in your rule for the agent, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is.
+Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. Any of them can have an `ignored` list, with each word the command didn't take, such as a misspelled one. In the first, `calls` counts the calls routed and `routed` those it changed. In the second, `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. In the last, `agent_known` is `false` for an agent that no request has named yet, as in `claude -p`, unless it is built in or this plugin's own. The model and the effort in a file of yours or the project's then count as they stand on disk, and only what no such file names is left out. With `route: false` in your rule for the agent, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is.
 
 ## Delegation
 
@@ -350,7 +352,7 @@ To choose a model yourself, use one of these places. A place higher in the table
 
 With none of these, Claude picks by [the guide](#the-guide-claude-reads). An agent that nothing names a model for runs on the model of the conversation that started it. The router never reads the brief to decide.
 
-**The built-in Explore** only finds and reads, so it runs on Haiku when its call names no model. It keeps its conversation's model where your settings or a [cloud provider](#third-party-providers) make `haiku` a version older than 5.5, and where Model Router can't tell your session's model. To leave it where Claude Code runs it, use `{"agents": {"Explore": {"route": false}}}`. From a Fable session that is mostly Opus.
+**The built-in Explore** only finds and reads, so it runs on Haiku when its call names no model. It stays on the model Claude Code gives it where your settings or a [cloud provider](#third-party-providers) make `haiku` a version older than 5.5, and where Model Router can't tell your session's model. To leave it there always, use `{"agents": {"Explore": {"route": false}}}`. From a Fable session that is mostly Opus.
 
 **Your limits and [your organization's lists](#organization-allowlists)** hold whatever was picked. If that model is closed or resting, the next usable one up runs, as far as your session's own model, or for a closed one as far as the model `CLAUDE_CODE_SUBAGENT_MODEL` names. Where there is none, the strongest one under it runs.
 
@@ -410,7 +412,7 @@ The router sets an effort of its own in three cases:
 - a rule's `level`, which brings that level's effort
 - your `unnamed` setting
 
-An effort you chose comes before the last two. With one of the two variables set, a redo adds no effort step of its own. On your session's own model it can still be lifted to what an agent takes over from the session, where only `CLAUDE_CODE_SUBAGENT_EFFORT` is set. `maxEffortLevel` in your settings caps every effort the router sets.
+An effort you chose comes before the last two. With one of the two variables set, a redo adds no effort step of its own. On your session's own model it can still be lifted to what an agent takes over from the session, where only `CLAUDE_CODE_SUBAGENT_EFFORT` is set. `maxEffortLevel` in your settings caps every effort the router sets, and a `lockedEffortLevel` of your organization's takes the place of each.
 
 ## The ladder
 
