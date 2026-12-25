@@ -4,9 +4,12 @@ import { basename, join, relative } from 'node:path'
 import { setImmediate as turn } from 'node:timers/promises'
 import { defines, definitionOf, leafIn, loose, nameIn } from '../hooks/core/agents'
 import { BUILT_IN, COMMON, unseen } from '../hooks/core/claude'
+import { lazy } from '../hooks/core/lists'
 import { truthy } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import type { Definition } from '../hooks/core/types'
+import { budgetOf, each, Spent } from './budget'
+import type { Spend } from './budget'
 import { mainFor } from './machine'
 import type { Host, Place } from './machine'
 import { isInside, lockOf, partsOf, rootsOf } from './plugins'
@@ -32,10 +35,11 @@ const OFFER = { source: 'plugin', description: null }
 const isInModules = (path: string): boolean => /[\\/]node_modules[^\w-]*[\\/]/i.test(path)
 
 /** What `read` makes of each file. A repository chose their text, and the hook's own time limit can only end it between two files. */
-async function eachOf<T, R>(files: readonly T[], read: (file: T) => R): Promise<R[]> {
+async function eachOf<T, R>(files: readonly T[], spend: Spend, read: (file: T) => R): Promise<R[]> {
   const all: R[] = []
   for (const file of files) {
     await turn()
+    spend(0)
     all.push(read(file))
   }
   return all
@@ -60,7 +64,7 @@ const isMarkdown = (name: string): boolean => name.endsWith('.md')
 /** The Markdown files under `folder` that Claude Code reads, at any depth and with links followed, or null for more than `MOST` entries.
  *  It passes over what it can't open, and so does this. `again` is told of a link to a folder already looked at, whose files get no second name.
  *  Those below a folder `node_modules` come only where they are asked for. */
-export async function filesIn(folder: string, again?: () => void, hasModules = false, fits = isMarkdown): Promise<string[] | null> {
+export async function filesIn(folder: string, again?: () => void, hasModules = false, spend: Spend = () => {}, fits = isMarkdown): Promise<string[] | null> {
   if (folder.endsWith('.md') && (await stat(folder).catch(() => null))?.isFile()) return [folder]
   const [found, folders, seen]: [string[], string[], Set<string>] = [[], [folder], new Set()]
   let count = 0
@@ -75,6 +79,7 @@ export async function filesIn(folder: string, again?: () => void, hasModules = f
     count += entries.length
     if (count > MOST) return null
     for (const entry of entries) {
+      spend(0)
       const path = join(at, entry.name)
       const kind = entry.isSymbolicLink() ? await stat(path).catch(() => null) : entry
       if (kind?.isDirectory() && (hasModules || entry.name !== 'node_modules')) folders.push(path)
@@ -85,8 +90,8 @@ export async function filesIn(folder: string, again?: () => void, hasModules = f
 }
 
 /** The agent files under `folder`, null where there are too many to look at. */
-async function agentsIn(folder: string, hasModules: boolean): Promise<Found[] | null> {
-  const paths = await filesIn(folder, undefined, hasModules)
+async function agentsIn(folder: string, hasModules: boolean, spend: Spend): Promise<Found[] | null> {
+  const paths = await filesIn(folder, undefined, hasModules, spend)
   if (!paths) return null
   const all: Found[] = []
   for (let n = 0; n < paths.length; n += AT_ONCE) {
@@ -95,7 +100,7 @@ async function agentsIn(folder: string, hasModules: boolean): Promise<Found[] | 
       return { path, isAside: aside, text: aside ? text?.replace(/^(?:model|effort):.*$/gm, '') ?? null : text }
     }))
     // Shorter than half of `HEAD`, a text is a whole file, however its lines end.
-    all.push(...(await eachOf(texts, ({ path, text, isAside }) =>
+    all.push(...(await eachOf(texts, spend, ({ path, text, isAside }) =>
       (text === null ? [] : [{ path, text, isAside, name: nameIn(text, text.length < HEAD / 2) }]))).flat())
   }
   return all
@@ -115,6 +120,13 @@ function meant(names: readonly string[], written: string): string {
   return alike.length === 1 ? alike[0]! : written
 }
 
+const MORE = '' // stands for the added folders that aren't looked at, any of which can hold an agent of any name
+/** `given` for a search that took more than it may. A repository can make one so long, and it tells nothing then. */
+const ifSpent = <T>(given: T) => (error: unknown): T => {
+  if (error instanceof Spent) return given
+  throw error
+}
+
 /** What `find` gives, looked for once. */
 function once<T>(find: () => Promise<T>): () => Promise<T> {
   let found: Promise<T> | undefined
@@ -128,21 +140,22 @@ type Defined = Definition & { isMaybe?: boolean }
  *  definition is unknown unless a file surely gives it. `by` is then the folder of the plugin whose skill it is, or null. */
 export type Agents = { nameOf: (written: string) => Promise<string>; define: (agent: string, by?: string | null) => Promise<Defined | null> }
 export function finder(host: Host, place: Place, settings: Dict = { policy: {} }): Agents {
+  const spend = lazy(() => budgetOf(host)) // one for all of it, from when it begins
   const read = new Map<string, Promise<Found[] | null>>() // each folder is read once
   const textsIn = (folder: string, hasModules = false): Promise<Found[] | null> => {
     const key = `${hasModules} ${folder}`
-    if (!read.has(key)) read.set(key, agentsIn(folder, hasModules))
+    if (!read.has(key)) read.set(key, folder === MORE ? Promise.resolve(null) : agentsIn(folder, hasModules, spend()))
     return read.get(key)!
   }
-  const roots = once(() => rootsOf(host, place, settings))
+  const roots = once(() => rootsOf(host, place, settings, spend()))
   const rootsBy = async (plugin: string): Promise<Root[]> => (await roots()).filter(({ name }) => name === plugin)
   /** A plugin's agent files, each with the names of the folders it lies in. Of what a manifest lists, only files count (measured). */
   const inPlugin = async (root: Root): Promise<(Found & { below: string[] })[]> =>
-    (await Promise.all(partsOf(root, 'agents').filter(({ path, isUsual }) => isUsual || path.endsWith('.md')).map(async ({ path: top }) => {
+    (await each(partsOf(root, 'agents').filter(({ path, isUsual }) => isUsual || path.endsWith('.md')), spend(), async ({ path: top }) => {
       const files = await textsIn(top) ?? []
       const areInside = await Promise.all(files.map(({ path }) => isInside(root.path, path)))
       return files.filter((_, n) => areInside[n]).map(file => ({ ...file, below: relative(top, file.path).split(/[\\/]/).slice(0, -1) }))
-    }))).flat()
+    })).flat()
   const inPlugins = async (plugin: string): Promise<Found[]> => (await Promise.all((await rootsBy(plugin)).map(inPlugin))).flat()
   /** A plugin's agent that a skill starts, by the files that surely give it the name. The plugin whose own skill it is, is loaded. Marketplaces'
    *  plugins of one name all run where they are loaded, and else only one of the name may, so each has to have such a file. */
@@ -164,7 +177,7 @@ export function finder(host: Host, place: Place, settings: Dict = { policy: {} }
     const [own, at] = [join(place.config, 'agents'), (folder: string): string => join(folder, '.claude/agents')]
     return [[at(host.managed), 'policySettings'], ...(await lock() ? [] : [
       ...[...place.up, ...await mainFor(place, 'agents')].map(at).filter(folder => folder !== own).map(folder => [folder, 'projectSettings'] as const),
-      ...place.added.map(folder => [at(folder), null] as const),
+      ...[...place.added.map(at), ...(place.hasMore ? [MORE] : [])].map(folder => [folder, null] as const),
       [own, 'userSettings'] as const,
     ])]
   })
@@ -181,7 +194,7 @@ export function finder(host: Host, place: Place, settings: Dict = { policy: {} }
       const like = (await textsIn(folder))?.filter(({ name }) => name === undefined || (name && loose(name) === 'fork'))
       const mayGo = !source || (isShut && source !== 'policySettings')
       if (!like) return [undefined]
-      return eachOf(like, ({ name, text, isAside }) => {
+      return eachOf(like, spend(), ({ name, text, isAside }) => {
         const is = defines(text, name ?? 'fork', true)
         return is && (mayGo || isAside) ? undefined : is
       })
@@ -198,7 +211,7 @@ export function finder(host: Host, place: Place, settings: Dict = { policy: {} }
     for (const [folder, source] of await folders()) {
       const texts = await textsIn(folder, isStarted)
       const near = texts?.filter(({ name }) => name === agent || name === undefined) ?? []
-      const isOwn = await eachOf(near, ({ text, isAside }) => defines(text, agent, !isAside))
+      const isOwn = await eachOf(near, spend(), ({ text, isAside }) => defines(text, agent, !isAside))
       const all = near.filter((_, n) => isOwn[n] !== false)
       const fits = all.some(file => !file.isAside) ? all.filter(file => !file.isAside) : all
       if (texts && !fits.length) continue
@@ -220,17 +233,21 @@ export function finder(host: Host, place: Place, settings: Dict = { policy: {} }
     return isStarted && isRare(agent, host) ? { ...found, isMaybe: true } : found
   }
 
+  const named = async (written: string): Promise<string> => {
+    const [first, ...rest] = written.normalize('NFKC').split(':')
+    if (!rest.length) return loose(written) === 'fork' && !await forked() ? 'fork' : meant([...await names(), ...builtIn(host)], written)
+    const plugin = meant((await roots()).map(({ name }) => name), first!)
+    const leaves = (await inPlugins(plugin)).map(({ path, name }) => name ?? basename(path, '.md'))
+    return [plugin, ...rest.slice(0, -1), meant(leaves, rest.at(-1)!)].join(':')
+  }
+  const defined = async (agent: string, by?: string | null): Promise<Defined | null> => {
+    const isSure = agent !== 'fork' || by !== undefined || await forked()
+    return isSure ? define(agent, by) : await forked() === false ? null : { ...await define(agent) ?? unseen(agent), unread: true }
+  }
+
   return {
-    nameOf: async written => {
-      const [first, ...rest] = written.normalize('NFKC').split(':')
-      if (!rest.length) return loose(written) === 'fork' && !await forked() ? 'fork' : meant([...await names(), ...builtIn(host)], written)
-      const plugin = meant((await roots()).map(({ name }) => name), first!)
-      const leaves = (await inPlugins(plugin)).map(({ path, name }) => name ?? basename(path, '.md'))
-      return [plugin, ...rest.slice(0, -1), meant(leaves, rest.at(-1)!)].join(':')
-    },
-    define: async (agent, by) => {
-      const isSure = agent !== 'fork' || by !== undefined || await forked()
-      return isSure ? define(agent, by) : await forked() === false ? null : { ...await define(agent) ?? unseen(agent), unread: true }
-    },
+    nameOf: written => named(written).catch(ifSpent(written)),
+    // One of no plugin may be the project's.
+    define: (agent, by) => defined(agent, by).catch(ifSpent(unseen(agent, agent.includes(':') && by === undefined ? 'plugin' : undefined))),
   }
 }

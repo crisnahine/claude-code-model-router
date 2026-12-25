@@ -28,14 +28,15 @@ export type Hook = {
   agentId: string | null // the subagent the event comes from
   model: string | null // the model of the conversation the event comes from
   effort: string | null
+  tell: (answer: Answer) => void // hands out the answer before the hook's own work is done
 }
-export async function hookOf(host: Host, input: Dict, now: number): Promise<Hook> {
+export async function hookOf(host: Host, input: Dict, now: number, tell: Hook['tell'] = () => {}): Promise<Hook> {
   const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
   const place = await placeOf(host, host.env.CLAUDE_PROJECT_DIR || process.cwd())
   const level = isDict(input.effort) ? input.effort.level : host.env.CLAUDE_EFFORT
   return {
     host, input, place, now, store: new Store(host.env.CLAUDE_PLUGIN_DATA || join(place.plugins, 'data/model-router'), input.session_id),
-    agentId: text(input.agent_id), model: text(input.model), effort: isEffort(level) ? level : null,
+    agentId: text(input.agent_id), model: text(input.model), effort: isEffort(level) ? level : null, tell,
   }
 }
 

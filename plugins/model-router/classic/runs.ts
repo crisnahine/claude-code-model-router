@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { movedOutside, ranOn, ranText, stoppedText, toldOutside, wakesText } from '../hooks/core/after'
+import { loose } from '../hooks/core/agents'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
@@ -243,15 +244,17 @@ async function wholeLog(path: string, since: number, calls = Infinity): Promise<
 }
 
 /** Where the model an agent runs on stands outside the limits, null where it may stay: also one that the person's own rule leaves alone, and one that
- *  the router itself let its call go out on. `about` reads what Claude Code keeps of it. */
+ *  the router itself let its call go out on. `about` reads what Claude Code keeps of it. The agents' files are searched last, and only where a rule of
+ *  the person's may be for this one, since a repository can make that long. */
 async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
   const where = world.options.mode === 'auto' ? toldOutside(asOn(setup, setup.input.sessionModel), world, model) : null
   if (!where) return null
-  const agent = await nameOf(name)
-  if (leftAlone({ agent, definition: await define(agent) }, setup.reg)) return null
   const call = (await about())?.toolUseId
   const sent = (typeof call === 'string' ? session.sent[call] : undefined) ?? Object.values(session.sent).find(one => one.agentId === agentId)
-  return sent?.asked && sent.asked === ranOn(setup, model) ? null : where
+  if (sent?.asked && sent.asked === ranOn(setup, model)) return null
+  if (![...setup.reg.data.rules].some(([agent, { route }]) => route === false && loose(agent) === loose(name))) return where
+  const agent = await nameOf(name)
+  return leftAlone({ agent, definition: await define(agent) }, setup.reg) ? null : where
 }
 
 /** What the requests of a transcript ran on, by family where one is known. An answer names that itself, so no override moves it on. */
@@ -270,19 +273,22 @@ export async function onStep(hook: Hook): Promise<Answer> {
   const files = lazy(() => ownFiles(agentsIn(hook), agentId))
   const name = mateType(session, agentId, String(called)) ?? String(called)
   const where = await strayOf(hook, found, name, model, async () => (await files()).about)
+  const { machine: { lost: [error] }, world: { options: { mode } } } = found
+  // hook.sh takes no answer for the word that the agent may stay, which nothing shows where Claude Code may have read a file that this didn't.
+  if (!where && mode === 'auto' && error) throw error
   if (!where) return null
-  const { path, about } = await files()
-  const last = session.ends[agentId]
-  const log = await logOf(path, last?.at ?? 0)
+  const log = lazy(async () => logOf((await files()).path, session.ends[agentId]?.at ?? 0))
   const { setup, setup: { reg, input: { options: { floor } } } } = found
   const [now, from] = [ranOn(setup, model), startedOn(session, agentId)]
   // An Agent call goes out inside the limits. Where its agent runs under the floor from its first request, a policy that nothing here can read leaves no
   // more open, and the next one would run there too. Claude reads of it with the report.
-  const isCalls = typeof about?.toolUseId === 'string'
-  if (reg.has(now) && reg.stronger(floor, now) && isCalls && [...(from ? [ranOn(setup, from)] : []), ...ranIn(setup, log)].every(one => one === now)) return null
+  const isUnder = reg.has(now) && reg.stronger(floor, now) && typeof (await files()).about?.toolUseId === 'string'
+  if (isUnder && [...(from ? [ranOn(setup, from)] : []), ...ranIn(setup, await log())].every(one => one === now)) return null
   const line = stoppedText(name, where)
+  // Git and the logs that the record below takes can be slow, and nothing of them changes the answer.
+  hook.tell({ deny: line })
   // No SubagentStop comes after this, so its run ends here. None of the calls it made with this one runs.
-  await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: path, last_assistant_message: undefined } }, false, { ...log, underWay: [] }, line)
+  await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: (await files()).path, last_assistant_message: undefined } }, false, { ...await log(), underWay: [] }, line, found)
   return { deny: line }
 }
 
@@ -343,14 +349,14 @@ async function hookRan(hook: Hook): Promise<Answer> {
 }
 
 /** An agent stopped. Its report reaches the conversation after this, an empty one too. `isBack`: false for a run that failed or was cut off, which
- *  no hook told of. `found`: its log, where that was read. `stopped`: what Claude reads of one that the router stopped. */
-export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped?: string): Promise<Answer> {
+ *  no hook told of. `found`: its log, where that was read. `stopped`: what Claude reads of one that the router stopped. `looked`: the look it took. */
+export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped?: string, looked?: Look): Promise<Answer> {
   const { input, store, now, agentId, model, effort } = hook
   if (agentId?.startsWith('hook-agent-')) return hookRan(hook)
   // Claude Code's own side runs, such as the one that suggests a prompt, stop with no type. In a session started with --agent they stop with
   // that agent's, and then leave an entry in `ends` that nothing reads.
   if (!agentId || !input.agent_type) return null
-  const seen = await look(hook)
+  const seen = looked ?? await look(hook)
   const { setup, world: { options }, session } = seen
   const { reg } = setup
   const last = session.ends[agentId]

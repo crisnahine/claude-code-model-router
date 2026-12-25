@@ -16,7 +16,7 @@ import type { Setup } from '../hooks/core/setup'
 import { OPTIONS, truthy } from '../hooks/core/text'
 
 import { filesIn, headOf } from './agents'
-import { budget, each, Spent } from './budget'
+import { budgetOf, each, Spent } from './budget'
 import type { Spend } from './budget'
 import { isMissing, mainFor, wordOf } from './machine'
 import { isInside, lockOf, partsOf, rootsOf } from './plugins'
@@ -27,6 +27,7 @@ import { OPUSPLAN } from './store'
 
 const SKILLS = 2_000 // the most skills read in one folder
 const MANY = "a folder of skills or commands here can't be read, or holds too many of them"
+const LONG = 'there are too many folders and files here to look through in time'
 const FOLDERS = 20_000 // the most of a project's folders searched for skills below the start folder
 const LARGEST = 1_000_000 // bytes in the largest file Claude Code loads (measured)
 const LAST = ['node_modules', '.git'] // searched after all others: Claude Code loads skills from both, from the first where Git doesn't ignore it
@@ -164,7 +165,7 @@ async function filesOf(hook: Hook, found: Look, name: string, isHeld: boolean): 
   const [near, added] = isProjects ? [place.up.map(at), place.added.map(at)] : [[], []]
   const mainOf = async (kind: 'skills' | 'commands'): Promise<string[]> => (isProjects ? (await mainFor(place, kind)).map(at) : [])
 
-  const spend = budget()
+  const spend = budgetOf(host)
   const pathsIn = async (folder: string, kind: 'skills' | 'commands'): Promise<string[]> => {
     if (kind === 'commands') return commandsIn(join(folder, kind), name, spend)
     return (await namesIn(join(folder, kind))).includes(name) ? [join(folder, kind, name, 'SKILL.md')] : []
@@ -179,7 +180,7 @@ async function filesOf(hook: Hook, found: Look, name: string, isHeld: boolean): 
     for (const folder of [place.config, ...everywhere]) {
       for (const kind of isSkill ? ['skills'] : ['skills', 'commands']) {
         spend(1)
-        const paths = await (kind === 'skills' ? skillsIn(join(folder, kind)) : filesIn(join(folder, kind), () => { isLinked = true }))
+        const paths = await (kind === 'skills' ? skillsIn(join(folder, kind)) : filesIn(join(folder, kind), () => { isLinked = true }, false, spend))
         if (!paths || isLinked) return true
         others.push(...paths.filter(one => nameOf(join(folder, kind), one) !== name))
       }
@@ -201,6 +202,7 @@ async function filesOf(hook: Hook, found: Look, name: string, isHeld: boolean): 
   }
   // Claude Code can leave an added folder out.
   files.push(...await readIn(added, 'skills'), ...await readIn(added, 'commands'))
+  if (isProjects && place.hasMore) return LONG
 
   const isBundled = bundled.length > 0 && !told.length
   const sure = [...near, ...await mainOf('skills'), ...own].map(folder => join(folder, 'skills'))
@@ -266,7 +268,7 @@ async function commandsOf(root: Root, spend: Spend): Promise<Given[] | null> {
       continue
     }
     let isUnsure = false
-    const paths = await filesIn(top, () => { isUnsure = true }, false, name => name.endsWith('.md') || isHead(name))
+    const paths = await filesIn(top, () => { isUnsure = true }, false, spend, name => name.endsWith('.md') || isHead(name))
     if (!paths) return null
     const isFile = paths[0] === top
     const heads = new Set<string>()
@@ -394,7 +396,7 @@ export async function startsSkill(hook: Hook, name: string): Promise<string | nu
   const isHeld = !!cap || !!floor
   const other = mayBeOn(hook, found)
   const files = await filesOf(hook, found, name, isHeld).catch((error: unknown) => {
-    if (error instanceof Spent) return 'there are too many folders and files here to look through in time'
+    if (error instanceof Spent) return LONG
     throw error
   })
   if (isHeld) {

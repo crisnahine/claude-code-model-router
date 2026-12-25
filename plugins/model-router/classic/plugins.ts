@@ -5,7 +5,7 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'no
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { parsed } from '../hooks/core/world'
-import { budget, each } from './budget'
+import { budgetOf, each } from './budget'
 import type { Spend } from './budget'
 import { fromHome, real, textOf, wordOf } from './machine'
 import type { Host, Place } from './machine'
@@ -14,14 +14,15 @@ const MANIFEST = '.claude-plugin/plugin.json'
 const MARKET = '.claude-plugin/marketplace.json'
 const BESIDE = '@skills-dir' // ends the ID of a plugin that lies in a folder of skills
 const OWN = 'model-router'
+const LARGEST = 16 * 1024 * 1024
 const LOCK = 'strictPluginOnlyCustomization'
 /** The keys of a manifest that take paths, each with the end those have, and the others that don't take any value. */
 const PATHS: Readonly<Record<string, string>> = { skills: '', commands: '', workflows: '', outputStyles: '', types: '.d.ts', agents: '.md',
   hooks: '.json', mcpServers: '.json', lspServers: '.json' }
 const FORMED = ['dependencies', 'engines', 'userConfig', 'channels', 'settings', 'experimental', 'themes', 'monitors']
 
-/** A file's text, however long, null where there is none and '' where it can't be read. Claude Code takes a manifest of any size. */
-const wholeOf = (path: string): Promise<string | null> => textOf(path, Infinity).catch(() => '')
+/** A file's text, null where there is none and '' where it can't be read or is over `LARGEST`. Claude Code takes a manifest of any size. */
+const wholeOf = async (path: string): Promise<string | null> => await textOf(path, LARGEST).catch(() => '') ?? (await stat(path).catch(() => null) ? '' : null)
 const jsonIn = async (path: string): Promise<Dict> => parsed(await wholeOf(path))
 const dictOf = (value: unknown): Dict => (isDict(value) ? value : {})
 const isPath = (value: unknown): value is string => typeof value === 'string' && !!value
@@ -146,15 +147,19 @@ async function beside({ env, home }: Host, { config, near, main }: Place, settin
 /** Each folder a plugin of this session may run from. Of two plugins with one name Claude Code loads the one of the lower rank, and one of a
  *  marketplace that is turned off still keeps the others out. Where none of a name is on, all are here: `--settings`, which no hook sees, may
  *  turn one on. The router itself runs from where this hook does. */
-export async function rootsOf(host: Host, place: Place, settings: Dict, spend = budget()): Promise<Root[]> {
+export async function rootsOf(host: Host, place: Place, settings: Dict, spend = budgetOf(host)): Promise<Root[]> {
   const found = (await Promise.all([installed(place, settings, spend), beside(host, place, settings, spend)])).flat()
-  const ours = found.filter(({ name }) => name === OWN)
-  const [own, ...listed] = await Promise.all([host.plugin, ...ours.map(({ path }) => path)].map(real))
-  const all: Root[] = listed.includes(own!) ? found.map(root => (listed[ours.indexOf(root)] === own ? { ...root, isOn: true, isSure: true } : root)) : [...found.filter(({ name }) => name !== OWN),
+  const own = await real(host.plugin)
+  const ours = new Set((await each(found.filter(({ name }) => name === OWN), spend, async root => (await real(root.path) === own ? [root] : []))).flat())
+  const all: Root[] = ours.size ? found.map(root => (ours.has(root) ? { ...root, isOn: true, isSure: true } : root)) : [...found.filter(({ name }) => name !== OWN),
     { path: host.plugin, name: OWN, manifest: await jsonIn(join(host.plugin, MANIFEST)), told: [], rank: 0, isOn: true, isSure: true }]
-  const isOut = ({ name, rank }: Root): boolean => rank > 0 && all.some(other => !other.rank && other.name === name && other.isOn === false)
-  const now = all.map(root => (isOut(root) ? { ...root, isOn: false } : root))
-  return now.filter(({ name, rank, isOn }) => !now.some(other => other.name === name && other.isOn && (!isOn || (other.isSure && other.rank < rank))))
+  // What the plugins of one name have in common, since a repository's settings can name thousands.
+  const off = new Set(all.filter(({ rank, isOn }) => !rank && isOn === false).map(({ name }) => name))
+  const now = all.map(root => (root.rank > 0 && off.has(root.name) ? { ...root, isOn: false } : root))
+  const on = new Set(now.filter(({ isOn }) => isOn).map(({ name }) => name))
+  const least = new Map<string, number>() // the lowest rank of those that are surely loaded
+  for (const { name, rank, isOn, isSure } of now) if (isOn && isSure) least.set(name, Math.min(rank, least.get(name) ?? rank))
+  return now.filter(({ name, rank, isOn }) => (isOn ? (least.get(name) ?? rank) >= rank : !on.has(name)))
 }
 
 /** A file or a folder of a plugin's. A command that its manifest or its marketplace describes has the `name` given there, and may have its

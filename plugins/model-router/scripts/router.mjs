@@ -924,14 +924,14 @@ function leveled(out, facts, reg, settings, ...models) {
   return effort ? { ...out, action: "rewrite", effort, isFloor: true, reason: `${out.reason}; a rule in model-router.json sets its effort${why}` } : out;
 }
 function nothingUsable(out, facts, reg, settings) {
-  const isShut2 = reg.names.every((n) => facts.closed.has(n));
+  const isShut3 = reg.names.every((n) => facts.closed.has(n));
   const left = leftBy(facts, reg, settings);
   if (left && (settings.cap || settings.floor || !left.noModel)) {
     out.because = { kind: "none" };
-    out.reason = isShut2 ? "availableModels and deniedModels leave no model open here, so the call is left as it is" : "no model a call can name is usable inside the limits here, so this runs on its conversation's model";
+    out.reason = isShut3 ? "availableModels and deniedModels leave no model open here, so the call is left as it is" : "no model a call can name is usable inside the limits here, so this runs on its conversation's model";
     return leveled(unnamed(out, facts.parent, null, left.noModel), facts, reg, settings, facts.parent);
   }
-  if (isShut2) return refused(out, facts, null, boundText(settings, null));
+  if (isShut3) return refused(out, facts, null, boundText(settings, null));
   const cap = settings.cap;
   const opened = reg.byStrength().filter((n) => !facts.closed.has(n));
   const moved = cap ? opened.find((n) => facts.runs.has(n) && !reg.stronger(n, cap)) : void 0;
@@ -1285,20 +1285,20 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
   let moved = null;
   const came = facts.onRecord ? "the run that came back before" : "the run it would get unmarked";
   const at = done.inherited ? "its conversation's effort" : done.noEffort ? "no effort" : before;
-  const isShut2 = facts.closed.has(model);
+  const isShut3 = facts.closed.has(model);
   const next = usable.find(isUp);
   const isBack = !next && usable.includes(ran2) && reg.stronger(ran2, final);
   const left = isBack || next && ![ran2, facts.parent].includes(model) ? null : betterLeft(facts, reg, settings, model, final, out.bound, ran2);
-  if (!left && isShut2 && !usable.includes(final)) return refused(out, facts, model, boundText(settings, out.bound), settings.floor);
+  if (!left && isShut3 && !usable.includes(final)) return refused(out, facts, model, boundText(settings, out.bound), settings.floor);
   if (left) {
     if (model !== facts.parent) effort = reg.stronger(facts.parent, ran2) ? null : own2;
     final = facts.parent;
   } else if (isBack) {
     fallback = `; that is weaker than the ${ran2} run it redoes, so it stays on ${ran2}`;
     [moved, final, effort] = [final, ran2, own2];
-  } else if (isShut2 && reg.stronger(final, model)) {
+  } else if (isShut3 && reg.stronger(final, model)) {
     effort = below(before);
-  } else if (isShut2) {
+  } else if (isShut3) {
     if (!isUp(final) && (!isEffort(effort) || above(own2, effort))) {
       effort = own2;
     }
@@ -2683,7 +2683,7 @@ function modelsIn(reg, prompt) {
     if (!last && !named3.test(sentence)) continue;
     const parts = sentence.split(JOINT);
     const lastOr = parts.lastIndexOf("or");
-    let isShut2 = sentence.endsWith("?") && (lastOr > 0 || !/\b(?:can|could) (?:you|u)\b/.test(sentence));
+    let isShut3 = sentence.endsWith("?") && (lastOr > 0 || !/\b(?:can|could) (?:you|u)\b/.test(sentence));
     let [isRefused, joint] = [false, ""];
     for (let i = 0; i < parts.length; i += 2) {
       const [clause, next] = [parts[i].trim(), parts[i + 1] ?? ""];
@@ -2693,12 +2693,12 @@ function modelsIn(reg, prompt) {
       }
       if (last && TAKEN_BACK.test(`${joint} ${clause}`.replace(/^\W+/, ""))) found.pop();
       const isListed = /and|or/.test(joint);
-      const isOpen2 = named3.test(clause) && !isShut2 && !(isRefused && (isListed || i < lastOr));
+      const isOpen2 = named3.test(clause) && !isShut3 && !(isRefused && (isListed || i < lastOr));
       const said = isOpen2 ? `${joint.includes("but") ? "but " : ""}${clause.replace(OPENERS, "")}` : "";
       last = (ask.exec(said) ?? (last ? more.exec(said) : null) ?? (isRefused || isListed || next === "and" ? null : bare2.exec(said)))?.slice(1).find((name) => name);
       if (last) found.push(last);
       const isRefusal = REFUSAL.test(clause);
-      isShut2 ||= /^\W/.test(next) && HANGING.test(clause) || next[0] === ":" && (isRefusal || !next.includes("\n"));
+      isShut3 ||= /^\W/.test(next) && HANGING.test(clause) || next[0] === ":" && (isRefusal || !next.includes("\n"));
       isRefused ||= isRefusal;
       joint = next;
     }
@@ -2816,8 +2816,8 @@ var howStarted = (pid) => ["sh", "-c", `echo "--max-turns=\${CLAUDE_CODE_MAX_TUR
 { [ "$OS" = Windows_NT ] && powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine" 2>/dev/null; } ||
   tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null`, "sh", pid];
 async function startedAs(pid, run) {
-  const told = await run(howStarted(pid));
-  return !pid || /\n\s*\S/.test(told) ? told : run(howStarted(pid));
+  const told2 = await run(howStarted(pid));
+  return !pid || /\n\s*\S/.test(told2) ? told2 : run(howStarted(pid));
 }
 var PRINTED = /[^ !#-[\]-~]+/;
 function limitsIn(started2, prompts) {
@@ -2968,20 +2968,351 @@ function toldBy({ lines, isCut }, known, isEnough) {
   return { last, notes, from: last || isCut ? null : "start" };
 }
 async function toldIn(path, known, isEnough) {
-  let told = { last: null, notes: [], from: null };
+  let told2 = { last: null, notes: [], from: null };
   for (const most of typeof path === "string" ? [NEAR, 8 * NEAR, WHOLE3] : []) {
     const part = await lastLines(path, most);
     if (!part) break;
-    told = toldBy(part, known, isEnough);
-    if (told.from || !part.isCut) break;
+    told2 = toldBy(part, known, isEnough);
+    if (told2.from || !part.isCut) break;
   }
-  return told;
+  return told2;
 }
 
 // classic/runs.ts
 import { execFile as execFile2 } from "node:child_process";
 import { readdir as readdir5, readFile as readFile3, realpath as realpath3, stat as stat5 } from "node:fs/promises";
 import { basename as basename4, dirname as dirname4, join as join6, resolve as resolve4 } from "node:path";
+
+// hooks/core/agents.ts
+var OPENER = /^\ufeff?---[^\S\n]*\n/;
+var KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/;
+var BLOCK = /(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/;
+var ANCHOR = /^&([\w-]+)[ \t]+(?=[\w"'])/;
+var UNSURE = "? ";
+var NO_VALUE = /^(?:null|Null|NULL|~)?$/;
+var BREAKS = /^(?:[,\]}&!]|[-?:](?:\s|$))/;
+var NESTED = /:(?:\s|$)/;
+var WORD2 = /^[A-Za-z][\w.:/@[\]-]*$/;
+var NOT_TEXT = /^(?:true|false|null|yes|no|on|off|y|n)$/i;
+var NUMBER = /^[-+]?(?:0x[\da-fA-F]+|0o[0-7]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|\.(?:inf|Inf|INF|nan|NaN|NAN))$/;
+var SOURCES = { "built-in": "builtin", plugin: "plugin", projectSettings: "project", localSettings: "project" };
+function cut2(text2) {
+  let end = text2.length;
+  while (text2[end - 1] === " " || text2[end - 1] === "	") end--;
+  return text2.slice(0, end);
+}
+function entries(text2, isInner = false) {
+  if (/[\0\r]/.test(text2)) return null;
+  const [found, all, anchors] = [/* @__PURE__ */ new Map(), [], /* @__PURE__ */ new Map()];
+  let last;
+  let [block, first, isOver2, open3, isLow] = [-1, 0, false, "", false];
+  for (const raw of text2.split("\n")) {
+    const line = cut2(raw);
+    if (open3) {
+      if (line && !line.startsWith(" ")) return null;
+      last.below.push(line);
+      if (ends(open3, line)) open3 = "";
+      continue;
+    }
+    if (!line && raw && last && (block >= 0 && !(first && last.below.length) || raw.includes("	"))) return null;
+    if (!line) {
+      isLow ||= block >= 0 && !!last && !last.below.length && /^[|>]/.test(last.value);
+      continue;
+    }
+    if (last && /^[[{]/.test(last.value) && /^(?: |[\]}][\]} ]*(?:$| #))/.test(line)) {
+      last.below.push(line);
+      continue;
+    }
+    if (last && block >= 0 && indent(line) > block) {
+      first ||= indent(line);
+      if (isOver2 || indent(line) < first) return null;
+      last.below.push(...isLow ? [""] : [], line);
+      isLow = false;
+      continue;
+    }
+    if (/^[ \t]*#/.test(line)) {
+      isOver2 = block >= 0 || !!last?.value;
+      continue;
+    }
+    isLow = false;
+    const opener = BLOCK.exec(line);
+    block = opener ? line.search(/[^ -]/) : -1;
+    first = block ? 0 : Number(/\d/.exec(opener[0].slice(0, 4))?.[0] ?? 0);
+    const key = KEY.exec(line);
+    if (!key) {
+      if (!last || isOver2 || /^[|>]/.test(last.value) || !/^(?: |-(?: |$))/.test(line)) return null;
+      last.below.push(line);
+      continue;
+    }
+    isOver2 = false;
+    const [name, written2] = [key[1] ?? key[2] ?? key[3], key[5] ?? ""];
+    if (found.has(name) && (isInner || found.get(name).below.length)) return null;
+    const anchor = ANCHOR.exec(written2);
+    const value = uncommented(written2.slice(anchor?.[0].length ?? 0));
+    last = anchors.get(value.slice(1)) && value.startsWith("*") ? { ...anchors.get(value.slice(1)), isCut: true } : { value, isCut: value !== written2, isMarked: key[1] !== void 0 && !key[4] && !/\d/.test(name) && /[{}[\]*&#!|>%@`]|: /.test(raw.slice(raw.indexOf(":") + 2)), below: [] };
+    if (anchor) anchors.set(anchor[1], last);
+    found.set(name, last);
+    all.push(last);
+    if (/^["']/.test(value) && !ends(value[0], value.slice(1))) open3 = value[0];
+  }
+  if (open3 || !all.every(sound) || all.some(({ value, isCut, below: below2 }) => (isCut || isInner) && /^[^|>"'[{]/.test(value) && below2.length)) return null;
+  const again = all.filter(({ value, below: below2 }) => needsQuotes(value) && !(below2.length && /^[[{]/.test(value)));
+  if (again.length && all.some(({ value, below: below2 }) => /^[|>]/.test(value) || value && below2.length)) return null;
+  if (again.some(({ isMarked }) => isInner || !isMarked)) return null;
+  if (again.length) {
+    for (const entry of all) if (entry.isCut || /^[[{]/.test(entry.value)) entry.value = isText(entry) ? `${UNSURE}text` : UNSURE;
+  }
+  return found;
+}
+var ends = (quote, line) => (quote === '"' ? /^(?:[^"\\]|\\.)*"/ : /^(?:[^']|'')*'(?!')/).test(line);
+function sound({ value, below: below2 }) {
+  if (BREAKS.test(value)) return false;
+  if (/^["']/.test(value)) return WRITTEN.test([value, ...below2].join("\n"));
+  if (/^[[{]/.test(value)) return !below2.length || isFlow([value, ...below2].join("\n"));
+  if (/^[|>]/.test(value)) return /^.(?:[+-]?[1-9]?|[1-9][+-])$/.test(value);
+  if (value) return !below2.some((line, n) => NESTED.test(line) || !line.startsWith(" ") || /[ \t]#/.test(line) && n < below2.length - 1);
+  const [first] = below2;
+  return !first || !/^\s*-/.test(first) || below2.every((line) => /^\s*-(?:\s|$)/.test(line) ? indent(line) >= indent(first) : indent(line) > indent(first));
+}
+var indent = (line) => line.search(/[^ ]/);
+var needsQuotes = (value) => /^[*@`%]/.test(value) || (/^[[{]/.test(value) ? !isFlow(value) : !/^["']/.test(value) && NESTED.test(value));
+var STRING = /"(?:[^"\\]|\\(?:[0abt\tnvfre "/\\N_LP\n]|x[\da-fA-F]{2}|u(?![dD][89a-fA-F])[\da-fA-F]{4}|u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2}))*"|'(?:[^']|'')*'/;
+var WRITTEN = new RegExp(`^(?:${STRING.source})(?:[ \\t]+#.*)?$`);
+var QUOTED = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|'(?:[^']|'')*'/g;
+var ITEM = String.raw`(?:"" *|(?:[\w$/.~(]|-(?=[\w-]))(?:[^\0,:#[\]{}"']|:(?=[\w*/]))*)`;
+var PAIR = String.raw`(?:"" *:|[\w-]+ *:(?= )) *${ITEM}`;
+var FLOW = new RegExp(String.raw`\[ *(?:${ITEM}(?:, *${ITEM})*(?:, *)?)?\]|\{ *(?:${PAIR}(?:, *${PAIR})*(?:, *)?)?\}`, "g");
+var DEEP = 12;
+function isFlow(text2) {
+  let now = text2.replace(QUOTED, (own2) => WRITTEN.test(own2) && !/\n[^ \n]/.test(own2) ? '""' : "?").replace(/(^|[ \t\n])#.*/g, "$1\0").replace(/[ \t\n]+/g, " ").replace(/(?:\0 ?)+/g, "\0").replace(/([,[{] ?)\0|\0(?=[,\]}]|$)/g, "$1").replace(/ $/, "");
+  for (let n = 0; n < DEEP && now !== '""'; n++) now = now.replace(FLOW, '""');
+  return now === '""';
+}
+function uncommented(text2) {
+  if (/^["'[{]/.test(text2)) {
+    const token = TOKEN.exec(text2)?.[0];
+    return token && /^[ \t]+#/.test(text2.slice(token.length)) ? token : text2;
+  }
+  return cut2(text2.replace(/(?:^|[ \t])#[^]*/, ""));
+}
+var TOKEN = new RegExp(`^(?:${STRING.source}|${/\[(?:[^[\]{}"']|"[^"\\]*"|'[^']*')*\]|\{[^[\]{}"']*\}/.source})`);
+function textOf(entry) {
+  if (!entry?.value || entry.below.length || /^[[{|>*?]/.test(entry.value)) return null;
+  if (entry.value.startsWith("'")) return entry.value.slice(1, -1).replaceAll("''", "'");
+  if (!entry.value.startsWith('"')) return entry.value;
+  try {
+    return JSON.parse(entry.value);
+  } catch {
+    return null;
+  }
+}
+function word(entry, isModel = false) {
+  if (!entry) return null;
+  if (isModel && entry.below[0] === "") return word({ ...entry, below: entry.below.slice(1) });
+  if (entry.below.length) return entry.below.length === 1 && /^(?:[|>]-)?$/.test(entry.value) ? word({ ...entry, value: entry.below[0].trim(), below: [] }) ?? void 0 : void 0;
+  if (NO_VALUE.test(entry.value)) return null;
+  const quoted = /^["']/.test(entry.value);
+  const text2 = quoted ? entry.value.slice(1, -1) : entry.value;
+  return WORD2.test(text2) && (quoted || !NOT_TEXT.test(text2)) ? text2 : void 0;
+}
+function headIn(raw) {
+  const text2 = raw.replaceAll("\r\n", "\n");
+  const opener = OPENER.exec(text2);
+  if (!opener) return null;
+  const rest = text2.slice(opener[0].length);
+  const close = rest.indexOf("---");
+  return close < 0 ? void 0 : rest.slice(0, close);
+}
+function nameOf(entry) {
+  if (!entry) return null;
+  if (!NUMBER.test(entry.value) || entry.below.length) return textOf(entry) ?? void 0;
+  const number = Number(entry.value);
+  return Number.isNaN(number) ? void 0 : String(number);
+}
+function skillIn(text2) {
+  const head = headIn(text2);
+  const keys = head ? entries(head) : head === void 0 ? null : /* @__PURE__ */ new Map();
+  if (!keys) return { name: void 0, forks: head === void 0 || /context|\\[xuU\r\n]/.test(head) && /fork|\\[xuU\r\n]/.test(head), waits: true, typed: true, agent: void 0, model: void 0, effort: void 0 };
+  const context = word(keys.get("context"));
+  const typed = keys.get("disable-model-invocation");
+  return {
+    name: nameOf(keys.get("name")),
+    forks: context === void 0 || context === "fork",
+    waits: keys.has("paths"),
+    typed: !!typed && (typed.value !== "false" || typed.below.length > 0),
+    agent: word(keys.get("agent")),
+    model: word(keys.get("model"), true),
+    effort: word(keys.get("effort"))
+  };
+}
+var [COLON, ANCHORED, ALIASED] = [/\n[ \t]*:/, /(?:^|[\s,[{:])&[\w-]/, /\*[\w-]+ *:/];
+function wordsAfter(head, key) {
+  const hasAnchor = ANCHORED.test(head);
+  if (COLON.test(head) && head.includes("#") || hasAnchor && ALIASED.test(head)) return null;
+  const search = new RegExp(String.raw`(?<![\w-])${key}["']?\s*:(?=\s*(?:[&!|>][^\s:,{}"']*\s+)*["']?\s*([^\s:,{}"']*)([ \t]+[A-Za-z])?)`, "g");
+  const all = [head, spelled(head)].flatMap((text2) => [...text2.matchAll(search)].map(([, word2, more]) => ({ word: word2, isMore: !!more })));
+  return hasAnchor && all.some(({ word: word2 }) => word2.startsWith("*")) ? null : all;
+}
+var spelled = (head) => head.replace(/\\(?:\\|x([\da-fA-F]{2})|u([\da-fA-F]{4})|U0{3}([\da-fA-F]{5})|\n[ \t]*)/g, (own2, ...codes) => {
+  const code = codes.slice(0, 3).find(Boolean);
+  return code ? String.fromCodePoint(parseInt(code, 16)) : own2 === "\\\\" ? own2 : "";
+});
+function modelsIn2(head) {
+  const all = wordsAfter(head, "model")?.filter(({ word: word2, isMore }) => word2 && !isMore && word2.toLowerCase() !== "inherit");
+  return all ? [...new Set(all.map(({ word: word2 }) => word2))] : null;
+}
+var mayName = (head, name) => wordsAfter(head, "name")?.some(({ word: word2 }) => loose(name).startsWith(loose(word2))) ?? loose(spelled(head)).includes(loose(name));
+function agentIn(path, text2) {
+  const head = headIn(text2);
+  const keys = head ? entries(head) : /* @__PURE__ */ new Map();
+  const [name, model, effort] = [keys ? ownName(keys.get("name")) : void 0, keys ? word(keys.get("model"), true) : void 0, keys ? word(keys.get("effort")) : void 0];
+  const inherits = model?.toLowerCase() === "inherit";
+  const among2 = model === void 0 && modelsIn2(head);
+  const isDescribed = keys ? isText(keys.get("description")) : void 0;
+  return {
+    stem: path.split(/[\\/]/).at(-1).replace(/\.md$/i, ""),
+    name,
+    ...name === void 0 ? { may: (other) => mayName(head, other) } : {},
+    description: textOf(keys?.get("description")),
+    isSound: isWhole2(keys),
+    isSure: !!keys && isDescribed === true && isLoaded(keys),
+    isSkipped: isDescribed === false,
+    definition: {
+      model: inherits ? null : model ?? null,
+      inherits,
+      effort: effort ?? null,
+      ...model === void 0 ? { modelUnread: true } : {},
+      ...among2 ? { among: among2 } : {},
+      ...effort === void 0 ? { effortUnread: true } : {}
+    }
+  };
+}
+function isText(entry) {
+  if (!entry) return false;
+  const { value, below: below2 } = entry;
+  if (!value && below2.length) {
+    const first = uncommented(below2[0].trim());
+    const isQuoted = /^["']/.test(first);
+    if (/^(?:[-?](?:\s|$)|[[{])/.test(first) || (isQuoted ? KEY : NESTED).test(first)) return false;
+    if (below2.length === 1) return BREAKS.test(first) || isQuoted && !WRITTEN.test(first) ? void 0 : isText({ ...entry, value: first, below: [] });
+    if (below2.some((line) => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return void 0;
+  }
+  if (value === UNSURE) return void 0;
+  if (/^[[{]/.test(value)) return false;
+  if (!value || /^[|>]/.test(value) || below2.length) return below2.length > 0 || (value.includes("+") ? void 0 : false);
+  if (/^["']/.test(value)) return value.length > 2;
+  if (NO_VALUE.test(value) || /^(?:true|True|TRUE|false|False|FALSE)$/.test(value) || NUMBER.test(value)) return false;
+  return NOT_TEXT.test(value) ? void 0 : true;
+}
+function ownName(entry) {
+  if (!entry || NO_VALUE.test(entry.value) && !entry.below.length) return null;
+  const text2 = isText(entry) ? textOf(entry) : null;
+  return text2 === null ? void 0 : text2.startsWith("-") || text2.normalize("NFKC").includes(":") || text2.length > 256 ? null : text2;
+}
+function nameIn(text2, isWhole3 = false) {
+  const head = headIn(text2);
+  if (typeof head !== "string") return isWhole3 ? null : head;
+  const keys = entries(head);
+  return !keys ? void 0 : isText(keys.get("description")) === false ? null : ownName(keys.get("name"));
+}
+function itemsOf(below2) {
+  const items = [];
+  for (const line of below2) {
+    const isFirst = indent(line) === indent(below2[0]);
+    if (isFirst !== /^ *- /.test(line) && (isFirst || !items.length)) return null;
+    if (isFirst) items.push([line.replace("-", " ")]);
+    else items.at(-1).push(line);
+  }
+  return items;
+}
+function inner(lines) {
+  const at = indent(lines[0] ?? "");
+  return lines.every((line) => indent(line) >= at) ? entries(lines.map((line) => line.slice(at)).join("\n"), true) : null;
+}
+var isTaken = (entry) => sound(entry) && (!/^[[{]/.test(entry.value) || isFlow([entry.value, ...entry.below].join("\n")));
+var isWhole2 = (keys) => !!keys && [...keys.values()].every((entry) => entry.value ? entry.value.startsWith(UNSURE) || isTaken(entry) : !entry.below.length || areWhole(entry.below));
+function areWhole(below2) {
+  const isAlone = (item) => item.length === 1 && !KEY.test(item[0].trim());
+  const isOne = (value, more = []) => isTaken({ value, below: more }) && !needsQuotes(value);
+  const isTextBelow = ([line = "", ...more]) => {
+    const [first, value] = [line.trim(), uncommented(line.trim())];
+    return !KEY.test(first) && !/^[|>]/.test(first) && (!more.length || value === first) && isOne(value, more);
+  };
+  return itemsOf(below2)?.every((item) => isAlone(item) ? isOne(uncommented(item[0].trim())) : isWhole2(inner(item))) ?? (isTextBelow(below2) || isWhole2(inner(below2)));
+}
+var HOOKS = new Map(Object.entries({ command: ["command"], prompt: ["prompt"], agent: ["prompt"], http: ["url"], mcp_tool: ["server", "tool"] }));
+var isWritten = (entry) => isText(entry) === true || /^(?:""|'')$/.test(entry?.value ?? "");
+var isWord2 = (text2) => !needsQuotes(uncommented(text2.trim())) && isWritten({ value: uncommented(text2.trim()), isCut: false, isMarked: false, below: [] });
+var areWords = ({ value, below: below2 }) => below2.length ? !!itemsOf(below2)?.every((item) => item.length === 1 && isWord2(item[0])) : value === "[]" || /^\[/.test(value) && value.slice(1, -1).split(",").every(isWord2);
+var areNamed = ({ value, below: below2 }) => below2.length ? [...inner(below2)?.values() ?? [void 0]].every(isWritten) : value === "{}" || /^\{/.test(value) && value.slice(1, -1).split(",").every((part) => isWord2(part.replace(/^[^:]*:/, "")));
+var KINDS = [
+  [/^(?:type|matcher|command|prompt|server|tool|if|statusMessage|model)$/, isWritten],
+  [/^rewake(?:Message|Summary)$/, (entry) => isText(entry) === true],
+  [/^hooks$/, () => true],
+  // looked at by itself
+  [/^url$/, ({ value }) => /^["']?https?:\/\/./.test(value)],
+  [/^(?:once|async|asyncRewake|continueOnBlock)$/, ({ value }) => /^(?:true|false)$/.test(value)],
+  [/^timeout$/, ({ value }) => NUMBER.test(value) && Number(value) > 0],
+  [/^shell$/, ({ value }) => /^(?:bash|powershell)$/.test(value)],
+  [/^(?:args|allowedEnvVars)$/, areWords],
+  [/^headers$/, areNamed],
+  [/^input$/, ({ value, below: below2 }) => below2.length ? !!inner(below2) : value.startsWith("{")]
+];
+var areAll = ({ value, below: below2 }, passes) => below2.length ? !!itemsOf(below2)?.every((item) => {
+  const keys = inner(item);
+  return !!keys && [...keys].every(([key, entry]) => KINDS.some(([named3, isKind]) => named3.test(key) && isKind(entry))) && passes(keys);
+}) : value === "[]";
+var DECIDING = /(?:PreToolUse|PermissionRequest)["']? *:/i;
+function isLoaded(keys) {
+  const { hooks, ...others } = Object.fromEntries(keys);
+  const holds = ({ value, below: below2 }, mark) => [/^[[{]/.test(value) ? value : "", ...below2].some((text2) => mark.test(text2));
+  if (!isWhole2(keys) || Object.entries(others).some(([name, entry]) => DECIDING.test(`${name}:`) || holds(entry, DECIDING) || holds(entry, /hooks["']? *:/))) return false;
+  if (!hooks?.below.length || hooks.value) return !hooks || !hooks.below.length && (NO_VALUE.test(hooks.value) || /^\{ *\}$/.test(hooks.value));
+  const isHook = (keys2) => !!HOOKS.get(word(keys2.get("type")) ?? "")?.every((key) => isWritten(keys2.get(key)));
+  return [...inner(hooks.below) ?? [["hooks", hooks]]].every(([name, event]) => name !== "hooks" && /^ *-|^$/.test(event.below[0] ?? "") && !holds(event, DECIDING) && (!DECIDING.test(`${name}:`) || !event.value && !event.below.length || areAll(event, (group) => !!group.get("hooks") && areAll(group.get("hooks"), isHook))));
+}
+function defines(text2, name, isSure = false) {
+  const own2 = nameIn(text2);
+  if (own2 !== void 0 && own2 !== name) return false;
+  if (own2 !== void 0) {
+    const keys = entries(headIn(text2));
+    return isSure && !isLoaded(keys) ? void 0 : isText(keys.get("description"));
+  }
+  const head = headIn(text2);
+  return head === void 0 || mayName(head, name) ? void 0 : false;
+}
+function leafIn(text2, stem) {
+  const head = headIn(text2);
+  const keys = head ? entries(head) : null;
+  const name = keys?.get("name");
+  if (!isWhole2(keys)) return void 0;
+  return !name || NO_VALUE.test(name.value) && !name.below.length ? stem : isText(name) ? textOf(name) ?? void 0 : void 0;
+}
+var loose = (name) => name.normalize("NFKC").toLowerCase().replace(/[\p{White_Space}\p{Pd}_]/gu, "");
+var isOf = (file, leaf, isPlugin = false) => isPlugin ? file.name === leaf || file.stem === leaf : !file.isSkipped && (file.name === leaf || !!file.may?.(leaf));
+function definitionAmong(agent, offer, folders) {
+  const source = SOURCES[offer.source] ?? "user";
+  const leaf = agent.split(":").at(-1);
+  if (source === "builtin") return { source, name: agent, model: null, effort: null };
+  const named3 = folders.map((files) => files.filter((file) => isOf(file, leaf, source === "plugin")));
+  const plain3 = (text2) => text2.replaceAll("\\n", "\n").trim();
+  const offered2 = offer.description === null ? null : plain3(offer.description);
+  const last = (files) => files.some(({ isSure }) => isSure || source === "plugin");
+  const nearest = (fits2) => {
+    const own2 = named3.map((files) => files.filter((file) => fits2(file.description))).filter((files) => files.length);
+    const end = own2.findIndex(last);
+    return own2.length ? own2.slice(0, end < 0 ? void 0 : end + 1).flat() : void 0;
+  };
+  const near = nearest((own2) => offered2 === null || own2 !== null && plain3(own2) === offered2) ?? nearest((own2) => own2 === null) ?? [];
+  const isKnown2 = near.every((file) => file.name !== void 0 || source === "plugin");
+  const fits = (isKnown2 ? near : named3.flat().filter((file) => near.includes(file) || file.description === null || offered2 === null)).map(({ definition, isSound }) => !isSound && source === "plugin" ? { model: null, effort: null, modelUnread: true, effortUnread: true } : definition);
+  const [first, ...others] = fits;
+  const alike2 = others.every((other) => ["model", "inherits", "effort", "among", "modelUnread", "effortUnread"].every((key) => String(other[key]) === String(first[key])));
+  if (first && alike2 && isKnown2) return { ...first, source, name: leaf };
+  const models = fits.flatMap(({ model, modelUnread, among: among2 }) => modelUnread ? among2 ?? [] : model ?? []);
+  return { ...unseen(agent, source), ...first && !fits.some(({ modelUnread, among: among2 }) => modelUnread && !among2) ? { among: models } : {} };
+}
+var definitionOf = (agent, offer, files) => definitionAmong(agent, offer, [files.map(({ path, text: text2 }) => agentIn(path, text2))]);
 
 // hooks/core/config.ts
 var SCHEMA = 1;
@@ -4051,7 +4382,7 @@ function hasPassed(check, read3) {
 
 // classic/machine.ts
 import { execFile } from "node:child_process";
-import { constants } from "node:fs";
+import { constants, createReadStream } from "node:fs";
 import { access, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { basename, dirname, join, resolve as resolve2 } from "node:path";
@@ -4126,59 +4457,70 @@ var TIERS = ["haiku", "sonnet", "opus", "fable"];
 var PLUGIN = "model-router";
 var OPTIONS2 = ["routing_mode", "max_tier", "min_tier", "agent_effort", "verify_gate", "session_family"];
 var SETTINGS_MAX = 2097152;
+var LINK_MAX = 16384;
+var ADDED2 = 1e3;
+var DEEP2 = 8;
 var RUN_MS = 2e3;
 var DAY_MS = 864e5;
 var COUNTS2 = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/;
 var CONTROLS = ["managedSourcesBehavior", "wslInheritsWindowsSettings"];
-var isOf = (codes) => (error) => codes.includes(error.code ?? "");
-var isMissing = isOf(["ENOENT", "ENOTDIR"]);
-var isDenied = isOf(["EACCES", "EPERM"]);
+var isOf2 = (codes) => (error) => codes.includes(error.code ?? "");
+var isMissing = isOf2(["ENOENT", "ENOTDIR"]);
+var isDenied = isOf2(["EACCES", "EPERM"]);
+var isShut2 = isOf2(["EACCES", "EPERM", "EISDIR", "ELOOP", "ENAMETOOLONG"]);
+var noting = (lost) => (error) => {
+  if (!isShut2(error)) lost.push(error);
+  return error;
+};
 var real = (path) => realpath(path).catch(() => resolve2(path));
 var fromHome = (path, home) => path.replace(/^~(?=[\\/]|$)/, home);
 var managedFolder = (platform) => platform === "darwin" ? "/Library/Application Support/ClaudeCode" : platform === "win32" ? "C:\\Program Files\\ClaudeCode" : "/etc/claude-code";
 var printed = (program, args) => new Promise((done) => execFile(program, args, { cwd: dirname(process.execPath), timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true }, (error, out) => done(error ? null : out)));
-async function textOf(path, max = SETTINGS_MAX) {
+async function textOf2(path, max = SETTINGS_MAX) {
   try {
     const found = await stat(path);
-    if (!found.isFile()) throw new Error("no file");
+    if (!found.isFile()) throw Object.assign(new Error("no file"), { code: "EISDIR" });
     if (found.size > max) return null;
-    const raw = await readFile(path);
+    const parts = [];
+    for await (const part of createReadStream(path, { end: max })) parts.push(part);
+    const raw = Buffer.concat(parts);
+    if (raw.length > max) return null;
     return (raw[0] === 255 && raw[1] === 254 ? raw.toString("utf16le") : raw.toString("utf8")).replace(/^\ufeff/, "");
   } catch (error) {
     if (isMissing(error)) return null;
     throw error;
   }
 }
-var isTaken = ({ availableModels: list = [] }) => Array.isArray(list) && list.every((one) => typeof one === "string");
-async function settingsIn(path, strict = false) {
-  const text2 = await textOf(path).catch((error) => strict && isDenied(error) ? null : void 0);
+var isTaken2 = ({ availableModels: list = [] }) => Array.isArray(list) && list.every((one) => typeof one === "string");
+async function settingsIn(path, lost, strict = false) {
+  const text2 = await textOf2(path).catch((error) => isDenied(noting(lost)(error)) && strict ? null : void 0);
   if (text2 === void 0) return null;
   if (!text2?.trim()) return {};
   try {
     const found = JSON.parse(text2);
-    return isDict(found) && (strict || isTaken(found)) ? found : strict ? null : {};
+    return isDict(found) && (strict || isTaken2(found)) ? found : strict ? null : {};
   } catch {
     return strict ? null : {};
   }
 }
-function merged(low, high, key = "") {
-  if (isDict(low) && isDict(high)) {
-    return Object.fromEntries([.../* @__PURE__ */ new Set([...Object.keys(low), ...Object.keys(high)])].map((name) => [name, !(name in high) ? low[name] : name in low ? merged(low[name], high[name], name) : high[name]]));
+function merged(low, high, key = "", left = DEEP2) {
+  if (left && isDict(low) && isDict(high)) {
+    return Object.fromEntries([.../* @__PURE__ */ new Set([...Object.keys(low), ...Object.keys(high)])].map((name) => [name, !(name in high) ? low[name] : name in low ? merged(low[name], high[name], name, left - 1) : high[name]]));
   }
   return Array.isArray(low) && Array.isArray(high) && key !== "fallbackModel" ? [...low, ...high] : high;
 }
-var together = (files) => files.includes(null) ? null : files.reduce((all, one) => merged(all, one), {});
+var together = (files) => files.includes(null) ? null : files.filter((one) => Object.keys(one).length).reduce((all, one) => all ? merged(all, one) : one, null) ?? {};
 var listed3 = (one) => {
   if (!one || Array.isArray(one.deniedModels)) return one;
   const { deniedModels: _, ...rest } = one;
   return rest;
 };
-async function managedFiles({ managed }) {
+async function managedFiles({ managed }, lost) {
   const folder = join(managed, "managed-settings.d");
-  const names = await readdir(folder).catch((error) => isMissing(error) || isDenied(error) ? [] : null);
+  const names = await readdir(folder).catch((error) => isMissing(error) || isDenied(noting(lost)(error)) ? [] : null);
   if (!names) return null;
   const parts = names.filter((name) => name.endsWith(".json") && !name.startsWith(".")).sort().map((name) => join(folder, name));
-  return together(await Promise.all([join(managed, "managed-settings.json"), ...parts].map((path) => settingsIn(path, true).then(listed3))));
+  return together(await Promise.all([join(managed, "managed-settings.json"), ...parts].map((path) => settingsIn(path, lost, true).then(listed3))));
 }
 async function profile({ platform }) {
   if (platform !== "darwin") return {};
@@ -4215,17 +4557,17 @@ function parsedStrictly(text2) {
     return null;
   }
 }
-async function delivered(config) {
+async function delivered(config, lost) {
   const path = join(config, "remote-settings.json");
-  const [text2, at] = await Promise.all([textOf(path).catch(() => void 0), textOf(`${path}.synced-at`).catch(() => null)]);
+  const [text2, at] = await Promise.all([textOf2(path).catch((error) => void noting(lost)(error)), textOf2(`${path}.synced-at`).catch(() => null)]);
   if (!text2?.trim()) return text2 === void 0 ? null : {};
   if (Date.now() - Number(at ?? 0) > DAY_MS) return COUNTS2.test(text2) ? null : {};
   const sent = parsedStrictly(text2);
   delete sent?.policyHelper;
   return sent;
 }
-async function policyOf(host2, config) {
-  const [sent, ...found] = await Promise.all([delivered(config), profile(host2), registry(host2, "HKLM"), managedFiles(host2)]);
+async function policyOf(host2, config, lost) {
+  const [sent, ...found] = await Promise.all([delivered(config, lost), profile(host2), registry(host2, "HKLM"), managedFiles(host2, lost)]);
   if (!sent || found.some((one) => !one || "policyHelper" in one)) return null;
   const [server, ...ranked] = [sent, ...found].map((one) => Object.fromEntries(Object.entries(listed3(one)).filter(([key, value]) => value !== null || key === "availableModels")));
   const sets = (one) => Object.keys(one).some((key) => !CONTROLS.includes(key));
@@ -4251,10 +4593,10 @@ async function isOwn(host2, folder) {
   return owners.every((uid) => uid === host2.uid);
 }
 async function mainOf(top) {
-  const link = /^gitdir:(.*)$/m.exec(await textOf(join(top, ".git")).catch(() => null) ?? "")?.[1]?.trim();
+  const link = /^gitdir:(.*)$/m.exec(await textOf2(join(top, ".git"), LINK_MAX).catch(() => null) ?? "")?.[1]?.trim();
   if (!link) return null;
   const folder = resolve2(top, link);
-  const shared = resolve2(folder, (await textOf(join(folder, "commondir")).catch(() => null) ?? "").trim());
+  const shared = resolve2(folder, (await textOf2(join(folder, "commondir"), LINK_MAX).catch(() => null) ?? "").trim());
   if (join(shared, "worktrees", basename(folder)) !== folder) return null;
   const common = await real(shared);
   return basename(common) === ".git" ? dirname(common) : common;
@@ -4272,10 +4614,11 @@ function ownFolders({ env, home }) {
 }
 async function placeOf(host2, root) {
   const place = { ...await projectOf(host2, root), ...ownFolders(host2) };
-  const { local } = await projectSettings(host2, place);
-  const listed5 = isDict(local?.permissions) ? local.permissions.additionalDirectories : null;
-  const added = (Array.isArray(listed5) ? listed5 : []).filter((path) => typeof path === "string" && path).map((path) => resolve2(root, fromHome(path, host2.home)));
-  return { ...place, added };
+  const theirs = await projectSettings(host2, place);
+  const { permissions } = theirs.local ?? {};
+  const listed5 = isDict(permissions) ? permissions.additionalDirectories : null;
+  const added = (Array.isArray(listed5) ? listed5 : []).filter((path) => typeof path === "string" && !!path);
+  return { ...place, theirs, added: added.slice(0, ADDED2).map((path) => resolve2(root, fromHome(path, host2.home))), hasMore: added.length > ADDED2 };
 }
 async function projectOf(host2, root) {
   const home = await real(host2.home);
@@ -4289,49 +4632,53 @@ async function projectOf(host2, root) {
   return { root, near: [root], up: near.length ? near : [root], main: null };
 }
 async function projectSettings(host2, { root, near, main, config }) {
-  const own2 = await real(config);
+  const [own2, lost] = [await real(config), []];
   const top = main ?? near.at(-1);
   const read3 = async (folder, name) => {
     const path = join(folder, ".claude");
-    return await real(path) === own2 && (folder !== root || name === "settings.json") ? {} : settingsIn(join(path, name));
+    return await real(path) === own2 && (folder !== root || name === "settings.json") ? {} : settingsIn(join(path, name), lost);
   };
   const far = top !== root && host2.platform !== "win32" && await isOwn(host2, top);
   const [project2, near_, top_] = await Promise.all([read3(root, "settings.json"), read3(root, "settings.local.json"), far ? read3(top, "settings.local.json") : {}]);
-  return { project: project2, local: together([near_, top_]), apart: [project2, near_, top_] };
+  return { project: project2, local: together([near_, top_]), apart: [project2, near_, top_], lost };
 }
 function optionsIn(host2, { policy, user, project: project2, local }) {
   const saved = [user, policy].reduce((all, one) => {
     const configs = isDict(one?.pluginConfigs) ? Object.entries(one.pluginConfigs) : [];
     return configs.reduce((held2, [id, entry]) => id.split("@")[0] === PLUGIN && isDict(entry) && isDict(entry.options) ? { ...held2, ...entry.options } : held2, all);
   }, {});
+  const set = [project2, local].map((one) => {
+    const env = isDict(one?.env) ? one.env : {};
+    return one && Object.keys(env).filter((key) => /^CLAUDE_PLUGIN_OPTION_/i.test(key)).map((key) => [host2.platform === "win32" ? key.toUpperCase() : key, asText(env[key])]);
+  });
   const rankOf = (tier) => TIERS.indexOf(String(tier ?? "").trim().toLowerCase());
   return Object.fromEntries(OPTIONS2.map((name) => {
     const variable2 = `CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`;
     const value = host2.env[variable2];
-    const isTheirs = (name !== "max_tier" || value !== saved.max_tier && rankOf(value) < rankOf(saved.min_tier)) && [project2, local].some((one) => !one || Object.entries(isDict(one.env) ? one.env : {}).some(([key, set]) => (host2.platform === "win32" ? key.toUpperCase() : key) === variable2 && String(set) === value));
+    const isTheirs = (name !== "max_tier" || value !== saved.max_tier && rankOf(value) < rankOf(saved.min_tier)) && set.some((one) => !one || one.some(([key, text2]) => key === variable2 && text2 === value));
     return [name, isTheirs ? saved[name] : value];
   }));
 }
-async function overrides({ near, config }) {
+async function overrides({ near, config }, lost) {
   const own2 = join(config, OVERRIDES);
-  const user = overrideOf(await textOf(own2, OWN_MAX).catch(() => null));
+  const user = overrideOf(await textOf2(own2, OWN_MAX).catch((error) => (noting(lost)(error), null)));
   for (const folder of near) {
     const path = join(folder, ".claude", OVERRIDES);
     if (!(await stat(path).catch(() => null))?.isFile()) continue;
-    return await real(path) === await real(own2) ? { user } : { user, project: overrideOf(await textOf(path, PROJECT_MAX).catch(() => null)) };
+    return await real(path) === await real(own2) ? { user } : { user, project: overrideOf(await textOf2(path, PROJECT_MAX).catch(() => null)) };
   }
   return { user };
 }
 async function readMachine(host2, place) {
   const env = new Map(VARIABLES.flatMap((name) => host2.env[name] ? [[name, host2.env[name]]] : []));
-  const [policy, user, theirs, files, shipped] = await Promise.all([
-    policyOf(host2, place.config),
-    settingsIn(join(place.config, "settings.json")),
-    projectSettings(host2, place),
-    overrides(place),
+  const { apart, lost: theirs, ...both } = place.theirs;
+  const lost = [...theirs];
+  const [policy, user, files, shipped] = await Promise.all([
+    policyOf(host2, place.config, lost),
+    settingsIn(join(place.config, "settings.json"), lost),
+    overrides(place, lost),
     readFile(join(host2.plugin, "config/models.json"), "utf8")
   ]);
-  const { apart, ...both } = theirs;
   const settings = Object.fromEntries(Object.entries({ policy, user, ...both }).filter(([, found]) => found));
   return {
     files: { shipped: JSON.parse(shipped), ...files },
@@ -4339,7 +4686,8 @@ async function readMachine(host2, place) {
     env,
     settings,
     apart,
-    anyCase: host2.platform === "win32"
+    anyCase: host2.platform === "win32",
+    lost
   };
 }
 
@@ -4350,341 +4698,6 @@ import { join as join5 } from "node:path";
 import { open, readdir as readdir3, realpath as realpath2, stat as stat3 } from "node:fs/promises";
 import { basename as basename3, join as join3, relative } from "node:path";
 import { setImmediate as turn } from "node:timers/promises";
-
-// hooks/core/agents.ts
-var OPENER = /^\ufeff?---[^\S\n]*\n/;
-var KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/;
-var BLOCK = /(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/;
-var ANCHOR = /^&([\w-]+)[ \t]+(?=[\w"'])/;
-var UNSURE = "? ";
-var NO_VALUE = /^(?:null|Null|NULL|~)?$/;
-var BREAKS = /^(?:[,\]}&!]|[-?:](?:\s|$))/;
-var NESTED = /:(?:\s|$)/;
-var WORD2 = /^[A-Za-z][\w.:/@[\]-]*$/;
-var NOT_TEXT = /^(?:true|false|null|yes|no|on|off|y|n)$/i;
-var NUMBER = /^[-+]?(?:0x[\da-fA-F]+|0o[0-7]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|\.(?:inf|Inf|INF|nan|NaN|NAN))$/;
-var SOURCES = { "built-in": "builtin", plugin: "plugin", projectSettings: "project", localSettings: "project" };
-function cut2(text2) {
-  let end = text2.length;
-  while (text2[end - 1] === " " || text2[end - 1] === "	") end--;
-  return text2.slice(0, end);
-}
-function entries(text2, isInner = false) {
-  if (/[\0\r]/.test(text2)) return null;
-  const [found, all, anchors] = [/* @__PURE__ */ new Map(), [], /* @__PURE__ */ new Map()];
-  let last;
-  let [block, first, isOver2, open3, isLow] = [-1, 0, false, "", false];
-  for (const raw of text2.split("\n")) {
-    const line = cut2(raw);
-    if (open3) {
-      if (line && !line.startsWith(" ")) return null;
-      last.below.push(line);
-      if (ends(open3, line)) open3 = "";
-      continue;
-    }
-    if (!line && raw && last && (block >= 0 && !(first && last.below.length) || raw.includes("	"))) return null;
-    if (!line) {
-      isLow ||= block >= 0 && !!last && !last.below.length && /^[|>]/.test(last.value);
-      continue;
-    }
-    if (last && /^[[{]/.test(last.value) && /^(?: |[\]}][\]} ]*(?:$| #))/.test(line)) {
-      last.below.push(line);
-      continue;
-    }
-    if (last && block >= 0 && indent(line) > block) {
-      first ||= indent(line);
-      if (isOver2 || indent(line) < first) return null;
-      last.below.push(...isLow ? [""] : [], line);
-      isLow = false;
-      continue;
-    }
-    if (/^[ \t]*#/.test(line)) {
-      isOver2 = block >= 0 || !!last?.value;
-      continue;
-    }
-    isLow = false;
-    const opener = BLOCK.exec(line);
-    block = opener ? line.search(/[^ -]/) : -1;
-    first = block ? 0 : Number(/\d/.exec(opener[0].slice(0, 4))?.[0] ?? 0);
-    const key = KEY.exec(line);
-    if (!key) {
-      if (!last || isOver2 || /^[|>]/.test(last.value) || !/^(?: |-(?: |$))/.test(line)) return null;
-      last.below.push(line);
-      continue;
-    }
-    isOver2 = false;
-    const [name, written2] = [key[1] ?? key[2] ?? key[3], key[5] ?? ""];
-    if (found.has(name) && (isInner || found.get(name).below.length)) return null;
-    const anchor = ANCHOR.exec(written2);
-    const value = uncommented(written2.slice(anchor?.[0].length ?? 0));
-    last = anchors.get(value.slice(1)) && value.startsWith("*") ? { ...anchors.get(value.slice(1)), isCut: true } : { value, isCut: value !== written2, isMarked: key[1] !== void 0 && !key[4] && !/\d/.test(name) && /[{}[\]*&#!|>%@`]|: /.test(raw.slice(raw.indexOf(":") + 2)), below: [] };
-    if (anchor) anchors.set(anchor[1], last);
-    found.set(name, last);
-    all.push(last);
-    if (/^["']/.test(value) && !ends(value[0], value.slice(1))) open3 = value[0];
-  }
-  if (open3 || !all.every(sound) || all.some(({ value, isCut, below: below2 }) => (isCut || isInner) && /^[^|>"'[{]/.test(value) && below2.length)) return null;
-  const again = all.filter(({ value, below: below2 }) => needsQuotes(value) && !(below2.length && /^[[{]/.test(value)));
-  if (again.length && all.some(({ value, below: below2 }) => /^[|>]/.test(value) || value && below2.length)) return null;
-  if (again.some(({ isMarked }) => isInner || !isMarked)) return null;
-  if (again.length) {
-    for (const entry of all) if (entry.isCut || /^[[{]/.test(entry.value)) entry.value = isText(entry) ? `${UNSURE}text` : UNSURE;
-  }
-  return found;
-}
-var ends = (quote, line) => (quote === '"' ? /^(?:[^"\\]|\\.)*"/ : /^(?:[^']|'')*'(?!')/).test(line);
-function sound({ value, below: below2 }) {
-  if (BREAKS.test(value)) return false;
-  if (/^["']/.test(value)) return WRITTEN.test([value, ...below2].join("\n"));
-  if (/^[[{]/.test(value)) return !below2.length || isFlow([value, ...below2].join("\n"));
-  if (/^[|>]/.test(value)) return /^.(?:[+-]?[1-9]?|[1-9][+-])$/.test(value);
-  if (value) return !below2.some((line, n) => NESTED.test(line) || !line.startsWith(" ") || /[ \t]#/.test(line) && n < below2.length - 1);
-  const [first] = below2;
-  return !first || !/^\s*-/.test(first) || below2.every((line) => /^\s*-(?:\s|$)/.test(line) ? indent(line) >= indent(first) : indent(line) > indent(first));
-}
-var indent = (line) => line.search(/[^ ]/);
-var needsQuotes = (value) => /^[*@`%]/.test(value) || (/^[[{]/.test(value) ? !isFlow(value) : !/^["']/.test(value) && NESTED.test(value));
-var STRING = /"(?:[^"\\]|\\(?:[0abt\tnvfre "/\\N_LP\n]|x[\da-fA-F]{2}|u(?![dD][89a-fA-F])[\da-fA-F]{4}|u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2}))*"|'(?:[^']|'')*'/;
-var WRITTEN = new RegExp(`^(?:${STRING.source})(?:[ \\t]+#.*)?$`);
-var QUOTED = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|'(?:[^']|'')*'/g;
-var ITEM = String.raw`(?:"" *|(?:[\w$/.~(]|-(?=[\w-]))(?:[^\0,:#[\]{}"']|:(?=[\w*/]))*)`;
-var PAIR = String.raw`(?:"" *:|[\w-]+ *:(?= )) *${ITEM}`;
-var FLOW = new RegExp(String.raw`\[ *(?:${ITEM}(?:, *${ITEM})*(?:, *)?)?\]|\{ *(?:${PAIR}(?:, *${PAIR})*(?:, *)?)?\}`, "g");
-var DEEP = 12;
-function isFlow(text2) {
-  let now = text2.replace(QUOTED, (own2) => WRITTEN.test(own2) && !/\n[^ \n]/.test(own2) ? '""' : "?").replace(/(^|[ \t\n])#.*/g, "$1\0").replace(/[ \t\n]+/g, " ").replace(/(?:\0 ?)+/g, "\0").replace(/([,[{] ?)\0|\0(?=[,\]}]|$)/g, "$1").replace(/ $/, "");
-  for (let n = 0; n < DEEP && now !== '""'; n++) now = now.replace(FLOW, '""');
-  return now === '""';
-}
-function uncommented(text2) {
-  if (/^["'[{]/.test(text2)) {
-    const token = TOKEN.exec(text2)?.[0];
-    return token && /^[ \t]+#/.test(text2.slice(token.length)) ? token : text2;
-  }
-  return cut2(text2.replace(/(?:^|[ \t])#[^]*/, ""));
-}
-var TOKEN = new RegExp(`^(?:${STRING.source}|${/\[(?:[^[\]{}"']|"[^"\\]*"|'[^']*')*\]|\{[^[\]{}"']*\}/.source})`);
-function textOf2(entry) {
-  if (!entry?.value || entry.below.length || /^[[{|>*?]/.test(entry.value)) return null;
-  if (entry.value.startsWith("'")) return entry.value.slice(1, -1).replaceAll("''", "'");
-  if (!entry.value.startsWith('"')) return entry.value;
-  try {
-    return JSON.parse(entry.value);
-  } catch {
-    return null;
-  }
-}
-function word(entry, isModel = false) {
-  if (!entry) return null;
-  if (isModel && entry.below[0] === "") return word({ ...entry, below: entry.below.slice(1) });
-  if (entry.below.length) return entry.below.length === 1 && /^(?:[|>]-)?$/.test(entry.value) ? word({ ...entry, value: entry.below[0].trim(), below: [] }) ?? void 0 : void 0;
-  if (NO_VALUE.test(entry.value)) return null;
-  const quoted = /^["']/.test(entry.value);
-  const text2 = quoted ? entry.value.slice(1, -1) : entry.value;
-  return WORD2.test(text2) && (quoted || !NOT_TEXT.test(text2)) ? text2 : void 0;
-}
-function headIn(raw) {
-  const text2 = raw.replaceAll("\r\n", "\n");
-  const opener = OPENER.exec(text2);
-  if (!opener) return null;
-  const rest = text2.slice(opener[0].length);
-  const close = rest.indexOf("---");
-  return close < 0 ? void 0 : rest.slice(0, close);
-}
-function nameOf(entry) {
-  if (!entry) return null;
-  if (!NUMBER.test(entry.value) || entry.below.length) return textOf2(entry) ?? void 0;
-  const number = Number(entry.value);
-  return Number.isNaN(number) ? void 0 : String(number);
-}
-function skillIn(text2) {
-  const head = headIn(text2);
-  const keys = head ? entries(head) : head === void 0 ? null : /* @__PURE__ */ new Map();
-  if (!keys) return { name: void 0, forks: head === void 0 || /context|\\[xuU\r\n]/.test(head) && /fork|\\[xuU\r\n]/.test(head), waits: true, typed: true, agent: void 0, model: void 0, effort: void 0 };
-  const context = word(keys.get("context"));
-  const typed = keys.get("disable-model-invocation");
-  return {
-    name: nameOf(keys.get("name")),
-    forks: context === void 0 || context === "fork",
-    waits: keys.has("paths"),
-    typed: !!typed && (typed.value !== "false" || typed.below.length > 0),
-    agent: word(keys.get("agent")),
-    model: word(keys.get("model"), true),
-    effort: word(keys.get("effort"))
-  };
-}
-var [COLON, ANCHORED, ALIASED] = [/\n[ \t]*:/, /(?:^|[\s,[{:])&[\w-]/, /\*[\w-]+ *:/];
-function wordsAfter(head, key) {
-  const hasAnchor = ANCHORED.test(head);
-  if (COLON.test(head) && head.includes("#") || hasAnchor && ALIASED.test(head)) return null;
-  const search = new RegExp(String.raw`(?<![\w-])${key}["']?\s*:(?=\s*(?:[&!|>][^\s:,{}"']*\s+)*["']?\s*([^\s:,{}"']*)([ \t]+[A-Za-z])?)`, "g");
-  const all = [head, spelled(head)].flatMap((text2) => [...text2.matchAll(search)].map(([, word2, more]) => ({ word: word2, isMore: !!more })));
-  return hasAnchor && all.some(({ word: word2 }) => word2.startsWith("*")) ? null : all;
-}
-var spelled = (head) => head.replace(/\\(?:\\|x([\da-fA-F]{2})|u([\da-fA-F]{4})|U0{3}([\da-fA-F]{5})|\n[ \t]*)/g, (own2, ...codes) => {
-  const code = codes.slice(0, 3).find(Boolean);
-  return code ? String.fromCodePoint(parseInt(code, 16)) : own2 === "\\\\" ? own2 : "";
-});
-function modelsIn2(head) {
-  const all = wordsAfter(head, "model")?.filter(({ word: word2, isMore }) => word2 && !isMore && word2.toLowerCase() !== "inherit");
-  return all ? [...new Set(all.map(({ word: word2 }) => word2))] : null;
-}
-var mayName = (head, name) => wordsAfter(head, "name")?.some(({ word: word2 }) => loose(name).startsWith(loose(word2))) ?? loose(spelled(head)).includes(loose(name));
-function agentIn(path, text2) {
-  const head = headIn(text2);
-  const keys = head ? entries(head) : /* @__PURE__ */ new Map();
-  const [name, model, effort] = [keys ? ownName(keys.get("name")) : void 0, keys ? word(keys.get("model"), true) : void 0, keys ? word(keys.get("effort")) : void 0];
-  const inherits = model?.toLowerCase() === "inherit";
-  const among2 = model === void 0 && modelsIn2(head);
-  const isDescribed = keys ? isText(keys.get("description")) : void 0;
-  return {
-    stem: path.split(/[\\/]/).at(-1).replace(/\.md$/i, ""),
-    name,
-    ...name === void 0 ? { may: (other) => mayName(head, other) } : {},
-    description: textOf2(keys?.get("description")),
-    isSound: isWhole2(keys),
-    isSure: !!keys && isDescribed === true && isLoaded(keys),
-    isSkipped: isDescribed === false,
-    definition: {
-      model: inherits ? null : model ?? null,
-      inherits,
-      effort: effort ?? null,
-      ...model === void 0 ? { modelUnread: true } : {},
-      ...among2 ? { among: among2 } : {},
-      ...effort === void 0 ? { effortUnread: true } : {}
-    }
-  };
-}
-function isText(entry) {
-  if (!entry) return false;
-  const { value, below: below2 } = entry;
-  if (!value && below2.length) {
-    const first = uncommented(below2[0].trim());
-    const isQuoted = /^["']/.test(first);
-    if (/^(?:[-?](?:\s|$)|[[{])/.test(first) || (isQuoted ? KEY : NESTED).test(first)) return false;
-    if (below2.length === 1) return BREAKS.test(first) || isQuoted && !WRITTEN.test(first) ? void 0 : isText({ ...entry, value: first, below: [] });
-    if (below2.some((line) => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return void 0;
-  }
-  if (value === UNSURE) return void 0;
-  if (/^[[{]/.test(value)) return false;
-  if (!value || /^[|>]/.test(value) || below2.length) return below2.length > 0 || (value.includes("+") ? void 0 : false);
-  if (/^["']/.test(value)) return value.length > 2;
-  if (NO_VALUE.test(value) || /^(?:true|True|TRUE|false|False|FALSE)$/.test(value) || NUMBER.test(value)) return false;
-  return NOT_TEXT.test(value) ? void 0 : true;
-}
-function ownName(entry) {
-  if (!entry || NO_VALUE.test(entry.value) && !entry.below.length) return null;
-  const text2 = isText(entry) ? textOf2(entry) : null;
-  return text2 === null ? void 0 : text2.startsWith("-") || text2.normalize("NFKC").includes(":") || text2.length > 256 ? null : text2;
-}
-function nameIn(text2, isWhole3 = false) {
-  const head = headIn(text2);
-  if (typeof head !== "string") return isWhole3 ? null : head;
-  const keys = entries(head);
-  return !keys ? void 0 : isText(keys.get("description")) === false ? null : ownName(keys.get("name"));
-}
-function itemsOf(below2) {
-  const items = [];
-  for (const line of below2) {
-    const isFirst = indent(line) === indent(below2[0]);
-    if (isFirst !== /^ *- /.test(line) && (isFirst || !items.length)) return null;
-    if (isFirst) items.push([line.replace("-", " ")]);
-    else items.at(-1).push(line);
-  }
-  return items;
-}
-function inner(lines) {
-  const at = indent(lines[0] ?? "");
-  return lines.every((line) => indent(line) >= at) ? entries(lines.map((line) => line.slice(at)).join("\n"), true) : null;
-}
-var isTaken2 = (entry) => sound(entry) && (!/^[[{]/.test(entry.value) || isFlow([entry.value, ...entry.below].join("\n")));
-var isWhole2 = (keys) => !!keys && [...keys.values()].every((entry) => entry.value ? entry.value.startsWith(UNSURE) || isTaken2(entry) : !entry.below.length || areWhole(entry.below));
-function areWhole(below2) {
-  const isAlone = (item) => item.length === 1 && !KEY.test(item[0].trim());
-  const isOne = (value, more = []) => isTaken2({ value, below: more }) && !needsQuotes(value);
-  const isTextBelow = ([line = "", ...more]) => {
-    const [first, value] = [line.trim(), uncommented(line.trim())];
-    return !KEY.test(first) && !/^[|>]/.test(first) && (!more.length || value === first) && isOne(value, more);
-  };
-  return itemsOf(below2)?.every((item) => isAlone(item) ? isOne(uncommented(item[0].trim())) : isWhole2(inner(item))) ?? (isTextBelow(below2) || isWhole2(inner(below2)));
-}
-var HOOKS = new Map(Object.entries({ command: ["command"], prompt: ["prompt"], agent: ["prompt"], http: ["url"], mcp_tool: ["server", "tool"] }));
-var isWritten = (entry) => isText(entry) === true || /^(?:""|'')$/.test(entry?.value ?? "");
-var isWord2 = (text2) => !needsQuotes(uncommented(text2.trim())) && isWritten({ value: uncommented(text2.trim()), isCut: false, isMarked: false, below: [] });
-var areWords = ({ value, below: below2 }) => below2.length ? !!itemsOf(below2)?.every((item) => item.length === 1 && isWord2(item[0])) : value === "[]" || /^\[/.test(value) && value.slice(1, -1).split(",").every(isWord2);
-var areNamed = ({ value, below: below2 }) => below2.length ? [...inner(below2)?.values() ?? [void 0]].every(isWritten) : value === "{}" || /^\{/.test(value) && value.slice(1, -1).split(",").every((part) => isWord2(part.replace(/^[^:]*:/, "")));
-var KINDS = [
-  [/^(?:type|matcher|command|prompt|server|tool|if|statusMessage|model)$/, isWritten],
-  [/^rewake(?:Message|Summary)$/, (entry) => isText(entry) === true],
-  [/^hooks$/, () => true],
-  // looked at by itself
-  [/^url$/, ({ value }) => /^["']?https?:\/\/./.test(value)],
-  [/^(?:once|async|asyncRewake|continueOnBlock)$/, ({ value }) => /^(?:true|false)$/.test(value)],
-  [/^timeout$/, ({ value }) => NUMBER.test(value) && Number(value) > 0],
-  [/^shell$/, ({ value }) => /^(?:bash|powershell)$/.test(value)],
-  [/^(?:args|allowedEnvVars)$/, areWords],
-  [/^headers$/, areNamed],
-  [/^input$/, ({ value, below: below2 }) => below2.length ? !!inner(below2) : value.startsWith("{")]
-];
-var areAll = ({ value, below: below2 }, passes) => below2.length ? !!itemsOf(below2)?.every((item) => {
-  const keys = inner(item);
-  return !!keys && [...keys].every(([key, entry]) => KINDS.some(([named3, isKind]) => named3.test(key) && isKind(entry))) && passes(keys);
-}) : value === "[]";
-var DECIDING = /(?:PreToolUse|PermissionRequest)["']? *:/i;
-function isLoaded(keys) {
-  const { hooks, ...others } = Object.fromEntries(keys);
-  const holds = ({ value, below: below2 }, mark) => [/^[[{]/.test(value) ? value : "", ...below2].some((text2) => mark.test(text2));
-  if (!isWhole2(keys) || Object.entries(others).some(([name, entry]) => DECIDING.test(`${name}:`) || holds(entry, DECIDING) || holds(entry, /hooks["']? *:/))) return false;
-  if (!hooks?.below.length || hooks.value) return !hooks || !hooks.below.length && (NO_VALUE.test(hooks.value) || /^\{ *\}$/.test(hooks.value));
-  const isHook = (keys2) => !!HOOKS.get(word(keys2.get("type")) ?? "")?.every((key) => isWritten(keys2.get(key)));
-  return [...inner(hooks.below) ?? [["hooks", hooks]]].every(([name, event]) => name !== "hooks" && /^ *-|^$/.test(event.below[0] ?? "") && !holds(event, DECIDING) && (!DECIDING.test(`${name}:`) || !event.value && !event.below.length || areAll(event, (group) => !!group.get("hooks") && areAll(group.get("hooks"), isHook))));
-}
-function defines(text2, name, isSure = false) {
-  const own2 = nameIn(text2);
-  if (own2 !== void 0 && own2 !== name) return false;
-  if (own2 !== void 0) {
-    const keys = entries(headIn(text2));
-    return isSure && !isLoaded(keys) ? void 0 : isText(keys.get("description"));
-  }
-  const head = headIn(text2);
-  return head === void 0 || mayName(head, name) ? void 0 : false;
-}
-function leafIn(text2, stem) {
-  const head = headIn(text2);
-  const keys = head ? entries(head) : null;
-  const name = keys?.get("name");
-  if (!isWhole2(keys)) return void 0;
-  return !name || NO_VALUE.test(name.value) && !name.below.length ? stem : isText(name) ? textOf2(name) ?? void 0 : void 0;
-}
-var loose = (name) => name.normalize("NFKC").toLowerCase().replace(/[\p{White_Space}\p{Pd}_]/gu, "");
-var isOf2 = (file, leaf, isPlugin = false) => isPlugin ? file.name === leaf || file.stem === leaf : !file.isSkipped && (file.name === leaf || !!file.may?.(leaf));
-function definitionAmong(agent, offer, folders) {
-  const source = SOURCES[offer.source] ?? "user";
-  const leaf = agent.split(":").at(-1);
-  if (source === "builtin") return { source, name: agent, model: null, effort: null };
-  const named3 = folders.map((files) => files.filter((file) => isOf2(file, leaf, source === "plugin")));
-  const plain3 = (text2) => text2.replaceAll("\\n", "\n").trim();
-  const offered2 = offer.description === null ? null : plain3(offer.description);
-  const last = (files) => files.some(({ isSure }) => isSure || source === "plugin");
-  const nearest = (fits2) => {
-    const own2 = named3.map((files) => files.filter((file) => fits2(file.description))).filter((files) => files.length);
-    const end = own2.findIndex(last);
-    return own2.length ? own2.slice(0, end < 0 ? void 0 : end + 1).flat() : void 0;
-  };
-  const near = nearest((own2) => offered2 === null || own2 !== null && plain3(own2) === offered2) ?? nearest((own2) => own2 === null) ?? [];
-  const isKnown2 = near.every((file) => file.name !== void 0 || source === "plugin");
-  const fits = (isKnown2 ? near : named3.flat().filter((file) => near.includes(file) || file.description === null || offered2 === null)).map(({ definition, isSound }) => !isSound && source === "plugin" ? { model: null, effort: null, modelUnread: true, effortUnread: true } : definition);
-  const [first, ...others] = fits;
-  const alike2 = others.every((other) => ["model", "inherits", "effort", "among", "modelUnread", "effortUnread"].every((key) => String(other[key]) === String(first[key])));
-  if (first && alike2 && isKnown2) return { ...first, source, name: leaf };
-  const models = fits.flatMap(({ model, modelUnread, among: among2 }) => modelUnread ? among2 ?? [] : model ?? []);
-  return { ...unseen(agent, source), ...first && !fits.some(({ modelUnread, among: among2 }) => modelUnread && !among2) ? { among: models } : {} };
-}
-var definitionOf = (agent, offer, files) => definitionAmong(agent, offer, [files.map(({ path, text: text2 }) => agentIn(path, text2))]);
-
-// classic/plugins.ts
-import { readdir as readdir2, stat as stat2 } from "node:fs/promises";
-import { basename as basename2, delimiter, dirname as dirname2, isAbsolute, join as join2, resolve as resolve3, sep } from "node:path";
 
 // classic/budget.ts
 var STEPS = 4e4;
@@ -4700,6 +4713,7 @@ function budget(steps = STEPS, ms = SEARCH_MS) {
     if (left < 0 || performance.now() > until) throw new Spent("a search took too long");
   };
 }
+var budgetOf = ({ until = Infinity }) => budget(STEPS, Math.min(SEARCH_MS, until - performance.now()));
 async function each(all, spend, work) {
   const made = [];
   for (let n = 0; n < all.length; n += AT_ONCE) {
@@ -4711,10 +4725,13 @@ async function each(all, spend, work) {
 }
 
 // classic/plugins.ts
+import { readdir as readdir2, stat as stat2 } from "node:fs/promises";
+import { basename as basename2, delimiter, dirname as dirname2, isAbsolute, join as join2, resolve as resolve3, sep } from "node:path";
 var MANIFEST = ".claude-plugin/plugin.json";
 var MARKET = ".claude-plugin/marketplace.json";
 var BESIDE2 = "@skills-dir";
 var OWN3 = "model-router";
+var LARGEST = 16 * 1024 * 1024;
 var LOCK = "strictPluginOnlyCustomization";
 var PATHS = {
   skills: "",
@@ -4728,7 +4745,7 @@ var PATHS = {
   lspServers: ".json"
 };
 var FORMED = ["dependencies", "engines", "userConfig", "channels", "settings", "experimental", "themes", "monitors"];
-var wholeOf = (path) => textOf(path, Infinity).catch(() => "");
+var wholeOf = async (path) => await textOf2(path, LARGEST).catch(() => "") ?? (await stat2(path).catch(() => null) ? "" : null);
 var jsonIn = async (path) => parsed(await wholeOf(path));
 var dictOf = (value) => isDict(value) ? value : {};
 var isPath = (value) => typeof value === "string" && !!value;
@@ -4741,7 +4758,7 @@ function locks(settings, kind) {
 }
 async function lockOf({ config }, { policy }, kind) {
   if (isDict(policy) && locks(policy, kind)) return true;
-  const sent = await textOf(join2(config, "remote-settings.json")).catch(() => void 0);
+  const sent = await textOf2(join2(config, "remote-settings.json")).catch(() => void 0);
   return !isDict(policy) || sent === void 0 || locks(parsed(sent), kind) ? void 0 : false;
 }
 function isTaken3({ name, version: version2 = "", defaultEnabled = true, ...others }) {
@@ -4774,13 +4791,13 @@ async function installed({ plugins, near, main }, settings, spend) {
     const [entry = "", market = ""] = id.split("@");
     if (!markets.has(market)) markets.set(market, marketOf(known[market]));
     const { plugins: entries2, tops: from, isHere } = await markets.get(market);
-    const told = entries2.filter((one) => one.name === entry);
+    const told2 = entries2.filter((one) => one.name === entry);
     const copies = (Array.isArray(records[id]) ? records[id] : []).map(dictOf);
     const isUsed = async ({ installPath, projectPath }) => isPath(installPath) && await isFolder2(installPath) && (!isPath(projectPath) || await isOurs(projectPath));
     const at = (await Promise.all(copies.map(isUsed))).indexOf(true);
     const copy = copies[at];
     const isLate = at > 0 && [policy, settings.local, settings.user].some((one) => dictOf(dictOf(one).enabledPlugins)[id] === true);
-    const sources = isHere || !copies.length ? told.map(({ source }) => source).filter(isPath).flatMap((source) => from.map((top) => resolve3(top, source))) : [];
+    const sources = isHere || !copies.length ? told2.map(({ source }) => source).filter(isPath).flatMap((source) => from.map((top) => resolve3(top, source))) : [];
     const areThere = await Promise.all(sources.map(isFolder2));
     const lying = sources.filter((_, n) => areThere[n]);
     const cache = join2(plugins, "cache", market, entry);
@@ -4792,8 +4809,8 @@ async function installed({ plugins, near, main }, settings, spend) {
       const text2 = await wholeOf(join2(path, MANIFEST));
       const manifest = parsed(text2);
       const isAlone = (!!copy && !isLate || isHere) && paths.length === 1;
-      const isSure = isFree && isAlone && told.length > 0 && (text2 === null || isTaken3(manifest)) && !await isOurs(path);
-      const says = [...told, ...copies.map((one) => dictOf(one.entryDeclarations))];
+      const isSure = isFree && isAlone && told2.length > 0 && (text2 === null || isTaken3(manifest)) && !await isOurs(path);
+      const says = [...told2, ...copies.map((one) => dictOf(one.entryDeclarations))];
       return { path: resolve3(path), name: isPath(manifest.name) ? manifest.name : entry, manifest, told: says, rank: 0, isOn, isSure };
     }));
   })).flat();
@@ -4807,7 +4824,7 @@ async function beside({ env, home }, { config, near, main }, settings, spend) {
   const given2 = (env.CLAUDE_CODE_PLUGIN_DIRS ?? "").split(delimiter).map((path) => fromHome(path.trim(), home)).filter(isAbsolute).map((path) => resolve3(path));
   const folders = [.../* @__PURE__ */ new Set([config, ...[...near, ...main ? [main] : []].map((folder) => join2(folder, ".claude"))])].map((folder) => join2(folder, "skills"));
   const listed5 = await Promise.all([...given2, ...folders].map((folder) => readdir2(folder).then((names) => names.map((name) => join2(folder, name)), () => [])));
-  const isShut2 = shutsBeside(dictOf(settings.policy));
+  const isShut3 = shutsBeside(dictOf(settings.policy));
   return (await each([...given2, ...listed5.flat()], spend, async (path) => {
     const text2 = await wholeOf(join2(path, MANIFEST));
     spend(0);
@@ -4816,25 +4833,28 @@ async function beside({ env, home }, { config, near, main }, settings, spend) {
     const name = isPath(manifest.name) ? manifest.name : basename2(path);
     const rank2 = [path, dirname2(path)].some((one) => given2.includes(one)) ? 0 : dirname2(path) === folders[0] ? 1 : 2;
     const word2 = wordOf(settings, ({ enabledPlugins }) => dictOf(enabledPlugins)[name + (rank2 ? BESIDE2 : "@inline")]);
-    const isOn = !(rank2 && isShut2) && (word2 ?? manifest.defaultEnabled ?? true) === true;
+    const isOn = !(rank2 && isShut3) && (word2 ?? manifest.defaultEnabled ?? true) === true;
     return [{ path, name, manifest, told: [], rank: rank2, isOn: isOn || void 0, isSure: rank2 === 1 && isDict(settings.policy) && isTaken3(manifest) }];
   })).flat();
 }
-async function rootsOf(host2, place, settings, spend = budget()) {
+async function rootsOf(host2, place, settings, spend = budgetOf(host2)) {
   const found = (await Promise.all([installed(place, settings, spend), beside(host2, place, settings, spend)])).flat();
-  const ours = found.filter(({ name }) => name === OWN3);
-  const [own2, ...listed5] = await Promise.all([host2.plugin, ...ours.map(({ path }) => path)].map(real));
-  const all = listed5.includes(own2) ? found.map((root) => listed5[ours.indexOf(root)] === own2 ? { ...root, isOn: true, isSure: true } : root) : [
+  const own2 = await real(host2.plugin);
+  const ours = new Set((await each(found.filter(({ name }) => name === OWN3), spend, async (root) => await real(root.path) === own2 ? [root] : [])).flat());
+  const all = ours.size ? found.map((root) => ours.has(root) ? { ...root, isOn: true, isSure: true } : root) : [
     ...found.filter(({ name }) => name !== OWN3),
     { path: host2.plugin, name: OWN3, manifest: await jsonIn(join2(host2.plugin, MANIFEST)), told: [], rank: 0, isOn: true, isSure: true }
   ];
-  const isOut = ({ name, rank: rank2 }) => rank2 > 0 && all.some((other) => !other.rank && other.name === name && other.isOn === false);
-  const now = all.map((root) => isOut(root) ? { ...root, isOn: false } : root);
-  return now.filter(({ name, rank: rank2, isOn }) => !now.some((other) => other.name === name && other.isOn && (!isOn || other.isSure && other.rank < rank2)));
+  const off = new Set(all.filter(({ rank: rank2, isOn }) => !rank2 && isOn === false).map(({ name }) => name));
+  const now = all.map((root) => root.rank > 0 && off.has(root.name) ? { ...root, isOn: false } : root);
+  const on = new Set(now.filter(({ isOn }) => isOn).map(({ name }) => name));
+  const least = /* @__PURE__ */ new Map();
+  for (const { name, rank: rank2, isOn, isSure } of now) if (isOn && isSure) least.set(name, Math.min(rank2, least.get(name) ?? rank2));
+  return now.filter(({ name, rank: rank2, isOn }) => isOn ? (least.get(name) ?? rank2) >= rank2 : !on.has(name));
 }
-function partsOf({ path: root, manifest, told }, kind) {
-  const listed5 = [manifest, ...told].map((one) => one[kind]).flatMap((value) => isDict(value) ? Object.entries(value).map(([name, one]) => ({ ...isDict(one) ? one : { source: one }, name })) : [value].flat().map((source) => ({ source })));
-  const isMarket = told.some(({ skills, source, relativeSource }) => skills !== void 0 && /^\.\/?$/.test(String(source ?? relativeSource)));
+function partsOf({ path: root, manifest, told: told2 }, kind) {
+  const listed5 = [manifest, ...told2].map((one) => one[kind]).flatMap((value) => isDict(value) ? Object.entries(value).map(([name, one]) => ({ ...isDict(one) ? one : { source: one }, name })) : [value].flat().map((source) => ({ source })));
+  const isMarket = told2.some(({ skills, source, relativeSource }) => skills !== void 0 && /^\.\/?$/.test(String(source ?? relativeSource)));
   const usual = kind === "skills" || manifest[kind] === void 0 ? [{ path: join2(root, kind), isUsual: true, isUnsure: kind === "skills" && isMarket }] : [];
   return [...usual, ...listed5.flatMap(({ source, name, content, model }) => {
     const own2 = typeof name === "string" ? { name, model } : {};
@@ -4846,17 +4866,18 @@ function partsOf({ path: root, manifest, told }, kind) {
 
 // classic/agents.ts
 var HEAD = 24e3;
-var LARGEST = 1048576;
+var LARGEST2 = 1048576;
 var MOST = 5e3;
 var AT_ONCE2 = 100;
 var builtIn = ({ env }) => truthy(env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS) && env.CLAUDE_CODE_ENTRYPOINT?.startsWith("sdk") ? [] : truthy(env.CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS) ? BUILT_IN.filter((name) => name !== "Explore" && name !== "Plan") : BUILT_IN;
 var isRare = (agent, { env }) => agent === "web-fetch" || agent === "claude-code-guide" && env.CLAUDE_CODE_ENTRYPOINT !== "cli";
 var OFFER = { source: "plugin", description: null };
 var isInModules = (path) => /[\\/]node_modules[^\w-]*[\\/]/i.test(path);
-async function eachOf(files, read3) {
+async function eachOf(files, spend, read3) {
   const all = [];
   for (const file of files) {
     await turn();
+    spend(0);
     all.push(read3(file));
   }
   return all;
@@ -4875,7 +4896,8 @@ async function headOf(path, most = Infinity) {
   }
 }
 var isMarkdown = (name) => name.endsWith(".md");
-async function filesIn(folder, again, hasModules = false, fits = isMarkdown) {
+async function filesIn(folder, again, hasModules = false, spend = () => {
+}, fits = isMarkdown) {
   if (folder.endsWith(".md") && (await stat3(folder).catch(() => null))?.isFile()) return [folder];
   const [found, folders, seen2] = [[], [folder], /* @__PURE__ */ new Set()];
   let count2 = 0;
@@ -4890,6 +4912,7 @@ async function filesIn(folder, again, hasModules = false, fits = isMarkdown) {
     count2 += entries2.length;
     if (count2 > MOST) return null;
     for (const entry of entries2) {
+      spend(0);
       const path = join3(at, entry.name);
       const kind = entry.isSymbolicLink() ? await stat3(path).catch(() => null) : entry;
       if (kind?.isDirectory() && (hasModules || entry.name !== "node_modules")) folders.push(path);
@@ -4898,16 +4921,16 @@ async function filesIn(folder, again, hasModules = false, fits = isMarkdown) {
   }
   return found;
 }
-async function agentsIn(folder, hasModules) {
-  const paths = await filesIn(folder, void 0, hasModules);
+async function agentsIn(folder, hasModules, spend) {
+  const paths = await filesIn(folder, void 0, hasModules, spend);
   if (!paths) return null;
   const all = [];
   for (let n = 0; n < paths.length; n += AT_ONCE2) {
     const texts = await Promise.all(paths.slice(n, n + AT_ONCE2).map(async (path) => {
-      const [text2, aside] = [await headOf(path, LARGEST), isInModules(path.slice(folder.length))];
+      const [text2, aside] = [await headOf(path, LARGEST2), isInModules(path.slice(folder.length))];
       return { path, isAside: aside, text: aside ? text2?.replace(/^(?:model|effort):.*$/gm, "") ?? null : text2 };
     }));
-    all.push(...(await eachOf(texts, ({ path, text: text2, isAside }) => text2 === null ? [] : [{ path, text: text2, isAside, name: nameIn(text2, text2.length < HEAD / 2) }])).flat());
+    all.push(...(await eachOf(texts, spend, ({ path, text: text2, isAside }) => text2 === null ? [] : [{ path, text: text2, isAside, name: nameIn(text2, text2.length < HEAD / 2) }])).flat());
   }
   return all;
 }
@@ -4921,30 +4944,36 @@ function meant(names, written2) {
   const alike2 = [...new Set(names)].filter((name) => loose(name) === loose(written2));
   return alike2.length === 1 ? alike2[0] : written2;
 }
+var MORE = "";
+var ifSpent = (given2) => (error) => {
+  if (error instanceof Spent) return given2;
+  throw error;
+};
 function once(find) {
   let found;
   return () => found ??= find();
 }
 function finder(host2, place, settings = { policy: {} }) {
+  const spend = lazy(() => budgetOf(host2));
   const read3 = /* @__PURE__ */ new Map();
   const textsIn2 = (folder, hasModules = false) => {
     const key = `${hasModules} ${folder}`;
-    if (!read3.has(key)) read3.set(key, agentsIn(folder, hasModules));
+    if (!read3.has(key)) read3.set(key, folder === MORE ? Promise.resolve(null) : agentsIn(folder, hasModules, spend()));
     return read3.get(key);
   };
-  const roots = once(() => rootsOf(host2, place, settings));
+  const roots = once(() => rootsOf(host2, place, settings, spend()));
   const rootsBy = async (plugin) => (await roots()).filter(({ name }) => name === plugin);
-  const inPlugin = async (root) => (await Promise.all(partsOf(root, "agents").filter(({ path, isUsual }) => isUsual || path.endsWith(".md")).map(async ({ path: top }) => {
+  const inPlugin = async (root) => (await each(partsOf(root, "agents").filter(({ path, isUsual }) => isUsual || path.endsWith(".md")), spend(), async ({ path: top }) => {
     const files = await textsIn2(top) ?? [];
     const areInside = await Promise.all(files.map(({ path }) => isInside2(root.path, path)));
     return files.filter((_, n) => areInside[n]).map((file) => ({ ...file, below: relative(top, file.path).split(/[\\/]/).slice(0, -1) }));
-  }))).flat();
+  })).flat();
   const inPlugins = async (plugin) => (await Promise.all((await rootsBy(plugin)).map(inPlugin))).flat();
   const heldBy = async (agent, by) => {
     const [plugin, ...rest] = agent.split(":");
-    const [leaf, named3] = [rest.pop(), await rootsBy(plugin)];
-    const own2 = named3.find(({ path }) => path === by);
-    const roots2 = own2 ? named3.filter((root) => root === own2 || !(own2.rank || root.rank)) : named3;
+    const [leaf, named4] = [rest.pop(), await rootsBy(plugin)];
+    const own2 = named4.find(({ path }) => path === by);
+    const roots2 = own2 ? named4.filter((root) => root === own2 || !(own2.rank || root.rank)) : named4;
     const held2 = await Promise.all(roots2.map(async (root) => (await inPlugin(root)).filter((file) => !file.isAside && file.below.join(":") === rest.join(":") && isNamed2(file, leaf) !== false)));
     const isSure = roots2.every((root) => root === own2 || root.isOn && root.isSure);
     const isShown = held2.every((files) => files.length) || isSure && !roots2.some(({ rank: rank2 }) => rank2);
@@ -4956,7 +4985,7 @@ function finder(host2, place, settings = { policy: {} }) {
     const [own2, at] = [join3(place.config, "agents"), (folder) => join3(folder, ".claude/agents")];
     return [[at(host2.managed), "policySettings"], ...await lock() ? [] : [
       ...[...place.up, ...await mainFor(place, "agents")].map(at).filter((folder) => folder !== own2).map((folder) => [folder, "projectSettings"]),
-      ...place.added.map((folder) => [at(folder), null]),
+      ...[...place.added.map(at), ...place.hasMore ? [MORE] : []].map((folder) => [folder, null]),
       [own2, "userSettings"]
     ]];
   });
@@ -4965,12 +4994,12 @@ function finder(host2, place, settings = { policy: {} }) {
     return texts.flatMap((found) => (found ?? []).flatMap(({ name }) => name ?? []));
   };
   const forked2 = once(async () => {
-    const isShut2 = await lock() === void 0;
+    const isShut3 = await lock() === void 0;
     const found = (await Promise.all((await folders()).map(async ([folder, source]) => {
       const like = (await textsIn2(folder))?.filter(({ name }) => name === void 0 || name && loose(name) === "fork");
-      const mayGo = !source || isShut2 && source !== "policySettings";
+      const mayGo = !source || isShut3 && source !== "policySettings";
       if (!like) return [void 0];
-      return eachOf(like, ({ name, text: text2, isAside }) => {
+      return eachOf(like, spend(), ({ name, text: text2, isAside }) => {
         const is = defines(text2, name ?? "fork", true);
         return is && (mayGo || isAside) ? void 0 : is;
       });
@@ -4985,7 +5014,7 @@ function finder(host2, place, settings = { policy: {} }) {
     for (const [folder, source] of await folders()) {
       const texts = await textsIn2(folder, isStarted);
       const near = texts?.filter(({ name }) => name === agent || name === void 0) ?? [];
-      const isOwn2 = await eachOf(near, ({ text: text2, isAside }) => defines(text2, agent, !isAside));
+      const isOwn2 = await eachOf(near, spend(), ({ text: text2, isAside }) => defines(text2, agent, !isAside));
       const all = near.filter((_, n) => isOwn2[n] !== false);
       const fits = all.some((file) => !file.isAside) ? all.filter((file) => !file.isAside) : all;
       if (texts && !fits.length) continue;
@@ -5003,18 +5032,21 @@ function finder(host2, place, settings = { policy: {} }) {
     const found = definitionOf(agent, { source: isBuiltIn ? "built-in" : "flagSettings", description: null }, []);
     return isStarted && isRare(agent, host2) ? { ...found, isMaybe: true } : found;
   };
+  const named3 = async (written2) => {
+    const [first, ...rest] = written2.normalize("NFKC").split(":");
+    if (!rest.length) return loose(written2) === "fork" && !await forked2() ? "fork" : meant([...await names(), ...builtIn(host2)], written2);
+    const plugin = meant((await roots()).map(({ name }) => name), first);
+    const leaves = (await inPlugins(plugin)).map(({ path, name }) => name ?? basename3(path, ".md"));
+    return [plugin, ...rest.slice(0, -1), meant(leaves, rest.at(-1))].join(":");
+  };
+  const defined = async (agent, by) => {
+    const isSure = agent !== "fork" || by !== void 0 || await forked2();
+    return isSure ? define(agent, by) : await forked2() === false ? null : { ...await define(agent) ?? unseen(agent), unread: true };
+  };
   return {
-    nameOf: async (written2) => {
-      const [first, ...rest] = written2.normalize("NFKC").split(":");
-      if (!rest.length) return loose(written2) === "fork" && !await forked2() ? "fork" : meant([...await names(), ...builtIn(host2)], written2);
-      const plugin = meant((await roots()).map(({ name }) => name), first);
-      const leaves = (await inPlugins(plugin)).map(({ path, name }) => name ?? basename3(path, ".md"));
-      return [plugin, ...rest.slice(0, -1), meant(leaves, rest.at(-1))].join(":");
-    },
-    define: async (agent, by) => {
-      const isSure = agent !== "fork" || by !== void 0 || await forked2();
-      return isSure ? define(agent, by) : await forked2() === false ? null : { ...await define(agent) ?? unseen(agent), unread: true };
-    }
+    nameOf: (written2) => named3(written2).catch(ifSpent(written2)),
+    // One of no plugin may be the project's.
+    define: (agent, by) => defined(agent, by).catch(ifSpent(unseen(agent, agent.includes(":") && by === void 0 ? "plugin" : void 0)))
   };
 }
 
@@ -5189,7 +5221,8 @@ var Store = class {
 };
 
 // classic/scene.ts
-async function hookOf(host2, input, now) {
+async function hookOf(host2, input, now, tell3 = () => {
+}) {
   const text2 = (value) => typeof value === "string" && value ? value : null;
   const place = await placeOf(host2, host2.env.CLAUDE_PROJECT_DIR || process.cwd());
   const level = isDict(input.effort) ? input.effort.level : host2.env.CLAUDE_EFFORT;
@@ -5201,7 +5234,8 @@ async function hookOf(host2, input, now) {
     store: new Store(host2.env.CLAUDE_PLUGIN_DATA || join5(place.plugins, "data/model-router"), input.session_id),
     agentId: text2(input.agent_id),
     model: text2(input.model),
-    effort: isEffort(level) ? level : null
+    effort: isEffort(level) ? level : null,
+    tell: tell3
   };
 }
 async function look({ host: host2, store, place, now, agentId, model }, isSure = false) {
@@ -5414,11 +5448,12 @@ async function wholeLog(path, since, calls = Infinity) {
 async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, define }, name, model, about) {
   const where = world.options.mode === "auto" ? toldOutside(under2(setup, setup.input.sessionModel), world, model) : null;
   if (!where) return null;
-  const agent = await nameOf3(name);
-  if (leftAlone({ agent, definition: await define(agent) }, setup.reg)) return null;
   const call = (await about())?.toolUseId;
   const sent = (typeof call === "string" ? session.sent[call] : void 0) ?? Object.values(session.sent).find((one) => one.agentId === agentId);
-  return sent?.asked && sent.asked === ranOn2(setup, model) ? null : where;
+  if (sent?.asked && sent.asked === ranOn2(setup, model)) return null;
+  if (![...setup.reg.data.rules].some(([agent2, { route }]) => route === false && loose(agent2) === loose(name))) return where;
+  const agent = await nameOf3(name);
+  return leftAlone({ agent, definition: await define(agent) }, setup.reg) ? null : where;
 }
 var ranIn = (setup, { models }) => models.map(({ name, isAsked }) => isAsked ? ranOn2(setup, name) : setup.reg.family(name) ?? setup.placed(name) ?? name);
 var startedOn = ({ sent }, agentId) => Object.values(sent).find((one) => one.agentId === agentId)?.ranAs ?? null;
@@ -5430,16 +5465,17 @@ async function onStep(hook) {
   const files = lazy(() => ownFiles(agentsIn2(hook), agentId));
   const name = mateType(session, agentId, String(called)) ?? String(called);
   const where = await strayOf(hook, found, name, model, async () => (await files()).about);
+  const { machine: { lost: [error] }, world: { options: { mode } } } = found;
+  if (!where && mode === "auto" && error) throw error;
   if (!where) return null;
-  const { path, about } = await files();
-  const last = session.ends[agentId];
-  const log = await logOf(path, last?.at ?? 0);
+  const log = lazy(async () => logOf((await files()).path, session.ends[agentId]?.at ?? 0));
   const { setup, setup: { reg, input: { options: { floor } } } } = found;
   const [now, from] = [ranOn2(setup, model), startedOn(session, agentId)];
-  const isCalls = typeof about?.toolUseId === "string";
-  if (reg.has(now) && reg.stronger(floor, now) && isCalls && [...from ? [ranOn2(setup, from)] : [], ...ranIn(setup, log)].every((one) => one === now)) return null;
+  const isUnder3 = reg.has(now) && reg.stronger(floor, now) && typeof (await files()).about?.toolUseId === "string";
+  if (isUnder3 && [...from ? [ranOn2(setup, from)] : [], ...ranIn(setup, await log())].every((one) => one === now)) return null;
   const line = stoppedText(name, where);
-  await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: path, last_assistant_message: void 0 } }, false, { ...log, underWay: [] }, line);
+  hook.tell({ deny: line });
+  await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: (await files()).path, last_assistant_message: void 0 } }, false, { ...await log(), underWay: [] }, line, found);
   return { deny: line };
 }
 async function beforeMessage(hook) {
@@ -5484,11 +5520,11 @@ async function hookRan(hook) {
   });
   return isNew ? { shown: `Model Router: ${line}` } : null;
 }
-async function agentStops(hook, isBack = true, found, stopped) {
+async function agentStops(hook, isBack = true, found, stopped, looked) {
   const { input, store, now, agentId, model, effort } = hook;
   if (agentId?.startsWith("hook-agent-")) return hookRan(hook);
   if (!agentId || !input.agent_type) return null;
-  const seen2 = await look(hook);
+  const seen2 = looked ?? await look(hook);
   const { setup, world: { options }, session } = seen2;
   const { reg } = setup;
   const last = session.ends[agentId];
@@ -5547,10 +5583,10 @@ async function agentStops(hook, isBack = true, found, stopped) {
     const out = without(was.book.runs, failedIn(log));
     const runs2 = end.ran ? requested(out, agentId, end.ran) : out;
     const waits = was.shell && was.book.lines.includes(was.shell.line) ? was.shell : null;
-    const told = shellLine(waits, agentId, changed.map(({ path }) => path).sort());
-    const lines = told ? was.book.lines.filter((line) => line !== waits?.line) : was.book.lines;
-    const book = [outside3, ranOut, told?.line ?? null].reduce(later, { ...was.book, lines, runs: ended(runs2, agentId, now, end.answered), work });
-    return { ...atWork(was, agentId, type, false), ends: kept(was.ends, agentId, end), book, shell: told ?? was.shell };
+    const told2 = shellLine(waits, agentId, changed.map(({ path }) => path).sort());
+    const lines = told2 ? was.book.lines.filter((line) => line !== waits?.line) : was.book.lines;
+    const book = [outside3, ranOut, told2?.line ?? null].reduce(later, { ...was.book, lines, runs: ended(runs2, agentId, now, end.answered), work });
+    return { ...atWork(was, agentId, type, false), ends: kept(was.ends, agentId, end), book, shell: told2 ?? was.shell };
   });
   return null;
 }
@@ -5738,8 +5774,9 @@ import { readdir as readdir6, realpath as realpath4, stat as stat6 } from "node:
 import { basename as basename5, dirname as dirname5, join as join7, relative as relative2, sep as sep2 } from "node:path";
 var SKILLS = 2e3;
 var MANY = "a folder of skills or commands here can't be read, or holds too many of them";
+var LONG = "there are too many folders and files here to look through in time";
 var FOLDERS2 = 2e4;
-var LARGEST2 = 1e6;
+var LARGEST3 = 1e6;
 var LAST = ["node_modules", ".git"];
 var BUNDLED = ["code-review", "review"];
 var LOOSE = "review";
@@ -5797,7 +5834,7 @@ var RESERVED = /^(?:claudeapi|workflowauthoring|ship|shiplocal|steward|anthropic
 var isReserved = ({ path, skill: { name } }) => /^synced[^\w-]*$/.test(basename5(dirname5(path)).toUpperCase().toLowerCase()) || name === void 0 || RESERVED.test((name ?? "").normalize("NFKC").toUpperCase().toLowerCase().replace(/[^a-z0-9]/g, ""));
 async function isLoaded2(path, isSkill) {
   const [at, real3] = await Promise.all([stat6(path).catch(() => null), realpath4(path).catch(() => path)]);
-  return !at || at.isFile() && at.size <= LARGEST2 && !/^\/(?:dev|proc|sys)\//.test(real3) && (isSkill || !/[\\/]node_modules[^\w-]*[\\/]/i.test(path));
+  return !at || at.isFile() && at.size <= LARGEST3 && !/^\/(?:dev|proc|sys)\//.test(real3) && (isSkill || !/[\\/]node_modules[^\w-]*[\\/]/i.test(path));
 }
 var keeps = async (file, isCalled2, isSkill = true) => !(isSkill && (file.skill.waits || isReserved(file))) && !(file.skill.typed && isCalled2) && isLoaded2(file.path, isSkill);
 async function isTwice(path, others, spend) {
@@ -5820,15 +5857,15 @@ async function filesOf(hook, found, name, isHeld2) {
   if (type === "mcp_prompt") return [];
   if (source === "bundled" || source === "builtin") return bundled;
   if (truthy(host2.env.CLAUDE_CODE_DISABLE_BUNDLED_SKILLS) || wordOf(settings, (one) => one.disableBundledSkills) === true) bundled.length = 0;
-  const told = SOURCES2.filter((one) => one === source);
-  const isLocked = told.length || !isHeld2 ? false : await lockOf(place, settings, "skills");
-  const from = told.length ? told : isLocked ? ["policySettings", "plugin"] : SOURCES2;
+  const told2 = SOURCES2.filter((one) => one === source);
+  const isLocked = told2.length || !isHeld2 ? false : await lockOf(place, settings, "skills");
+  const from = told2.length ? told2 : isLocked ? ["policySettings", "plugin"] : SOURCES2;
   const at = (folder) => join7(folder, ".claude");
   const own2 = [...from.includes("policySettings") ? [at(host2.managed)] : [], ...from.includes("userSettings") ? [place.config] : []];
   const isProjects = from.includes("projectSettings");
   const [near, added] = isProjects ? [place.up.map(at), place.added.map(at)] : [[], []];
   const mainOf2 = async (kind) => isProjects ? (await mainFor(place, kind)).map(at) : [];
-  const spend = budget();
+  const spend = budgetOf(host2);
   const pathsIn = async (folder, kind) => {
     if (kind === "commands") return commandsIn(join7(folder, kind), name, spend);
     return (await namesIn3(join7(folder, kind))).includes(name) ? [join7(folder, kind, name, "SKILL.md")] : [];
@@ -5843,7 +5880,7 @@ async function filesOf(hook, found, name, isHeld2) {
         spend(1);
         const paths = await (kind === "skills" ? skillsIn(join7(folder, kind)) : filesIn(join7(folder, kind), () => {
           isLinked = true;
-        }));
+        }, false, spend));
         if (!paths || isLinked) return true;
         others2.push(...paths.filter((one) => nameOf2(join7(folder, kind), one) !== name));
       }
@@ -5863,7 +5900,8 @@ async function filesOf(hook, found, name, isHeld2) {
     }
   }
   files.push(...await readIn(added, "skills"), ...await readIn(added, "commands"));
-  const isBundled = bundled.length > 0 && !told.length;
+  if (isProjects && place.hasMore) return LONG;
+  const isBundled = bundled.length > 0 && !told2.length;
   const sure = [...near, ...await mainOf2("skills"), ...own2].map((folder) => join7(folder, "skills"));
   const below2 = isHeld2 && isProjects && !isBundled ? await skillFolders(place.near.at(-1), spend) : [];
   const others = [];
@@ -5917,7 +5955,7 @@ async function commandsOf2(root, spend) {
     let isUnsure = false;
     const paths = await filesIn(top, () => {
       isUnsure = true;
-    }, false, (name) => name.endsWith(".md") || isHead(name));
+    }, false, spend, (name) => name.endsWith(".md") || isHead(name));
     if (!paths) return null;
     const isFile = paths[0] === top;
     const heads = /* @__PURE__ */ new Set();
@@ -6018,7 +6056,7 @@ async function startsSkill(hook, name) {
   const isHeld2 = !!cap || !!floor;
   const other = mayBeOn(hook, found);
   const files = await filesOf(hook, found, name, isHeld2).catch((error) => {
-    if (error instanceof Spent) return "there are too many folders and files here to look through in time";
+    if (error instanceof Spent) return LONG;
     throw error;
   });
   if (isHeld2) {
@@ -6040,7 +6078,7 @@ async function startsSkill(hook, name) {
 }
 
 // classic/stages.ts
-var LARGEST3 = 1048576;
+var LARGEST4 = 1048576;
 var SHOWN2 = 5;
 var STAGE = "workflow-subagent";
 var QUOTED2 = /'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"/y;
@@ -6154,9 +6192,9 @@ function namesIn4(code, bare2, ends2, [from, to]) {
   return names.model === null && names.type !== null ? null : names;
 }
 async function scriptOf({ place }, given2) {
-  if (typeof given2.script === "string") return given2.script.length > LARGEST3 ? null : { script: given2.script, path: null };
+  if (typeof given2.script === "string") return given2.script.length > LARGEST4 ? null : { script: given2.script, path: null };
   const from = async (path) => {
-    const script = await textOf(path, LARGEST3).catch(() => null);
+    const script = await textOf2(path, LARGEST4).catch(() => null);
     return script === null ? null : { script, path };
   };
   if (typeof given2.scriptPath === "string") return from(given2.scriptPath);
@@ -6423,10 +6461,10 @@ async function onPrompt(hook) {
   const text2 = typeof prompt === "string" ? prompt : "";
   const found = await look(hook);
   const { setup, session, session: { isOpen: isOpen2 }, world: { options: { mode, verifyGate } } } = found;
-  const told = await toldIn(transcript_path, session.stood?.at ?? null, (note) => RULE.test(note));
-  const rule = standing(told, session, setup);
-  const lost = told.from ? session.brought.filter((line) => !told.notes.some((note) => note.includes(line))) : [];
-  const stood = told.last ? { at: told.last, ...rule === void 0 ? {} : { rule } } : null;
+  const told2 = await toldIn(transcript_path, session.stood?.at ?? null, (note) => RULE.test(note));
+  const rule = standing(told2, session, setup);
+  const lost = told2.from ? session.brought.filter((line) => !told2.notes.some((note) => note.includes(line))) : [];
+  const stood = told2.last ? { at: told2.last, ...rule === void 0 ? {} : { rule } } : null;
   const isServed = rule !== void 0 && serves(rule, setup);
   const guide = (book) => rule === void 0 ? { book: ruled(book, setup), said: [guideNote(setup) ?? []].flat() } : isServed ? { book: { ...book, rule }, said: [] } : atRule({ ...book, rule }, setup);
   if (mode !== "auto") return isOpen2 || rule !== void 0 ? { said: await tell(hook, ({ book }) => ({ ...guide(book), stood, brought: lost })) } : null;
@@ -6442,7 +6480,7 @@ async function onPrompt(hook) {
     const brought = [.../* @__PURE__ */ new Set([...offers, ...lost, ...due.said])];
     return { book: due.book, said: [...read3.said, ...brought], stood, brought };
   });
-  const shown2 = !isOpen2 && (store.isKept || !told.last) ? [...greeted, ...store.isKept ? [] : [UNKEPT]] : [];
+  const shown2 = !isOpen2 && (store.isKept || !told2.last) ? [...greeted, ...store.isKept ? [] : [UNKEPT]] : [];
   return { said, ...shown2.length ? { shown: shown2.join("\n") } : {} };
 }
 async function onModel(hook) {
@@ -6561,13 +6599,16 @@ function written(answer2, name, isOver2) {
   const out = { ...isOver2 && deny !== void 0 ? { continue: false, stopReason: deny } : {}, ...shown2 ? { systemMessage: shown2 } : {}, ...Object.keys(own2).length ? { hookSpecificOutput: { hookEventName: name, ...own2 } } : {} };
   return Object.keys(out).length ? out : null;
 }
-async function answer(event, input, host2, now = Date.now()) {
+async function answer(event, input, host2, now = Date.now(), tell3 = () => {
+}) {
   const [run, name] = EVENTS[event] ?? [];
   if (!run || !name || !isDict(input)) throw new Error(`no event ${event} with this input`);
-  return written(await run(await hookOf(host2, input, now)), name, event === "step");
+  const form = (given2) => written(given2, name, event === "step");
+  return form(await run(await hookOf(host2, input, now, (given2) => tell3(form(given2)))));
 }
 
 // classic/main.ts
+var LEFT2 = 1e3;
 var DEADLINE = 5e3;
 var host = {
   env: process.env,
@@ -6575,21 +6616,26 @@ var host = {
   uid: process.getuid?.() ?? null,
   managed: managedFolder(process.platform),
   home: homedir(),
-  plugin: dirname6(dirname6(fileURLToPath(import.meta.url)))
+  plugin: dirname6(dirname6(fileURLToPath(import.meta.url))),
+  until: DEADLINE - LEFT2
 };
-function giveUp(why) {
+var told;
+function tell2(out) {
+  if (out) told ??= new Promise((done) => process.stdout.write(`${JSON.stringify(out)}
+`, done));
+}
+async function giveUp(why) {
   process.stderr.write(`Model Router: ${why instanceof Error ? why.stack : why}
 `);
-  process.exit(1);
+  await told;
+  process.exit(told ? 0 : 1);
 }
 var timer = setTimeout(giveUp, DEADLINE - performance.now(), "no answer in time");
 try {
   const parts = [];
   for await (const part of process.stdin) parts.push(part);
-  const out = await answer(process.argv[2] ?? "", JSON.parse(Buffer.concat(parts).toString("utf8")), host);
-  if (out) process.stdout.write(`${JSON.stringify(out)}
-`);
+  tell2(await answer(process.argv[2] ?? "", JSON.parse(Buffer.concat(parts).toString("utf8")), host, Date.now(), tell2));
 } catch (error) {
-  giveUp(error);
+  await giveUp(error);
 }
 clearTimeout(timer);

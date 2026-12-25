@@ -32,9 +32,10 @@ function written(answer: Answer, name: string, isOver: boolean): Dict | null {
   return Object.keys(out).length ? out : null
 }
 
-/** What the hook for `event` prints, or null for nothing. */
-export async function answer(event: string, input: unknown, host: Host, now = Date.now()): Promise<Dict | null> {
+/** What the hook for `event` prints, or null for nothing. `tell` gets it as soon as it stands, where the hook has work left then. */
+export async function answer(event: string, input: unknown, host: Host, now = Date.now(), tell: (out: Dict | null) => void = () => {}): Promise<Dict | null> {
   const [run, name] = EVENTS[event] ?? []
   if (!run || !name || !isDict(input)) throw new Error(`no event ${event} with this input`)
-  return written(await run(await hookOf(host, input, now)), name, event === 'step')
+  const form = (given: Answer): Dict | null => written(given, name, event === 'step')
+  return form(await run(await hookOf(host, input, now, given => tell(form(given)))))
 }

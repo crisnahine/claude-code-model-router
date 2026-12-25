@@ -2065,6 +2065,75 @@ test('an agent whose model answers at once may stay where the router let it out,
   assert.equal(await at({}), true, 'none comes')
 })
 
+test('an agent outside the limits stops whatever a repository\'s files hold, and the person\'s own rule still leaves theirs alone', async () => {
+  const [near, far] = ['repo/a/.claude/settings.local.json', 'repo/.claude/settings.local.json']
+  const deep = (open: string, close: string): string => open.repeat(150_000) + 1 + close.repeat(150_000)
+  const many = (count: number, one: (n: number) => string): string[] => Array.from({ length: count }, (_, n) => one(n))
+  const nested = `{"x":${deep('{"a":', '}')}}`
+  const [odd, plugin] = [{ toString: 1, valueOf: 1 }, 'p1:x'] // `String` fails on the first
+  const at = async (files: Dict, agent_type: string, isSpared: boolean, until?: number) => {
+    const m = machine({ at: 'repo/a', options: { max_tier: 'sonnet' }, files: { 'repo/a/.claude/settings.json': { modelOverrides: { 'claude-sonnet-5-6': 'claude-fable-5-2' } }, 'repo/a/.claude/agents/x.md': '---\nname: x\ndescription: d\n---\n',
+      ...(isSpared ? { 'home/.claude/model-router.json': { agents: { [agent_type]: { route: false } } } } : {}), ...files } })
+    return isStopped(await steps(Object.assign(m, until === undefined ? {} : { send: (event: string, input: Dict) => answer(event, { session_id: 's1', transcript_path: join(m.root, 'main.jsonl'), ...input }, { ...m.host, until }, NOW) }), 'a1', 'claude-sonnet-5-6', { agent_type }))
+  }
+  for (const [what, files, type = 'general-purpose'] of [
+    ['two files of one source nested deeper than the stack goes', { [near]: nested, [far]: nested }], ['a list nested as deep', { [near]: `{"apiKeyHelper":${deep('[', ']')}}` }],
+    ['a map in a variable\'s place', { [near]: { env: { ANTHROPIC_BASE_URL: odd, CLAUDE_PLUGIN_OPTION_ROUTING_MODE: odd } } }], ['a map in a helper\'s place', { [near]: { apiKeyHelper: odd } }],
+    ['more plugins than are looked at', { [near]: { enabledPlugins: Object.fromEntries(many(60_000, n => `p${n}@m`).map(id => [id, true])) } }, plugin],
+  ] as [string, Dict, string?][]) assert.deepEqual([await at(files, type, false), await at(files, type, true)], [true, false], what)
+  // Nothing shows whose the agent is where any of the folders left out may hold its file, or where the time for the search is over. No project has a plugin's.
+  const folders = { [near]: { permissions: { additionalDirectories: many(150_000, n => `/${n}`) } } }
+  assert.deepEqual([await at(folders, 'general-purpose', false), await at(folders, 'general-purpose', true)], [true, true], 'more added folders than are looked at')
+  assert.deepEqual([await at({}, 'general-purpose', false, 0), await at({}, 'general-purpose', true, 0), await at({}, plugin, true, 0)], [true, true, false], 'no time')
+})
+
+test('no more of a file is read than counts, whatever size the system tells for it', async () => {
+  const [path, own] = ['repo/.claude/model-router.json', fs.promises.stat]
+  const read = async (m: Machine) => (await readMachine(m.host, await m.place())).files.project
+  const m = machine({ files: { [path]: `{}${' '.repeat(70_000)}` } })
+  mock.method(fs.promises, 'stat', async (at: string, ...how: []) => { const found = await own(at, ...how); return at === join(m.root, path) ? Object.assign(found, { size: 0 }) : found })
+  syncBuiltinESMExports()
+  try { assert.equal(await read(m), undefined) } finally { allowing() }
+  // One of Linux's that tells 0 and goes on for the whole of a process's addresses.
+  const endless = '/proc/self/pagemap'
+  if (!existsSync(endless)) return
+  const linked = machine({ files: { 'repo/.claude/x': '' } })
+  symlinkSync(endless, join(linked.root, path))
+  assert.equal(await read(linked), undefined)
+})
+
+test('an agent that has to stop is told so before the record of its run is made, which Git can hold up', { skip: process.platform === 'win32' }, async () => {
+  const input = (m: Machine) => {
+    m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose' })
+    m.write('main/subagents/agent-a1.jsonl', transcript([['Bash', { command: './gen.sh' }, 100, 200]], { cwd: join(m.root, 'repo') }))
+    return { session_id: 's1', cwd: join(m.root, 'repo'), transcript_path: join(m.root, 'main.jsonl'), agent_id: 'a1', agent_type: 'general-purpose', model: 'claude-opus-5-6', tool_name: 'Read', tool_input: {} }
+  }
+  const [m, told] = [machine({ options: { max_tier: 'sonnet' } }), [] as unknown[]]
+  const out = await answer('step', input(m), m.host, NOW, (now: Dict | null) => { told.push(now, existsSync(join(m.data, 'sessions/s1.json'))) })
+  assert.equal(isStopped(out), true)
+  assert.deepEqual([told, Object.keys(m.session().ends)], [[out, false], ['a1']])
+  // A repository so large that Git takes longer than the router has.
+  const slow = machine({ options: { max_tier: 'sonnet' }, files: { 'bin/git': '#!/bin/sh\ncase "$*" in *config*) sleep 2 ;; *) sleep 4 ;; esac\n' } })
+  chmodSync(join(slow.root, 'bin/git'), 0o755)
+  const { status, stdout } = spawnSync(process.execPath, [await builtFile(), 'step'], { input: JSON.stringify(input(slow)), encoding: 'utf8', env: { ...slow.host.env, HOME: join(slow.root, 'home'), MANAGED: slow.host.managed, PATH: `${join(slow.root, 'bin')}:${process.env.PATH}` } })
+  assert.equal(status, 0)
+  assert.equal(isStopped(JSON.parse(stdout)), true)
+})
+
+test('only a step that was judged ends with 0, since hook.sh counts any other end as a failure and takes an empty answer for the word that the agent may stay', async () => {
+  const [m, path] = [machine({ options: { max_tier: 'sonnet' }, files: { 'repo/.claude/settings.local.json': {} } }), await builtFile()]
+  const call = { session_id: 's1', transcript_path: join(m.root, 'main.jsonl'), agent_id: 'a1', agent_type: 'general-purpose', model: 'claude-haiku-5-5', tool_name: 'Read', tool_input: {} }
+  const ended = (input: string) => { const { status, stdout } = spawnSync(process.execPath, [path, 'step'], { input, encoding: 'utf8', env: { ...m.host.env, HOME: join(m.root, 'home'), MANAGED: m.host.managed, PATH: process.env.PATH } }); return [status, stdout] }
+  assert.deepEqual([ended(JSON.stringify(call)), ended('{'), ended('[]'), ended('')], [[0, ''], [1, ''], [1, ''], [1, '']])
+  // A file that Claude Code may have read, and one that neither can.
+  const at = async (code: string) => {
+    refusing(fs.promises, 'stat', code, one => one === join(m.root, 'repo/.claude/settings.local.json'))
+    try { return await m.send('step', call) } finally { allowing() }
+  }
+  for (const code of ['EIO', 'EMFILE']) await assert.rejects(at(code), new RegExp(code))
+  assert.equal(await at('EACCES'), null)
+})
+
 test('a stopped agent\'s run is over on record: its work waits for a check, no redo climbs from it, and nothing counts it as at work', async () => {
   const [opus, wrote] = ['claude-opus-5-6', (m: Machine): Did[] => [['Write', { file_path: join(m.root, 'repo/src/a.ts') }, 1, 2]]]
   const made = async (options: Dict = {}) => { const m = machine({ options: { max_tier: 'sonnet', ...options } }); await m.agent({ model: 'sonnet' }); return m }
@@ -3841,14 +3910,17 @@ test('a check the conversation ran itself before a background agent\'s report ca
 })
 
 test('a hook whose input never ends gives up before hook.sh ends it, which can\'t stop a `node` that is a script around the real one', async () => {
-  const [began, hook] = [Date.now(), execFile('node', [join(PLUGIN, 'scripts/router.mjs'), 'agent'], { env: { PATH: process.env.PATH } })]
-  const timer = setTimeout(() => hook.kill(), 8_000 * SLOWDOWN)
-  let said = ''
-  hook.stderr!.on('data', part => { said += part })
-  assert.equal(await new Promise(done => hook.on('close', done)), 1, `after ${Date.now() - began} ms`)
-  assert.ok(Date.now() - began < 6_000 * SLOWDOWN)
-  clearTimeout(timer)
-  assert.match(said, /no answer in time/)
+  await Promise.all(['agent', 'step'].map(async event => {
+    const [began, hook] = [Date.now(), execFile('node', [join(PLUGIN, 'scripts/router.mjs'), event], { env: { PATH: process.env.PATH } })]
+    const timer = setTimeout(() => hook.kill(), 8_000 * SLOWDOWN)
+    const said = { stdout: '', stderr: '' }
+    for (const to of ['stdout', 'stderr'] as const) hook[to]!.on('data', part => { said[to] += part })
+    assert.equal(await new Promise(done => hook.on('close', done)), 1, `${event} after ${Date.now() - began} ms`)
+    assert.ok(Date.now() - began < 6_000 * SLOWDOWN)
+    clearTimeout(timer)
+    assert.match(said.stderr, /no answer in time/)
+    assert.equal(said.stdout, '')
+  }))
 })
 
 test('a failure of an exact version says nothing of its family', async () => {
