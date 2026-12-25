@@ -545,9 +545,10 @@ class Skills(Guarded):
         main, tree = self.top / "main", self.top / "tree"
         self.write(main / ".claude/skills/one/SKILL.md", self.PLAIN)
         self.write(main / ".claude/commands/two.md", self.PLAIN)
-        self.write(tree / ".git", f"gitdir: {main}/.git/worktrees/w\n")
         both = lambda: [self.runs(name, CLAUDE_PROJECT_DIR=str(tree)) for name in ("one", "two")]  # noqa: E731
-        self.assertEqual(both(), [True, True])
+        for link in (main, "../main"):  # from the tree itself, wherever the guard runs
+            self.write(tree / ".git", f"gitdir: {link}/.git/worktrees/w\n")
+            self.assertEqual(both(), [True, True], link)
         self.write(tree / ".claude/skills/x/SKILL.md", self.PLAIN)
         self.assertEqual(both(), [False, True])
         self.write(tree / ".claude/commands/x.md", self.PLAIN)
@@ -868,6 +869,7 @@ class Hook(Guarded):
         run = lambda given, **env: self.run_script("hook.sh", ["agent"], given, env, SHELLS[0], path)  # noqa: E731
         out = json.loads(run(call(prompt='a "b"\n\\'), NODE_OPTIONS="--require /nowhere.js", **{CAP: "sonnet"}))["hookSpecificOutput"]
         self.assertEqual((out["updatedInput"]["model"], out["updatedInput"]["prompt"]), ("sonnet", 'a "b"\n\\'))
+        self.assertEqual(run({**call(), "hook_event_name": "PreToolUse", "tool_name": "Read"}, **{MODE: "off"}), "", "a call that needs no answer gets none")
         self.assertIn("check failed", run("not JSON", **{CAP: "sonnet"}))
         self.assertEqual(run("not JSON"), "")
 

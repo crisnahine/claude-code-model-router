@@ -1237,6 +1237,11 @@ test('what a prompt brought Claude comes again where that prompt was taken out',
   assert.equal(await next([user('a'), note(line)]), line, 'taken back')
   assert.equal(await next([user('a', { parentUuid: 'u2' }), note(line), ANSWER]), '')
   assert.equal(await next([user('a'), note(line), ANSWER, user('b'), ANSWER]), '')
+  // A compaction leaves out what stood beside the prompts before it.
+  await wait()
+  assert.equal(await next([]), line)
+  await m.send('compacted', { source: 'compact', model: 'claude-opus-5-6' })
+  assert.equal(await next([user('a'), note(line), ANSWER, { type: 'system', subtype: 'compact_boundary', parentUuid: null }, user('summary'), note(rule, 'SessionStart')]), '')
 })
 
 test('a session\'s start drops the files of sessions long over', async () => {
@@ -2285,6 +2290,9 @@ test('a skill kept from claude.ai is held under both its names, and no other fil
     assert.equal(await refusals(kept(CALM)).called(name), '', name)
   }
   assert.equal(await refusals({ ...kept(FORKS), 'home/.claude/skills/pdf/SKILL.md': CALM }).called('pdf'), '', 'a local one goes first')
+  // A folder whose name holds a blank goes by one with a hyphen there too.
+  const spaced = refusals({ 'home/.claude/skills/synced/an-account/my pdf/SKILL.md': FORKS })
+  for (const name of ['anthropic-skills:my-pdf', 'my-pdf']) assert.match(await spaced.called(name), /on fable, above/, name)
   // Claude Code loads neither of these, since it keeps the name.
   for (const path of ['repo/.claude/commands/anthropic-skills/pdf.md', 'home/.claude/commands/anthropic-skills/pdf.md']) assert.match(await refusals({ ...kept(FORKS), [path]: CALM }).called('anthropic-skills:pdf'), /on fable, above/, path)
 })

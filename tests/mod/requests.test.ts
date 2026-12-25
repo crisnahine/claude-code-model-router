@@ -196,6 +196,7 @@ test('a summary that can\'t be made skips the compaction and tells the person wh
   const cases: [RegExp, (its: ReturnType<typeof agent>) => void][] = [
     [/529/, ({ on }) => { on.complete = failing(529) }], [/no response/, ({ on }) => { on.complete = failing(null) }],
     [/no summary/, ({ on }) => { on.complete = empty }], [/no summary/, ({ on }) => { on.complete = reply('<summary> </summary>') }],
+    [/the request was cut short/, ({ on }) => { on.complete = () => ({ isAnswered: false, reason: 'aborted', usage: TOKENS }) }],
     // A reply a refusal cut comes back as any other answer.
     [/no summary/, ({ on }) => { on.complete = reply("<summary>\nI can't help with") }],
   ]

@@ -317,6 +317,8 @@ test('an agent on a model that is on no rung stands on one of its own, and its c
   assert.deepEqual([rungs.at(-1)!.name, rungs.at(-1)!.count, rungs.at(-1)!.usd, beads[0]!.at], ['other', 1, 0, 4])
   assert.equal(total(odd), 'at least $0.004')
   assert.equal(ladderOf({ ...VIEW, rungs: [...RUNGS, { name: 'nova' }] }, odd).rungs[0]!.count, 1)
+  // A model that the person named `other` takes no agent from one whose own name says where it ran.
+  assert.equal(ladderOf({ ...VIEW, rungs: [{ name: 'titan' }, { name: 'other' }] }, [agent('n2', { model: 'other-titan' })]).beads[0]!.at, 1)
   assert.ok(inApp({ board: { ...BOARD, agents: odd } }).includes('no price'))
   const moved = ladderOf({ ...VIEW, routes: { t1: { model: 'team/large', was: 'team/small' } } }, [agent('n2', { call: 't1', model: 'team/large' })])
   assert.deepEqual(moved.beads, [{ state: 'done', at: 4 }], 'no way is drawn from a rung to itself')
@@ -634,6 +636,9 @@ test('where every call is refused, the pane and the line say that no agent can s
   const { $ } = engine(state)
   await publish($, mine, given({ blocked: 'x' }))
   assert.equal(state.board.blocked, 'x')
+  // The agents are read again before the draw that a switch brings.
+  await snapshot($, { ...mine, routing: () => false })
+  assert.deepEqual([state.board.routing, 'blocked' in state.board], [false, false])
   await publish($, mine, given())
   assert.equal('blocked' in state.board, false)
 })

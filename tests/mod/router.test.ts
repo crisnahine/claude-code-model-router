@@ -567,7 +567,8 @@ test('an answer brings a model back, from an agent in front or one in the backgr
     await agent({ model: 'haiku' }, { fails: GONE })
     const { report } = await agent({ model: 'haiku' }, { ...how, runs: () => 'claude-haiku-5-5', work: (id: string) => (how.moves ? step({ agentId: id, model: 'claude-sonnet-5-6' }) : undefined) })
     if (how.background) await report()
-    assert.equal((await store.get('health') as any)[USUAL].haiku.fails, fails, JSON.stringify(how))
+    const { haiku } = (await store.get('health') as any)[USUAL]
+    assert.deepEqual([haiku.fails, haiku.substituted ?? 0], [fails, 0], `${JSON.stringify(how)}: one that moved in mid-run shows nothing of the model`)
   }
 })
 
@@ -785,6 +786,15 @@ test('a conversation that goes on with another model, another limit or without a
   assert.deepEqual(await none.prompt('it can start no agent'), [])
   await state.set('model-router.book', { rule: 'x'.repeat(400) })
   assert.deepEqual(await prompt('a record nobody here wrote'), [])
+})
+
+test('a load of the mod asks for the descriptions again, whose answers Claude Code can still have from the one before', async () => {
+  const { seen, load, fire } = await play()
+  seen.stale.length = 0
+  load()
+  assert.deepEqual(seen.stale, [])
+  await fire('session.start', { cwd: '/', surface: null, isInteractive: false })
+  assert.deepEqual(seen.stale, ['tool.describe'])
 })
 
 test('a switch asks for the descriptions again, holds in a mod loaded anew, and one that changes nothing says nothing', async () => {
