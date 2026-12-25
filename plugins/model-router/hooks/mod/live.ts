@@ -113,7 +113,8 @@ export type Live = {
   heardStop: boolean // `classic.Stop` was heard in this turn, which Claude Code passes over in some setups
   logo: string | null // the effort Claude Code's logo names, which --effort or a saved level set
   effort: string | null // the main conversation's, from its latest request
-  turn: { steps: number; skill: Sets; model?: string } // the main conversation's: its requests, the model the last one names, and whether a skill set its effort, which nothing tells where none began here
+  turn: { steps: number; skill: Sets; model?: string } // the main conversation's: its requests, the model the last one names, and whether a skill or the person's word set its effort, which nothing tells where none began here
+  isAsked: boolean // the person typed `ultrathink`, which Claude Code notes ahead of the next request. It raises the effort of the turn from there on, but not everywhere
   skills: Map<string, Sets> // the skills loaded so far, as each last was
   isShown: boolean // that request still shows the effort: no other was set since, nor another model, and no skill set it for a turn that is over
   own?: string | null | undefined // the effort of its latest request that no skill set one for, until another is set
@@ -123,7 +124,7 @@ export type Live = {
 
 export const begin = (options: PluginOptions): Live => ({
   options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(),
-  isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, skill: 'unknown' }, skills: new Map(), isShown: false, typed: null,
+  isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, skill: 'unknown' }, isAsked: false, skills: new Map(), isShown: false, typed: null,
 })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {

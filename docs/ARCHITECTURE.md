@@ -92,7 +92,7 @@ A fork runs on its conversation's model and a resumed run on its first run's, wh
 ## One Agent call without the mod
 
 1. **`PreToolUse`** runs `hook.sh agent`, which starts `router.mjs` with an empty `NODE_OPTIONS`. A repository's settings could otherwise load code of their own into it.
-2. `beforeAgent` in `calls.ts` reads the settings files, the session's file and model health, and calls the same `routeCall`. The answer is nothing, the call rewritten with a model and, where the router gives one, an effort, or a refusal.
+2. `beforeAgent` in `calls.ts` reads the settings files, the session's file and model health, and calls the same `routeCall`. Where it would hold the agent's effort, it first looks in the transcript for the row that notes `ultrathink` (`askedIn` in `log.ts`). The answer is nothing, the call rewritten with a model and, where the router gives one, an effort, or a refusal.
 3. **`SubagentStart`** gives the agent its start note.
 4. **`SubagentStop`** reads the agent's transcript for the models it ran on, what it changed and which checks it ran. An agent that fails, is stopped or runs out of turns fires none, so there step 5 does it (`endsUntold` in `runs.ts`), and `Stop` for one that was cut off or that a skill started.
 5. **`PostToolUse`** or **`PostToolUseFailure`** closes the run, judges model health and gives Claude the same lines as the mod. An agent in the background is judged at the prompt that brings its report (`UserPromptSubmit`).

@@ -60,9 +60,10 @@ Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run
 
 So an `Agent` call takes 228 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 99 ms more (`prompt`, `stop`). An edit, a read or a shell command starts no hook.
 
-Three hooks read transcripts, so their times grow with those:
+Four hooks read transcripts, so their times grow with those:
 
 - `stopped` reads the agent's, up to 48 MiB. Where the agent's shell changed files, it also reads the last 4 MiB of the conversation's and of up to 20 other agents'.
+- `agent` reads the last 1 MiB of the conversation's to see whether you typed `ultrathink`, and up to 48 MiB where the turn is longer. It does so only where your session's effort is above `agent_effort`. It waits up to 0.4 seconds for the row of its own call, which was there within 58 ms (measured by hand on 2.1.355 and 2.1.358).
 - `prompt` reads the last 1 MiB of the conversation's, and goes further back only where that doesn't show which guide Claude read, up to 48 MiB.
 - `stop`, and the `prompt` that brings a report, read the last 4 MiB of the conversation's while an agent's work is unchecked.
 

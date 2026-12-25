@@ -115,8 +115,9 @@ export const register: Register = (on, options) => {
     return done
   }).catch(($, e, next) => next(e))
 
-  on('session.append', { door: 'hook-context' }, ($, e, next) => {
-    handedOver(live, e.message.content)
+  on('session.append', { door: ['hook-context', 'attachment'] }, ($, e, next) => {
+    if (e.door === 'hook-context') handedOver(live, e.message.content)
+    else if (e.message.name === 'ultrathink_effort' && e.agentId === undefined) live.isAsked = true
     return next(e)
   }).catch(($, e, next) => next(e))
 

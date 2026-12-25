@@ -388,9 +388,11 @@ It knows only English sentences.
 
 ### Effort
 
-Claude Code gives an agent its effort. One that somebody chose comes first: on the call, in the agent's file, by the skill that runs or the agent that started this one, or in `CLAUDE_CODE_SUBAGENT_EFFORT`. `CLAUDE_CODE_EFFORT_LEVEL` stands over all of them. Where nobody chose one, an agent on your session's own model takes the session's level. One on another model takes the level your settings save for that model, else that model's default, which is `medium` on the current ones. A level that a model doesn't have falls to the next one below it.
+Claude Code gives an agent its effort. One that somebody chose comes first: on the call, in the agent's file, by the skill that runs, by the word `ultrathink` in your prompt, by the agent that started this one, or in `CLAUDE_CODE_SUBAGENT_EFFORT`. `CLAUDE_CODE_EFFORT_LEVEL` stands over all of them. Where nobody chose one, an agent on your session's own model takes the session's level. One on another model takes the level your settings save for that model, else that model's default, which is `medium` on the current ones. A level that a model doesn't have falls to the next one below it.
 
 Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. With the mod, the hold never raises an effort. These keep theirs: workflow stages, teammates, a fork of your conversation, the agent of a skill with `context: fork` and the agents it starts, and an agent that your rule leaves alone with `route: false`. A fork that an agent starts runs at that agent's effort.
+
+`ultrathink` [raises the effort](https://code.claude.com/docs/en/model-config#use-ultrathink-for-one-off-deep-reasoning) of its turn to `xhigh` in some places only. Model Router holds no agent that starts in a turn whose prompt has the word, whether it raised the effort or not.
 
 Claude Code keeps the effort an agent began its turn with until that turn ends, on every model but Opus 4.8. So `/effort`, or a new value of `agent_effort`, counts for an agent at work from its next turn on, such as after a message to it. One that started at `session`, or with routing off, keeps its effort.
 
@@ -398,7 +400,7 @@ An agent that ended and that a message wakes is held again. The mod remembers ho
 
 The default rests on published tests of Opus 5.6, which gains about 2 points at most from `xhigh`, for about 1.6 times the cost. At `max` it gains more on some of them, for five times the cost and up. Older and other models can gain more from `xhigh`: on FrontierCode Opus 5.5 gained 8 points and Fable 5.2 gained 4, each for about twice the cost. If your agents run on one of those, or your session at `max`, and the best result matters more than the cost, set `agent_effort` to `session`.
 
-[Where mods are blocked](#where-mods-are-blocked), the settings hooks see less of what an agent gets, so they lower its effort only where that is certain: for an agent that the main conversation starts on its own model. They leave an agent that another agent starts, one on another model, and one started while a skill runs that sets an effort or whose file they can't find. What they set, an agent [keeps for good](#with-nodejs).
+[Where mods are blocked](#where-mods-are-blocked), the settings hooks see less of what an agent gets, so they lower its effort only where that is certain: for an agent that the main conversation starts on its own model. They leave an agent that another agent starts, one on another model, one started in a turn with `ultrathink`, and one started while a skill runs that sets an effort or whose file they can't find. What they set, an agent [keeps for good](#with-nodejs).
 
 You chose `xhigh` and want it for agents too? For one piece of work, say so in your prompt: "Run the review at xhigh." For one agent, put `effort: xhigh` in its file. For all of them, set `agent_effort` to `session`. With `medium` there an agent starts at `medium`, which costs less still. On Fable it starts at `high`, and so it does on a model whose name the router doesn't know.
 

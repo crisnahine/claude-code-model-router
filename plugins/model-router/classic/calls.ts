@@ -4,6 +4,7 @@ import { counted, later, owed } from '../hooks/core/book'
 import { isChanged, markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
 import type { Call, Routed } from '../hooks/core/call'
 import { isFork } from '../hooks/core/claude'
+import { above } from '../hooks/core/levels'
 import { ended, failed, isModelError, lastRun, markedAt, marksAt, ran, reported, requested, sentFor, started, switched, without } from '../hooks/core/records'
 import type { Runs } from '../hooks/core/records'
 import { forkHeld } from '../hooks/core/route'
@@ -11,7 +12,7 @@ import type { Setup } from '../hooks/core/setup'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { isUnwarned } from '../hooks/core/work'
-import { failedIn, logOf, TAIL } from './log'
+import { askedIn, failedIn, late, logOf, TAIL } from './log'
 import { endsUntold } from './runs'
 import { aroundOf, look, seen, withMarks } from './scene'
 import type { Answer, Hook, Look } from './scene'
@@ -48,13 +49,23 @@ export function routed(setup: Setup, call: Call): Routed {
   return held ? { ...found, decision: held, answer: { deny: held.reason, effort: null } } : found
 }
 
+/** The same with the turn on record as one whose effort may be somebody's, where the person asked for more thinking in it or nothing tells. Read only
+ *  where an agent of this call would be held. */
+async function withWord(hook: Hook, found: Look): Promise<Look> {
+  const { agentId, effort, store, input: { prompt_id: prompt, tool_use_id, transcript_path } } = hook
+  if (agentId || typeof prompt !== 'string' || found.session.turn?.prompt === prompt || !above(effort, found.world.options.agentEffort)) return found
+  if (await late(() => askedIn(transcript_path, prompt, tool_use_id), asked => asked !== undefined) === false) return found
+  return { ...found, session: await store.edit(was => ({ ...was, turn: { prompt, effort: null } })) }
+}
+
 /** An agent is about to start. */
 export async function beforeAgent(hook: Hook): Promise<Answer> {
   const { input: { tool_input: toolInput, tool_use_id }, store } = hook
   if (!isDict(toolInput)) return null
-  const found = await look(hook)
-  const { setup, world } = found
+  const plain = await look(hook)
+  const { setup, world } = plain
   if (world.options.mode !== 'auto') return null
+  const found = await withWord(hook, plain)
   const call = await callOf(hook, found, toolInput)
   const route = routed(setup, call)
   const { decision, answer } = route

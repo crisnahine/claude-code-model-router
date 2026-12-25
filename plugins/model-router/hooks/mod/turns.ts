@@ -144,6 +144,8 @@ export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter
 export function mainStep(live: Live, { effort: sent, index, model }: TurnStepInput): void {
   const effort = isEffort(sent) ? sent : null
   Object.assign(live.turn, { steps: index + 1, model })
+  if (live.isAsked && live.turn.skill === 'no') live.turn.skill = 'unknown'
+  live.isAsked = false
   const isOther = live.isShown && effort !== live.effort
   if (live.turn.skill === 'no') live.own = isOther ? undefined : effort
   if (isOther) live.turn.skill = 'yes'

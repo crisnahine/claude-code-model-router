@@ -21,7 +21,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 ### New
 
 - **The option `agent_effort`** is the most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. `high` is the default. `medium` holds it to `medium`, and on Fable to `high`. `session` holds nothing.
-  - An effort that you, a skill, an agent's file, a call or a variable chose stays as it is. Workflow stages, teammates, forks of your conversation and agents with `route: false` keep theirs too. With the mod the option never raises an effort.
+  - An effort that you, the word `ultrathink` in your prompt, a skill, an agent's file, a call or a variable chose stays as it is. Workflow stages, teammates, forks of your conversation and agents with `route: false` keep theirs too. With the mod the option never raises an effort.
   - Where mods are blocked, it holds only an agent that the main conversation starts on its own model. That agent keeps the effort for good, also after you lower the session's. It hands it on, so an agent it starts on another model can run at `high` in place of `medium`.
 
 ### Changed

@@ -47,7 +47,7 @@ export type Session = {
   other: string | null // another it may be on: that of a turn that hasn't ended, the one before a turn that nothing explains, or OPUSPLAN
   effort: string | null
   isResumed: boolean // it goes on in another Claude Code, where `model` may be another: nothing has named it there yet
-  turn: { prompt: string; effort: string | null } | null // the prompt a skill came with that set an effort, or may have: null where nothing tells which
+  turn: { prompt: string; effort: string | null } | null // the prompt whose turn a skill or the person's word gave an effort, or may have: null where nothing tells which
   forks: boolean // a skill that runs in an agent of its own was called, and that agent hasn't started yet
   sent: Readonly<Record<string, Sent>> // by tool_use_id
   ends: Readonly<Record<string, End>> // by agent

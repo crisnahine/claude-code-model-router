@@ -722,6 +722,34 @@ def effort_by_message(h):
 
 
 @case
+def ultrathink_row(h):
+    """Claude Code notes `ultrathink` in a prompt in a row of its own. A mod hears of it before the turn begins, and it stands above the first call's in the transcript. The word in an agent's brief gives none."""
+    kinds, look = os.path.join(h.folder, "kinds.txt"), h.put("look.py", """import json, sys, time
+e = json.load(sys.stdin)
+for _ in range(100):
+    rows = open(e["transcript_path"]).read().splitlines()
+    if any('"id":"%s"' % e["tool_use_id"] in row for row in rows): break
+    time.sleep(0.03)
+for row in map(json.loads, rows):
+    if row["type"] == "user" and row["promptId"] == e["prompt_id"]: print("prompt", file=open(sys.argv[1], "a"))
+    if row["type"] == "attachment" and row["attachment"]["type"] == "ultrathink_effort": print("word", file=open(sys.argv[1], "a"))
+""")
+    hears = h.mod("hears", """export const register = on => {
+  on('session.append', { door: 'attachment', message: { name: 'ultrathink_effort' } }, ($, e, next) => { $.ui.log('NOTED word', { to: 'debug' }); return next(e) })
+  on('turn.start', ($, e, next) => { if (!e.agentId) $.ui.log('NOTED turn', { to: 'debug' }); return next(e) })
+}""")
+    hooks = {"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": f"{shlex.quote(sys.executable)} -I {shlex.quote(look)} {shlex.quote(kinds)}"}]}]}}
+    brief = agent("A")
+    brief["input"]["prompt"] += " ultrathink"
+    for prompt, heard, rows in ((GO + " ultrathink", ["word", "turn"], ["prompt", "word"]), (GO, ["turn"], ["prompt"])):
+        where = "in a brief alone" if prompt == GO else "in a prompt"
+        Path(kinds).unlink(missing_ok=True)
+        h.session(brief, prompt=prompt, args=hears, settings=hooks)
+        yield f"with the word {where} a mod hears {' and then '.join(heard)}", re.findall(r"NOTED (\w+)", h.debug()) == heard
+        yield f"and above the call stands {' and then '.join(rows)}", lines(kinds) == rows
+
+
+@case
 def built_in_guard(h):
     """Where managed settings load Claude Code's built-in guard, a user's mod doesn't hear of a compaction, so a held agent's summary goes out on the agent's own model."""
     call, calls = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), {"fork": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}

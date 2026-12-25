@@ -2479,13 +2479,17 @@ function atStop(book, { mode, verifyGate }, isPaused, now) {
 
 // classic/log.ts
 import { open as openFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 var TAIL = 4 * 1024 * 1024;
 var WHOLE2 = 48 * 1024 * 1024;
 var NEAR = 1024 * 1024;
 var OUTPUT = 4e4;
+var LATE = 400;
+var PAUSE = 20;
 var CUT = /^\[Request interrupted by user/;
 var MESSAGE = /"type":\s*"(?:assistant|user)"/;
 var CAUSE = /"type":"(?:user|command_permissions)"|"subtype":"model_fallback"/;
+var ASKED2 = /"type":"(?:user|ultrathink_effort)"/;
 var ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/;
 var failedIn = ({ steps }) => steps.filter(({ tool, isError }) => tool === "Agent" && isError).map(({ id }) => id);
 async function lastLines(path, most) {
@@ -2566,6 +2570,28 @@ async function causeOf(path, id) {
   }
   return void 0;
 }
+async function late(read2, isWhole3) {
+  for (const until = Date.now() + LATE; ; await sleep(PAUSE)) {
+    const found = await read2();
+    if (isWhole3(found) || Date.now() >= until) return found;
+  }
+}
+async function askedIn(path, id, call) {
+  for (const most of typeof path === "string" ? [NEAR, WHOLE2] : []) {
+    const { lines = [], isCut = false } = await lastLines(path, most) ?? {};
+    const at = lines.reverse().findIndex((line) => line.includes(`"id":"${call}"`));
+    if (at < 0) return void 0;
+    let isAsked = false;
+    for (const line of lines.slice(at)) {
+      const row = ASKED2.test(line) ? rowOf(line) : null;
+      if (!row || row.isSidechain) continue;
+      if (isDict(row.attachment) && row.attachment.type === "ultrathink_effort") isAsked = true;
+      else if (row.type === "user" && typeof row.promptId === "string" && (isAsked || row.promptId !== id)) return row.promptId === id;
+    }
+    if (!isCut) return isAsked;
+  }
+  return void 0;
+}
 function toldBy({ lines, isCut }, known, isEnough) {
   const notes = [];
   let last = null;
@@ -2601,7 +2627,6 @@ async function toldIn(path, known, isEnough) {
 import { execFile as execFile2 } from "node:child_process";
 import { readdir as readdir5, readFile as readFile3, realpath as realpath3, stat as stat5 } from "node:fs/promises";
 import { basename as basename4, dirname as dirname4, join as join6, resolve as resolve4 } from "node:path";
-import { setTimeout as sleep2 } from "node:timers/promises";
 
 // hooks/core/config.ts
 var SCHEMA = 1;
@@ -4357,10 +4382,10 @@ function finder(host2, place, settings = { policy: {} }) {
 import { closeSync, openSync, statSync, unlinkSync } from "node:fs";
 import { mkdir, open as open2, readdir as readdir4, readFile as readFile2, rename, stat as stat4, unlink, writeFile } from "node:fs/promises";
 import { dirname as dirname3, join as join4 } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setTimeout as sleep2 } from "node:timers/promises";
 var WAIT = 1500;
 var STALE = 1e3;
-var PAUSE = 8;
+var PAUSE2 = 8;
 var HELD2 = 500;
 var KEPT3 = 100;
 var NEWEST = 20;
@@ -4389,7 +4414,7 @@ async function patiently(task, until = Date.now() + HELD2) {
     } catch (error) {
       if (!isHeld(error) || Date.now() >= until) throw error;
     }
-    await sleep(PAUSE);
+    await sleep2(PAUSE2);
   }
 }
 async function read(path, until) {
@@ -4439,7 +4464,7 @@ async function taken(lock) {
     refused2 = isThere2 ? Infinity : Math.min(refused2, Date.now());
     if (!isThere2 && (!isHeld(made.error) || Date.now() - refused2 >= HELD2)) return null;
     if (isThere2 && isLeft(lock)) free(lock);
-    await sleep(PAUSE);
+    await sleep2(PAUSE2);
   }
   return null;
 }
@@ -4586,8 +4611,6 @@ var LOOKED = 2e4;
 var SIBLINGS = 20;
 var LINE3 = 4e3;
 var SLACK = 20;
-var LATE = 400;
-var PAUSE2 = 20;
 var LONGEST = 12e4;
 function mateType({ mates, sent }, agentId, name) {
   if (!agentId?.startsWith(`a${name}-`)) return null;
@@ -4711,11 +4734,10 @@ async function startedBy(folder, call) {
   return ids[calls.indexOf(call)] ?? null;
 }
 async function wholeLog(path, since, calls = Infinity) {
-  for (const until = Date.now() + LATE; ; await sleep2(PAUSE2)) {
-    const log = await logOf(path, since);
+  return late(() => logOf(path, since), (log) => {
     const isTold = !!since && !log.startedAt;
-    if (log.isOver || isTold || log.steps.length >= calls && !log.underWay.length || Date.now() >= until) return log;
-  }
+    return log.isOver || isTold || log.steps.length >= calls && !log.underWay.length;
+  });
 }
 async function endsUntold(hook, { agentId, call, isBack, calls }) {
   const folder = agentsIn2(hook);
@@ -4820,12 +4842,19 @@ function routed2(setup, call) {
   const held2 = forkHeld({ facts: found.facts, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent);
   return held2 ? { ...found, decision: held2, answer: { deny: held2.reason, effort: null } } : found;
 }
+async function withWord(hook, found) {
+  const { agentId, effort, store, input: { prompt_id: prompt, tool_use_id, transcript_path } } = hook;
+  if (agentId || typeof prompt !== "string" || found.session.turn?.prompt === prompt || !above(effort, found.world.options.agentEffort)) return found;
+  if (await late(() => askedIn(transcript_path, prompt, tool_use_id), (asked) => asked !== void 0) === false) return found;
+  return { ...found, session: await store.edit((was) => ({ ...was, turn: { prompt, effort: null } })) };
+}
 async function beforeAgent(hook) {
   const { input: { tool_input: toolInput, tool_use_id }, store } = hook;
   if (!isDict(toolInput)) return null;
-  const found = await look(hook);
-  const { setup, world } = found;
+  const plain3 = await look(hook);
+  const { setup, world } = plain3;
   if (world.options.mode !== "auto") return null;
+  const found = await withWord(hook, plain3);
   const call = await callOf(hook, found, toolInput);
   const route = routed2(setup, call);
   const { decision, answer: answer2 } = route;

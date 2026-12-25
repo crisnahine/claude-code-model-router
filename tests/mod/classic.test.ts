@@ -1,7 +1,7 @@
 // The router where a company blocks mods: each settings hook, with real files in place of a machine.
 import assert from 'node:assert/strict'
 import childProcess, { execFile, execFileSync, spawn } from 'node:child_process'
-import fs, { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir, userInfo } from 'node:os'
@@ -62,8 +62,13 @@ function machine({ files = {}, env = {}, options = {}, at = 'repo', uid }: { fil
   }
   /** The context Claude reads after an event. */
   const said = async (event: string, input: Dict = {}, now = NOW) => (await send(event, input, now))?.hookSpecificOutput?.additionalContext ?? ''
-  const agent = (toolInput: Dict = {}, more: Dict = {}, now = NOW) => send('agent', { model: 'claude-opus-5-6', effort: { level: 'high' }, tool_use_id: 't1',
-    tool_input: { description: 'Fix it', prompt: 'x', subagent_type: 'general-purpose', ...toolInput }, ...more }, now)
+  /** Its row stands in the transcript by the time the hook runs, below the prompt's, unless the test wrote one of its own. */
+  const agent = (toolInput: Dict = {}, more: Dict = {}, now = NOW) => {
+    const { prompt_id, tool_use_id } = { ...common, tool_use_id: 't1', ...more }
+    if (!existsSync(common.transcript_path)) appendFileSync(join(root, 'calls.jsonl'), `${JSON.stringify(user('go', { promptId: prompt_id }))}\n${JSON.stringify(callRow(tool_use_id))}\n`)
+    return send('agent', { model: 'claude-opus-5-6', effort: { level: 'high' }, tool_use_id, ...(existsSync(common.transcript_path) ? {} : { transcript_path: join(root, 'calls.jsonl') }),
+      tool_input: { description: 'Fix it', prompt: 'x', subagent_type: 'general-purpose', ...toolInput }, ...more }, now)
+  }
   const session = () => JSON.parse(readFileSync(join(data, 'sessions/s1.json'), 'utf8'))
   return { root, host, data, write, send, said, agent, session, place: () => placeOf(host, host.env.CLAUDE_PROJECT_DIR!) as Promise<Place> }
 }
@@ -82,6 +87,8 @@ const transcript = (steps: Did[], { from = NOW, model = 'claude-sonnet-5-6', cwd
 const chain = (rows: Dict[]): string => rows.map((row, n) => ({ parentUuid: n ? `u${n - 1}` : null, isSidechain: false, uuid: `u${n}`, ...row })).map(row => JSON.stringify(row)).join('\n')
 const user = (content: string, more: Dict = {}) => ({ type: 'user', message: { role: 'user', content }, ...more })
 const note = (text: string, hookEvent = 'UserPromptSubmit') => ({ type: 'attachment', attachment: { type: 'hook_additional_context', content: [text], hookEvent } })
+/** The row of an Agent call. */
+const callRow = (id: string) => ({ type: 'assistant', message: { model: 'claude-opus-5-6', content: [{ type: 'tool_use', id, name: 'Agent', input: {} }] } })
 const ANSWER = { type: 'assistant', message: { model: 'claude-opus-5-6', content: [{ type: 'text', text: 'ok' }] } }
 const report = (agentId: string, more: Dict = {}) => ({ tool_name: 'Agent', tool_use_id: 't1', model: 'claude-opus-5-6', tool_input: { subagent_type: 'general-purpose', description: 'Fix it' },
   tool_response: { status: 'completed', agentId, resolvedModel: 'claude-sonnet-5-6' }, ...more })
@@ -2145,6 +2152,40 @@ test('an agent takes over at most high where it is certain that nobody chose its
   assert.deepEqual([await effortAt(machine({ options: { agent_effort: 'session' } })), await effortAt(machine({ options: { agent_effort: 'medium' } }))], ['as it came', 'medium'])
 })
 
+test('an agent keeps the whole effort of a turn in which the person typed ultrathink, by the row Claude Code writes, and of one that nothing tells of', async () => {
+  const over = { effort: { level: 'xhigh' } }
+  const WORD = { type: 'attachment', attachment: { type: 'ultrathink_effort' } }
+  const result = { ...user('a result', { promptId: 'p1' }) }
+  const effortAt = async (rows: Dict[] | null, more: Dict = {}) => {
+    const m = machine()
+    const transcript_path = rows ? m.write('main.jsonl', chain(rows)) : join(m.root, 'none.jsonl')
+    return (await m.agent({}, { ...over, transcript_path, ...more }))?.hookSpecificOutput.updatedInput?.effort ?? 'as it came'
+  }
+  const [prompt, before, call] = [user('go', { promptId: 'p1' }), user('go', { promptId: 'p0' }), callRow('t1')]
+  assert.equal(await effortAt([prompt, call]), 'high')
+  assert.equal(await effortAt([prompt, WORD, call]), 'as it came')
+  assert.equal(await effortAt([prompt, WORD, ANSWER, result, callRow('t0'), result, call]), 'as it came', 'a later call of the turn')
+  assert.equal(await effortAt([prompt, ANSWER, result, WORD, call]), 'as it came', 'typed while Claude worked')
+  assert.equal(await effortAt([before, WORD, ANSWER, prompt, call]), 'high', 'the turn before')
+  assert.equal(await effortAt([prompt, { ...WORD, isSidechain: true }, call]), 'high', 'an agent\'s own row')
+  assert.equal(await effortAt([user('it writes "type":"ultrathink_effort"', { promptId: 'p1' }), call]), 'high', 'a prompt that only quotes one')
+  const long = [ANSWER, ...Array.from({ length: 4 }, () => ({ ...ANSWER, pad: 'x'.repeat(400_000) })), call]
+  assert.deepEqual([await effortAt([prompt, WORD, ...long]), await effortAt([prompt, ...long])], ['as it came', 'high'], 'far up in a long turn')
+  assert.deepEqual([await effortAt(null), await effortAt([prompt])], ['as it came', 'as it came'], 'no transcript, and one without the call')
+  // Its row may come after the hook began.
+  const m = machine()
+  const transcript_path = m.write('main.jsonl', chain([prompt]))
+  setTimeout(() => appendFileSync(transcript_path, `\n${JSON.stringify(call)}\n`), 60)
+  assert.equal((await m.agent({}, { ...over, transcript_path }))?.hookSpecificOutput.updatedInput?.effort, 'high')
+  // The word holds for the rest of its turn, and the next one is held again.
+  const n = machine()
+  const at = (path: string, more: Dict) => n.agent({}, { ...over, transcript_path: path, ...more }).then(out => out?.hookSpecificOutput.updatedInput?.effort ?? 'as it came')
+  const path = n.write('main.jsonl', chain([prompt, WORD, call]))
+  assert.deepEqual([await at(path, {}), await at(join(n.root, 'gone.jsonl'), {})], ['as it came', 'as it came'])
+  assert.equal(n.session().effort, null, 'which is not the session\'s')
+  assert.equal(await at(n.write('main.jsonl', chain([prompt, WORD, call, user('on', { promptId: 'p2' }), callRow('t2')])), { prompt_id: 'p2', tool_use_id: 't2' }), 'high')
+})
+
 test('a folder that the person\'s local settings add is searched for skills, commands and agents too', async () => {
   const forks = (name: string, more: string) => `---\nname: ${name}\ndescription: x\ncontext: fork\n${more}---\nGo.\n`
   const dev = (model: string) => `---\nname: dev\ndescription: x\nmodel: ${model}\n---\n`
@@ -3084,6 +3125,7 @@ test('each call on each machine gets the answer the core gives it, inside the pe
     const shipped = JSON.parse(readFileSync(join(PLUGIN, 'config/models.json'), 'utf8'))
     const world = worldOf({ files: { shipped, ...(user ? { user } : {}), ...(project ? { project } : {}) }, options, env: new Map(Object.entries(env)),
       settings: { policy, user: mine, project: theirs, local }, switched, marks, now: NOW })
+    const transcriptPath = m.write('main.jsonl', chain([{ type: 'user', promptId: 'p1', message: { content: 'go' } }, callRow('t1')]))
     for (const { agent, model, effort, description = 'Fix it', from = FULL.opus, level = 'high', nested, asked = [], turn, last = null } of CALLS) {
       const toolInput = { description, prompt: 'x', subagent_type: agent, ...(model === undefined ? {} : { model }), ...(effort ? { effort } : {}) }
       const setup = new Setup({ ...world.from({ parent: nested ?? from, nested: !!nested, sessionModel: from }), isAliasOnly: true })
@@ -3097,7 +3139,7 @@ test('each call on each machine gets the answer the core gives it, inside the pe
       m.write('home/.claude/plugins/data/model-router-x/health.json', { marks: { [serverOf({ env: new Map(Object.entries(env)), settings: { policy, user: mine } })]: marks }, told: NOW })
       m.write('home/.claude/plugins/data/model-router-x/sessions/s1.json', { model: from, turn: turn ? { prompt: 'p1', effort: turn } : null,
         book: { switched, asked, runs: { out: {}, done: last ? { [taskOf(agent, toolInput)]: { ...last, at: NOW - 1000 } } : {} } } })
-      const input = { session_id: 's1', cwd: join(m.root, 'repo'), prompt_id: 'p1', tool_use_id: 't1', tool_name: 'Agent', tool_input: toolInput, model: nested ?? from, effort: { level },
+      const input = { session_id: 's1', cwd: join(m.root, 'repo'), transcript_path: transcriptPath, prompt_id: 'p1', tool_use_id: 't1', tool_name: 'Agent', tool_input: toolInput, model: nested ?? from, effort: { level },
         ...(nested ? { agent_id: 'a1' } : {}) }
       const isBuilt = n++ % BUILT === 0
       const got = isBuilt ? await new Promise<Dict | null>((done, fail) => execFile('node', [script, 'agent'], { env: { PATH: process.env.PATH, HOME: m.host.home, MANAGED: m.host.managed, ...m.host.env } },

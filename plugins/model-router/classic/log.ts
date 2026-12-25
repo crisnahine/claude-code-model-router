@@ -1,5 +1,6 @@
 // What a transcript shows that no hook is told: the models a run went through, and the tools it used, each with its time.
 import { open as openFile } from 'node:fs/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 
@@ -7,9 +8,12 @@ export const TAIL = 4 * 1024 * 1024
 const WHOLE = 48 * 1024 * 1024
 const NEAR = 1024 * 1024 // holds most turns
 const OUTPUT = 40_000 // characters of a result that are looked at
+const LATE = 400 // ms at most that the last rows of a transcript are waited for: they came up to 72 ms after the word that a run is over, and a call's up to 58 ms after its hook began (measured on 2.1.355 and 2.1.358)
+const PAUSE = 20
 const CUT = /^\[Request interrupted by user/ // what a run that was stopped ends with
 const MESSAGE = /"type":\s*"(?:assistant|user)"/
 const CAUSE = /"type":"(?:user|command_permissions)"|"subtype":"model_fallback"/
+const ASKED = /"type":"(?:user|ultrathink_effort)"/
 const ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/ // what a conversation can end with as a prompt enters: a hook's note after a compaction, too
 
 /** One tool call. `end` is when it answered, `Infinity` for one still under way. */
@@ -107,6 +111,33 @@ export async function causeOf(path: unknown, id: unknown): Promise<Cause | undef
       cause = found
     }
     if (!part.isCut) return cause
+  }
+  return undefined
+}
+
+/** What `read` finds once a transcript's last rows are there, else what it finds last. */
+export async function late<T>(read: () => Promise<T>, isWhole: (found: T) => boolean): Promise<T> {
+  for (const until = Date.now() + LATE; ; await sleep(PAUSE)) {
+    const found = await read()
+    if (isWhole(found) || Date.now() >= until) return found
+  }
+}
+
+/** Whether the person typed `ultrathink` in the turn of the prompt `id`, by the row Claude Code writes where it takes the word for its keyword. That one
+ *  stands above the row of any `call` that follows. Undefined where the transcript can't tell, as where that row isn't there yet. */
+export async function askedIn(path: unknown, id: unknown, call: unknown): Promise<boolean | undefined> {
+  for (const most of typeof path === 'string' ? [NEAR, WHOLE] : []) {
+    const { lines = [], isCut = false } = await lastLines(path as string, most) ?? {}
+    const at = lines.reverse().findIndex(line => line.includes(`"id":"${call}"`))
+    if (at < 0) return undefined
+    let isAsked = false // of the turn whose row comes next, upwards
+    for (const line of lines.slice(at)) {
+      const row = ASKED.test(line) ? rowOf(line) : null
+      if (!row || row.isSidechain) continue
+      if (isDict(row.attachment) && row.attachment.type === 'ultrathink_effort') isAsked = true
+      else if (row.type === 'user' && typeof row.promptId === 'string' && (isAsked || row.promptId !== id)) return row.promptId === id
+    }
+    if (!isCut) return isAsked
   }
   return undefined
 }

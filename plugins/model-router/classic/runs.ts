@@ -2,7 +2,6 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { movedOutside } from '../hooks/core/after'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
@@ -16,7 +15,7 @@ import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { isSame, joined, pathIn, slashed, under } from '../hooks/core/world'
 import { agentOf } from './calls'
-import { failedIn, logOf, TAIL } from './log'
+import { failedIn, late, logOf, TAIL } from './log'
 import type { Log, Step } from './log'
 import { projectOf } from './machine'
 import type { Place } from './machine'
@@ -31,8 +30,6 @@ const LOOKED = 20_000 // files whose time is read for that, which takes a tenth 
 const SIBLINGS = 20 // other agents' transcripts looked at
 const LINE = 4_000 // characters of a check in the background that is kept for the agent's next run
 const SLACK = 20 // ms a file's time and a transcript's may lie apart
-const LATE = 400 // ms at most that the last rows of a transcript are waited for: they came up to 72 ms after the word that the run is over (measured on 2.1.358)
-const PAUSE = 20
 const LONGEST = 120_000 // ms that Claude Code lets a command run which names no time of its own
 
 /** The type a teammate was started as, null for any other agent. Its hooks carry its name, which Claude Code numbers where that is taken
@@ -206,11 +203,10 @@ async function startedBy(folder: string, call: string): Promise<string | null> {
 
 /** The log of a run that is over, once its last rows are there: those of the `calls` that Claude Code counted, or the one that closes it. */
 async function wholeLog(path: string, since: number, calls = Infinity): Promise<Log> {
-  for (const until = Date.now() + LATE; ; await sleep(PAUSE)) {
-    const log = await logOf(path, since)
+  return late(() => logOf(path, since), log => {
     const isTold = !!since && !log.startedAt // nothing came after the end that a hook told of
-    if (log.isOver || isTold || (log.steps.length >= calls && !log.underWay.length) || Date.now() >= until) return log
-  }
+    return log.isOver || isTold || (log.steps.length >= calls && !log.underWay.length)
+  })
 }
 
 /** Puts a run on record that no SubagentStop told of: that of an agent which failed, was stopped or ran out of turns (measured on 2.1.358). It

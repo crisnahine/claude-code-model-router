@@ -198,6 +198,33 @@ test('a skill holds for the run it chose the effort of: the next one is held aga
   assert.equal((await s.resumes(file, 'max')).effort, 'max', 'one that its call gave an effort keeps it')
 })
 
+test('no agent is held in a turn in which the person typed ultrathink, from the first prompt on, and the next turn is held again', async () => {
+  const types = (s: Awaited<ReturnType<typeof play>>, more: object = {}, name = 'ultrathink_effort') =>
+    s.fire('session.append', { door: 'attachment', message: { type: 'attachment', name, content: '' }, origin: { kind: 'engine' }, uuid: 'u', ...more }, async (e: any) => e)
+  const s = await play({ effort: 'xhigh' })
+  const begins = async (text = 'go') => { await s.fire('turn.start', { text, turnId: 't' }); await s.step({}) }
+  const at = async (): Promise<unknown> => (await s.agent({})).steps[0]!.effort
+  await types(s)
+  await begins()
+  assert.equal(await at(), 'xhigh', 'the first prompt, before which nothing showed the session\'s effort')
+  await s.step({ index: 1 })
+  assert.equal(await at(), 'xhigh', 'the rest of the turn')
+  await begins()
+  assert.equal(await at(), 'high')
+  await types(s)
+  await s.step({ index: 1 })
+  assert.equal(await at(), 'xhigh', 'typed while Claude works')
+  await begins()
+  await types(s, { agentId: 'a1' })
+  await types(s, {}, 'todo_reminder')
+  await s.step({ index: 1 })
+  assert.equal(await at(), 'high', 'an agent\'s row, and another of the conversation\'s')
+  await s.fire('command.run', { command: 'effort', args: 'medium' })
+  await types(s)
+  await begins()
+  assert.equal(await at(), 'xhigh', 'after /effort')
+})
+
 test('an agent that Claude Code wakes is held as before where nothing tells how the turn began: after /clear, /branch and a reload of the mod', async () => {
   const clears = async (s: Awaited<ReturnType<typeof inTurn>>): Promise<void> => { await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }) }
   const reloads = async (s: Awaited<ReturnType<typeof inTurn>>): Promise<void> => { s.load() }
