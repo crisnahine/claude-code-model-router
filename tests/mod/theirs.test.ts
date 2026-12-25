@@ -255,6 +255,8 @@ const FAULTS: Fault[] = [
   { of: 'a list that leaves only what is under min_tier, in a session above max_tier', at: { limits: { min_tier: 'sonnet', max_tier: 'sonnet' }, session: 'claude-opus-5-6', project: { availableModels: ['haiku', 'opus'] } },
     call: everywhere(REFUSED), skill: { haiku: REFUSED, sonnet: REFUSED }, request: { 'claude-opus-5-6': STOPPED, 'claude-haiku-5-5': STOPPED } },
   { of: 'the same in a session on a name nobody can rank', at: { limits: { min_tier: 'sonnet', max_tier: 'opus' }, session: 'team-large', project: { availableModels: ['haiku', 'team-large'] } }, call: everywhere(REFUSED), request: { 'claude-haiku-5-5': STOPPED } },
+  { of: 'a list that closes the one model that nothing moves, in a session on a mode of the person\'s own', at: { limits: { min_tier: 'opus' }, session: 'default', user: { modelOverrides: { 'claude-opus-5-6': 'default' } }, project: { availableModels: ['opus', 'haiku', 'sonnet'] } },
+    call: { fable: REFUSED, opus: REFUSED }, skill: { fable: REFUSED } },
   { of: 'a skill\'s alias in a session on another version', at: { limits: { max_tier: 'sonnet' }, session: 'claude-sonnet-5-5', project: { modelOverrides: { 'claude-sonnet-5-6': 'opus' } } }, skill: { sonnet: REFUSED } },
 ]
 

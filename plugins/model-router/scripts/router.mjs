@@ -1839,7 +1839,8 @@ var Setup = class {
   leavesNone(reading) {
     const { reg, input: { options: { cap, floor } } } = this;
     const isOut = (name) => past(reg, name, cap) || reg.stronger(floor, name);
-    const by = reg.stronger(floor, this.own()) ? reading : { lists: this.ownLists(), doubtful: /* @__PURE__ */ new Set(), isOdd: false };
+    const own2 = this.own();
+    const by = own2 && reg.stronger(floor, own2) ? reading : { lists: this.ownLists(), doubtful: /* @__PURE__ */ new Set(), isOdd: false };
     return !!floor && reg.names.every((name) => isOut(name) || this.opens(by, name, null) === false || [...this.endsOf(name, this.ownLists(), true).keys()].some(isOut));
   }
   shorts = lazy(() => this.readings().map((reading) => this.leavesNone(reading)));

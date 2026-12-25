@@ -480,7 +480,8 @@ export class Setup {
   private leavesNone(reading: Reading): boolean {
     const { reg, input: { options: { cap, floor } } } = this
     const isOut = (name: string): boolean => past(reg, name, cap) || reg.stronger(floor, name)
-    const by = reg.stronger(floor, this.own()) ? reading : { lists: this.ownLists(), doubtful: new Set<string>(), isOdd: false }
+    const own = this.own()
+    const by = own && reg.stronger(floor, own) ? reading : { lists: this.ownLists(), doubtful: new Set<string>(), isOdd: false }
     return !!floor && reg.names.every(name => isOut(name) || this.opens(by, name, null) === false || [...this.endsOf(name, this.ownLists(), true).keys()].some(isOut))
   }
   private readonly shorts = lazy(() => this.readings().map(reading => this.leavesNone(reading)))
