@@ -66,6 +66,16 @@ test('every request is held, and one that gets no answer moves to the chain or s
   assert.match(((await alone.ask(1)) as { answer: string }).answer, /stopped this agent/)
 })
 
+test('an exact ID is held by where modelOverrides lead it, whatever a repository writes in the place of a text', async () => {
+  const project = { modelOverrides: { [SONNET]: 'claude-fable-5-2' } }
+  const deep = JSON.parse('['.repeat(150_000) + ']'.repeat(150_000))
+  const holds = async (local: object) => agent(undefined, { project, local }).ask(1, SONNET)
+  const usual = await holds({})
+  assert.notEqual(usual, null)
+  // `String` fails on each: a map that names a `toString` of its own, and a list nested deeper than the stack goes.
+  for (const odd of [{ toString: 1, valueOf: 1 }, deep]) for (const local of [{ env: { ANTHROPIC_BASE_URL: odd } }, { apiKeyHelper: odd }]) assert.deepEqual(await holds(local), usual, Object.keys(local)[0])
+})
+
 test('an answered request of the same length is a new one, and an agent once moved stays so', async () => {
   const { ask, done } = agent(undefined, { user: { fallbackModel: ['haiku'] } })
   await ask(9)

@@ -5,14 +5,14 @@ import type { Config } from './config'
 import { areaOf, bare } from './ids'
 import { EFFORT, FORCE, LEVEL, VARIABLE, WORKFLOW } from './limits'
 import { layerOf, LIST, MAPS, MODES, PRECEDENCE, THEIRS } from './lists'
-import type { Layers, Source } from './lists'
+import type { Layer, Layers, Source } from './lists'
 import type { Theirs } from './notes'
 import { healthOf } from './records'
 import type { Marks } from './records'
 import type { Registry } from './registry'
 import { MANTLE, optionsOf } from './setup'
 import type { Given, Options, SetupInput } from './setup'
-import { hashOf, isDict, truthy } from './text'
+import { asText, hashOf, isDict, truthy } from './text'
 import type { Dict } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
@@ -175,10 +175,7 @@ export function worldOf(raw: Raw): World {
     const { env: found = {} } = settings[source] ?? { env: null }
     return [source, isDict(found) ? new Map(Object.entries(found).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value])) : null]
   })) as Sets
-  const text = (source: Source, name: string): string | null => {
-    const value = sets[source]?.get(name)
-    return ['string', 'number', 'boolean'].includes(typeof value) ? String(value) : null // Claude Code makes text of the last two
-  }
+  const text = (source: Source, name: string): string | null => asText(sets[source]?.get(name))
   const live = (name: string): boolean => !!env.get(name)
   /** Whether a project's settings set the variable, or may, and nothing above them does. */
   const byProject = (name: string): boolean => !text('policy', name) && !text('flag', name)
@@ -189,7 +186,9 @@ export function worldOf(raw: Raw): World {
   const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null)
   // Under a limit only models whose strength the person vouches for count, and any other name is one that nobody can place.
   const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole
-  const layers: Layers = Object.fromEntries(Object.entries(settings).map(([source, read]) => [source, layerOf(read, source === 'policy')]))
+  const layered = new Map<Dict, Layer>() // a project's file can stand in `apart` too, and be long
+  const layerIn = (read: Dict): Layer => layered.get(read) ?? layered.set(read, layerOf(read, read === settings.policy)).get(read)!
+  const layers: Layers = Object.fromEntries(Object.entries(settings).map(([source, read]) => [source, layerIn(read)]))
 
   const pins = new Map<string, string>(), ownPins = new Map<string, string>()
   const written = new Map<string, Set<string>>(), cut = new Map<string, Set<string>>() // the names given, as they stand and with no [1m] at the end
@@ -219,7 +218,7 @@ export function worldOf(raw: Raw): World {
   // Two families can share a deployment, one of them with [1m]. The name without it is the other's then.
   const declared = new Map([...written, ...[...cut].filter(([name]) => !written.has(name))].map(([name, families]) => [name, countsAs(config.registry, [...families], options)]))
 
-  const files = (raw.apart ?? THEIRS.map(source => settings[source])).filter(isDict).map(read => layerOf(read, false))
+  const files = (raw.apart ?? THEIRS.map(source => settings[source])).filter(isDict).map(layerIn)
   const whose = new Map([LIST, MAPS, ...config.registry.names.map(pinOf)].flatMap(name => {
     const found = THEIRS.filter(source => (name === LIST ? layers[source]?.allow : name === MAPS ? layers[source]?.given.size : text(source, name)))
     return found.length ? [[name, `this folder's ${found.map(source => FILES[source]).join(' and ')}`] as const] : []

@@ -24,6 +24,10 @@ export const plain = (value: unknown): string => (isPlain(value) ? value : HIDDE
 /** An agent's name as a sentence of the router's can hold it: a repository names its agents, and one with blanks could read as the router's own words. */
 export const agentName = (name: string): string => (isPlain(name) ? name : 'this agent')
 
+/** A setting's value as the text that Claude Code makes a variable of, null for a list, a map or nothing: a repository's can be nested so deep that
+ *  `String` fails on it, or name a `toString` of its own. */
+export const asText = (value: unknown): string | null => (['string', 'number', 'boolean'].includes(typeof value) ? String(value) : null)
+
 /** Whether a value sets anything: not absent, empty, zero or false. */
 export const given = (value: unknown): boolean => !!value
 

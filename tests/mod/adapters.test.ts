@@ -35,6 +35,14 @@ test('the nearest project file is used, up to the repository\'s root', async () 
   assert.deepEqual((await read({ files: { 'repo/a/b/.claude/model-router.json': 'not JSON' } })).project, null)
 })
 
+test('no more of a file is read than counts, whatever size Claude Code tells for it', async () => {
+  const { $ } = host({ files: { 'repo/.claude/model-router.json': `{}${' '.repeat(70_000)}` } })
+  const [{ stat, read }, asked] = [$.fs, [] as unknown[]]
+  Object.assign($.fs, { stat: async (...how: unknown[]) => ({ ...await stat(...how), size: 0 }), read: async (path: string, range?: { length: number }) => { asked.push(range?.length); return read(path, range) } })
+  assert.equal((await readMachine($, nothingSeen(), {})).files.project, null)
+  assert.deepEqual(asked.filter(length => length === undefined).length, 1, 'only of its own list of models, which comes with the mod')
+})
+
 test('a session started in the home folder has the user\'s file alone', async () => {
   const { $ } = host({ files: { 'home/.claude/model-router.json': { agents: {} } }, at: 'home' })
   assert.deepEqual(Object.keys((await readMachine($, nothingSeen(), {})).files), ['shipped', 'user'])

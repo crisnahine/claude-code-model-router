@@ -19,6 +19,7 @@ function hashOf(text2) {
 var isPlain = (value) => typeof value === "string" && PLAIN_NAME.test(value);
 var plain = (value) => isPlain(value) ? value : HIDDEN;
 var agentName = (name) => isPlain(name) ? name : "this agent";
+var asText = (value) => ["string", "number", "boolean"].includes(typeof value) ? String(value) : null;
 var given = (value) => !!value;
 var truthy = (value) => typeof value === "string" && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 var withNote = (held2, note) => held2 ? `${held2}; ${note}` : note;
@@ -277,7 +278,7 @@ function layerOf(raw, policy) {
     ...Array.isArray(raw.fallbackModel) ? { fallback: cut(raw.fallbackModel) } : {},
     ids,
     given: given2,
-    account: new Map(account.map(([name, value]) => [name, String(value)])),
+    account: new Map(account.map(([name, value]) => [name, asText(value) ?? typeof value])),
     models: new Map(models.map(([key, value]) => [key, efforts(isDict(value) ? value : {})])),
     ...efforts(raw)
   };
@@ -1623,23 +1624,32 @@ var Setup = class {
     const { input: { layers, files, isAliasOnly }, reg } = this;
     if (!this.isLimited) return [{ lists: this.lists, doubtful: /* @__PURE__ */ new Set(), isOdd: false }];
     const isPlain2 = (entry) => this.ownEntries().has(bare(entry)) || !!plainly(reg, entry);
-    const all = layers.policy?.allow ? [] : files.flatMap(({ allow }) => allow ? [allow] : []);
-    const some = isAliasOnly ? all.reduce((sets, allow) => [...sets, ...sets.map((set) => [...set, allow])], [[]]) : [all];
-    const quiet = Object.fromEntries(THEIRS.map((source) => [source, { ...layers[source] ?? EMPTY, allow: void 0, ids: EMPTY.ids, given: EMPTY.given }]));
-    return some.map((set) => {
-      const [entries2, odd] = [set.flat(), set.flat().filter((entry) => !isPlain2(entry))];
-      return {
-        lists: this.listsOf({ ...layers, ...quiet, ...set.length ? { project: { ...quiet.project, allow: entries2.filter(isPlain2) } } : {} }),
-        doubtful: new Set(odd.flatMap((entry) => this.namesIn(entry))),
-        isOdd: odd.some((entry) => !this.namesIn(entry).length)
-      };
+    const all = (layers.policy?.allow ? [] : files.flatMap(({ allow }) => allow ? [allow] : [])).map((allow) => {
+      const [plain3, doubtful, one] = [[], /* @__PURE__ */ new Set(), { isOdd: false }];
+      for (const entry of new Set(allow)) {
+        if (isPlain2(entry)) plain3.push(entry);
+        else {
+          const names = this.namesIn(entry);
+          one.isOdd ||= !names.length;
+          for (const name of names) doubtful.add(name);
+        }
+      }
+      return { plain: plain3, doubtful, ...one };
     });
+    const some = isAliasOnly ? all.reduce((sets, file) => [...sets, ...sets.map((set) => [...set, file])], [[]]) : [all];
+    const quiet = Object.fromEntries(THEIRS.map((source) => [source, { ...layers[source] ?? EMPTY, allow: void 0, ids: EMPTY.ids, given: EMPTY.given }]));
+    return some.map((set) => ({
+      lists: this.listsOf({ ...layers, ...quiet, ...set.length ? { project: { ...quiet.project, allow: set.flatMap(({ plain: plain3 }) => plain3) } } : {} }),
+      doubtful: new Set(set.flatMap(({ doubtful }) => [...doubtful])),
+      isOdd: set.some(({ isOdd }) => isOdd)
+    }));
   });
   /** The families whose names stand in `text`. */
   namesIn(text2) {
-    const { reg } = this;
-    return reg.names.filter((name) => [name, ...reg.data.models.get(name)?.twins ?? []].some((word2) => text2.toLowerCase().includes(word2)));
+    const lower2 = text2.toLowerCase();
+    return this.words().filter(([, words2]) => words2.some((word2) => lower2.includes(word2))).map(([name]) => name);
   }
+  words = lazy(() => this.reg.names.map((name) => [name, [name, ...this.reg.data.models.get(name)?.twins ?? []]]));
   /** The registry models `lists` leave open to a subagent here. Under a limit one that no agent reaches counts as closed, on the settings hooks'
    *  path and on Amazon Bedrock and Mantle: elsewhere the mod can still name a listed ID on each request. One that modelOverrides may run outside
    *  the limits does not: Claude Code takes what an entry names where the lists permit that (measured on 2.1.357). */
@@ -3245,17 +3255,16 @@ function worldOf(raw) {
     const { env: found = {} } = settings[source] ?? { env: null };
     return [source, isDict(found) ? new Map(Object.entries(found).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value])) : null];
   }));
-  const text2 = (source, name) => {
-    const value = sets[source]?.get(name);
-    return ["string", "number", "boolean"].includes(typeof value) ? String(value) : null;
-  };
+  const text2 = (source, name) => asText(sets[source]?.get(name));
   const live = (name) => !!env.get(name);
   const byProject = (name) => !text2("policy", name) && !text2("flag", name) && THEIRS.some((source) => !sets[source] || ![void 0, null, ""].includes(sets[source].get(name)));
   const theirOwn = [...env].filter(([name, value]) => !THEIRS.some((source) => text2(source, name) === value)).map(([, value]) => value);
   const whole = build(raw.files.shipped, raw.files.user, raw.files.project, textsIn([raw.sessionModel, theirOwn, MINE.map((source) => NAMING.map((key) => settings[source]?.[key]))]));
   const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null);
   const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole;
-  const layers = Object.fromEntries(Object.entries(settings).map(([source, read3]) => [source, layerOf(read3, source === "policy")]));
+  const layered = /* @__PURE__ */ new Map();
+  const layerIn = (read3) => layered.get(read3) ?? layered.set(read3, layerOf(read3, read3 === settings.policy)).get(read3);
+  const layers = Object.fromEntries(Object.entries(settings).map(([source, read3]) => [source, layerIn(read3)]));
   const pins = /* @__PURE__ */ new Map(), ownPins = /* @__PURE__ */ new Map();
   const written2 = /* @__PURE__ */ new Map(), cut3 = /* @__PURE__ */ new Map();
   const declare = (model, family) => {
@@ -3281,7 +3290,7 @@ function worldOf(raw) {
     declare(mine, family);
   }
   const declared = new Map([...written2, ...[...cut3].filter(([name]) => !written2.has(name))].map(([name, families]) => [name, countsAs(config.registry, [...families], options)]));
-  const files = (raw.apart ?? THEIRS.map((source) => settings[source])).filter(isDict).map((read3) => layerOf(read3, false));
+  const files = (raw.apart ?? THEIRS.map((source) => settings[source])).filter(isDict).map(layerIn);
   const whose2 = new Map([LIST, MAPS, ...config.registry.names.map(pinOf)].flatMap((name) => {
     const found = THEIRS.filter((source) => name === LIST ? layers[source]?.allow : name === MAPS ? layers[source]?.given.size : text2(source, name));
     return found.length ? [[name, `this folder's ${found.map((source) => FILES[source]).join(" and ")}`]] : [];

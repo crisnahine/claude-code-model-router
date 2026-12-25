@@ -2,7 +2,7 @@
 import { bare, claudeForm, compare, escaped, familyIn, formOf, isOlder, version } from './ids'
 import { DEFAULT_EFFORT, EFFORTS, highest, lowest } from './levels'
 import type { Registry } from './registry'
-import { isDict } from './text'
+import { asText, isDict } from './text'
 import type { Dict } from './text'
 
 export type Source = 'policy' | 'user' | 'project' | 'local' | 'flag'
@@ -99,7 +99,7 @@ export function layerOf(raw: Dict, policy: boolean): Layer {
     ...(Array.isArray(deny) ? { deny: listed(deny.map(e => (typeof e === 'string' ? e.replace(/\[1m\]/gi, '') : e))) } : {}),
     exact: (match ?? 'prefix') !== 'prefix', // Claude Code takes any other value as "exact"
     ...(Array.isArray(raw.fallbackModel) ? { fallback: cut(raw.fallbackModel) } : {}),
-    ids, given, account: new Map(account.map(([name, value]) => [name, String(value)])),
+    ids, given, account: new Map(account.map(([name, value]) => [name, asText(value) ?? typeof value])),
     models: new Map(models.map(([key, value]) => [key, efforts(isDict(value) ? value : {})])), ...efforts(raw),
   }
 }

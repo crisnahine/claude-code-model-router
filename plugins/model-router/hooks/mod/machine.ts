@@ -105,7 +105,10 @@ export async function madeOf<T>($: EngineInterface, seen: Seen, path: string, ma
     const stamp = `${found.mtimeMs} ${found.size}`
     const kept = seen.files.get(path)
     if (kept?.stamp === stamp) return kept.made as T
-    const made = make(head ? await $.fs.read(path, { offset: 0, length: head }) : await $.fs.read(path))
+    // A link can lead to a file of the system's that tells no size and hardly ends, such as Linux's /proc/self/pagemap.
+    const text = await $.fs.read(path, { offset: 0, length: head ?? Math.min(max + 1, FILE_MAX) })
+    if (!head && text.length > max) return null
+    const made = make(text)
     seen.files.delete(path)
     seen.files.set(path, { stamp, made })
     if (seen.files.size > KEPT) seen.files.delete(seen.files.keys().next().value!)

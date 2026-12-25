@@ -209,20 +209,32 @@ export class Setup {
     const { input: { layers, files, isAliasOnly }, reg } = this
     if (!this.isLimited) return [{ lists: this.lists, doubtful: new Set(), isOdd: false }]
     const isPlain = (entry: string): boolean => this.ownEntries().has(bare(entry)) || !!plainly(reg, entry)
-    const all = layers.policy?.allow ? [] : files.flatMap(({ allow }) => (allow ? [allow] : []))
-    const some = isAliasOnly ? all.reduce<string[][][]>((sets, allow) => [...sets, ...sets.map(set => [...set, allow])], [[]]) : [all]
-    const quiet = Object.fromEntries(THEIRS.map(source => [source, { ...layers[source] ?? EMPTY, allow: undefined, ids: EMPTY.ids, given: EMPTY.given }]))
-    return some.map(set => {
-      const [entries, odd] = [set.flat(), set.flat().filter(entry => !isPlain(entry))]
-      return { lists: this.listsOf({ ...layers, ...quiet, ...(set.length ? { project: { ...quiet.project!, allow: entries.filter(isPlain) } } : {}) }),
-        doubtful: new Set(odd.flatMap(entry => this.namesIn(entry))), isOdd: odd.some(entry => !this.namesIn(entry).length) }
+    // Each entry is looked at once, whatever sets its file is in: a repository's list can hold hundreds of thousands.
+    const all = (layers.policy?.allow ? [] : files.flatMap(({ allow }) => (allow ? [allow] : []))).map(allow => {
+      const [plain, doubtful, one]: [string[], Set<string>, { isOdd: boolean }] = [[], new Set(), { isOdd: false }]
+      for (const entry of new Set(allow)) {
+        if (isPlain(entry)) plain.push(entry)
+        else {
+          const names = this.namesIn(entry)
+          one.isOdd ||= !names.length
+          for (const name of names) doubtful.add(name)
+        }
+      }
+      return { plain, doubtful, ...one }
     })
+    const some = isAliasOnly ? all.reduce<(typeof all)[]>((sets, file) => [...sets, ...sets.map(set => [...set, file])], [[]]) : [all]
+    const quiet = Object.fromEntries(THEIRS.map(source => [source, { ...layers[source] ?? EMPTY, allow: undefined, ids: EMPTY.ids, given: EMPTY.given }]))
+    return some.map(set => ({
+      lists: this.listsOf({ ...layers, ...quiet, ...(set.length ? { project: { ...quiet.project!, allow: set.flatMap(({ plain }) => plain) } } : {}) }),
+      doubtful: new Set(set.flatMap(({ doubtful }) => [...doubtful])), isOdd: set.some(({ isOdd }) => isOdd),
+    }))
   })
   /** The families whose names stand in `text`. */
   private namesIn(text: string): string[] {
-    const { reg } = this
-    return reg.names.filter(name => [name, ...reg.data.models.get(name)?.twins ?? []].some(word => text.toLowerCase().includes(word)))
+    const lower = text.toLowerCase()
+    return this.words().filter(([, words]) => words.some(word => lower.includes(word))).map(([name]) => name)
   }
+  private readonly words = lazy(() => this.reg.names.map(name => [name, [name, ...this.reg.data.models.get(name)?.twins ?? []]] as const))
 
   /** The registry models `lists` leave open to a subagent here. Under a limit one that no agent reaches counts as closed, on the settings hooks'
    *  path and on Amazon Bedrock and Mantle: elsewhere the mod can still name a listed ID on each request. One that modelOverrides may run outside
