@@ -6,7 +6,7 @@
 
 Work the steps in order, and tick each one only once it is checked.
 
-1. Set the version in `plugins/model-router/.claude-plugin/plugin.json`, the one manifest that holds it. Installs keep their cached copy until the version changes, so never reuse one. CI's `version` job fails a pull request that does.
+1. Set the version in `plugins/model-router/.claude-plugin/plugin.json`, the one manifest that holds it. Installs keep their cached copy until the version changes, so never reuse one. CI's `version` job fails a pull request that does. The bug form names the version too, and so does each page that says it isn't measured. `tests/test_shipped.py` fails until they do. `docs/BENCHMARKS.md` takes it from `bench/analyze.py`.
 2. Add a section headed `## <version> - <date>` to `CHANGELOG.md`, dated the release day, that says what the release is. The next step stops without it.
 3. Run `python3 tools/docs_assets.py`. It writes the version, the date and the Claude Code floor into the badges, the READMEs, `CONTRIBUTING.md`, the FAQ, the guide and the site.
 4. Move to the newest Claude Code release. Read it just before step 6 starts, and keep it until the release is out. The floor is the copy that the newest desktop app brings, which its Code tab shows under `/status`, and it can be a few versions behind. Every published version counts, whatever its tag:

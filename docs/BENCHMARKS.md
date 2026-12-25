@@ -16,8 +16,8 @@ Two questions: does a session cost less with the router, and is its work as good
 - `plugin`: Model Router as shipped, told to hand the work to subagents.
 - `defaults-plain`: No plugin, sent the task alone, as a user would type it.
 - `defaults`: No plugin, told to hand the work to subagents, which inherit the session's model.
-- `haiku-medium`: No plugin, told to hand the work to subagents, every one forced to Haiku, at medium effort unless a call names another.
-- `sonnet-medium`: No plugin, told to hand the work to subagents, every one forced to Sonnet, at medium effort unless a call names another.
+- `haiku-medium`: No plugin, told to hand the work to subagents, every one but a fork forced to Haiku, at medium effort unless a call names another.
+- `sonnet-medium`: No plugin, told to hand the work to subagents, every one but a fork forced to Sonnet, at medium effort unless a call names another.
 
 The router is judged against Claude Code without it, given the same prompt: `plugin-plain` against `defaults-plain` and `plugin` against `defaults`. The configurations that force one model on every agent show what a simpler choice would do.
 

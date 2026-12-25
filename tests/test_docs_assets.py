@@ -116,6 +116,27 @@ class DocsAssets(unittest.TestCase):
                         missing.append(f"{page}: {path}")
         self.assertEqual(missing, [])
 
+    def test_the_pages_on_the_code_and_on_the_benchmark_name_each_file(self):
+        page, plugin = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8"), ROOT / "plugins/model-router"
+        # The mod's part also has the drawings. A name such as `guide.ts` stands in two folders, so each is looked for in its own part.
+        for folder, part in (("hooks/core", "hooks/core"), ("hooks/mod", "hooks/mod"), ("hooks/view", "hooks/mod"), ("classic", "classic")):
+            told = page.split(f"\n### `{part}`", 1)[1].split("\n## ", 1)[0].split("\n### ", 1)[0]
+            files = {path.name for path in (plugin / folder).glob("*.ts")}
+            self.assertGreater(len(files), 5)
+            self.assertEqual(files - set(re.findall(r"`([\w.]+)`", told)), set(), folder)
+        told = (ROOT / "bench/README.md").read_text(encoding="utf-8").split("\n## ", 1)[0]
+        self.assertEqual({path.name for path in (ROOT / "bench").glob("*.*")} - set(re.findall(r"`([\w.]+)`", told)), {"README.md"})
+
+    def test_the_performance_page_counts_the_hooks_of_a_tool_call(self):
+        hooks = json.loads((ROOT / "plugins/model-router/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
+        words = ("no", "one", "two", "three", "four", "five", "six")
+
+        def count(tool: str, *more: str) -> str:
+            groups = [group for event in ("PreToolUse", "PostToolUse") for group in hooks[event] if re.fullmatch(group.get("matcher") or ".*", tool)]
+            return words[sum(len(group["hooks"]) for group in [*groups, *(group for event in more for group in hooks[event])])]
+        self.assertIn(f"An `Agent` call has {count('Agent', 'SubagentStart', 'SubagentStop')} of them, a `Skill` call {count('Skill')} and a `Workflow` call "
+                      f"{count('Workflow')}. Every other tool call has {count('Read')}, `step`.", (ROOT / "docs/PERFORMANCE.md").read_text(encoding="utf-8"))
+
     def test_the_contributing_page_lists_the_command_of_every_free_gate(self):
         rows = re.findall(r"^\| ([^|]+) \| (`[^|]+`) \|", (ROOT / "docs/TESTING.md").read_text(encoding="utf-8").split("\n## ", 1)[0], re.M)
         listed = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8").split("\n## Checks\n", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]

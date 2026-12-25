@@ -14,14 +14,14 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 
 - **Your session runs at `xhigh` or `max`, or your settings save such a level for a model?** An agent that nobody chose an effort for now runs at `high` at most. To have the old way back, set `agent_effort` to `session` in `/config`. For one piece of work, ask for the effort in your prompt. For one agent, put `effort: xhigh` in its file. On Opus 5.6 `xhigh` adds little on the published tests, and `max` adds more on some, for five times the cost and up. Opus 5.5 and Fable gain more from `xhigh`, so think about `session` if your agents run on those.
 - **Claude made your long lists on Haiku?** A list that must be complete now goes to Sonnet, which costs more. To keep an agent of yours on Haiku, put `model: haiku` in its file.
-- **You work in a Sonnet session with `max_tier` at `opus`?** A second try now goes to Opus as soon as a run at `medium` has failed. It got Sonnet at `high` first. With `max_tier` at `none` or `sonnet` it stays on Sonnet and gets more effort.
+- **You work in a Sonnet session with `max_tier` at `opus` or `fable`?** A second try now goes to Opus as soon as a run at `medium` has failed. It got Sonnet at `high` first. With `max_tier` at `none` or `sonnet` it stays on Sonnet and gets more effort.
 - **Your organization blocks mods, and a project's `availableModels` names versions only?** With `max_tier` or `min_tier` set, the router no longer counts on such a model, since a version that your Claude Code doesn't know opens nothing. It takes another one inside your limits or refuses the call. To keep those models, put the same versions in your own `availableModels`.
 - **Your organization blocks mods?** In a session above `high`, the settings hook now writes the effort on the calls it holds. So in Claude Code's auto mode such a call can be denied once, with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again.
 
 ### New
 
 - **The option `agent_effort`** is the most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. `high` is the default. `medium` holds it to `medium`, and on Fable to `high`. `session` holds nothing.
-  - An effort that you, the word `ultrathink` in your prompt, a skill, an agent's file, a call or a variable chose stays as it is. Workflow stages, teammates, forks of your conversation and agents with `route: false` keep theirs too. With the mod the option never raises an effort.
+  - An effort that you, the word `ultrathink` in your prompt, a skill, an agent's file, a call or a variable chose stays as it is. Workflow stages, teammates, forks of your conversation, the agent of a skill with `context: fork` and agents with `route: false` keep theirs too. With the mod the option never raises an effort.
   - Where mods are blocked, it holds only an agent that the main conversation starts on its own model. That agent keeps the effort for good, also after you lower the session's. It hands it on, so an agent it starts on another model can run at `high` in place of `medium`.
 
 ### Changed
@@ -35,7 +35,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - **A second try takes the step that solves more on the published tests.**
   - After a run on Haiku or Sonnet it goes to your session's model, as before, but in a Fable session to Opus first.
   - After one on Opus it gets more effort, up to `xhigh`, and only then goes to Fable, in a Fable session or where your `max_tier` is `fable`. It went to Fable at once in a Fable session, and from `high` in the other case.
-  - In a Sonnet or Haiku session, a run at `medium` or above goes to the next stronger model that your `max_tier` allows.
+  - In a Sonnet or Haiku session, a run at `medium` or above goes to the next stronger model, where you set a `max_tier` that allows it.
 - **An agent that a rule's `level` lifts** gets at least the effort it would take over on that model. On your session's own that is no longer all of the session's. On another one, a higher level that your settings save for it now counts, up to `agent_effort`.
 - `model-router:scout` is for finding one thing. Its description no longer offers it for every call site.
 
@@ -91,13 +91,13 @@ The ones that matter most:
   - under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, on `opusplan` and on older versions
   - over a lower effort that is saved for the model or named by a workflow's script
   - where the agent's file can't be read, or model lists keep the call on its conversation's model
-- A `level` that you put on Opus or Fable also lifts an agent whose model nothing tells, such as Explore in a Fable session. No `level` takes a call to a weaker model than its own.
+- A `level` that your own `levels` put on Opus or Fable also lifts an agent whose model nothing tells, such as one in a session on a gateway's own name. No `level` takes a call to a weaker model than its own.
 - A second try takes one step from what the last run really had, also where a message had continued that run or an agent starts the redo. In a session at `max`, one whose file or call names `medium` jumped to `max`.
 - A redo of a redo climbs on also where more than 64 other agents ended since the first. It ran at the first one's effort again.
-- With the mod, an agent that a message wakes is held to `agent_effort` also where more than 50 others ended since. After a reload of the mod it could run at your session's `xhigh` or `max`.
+- With the mod, an agent that a message wakes keeps the effort the router gave it, such as that of a redo, also where up to 200 others ended since. That was 50.
 - Where your own words or a new limit put a second try on a weaker model, Claude is told that it got no more.
-- With the mod, a fork that an agent starts runs at the effort the router gave that agent. It ran at your session's, and on models before Opus 5.5 it paid for the whole conversation again.
-- On those models the summary of such an agent's full conversation did the same, at over $5 for a million tokens on Opus 4.8. The mod now makes that summary itself, at the agent's effort, unless your settings have a `PreCompact` hook.
+- With the mod, a fork that an agent starts runs at the effort the router gave that agent. It ran at your session's. On a version older than 5.5, or than 5.1 for Fable, it also paid for the whole conversation again.
+- On those versions the summary of such an agent's full conversation did the same, at over $5 for a million tokens on Opus 4.8. The mod now makes that summary itself, at the agent's effort, unless your settings have a `PreCompact` hook.
 
 #### Checks and the ask
 
@@ -136,8 +136,9 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - The pane and the line under a call show the effort a running agent really has. They showed a new `/effort` at once, which an agent takes only with its next turn.
 - The pane shows an agent that the router stopped as stopped, on the model it ran on. The line that an agent switched models names only models it ran on.
 - `/model-router usage` and the pane count an agent's work once where a message wakes it after a changed option or many agents later. A workflow's agent at work during that change keeps its tokens in the usage.
-- `/model-router usage` says so where its record is damaged or can't be read. It said "No activity recorded".
-- Before a session's first request, `policy` and `explain` go by the model and the effort in an agent's file. Where mods are blocked, `/model-router:route` then names only a model that is the same in any session.
+- `/model-router usage` says so where its record is damaged or can't be read, with `--json` under `error`. It said "No activity recorded".
+- Before a session's first request, `policy` and `explain` go by the model and the effort in an agent's file. What nothing tells yet is `not known yet` in the policy, and `null` in `explain --json`. Where mods are blocked, `/model-router:route` then names only a model that is the same in any session.
+- A model in your own `model-router.json` can't have a word for its name that is no model's, such as `none` or `opusplan`. `/model-router models` names one that is left out for it.
 - `/model-router` shows the effort that Claude Code really takes from `modelSettings`, where a version's own entry goes before its alias.
 - The session check no longer asks where you start Claude Code with a prompt, as in `claude "fix the tests"`. It also no longer says that a level is set that your settings only save for another version of the model.
 

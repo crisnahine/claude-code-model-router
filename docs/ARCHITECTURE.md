@@ -63,6 +63,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `spawns.ts`, `requests.ts`, `compaction.ts`, `ends.ts` | An agent's life: its start, each request, its compaction and its end |
 | `guide.ts` | The guide, added to the descriptions of the `Agent` and `Workflow` tools |
 | `turns.ts`, `tools.ts`, `results.ts` | The main conversation's prompts and turns, its tool calls, and what comes back from an Agent or Workflow call |
+| `searches.ts`, `settings.ts` | What no `turn.step` hears, held to `max_tier`: an agent's web searches, and the hooks and the advisor that Claude Code's settings name a model for |
 | `delegation.ts`, `changes.ts` | The count that brings the delegation note, and the files agents changed with the checks that ran |
 | `check.ts`, `command.ts`, `actions.ts` | The session check, `/model-router`, and what the pane's buttons do |
 | `board.ts`, `status.ts` | What the drawings are drawn from |
@@ -73,7 +74,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 
 ### `classic`: the adapter to files
 
-`main.ts` runs one process for each event, and `events.ts` maps the event to its handler. `scene.ts` gives each handler the machine and the session as they stand. `calls.ts` handles Agent calls, `runs.ts` an agent's start and stop, `turns.ts` prompts and the end of a turn, and `skills.ts` skills that start an agent. `machine.ts` reads the settings files, `plugins.ts` tells where each plugin lies, whether it runs and what it holds, `agents.ts` finds agent files, `log.ts` reads transcripts and `store.ts` keeps the state.
+`main.ts` runs one process for each event, and `events.ts` maps the event to its handler. `scene.ts` gives each handler the machine and the session as they stand. `calls.ts` handles Agent calls, `runs.ts` an agent's start and stop, `turns.ts` prompts and the end of a turn, and `skills.ts` skills that start an agent. `machine.ts` reads the settings files, `plugins.ts` tells where each plugin lies, whether it runs and what it holds, `agents.ts` finds agent files, `log.ts` reads transcripts, `budget.ts` bounds the search for a skill, and `store.ts` keeps the state.
 
 `tools/bundle.sh`, at the repository's root, builds `classic` and the parts of core it uses into `scripts/router.mjs`. Run `sh tools/bundle.sh` after a change to either and commit the result. CI fails when the committed file is stale.
 
@@ -178,7 +179,7 @@ The mod learns of an agent's changes from its tool calls, the Node.js path from 
 | Where | What | How long |
 | :- | :- | :- |
 | `$.state`, key `book` | The conversation's record (`book.ts`) | As long as the transcript. Claude Code writes it only as a turn ends, so a session killed in mid-turn loses what that turn added, but for the unchecked code below |
-| `$.state`, other keys | What the drawings show, what each agent had used as it was last counted, the type of each workflow's agent, whether the session was asked by the session check, and the notices the person has read | The session |
+| `$.state`, other keys | What the drawings show, what each agent had used as it was last counted, the type of each workflow's agent and of each agent that went on across a clear. Whether the session was asked by the session check, and the notices the person has read. What the variable for web searches said before an agent's search, and whether the mod turned an advisor off | The session |
 | `$.store` | Model health, usage by day, whether the pane was closed, and under `open` when an agent last changed code that waits for a check, for each of the newest 50 sessions with such code. The mod takes that into the book of a session that goes on (`takeOpen`) | Usage for 180 days. An entry of `open` until a check, the ask or a rewind, at most 180 days. The rest until replaced |
 | The mod's memory (`live.ts`, `delegation.ts`, `storage.ts`) | Settings already read, each agent's requests, the files its shell changed, the delegation count, and model health that the store hasn't taken | Until the mod reloads |
 | `sessions/<id>.json` in the plugin's data folder | The session's model and effort, which the hook at a session's start writes beside the mod too where Claude Code names the model there. Where mods are blocked, also the same book and what else one hook has to tell a later one (`Session` in `store.ts`) | 14 days |
