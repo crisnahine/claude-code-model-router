@@ -1,5 +1,6 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
 import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, runsAs, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
+import { bare } from './ids'
 import { blank, bounds, boundText, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
 import { canLeave, exactly, fallsShort, leftAlone, leveled, pickFor, shown } from './pick'
 import { agentName, given, OPTIONS, plain } from './text'
@@ -82,9 +83,7 @@ function movedPast(out: Decision, call: Case): Decision {
   // The settings hooks can write only an alias, and under a limit they always write one, so an exact ID goes out only where the call names it.
   const id = facts.saved && (settings.cap || settings.floor) && out.version !== facts.toolInput.model ? null : out.version
   const goes = out.noModel ? null : (out.action === 'rewrite' ? id ?? out.model : null) ?? facts.toolInput.model
-  // A model the call names runs whatever the file of an agent no reader found says.
-  const known = facts.definition || !goes ? facts : { ...facts, definition: unseen(facts.agent) }
-  const [ran, own] = [known, unmoved(known)].map(at => claudeRuns(reg, at, settings, goes))
+  const [ran, own] = [facts, unmoved(facts)].map(at => claudeRuns(reg, at, settings, goes))
   const isPast = isOver(call, ran!) && reg.stronger(ran, own)
   const isLost = !isPast && reg.has(ran) && isUnder(call, ran) && isUnder(call, own!) && routed(call)
   const [lost, was] = (isLost && [...facts.projectMoves].find(([name, from]) => reg.has(name) && !facts.closed.has(name) && !bounds(reg, settings, from))) || []
@@ -154,9 +153,9 @@ function namedOnCall(out: Decision, call: Case): Decision {
       if (!limited && !out.version && !blind(definition) && keepsVersion(out, call, model)) return out
       // The exact ID that would have run stays for the mod to send: the one the pick has, else the variable's where that decides.
       const set = out.source !== 'rule' && takesVariable(reg, facts) ? settings.subagentModel : null
-      const exact = out.version || exactly(reg, facts, [set], model, settings.cap ?? out.bound ?? facts.bound, settings.floor)
-      out = { ...out, action: 'rewrite', model, noModel: false, source: out.source || 'router', version: blind(definition) ? null : exact,
-        reason: `${out.reason}; the router writes ${model} on the call` }
+      const version = blind(definition) ? null : out.version || exactly(reg, facts, [set], model, settings.cap ?? out.bound ?? facts.bound, settings.floor)
+      out = { ...out, action: 'rewrite', model, noModel: false, source: out.source || 'router', version,
+        reason: `${out.reason}; the router writes ${!facts.saved && bare(version) === 'opusplan' ? 'opusplan' : model} on the call` }
     }
     return out
   }

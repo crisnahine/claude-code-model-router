@@ -33,7 +33,7 @@ export const unseen = (name: string, source?: string): Definition => ({ source: 
 export const isFork = (agent: string, definition: Definition | null): boolean =>
   agent === 'fork' && (!definition || definition.source === 'builtin')
 
-/** The family a model name runs as at most. `opusplan` runs Opus in plan mode, and `default` can be any default. */
+/** The family a model name runs as at most. `opusplan` runs Opus for a session in plan mode, and `default` can be any default. */
 export function placed(reg: Registry, model: unknown): string | null {
   const found = reg.family(model)
   return found || bare(model) !== 'default' ? found : reg.strongest(reg.names.filter(n => reg.trusted(n)))
@@ -51,6 +51,10 @@ export function runsAs(reg: Registry, facts: Pick<Facts, 'runs' | 'byVariable'>,
   const alias = reg.has(name) || reg.data.aliases.has(name) || name === 'default'
   return (reg.has(strip(model).toLowerCase()) ? facts : facts.byVariable).runs.get(alias ? found : name) ?? found
 }
+
+/** The family an agent runs on by `name`, which runs `most` at most: `opusplan` runs each agent on Sonnet, in plan mode too (measured on 2.1.358). */
+export const agentRuns = (facts: Pick<Facts, 'byVariable'>, name: unknown, most: string | null): string | null =>
+  (bare(name) === 'opusplan' ? facts.byVariable.runs.get('sonnet') ?? 'sonnet' : most)
 
 /** The model Claude Code gives a built-in agent that CLAUDE_CODE_SUBAGENT_MODEL alone doesn't move, where the call names none (sub-agents.md,
  *  Built-in subagents); undefined for any other agent. Null where nothing here tells it: under Fable, Explore runs on Opus or stays on Fable

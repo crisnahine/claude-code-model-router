@@ -11,7 +11,7 @@ import shipped from '../../plugins/model-router/config/models.json' with { type:
 
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
-const { claudeRuns, SESSION } = await import('../../plugins/model-router/hooks/core/claude.ts')
+const { claudeRuns, SESSION, surelyDecided } = await import('../../plugins/model-router/hooks/core/claude.ts')
 const { rewritten } = await import('../../plugins/model-router/classic/calls.ts')
 const { above, capped, isEffort, step } = await import('../../plugins/model-router/hooks/core/levels.ts')
 const { guideNote, stagesGuide } = await import('../../plugins/model-router/hooks/core/guide.ts')
@@ -42,6 +42,15 @@ function usualIn({ env, sources, parent, nested, call }: Pick<Case, 'env' | 'sou
   const bareId = (id: string) => id.trim().toLowerCase().replace(/\[1m\]$/, '')
   const isAlias = !isForced && !!written && ['haiku', 'sonnet', 'opus', 'fable'].includes(bareId(name)) && bareId(parent).includes(bareId(name))
   return isAlias || bareId(name) === bareId(parent) ? call.sessionEffort : null
+}
+
+/** The family Claude Code runs an agent on whose call goes out naming `goes`. `opusplan` runs each on Sonnet (measured on 2.1.358), and the mod holds
+ *  that one's requests to a min_tier above it. */
+function ranOn(setup: InstanceType<typeof Setup>, facts: ReturnType<typeof routeCall>['facts'], goes: unknown): string | null {
+  const { reg, input: { isAliasOnly, options: { floor } } } = setup
+  const ran = claudeRuns(reg, facts, setup.settings(), goes)
+  const isPlan = /^\s*opusplan(?:\[|\s*$)/i.test(surelyDecided(reg, facts, setup.settings(), goes)?.name ?? '') && (isAliasOnly || !reg.stronger(floor, 'sonnet'))
+  return ran === SESSION ? facts.parent : isPlan ? facts.byVariable.runs.get('sonnet') ?? 'sonnet' : ran
 }
 
 test('no answer sends a call outside the limits, the lists, the session\'s bound or the effort caps', () => {
@@ -129,7 +138,7 @@ test('without the mod, no call under a limit rests on a project\'s settings, whi
     if (isIn(runs) && !isIn(other)) broken.push({ n, goes, runs, other, cap, floor })
     // Nor past the session's bound, but where the person's own settings move the name.
     const { decision: { bound }, facts: { projectMoves } } = loaded.routed
-    if (bound && reg.stronger(runs, bound) && (goes === runs || projectMoves.size)) broken.push({ n, goes, runs, bound, floor })
+    if (bound && reg.stronger(runs, bound) && (goes === runs || projectMoves.has(String(goes).trim().toLowerCase().replace(/\[1m\]$/, '')))) broken.push({ n, goes, runs, bound, floor })
   }
   console.log(`# ${JSON.stringify(seen)}`)
   assert.deepEqual(broken.slice(0, 5), [])
@@ -184,11 +193,10 @@ test('a redo always runs at more than the run it redoes really had, or says that
       const really = (call: Call, { facts, decision, answer }: ReturnType<typeof routeCall>): { model: string; effort: string } | null => {
         const settings = setup.settings()
         const goes = isAliasOnly ? (rewritten(setup, { facts, decision, answer, sent: null }) ?? call.toolInput).model : answer?.dropModel ? null : answer?.model ?? call.toolInput.model
-        const ran = claudeRuns(reg, facts, settings, goes)
-        const model = ran === SESSION ? facts.parent : ran
+        const model = ranOn(setup, facts, goes)
         if (!model || !reg.has(model)) return null
         const name = goes || call.definition?.model || settings.subagentModel
-        const isOwn = ran === SESSION || (model === facts.parent && (typeof name !== 'string' || bareId(name) === bareId(parent ?? '') || (reg.has(bareId(name)) && !isPinned)))
+        const isOwn = claudeRuns(reg, facts, settings, goes) === SESSION || (model === facts.parent && (typeof name !== 'string' || bareId(name) === bareId(parent ?? '') || (reg.has(bareId(name)) && !isPinned)))
         const environment = settings.effortLevel // which beats every other, and as `auto` leaves each model at its own
         const isLeast = !isAliasOnly && !!decision.isFloor // the mod's, which holds the requests themselves
         const chosen = environment ? [environment].find(isEffort) : [isLeast ? null : answer?.effort, call.toolInput.effort, call.definition?.effort, isAliasOnly && !isCallerChosen ? null : call.spawnerEffort, call.turnEffort && sessionEffort, settings.subagentEffort].find(isEffort)
@@ -264,12 +272,11 @@ test('under a level of the person\'s rule every agent runs at that level\'s effo
       if (mode !== 'auto' || answer?.deny !== undefined || asked.agent === 'fork' || !isTold || !ruled || asked.unread.length || facts.runs.size) continue
       /** The model Claude Code runs the call on that goes out naming `goes`, and the effort it gives that by itself. */
       const usual = (goes: unknown): { model: string; effort: string } | null => {
-        const ran = claudeRuns(reg, facts, settings, goes)
-        const model = ran === SESSION ? facts.parent : ran
+        const model = ranOn(setup, facts, goes)
         if (!model || !reg.has(model) || !newest[model]) return null
         const written = !settings.force && (goes ?? definition.model)
         const name = written || settings.subagentModel
-        const isOwn = ran === SESSION || !name || bareId(name) === bareId(parent) || (!!written && bareId(name) === reg.family(parent))
+        const isOwn = claudeRuns(reg, facts, settings, goes) === SESSION || !name || bareId(name) === bareId(parent) || (!!written && bareId(name) === reg.family(parent))
         const id = isOwn ? parent! : reg.has(bareId(name)) ? setup.input.pins.get(model) ?? newest[model]! : String(name)
         const chosen = nested ? (isCallerChosen ? callerEffort : null) : call.turnEffort && sessionEffort
         return { model, effort: chosen || (isOwn ? callerEffort : savedFor(model, id)) }

@@ -43,6 +43,9 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - The pane and the line under a call show the effort a running agent really has. Claude Code keeps the one it began its turn with, while they showed a new `/effort` at once.
 - With the mod, a rule's `level` no longer lowers the effort of an agent under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. It also lifts one that is on the level's model already with a lower effort saved for it.
 - A rule's `level` holds in three more cases: for an agent whose file or variable names `opusplan`, which runs it on Sonnet, for one whose file can't be read where the call names the model, and with the mod for a workflow stage whose script names a lower effort.
+- `/model-router explain`, the policy and the pane say Sonnet for an agent that goes by `opusplan`, since that name runs every agent on Sonnet, in plan mode too. They said Opus, which your limits still count it as. And a redo of such an agent goes to Opus. It ran on Sonnet again.
+- Where mods are blocked, a rule's `level` no longer lowers the effort of an agent whose file or variable names an older version, such as Sonnet 5, when `effortLevel` at the top of your own settings is higher. It also sets the effort where the hook has to write a weaker model than the agent's own, since only a project's list opens that one.
+- A `level` that your own table puts on Opus or Fable also lifts an agent whose model nothing tells, such as Explore in a Fable session. Only `complex` and the levels above it did.
 - A rule's `level` counts also where your model lists or a project's keep a call on its conversation's model. It could lower the effort there, or do nothing.
 - A rule's `level` never takes a call to a weaker model than its own. It could where a `model-router.json` gives that level a weak model with more effort.
 - With no limit set, a project's settings no longer take an agent whose file the router can't find above your session's model.

@@ -1,7 +1,7 @@
 // Where an agent ends whose call the user's rule `route: false` leaves as it came: the mod still holds each of its requests to the user's limits.
-import { isChanged, mayHold, mayRise, routeCall } from './call'
+import { endsOn, isChanged, mayHold, mayRise, routeCall } from './call'
 import type { Call, Routed } from './call'
-import { builtInModel, runsAs, SESSION, surelyDecided } from './claude'
+import { agentRuns, builtInModel, runsAs, SESSION, surelyDecided } from './claude'
 import type { Setup } from './setup'
 import { holdStep } from './steps'
 import type { Because, Decision } from './types'
@@ -18,7 +18,7 @@ export function sparedRun(setup: Setup, call: Call, { facts, decision }: Routed,
   if (decision.because?.kind !== 'spared' || isAliasOnly || !(cap || floor)) return null
   const found = surelyDecided(reg, facts, setup.settings(), call.toolInput.model)
   // The family stands in a whole ID, since a setting that moves its alias is weighed already.
-  const named = model ?? (found?.name === SESSION ? parent : reg.has(found?.ran) ? `claude-${found!.ran}` : found?.name)
+  const named = model ?? (found?.name === SESSION ? parent : reg.has(found?.ran) ? `claude-${agentRuns(facts, found!.name, found!.ran)}` : found?.name)
   // Where nothing tells the model, what all that it may be come to is sure all the same. Under Fable, Explore runs on Opus or on Fable.
   const asks = named ? [named] : (builtInModel(reg, facts) === null ? ['opus', 'fable'] : [...reg.names, ANY]).map(name => (name === ANY ? name : `claude-${name}`))
   const ends = asks.map(asked => {
@@ -54,7 +54,7 @@ function oneEnd(setup: Setup, call: Call, routed: Routed): End {
   const { decision } = routed
   const { action, level, effort } = decision
   const [spared, most, top] = [sparedRun(setup, call, routed), mayHold(setup, call, routed), mayRise(setup, call, routed)]
-  return { action: decision.isHeld ? 'rewrite' : action, level, effort, model: action === 'deny' ? null : spared ? spared.model : decision.model || decision.was,
+  return { action: decision.isHeld ? 'rewrite' : action, level, effort, model: action === 'deny' ? null : spared ? spared.model : endsOn(setup, routed),
     reason: `${spared?.reason ?? decision.reason}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
     isChanged: isChanged(decision) || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false, isLeast: !!top }
 }

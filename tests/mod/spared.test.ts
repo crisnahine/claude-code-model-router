@@ -40,6 +40,7 @@ test('explain names the model that the requests of an agent with route: false go
     [{ max_tier: 'sonnet' }, 'model: inherit\n', {}, 'claude-opus-5-6', 'sonnet', most('sonnet')],
     [{ min_tier: 'sonnet' }, 'model: haiku\n', {}, 'claude-haiku-5-5', 'sonnet', least('sonnet')],
     [{ max_tier: 'sonnet' }, 'model: team-large\n', {}, 'team-large', 'sonnet', most('sonnet')],
+    [{ min_tier: 'opus' }, 'model: opusplan\n', {}, 'claude-sonnet-5-6', 'opus', least('opus')],
   ] as const) {
     const s = await session({ options, head })
     await s.offers()
@@ -65,6 +66,20 @@ test('the pane and the line under the call name the limit that holds an agent wi
   assert.deepEqual(await shown({ max_tier: 'haiku' }, { model: 'opus' }, 'claude-opus-5-6'), ['Haiku · from Opus: your limit is Haiku', 'Haiku · from Opus: your limit is Haiku', `${alone}, and max_tier, haiku, holds each of its requests.`])
   assert.deepEqual((await shown({ min_tier: 'sonnet' }, { model: 'haiku' }, 'claude-haiku-5-5'))[0], 'Sonnet · from Haiku: your minimum is Sonnet')
   assert.deepEqual(await shown({ max_tier: 'opus' }, { model: 'opus' }, 'claude-opus-5-6'), ['Opus 5.6 · a rule leaves it alone', 'Opus 5.6 · a rule leaves it alone', `${alone}.`])
+})
+
+test('the pane shows an agent that goes by `opusplan` on Sonnet, moved by nobody', async () => {
+  for (const [rule, options, runs, shown] of [[{}, {}, 'claude-sonnet-5-6', "Sonnet 5.6 · the agent's own model"], [ruled(), {}, 'claude-sonnet-5-6', 'Sonnet 5.6 · a rule leaves it alone'],
+    [ruled(), { min_tier: 'opus' }, 'claude-sonnet-5-6', 'Opus · your minimum is Opus']] as const) {
+    const s = await session({ options, rule, head: 'model: opusplan\n' })
+    await s.offers()
+    const { id } = await s.start({}, runs)
+    await s.rest()
+    const [view, board] = [await s.state.get('model-router.routes') as any, await s.state.get('model-router.board') as any]
+    const route = view.routes[board.agents.find((one: any) => one.id === id).call]
+    assert.equal(route.model, route.was)
+    assert.equal(textOf(callParts(route, 'app')).replaceAll('\u00a0', ' ').split(' · ').slice(0, 2).join(' · '), shown)
+  }
 })
 
 const setup = (options: object, { model = 'claude-opus-5-6', settings = {}, env = {}, isAliasOnly = false, rule = ruled() }: { model?: string; settings?: object; env?: Record<string, string>; isAliasOnly?: boolean; rule?: object } = {}) =>

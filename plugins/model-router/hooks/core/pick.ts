@@ -1,5 +1,5 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFork, isShut, movedKey, movedText, mover, ranOn, runsAs, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
+import { agentRuns, authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFork, isShut, movedKey, movedText, mover, ranOn, runsAs, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
 import { bare } from './ids'
 import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
@@ -11,9 +11,9 @@ import type { Registry } from './registry'
 import { agentName, given, OPTIONS, plain, strip, withNote } from './text'
 import type { Because, Decision, Earlier, Facts, Rule, Settings } from './types'
 
-/** Whether `name` is `opusplan`, which runs an agent on Sonnet, where the user's rule asks for a level above that one. */
-export const fallsShort = (reg: Registry, { agent }: Facts, name: unknown): boolean =>
-  bare(name) === 'opusplan' && reg.stronger(reg.trustedModel(reg.data.rules.get(agent)?.level), 'sonnet')
+/** Whether `name` is `opusplan`, which runs an agent on Sonnet, where a redo is to run on Opus or the user's rule asks for a level above that one. */
+export const fallsShort = (reg: Registry, { agent, earlier }: Facts, name: unknown): boolean =>
+  bare(name) === 'opusplan' && (!!earlier || reg.stronger(reg.trustedModel(reg.data.rules.get(agent)?.level), 'sonnet'))
 
 /** The exact ID a call goes out with for `final`: the first of `names` for that model, where it runs on nothing stronger than that does or than
  *  `most`, the cap or the bound: `opusplan` can, and so can an ID whose alias is pinned to a weaker model. Nor does it run under `floor` where the
@@ -74,7 +74,7 @@ function unnamedModel(reg: Registry, facts: Facts, { effort, builtIn }: Asked): 
  *  under the user's own by its effort too. */
 function isUnder(reg: Registry, facts: Facts, { rule, decided, effort, unsure }: Asked, floor: Level, model: string | null, sets: string | null = null): boolean {
   const level = reg.rung(model, sets ?? effort)
-  if (level ? lower(level, floor) : !lower(floor, 'complex')) return true // a model nobody knows may be Opus
+  if (level ? lower(level, floor) : !reg.stronger('opus', reg.trustedModel(floor))) return true // a model nobody knows may be Opus
   if (!rule.level || decided || level !== floor) return false
   const own = takenOver(facts, model)
   // Elsewhere an agent runs at a level saved for the version that runs, or at that model's own default, and one of an agent's own at the effort
@@ -296,6 +296,10 @@ type Kept = { stays: string; because: Because }
 const BY_RULE = "a rule in model-router.json sets this agent's model"
 const byRule = (target: string, why = BY_RULE): Choice => ({ target, source: 'rule', why, because: { kind: 'rule' } })
 
+/** The name that `source` chose a model by. */
+const nameBy = (source: Start['source'], { toolInput }: Facts, { subagentModel }: Settings, { rule, ownModel }: Asked): string | null | undefined =>
+  (source === 'caller' ? toolInput.model as string : source === 'pin' ? ownModel : source === 'router' ? subagentModel : rule.model ?? rule.suggested)
+
 /** The model a project's rule names, where it isn't weaker than what the call would run on without it; else why not, or null where it
  *  changes nothing. */
 function suggested(facts: Facts, reg: Registry, settings: Settings, { rule, pinned, builtIn, envDefault }: Asked, moved: Start | null, was: string | null, top: string | null): { model: string } | { held: string } | null {
@@ -397,10 +401,9 @@ function heldLevel({ agent, parent }: Facts, reg: Registry, { rule, effort }: As
  *  Null where neither names one. */
 function namedElsewhere(facts: Facts, reg: Registry, settings: Settings, { ownModel, pinned, envDefault }: Asked):
   Choice | Kept | null {
-  if (!facts.definition) return { stays: "this agent's definition wasn't found, so it is left alone", because: { kind: 'unread' } }
   if (ownModel && !pinned) {
-    const isBlocked = facts.blocked.has(strip(ownModel))
-    return { because: isBlocked ? { kind: 'closed', on: ownModel } : { kind: facts.definition.model ? 'agent' : 'variable' }, stays: `${facts.definition.model ? 'the agent' : VARIABLE} names a model Model Router doesn't know (${plain(ownModel)})${isBlocked
+    const [isBlocked, isFile] = [facts.blocked.has(strip(ownModel)), !!facts.definition?.model]
+    return { because: isBlocked ? { kind: 'closed', on: ownModel } : { kind: isFile ? 'agent' : 'variable' }, stays: `${isFile ? 'the agent' : VARIABLE} names a model Model Router doesn't know (${plain(ownModel)})${isBlocked
       ? `, which availableModels and deniedModels block, so it runs on ${shown(claudeRuns(reg, facts, settings, null))}` : ''}` }
   }
   if (pinned) return { target: pinned, source: 'pin', why: 'the agent names its own model', because: { kind: 'agent' } }
@@ -452,7 +455,8 @@ export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decisi
   const floor = rule.level || (isAuthored ? null : rule.floor) || null
   const chosen = named && { ...named, level: level! }
   const start = chosen ?? moved ?? limitedStart(facts, reg, settings, asked, out.was)
-  const base = start?.target ?? out.was
+  // Under a level `opusplan` stands as the Sonnet that it runs, and not as the Opus it counts as for the limits.
+  const base = chosen ? agentRuns(facts, nameBy(chosen.source, facts, settings, asked), chosen.target) : start?.target ?? out.was
   const isRaised = !!floor && raises(facts, reg, settings, asked, floor, base, moved?.sets ?? null, top)
   if (isRaised) return held(facts, reg, settings, { ...asked, ...raisedStart(reg, floor, chosen, base), out, top })
   const isHeld = floor && heldLevel(facts, reg, asked, floor, base, base && landing(facts, reg, settings, base, top))
@@ -484,16 +488,16 @@ function isThere(out: Decision, reg: Registry, facts: Facts, settings: Settings,
   const name = toolInput.model || (blind(definition) ? null : definition?.model) || (takesVariable(reg, facts) ? settings.subagentModel : null)
   // A closed alias falls back to the conversation's own model, which can be the ID that opens its family.
   const isOwn = opened.has(model) && parent === model && claudeRuns(reg, facts, settings, toolInput.model) === SESSION
-  if (out.version && out.version === rule.model && out.version !== name) return false
+  if ((out.version && out.version === rule.model && out.version !== name) || fallsShort(reg, facts, name)) return false
   return model === out.was && (isOwn || !(typeof name === 'string' && isShut(reg, facts, name))) && !(facts.runs.has(model) && bounds(reg, settings, model))
 }
 
 /** The chosen model held to the bound, the lists, the cap and the floor, with the effort it gets there. */
 function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): Decision {
-  const { toolInput, agent, definition } = facts
-  const { out, rule, pinned, level, source, top, ownModel, envDefault, isRaised } = start
+  const { agent, definition } = facts
+  const { out, rule, pinned, level, source, top, envDefault, isRaised } = start
   let { target, why } = start
-  const name = isRaised ? null : source === 'caller' ? toolInput.model : source === 'pin' ? ownModel : source === 'router' ? settings.subagentModel : rule.model ?? rule.suggested
+  const name = isRaised ? null : nameBy(source, facts, settings, start)
   const at = source === 'router' ? inVariable(facts) : facts
   const key = source === 'router' && start.because.kind !== 'variable' ? '' : movedKey(reg, name)
   if (at.unranked.has(key)) why += `; ${at.movedBy.get(key)} runs ${plain(name)} on ${ranOn(at, key)}, so it counts as ${target}`

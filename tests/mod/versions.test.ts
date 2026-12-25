@@ -9,6 +9,7 @@ import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
 const { meantOf, routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
+const { unseen } = await import('../../plugins/model-router/hooks/core/claude.ts')
 const { guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
 const { claudeForm, isWhole, version } = await import('../../plugins/model-router/hooks/core/ids.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
@@ -413,7 +414,7 @@ test('under a limit no agent starts on a name nobody can rank that only a folder
 test('an agent no reader found is held to min_tier too where a folder\'s settings run the name its call goes out with below it', () => {
   for (const isAliasOnly of [false, true]) {
     const { world, setup } = made({ isAliasOnly, session: 'claude-sonnet-7-1', options: { min_tier: 'opus' }, settings: { project: { modelOverrides: { 'claude-opus-7-1': 'team-xl' } } } })
-    const { answer } = routeCall(setup, { agent: 'odd', toolInput: { prompt: 'x', description: 'Fix it', model: 'opus' }, definition: null, kind: 'subagent', sessionEffort: null,
+    const { answer } = routeCall(setup, { agent: 'odd', toolInput: { prompt: 'x', description: 'Fix it', model: 'opus' }, definition: unseen('odd'), kind: 'subagent', sessionEffort: null,
       spawnerEffort: null, turnEffort: null, asked: [], last: null, ...world.around })
     assert.match(answer?.deny ?? '', /modelOverrides in this folder's settings runs opus on team-xl, a name the router can't rank, so nothing holds odd to opus, the min_tier the user set/, isAliasOnly ? 'the settings hooks' : 'the mod')
   }

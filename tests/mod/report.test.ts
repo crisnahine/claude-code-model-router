@@ -69,6 +69,29 @@ test('how the routing stands names the variable that picks the models in Claude\
     '**Routing is on**. An agent that no model is named for runs on **sonnet**, where CLAUDE_CODE_SUBAGENT_MODEL names **opus**, no higher than **sonnet**.')
 })
 
+test('an agent that goes by `opusplan` is said to run on Sonnet, as each does, and on Opus where the router puts it there', () => {
+  const [name, tally] = ['CLAUDE_CODE_SUBAGENT_MODEL', { calls: 0, changed: 0, redos: 0 }]
+  const says = (options: object, { isAliasOnly = false, env = {}, file = 'opusplan', user }: { isAliasOnly?: boolean; env?: Record<string, string>; file?: string | null; user?: object } = {}) => {
+    const made = new Setup({ ...setup(options, undefined, { env, user }).input, isAliasOnly })
+    const { model, reason } = explainData(made, { ...call('mine'), definition: { source: 'user', name: 'mine', model: file } })
+    assert.equal(/nobody chose its effort/.test(reason), model === 'opus', 'the most it takes over is for the session\'s own model')
+    return [model, /writes (\w+) on the call/.exec(reason)?.[1] ?? null]
+  }
+  const [set, forced] = [{ env: { [name]: 'opusplan' }, file: null }, { env: { [name]: 'opusplan', [`${name}_FORCE`]: '1' } }]
+  for (const isAliasOnly of [false, true]) {
+    assert.deepEqual([says({}, { isAliasOnly }), says({}, { isAliasOnly, ...set }), says({ max_tier: 'opus' }, { isAliasOnly, ...forced }), says({}, { isAliasOnly, user: { agents: { mine: { route: false } } } })], Array(4).fill(['sonnet', null]))
+    assert.deepEqual(says({ max_tier: 'sonnet' }, { isAliasOnly }), ['sonnet', null])
+  }
+  // The settings hooks can write only an alias under a limit, and the mod holds each request to min_tier.
+  assert.deepEqual([says({ max_tier: 'opus' }), says({ max_tier: 'opus' }, { isAliasOnly: true })], [['sonnet', 'opusplan'], ['opus', 'opus']])
+  assert.deepEqual([says({ min_tier: 'opus' }), says({ min_tier: 'opus' }, forced), says({ min_tier: 'opus' }, { isAliasOnly: true, ...forced })], [['opus', 'opusplan'], ['opus', null], ['sonnet', null]])
+  assert.match(statusText(setup({}, undefined, set), tally, null, true), /An agent that no model is named for runs on \*\*sonnet\*\*, where CLAUDE_CODE_SUBAGENT_MODEL names \*\*opusplan\*\*\./)
+  assert.match(statusText(setup({ min_tier: 'opus' }, undefined, set), tally, null, true), /runs on \*\*opus\*\*, where CLAUDE_CODE_SUBAGENT_MODEL names \*\*opusplan\*\*, no lower than \*\*opus\*\*\./)
+  assert.match(statusText(setup({}, undefined, forced), tally, null, true), /Every agent runs on \*\*sonnet\*\*, since/)
+  assert.match(policyText(setup({}, undefined, set), [call('mine')]), /\| mine \| sonnet \| as Claude Code sets it \|/)
+  assert.match(stagesText(setup({}, undefined, { env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'fable', [name]: 'opusplan' }, settings: { policy: { deniedModels: ['fable'] } } }), call(''))!, /so every workflow agent runs on sonnet,/)
+})
+
 test('where the forced model is outside the limits, how the routing stands and the policy say that no agent can start, and why', () => {
   const [force, outside] = [{ CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, "so this agent can't start. A way out is to unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
   for (const [options, env, runs] of [[{ max_tier: 'sonnet' }, { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }, 'opus, above the max_tier you set (sonnet)'],

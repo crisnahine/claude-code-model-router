@@ -88,6 +88,9 @@ test('a rule\'s level lifts an agent already on its model whose saved effort is 
   const older = (more: Machine) => runs({ ...hooks, ...session, own: { agents: { mine: { level: 'standard' } } }, session: 'sonnet', ...more }, { agent: 'mine', file: { model: 'claude-sonnet-5' } })
   assert.equal(older({ effort: 'low', user: { modelSettings: { 'claude-sonnet-5': { effortLevel: 'xhigh' } } } }), 'sonnet xhigh', 'another version of the session\'s model')
   assert.equal(older({ effort: 'xhigh', user: { availableModels: [] } }), 'sonnet xhigh', 'which the lists close, so that the session\'s own runs')
+  // A level at the top of the person's own file counts for an older version alone, which only an exact ID tells.
+  const [top, variable] = [{ session: 'opus', user: { effortLevel: 'high' } }, { ...hooks, ...session, own: { agents: { mine: { level: 'standard' } } }, user: { effortLevel: 'high' } }]
+  assert.deepEqual([older(top), runs({ ...variable, mine: { [AGENTS]: 'claude-sonnet-5' } }, { agent: 'mine' }), runs({ ...variable, mine: { [AGENTS]: 'sonnet' } }, { agent: 'mine' })], ['sonnet high', 'sonnet high', 'sonnet medium'])
   assert.equal(call({ ...forced, own: { agents: { mine: { level: 'standard' } } } }, { agent: 'mine' }).decision.isFloor, true)
   const gateway = (effort: string) => call({ session: 'my-gateway', effort, options: { agent_effort: 'session' }, mine: { [`${AGENTS}_FORCE`]: '1' }, own: { agents: { mine: { level: 'standard' } } } }, { agent: 'mine' }).effort
   assert.deepEqual([gateway('low'), gateway('medium'), gateway('high')], ['medium', 'medium', null], 'on a model that nothing places')
@@ -267,6 +270,8 @@ test('a rule\'s level lowers no agent whose conversation\'s model nobody knows, 
   }
   for (const [level, ran] of [['complex', 'opus'], ['hardest', 'opus'], ['frontier', 'fable']] as const) assert.deepEqual([at(level).ran, at(level).effort], [ran, 'high'], level)
   assert.equal(at('complex', { mine: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } }).ran, 'opus', 'whatever effort the environment sets')
+  const strong = at('lookup', { session: 'fable', own: { agents: { Explore: { level: 'lookup' } }, levels: { lookup: { needs: 4, effort: 'max' }, complex: { needs: 2 } } } }, { agent: 'Explore' })
+  assert.deepEqual([strong.ran, strong.effort], ['fable', 'max'], 'the user\'s own table can put any level on a model that lowers none')
 })
 
 test('a rule\'s level holds on the model that a limit, a list or an outage moves the call to', () => {
@@ -278,6 +283,13 @@ test('a rule\'s level holds on the model that a limit, a list or an outage moves
   assert.deepEqual([at(cap, { level: 'standard' }), at(cap, { level: 'complex' }, { effort: 'low' }), at({ ...cap, asked: 'fable' }, { level: 'complex' }, { model: 'fable' }), at({ ...cap, mine: { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' } })],
     ['opus', 'opus', 'opus', 'opus'], 'but on a model above it, and against no effort or model anyone chose')
   assert.equal(runs({ session: 'fable', ...cap, repo: { agents: { mine: { level: 'complex' } } } }, { agent: 'mine' }), 'opus', 'nor by a project\'s')
+})
+
+test('a rule\'s level holds on the model that the settings hooks write where only a project\'s list opens the agent\'s own', () => {
+  const lists = { user: { availableModels: ['sonnet', 'fable'], modelSettings: { sonnet: { effortLevel: 'low' }, opus: { maxEffortLevel: 'low' } } }, project: { availableModels: ['opus'] }, options: { max_tier: 'opus' } }
+  const at = (level: string, isAliasOnly = true, model = 'opus') => runs({ session: 'fable', isAliasOnly, ...lists, own: { agents: { mine: { level } } } }, { agent: 'mine', file: { model } })
+  assert.deepEqual([at('standard'), at('lookup'), at('complex'), at('standard', false)], ['sonnet medium', 'sonnet', 'sonnet high', 'opus'])
+  assert.deepEqual([at('complex', true, 'haiku'), at('complex', false, 'haiku')], ['sonnet high', 'opus low'], 'and not at the effort that a cap leaves the other model')
 })
 
 test('a project\'s rule that names a model raises a call inside the session\'s bound, and lowers none', () => {
@@ -766,11 +778,21 @@ test('`opusplan` goes out as its family where a project moves the model it runs 
   assert.equal(runs({ mine: { [OPUS]: 'claude-sonnet-7-1' } }, { model: 'opusplan' }), 'sonnet', 'else it runs what the alias of Opus does')
 })
 
-test('`opusplan`, which runs an agent on Sonnet, gives way to `opus` under a rule\'s level above that one', () => {
+test('`opusplan` stands under a rule\'s level as the Sonnet it runs an agent on, and gives way to `opus` under one above that', () => {
   for (const isAliasOnly of [false, true]) {
     const sent = (level: string, more: Machine = {}, file: Ask['file'] = { model: 'opusplan' }) => goes({ isAliasOnly, own: { agents: { mine: { level } } }, ...more }, { agent: 'mine', file })
     assert.deepEqual([sent('complex'), sent('complex', {}, { model: 'opusplan', effort: 'low' }), sent('complex', { mine: { [AGENTS]: 'opusplan', CLAUDE_CODE_SUBAGENT_EFFORT: 'low' } }, {})], ['opus high', 'opus null', 'opus null'])
-    assert.equal(sent('standard'), 'opusplan null', 'Sonnet is at that one')
+    assert.deepEqual([sent('standard'), sent('lookup')], ['sonnet medium', 'opusplan null'])
+    assert.equal(goes({ isAliasOnly, own: { agents: { mine: { level: 'complex' } } }, mine: { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' } }, { agent: 'mine', kind: 'workflow', model: 'opusplan' }), 'opus null', 'a stage whose script names it too')
+  }
+})
+
+test('a redo of an agent that `opusplan` ran on Sonnet goes to `opus`, or one step up where it ran there', () => {
+  for (const isAliasOnly of [false, true]) for (const [mine, file] of [[{}, { model: 'opusplan' }], [{ [AGENTS]: 'opusplan' }, {}]] as const) {
+    const redo = (session: string, ...last: [string, string]) => goes({ isAliasOnly, session, mine }, { agent: 'mine', file, ...after(...last) })
+    assert.deepEqual([redo('opus', 'sonnet', 'medium'), redo('sonnet', 'sonnet', 'high'), redo('fable', 'sonnet', 'max'), redo('opus', 'opus', 'high')], ['opus null', 'opus medium', 'opus xhigh', 'opus xhigh'])
+    assert.equal(goes({ isAliasOnly, session: 'fable', mine }, { agent: 'mine', file, description: REDO }), 'opus null', 'with no run on record it ran on Sonnet too')
+    assert.equal(redo('opus', 'haiku', 'medium'), 'opus null', 'and Sonnet is weaker than its conversation\'s model')
   }
 })
 
