@@ -10,7 +10,7 @@ mkdir "$work/repo"
 cp -R "$root/plugins" "$root/tests" "$work/repo"
 cd "$work/repo"
 find plugins/model-router/classic plugins/model-router/hooks tests/mod -name '*.ts' -exec "$work/node_modules/.bin/esbuild" --platform=node --format=esm --target=node18 \
-  --charset=utf8 --tsconfig-raw={} --log-level=warning --outdir=. --outbase=. --out-extension:.js=.mjs {} +
+  --charset=utf8 '--tsconfig-raw={ }' --log-level=warning --outdir=. --outbase=. --out-extension:.js=.mjs {} +
 echo "Node.js $(node --version)"
 failed=0
 # The mod runs inside Claude Code and needs no Node.js, so its tests stay out. So do those that weigh thousands of random cases, for minutes: what Node.js itself
