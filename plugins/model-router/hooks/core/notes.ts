@@ -94,8 +94,8 @@ export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: tr
           : ' That model is outside your limits, so each of them stops here after its first request, unless managed settings set the variable. Unset it, or set it to a model inside them.'}`)
   }
   if (theirs.vast) {
-    found.push(`There are more models, variables or hooks in this project's ${theirs.vast.join(' and ')} than Model Router works through, so ${!(cap || floor) ? 'it leaves the model of each agent as it is'
-      : `under the limits you set no agent starts here${!cap ? '' : holds.hooks ? ', and no hook that names a model runs' : ', and a hook there may run on any model'}`}. Look at what is in there before you go on.`)
+    found.push(`There are more models, variables or hooks in this project's ${theirs.vast.join(' and ')} than Model Router works through, so under the limits you set no agent starts here${
+      !cap ? '' : holds.hooks ? ', and no hook that names a model runs' : ', and a hook there may run on any model'}. Look at what is in there before you go on.`)
   }
   if (!cap) return found
   const above = (model: string, moves = false): boolean => isAbove(setup, model, moves)

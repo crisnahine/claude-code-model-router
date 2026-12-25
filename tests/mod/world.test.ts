@@ -205,10 +205,12 @@ test('an option left as it is, blank or misspelled keeps its default, and a cap 
 
 test('a project\'s file that holds too much counts as unread, also where the hooks hand it on apart', () => {
   const [local, small] = [{ availableModels: Array(1_001).fill('haiku'), advisorModel: 'fable' }, { modelOverrides: { 'claude-opus-5-6': 'x' } }]
-  const { around, layers, theirs, from } = world({ settings: { local, project: small }, apart: [small, local] })
+  const { around, layers, theirs, from } = world({ settings: { local, project: small }, apart: [small, local], options: { min_tier: 'sonnet' } })
   assert.deepEqual([around.unread, Object.keys(layers).includes('local'), from(at).files.length], [['.claude/settings.local.json (too much in it)'], false, 1])
   assert.deepEqual([theirs.vast, theirs.advisor], [['.claude/settings.local.json'], { model: 'fable', file: '.claude/settings.local.json' }])
-  assert.equal(world({ settings: { project: small } }).theirs.vast, undefined)
+  assert.equal(world({ settings: { project: small }, options: { max_tier: 'opus' } }).theirs.vast, undefined)
+  const free = world({ settings: { local, project: small }, apart: [small, local] })
+  assert.deepEqual([free.around.unread, Object.keys(free.layers).includes('local'), free.from(at).files.length, free.theirs.vast], [[], true, 2, undefined], 'with no limit it is gone by')
 })
 
 test('what a project\'s files hold is weighed in linear time, however much it is, and the limit holds', () => {

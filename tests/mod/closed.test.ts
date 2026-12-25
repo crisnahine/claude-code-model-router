@@ -650,6 +650,6 @@ test("where a project's file holds too much to work through, no hook that names 
   const told = async (options: object) => (await play({ ...given, options })).seen.logs.join('\n')
   assert.match(await told(given.options), /^There are more models, variables or hooks in this project's \.claude\/settings\.json than Model Router works through, so under the limits you set no agent starts here, and a hook there may run on any model\. Look at/m)
   assert.match(await told(given.options), /^The advisorModel in this project's \.claude\/settings\.json is sonnet, which may run on any model here, so the router turns the advisor off/m)
-  assert.match(await told({}), /works through, so it leaves the model of each agent as it is\. Look at/)
+  assert.doesNotMatch(await told({}), /works through/)
   assert.deepEqual((await merge(await play({ ...given, options: {} }), { project: theirs })).hooks, theirs.hooks, 'with no limit')
 })

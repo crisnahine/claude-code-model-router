@@ -184,9 +184,11 @@ function isVast(read: Dict): boolean {
   return ['env', 'hooks', LIST, 'deniedModels', ...NAMING].some(key => holds(read[key], 4))
 }
 
-export function worldOf(raw: Raw): World {
+/** `isBounded`: a project's file that holds too much counts as unread. With no limit set it doesn't, since leaving a call as it is would let the project
+ *  raise it past the session's model. */
+export function worldOf(raw: Raw, isBounded = true): World {
   const { env, now } = raw
-  const large = THEIRS.filter(source => isDict(raw.settings[source]) && isVast(raw.settings[source]))
+  const large = THEIRS.filter(source => isBounded && isDict(raw.settings[source]) && isVast(raw.settings[source]))
   const settings = Object.fromEntries(Object.entries(raw.settings).filter(([source, read]) => isDict(read) && !large.includes(source as 'project'))) as Sources
   /** The variables each source sets, null for one that wasn't read or whose `env` is no map. */
   const sets = Object.fromEntries(PRECEDENCE.map(source => {
@@ -202,6 +204,7 @@ export function worldOf(raw: Raw): World {
   const theirOwn = [...env].filter(([name, value]) => !THEIRS.some(source => text(source, name) === value)).map(([, value]) => value)
   const whole = build(raw.files.shipped, raw.files.user, raw.files.project, textsIn([raw.sessionModel, theirOwn, MINE.map(source => NAMING.map(key => settings[source]?.[key]))]))
   const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null)
+  if (large.length && !(options.cap || options.floor)) return worldOf(raw, false)
   // Under a limit only models whose strength the person vouches for count, and any other name is one that nobody can place.
   const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole
   const layered = new Map<Dict, Layer>() // a project's file can stand in `apart` too, and be long
@@ -236,7 +239,7 @@ export function worldOf(raw: Raw): World {
   // Two families can share a deployment, one of them with [1m]. The name without it is the other's then.
   const declared = new Map([...written, ...[...cut].filter(([name]) => !written.has(name))].map(([name, families]) => [name, countsAs(config.registry, [...families], options)]))
 
-  const files = (raw.apart ?? THEIRS.map(source => settings[source])).filter(isDict).filter(read => !isVast(read)).map(layerIn)
+  const files = (raw.apart ?? THEIRS.map(source => settings[source])).filter(isDict).filter(read => !isBounded || !isVast(read)).map(layerIn)
   const whose = new Map([LIST, MAPS, ...config.registry.names.map(pinOf)].flatMap(name => {
     const found = THEIRS.filter(source => (name === LIST ? layers[source]?.allow : name === MAPS ? layers[source]?.given.size : text(source, name)))
     return found.length ? [[name, `this folder's ${found.map(source => FILES[source]).join(' and ')}`] as const] : []

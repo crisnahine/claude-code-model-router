@@ -365,9 +365,10 @@ test('under a limit no request goes out where a project\'s file can\'t be read o
     assert.equal(goes({ ...on({ cap: 'sonnet' }, { policy: pin }), env: pin.env }, FABLE), null, `${what}: a managed pin`)
     const { answer } = held(on({ cap: 'sonnet' }), { model: SONNET }) as { answer: string }
     assert.match(answer, new RegExp(`^Model Router: this folder's \\.claude/settings\\.(?:local\\.)?json \\(${why}\\) can't be read, so .* and this agent stopped\\. Start it again, or where that doesn't help, ask the user to look at the file\\.$`))
-    // With no limit, what moved the agent above the session's model may be that file's chain.
+    // With no limit, what moved the agent above the session's model may be the chain of a file that wasn't read. One that only holds much is read then.
     const moved = (model: string, more: Raw['settings'] = {}) => goes(on({}, more), { model, first: HAIKU })
-    assert.deepEqual([goes(on({}), FABLE), moved(FABLE), moved(SONNET), moved(FABLE, { user: { fallbackModel: ['fable'] } })], [null, 'stopped', null, null], what)
+    assert.deepEqual([goes(on({}), FABLE), moved(FABLE), moved(SONNET), moved(FABLE, { user: { fallbackModel: ['fable'] } })], [null, file ? null : 'stopped', null, null], what)
+    if (file) assert.equal(moved(FABLE, { [source]: { ...file, availableModels: undefined, fallbackModel: ['fable'] } }), 'stopped', `${what}: its own chain`)
   }
 })
 

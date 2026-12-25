@@ -2583,7 +2583,7 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
     found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named2(workflowModel, "one model")}, whatever model its script names.${!(cap || floor) ? "" : holds.steps ? " The router refuses each one if that model is outside your limits, unless managed settings set it." : !bounds(reg, setup.input.options, setup.requested(workflowModel)) ? "" : " That model is outside your limits, so each of them stops here after its first request, unless managed settings set the variable. Unset it, or set it to a model inside them."}`);
   }
   if (theirs.vast) {
-    found.push(`There are more models, variables or hooks in this project's ${theirs.vast.join(" and ")} than Model Router works through, so ${!(cap || floor) ? "it leaves the model of each agent as it is" : `under the limits you set no agent starts here${!cap ? "" : holds.hooks ? ", and no hook that names a model runs" : ", and a hook there may run on any model"}`}. Look at what is in there before you go on.`);
+    found.push(`There are more models, variables or hooks in this project's ${theirs.vast.join(" and ")} than Model Router works through, so under the limits you set no agent starts here${!cap ? "" : holds.hooks ? ", and no hook that names a model runs" : ", and a hook there may run on any model"}. Look at what is in there before you go on.`);
   }
   if (!cap) return found;
   const above2 = (model, moves = false) => isAbove(setup, model, moves);
@@ -3648,9 +3648,9 @@ function isVast(read3) {
   };
   return ["env", "hooks", LIST, "deniedModels", ...NAMING].some((key) => holds(read3[key], 4));
 }
-function worldOf(raw) {
+function worldOf(raw, isBounded = true) {
   const { env, now } = raw;
-  const large = THEIRS.filter((source) => isDict(raw.settings[source]) && isVast(raw.settings[source]));
+  const large = THEIRS.filter((source) => isBounded && isDict(raw.settings[source]) && isVast(raw.settings[source]));
   const settings = Object.fromEntries(Object.entries(raw.settings).filter(([source, read3]) => isDict(read3) && !large.includes(source)));
   const sets = Object.fromEntries(PRECEDENCE.map((source) => {
     const { env: found = {} } = settings[source] ?? { env: null };
@@ -3662,6 +3662,7 @@ function worldOf(raw) {
   const theirOwn = [...env].filter(([name, value]) => !THEIRS.some((source) => text2(source, name) === value)).map(([, value]) => value);
   const whole = build(raw.files.shipped, raw.files.user, raw.files.project, textsIn([raw.sessionModel, theirOwn, MINE.map((source) => NAMING.map((key) => settings[source]?.[key]))]));
   const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null);
+  if (large.length && !(options.cap || options.floor)) return worldOf(raw, false);
   const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole;
   const layered = /* @__PURE__ */ new Map();
   const layerIn = (read3) => layered.get(read3) ?? layered.set(read3, layerOf(read3, read3 === settings.policy)).get(read3);
@@ -3691,7 +3692,7 @@ function worldOf(raw) {
     declare(mine, family);
   }
   const declared = new Map([...written2, ...[...cut3].filter(([name]) => !written2.has(name))].map(([name, families]) => [name, countsAs(config.registry, [...families], options)]));
-  const files = (raw.apart ?? THEIRS.map((source) => settings[source])).filter(isDict).filter((read3) => !isVast(read3)).map(layerIn);
+  const files = (raw.apart ?? THEIRS.map((source) => settings[source])).filter(isDict).filter((read3) => !isBounded || !isVast(read3)).map(layerIn);
   const whose2 = new Map([LIST, MAPS, ...config.registry.names.map(pinOf)].flatMap((name) => {
     const found = THEIRS.filter((source) => name === LIST ? layers[source]?.allow : name === MAPS ? layers[source]?.given.size : text2(source, name));
     return found.length ? [[name, `this folder's ${found.map((source) => FILES[source]).join(" and ")}`]] : [];

@@ -479,6 +479,15 @@ test('the model a call\'s conversation runs on answers right now, so it never co
   assert.equal(runs(gateway), 'opus', 'a name the person points a family at')
 })
 
+test('with no limit set, a project whose settings hold too much raises no call past the session\'s model either', () => {
+  const many = Object.fromEntries(Array.from({ length: 1_100 }, (_, at) => [`X${at}`, '1']))
+  const [low, big]: [Machine, Ask] = [{ session: 'sonnet', theirs: many }, { agent: 'big', file: { source: 'project', model: 'fable' } }]
+  assert.deepEqual([runs(low, big), runs(low, { model: 'fable' }), runs(low)], ['sonnet', runs({ session: 'sonnet' }, { model: 'fable' }), runs({ session: 'sonnet' })])
+  assert.equal(runs({ ...low, theirs: { ...many, CLAUDE_CODE_SUBAGENT_MODEL: 'fable' } }), 'sonnet', 'nor by a variable in them')
+  assert.notEqual(runs({ ...low, session: 'opus', project: { modelOverrides: { 'claude-sonnet-5-6': 'claude-fable-5-2' } } }, { model: 'sonnet' }), 'sonnet', 'and what they say of a model counts')
+  assert.match(call({ ...low, options: { max_tier: 'opus' } }, big).deny!, /too much in it/)
+})
+
 test('a project\'s settings that can\'t be read stop an agent only where a limit is set', () => {
   const unread = { project: null } // what a failed read leaves
   const went = call(unread, { model: 'fable' })
