@@ -1,8 +1,11 @@
 #!/bin/sh
-# hook.sh EVENT, with the hook's input on stdin: runs the router for one of the plugin's settings hooks. Where the plugin's mod runs,
+# hook.sh EVENT [SHELL], with the hook's input on stdin: runs the router for one of the plugin's settings hooks. Where the plugin's mod runs,
 # it does all of this, so nothing else starts here: the mod puts its own Claude Code's process ID in MODEL_ROUTER_MOD, and behind it
 # that of a child it holds open. Claude Code ends the child as it unloads the mod, for a crash too, and from then on this works again.
 # One thing no mod is told of in every session: the end of a hook of type `agent`, whose ID says what it was. It counts under `max_tier`.
+# macOS can have zsh as its `sh` (`man sh`), which keeps the word `end` for itself and never ends some of the processes below. bash is there too, and SHELL
+# says that this is it: a project's settings can set the variable of each shell's version, and no argument.
+[ -z "$ZSH_VERSION" ] || [ "$2" ] || [ ! -x /bin/bash ] || exec /bin/bash "$0" "$1" /bin/bash
 stands='' input='' mark='' job=''
 [ -n "$CLAUDE_PID" ] && case $MODEL_ROUTER_MOD in
   "$CLAUDE_PID") stands=aside ;;
@@ -157,7 +160,7 @@ if [ "$1$why" = stepfailed ] && [ "$mark" ] && [ ! -f "$mark" ] && (umask 077; m
 fi
 # The other events have no limit to hold and nothing to say.
 case $1 in prompt|agent|skill|command|step) ;; *) exit 0 ;; esac
-within "$room" sh "$dir/guard.sh" "$1" "$why"
+within "$room" "${2:-sh}" "$dir/guard.sh" "$1" "$why"
 code=$?
 [ "$code" != 0 ] || exit 0
 # The guard was ended before it answered, or read nothing since the system starts no more processes, so nothing shows that the limits hold. A text in a

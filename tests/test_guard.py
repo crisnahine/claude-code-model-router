@@ -1418,6 +1418,25 @@ class Hook(Guarded):
             self.assertIsNone(self.hook("agent", call(model="sonnet"), **{CAP: "sonnet", "ANTHROPIC_DEFAULT_SONNET_MODEL": name}), unit)
             self.assertIsNone(self.hook("step", self.step(name), **{CAP: "sonnet", "ANTHROPIC_DEFAULT_SONNET_MODEL": name, "CLAUDE_CODE_SUBAGENT_MODEL": name}), unit)
 
+    @unittest.skipUnless(shutil.which("zsh") and Path("/bin/bash").exists(), "needs zsh, and bash where macOS has it")
+    def test_a_system_that_runs_zsh_as_its_sh_holds_the_limits_too(self):
+        # macOS has a switch for it, /private/var/select/sh. What a project's settings say of a shell's version changes nothing.
+        self.slept(0.05)
+        shell = self.bin / "sh"
+        for real, env in (("zsh", {}), ("zsh", {"BASH_VERSION": "5"}), ("bash", {"ZSH_VERSION": "5"})):
+            shell.unlink()
+            shell.symlink_to(shutil.which(real))
+            with mock.patch(f"{__name__}.SHELLS", [str(shell)]):
+                self.assertEqual(self.hook("agent", call(), """echo '{"ran":true}'""", **{CAP: "sonnet"}, **env), {"ran": True}, real)
+                hung = f'echo $$ >>"{self.top}/nodes"; exec {shutil.which("sleep")} {50 * SLOWDOWN}'
+                for node, models in ((None, ("fable", "sonnet")), ("exit 1", ("fable", "sonnet")), (hung, ("fable",))):
+                    for model in models:
+                        out = self.hook("agent", call(model=model), node, **{CAP: "sonnet"}, **env)
+                        self.assertEqual(bool(out) and out["hookSpecificOutput"]["permissionDecision"], model == "fable" and "deny", (real, node, model))
+                self.assert_ended((self.top / "nodes").read_text(encoding="utf-8").split())
+                self.assertIs(self.hook("step", self.step("claude-fable-5-2"), None, **{CAP: "sonnet"}, **env)["continue"], False, real)
+                self.assertIsNone(self.hook("step", self.step("claude-sonnet-5-6"), None, **{CAP: "sonnet"}, **env), real)
+
     def test_a_script_that_waits_for_the_real_node_is_ended_with_it(self):
         self.slept(0.05)
         self.write(self.bin / "real", f'#!/bin/sh\necho $$ >>"{self.top}/nodes"\nexec {shutil.which("sleep")} {50 * SLOWDOWN}\n').chmod(0o755)
