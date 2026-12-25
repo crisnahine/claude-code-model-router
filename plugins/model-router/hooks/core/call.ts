@@ -73,7 +73,7 @@ export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'isOwnName' | 'se
   const from = parent ? setup.own() : nested ? null : main(sessionModel)
   const session = nested ? main(sessionModel) : from
   const own = main(sessionModel)
-  return { parent: from, isOwnName: !!parent && !reg.family(parent) && setup.input.ownNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, setup.least()]) }
+  return { parent: from, isOwnName: !!parent && !reg.family(parent) && setup.input.ownNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, setup.given(sessionModel)?.most, setup.least()]) }
 }
 
 /** The usable models and the families the lists close for this call. `opened` has each family whose alias they close and an exact ID opens, with

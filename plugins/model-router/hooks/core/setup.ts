@@ -61,7 +61,7 @@ export type SetupInput = {
   layers: Layers
   pins: ReadonlyMap<string, string> // family: its ANTHROPIC_DEFAULT_<FAMILY>_MODEL
   ownPins: ReadonlyMap<string, string> // the same without what a project's settings set
-  declared: ReadonlyMap<string, string> // a model name the user's own settings point a family at, and that family
+  declared: ReadonlyMap<string, Given> // a model name the user's own settings point families at, and what it counts as
   parent: string | null // the model of the conversation the call comes from, the session's own where that is the main one
   nested: boolean // that conversation is a subagent's
   sessionModel: string | null
@@ -77,6 +77,9 @@ export type SetupInput = {
   files: readonly Layer[] // each settings file of the project's by itself
   whose: ReadonlyMap<string, string> // the file of a project's that holds each model setting, in words
 }
+
+/** The family that such a name counts as, and `most`: the strongest inside the limits of those it is given for, which bounds the agents of a session on it. */
+export type Given = { family: string; most: string }
 
 /** What the alias of a family runs where the lists name only versions of it. */
 type Run = {
@@ -278,9 +281,13 @@ export class Setup {
   /** The family of a model the registry can't place, as the user's own settings declare it; for the session's own model (`session`)
    *  the session_family option stands in. */
   placed(model: string | null, session = false): string | null {
+    return this.given(model)?.family ?? (session ? this.input.options.sessionFamily : null)
+  }
+  /** The same with all that the user's own settings say of the name, null where they don't name it. */
+  given(model: string | null): Given | null {
     const { declared } = this.input
     // Two families can share a deployment, one of them with [1m].
-    return (model ? declared.get(model.trim().toLowerCase()) ?? declared.get(bare(model)) : null) ?? (session ? this.input.options.sessionFamily : null)
+    return (model ? declared.get(model.trim().toLowerCase()) ?? declared.get(bare(model)) : null) ?? null
   }
 
   /** The options a call is weighed with: a model variable that holds a name the user's own settings point a family at counts as that family. */

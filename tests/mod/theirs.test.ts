@@ -123,8 +123,9 @@ test('under a limit no ordinary setup is refused, with the mod and with the sett
 const pinned = (names: Dict): Dict => ({ env: Object.fromEntries(Object.entries(names).map(([family, name]) => [`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`, name])) })
 const mapped = (names: Dict): Dict => ({ modelOverrides: Object.fromEntries(Object.entries(names).map(([family, name]) => [USUAL[family][0], name])) })
 test('a name that the person gives to several families is inside the limits where one of them is, with the mod and with the settings hooks', async () => {
-  const [SMALL, LARGE, LONG, SAYS, OPUS] = ['corp-llm', 'corp-large', 'corp-llm[1m]', 'anthropic/claude-opus-5-6', 'claude-opus-5-6']
-  const [cap, top, floor, both] = [{ max_tier: 'sonnet' }, { max_tier: 'opus' }, { min_tier: 'opus' }, { max_tier: 'opus', min_tier: 'sonnet' }]
+  const [SMALL, LARGE, LONG, SAYS, OPUS, HAIKU] = ['corp-llm', 'corp-large', 'corp-llm[1m]', 'anthropic/claude-opus-5-6', 'claude-opus-5-6', 'claude-haiku-5-5']
+  const [cap, top, low, floor, both] = [{ max_tier: 'sonnet' }, { max_tier: 'opus' }, { min_tier: 'sonnet' }, { min_tier: 'opus' }, { max_tier: 'opus', min_tier: 'sonnet' }]
+  const [lower, upper] = [pinned({ sonnet: SMALL, opus: SMALL }), pinned({ opus: LARGE, fable: LARGE })]
   // What a call that names no model, `sonnet` and `opus` runs on, 'none' for its conversation's, and where a request for a name goes.
   const rows: [of: string, at: Machine, calls: string[], requests: Dict][] = [
     ['one name', { limits: cap, session: SMALL, user: pinned({ sonnet: SMALL, opus: SMALL }) }, ['none', 'sonnet', 'opus'], { [SMALL]: 'left', [OPUS]: 'sonnet' }],
@@ -135,6 +136,16 @@ test('a name that the person gives to several families is inside the limits wher
     ['the same in managed settings', { limits: top, session: LARGE, managed: pinned({ opus: LARGE, fable: LARGE }) }, ['none', 'sonnet', 'opus'], { [LARGE]: 'left' }],
     ['both above the limit', { limits: cap, session: LARGE, user: pinned({ sonnet: SMALL, opus: LARGE, fable: LARGE }) }, ['sonnet', 'sonnet', 'sonnet'], { [LARGE]: 'sonnet' }],
     ['under min_tier', { limits: floor, session: SMALL, user: pinned({ sonnet: SMALL, opus: SMALL }) }, ['none', 'sonnet', 'opus'], { [SMALL]: 'left' }],
+    // With no max_tier a call may run on min_tier's family or the session's, and on nothing stronger.
+    ['under min_tier, in a weaker session', { limits: low, session: HAIKU, user: lower }, ['sonnet', 'sonnet', 'opus'], { [SMALL]: 'left', [HAIKU]: 'sonnet' }],
+    ['Opus and Fable under min_tier', { limits: floor, session: 'claude-sonnet-5-6', user: upper }, ['opus', 'opus', 'opus'], { [LARGE]: 'left', [HAIKU]: 'opus' }],
+    ['the same in a Haiku session', { limits: floor, session: HAIKU, user: upper }, ['opus', 'opus', 'opus'], { [LARGE]: 'left' }],
+    ['the same by modelOverrides', { limits: floor, session: HAIKU, user: mapped({ opus: LARGE, fable: LARGE }) }, ['opus', 'opus', 'opus'], { [LARGE]: 'left' }],
+    ['the same in managed settings under min_tier', { limits: floor, session: HAIKU, managed: upper }, ['opus', 'opus', 'opus'], { [LARGE]: 'left' }],
+    ['both limits, in a weaker session', { limits: both, session: HAIKU, user: upper }, ['sonnet', 'sonnet', 'opus'], { [LARGE]: 'left' }],
+    // A session on such a name bounds its agents as the strongest of its families does.
+    ['a list that names only the stronger one', { limits: low, session: SMALL, user: { ...lower, availableModels: ['opus'] }, file: 'opus' }, ['opus', 'opus', 'opus'], { [SMALL]: 'left' }],
+    ["a session on Opus and Fable's name", { limits: floor, session: LARGE, user: upper, file: 'fable' }, ['opus', 'opus', 'opus'], { [LARGE]: 'left' }],
     ['one name for all', { limits: both, session: SMALL, user: pinned({ haiku: SMALL, sonnet: SMALL, opus: SMALL, fable: SMALL }) }, ['none', 'sonnet', 'opus'], { [SMALL]: 'left' }],
     ['one on each side of both limits', { limits: both, session: SMALL, user: pinned({ haiku: SMALL, fable: SMALL }) }, ['opus', 'sonnet', 'opus'], { [SMALL]: 'opus' }],
     ['by modelOverrides', { limits: cap, session: SMALL, user: mapped({ sonnet: SMALL, opus: SMALL }) }, ['none', 'sonnet', 'sonnet'], { [SMALL]: 'left' }],
@@ -146,6 +157,7 @@ test('a name that the person gives to several families is inside the limits wher
     assert.deepEqual([undefined, 'sonnet', 'opus'].map(model => one.call(model)), calls, `${of}, with the mod`)
     assert.deepEqual([await two.call(), await two.call('sonnet'), await two.call('opus')], calls, `${of}, with the hooks`)
     assert.deepEqual(Object.keys(requests).map(model => one.request(model)), Object.values(requests), `${of}, a request`)
+    if (at.limits === floor || at.limits === low) assert.equal(await two.skill('opus'), 'starts', `${of}, a skill on opus`)
   }
   const at = { limits: cap, session: OPUS, user: pinned({ sonnet: SMALL, opus: LONG }), project: pinned({ haiku: LONG }) }
   assert.deepEqual([mod(at).call('haiku'), await hooks(at).call('haiku')], ['sonnet', 'sonnet'], "a project's variable with the stronger one's name")

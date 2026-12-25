@@ -672,6 +672,7 @@ def shared_name(h):
     """Settings can give two families one deployment, one of them with `[1m]`, which goes out without it and which a hook reads as written. Under a limit such a name is inside where one of its families is."""
     pins = lambda **names: {f"ANTHROPIC_DEFAULT_{family.upper()}_MODEL": name for family, name in names.items()}
     note = "export const register = on => { on('turn.step', async function* ($, e, next) { $.ui.log('ASKED ' + e.model, { to: 'debug' }); return yield* next(e) }) }"
+    h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-PART-BODY", "opus"))
     calls = [agent("NONE"), agent("A", "sonnet"), agent("B", "opus")]
     ran = h.session(calls[1], env=pins(sonnet="corp-llm[1m]", opus="corp-llm"), model="claude-opus-5-6", args=h.mod("notes", note))
     yield "a name with [1m] goes out without it", ran.models("A") == ["corp-llm"]
@@ -682,6 +683,9 @@ def shared_name(h):
             yield f"{label}: under max_tier sonnet all run there ({router})", all(ran.models(who) == ["corp-llm"] for who in ("NONE", "A", "B"))
         ran = h.session(*calls, router=router, options=TOP, env=pins(sonnet="corp-mid", opus="corp-large", fable="corp-large"))
         yield f"one name for Opus and Fable: under max_tier opus an agent on Opus stays there ({router})", [ran.models(who) for who in ("NONE", "A", "B")] == [["corp-large"], ["corp-mid"], ["corp-large"]]
+        for low, label, names, name in (("opus", "Opus and Fable", {"sonnet": "corp-mid", "opus": "corp-large", "fable": "corp-large"}, "corp-large"), ("sonnet", "Sonnet and Opus", {"sonnet": "corp-llm", "opus": "corp-llm"}, "corp-llm")):
+            ran = h.session(*calls, skill("part"), tool("Workflow", script=stage("one", ", { model: 'opus' }")), shell("sleep 2"), router=router, options={"min_tier": low}, model="haiku", env=pins(haiku="corp-small", **names))
+            yield f"one name for {label}: under min_tier {low} agents, a skill's and a stage run there in a Haiku session ({router})", [ran.models(who) for who in ("NONE", "A", "B", "PART", "STAGE")] == [[name]] * 5
 
 
 @case

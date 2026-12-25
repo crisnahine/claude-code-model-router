@@ -11,7 +11,7 @@ import { healthOf } from './records'
 import type { Marks } from './records'
 import type { Registry } from './registry'
 import { MANTLE, optionsOf } from './setup'
-import type { Options, SetupInput } from './setup'
+import type { Given, Options, SetupInput } from './setup'
 import { hashOf, isDict, truthy } from './text'
 import type { Dict } from './text'
 
@@ -158,11 +158,13 @@ const NAMING = ['model', 'fallbackModel', 'advisorModel', 'modelOverrides', 'mod
 const textsIn = (value: unknown): string[] =>
   (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.entries(value).flatMap(([key, one]) => [key, ...textsIn(one)]) : [])
 
-/** The family that a name counts as which the person's own settings give to each of `families`. All of them run the one model then, so it is inside the limits
- *  where one of them is. */
-function countsAs(reg: Registry, families: readonly string[], { cap, floor }: Options): string {
+/** What a name counts as that the person's own settings give to each of `families`. All of them run the one model then, so it is inside the limits where one of
+ *  them is, and counts as the one of those nearest to the limit: the strongest, and the weakest under `min_tier` alone, where a call may run on little more. */
+function countsAs(reg: Registry, families: readonly string[], { cap, floor }: Options): Given {
   const inside = families.filter(family => !(cap && reg.stronger(family, cap)) && !reg.stronger(floor, family))
-  return reg.strongest(inside.length ? inside : families)!
+  const counted = reg.byStrength(inside.length ? inside : families)
+  const most = counted.at(-1)!
+  return { family: floor && !cap && inside.length ? counted[0]! : most, most }
 }
 
 export function worldOf(raw: Raw): World {

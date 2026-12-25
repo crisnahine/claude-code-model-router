@@ -1691,8 +1691,12 @@ var Setup = class {
   /** The family of a model the registry can't place, as the user's own settings declare it; for the session's own model (`session`)
    *  the session_family option stands in. */
   placed(model, session = false) {
+    return this.given(model)?.family ?? (session ? this.input.options.sessionFamily : null);
+  }
+  /** The same with all that the user's own settings say of the name, null where they don't name it. */
+  given(model) {
     const { declared } = this.input;
-    return (model ? declared.get(model.trim().toLowerCase()) ?? declared.get(bare(model)) : null) ?? (session ? this.input.options.sessionFamily : null);
+    return (model ? declared.get(model.trim().toLowerCase()) ?? declared.get(bare(model)) : null) ?? null;
   }
   /** The options a call is weighed with: a model variable that holds a name the user's own settings point a family at counts as that family. */
   settings = lazy(() => {
@@ -2047,7 +2051,7 @@ function commonOf(setup) {
   const from = parent ? setup.own() : nested ? null : main(sessionModel);
   const session = nested ? main(sessionModel) : from;
   const own2 = main(sessionModel);
-  return { parent: from, isOwnName: !!parent && !reg.family(parent) && setup.input.ownNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own2 ?? reg.trustedModel("complex"), reg.trusted(own2) ? own2 : null, setup.least()]) };
+  return { parent: from, isOwnName: !!parent && !reg.family(parent) && setup.input.ownNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own2 ?? reg.trustedModel("complex"), reg.trusted(own2) ? own2 : null, setup.given(sessionModel)?.most, setup.least()]) };
 }
 function usableFor(setup, { agent, toolInput, definition }) {
   const { reg, lists, input: { parent, isAliasOnly } } = setup;
@@ -3212,7 +3216,9 @@ var NAMING = ["model", "fallbackModel", "advisorModel", "modelOverrides", "model
 var textsIn = (value) => typeof value === "string" ? [value] : value && typeof value === "object" ? Object.entries(value).flatMap(([key, one]) => [key, ...textsIn(one)]) : [];
 function countsAs(reg, families, { cap, floor }) {
   const inside = families.filter((family) => !(cap && reg.stronger(family, cap)) && !reg.stronger(floor, family));
-  return reg.strongest(inside.length ? inside : families);
+  const counted2 = reg.byStrength(inside.length ? inside : families);
+  const most = counted2.at(-1);
+  return { family: floor && !cap && inside.length ? counted2[0] : most, most };
 }
 function worldOf(raw) {
   const { env, now } = raw;
