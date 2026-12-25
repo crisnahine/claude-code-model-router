@@ -2,6 +2,7 @@
 import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, runsAs, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
 import { blank, bounds, boundText, byTheirs, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
 import { canLeave, exactly, leftAlone, leveled, pickFor, shown } from './pick'
+import { UNSET } from './lists'
 import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Case, Decision } from './types'
 
@@ -94,6 +95,10 @@ function movedPast(out: Decision, call: Case): Decision {
   if (at?.unranked.has(name!)) {
     return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${ranOn(reg, at, name!)}, so nothing holds ${agentName(facts.agent)} to `
       + `${past ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past, rankIt(reg, from!, at.unranked.get(name!)!, setting))}`)
+  }
+  if (setting === UNSET && facts.parent === null) {
+    return denied(out, `opus may run on this conversation's own model here, and nothing shows that it stays ${past ? `at or under ${boundText(settings, facts.bound)}` : `from ${settings.floor} up, the min_tier the user set`}, `
+      + `so ${agentName(facts.agent)} can't start on it. Ask the user to set session_family in ${OPTIONS} to the family of that model, or ANTHROPIC_DEFAULT_OPUS_MODEL to the model that opus is to run.`)
   }
   return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${to}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
     + `so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past)}`)

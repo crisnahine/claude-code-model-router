@@ -4,7 +4,7 @@ import type { Meant } from './claude'
 import { bare, compare, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
 import { bounds, byTheirs, denied, ownToo, VARIABLE } from './limits'
-import { LIST, MODES } from './lists'
+import { LIST, MAPS, MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
 import { leftAlone, leveled } from './pick'
@@ -406,7 +406,7 @@ export function routeCall(whole: Setup, call: Call): Routed {
   const listed = picked && !(named && setup.lists.permits(picked, named)) ? setup.aliasOf(picked).sent : null
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed
   const dropModel = !!call.toolInput.model && sendsNone(decision)
-  const note = redoNote(setup, facts, decision) ?? pastNote(call, decision)
+  const note = redoNote(setup, facts, decision) ?? opusNote(setup, facts, decision) ?? pastNote(call, decision)
   if (action !== 'rewrite' && !listed && !dropModel && !decision.isHeld) return { facts, decision, sent, answer: note ? { effort: null, note } : null }
   const model = sent ?? (action === 'rewrite' || listed ? picked : null)
   return { facts, decision, sent, answer: { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } }
@@ -442,6 +442,17 @@ function redoNote({ reg }: Setup, { earlier, effortCaps, effortLock }: Facts, { 
 function pastNote({ definition, toolInput }: Call, { model, was }: Decision): string | null {
   return definition?.isPast && !given(toolInput.model) ? `This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, `
     + `and the agent ran on ${model || was || "its conversation's model"}. Name a model on the call to choose another.` : null
+}
+
+/** What Claude reads where a call that would have Opus or more gets less, since only a project's entry tells what a named `opus` runs on here. */
+function opusNote(setup: Setup, facts: Facts, { model, level }: Decision): string | null {
+  const { reg } = setup
+  const asked = [facts.toolInput.model, facts.definition?.model].map(name => (typeof name === 'string' ? reg.family(name) : null))
+  const isLess = reg.stronger('opus', model) && [level && reg.modelFor(level), ...asked].some(name => name && !reg.stronger('opus', name))
+  if (!isLess || facts.closed.has('opus') || bounds(reg, setup.settings(), 'opus') || !setup.isOpusTheirs()) return null
+  return `This agent runs on ${model}, not on opus. Only ${byTheirs(facts, MAPS)} names this conversation's model, and Claude Code may not have loaded that. `
+    + `So opus could run on this conversation's model, and nothing shows that this stays inside the user's limits. Tell the user. To have opus back, they can put the same entry `
+    + `into their own settings.json or, if this conversation's model is inside their limits, set session_family in ${OPTIONS} to its family.`
 }
 
 /** What a run of this call shows of a model, where the call goes out naming `goes`, or none. */

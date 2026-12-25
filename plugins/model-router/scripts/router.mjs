@@ -227,6 +227,7 @@ var MODES = ["best", "opusplan", "default"];
 var OPENED = { best: "opus", opusplan: "sonnet" };
 var LIST = "availableModels";
 var MAPS = "modelOverrides";
+var UNSET = "the unset ANTHROPIC_DEFAULT_OPUS_MODEL";
 var [ENTRIES, CHARS] = [200, 200];
 var TRIED = 200;
 var LEVELS_OF = { maxEffortLevel: EFFORTS, effortLevel: EFFORTS.slice(0, 4), lockedEffortLevel: EFFORTS.slice(0, 4) };
@@ -1415,6 +1416,9 @@ function movedPast(out, call) {
   if (at?.unranked.has(name)) {
     return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${ranOn(reg, at, name)}, so nothing holds ${agentName(facts.agent)} to ${past2 ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past2, rankIt(reg, from, at.unranked.get(name), setting))}`);
   }
+  if (setting === UNSET && facts.parent === null) {
+    return denied(out, `opus may run on this conversation's own model here, and nothing shows that it stays ${past2 ? `at or under ${boundText(settings, facts.bound)}` : `from ${settings.floor} up, the min_tier the user set`}, so ${agentName(facts.agent)} can't start on it. Ask the user to set session_family in ${OPTIONS} to the family of that model, or ANTHROPIC_DEFAULT_OPUS_MODEL to the model that opus is to run.`);
+  }
   return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${to}, ${past2 ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past2)}`);
 }
 function routed({ facts, reg, settings }) {
@@ -1849,8 +1853,8 @@ var Setup = class {
       return ends2;
     }
     const lost = isNamed4 && own2 === "opus" ? this.lostOpus() : null;
-    const isTheirsToo = !!lost && this.theirKeysOf(near).length > 0;
-    if (lost && !(isTheirsToo && lists === this.ownLists())) add(ends2, lost, { by: "the unset ANTHROPIC_DEFAULT_OPUS_MODEL" });
+    const isTheirsToo = !!lost && this.isOpusTheirs();
+    if (lost && !(isTheirsToo && lists === this.ownLists())) add(ends2, lost, { by: UNSET });
     if (lost && !isTheirsToo) return ends2;
     if (isLimited2 && isAliasOnly) {
       const [by, isOwn2] = [this.unrankable().get(bare(near)), lists === this.ownLists()];
@@ -2001,6 +2005,10 @@ var Setup = class {
     if (!isAliasOnly || !isLimited2 || !isCloud || !near || pins.has("opus") || isKnown2) return null;
     const family = this.placed(near, this.isMain());
     return family ? [family] : reg.names;
+  }
+  /** Whether a project's entry alone tells which of the two a named `opus` runs there. */
+  isOpusTheirs() {
+    return !!this.lostOpus() && this.theirKeysOf(this.near).length > 0;
   }
   /** Each name that runs on another family's model than its own, with that family and the setting that moves it: a family alias its variable or
    *  modelOverrides points there, by the ID it runs as where one is known, and a model ID modelOverrides maps there. What the lists make of it has no
@@ -2363,7 +2371,7 @@ function routeCall(whole, call) {
   const listed5 = picked && !(named3 && setup.lists.permits(picked, named3)) ? setup.aliasOf(picked).sent : null;
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed5;
   const dropModel = !!call.toolInput.model && sendsNone(decision);
-  const note = redoNote(setup, facts, decision) ?? pastNote(call, decision);
+  const note = redoNote(setup, facts, decision) ?? opusNote(setup, facts, decision) ?? pastNote(call, decision);
   if (action !== "rewrite" && !listed5 && !dropModel && !decision.isHeld) return { facts, decision, sent, answer: note ? { effort: null, note } : null };
   const model = sent ?? (action === "rewrite" || listed5 ? picked : null);
   return { facts, decision, sent, answer: { effort: decision.effort, ...model ? { model } : {}, ...dropModel ? { dropModel } : {}, ...note ? { note } : {} } };
@@ -2385,6 +2393,13 @@ function redoNote({ reg }, { earlier, effortCaps, effortLock }, { noStep, effort
 }
 function pastNote({ definition, toolInput }, { model, was }) {
   return definition?.isPast && !given(toolInput.model) ? `This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, and the agent ran on ${model || was || "its conversation's model"}. Name a model on the call to choose another.` : null;
+}
+function opusNote(setup, facts, { model, level }) {
+  const { reg } = setup;
+  const asked = [facts.toolInput.model, facts.definition?.model].map((name) => typeof name === "string" ? reg.family(name) : null);
+  const isLess = reg.stronger("opus", model) && [level && reg.modelFor(level), ...asked].some((name) => name && !reg.stronger("opus", name));
+  if (!isLess || facts.closed.has("opus") || bounds(reg, setup.settings(), "opus") || !setup.isOpusTheirs()) return null;
+  return `This agent runs on ${model}, not on opus. Only ${byTheirs(facts, MAPS)} names this conversation's model, and Claude Code may not have loaded that. So opus could run on this conversation's model, and nothing shows that this stays inside the user's limits. Tell the user. To have opus back, they can put the same entry into their own settings.json or, if this conversation's model is inside their limits, set session_family in ${OPTIONS} to its family.`;
 }
 function meantOf(setup, { facts }, goes) {
   const { reg, lists } = setup;

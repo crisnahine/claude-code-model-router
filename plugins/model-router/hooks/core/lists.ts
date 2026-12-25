@@ -16,6 +16,7 @@ const OPENED: Readonly<Record<string, string>> = { best: 'opus', opusplan: 'sonn
 /** The setting that may run an alias on its conversation's model, as `movedBy` names it. */
 export const LIST = 'availableModels'
 export const MAPS = 'modelOverrides'
+export const UNSET = 'the unset ANTHROPIC_DEFAULT_OPUS_MODEL' // which takes a named `opus` to the conversation's own model on a cloud provider
 const [ENTRIES, CHARS] = [200, 200]
 /** The IDs of one family that modelOverrides, or a list, may name for a look at each: a repository's can name any number. */
 export const TRIED = 200

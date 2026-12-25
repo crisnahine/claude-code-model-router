@@ -74,6 +74,12 @@ function hooks(at: Machine) {
       const said = await send('agent', { tool_input: { description: 'Look', prompt: 'x', subagent_type: 'helper', ...(model ? { model } : {}) } })
       return said?.permissionDecision === 'deny' ? `refused: ${said.permissionDecisionReason}` : said?.updatedInput?.model ?? model ?? 'none'
     },
+    /** What Claude reads with the result of a call. */
+    async told(model?: string): Promise<string> {
+      const input = { description: 'Look', prompt: 'x', subagent_type: 'helper', ...(model ? { model } : {}) }
+      const { updatedInput } = await send('agent', { tool_input: input }) ?? {}
+      return (await send('answered', { tool_name: 'Agent', tool_input: { ...input, ...updatedInput }, tool_response: { status: 'completed', agentId: 'a1', content: [] } }))?.additionalContext ?? ''
+    },
     async skill(model?: string): Promise<string> {
       write(`${work}/.claude/skills/part/SKILL.md`, `---\nname: part\ndescription: x\ncontext: fork\n${model ? `model: ${model}\n` : ''}---\nGo.\n`)
       const said = await send('skill', { tool_name: 'Skill', tool_input: { skill: 'part' } })
@@ -260,7 +266,7 @@ const FAULTS: Fault[] = [
       { of: `${of}, max_tier at sonnet`, at: at({ max_tier: 'sonnet', session_family: 'sonnet' }), call: { sonnet: /^(haiku|sonnet)$/, fable: /^(haiku|sonnet)$/, opus: /^(haiku|sonnet)$/ }, skill: { opus: REFUSED }, path: 'hooks' },
       { of: `${of}, max_tier at opus`, at: at({ max_tier: 'opus' }), call: { opus, fable: opus }, skill: { opus: starts }, path: 'hooks' },
       { of: `${of}, max_tier at opus, with session_family`, at: at({ max_tier: 'opus', ...family }), call: { opus: /^opus$/, fable: /^opus$/ }, skill: { opus: /^starts$/ }, path: 'hooks' },
-      { of: `${of}, min_tier at sonnet`, at: at({ min_tier: 'sonnet' }), call: { opus: isOwn ? /^opus$/ : REFUSED, haiku: low }, skill: { opus: starts }, path: 'hooks' },
+      { of: `${of}, min_tier at sonnet`, at: at({ min_tier: 'sonnet' }), call: { opus: isOwn ? /^opus$/ : REFUSED, haiku: low, 'as it is': isOwn ? /^none$/ : /^refused: .* opus may run on this conversation's own model here, .* from sonnet up, .* set session_family in / }, skill: { opus: starts }, path: 'hooks' },
       { of: `${of}, both at opus`, at: at({ min_tier: 'opus', max_tier: 'opus' }), call: everywhere(isOwn ? /^opus$/ : REFUSED), path: 'hooks' }, // nor does it let min_tier go
       { of: `${of}, min_tier at sonnet, with session_family`, at: at({ min_tier: 'sonnet', ...family }), call: { opus: /^opus$/ }, skill: { opus: /^starts$/ }, path: 'hooks' },
       { of: `${of}, opusplan in an agent's file`, at: at({ min_tier: 'sonnet' }, { file: 'opusplan' }), call: { 'as it is': low }, path: 'hooks' },
@@ -480,6 +486,22 @@ test('no combination of a project\'s model settings that Claude Code reads its o
     for (const [name, wanted] of Object.entries(request)) see('request', name, mod(at).request(name), wanted)
   }
   assert.deepEqual(wrong, [])
+})
+
+test('where only a project names the session\'s model, a call that gets less than Opus says so with its result, and what brings Opus back', async () => {
+  const [entry, foundry] = [{ modelOverrides: { 'claude-fable-5-2': 'big-prod' } }, { provider: 'foundry', session: 'big-prod' }]
+  const told = (limits: Dict, model?: string, more: Partial<Machine> = {}) => hooks({ ...foundry, limits, project: entry, ...more }).told(model)
+  const [cap, floor] = [{ max_tier: 'opus' }, { min_tier: 'sonnet' }]
+  const says = /^This agent runs on sonnet, not on opus\. Only modelOverrides in this folder's \.claude\/settings\.json names .* Tell the user\. .* the same entry into their own settings\.json or, .* set session_family in /
+  for (const model of [undefined, 'opus', 'fable']) assert.match(await told(cap, model), says, model)
+  assert.match(await told(floor, 'opus'), says)
+  for (const model of [undefined, 'haiku']) assert.match(await told(floor, model, { file: 'opus' }), says)
+  // Nothing where the call got what it asked for, a limit or their own list closes Opus, or their own settings tell which model it is.
+  const silent = [told(cap, 'haiku'), told(floor, 'haiku'), told({ max_tier: 'sonnet' }, 'opus'), told(cap, 'opus', { user: { availableModels: ['haiku', 'sonnet'] } }), told(cap, 'opus', { user: entry }), told(cap, 'opus', { project: {} }),
+    told({ ...floor, session_family: 'sonnet' }, 'opus'), told({ ...cap, session_family: 'sonnet' }, 'fable'), told(cap, 'opus', { project: { ...entry, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'team-x' } } })]
+  assert.deepEqual(await Promise.all(silent), silent.map(() => ''))
+  // Where `session_family` says it already, a refusal doesn't ask for it.
+  assert.match(await hooks({ ...foundry, limits: { min_tier: 'opus', session_family: 'haiku' }, project: entry }).call(), /^refused: .* runs opus on haiku, under opus, (?!.*session_family)/)
 })
 
 test('with no limit an alias in a variable counts only where the lists name it, as before', () => {

@@ -2,7 +2,7 @@
 import { placed as placedIn } from './claude'
 import type { Config } from './config'
 import { areaOf, bare, claudeForm, compare, familyIn, formOf, isWhole, plainly, tidy, version } from './ids'
-import { EMPTY, lazy, LIST, Lists, MODES, MAPS, overridesOf, THEIRS, TRIED } from './lists'
+import { EMPTY, lazy, LIST, Lists, MODES, MAPS, overridesOf, THEIRS, TRIED, UNSET } from './lists'
 import type { Layer, Layers } from './lists'
 import type { Registry } from './registry'
 import { truthy } from './text'
@@ -438,9 +438,9 @@ export class Setup {
       return ends
     }
     const lost = isNamed && own === 'opus' ? this.lostOpus() : null
-    const isTheirsToo = !!lost && this.theirKeysOf(near!).length > 0
+    const isTheirsToo = !!lost && this.isOpusTheirs()
     // A project's entry may tell it. That lets no limit go, so what the person's own settings leave open stays as it was.
-    if (lost && !(isTheirsToo && lists === this.ownLists())) add(ends, lost, { by: 'the unset ANTHROPIC_DEFAULT_OPUS_MODEL' })
+    if (lost && !(isTheirsToo && lists === this.ownLists())) add(ends, lost, { by: UNSET })
     if (lost && !isTheirsToo) return ends
     // Claude Code may run an alias on its conversation's own model where the family's name stands in that one, whatever a project's settings call so, and does
     // where an entry gives that model for one of the family's (measured on 2.1.358). An alias that the mod puts on a request goes by its usual version there.
@@ -600,6 +600,11 @@ export class Setup {
     if (!isAliasOnly || !isLimited || !isCloud || !near || pins.has('opus') || isKnown) return null
     const family = this.placed(near, this.isMain())
     return family ? [family] : reg.names
+  }
+
+  /** Whether a project's entry alone tells which of the two a named `opus` runs there. */
+  isOpusTheirs(): boolean {
+    return !!this.lostOpus() && this.theirKeysOf(this.near!).length > 0
   }
 
   /** Each name that runs on another family's model than its own, with that family and the setting that moves it: a family alias its variable or
