@@ -821,8 +821,8 @@ function betterLeft(facts, reg, settings, target, clamped, top, done = null) {
   const { parent } = facts;
   const isLowered = reg.stronger(target, clamped) && [...facts.closedByProject].some((n) => reg.stronger(n, clamped) && !(reg.stronger(n, target) && reg.stronger(n, parent)));
   const ran2 = runsAs(reg, facts, clamped);
-  const isShort2 = reg.stronger(settings.floor, clamped) && (reg.stronger(settings.floor, ran2) || !reg.stronger(parent, ran2));
-  const least = isShort2 ? settings.floor : reg.stronger(done, clamped) ? done : void 0;
+  const isShort3 = reg.stronger(settings.floor, clamped) && (reg.stronger(settings.floor, ran2) || !reg.stronger(parent, ran2));
+  const least = isShort3 ? settings.floor : reg.stronger(done, clamped) ? done : void 0;
   const isPast = !!(settings.cap || settings.floor) && (facts.closed.has(clamped) || !!top && reg.stronger(clamped, top));
   if (!(isPast || (isLowered || least) && reg.stronger(parent, clamped)) || top && reg.stronger(parent, top)) return null;
   const left = leftBy(facts, reg, settings);
@@ -3462,7 +3462,7 @@ function checkIn(line, where, posix, deep = 0) {
     const before = commands[n - 1];
     const fed = command.piped && before?.input !== void 0 && before.words.join(" ") === "cat";
     const found = runs2(fed ? { ...command, input: before.input, piped: false } : command, at, deep);
-    const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some((word2) => NO_FAIL.test(word2)) };
+    const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some((word2) => word2 === "!" || NO_FAIL.test(word2)) };
     if (own2) {
       speak += own2.isMixed ? 2 : Number(!isQuiet(own2));
       first = first ? among(first, speak > 1) : own2;
@@ -3528,7 +3528,7 @@ var BACKGROUND = /^Command .{0,80}\bbackground(?:ed by user)? (?:with |\()ID: (\
 var PERSISTED = /^<persisted-output>/;
 var PASSED = /^[ \t]*(?:ok \d|# Subtest: |[\u2713\u2714\u221A] (?! *(?:All specs|Test run with|No ESLint) )).*$|^Ran all test suites.*$|^\? .*\[no test files\]$|^.* PASSED(?: +\[ *\d+%\])?$|^.* \.\.\. ok$/gm;
 var AROUND = /^(?:[$>] .*|yarn run v[\d.]+|Done in [\d.]+m?s\.|Check file:.*)$/;
-var TELLS = /^(?:g?make|just|task|ninja)$/;
+var [TELLS, HELP] = [/^(?:g?make|just|task|ninja)$/, /^(?:Report bugs to <|[Uu]sage: (?:\S*\/)?(?:g?make|just|task|ninja)\b|For more information, try |unknown (?:shorthand )?flag: | +-w FLAG )/m];
 var SILENT = /(?:^|[\s:/._-])(?:\w*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i;
 function namesIn2(words2) {
   const { rest } = unwrapped(words2);
@@ -3572,6 +3572,7 @@ var FAILED = [
 ];
 var CLEAR = [
   /(?<![\d.,/])(?:100%|[1-9]\d*) (?:\w+ )?(?:pass(?:ed|ing)?|succe(?:eded|sses|ssful|ss))\b/i,
+  /(?<![\w./,-])([1-9][\d,]*) ?\/ ?\1 (?:\([\d.]+ ?%\) )?(?:[\w-]+ ){0,2}pass(?:ed|ing)?\b/i,
   /\b(?:pass(?:ed)?|succeeded|ok)\b(?:[:=]| *\])? *(?:Total )?(?:100%|[1-9](?![\d.]*%))/i,
   /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?|violations?|vulnerabilities|remaining)\b/i,
   /\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b/i,
@@ -3581,7 +3582,29 @@ var CLEAR = [
   /(?<!\bnot )\b(?:all|everything)\b.{0,80}\b(?:pass(?:ed|es)?|ok|good|clean|fine|green)\W*$/i,
   /\bBUILD SUCCESS(?:FUL)?\b|\bTEST SUCCEEDED\b|^Build succeeded|^Success! |\bSuccessfully ran target|\bcongratulations :\)|\brated at 10\.00\/10|^Checked \d+ files?(?: in .*\. No fixes applied\.)?$|\bAll specs passed!|\bwas successful\b|: success$|^ *Finished `?\w+`? .*target\(s\)/
 ];
-var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i;
+var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i;
+var LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i];
+var SOME = String.raw`(?<![\w./,-]|\b(?:attempt|try|run|step|stage|phase|shard|part|round|iteration|job|batch|task|test|suite|check) #?)(\d[\d,]*)`;
+var [ALL, GOOD] = [String.raw`(?:the )?(\d[\d,]*)(?![\d/-]|\.\d)`, String.raw`\b(?:pass(?:e[ds]|ing)?|succe(?:eded|ssful|ss))\b`];
+var COUNTS = [
+  String.raw`${SOME}(?: ?/ ?| (?:\w+ ){0,2}of )${ALL}(?: \([\d.]+ ?%\))? (?:(?!all\b|every|\d)[\w-]+ ){0,3}(?:${GOOD}|ok\b)`,
+  String.raw`(?:${GOOD}|\bok(?=:))[:=]? *${SOME}(?: ?/ ?| (?:\w+ ){0,2}of )${ALL}`,
+  String.raw`${SOME} (?:\w+ )?${GOOD} (?:out )?of ${ALL}`
+].map((source) => new RegExp(source, "gi"));
+function isShort2(rows) {
+  const totals = /* @__PURE__ */ new Map();
+  for (const row of [...rows].reverse()) {
+    const words2 = row.replace(/[\d.,]+/g, "");
+    const whole = totals.get(words2) ?? /* @__PURE__ */ new Set();
+    totals.set(words2, whole);
+    for (const [, some, all] of COUNTS.flatMap((count2) => [...row.matchAll(count2)])) {
+      const [passed, total] = [some, all].map((text2) => Number(text2.replaceAll(",", "")));
+      if (passed === total) whole.add(total);
+      else if (passed < total && !whole.has(total)) return true;
+    }
+  }
+  return false;
+}
 var TROUBLE = /(?:\b|[a-z])(?:error|fail(?:ed|ure|s|ing)?|exception|fatal|panic(?:ked)?|abort(?:ed|ing)?|killed|terminated|traceback)s?\b|\bERR[!_]|\b(?:exit(?:ed)?|rc|status)\b.{0,20}?[1-9]|segmentation|\b(?:not found|no such|no module named|unrecogni[sz]ed|went wrong|does not (?:contain|exist)|can(?:no|')t|could(?: not|n't))\b|[^\s\d:]:\d/i;
 var HANDS_ON = /^(?:tail|cat|tee|less|more|sort|uniq|Select-Object|select|Out-(?:String|Host))(?!\S)/i;
 var CUTS = /^(?:head(?!\S)|(?:Select-Object|select)\b(?!.* -Last ))/i;
@@ -3624,6 +3647,7 @@ function showsPass(check, output) {
   const shown2 = rest.join("\n");
   if (PERSISTED.test(output) || says === false || FAILED.some((one) => one.test(shown2))) return false;
   if (says) return true;
+  if (LACKING.some((one) => one.test(shown2)) || isShort2(rest)) return false;
   const isAway = commands.slice(at).some((command) => command.isAway);
   let isIn = true;
   const pipe = commands.slice(at + 1).flatMap(({ words: words2 }, n) => {
@@ -3636,7 +3660,7 @@ function showsPass(check, output) {
   const isTroubled = (from) => rest.some((row, n) => n >= from && !clear[n] && (TROUBLE.test(row) || SOME_BAD.test(row)));
   if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some((one) => ROW.test(one)) || rest.some((row) => TOLD.test(row)));
   if (picks.length || isAway || commands.slice(at).some(({ then }) => then === "$(")) return false;
-  return rest.every((row) => AROUND.test(row)) && isQuiet(check) && !pipe.some((one) => SHORT.test(one)) || TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !isTroubled(0);
+  return rest.every((row) => AROUND.test(row)) && isQuiet(check) && !pipe.some((one) => SHORT.test(one)) || TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !HELP.test(shown2) && !isTroubled(0);
 }
 var isOpen = (check, output) => BACKGROUND.test(output) || check.isLost && !showsPass(check, output);
 var backgroundOf = (output) => BACKGROUND.exec(output)?.[1] ?? null;
@@ -3657,7 +3681,7 @@ var OPTIONS2 = ["routing_mode", "max_tier", "min_tier", "agent_effort", "verify_
 var SETTINGS_MAX = 2097152;
 var RUN_MS = 2e3;
 var DAY_MS = 864e5;
-var COUNTS = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/;
+var COUNTS2 = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/;
 var CONTROLS = ["managedSourcesBehavior", "wslInheritsWindowsSettings"];
 var isMissing = (error) => ["ENOENT", "ENOTDIR"].includes(error.code ?? "");
 var real = (path) => realpath(path).catch(() => resolve2(path));
@@ -3736,7 +3760,7 @@ async function delivered(config) {
   const path = join(config, "remote-settings.json");
   const [text2, at] = await Promise.all([textOf(path).catch(() => void 0), textOf(`${path}.synced-at`).catch(() => null)]);
   if (!text2?.trim()) return text2 === void 0 ? null : {};
-  if (Date.now() - Number(at ?? 0) > DAY_MS) return COUNTS.test(text2) ? null : {};
+  if (Date.now() - Number(at ?? 0) > DAY_MS) return COUNTS2.test(text2) ? null : {};
   const sent = parsedStrictly(text2);
   delete sent?.policyHelper;
   return sent;

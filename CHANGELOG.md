@@ -106,6 +106,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - An agent that changes code and runs the check in one command, such as `sed -i … src/app.py && pytest -q`, brings the ask where that check fails.
 - A run of pytest, unittest, Jest, Vitest, `node --test`, RSpec or Minitest that skipped all its tests is no check. Nor is one that can't start, such as `npx tsc` without TypeScript.
 - An empty output passes for linters and type checkers alone, and nothing passes behind `head` or where two checks in one line both print a result.
+- Where the exit code is hidden, counts such as `Passed: 1/2`, `1 of 2 tests passed` and `2 not passed`, a row that starts with `✗`, and Node's `# pass 0` show no pass. Nor does the help that `make` prints for a flag it doesn't know, and after `! npm test` the output decides.
 - A check that you stopped, that ended with its agent or that never started settles nothing. It settled the ask for all that agents had changed.
 - A check in the background settles the ask once its agent has read that it passed, and only for code that stood when it began.
 - A reviewer that couldn't read the files, ran out of turns or was stopped by the router doesn't count as a review. With the mod, what a reviewer changes in its own worktree waits for a check too.

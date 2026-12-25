@@ -353,7 +353,7 @@ function runs(command: Command, where: Where, deep: number): boolean | Check {
  *  keeps its exit code from being the line's. `isOneOf`: another check follows it. `isMixed`: two of them print something where they pass, and
  *  nothing tells whose word it is. */
 export type Check = { commands: readonly Command[]; at: number; isLost: boolean; isOneOf?: true; isMixed?: boolean }
-const NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/ // `ruff check --exit-zero`
+const NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/ // `ruff check --exit-zero`; and a `!` before a command turns its code round
 
 const among = (check: Check, isMixed: boolean): Check => ({ ...check, isOneOf: true, isMixed })
 
@@ -371,7 +371,7 @@ export function checkIn(line: string, where: Where, posix: boolean, deep = 0): C
     const before = commands[n - 1]
     const fed = command.piped && before?.input !== undefined && before.words.join(' ') === 'cat' // `cat <<EOF | python3`
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep)
-    const own: Check | null = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some(word => NO_FAIL.test(word)) }
+    const own: Check | null = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some(word => word === '!' || NO_FAIL.test(word)) }
     if (own) {
       speak += own.isMixed ? 2 : Number(!isQuiet(own))
       first = first ? among(first, speak > 1) : own
@@ -447,8 +447,9 @@ const PERSISTED = /^<persisted-output>/ // too long: only its first 2 KB are her
 const PASSED = /^[ \t]*(?:ok \d|# Subtest: |[\u2713\u2714\u221A] (?! *(?:All specs|Test run with|No ESLint) )).*$|^Ran all test suites.*$|^\? .*\[no test files\]$|^.* PASSED(?: +\[ *\d+%\])?$|^.* \.\.\. ok$/gm
 /** What npm, pnpm, Yarn and Deno put around the output of a script or a tool. */
 const AROUND = /^(?:[$>] .*|yarn run v[\d.]+|Done in [\d.]+m?s\.|Check file:.*)$/
-/** Tools that end a run that failed with a line of their own, so one without it passed. */
-const TELLS = /^(?:g?make|just|task|ninja)$/
+/** Tools that end a run that failed with a line of their own, so one without it passed, and the end of the help that they print in its place for a
+ *  flag they don't know. */
+const [TELLS, HELP] = [/^(?:g?make|just|task|ninja)$/, /^(?:Report bugs to <|[Uu]sage: (?:\S*\/)?(?:g?make|just|task|ninja)\b|For more information, try |unknown (?:shorthand )?flag: | +-w FLAG )/m]
 /** Checks that say nothing where all is well, by their tool or the script's name. A test runner always says something, so its silence is no pass. */
 const SILENT = /(?:^|[\s:/._-])(?:\w*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i
 /** What a command runs, each by its name: a tool, a script's file or a task, and nothing of what that is given. */
@@ -495,12 +496,34 @@ const FAILED = [
 ]
 /** What shows plainly that a run passed: a count of what passed or of no fault, or a line that says so of the whole. */
 const CLEAR = [
-  /(?<![\d.,/])(?:100%|[1-9]\d*) (?:\w+ )?(?:pass(?:ed|ing)?|succe(?:eded|sses|ssful|ss))\b/i, /\b(?:pass(?:ed)?|succeeded|ok)\b(?:[:=]| *\])? *(?:Total )?(?:100%|[1-9](?![\d.]*%))/i,
+  /(?<![\d.,/])(?:100%|[1-9]\d*) (?:\w+ )?(?:pass(?:ed|ing)?|succe(?:eded|sses|ssful|ss))\b/i, /(?<![\w./,-])([1-9][\d,]*) ?\/ ?\1 (?:\([\d.]+ ?%\) )?(?:[\w-]+ ){0,2}pass(?:ed|ing)?\b/i, /\b(?:pass(?:ed)?|succeeded|ok)\b(?:[:=]| *\])? *(?:Total )?(?:100%|[1-9](?![\d.]*%))/i,
   /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?|violations?|vulnerabilities|remaining)\b/i, /\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b/i,
   /^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)/, /^(?:\W*|Result: )(?:OK|PASS)(?: \(.*\))?\W*$/, /\.\.\.Passed$| PASSED in [\d.]+s$/, /(?<!\bnot )\b(?:all|everything)\b.{0,80}\b(?:pass(?:ed|es)?|ok|good|clean|fine|green)\W*$/i,
   /\bBUILD SUCCESS(?:FUL)?\b|\bTEST SUCCEEDED\b|^Build succeeded|^Success! |\bSuccessfully ran target|\bcongratulations :\)|\brated at 10\.00\/10|^Checked \d+ files?(?: in .*\. No fixes applied\.)?$|\bAll specs passed!|\bwas successful\b|: success$|^ *Finished `?\w+`? .*target\(s\)/,
 ]
-const SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i
+const SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i
+// A row with a cross, but for ESLint's count of warnings alone and one that says 0; Node's count where nothing passed; and `2 not passed`.
+const LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i]
+// A count of what passed out of a total. A step or a try has a number and no count: `Attempt 1 of 3 passed`.
+const SOME = String.raw`(?<![\w./,-]|\b(?:attempt|try|run|step|stage|phase|shard|part|round|iteration|job|batch|task|test|suite|check) #?)(\d[\d,]*)`
+const [ALL, GOOD] = [String.raw`(?:the )?(\d[\d,]*)(?![\d/-]|\.\d)`, String.raw`\b(?:pass(?:e[ds]|ing)?|succe(?:eded|ssful|ss))\b`]
+const COUNTS = [String.raw`${SOME}(?: ?/ ?| (?:\w+ ){0,2}of )${ALL}(?: \([\d.]+ ?%\))? (?:(?!all\b|every|\d)[\w-]+ ){0,3}(?:${GOOD}|ok\b)`, String.raw`(?:${GOOD}|\bok(?=:))[:=]? *${SOME}(?: ?/ ?| (?:\w+ ){0,2}of )${ALL}`,
+  String.raw`${SOME} (?:\w+ )?${GOOD} (?:out )?of ${ALL}`].map(source => new RegExp(source, 'gi'))
+/** Whether a row counts fewer passed than there are, and no row of the same words after it that all of as many did, as the last of a growing count does. */
+function isShort(rows: readonly string[]): boolean {
+  const totals = new Map<string, Set<number>>()
+  for (const row of [...rows].reverse()) {
+    const words = row.replace(/[\d.,]+/g, '')
+    const whole = totals.get(words) ?? new Set<number>()
+    totals.set(words, whole)
+    for (const [, some, all] of COUNTS.flatMap(count => [...row.matchAll(count)])) {
+      const [passed, total] = [some!, all!].map(text => Number(text.replaceAll(',', ''))) as [number, number]
+      if (passed === total) whole.add(total)
+      else if (passed < total && !whole.has(total)) return true
+    }
+  }
+  return false
+}
 /** A word of trouble, or a place in a file, in what stands below the last sign of a pass. */
 const TROUBLE = /(?:\b|[a-z])(?:error|fail(?:ed|ure|s|ing)?|exception|fatal|panic(?:ked)?|abort(?:ed|ing)?|killed|terminated|traceback)s?\b|\bERR[!_]|\b(?:exit(?:ed)?|rc|status)\b.{0,20}?[1-9]|segmentation|\b(?:not found|no such|no module named|unrecogni[sz]ed|went wrong|does not (?:contain|exist)|can(?:no|')t|could(?: not|n't))\b|[^\s\d:]:\d/i
 /** The commands that hand on all they read, or its end, and those that can cut that end off. Any other picks rows. */
@@ -551,6 +574,7 @@ function showsPass(check: Check, output: string): boolean {
   const shown = rest.join('\n')
   if (PERSISTED.test(output) || says === false || FAILED.some(one => one.test(shown))) return false
   if (says) return true
+  if (LACKING.some(one => one.test(shown)) || isShort(rest)) return false
   const isAway = commands.slice(at).some(command => command.isAway)
   // What the output went through: the rest of the pipe, or what shows the file it went to.
   let isIn = true
@@ -565,7 +589,7 @@ function showsPass(check: Check, output: string): boolean {
   if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some(one => ROW.test(one)) || rest.some(row => TOLD.test(row)))
   // It says nothing, or nothing of a failure where a tool would.
   if (picks.length || isAway || commands.slice(at).some(({ then }) => then === '$(')) return false
-  return (rest.every(row => AROUND.test(row)) && isQuiet(check) && !pipe.some(one => SHORT.test(one))) || (TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !isTroubled(0))
+  return (rest.every(row => AROUND.test(row)) && isQuiet(check) && !pipe.some(one => SHORT.test(one))) || (TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !HELP.test(shown) && !isTroubled(0))
 }
 /** Whether a check that came back without an error leaves open how it went: it still runs, or its exit code is lost and its output doesn't
  *  show that it passed. */
