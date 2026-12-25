@@ -973,7 +973,7 @@ class Hook(Guarded):
                 env = {name: value for source in text.values() for name, value in json.loads(source).get("env", {}).items()}
                 with mock.patch(f"{__name__}.SHELLS", SHELLS if not at else [SHELLS[at % len(SHELLS)]]):  # each shell takes the first spelling
                     out = self.hook("step", {"transcript_path": str(talk), **self.step(row["told"])}, **{CAP: "sonnet", "CLAUDE_PLUGIN_OPTION_SESSION_FAMILY": row.get("family", ""), **env})
-                stops = row.get("guard", row["stops"])
+                stops = row["unread"] if words["NAME"] in table["unread"] and "unread" in row else row.get("guard", row["stops"])
                 says = {None: "^$", "name": "a name nobody can rank that this folder's settings may give|may run on any model"}.get(stops, f"ran on {stops}, above")
                 self.assertRegex(out["stopReason"] if out else "", says, (row["what"], words["NAME"]))
 

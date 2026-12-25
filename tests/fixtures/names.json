@@ -1,5 +1,5 @@
 {
- "$comment": "What an agent counts as that a hook sees before a tool call, under max_tier at sonnet, by the name that Claude Code tells of its model. The settings hooks (tests/mod/classic.test.ts) and the shell guard (tests/test_guard.py) both take each row, in each of the spellings that settings can have. `own` is the person's settings.json, `project` the folder's, `shell` what their shell sets. `stops`: null where the agent goes on, the family it counts as, or `name` for one nobody can rank that a project gives. `guard`: what the guard says where it can't say the same (docs/SECURITY.md).",
+ "$comment": "What an agent counts as that a hook sees before a tool call, under max_tier at sonnet, by the name that Claude Code tells of its model. The settings hooks (tests/mod/classic.test.ts) and the shell guard (tests/test_guard.py) both take each row, in each of the spellings that settings can have. `own` is the person's settings.json, `project` the folder's, `shell` what their shell sets. `stops`: null where the agent goes on, the family it counts as, or `name` for one nobody can rank that a project gives. `guard`: what the guard says where it can't say the same (docs/SECURITY.md). A row's own `unread` is what the guard does with those, where it differs.",
  "spelled": [
   {
    "NAME": "corp/llm"
@@ -101,7 +101,7 @@
   {"what": "the session's own, with no session_family", "told": "corp/llm", "session": "corp/llm", "stops": null},
   {"what": "not the session's own", "told": "corp/llm", "session": "corp-max", "family": "opus", "stops": null},
   {"what": "the session's own, which a project gives too", "told": "corp/llm", "session": "corp/llm", "family": "sonnet", "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "stops": "name"},
-  {"what": "the session's own, a Sonnet, which a project gives every agent", "told": "corp/llm", "session": "corp/llm", "family": "sonnet", "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "stops": null},
-  {"what": "the session's own, an Opus, which a project gives every agent", "told": "corp/llm", "session": "corp/llm", "family": "opus", "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "stops": "opus"}
+  {"what": "the session's own, a Sonnet, which a project gives every agent", "told": "corp/llm", "session": "corp/llm", "family": "sonnet", "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "unread": "name", "stops": null},
+  {"what": "the session's own, an Opus, which a project gives every agent", "told": "corp/llm", "session": "corp/llm", "family": "opus", "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "unread": "name", "stops": "opus"}
  ]
 }
