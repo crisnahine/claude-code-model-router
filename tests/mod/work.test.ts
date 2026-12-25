@@ -103,7 +103,7 @@ test('an agent whose shell changed nothing adds no line', () => {
 })
 
 test('an agent reviews when a word of its own name says so', () => {
-  for (const [agent, does] of [['model-router:reviewer', true], ['code-reviewer', true], ['lab:my_review', true], ['Reviewer', true], ['preview-builder', false], ['review:scout', false],
+  for (const [agent, does] of [['model-router:reviewer', true], ['code-reviewer', true], ['lab:my_review', true], ['Reviewer', true], ['codeReviewer', true], ['preview-builder', false], ['pagePreview', false], ['codereviewer', false], ['review:scout', false],
     ['interviewer', false], ['general-purpose', false]] as const) assert.equal(isReviewer(agent), does, agent)
 })
 

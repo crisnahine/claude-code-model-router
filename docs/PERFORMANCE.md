@@ -135,4 +135,4 @@ An agent that the router holds to an effort sends each request at that one, and 
 
 A summary by the mod passes over `PreCompact` hooks. So where your settings have one, Claude Code makes the summary. The mod can't see such a hook of a plugin's, nor that your organization has a HIPAA configuration, which costs the cache too.
 
-With the Agent SDK's `agentProgressSummaries`, the requests that say how a held agent gets on go out at the session's effort. No hook hears of them.
+The requests that say how an agent in the background gets on go out at `low` effort in a terminal, and at the session's with the Agent SDK's `agentProgressSummaries`. No hook hears of them.

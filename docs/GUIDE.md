@@ -475,7 +475,7 @@ These count as a check, in the main conversation or in an agent:
 - a script in the project that is named for a check, such as `run_checks.sh` or `bin/test`
 - Python given on the command line or in a heredoc that asserts something or runs a test tool, and holds nothing that could write, such as `python3 -c "import app; assert app.total([1]) == 1"`
 - running the changed file itself, or the package it is in. With the mod an agent's run of a file that Claude changed counts too. A script that an agent wrote to rewrite code is no check of the code it rewrote
-- a review by an agent with "review" in its name that read something and answered
+- a review by an agent that read something and answered, and that has a word beginning with "review" in its name, such as `code-review` or `codeReviewer`
 
 A check that failed counts too, since Claude then knows. So does one that failed for an agent's own agent, though only the agent that started that one hears of it. A check that an agent ran in a worktree of its own covers its work there alone. One in the project's own copy also covers what an agent changed in a worktree of its own, once that agent has ended, since its work is brought in there. So bring the work in before you check. These don't count:
 
@@ -488,7 +488,7 @@ A check that failed counts too, since Claude then knows. So does one that failed
 - a check script outside the project
 - Claude reading the work over
 
-When the agent that made the change runs the check, its exit code says whether it passed. Some commands hide that code: one with a pipe, as in `npm test | tail`, one where another command follows after `;` or `||`, and one with `--exit-zero`. Behind `||`, as in `./setup || npm test`, the check may not have run at all. In all of these the output has to show the pass plainly, by a count of passed tests with no failure or by a line such as `All checks passed!`. A count such as `1 of 2 passed`, `3 passed, 4 total` with none skipped or `1 timed out`, a row that starts with `✗` and the help that `make` prints for a flag it doesn't know show none. Nor does the end of Node's summary where it names skipped or `todo` tests and `tail -5` has cut off how many passed. An empty one counts only for a linter or type checker that says nothing when all is well, such as `eslint`, and never behind `||`. Nothing counts behind `head`, behind a filter that doesn't look for failures too, or where two checks in one line both print a result, and the one row that `tail -1` leaves has to count the failures as well. When in doubt, Claude is asked for one more run.
+When the agent that made the change runs the check, its exit code says whether it passed. Some commands hide that code: one with a pipe, as in `npm test | tail`, one where another command follows after `;` or `||`, and one with `--exit-zero`. Behind `||`, as in `./setup || npm test`, the check may not have run at all. In all of these the output has to show the pass plainly, by a count of passed tests with no failure or by a line such as `All checks passed!`. A count such as `1 of 2 passed`, `3 passed, 4 total` with none skipped or `1 timed out`, a row that starts with `✗` and the help that `make` prints for a flag it doesn't know show none. Nor does the end of Node's summary where it names skipped or `todo` tests and `tail -5` has cut off how many passed. An empty one counts only for a linter or type checker that says nothing when all is well, such as `eslint`, and never behind `||`. Nothing counts behind `head`, behind a filter that doesn't look for failures too, or where two checks in one line both print a result. The one row that `tail -1` leaves has to count the failures as well, or be pytest's last row, which names each failure. When in doubt, Claude is asked for one more run.
 
 A filter can still leave out what went wrong: `node --test | grep -E "pass|fail"` shows no failure where Node cancelled one test and another passed, and that counts as passed.
 
@@ -650,7 +650,7 @@ At a session's first prompt you see "Model Router is off in this session", with 
 
 Install Node.js 18 or later to get routing back. `node --version` shows whether your shell finds it.
 
-With Node.js in place, the shell guard also answers for a single hook that fails or takes longer than 6 seconds.
+With Node.js in place, the shell guard also answers for a single hook that fails or takes longer than 6 seconds, as you send a prompt or as Claude starts an agent or a skill. For a workflow, a message to an agent and an agent's tool call nothing answers then.
 
 ## What max_tier holds beside agents
 
