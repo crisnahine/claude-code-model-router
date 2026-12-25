@@ -223,4 +223,9 @@ test('what a project\'s files hold is weighed in linear time, however much it is
     new Setup({ ...from(at), isAliasOnly: true }).inside()
     assert.ok(process.cpuUsage(start).user < 1_500_000 * SLOWDOWN, what)
   }
+  for (const part of ['/', '//', '//@', '?', '#', 'a@/']) {
+    const start = process.cpuUsage()
+    for (const end of ['x', '\n x']) serverOf({ env: new Map([['ANTHROPIC_BASE_URL', `http://x${part.repeat(200_000 / part.length)}${end}`]]), settings: EMPTY })
+    assert.ok(process.cpuUsage(start).user < 500_000 * SLOWDOWN, `a server of ${part}`)
+  }
 })

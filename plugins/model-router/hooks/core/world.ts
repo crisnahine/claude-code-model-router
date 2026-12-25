@@ -143,7 +143,7 @@ export function serverOf({ env, settings }: Pick<Raw, 'env' | 'settings'>): stri
   const clouds = cloudsIn(env)
   const gateway = ['policy' as const, 'user' as const].map(source => settings[source]).map(read => (isDict(read) ? read.forceLoginGatewayUrl : null)).find(url => typeof url === 'string' && url)
   const chosen = clouds.length ? clouds.map(name => SERVER[name]!.map(one => env.get(one)).find(Boolean)) : [gateway ?? env.get(URL_)]
-  const address = chosen.map(one => String(one ?? '').trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/\/[^/]*@/, '//').replace(/\/+$/, '')).join(' ')
+  const address = chosen.map(one => String(one ?? '').trim().toLowerCase().replace(/[?#][^]*/, '').replace(/\/\/[^/]*@/, '//').replace(/(?<!\/)\/+$/, '')).join(' ')
   const provider = clouds.map(name => name.slice('CLAUDE_CODE_USE_'.length).toLowerCase()).join('+')
   return `${provider || 'anthropic'}:${hashOf(address === 'https://api.anthropic.com' ? '' : address)}`
 }

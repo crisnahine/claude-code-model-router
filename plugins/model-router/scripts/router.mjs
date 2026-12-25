@@ -1618,7 +1618,9 @@ var Setup = class _Setup {
       this.strangers.set(own2, to);
       return reg.names;
     }
-    if (!(isAliasOnly && isLimited2) || family === own2 || isLooked && lists.takes(own2, to)) return [family];
+    if (family === own2) return [own2];
+    if (!isLooked && isLimited2 && lists.deny.length) return reg.names;
+    if (!(isAliasOnly && isLimited2) || isLooked && lists.takes(own2, to)) return [family];
     const parent = reg.family(near) ?? this.placed(near, !nested);
     return parent ? [own2, family, parent] : reg.names;
   }
@@ -2829,7 +2831,7 @@ function serverOf({ env, settings }) {
   const clouds = cloudsIn(env);
   const gateway = ["policy", "user"].map((source) => settings[source]).map((read2) => isDict(read2) ? read2.forceLoginGatewayUrl : null).find((url) => typeof url === "string" && url);
   const chosen2 = clouds.length ? clouds.map((name) => SERVER[name].map((one) => env.get(one)).find(Boolean)) : [gateway ?? env.get(URL_)];
-  const address = chosen2.map((one) => String(one ?? "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/\/[^/]*@/, "//").replace(/\/+$/, "")).join(" ");
+  const address = chosen2.map((one) => String(one ?? "").trim().toLowerCase().replace(/[?#][^]*/, "").replace(/\/\/[^/]*@/, "//").replace(/(?<!\/)\/+$/, "")).join(" ");
   const provider = clouds.map((name) => name.slice("CLAUDE_CODE_USE_".length).toLowerCase()).join("+");
   return `${provider || "anthropic"}:${hashOf(address === "https://api.anthropic.com" ? "" : address)}`;
 }
@@ -3824,7 +3826,7 @@ var closed = (value) => TOKEN.exec(value)?.[0] === value;
 function uncommented(text2) {
   const token = TOKEN.exec(text2)?.[0];
   if (token) return /^[ \t]+#/.test(text2.slice(token.length)) ? token : text2;
-  return cut2(text2.replace(/(?:^|[ \t])#.*$/, ""));
+  return cut2(text2.replace(/(?:^|[ \t])#[^]*/, ""));
 }
 function textOf2(entry) {
   if (!entry?.value || entry.below.length || /^[[{|>*?]/.test(entry.value)) return null;

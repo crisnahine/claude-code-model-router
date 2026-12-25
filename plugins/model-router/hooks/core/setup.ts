@@ -283,7 +283,9 @@ export class Setup {
       this.strangers.set(own, to)
       return reg.names
     }
-    if (!(isAliasOnly && isLimited) || family === own || (isLooked && lists.takes(own, to))) return [family]
+    if (family === own) return [own]
+    if (!isLooked && isLimited && lists.deny.length) return reg.names // Claude Code may pass over this one
+    if (!(isAliasOnly && isLimited) || (isLooked && lists.takes(own, to))) return [family]
     const parent = reg.family(near) ?? this.placed(near, !nested)
     return parent ? [own, family, parent] : reg.names
   }

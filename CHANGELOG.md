@@ -58,6 +58,8 @@ The ones that matter most:
 - With no limit set, a project's settings no longer take an agent whose file the router can't find above your session's model. Your `unnamed` leaves such an agent alone too.
 - A project's settings no longer take away the effort of your `unnamed`, or put an agent under your `min_tier` where `max_tier` names the same model. Where mods are blocked, they no longer take one past your session's model where your rule names an exact version.
 - With no limit set, a project's model list can no longer rest Sonnet for a day in your other projects. Two calls that it had sent to your session's model did that.
+- With the mod, hundreds of entries in a project's `modelOverrides` could take a skill or a workflow stage past your limits. That took a `deniedModels` of your organization's too.
+- A project could hold a session up, or keep a settings hook from its answer, with a very long `ANTHROPIC_BASE_URL` or one long line in an agent's file.
 - A `deniedModels` entry such as `sonnet-5-5` closes that version, as in Claude Code. It closed nothing without `claude-` before it.
 - A project's rule that names a closed or resting model gives way to the next usable one up. It was dropped.
 - An agent on `opusplan` counts as Sonnet, which that name runs every agent on, in plan mode too. It counted as Opus:

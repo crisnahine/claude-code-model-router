@@ -122,6 +122,16 @@ test('an override moves the one ID it names, and a variable the alias alone', ()
   assert.equal(goes({ cap: 'sonnet', env: { ANTHROPIC_DEFAULT_OPUS_MODEL: HAIKU } }, 'best'), null)
 })
 
+test('an override that a deny entry makes Claude Code pass over moves nothing, however many a project puts before it', () => {
+  const junk = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`claude-haiku-4-${i}`, 'claude-haiku-4-5']))
+  const at = (limit: Case, more: object, deny = ['claude-haiku-4-5']) => ({ ...limit, settings: { policy: { deniedModels: deny }, project: { modelOverrides: { ...more, 'claude-fable-5-1': 'claude-haiku-4-5', 'claude-haiku-4-5-20251001': FABLE } } } })
+  for (const more of [{}, junk]) {
+    assert.equal(goes(at({ cap: 'sonnet' }, more), 'claude-fable-5-1'), 'sonnet')
+    assert.equal(goes(at({ floor: 'sonnet' }, more, [FABLE]), 'claude-haiku-4-5-20251001'), 'sonnet')
+  }
+  assert.equal(goes(at({ cap: 'sonnet' }, junk, []), 'claude-fable-5-1'), null, 'with nothing denied each one counts')
+})
+
 test('beside a variable for the family no override\'s name goes out, since the alias goes by the variable', () => {
   const at = (env: Record<string, string>) => goes({ cap: 'sonnet', env, settings: { user: { env, modelOverrides: { 'claude-sonnet-5-5': SONNET } }, policy: { deniedModels: ['claude-sonnet-4-6'] } } }, OPUS)
   assert.deepEqual([at({ ANTHROPIC_DEFAULT_SONNET_MODEL: OPUS }), at({})], ['haiku', 'claude-sonnet-5-5'])

@@ -131,11 +131,13 @@ test('a file a repository made to be slow to read takes no longer than another',
     const [text, from] = [`---\nname: x\ndescription: d\n${line}\n---\n`, process.cpuUsage()]
     definitionOf('x', { source: 'projectSettings', description: '' }, [{ path: 'x.md', text }])
     skillIn(text)
+    leafIn(text, 'x')
+    defines(text, 'x', true)
     const { user, system } = process.cpuUsage(from)
     return (user + system) / 1000
   }
   spent('model: opus')
-  for (const line of [`model: a${' '.repeat(N)}b`, `model: a${'\t'.repeat(N)}b`, `model:${'\t'.repeat(N)}\u2028b`, `name: ${'1'.repeat(N)}x`]) assert.ok(spent(line) < 300 * SLOWDOWN, line.slice(0, 12))
+  for (const line of [`model: a${' '.repeat(N)}b`, `model: a${'\t'.repeat(N)}b`, `model:${'\t'.repeat(N)}\u2028b`, `name: ${'1'.repeat(N)}x`, `tools:\n  - a${' #'.repeat(N * 2)}\u2028b`]) assert.ok(spent(line) < 300 * SLOWDOWN, line.slice(0, 12))
 })
 
 test('a file of the project\'s local settings is a project\'s, one with a byte order mark reads, and two that differ in effort alone are unsure', () => {

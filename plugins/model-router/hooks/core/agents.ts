@@ -95,7 +95,7 @@ const closed = (value: string): boolean => TOKEN.exec(value)?.[0] === value
 function uncommented(text: string): string {
   const token = TOKEN.exec(text)?.[0]
   if (token) return /^[ \t]+#/.test(text.slice(token.length)) ? token : text
-  return cut(text.replace(/(?:^|[ \t])#.*$/, ''))
+  return cut(text.replace(/(?:^|[ \t])#[^]*/, ''))
 }
 
 /** The text of a one-line value, or null where it goes on below or has an escape this reader doesn't take. */
