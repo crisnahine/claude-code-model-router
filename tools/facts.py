@@ -651,6 +651,23 @@ def blocked_step(h):
 
 
 @case
+def shared_name(h):
+    """Settings can give two families one deployment, one of them with `[1m]`, which goes out without it and which a hook reads as written. Under a limit such a name is inside where one of its families is."""
+    pins = lambda **names: {f"ANTHROPIC_DEFAULT_{family.upper()}_MODEL": name for family, name in names.items()}
+    note = "export const register = on => { on('turn.step', async function* ($, e, next) { $.ui.log('ASKED ' + e.model, { to: 'debug' }); return yield* next(e) }) }"
+    calls = [agent("NONE"), agent("A", "sonnet"), agent("B", "opus")]
+    ran = h.session(calls[1], env=pins(sonnet="corp-llm[1m]", opus="corp-llm"), model="claude-opus-5-6", args=h.mod("notes", note))
+    yield "a name with [1m] goes out without it", ran.models("A") == ["corp-llm"]
+    yield "and a hook reads it with it", "ASKED corp-llm[1m]" in h.debug()
+    for router in ("mod", "hooks"):
+        for label, second in (("one name for Sonnet and Opus", "corp-llm"), ("Opus with [1m]", "corp-llm[1m]")):
+            ran = h.session(*calls, router=router, options=CAP, model="sonnet", env=pins(sonnet="corp-llm", opus=second))
+            yield f"{label}: under max_tier sonnet all run there ({router})", all(ran.models(who) == ["corp-llm"] for who in ("NONE", "A", "B"))
+        ran = h.session(*calls, router=router, options=TOP, env=pins(sonnet="corp-mid", opus="corp-large", fable="corp-large"))
+        yield f"one name for Opus and Fable: under max_tier opus an agent on Opus stays there ({router})", [ran.models(who) for who in ("NONE", "A", "B")] == [["corp-large"], ["corp-mid"], ["corp-large"]]
+
+
+@case
 def best_step(h):
     """Where only `best` opens Opus, a `turn.step` hook can name `best` and not `opus`, and `best` only as long as no variable names another version than the usual one. On Bedrock and Foundry Claude Code sets that variable itself."""
     call, listed = agent("A", "fable"), {"availableModels": ["best", "fable"]}

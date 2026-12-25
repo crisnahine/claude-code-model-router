@@ -1740,7 +1740,7 @@ var Setup = class {
   });
   /** The family of a name that a project gives, null for one that may be any model. */
   told(name) {
-    return plainly(this.reg, name) ?? this.input.declared.get(bare(name)) ?? null;
+    return plainly(this.reg, name) ?? this.placed(name);
   }
   /** Adds what a project's overrides may make of family `own`, or of one `id` of it. */
   claim(ends2, own2, id) {
@@ -2344,11 +2344,11 @@ function movedOutside(setup, agent, models) {
   const start = models[0] ? familyOf(models[0]) : null;
   for (const [at, model] of [...models.entries()].reverse()) {
     const family = familyOf(model);
-    if (!family || family === start) continue;
+    const asked = models[at - 1];
+    if (!family || family === start || bare(asked) === bare(model)) continue;
     const where = cap && reg.stronger(family, cap) ? `above the user's max_tier (${cap})` : floor && reg.stronger(floor, family) ? `below the user's min_tier (${floor})` : null;
     if (!where) continue;
     const who = agent && TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
-    const asked = models[at - 1];
     if (asked && !reg.family(asked)) {
       return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : "a deployment"}${setup.placed(asked) ? `, which is set as ${setup.placed(asked)} here,` : ""} and answered as ${family}, ${where}. Either that deployment serves ${family}, or Claude Code moved the agent along a fallbackModel chain. Say so when you report its result.`;
     }
@@ -3157,6 +3157,10 @@ function serverOf({ env, settings }) {
 var MINE = ["user", "flag", "policy"];
 var NAMING = ["model", "fallbackModel", "advisorModel", "modelOverrides", "modelSettings"];
 var textsIn = (value) => typeof value === "string" ? [value] : value && typeof value === "object" ? Object.entries(value).flatMap(([key, one]) => [key, ...textsIn(one)]) : [];
+function countsAs(reg, families, { cap, floor }) {
+  const inside = families.filter((family) => !(cap && reg.stronger(family, cap)) && !reg.stronger(floor, family));
+  return reg.strongest(inside.length ? inside : families);
+}
 function worldOf(raw) {
   const { env, now } = raw;
   const settings = Object.fromEntries(Object.entries(raw.settings).filter(([, read3]) => isDict(read3)));
@@ -3175,11 +3179,12 @@ function worldOf(raw) {
   const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null);
   const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole;
   const layers = Object.fromEntries(Object.entries(settings).map(([source, read3]) => [source, layerOf(read3, source === "policy")]));
-  const pins = /* @__PURE__ */ new Map(), ownPins = /* @__PURE__ */ new Map(), declared = /* @__PURE__ */ new Map();
+  const pins = /* @__PURE__ */ new Map(), ownPins = /* @__PURE__ */ new Map();
+  const written2 = /* @__PURE__ */ new Map(), cut3 = /* @__PURE__ */ new Map();
   const declare = (model, family) => {
     if (typeof model !== "string" || !model.trim() || MODES.includes(bare(model))) return;
-    declared.set(model.trim().toLowerCase(), family);
-    declared.set(bare(model), family);
+    const says = config.registry.family(model) ?? family;
+    for (const [names, name] of [[written2, model.trim().toLowerCase()], [cut3, bare(model)]]) names.set(name, (names.get(name) ?? /* @__PURE__ */ new Set()).add(says));
   };
   for (const source of MINE) {
     const map = settings[source]?.modelOverrides;
@@ -3198,6 +3203,7 @@ function worldOf(raw) {
     ownPins.set(family, mine);
     declare(mine, family);
   }
+  const declared = new Map([...written2, ...[...cut3].filter(([name]) => !written2.has(name))].map(([name, families]) => [name, countsAs(config.registry, [...families], options)]));
   const files = (raw.apart ?? THEIRS.map((source) => settings[source])).filter(isDict).map((read3) => layerOf(read3, false));
   const whose2 = new Map([LIST, MAPS, ...config.registry.names.map(pinOf)].flatMap((name) => {
     const found = THEIRS.filter((source) => name === LIST ? layers[source]?.allow : name === MAPS ? layers[source]?.given.size : text2(source, name));

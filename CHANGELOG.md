@@ -158,6 +158,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - The guide comes again after a `/rewind` to a session's first prompt. It stayed away from then on.
 - An `availableModels` with an entry that is no text, such as `["opus", 5]`, sets nothing, as in Claude Code. With `max_tier` it could refuse every agent.
 - The word that the mod isn't loaded names a second cause: a `verify_gate` other than `true` or `false`, such as one in quotes.
+- Under `max_tier`, a skill with `context: fork` and no model could be refused where your settings give one name to two families, such as a deployment for Opus and Fable. The name counted as the stronger one. It is inside your limits now where one of its families is.
 
 #### The pane, `usage` and the commands
 

@@ -9,6 +9,7 @@ import type { Layers, Source } from './lists'
 import type { Theirs } from './notes'
 import { healthOf } from './records'
 import type { Marks } from './records'
+import type { Registry } from './registry'
 import { MANTLE, optionsOf } from './setup'
 import type { Options, SetupInput } from './setup'
 import { hashOf, isDict, truthy } from './text'
@@ -156,6 +157,13 @@ const NAMING = ['model', 'fallbackModel', 'advisorModel', 'modelOverrides', 'mod
 const textsIn = (value: unknown): string[] =>
   (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.entries(value).flatMap(([key, one]) => [key, ...textsIn(one)]) : [])
 
+/** The family that a name counts as which the person's own settings give to each of `families`. All of them run the one model then, so it is inside the limits
+ *  where one of them is. */
+function countsAs(reg: Registry, families: readonly string[], { cap, floor }: Options): string {
+  const inside = families.filter(family => !(cap && reg.stronger(family, cap)) && !reg.stronger(floor, family))
+  return reg.strongest(inside.length ? inside : families)!
+}
+
 export function worldOf(raw: Raw): World {
   const { env, now } = raw
   const settings = Object.fromEntries(Object.entries(raw.settings).filter(([, read]) => isDict(read))) as Sources
@@ -180,12 +188,12 @@ export function worldOf(raw: Raw): World {
   const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole
   const layers: Layers = Object.fromEntries(Object.entries(settings).map(([source, read]) => [source, layerOf(read, source === 'policy')]))
 
-  const pins = new Map<string, string>(), ownPins = new Map<string, string>(), declared = new Map<string, string>()
+  const pins = new Map<string, string>(), ownPins = new Map<string, string>()
+  const written = new Map<string, Set<string>>(), cut = new Map<string, Set<string>>() // the names given, as they stand and with no [1m] at the end
   const declare = (model: unknown, family: string): void => {
     if (typeof model !== 'string' || !model.trim() || MODES.includes(bare(model))) return
-    // Two families can share a deployment, one of them with [1m].
-    declared.set(model.trim().toLowerCase(), family)
-    declared.set(bare(model), family)
+    const says = config.registry.family(model) ?? family // a name that tells its family by itself is no other's
+    for (const [names, name] of [[written, model.trim().toLowerCase()], [cut, bare(model)]] as const) names.set(name, (names.get(name) ?? new Set()).add(says))
   }
   for (const source of MINE) {
     const map = settings[source]?.modelOverrides
@@ -204,6 +212,9 @@ export function worldOf(raw: Raw): World {
     ownPins.set(family, mine)
     declare(mine, family)
   }
+
+  // Two families can share a deployment, one of them with [1m]. The name without it is the other's then.
+  const declared = new Map([...written, ...[...cut].filter(([name]) => !written.has(name))].map(([name, families]) => [name, countsAs(config.registry, [...families], options)]))
 
   const files = (raw.apart ?? THEIRS.map(source => settings[source])).filter(isDict).map(read => layerOf(read, false))
   const whose = new Map([LIST, MAPS, ...config.registry.names.map(pinOf)].flatMap(name => {

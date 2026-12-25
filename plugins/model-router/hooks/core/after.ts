@@ -95,12 +95,13 @@ export function movedOutside(setup: Setup, agent: string | null, models: readonl
   const start = models[0] ? familyOf(models[0]) : null
   for (const [at, model] of [...models.entries()].reverse()) {
     const family = familyOf(model)
-    if (!family || family === start) continue // a dated ID, a [1m] name or an alias of the family it began on
+    const asked = models[at - 1]
+    // A dated ID, a [1m] name or an alias of the family it began on, or an answer to a [1m] name, which leaves that out (measured on 2.1.355 and 2.1.358).
+    if (!family || family === start || bare(asked) === bare(model)) continue
     const where = cap && reg.stronger(family, cap) ? `above the user's max_tier (${cap})`
       : floor && reg.stronger(floor, family) ? `below the user's min_tier (${floor})` : null
     if (!where) continue
     const who = agent && TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent'
-    const asked = models[at - 1]
     // A deployment's own name says nothing of the model behind it, and its answers name that one from the first on.
     if (asked && !reg.family(asked)) {
       return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : 'a deployment'}${setup.placed(asked) ? `, which is set as ${setup.placed(asked)} here,` : ''} and answered as ${family}, ${where}. `

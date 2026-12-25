@@ -140,6 +140,10 @@ test('a managed list that is no list closes every model, and the user\'s own is 
 test('a name counts as declared once it is text, as it is written and without its suffix', () => {
   const declared = (to: unknown) => [...world({ settings: { user: { modelOverrides: { 'claude-opus-5-6': to } } } }).from(at).declared]
   assert.deepEqual([declared(' One[1m] '), declared('  '), declared(5)], [[['one[1m]', 'opus'], ['one', 'opus']], [], []])
+  const pair = (sonnet: string, opus: string, options = {}) => Object.fromEntries(world({ options, env: { ANTHROPIC_DEFAULT_SONNET_MODEL: sonnet, [PIN]: opus } }).from(at).declared)
+  assert.deepEqual([pair('One', 'one[1m]'), pair('one[1m]', 'one')], [{ one: 'sonnet', 'one[1m]': 'opus' }, { one: 'opus', 'one[1m]': 'sonnet' }], 'as each is written')
+  assert.deepEqual([{}, { max_tier: 'sonnet' }, { max_tier: 'opus' }, { min_tier: 'opus' }, { max_tier: 'haiku' }].map(options => pair('one', 'one', options).one), ['opus', 'sonnet', 'opus', 'opus', 'opus'])
+  assert.deepEqual(pair('gw/claude-opus-5-6', 'gw/claude-opus-5-6', { max_tier: 'sonnet' }), { 'gw/claude-opus-5-6': 'opus' }, 'what the name says goes first')
   const { pins, ownPins } = world({ env: { [PIN]: 'claude-opus-5-5' }, settings: { project: { env: { [PIN]: 'claude-opus-5-5' } } } }).from(at)
   assert.deepEqual([pins.size, ownPins.size], [1, 0], 'only a project sets it')
 })

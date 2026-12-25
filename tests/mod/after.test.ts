@@ -61,6 +61,10 @@ test('only a model the agent moved to counts, by its family', () => {
   assert.match(movedOutside(served, 'x', ['my-deployment', 'claude-fable-5-2'])!, /^Model Router: agent `x` was sent to `my-deployment`, which is set as sonnet here, and answered as fable, above .* Either that deployment serves fable, or /)
   const declared = made({ max_tier: 'sonnet' }, { ANTHROPIC_DEFAULT_OPUS_MODEL: 'my-deployment' }).setup
   assert.match(movedOutside(declared, 'x', ['claude-sonnet-5-6', 'my-deployment'])!, /from sonnet to opus mid-run/)
+  // The answer to a request for a [1m] name leaves that out, which can be another family's name.
+  const shared = { ANTHROPIC_DEFAULT_SONNET_MODEL: 'corp-llm', ANTHROPIC_DEFAULT_OPUS_MODEL: 'corp-llm[1m]' }
+  assert.equal(movedOutside(made({ min_tier: 'opus' }, shared).setup, 'x', ['corp-llm[1m]', 'corp-llm']), null)
+  assert.match(movedOutside(made({ max_tier: 'sonnet' }, shared).setup, 'x', ['claude-sonnet-5-6', 'corp-llm[1m]', 'corp-llm'])!, /from sonnet to opus mid-run/)
 })
 
 test('a run that switched models is named by its first and its last', () => {

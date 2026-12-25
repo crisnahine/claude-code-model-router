@@ -120,6 +120,37 @@ test('under a limit no ordinary setup is refused, with the mod and with the sett
   }
 })
 
+const pinned = (names: Dict): Dict => ({ env: Object.fromEntries(Object.entries(names).map(([family, name]) => [`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`, name])) })
+const mapped = (names: Dict): Dict => ({ modelOverrides: Object.fromEntries(Object.entries(names).map(([family, name]) => [USUAL[family][0], name])) })
+test('a name that the person gives to several families is inside the limits where one of them is, with the mod and with the settings hooks', async () => {
+  const [SMALL, LARGE, LONG, SAYS, OPUS] = ['corp-llm', 'corp-large', 'corp-llm[1m]', 'anthropic/claude-opus-5-6', 'claude-opus-5-6']
+  const [cap, top, floor, both] = [{ max_tier: 'sonnet' }, { max_tier: 'opus' }, { min_tier: 'opus' }, { max_tier: 'opus', min_tier: 'sonnet' }]
+  // What a call that names no model, `sonnet` and `opus` runs on, 'none' for its conversation's, and where a request for a name goes.
+  const rows: [of: string, at: Machine, calls: string[], requests: Dict][] = [
+    ['one name', { limits: cap, session: SMALL, user: pinned({ sonnet: SMALL, opus: SMALL }) }, ['none', 'sonnet', 'opus'], { [SMALL]: 'left', [OPUS]: 'sonnet' }],
+    ['one name, in an Opus session', { limits: cap, session: OPUS, user: pinned({ sonnet: SMALL, opus: SMALL }) }, ['sonnet', 'sonnet', 'sonnet'], { [SMALL]: 'left' }],
+    ['one with [1m]', { limits: cap, session: SMALL, user: pinned({ sonnet: SMALL, opus: LONG }) }, ['none', 'sonnet', 'sonnet'], { [SMALL]: 'left', [LONG]: 'sonnet' }],
+    ['the weaker with [1m]', { limits: cap, session: SMALL, user: pinned({ sonnet: LONG, opus: SMALL }) }, ['sonnet', 'sonnet', 'sonnet'], { [SMALL]: 'sonnet', [LONG]: 'left' }],
+    ['no Fable of its own', { limits: top, session: LARGE, user: pinned({ haiku: 'corp-small', sonnet: SMALL, opus: LARGE, fable: LARGE }) }, ['none', 'sonnet', 'opus'], { [LARGE]: 'left', [SMALL]: 'left', 'claude-fable-5-2': 'opus' }],
+    ['the same in managed settings', { limits: top, session: LARGE, managed: pinned({ opus: LARGE, fable: LARGE }) }, ['none', 'sonnet', 'opus'], { [LARGE]: 'left' }],
+    ['both above the limit', { limits: cap, session: LARGE, user: pinned({ sonnet: SMALL, opus: LARGE, fable: LARGE }) }, ['sonnet', 'sonnet', 'sonnet'], { [LARGE]: 'sonnet' }],
+    ['under min_tier', { limits: floor, session: SMALL, user: pinned({ sonnet: SMALL, opus: SMALL }) }, ['none', 'sonnet', 'opus'], { [SMALL]: 'left' }],
+    ['one name for all', { limits: both, session: SMALL, user: pinned({ haiku: SMALL, sonnet: SMALL, opus: SMALL, fable: SMALL }) }, ['none', 'sonnet', 'opus'], { [SMALL]: 'left' }],
+    ['one on each side of both limits', { limits: both, session: SMALL, user: pinned({ haiku: SMALL, fable: SMALL }) }, ['opus', 'sonnet', 'opus'], { [SMALL]: 'opus' }],
+    ['by modelOverrides', { limits: cap, session: SMALL, user: mapped({ sonnet: SMALL, opus: SMALL }) }, ['none', 'sonnet', 'sonnet'], { [SMALL]: 'left' }],
+    ['a name that says its family', { limits: cap, session: OPUS, user: pinned({ sonnet: SAYS, opus: SAYS }) }, ['haiku', 'haiku', 'haiku'], { [SAYS]: 'haiku' }],
+    ["the second by a project's", { limits: cap, session: OPUS, user: pinned({ opus: SMALL }), project: pinned({ sonnet: SMALL }) }, ['haiku', 'haiku', 'haiku'], { [SMALL]: 'haiku' }],
+  ]
+  for (const [of, at, calls, requests] of rows) {
+    const [one, two] = [mod(at), hooks(at)]
+    assert.deepEqual([undefined, 'sonnet', 'opus'].map(model => one.call(model)), calls, `${of}, with the mod`)
+    assert.deepEqual([await two.call(), await two.call('sonnet'), await two.call('opus')], calls, `${of}, with the hooks`)
+    assert.deepEqual(Object.keys(requests).map(model => one.request(model)), Object.values(requests), `${of}, a request`)
+  }
+  const at = { limits: cap, session: OPUS, user: pinned({ sonnet: SMALL, opus: LONG }), project: pinned({ haiku: LONG }) }
+  assert.deepEqual([mod(at).call('haiku'), await hooks(at).call('haiku')], ['sonnet', 'sonnet'], "a project's variable with the stronger one's name")
+})
+
 /** One start in a machine: what the call or the skill names (`as it is` for none), or the model a request comes with, and the answers that keep it inside. */
 type Fault = { of: string; at: Machine; call?: Dict; skill?: Dict; request?: Dict; path?: 'mod' | 'hooks' }
 const REFUSED = /^refused: /, STOPPED = /^stopped: /

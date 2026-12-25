@@ -360,7 +360,7 @@ export class Setup {
   })
   /** The family of a name that a project gives, null for one that may be any model. */
   private told(name: string): string | null {
-    return plainly(this.reg, name) ?? this.input.declared.get(bare(name)) ?? null
+    return plainly(this.reg, name) ?? this.placed(name)
   }
   /** Adds what a project's overrides may make of family `own`, or of one `id` of it. */
   private claim(ends: Ends, own: string, id: string | null): void {
