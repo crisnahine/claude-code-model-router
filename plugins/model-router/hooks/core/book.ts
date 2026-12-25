@@ -132,9 +132,16 @@ export function owed(book: Book, verifyGate: boolean, isBack: boolean, now: numb
 export const atHandOff = (book: Book, acted: boolean): Said =>
   (book.isNoted ? { book, said: [] } : { book: { ...book, isNoted: true }, said: [handOff(acted)] })
 
-/** The command that prints how the Claude Code with this process ID was started, and the turns its environment allows as a flag would. */
+/** The command that prints how the Claude Code with this process ID was started, and the turns its environment allows as a flag would. Git Bash
+ *  numbers processes its own way, so on Windows `/proc` can hold another one under this ID. */
 export const howStarted = (pid: string): string[] => ['sh', '-c', `echo "--max-turns=$CLAUDE_CODE_MAX_TURNS"
-tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null || powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine"`, 'sh', pid]
+{ [ "$OS" = Windows_NT ] && powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine" 2>/dev/null; } ||
+  tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null`, 'sh', pid]
+/** What that command prints by `run`, '' where it fails. A busy Windows can take longer over it than it may, so it gets a second try. */
+export async function startedAs(pid: string, run: (argv: string[]) => Promise<string>): Promise<string> {
+  const told = await run(howStarted(pid))
+  return !pid || /\n\s*\S/.test(told) ? told : run(howStarted(pid))
+}
 const PRINTED = /[^ !#-[\]-~]+/ // what a system may print another way than it was typed: line ends, quotes, backslashes and all beyond ASCII
 /** The most turns and dollars such a run may take, Infinity for no limit. One that reaches its limit ends with an error in place of the
  *  answer it had, and an ask takes it closer. The line can hold the prompt, one of `prompts`, whose words set no limit. */

@@ -68,7 +68,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   $.env.set = async (name: string, value: string) => { seen.env[name] = value }
   Object.assign($.process, {
     hookEnv: async () => ({ CLAUDE_PID: '4242' }), open: async ({ argv }: Input) => { seen.children.push(argv); return { token: String(seen.children.length) } },
-    run: async (argv: string[]) => ({ exitCode: 0, stdout: argv.includes('log') ? execFileSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : argv[0] === 'sh' && argv.includes('4242') ? engine.args : '', stderr: '' }),
+    run: async (argv: string[]) => ({ exitCode: 0, stdout: argv.includes('log') ? execFileSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : argv[0] === 'sh' && argv.includes('4242') ? `--max-turns=\n${engine.args}` : '', stderr: '' }),
     read: async ({ token }: Input) => ({ stream: 'stdout', text: `900${token}\n` }),
   })
   const { detect } = $.vcs

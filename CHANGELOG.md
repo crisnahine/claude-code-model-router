@@ -111,6 +111,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - A check in the same message as a change covers it. A file that a workflow's agent wrote no longer counts as another agent's change.
 - A call that another hook refused no longer keeps back the word that no check has passed.
 - On Linux, code that an agent wrote in the first milliseconds of a command whose check then failed could go without the ask.
+- On a busy Windows, a run with `--max-turns` or `--max-budget-usd` could get the ask though it had little left, since the look at how it was started took too long. That look gets a second try.
 - The agent of a skill with `context: fork` starts with the skill's own text alone.
 - In a session that starts on `opusplan` in plan mode, such a skill that names no model could run on Opus under `max_tier` at `sonnet`. It is refused there until Claude has answered once.
 - The guide comes again after a `/rewind` to a session's first prompt. It stayed away from then on.

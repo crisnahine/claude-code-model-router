@@ -1,11 +1,14 @@
 // What a conversation has on record, and what Claude reads from it.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import './load.ts'
 import type { Book, Want } from '../../plugins/model-router/hooks/core/book.ts'
 
-const { bookIn, chosenFor, heldEffort, howStarted, later, limitsIn, NO_BOOK, owed, wanting } = await import('../../plugins/model-router/hooks/core/book.ts')
+const { bookIn, chosenFor, heldEffort, howStarted, later, limitsIn, NO_BOOK, owed, startedAs, wanting } = await import('../../plugins/model-router/hooks/core/book.ts')
 const { EARLY, edited, NO_WORK } = await import('../../plugins/model-router/hooks/core/work.ts')
 const { taskOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 
@@ -68,6 +71,33 @@ test('what a run may take is read from how it was started, on each system, and f
     assert.deepEqual(limitsIn('--max-turns=\nclaude -p go', []), { turns: Infinity, usd: Infinity })
   } finally {
     child.kill()
+  }
+})
+
+test('how a run was started is asked a second time where the first gave nothing, as on a busy Windows', async () => {
+  const asks = async (pid: string, ...answers: string[]): Promise<[string, number]> => {
+    let count = 0
+    return [await startedAs(pid, async () => answers[count++] ?? ''), count]
+  }
+  const line = '--max-turns=\nclaude -p --max-turns 3'
+  assert.deepEqual(await asks('7', line), [line, 1])
+  for (const nothing of ['', '--max-turns=\n', '--max-turns=6\r\n']) assert.deepEqual(await asks('7', nothing, line), [line, 2], JSON.stringify(nothing))
+  assert.deepEqual(await asks('7', '', '--max-turns=\n'), ['--max-turns=\n', 2])
+  assert.deepEqual(await asks('', '--max-turns=6\n'), ['--max-turns=6\n', 1], 'with no process to ask for')
+})
+
+// Git Bash numbers processes its own way, and `/proc` there can hold another one under the ID that Windows gave.
+test('on Windows the system itself is asked how a run was started, and not Git Bash', { skip: process.platform === 'win32' && 'the test before this one asks the real one' }, () => {
+  const folder = mkdtempSync(join(tmpdir(), 'started-'))
+  try {
+    writeFileSync(join(folder, 'powershell.exe'), '#!/bin/sh\necho "claude -p --max-turns 3"\n', { mode: 0o755 })
+    const [command, ...args] = howStarted(String(process.pid))
+    const env = { ...process.env, CLAUDE_CODE_MAX_TURNS: '', PATH: `${folder}${delimiter}${process.env.PATH}` }
+    const printed = (more: object): string => execFileSync(command!, args, { encoding: 'utf8', env: { ...env, ...more } })
+    assert.equal(limitsIn(printed({ OS: 'Windows_NT' }), []).turns, 3)
+    assert.ok(!printed({ OS: '' }).includes('--max-turns 3'))
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
   }
 })
 

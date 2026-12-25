@@ -1,5 +1,5 @@
 // The main conversation's prompts, the commands typed in it, and the end of its turns.
-import { asking, atRule, atStop, howStarted, limitsIn, owed, ruled } from '../hooks/core/book'
+import { asking, atRule, atStop, limitsIn, owed, ruled, startedAs } from '../hooks/core/book'
 import type { Book, Said } from '../hooks/core/book'
 import { guideNote, guideOf, ruleOf } from '../hooks/core/guide'
 import { notices } from '../hooks/core/notes'
@@ -171,9 +171,9 @@ export async function onCompact(hook: Hook): Promise<Answer> {
 
 /** Whether the run ends at a number of turns or dollars. How much of that is used nothing tells here, so an ask could always cost it its answer. */
 async function isLimited({ host: { env: { CLAUDE_PID = '' } }, input: { transcript_path } }: Hook): Promise<boolean> {
-  const [command, ...args] = howStarted(CLAUDE_PID)
-  const [started, { prompts }] = await Promise.all([printed(command!, args), logOf(transcript_path)])
-  const { turns, usd } = limitsIn(started ?? '', prompts)
+  const run = async ([command, ...args]: string[]): Promise<string> => await printed(command!, args) ?? ''
+  const [started, { prompts }] = await Promise.all([startedAs(CLAUDE_PID, run), logOf(transcript_path)])
+  const { turns, usd } = limitsIn(started, prompts)
   return Math.min(turns, usd) < Infinity
 }
 

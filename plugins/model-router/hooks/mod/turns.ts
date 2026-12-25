@@ -1,6 +1,6 @@
 // The main conversation's prompts and turns, and each agent's requests.
 import type { ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, SkillPromptInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
-import { asking, atRule, atStop, delegates, heldEffort, howStarted, limitsIn, owed, unread } from '../core/book'
+import { asking, atRule, atStop, delegates, heldEffort, limitsIn, owed, startedAs, unread } from '../core/book'
 import type { Book, Want } from '../core/book'
 import { isEffort } from '../core/levels'
 import { notices } from '../core/notes'
@@ -254,8 +254,9 @@ async function hasOthers($: EngineInterface, tasks: readonly Task[]): Promise<bo
 async function isShort($: EngineInterface, live: Live): Promise<boolean> {
   if (live.isInteractive || !isUnchecked(live.book.work)) return false
   const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
-  const [{ stdout }, { cost }, messages] = await Promise.all([$.process.run(howStarted(own)), $.session.usage(), $.session.messages()])
-  const { turns, usd } = limitsIn(stdout, messages.filter(({ role }) => role === 'user').map(({ text }) => text))
+  const run = (argv: string[]): Promise<string> => $.process.run(argv).then(({ stdout }) => stdout, () => '')
+  const [started, { cost }, messages] = await Promise.all([startedAs(own, run), $.session.usage(), $.session.messages()])
+  const { turns, usd } = limitsIn(started, messages.filter(({ role }) => role === 'user').map(({ text }) => text))
   return live.turn.steps * 2 >= turns || (cost?.usd ?? 0) * 2 >= usd
 }
 

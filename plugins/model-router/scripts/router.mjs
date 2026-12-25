@@ -2464,7 +2464,12 @@ function owed(book, verifyGate, isBack, now) {
   return { book: { ...book, lines: [], work: early ? warned(book.work, now) : book.work }, said: [...book.lines, ...early ? [EARLY] : []] };
 }
 var howStarted = (pid) => ["sh", "-c", `echo "--max-turns=$CLAUDE_CODE_MAX_TURNS"
-tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null || powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine"`, "sh", pid];
+{ [ "$OS" = Windows_NT ] && powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine" 2>/dev/null; } ||
+  tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null`, "sh", pid];
+async function startedAs(pid, run) {
+  const told = await run(howStarted(pid));
+  return !pid || /\n\s*\S/.test(told) ? told : run(howStarted(pid));
+}
 var PRINTED = /[^ !#-[\]-~]+/;
 function limitsIn(started2, prompts) {
   const typed = [...new Set(prompts)].map((text2) => text2.split(PRINTED)).filter((pieces) => pieces.every((piece) => started2.includes(piece))).flat();
@@ -5641,9 +5646,9 @@ async function onCompact(hook) {
   return guide ? { said: [guide] } : null;
 }
 async function isLimited({ host: { env: { CLAUDE_PID = "" } }, input: { transcript_path } }) {
-  const [command, ...args] = howStarted(CLAUDE_PID);
-  const [started2, { prompts }] = await Promise.all([printed(command, args), logOf(transcript_path)]);
-  const { turns, usd } = limitsIn(started2 ?? "", prompts);
+  const run = async ([command, ...args]) => await printed(command, args) ?? "";
+  const [started2, { prompts }] = await Promise.all([startedAs(CLAUDE_PID, run), logOf(transcript_path)]);
+  const { turns, usd } = limitsIn(started2, prompts);
   return Math.min(turns, usd) < Infinity;
 }
 async function onStop(hook) {
