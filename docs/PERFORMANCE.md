@@ -39,9 +39,18 @@ Claude Code still starts the settings hooks beside the mod. Each sees that the m
 | An `sh` that does nothing | 27.9 | 7.9 | 0.6 |
 | No limit set | 28.1 | 7.2 | 0.6 |
 | A limit, and the mod runs | 28.1 | 7.5 | 0.6 |
-| A limit, and mods are blocked | 43.2 | 11.7 | 2.9 |
+| A limit, and mods are blocked, at a call of the main conversation | 43.2 | 11.7 | 2.9 |
 
-With Git's `usr\bin` first on the `PATH`, Windows takes 18.9 ms for an `sh` that does nothing, and 34.4 ms in the last row. For an agent's own call a `head`, a `tr` and a `grep` come on top, which look for `modelOverrides` in the settings files. That was timed only by hand on macOS, where they took about 7 ms more while other work ran. Only an agent whose model may be outside your limits starts Node.js too: its name doesn't show that it is inside, or one of those files has such an entry.
+With Git's `usr\bin` first on the `PATH`, Windows takes 18.9 ms for an `sh` that does nothing, and 34.4 ms in the last row.
+
+An agent's own call takes longer there. A `head`, a `tr` and a `grep` look for `modelOverrides` in the settings files. Node.js starts too where the agent's model may be outside your limits: its name doesn't show that it is inside, or one of those files has such an entry. Medians of 100 calls of an agent inside the limit, in ms, from another run on GitHub's machines that day, which hasn't timed macOS yet:
+
+| | Windows | macOS | Linux |
+| :- | -: | -: | -: |
+| An `sh` that does nothing | 22.5 | | 1.0 |
+| No limit set | 21.7 | | 0.7 |
+| A limit, and mods are blocked | 103.9 | | 7.2 |
+| The same, with `modelOverrides` in the project's settings | 276.2 | | 70.9 |
 
 Three things take longer, and the script doesn't time them:
 
