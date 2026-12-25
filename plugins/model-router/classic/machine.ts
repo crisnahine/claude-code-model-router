@@ -1,7 +1,8 @@
 // What the router needs to know of this machine, read from the files and the variables a settings hook has: Claude Code's settings
 // sources, the options, the override files. What can't be read is left out, which `worldOf` takes as unread.
 import { execFile } from 'node:child_process'
-import { access, constants, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { constants } from 'node:fs' // node:fs/promises has it only since 18.4
+import { access, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isEffort, lowest } from '../hooks/core/levels'

@@ -4016,7 +4016,8 @@ function hasPassed(check, read3) {
 
 // classic/machine.ts
 import { execFile } from "node:child_process";
-import { access, constants, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { basename, dirname, join, resolve as resolve2 } from "node:path";
 
