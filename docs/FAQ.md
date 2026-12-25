@@ -20,7 +20,7 @@ Claude took the work for something that written rules, given files or a clear br
 
 ## Does it make Claude start more agents?
 
-No. Claude decides that, and in many sessions it starts none. Then the plugin only adds its guide and the descriptions of its five agents to what Claude reads. If you want Claude told once, on long work, what agents are good for, set [`delegation`](GUIDE.md#delegation) to `on`.
+No. Claude decides that. Where it starts none, the plugin only adds its guide and the descriptions of its five agents to what Claude reads. If you want Claude told once, on long work, what agents are good for, set [`delegation`](GUIDE.md#delegation) to `on`.
 
 ## Does it save money?
 
@@ -52,7 +52,7 @@ The plugin then runs from settings hooks, which need Node.js 18 or later. The gu
 
 ## What happens on an older Claude Code?
 
-Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplace. Versions before 2.1.271 can't load it either, and say that its manifest is invalid. The ones between load it without a check, and it isn't supported there. Run `claude update` first. The `stable` update channel is about a week behind, and `claude install latest` leaves it. With Homebrew, use the `claude-code@latest` cask.
+Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplace, and name the version it needs. Versions before 2.1.271 can't load it either, and say that its manifest is invalid. The ones between load it without a check, and it isn't supported there. Run `claude update` first. The `stable` update channel is about a week behind, and `claude install latest` leaves it. With Homebrew, use the `claude-code@latest` cask.
 
 ## How do I turn it off?
 

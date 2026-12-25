@@ -104,7 +104,7 @@ VS Code and the desktop app keep the options [in another place](docs/GUIDE.md#co
 
 - Claude makes the choice, and it can choose badly. The plugin doesn't read the brief to correct it. It holds the choice to your rules and limits.
 - It doesn't try a failed call again, and it doesn't step in when a model is overloaded. For that, set `fallbackModel` in Claude Code.
-- A repository's settings can turn the plugin off, and nothing in the plugin can see that. A few of its settings can also pass a limit, such as the model for web searches. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way.
+- A repository's settings can turn the plugin off, and nothing in the plugin can see that. They can also choose the model of your main conversation's web searches, which `max_tier` doesn't hold. [SECURITY.md](docs/SECURITY.md#what-a-repository-can-do) says what else they can do, and lists [every known way past a limit](docs/SECURITY.md#known-ways-past-a-limit).
 
 It opens no network connection of its own, and stores no prompt and no brief. What it keeps stays on your machine: [counts, models, costs, names of changed files and each agent call's short description](docs/SECURITY.md#what-it-stores).
 
