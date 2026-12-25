@@ -19,7 +19,7 @@ const HIDDEN = /(?:^|\/)\.(?!github(?:\/|$))[^/]*[^./][^/]*(?:\/|$)/i
 /** Files a project's own check can cover: code, and the files that say how it is built. The rest (a document, data, an answer) has none to
  *  run, and an ask there only started reviews that changed nothing. */
 const CODE = new RegExp('\\.(?:[cm]?[jt]sx?|vue|svelte|astro|pyi?|ipynb|rb|php|go|rs|java|kts?|scala|sbt|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|cu|mm?|swift|cs|fs|vb|(?:cs|fs|vb)proj|dart|exs?|erl|hs|mli?|clj[cs]?|lua|p[lm]|r|jl|'
-  + 'sh|bash|zsh|fish|psm?1|bat|cmd|sql|tf|hcl|proto|graphql|sol|zig|nim|sv|vhdl?|gleam|cr|elm|[fc]sx|pyx|f90|hxx|ino|nix|rkt|tcl|lisp)$|(?:^|/)(?:package\\.json|tsconfig[\\w.-]*\\.json|pyproject\\.toml|setup\\.cfg|requirements[\\w.-]*\\.txt|Cargo\\.toml|go\\.mod|CMakeLists\\.txt|pom\\.xml|composer\\.json|Gemfile|Rakefile|Makefile|justfile|Dockerfile(?:\\.(?!md$)[\\w-]+)?)$', 'i')
+  + 'sh|bash|zsh|fish|psm?1|bat|cmd|sql|tf|hcl|proto|graphql|gql|sol|zig|nim|sv|vhdl?|gleam|cr|elm|[fc]sx|pyx|f90|hxx|ino|nix|rkt|tcl|lisp)$|(?:^|/)(?:package\\.json|tsconfig[\\w.-]*\\.json|pyproject\\.toml|setup\\.cfg|requirements[\\w.-]*\\.txt|Cargo\\.toml|go\\.mod|CMakeLists\\.txt|pom\\.xml|composer\\.json|Gemfile|Rakefile|Makefile|justfile|Dockerfile(?:\\.(?!md$)[\\w-]+)?)$', 'i')
 
 export type Work = {
   edited?: number // when an agent last changed code

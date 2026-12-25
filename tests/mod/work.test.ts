@@ -19,7 +19,7 @@ test("an agent's edit waits for a check that starts after it, and the main conve
 
 test('only code and the files that say how it is built wait for a check', () => {
   for (const path of ['a.ts', 'src/a.TSX', 'b.py', 'c.h', 'db/1.sql', 'x/Makefile', 'package.json', 'web/tsconfig.app.json', 'Dockerfile', 'go.mod', 'run.sh', 'infra/main.tf', 'pom.xml', 'App.csproj', 'Gemfile', 'requirements-dev.txt', 'Dockerfile.prod']) assert.ok(isCode(path), path)
-  for (const ending of 'jsx mjs cjs mts vue svelte astro pyi ipynb rb php go rs java kt kts scala sbt groovy gradle c cc cpp cxx hpp hh cu m mm swift cs fs vb fsproj vbproj dart ex exs erl hs ml mli clj cljs lua pl pm r jl bash zsh fish ps1 psm1 bat cmd hcl proto graphql sol zig nim sv vhd vhdl gleam cr elm fsx csx pyx f90 hxx ino nix rkt tcl lisp'.split(' ')) assert.ok(isCode(`src/a.${ending}`), ending)
+  for (const ending of 'jsx mjs cjs mts vue svelte astro pyi ipynb rb php go rs java kt kts scala sbt groovy gradle c cc cpp cxx hpp hh cu m mm swift cs fs vb fsproj vbproj dart ex exs erl hs ml mli clj cljs lua pl pm r jl bash zsh fish ps1 psm1 bat cmd hcl proto graphql gql sol zig nim sv vhd vhdl gleam cr elm fsx csx pyx f90 hxx ino nix rkt tcl lisp'.split(' ')) assert.ok(isCode(`src/a.${ending}`), ending)
   for (const path of ['pyproject.toml', 'setup.cfg', 'Cargo.toml', 'CMakeLists.txt', 'composer.json', 'Rakefile', 'justfile']) assert.ok(isCode(path), path)
   for (const path of ['README.md', 'a.json', 'b.csv', 'notes.txt', 'plan.html', 'my-package.json', 'Makefile.md', 'ts', 'a.ts.bak', 'config.yaml', 'Dockerfile.md', 'my-pom.xml']) assert.ok(!isCode(path), path)
   assert.equal(isUnchecked(wrote(NO_WORK, 'notes.md', 5, 10, true)), false)

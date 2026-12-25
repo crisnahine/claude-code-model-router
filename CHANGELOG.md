@@ -83,6 +83,10 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - A call that is refused since your model lists close what your `min_tier` leaves says so, and names `min_tier` among the things to change. It said that nothing weaker was open.
 - `/model-router usage` leaves out a count that is no number, as an edit by hand can leave one. It showed `[object Object]`.
 - `/model-router usage` counts agents right after a reload of the mod. One that Claude had waited for, and that a message woke after the reload, counted twice. A workflow's agent at work during the reload left no tokens and no model.
+- `/model-router usage` and the pane count an agent's work once where a message wakes it long after it ended. With more than 30 agents, the pane counted it twice once an option had changed. The usage did so with more than 200, and with more than 500 also where no option had.
+- The pane shows an agent that the router stopped as stopped, on the model it ran on. In rare cases it named it done, on a model outside your limit that no request went to.
+- The session check no longer asks its question where you start Claude Code with a prompt, as in `claude "fix the tests"`. The prompt had gone out by then.
+- A `.gql` file counts as code, as a `.graphql` file does.
 - With the mod, a workflow's agent whose every request a limit holds, such as one your rule gives `route: false`, goes on once its conversation is full. It ended there, since no summary could be made of it.
 - Where mods are blocked, your own `model-router.json` is read up to 4 MiB, as with the mod. Over 2 MiB it was passed over without a word.
 - The session check runs `/effort` for the level you picked wherever your settings may have saved it for another version of that model. It left `/effort` out, said the level was set, and the session ran at another.

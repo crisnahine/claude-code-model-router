@@ -32,15 +32,19 @@ const whole = (day: Day): Day => counted({ ...day, agents: Object.fromEntries(Ob
   (isDict(row) ? [[name, counted(kept(row, NO_AGENT), 'levels', 'efforts', 'ranOn')]] : []))) }, 'runs', 'tokens', 'redos')
 
 let underWay = 0 // writes, before which Claude Code answers no read of the store
-let isRefused = false // the last write failed
+let isRefused = false // the last write failed, and not since other sessions were writing
+
+const BUSY = 'the store is already being held by other sessions'
+/** Whether a write failed for other sessions' writes alone: Claude Code gives up on the store's lock after some 1.5 seconds. */
+const isBusy = (error: unknown): boolean => /already being held/.test(String(error))
 
 /** Runs what writes to the store, and says whether it is kept there. A store that can't be written takes most of a second to say so. Never throws. */
 export async function saves(run: () => Promise<unknown>): Promise<boolean> {
   underWay++
-  const isKept = await run().then(() => true, () => false)
+  const failure = await run().then(() => null, (error: unknown) => ({ error }))
   underWay--
-  isRefused = !isKept
-  return isKept
+  isRefused = !!failure && !isBusy(failure.error)
+  return !failure
 }
 
 type Batch = { edits: ((was: any) => any)[]; run: () => Promise<boolean>; done: Promise<boolean> }
@@ -67,16 +71,20 @@ function change<T extends object>($: EngineInterface, key: string, none: T, edit
   return batch.done
 }
 
-/** Writes a change, again on what another session wrote meanwhile. One that the store throws back isn't tried again. */
+/** Writes a change, again on what another session wrote meanwhile or once it lets go of the store's lock. After any other error it isn't tried again. */
 async function write<T extends object>($: EngineInterface, key: string, none: T, edit: (was: T) => T): Promise<void> {
   for (let tries = 1; tries <= TRIES; tries++) {
-    const { value, version } = await $.store.get(key, { isVersioned: true })
-    const was = kept(value, none)
-    const now = edit(was)
-    if (now === was || (await $.store.set(key, now, { ifVersion: version })).isSet) return
+    try {
+      const { value, version } = await $.store.get(key, { isVersioned: true })
+      const was = kept(value, none)
+      const now = edit(was)
+      if (now === was || (await $.store.set(key, now, { ifVersion: version })).isSet) return
+    } catch (error) {
+      if (!isBusy(error)) throw error
+    }
     await $.clock.sleep(Math.random() * PAUSE * tries) // sessions that wait equally long would meet again
   }
-  throw new Error('another session wrote first each time')
+  throw new Error(BUSY)
 }
 
 /** Resolves once what waits to be written is written, or the store fails. */

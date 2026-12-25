@@ -1628,6 +1628,26 @@ test('a review that the router stopped, or that ran out of turns, is none, and a
   assert.deepEqual(Object.keys((await s.book()).runs.done).map(task => task.split('\0')[1]).sort(), ['a task', 'see'])
 })
 
+test('an agent that the router stopped shows as stopped on the model it ran on, however Claude Code lists it, until a message wakes it', async () => {
+  const s = await play({ isInteractive: true, options: { max_tier: 'opus' } })
+  const { id } = await s.agent({ model: 'sonnet' }, { background: true, work: (id: string) => s.step({ agentId: id, model: 'claude-fable-5-2' }) })
+  const row = s.engine.agents.find(one => one.id === id)!
+  // Its last request goes by the model that was refused, and the router's answer counts as the agent's own.
+  const lists = async (status: string, model: string) => {
+    Object.assign(row, { status, taskStatus: status, model, lastRequest: { at: 1, model, effort: 'medium' } })
+    await s.step({})
+    const { agents: [one] } = await drawn(s)
+    return [one.status, one.model]
+  }
+  assert.deepEqual(await lists('completed', 'claude-fable-5-2'), ['killed', 'sonnet'])
+  assert.deepEqual(await lists('completed', 'claude-fable-5-2'), ['killed', 'sonnet'], 'and stays so')
+  await s.fire('turn.start', { text: 'go on', turnId: 'woken', agentId: id })
+  await s.step({ agentId: id, model: 'claude-sonnet-5-6' })
+  assert.deepEqual(await lists('running', 'claude-sonnet-5-6'), ['running', 'claude-sonnet-5-6'])
+  await s.fire('turn.complete', { agentId: id, turnId: 'woken', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+  assert.deepEqual(await lists('completed', 'claude-sonnet-5-6'), ['completed', 'claude-sonnet-5-6'])
+})
+
 test('a reviewer that a message wakes checks what it reads then, and nothing where it only answers', async () => {
   const s = await play()
   s.write('repo/a.ts', '1')
@@ -1831,7 +1851,7 @@ test('the switch of a record put back holds also where another mod read its own 
   assert.equal(((await state.get('model-router.board')) as any).routing, true)
 })
 
-test('an agent that works on through a clear, a reload or 200 others keeps the effort its call was given, and all it used counts', async () => {
+test('an agent that works on through a clear, a reload or 600 others keeps the effort its call was given, and all it used counts', async () => {
   const passes: Record<string, (s: any, row: any) => Promise<unknown>> = {
     clear: async ({ fire, state }, row) => {
       await fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
@@ -1846,7 +1866,7 @@ test('an agent that works on through a clear, a reload or 200 others keeps the e
       await passes.clear!(s, row)
     },
     'others and a reload': async (s, row) => {
-      for (let n = 0; n < 201; n++) await s.agent({ model: 'haiku', subagent_type: 'Explore', description: `stage ${n}`, prompt: `p${n}` }, { workflow: true })
+      for (let n = 0; n < 600; n++) await s.agent({ model: 'haiku', subagent_type: 'Explore', description: `stage ${n}`, prompt: `p${n}` }, { workflow: true })
       await passes.reload!(s, row)
     },
   }
@@ -2048,6 +2068,40 @@ test('what an agent used before a message woke it isn\'t counted again after a r
   await fire('turn.complete', { agentId: row.id, turnId: 'x', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
   await book()
   assert.equal((await day()).tokens.sonnet, 160)
+})
+
+test('one of many agents that a message wakes long after it ended counts once, in the usage and in the pane, also after reloads of the mod', async () => {
+  const used = (tokens: number) => [{ model: 'sonnet', input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }]
+  for (const reloads of [0, 1, 2]) {
+    const s = await play({ isInteractive: true })
+    const { agent, engine, load, fire, day, book } = s
+    const woken: string[] = []
+    for (let n = 0; n < 600; n++) {
+      const { id } = await agent({ model: 'sonnet' }) // which leaves the list as its report is in
+      if (n < 6) woken.push(id)
+    }
+    await book()
+    const [before, was] = [await day(), await drawn(s)]
+    const sum = ({ agents, past = [] }: any): [number, string] => [agents.length + past.reduce((all: number, { count }: any) => all + count, 0),
+      [...agents, ...past].reduce((all: number, { usd = 0 }: any) => all + usd, 0).toFixed(2)]
+    assert.deepEqual([sum(was)[0], was.agents.some(({ id }: any) => woken.includes(id))], [600, false])
+    for (let n = 0; n < reloads; n++) {
+      load()
+      await fire('session.start', { cwd: '/', surface: null, isInteractive: true })
+      await drawn(s)
+    }
+    for (const id of woken) {
+      engine.agents = [{ id, type: 'general-purpose', status: 'running', taskStatus: 'running', startTime: 1, usage: used(110), cost: { usd: 0.01 } }]
+      await fire('turn.start', { text: 'go on', turnId: `${id}-2`, agentId: id })
+      const during = await drawn(s)
+      assert.deepEqual([sum(during)[0], during.agents.find((row: any) => row.id === id).status], [600, 'running'], `${reloads} reloads`)
+      Object.assign(engine.agents[0]!, { status: 'completed', taskStatus: 'completed', usage: used(150), cost: { usd: 0.03 } })
+      await fire('turn.complete', { agentId: id, turnId: `${id}-2`, reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+    }
+    await book()
+    assert.deepEqual([(await day()).tokens.sonnet - before.tokens.sonnet, (await day()).agents['general-purpose'].usd.toFixed(2)], [6 * 40, (600 * 0.01 + 6 * 0.02).toFixed(2)], `${reloads} reloads`)
+    assert.deepEqual(sum(await drawn(s)), [600, (600 * 0.01 + 6 * 0.02).toFixed(2)], `${reloads} reloads`)
+  }
 })
 
 test('an agent that left Claude Code\'s list before a reload counts once as a message wakes it, and its failed check still settles none of its code', async () => {

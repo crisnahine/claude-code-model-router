@@ -12,6 +12,7 @@ import { look, optionsAt, switches } from './live'
 import type { Live } from './live'
 
 const CHECK = 'model-router.session_check' // the option's /config row
+const [LOOKS, PAUSE] = [6, 50] // the question waits for a prompt that came with the start: so many looks, with so many ms before each
 const ASKED = { plugin: 'model-router', key: 'asked' } as const // the session that was asked, since a reload of the mod starts it over
 const EFFORT_SKIPPED = "Model Router could not read this session's model, so it did not set the effort. Check /model and /effort."
 const UNCONFIRMED = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
@@ -141,6 +142,8 @@ export async function askAtStart($: EngineInterface, live: Live, desk: Pick<Desk
   const step = question(setup, model, effort, { flag, locked, isKept: surfaces.includes('terminal') })
   if (!step) return
   await $.state.set(ASKED, { session: id }).catch(() => {})
+  // A prompt on the command line is sent some 20 to 70 ms after this, and later on a busy machine.
+  for (let n = 0; n < LOOKS && !live.hasPrompt; n++) await $.clock.sleep(PAUSE)
   if (live.hasPrompt) return
   const [now, best] = [setup.reg.family(model), step.options[0]?.family]
   if (now && best) desk.asking = { question: step.question, now, best }

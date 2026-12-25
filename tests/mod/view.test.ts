@@ -1604,7 +1604,7 @@ test('past thirty agents each is counted once while Claude Code still lists it, 
     start(mine, id)
     noted(mine, id, { status: 'completed', now: NOW + 5000, cost: { usd: 0.1 }, model: 'claude-opus-5-5' })
   }
-  const say = (on: Desk, list = listed, prior?: Board): string => textOf(statusParts(boardOf(list, on, undefined, prior, NOW), 'bars'))
+  const say = (on: Desk, list = listed, prior?: Board): string => textOf(statusParts(boardOf(list, on, undefined, prior, NOW, prior && [...mine.dropped!.values()]), 'bars'))
   const all = 'routing on · 36 done · $3.60 est.'
   assert.deepEqual([say(mine), say(mine), say(mine)], [all, all, all])
   const last = boardOf(listed, mine, undefined, undefined, NOW)
@@ -1615,7 +1615,7 @@ test('past thirty agents each is counted once while Claude Code still lists it, 
   const again = (one: object) => [{ ...listed[0], ...one }, ...listed.slice(1)]
   for (const on of [mine, loaded]) {
     woke(on, 't0', 'go on', NOW + 9000)
-    assert.equal(on.seen.get('t0')!.started, NOW + (on === mine ? 4000 : 9000), 'with the 5 s it had, which a reload forgets')
+    assert.equal(on.seen.get('t0')!.started, NOW + 4000, 'with the 5 s it had')
     assert.deepEqual([say(on, again({ status: 'running' })), say(on, again({ status: 'completed', cost: { usd: 0.3 } }))], ['routing on · 1 working · 35 done · $3.60 est.', 'routing on · 36 done · $3.80 est.'])
     forget(on)
     assert.equal(say(on), 'routing on')
@@ -1632,6 +1632,32 @@ test('past thirty agents each is counted once while Claude Code still lists it, 
   assert.deepEqual([agents.length, agents[0]!.id, agents.every(one => one.ms === 5000), total(agents, past)], [30, 't6', true, '$7.20'], 'the newest keep their rows')
 })
 
+test('after a reload an agent that has no row counts once, however far the last load got and whatever ended since', () => {
+  const mine = desk()
+  const ends = (on: Desk, id: string): void => {
+    start(on, id)
+    noted(on, id, { status: 'completed', now: NOW, cost: { usd: 0.1 }, model: 'claude-opus-5-5' })
+  }
+  for (let at = 0; at < 33; at++) ends(mine, `t${at}`)
+  const last = boardOf([], mine, undefined, undefined, NOW)
+  const gone = [...mine.dropped!.values()]
+  const count = (board: Board): number => board.agents.length + (board.past ?? []).reduce((all, one) => all + one.count, 0)
+  assert.deepEqual([count(last), [...mine.dropped!.keys()]], [33, ['t0', 't1', 't2']])
+  // The mod was loaded again after it had kept this one as gone, and before the board that has no row for it.
+  const early = desk()
+  assert.equal(count(boardOf([], early, undefined, last, NOW, [...gone, { row: last.agents[0]!, past: gone[0]!.past }])), 33)
+  assert.deepEqual([early.dropped!.has('t0'), early.dropped!.has('t3')], [true, false])
+  woke(early, 't3', 'go on', NOW)
+  assert.equal(count(boardOf([], early, undefined, undefined, NOW)), 33)
+  // More ended since than have a row, before the first look at the last board.
+  const late = desk()
+  for (let at = 0; at < 31; at++) ends(late, `n${at}`)
+  assert.equal(count(boardOf([], late, undefined, last, NOW, gone)), 64)
+  for (const id of ['t0', 'n0']) woke(late, id, 'go on', NOW)
+  assert.equal(count(boardOf([], late, undefined, undefined, NOW)), 64)
+  assert.deepEqual(['t0', 'n0'].map(id => late.seen.get(id)?.status), ['running', 'running'])
+})
+
 test('nothing is written, so nothing is drawn again, until something changed', async () => {
   const { $, did, state } = engine()
   const mine = desk()
@@ -1646,6 +1672,14 @@ test('nothing is written, so nothing is drawn again, until something changed', a
   for (const key of Object.keys(state)) delete state[key]
   await publish($, mine, given({ cap: 'opus' }))
   assert.equal(did.sets.length, 5)
+  for (let at = 0; at < 31; at++) start(mine, `t${at}`)
+  for (let at = 0; at < 31; at++) noted(mine, `t${at}`, { status: 'completed', now: NOW })
+  for (let n = 0; n < 2; n++) await publish($, mine, given({ cap: 'opus' }))
+  assert.deepEqual(did.sets.slice(5).map(([key]) => key), ['gone', 'board'])
+  // The one that had no row works again.
+  woke(mine, 't0', 'go on', NOW)
+  await publish($, mine, given({ cap: 'opus' }))
+  assert.deepEqual((state.gone as { row: { id: string } }[]).map(({ row }) => row.id), ['t1'])
 })
 
 test('a mod that loads again keeps the agents and why each call went where it did, but for those of a conversation that was cleared', async () => {

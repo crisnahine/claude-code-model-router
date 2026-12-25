@@ -4,21 +4,20 @@ import type { AgentInfo, AgentReportInput, EngineInterface, ModelUsage, TurnComp
 import { movedOutside } from '../core/after'
 import { later } from '../core/book'
 import type { Book } from '../core/book'
-import { ended, newest, requested } from '../core/records'
+import { ended, requested } from '../core/records'
 import type { Setup } from '../core/setup'
 import { finished, spent } from '../core/usage'
 import type { Spent } from '../core/usage'
 import { checked, edited, isReviewer, shellLine } from '../core/work'
 import { began, noted } from './board'
 import type { Desk } from './board'
-import { edit, effortNow, look, loopOf, switches } from './live'
+import { AGENTS, edit, effortNow, look, loopOf, switches } from './live'
 import type { Live, Loop } from './live'
 import { ranAt } from './spawns'
 import { count } from './storage'
 
 const COUNTED = { plugin: 'model-router', key: 'counted' } as const
 const TYPES = { plugin: 'model-router', key: 'types' } as const
-const KEPT = 200 // agents
 
 type Used = ModelUsage & { model: string }
 type End = TurnCompleteInput & { agentId: string }
@@ -43,16 +42,22 @@ async function onPlan($: EngineInterface): Promise<boolean> {
   return $.session.usage().then(({ rateLimits }) => !!rateLimits?.some(({ kind }) => kind === 'five_hour' || kind === 'seven_day'), () => false)
 }
 
+/** A table by agent with what it holds of some of them now, for the newest agents alone. */
+function withNow<T>(was: Readonly<Record<string, T>> = {}, now: readonly (readonly [string, T])[]): Record<string, T> {
+  const ids = new Set(now.map(([id]) => id))
+  return Object.fromEntries([...Object.entries(was).filter(([id]) => !ids.has(id)), ...now].slice(-AGENTS))
+}
+
 /** Keeps what these agents had used as they were last counted, for the next load of the mod. A session's end waits for it. */
 export function keepCounted($: EngineInterface, live: Live, ids: Iterable<string> = live.loops.keys()): void {
   const now = [...ids].flatMap(id => { const spent = live.loops.get(id)?.spent; return spent ? [[id, spent] as const] : [] })
-  if (now.length) live.saving = live.saving.then(() => update($, COUNTED, (was = {}) => now.reduce((all, [id, spent]) => newest(all, id, spent, KEPT), was))).then(() => {}, () => {})
+  if (now.length) live.saving = live.saving.then(() => update($, COUNTED, was => withNow(was, now))).then(() => {}, () => {})
 }
 
 /** Keeps the types of these agents in the same way: of a workflow's, which Claude Code never lists, nothing tells it again. */
 export function keepTypes($: EngineInterface, live: Live, ids: Iterable<string> = live.loops.keys()): void {
   const now = [...ids].flatMap(id => { const type = live.loops.get(id)?.agent; return type ? [[id, type] as const] : [] })
-  if (now.length) live.saving = live.saving.then(() => update($, TYPES, (was = {}) => now.reduce((all, [id, type]) => newest(all, id, type, KEPT), was))).then(() => {}, () => {})
+  if (now.length) live.saving = live.saving.then(() => update($, TYPES, was => withNow(was, now))).then(() => {}, () => {})
 }
 
 /** Takes what each agent had used as an earlier load of the mod last counted it. One at work that none counted is on its first run. A clear

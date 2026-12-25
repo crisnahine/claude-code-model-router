@@ -13,6 +13,7 @@ const ON = { session_check: 'ask' }
 /** A session that opens on Haiku with the check on unless told otherwise, asked as its first screen is drawn. */
 async function open({ options = {}, settings, env, logo, ...more }: Setting = {}, change: (made: { $: any; live: any; did: ReturnType<typeof person>; desk: Pick<Desk, 'asking'> }) => void = () => {}) {
   const { $, store } = host({ settings, env })
+  $.clock.sleep = async () => {}
   const did = person($, { model: 'claude-haiku-5-5', ...more })
   const live = begin({ ...ON, ...options })
   if (logo) noteLogo(live, { model: logo, agent: null, isLive: true })
@@ -93,7 +94,17 @@ test('nothing is asked on a recommended setup, or where the check or routing is 
   assert.equal(await quiet({ options: { routing_mode: 'off' } }), 0)
   assert.equal(await quiet({}, ({ $ }) => { $.session.turns = async () => 3 }), 0, 'resumed')
   assert.equal(await quiet({}, ({ live }) => { live.runsAsAgent = true }), 0)
-  assert.equal(await quiet({}, ({ live }) => { live.hasPrompt = true }), 0, 'started with a prompt')
+  // `claude "a prompt"` sends it a moment after the session starts, and a wait of 300 ms or less ends with it.
+  const sentAfter = async (wait: number): Promise<[asked: number, waited: number]> => {
+    let waited = 0
+    const asked = await quiet({}, ({ $, live }) => {
+      live.hasPrompt = wait === 0
+      $.clock.sleep = async (ms: number) => { if ((waited += ms) >= wait) live.hasPrompt = true }
+    })
+    return [asked, waited]
+  }
+  assert.deepEqual([await sentAfter(0), await sentAfter(71), await sentAfter(300)], [[0, 0], [0, 100], [0, 300]], 'started with a prompt')
+  assert.deepEqual(await sentAfter(301), [1, 300], 'started with none')
   assert.equal(await quiet({ model: null }), 0)
   assert.equal(await quiet({}), 1)
 })

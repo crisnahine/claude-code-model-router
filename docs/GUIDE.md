@@ -455,7 +455,7 @@ Code is a file in a programming language, a script, SQL, Terraform, or a `.proto
 
 Nothing else brings an ask, such as HTML, CSS, YAML, a document, data or an answer: ask Claude for a review where you want one.
 
-A scratch file in the project brings an ask too, where an agent runs it, it fails and the agent removes it: a removed file can't be told from one that was moved. Edits Claude makes itself bring no ask. The ask also waits while other agents still run in the background. A teammate that only waits for a message doesn't hold it back.
+A scratch file in the project brings an ask too, where an agent runs it, it fails and the agent removes it: a removed file can't be told from one that was moved. Where mods are blocked, that holds only for a file that a file tool made, and not for one from a shell command. Edits Claude makes itself bring no ask. The ask also waits while other agents still run in the background. A teammate that only waits for a message doesn't hold it back.
 
 These count as a check, in the main conversation or in an agent:
 

@@ -28,6 +28,8 @@ import { marksIn } from './storage'
 
 const BOOK = { plugin: 'model-router', key: 'book' } as const
 const KEPT = 500
+/** The agents whose figures are kept: a message can wake any of them, and one that is forgotten counts its earlier work again. */
+export const AGENTS = 2_000
 export const OWN: readonly string[] = ['scout', 'implementer', 'verifier', 'architect', 'reviewer'].map(name => `model-router:${name}`)
 
 /** An Agent call the router let start, as its result is judged. */
@@ -123,10 +125,10 @@ export const begin = (options: PluginOptions): Live => ({
   isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, skill: 'unknown' }, skills: new Map(), isShown: false, typed: null,
 })
 
-export function remember<V>(map: Map<string, V>, key: string, value: V): V {
+export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {
   map.delete(key)
   map.set(key, value)
-  if (map.size > KEPT) map.delete(map.keys().next().value!)
+  if (map.size > most) map.delete(map.keys().next().value!)
   return value
 }
 
@@ -135,7 +137,7 @@ export function loopOf(live: Live, agentId: string): Loop {
   const known = loops.get(agentId)
   if (known) return known
   // One whose agent still works is never dropped.
-  const old = loops.size >= KEPT ? [...loops].find(([, { isWorking }]) => !isWorking) : undefined
+  const old = loops.size >= AGENTS ? [...loops].find(([, { isWorking }]) => !isWorking) : undefined
   if (old) loops.delete(old[0])
   const loop: Loop = { agent: null, first: null, models: [], effort: null, count: null, sent: null, startedAt: 0, hasRead: false, hasChanged: false, wrote: new Set(), checks: new Map(), spent: null, isCounted: false, isWorking: false,
     held: undefined, isLeft: false, summaries: null }

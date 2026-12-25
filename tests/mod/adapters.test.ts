@@ -4,10 +4,11 @@ import { chmodSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import './load.ts'
-import { host } from './host.ts'
+import { host, table } from './host.ts'
 
 const { definitionFor } = await import('../../plugins/model-router/hooks/mod/agents.ts')
 const { begin, look, loopOf } = await import('../../plugins/model-router/hooks/mod/live.ts')
+const { keepCounted } = await import('../../plugins/model-router/hooks/mod/ends.ts')
 const { foldersOf, homes, nothingSeen, readMachine, textOf } = await import('../../plugins/model-router/hooks/mod/machine.ts')
 const { count, mark, marksIn, sweep, usageOf, written } = await import('../../plugins/model-router/hooks/mod/storage.ts')
 const { NO_AGENT } = await import('../../plugins/model-router/hooks/core/usage.ts')
@@ -433,8 +434,22 @@ test('looks that overlap share one read, and each reads alone where that one fai
 test('what is known of an agent at work is never dropped for the number of others', () => {
   const live = begin({})
   loopOf(live, 'works').isWorking = true
-  for (let n = 0; n < 600; n++) loopOf(live, `a${n}`)
-  assert.deepEqual([live.loops.has('works'), live.loops.has('a0'), live.loops.has('a599'), live.loops.size], [true, false, true, 500])
+  for (let n = 0; n < 2_100; n++) loopOf(live, `a${n}`)
+  assert.deepEqual([live.loops.has('works'), live.loops.has('a0'), live.loops.has('a2099'), live.loops.size], [true, false, true, 2_000])
+})
+
+test('an agent that a message woke is kept as a new one is, before those that ended since its first run', async () => {
+  const [state, live] = [table(), begin({})]
+  const $: any = { state: { get: async ({ key }: any) => state.get(key, { isVersioned: true }), set: async ({ key }: any, value: unknown, how: any) => state.set(key, value, how) } }
+  const ends = async (id: string, usd: number): Promise<void> => {
+    loopOf(live, id).spent = { tokens: {}, usd, noPrice: false, plan: false }
+    keepCounted($, live, [id])
+    await live.saving
+  }
+  await state.set('counted', Object.fromEntries(Array.from({ length: 1_999 }, (_, n) => [`a${n}`, { usd: 1 }])))
+  for (const [id, usd] of [['a0', 2], ['b', 1], ['c', 1]] as const) await ends(id, usd)
+  const now = await state.get('counted') as Record<string, { usd: number }>
+  assert.deepEqual([Object.keys(now).length, now.a0?.usd, 'a1' in now, 'a2' in now, 'c' in now], [2_000, 2, false, true, true])
 })
 
 test('a write that other sessions keep beating is tried eight times', async () => {

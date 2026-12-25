@@ -2,15 +2,16 @@
 // $.state, so one is drawn again when what it shows has changed and at no other time.
 import type { EngineInterface } from 'claude-code'
 import { isCostOpen, knownCost, modelOf } from '../view/ladder'
-import type { Agent, Board, Past, Route, Routes } from '../view/ladder'
+import type { Agent, Board, Gone, Past, Route, Routes } from '../view/ladder'
 import { modelName, plainName, stateOf, tidy, word } from '../view/marks'
-import { remember } from './live'
+import { AGENTS, remember } from './live'
 import { saves } from './storage'
 
 export const PANE = 'model-router'
 const TITLE = 'Model Router'
 const ROUTES = { plugin: 'model-router', key: 'routes' } as const
 const BOARD = { plugin: 'model-router', key: 'board' } as const
+const GONE = { plugin: 'model-router', key: 'gone' } as const
 const UNFOLDED = { plugin: 'model-router', key: 'unfolded' } as const
 const CLOSED = 'view-closed' // kept while the person has the pane closed, so a new session leaves it closed
 const SHOWN = 50 // the newest calls a drawing gets, with those of the agents in the pane
@@ -20,8 +21,6 @@ const KEPT_OLD = 500
 type Listed = Awaited<ReturnType<EngineInterface['agent']['list']>>[number]
 /** What the session check asks about: the model the session is on, and the one it recommends. */
 export type Asking = { question: string; now: string; best: string }
-/** An agent that has no row any more, with the one it had and what it added to `past`. */
-type Dropped = { row: Agent; past: Past }
 /** What the mod keeps between draws. */
 export type Desk = {
   routes: Map<string, Route> // where the session's calls went, by tool_use_id
@@ -29,7 +28,7 @@ export type Desk = {
   calls: Map<string, string> // the Agent call each agent came from
   seen: Map<string, Agent>
   past: Past[]
-  dropped?: Map<string, Dropped> // the agents with no row any more
+  dropped?: Map<string, Gone> // the agents with no row any more
   isCarried?: true // the last board, which outlives a reload of the mod, was taken over
   routing: () => boolean
   blocked?: string // why no agent can start, while none can
@@ -79,7 +78,7 @@ function addPast(past: Past[], { status, model, count, usd, isOpen }: Past): voi
 function drop(desk: Rows, row: Agent): Past {
   const model = modelOf(row, routeOf(desk, row.call))
   const past = { status: row.status, ...(model ? { model } : {}), count: 1, usd: knownCost(row), ...(isCostOpen(row) ? { isOpen: true } : {}) }
-  return remember(desk.dropped ??= new Map(), row.id, { row, past }).past
+  return remember(desk.dropped ??= new Map(), row.id, { row, past }, AGENTS).past
 }
 
 /** Keeps the newest rows and each whose agent still works. One that goes stays in the counts and the cost. */
@@ -172,12 +171,17 @@ export function forget(desk: Desk, listed: readonly Listed[] = []): void {
 }
 
 /** The session's agents, oldest first: the ones Claude Code lists now over the ones this mod saw start, and over `prior`, the last
- *  board, which outlives a reload of the mod. */
+ *  board, which outlives a reload of the mod, as does `gone`, the agents that had no row on it any more. */
 export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'calls' | 'routing' | 'blocked' | 'asked' | 'isCarried'>, model: string | undefined,
-  prior: Board | undefined, now: number): Board {
+  prior: Board | undefined, now: number, gone: readonly Gone[] = []): Board {
   const last = desk.isCarried ? undefined : prior
   desk.isCarried = true
   for (const one of last?.past ?? []) addPast(desk.past, one)
+  if (last) {
+    // One that the last board still has a row for lost it as the mod was loaded again.
+    const shown = new Set(last.agents.map(({ id }) => id))
+    desk.dropped = new Map([...gone.filter(({ row }) => !shown.has(row.id)).map(one => [one.row.id, one] as const), ...desk.dropped ?? []])
+  }
   if (last?.old) desk.old = new Map([...last.old.map(id => [id, {}] as const), ...desk.old ?? []])
   const earlier = (last?.agents ?? []).filter(row => !desk.seen.has(row.id) && !desk.old?.has(row.id))
   if (earlier.length) {
@@ -193,16 +197,15 @@ export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'call
     const before = desk.seen.get(agent.id)
     const old = before ?? desk.old?.get(agent.id)
     const row = rowOf(agent, desk.calls.get(agent.id) ?? before?.call, old?.earlier)
-    // Claude Code lists an agent for a while after it ended. One that has no row on the board before a reload is in that board's `past`,
-    // but for one of a cleared conversation.
-    if (!before && !isWorking(row) && last?.past?.length && !desk.old?.has(agent.id)) drop(desk, row)
+    // Claude Code lists an agent for a while after it ended.
     if (!before && (desk.dropped?.has(agent.id) || (desk.old?.has(agent.id) && !isWorking(row)))) continue
     if (!before) keep(desk, { ...row, started: old?.started ?? agent.startTime, ...(old?.earlier ? { earlier: old.earlier } : {}) })
     else {
       const { doing: _, ...rest } = before
-      // Claude Code lists a run that just ended as running for a moment more.
-      const status = before.ms !== undefined && isWorking(row) ? before.status : row.status
-      desk.seen.set(agent.id, { ...rest, ...row, status, started: before.started ?? agent.startTime })
+      // Claude Code lists a run that just ended as running for a moment more, and one that the router stopped as completed on the model it was refused.
+      const isStopped = before.status === 'killed' && row.status === 'completed'
+      const status = isStopped || (before.ms !== undefined && isWorking(row)) ? before.status : row.status
+      desk.seen.set(agent.id, { ...rest, ...row, status, ...(isStopped && before.model ? { model: before.model } : {}), started: before.started ?? agent.startTime })
     }
   }
   // A request of one that `leaveStages` took as ended was heard, so it works on.
@@ -264,8 +267,14 @@ function routesOf({ cap, floor, session, rungs }: Given, routes: readonly (reado
 /** Reads the agents as they stand now. A failure leaves the last board up. */
 export async function snapshot($: EngineInterface, desk: Desk): Promise<Board | undefined> {
   try {
-    const [agents, model, prior] = await Promise.all([$.agent.list(), $.session.model(), $.state.get(BOARD)])
-    const board = boardOf(agents, desk, plainName(model), desk.cleared ? undefined : prior.value, Date.now())
+    const [agents, model, prior, gone] = await Promise.all([$.agent.list(), $.session.model(), $.state.get(BOARD), desk.isCarried ? undefined : $.state.get(GONE)])
+    const board = boardOf(agents, desk, plainName(model), desk.cleared ? undefined : prior.value, Date.now(), gone?.value)
+    const dropped = [...desk.dropped?.values() ?? []]
+    const kept = JSON.stringify(dropped)
+    if (kept !== (desk.sent.gone ?? '[]')) {
+      await $.state.set(GONE, dropped)
+      desk.sent.gone = kept
+    }
     const text = fresh(desk, 'board', board, prior.value)
     if (text !== undefined) {
       await $.state.set(BOARD, board)
