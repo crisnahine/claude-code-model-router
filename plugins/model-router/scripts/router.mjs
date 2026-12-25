@@ -5330,10 +5330,10 @@ async function changedIn(own2, since) {
   const open3 = (rows ?? []).filter((row) => !row.slice(0, 2).includes("D") && isWork(row.slice(3), row.startsWith("??"))).map((row) => row.slice(3));
   return [.../* @__PURE__ */ new Set([...open3, ...(commits ?? []).filter((path) => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)));
 }
-async function transcriptsIn(folder) {
+async function filesIn3(folder, fits) {
   const [found, folders] = [[], [folder]];
   for (const at of folders) for (const entry of await readdir5(at, { withFileTypes: true }).catch(() => [])) {
-    if (entry.name.endsWith(".jsonl")) found.push(join6(at, entry.name));
+    if (fits(entry.name)) found.push(join6(at, entry.name));
     else if (entry.isDirectory() && folders.length < FOLDERS) folders.push(join6(at, entry.name));
   }
   return found;
@@ -5341,7 +5341,7 @@ async function transcriptsIn(folder) {
 async function besides({ input }, since) {
   const own2 = String(input.agent_transcript_path);
   const folder = /^(.*[\\/]subagents)[\\/]/.exec(own2)?.[1] ?? dirname4(own2);
-  const others = (await transcriptsIn(folder)).filter((path) => path !== own2);
+  const others = (await filesIn3(folder, (name) => name.endsWith(".jsonl"))).filter((path) => path !== own2);
   const live = await Promise.all(others.map(async (path) => ({ path, at: await stat5(path).then(({ mtimeMs }) => mtimeMs, () => 0) })));
   const paths = live.filter(({ at }) => at >= since).sort((a, b) => b.at - a.at).slice(0, SIBLINGS).map(({ path }) => path);
   const calls = (await Promise.all([input.transcript_path, ...paths].map((path) => logOf(path, since, TAIL)))).map(({ steps, underWay }) => [...steps, ...underWay]);
@@ -5365,6 +5365,10 @@ async function aboutAgent(folder, agentId) {
   const found = await readFile3(join6(folder, `agent-${agentId}.meta.json`), "utf8").then(JSON.parse).catch(() => null);
   return isDict(found) ? found : null;
 }
+var ownFiles = (folder, agentId) => late(async () => {
+  const [one] = await filesIn3(folder, (name) => name === `agent-${agentId}.meta.json` || name === `agent-${agentId}.jsonl`);
+  return one ? { path: join6(dirname4(one), `agent-${agentId}.jsonl`), about: await aboutAgent(dirname4(one), agentId) } : { about: null };
+}, ({ about }) => !!about);
 async function agentsWith(folder, key, value) {
   const ids = (await readdir5(folder).catch(() => [])).flatMap((name) => /^agent-([\w-]+)\.meta\.json$/.exec(name)?.[1] ?? []);
   const values = await Promise.all(ids.map(async (id) => (await aboutAgent(folder, id))?.[key]));
@@ -5377,12 +5381,12 @@ async function wholeLog(path, since, calls = Infinity) {
     return log.isOver || isTold || log.steps.length >= calls && !log.underWay.length;
   });
 }
-async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, define }, name, model, folder) {
+async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, define }, name, model, about) {
   const where = world.options.mode === "auto" ? toldOutside(under2(setup, setup.input.sessionModel), world, model) : null;
   if (!where) return null;
   const agent = await nameOf3(name);
   if (leftAlone({ agent, definition: await define(agent) }, setup.reg)) return null;
-  const call = folder && (await aboutAgent(folder, agentId))?.toolUseId;
+  const call = (await about())?.toolUseId;
   const sent = (typeof call === "string" ? session.sent[call] : void 0) ?? Object.values(session.sent).find((one) => one.agentId === agentId);
   return sent?.asked && sent.asked === ranOn2(setup, model) ? null : where;
 }
@@ -5393,16 +5397,16 @@ async function onStep(hook) {
   if (!agentId || !model || !called) return null;
   const found = await look(hook);
   const { session } = found;
-  const [folder, file] = [agentsIn2(hook), `agent-${agentId}.jsonl`];
-  const path = (await transcriptsIn(folder)).find((one) => basename4(one) === file);
+  const files = lazy(() => ownFiles(agentsIn2(hook), agentId));
   const name = mateType(session, agentId, String(called)) ?? String(called);
-  const where = await strayOf(hook, found, name, model, path ? dirname4(path) : null);
+  const where = await strayOf(hook, found, name, model, async () => (await files()).about);
   if (!where) return null;
+  const { path, about } = await files();
   const last = session.ends[agentId];
   const log = await logOf(path, last?.at ?? 0);
   const { setup, setup: { reg, input: { options: { floor } } } } = found;
   const [now, from] = [ranOn2(setup, model), startedOn(session, agentId)];
-  const isCalls = !!path && typeof (await aboutAgent(dirname4(path), agentId))?.toolUseId === "string";
+  const isCalls = typeof about?.toolUseId === "string";
   if (reg.has(now) && reg.stronger(floor, now) && isCalls && [...from ? [ranOn2(setup, from)] : [], ...ranIn(setup, log)].every((one) => one === now)) return null;
   const line = stoppedText(name, where);
   await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: path, last_assistant_message: void 0 } }, false, { ...log, underWay: [] }, line);
@@ -5421,7 +5425,7 @@ async function beforeMessage(hook) {
   if (!stays) return null;
   const called = String((await aboutAgent(folder, agentId))?.agentType ?? "");
   const name = mateType(session, agentId, called) ?? called;
-  const where = await strayOf({ ...hook, agentId }, found, name, stays, null);
+  const where = await strayOf({ ...hook, agentId }, found, name, stays, async () => null);
   return where ? { deny: wakesText(name, where, !!ends2[agentId].stopped) } : null;
 }
 async function endsUntold(hook, { agentId, call, isBack, calls }) {
@@ -5483,7 +5487,7 @@ async function agentStops(hook, isBack = true, found, stopped) {
   const models = ranIn(setup, log);
   const moved = isAuto2 && !stopped ? movedOutside(setup, name, models) ?? (reg.has(from) ? movedOutside(setup, name, [from, ...models]) : null) : null;
   const isNew = isAuto2 && !moved && !found && !!model && !last?.isToldMoved && !last?.strayed;
-  const strayed = isNew ? await strayOf(hook, seen2, name, model, typeof input.agent_transcript_path === "string" ? dirname4(input.agent_transcript_path) : null) : null;
+  const strayed = isNew ? await strayOf(hook, seen2, name, model, async () => typeof input.agent_transcript_path === "string" ? aboutAgent(dirname4(input.agent_transcript_path), agentId) : null) : null;
   const ranOut = strayed && ranText(name, strayed);
   const outside3 = stopped ?? moved;
   const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name ?? null;

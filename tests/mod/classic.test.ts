@@ -2043,6 +2043,26 @@ test('an agent may stay on a model outside the limits where the router let it ou
   }
 })
 
+test('an agent whose model answers at once may stay where the router let it out, though its files are not all there at its first tool call', async () => {
+  const haiku = 'claude-haiku-5-5'
+  const at = async (files: Dict) => {
+    const m = machine({ options: { min_tier: 'opus' } }) // under which a policy that nothing here can read may leave an Agent call's own agent
+    await m.agent({ model: 'opus' })
+    const late = Object.entries(files).map(([name, after]) => new Promise<void>(done => setTimeout(() => {
+      m.write(`main/subagents/agent-a1.${name}`, name === 'jsonl' ? transcript([]) : { agentType: 'general-purpose', toolUseId: 't1' })
+      done()
+    }, after)))
+    if (files['meta.json'] === 0) await late[0]
+    const out = await m.send('step', { agent_id: 'a1', agent_type: 'general-purpose', model: haiku, tool_name: 'Read', tool_use_id: 'u9', tool_input: {} })
+    await Promise.all(late)
+    return isStopped(out)
+  }
+  assert.equal(await at({ 'meta.json': 0 }), false, 'its transcript comes later')
+  assert.equal(await at({ 'meta.json': 100, jsonl: 100 }), false, 'both do')
+  assert.equal(await at({ 'meta.json': 100, jsonl: 0 }), false, 'the other one does')
+  assert.equal(await at({}), true, 'none comes')
+})
+
 test('a stopped agent\'s run is over on record: its work waits for a check, no redo climbs from it, and nothing counts it as at work', async () => {
   const [opus, wrote] = ['claude-opus-5-6', (m: Machine): Did[] => [['Write', { file_path: join(m.root, 'repo/src/a.ts') }, 1, 2]]]
   const made = async (options: Dict = {}) => { const m = machine({ options: { max_tier: 'sonnet', ...options } }); await m.agent({ model: 'sonnet' }); return m }

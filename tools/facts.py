@@ -1190,6 +1190,8 @@ def held_requests(h):
     yield "and one whose model only a run shows stops after one request on Fable", ran.stopped("STAGE", "fable") and ran.told(STOPPED)
     ran = h.session(call, shell("sleep 1"), router="guard", options=CAP, agents={"STAGE": [TRY]})
     yield "as it does with the guard", ran.stopped("STAGE", "fable")
+    ran = h.session(agent("A"), router="hooks", options={"min_tier": "opus"}, model="haiku", managed={"availableModels": ["haiku"]}, agents={"A": [TRY]})
+    yield "an Agent call's own goes on under min_tier where a policy that no hook sees closes all from there up, also at once", ran.on("A", "haiku") and len(ran.models("A")) == 2
 
 
 def hook(kind: str, model: str, event: str = "Stop", **more) -> dict:

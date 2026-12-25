@@ -8,6 +8,7 @@ import type { Book } from '../hooks/core/book'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
 import { hookNotice, startNote } from '../hooks/core/notes'
 import { taskOf } from '../hooks/core/call'
+import { lazy } from '../hooks/core/lists'
 import { leftAlone } from '../hooks/core/pick'
 import { ended, requested, started, without } from '../hooks/core/records'
 import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, noPrograms, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
@@ -166,11 +167,12 @@ async function changedIn(own: string, since: number): Promise<string[]> {
   return [...new Set([...open, ...(commits ?? []).filter(path => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)))
 }
 
-/** The transcripts under `folder`, at any depth. Node.js knows `recursive` for this only since 18.17, and before it passes over the word. */
-async function transcriptsIn(folder: string): Promise<string[]> {
+/** The files under the `folder` of the agents that `fits` by name, at any depth: a workflow's have a folder of their own below that of the others. Node.js
+ *  knows `recursive` for this only since 18.17, and before it passes over the word. */
+async function filesIn(folder: string, fits: (name: string) => boolean): Promise<string[]> {
   const [found, folders]: [string[], string[]] = [[], [folder]]
   for (const at of folders) for (const entry of await readdir(at, { withFileTypes: true }).catch(() => [])) {
-    if (entry.name.endsWith('.jsonl')) found.push(join(at, entry.name))
+    if (fits(entry.name)) found.push(join(at, entry.name))
     else if (entry.isDirectory() && folders.length < FOLDERS) folders.push(join(at, entry.name))
   }
   return found
@@ -180,9 +182,8 @@ async function transcriptsIn(folder: string): Promise<string[]> {
  *  under way, and the main conversation's shell commands. */
 async function besides({ input }: Hook, since: number): Promise<{ edits: Step[]; commands: Step[] }> {
   const own = String(input.agent_transcript_path)
-  // A workflow's agents have a folder of their own below that of the others.
   const folder = /^(.*[\\/]subagents)[\\/]/.exec(own)?.[1] ?? dirname(own)
-  const others = (await transcriptsIn(folder)).filter(path => path !== own)
+  const others = (await filesIn(folder, name => name.endsWith('.jsonl'))).filter(path => path !== own)
   const live = await Promise.all(others.map(async path => ({ path, at: await stat(path).then(({ mtimeMs }) => mtimeMs, () => 0) })))
   const paths = live.filter(({ at }) => at >= since).sort((a, b) => b.at - a.at).slice(0, SIBLINGS).map(({ path }) => path)
   const calls = (await Promise.all([input.transcript_path, ...paths].map(path => logOf(path, since, TAIL)))).map(({ steps, underWay }) => [...steps, ...underWay])
@@ -217,6 +218,13 @@ async function aboutAgent(folder: string, agentId: string): Promise<Dict | null>
   return isDict(found) ? found : null
 }
 
+/** Where the transcript of an agent at work lies, with what Claude Code keeps beside it. That stands there as the agent starts. The transcript itself came up
+ *  to 20 ms after the hook of the first tool call had looked for it (measured on 2.1.355 and 2.1.358). */
+const ownFiles = (folder: string, agentId: string): Promise<{ path?: string; about: Dict | null }> => late(async () => {
+  const [one] = await filesIn(folder, name => name === `agent-${agentId}.meta.json` || name === `agent-${agentId}.jsonl`)
+  return one ? { path: join(dirname(one), `agent-${agentId}.jsonl`), about: await aboutAgent(dirname(one), agentId) } : { about: null }
+}, ({ about }) => !!about)
+
 /** The agents of which Claude Code keeps `value` under `key`. */
 async function agentsWith(folder: string, key: 'toolUseId' | 'name', value: string): Promise<string[]> {
   const ids = (await readdir(folder).catch(() => [])).flatMap(name => /^agent-([\w-]+)\.meta\.json$/.exec(name)?.[1] ?? [])
@@ -235,13 +243,13 @@ async function wholeLog(path: string, since: number, calls = Infinity): Promise<
 }
 
 /** Where the model an agent runs on stands outside the limits, null where it may stay: also one that the person's own rule leaves alone, and one that
- *  the router itself let its call go out on. `folder` holds its transcript. */
-async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, folder: string | null): Promise<string | null> {
+ *  the router itself let its call go out on. `about` reads what Claude Code keeps of it. */
+async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
   const where = world.options.mode === 'auto' ? toldOutside(asOn(setup, setup.input.sessionModel), world, model) : null
   if (!where) return null
   const agent = await nameOf(name)
   if (leftAlone({ agent, definition: await define(agent) }, setup.reg)) return null
-  const call = folder && (await aboutAgent(folder, agentId!))?.toolUseId
+  const call = (await about())?.toolUseId
   const sent = (typeof call === 'string' ? session.sent[call] : undefined) ?? Object.values(session.sent).find(one => one.agentId === agentId)
   return sent?.asked && sent.asked === ranOn(setup, model) ? null : where
 }
@@ -259,19 +267,18 @@ export async function onStep(hook: Hook): Promise<Answer> {
   if (!agentId || !model || !called) return null
   const found = await look(hook)
   const { session } = found
-  // A workflow's agents have a folder of their own below that of the others.
-  const [folder, file] = [agentsIn(hook), `agent-${agentId}.jsonl`]
-  const path = (await transcriptsIn(folder)).find(one => basename(one) === file)
+  const files = lazy(() => ownFiles(agentsIn(hook), agentId))
   const name = mateType(session, agentId, String(called)) ?? String(called)
-  const where = await strayOf(hook, found, name, model, path ? dirname(path) : null)
+  const where = await strayOf(hook, found, name, model, async () => (await files()).about)
   if (!where) return null
+  const { path, about } = await files()
   const last = session.ends[agentId]
   const log = await logOf(path, last?.at ?? 0)
   const { setup, setup: { reg, input: { options: { floor } } } } = found
   const [now, from] = [ranOn(setup, model), startedOn(session, agentId)]
   // An Agent call goes out inside the limits. Where its agent runs under the floor from its first request, a policy that nothing here can read leaves no
   // more open, and the next one would run there too. Claude reads of it with the report.
-  const isCalls = !!path && typeof (await aboutAgent(dirname(path), agentId))?.toolUseId === 'string'
+  const isCalls = typeof about?.toolUseId === 'string'
   if (reg.has(now) && reg.stronger(floor, now) && isCalls && [...(from ? [ranOn(setup, from)] : []), ...ranIn(setup, log)].every(one => one === now)) return null
   const line = stoppedText(name, where)
   // No SubagentStop comes after this, so its run ends here. None of the calls it made with this one runs.
@@ -296,7 +303,7 @@ export async function beforeMessage(hook: Hook): Promise<Answer> {
   if (!stays) return null
   const called = String((await aboutAgent(folder, agentId!))?.agentType ?? '')
   const name = mateType(session, agentId!, called) ?? called
-  const where = await strayOf({ ...hook, agentId: agentId! }, found, name, stays, null)
+  const where = await strayOf({ ...hook, agentId: agentId! }, found, name, stays, async () => null)
   return where ? { deny: wakesText(name, where, !!ends[agentId!]!.stopped) } : null
 }
 
@@ -383,7 +390,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
 
   // One that used no tool ran to its end, wherever that was.
   const isNew = isAuto && !moved && !found && !!model && !last?.isToldMoved && !last?.strayed
-  const strayed = isNew ? await strayOf(hook, seen, name, model, typeof input.agent_transcript_path === 'string' ? dirname(input.agent_transcript_path) : null) : null
+  const strayed = isNew ? await strayOf(hook, seen, name, model, async () => (typeof input.agent_transcript_path === 'string' ? aboutAgent(dirname(input.agent_transcript_path), agentId!) : null)) : null
   const ranOut = strayed && ranText(name, strayed)
   const outside = stopped ?? moved
   // One that never ran inside the limits. For a call that Claude waited for, only its answer tells of a first request that failed.
