@@ -2615,9 +2615,9 @@ async function causeOf(path, id) {
   }
   return void 0;
 }
-async function late(read2, isWhole3) {
+async function late(read3, isWhole3) {
   for (const until = Date.now() + LATE; ; await sleep(PAUSE)) {
-    const found = await read2();
+    const found = await read3();
     if (isWhole3(found) || Date.now() >= until) return found;
   }
 }
@@ -2922,7 +2922,7 @@ var joined = (folder, path) => `${folder.replace(/\/$/, "")}/${path}`;
 var cloudsIn = (env) => CLOUDS.filter((name) => truthy(env.get(name)));
 function serverOf({ env, settings }) {
   const clouds = cloudsIn(env);
-  const gateway = ["policy", "user"].map((source) => settings[source]).map((read2) => isDict(read2) ? read2.forceLoginGatewayUrl : null).find((url) => typeof url === "string" && url);
+  const gateway = ["policy", "user"].map((source) => settings[source]).map((read3) => isDict(read3) ? read3.forceLoginGatewayUrl : null).find((url) => typeof url === "string" && url);
   const chosen2 = clouds.length ? clouds.map((name) => SERVER[name].map((one) => env.get(one)).find(Boolean)) : [gateway ?? env.get(URL_)];
   const address = chosen2.map((one) => String(one ?? "").trim().toLowerCase().replace(/[?#][^]*/, "").replace(/\/\/[^/]*@/, "//").replace(/(?<!\/)\/+$/, "")).join(" ");
   const provider = clouds.map((name) => name.slice("CLAUDE_CODE_USE_".length).toLowerCase()).join("+");
@@ -2933,7 +2933,7 @@ var NAMING = ["model", "fallbackModel", "advisorModel", "modelOverrides", "model
 var textsIn = (value) => typeof value === "string" ? [value] : value && typeof value === "object" ? Object.entries(value).flatMap(([key, one]) => [key, ...textsIn(one)]) : [];
 function worldOf(raw) {
   const { env, now } = raw;
-  const settings = Object.fromEntries(Object.entries(raw.settings).filter(([, read2]) => isDict(read2)));
+  const settings = Object.fromEntries(Object.entries(raw.settings).filter(([, read3]) => isDict(read3)));
   const sets = Object.fromEntries(PRECEDENCE.map((source) => {
     const { env: found = {} } = settings[source] ?? { env: null };
     return [source, isDict(found) ? new Map(Object.entries(found).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value])) : null];
@@ -2948,7 +2948,7 @@ function worldOf(raw) {
   const whole = build(raw.files.shipped, raw.files.user, raw.files.project, textsIn([raw.sessionModel, theirOwn, MINE.map((source) => NAMING.map((key) => settings[source]?.[key]))]));
   const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null);
   const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole;
-  const layers = Object.fromEntries(Object.entries(settings).map(([source, read2]) => [source, layerOf(read2, source === "policy")]));
+  const layers = Object.fromEntries(Object.entries(settings).map(([source, read3]) => [source, layerOf(read3, source === "policy")]));
   const pins = /* @__PURE__ */ new Map(), ownPins = /* @__PURE__ */ new Map(), declared = /* @__PURE__ */ new Map();
   const declare = (model, family) => {
     if (typeof model !== "string" || !model.trim()) return;
@@ -3019,9 +3019,9 @@ function hookModels(hooks) {
   return all.flatMap((hook) => isDict(hook) && (hook.type === "agent" || hook.type === "prompt") && typeof hook.model === "string" ? [hook.model] : []);
 }
 function theirsIn(env, settings, layers, sets) {
-  const found = (read2) => {
+  const found = (read3) => {
     for (const source of PRECEDENCE) {
-      const value = read2(source);
+      const value = read3(source);
       if (value === null || value === void 0) continue;
       return source === "project" || source === "local" ? { value, file: FILES[source] } : null;
     }
@@ -3032,8 +3032,8 @@ function theirsIn(env, settings, layers, sets) {
   const own2 = text2(settings.local?.advisorModel) ?? text2(settings.project?.advisorModel);
   const advisor = own2 === text2(settings.user?.advisorModel) ? null : found((source) => source === "flag" && settings.flag?.advisorModel === own2 ? null : text2(settings[source]?.advisorModel));
   const search = found((source) => text2(sets[source]?.get(SEARCH)));
-  const setter = (key, read2) => {
-    const by = found((source) => text2(read2(source)));
+  const setter = (key, read3) => {
+    const by = found((source) => text2(read3(source)));
     return by ? [{ key, value: by.value, file: by.file }] : [];
   };
   const session = [
@@ -3664,8 +3664,8 @@ function showsPass(check, output) {
 }
 var isOpen = (check, output) => BACKGROUND.test(output) || check.isLost && !showsPass(check, output);
 var backgroundOf = (output) => BACKGROUND.exec(output)?.[1] ?? null;
-function hasPassed(check, read2) {
-  const text2 = plain2(read2).replace(/^ *\d+\t/gm, "");
+function hasPassed(check, read3) {
+  const text2 = plain2(read3).replace(/^ *\d+\t/gm, "");
   const codes = [...text2.matchAll(/^\[(?:exited with code (\d+)|killed)\]$/gm)].map(([, code]) => code);
   const own2 = text2.replace(/^\[exited with code 0\]$/gm, "");
   return codes.length > 0 && codes.every((code) => code === "0") && !neverRan(check, own2) && !isOpen(check, own2);
@@ -3800,7 +3800,7 @@ async function mainOf(top) {
   const common = await real(shared);
   return basename(common) === ".git" ? dirname(common) : common;
 }
-var wordOf = (settings, read2) => ["policy", "local", "project", "user"].map((source) => settings[source]).map((one) => isDict(one) ? read2(one) : void 0).find((word2) => word2 !== void 0);
+var wordOf = (settings, read3) => ["policy", "local", "project", "user"].map((source) => settings[source]).map((one) => isDict(one) ? read3(one) : void 0).find((word2) => word2 !== void 0);
 var mainFor = async ({ near, main }, kind) => main && !await stat(join(near.at(-1), ".claude", kind)).catch(() => null) ? [main] : [];
 var isFolder = (one, other) => isSame3(...[one, other].map((path) => slashed(resolve2(slashed(path)))));
 function ownFolders({ env, home }) {
@@ -3832,12 +3832,12 @@ async function projectOf(host2, root) {
 async function projectSettings(host2, { root, near, main, config }) {
   const own2 = await real(config);
   const top = main ?? near.at(-1);
-  const read2 = async (folder, name) => {
+  const read3 = async (folder, name) => {
     const path = join(folder, ".claude");
     return await real(path) === own2 && (folder !== root || name === "settings.json") ? {} : settingsIn(join(path, name));
   };
   const far = top !== root && host2.platform !== "win32" && await isOwn(host2, top);
-  const [project2, near_, top_] = await Promise.all([read2(root, "settings.json"), read2(root, "settings.local.json"), far ? read2(top, "settings.local.json") : {}]);
+  const [project2, near_, top_] = await Promise.all([read3(root, "settings.json"), read3(root, "settings.local.json"), far ? read3(top, "settings.local.json") : {}]);
   return { project: project2, local: together([near_, top_]) };
 }
 function optionsIn(host2, { policy, user, project: project2, local }) {
@@ -4376,11 +4376,11 @@ var builtIn = ({ env }) => truthy(env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS) &
 var isRare = (agent, { env }) => agent === "web-fetch" || agent === "claude-code-guide" && env.CLAUDE_CODE_ENTRYPOINT !== "cli";
 var OFFER = { source: "plugin", description: null };
 var isInModules = (path) => /[\\/]node_modules[^\w-]*[\\/]/i.test(path);
-async function eachOf(files, read2) {
+async function eachOf(files, read3) {
   const all = [];
   for (const file of files) {
     await turn();
-    all.push(read2(file));
+    all.push(read3(file));
   }
   return all;
 }
@@ -4449,11 +4449,11 @@ function once(find) {
   return () => found ??= find();
 }
 function finder(host2, place, settings = { policy: {} }) {
-  const read2 = /* @__PURE__ */ new Map();
+  const read3 = /* @__PURE__ */ new Map();
   const textsIn2 = (folder, hasModules = false) => {
     const key = `${hasModules} ${folder}`;
-    if (!read2.has(key)) read2.set(key, agentsIn(folder, hasModules));
-    return read2.get(key);
+    if (!read3.has(key)) read3.set(key, agentsIn(folder, hasModules));
+    return read3.get(key);
   };
   const roots = once(() => rootsOf(host2, place, settings));
   const rootsBy = async (plugin) => (await roots()).filter(({ name }) => name === plugin);
@@ -5180,6 +5180,148 @@ async function afterWorkflow(hook) {
   return { said };
 }
 
+// classic/stages.ts
+import { readdir as readdir6 } from "node:fs/promises";
+import { join as join7 } from "node:path";
+var LARGEST2 = 1048576;
+var STAGE = "workflow-subagent";
+var QUOTED2 = /'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"/y;
+var PATTERN = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y;
+var BEFORE_PATTERN = /(?:^|[(,=:[!&|?{};+\-*%~^<>]|\b(?:return|typeof|case|in|of|do|else|void|await|yield))\s*$/;
+var blank2 = (text2) => text2.replace(/[^\n]/g, " ");
+function read2(script) {
+  let [code, bare2] = ["", ""];
+  const open3 = [];
+  const take = (text2, shown2 = text2, kept2 = text2) => {
+    code += kept2;
+    bare2 += shown2;
+    return text2.length;
+  };
+  const sticky = (pattern, at) => {
+    pattern.lastIndex = at;
+    return pattern.exec(script)?.[0] ?? null;
+  };
+  for (let at = 0, isText2 = false; at < script.length; ) {
+    const [one, two] = [script[at], script.slice(at, at + 2)];
+    if (isText2) {
+      if (two === "${") {
+        at += take(two, " {");
+        open3.push("`");
+        isText2 = false;
+      } else if (one === "`") {
+        at += take(one);
+        isText2 = false;
+      } else at += take(one === "\\" ? two : one, blank2(one === "\\" ? two : one));
+    } else if (two === "//" || two === "/*") {
+      const end = two === "//" ? script.indexOf("\n", at) : script.indexOf("*/", at + 2) + 2;
+      if (two === "/*" && end < at + 4) return null;
+      const text2 = script.slice(at, end < 0 ? void 0 : end);
+      at += take(text2, blank2(text2), blank2(text2));
+    } else if (one === "'" || one === '"') {
+      const text2 = sticky(QUOTED2, at);
+      if (!text2) return null;
+      at += take(text2, one + blank2(text2.slice(1, -1)) + one);
+    } else if (one === "/" && BEFORE_PATTERN.test(bare2.slice(-40))) {
+      const text2 = sticky(PATTERN, at);
+      if (!text2) return null;
+      at += take(text2, blank2(text2));
+    } else {
+      if (one === "`") isText2 = true;
+      else if (one === "{") open3.push(one);
+      else if (one === "}") {
+        if (!open3.length) return null;
+        isText2 = open3.pop() === "`";
+      }
+      at += take(one);
+    }
+  }
+  return open3.length || code.length !== script.length ? null : { code, bare: bare2 };
+}
+function partsIn(bare2, from) {
+  const parts = [];
+  for (let at = from, depth = 0, start = from + 1; at < bare2.length; at++) {
+    const one = bare2[at];
+    if ("([{".includes(one)) depth++;
+    else if (")]}".includes(one)) depth--;
+    if (depth && (one !== "," || depth > 1)) continue;
+    if (bare2.slice(start, at).trim()) parts.push([start, at]);
+    if (!depth) return { parts, end: at };
+    start = at + 1;
+  }
+  return null;
+}
+function stagesIn(script) {
+  const text2 = read2(script);
+  if (!text2) return [];
+  const { code, bare: bare2 } = text2;
+  if (/(?<![\w$.])agent(?![\w$])(?!\s*[(:])/.test(bare2)) return [];
+  const found = [];
+  for (const { index, 0: call } of bare2.matchAll(/(?<![\w$.])agent\s*\(/g)) {
+    const given2 = partsIn(bare2, index + call.length - 1);
+    if (!given2) return [];
+    if (/^\s*\{/.test(bare2.slice(given2.end + 1))) return [];
+    const [prompt, options] = given2.parts;
+    if (!prompt || given2.parts.some(([from, to]) => bare2.slice(from, to).trim().startsWith("..."))) continue;
+    const model = options ? modelIn(code, bare2, options) : null;
+    if (model !== void 0) found.push({ line: code.slice(0, index).split("\n").length, model });
+  }
+  return found;
+}
+function modelIn(code, bare2, [from, to]) {
+  const start = from + bare2.slice(from, to).search(/\S/);
+  const fields = bare2[start] === "{" ? partsIn(bare2, start) : null;
+  if (!fields || bare2.slice(fields.end + 1, to).trim()) return void 0;
+  let [model, isTyped] = [null, false];
+  for (const [at, end] of fields.parts) {
+    const [, , quoted, plain3, value] = /^\s*(?:(['"])([\w$-]+)\1|([\w$]+))\s*(?::([\s\S]*))?$/.exec(code.slice(at, end)) ?? [];
+    const key = quoted ?? plain3;
+    if (!key) return void 0;
+    if (key === "agentType") isTyped = true;
+    if (key !== "model") continue;
+    const [, , name] = /^\s*(['"`])([^'"`$\\]+)\1\s*$/.exec(value ?? "") ?? [];
+    if (!name) return void 0;
+    model = name;
+  }
+  return model === null && isTyped ? void 0 : model;
+}
+async function scriptOf({ place }, given2) {
+  if (typeof given2.script === "string") return given2.script.length > LARGEST2 ? null : { script: given2.script, path: null };
+  const from = async (path) => {
+    const script = await textOf(path, LARGEST2).catch(() => null);
+    return script === null ? null : { script, path };
+  };
+  if (typeof given2.scriptPath === "string") return from(given2.scriptPath);
+  if (typeof given2.name !== "string") return null;
+  for (const folder of [...place.near.map((one) => join7(one, ".claude")), place.config].map((one) => join7(one, "workflows"))) {
+    for (const file of (await readdir6(folder).catch(() => [])).filter((one) => /\.m?js$/.test(one)).sort()) {
+      const found = await from(join7(folder, file));
+      if (found && /\bname\s*:\s*(['"`])(.*?)\1/.exec(found.script)?.[2] === given2.name) return found;
+    }
+  }
+  return null;
+}
+async function beforeWorkflow(hook) {
+  const given2 = hook.input.tool_input;
+  if (hook.agentId || !isDict(given2) || given2.resumeFromRunId) return null;
+  const { setup, world, world: { options } } = await look(hook, true);
+  const own2 = setup.input.sessionModel;
+  const strays = (model) => strayedTo(setup, world, model);
+  if (options.mode !== "auto" || options.workflowModel || options.force || !own2 || !strays(own2) || leftAlone({ agent: STAGE, definition: null }, setup.reg)) return null;
+  const found = await scriptOf(hook, given2);
+  const variable2 = options.subagentModel?.toLowerCase() === "inherit" ? null : options.subagentModel;
+  const outside3 = /* @__PURE__ */ new Map();
+  for (const { line, model } of found ? stagesIn(found.script) : []) {
+    const named3 = model?.toLowerCase() === "inherit" ? own2 : model;
+    const where = strays(named3 ?? (variable2 || own2));
+    if (where) outside3.set(where, (outside3.get(where) ?? /* @__PURE__ */ new Set()).add(`${line}`));
+  }
+  if (!outside3.size) return null;
+  const names = setup.inside().filter((name) => setup.reg.trusted(name) && !strays(name));
+  const which = [...outside3].map(([where, lines]) => `\`agent()\` on line ${listed([...lines])} would run on ${where}`).join("; ");
+  const change = names.length ? `Give each of these stages the model that fits its work in its options, ${names.map((name) => `\`model: '${name}'\``).join(" or ")}, and call Workflow again` + (found.path ? ` with the whole text as \`script\`. Leave ${found.path} as it is unless the user wants it changed.` : ".") : `Ask the user to change the limits in ${OPTIONS}.`;
+  return { deny: `Model Router: in this workflow's script, ${which}. ${change}` };
+}
+
 // hooks/core/session.ts
 var variable = ({ input: { options } }) => (options.effortLevel ?? "").toLowerCase();
 var isAuto = (setup) => ["auto", "unset"].includes(variable(setup));
@@ -5408,12 +5550,12 @@ function policyText(setup, about, agents) {
 }
 
 // classic/skills.ts
-import { readdir as readdir6, realpath as realpath4, stat as stat6 } from "node:fs/promises";
-import { basename as basename5, dirname as dirname5, join as join7, relative as relative2, sep as sep2 } from "node:path";
+import { readdir as readdir7, realpath as realpath4, stat as stat6 } from "node:fs/promises";
+import { basename as basename5, dirname as dirname5, join as join8, relative as relative2, sep as sep2 } from "node:path";
 var SKILLS = 2e3;
 var MANY = "a folder of skills or commands here can't be read, or holds too many of them";
 var FOLDERS = 2e4;
-var LARGEST2 = 1e6;
+var LARGEST3 = 1e6;
 var LAST = ["node_modules", ".git"];
 var BUNDLED = ["code-review", "review"];
 var LOOSE = "review";
@@ -5431,11 +5573,11 @@ async function skillFolders(top, spend) {
   for (let level = [top]; level.length && left > 0; ) {
     const now = level.slice(0, left);
     left -= now.length;
-    const listed5 = await each(now, spend, (folder) => readdir6(folder, { withFileTypes: true }).then((entries2) => entries2.filter((one) => one.isDirectory() || isClaudes(one.name)).map((one) => join7(folder, one.name)), () => []));
+    const listed5 = await each(now, spend, (folder) => readdir7(folder, { withFileTypes: true }).then((entries2) => entries2.filter((one) => one.isDirectory() || isClaudes(one.name)).map((one) => join8(folder, one.name)), () => []));
     level = [];
     for (const path of listed5.flat()) {
       const name = basename5(path);
-      if (isClaudes(name)) found.push(join7(path, "skills"));
+      if (isClaudes(name)) found.push(join8(path, "skills"));
       (LAST.includes(name) ? last : level).push(path);
     }
     if (!level.length) level = last.splice(0);
@@ -5443,21 +5585,21 @@ async function skillFolders(top, spend) {
   return found;
 }
 async function skillsIn(folder) {
-  const names = await readdir6(folder).catch((error) => isMissing(error) ? [] : null);
-  return names && names.length <= SKILLS ? [join7(folder, "SKILL.md"), ...names.map((name) => join7(folder, name, "SKILL.md"))] : null;
+  const names = await readdir7(folder).catch((error) => isMissing(error) ? [] : null);
+  return names && names.length <= SKILLS ? [join8(folder, "SKILL.md"), ...names.map((name) => join8(folder, name, "SKILL.md"))] : null;
 }
-var namesIn3 = (folder) => readdir6(folder).catch(() => []);
+var namesIn3 = (folder) => readdir7(folder).catch(() => []);
 async function commandsIn(folder, name, spend) {
   if (/\.md$/i.test(folder)) return `:${name}`.endsWith(`:${basename5(folder).slice(0, -3)}`) ? [folder] : [];
-  const skillsOf2 = (of, listed5) => listed5.filter((one) => /^skill\.md$/i.test(one)).map((one) => join7(of, one));
+  const skillsOf2 = (of, listed5) => listed5.filter((one) => /^skill\.md$/i.test(one)).map((one) => join8(of, one));
   const top = skillsOf2(folder, await namesIn3(folder));
   const found = name === basename5(folder) ? top : [];
   const search = async (at, rest) => {
     spend(1);
     const names = await namesIn3(at);
-    if (names.includes(`${rest}.md`) && !skillsOf2(at, names).length) found.push(join7(at, `${rest}.md`));
-    if (names.includes(rest)) found.push(...skillsOf2(join7(at, rest), await namesIn3(join7(at, rest))));
-    for (const one of names) if (rest.startsWith(`${one}:`)) await search(join7(at, one), rest.slice(one.length + 1));
+    if (names.includes(`${rest}.md`) && !skillsOf2(at, names).length) found.push(join8(at, `${rest}.md`));
+    if (names.includes(rest)) found.push(...skillsOf2(join8(at, rest), await namesIn3(join8(at, rest))));
+    for (const one of names) if (rest.startsWith(`${one}:`)) await search(join8(at, one), rest.slice(one.length + 1));
   };
   await search(folder, name);
   return found;
@@ -5471,7 +5613,7 @@ var RESERVED = /^(?:claudeapi|workflowauthoring|ship|shiplocal|steward|anthropic
 var isReserved = ({ path, skill: { name } }) => /^synced[^\w-]*$/.test(basename5(dirname5(path)).toUpperCase().toLowerCase()) || name === void 0 || RESERVED.test((name ?? "").normalize("NFKC").toUpperCase().toLowerCase().replace(/[^a-z0-9]/g, ""));
 async function isLoaded2(path, isSkill) {
   const [at, real3] = await Promise.all([stat6(path).catch(() => null), realpath4(path).catch(() => path)]);
-  return !at || at.isFile() && at.size <= LARGEST2 && !/^\/(?:dev|proc|sys)\//.test(real3) && (isSkill || !/[\\/]node_modules[^\w-]*[\\/]/i.test(path));
+  return !at || at.isFile() && at.size <= LARGEST3 && !/^\/(?:dev|proc|sys)\//.test(real3) && (isSkill || !/[\\/]node_modules[^\w-]*[\\/]/i.test(path));
 }
 var keeps = async (file, isCalled2, isSkill = true) => !(isSkill && (file.skill.waits || isReserved(file))) && !(file.skill.typed && isCalled2) && isLoaded2(file.path, isSkill);
 async function isTwice(path, others, spend) {
@@ -5481,8 +5623,8 @@ async function isTwice(path, others, spend) {
 var nameOf2 = (folder, path) => relative2(folder, path).split(sep2).join("/").replace(/(\/SKILL)?\.md$/i, "").replaceAll("/", ":");
 var SYNCED = /^anthropic-skills(?=:|$)/i;
 async function syncedOf({ place }, name, spend) {
-  const [folder, own2] = [join7(place.config, "skills/synced"), name.replace(SYNCED, "").replace(/^:/, "")];
-  const paths = await each(await namesIn3(folder), spend, (account) => skillsIn(join7(folder, account)));
+  const [folder, own2] = [join8(place.config, "skills/synced"), name.replace(SYNCED, "").replace(/^:/, "")];
+  const paths = await each(await namesIn3(folder), spend, (account) => skillsIn(join8(folder, account)));
   if (paths.includes(null)) return null;
   const isIt = (file) => [folderOf(file), dashed(folderOf(file)), file.skill.name ?? ""].some((one) => alike(one, own2));
   return (await filesAt(paths.flatMap((found) => found ?? []), spend)).filter(isIt);
@@ -5497,15 +5639,15 @@ async function filesOf(hook, found, name, isHeld2) {
   const told = SOURCES2.filter((one) => one === source);
   const isLocked = told.length || !isHeld2 ? false : await lockOf(place, settings, "skills");
   const from = told.length ? told : isLocked ? ["policySettings", "plugin"] : SOURCES2;
-  const at = (folder) => join7(folder, ".claude");
+  const at = (folder) => join8(folder, ".claude");
   const own2 = [...from.includes("policySettings") ? [at(host2.managed)] : [], ...from.includes("userSettings") ? [place.config] : []];
   const isProjects = from.includes("projectSettings");
   const [near, added] = isProjects ? [place.up.map(at), place.added.map(at)] : [[], []];
   const mainOf2 = async (kind) => isProjects ? (await mainFor(place, kind)).map(at) : [];
   const spend = budget();
   const pathsIn = async (folder, kind) => {
-    if (kind === "commands") return commandsIn(join7(folder, kind), name, spend);
-    return (await namesIn3(join7(folder, kind))).includes(name) ? [join7(folder, kind, name, "SKILL.md")] : [];
+    if (kind === "commands") return commandsIn(join8(folder, kind), name, spend);
+    return (await namesIn3(join8(folder, kind))).includes(name) ? [join8(folder, kind, name, "SKILL.md")] : [];
   };
   const readIn = async (folders, kind) => filesAt((await each(folders, spend, (folder) => pathsIn(folder, kind))).flat(), spend);
   const everywhere = [host2.managed, ...place.up, ...place.main ? [place.main] : [], ...place.added].map(at);
@@ -5515,11 +5657,11 @@ async function filesOf(hook, found, name, isHeld2) {
     for (const folder of [place.config, ...everywhere]) {
       for (const kind of isSkill ? ["skills"] : ["skills", "commands"]) {
         spend(1);
-        const paths = await (kind === "skills" ? skillsIn(join7(folder, kind)) : filesIn(join7(folder, kind), () => {
+        const paths = await (kind === "skills" ? skillsIn(join8(folder, kind)) : filesIn(join8(folder, kind), () => {
           isLinked = true;
         }));
         if (!paths || isLinked) return true;
-        others2.push(...paths.filter((one) => nameOf2(join7(folder, kind), one) !== name));
+        others2.push(...paths.filter((one) => nameOf2(join8(folder, kind), one) !== name));
       }
     }
     return isTwice(path, others2, spend);
@@ -5538,10 +5680,10 @@ async function filesOf(hook, found, name, isHeld2) {
   }
   files.push(...await readIn(added, "skills"), ...await readIn(added, "commands"));
   const isBundled = bundled.length > 0 && !told.length;
-  const sure = [...near, ...await mainOf2("skills"), ...own2].map((folder) => join7(folder, "skills"));
+  const sure = [...near, ...await mainOf2("skills"), ...own2].map((folder) => join8(folder, "skills"));
   const below2 = isHeld2 && isProjects && !isBundled ? await skillFolders(place.near.at(-1), spend) : [];
   const others = [];
-  for (const folder of /* @__PURE__ */ new Set([...sure, ...added.map((folder2) => join7(folder2, "skills")), ...below2])) {
+  for (const folder of /* @__PURE__ */ new Set([...sure, ...added.map((folder2) => join8(folder2, "skills")), ...below2])) {
     const paths = await skillsIn(folder);
     if (!paths) return MANY;
     const holder = dirname5(dirname5(folder)).replaceAll("\\", "/");
@@ -5574,7 +5716,7 @@ async function skillsOf(root, spend) {
     if (isTop && await isLoadedIn(root, files[0].path, true)) add([files[0]], isUnsure || path === root.path && root.rank > 0);
     else add(isTop ? files.slice(1) : files, isUnsure || path === root.path && root.rank > 0);
   }
-  if (!root.rank && parts.length === 1 && !await stat6(parts[0].path).catch(() => null)) add(await filesAt([join7(root.path, "SKILL.md")], spend));
+  if (!root.rank && parts.length === 1 && !await stat6(parts[0].path).catch(() => null)) add(await filesAt([join8(root.path, "SKILL.md")], spend));
   return made;
 }
 var isLoadedIn = async (root, path, isSkill) => await isLoaded2(path, isSkill) && await isInside2(root.path, path);
@@ -5611,7 +5753,7 @@ async function commandsOf2(root, spend) {
 }
 async function isWorkflow(roots, name, spend) {
   const listed5 = roots.flatMap((root) => partsOf(root, "workflows"));
-  const files = await Promise.all(listed5.map(async ({ path }) => path.endsWith(".js") ? [path] : (await namesIn3(path)).slice(0, SKILLS).map((one) => join7(path, one))));
+  const files = await Promise.all(listed5.map(async ({ path }) => path.endsWith(".js") ? [path] : (await namesIn3(path)).slice(0, SKILLS).map((one) => join8(path, one))));
   return (await each(files.flat(), spend, (path) => headOf(path))).some((text2) => text2?.includes(name));
 }
 async function pluginsOf({ input }, all, name, isHeld2, spend) {
@@ -5718,7 +5860,7 @@ async function startsSkill(hook, name) {
 var WEEK = 7 * 864e5;
 var ROUTE = "model-router:route";
 var AGENTS = ["general-purpose", "Explore", ...["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`)];
-var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. The pane, the session check, the note about agents, and any limit on workflow agents and on agents already running need the mod.";
+var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. An agent outside your limits stops only at its first tool call there. The pane, the session check, the note about agents, and rules for workflow agents need the mod.";
 var UNKEPT = "Model Router can't write to its data folder, so it keeps no record of this session: a redo starts as any other agent, and nothing asks for a check before finishing.";
 var DELIVERED = /^\s*Another Claude session sent a message:\s*<(?:teammate|cross-session)-message/;
 var MACHINE = /^\s*<(?:task-notification|command-[\w-]+|bash-[\w-]+|local-command-[\w-]+|system-reminder|agent-message)(?![\w-])/;
@@ -5779,10 +5921,10 @@ async function onPrompt(hook) {
   const [checks, refused2] = isReport ? await Promise.all([withOwnChecks(hook, after), verifyGate ? neverStarted(hook, after) : []]) : [[], []];
   const said = await tell(hook, (was) => {
     const book = counting(was, checks);
-    const read2 = guide({ ...book, runs: without(book.runs, refused2) });
-    const due = owed(isPersons(source, text2) ? asking(read2.book, setup.reg, text2) : read2.book, verifyGate, isReport, hook.now);
+    const read3 = guide({ ...book, runs: without(book.runs, refused2) });
+    const due = owed(isPersons(source, text2) ? asking(read3.book, setup.reg, text2) : read3.book, verifyGate, isReport, hook.now);
     const brought = [.../* @__PURE__ */ new Set([...offers, ...lost, ...due.said])];
-    return { book: due.book, said: [...read2.said, ...brought], stood, brought };
+    return { book: due.book, said: [...read3.said, ...brought], stood, brought };
   });
   const shown2 = !isOpen2 && (store.isKept || !told.last) ? [...greeted, ...store.isKept ? [] : [UNKEPT]] : [];
   return { said, ...shown2.length ? { shown: shown2.join("\n") } : {} };
@@ -5878,6 +6020,7 @@ var EVENTS = {
   agent: [beforeAgent, "PreToolUse"],
   skill: [onSkill, "PreToolUse"],
   step: [onStep, "PreToolUse"],
+  stages: [beforeWorkflow, "PreToolUse"],
   answered: [afterAgent, "PostToolUse"],
   failed: [afterFailure, "PostToolUseFailure"],
   workflow: [afterWorkflow, "PostToolUse"],

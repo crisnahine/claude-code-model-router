@@ -6,13 +6,14 @@ import type { Host } from './machine'
 import { agentStarts, agentStops, onStep } from './runs'
 import { hookOf } from './scene'
 import type { Answer, Hook } from './scene'
+import { beforeWorkflow } from './stages'
 import { onCommand, onCompact, onModel, onOpen, onPrompt, onSkill, onStop } from './turns'
 
 const MOST = 10_000 // characters Claude Code takes from one hook
 
 /** What runs for each event, and the name Claude Code gives it. */
 const EVENTS: Readonly<Record<string, readonly [(hook: Hook) => Promise<Answer>, string]>> = {
-  agent: [beforeAgent, 'PreToolUse'], skill: [onSkill, 'PreToolUse'], step: [onStep, 'PreToolUse'],
+  agent: [beforeAgent, 'PreToolUse'], skill: [onSkill, 'PreToolUse'], step: [onStep, 'PreToolUse'], stages: [beforeWorkflow, 'PreToolUse'],
   answered: [afterAgent, 'PostToolUse'], failed: [afterFailure, 'PostToolUseFailure'], workflow: [afterWorkflow, 'PostToolUse'],
   started: [agentStarts, 'SubagentStart'], stopped: [agentStops, 'SubagentStop'],
   prompt: [onPrompt, 'UserPromptSubmit'], command: [onCommand, 'UserPromptExpansion'], stop: [onStop, 'Stop'], compacted: [onCompact, 'SessionStart'],

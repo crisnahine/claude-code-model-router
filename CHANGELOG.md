@@ -118,6 +118,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 
 - **An agent that runs above your `max_tier` is stopped before its first tool call there.** It ran to its end before. That goes for whatever the hooks couldn't see or hold as it started: a skill of a plugin given with `--plugin-dir`, a workflow stage, `/subtask`, a model that `--settings` moves, an agent that a fallback moved. Its first request still goes out, and an agent that uses no tool ends by itself. Claude reads which agent it was and why. What `min_tier` rules out stops the same way with Node.js 18 or later, unless nothing stronger is open to the agent.
 - **For that, a small shell now starts before every tool call, for everybody, also where the mod runs and no limit is set.** It ends at once: about 28 ms on Windows, 7 ms on macOS and under 1 ms on Linux ([measured](docs/PERFORMANCE.md#before-each-tool-call)).
+- **A workflow is refused where your session's own model is outside your limits and a stage plainly names none inside.** Claude is told which lines of the script need a `model`. A saved workflow's file stays as it is. No limit reached a stage before.
 - Claude is told of an agent that moved outside your limits also where its first request had failed.
 - Redos of an agent that ends without a word go on climbing, and one that an agent starts gets no less effort than a first run.
 - A check in the same message as a change covers it. A file that a workflow's agent wrote no longer counts as another agent's change.
