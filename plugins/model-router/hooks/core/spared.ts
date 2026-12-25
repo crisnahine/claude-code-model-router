@@ -2,6 +2,7 @@
 import { isChanged, mayHold, mayRise, routeCall } from './call'
 import type { Call, Routed } from './call'
 import { builtInModel, runsAs, SESSION, surelyDecided } from './claude'
+import { bare } from './ids'
 import type { Setup } from './setup'
 import { holdStep } from './steps'
 import type { Because, Decision } from './types'
@@ -22,7 +23,7 @@ export function sparedRun(setup: Setup, call: Call, { facts, decision }: Routed,
   // Where nothing tells the model, what all that it may be come to is sure all the same. Under Fable, Explore runs on Opus or on Fable.
   const asks = named ? [named] : (builtInModel(reg, facts) === null ? ['opus', 'fable'] : [...reg.names, ANY]).map(name => (name === ANY ? name : `claude-${name}`))
   const ends = asks.map(asked => {
-    const from = reg.family(asked) ?? setup.placed(asked, asked === sessionModel)
+    const from = reg.family(asked) ?? setup.placed(asked, bare(asked) === bare(sessionModel))
     const held = holdStep(setup, { layers, theirs: {}, around: call }, { model: asked, first: null, sent: null, again: false })
     if (!held || 'answer' in held) return { from, to: held ? null : from, isMoved: !!held }
     const moves = setup.byVariable()

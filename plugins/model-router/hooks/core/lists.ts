@@ -189,7 +189,7 @@ export class Lists {
   readonly permitted = lazy((): Set<string> => {
     const { reg, allow } = this
     const opened = allow && new Set([...this.effective().map(e => this.opens(e)), ...reg.names.filter(name => this.isNamed(name) || this.idsOf(name).some(([, to]) => this.namesTarget(name, to))),
-      ...reg.names.filter(name => this.pins.has(name) && this.takes(name, this.pins.get(name)!))])
+      ...reg.names.filter(name => this.pins.has(name) && this.takesPin(name, this.pins.get(name)!))])
     const denied = this.deny.map(bare)
     // A project's model that resolves to a denied family, such as `best`, goes with it.
     return new Set(reg.names.filter(name => (!opened || opened.has(name)) && !denied.includes(reg.family(name)!)))
@@ -211,9 +211,10 @@ export class Lists {
     return MODES.some(mode => OPENED[mode] === name && this.whole().has(mode))
   }
 
-  /** Whether `id` of family `name` may be open though no entry permits it: a mode opens the version that the alias runs, which nothing here knows. */
+  /** Whether `id` of family `name` may be open though no entry permits it: a mode opens the version that the alias runs, which nothing here knows. Of several
+   *  keys of modelOverrides that give it Claude Code goes by the first (measured on 2.1.358 and 2.1.355), and nothing here knows their order. */
   mayPermit(name: string, id: string): boolean {
-    return this.permits(name, id) || (this.isByMode(name) && !this.denies(name, id))
+    return this.permits(name, id) || (!this.denies(name, id) && (this.isByMode(name) || this.keysOf(id).slice(0, TRIED).some(key => this.isListed(key))))
   }
 
   /** The IDs whose entries in modelOverrides open an alias a list names versions of: beside a managed list, only managed settings' own (measured on
@@ -234,7 +235,7 @@ export class Lists {
    *  entries for a version count. */
   opensAlias(name: string, isReal: (entry: string) => boolean = () => true): boolean {
     const pin = this.pins.get(name)
-    if (pin && (this.staysBlocked || this.takes(name, pin))) return this.takes(name, pin)
+    if (pin && (this.staysBlocked || this.takesPin(name, pin))) return this.takesPin(name, pin)
     return this.allow === null || this.isByMode(name) || (this.staysBlocked && this.idsOf(name).some(([, to]) => this.namesTarget(name, to)))
       || this.isNamed(name) || this.versions(name).opening.some(isReal)
   }
@@ -243,11 +244,15 @@ export class Lists {
    *  it, or all where none does. None where they permit the alias as it is, or the user's pin for it. */
   versionsOf(name: string): { ids: readonly string[]; opens: boolean } {
     const [entries, pin] = [this.entriesOf(name), this.pins.get(name)]
-    if (this.isNamed(name) || entries.some(e => isAlias(e, name)) || this.isByMode(name) || (pin && this.takes(name, pin))) return { ids: [], opens: true }
+    if (this.isNamed(name) || entries.some(e => isAlias(e, name)) || this.isByMode(name) || (pin && this.takesPin(name, pin))) return { ids: [], opens: true }
     const { all, opening } = this.versions(name)
     return { ids: (opening.length ? opening : all).sort((a, b) => compare(version(b, name), version(a, name))), opens: !!opening.length && !(pin && this.staysBlocked) }
   }
 
+  /** The same for what its variable names, which modelOverrides may open by itself. */
+  private takesPin(name: string, pin: string): boolean {
+    return this.takes(name, pin) || this.isGivenOpen(familyIn(this.reg, pin) ?? name, pin)
+  }
   /** Whether the lists let family `name` run as `given`, the user's own name for its model, which may be another family's. */
   takes(name: string, given: string): boolean {
     const own = familyIn(this.reg, given) ?? name
@@ -275,16 +280,25 @@ export class Lists {
 
   private readonly keysByTarget = lazy(() => byFamily(overridesOf(this.layers, [], 'given'), ([, to]) => bare(to)))
   /** The keys of modelOverrides that run as `to`, in any spelling. Beside a managed list only managed entries count (measured on 2.1.357). */
-  private keysOf(to: string): readonly string[] {
+  keysOf(to: string): readonly string[] {
     const { policy } = this.layers
     return (this.keysByTarget().get(bare(to)) ?? []).map(([key]) => key).filter(key => !policy?.allow || policy.given.has(key))
   }
 
-  /** Whether the lists leave out a key of modelOverrides that runs as `to`. Claude Code takes a request for `to` as one for each such key, unless they
+  private isListed(key: string): boolean {
+    return this.lists(familyIn(this.reg, key) ?? '', key)
+  }
+  /** Whether the lists leave out a key of modelOverrides that runs as `to`. Claude Code takes a request for `to` as one for such a key, unless they
    *  name `to` whole. */
   private isForClosed(to: string): boolean {
     const keys = this.keysOf(to)
-    return keys.length > TRIED || keys.some(key => !this.lists(familyIn(this.reg, key) ?? '', key))
+    return keys.length > TRIED || keys.some(key => !this.isListed(key))
+  }
+
+  /** Whether the lists let the full ID `id` of family `name` run since they name each key of modelOverrides that gives it, in any spelling, denied or not
+   *  (measured on 2.1.358 and 2.1.355). */
+  isGivenOpen(name: string, id: string): boolean {
+    return this.keysOf(id).length > 0 && !this.isForClosed(id) && !this.denies(name, id)
   }
 
   /** Whether modelOverrides gives `entry` for a model that isn't family `name`'s. Claude Code reads an entry of a list as the key that gives it, so it may open

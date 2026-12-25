@@ -391,7 +391,7 @@ test('under a limit an agent that names no model stays on a conversation whose n
   // A gateway may have only names of its own, and answers a request for any other with a 404.
   for (const isAliasOnly of [false, true]) {
     const sent = (options: object, ask?: Ask, more: Machine = {}): string | null => {
-      const { sent: name, deny } = call({ session: 'corp-llm-large', isAliasOnly, options: { session_family: 'opus', ...options }, ...more }, ask)
+      const { sent: name, deny } = call({ session: 'corp-llm-large', isAliasOnly, options: { session_family: 'opus', ...options }, user: { model: 'corp-llm-large' }, ...more }, ask)
       return deny === undefined ? name : 'refused'
     }
     for (const options of [{ max_tier: 'opus' }, { min_tier: 'sonnet' }, { max_tier: 'opus', min_tier: 'opus' }]) {
@@ -408,9 +408,23 @@ test('under a limit an agent that names no model stays on a conversation whose n
     for (const modelOverrides of [{ 'claude-fable-5-2': 'corp-llm-large' }, { 'corp-llm-large': 'claude-fable-5-2' }]) {
       assert.equal(sent(cap, {}, { project: { modelOverrides } }), null, 'and no override of a project\'s moves such a name')
     }
-    // A project can choose the session's model, and with it a name nobody ranks.
-    const theirs: Machine[] = [{ project: { model: 'corp-llm-large' } }, { theirs: { ANTHROPIC_MODEL: 'corp-llm-large' } }]
-    for (const more of theirs) assert.deepEqual([sent(cap, {}, more), sent(cap, {}, { ...more, user: { model: 'corp-llm-large' } })], ['opus', null], `${JSON.stringify(more)}, unless the person\'s own settings name it too`)
+    // A project can choose the session's model, by the file of its `agent` or a command too, and with it a name nobody ranks. So only what the person chose counts.
+    const [NAME, CHOOSE, DEFAULT] = ['corp-llm-large', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL'], none: Machine = { user: {} }
+    const rows: [string, Machine, string | null][] = [
+      ['nothing tells who chose it, as with --model', none, 'opus'],
+      ['a project\'s model', { ...none, project: { model: NAME } }, 'opus'], ['its agent', { ...none, project: { agent: 'lead' } }, 'opus'],
+      ['its variable', { ...none, theirs: { [CHOOSE]: NAME } }, 'opus'], ['its other one', { ...none, theirs: { [DEFAULT]: NAME } }, 'opus'],
+      ['its variable for a family', { user: { model: 'opus' }, theirs: { ANTHROPIC_DEFAULT_OPUS_MODEL: NAME } }, 'sonnet'],
+      ['a project\'s beside another one of the person\'s', { user: { model: 'corp-llm-small' }, project: { model: NAME } }, 'opus'],
+      ['both', { project: { model: NAME } }, null], ['both, the person\'s with [1m]', { user: { model: `${NAME}[1m]` }, project: { model: NAME } }, null],
+      ['the variable in the person\'s settings', { ...none, mine: { [CHOOSE]: NAME }, project: { model: NAME } }, null],
+      ['and in their shell alone', { user: { env: {} }, mine: { [CHOOSE]: NAME }, project: { model: NAME } }, null],
+      ['the other one there', { user: { env: {} }, mine: { [DEFAULT]: NAME } }, null],
+      ['in both\'s settings', { ...none, mine: { [CHOOSE]: NAME }, theirs: { [CHOOSE]: NAME } }, null],
+      ['in a shell and a project, which hides it', { user: { env: {} }, mine: { [CHOOSE]: NAME }, theirs: { [CHOOSE]: NAME } }, 'opus'],
+      ['managed settings', { ...none, policy: { model: NAME }, project: { model: NAME } }, null],
+    ]
+    for (const [what, more, want] of rows) assert.equal(sent(cap, {}, more), want, `${what} ${isAliasOnly}`)
     assert.equal(sent(cap, {}, { session: 'opus' }), 'opus', 'and an alias goes on the call as before')
     assert.equal(sent(cap, {}, { mine: { [AGENTS]: 'opus' } }), 'opus', 'so does the one that the variable for agents names')
   }

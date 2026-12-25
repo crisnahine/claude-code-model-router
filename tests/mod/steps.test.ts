@@ -57,6 +57,10 @@ test('a model nothing places counts as the strongest under a cap, and is left un
   // session_family speaks for the session's own model alone.
   assert.equal(goes({ cap: 'sonnet', family: 'sonnet', session: 'my-deployment' }, 'my-deployment'), null)
   assert.equal(goes({ cap: 'sonnet', family: 'sonnet', session: 'my-deployment' }, 'other-deployment'), 'sonnet')
+  // An answer names a model without the [1m] that the session has.
+  for (const [session, model] of [['my-deployment[1m]', 'my-deployment'], ['my-deployment', 'my-deployment[1m]']] as const) {
+    assert.deepEqual([goes({ cap: 'sonnet', family: 'sonnet', session }, model), goes({ floor: 'sonnet', family: 'haiku', session }, model)], [null, 'sonnet'], session)
+  }
 })
 
 test('under a limit no request goes out on a name nobody can rank that only a folder\'s modelOverrides gives, nor on an alias that runs it', () => {

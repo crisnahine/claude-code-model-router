@@ -73,11 +73,7 @@ export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'isOwnName' | 'se
   const from = parent ? setup.own() : nested ? null : main(sessionModel)
   const session = nested ? main(sessionModel) : from
   const own = main(sessionModel)
-  let { floor } = options
-  // Where the user's own settings run the floor's alias below it, the weakest model that runs at or above it stands in. A project's can't
-  // raise the bound that way.
-  if (floor && reg.stronger(floor, setup.named().runs.get(floor) ?? floor) && !setup.named().projectMoves.has(floor)) floor = setup.usable()[0] ?? floor
-  return { parent: from, isOwnName: !!parent && !reg.family(parent) && !setup.input.theirNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, floor]) }
+  return { parent: from, isOwnName: !!parent && !reg.family(parent) && setup.input.ownNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, setup.least()]) }
 }
 
 /** The usable models and the families the lists close for this call. `opened` has each family whose alias they close and an exact ID opens, with

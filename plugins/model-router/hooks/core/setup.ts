@@ -65,7 +65,7 @@ export type SetupInput = {
   parent: string | null // the model of the conversation the call comes from, the session's own where that is the main one
   nested: boolean // that conversation is a subagent's
   sessionModel: string | null
-  theirNames: ReadonlySet<string> // what only a project's settings name as the session's model
+  ownNames: ReadonlySet<string> // what the person's own settings and variables name as the session's model
   isCloud: boolean // Claude Code gets its models from a cloud provider or a gateway, where an alias may run an older version than on the Claude API
   isOwnForm: boolean // that is Amazon Bedrock or Mantle, where a list that names versions opens an alias only by the provider's own IDs, and elsewhere only by plain ones (measured on 2.1.357)
   ownForm: string | null // what those have before a model's name in this session's region, null where nothing here tells the region
@@ -470,19 +470,29 @@ export class Setup {
     const { isAliasOnly, isOwnForm, pins } = this.input
     // Claude Code closes an ID too that an override of a closed model gives, but for one that an entry names whole (measured on 2.1.358).
     const given = bare(id ?? pins.get(name))
-    const isGiven = !!given && lists.allow !== null && this.theirs().given.some(([key, to]) => to === given && !lists.permits(this.reg.family(key) ?? '', key))
-    const isDoubtful = doubtful.has(name) || isGiven
-    if (id) return lists.permits(name, id) && (!isDoubtful || lists.names(id)) ? true : isOdd || isDoubtful || lists.mayPermit(name, id) ? null : false
+    const theirs = given && lists.allow !== null ? this.theirKeysOf(given) : []
+    const isDoubtful = doubtful.has(name) || theirs.some(key => !lists.permits(this.reg.family(key) ?? '', key))
+    // One of a project's may also open an ID that nothing else lists.
+    const isUnsure = isOdd || isDoubtful || theirs.length > 0
+    if (id) return (lists.permits(name, id) || lists.isGivenOpen(name, id)) && !this.isGlued(lists, id, name) && (!isDoubtful || lists.names(id)) ? true : isUnsure || lists.mayPermit(name, id) ? null : false
     if (isDoubtful) return null
     const [isListed, isReached] = [lists.permitted().has(name), this.isReached(name, lists)]
     if (isListed && isReached && (!isAliasOnly || lists.opensAlias(name, entry => this.ownEntries().has(bare(entry)) && !this.isForOther(lists, entry, name)))) return true
     // What an override gives may be open where the alias isn't, and one of a project's may open the alias too.
-    return isOdd || (lists.allow && this.theirs().claims.has(name)) || (isAliasOnly && (lists.idsOf(name).some(([, to]) => lists.takes(name, to)) || lists.byKeys(name).length)) || (isListed && (isReached || !(isAliasOnly || isOwnForm))) ? null : false
+    return isUnsure || (lists.allow && this.theirs().claims.has(name)) || (isAliasOnly && (lists.idsOf(name).some(([, to]) => lists.takes(name, to)) || lists.byKeys(name).length)) || (isListed && (isReached || !(isAliasOnly || isOwnForm))) ? null : false
   }
-  /** Whether an override gives `entry` for another family than `name`, one of a project's too, which counts beside no managed list. */
+  /** The keys of a project's modelOverrides that give `id`, in any spelling. Beside a managed list none counts. */
+  private theirKeysOf(id: string): string[] {
+    return this.input.layers.policy?.allow ? [] : this.theirs().given.flatMap(([key, to]) => (to === bare(id) ? [key] : []))
+  }
+  /** Whether an override gives `entry` for another family than `name`, one of a project's too. */
   private isForOther(lists: Lists, entry: string, name: string): boolean {
-    const { policy } = this.input.layers
-    return lists.isForOther(entry, name) || (!policy?.allow && this.theirs().given.some(([key, to]) => to === bare(entry) && this.reg.family(key) !== name))
+    return lists.isForOther(entry, name) || this.theirKeysOf(entry).some(key => this.reg.family(key) !== name)
+  }
+  /** Whether `id` has the name of family `name` in a longer word, such as `haiku45`, and no entry of its own: Claude Code opens by a family's entry only the
+   *  names it stands alone in (measured on 2.1.358 and 2.1.355). */
+  private isGlued(lists: Lists, id: string, name: string): boolean {
+    return lists.allow !== null && !lists.names(id) && !lists.keysOf(id).length && bare(id).includes(name) && !bare(id).split(/[^a-z0-9]+/).includes(name)
   }
   /** Whether the lists surely close family `name`. */
   isClosed(name: string): boolean {
@@ -497,6 +507,14 @@ export class Setup {
     const by = own && reg.stronger(floor, own) ? reading : { lists: this.ownLists(), doubtful: new Set<string>(), isOdd: false }
     return !!floor && reg.names.every(name => isOut(name) || this.opens(by, name, null) === false || [...this.endsOf(name, this.ownLists(), true).keys()].some(isOut))
   }
+  /** `min_tier`, or where the person's own settings may run that model under it, the weakest one that they leave open and never do. A project's list or
+   *  override can't raise it. */
+  readonly least = lazy((): string | null => {
+    const { reg, input: { options: { floor } } } = this
+    const lists = this.ownLists()
+    const holds = (name: string): boolean => [name, ...this.endsOf(name, lists, true).keys()].every(end => !reg.stronger(floor, end))
+    return !floor || holds(floor) ? floor : reg.byStrength().find(name => lists.permitted().has(name) && holds(name)) ?? floor
+  })
   private readonly shorts = lazy(() => this.readings().map(reading => this.leavesNone(reading)))
   /** Whether that holds with every file read, as the mod reads them: then a request under `min_tier` goes on, and else it stops. */
   isShort(): boolean {

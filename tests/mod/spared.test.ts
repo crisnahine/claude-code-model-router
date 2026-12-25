@@ -111,6 +111,8 @@ test('where nothing tells the model of an agent with route: false, explain names
   assert.deepEqual(says({ max_tier: 'sonnet', min_tier: 'sonnet' }), ['sonnet', 'max_tier, sonnet, and min_tier, sonnet, hold each of its requests.'])
   assert.deepEqual(says({ max_tier: 'sonnet' }), [null, 'max_tier, sonnet, holds each of its requests.'])
   assert.deepEqual(says({}), [null, `${ALONE}.`])
+  // An answer names the session's model without its [1m], and session_family speaks for it all the same.
+  assert.deepEqual(says({ max_tier: 'opus', min_tier: 'sonnet', session_family: 'haiku' }, { ...user, model: 'corp-llm' }, 'mine', { model: 'corp-llm[1m]' }), ['sonnet', 'min_tier, sonnet, holds each of its requests.'])
   // Under Fable, Claude Code runs Explore on Opus or on Fable, by how the person connects.
   const [builtin, fable] = [{ source: 'builtin' }, { model: 'claude-fable-5-2' }]
   assert.deepEqual(says({ max_tier: 'sonnet' }, builtin, 'Explore', fable), ['sonnet', 'max_tier, sonnet, holds each of its requests.'])

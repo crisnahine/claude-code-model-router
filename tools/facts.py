@@ -407,6 +407,14 @@ def moved_ids(h):
         yield f"a listed ID {f'given for {key} closes' if key else 'opens'} its own family's alias", ran.on("LOW", "fable" if key else old)
     ran = h.session(agent("LOW", "haiku"), model="fable", settings={"availableModels": ["fable", "haiku"], "modelOverrides": {f"{usual}[1m]": "haiku"}})
     yield "a listed alias opens as before", ran.on("LOW", "haiku")
+    h.agents(given=new, glued="haiku45", word="team/haiku-prod")
+    ran = h.session(agent("GIVEN", kind="given"), model="haiku", settings={"availableModels": ["haiku", usual], "modelOverrides": {usual: new}})
+    yield "an ID given for a listed one runs, though the list doesn't name it", ran.on("GIVEN", new)
+    for keys in ((usual, "claude-opus-5-6"), ("claude-opus-5-6", usual)):
+        ran = h.session(agent("GIVEN", kind="given"), model="haiku", settings={"availableModels": ["haiku", usual], "modelOverrides": dict.fromkeys(keys, new)})
+        yield f"given for a listed one and one that isn't, it counts as the first, {keys[0]}", ran.on("GIVEN", new if keys[0] == usual else "haiku")
+    ran = h.session(agent("GLUED", kind="glued"), agent("WORD", kind="word"), settings={"availableModels": ["haiku", "opus"]})
+    yield "a listed family opens a name it stands alone in, and none that runs on in letters or digits", ran.on("WORD", "team/haiku-prod") and ran.on("GLUED", "opus")
     for more, model in (([], new), (["sonnet"], usual)):
         ran = h.session(agent("HIGH", "sonnet"), model="haiku", settings={"availableModels": ["haiku", *more, new], "modelOverrides": {f"{usual}[1m]": new}})
         yield f"beside a listed ID a key that matches none {'does nothing to a listed alias' if more else 'opens the alias of its family for that ID'}", ran.on("HIGH", model)

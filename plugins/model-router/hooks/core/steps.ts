@@ -30,7 +30,7 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   const { reg, input: { options, sessionModel } } = setup
   const placed = (model: string | null): string | null => {
     const family = reg.family(model)
-    return (family && reg.trusted(family) ? family : null) ?? setup.placed(model, !!model && model === sessionModel)
+    return (family && reg.trusted(family) ? family : null) ?? setup.placed(model, !!model && bare(model) === bare(sessionModel))
   }
   const own = !!(options.cap || options.floor)
   // With no limit nothing was sent in the first model's place, so one sent again on it is still the user's own choice.

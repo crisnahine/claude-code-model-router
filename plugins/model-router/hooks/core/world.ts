@@ -16,6 +16,7 @@ import { hashOf, isDict, truthy } from './text'
 import type { Dict } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
+const CHOOSERS = ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL'] // those that name the session's model
 const FAMILIES = ['HAIKU', 'SONNET', 'OPUS', 'FABLE'] // those Claude Code reads an ANTHROPIC_DEFAULT_<FAMILY>_MODEL for
 const pinOf = (family: string): string => `ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`
 /** The variables whose source counts: one managed settings set stands even outside the user's limits, and a project's only lowers a call. */
@@ -39,7 +40,7 @@ const SERVER: Readonly<Record<string, readonly string[]>> = {
   CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: ['ANTHROPIC_GOOGLE_CLOUD_BASE_URL', 'ANTHROPIC_GOOGLE_CLOUD_LOCATION'],
 }
 /** Every variable the router reads. */
-export const VARIABLES: readonly string[] = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
+export const VARIABLES: readonly string[] = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, ...CHOOSERS, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
 const FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
 
 export type Raw = {
@@ -223,7 +224,9 @@ export function worldOf(raw: Raw): World {
   }))
 
   const theirs = theirsIn(env, settings, layers, sets)
-  const theirNames = new Set((theirs.session ?? []).map(({ value }) => value).filter(name => !MINE.some(source => settings[source]?.model === name)).map(bare))
+  // Nothing tells of --model, nor whose a model is that an agent file, a skill or a command chose. A name they give for a family is theirs wherever it comes from.
+  const chosen = [...declared.keys(), ...MINE.flatMap(source => [settings[source]?.model, ...CHOOSERS.map(name => text(source, name))]), ...CHOOSERS.map(name => (byProject(name) ? null : env.get(name)))]
+  const ownNames = new Set(chosen.flatMap(name => (typeof name === 'string' && name ? [bare(name)] : [])))
   const isTheirs = (family: string | null): boolean => !!family && !config.registry.trusted(family)
   const isGateway = (['policy', 'user'] as const).some(source => settings[source]?.forceLoginMethod === 'gateway' || !!settings[source]?.forceLoginGatewayUrl)
   const clouds = cloudsIn(env)
@@ -239,7 +242,7 @@ export function worldOf(raw: Raw): World {
       unread: THEIRS.filter(source => !settings[source]).map(source => `${FILES[source]} (not read)`),
     },
     // Nothing tells who chose the model that the calling agent runs on, so a project says nothing of what that name stands for.
-    from: at => ({ theirNames, config: isTheirs(config.registry.family(at.parent)) ? { ...config, registry: config.registry.own() } : config, options, layers, files, whose, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
+    from: at => ({ ownNames, config: isTheirs(config.registry.family(at.parent)) ? { ...config, registry: config.registry.own() } : config, options, layers, files, whose, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
       staysBlocked: clouds.some(name => STAYS_BLOCKED.includes(name)), ...at, health: healthOf(raw.marks, now) }),
   }
 }
@@ -283,7 +286,7 @@ function theirsIn(env: Raw['env'], settings: Sources, layers: Layers, sets: Sets
     return by ? [{ key, value: by.value, file: by.file }] : []
   }
   const session = [...setter('model', source => settings[source]?.model), ...setter('agent', source => settings[source]?.agent),
-    ...['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL'].flatMap(name => setter(name, source => sets[source]?.get(name)))]
+    ...CHOOSERS.flatMap(name => setter(name, source => sets[source]?.get(name)))]
   // The hooks of every source run, so nothing above a project's takes the place of its own.
   const hooks = (['project', 'local'] as const).flatMap(source => hookModels(settings[source]?.hooks).map(model => ({ model, file: FILES[source] })))
   return {

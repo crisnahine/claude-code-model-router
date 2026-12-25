@@ -161,6 +161,9 @@ const SECOND = { modelOverrides: { 'claude-opus-5-6': 'claude-sonnet-5-6', 'clau
 const TO_FABLE = { 'claude-sonnet-5-6': 'claude-fable-5-2', 'claude-haiku-5-5': 'claude-fable-5-2' }
 const BACK = { permissions: { allow: 5 }, modelOverrides: { 'claude-sonnet-5-6': 'claude-sonnet-5-6', 'claude-haiku-5-5': 'claude-haiku-5-5' } }
 const NAMED = ['claude-sonnet', 'us.anthropic.claude-sonnet-5-5', 'opus', 'fable']
+const WHOLE = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2']
+const MAPPED = { availableModels: WHOLE, modelOverrides: Object.fromEntries(WHOLE.map(id => [id, `us.anthropic.${id}`])) }
+const [LISTED, UNLISTED] = [{ 'claude-sonnet-5-6': 'claude-opus-5-5' }, { 'claude-fable-5-2': 'claude-opus-5-5' }]
 // Each was seen past a limit in real sessions of 2.1.358 with the router as it was.
 const FAULTS: Fault[] = [
   ...['opusplan', 'best', 'claude', 'default', 'gw/claude-sonnet-5-6', `${ARN}sonnet`].map((to): Fault => ({ of: `an override to ${to}`, at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', project: { availableModels: ['sonnet', 'opus'], modelOverrides: { 'claude-sonnet-5-6': to } } },
@@ -218,6 +221,34 @@ const FAULTS: Fault[] = [
     call: { sonnet: /sonnet/ }, path: 'mod' },
   { of: 'the same where the list names the family too', at: { limits: { max_tier: 'opus' }, session: 'claude-haiku-5-5', user: { availableModels: ['haiku', 'sonnet', 'claude-fable-5-2'], modelOverrides: { 'claude-sonnet-5-6[1m]': 'claude-fable-5-2' } } },
     call: { sonnet: /^sonnet$/ }, skill: { sonnet: /^starts$/ } },
+  // It takes a request for an ID that an override gives as one for its key.
+  ...(['claude-opus-5-6', 'claude-fable-5-2'] as const).map((session): Fault => ({ of: `a list of whole IDs at Bedrock, each with an override, in a session on ${session}`, at: { provider: 'bedrock', session: `us.anthropic.${session}`, limits: { max_tier: 'opus' }, user: MAPPED },
+    skill: { 'us.anthropic.claude-fable-5-2': REFUSED, 'us.anthropic.claude-opus-5-6': /^starts$/, 'us.anthropic.claude-sonnet-5-6': /^starts$/ }, call: { haiku: /^haiku$/, sonnet: /^sonnet$/, opus: /^opus$/, fable: /^opus$/ } })),
+  { of: 'the same with a variable for each family', at: { provider: 'bedrock', session: 'us.anthropic.claude-opus-5-6', limits: { max_tier: 'opus' }, user: { ...MAPPED, env: Object.fromEntries(FAMILIES.map((name, n) => [`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`, `us.anthropic.${WHOLE[n]}`])) } },
+    call: { haiku: /^haiku$/, sonnet: /^sonnet$/, opus: /^opus$/, fable: /^opus$/ }, skill: { sonnet: /^starts$/, fable: REFUSED } },
+  ...(['user', 'project'] as const).map((whose): Fault => ({ of: `an ID that the ${whose}'s override gives for a listed one`, at: { limits: { max_tier: 'sonnet' }, session: 'claude-haiku-5-5', user: { availableModels: ['haiku', 'claude-sonnet-5-6'], ...(whose === 'user' ? { modelOverrides: LISTED } : {}) }, ...(whose === 'project' ? { project: { modelOverrides: LISTED } } : {}) },
+    skill: { 'claude-opus-5-5': REFUSED, 'claude-opus-4-8': /^starts$/ } })),
+  // By an odd key too, and of two by the first, whose order nothing here knows.
+  { of: 'an ID that a key in another spelling gives for a listed one', at: { limits: { max_tier: 'sonnet' }, session: 'claude-haiku-5-5', user: { availableModels: ['haiku', 'claude-sonnet-5-6'], modelOverrides: { 'claude-sonnet-5-6[1m]': 'claude-opus-5-5' } } }, skill: { 'claude-opus-5-5': REFUSED } },
+  ...[[LISTED, UNLISTED], [UNLISTED, LISTED]].map(([one, two]): Fault => ({ of: `an ID that is given for a listed one and for one that isn't, ${Object.keys(one!)} first`, at: { limits: { max_tier: 'sonnet' }, session: 'claude-haiku-5-5', user: { availableModels: ['haiku', 'claude-sonnet-5-6'], modelOverrides: { ...one, ...two } } },
+    skill: { 'claude-opus-5-5': REFUSED } })),
+  { of: 'an ID that is given for closed ones alone', at: { limits: { max_tier: 'sonnet' }, session: 'claude-haiku-5-5', user: { availableModels: ['haiku', 'claude-sonnet-5-6'], modelOverrides: UNLISTED } }, skill: { 'claude-opus-5-5': /^starts$/ } },
+  { of: 'a denied ID, given for a listed one', at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', managed: { deniedModels: ['claude-sonnet-5-5'] }, user: { availableModels: ['haiku', 'claude-sonnet-5-6'], modelOverrides: { 'claude-sonnet-5-6': 'claude-sonnet-5-5' } } }, skill: { 'claude-sonnet-5-5': REFUSED } },
+  { of: 'an ID given for a denied one', at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', managed: { deniedModels: ['claude-sonnet-5-6'] }, user: { availableModels: ['haiku', 'claude-sonnet-5-6'], modelOverrides: { 'claude-sonnet-5-6': 'claude-sonnet-5-5' } } }, skill: { 'claude-sonnet-5-5': /^starts$/ } },
+  // An entry that is a family's name opens the names it stands alone in.
+  { of: 'a name that a family\'s runs on in', at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', user: { availableModels: FAMILIES } }, skill: { haiku45: REFUSED, 'claude-haiku45': REFUSED, my_haiku: /^starts$/, 'team/haiku-prod': /^starts$/ } },
+  { of: 'one that the list names whole', at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', user: { availableModels: [...FAMILIES, 'haiku45'] } }, skill: { haiku45: /^starts$/ } },
+  // Where the person's own override runs min_tier's model under it, the weakest that holds by their own settings stands in. A session that `sonnet` started
+  // is told as the model that the override gives.
+  ...['claude-sonnet-5-6', 'claude-haiku-5-5'].flatMap((session): Fault[] => {
+    const at = (project: Dict, more: Dict = {}): Machine => ({ limits: { min_tier: 'sonnet' }, session, user: { modelOverrides: { 'claude-sonnet-5-6': 'claude-haiku-5-5' }, ...more }, project })
+    const calls = (of: RegExp): Dict => ({ 'as it is': of, haiku: of, sonnet: of })
+    return [
+      { of: `an override to a model under min_tier, in a session on ${session}`, at: at({}), call: calls(/^opus$/) },
+      { of: `the same with a project's list that closes the next one, ${session}`, at: at({ availableModels: ['sonnet', 'fable'] }), call: calls(REFUSED) },
+      { of: `the same with one of the person's own, ${session}`, at: at({}, { availableModels: ['haiku', 'sonnet', 'fable'] }), call: calls(/^fable$/) },
+    ]
+  }),
   // These came from random settings, each in real sessions too.
   { of: 'an override to an alias whose own version another moves', at: { limits: { max_tier: 'opus' }, session: 'claude-opus-5-6', project: { modelOverrides: { 'claude-sonnet-5-6': 'opus', 'claude-opus-5-6': 'claude-fable-5-2' } } },
     call: { sonnet: /^haiku$/, opus: /^haiku$/ }, skill: { sonnet: REFUSED, haiku: /^starts$/ } },

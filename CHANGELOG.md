@@ -83,6 +83,8 @@ The ones that matter most:
 - An agent's file whose `description` is missing, empty, a list, a map or a number no longer stands in for the one of that name that Claude Code runs. An `effort` in a block of text that begins with a blank row no longer counts, as in Claude Code.
 - A broken agent file no longer hides the model of a sound one. A plugin's agent whose file YAML can't take further in now runs on your session's model, as in Claude Code.
 - Where mods are blocked, one entry of `modelOverrides`, a project's too, could take your agents past `max_tier` or `min_tier`. That took an `availableModels` of yours that names a model by its whole ID alone, and the entry gave that ID for another model. Claude Code then closes the one you listed, and its agents run on your session's model. The router now starts none there that it can't be sure of.
+- Where mods are blocked, a skill or a workflow stage could run above `max_tier` by a model ID that your `modelOverrides` gives for a listed model, as is usual on Amazon Bedrock. In a Fable session a sound one was refused. A name such as `haiku45` could do so too, beside an `availableModels` that lists `haiku`: Claude Code runs that on your session's model.
+- A project's `availableModels` could send every agent to Fable where your own `modelOverrides` runs the model of your `min_tier` under it.
 - With the mod, hundreds of entries in a project's `modelOverrides` could take a skill or a workflow stage past your limits. That took a `deniedModels` of your organization's too.
 - A project could hold a session up, or keep a settings hook from its answer, with a very long `ANTHROPIC_BASE_URL` or one long line in an agent's file.
 - A `deniedModels` entry such as `sonnet-5-5` closes that version, as in Claude Code. It closed nothing without `claude-` before it.
@@ -93,7 +95,7 @@ The ones that matter most:
   - In `availableModels` an odd entry such as `[sonnet` closes Sonnet, and `claude` opens every model on the Claude API. With `claude` there, the router took all for closed. So under a limit it refused agents, or where mods are blocked let a call for `fable` through.
 - A project's agent file can raise a call as far as your session's own model also while a skill that you typed, or a `fallbackModel`, runs the turn on a weaker one.
 - With the mod, a fork that no model inside your limits can run is refused before it starts. It was stopped at its first request.
-- On a gateway with names of its own, an agent that names no model stays on your session's model where your `session_family` puts that inside your limits. It was sent to a model such as `claude-opus-5-6`, which the gateway may not have.
+- On a gateway with names of its own, an agent that names no model stays on your session's model where your `session_family` puts that inside your limits, and your own settings or your `ANTHROPIC_MODEL` name it. It was sent to a model such as `claude-opus-5-6`, which the gateway may not have.
 - With the mod and `max_tier` at `opus`, a skill on Fable was stopped where your `availableModels` opens Opus by `best` alone. It runs on Opus now, except on Amazon Bedrock and Foundry.
 - With the mod, Claude Code could drop the short name that the router put on a request, such as `sonnet`, and the agent went on past your limit. The router now sends only a name that is sure to count, such as an ID that your lists name whole, or stops the agent.
 - `/model-router explain` no longer says that a model is blocked which a project's override gives and its list opens.
