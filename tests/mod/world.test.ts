@@ -203,6 +203,14 @@ test('an option left as it is, blank or misspelled keeps its default, and a cap 
   assert.equal(of({ max_tier: 'claude-opus-7' }).cap, null, 'only a name /config lists')
 })
 
+test('a project\'s file that holds too much counts as unread, also where the hooks hand it on apart', () => {
+  const [local, small] = [{ availableModels: Array(1_001).fill('haiku'), advisorModel: 'fable' }, { modelOverrides: { 'claude-opus-5-6': 'x' } }]
+  const { around, layers, theirs, from } = world({ settings: { local, project: small }, apart: [small, local] })
+  assert.deepEqual([around.unread, Object.keys(layers).includes('local'), from(at).files.length], [['.claude/settings.local.json (too much in it)'], false, 1])
+  assert.deepEqual([theirs.vast, theirs.advisor], [['.claude/settings.local.json'], { model: 'fable', file: '.claude/settings.local.json' }])
+  assert.equal(world({ settings: { project: small } }).theirs.vast, undefined)
+})
+
 test('what a project\'s files hold is weighed in linear time, however much it is, and the limit holds', () => {
   const many = (count: number, entry: (at: number) => [string, unknown]) => Object.fromEntries(Array.from({ length: count }, (_, at) => entry(at)))
   const versions = ['haiku', ...Array.from({ length: 190 }, (_, at) => `claude-opus-${at % 99}-${at % 90}`)]
@@ -211,7 +219,7 @@ test('what a project\'s files hold is weighed in linear time, however much it is
     ['overrides of names nobody runs', { project: { modelOverrides: many(20_000, at => [`m${at}`, 'x']) } }],
     ['overrides of one family', { project: { modelOverrides: many(20_000, at => [`claude-haiku-${at}`, 'claude-haiku-5-5']), availableModels: versions }, local: { availableModels: versions } }],
     ['blanks inside a name', { project: { availableModels: [gap, 'haiku'], fallbackModel: [gap], modelOverrides: { 'claude-opus-5-6': gap } } }],
-    ['a long list of versions', { project: { availableModels: ['haiku', ...Array.from({ length: 100_000 }, (_, at) => `claude-${['opus', 'sonnet'][at % 2]}-${at % 99}-${at}`)] } }],
+    ['a long list of versions', { project: { availableModels: ['haiku', ...Array.from({ length: 50_000 }, (_, at) => `claude-${['opus', 'sonnet'][at % 2]}-${at % 99}-${at}`)] } }],
     ['a long list of what overrides name', { project: { modelOverrides: many(20_000, at => [`claude-haiku-${at}-1`, `claude-haiku-${at}-1`]), availableModels: ['haiku', ...Array.from({ length: 20_000 }, (_, at) => `claude-haiku-${at}-1`)] } }],
     ['overrides that name an alias with overrides', { project: { modelOverrides: { ...many(10_000, at => [`claude-sonnet-${at}-1`, 'opus']), ...many(10_000, at => [`claude-opus-${at}-1`, 'fable']) } } }],
     ['the same of the person\'s own', { user: { modelOverrides: { ...many(10_000, at => [`claude-sonnet-${at}-1`, 'opus']), ...many(10_000, at => [`claude-opus-${at}-1`, 'fable']) } } }],
@@ -220,7 +228,8 @@ test('what a project\'s files hold is weighed in linear time, however much it is
     ...['-', 'a', '[1m]', '/', 'anthropic.', 'sonnet-', '5-', '-v1', '-5-5-20260101'].map(part => [`an entry of ${part}`, { project: { availableModels: ['haiku', `claude-sonnet-${part.repeat(200_000 / part.length)}x`, `${part.repeat(200_000 / part.length)}claude-sonnet-5-6`] } }] as [string, Raw['settings']]),
     ['models of its own', { project: { availableModels: versions } }, { models: many(3_000, at => [`m${at}`, { strength: 2 }]) }],
   ]
-  for (const [what, settings, project] of heavy) {
+  // A project's file with so much is worked through no more, and the person's own is.
+  for (const [what, settings, project] of heavy.flatMap(([what, settings, own]): typeof heavy => [[what, settings, own], ...(settings.project ? [[`${what}, the person's own`, { user: settings.project }, own]] as typeof heavy : [])])) {
     const start = process.cpuUsage()
     const { from, around } = world({ settings, options: { max_tier: 'sonnet' }, files: { shipped, project } })
     const setup = new Setup(from(at))
@@ -231,7 +240,7 @@ test('what a project\'s files hold is weighed in linear time, however much it is
     const { from: onBedrock } = world({ settings, options: { max_tier: 'sonnet' }, files: { shipped, project }, env: { CLAUDE_CODE_USE_BEDROCK: '1' } })
     new Setup(onBedrock(at)).isReached('sonnet')
     new Setup({ ...from(at), isAliasOnly: true }).inside()
-    assert.ok(process.cpuUsage(start).user < 1_500_000 * SLOWDOWN, what)
+    assert.ok(process.cpuUsage(start).user < (settings.user ? 2_500_000 : 1_500_000) * SLOWDOWN, what)
   }
   for (const part of ['/', '//', '//@', '?', '#', 'a@/']) {
     const start = process.cpuUsage()

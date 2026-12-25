@@ -7,7 +7,7 @@ import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
-const { closedStep, holdStep } = await import('../../plugins/model-router/hooks/core/steps.ts')
+const { blindStop, closedStep, holdStep } = await import('../../plugins/model-router/hooks/core/steps.ts')
 
 const EMPTY = { policy: {}, user: {}, project: {}, local: {}, flag: {} }
 const [HAIKU, SONNET, OPUS, FABLE] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'] as const
@@ -339,6 +339,44 @@ test('with min_tier alone a project takes no request above the session\'s model,
   assert.match(said(rows[8]![1], HAIKU), /^Model Router: no model is sure to run from min_tier up to sonnet here, because of availableModels/)
   assert.match(said(rows[12]![1], { model: FABLE, first: SONNET }), /a fallbackModel chain a project's settings set moved it to claude-fable-5-2, which is stronger than this session's model/)
   assert.match(said(rows[12]![1], { model: HAIKU, first: SONNET }), /outside the max_tier or min_tier the user set/)
+})
+
+/** So many entries after `first`. */
+const filled = (count: number, first: object = {}) => ({ ...first, ...Object.fromEntries(Array.from({ length: count }, (_, at) => [`m${at}`, 'x'])) })
+
+test('under a limit no request goes out where a project\'s file can\'t be read or holds too much to work through, and with none only what its chain may have moved is held', () => {
+  const pin = { env: { CLAUDE_CODE_SUBAGENT_MODEL: FABLE } }
+  const hooks = { Stop: [{ hooks: Array(1_001).fill({ type: 'agent', prompt: 'p' }) }] }
+  const files: [string, object | null, string][] = [
+    ['one that can\'t be read', null, 'not read'],
+    ...([['overrides', { modelOverrides: filled(1_000, { [SONNET]: FABLE }) }], ['a list', { availableModels: Array(1_001).fill('haiku') }], ['variables', { env: filled(1_001) }], ['hooks', { hooks }],
+      ['a long name', { modelOverrides: { [SONNET]: 'x'.repeat(100_001) } }]] as [string, object][]).map(([what, file]): [string, object, string] => [what, file, 'too much in it']),
+  ]
+  for (const [what, file, why] of files) for (const source of ['project', 'local'] as const) {
+    const on = (limit: Case, more: Raw['settings'] = {}): Case => ({ ...limit, settings: { [source]: file, ...more } as Raw['settings'] })
+    for (const model of [HAIKU, SONNET, 'sonnet', FABLE]) assert.equal(goes(on({ cap: 'sonnet' }), model), 'stopped', `${what}: ${model}`)
+    assert.equal(goes(on({ floor: 'opus' }), OPUS), 'stopped', what)
+    assert.equal(goes({ ...on({ cap: 'sonnet' }, { policy: pin }), env: pin.env }, FABLE), null, `${what}: a managed pin`)
+    const { answer } = held(on({ cap: 'sonnet' }), { model: SONNET }) as { answer: string }
+    assert.match(answer, new RegExp(`^Model Router: this folder's \\.claude/settings\\.(?:local\\.)?json \\(${why}\\) can't be read, so .* and this agent stopped\\. Start it again, or where that doesn't help, ask the user to look at the file\\.$`))
+    // With no limit, what moved the agent above the session's model may be that file's chain.
+    const moved = (model: string, more: Raw['settings'] = {}) => goes(on({}, more), { model, first: HAIKU })
+    assert.deepEqual([goes(on({}), FABLE), moved(FABLE), moved(SONNET), moved(FABLE, { user: { fallbackModel: ['fable'] } })], [null, 'stopped', null, null], what)
+  }
+})
+
+test('a project\'s file with as much as any real one has is worked through, whatever else is in it', () => {
+  const on = (project: object): Case => ({ cap: 'sonnet', settings: { project } as Case['settings'] })
+  assert.equal(goes(on({ modelOverrides: filled(999, { [SONNET]: FABLE }) }), SONNET), 'haiku')
+  assert.equal(goes(on({ permissions: { allow: Array(100_000).fill('Bash(ls)') }, enabledPlugins: filled(5_000) }), SONNET), null)
+  assert.equal(goes({ cap: 'sonnet', settings: { user: { modelOverrides: filled(5_000) } } }, SONNET), null, 'the person\'s own')
+})
+
+test('where a check fails, a request stops if what a project\'s settings last said may move its name', () => {
+  const moves = [{ modelOverrides: {} }, { availableModels: ['haiku'] }, { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: FABLE } }, { env: { anthropic_default_sonnet_model: FABLE } }, undefined, null]
+  for (const local of moves) assert.match(blindStop({ project: {}, local }) ?? '', /^Model Router: its check of .* this folder's \.claude\/settings\.local\.json may run a model outside .* so this agent stopped\. Start it again\./, JSON.stringify(local))
+  assert.match(blindStop({}) ?? '', /settings\.json and \.claude\/settings\.local\.json may/)
+  assert.equal(blindStop({ project: { env: { ANTHROPIC_MODEL: FABLE }, model: FABLE, permissions: {} }, local: {} }), null)
 })
 
 test('with nothing read, a request is held by its own name', () => {

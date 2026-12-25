@@ -122,6 +122,12 @@ test('where the machine can\'t be read a limit holds by the request\'s own name'
   assert.deepEqual(closedRequest(live, 'gpt-5'), { model: 'sonnet' })
 })
 
+test('where the machine can\'t be read, a request stops if a project\'s settings may run its name on another model', async () => {
+  const { ask, $ } = agent({ max_tier: 'sonnet' }, { project: { modelOverrides: { [SONNET]: 'claude-fable-5-2' } } })
+  $.session.root = async () => { throw new Error('gone') }
+  assert.match(((await ask(1, SONNET)) as { answer: string }).answer, /its check of this agent's next request failed .* so this agent stopped/)
+})
+
 test('an answered request reads as the model\'s whole reply', () => {
   const steps = answered({ turnId: 't', index: 2 }, 'Stopped.')
   assert.deepEqual(steps.next().value, { kind: 'text', index: 0, text: 'Stopped.' })

@@ -3,7 +3,7 @@ import type { ApiMessage, ClassicResultOf, EngineInterface, HookStream, PromptSu
 import { asking, atRule, atStop, delegates, heldEffort, limitsIn, owed, startedAs, unread } from '../core/book'
 import type { Book, Want } from '../core/book'
 import { isEffort } from '../core/levels'
-import { hookNotice, isAbove, moverText, notices } from '../core/notes'
+import { hookNotice, moverText, notices } from '../core/notes'
 import { isHandBack } from '../core/records'
 import { hasUltrathink, modelsIn } from '../core/request'
 import { given, isPlain, truthy } from '../core/text'
@@ -21,7 +21,7 @@ import { answered, capOf, closedRequest, holdRequest, isLimited, requestDone } f
 import { afterReport } from './results'
 import { firstWant } from './spawns'
 import { giveBackLast } from './searches'
-import { holdAdvisor } from './settings'
+import { holdTheirs } from './settings'
 import { policyOf, refresh } from './status'
 import { sweep } from './storage'
 
@@ -76,9 +76,9 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   await takeStock($, live)
   await holdProgress($, live)
   void sweep($, Date.now())
-  const { setup, world } = await look($, live)
-  const { advisor } = world.theirs
-  const isOut = await holdAdvisor($, live, advisor?.model, model => isAbove(setup, model))
+  const found = await look($, live)
+  const { setup, world } = found
+  const isOut = await holdTheirs($, live, found)
   if (world.options.mode !== 'auto') return
   const { isAsked, left } = live.merged
   const { session: _, ...rest } = world.theirs // a teammate's own is held
@@ -90,9 +90,10 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
 export async function checkAdvisor($: EngineInterface, live: Live): Promise<void> {
   const isOut = !live.isTerminal && live.merged.isAsked // of the settings, as Claude Code merges them
   if (!capOf(live) || (!live.advisor && (live.isTerminal || isOut))) return
-  await look($, live).then(async ({ setup, world: { theirs: { advisor } } }) => {
-    const isOff = await holdAdvisor($, live, advisor?.model, model => isAbove(setup, model))
-    if (advisor && (isOff || isOut)) await notice($, live, notices(setup, { advisor }, { steps: true, hooks: false, advisor: isOff ? 'off' : 'out' }))
+  await look($, live).then(async found => {
+    const { setup, world: { theirs: { advisor, vast } } } = found
+    const isOff = await holdTheirs($, live, found)
+    if (advisor && (isOff || isOut)) await notice($, live, notices(setup, { advisor, ...(vast ? { vast } : {}) }, { steps: true, hooks: live.merged.isAsked, advisor: isOff ? 'off' : 'out' }))
   }).catch(() => {})
 }
 

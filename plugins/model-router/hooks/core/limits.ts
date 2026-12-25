@@ -196,7 +196,9 @@ export function sessionLine(reg: Registry, facts: Facts, settings: Settings, mod
   return at ? `${model}${movedText(reg, at, model)}, ${bounds(reg, settings, runsAs(reg, at, model))}` : ''
 }
 
-/** The refusal under a limit for project settings files that can't be read, which may run a model outside it. */
+/** Why nothing is sure to run inside a limit where project settings files can't be read. */
+export const unreadWhy = (files: readonly string[]): string =>
+  `this folder's ${files.join(' and ')} can't be read, so the router can't tell whether its modelOverrides or the model variables in its env run a model outside the max_tier or min_tier the user set`
+/** The refusal of a call for that. */
 export const unreadLine = (files: readonly string[], agent: string): string =>
-  `this folder's ${files.join(' and ')} can't be read, so the router can't tell whether its modelOverrides or the model variables in its `
-    + `env run a model outside the max_tier or min_tier the user set, and ${agentName(agent)} can't start. Call it again, or where that doesn't help, ask the user to look at the file.`
+  `${unreadWhy(files)}, and ${agentName(agent)} can't start. Call it again, or where that doesn't help, ask the user to look at the file.`

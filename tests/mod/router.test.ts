@@ -2723,7 +2723,7 @@ test('the mark for the settings hooks is left at a later start where the first o
 
 test('a request whose hook runs out of time is held by its model\'s name, and the main conversation\'s goes on as it is', async () => {
   const { step } = await play({ options: { max_tier: 'sonnet' } })
-  const goes = async (e: object) => (await step(e, {}, { isLate: true })).sent!.model
+  const goes = async (e: object) => (await step(e, {}, { isLate: 'before' })).sent!.model
   assert.deepEqual([await goes({ agentId: 'a1', model: 'claude-opus-5-6' }), await goes({ agentId: 'a1', model: 'claude-haiku-5-5' }), await goes({})], ['sonnet', 'claude-haiku-5-5', 'claude-opus-5-6'])
 })
 
@@ -2751,12 +2751,12 @@ test('an agent\'s compaction that breaks down is skipped under a limit, not made
   assert.equal(await fire('session.compact', { agentId: 'a1', trigger: 'auto', messages: null }, async () => 'compacted'), 'compacted')
 })
 
-test('an agent with a user limit and a broken machine still goes out inside it, and any other call goes on as it came', async () => {
+test('with a user limit and a broken machine a running agent goes on inside it, and no other starts', async () => {
   const { step, $, agent } = await play({ options: { max_tier: 'haiku' } })
   $.session.info = async () => { throw new Error('broken') }
   const { sent } = await step({ agentId: 'a1', model: 'claude-opus-5-6' })
   assert.match(sent!.model, /haiku/)
-  assert.match((await agent({ model: 'opus' })).steps[0]!.model, /haiku/)
+  assert.match((await agent({ model: 'opus' })).deny!, /its check of this call failed or took too long/)
 })
 
 const NO_SONNET = { fails: 'API Error: 404 model: sonnet not_found_error' }

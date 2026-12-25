@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
-const { movedOutside, offerAfter, swapped } = await import('../../plugins/model-router/hooks/core/after.ts')
+const { movedOutside, offerAfter, swapped, toldOutside } = await import('../../plugins/model-router/hooks/core/after.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { failed } = await import('../../plugins/model-router/hooks/core/records.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
@@ -65,6 +65,21 @@ test('only a model the agent moved to counts, by its family', () => {
   const shared = { ANTHROPIC_DEFAULT_SONNET_MODEL: 'corp-llm', ANTHROPIC_DEFAULT_OPUS_MODEL: 'corp-llm[1m]' }
   assert.equal(movedOutside(made({ min_tier: 'opus' }, shared).setup, 'x', ['corp-llm[1m]', 'corp-llm']), null)
   assert.match(movedOutside(made({ max_tier: 'sonnet' }, shared).setup, 'x', ['claude-sonnet-5-6', 'corp-llm[1m]', 'corp-llm'])!, /from sonnet to opus mid-run/)
+})
+
+test('where a project\'s file holds too much to work through, an agent counts as outside whatever name its request asked for, but for one that managed settings pin', () => {
+  const many = Object.fromEntries(Array.from({ length: 1_000 }, (_, at) => [`m${at}`, 'x']))
+  const pin = { CLAUDE_CODE_SUBAGENT_MODEL: 'fable' }
+  const told = (model: string, options: Record<string, string>, policy: Record<string, string> = {}, isApart = false) => {
+    const own = { modelOverrides: { ...many, 'claude-haiku-5-5': 'claude-fable-5-2' } }
+    // The hooks' path hands on each of a project's files apart too, since there can be one more.
+    const world = worldOf({ files: { shipped }, options, env: new Map(policy === pin ? Object.entries(pin) : []), settings: { policy: { env: policy }, user: {}, project: own, local: {}, flag: {} }, ...(isApart ? { apart: [own, {}] } : {}), marks: {}, now: NOW })
+    return toldOutside(new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })), world, model)
+  }
+  const says = (limit: string) => `a model that nothing here tells, with too much in this folder's .claude/settings.json to work through, which counts as ${limit}`
+  for (const isApart of [false, true]) for (const model of ['claude-haiku-5-5', 'claude-sonnet-5-6', 'team-x']) assert.equal(told(model, { max_tier: 'sonnet' }, {}, isApart), says('above the max_tier the user set (sonnet)'), model)
+  assert.equal(told('claude-fable-5-2', { min_tier: 'opus' }), says('below the min_tier the user set (opus)'))
+  assert.deepEqual([told('claude-fable-5-2', { max_tier: 'sonnet' }, pin), told('claude-haiku-5-5', {})], [null, null])
 })
 
 test('a run that switched models is named by its first and its last', () => {

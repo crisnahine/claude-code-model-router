@@ -20,6 +20,10 @@ import { aroundOf, edit, look, loopOf, noteRun, offerOf, OWN, remember, switches
 import type { Live, Look, Sent } from './live'
 import { count } from './storage'
 
+/** What a call reads under a limit where the check of it failed or took too long, so that nothing shows where the agent would run. */
+export const notStarted = "Model Router: its check of this call failed or took too long, so nothing shows that this agent would run inside the max_tier or min_tier the user set, and it can't start. "
+  + "Try once more. If it goes on, ask the user to look for very long files in this folder's .claude."
+
 type Spawned = AgentSpawnResult | { deny: string }
 type Next = ((e: AgentSpawnInput) => Promise<Spawned>) & { trace: readonly { plugin: string; received: { model?: string } }[] }
 

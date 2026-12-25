@@ -39,20 +39,27 @@ export function offerAfter(setup: Setup, call: Call, asked: string): string | nu
  *  an alias took it from there (measured on 2.1.358 and 2.1.355). The name itself where nothing places it. */
 export const ranOn = (setup: Setup, model: string): string => setup.requested(model) ?? model
 
+/** The family that a name counts as, null where nothing the person vouches for tells it. */
+function placedIn(setup: Setup, name: string | null): string | null {
+  const { reg, input: { sessionModel } } = setup
+  const family = reg.family(name)
+  return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel))
+}
+/** Whether managed settings pin agents to `family`, or may, which outranks the user's limits. */
+function isManaged(setup: Setup, { managed, policyUnread, projectPins }: World['around'], family: string): boolean {
+  const { options } = setup.input
+  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
+  return pins.some(([name, value]) => value && [placedIn(setup, value), setup.requested(value)].includes(family) && (managed.has(name) || (policyUnread && !projectPins.has(name))))
+}
+
 /** Where the model that an agent's last request went out on stands outside the user's limits, as a clause; null where the agent may stay on it: one
  *  inside or that nobody can place, one that managed settings pin, and one under the floor where the lists leave nothing open from there up
  *  to the conversation that `setup` is for. */
 export function strayedTo(setup: Setup, { around }: Pick<World, 'around'>, model: string): string | null {
-  const { reg, input: { options, sessionModel } } = setup
-  const placed = (name: string | null): string | null => {
-    const family = reg.family(name)
-    return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel))
-  }
-  const family = placed(model)
+  const { reg, input: { options } } = setup
+  const family = placedIn(setup, model)
   const where = family && bounds(reg, options, family)
-  if (!where) return null
-  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
-  if (pins.some(([name, value]) => value && [placed(value), setup.requested(value)].includes(family) && (around.managed.has(name) || (around.policyUnread && !around.projectPins.has(name))))) return null
+  if (!where || isManaged(setup, around, family)) return null
   return reg.stronger(options.floor, family) && setup.isShort() ? null : `${family}, ${where}`
 }
 
@@ -67,8 +74,14 @@ export function unrankedAs({ reg, input: { options } }: Setup, isTheirs: boolean
 /** The same as `strayedTo` of the name that Claude Code tells a hook an agent's last request asked for. A name nobody can rank counts as outside where a project's
  *  settings give it, as with the mod: to an ID or a family, or to every agent where it says no family itself, as in a project's agent files. Any other can
  *  come from a setting that no hook sees, such as an organization's in the Windows registry. Nor does anything tell which of several files gave it. */
-export function toldOutside(setup: Setup, world: Pick<World, 'around'>, model: string): string | null {
+export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'>, model: string): string | null {
   const { reg, input } = setup
+  const { vast } = world.theirs
+  if (vast) {
+    // Any name may run on another model there.
+    const [family, seems] = [placedIn(setup, model), unrankedAs(setup, true)]
+    return !seems || (family && isManaged(setup, world.around, family)) ? null : `a model that nothing here tells, with too much in this folder's ${vast.join(' and ')} to work through, ${seems}`
+  }
   const { subagentModel } = input.options
   const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel, bare(subagentModel) === bare(input.sessionModel))
   const odd = new Map([...(isTheirs ? [[bare(subagentModel), VARIABLE] as const] : []), ...setup.unrankable()])

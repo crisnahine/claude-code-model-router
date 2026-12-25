@@ -1,5 +1,6 @@
 // What Claude Code's settings name a model for and no `turn.step` hears: a hook of type `agent` or `prompt`, and the advisor.
 import type { EngineInterface, Settings } from 'claude-code'
+import { isAbove } from '../core/notes'
 import { Setup } from '../core/setup'
 import { closedStep, holdStep } from '../core/steps'
 import { truthy } from '../core/text'
@@ -37,11 +38,12 @@ function theirAdvisor(from: (source: string) => Settings, { advisorModel }: Sett
 
 /** What each model above the cap is to be, by the hook's type, null where nothing inside is sure to run. A hook of type `prompt` sends the name as it
  *  stands, and with none it can run on the session's model (measured on 2.1.355 and 2.1.358), so it needs an ID. */
-async function insideOf($: EngineInterface, live: Live): Promise<(model: string, type?: unknown) => { isOver: boolean; to: string | null }> {
+async function insideOf($: EngineInterface, live: Live): Promise<{ isVast: boolean; inside: (model: string, type?: unknown) => { isOver: boolean; to: string | null } }> {
   const { setup: found, world } = await look($, live)
+  if (world.theirs.vast) return { isVast: true, inside: () => ({ isOver: true, to: null }) }
   const setup = new Setup({ ...found.input, options: { ...found.input.options, floor: null } }) // min_tier holds agents alone
-  const held = (model: string) => holdStep(setup, world, { model, first: null, sent: null, again: false })
-  return (model, type = 'agent') => {
+  const held = (model: string) => holdStep(setup, { ...world, around: { ...world.around, unread: [] } }, { model, first: null, sent: null, again: false })
+  const inside = (model: string, type: unknown = 'agent'): { isOver: boolean; to: string | null } => {
     const hold = held(model)
     if (!hold) return { isOver: false, to: model }
     const to = 'model' in hold ? hold.model : null
@@ -49,6 +51,7 @@ async function insideOf($: EngineInterface, live: Live): Promise<(model: string,
     const known = [to, ...['opus', 'sonnet', 'haiku'].filter(name => !held(name))].flatMap(name => [name, setup.runsAs(name), setup.input.health.ranAs(name)])
     return { isOver: true, to: known.find(id => !!id && /\d/.test(id) && !held(id)) ?? null }
   }
+  return { isVast: false, inside }
 }
 
 /** The settings as Claude Code is to use them under `max_tier`: a hook that starts a request of its own on a stronger model runs inside it, and a
@@ -80,17 +83,19 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
       live.merged.left = []
       return value
     }
-    const inside = await insideOf($, live)
+    const { isVast, inside } = await insideOf($, live)
     const kept: string[] = []
     const isPinned = (group: Group): boolean => policy.some(one => JSON.stringify(one) === JSON.stringify(group))
-    const lowered = (hook: Hook): Hook => {
-      if (!names(hook)) return hook
+    // Where a project's file holds too much to work through, no name is sure to stay inside, so no hook runs that names one.
+    const lowered = (hook: Hook): Hook[] => {
+      if (!names(hook)) return [hook]
+      if (isVast) return []
       const { isOver, to } = inside(String(hook.model), hook.type)
       if (isOver && !to) kept.push(String(hook.model))
-      return isOver && to ? { ...hook, model: to } : hook
+      return [isOver && to ? { ...hook, model: to } : hook]
     }
     const held = value.hooks && Object.fromEntries(Object.entries(value.hooks as Record<string, Group[]>).map(([event, groups]) =>
-      [event, groups.map(group => (isPinned(group) ? group : { ...group, hooks: group.hooks.map(lowered) }))]))
+      [event, groups.map(group => (isPinned(group) ? group : { ...group, hooks: group.hooks.flatMap(lowered) }))]))
     const { advisorModel, ...rest } = value
     const isOut = advisor !== null && inside(advisor).isOver
     const own = isOut ? from('user').advisorModel : advisorModel
@@ -130,6 +135,11 @@ async function letAdvisor($: EngineInterface, live: Live): Promise<void> {
 async function dropInherited($: EngineInterface, live: Live, note: string): Promise<void> {
   if (/^\d+ off /.test(note) && await isInherited($, live, 'MODEL_ROUTER_ADVISOR')) await letAdvisor($, live)
   await $.env.set('MODEL_ROUTER_ADVISOR', undefined)
+}
+
+/** Holds the advisor that a project's settings name, as they stand. Where one of its files holds too much to work through, that may run any name on another model. */
+export async function holdTheirs($: EngineInterface, live: Live, { setup, world: { theirs: { advisor, vast } } }: Awaited<ReturnType<typeof look>>): Promise<boolean> {
+  return holdAdvisor($, live, advisor?.model, model => !!vast || isAbove(setup, model))
 }
 
 /** A session in a terminal takes the advisor from the settings files before it asks a mod about them, and where the built-in guard is on Claude Code

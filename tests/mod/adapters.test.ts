@@ -341,6 +341,34 @@ test('an agent\'s file is looked for however deep, among five thousand entries, 
   assert.equal(await found(host({ files: more(5001, 'home') }), 'userSettings'), 'unread, user', 'still the user\'s own')
 })
 
+test('a project\'s agent files are looked at up to a bound in all its folders together, the nearest first, and the person\'s own have none for their text', async () => {
+  const [near, far] = ['repo/a/.claude/agents', 'repo/.claude/agents']
+  const own = { [`${far}/one.md`]: agent('one', 'model: haiku\n') }
+  const more = (count: number, size = 1) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`${near}/${i}.md`, 'x'.repeat(size)]))
+  const at = async (files: Record<string, string>, name = 'one') => found(host({ at: 'repo/a', files: { ...own, ...files } }), 'projectSettings', name)
+  assert.deepEqual([await at(more(4_999)), await at(more(5_000))], ['haiku', 'unread, project'])
+  assert.deepEqual([await at(more(83, 30_000)), await at(more(84, 30_000))], ['haiku', 'unread, project'], 'of a long file only its head counts')
+  assert.equal(await at({ ...more(5_000), [`${near}/two.txt`]: '' }, 'two'), 'unread, project')
+  assert.equal(await at({ [`${near}/two.md`]: agent('two', 'model: opus\n'), ...Object.fromEntries(Array.from({ length: 5_000 }, (_, i) => [`${far}/${i}.txt`, ''])) }, 'two'), 'opus', 'one in a folder nearer than that')
+  const mine = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`home/.claude/agents/${i}.md`, 'x'.repeat(24_000)]))
+  assert.equal(await found(host({ files: { ...mine, 'home/.claude/agents/one.md': agent('one', 'model: haiku\n') } }), 'userSettings'), 'haiku')
+  const its = host({ files: { 'last/.claude/agents/one.md': agent('one', 'model: haiku\n') } })
+  const added = async (count: number) => {
+    its.$.state = { get: async () => ({ value: { directories: [...Array.from({ length: count }, (_, i) => ({ path: join(its.top, `none${i}`) })), { path: join(its.top, 'last') }] } }) }
+    return found(its)
+  }
+  assert.deepEqual([await added(998), await added(999)], ['haiku', 'unread, project'], 'a thousand folders with the session\'s own')
+})
+
+test('of a plugin\'s agents with too many files beside them none is told apart', async () => {
+  const at = async (count: number) => {
+    const { $, top, write } = host({ files: { 'kit/agents/one.md': agent('one', 'model: opus\n'), 'kit/.claude-plugin/plugin.json': { agents: ['./more'] }, ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`kit/more/${i}.txt`, ''])) } })
+    write('home/.claude/plugins/installed_plugins.json', { plugins: { 'kit@market': [{ installPath: join(top, 'kit') }] } })
+    return (await definitionFor($, nothingSeen(), 'kit:one', offer('plugin', 'one', 'kit@market'))).model ?? 'unread'
+  }
+  assert.deepEqual([await at(4_999), await at(5_000)], ['opus', 'unread'])
+})
+
 test('a folder of agents that a link leads back to is looked through once', async () => {
   const its = host({ files: { 'repo/.claude/agents/one.md': agent('one', 'model: opus\n'), 'repo/.claude/agents/sub/x.md': 'x', 'pack/two.md': agent('two', 'model: haiku\n') } })
   for (const [name, to] of [['l0', '.'], ['l1', '../agents'], ['sub/up', '..'], ['pack', join(its.top, 'pack')], ['pack2', join(its.top, 'pack')]]) symlinkSync(to!, join(its.top, 'repo/.claude/agents', name!))

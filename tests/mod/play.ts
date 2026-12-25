@@ -108,8 +108,9 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     }
     register(on as any, now as any)
   }
-  /** Fires one event through the mod down to `core`, as Claude Code answers it. */
-  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = undefined as AbortSignal | undefined } = {}): Promise<any> => {
+  /** Fires one event through the mod down to `core`, as Claude Code answers it. With `isLate` the hook ran out of its time before or after it went on, so
+   *  its `.catch` is asked. */
+  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = undefined as AbortSignal | undefined, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
     if (event === 'turn.start' && e.agentId) underWay.set(e.agentId, { index: 0, effort: '', isOpen: true })
     const hook = hooks.get(event)?.find(({ matcher }) => fits(matcher, e))
     if (!hook) return core(e)
@@ -123,17 +124,20 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     }
     Object.assign(next, { origin: { plugin: by }, trace, signal })
     try {
-      return await caller.run(e.agentId, () => hook.run(heard, e, next))
+      if (isLate === 'before') throw new Error('timeout')
+      const done = await caller.run(e.agentId, () => hook.run(heard, e, next))
+      if (isLate) throw new Error('timeout')
+      return done
     } catch (error) {
       if (!hook.caught) throw error
       return hook.caught(heard, e, next)
     }
   }
 
-  /** One request, which the hook hears, and as `sent` what goes out; one that `isLate` ran out of its time, so its `.catch` is asked. Where a hook moves
+  /** One request, which the hook hears, and as `sent` what goes out; one that `isLate` ran out of its time before or after it went on, so its `.catch` is asked. Where a hook moves
    *  it to another model and leaves the effort as it was, it goes out at what `engine.efforts` has for that model. `waits` holds the reply back, and
    *  `moved` is what a later mod, `other`, makes of the request. */
-  const step = async (e: Input, reply: Input = {}, { isLate = false, waits = async () => {}, moved = undefined as ((e: Input) => Input) | undefined } = {}): Promise<Input> => {
+  const step = async (e: Input, reply: Input = {}, { isLate = undefined as 'before' | 'after' | undefined, waits = async () => {}, moved = undefined as ((e: Input) => Input) | undefined } = {}): Promise<Input> => {
     if (e.agentId === undefined && !engine.messages.length) await described('Agent')
     if (e.agentId === undefined) engine.messages.push({ role: 'assistant', text: 'ok', toolUses: [] })
     let sent: Input | undefined
@@ -156,14 +160,17 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       return { answer: 'ok', stopReason: 'end_turn', usage: { model: e.model, input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...reply }
     }
     const hook = hooks.get('turn.step')![0]!
+    let first: ReturnType<typeof run> | undefined
     const next: any = (e: Input) => {
+      if (first) return (async function* () { return await first.result })() // the same again, with nothing sent
       next.called = true
       next.trace = [...(moved ? [{ plugin: 'other', received: e }] : []), { plugin: 'engine', received: moved?.(e) ?? e }]
-      return run(moved?.(e) ?? e)
+      return first = run(moved?.(e) ?? e)
     }
     const event = { turnId: 't', index: at ? at.index++ : 0, model: engine.model, effort: engine.effort, messageCount: count += 2, ...e }
     const drive = async (steps: AsyncGenerator<any, any>): Promise<any> => { for (;;) { const { done, value } = await steps.next(); if (done) return value } }
-    const done = await (isLate ? Promise.reject(new Error('timeout')) : drive(hook.run(heard, event, next))).catch(() => drive(hook.caught!(heard, event, next)))
+    const late = async (): Promise<never> => { throw new Error('timeout') }
+    const done = await (isLate === 'before' ? late() : drive(hook.run(heard, event, next)).then(done => (isLate ? late() : done))).catch(() => drive(hook.caught!(heard, event, next)))
     return { sent, done }
   }
 

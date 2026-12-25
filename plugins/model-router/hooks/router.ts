@@ -13,9 +13,9 @@ import { compacted, described } from './mod/guide'
 import { begin, effortNow, forgetSession, load, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
 import { holdProgress } from './mod/progress'
-import { closedRequest, isLimited } from './mod/requests'
+import { answered, blindHold, isLimited } from './mod/requests'
 import { giveBack } from './mod/searches'
-import { spawn } from './mod/spawns'
+import { notStarted, spawn } from './mod/spawns'
 import { heldSettings, holdAdvisor } from './mod/settings'
 import { again, refresh, watchModel } from './mod/status'
 import { written } from './mod/storage'
@@ -143,7 +143,8 @@ export const register: Register = (on, options) => {
     if (done?.deny === undefined && !e.fork && isOwn(e.parentAgentId, next) && e.subagentType !== FETCHER) counter.restart()
     refresh($, live, desk)
     return done
-  }).catch(($, e, next) => next(e))
+    // Each request of a run that goes on is held by itself.
+  }).catch(($, e, next) => (next.called || e.resume || !isLimited(live) ? next(e) : { deny: notStarted }))
 
   on('skill.prompt', async ($, e, next) => {
     await wake($, live)
@@ -173,7 +174,8 @@ export const register: Register = (on, options) => {
     await wake($, live)
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {
-    const held = e.agentId === undefined && !live.mate ? null : closedRequest(live, e.model)
+    const held = next.called || (e.agentId === undefined && !live.mate) ? null : blindHold(live, e.model)
+    if (held && 'answer' in held) return yield* answered(e, held.answer)
     return yield* next(held ? { ...e, model: held.model } : e)
   })
 

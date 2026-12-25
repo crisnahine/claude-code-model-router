@@ -41,7 +41,7 @@ const SERVER: Readonly<Record<string, readonly string[]>> = {
 }
 /** Every variable the router reads. */
 export const VARIABLES: readonly string[] = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, ...CHOOSERS, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
-const FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
+export const FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
 
 export type Raw = {
   files: { shipped: unknown; user?: unknown; project?: unknown } // models.json and the two model-router.json files
@@ -167,9 +167,27 @@ function countsAs(reg: Registry, families: readonly string[], { cap, floor }: Op
   return { family: floor && !cap && inside.length ? counted[0]! : most, most }
 }
 
+/** The most entries and characters that a project's settings may hold of what is worked through here, more than any real one has: each look goes through
+ *  them all, and a repository's file can be any size. */
+const [ENTRIES, CHARS] = [1_000, 100_000]
+/** Whether a project's settings hold more. Only the keys read here count, since a long list of permissions is nothing odd. */
+function isVast(read: Dict): boolean {
+  let [entries, chars] = [0, 0]
+  const holds = (value: unknown, depth: number): boolean => {
+    if (typeof value === 'string') return (chars += value.length) > CHARS
+    if (!value || typeof value !== 'object' || !depth) return false
+    const keys = Object.keys(value)
+    entries += keys.length
+    return entries > ENTRIES || keys.some(key => holds(key, 0) || holds((value as Dict)[key], depth - 1))
+  }
+  // Four levels lead to each of the hooks, whose own texts can be long.
+  return ['env', 'hooks', LIST, 'deniedModels', ...NAMING].some(key => holds(read[key], 4))
+}
+
 export function worldOf(raw: Raw): World {
   const { env, now } = raw
-  const settings = Object.fromEntries(Object.entries(raw.settings).filter(([, read]) => isDict(read))) as Sources
+  const large = THEIRS.filter(source => isDict(raw.settings[source]) && isVast(raw.settings[source]))
+  const settings = Object.fromEntries(Object.entries(raw.settings).filter(([source, read]) => isDict(read) && !large.includes(source as 'project'))) as Sources
   /** The variables each source sets, null for one that wasn't read or whose `env` is no map. */
   const sets = Object.fromEntries(PRECEDENCE.map(source => {
     const { env: found = {} } = settings[source] ?? { env: null }
@@ -218,13 +236,15 @@ export function worldOf(raw: Raw): World {
   // Two families can share a deployment, one of them with [1m]. The name without it is the other's then.
   const declared = new Map([...written, ...[...cut].filter(([name]) => !written.has(name))].map(([name, families]) => [name, countsAs(config.registry, [...families], options)]))
 
-  const files = (raw.apart ?? THEIRS.map(source => settings[source])).filter(isDict).map(layerIn)
+  const files = (raw.apart ?? THEIRS.map(source => settings[source])).filter(isDict).filter(read => !isVast(read)).map(layerIn)
   const whose = new Map([LIST, MAPS, ...config.registry.names.map(pinOf)].flatMap(name => {
     const found = THEIRS.filter(source => (name === LIST ? layers[source]?.allow : name === MAPS ? layers[source]?.given.size : text(source, name)))
     return found.length ? [[name, `this folder's ${found.map(source => FILES[source]).join(' and ')}`] as const] : []
   }))
 
-  const theirs = theirsIn(env, settings, layers, sets)
+  // A project's advisor is told of and held also where its file counts as unread.
+  const named = { ...settings, ...Object.fromEntries(large.map(source => [source, { advisorModel: (raw.settings[source] as Dict).advisorModel }])) }
+  const theirs = { ...theirsIn(env, named, layers, sets), ...(large.length ? { vast: large.map(source => FILES[source]) } : {}) }
   // Nothing tells of --model, nor whose a model is that an agent file, a skill or a command chose. A name they give for a family is theirs wherever it comes from.
   const chosen = [...declared.keys(), ...MINE.flatMap(source => [settings[source]?.model, ...CHOOSERS.map(name => text(source, name))]), ...CHOOSERS.map(name => (byProject(name) ? null : env.get(name)))]
   const ownNames = new Set(chosen.flatMap(name => (typeof name === 'string' && name ? [bare(name)] : [])))
@@ -240,7 +260,7 @@ export function worldOf(raw: Raw): World {
       // Claude Code takes WORKFLOW from no project (measured on 2.1.357), so the value it has is the person's.
       projectPins: new Set(PINS.filter(name => name !== WORKFLOW && live(name) && byProject(name))),
       // A modelOverrides entry in one that wasn't read could move a model outside the limits.
-      unread: THEIRS.filter(source => !settings[source]).map(source => `${FILES[source]} (not read)`),
+      unread: THEIRS.filter(source => !settings[source]).map(source => `${FILES[source]} (${large.includes(source as 'project') ? 'too much in it' : 'not read'})`),
     },
     // Nothing tells who chose the model that the calling agent runs on, so a project says nothing of what that name stands for.
     from: at => ({ ownNames, config: isTheirs(config.registry.family(at.parent)) ? { ...config, registry: config.registry.own() } : config, options, layers, files, whose, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),

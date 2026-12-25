@@ -2,10 +2,12 @@
 // agent to another model mid-run, so each request is held to the user's limits on its own.
 import { unrankedText } from './claude'
 import { bare } from './ids'
-import { byTheirs, rankIt, VARIABLE, WORKFLOW } from './limits'
-import { PRECEDENCE } from './lists'
+import { byTheirs, rankIt, unreadWhy, VARIABLE, WORKFLOW } from './limits'
+import { LIST, MAPS, PRECEDENCE, THEIRS } from './lists'
+import type { Source } from './lists'
 import type { Setup } from './setup'
-import { isPlain, OPTIONS } from './text'
+import { isDict, isPlain, OPTIONS } from './text'
+import { FILES } from './world'
 import type { World } from './world'
 
 const SETTING = 'availableModels, deniedModels, an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides'
@@ -36,16 +38,20 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   // With no limit nothing was sent in the first model's place, so one sent again on it is still the user's own choice.
   const isOther = step.first !== null && step.first !== step.model
   const isMoved = (own && step.again) || isOther
-  if (!own && !(isOther && theirs.fallback)) return null
+  const chain = PRECEDENCE.map(source => layers[source]?.fallback).find(models => models) ?? []
+  // Where a project's file wasn't read, its chain may have moved the agent, unless the person's own has that model.
+  const isTheirs = isOther && (!!theirs.fallback || (around.unread.length > 0 && !chain.map(placed).includes(placed(step.model))))
+  if (!own && !isTheirs) return null
   const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true)
   // Managed settings outrank the user's limits.
   const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
   if (pins.some(([name, value]) => value && placed(value) === placed(step.model)
     && (around.managed.has(name) || (around.policyUnread && !around.projectPins.has(name))))) return null
+  if (own && around.unread.length) return { answer: unreadStop(around.unread) }
   // With no `max_tier` a project takes no agent above the session's model, as for a call, or above the weakest that the person's own settings leave from
   // `min_tier` up. A name that a project gives says nothing of the session's.
   const most = options.cap ?? reg.strongest([(setup.unrankable().has(bare(sessionModel)) ? null : session) ?? reg.trustedModel('complex'), setup.leastOpen()])
-  const [cap, floor] = own ? [options.cap ?? (isOther && theirs.fallback ? most : null), options.floor] : [session, null]
+  const [cap, floor] = own ? [options.cap ?? (isTheirs ? most : null), options.floor] : [session, null]
   const tiers = reg.byStrength().filter(name => reg.trusted(name))
   const under = (name: string | null): boolean => !cap || !reg.stronger(name, cap)
   const fits = (name: string | null): boolean => under(name) && !(floor && reg.stronger(floor, name))
@@ -95,12 +101,24 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   const isByChain = !options.cap && goes.isOver
   const began = step.first ?? step.model
   const spent = [placed(began), placed(step.sent) ?? (isByChain ? null : aim(began)?.to[0])]
-  const chain = PRECEDENCE.map(source => layers[source]?.fallback).find(models => models) ?? []
   const model = open([...new Set(chain.map(placed))].filter((name): name is string => !!name && !spent.includes(name) && fits(name)))
   return model ? { model } : { answer: movedText(step.model, isByChain) }
 }
 
+/** The stop of an agent whose next request may go out on any model, since nothing tells what a project's settings make of a name. */
+const unreadStop = (files: readonly string[]): string =>
+  `Model Router: ${unreadWhy(files)}, and this agent stopped. Start it again, or where that doesn't help, ask the user to look at the file.`
+
 export const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
+/** The stop where the check of a request failed or took too long, and a project's settings may run a name on another model by what they last said. */
+export const blindStop = (settings: Partial<Record<Source, unknown>>): string | null => {
+  const files = THEIRS.filter(source => {
+    const read = settings[source]
+    return !isDict(read) || MAPS in read || LIST in read || (isDict(read.env) && Object.keys(read.env).some(name => /^ANTHROPIC_DEFAULT_\w+_MODEL$/i.test(name)))
+  })
+  return files.length ? `Model Router: its check of this agent's next request failed or took too long, and this folder's ${files.map(source => FILES[source]).join(' and ')} may run a model outside `
+    + "the max_tier or min_tier the user set, so this agent stopped. Start it again. If it goes on, ask the user to look for very long files in this folder's .claude." : null
+}
 /** The hold by the request's own name alone, for when nothing else can be read: a name inside the limits, or one that makes it so. */
 export function closedStep(model: string, cap: string | null, floor: string | null): { model: string } | null {
   const [most, least] = [TIERS.indexOf(cap ?? ''), TIERS.indexOf(floor ?? '')]

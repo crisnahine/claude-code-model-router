@@ -69,9 +69,10 @@ export function hookNotice(setup: Setup, where: string, models: readonly string[
   return model ? [`A hook in ${where} runs on ${named(model, 'a model')}, above the max_tier you set (${setup.input.options.cap}), which the router can't hold there. Remove its \`model\`, or lower it, or raise max_tier.`] : []
 }
 
-/** What a project's settings set, with the file that sets each. `session` is what can name the session's own model. */
+/** What a project's settings set, with the file that sets each. `session` is what can name the session's own model, and `vast` names the files that hold too
+ *  much to work through. */
 export type Theirs = { fallback?: { models: readonly string[]; file: string }; advisor?: { model: string; file: string }; webSearch?: { model: string; file: string }
-  session?: { key: string; value: string; file: string }[]; hooks?: { model: string; file: string }[] }
+  session?: { key: string; value: string; file: string }[]; hooks?: { model: string; file: string }[]; vast?: readonly string[] }
 /** What the router holds here beyond an agent's start: running agents' requests and searches, the hooks that settings name, and a project's advisor, which
  *  it takes `out` of the settings or for which it turns the tool `off`. */
 export type Holds = { steps: boolean; hooks: boolean; advisor: 'out' | 'off' | null }
@@ -92,6 +93,10 @@ export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: tr
         : !bounds(reg, setup.input.options, setup.requested(workflowModel)) ? ''
           : ' That model is outside your limits, so each of them stops here after its first request, unless managed settings set the variable. Unset it, or set it to a model inside them.'}`)
   }
+  if (theirs.vast) {
+    found.push(`There are more models, variables or hooks in this project's ${theirs.vast.join(' and ')} than Model Router works through, so ${!(cap || floor) ? 'it leaves the model of each agent as it is'
+      : `under the limits you set no agent starts here${!cap ? '' : holds.hooks ? ', and no hook that names a model runs' : ', and a hook there may run on any model'}`}. Look at what is in there before you go on.`)
+  }
   if (!cap) return found
   const above = (model: string, moves = false): boolean => isAbove(setup, model, moves)
   const { fallback, advisor, webSearch } = theirs
@@ -109,8 +114,8 @@ export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: tr
     const { hooks = [] } = theirs
     for (const file of new Set(hooks.map(one => one.file))) found.push(...hookNotice(setup, `this project's ${file}`, hooks.filter(one => one.file === file).map(one => one.model)))
   }
-  if (advisor && above(advisor.model) && holds.advisor) {
-    found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, above the max_tier you set (${cap}), so the router ${holds.advisor === 'out' ? 'leaves it out here. To consult it, name it in your own ~/.claude/settings.json.'
+  if (advisor && holds.advisor && (theirs.vast || above(advisor.model))) {
+    found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, ${theirs.vast ? 'which may run on any model here' : `above the max_tier you set (${cap})`}, so the router ${holds.advisor === 'out' ? 'leaves it out here. To consult it, name it in your own ~/.claude/settings.json.'
       : 'turns the advisor off in this session. To consult one, name it as you start Claude Code, as in claude --settings \'{"advisorModel": "opus"}\'.'}`)
   } else if (advisor && above(advisor.model)) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, above the max_tier you set (${cap}): a subagent consults it, `

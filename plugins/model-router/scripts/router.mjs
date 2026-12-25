@@ -747,7 +747,8 @@ function sessionLine(reg, facts, settings, model) {
   const at = [facts, unmoved(facts)].find((each2) => bounds(reg, settings, runsAs(reg, each2, model)));
   return at ? `${model}${movedText(reg, at, model)}, ${bounds(reg, settings, runsAs(reg, at, model))}` : "";
 }
-var unreadLine = (files, agent) => `this folder's ${files.join(" and ")} can't be read, so the router can't tell whether its modelOverrides or the model variables in its env run a model outside the max_tier or min_tier the user set, and ${agentName(agent)} can't start. Call it again, or where that doesn't help, ask the user to look at the file.`;
+var unreadWhy = (files) => `this folder's ${files.join(" and ")} can't be read, so the router can't tell whether its modelOverrides or the model variables in its env run a model outside the max_tier or min_tier the user set`;
+var unreadLine = (files, agent) => `${unreadWhy(files)}, and ${agentName(agent)} can't start. Call it again, or where that doesn't help, ask the user to look at the file.`;
 
 // hooks/core/registry.ts
 var Registry = class _Registry {
@@ -2390,17 +2391,21 @@ function offerAfter(setup, call, asked) {
   return offer ? `The '${asked}' model looks unavailable here. This agent call re-issued with model: "${offer}" runs on a usable model.` + (setup.rests(asked) ? " Model Router will route around it for up to a day." : "") : null;
 }
 var ranOn2 = (setup, model) => setup.requested(model) ?? model;
-function strayedTo(setup, { around: around2 }, model) {
-  const { reg, input: { options, sessionModel } } = setup;
-  const placed2 = (name) => {
-    const family2 = reg.family(name);
-    return (family2 && reg.trusted(family2) ? family2 : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel));
-  };
-  const family = placed2(model);
-  const where = family && bounds(reg, options, family);
-  if (!where) return null;
+function placedIn(setup, name) {
+  const { reg, input: { sessionModel } } = setup;
+  const family = reg.family(name);
+  return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel));
+}
+function isManaged(setup, { managed, policyUnread, projectPins }, family) {
+  const { options } = setup.input;
   const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]];
-  if (pins.some(([name, value]) => value && [placed2(value), setup.requested(value)].includes(family) && (around2.managed.has(name) || around2.policyUnread && !around2.projectPins.has(name)))) return null;
+  return pins.some(([name, value]) => value && [placedIn(setup, value), setup.requested(value)].includes(family) && (managed.has(name) || policyUnread && !projectPins.has(name)));
+}
+function strayedTo(setup, { around: around2 }, model) {
+  const { reg, input: { options } } = setup;
+  const family = placedIn(setup, model);
+  const where = family && bounds(reg, options, family);
+  if (!where || isManaged(setup, around2, family)) return null;
   return reg.stronger(options.floor, family) && setup.isShort() ? null : `${family}, ${where}`;
 }
 function unrankedAs({ reg, input: { options } }, isTheirs) {
@@ -2410,6 +2415,11 @@ function unrankedAs({ reg, input: { options } }, isTheirs) {
 }
 function toldOutside(setup, world, model) {
   const { reg, input } = setup;
+  const { vast } = world.theirs;
+  if (vast) {
+    const [family, seems] = [placedIn(setup, model), unrankedAs(setup, true)];
+    return !seems || family && isManaged(setup, world.around, family) ? null : `a model that nothing here tells, with too much in this folder's ${vast.join(" and ")} to work through, ${seems}`;
+  }
   const { subagentModel } = input.options;
   const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel, bare(subagentModel) === bare(input.sessionModel));
   const odd = new Map([...isTheirs ? [[bare(subagentModel), VARIABLE]] : [], ...setup.unrankable()]);
@@ -2529,6 +2539,9 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
   if (workflowModel) {
     found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named2(workflowModel, "one model")}, whatever model its script names.${!(cap || floor) ? "" : holds.steps ? " The router refuses each one if that model is outside your limits, unless managed settings set it." : !bounds(reg, setup.input.options, setup.requested(workflowModel)) ? "" : " That model is outside your limits, so each of them stops here after its first request, unless managed settings set the variable. Unset it, or set it to a model inside them."}`);
   }
+  if (theirs.vast) {
+    found.push(`There are more models, variables or hooks in this project's ${theirs.vast.join(" and ")} than Model Router works through, so ${!(cap || floor) ? "it leaves the model of each agent as it is" : `under the limits you set no agent starts here${!cap ? "" : holds.hooks ? ", and no hook that names a model runs" : ", and a hook there may run on any model"}`}. Look at what is in there before you go on.`);
+  }
   if (!cap) return found;
   const above2 = (model, moves = false) => isAbove(setup, model, moves);
   const { fallback, advisor, webSearch } = theirs;
@@ -2544,8 +2557,8 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
     const { hooks = [] } = theirs;
     for (const file of new Set(hooks.map((one) => one.file))) found.push(...hookNotice(setup, `this project's ${file}`, hooks.filter((one) => one.file === file).map((one) => one.model)));
   }
-  if (advisor && above2(advisor.model) && holds.advisor) {
-    found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, above the max_tier you set (${cap}), so the router ${holds.advisor === "out" ? "leaves it out here. To consult it, name it in your own ~/.claude/settings.json." : `turns the advisor off in this session. To consult one, name it as you start Claude Code, as in claude --settings '{"advisorModel": "opus"}'.`}`);
+  if (advisor && holds.advisor && (theirs.vast || above2(advisor.model))) {
+    found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, ${theirs.vast ? "which may run on any model here" : `above the max_tier you set (${cap})`}, so the router ${holds.advisor === "out" ? "leaves it out here. To consult it, name it in your own ~/.claude/settings.json." : `turns the advisor off in this session. To consult one, name it as you start Claude Code, as in claude --settings '{"advisorModel": "opus"}'.`}`);
   } else if (advisor && above2(advisor.model)) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, above the max_tier you set (${cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`);
   }
@@ -3579,9 +3592,22 @@ function countsAs(reg, families, { cap, floor }) {
   const most = counted2.at(-1);
   return { family: floor && !cap && inside.length ? counted2[0] : most, most };
 }
+var [ENTRIES2, CHARS2] = [1e3, 1e5];
+function isVast(read3) {
+  let [entries2, chars] = [0, 0];
+  const holds = (value, depth) => {
+    if (typeof value === "string") return (chars += value.length) > CHARS2;
+    if (!value || typeof value !== "object" || !depth) return false;
+    const keys = Object.keys(value);
+    entries2 += keys.length;
+    return entries2 > ENTRIES2 || keys.some((key) => holds(key, 0) || holds(value[key], depth - 1));
+  };
+  return ["env", "hooks", LIST, "deniedModels", ...NAMING].some((key) => holds(read3[key], 4));
+}
 function worldOf(raw) {
   const { env, now } = raw;
-  const settings = Object.fromEntries(Object.entries(raw.settings).filter(([, read3]) => isDict(read3)));
+  const large = THEIRS.filter((source) => isDict(raw.settings[source]) && isVast(raw.settings[source]));
+  const settings = Object.fromEntries(Object.entries(raw.settings).filter(([source, read3]) => isDict(read3) && !large.includes(source)));
   const sets = Object.fromEntries(PRECEDENCE.map((source) => {
     const { env: found = {} } = settings[source] ?? { env: null };
     return [source, isDict(found) ? new Map(Object.entries(found).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value])) : null];
@@ -3621,12 +3647,13 @@ function worldOf(raw) {
     declare(mine, family);
   }
   const declared = new Map([...written2, ...[...cut3].filter(([name]) => !written2.has(name))].map(([name, families]) => [name, countsAs(config.registry, [...families], options)]));
-  const files = (raw.apart ?? THEIRS.map((source) => settings[source])).filter(isDict).map(layerIn);
+  const files = (raw.apart ?? THEIRS.map((source) => settings[source])).filter(isDict).filter((read3) => !isVast(read3)).map(layerIn);
   const whose2 = new Map([LIST, MAPS, ...config.registry.names.map(pinOf)].flatMap((name) => {
     const found = THEIRS.filter((source) => name === LIST ? layers[source]?.allow : name === MAPS ? layers[source]?.given.size : text2(source, name));
     return found.length ? [[name, `this folder's ${found.map((source) => FILES[source]).join(" and ")}`]] : [];
   }));
-  const theirs = theirsIn(env, settings, layers, sets);
+  const named3 = { ...settings, ...Object.fromEntries(large.map((source) => [source, { advisorModel: raw.settings[source].advisorModel }])) };
+  const theirs = { ...theirsIn(env, named3, layers, sets), ...large.length ? { vast: large.map((source) => FILES[source]) } : {} };
   const chosen2 = [...declared.keys(), ...MINE.flatMap((source) => [settings[source]?.model, ...CHOOSERS.map((name) => text2(source, name))]), ...CHOOSERS.map((name) => byProject(name) ? null : env.get(name))];
   const ownNames = new Set(chosen2.flatMap((name) => typeof name === "string" && name ? [bare(name)] : []));
   const isTheirs = (family) => !!family && !config.registry.trusted(family);
@@ -3644,7 +3671,7 @@ function worldOf(raw) {
       // Claude Code takes WORKFLOW from no project (measured on 2.1.357), so the value it has is the person's.
       projectPins: new Set(PINS.filter((name) => name !== WORKFLOW && live(name) && byProject(name))),
       // A modelOverrides entry in one that wasn't read could move a model outside the limits.
-      unread: THEIRS.filter((source) => !settings[source]).map((source) => `${FILES[source]} (not read)`)
+      unread: THEIRS.filter((source) => !settings[source]).map((source) => `${FILES[source]} (${large.includes(source) ? "too much in it" : "not read"})`)
     },
     // Nothing tells who chose the model that the calling agent runs on, so a project says nothing of what that name stands for.
     from: (at) => ({
@@ -4403,26 +4430,29 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const own2 = !!(options.cap || options.floor);
   const isOther = step2.first !== null && step2.first !== step2.model;
   const isMoved = own2 && step2.again || isOther;
-  if (!own2 && !(isOther && theirs.fallback)) return null;
+  const chain = PRECEDENCE.map((source) => layers[source]?.fallback).find((models) => models) ?? [];
+  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed2).includes(placed2(step2.model)));
+  if (!own2 && !isTheirs) return null;
   const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true);
   const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]];
   if (pins.some(([name, value]) => value && placed2(value) === placed2(step2.model) && (around2.managed.has(name) || around2.policyUnread && !around2.projectPins.has(name)))) return null;
+  if (own2 && around2.unread.length) return { answer: unreadStop(around2.unread) };
   const most = options.cap ?? reg.strongest([(setup.unrankable().has(bare(sessionModel)) ? null : session) ?? reg.trustedModel("complex"), setup.leastOpen()]);
-  const [cap, floor] = own2 ? [options.cap ?? (isOther && theirs.fallback ? most : null), options.floor] : [session, null];
+  const [cap, floor] = own2 ? [options.cap ?? (isTheirs ? most : null), options.floor] : [session, null];
   const tiers = reg.byStrength().filter((name) => reg.trusted(name));
   const under3 = (name) => !cap || !reg.stronger(name, cap);
   const fits = (name) => under3(name) && !(floor && reg.stronger(floor, name));
   const { runs: runs2, movedBy, unranked, projectMoves } = setup.byVariable();
   const inside = tiers.filter((name) => fits(name) && !(most && reg.stronger(name, most)));
   const aim = (model2) => {
-    const [isTheirs, top] = [own2 && setup.unrankable().has(bare(model2)), reg.strongest(tiers)];
-    const family = isTheirs ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed2(model2) ?? (options.cap && top);
+    const [isTheirs2, top] = [own2 && setup.unrankable().has(bare(model2)), reg.strongest(tiers)];
+    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed2(model2) ?? (options.cap && top);
     if (!family) return null;
-    const ran2 = !isTheirs && model2 && setup.requested(model2) || family;
+    const ran2 = !isTheirs2 && model2 && setup.requested(model2) || family;
     if (fits(ran2)) return null;
     const best = (names) => [true, false].flatMap((isWell) => names.filter((name) => setup.rests(name) !== isWell));
     const isOver2 = !under3(ran2);
-    const isRaise = (name) => !isTheirs && [family, ran2].every((one) => reg.stronger(name, one));
+    const isRaise = (name) => !isTheirs2 && [family, ran2].every((one) => reg.stronger(name, one));
     const isLow = setup.isShort() && (!isOver2 || inside.every((name) => setup.isClosed(name)));
     const low = isLow ? tiers.filter((name) => under3(name) && !fits(name) && (isOver2 || isRaise(name))) : [];
     return { to: [...best(isOver2 ? [...inside].reverse() : inside), ...best(low.reverse())], isOver: isOver2 };
@@ -4447,10 +4477,10 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const isByChain = !options.cap && goes.isOver;
   const began = step2.first ?? step2.model;
   const spent = [placed2(began), placed2(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
-  const chain = PRECEDENCE.map((source) => layers[source]?.fallback).find((models) => models) ?? [];
   const model = open3([...new Set(chain.map(placed2))].filter((name) => !!name && !spent.includes(name) && fits(name)));
   return model ? { model } : { answer: movedText2(step2.model, isByChain) };
 }
+var unreadStop = (files) => `Model Router: ${unreadWhy(files)}, and this agent stopped. Start it again, or where that doesn't help, ask the user to look at the file.`;
 var TIERS = ["haiku", "sonnet", "opus", "fable"];
 
 // classic/machine.ts
@@ -5892,8 +5922,8 @@ async function filesOf(hook, found, name, isHeld2) {
     for (const folders of [...own2.map((one) => [one]), [...near, ...await mainOf2(kind)]]) {
       const here = await readIn(folders, kind);
       files.push(...here);
-      const isManaged = kind === "skills" && folders.includes(at(host2.managed));
-      if (isManaged ? truthy(host2.env.CLAUDE_CODE_DISABLE_POLICY_SKILLS) : isLocked === void 0) continue;
+      const isManaged2 = kind === "skills" && folders.includes(at(host2.managed));
+      if (isManaged2 ? truthy(host2.env.CLAUDE_CODE_DISABLE_POLICY_SKILLS) : isLocked === void 0) continue;
       for (const file of SYNCED.test(name) ? [] : here) {
         if (await keeps(file, !!call, kind === "skills") && !(isHeld2 && await hasOther(file.path, kind === "skills"))) return files;
       }

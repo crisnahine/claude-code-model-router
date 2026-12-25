@@ -9,7 +9,7 @@ import type { Raw } from '../core/world'
 
 const SETTINGS_MS = 2000
 const FILE_MAX = 4 * 1024 * 1024
-const KEPT = 6_000 // files, more than the agent files of one place, or each call would read them all again
+const KEPT = 6_000 // files, more than the agent files of one source, or each call would read them all again
 
 /** Where a project's files are looked for, nearest first. `near` goes from where the session started up to its repository's root: a home
  *  folder kept in Git and a repository of another user's are no project beyond the first. `up` has the folders whose agents Claude Code
@@ -22,7 +22,7 @@ export type Seen = {
   out: Map<Source, Promise<void>> // the reads not answered yet
   slow: Set<Source> // those that once missed SETTINGS_MS, read without waiting from then on
   files: Map<string, { stamp: string; made: unknown }> // what was made of each file's text
-  looks: Map<string, Promise<AgentFile[] | null>> // the looks at a place of agent files not answered yet
+  looks: Map<string, Promise<AgentFile[][]>> // the looks at the places of one source's agent files not answered yet
   chain?: string[] | undefined // the models that --fallback-model names, which go before any a settings file does
   folders?: Folders
   shipped?: unknown

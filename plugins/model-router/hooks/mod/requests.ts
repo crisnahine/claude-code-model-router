@@ -1,7 +1,7 @@
 // Each request of a running agent is held to the user's limits, whatever started the agent: a fork, a skill or a fallback has no spawn.
 import type { EngineInterface, ModelUsage, TurnStepResult } from 'claude-code'
 import { chosen } from '../core/setup'
-import { closedStep, holdStep } from '../core/steps'
+import { blindStop, closedStep, holdStep } from '../core/steps'
 import type { Hold, Request } from '../core/steps'
 import { look, loopOf, switches } from './live'
 import type { Held, Live } from './live'
@@ -29,6 +29,12 @@ export function closedRequest(live: Live, model: string): { model: string } | nu
   return switches(live).mode === 'auto' ? closedStep(model, cap, floor) : null
 }
 
+/** The same, but a stop where a project's settings may run that name on another model. */
+export function blindHold(live: Live, model: string): Hold {
+  const answer = isLimited(live) ? blindStop(live.seen.settings) : null
+  return answer ? { answer } : closedRequest(live, model)
+}
+
 /** What one request goes out on. With no limit, only one Claude Code moved off its agent's first model is looked at. Never throws. */
 export async function hold($: EngineInterface, live: Live, step: Request): Promise<Hold> {
   const { cap, floor } = limitsOf(live)
@@ -38,7 +44,7 @@ export async function hold($: EngineInterface, live: Live, step: Request): Promi
     const { setup, world } = await look($, live)
     return holdStep(setup, world, step)
   } catch {
-    return closedRequest(live, step.model)
+    return blindHold(live, step.model)
   }
 }
 
