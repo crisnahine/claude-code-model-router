@@ -677,9 +677,19 @@ test('a project\'s model list lowers no call, and one that leaves nothing at the
   for (const list of [{ project: haiku }, { policy: haiku }]) {
     for (const ask of [{ model: 'opus' }, {}, file, { model: 'haiku' }]) {
       assert.equal(runs({ ...list, options: { min_tier: 'sonnet' } }, ask), 'opus', 'under the floor')
-      assert.equal(runs({ ...list, session: 'fable', options: { min_tier: 'sonnet', max_tier: 'opus' } }, ask), 'haiku', 'the session is over the cap')
+      assert.equal(runs({ ...list, session: 'fable', options: { min_tier: 'sonnet', max_tier: 'opus' } }, ask), 'policy' in list ? 'haiku' : 'refused', 'the session is over the cap')
     }
   }
+})
+
+test('the person\'s own variable that puts every stage or agent on a model goes past the session\'s under min_tier alone, and max_tier still holds it', () => {
+  const forced = { [AGENTS]: 'fable', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  for (const [mine, ask] of [[{ [STAGES]: 'fable' }, stage], [forced, {}], [forced, { model: 'haiku' }]] as const) {
+    assert.equal(runs({ mine }, ask), 'fable')
+    assert.equal(runs({ mine, options: { min_tier: 'sonnet' } }, ask), 'fable')
+    assert.equal(runs({ mine, options: { min_tier: 'sonnet', max_tier: 'opus' } }, ask), 'refused')
+  }
+  assert.equal(runs({ mine: { [STAGES]: 'opus' }, session: 'sonnet', options: { min_tier: 'sonnet' }, project: { modelOverrides: { 'claude-opus-5-6': 'claude-fable-5-2' } } }, stage), 'refused', 'nor does a project take it further')
 })
 
 test('a resting model that the subagent variable names is gone around like one a call names', () => {

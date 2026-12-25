@@ -3,10 +3,9 @@ import { authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFor
 import { bare } from './ids'
 import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
-import { blank, bounds, boundText, byTheirs, denied, FORCE, keptBy, movedWhy, onSession, outside, ownToo, pinned as pinnedTo, projectAbove, rankIt, refused,
+import { blank, bounds, boundText, byTheirs, denied, FORCE, keptBy, movedWhy, onSession, outside, pinned as pinnedTo, projectAbove, rankIt, refused,
   effortOn, sessionLine, unknownForce, unplacedForce, VARIABLE, WORKFLOW } from './limits'
 import type { Pin } from './limits'
-import { LIST } from './lists'
 import { lower } from './registry'
 import type { Registry } from './registry'
 import { agentName, given, OPTIONS, plain, withNote } from './text'
@@ -153,8 +152,8 @@ function nothingUsable(out: Decision, facts: Facts, reg: Registry, settings: Set
       + `and ${agentName(facts.agent)} can't start. Ask the user ${rankIt(reg, moved, facts.unranked.get(moved)!, by)}`)
   }
   if (moved) {
-    return denied(out, `max_tier is ${cap}, and ${byTheirs(facts, by!)} ${by === LIST ? 'may run' : 'runs'} ${moved} on ${facts.runs.get(moved)}, so no model ${by === LIST ? 'is sure to run' : 'runs'} at or under it `
-      + `and ${agentName(facts.agent)} can't start. Ask the user ${by === LIST ? ownToo(facts, by) : `to change ${by}`}, or to raise max_tier in ${OPTIONS}.`)
+    return denied(out, `max_tier is ${cap}, and ${byTheirs(facts, by!)} runs ${moved} on ${facts.runs.get(moved)}, so no model runs at or under it `
+      + `and ${agentName(facts.agent)} can't start. Ask the user to change ${by}, or to raise max_tier in ${OPTIONS}.`)
   }
   if (opened.length && cap && opened.every(n => reg.stronger(n, cap))) {
     return denied(out, `max_tier is ${cap}, and availableModels and deniedModels leave open only models above it (${opened.join(', ')}), `

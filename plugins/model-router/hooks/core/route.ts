@@ -1,7 +1,6 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
 import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, runsAs, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
-import { blank, bounds, boundText, byTheirs, denied, FORCE, ownToo, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
-import { LIST } from './lists'
+import { blank, bounds, boundText, byTheirs, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
 import { canLeave, exactly, leftAlone, leveled, pickFor, shown } from './pick'
 import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Case, Decision } from './types'
@@ -70,7 +69,7 @@ function advice(call: Case, setting: string | null, isLow = false, rank: string 
     && ![isOver, isUnder].some(is => is(call, runsAs(reg, facts, name))))
   const change = isLow ? 'to change min_tier' : settings.cap ? 'to raise max_tier' : 'to set max_tier'
   return `${others.length ? `Call it again and name ${others.join(' or ')}, or ask` : 'Ask'} the user `
-    + (rank ?? `${setting ? `${setting === LIST ? ownToo(facts, LIST) : `to change ${setting}`}, or ` : ''}${change} in ${OPTIONS}.`)
+    + (rank ?? `${setting ? `to change ${setting}, or ` : ''}${change} in ${OPTIONS}.`)
 }
 
 /** A name that a project's settings run past the cap or the session's bound, or under the floor, refuses the spawn: every limit up to here
@@ -96,7 +95,7 @@ function movedPast(out: Decision, call: Case): Decision {
     return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${ranOn(reg, at, name!)}, so nothing holds ${agentName(facts.agent)} to `
       + `${past ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past, rankIt(reg, from!, at.unranked.get(name!)!, setting))}`)
   }
-  return denied(out, `${byTheirs(facts, setting)} ${setting === LIST ? 'may run' : 'runs'} ${from} on ${to}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
+  return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${to}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
     + `so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past)}`)
 }
 

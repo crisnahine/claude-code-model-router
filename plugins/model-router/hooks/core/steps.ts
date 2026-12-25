@@ -58,11 +58,12 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
     if (fits(ran)) return null
     // One that rests after failed calls comes after the others.
     const best = (names: string[]): string[] => [true, false].flatMap(isWell => names.filter(name => setup.rests(name) !== isWell))
-    // The tiers under the floor come last, strongest first: over the cap only where the lists surely close each one inside, and else only
-    // where the user's own settings leave none from the floor up, and to raise what is weaker by its name and by what it runs.
+    // The tiers under the floor come last, strongest first, and only where the user's own settings leave none from the floor up: for one
+    // over the cap where the lists surely close each one inside, and to raise one that is weaker by its name and by what it runs.
     const isOver = !under(ran)
     const isRaise = (name: string): boolean => !isTheirs && [family, ran].every(one => reg.stronger(name, one))
-    const low = (isOver ? inside.every(name => setup.isClosed(name)) : setup.isShort()) ? tiers.filter(name => under(name) && !fits(name) && (isOver || isRaise(name))) : []
+    const isLow = setup.isShort() && (!isOver || inside.every(name => setup.isClosed(name)))
+    const low = isLow ? tiers.filter(name => under(name) && !fits(name) && (isOver || isRaise(name))) : []
     return { to: [...best(isOver ? [...inside].reverse() : inside), ...best(low.reverse())], isOver }
   }
   const goes = aim(step.model)

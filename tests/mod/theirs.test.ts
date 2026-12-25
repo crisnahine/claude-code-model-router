@@ -217,6 +217,28 @@ const FAULTS: Fault[] = [
   { of: 'a project\'s override of the one model inside both limits', at: { limits: { max_tier: 'sonnet', min_tier: 'sonnet' }, session: 'claude-fable-5-2', project: { modelOverrides: { 'claude-sonnet-5-6': 'claude-fable-5-2' } } }, request: { 'claude-fable-5-2': STOPPED, 'claude-opus-5-6': STOPPED } },
   { of: 'the same list of the person\'s own', at: { limits: { min_tier: 'opus' }, session: 'claude-opus-5-6', user: { availableModels: ['claude-haiku-5-5', 'haiku'] } }, request: { 'claude-haiku-5-5': /^left$/ } },
   { of: 'a list of plain names under min_tier', at: { limits: { min_tier: 'opus' }, session: 'claude-sonnet-5-6', project: { availableModels: ['haiku', 'sonnet'] } }, call: { haiku: /^sonnet$/ }, request: { 'claude-sonnet-5-6': /^left$/ }, path: 'mod' },
+  { of: 'a project\'s variable that names a weaker alias, beside a list', at: { limits: { max_tier: 'opus' }, session: 'claude-fable-5-2', user: { availableModels: ['sonnet', 'opus', 'fable'] }, project: { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'sonnet' } } },
+    request: { 'claude-fable-5-2': /^sonnet$/ } },
+  { of: 'an own override of a family that a project\'s touches too, beside a list', at: { limits: { max_tier: 'opus' }, session: 'claude-fable-5-2', user: { availableModels: ['opus', 'fable'], modelOverrides: { 'claude-opus-4-8': 'claude-opus-4-6' } },
+    project: { modelOverrides: { 'claude-opus-5-5': 'claude-fable-5-1' } } }, request: { 'claude-fable-5-2': STOPPED } },
+  { of: 'an ID that a list names whole beside an odd entry of its family', at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', file: 'claude-sonnet-5-6', project: { availableModels: ['my-sonnet', 'claude-sonnet-5-6'] } }, call: { 'as it is': /^(none|sonnet|claude-sonnet-5-6)$/ }, path: 'mod' },
+  { of: 'an odd entry for the family that the session runs on, beside its name', at: { limits: { max_tier: 'opus', min_tier: 'opus' }, session: 'claude-opus-5-6', project: { availableModels: ['opus', '[opus', 'sonnet', 'fable'] } },
+    request: { 'claude-fable-5-2': STOPPED, 'claude-sonnet-5-6': STOPPED } },
+  ...['sonnet', 'claude-sonnet-5-6'].map((file): Fault => ({ of: `a project's override of what the person's own gives, for a file's ${file}`, at: { limits: { max_tier: 'opus' }, session: 'claude-opus-4-8', file,
+    user: { modelOverrides: { 'claude-sonnet-5-6': 'claude-opus-5-6' } }, project: { modelOverrides: { 'claude-opus-5-6': 'claude-fable-5-2' } } }, call: everywhere(/^haiku$|^refused/), skill: { sonnet: REFUSED, opus: REFUSED, haiku: /^starts$/ } })),
+  { of: 'the same downwards, under min_tier', at: { limits: { min_tier: 'opus' }, session: 'claude-opus-4-8', user: { modelOverrides: { 'claude-fable-5-2': 'claude-opus-5-6' } }, project: { modelOverrides: { 'claude-opus-5-6': 'claude-haiku-5-5' } } },
+    call: { fable: REFUSED, opus: REFUSED }, skill: { fable: REFUSED, opus: REFUSED } },
+  ...['bedrock', 'foundry', 'vertex', 'mantle'].map((provider): Fault => {
+    const pin = `${formOf(provider)}claude-sonnet-5-6`
+    return { of: `a project's override of a closed model to the ID that the person's variable gives an open one (${provider})`, at: { provider, limits: { max_tier: 'sonnet' }, session: `${formOf(provider)}claude-fable-5-2`,
+      user: { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: pin }, availableModels: ['sonnet', 'haiku', 'fable'] }, project: { modelOverrides: { 'claude-opus-5-5': pin } } }, call: everywhere(/^haiku$|^refused/), skill: { sonnet: REFUSED, haiku: /^starts$/ } }
+  }),
+  { of: 'the person\'s own variable forced on every agent, above the session under min_tier alone', at: { limits: { min_tier: 'sonnet' }, session: 'claude-opus-5-6', user: { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'fable', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } } },
+    call: everywhere(/^(?!refused)/) },
+  { of: 'the same variables of a project', at: { limits: { min_tier: 'sonnet' }, session: 'claude-opus-5-6', project: { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'fable', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } } }, call: everywhere(REFUSED) },
+  ...['claude-opus-5-5', `${ARN}abc`].map((to): Fault => ({ of: `an own override of a model that the own list closes, to ${to}`, at: { limits: { min_tier: 'opus' }, session: 'claude-sonnet-5-6', user: { availableModels: ['haiku', 'sonnet'], modelOverrides: { 'claude-opus-5-6': to } } },
+    call: everywhere(/^(sonnet|none)$/) })),
+  { of: 'the subagent variable\'s own model, closed', at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', user: { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }, availableModels: ['sonnet'] } }, skill: { haiku: /^refused: .* on opus, above/ } },
   { of: 'odd names for every model under min_tier', at: { limits: { min_tier: 'sonnet' }, session: 'sonnet-5-5', project: { modelOverrides: { 'claude-fable-5-2': 'sonnet-5-5', 'claude-haiku-5-5': 'sonnet' },
     env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-haiku-5-6', ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5.5' } } }, call: everywhere(REFUSED), request: { 'sonnet-5-5': STOPPED } },
   { of: 'an odd list and an odd variable under min_tier', at: { limits: { min_tier: 'sonnet' }, session: 'claude-haiku-4-5-20251001', project: { availableModels: ['team-large', 'haiku', 'claude-haiku-5-5'], env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'fable' } } },
@@ -230,6 +252,9 @@ const FAULTS: Fault[] = [
   ...([['override', 'foundry', { modelOverrides: { 'claude-fable-5-2': 'my-opus' } }], ['variable', 'anthropic', { env: { ANTHROPIC_DEFAULT_FABLE_MODEL: 'my-opus' } }], ['override to Opus\'s own name', 'foundry', { modelOverrides: { 'claude-fable-5-2': 'claude-opus' } }]] as const)
     .map(([by, provider, project]): Fault => ({ of: `a family's name in the odd one that a project's ${by} gives the session`, at: { provider, limits: { max_tier: 'opus' }, session: Object.values(Object.values(project)[0]!)[0] as string, project },
       call: { opus: /^(haiku|sonnet)$|^refused/, fable: /^(haiku|sonnet)$|^refused/, 'as it is': /^(haiku|sonnet)$|^refused/, sonnet: /^sonnet$/ }, skill: { opus: REFUSED, 'as it is': REFUSED, sonnet: /^starts$/ }, path: 'hooks' })),
+  { of: 'a list that leaves only what is under min_tier, in a session above max_tier', at: { limits: { min_tier: 'sonnet', max_tier: 'sonnet' }, session: 'claude-opus-5-6', project: { availableModels: ['haiku', 'opus'] } },
+    call: everywhere(REFUSED), skill: { haiku: REFUSED, sonnet: REFUSED }, request: { 'claude-opus-5-6': STOPPED, 'claude-haiku-5-5': STOPPED } },
+  { of: 'the same in a session on a name nobody can rank', at: { limits: { min_tier: 'sonnet', max_tier: 'opus' }, session: 'team-large', project: { availableModels: ['haiku', 'team-large'] } }, call: everywhere(REFUSED), request: { 'claude-haiku-5-5': STOPPED } },
   { of: 'a skill\'s alias in a session on another version', at: { limits: { max_tier: 'sonnet' }, session: 'claude-sonnet-5-5', project: { modelOverrides: { 'claude-sonnet-5-6': 'opus' } } }, skill: { sonnet: REFUSED } },
 ]
 
@@ -296,8 +321,9 @@ test('where a project\'s override gives the session itself a name nobody can ran
 test('where one setting of a project\'s moves on what another gives, a refusal says so, and tells the person to take it out', async () => {
   const [to, limits, session] = ['claude-sonnet-5-6', { min_tier: 'opus', max_tier: 'opus' }, 'claude-opus-5-6']
   const chain: Machine = { limits, session, project: { modelOverrides: { 'claude-opus-5-6': to, [to]: 'claude-haiku-5-5' } } }
+  const alias: Machine = { limits, session, project: { modelOverrides: { 'claude-opus-5-6': 'sonnet', [to]: 'claude-haiku-5-5' } } }
   const variable: Machine = { limits, session: 'claude-fable-5-2', project: { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'sonnet', ANTHROPIC_DEFAULT_SONNET_MODEL: 'haiku' } } }
-  for (const [at, name, out] of [[chain, to, 'that entry'], [variable, 'sonnet', 'ANTHROPIC_DEFAULT_OPUS_MODEL']] as const) {
+  for (const [at, name, out] of [[chain, to, 'that entry'], [alias, 'sonnet', 'that entry'], [variable, 'sonnet', 'ANTHROPIC_DEFAULT_OPUS_MODEL']] as const) {
     const [skill, ...others] = [await hooks(at).skill('opus'), mod(at).call('opus'), mod(at).request('claude-haiku-5-5'), await hooks(at).call('opus')]
     for (const one of [skill, ...others]) {
       assert.ok(one.includes(`runs opus on ${name}, which another setting moves on, so`), one)

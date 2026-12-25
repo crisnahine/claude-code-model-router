@@ -1,7 +1,6 @@
 // What Claude Code itself does with a call: which model a name means here and which model a subagent runs on.
 import { bare, plainly } from './ids'
 import { above, DEFAULT_EFFORT, highest, isEffort } from './levels'
-import { LIST } from './lists'
 import type { Registry } from './registry'
 import { given, isPlain } from './text'
 import type { Decision, Definition, Facts, Moves, Settings } from './types'
@@ -91,12 +90,9 @@ export function ranOn(reg: Registry, { runs, unranked }: Pick<Moves, 'runs' | 'u
   return to === undefined ? runs.get(key)! : unrankedText(reg, to)
 }
 
-/** What the setting `by` does to a name, in words: nothing here tells whether a list closes one that a project's versions alone may open. */
-export const runs = (by: string | undefined): string => `${by} ${by === LIST ? 'may run' : 'runs'}`
-
 export function movedText(reg: Registry, facts: Facts, model: unknown): string {
   const [by, key, ran] = [mover(reg, facts, model), movedKey(reg, model), runsAs(reg, facts, model)]
-  return by ? `, which ${runs(by)} on ${facts.unranked.has(key) ? `${ranOn(reg, facts, key)}, counted as ${ran}` : ran}` : ''
+  return by ? `, which ${by} runs on ${facts.unranked.has(key) ? `${ranOn(reg, facts, key)}, counted as ${ran}` : ran}` : ''
 }
 
 /** Whether CLAUDE_CODE_SUBAGENT_MODEL decides this agent's model where its call names none: its file names none, and Claude Code has none for it. */

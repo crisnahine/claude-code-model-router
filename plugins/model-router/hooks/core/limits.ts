@@ -1,5 +1,5 @@
 // Holding a call to the user's limits, and the words for a call that can't be held.
-import { mover, movedKey, movedText, placed, ranOn, replaced, runs, runsAs, takenOver, unmoved } from './claude'
+import { mover, movedKey, movedText, placed, ranOn, replaced, runsAs, takenOver, unmoved } from './claude'
 import { plainly } from './ids'
 import type { Level } from './levels'
 import { above, capped, isEffort } from './levels'
@@ -145,7 +145,7 @@ export function onSession(out: Decision, facts: Facts, model: string, effort: st
 export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target: string, final: string, ran = final): { why: string; because: Because | null } {
   const { floor } = settings
   const [isUnder, short] = [reg.stronger(floor, final), !!floor && reg.stronger(floor, ran)]
-  const pinned = `(${runs(facts.movedBy.get(final))} ${final} on ${facts.unranked.has(final) ? ranOn(reg, facts, final) : ran})`
+  const pinned = `(${facts.movedBy.get(final)} runs ${final} on ${facts.unranked.has(final) ? ranOn(reg, facts, final) : ran})`
   if (floor && !short && final !== target && reg.stronger(floor, target)) {
     return { because: { kind: 'floor', on: floor },
       why: final === floor ? `; raised to the floor the user set (${floor})` : `; raised to ${final} for the floor the user set (${floor})${isUnder ? ` ${pinned}` : ''}` }
@@ -154,7 +154,7 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
   const [kind, why] = ((): [Because['kind'], string] => {
     if (where) return [settings.cap && reg.stronger(target, settings.cap) ? 'cap' : 'floor', `${target} is ${where}`]
     if (facts.closed.has(target)) return ['closed', `availableModels and deniedModels don't allow ${target} here`]
-    if (facts.runs.has(target)) return ['moved', `${runs(facts.movedBy.get(target))} ${target} on ${ranOn(reg, facts, target)}`]
+    if (facts.runs.has(target)) return ['moved', `${facts.movedBy.get(target)} runs ${target} on ${ranOn(reg, facts, target)}`]
     return ['rests', `${target} is resting after failed calls`]
   })()
   const moved = final === target ? '' : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? 'the strongest usable model under it' : 'the next one up'}`

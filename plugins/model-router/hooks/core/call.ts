@@ -297,7 +297,9 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
   const ran = surely(reg, facts, settings, goes)
   if (!ran || (bounds(reg, settings, ran) && ((cap && reg.stronger(ran, cap)) || facts.managed.size))) return decision
   const isLeft = surelyDecided(reg, facts, settings, goes)?.ran === SESSION
-  const bound = cap ? null : decision.bound || facts.bound
+  // The person's own variable that puts every agent or stage on a model may go past the session's: what a project's would was held before.
+  const isForced = ['force', 'stage'].includes(decision.because?.kind ?? '')
+  const bound = cap ? null : isForced ? reg.strongest([facts.bound, ran]) : decision.bound || facts.bound
   // What its conversation really runs on is no step past the bound: where that is the session, or the call stays on it.
   const top = bound && (isLeft || bound === facts.parent) ? reg.strongest([bound, mainOn(setup, facts)]) : bound
   /** Where an agent may end outside that goes out naming `name`, and the setting that takes it there. */
