@@ -1,9 +1,8 @@
 // A web search is a request of its own that no `turn.step` hears. Claude Code reads its model from a variable as the search begins, and without
 // one takes the agent's own, whatever the agent's requests are held to. So under `max_tier` the variable names a model inside while an agent searches.
 import type { EngineInterface } from 'claude-code'
-import { loopOf } from './live'
 import type { Live } from './live'
-import { capOf, hold } from './requests'
+import { capOf, heldBy, hold } from './requests'
 
 // The variable is the whole process's and outlives this load of the mod, so what it said before is kept where the next load finds it.
 const KEPT = { plugin: 'model-router', key: 'search' } as const
@@ -27,10 +26,10 @@ async function without($: EngineInterface, kept: Kept | null): Promise<string | 
 }
 
 /** The model an agent's search is to run on, or null where it may run as it is. What managed settings name stays. */
-async function modelFor($: EngineInterface, live: Live, agentId: string, was: string | null): Promise<string | null> {
+async function modelFor($: EngineInterface, live: Live, agentId: string | undefined, was: string | null): Promise<string | null> {
   const named = was?.trim()
   const isNamed = !!named && named.toLowerCase() !== 'inherit'
-  const held = isNamed ? await hold($, live, { model: named, first: null, sent: null, again: false }) : loopOf(live, agentId).held
+  const held = isNamed ? await hold($, live, { model: named, first: null, sent: null, again: false }) : heldBy(live, agentId).held
   const policy = live.seen.settings.policy as { env?: Record<string, unknown> } | undefined
   return held && 'model' in held && !(isNamed && policy?.env?.CLAUDE_CODE_WEB_SEARCH_MODEL) ? held.model : null
 }
@@ -55,7 +54,7 @@ export async function giveBackLast($: EngineInterface, live: Live): Promise<void
 
 /** Runs an agent's search inside `max_tier`. Any other that begins meanwhile runs on that model too: the main conversation's, or that of an agent
  *  held to another one, which is inside the limits as well. */
-export async function heldSearch<T>($: EngineInterface, live: Live, agentId: string, run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+export async function heldSearch<T>($: EngineInterface, live: Live, agentId: string | undefined, run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!capOf(live)) return run()
   const { searches } = live
   const isHeld = await inLine(live, async () => {

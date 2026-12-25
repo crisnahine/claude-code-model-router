@@ -58,7 +58,7 @@ export async function toolCall($: EngineInterface, live: Live, counter: Counter,
     if (!isOn) return next(e)
     const before = agentId !== undefined && SHELLS.includes(tool) ? await beforeShell($, live, agentId) : null
     const startedAt = Date.now()
-    const done = await (tool === 'WebSearch' && agentId !== undefined ? heldSearch($, live, agentId, () => next(e), next.signal) : next(e))
+    const done = await (tool === 'WebSearch' && (agentId !== undefined || live.mate) ? heldSearch($, live, agentId, () => next(e), next.signal) : next(e))
     await afterTool($, live, ran, done, startedAt, before)
     if (tool === 'Skill' && done.deny === undefined && !done.isError) skillRan($, live, agentId)
     return done

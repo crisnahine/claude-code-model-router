@@ -776,6 +776,16 @@ class Hook(Guarded):
         for env in ({"MODEL_ROUTER_MOD": "78"}, {"MODEL_ROUTER_MOD": ""}, {}, {"CLAUDE_PID": "", "MODEL_ROUTER_MOD": ""}):
             self.assertEqual(self.hook("agent", call(), node, **env), {"ran": True})
 
+    def test_beside_the_mod_it_runs_for_the_end_of_a_hook_of_type_agent_under_max_tier_alone(self):
+        node = 'echo \'{"ran":true}\''
+        ran = {"session_id": "s-1", "agent_id": "hook-agent-1", "agent_type": "", "model": "claude-fable-5-2"}
+        beside = {"MODEL_ROUTER_MOD": "77", "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}
+        self.assertEqual(self.hook("stopped", ran, node, **beside), {"ran": True})
+        others = [("stopped", {**ran, "agent_id": "a1", "last_assistant_message": '"agent_id":"hook-agent-1"'}, beside), ("started", ran, beside),
+                  ("stopped", ran, {**beside, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}), ("stopped", ran, {"MODEL_ROUTER_MOD": "77"})]
+        for event, given, env in others:
+            self.assertIsNone(self.hook(event, given, node, **env), (event, given, env))
+
     def test_it_works_again_once_claude_code_has_unloaded_the_mod(self):
         node = 'echo \'{"ran":true}\''
         child = subprocess.Popen(["/bin/sh", "-c", "read -r line"], stdin=subprocess.PIPE)

@@ -44,6 +44,7 @@ export const OPUSPLAN = 'opusplan'
 export type Session = {
   book: Book
   isOpen: boolean // the person was told what a session's start says
+  isHookTold: boolean // the person was told of a hook of type `agent` that ran above max_tier
   model: string | null // the session's own, which the next prompt runs on
   other: string | null // another it may be on: that of a turn that hasn't ended, the one before a turn that nothing explains, or OPUSPLAN
   effort: string | null
@@ -70,7 +71,7 @@ function sessionIn(raw: unknown): Session {
   const { at, rule } = isDict(found.stood) ? found.stood : {}
   const stood = isPlain(at) ? { at, ...(rule === null || isPlain(rule) ? { rule } : {}) } : null
   const brought = (Array.isArray(found.brought) ? found.brought : []).filter((one): one is string => typeof one === 'string')
-  return { book: bookIn(found.book), isOpen: found.isOpen === true, model: text(found.model), other: text(found.other), effort: text(found.effort), isResumed: found.isResumed === true, turn, forks: found.forks === true, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought }
+  return { book: bookIn(found.book), isOpen: found.isOpen === true, isHookTold: found.isHookTold === true, model: text(found.model), other: text(found.other), effort: text(found.effort), isResumed: found.isResumed === true, turn, forks: found.forks === true, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought }
 }
 const sharedIn = (raw: unknown): Shared =>
   ({ marks: dicts(isDict(raw) ? raw.marks : null), told: isDict(raw) && Number.isFinite(raw.told) ? raw.told as number : 0 })

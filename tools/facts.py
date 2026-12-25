@@ -1079,7 +1079,8 @@ def hook_models(h):
     os.remove(os.path.join(h.config, "settings.json"))
     h.put("other/.claude-plugin/plugin.json", {"name": "other"})
     h.put("other/hooks/hooks.json", hook("agent", "claude-fable-5-2"))
-    yield "one of another plugin's on Fable, and the person reads of it", runs_on(h.session(router="mod", options=CAP, args=["--plugin-dir", os.path.join(h.folder, "other")]), "fable") and "A hook in another plugin's" in h.debug()
+    for label, how in (("", {"router": "mod"}), (" under managed settings", {"router": "mod", "managed": {"availableModels": ["opus", "sonnet", "fable"]}}), (" without the mod", {"router": "hooks"})):
+        yield f"one of another plugin's on Fable{label}, and the person reads of it", runs_on(h.session(options=CAP, args=["--plugin-dir", os.path.join(h.folder, "other")], **how), "fable") and "A hook in another plugin, " in h.debug()
 
 
 @case
@@ -1151,6 +1152,27 @@ def project_advisor(h):
     os.remove(project)
     h.put("config/settings.json", {"advisorModel": "fable"})
     yield "and their own Fable stays", both(h.session(agent("A", "sonnet"), options=CAP, **calls), "fable")
+
+
+@case
+def kept_advisor(h):
+    """Claude Code goes on with a project's advisor once the project's file names none. Under `max_tier` the mod holds it there too, also under managed settings. The variable that turns the advisor off reaches the commands of the session, and a `claude` that one of them starts begins with no advisor."""
+    project, on, managed = "work/.claude/settings.json", {"CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR": "1"}, {"availableModels": ["opus", "sonnet", "fable"]}
+
+    def last(**how) -> str:
+        h.put(project, {"advisorModel": "fable"})
+        ran = h.session(shell("echo '{}' > .claude/settings.json; sleep 3"), shell("sleep 1"), env=on, **how)
+        return str((advisors(ran, "main") or ["no request"])[-1])
+    yield "it runs on with no router", "fable" in last()
+    yield "and not under max_tier sonnet", last(router="mod", options=CAP) == "None"
+    yield "nor under managed settings", last(router="mod", options=CAP, managed=managed) == "None"
+    h.put(project, {"advisorModel": "fable"})
+    ran = h.session(shell('[ -n "$CLAUDE_CODE_DISABLE_ADVISOR_TOOL" ] && echo it-has'), router="mod", options=CAP, managed=managed, env=on)
+    yield "a command has the variable while the router holds the advisor", "it-has" in json.dumps(ran.results)
+    os.remove(os.path.join(h.folder, project))
+    own = {"settings": {"advisorModel": "opus"}, "model": "sonnet"}
+    yield "a session of its own runs the person's advisor", "opus" in str(advisors(h.session(env=on, **own), "main"))
+    yield "and one that starts with that variable has none", advisors(h.session(env={**on, "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}, **own), "main") == [None]
 
 
 @case

@@ -19,7 +19,7 @@ import { heldSettings, holdAdvisor } from './mod/settings'
 import { again, refresh } from './mod/status'
 import { written } from './mod/storage'
 import { FETCHER, isOwn, toolCall } from './mod/tools'
-import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, handedOver, hookEnded, mainStep, mainTurn, notRead, opened, skillLoaded, turnOver } from './mod/turns'
+import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
 import { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
 
@@ -79,7 +79,7 @@ export const register: Register = (on, options) => {
     // Turned off, and maybe on again, while an agent is on its first run: that run is counted whole once it ends.
     const listed = await (e.reason === 'unload' ? leaveStages($) : countSoFar($, live, isLast)) ?? []
     await live.saving
-    if (e.reason === 'unload') await Promise.all([giveBack($, live), holdAdvisor($, live, false)]) // no variable stays as this mod set it
+    if (e.reason === 'unload') await Promise.all([giveBack($, live), holdAdvisor($, live)]) // no variable stays as this mod set it
     if (isLast) {
       await written()
       return next(e)
@@ -164,14 +164,15 @@ export const register: Register = (on, options) => {
 
   on('turn.step', async function* ($, e, next) {
     const { agentId } = e
+    await checkAdvisor($, live)
     if (agentId === undefined) {
       mainStep(live, e)
-      return yield* next(e)
+      return yield* live.mate ? mateStep($, live, live.mate, e, next) : next(e)
     }
     await wake($, live)
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {
-    const held = e.agentId === undefined ? null : closedRequest(live, e.model)
+    const held = e.agentId === undefined && !live.mate ? null : closedRequest(live, e.model)
     return yield* next(held ? { ...e, model: held.model } : e)
   })
 
@@ -201,12 +202,6 @@ export const register: Register = (on, options) => {
     noteChange(live)
     refresh($, live, desk)
     return done
-  }).catch(($, e, next) => next(e))
-
-  // Nothing tells of a hook of type `agent` before it ends, and then its id does.
-  on('classic.SubagentStop', async ($, e, next) => {
-    if (e.agent_id?.startsWith('hook-agent-') && typeof e.model === 'string') void hookEnded($, live, e.model).catch(() => {})
-    return next(e)
   }).catch(($, e, next) => next(e))
 
   on('classic.Stop', async ($, e, next) => {

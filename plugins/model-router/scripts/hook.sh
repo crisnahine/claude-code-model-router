@@ -2,12 +2,18 @@
 # hook.sh EVENT, with the hook's input on stdin: runs the router for one of the plugin's settings hooks. Where the plugin's mod runs,
 # it does all of this, so nothing else starts here: the mod puts its own Claude Code's process ID in MODEL_ROUTER_MOD, and behind it
 # that of a child it holds open. Claude Code ends the child as it unloads the mod, for a crash too, and from then on this works again.
+# One thing no mod is told of in every session: the end of a hook of type `agent`, whose ID says what it was. It counts under `max_tier`.
+stands='' input=''
 [ -n "$CLAUDE_PID" ] && case $MODEL_ROUTER_MOD in
-  "$CLAUDE_PID") exit 0 ;;
-  "$CLAUDE_PID "*) kill -0 "${MODEL_ROUTER_MOD##* }" 2>/dev/null && exit 0 ;;
+  "$CLAUDE_PID") stands=aside ;;
+  "$CLAUDE_PID "*) kill -0 "${MODEL_ROUTER_MOD##* }" 2>/dev/null && stands=aside ;;
 esac
+if [ "$stands" ]; then
+  case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in stopped-none) exit 0 ;; stopped-*) input=$(cat) ;; esac
+  case $input in *'"agent_id":"hook-agent-'*) ;; *) exit 0 ;; esac
+fi
 dir=${0%/*}
-input=$(cat)
+[ -n "$input" ] || input=$(cat)
 # `step` comes before each tool call where the person set a limit, which the hook's own command looks at first. Most need no more than this: they
 # are the main conversation's, or of an agent whose model shows by its name that it is inside. The input names the model of the agent's last
 # request ahead of the call. A quote inside a text has a backslash before it there.

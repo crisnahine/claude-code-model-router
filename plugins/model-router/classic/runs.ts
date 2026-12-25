@@ -6,7 +6,7 @@ import { movedOutside, ranText, stoppedText, strayedTo, wakesText } from '../hoo
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
-import { startNote } from '../hooks/core/notes'
+import { hookNotice, startNote } from '../hooks/core/notes'
 import { taskOf } from '../hooks/core/call'
 import { leftAlone } from '../hooks/core/pick'
 import { ended, requested, started, without } from '../hooks/core/records'
@@ -14,7 +14,7 @@ import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, 
 import type { Work } from '../hooks/core/work'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
-import { isSame, joined, pathIn, slashed, under } from '../hooks/core/world'
+import { hookModels, isSame, joined, pathIn, slashed, under } from '../hooks/core/world'
 import { agentOf } from './calls'
 import { failedIn, late, logOf, TAIL } from './log'
 import type { Log, Step } from './log'
@@ -291,12 +291,31 @@ export async function endsUntold(hook: Hook, { agentId, call, isBack, calls }: {
   await agentStops({ ...hook, agentId: id, model: null, effort: null, input: { ...hook.input, agent_type: about.agentType, agent_transcript_path: path, cwd: last.cwd || undefined, last_assistant_message: undefined } }, isBack, { ...log, underWay })
 }
 
+/** A hook of type `agent` has run. The person is told once in a session where that was above `max_tier`, and not of one that a project's settings
+ *  name, which the session's start tells of, or managed ones. `hook.sh` comes here in a session with the mod too: no event tells a mod of it where
+ *  the built-in guard is on. */
+async function hookRan(hook: Hook): Promise<Answer> {
+  const { store, model } = hook
+  if (!model) return null
+  const { setup, world: { options, theirs }, machine: { settings } } = await look(hook)
+  const named = [...(theirs.hooks ?? []).map(one => one.model), ...hookModels((settings.policy as Dict | null | undefined)?.hooks)]
+  const [line] = hookNotice(setup, "another plugin, a skill, an agent's file or your own settings", [model])
+  if (!line || options.mode !== 'auto' || named.some(one => setup.reg.family(one) === setup.reg.family(model))) return null
+  let isNew = false
+  await store.edit(was => {
+    isNew = !was.isHookTold
+    return { ...was, isHookTold: true }
+  })
+  return isNew ? { shown: `Model Router: ${line}` } : null
+}
+
 /** An agent stopped. Its report reaches the conversation after this, an empty one too. `isBack`: false for a run that failed or was cut off, which
  *  no hook told of. `found`: its log, where that was read. `stop`: what Claude reads of one that the router stopped, and
  *  the model it `stays` on. */
 export async function agentStops(hook: Hook, isBack = true, found?: Log, stop?: { line: string; stays?: string }): Promise<Answer> {
   const stopped = stop?.line
   const { input, store, now, agentId, model, effort } = hook
+  if (agentId?.startsWith('hook-agent-')) return hookRan(hook)
   // Claude Code's own side runs, such as the one that suggests a prompt, stop with no type. In a session started with --agent they stop with
   // that agent's, and then leave an entry in `ends` that nothing reads.
   if (!agentId || !input.agent_type) return null

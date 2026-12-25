@@ -643,19 +643,26 @@ With Node.js in place, the shell guard also answers for a single hook that fails
 
 ## What max_tier holds beside agents
 
-With the mod, `max_tier` also holds these. `min_tier` doesn't.
+With the mod, `max_tier` also holds these. `min_tier` holds only the last.
 
 - **A web search of an agent.** While one runs, a search of your main conversation runs on that model too.
 - **A hook of type `agent` or `prompt`** that settings give a stronger `model`, whether yours or a project's. A hook of type `agent` is an agent, so your own is held as well. One of type `prompt` needs a model's full ID, which the router knows once an agent has run on a model inside your limit. Until then the hook stays as it is, and you get a notice.
-- **A project's advisor** (`advisorModel`). It doesn't run, and you get a notice. Your own advisor stays, also above `max_tier`, since you chose it. In a terminal Claude Code has taken the project's advisor by the time the router is asked, so there the advisor is off for that session. To consult one, name it as you start: `claude --settings '{"advisorModel": "opus"}'`.
+- **A project's advisor** (`advisorModel`). It doesn't run, and you get a notice. Your own advisor stays, also above `max_tier`, since you chose it. In a terminal Claude Code has taken the project's advisor by the time the router is asked, so there the advisor is off for that session. It stays off when the project's file stops naming one, since Claude Code would go on with it. To consult one, name it as you start: `claude --settings '{"advisorModel": "opus"}'`.
+- **A teammate in a terminal pane of its own**, with its web searches. A stronger model that you pick with `/model` in that pane is lowered too. `min_tier` raises a weaker one, but not for the searches.
 
 `/model-router off` ends all of this at once, except for hooks. They go back when a settings file changes or you start Claude Code again, and the command says so.
 
-Not held, with a notice: a hook that another plugin, a skill or an agent's file brings, and any hook [under managed settings](SECURITY.md#known-ways-past-a-limit). [Where mods are blocked](#where-mods-are-blocked) nothing here is held, and you get a notice of what a project's settings name.
+The router turns the advisor off with the variable `CLAUDE_CODE_DISABLE_ADVISOR_TOOL`, in a terminal and under managed settings. Each command that Claude Code runs meanwhile inherits it. So a `claude` that you or an agent start from there has no advisor at first. Turn it on there with `/advisor`, which needs the router in that session too, or start it with `env -u CLAUDE_CODE_DISABLE_ADVISOR_TOOL claude`. One that starts while an agent searches the web keeps that search's model for its own searches.
+
+Not held:
+
+- A hook that another plugin, a skill or an agent's file brings. One of type `agent` brings a notice once it has run. One of type `prompt` brings one only from a skill, as the skill loads, and none under managed settings or with a Team or Enterprise login.
+- Any hook under managed settings or with a Team or Enterprise login. You get a notice of a project's.
+- All of this [where mods are blocked](#where-mods-are-blocked). You get a notice of what a project's settings name, and of a hook of type `agent` once it has run.
 
 ## What it can't do
 
-- It doesn't hold these to your limits: a teammate in a terminal pane of its own, and your session itself, also one started with `claude --agent`. When a project's settings put your session above `max_tier`, you get a notice that names the file. [SECURITY.md](SECURITY.md#known-ways-past-a-limit) has every known way past a limit.
+- It doesn't hold your session itself to your limits, also not one started with `claude --agent`. When a project's settings put your session above `max_tier`, you get a notice that names the file. [SECURITY.md](SECURITY.md#known-ways-past-a-limit) has every known way past a limit.
 - It doesn't try a failed call again, and doesn't rest an overloaded model. Set `fallbackModel` in Claude Code for that.
 - It never changes which agent runs and never approves a tool call. If another plugin's hook rewrites the same Agent call, Claude Code doesn't say which one wins.
 - It doesn't run under `claude --bare`, which starts no plugin hooks or mods.

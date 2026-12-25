@@ -47,7 +47,8 @@ The ones that matter most:
 - **With the mod, `max_tier` holds more of what runs beside your agents.**
   - A hook of type `agent` or `prompt` that your settings or a project's give a stronger model now runs on one inside it, your own hook too.
   - A project's advisor above it no longer runs, and you get a notice. In 0.3.0 it ran, and nothing told you.
-  - A hook above it that comes from managed settings, a skill, an agent's file or another plugin can't be held. You get a notice of it.
+  - A teammate in a terminal pane of its own stays inside it, and inside `min_tier`. A `fallbackModel` chain or `/model` could move it out.
+  - A hook above it that a skill, an agent's file or another plugin brings can't be held, and under managed settings none can. You get a notice once such a hook of type `agent` has run, also where mods are blocked.
   - After `/model-router off` a hook that was held gets its own model back only once a settings file changes or you start Claude Code again. The command says so.
 - **A project that you cloned could lift your `max_tier` or `min_tier`** in 0.3.0. The update is all you need.
   - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.

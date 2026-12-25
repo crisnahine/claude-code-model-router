@@ -90,6 +90,8 @@ export type Loop = {
   isLeft: boolean // its last compaction left the conversation as it was, since no summary could be asked for
   summaries: (ModelUsage & { model: string }) | null // the tokens of the summaries made for it here
 }
+/** What the hold of one conversation's requests goes by, from one request to the next. */
+export type Held = Pick<Loop, 'first' | 'sent' | 'count' | 'held'>
 /** An agent as Claude Code offers it, with the plugin it comes from. */
 type Offered = Offer & { plugin: string }
 /** An edit or a shell command that hasn't answered yet. */
@@ -124,9 +126,12 @@ export type Live = {
   loops: Map<string, Loop>
   searches: Searches // the web searches of agents under way
   merged: Merged // what this mod made of Claude Code's settings
+  advisor?: string | null | undefined // the project's advisor that Claude Code may have taken, null for none, unset until somebody looked
   isInteractive: boolean // a person sees the session, in a terminal or in an app
   isTerminal: boolean
   runsAsAgent: boolean
+  noticed: Set<string> // the notices the person got in this session
+  mate?: Held | undefined // this session is a teammate in a terminal pane of its own, whose requests are held as an agent's
   isMarked: boolean // the settings hooks were told that this load of the mod does their work
   queued?: { said: string; before: Book } | undefined // what the last prompt typed over a turn carries, until Claude Code hands it over
   hasPrompt: boolean // the conversation got its first prompt, or began a turn
@@ -144,7 +149,7 @@ export type Live = {
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), deleted: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(), merged: nothingMerged(),
+  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), deleted: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(), merged: nothingMerged(),
   isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
@@ -244,7 +249,7 @@ export function forgetSession(live: Live, goesOn: (agentId: string, loop: Loop) 
     if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
     if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
   }
-  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
+  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, advisor: live.advisor, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, runsAsAgent: live.runsAsAgent, mate: live.mate, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]

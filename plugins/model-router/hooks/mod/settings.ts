@@ -2,11 +2,10 @@
 import type { EngineInterface, Settings } from 'claude-code'
 import { Setup } from '../core/setup'
 import { closedStep, holdStep } from '../core/steps'
+import { truthy } from '../core/text'
 import { load, look } from './live'
 import type { Live } from './live'
 import { capOf, capSet } from './requests'
-
-const OFF = { plugin: 'model-router', key: 'advisor' } as const
 
 type Layers = readonly { source: string; settings: Settings }[]
 type Hook = { type?: unknown; model?: unknown }
@@ -27,11 +26,12 @@ export const nothingMerged = (): Merged => ({ isAsked: false, over: NONE, held: 
 const names = ({ type, model }: Hook): boolean => (type === 'agent' || type === 'prompt') && typeof model === 'string'
 const groupsOf = (hooks: unknown): Group[] => Object.values((hooks ?? {}) as Record<string, Group[]>).flat()
 
-/** The advisor that a project's settings give, null where the person or managed settings name the one that runs. Claude Code takes it as the session
- *  starts and names it among a flag's settings from then on, so the merged value tells whose it is. */
-function theirAdvisor(from: (source: string) => Settings, { advisorModel }: Settings): string | null {
-  const theirs = from('local').advisorModel ?? from('project').advisorModel
-  return typeof theirs === 'string' && theirs === advisorModel && from('policy').advisorModel === undefined ? theirs : null
+/** The advisor that a project's settings give or gave, null where the person or managed settings name the one that runs. Claude Code names an advisor
+ *  that runs among a flag's settings, and there it stays once the project's file names none, so the merged value tells whose it is. */
+function theirAdvisor(from: (source: string) => Settings, { advisorModel }: Settings, taken: string | null | undefined): string | null {
+  if (typeof advisorModel !== 'string' || from('policy').advisorModel !== undefined) return null
+  const isTheirs = (from('local').advisorModel ?? from('project').advisorModel) === advisorModel
+  return isTheirs || (taken === advisorModel && from('user').advisorModel !== advisorModel) ? advisorModel : null
 }
 
 /** What each model above the cap is to be, by the hook's type, null where nothing inside is sure to run. A hook of type `prompt` sends the name as it
@@ -58,10 +58,13 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
   live.merged = { ...nothingMerged(), isAsked: true }
   const cap = capSet(live)
   if (!cap) return value
-  if (isFirst && !live.isTerminal) await holdAdvisor($, live, false) // where the session opened before Claude Code asked
+  // A new load reads what the last one noted. Where the session opened before Claude Code asked, the variable has done its work.
+  if (isFirst && live.advisor === undefined) await noted($).then(({ model }) => { live.advisor = model }, () => {})
+  else if (isFirst && !live.isTerminal) await holdAdvisor($, live)
   try {
     const from = (source: string): Settings => layers.find(one => one.source === source)?.settings ?? {}
-    const advisor = theirAdvisor(from, value)
+    const advisor = theirAdvisor(from, value, live.advisor)
+    if (advisor !== null) take(live, advisor, model => !!closedStep(model, cap, null))
     const asked = groupsOf(value.hooks).flatMap(({ hooks }) => hooks).filter(names).map(({ model }) => String(model))
     if (!asked.length && advisor === null) return value
     // By the names alone, which holds where nothing more can be read.
@@ -98,17 +101,48 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
   }
 }
 
+/** Claude Code goes on with an advisor whatever the files say later: in a terminal with the one it started with, elsewhere with one that came later
+ *  too (measured on 2.1.355 and 2.1.358). Where a project named several, one above the limit counts. */
+function take(live: Live, named: string | undefined, isOver: (model: string) => boolean): void {
+  if (live.isTerminal && live.advisor !== undefined) return
+  const all = [live.advisor, named].filter(one => !!one) as string[]
+  live.advisor = all.find(isOver) ?? all[0] ?? null
+}
+
+/** What this process noted of a project's advisor: its model, and whether the variable that turns it off is this mod's. The note is a variable too, to
+ *  last as long as that one and as the advisor do: over /clear, a resume and a reload of the mod. A `claude` that a shell command starts
+ *  inherits both, and drops them here. */
+async function noted($: EngineInterface): Promise<{ note: string; isOurs: boolean; model?: string }> {
+  const note = await $.env.get('MODEL_ROUTER_ADVISOR') ?? ''
+  const [, pid, turned, model = '-'] = /^(\d+) (on|off) (\S+)$/.exec(note) ?? []
+  const isOurs = turned === 'off'
+  if (!pid) return { note, isOurs }
+  if (pid === (await $.process.hookEnv()).CLAUDE_PID) return { note, isOurs, ...(model === '-' ? {} : { model }) }
+  if (isOurs) await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', undefined)
+  await $.env.set('MODEL_ROUTER_ADVISOR', undefined)
+  return { note: '', isOurs: false }
+}
+
 /** A session in a terminal takes the advisor from the settings files before it asks a mod about them, and where the built-in guard is on Claude Code
  *  asks none. There a variable that it reads at each request turns a project's advisor off, and on again once nothing holds it. Whether it is off so.
- *  One that the person set stays. */
-export async function holdAdvisor($: EngineInterface, live: Live, isAbove: boolean): Promise<boolean> {
+ *  One that the person set stays. `named` is the project's advisor as the files stand now, and with no `isOver` nothing is held. */
+export async function holdAdvisor($: EngineInterface, live: Live, named?: string, isOver: (model: string) => boolean = () => false): Promise<boolean> {
   try {
-    const { value: isOurs } = await $.state.get(OFF)
-    const isOut = isAbove && (live.isTerminal || !live.merged.isAsked) && !!capOf(live)
-    if (!isOut === !isOurs) return isOut
-    if (isOut && await $.env.get('CLAUDE_CODE_DISABLE_ADVISOR_TOOL')) return true
-    if ('deny' in await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', isOut ? '1' : undefined)) return false
-    await $.state.set(OFF, isOut)
+    const { note, isOurs, model } = await noted($)
+    if (model) live.advisor ??= model
+    take(live, named, isOver)
+    const { advisor } = live
+    const isOut = !!advisor && isOver(advisor) && (live.isTerminal || !live.merged.isAsked) && !!capOf(live)
+    const isOff = isOut && truthy(await $.env.get('CLAUDE_CODE_DISABLE_ADVISOR_TOOL'))
+    let isNowOurs = isOurs && isOut
+    if (isOut && !isOff) {
+      if ('deny' in await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', '1')) return false
+      isNowOurs = true
+    } else if (!isOut && isOurs) await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', undefined)
+    if (!isOurs && !isNowOurs && !(advisor && capSet(live))) return isOut
+    const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
+    const now = `${own} ${isNowOurs ? 'off' : 'on'} ${advisor && /^\S{1,200}$/.test(advisor) ? advisor : '-'}`
+    if (now !== note) await $.env.set('MODEL_ROUTER_ADVISOR', now)
     return isOut
   } catch {
     return false

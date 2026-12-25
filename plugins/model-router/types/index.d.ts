@@ -57,8 +57,6 @@ declare module 'claude-code' {
       noticed: { lines: string[] }
       // What CLAUDE_CODE_WEB_SEARCH_MODEL said before an agent's search was held, null where it was unset, and what the mod set it to until the search is over.
       search: { was: string | null; set: string } | null
-      // Whether the mod turned a project's advisor off with CLAUDE_CODE_DISABLE_ADVISOR_TOOL.
-      advisor: boolean
       // The agent the person unfolded in the pane.
       unfolded: { id: string | null }
     }

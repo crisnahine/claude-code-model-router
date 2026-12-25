@@ -3717,3 +3717,19 @@ test('under min_tier an alias that an override may run on a weaker model counts 
   assert.equal(await sent(at({}), { from: 'claude-fable-5-2', model: 'opus' }), 'as it came')
   assert.equal(await sent(at({ max_tier: 'opus' }), { from: 'claude-fable-5-2', model: 'opus' }), 'as it came', 'a weaker one is inside a cap')
 })
+
+test("a hook of type agent that ran above max_tier brings the person one notice, unless a project's or managed settings name its model", async () => {
+  const ran = { agent_id: 'hook-agent-1', agent_type: '', model: 'claude-fable-5-2', last_assistant_message: 'ok' }
+  const settings = { hooks: { Stop: [{ hooks: [{ type: 'agent', prompt: 'p', model: 'fable' }] }] } }
+  const options = { max_tier: 'sonnet' }
+  const m = machine({ options })
+  assert.equal(await m.send('stopped', { ...ran, model: 'claude-sonnet-5-6' }), null)
+  assert.deepEqual(await m.send('stopped', ran), { systemMessage: "Model Router: A hook in another plugin, a skill, an agent's file or your own settings runs on claude-fable-5-2, above the max_tier you set (sonnet), which the router can't hold there. Remove its `model`, or lower it, or raise max_tier." })
+  assert.equal(await m.send('stopped', ran), null, 'told once in a session')
+  assert.deepEqual(m.session().ends, {}, 'it is no agent of the conversation')
+  assert.ok(await m.send('stopped', { ...ran, session_id: 's2', agent_type: 'reviewer' }), 'in a session started with --agent')
+  assert.ok(await machine({ options, files: { 'home/.claude/settings.json': settings } }).send('stopped', ran), "the person's own")
+  for (const given of [{}, { options: { max_tier: 'fable' } }, { options: { ...options, routing_mode: 'off' } }, { options, files: { 'repo/.claude/settings.json': settings } }, { options, files: { 'managed/managed-settings.json': settings } }]) {
+    assert.equal(await machine(given).send('stopped', ran), null, JSON.stringify(given))
+  }
+})

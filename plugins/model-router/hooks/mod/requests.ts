@@ -4,7 +4,7 @@ import { chosen } from '../core/setup'
 import { closedStep, holdStep } from '../core/steps'
 import type { Hold, Request } from '../core/steps'
 import { look, loopOf, switches } from './live'
-import type { Live } from './live'
+import type { Held, Live } from './live'
 
 /** The user's cap and floor as options name them; haiku as a floor holds nothing. */
 function limitsOf({ options }: Live): { cap: string | null; floor: string | null } {
@@ -42,9 +42,12 @@ export async function hold($: EngineInterface, live: Live, step: Request): Promi
   }
 }
 
+/** What a hold goes by from one request to the next: the agent's, or without an id those of a session that is a teammate itself. */
+export const heldBy = (live: Live, agentId: string | undefined): Held => (agentId === undefined ? live.mate! : loopOf(live, agentId))
+
 /** The hold for an agent's next request. Never throws. */
-export async function holdRequest($: EngineInterface, live: Live, { agentId, model, messageCount }: { agentId: string; model: string; messageCount: number }): Promise<Hold> {
-  const loop = loopOf(live, agentId)
+export async function holdRequest($: EngineInterface, live: Live, { agentId, model, messageCount }: { agentId?: string | undefined; model: string; messageCount: number }): Promise<Hold> {
+  const loop = heldBy(live, agentId)
   const step = { model, first: loop.first, sent: loop.sent, again: loop.count === messageCount }
   loop.first ??= model
   loop.count = messageCount
@@ -64,8 +67,8 @@ export function added(total: ModelUsage | null, more: ModelUsage): ModelUsage {
 }
 
 /** An agent's request is over. Only one that got no answer, or a refusal, is sent again: after a compaction a new one can be as long as this one. */
-export function requestDone(live: Live, agentId: string, { usage, stopReason }: TurnStepResult): void {
-  if (usage && stopReason !== 'refusal') loopOf(live, agentId).count = null
+export function requestDone(live: Live, agentId: string | undefined, { usage, stopReason }: TurnStepResult): void {
+  if (usage && stopReason !== 'refusal') heldBy(live, agentId).count = null
 }
 
 /** The text as the model's whole response to a request that was never sent. */

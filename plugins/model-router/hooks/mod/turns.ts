@@ -6,7 +6,7 @@ import { isEffort } from '../core/levels'
 import { hookNotice, isAbove, moverText, notices } from '../core/notes'
 import { isHandBack } from '../core/records'
 import { hasUltrathink, modelsIn } from '../core/request'
-import { given, isPlain } from '../core/text'
+import { given, isPlain, truthy } from '../core/text'
 import { ASK, atEnd, isUnchecked } from '../core/work'
 import { hookModels } from '../core/world'
 import type { Desk } from './board'
@@ -15,7 +15,7 @@ import type { Counter } from './delegation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
 import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, switches, tell, wantFor } from './live'
-import type { Chosen, Live, Loop, Picked } from './live'
+import type { Chosen, Held, Live, Loop, Picked } from './live'
 import { answered, capOf, closedRequest, holdRequest, isLimited, requestDone } from './requests'
 import { afterReport } from './results'
 import { firstWant } from './spawns'
@@ -45,13 +45,16 @@ async function leaveMark($: EngineInterface, live: Live): Promise<void> {
   if (own) void holdMark($, own).catch(() => {})
 }
 
-/** Takes the models that --fallback-model names from the command line, since nothing else tells them. One outside the limits is never used, so words of
- *  the prompt that look like the flag do no harm. */
-async function readStart($: EngineInterface, live: Live): Promise<void> {
-  if (!isLimited(live)) return
+/** How Claude Code starts a teammate in a pane: these flags come first, so a prompt that names them after a flag is none. */
+const MATE = /^(?:(?! --).)* --agent-id \S+@\S+ --agent-name \S+ --team-name /m
+
+/** Takes from the command line, under a limit, what nothing else tells: the models of --fallback-model, and whether Claude Code started this session as
+ *  a teammate in a terminal pane of its own. A model outside the limits is never used, so words of the prompt that look like the flag do no harm. */
+async function readStart($: EngineInterface, live: Live, canBeMate: boolean): Promise<void> {
   const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
   const started = await startedAs(own, argv => $.process.run(argv).then(({ stdout }) => stdout, () => ''))
   live.seen.chain = / --fallback-model[= ](\S+)/.exec(started)?.[1]?.split(',')
+  live.mate = canBeMate && MATE.test(started) ? { first: null, sent: null, count: null, held: undefined } : undefined
 }
 
 /** The session opens: what the person is told of it, and the settings hooks stand aside. */
@@ -63,21 +66,38 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   await giveBackLast($, live)
   $.ui.invalidate('tool.describe') // the answer of a load before this one
   live.runsAsAgent = await $.session.info().then(({ agentType }) => !!agentType, () => false)
-  void readStart($, live).catch(() => {})
+  if (isLimited(live)) {
+    const canBeMate = isInteractive && truthy(await $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS').catch(() => undefined))
+    const read = readStart($, live, canBeMate).catch(() => {})
+    if (canBeMate) await read // its first request is held too
+  }
   await takeStock($, live)
   void sweep($, Date.now())
   const { setup, world } = await look($, live)
   const { advisor } = world.theirs
-  const isOut = await holdAdvisor($, live, !!advisor && isAbove(setup, advisor.model))
+  const isOut = await holdAdvisor($, live, advisor?.model, model => isAbove(setup, model))
   if (world.options.mode !== 'auto') return
   const { isAsked, left } = live.merged
-  await notice($, [...notices(setup, world.theirs, { steps: true, hooks: isAsked, advisor: isOut ? 'off' : isAsked ? 'out' : null }), ...hookNotice(setup, "your settings or the project's", left)])
+  const { session: _, ...rest } = world.theirs // a teammate's own is held
+  await notice($, live, [...notices(setup, live.mate ? rest : world.theirs, { steps: true, hooks: isAsked, advisor: isOut ? 'off' : isAsked ? 'out' : null }), ...hookNotice(setup, "your settings or the project's", left)])
+}
+
+/** Before a request: a project's advisor can come while the session runs, and Claude Code's merge of its settings can write over the variable that
+ *  turns one off. Asks nothing where neither can be. Never throws. */
+export async function checkAdvisor($: EngineInterface, live: Live): Promise<void> {
+  const isOut = !live.isTerminal && live.merged.isAsked // of the settings, as Claude Code merges them
+  if (!capOf(live) || (!live.advisor && (live.isTerminal || isOut))) return
+  await look($, live).then(async ({ setup, world: { theirs: { advisor } } }) => {
+    const isOff = await holdAdvisor($, live, advisor?.model, model => isAbove(setup, model))
+    if (advisor && (isOff || isOut)) await notice($, live, notices(setup, { advisor }, { steps: true, hooks: false, advisor: isOff ? 'off' : 'out' }))
+  }).catch(() => {})
 }
 
 /** Shows the person each line once in a session, which a reload of the mod starts over. */
-async function notice($: EngineInterface, lines: readonly string[]): Promise<void> {
+async function notice($: EngineInterface, live: Live, lines: readonly string[]): Promise<void> {
   const seen = await $.state.get(NOTICED).then(({ value }) => value?.lines ?? [], (): string[] => [])
-  const fresh = lines.filter(line => !seen.includes(line))
+  const fresh = lines.filter(line => !seen.includes(line) && !live.noticed.has(line)) // the second where two come at once
+  for (const line of fresh) live.noticed.add(line)
   if (!fresh.length) return
   for (const line of fresh) $.ui.log(line)
   await $.state.set(NOTICED, { lines: [...seen, ...fresh] }).catch(() => {})
@@ -149,24 +169,13 @@ export function agentTurn($: EngineInterface, live: Live, agentId: string, { tex
   void beforeShell($, live, agentId)
 }
 
-/** Tells the person of a hook that the settings don't hold, where it runs above max_tier. */
-async function tellHook($: EngineInterface, live: Live, where: string, models: readonly string[]): Promise<void> {
-  if (models.length && capOf(live)) await look($, live).then(({ setup }) => notice($, hookNotice(setup, where, models))).catch(() => {})
-}
-
-/** A hook of type `agent` has run on `model`. Those that settings name are held, or told of as the session opens. */
-export async function hookEnded($: EngineInterface, live: Live, model: string): Promise<void> {
-  if (!capOf(live)) return
-  const { setup: { reg } } = await look($, live)
-  const { left, pinned } = live.merged
-  if (![...left, ...pinned].some(one => reg.family(one) === reg.family(model))) await tellHook($, live, "another plugin's or an agent's file", [model])
-}
-
 /** Claude Code loads a skill: for the turn that it starts, for what calls the Skill tool now, or for an agent whose file lists it, where its effort
  *  doesn't count. One with `context: fork` sets it for an agent of its own. */
 export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter, frontmatterProblem }: SkillPromptInput): void {
   const { effort, context, hooks } = frontmatter
-  if (hooks && capOf(live)) void tellHook($, live, isPlain(skill) ? `the skill ${skill}` : 'a skill', hookModels(hooks))
+  // One of type `agent` is told of once it ran, by a settings hook. Nothing else tells of one of type `prompt`.
+  const models = hooks && capOf(live) ? hookModels(hooks, ['prompt']) : []
+  if (models.length) void look($, live).then(({ setup }) => notice($, live, hookNotice(setup, isPlain(skill) ? `the skill ${skill}` : 'a skill', models))).catch(() => {})
   const sets = context === 'fork' ? 'no' : given(effort) ? 'yes' : frontmatterProblem ? 'unknown' : 'no'
   live.hearsSkills = true
   if (!live.loaded || live.loaded === 'no') live.loaded = sets
@@ -244,7 +253,7 @@ async function wantNow($: EngineInterface, live: Live, { want, first }: Loop, mo
 /** Tells the person of a mod after this one that took a request outside the limits. */
 async function tellMover($: EngineInterface, live: Live, sent: string, trace: Sends['trace'] = []): Promise<void> {
   const at = trace.findIndex(({ received }) => received?.model !== undefined && received.model !== sent)
-  if (at > 0 && closedRequest(live, trace.at(-1)!.received.model ?? sent)) await notice($, [moverText(trace[at - 1]!.plugin, !live.merged.isAsked)])
+  if (at > 0 && closedRequest(live, trace.at(-1)!.received.model ?? sent)) await notice($, live, [moverText(trace[at - 1]!.plugin, !live.merged.isAsked)])
 }
 
 /** A request of an agent, held to the limits and to the effort its call was given. */
@@ -288,6 +297,19 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: 
   requestDone(live, e.agentId, done)
   await tellMover($, live, model, next.trace)
   await keepRow($, live, e.agentId)
+  return done
+}
+
+/** A request of a teammate that Claude Code runs in a terminal pane: a session of its own, whose main conversation is the agent. With another model
+ *  from /model it begins anew, and only a fallback has moved it. */
+export async function* mateStep($: EngineInterface, live: Live, mate: Held, e: TurnStepInput, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
+  if (mate.first !== null && mate.first !== e.model && await $.session.model().catch(() => null) === e.model) Object.assign(mate, { first: null, sent: null, count: null })
+  const held = await holdRequest($, live, e)
+  if (held && 'answer' in held) return yield* answered(e, held.answer)
+  const model = held?.model ?? e.model
+  const done = yield* next({ ...e, model })
+  requestDone(live, undefined, done)
+  await tellMover($, live, model, next.trace)
   return done
 }
 

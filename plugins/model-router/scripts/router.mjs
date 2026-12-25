@@ -3016,10 +3016,10 @@ function regionOf(env) {
   const ownForm = gov !== "gov" && /^(?:us|eu|apac|jp|au|global)$/.test(chosen2) ? `${chosen2}.${MANTLE}` : usual;
   return { ownForm, area: areaOf(usual) ?? areaOf(ownForm) };
 }
-function hookModels(hooks) {
+function hookModels(hooks, kinds = ["agent", "prompt"]) {
   const list = (value) => Array.isArray(value) ? value : [];
   const all = Object.values(isDict(hooks) ? hooks : {}).flatMap(list).flatMap((group) => isDict(group) ? list(group.hooks) : []);
-  return all.flatMap((hook) => isDict(hook) && (hook.type === "agent" || hook.type === "prompt") && typeof hook.model === "string" ? [hook.model] : []);
+  return all.flatMap((hook) => isDict(hook) && kinds.includes(hook.type) && typeof hook.model === "string" ? [hook.model] : []);
 }
 function theirsIn(env, settings, layers, sets) {
   const found = (read3) => {
@@ -4568,7 +4568,7 @@ function sessionIn(raw) {
   const { at, rule } = isDict(found.stood) ? found.stood : {};
   const stood = isPlain(at) ? { at, ...rule === null || isPlain(rule) ? { rule } : {} } : null;
   const brought = (Array.isArray(found.brought) ? found.brought : []).filter((one) => typeof one === "string");
-  return { book: bookIn(found.book), isOpen: found.isOpen === true, model: text(found.model), other: text(found.other), effort: text(found.effort), isResumed: found.isResumed === true, turn: turn2, forks: found.forks === true, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought };
+  return { book: bookIn(found.book), isOpen: found.isOpen === true, isHookTold: found.isHookTold === true, model: text(found.model), other: text(found.other), effort: text(found.effort), isResumed: found.isResumed === true, turn: turn2, forks: found.forks === true, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought };
 }
 var sharedIn = (raw) => ({ marks: dicts(isDict(raw) ? raw.marks : null), told: isDict(raw) && Number.isFinite(raw.told) ? raw.told : 0 });
 var kept = (table, key, value) => newest(table, key, value, KEPT3);
@@ -4970,9 +4970,24 @@ async function endsUntold(hook, { agentId, call, isBack, calls }) {
   if (!last) return;
   await agentStops({ ...hook, agentId: id, model: null, effort: null, input: { ...hook.input, agent_type: about.agentType, agent_transcript_path: path, cwd: last.cwd || void 0, last_assistant_message: void 0 } }, isBack, { ...log, underWay });
 }
+async function hookRan(hook) {
+  const { store, model } = hook;
+  if (!model) return null;
+  const { setup, world: { options, theirs }, machine: { settings } } = await look(hook);
+  const named3 = [...(theirs.hooks ?? []).map((one) => one.model), ...hookModels(settings.policy?.hooks)];
+  const [line] = hookNotice(setup, "another plugin, a skill, an agent's file or your own settings", [model]);
+  if (!line || options.mode !== "auto" || named3.some((one) => setup.reg.family(one) === setup.reg.family(model))) return null;
+  let isNew = false;
+  await store.edit((was) => {
+    isNew = !was.isHookTold;
+    return { ...was, isHookTold: true };
+  });
+  return isNew ? { shown: `Model Router: ${line}` } : null;
+}
 async function agentStops(hook, isBack = true, found, stop) {
   const stopped = stop?.line;
   const { input, store, now, agentId, model, effort } = hook;
+  if (agentId?.startsWith("hook-agent-")) return hookRan(hook);
   if (!agentId || !input.agent_type) return null;
   const seen2 = await look(hook);
   const { setup, world: { options }, session } = seen2;

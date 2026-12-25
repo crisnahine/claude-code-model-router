@@ -19,7 +19,7 @@ export async function switchTo($: EngineInterface, live: Live, mode: 'auto' | 'o
   if (switches(live).mode === 'off') await giveBack($, live)
   const [{ setup, world: { theirs: { advisor } } }, place] = await Promise.all([look($, live), optionsAt($)])
   const { options } = setup.input
-  await holdAdvisor($, live, !!advisor && isAbove(setup, advisor.model))
+  await holdAdvisor($, live, advisor?.model, model => isAbove(setup, model))
   const { isAsked, over, held } = live.merged
   const isLate = (kind: keyof Named): boolean => isAsked && (mode === 'off' ? held[kind] : over[kind] && !held[kind])
   const late = [isLate('hooks') && "a hook's model", isLate('advisor') && !live.isTerminal && "a project's advisor"].filter(one => one !== false)

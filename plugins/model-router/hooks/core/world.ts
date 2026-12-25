@@ -233,11 +233,11 @@ function regionOf(env: Raw['env']): Pick<SetupInput, 'ownForm' | 'area'> {
   return { ownForm, area: areaOf(usual) ?? areaOf(ownForm) }
 }
 
-/** The models that hooks of type `agent` and `prompt` name, in one settings file or a skill's. */
-export function hookModels(hooks: unknown): string[] {
+/** The models that hooks of type `agent` and `prompt`, or one of them, name in one settings file or a skill's. */
+export function hookModels(hooks: unknown, kinds: readonly unknown[] = ['agent', 'prompt']): string[] {
   const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
   const all = Object.values(isDict(hooks) ? hooks : {}).flatMap(list).flatMap(group => (isDict(group) ? list(group.hooks) : []))
-  return all.flatMap(hook => (isDict(hook) && (hook.type === 'agent' || hook.type === 'prompt') && typeof hook.model === 'string' ? [hook.model] : []))
+  return all.flatMap(hook => (isDict(hook) && kinds.includes(hook.type) && typeof hook.model === 'string' ? [hook.model] : []))
 }
 
 /** What a project's settings set that moves a subagent past the router, where no higher source sets the same. */
