@@ -654,7 +654,7 @@ At a session's first prompt you see "Model Router is off in this session", with 
 
 Install Node.js 18 or later to get routing back. `node --version` shows whether your shell finds it.
 
-With Node.js in place, the shell guard also answers for a single hook that fails or takes longer than 6 seconds, as you send a prompt or as Claude starts an agent or a skill. For a workflow, a message to an agent and an agent's tool call nothing answers then.
+With Node.js in place, the shell guard also answers for a single hook that fails or takes longer than 6 seconds, as you send a prompt or as Claude starts an agent or a skill. At an agent's tool call it answers from the second such failure in a row, and the first lets the agent go on. It knows less than the router, so it can then stop an agent that the router had let out of `max_tier` on purpose. For a workflow or a message to an agent nothing answers. The agents it starts or wakes are held at their own tool calls.
 
 ## What max_tier holds beside agents
 

@@ -3,7 +3,7 @@
 # it does all of this, so nothing else starts here: the mod puts its own Claude Code's process ID in MODEL_ROUTER_MOD, and behind it
 # that of a child it holds open. Claude Code ends the child as it unloads the mod, for a crash too, and from then on this works again.
 # One thing no mod is told of in every session: the end of a hook of type `agent`, whose ID says what it was. It counts under `max_tier`.
-stands='' input=''
+stands='' input='' mark=''
 [ -n "$CLAUDE_PID" ] && case $MODEL_ROUTER_MOD in
   "$CLAUDE_PID") stands=aside ;;
   "$CLAUDE_PID "[1-9]*) kill -0 "${MODEL_ROUTER_MOD#* }" 2>/dev/null && stands=aside ;;
@@ -67,13 +67,18 @@ if [ "$1" = step ]; then
     [ "$?" != 1 ]
   }
   [ "$at" -gt "$most" ] || [ "$at" -lt "$least" ] || moved || exit 0
+  # The file that says that the router failed at this agent's last tool call.
+  mark=${head#*'"session_id":"'} agent=${head#*'"agent_id":"'}
+  mark=${mark%%'"'*}.${agent%%'"'*}
+  case $mark in .*|*.|*[!A-Za-z0-9_@.-]*) mark= ;; *) mark=${CLAUDE_PLUGIN_DATA:+$CLAUDE_PLUGIN_DATA/sessions/$mark.guard} ;; esac
 fi
 # A repository's settings can set NODE_OPTIONS, which would load code of its own into each Node.js started here.
 NODE_OPTIONS=
 export NODE_OPTIONS
 # Prints a line for each process there is: its number and its parent's. Linux and Git for Windows have a file for each, and no `ps` that is everywhere.
+# Elsewhere it is the system's own `ps`, since a project's settings can put another first on PATH, and one that lists nothing would hold the answer up.
 processes() {
-  [ -r /proc/self/stat ] || { ps -A -o pid= -o ppid=; return; }
+  [ -r /proc/self/stat ] || { command -p ps -A -o pid= -o ppid=; return; }
   for one in /proc/[0-9]*/stat; do
     read -r line <"$one" || continue
     parent=${line##*) ? }
@@ -113,12 +118,13 @@ within() {
   kill "$!" 2>/dev/null
   return "$code"
 }
-why=missing room=8
+why=missing room=7
 if command -v node >/dev/null 2>&1; then
   # The router ends by itself after 5 seconds, unless a loop that something in a repository made slow holds up its timers too.
   out=$(within 6 node "$dir/router.mjs" "$1")
   code=$?
   if [ "$code" = 0 ]; then
+    [ ! -f "$mark" ] || rm -f "$mark"
     [ -z "$out" ] || printf '%s\n' "$out"
     exit 0
   fi
@@ -128,16 +134,25 @@ if command -v node >/dev/null 2>&1; then
     echo 'Model Router: Node.js was stopped before it answered, as it is after 6 seconds' >&2
   fi
 fi
-# The next tool call asks again, so one that a Node.js new enough didn't answer in time stops nobody: guard.sh knows less of what may stay.
-[ "$1$why" != stepfailed ] || ! node -e 'process.exit(parseInt(process.versions.node) < 18 ? 1 : 0)' 2>/dev/null || exit 0
+# guard.sh knows less of what may stay, and the next tool call asks again. So an agent goes on after one that a Node.js new enough failed at, which
+# leaves a mark. A project can make each fail, so guard.sh answers the second in a row, and the first where there can be no mark. A Node.js that is
+# slow to tell its version counts as new enough. The mark goes once the router answers, and with those of agents long gone.
+if [ "$1$why" = stepfailed ] && [ "$mark" ] && [ ! -f "$mark" ] && (umask 077; mkdir -p "${mark%/*}" && : >"$mark") 2>/dev/null; then
+  find "${mark%/*}" -name '*.guard' -mtime +2 -exec rm -f {} + 2>/dev/null
+  within 1 node -e 'process.exit(parseInt(process.versions.node) < 18 ? 1 : 0)' 2>/dev/null
+  case $? in 0|137) exit 0 ;; esac
+fi
 # The other events have no limit to hold and nothing to say.
 case $1 in prompt|agent|skill|command|step) ;; *) exit 0 ;; esac
 within "$room" sh "$dir/guard.sh" "$1" "$why"
 code=$?
 [ "$code" -gt 128 ] || exit "$code"
-# The guard was ended before it answered, so nothing shows that the limits hold. A text in a repository's settings can take it that long.
-case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none}-${CLAUDE_PLUGIN_OPTION_MIN_TIER:-none} in prompt-*|*-none-none) exit 0 ;; esac
-says="Model Router: checking this folder's settings took too long without Node.js 18 or later, so nothing shows that this"
+# The guard was ended before it answered, so nothing shows that the limits hold. A text in a repository's settings can take it that long. It stops
+# no running agent under min_tier alone, or with nothing above max_tier.
+case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none}-${CLAUDE_PLUGIN_OPTION_MIN_TIER:-none} in prompt-*|*-none-none|step-none-*|step-fable-*) exit 0 ;; esac
+says="checking this folder's settings took too long without Node.js 18 or later"
+[ "$why" = missing ] || says="its check failed, as it does on a Node.js older than 18, and checking this folder's settings without it took too long"
+says="Model Router: $says, so nothing shows that this"
 ask="Try once more. If it goes on, ask the user to install Node.js 18 or later, or to look for a very long text in this folder's .claude/settings.json."
 case $1 in
   step)

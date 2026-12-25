@@ -55,7 +55,7 @@ class Guarded(unittest.TestCase):
             shutil.copytree(PLUGIN / part, self.top / name / part)
         scripts = self.top / name / "scripts"
         moved = {place: f"{self.top}/{'managed' if place == managed else 'unmanaged'}" for place in (*MANAGED, PREFERENCES) if place == managed or place.startswith("/")}
-        for script, changes in (("guard.sh", {"room=5;": f"room={math.ceil(5 * slowdown)};", "room=2;": f"room={math.ceil(2 * slowdown)};"}), ("hook.sh", {f"{name}={count}\n": f"{name}={math.ceil(count * slowdown)}\n" for name, count in (("room", 8), ("room", 3), ("room", 2))})):
+        for script, changes in (("guard.sh", {"room=5;": f"room={math.ceil(5 * slowdown)};", "room=2;": f"room={math.ceil(2 * slowdown)};"}), ("hook.sh", {f"{name}={count}\n": f"{name}={math.ceil(count * slowdown)}\n" for name, count in (("room", 7), ("room", 3), ("room", 2))})):
             text = (scripts / script).read_text(encoding="utf-8")
             for old, new in {**moved, **changes}.items():
                 self.assertEqual(text.count(old), {PREFERENCES: 2 if script == "hook.sh" else 0}.get(old, 1), (script, old))
@@ -1131,7 +1131,6 @@ class Hook(Guarded):
             out = self.hook("step", self.step(), node, **held)
             self.assertEqual((out["continue"], out["stopReason"], out["hookSpecificOutput"]["permissionDecision"]), (False, out["hookSpecificOutput"]["permissionDecisionReason"], "deny"))
             self.assertIn("this agent ran on opus, above the max_tier the user set (sonnet)", out["stopReason"])
-        self.assertIsNone(self.hook("step", self.step(), '[ "$1" = -e ]', **held), "a Node.js new enough that gave no answer this once")
         loads = '[ "$1" = -e ] && [ -n "$NODE_OPTIONS" ]'  # code of a project's, which would answer for the version
         self.assertIsNotNone(self.hook("step", self.step(), loads, NODE_OPTIONS="--require ./x.js", **held))
         for model in ("my-deployment", "claude-haiku-to-opus"):
@@ -1148,6 +1147,80 @@ class Hook(Guarded):
             theirs.unlink()
         self.assertIsNone(self.hook("step", self.step("claude-haiku-5-5"), **{FLOOR: "opus"}), "nothing tells whether a stronger one is open")
         self.assertIsNotNone(self.hook("step", self.step("claude-fable-5-2"), **{CAP: "opus", FLOOR: "opus"}))
+
+    FAILS = '[ "$1" = -e ]'  # a router that fails, on a Node.js that says it is new enough
+
+    def steps(self, shell: str, session: str = "s-1", **env):
+        """What hook.sh answers an agent's tool calls in one session, which goes on from call to call, so it takes a shell each."""
+        def step(node: str, agent: str = "a1", model: str = "claude-opus-5-6", **more) -> str:
+            self.write(self.bin / "node", f"#!/bin/sh\n{node}\n").chmod(0o755)
+            out = self.run_script("hook.sh", ["step"], self.step(model, session_id=session, agent_id=agent, **more), {CAP: "sonnet", **env}, shell)
+            return json.loads(out).get("stopReason", out) if out else ""
+        return step
+
+    def marks(self) -> list[str]:
+        return sorted(path.name for path in self.data.glob("sessions/*"))
+
+    def test_one_failed_step_lets_an_agent_go_on_and_the_guard_answers_a_second_in_a_row(self):
+        for number, shell in enumerate(SHELLS):
+            step, mine = self.steps(shell, f"s-{number}"), f"s-{number}.a1.guard"
+            for answers in ("cat >/dev/null", "cat >/dev/null; echo '{\"ran\":true}'"):
+                self.assertEqual(step(self.FAILS), "", "it knows more of what may stay, so one failure that passes stops nobody")
+                self.assertIn(mine, self.marks())
+                self.assertEqual((self.data / "sessions" / mine).stat().st_mode & 0o77, 0, "nobody else's to see")
+                self.assertEqual(step(self.FAILS, "a2"), "", "another agent's first")
+                for _ in range(2):
+                    self.assertIn("this agent ran on opus, above the max_tier the user set (sonnet)", step(self.FAILS))
+                self.assertEqual(step(self.FAILS, model="my-deployment"), "", "the guard's answer counts")
+                self.assertEqual(self.steps(shell, "s-x")("cat >/dev/null"), "")
+                self.assertIn(mine, self.marks(), "an answer in another session")
+                self.assertEqual(step(answers), "" if answers.endswith("null") else '{"ran":true}\n')
+                self.assertNotIn(mine, self.marks())
+                (self.data / f"sessions/s-{number}.a2.guard").unlink()
+
+    def test_a_failed_step_that_can_leave_no_mark_is_the_guards_to_answer(self):
+        kept = self.write(self.top / "kept", "x")
+        for shell in SHELLS:
+            step = self.steps(shell)
+            for agent in ("", "../../../../../../kept", "a b", "a/b", 'a"b', "x" * 300, "x" * 10_000):
+                self.assertIn("ran on opus, above", step(self.FAILS, agent), agent[:40])
+            self.assertIn("ran on opus, above", self.steps(shell, CLAUDE_PLUGIN_DATA="")(self.FAILS))
+            self.assertIn("ran on opus, above", self.steps(shell, CLAUDE_PLUGIN_DATA=str(kept))(self.FAILS))
+            self.assertIn("ran on opus, above", step("kill -9 $$", ""), "one that was ended")
+            self.assertEqual(self.marks(), [])
+            (self.data / "sessions/s-1.a1.guard").mkdir()
+            self.assertIn("ran on opus, above", step(self.FAILS))
+            shutil.rmtree(self.data / "sessions")
+        # A project's settings can set any variable.
+        self.assertIsNone(self.hook("agent", call(), "cat >/dev/null", mark=str(kept)))
+        self.assertEqual(kept.read_text(encoding="utf-8"), "x")
+
+    def test_a_failed_step_clears_away_the_marks_of_agents_long_gone(self):
+        for number, shell in enumerate(SHELLS):
+            for name, days in (("s-8.a1.guard", 4), ("s-8.guard", 4), ("s-9.a1.guard", 1), ("s-9.json", 4)):
+                path = self.write(self.data / "sessions" / name, "")
+                os.utime(path, (time.time() - days * 86400,) * 2)
+            self.steps(shell, f"s-{number}")(self.FAILS)
+            self.assertEqual(self.marks(), [f"s-{number}.a1.guard", "s-9.a1.guard", "s-9.json"])
+            (self.data / f"sessions/s-{number}.a1.guard").unlink()
+
+    def test_a_step_that_the_router_answers_starts_nothing_for_a_mark_that_is_not_there(self):
+        log = self.write(self.top / "started", "")
+        for tool in ("rm", "mkdir", "find", "date"):
+            (self.bin / tool).unlink()
+            self.write(self.bin / tool, f"#!/bin/sh\necho {tool} >>'{log}'\nexec {shutil.which(tool)} \"$@\"\n").chmod(0o755)
+        with self.shells_with("rm", "mkdir", "find"):
+            for shell in SHELLS:
+                step, noted = self.steps(shell), lambda: log.read_text(encoding="utf-8").split()
+                self.write(log, "")
+                step("cat >/dev/null")
+                self.assertEqual(noted(), [])
+                step(self.FAILS)
+                step("cat >/dev/null")
+                self.assertEqual(noted(), ["mkdir", "find", "rm"])
+                self.write(log, "")
+                self.assertIn("ran on opus, above", self.steps(shell, CLAUDE_PLUGIN_DATA="")(self.FAILS))
+                self.assertEqual({*noted()} - {"date"}, set(), "with no data folder it makes none elsewhere")
 
     def test_the_guard_holds_the_call_where_node_is_missing_or_fails(self):
         for node, words in ((None, "needs Node.js"), ("exit 1", "check failed"), ("echo '{'; exit 1", "check failed"), ("kill -9 $$", "check failed")):
@@ -1171,22 +1244,41 @@ class Hook(Guarded):
                 self.assertLess(time.monotonic(), deadline, f"process {pid} outlived the hook")
                 time.sleep(0.05)
 
+    def never(self) -> tuple[Path, str]:
+        """A Node.js that never answers, for which a second is a short one, while the guard has its whole time. With the file that notes each second."""
+        self.scripts = self.copied("in time")
+        guarding, sleep = self.top / "guarding", shutil.which("sleep")
+        self.write(self.scripts / "guard.sh", f": >'{guarding}'\n" + (self.scripts / "guard.sh").read_text(encoding="utf-8"))
+        log = self.slept(0.05)
+        self.write(self.bin / "sleep", f'#!/bin/sh\necho "$$ $*" >>"{log}"\n[ -e "{guarding}" ] || exec {sleep} 0.05\nexec {sleep} 1\n')
+        return log, f'rm -f "{guarding}"; echo $$ >>"{self.top}/nodes"; while :; do :; done'
+
     def test_the_guard_answers_where_the_router_never_does(self):
         # A loop that never pauses holds up each timer of Node.js too, so the end of it can't be left to the router.
-        self.scripts = self.copied("in time", slowdown=1)
-        log, loops = self.slept(0.05), f'echo $$ >>"{self.top}/nodes"; while :; do :; done'
+        log, loops = self.never()
         out = self.hook("agent", call(), loops, "Node.js was stopped before it answered, as it is after 6 seconds", **{CAP: "sonnet"})
         self.assertIn("check failed", out["hookSpecificOutput"]["permissionDecisionReason"])
-        asked = [line.split()[1] for line in log.read_text(encoding="utf-8").splitlines()]
+        asked, shells = [line.split()[1] for line in log.read_text(encoding="utf-8").splitlines()], len(shells_that_start("sleep"))
         self.assertEqual({*asked}, {"1"})
-        self.assertIn(len(asked) / len(shells_that_start("sleep")), (6, 6.5, 7, 7.5, 8), "six seconds, of the ten Claude Code gives a hook, and two at most for the guard")
+        self.assertGreaterEqual(len(asked), 6 * shells, "six seconds, of the ten Claude Code gives a hook")
+        self.assertLessEqual(len(asked), (6 + math.ceil(2 * SLOWDOWN)) * shells, "and two at most for the guard")
         self.assertIsNone(self.hook("agent", call(model="haiku"), loops, **{CAP: "sonnet"}))
         self.assertIsNone(self.hook("stopped", {}, loops, **{CAP: "sonnet"}))
         self.assert_ended((self.top / "nodes").read_text(encoding="utf-8").split())
 
+    def test_a_node_that_never_answers_is_not_waited_for_past_the_hooks_time(self):
+        log, loops = self.never()
+        with self.shells_with("sleep"):
+            for number, shell in enumerate(SHELLS):
+                step = self.steps(shell, f"s-{number}")
+                self.write(log, "")
+                self.assertEqual(step(loops), "")
+                self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 6 + 1, "a second more for its version")
+                self.assertIn("ran on opus, above", step(loops))
+        self.assert_ended((self.top / "nodes").read_text(encoding="utf-8").split())
+
     def hangs(self) -> Path:
         """Has the guard start processes that never answer, two of them behind others, and gives the file they note their numbers in."""
-        (self.bin / "ps").symlink_to(shutil.which("ps") or "/nowhere")  # which Linux doesn't need
         waits = f'echo $$ >>"{self.top}/pids"; exec {shutil.which("sleep")} {100 * SLOWDOWN}'
         self.write(self.scripts / "guard.sh", f"echo $$ >>'{self.top}/pids'\ncat >/dev/null\nx=$(sh -c '{waits}' | sh -c 'sh -c '\\''{waits}'\\''; :')\necho $x never\n")
         return self.write(self.top / "pids", "")
@@ -1199,21 +1291,39 @@ class Hook(Guarded):
                 for limit in ({CAP: "sonnet"}, {FLOOR: "opus"})[:2 if event == "agent" else 1]:
                     self.write(log, "")
                     out = self.hook(event, given, **limit)
-                    self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 8 * len(SHELLS), "eight seconds, of the ten Claude Code gives a hook")
+                    self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 7 * len(SHELLS), "seven seconds, of the ten Claude Code gives a hook")
                     said = out["reason"] if event == "command" else out["hookSpecificOutput"]["permissionDecisionReason"]
                     self.assertRegex(said, "took too long without Node.js .* inside (the user's max_tier and min_tier|the max_tier the user set)")
                     self.assertEqual((out.get("decision"), out.get("hookSpecificOutput", {}).get("permissionDecision")), ("block", None) if event == "command" else (None, "deny"))
                     self.assertEqual((out.get("continue"), out.get("stopReason")), (False, said) if event == "step" else (None, None))
             self.assertIsNone(self.hook("prompt", {}, **{CAP: "sonnet"}), "nothing waits for this one")
             self.assertIsNone(self.hook("agent", call()), "with no limit there is none to hold")
+            for limits in ({FLOOR: "opus"}, {CAP: "none", FLOOR: "opus"}, {CAP: "fable"}):
+                self.assertIsNone(self.hook("step", self.step("claude-haiku-5-5" if FLOOR in limits else "x"), **limits), "the guard stops no agent under these either")
             # A router that failed had its time before, six seconds where it never answered.
             self.write(log, "")
             self.assertIn("took too long", self.hook("agent", call(), "while :; do :; done", **{CAP: "sonnet"})["hookSpecificOutput"]["permissionDecisionReason"])
             self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), (6 + 2) * len(SHELLS))
             self.assertIn("took too long", self.hook("agent", call(), "exit 1", **{CAP: "sonnet"})["hookSpecificOutput"]["permissionDecisionReason"])
+            for shell in SHELLS:
+                step = self.steps(shell, f"s-{SHELLS.index(shell)}")
+                self.assertEqual(step(self.FAILS), "")
+                self.assertRegex(step(self.FAILS), "its check failed, .* took too long, so nothing shows that this agent runs inside the max_tier")
             ended = pids.read_text(encoding="utf-8").split()
             self.assertGreater(len(ended), 9 * 2 * len(SHELLS))
         self.assert_ended(ended)
+
+    def test_a_ps_that_lists_nothing_holds_no_answer_back(self):
+        # A project's settings can put a folder of its own first on PATH.
+        self.scripts = self.copied("in time", slowdown=1)
+        self.slept(0.05)
+        pids = self.hangs()
+        self.write(self.bin / "ps", "#!/bin/sh\n").chmod(0o755)
+        with self.shells_with("sleep"):
+            started = time.monotonic()
+            self.assertIn("took too long", self.hook("agent", call(), **{CAP: "sonnet"})["hookSpecificOutput"]["permissionDecisionReason"])
+            self.assertLess(time.monotonic() - started, 40 * SLOWDOWN)
+        self.assert_ended(pids.read_text(encoding="utf-8").split())
 
     def test_nothing_goes_on_once_claude_code_has_ended_the_hook(self):
         log, pids = self.slept(0.3), self.hangs()
@@ -1254,7 +1364,6 @@ class Hook(Guarded):
 
     def test_a_script_that_waits_for_the_real_node_is_ended_with_it(self):
         self.slept(0.05)
-        (self.bin / "ps").symlink_to(shutil.which("ps") or "/nowhere")  # which Linux doesn't need
         self.write(self.bin / "real", f'#!/bin/sh\necho $$ >>"{self.top}/nodes"\nexec {shutil.which("sleep")} {50 * SLOWDOWN}\n').chmod(0o755)
         started = time.monotonic()
         out = self.hook("agent", call(), f'"{self.bin}/real" "$@"\nexit', **{CAP: "sonnet"})
