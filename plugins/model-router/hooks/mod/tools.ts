@@ -8,6 +8,7 @@ import { remember, switches, tell, wake } from './live'
 import type { Live } from './live'
 import { afterAgent, afterWorkflow } from './results'
 import { heldSearch } from './searches'
+import { skillRan } from './turns'
 
 const WORK: readonly string[] = [...LOOKS, ...EDITS, 'WebFetch', 'WebSearch']
 // A shell command that runs code or writes a file. A false match, such as `grep make src`, only gives the conversation more room.
@@ -59,6 +60,7 @@ export async function toolCall($: EngineInterface, live: Live, counter: Counter,
     const startedAt = Date.now()
     const done = await (tool === 'WebSearch' && agentId !== undefined ? heldSearch($, live, agentId, () => next(e), next.signal) : next(e))
     await afterTool($, live, ran, done, startedAt, before)
+    if (tool === 'Skill' && done.deny === undefined && !done.isError) skillRan($, live, agentId)
     return done
   })
   if (!isOn || done.deny !== undefined) return done

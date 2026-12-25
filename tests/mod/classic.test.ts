@@ -2371,6 +2371,10 @@ test('an agent keeps the whole effort of a turn in which the person typed ultrat
   assert.equal(await effortAt([prompt, WORD, call]), 'as it came')
   assert.equal(await effortAt([prompt, WORD, ANSWER, result, callRow('t0'), result, call]), 'as it came', 'a later call of the turn')
   assert.equal(await effortAt([prompt, ANSWER, result, WORD, call]), 'as it came', 'typed while Claude worked')
+  for (const [prompt_, mode, effort] of [['ultrathink about it', 'prompt', 'as it came'], [[{ type: 'text', text: 'Ultrathink' }], 'prompt', 'as it came'], ['go on', 'prompt', 'high'], ['ultrathink', 'task-notification', 'high']]) {
+    const queued = { type: 'attachment', attachment: { type: 'queued_command', prompt: prompt_, commandMode: mode } }
+    assert.equal(await effortAt([prompt, ANSWER, result, queued, call]), effort, `the same with no such row: ${JSON.stringify(prompt_)}, a ${mode}`)
+  }
   assert.equal(await effortAt([before, WORD, ANSWER, prompt, call]), 'high', 'the turn before')
   assert.equal(await effortAt([prompt, { ...WORD, isSidechain: true }, call]), 'high', 'an agent\'s own row')
   assert.equal(await effortAt([user('it writes "type":"ultrathink_effort"', { promptId: 'p1' }), call]), 'high', 'a prompt that only quotes one')

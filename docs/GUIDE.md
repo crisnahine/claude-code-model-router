@@ -394,7 +394,9 @@ Claude Code gives an agent its effort. One that somebody chose comes first: on t
 
 Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. With the mod, the hold never raises an effort. These keep theirs: workflow stages, teammates, a fork of your conversation, the agent of a skill with `context: fork` and the agents it starts, and an agent that your rule leaves alone with `route: false`. A fork that an agent starts runs at that agent's effort.
 
-`ultrathink` [raises the effort](https://code.claude.com/docs/en/model-config#use-ultrathink-for-one-off-deep-reasoning) of its turn to `xhigh` in some places only. Model Router holds no agent that starts in a turn whose prompt has the word, whether it raised the effort or not.
+`ultrathink` [raises the effort](https://code.claude.com/docs/en/model-config#use-ultrathink-for-one-off-deep-reasoning) of its turn to `xhigh` in some places only. Model Router holds no agent that starts in a turn whose prompt has the word, whether it raised the effort or not. Typed while Claude works, it counts from Claude's next step on.
+
+Where your organization manages Claude Code, the mod isn't told what effort a skill sets. So once a skill runs there, the mod holds no agent that starts later in that turn.
 
 Claude Code keeps the effort an agent began its turn with until that turn ends, on every model but Opus 4.8. So `/effort`, or a new value of `agent_effort`, counts for an agent at work from its next turn on, such as after a message to it. One that started at `session`, or with routing off, keeps its effort.
 

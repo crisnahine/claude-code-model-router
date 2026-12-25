@@ -248,11 +248,11 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     engine.turns++
     return said.additionalContext ?? []
   }
-  /** Claude Code loads a skill, whose file says `frontmatter` above its text. */
-  const loads = (skill: string, frontmatter: Input = {}, more: Input = {}): Promise<Input> => {
+  /** Claude Code loads a skill, whose file says `frontmatter` above its text. Its guard keeps that from the mod. */
+  const loads = async (skill: string, frontmatter: Input = {}, more: Input = {}): Promise<Input> => {
     const run = underWay.get(caller.getStore() ?? '')
     if (run && frontmatter.effort && frontmatter.context !== 'fork') run.isOpen = true
-    return fire('skill.prompt', { skill, text: 'Work.', frontmatter, source: 'projectSettings', ...more }, async () => ({ text: 'Work.' }))
+    return engine.guard ? { text: 'Work.' } : fire('skill.prompt', { skill, text: 'Work.', frontmatter, source: 'projectSettings', ...more }, async () => ({ text: 'Work.' }))
   }
   /** The text of the turn that a typed skill starts. */
   const typed = (skill: string): string => `<command-message>${skill}</command-message>\n<command-name>/${skill}</command-name>`

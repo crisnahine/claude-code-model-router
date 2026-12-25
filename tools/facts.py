@@ -771,11 +771,19 @@ def woken_agent(h):
 
 @case
 def built_in_guard(h):
-    """Where managed settings load Claude Code's built-in guard, a user's mod doesn't hear of a compaction, so a held agent's summary goes out on the agent's own model."""
+    """Where managed settings load Claude Code's built-in guard, a user's mod doesn't hear of a compaction, so a held agent's summary goes out on the agent's own model. Nor does it hear of a skill's loading or of the row that notes `ultrathink`."""
     call, calls = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), {"fork": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}
     for managed, model in ((None, "sonnet"), ({"availableModels": ["opus", "sonnet"]}, "opus")):
         ran = h.session(call, router="mod", options=CAP, managed=managed, agents=calls, fills={"echo part2": 990_000})
         yield f"{'with' if managed else 'without'} managed settings the summary of a fork held to Sonnet is on {model}", ran.on("fork", "sonnet") and ran.on("summary", model)
+    hears = h.mod("hears", """export const register = on => {
+  on('session.append', { door: 'attachment', message: { name: 'ultrathink_effort' } }, ($, e, next) => { $.ui.log('NOTED word', { to: 'debug' }); return next(e) })
+  on('skill.prompt', ($, e, next) => { $.ui.log('NOTED skill', { to: 'debug' }); return next(e) })
+}""")
+    h.put("work/.claude/skills/hard/SKILL.md", "---\nname: hard\ndescription: d\neffort: xhigh\n---\nDo it well.\n")
+    for managed, heard in ((None, ["word", "skill"]), ({"availableModels": ["opus", "sonnet"]}, [])):
+        h.session(skill("hard"), prompt=GO + " ultrathink", args=hears, managed=managed)
+        yield f"{'with' if managed else 'without'} them a mod hears {' and '.join(heard) or 'neither the word nor the skill'}", re.findall(r"NOTED (\w+)", h.debug()) == heard
 
 
 @case

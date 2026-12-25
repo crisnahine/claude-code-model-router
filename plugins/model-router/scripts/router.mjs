@@ -2399,6 +2399,7 @@ function modelsIn(reg, prompt) {
   }
   return [...new Set(found)];
 }
+var hasUltrathink = (prompt) => /\bultrathink\b/i.test(prompt);
 
 // hooks/core/work.ts
 var EDITS = ["Edit", "Write", "NotebookEdit"];
@@ -2535,7 +2536,7 @@ var PAUSE = 20;
 var CUT = /^\[Request interrupted by user/;
 var MESSAGE = /"type":\s*"(?:assistant|user)"/;
 var CAUSE = /"type":"(?:user|command_permissions)"|"subtype":"model_fallback"/;
-var ASKED2 = /"type":"(?:user|ultrathink_effort)"/;
+var ASKED2 = /"type":"(?:user|ultrathink_effort|queued_command)"/;
 var ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/;
 var failedIn = ({ steps }) => steps.filter(({ tool, isError }) => tool === "Agent" && isError).map(({ id }) => id);
 async function lastLines(path, most) {
@@ -2622,6 +2623,7 @@ async function late(read3, isWhole3) {
     if (isWhole3(found) || Date.now() >= until) return found;
   }
 }
+var isWord = ({ type, commandMode, prompt }) => type === "ultrathink_effort" || type === "queued_command" && commandMode === "prompt" && hasUltrathink(JSON.stringify(prompt));
 async function askedIn(path, id, call) {
   for (const most of typeof path === "string" ? [NEAR, WHOLE2] : []) {
     const { lines = [], isCut = false } = await lastLines(path, most) ?? {};
@@ -2631,7 +2633,7 @@ async function askedIn(path, id, call) {
     for (const line of lines.slice(at)) {
       const row = ASKED2.test(line) ? rowOf(line) : null;
       if (!row || row.isSidechain) continue;
-      if (isDict(row.attachment) && row.attachment.type === "ultrathink_effort") isAsked = true;
+      if (isDict(row.attachment) && isWord(row.attachment)) isAsked = true;
       else if (row.type === "user" && typeof row.promptId === "string" && (isAsked || row.promptId !== id)) return row.promptId === id;
     }
     if (!isCut) return isAsked;
@@ -4135,9 +4137,9 @@ function areWhole(below2) {
 }
 var HOOKS = new Map(Object.entries({ command: ["command"], prompt: ["prompt"], agent: ["prompt"], http: ["url"], mcp_tool: ["server", "tool"] }));
 var isWritten = (entry) => isText(entry) === true || /^(?:""|'')$/.test(entry?.value ?? "");
-var isWord = (text2) => !needsQuotes(uncommented(text2.trim())) && isWritten({ value: uncommented(text2.trim()), isCut: false, isMarked: false, below: [] });
-var areWords = ({ value, below: below2 }) => below2.length ? !!itemsOf(below2)?.every((item) => item.length === 1 && isWord(item[0])) : value === "[]" || /^\[/.test(value) && value.slice(1, -1).split(",").every(isWord);
-var areNamed = ({ value, below: below2 }) => below2.length ? [...inner(below2)?.values() ?? [void 0]].every(isWritten) : value === "{}" || /^\{/.test(value) && value.slice(1, -1).split(",").every((part) => isWord(part.replace(/^[^:]*:/, "")));
+var isWord2 = (text2) => !needsQuotes(uncommented(text2.trim())) && isWritten({ value: uncommented(text2.trim()), isCut: false, isMarked: false, below: [] });
+var areWords = ({ value, below: below2 }) => below2.length ? !!itemsOf(below2)?.every((item) => item.length === 1 && isWord2(item[0])) : value === "[]" || /^\[/.test(value) && value.slice(1, -1).split(",").every(isWord2);
+var areNamed = ({ value, below: below2 }) => below2.length ? [...inner(below2)?.values() ?? [void 0]].every(isWritten) : value === "{}" || /^\{/.test(value) && value.slice(1, -1).split(",").every((part) => isWord2(part.replace(/^[^:]*:/, "")));
 var KINDS = [
   [/^(?:type|matcher|command|prompt|server|tool|if|statusMessage|model)$/, isWritten],
   [/^rewake(?:Message|Summary)$/, (entry) => isText(entry) === true],

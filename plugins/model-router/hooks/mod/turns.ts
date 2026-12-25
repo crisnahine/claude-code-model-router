@@ -5,7 +5,7 @@ import type { Book, Want } from '../core/book'
 import { isEffort } from '../core/levels'
 import { hookNotice, isAbove, moverText, notices } from '../core/notes'
 import { isHandBack } from '../core/records'
-import { modelsIn } from '../core/request'
+import { hasUltrathink, modelsIn } from '../core/request'
 import { given, isPlain } from '../core/text'
 import { ASK, atEnd, isUnchecked } from '../core/work'
 import { hookModels } from '../core/world'
@@ -15,7 +15,7 @@ import type { Counter } from './delegation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
 import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, switches, tell, wantFor } from './live'
-import type { Live, Loop, Picked } from './live'
+import type { Chosen, Live, Loop, Picked } from './live'
 import { answered, capOf, closedRequest, holdRequest, isLimited, requestDone } from './requests'
 import { afterReport } from './results'
 import { firstWant } from './spawns'
@@ -86,12 +86,15 @@ async function notice($: EngineInterface, lines: readonly string[]): Promise<voi
 /** What Claude reads beside a prompt that enters the main conversation, and the record as it was before that was said. */
 export async function beforePrompt($: EngineInterface, live: Live, { text, origin, command, turnId }: PromptSubmitInput): Promise<{ said: string[]; before?: Book }> {
   if (live.queued) notRead($, live, live.queued.before)
+  const isPersons = PERSONS.includes(origin.kind)
+  // Claude Code notes the word in a row of its own. It writes none in a turn under way that the word doesn't raise, and in some setups this mod
+  // hears of none.
+  if (isPersons && hasUltrathink(text)) live.isAsked = true
   await load($, live)
   const policy = command?.name === ROUTE ? [`Model Router's policy here:\n\n${await policyOf($, live)}`] : [] // under the line the skill's text names
   const { mode, verifyGate } = switches(live)
   const isOn = mode === 'auto'
   const { setup } = await look($, live)
-  const isPersons = PERSONS.includes(origin.kind)
   if (isOn && isPersons && modelsIn(setup.reg, text).length) void edit($, live, book => asking(book, setup.reg, text))
   const isReport = isOn && (origin.kind === 'task-notification' || (origin.kind === 'peer' && isHandBack(text)))
   const offers = isReport ? await afterReport($, live, text) : []
@@ -165,13 +168,20 @@ export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter
   const { effort, context, hooks } = frontmatter
   if (hooks && capOf(live)) void tellHook($, live, isPlain(skill) ? `the skill ${skill}` : 'a skill', hookModels(hooks))
   const sets = context === 'fork' ? 'no' : given(effort) ? 'yes' : frontmatterProblem ? 'unknown' : 'no'
+  live.hearsSkills = true
   if (!live.loaded || live.loaded === 'no') live.loaded = sets
-  if (sets === 'no') return
-  for (const { agentId, isSkill } of live.underWay) {
-    if (!isSkill) continue
-    if (agentId === undefined) live.turn.chosen = sets
-    else noteRun($, live, agentId, true)
-  }
+  if (sets !== 'no') for (const { agentId, isSkill } of live.underWay) if (isSkill) skillSets($, live, agentId, sets)
+}
+
+/** A skill that the Skill tool loaded sets the effort of what called it, or may do so. */
+function skillSets($: EngineInterface, live: Live, agentId: string | undefined, sets: Chosen): void {
+  if (agentId === undefined) live.turn.chosen = sets
+  else noteRun($, live, agentId, true)
+}
+
+/** The Skill tool ran. Where the mod doesn't hear of a skill's loading, nothing tells what that one set. */
+export function skillRan($: EngineInterface, live: Live, agentId: string | undefined): void {
+  if (!live.hearsSkills) skillSets($, live, agentId, 'unknown')
 }
 
 /** A request of the main conversation: how many the turn has, and the effort it runs at. Where nothing else set another one since the last, a

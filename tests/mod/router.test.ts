@@ -266,6 +266,44 @@ test('no agent is held in a turn in which the person typed ultrathink, from the 
   assert.equal(await at(), 'xhigh', 'after /effort')
 })
 
+test('the word ultrathink in the person\'s own prompt holds no agent either where no row of Claude Code\'s tells of it', async () => {
+  for (const [text, kind, effort] of [['Ultrathink: go', 'composer', 'xhigh'], ['go, ultrathink', 'sdk', 'xhigh'], ['ultrathink', 'task-notification', 'high'], ['ultrathinking', 'composer', 'high'], ['go', 'composer', 'high']] as const) {
+    const s = await play({ effort: 'xhigh' })
+    const at = async (): Promise<unknown> => (await s.agent({})).steps[0]!.effort
+    await s.prompt(text, { kind })
+    await s.fire('turn.start', { text, turnId: 't' })
+    await s.step({})
+    assert.equal(await at(), effort, `${text}, from ${kind}`)
+    await s.fire('turn.start', { text: 'go', turnId: 't2' })
+    await s.step({})
+    assert.equal(await at(), 'high', 'the next turn')
+    await s.prompt(text, { kind, turnId: 't2' })
+    await s.step({ index: 1 })
+    assert.equal(await at(), effort, `${text}, from ${kind}, over a turn`)
+  }
+})
+
+test('where Claude Code keeps a skill\'s loading from the mod, no agent is held after one in that turn, whoever called it', async () => {
+  const s = await inTurn({ guard: true })
+  const hard = (agentId?: string) => s.tool('Skill', { skill: 'hard' }, { agentId, run: () => s.loads('hard', { effort: 'xhigh' }) })
+  await s.tool('Skill', { skill: 'none' }, { isError: true, text: 'Unknown skill: none' })
+  assert.equal(await s.at({}), 'high', 'one that failed')
+  await hard()
+  assert.equal(await s.at({}), 'xhigh')
+  await s.begins('go')
+  assert.equal(await s.at({}), 'high', 'the next turn')
+  const efforts: unknown[] = []
+  await s.agent({}, { background: true, work: async (id: string) => {
+    efforts.push((await s.step({ agentId: id, effort: 'xhigh' })).sent!.effort)
+    await hard(id)
+    efforts.push((await s.step({ agentId: id, effort: 'xhigh' })).sent!.effort)
+  } })
+  assert.deepEqual(efforts, ['high', 'xhigh'], "an agent's own")
+  const heard = await inTurn()
+  await heard.tool('Skill', { skill: 'plain' }, { run: () => heard.loads('plain') })
+  assert.equal(await heard.at({}), 'high', 'one it hears of, which sets none')
+})
+
 test('an agent that Claude Code wakes is held as before where nothing tells how the turn began: after /clear, /branch and a reload of the mod', async () => {
   const clears = async (s: Awaited<ReturnType<typeof inTurn>>): Promise<void> => { await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }) }
   const reloads = async (s: Awaited<ReturnType<typeof inTurn>>): Promise<void> => { s.load() }

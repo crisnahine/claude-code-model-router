@@ -1,6 +1,7 @@
 // What a transcript shows that no hook is told: the models a run went through, and the tools it used, each with its time.
 import { open as openFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { hasUltrathink } from '../hooks/core/request'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 
@@ -13,7 +14,7 @@ const PAUSE = 20
 const CUT = /^\[Request interrupted by user/ // what a run that was stopped ends with
 const MESSAGE = /"type":\s*"(?:assistant|user)"/
 const CAUSE = /"type":"(?:user|command_permissions)"|"subtype":"model_fallback"/
-const ASKED = /"type":"(?:user|ultrathink_effort)"/
+const ASKED = /"type":"(?:user|ultrathink_effort|queued_command)"/
 const ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/ // what a conversation can end with as a prompt enters: a hook's note after a compaction, too
 
 /** One tool call. `end` is when it answered, `Infinity` for one still under way. */
@@ -123,8 +124,10 @@ export async function late<T>(read: () => Promise<T>, isWhole: (found: T) => boo
   }
 }
 
-/** Whether the person typed `ultrathink` in the turn of the prompt `id`, by the row Claude Code writes where it takes the word for its keyword. That one
- *  stands above the row of any `call` that follows. Undefined where the transcript can't tell, as where that row isn't there yet. */
+const isWord = ({ type, commandMode, prompt }: Dict): boolean => type === 'ultrathink_effort' || (type === 'queued_command' && commandMode === 'prompt' && hasUltrathink(JSON.stringify(prompt)))
+
+/** Whether the person typed `ultrathink` in the turn of the prompt `id`, by the row Claude Code writes where it takes the word for its keyword, or by
+ *  their own words in a prompt over that turn, where it writes none if the effort is as high. Each stands above the row of any `call` that follows. Undefined where the transcript can't tell, as where that row isn't there yet. */
 export async function askedIn(path: unknown, id: unknown, call: unknown): Promise<boolean | undefined> {
   for (const most of typeof path === 'string' ? [NEAR, WHOLE] : []) {
     const { lines = [], isCut = false } = await lastLines(path as string, most) ?? {}
@@ -134,7 +137,7 @@ export async function askedIn(path: unknown, id: unknown, call: unknown): Promis
     for (const line of lines.slice(at)) {
       const row = ASKED.test(line) ? rowOf(line) : null
       if (!row || row.isSidechain) continue
-      if (isDict(row.attachment) && row.attachment.type === 'ultrathink_effort') isAsked = true
+      if (isDict(row.attachment) && isWord(row.attachment)) isAsked = true
       else if (row.type === 'user' && typeof row.promptId === 'string' && (isAsked || row.promptId !== id)) return row.promptId === id
     }
     if (!isCut) return isAsked
