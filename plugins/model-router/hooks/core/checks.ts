@@ -508,7 +508,7 @@ const CLEAR = [
 ]
 const SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:(?!expected )\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i
 // A row with a cross, but for ESLint's count of warnings alone and one that says 0; Node's count where nothing passed; and `2 not passed`.
-const LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i]
+const LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /^# XPASS: +[1-9]/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i]
 /** The row by which a tool says that its run was cut off, or counts what no failure tells of: a timeout, a crash or a pass that wasn't expected. Such
  *  words can stand in a log too, so each is as its tool writes it. The count of what passed often stands below, and can be all that looks like an end. */
 const CUT_OFF = [

@@ -242,6 +242,9 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
     ...[['git merge -q origin/feature', reset], ['git checkout -q -b feature origin/feature', 'git switch -q main'], ['git merge -q origin/feature', commits, checks, twoBack]]
       .map((lines): [string[], boolean, Other] => [lines, false, { mine: remote, onBranch: true }]),
     [['git merge -q origin/feature', commits, checks, 'git reset -q --hard HEAD~3'], true, { mine: remote, onBranch: true }],
+    // Claude Code tells neither the commit nor the branch where that has such a name.
+    ...["'fix#12'", "'stra\u00DFe'"].flatMap(name => [[['touch log.txt', 'person commits', reset], true], [[commits, checks, reset], false], [['git switch -q main', `git switch -q ${name}`], false], [['git switch -q main', reset], true]]
+      .map(([lines, isAsked]) => [lines, isAsked, { mine: `git branch -m ${name}; git branch main` }] as [string[], boolean, Other])),
     [[edits, checks, back], true, { mine }], [['Edit', checks, back], true, { mine }],
     [[back], true, { other: [edits, checks] }], [[back], true, { other: ['Edit', checks] }], [['touch log.txt', checks, back], true, { other: ['Edit'] }],
     [['Claude', './undo.sh'], true, { other: ['ls'] }], [['touch log.txt', 'person', back], true], [['Edit', 'Claude', checks, back], true], [['sleep 0.1'], false, { mine, claude: back }],

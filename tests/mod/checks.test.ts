@@ -481,6 +481,7 @@ test('the row by which a tool says that its run was cut off, or counts what time
   const behave = (left: string): string => `1 feature passed, 0 failed, ${left}\n3 scenarios passed, 0 failed, ${left}\n5 steps passed, 0 failed, 0 skipped\nTook 0min 0.001s`
   for (const [tool, ...texts] of [
     ['meson test -C build', `3/3 c        TIMEOUT        30.02s   killed by signal 15 SIGTERM\n\n${meson(none, 'Timeout:            1   ')}`, meson(none, 'Unexpected Pass:    1   '), meson('Expected Fail:      1   ', none, 'Unexpected Pass:    0   ', 'Skipped:            0   ', 'Timeout:           12   ')],
+    ['make check', '# TOTAL: 3\n# PASS:  2\n# SKIP:  0\n# XFAIL: 0\n# FAIL:  0\n# XPASS: 1\n# ERROR: 0'],
     ['ninja -C build test', meson(none, 'Timeout:            1   '), '[2/3] cc -c a.c\nninja: build stopped: interrupted by user.'],
     ['dotnet test', `Test Run Aborted.\n${vstest}`, `Test Run Canceled.\n${vstest}`, `Test Run Aborted with error System.Exception: x.\n${vstest}`, vstest, `${passed('a.dll')}\nTest Run Aborted.\n${passed('b.dll')}`,
       '/w/a.csproj : error TESTRUNCANCEL: Test Run Canceled.\nTest summary: total: 5, failed: 0, succeeded: 5, skipped: 0, duration: 1.2s',

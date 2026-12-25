@@ -84,8 +84,10 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   // However a path is spelled, it is one folder to Git. A worktree's file names its main copy as Git spells it.
   const isCopy = (path: string): boolean => [...engine.copies.values()].some(copy => slashed(disk(copy)) === slashed(disk(path)))
   const branchOf = (path: string): string | null => { try { return git(disk(path), 'symbolic-ref', '-q', '--short', 'HEAD').trim() } catch { return null } }
-  $.vcs.detect = async (how: Input) => (isCopy(how.path) ? { vcs: 'git', root: how.path, mainRoot: `${machine.windows?.git ?? top}/repo`, branch: branchOf(how.path) } : detect(how))
-  $.vcs.status = async ({ path }: Input) => ({ ...(isCopy(path) ? { revision: git(disk(path), 'rev-parse', 'HEAD').trim() } : {}), changes: isCopy(path)
+  // On a branch with any other sign in its name Claude Code tells neither that nor the commit.
+  const isTold = (path: string): boolean => /^[\w./@+-]*$/.test(branchOf(path) ?? '')
+  $.vcs.detect = async (how: Input) => (isCopy(how.path) ? { vcs: 'git', root: how.path, mainRoot: `${machine.windows?.git ?? top}/repo`, branch: isTold(how.path) ? branchOf(how.path) : null } : detect(how))
+  $.vcs.status = async ({ path }: Input) => ({ ...(isCopy(path) && isTold(path) ? { revision: git(disk(path), 'rev-parse', 'HEAD').trim() } : {}), changes: isCopy(path)
     ? git(disk(path), 'status', '--porcelain', '--no-renames', '-z').split('\0').filter(Boolean).map(row => ({ path: row.slice(3), state: row.startsWith('??') ? 'untracked' : /^(?:D|.D)/.test(row) ? 'deleted' : 'modified' })) : engine.changes })
   /** Gives an agent a worktree of its own at `at`, and runs git there. */
   const isolate = (id: string, at = `repo/.claude/worktrees/agent-${id}`) => {
