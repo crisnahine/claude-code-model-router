@@ -590,7 +590,7 @@ An organization can also stop the plugin's code from running. `allowManagedModsO
 
 ### A project's model settings under a limit
 
-With `max_tier` or `min_tier` set, a project's `availableModels`, `modelOverrides` and `ANTHROPIC_DEFAULT_*_MODEL` can take a model away from your agents, and never make a start certain. The router counts on such an entry only where it is a family's own name, such as `opus`, or a model's whole ID, such as `claude-opus-5-6`. Anything else in it could be any model: a deployment's name, `best`, `claude`, or an ID that another entry moves on. So with an `availableModels` of your own and a project that gives every family such a name, a skill that names one stops before its first request. Put the project's names in your own settings there.
+With `max_tier` or `min_tier` set, a project's `availableModels`, `modelOverrides` and `ANTHROPIC_DEFAULT_*_MODEL` can take a model away from your agents, and never make a start certain. The router counts on such an entry only where it is a family's own name, such as `opus`, or a model's whole ID, such as `claude-opus-5-6`. Anything else in it could be any model: a deployment's name, `best`, `claude`, or an ID that another entry moves on. So with an `availableModels` of your own and a project that gives every family such a name, a skill that names one stops before its first request. Put the project's names in your own settings there, all of them at once: with only the one that a refusal names, every agent runs on that model.
 
 An agent then runs on another model inside your limits. Where none is sure, it doesn't start, and the message names the file. If the project's setting is right for you, put the same into your own `settings.json`: there it says which model a name stands for.
 
