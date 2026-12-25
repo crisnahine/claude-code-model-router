@@ -494,7 +494,7 @@ A filter can still leave out what went wrong: `node --test | grep -E "pass|fail"
 
 If your project's check isn't recognized, give it a name such as `run_checks.sh`, or run it through `make check` or `npm test`.
 
-**Files changed by a shell command** are found through Git. A file that you, your editor or another session changes while an agent's command runs counts as that agent's. With the mod, so can one that you deleted since that agent's last command. These changes go unnoticed, so they bring no ask:
+**Files changed by a shell command** are found through Git. A file that you, your editor or another session changes while an agent's command runs counts as that agent's. With the mod, so can one that you deleted since that agent's last command. So can the files that differ once an agent checks out a bare commit or a remote branch, as with `git checkout origin/main`, or comes back from there. These changes go unnoticed, so they bring no ask:
 
 - any in a folder that is no Git working copy
 - any outside the project, also those that an agent made with a file tool
@@ -504,7 +504,7 @@ If your project's check isn't recognized, give it a name such as `run_checks.sh`
 - a file that was copied with its old time, as by `cp -p`, or moved into the project
 - a file that was deleted, moved or renamed before Git tracked it. Where mods are blocked, that goes for every file
 - a file renamed only between upper and lower case, as `a.ts` to `A.ts`, on a disk that takes both for one name, as on macOS and Windows
-- code that an agent's command puts back to a commit, as `git checkout`, `git restore`, `git stash` and `git reset --hard` do, where mods are blocked. With the mod, only where the agent undoes its own change, or where a script puts back what you changed in your editor since an agent's last command, or takes a commit off a branch that it switched to itself
+- code that an agent's command puts back to a commit, as `git checkout`, `git restore`, `git stash` and `git reset --hard` do, where mods are blocked. With the mod, only where the agent undoes its own change, or where a script puts back what you changed in your editor since an agent's last command, or takes a commit off a branch that it switched to itself. In a clone made with `--depth 1`, also where a reset to what was just fetched takes a commit of yours off
 - code that a `git merge`, a `git pull` or a change of branch brings in from older commits
 - code in a Git submodule: no ask comes, and at most the folder is named
 - with the mod, what an agent's command changed that was still under way as the session was killed, as by closing its window. All that was changed before brings the ask once you go on with that session, as with `--resume`

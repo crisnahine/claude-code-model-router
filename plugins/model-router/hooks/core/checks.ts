@@ -415,7 +415,7 @@ const NOT_SET_UP = /^FAIL\t.*\[setup failed\]\n(?:FAIL$)?/gm
 /** A run that had nothing to test. */
 const ONLY_MAKE = /^(?:g?make(?:\[\d+\])?: (?=.*(?:Nothing to be done for|is up to date)).*(?:\n|$))+$/
 const NOTHING = [
-  /\bno (?:[\w.-]+ ){0,2}?(?:tests?|examples?|files?|tasks?|projects?|packages?|modules?)\b.{0,40}?\b(?:found|match(?:ed|es|ing)|ran|run|executed|available|to (?:run|test|check))\b/i, /\[no test files\]$/m, /^No stale tests$|^Result: NOTESTS$/m,
+  /\bno (?:[\w.-]+ ){0,2}?(?:tests?|examples?|files?|tasks?|projects?|packages?|modules?)\b.{0,40}?\b(?:found|match(?:ed|es|ing)|ran|run|executed|available|to (?:run|test|check))\b/i, /\[no test files\]$/m, /^No stale tests$|^Result: NOTESTS$|^# TOTAL: 0$/m,
   /(?<![\d.,/])0 (?:tests?(?! failed)|examples?|tasks|passing|successes|runs)\b|\btests[:= ] *0\b/i, /^ok \| 0 passed\b/m, /^=* ?\d+ deselected\b/m, /^ *Tests:? +(?:\d+ (?:skipped|todo)[,| ]+)+(?:\d+ total|\(\d+\))$/m, /^None of the (?:selected )?packages has a |^There are no \.py\[i\] files |^\[INFO\] Tests are skipped\.$|^> Task \S*:test NO-SOURCE$/m,
 ]
 /** The summary of a run that skipped all its tests: pytest's, unittest's, RSpec's, Minitest's and Node's, which counts one still to do by itself, while
@@ -426,7 +426,7 @@ const NODES = /^ *ok \d+ .*(?:# SKIP\b.*|\n +---)$/gm
 /** What shows beside such a summary that something was checked: a test that passed in unittest's rows, which may count fewer than it skipped, or a linter's word. */
 const DID = /^[sxu]*\.[.sxu]*\n-{60,}$|\.\.\. ok$|^(?:Success: no issues found\b|All checks passed!$)/m
 /** What a run that did test something prints: the same output can say of one package or suite that it has no tests. */
-const RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b(?!\n(?:coverage: .*\n)?ok .*\[no tests to run\]$)/m
+const RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass|TOTAL:) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b(?!\n(?:coverage: .*\n)?ok .*\[no tests to run\]$)/m
 /** All that `| tail -5` leaves of `cargo test` in a library without tests in its docs, which it comes to only once the others passed. */
 const DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/
 /** Claude Code's own words in a result. */

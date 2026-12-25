@@ -99,20 +99,21 @@ export function movesIn(line: string): number {
   return count
 }
 
-type Told = { changes?: readonly VcsChange[] | undefined; revision?: string | undefined }
+type Told = { changes?: readonly VcsChange[] | undefined; revision?: string | undefined; branch?: string | null | undefined }
 /** What Git says of the working copy `own`. Claude Code can't read one with a repository inside that `.gitmodules` doesn't name, as where somebody
  *  committed a clone. There Git is asked itself, with each filter and file monitor of the repository's settings set to nothing and the one inside left
  *  out, so that it starts no program they name. `GIT_CONFIG` hides them from their list alone, and a mod can take no variable away. */
 async function statusOf($: EngineInterface, live: Live, own: string): Promise<Told> {
-  const told = await $.vcs.status({ path: own })
+  const [status, copy] = await Promise.all([$.vcs.status({ path: own }), $.vcs.detect({ path: own }).catch(() => null)])
+  const told = { ...status, branch: copy?.branch }
   if (told.changes || live.slow.has(own) || await $.env.get('GIT_CONFIG')) return told
   try {
     const settings = await gitIn($, own, ['config', '--list', '--name-only', '-z'])
     if (settings.exitCode || settings.isStdoutTruncated) return told
-    const status = await gitIn($, own, [...noPrograms(namesIn(settings)), 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=all'])
-    if (status.exitCode) return told
-    const changes = namesIn(status).map((row): VcsChange => ({ path: row.slice(3), state: row.startsWith('??') ? 'untracked' : row.slice(0, 2).includes('D') ? 'deleted' : 'modified' }))
-    return { changes, revision: (await $.vcs.detect({ path: own }))?.revision ?? undefined }
+    const rows = await gitIn($, own, [...noPrograms(namesIn(settings)), 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=all'])
+    if (rows.exitCode) return told
+    const changes = namesIn(rows).map((row): VcsChange => ({ path: row.slice(3), state: row.startsWith('??') ? 'untracked' : row.slice(0, 2).includes('D') ? 'deleted' : 'modified' }))
+    return { changes, revision: copy?.revision ?? undefined, branch: copy?.branch }
   } catch {
     live.slow.add(own)
     return told
@@ -127,8 +128,9 @@ const makerOf = (was: Listed | null, path: string, agentId: string | undefined):
 
 /** What Git lists now. A file that `was` listed too keeps whose it is. `moved` is for a command since then that can have moved the commit. Without one,
  *  somebody else did. */
-const listedIn = ({ changes, revision }: Told, was: Listed | null, moved?: Listed['moved']): Listed | null => changes ? {
+const listedIn = ({ changes, revision, branch }: Told, was: Listed | null, moved?: Listed['moved']): Listed | null => changes ? {
   revision,
+  branch,
   moved: revision === was?.revision ? was?.moved : moved,
   changes: new Map(changes.filter(({ state }) => state !== 'untracked').map(({ path, state }) => [path, { isGone: state === 'deleted', by: was?.changes.get(path)?.by ?? null }])),
 } : null
@@ -167,11 +169,20 @@ async function committedIn($: EngineInterface, own: string, since: number): Prom
   return namesIn(await gitIn($, own, ['log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=', '-z'])).filter(Boolean)
 }
 
-/** The commits that a command run since `since` came to, but its own, as `git switch feature && git reset --hard HEAD~1` does. The reflog tells. */
-async function passedIn($: EngineInterface, own: string, since: number): Promise<string[]> {
+type Passed = { commit: string; end: string }
+/** The commits that a command run since `since` switched to, the last one first and without its own, each with where it left that branch, as in
+ *  `git switch feature && git reset --hard HEAD~1`. The reflog tells. */
+async function passedIn($: EngineInterface, own: string, since: number): Promise<Passed[]> {
   const at = Math.floor(since / 1000)
-  const rows = namesIn(await gitIn($, own, ['log', '-g', `--max-age=${at}`, '--no-show-signature', '--format=%ct %H', '-z'])).map(row => row.split(' '))
-  return rows.filter(([made]) => Number(made) < at).map(([, commit]) => commit!)
+  const rows = namesIn(await gitIn($, own, ['log', '-g', `--max-age=${at}`, '--no-show-signature', '--format=%ct %H %gs', '-z'])).map(row => row.split(' '))
+  const passed: Passed[] = []
+  let end = rows[0]?.[1]
+  for (const [i, [made, commit, how]] of rows.entries()) {
+    if (how !== 'checkout:') continue
+    if (Number(made) < at) passed.push({ commit: commit!, end: end! })
+    end = rows[i + 1]?.[1]
+  }
+  return passed
 }
 
 /** The files of the commits that led to `from` and that neither `now` nor a branch holds any more. An agent that only leaves a branch again loses none. */
@@ -180,9 +191,11 @@ async function lostIn($: EngineInterface, own: string, now: string, from: readon
   return left.length ? namesIn(await gitIn($, own, ['log', '--no-show-signature', '--name-only', '--no-renames', '--format=', '-z', ...left, '--not', now, '--branches'])).filter(Boolean) : []
 }
 
-/** The files of the commits that `from` holds and `now` doesn't, as after `git reset --hard` to an earlier one. */
-async function droppedIn($: EngineInterface, own: string, now: string, from: string): Promise<string[]> {
-  return namesIn(await gitIn($, own, ['diff', '--name-only', '--no-renames', '-z', `${now}...${from}`]))
+/** The files of the commits that a branch held at `commit` and no longer does at `end`, as after `git reset --hard` to an earlier one, whatever other
+ *  branch holds them. */
+async function droppedIn($: EngineInterface, own: string, passed: readonly Passed[]): Promise<string[]> {
+  const pairs = new Set(passed.filter(({ commit, end }) => commit !== end).map(({ commit, end }) => `${end}...${commit}`))
+  return (await Promise.all([...pairs].map(pair => gitIn($, own, ['diff', '--name-only', '--no-renames', '-z', pair])))).flatMap(namesIn)
 }
 
 /** The files of the working copy `own` that a command run since `since` can have changed, up to `MOST` with code first, by their paths under
@@ -190,17 +203,23 @@ async function droppedIn($: EngineInterface, own: string, now: string, from: str
  *  no longer lists, the command can have put back, and the times tell: to commit a file leaves its own. An agent that undoes its own change or commit
  *  leaves the code as it found it. */
 async function changedIn($: EngineInterface, live: Live, { root, own, isApart }: Place, since: number, was: Listed | null, agentId: string | undefined, line: string): Promise<Changed[]> {
-  const [status, commits, passed] = await Promise.all([statusOf($, live, own), committedIn($, own, since).catch(() => []), !isApart && movesIn(line) > 1 ? passedIn($, own, since).catch(() => []) : []])
-  const { revision } = status
-  const cameTo = was?.moved && was.moved.by === agentId ? was.moved.from : undefined
-  const from = commits.length ? [...cameTo ?? [was?.revision], ...passed] : [revision]
-  const now = listedIn(status, was, agentId !== undefined && movesIn(line) ? { by: agentId, from: from.filter(commit => commit !== undefined) } : undefined)
+  const cameTo = was?.moved && was.moved.by === agentId ? was.moved.from : was?.revision
+  const [status, commits, switched] = await Promise.all([statusOf($, live, own), committedIn($, own, since).catch(() => []), !isApart && movesIn(line) > 1 ? passedIn($, own, since).catch(() => []) : []])
+  const { revision, branch } = status
+  // A branch made at the agent's own commit began at that one, but what counts is the last commit that isn't its own.
+  const passed = switched.map(({ commit, end }) => ({ commit: cameTo && commit === was?.revision ? cameTo : commit, end }))
+  const stays = !!branch && branch === was?.branch
+  const start = passed.find(({ end }) => end === revision)?.commit ?? (commits.length ? undefined : revision)
+  const from = stays || !start ? cameTo : start
+  const now = listedIn(status, was, agentId !== undefined && from && movesIn(line) ? { by: agentId, from } : undefined)
   live.listed.set(own, Promise.resolve(now))
   const undone = now && was ? [...was.changes].filter(([path, { by }]) => by !== agentId && !now.changes.has(path)).map(([path]) => path) : []
   // A worktree of the agent's own holds nobody else's work, and many a task starts there with a reset to another branch.
-  const hasMoved = !isApart && was?.revision !== undefined && revision !== was.revision
+  const gone = isApart || !cameTo || revision === was?.revision ? [] : [cameTo]
+  const isSwitch = !!branch && !stays
   const dropped = !revision ? [] : (await Promise.all([
-    hasMoved && !cameTo ? droppedIn($, own, revision, was.revision!).catch(() => []) : [], lostIn($, own, revision, [...(hasMoved && cameTo) || [], ...passed]).catch(() => []),
+    droppedIn($, own, [...isSwitch ? [] : gone.map(commit => ({ commit, end: revision })), ...passed]).catch(() => []),
+    lostIn($, own, revision, [...isSwitch ? gone : [], ...passed.map(({ commit }) => commit)]).catch(() => []),
   ])).flat()
   let left = MOST
   type Found = Changed & { isNew: boolean }
@@ -238,7 +257,7 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const [isUnpassed, id] = isCheck ? [isError || isOpen(check, text), backgroundOf(text)] : [false, null]
   if (id && !isMain) loopOf(live, agentId).checks.set(id, { check: check!, startedAt, copy })
   else if (isCheck && (isMain || !isUnpassed || !loopOf(live, agentId).hasChanged)) await settle($, live, startedAt, copy)
-  const was = isMain ? await live.listed.get(own) ?? { revision: undefined, moved: undefined, changes: new Map() } : before?.listed ?? null
+  const was = isMain ? await live.listed.get(own) ?? { revision: undefined, branch: undefined, moved: undefined, changes: new Map() } : before?.listed ?? null
   if (isMain && !isReadOnly) live.listed.clear()
   if (isReadOnly || !isCopy || (isMain && ![...live.underWay].some(one => one.agentId !== undefined && one.command !== undefined))) return
   const files = await changedIn($, live, place, startedAt, was, agentId, line)

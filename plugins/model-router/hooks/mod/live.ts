@@ -103,8 +103,9 @@ export type Chosen = 'yes' | 'no' | 'unknown'
  *  agent that it started goes back to that when it is over, so each turn is an object of its own. */
 export type Turn = { steps: number; chosen: Chosen; model?: string }
 /** The tracked files of a working copy that differ from its commit, each with the agent that alone changed it, or null for the person's own work,
- *  Claude's, and where nothing tells. `revision` is that commit. `moved` says which agent's own commands alone led there, and `from` which commits, none of them its own. */
-export type Listed = { revision: string | undefined; moved: { by: string; from: readonly string[] } | undefined; changes: Map<string, { isGone: boolean; by: string | null }> }
+ *  Claude's, and where nothing tells. `revision` is that commit and `branch` the one it is on, if any. `moved` says which agent's own commands alone led
+ *  there, and `from` the last commit there that isn't its own. */
+export type Listed = { revision: string | undefined; branch: string | null | undefined; moved: { by: string; from: string } | undefined; changes: Map<string, { isGone: boolean; by: string | null }> }
 
 export type Live = {
   options: PluginOptions

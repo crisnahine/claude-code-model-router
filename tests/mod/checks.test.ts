@@ -264,7 +264,7 @@ test('a check that was refused, never started or found no tests did not run', ()
     '   \u2022 Running test in 1 package\n\n WARNING  No tasks were executed as part of this run.\n\n Tasks:    0 successful, 0 total\nCached:    0 cached, 0 total\n  Time:    13ms ', '\n\u001B[7m\u001B[1m\u001B[32m NX \u001B[39m\u001B[22m\u001B[27m  \u001B[32m0 tasks: 0 succeeded\u001B[39m\n', ' NX   No tasks were run',
     '[WARNING] Unstaged files detected.\nmypy.................................................(no files to check)Skipped\n[INFO] Restored changes from /x.', 'There are no tests to run', 'No stale tests', 'No test matches the given testcase filter `FullyQualifiedName~X` in /a/x.dll',
     '[info] No tests to run for Test / test\n[success] Total time: 0 s, completed', 'Files=0, Tests=0,  0 wallclock secs ( 0.00 usr +  0.00 sys =  0.00 CPU)\nResult: NOTESTS', '\n0 successes / 0 failures / 0 errors / 0 pending : 0.0 seconds', 'Finished in 0.0 seconds\nResult: 0 tests',
-    '===> Performing EUnit tests...\n0 tests', '===> Running Common Test suites...\nAll 0 tests passed.',
+    '# TOTAL: 0\n# PASS:  0\n# SKIP:  0\n# XFAIL: 0\n# FAIL:  0\n# XPASS: 0\n# ERROR: 0', '===> Performing EUnit tests...\n0 tests', '===> Running Common Test suites...\nAll 0 tests passed.',
     // Those that exit as if all were well.
     'Test Suites: 1 skipped, 0 of 1 total\nTests:       2 skipped, 2 total\nSnapshots:   0 total', ' \u2193 a.test.ts (2 tests | 2 skipped)\n\n Test Files  1 skipped (1)\n      Tests  2 skipped (2)', 'running 0 tests from ./a_test.ts\n\nok | 0 passed | 0 failed | 3 filtered out (2ms)',
     '===== 4 deselected in 0.03s =====', 'No projects matched the filters in "/x"', 'None of the selected packages has a "test" script', 'warning: No Python files found under the given path(s)\nAll checks passed!', "There are no .py[i] files in directory 'docs'\nNothing to do?!",
@@ -304,7 +304,7 @@ test('a check that was refused, never started or found no tests did not run', ()
     '\nRunning 2 tests using 1 worker\n\n  2 skipped\n', '\nRunning 2 tests using 1 worker\n\n  1 flaky\n    [chromium] \u203A a.spec.ts:3:1 \u203A a\n  1 skipped\n'])
     for (const check of [plain, piped]) assert.equal(neverRan(check, text), false, text)
   for (const text of ['E   ModuleNotFoundError: No module named app\n1 failed in 0.2s', 'FAILED (failures=1)', '3 passed', '', '?   \tx\t[no test files]\nok  \tx/b\t0.317s', '?   \tx\t[no test files]\n--- FAIL: TestA (0.00s)',
-    'running 12 tests\n\ntest result: ok. 12 passed\n\nrunning 0 tests', "make[1]: Nothing to be done for 'all'.\nAll good", '(eval):source:1: no such file or directory: .venv/bin/activate\n4 passed in 0.1s',
+    '# TOTAL: 3\n# PASS:  3\n# SKIP:  0\nMaking check in doc\n# TOTAL: 0\n# PASS:  0', 'running 12 tests\n\ntest result: ok. 12 passed\n\nrunning 0 tests', "make[1]: Nothing to be done for 'all'.\nAll good", '(eval):source:1: no such file or directory: .venv/bin/activate\n4 passed in 0.1s',
     // Go found a package it can't load, or one of several outside the module.
     '# x/a\na.go:3:8: package nope is not in std\nFAIL\tx/a [setup failed]\nFAIL', '?   \tx/b\t[no test files]\n# x/a\na.go:3:8: package nope is not in std\nFAIL\tx/a [setup failed]\nFAIL',
     'ok  \tx/b\t0.3s\npattern ../y: directory prefix ../y does not contain main module\nFAIL\t../y [setup failed]\nFAIL', '--- FAIL: TestA (0.0s)\nFAIL\tx/b\t0.3s\nFAIL\t../y [setup failed]\nFAIL\ngo: go.mod file not found in current directory',
