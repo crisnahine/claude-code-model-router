@@ -23,13 +23,14 @@ export type Seen = {
   slow: Set<Source> // those that once missed SETTINGS_MS, read without waiting from then on
   files: Map<string, { stamp: string; made: unknown }> // what was made of each file's text
   looks: Map<string, Promise<AgentFile[] | null>> // the looks at a place of agent files not answered yet
+  chain?: string[] | undefined // the models that --fallback-model names, which go before any a settings file does
   folders?: Folders
   shipped?: unknown
 }
 export const nothingSeen = (): Seen => ({ settings: {}, out: new Map(), slow: new Set(), files: new Map(), looks: new Map() })
 
 function readSource($: EngineInterface, seen: Seen, source: Source): Promise<void> {
-  const read = $.settings.read({ source }).then(found => { seen.settings[source] = found }, () => { delete seen.settings[source] })
+  const read = $.settings.read({ source }).then(found => { seen.settings[source] = source === 'flag' && seen.chain ? { ...found, fallbackModel: seen.chain } : found }, () => { delete seen.settings[source] })
     .finally(() => seen.out.delete(source))
   seen.out.set(source, read)
   return read

@@ -3,21 +3,23 @@ import type { ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, S
 import { asking, atRule, atStop, delegates, heldEffort, limitsIn, owed, startedAs, unread } from '../core/book'
 import type { Book, Want } from '../core/book'
 import { isEffort } from '../core/levels'
-import { moverText, notices } from '../core/notes'
+import { hookNotice, isAbove, moverText, notices } from '../core/notes'
 import { isHandBack } from '../core/records'
 import { modelsIn } from '../core/request'
-import { given } from '../core/text'
+import { given, isPlain } from '../core/text'
 import { ASK, atEnd, isUnchecked } from '../core/work'
+import { hookModels } from '../core/world'
 import type { Desk } from './board'
 import type { Counter } from './delegation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
 import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, switches, tell, wantFor } from './live'
 import type { Live, Loop, Picked } from './live'
-import { answered, closedRequest, holdRequest, requestDone } from './requests'
+import { answered, capOf, closedRequest, holdRequest, isLimited, requestDone } from './requests'
 import { afterReport } from './results'
 import { firstWant } from './spawns'
 import { giveBackLast } from './searches'
+import { holdAdvisor } from './settings'
 import { policyOf, refresh } from './status'
 import { sweep } from './storage'
 
@@ -42,18 +44,33 @@ async function leaveMark($: EngineInterface, live: Live): Promise<void> {
   if (own) void holdMark($, own).catch(() => {})
 }
 
+/** Takes the models that --fallback-model names from the command line, since nothing else tells them. One outside the limits is never used, so words of
+ *  the prompt that look like the flag do no harm. */
+async function readStart($: EngineInterface, live: Live): Promise<void> {
+  if (!isLimited(live)) return
+  const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
+  const started = await startedAs(own, argv => $.process.run(argv).then(({ stdout }) => stdout, () => ''))
+  live.seen.chain = / --fallback-model[= ](\S+)/.exec(started)?.[1]?.split(',')
+}
+
 /** The session opens: what the person is told of it, and the settings hooks stand aside. */
 export async function opened($: EngineInterface, live: Live, { isInteractive }: SessionStartInput): Promise<void> {
   // A session that an app draws says of itself that it is not interactive.
+  live.isTerminal = isInteractive
   live.isInteractive ||= isInteractive || await $.session.surfaces().then(({ length }) => length > 0, () => false)
   await leaveMark($, live)
   await giveBackLast($, live)
   $.ui.invalidate('tool.describe') // the answer of a load before this one
   live.runsAsAgent = await $.session.info().then(({ agentType }) => !!agentType, () => false)
+  void readStart($, live).catch(() => {})
   await takeStock($, live)
   void sweep($, Date.now())
   const { setup, world } = await look($, live)
-  if (world.options.mode === 'auto') await notice($, notices(setup, world.theirs))
+  const { advisor } = world.theirs
+  const isOut = await holdAdvisor($, live, !!advisor && isAbove(setup, advisor.model))
+  if (world.options.mode !== 'auto') return
+  const { isAsked, left } = live.merged
+  await notice($, [...notices(setup, world.theirs, { steps: true, hooks: isAsked, advisor: isOut ? 'off' : isAsked ? 'out' : null }), ...hookNotice(setup, "your settings or the project's", left)])
 }
 
 /** Shows the person each line once in a session, which a reload of the mod starts over. */
@@ -126,10 +143,24 @@ export function agentTurn($: EngineInterface, live: Live, agentId: string, { tex
   Object.assign(loop, { turnId, models: [], startedAt: Date.now(), hasRead: false, isStopped: false, isToldMoved: false })
 }
 
+/** Tells the person of a hook that the settings don't hold, where it runs above max_tier. */
+async function tellHook($: EngineInterface, live: Live, where: string, models: readonly string[]): Promise<void> {
+  if (models.length && capOf(live)) await look($, live).then(({ setup }) => notice($, hookNotice(setup, where, models))).catch(() => {})
+}
+
+/** A hook of type `agent` has run on `model`. Those that settings name are held, or told of as the session opens. */
+export async function hookEnded($: EngineInterface, live: Live, model: string): Promise<void> {
+  if (!capOf(live)) return
+  const { setup: { reg } } = await look($, live)
+  const { left, pinned } = live.merged
+  if (![...left, ...pinned].some(one => reg.family(one) === reg.family(model))) await tellHook($, live, "another plugin's or an agent's file", [model])
+}
+
 /** Claude Code loads a skill: for the turn that it starts, for what calls the Skill tool now, or for an agent whose file lists it, where its effort
  *  doesn't count. One with `context: fork` sets it for an agent of its own. */
-export function skillLoaded($: EngineInterface, live: Live, { frontmatter, frontmatterProblem }: SkillPromptInput): void {
-  const { effort, context } = frontmatter
+export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter, frontmatterProblem }: SkillPromptInput): void {
+  const { effort, context, hooks } = frontmatter
+  if (hooks && capOf(live)) void tellHook($, live, isPlain(skill) ? `the skill ${skill}` : 'a skill', hookModels(hooks))
   const sets = context === 'fork' ? 'no' : given(effort) ? 'yes' : frontmatterProblem ? 'unknown' : 'no'
   if (!live.loaded || live.loaded === 'no') live.loaded = sets
   if (sets === 'no') return
@@ -200,7 +231,7 @@ async function wantNow($: EngineInterface, live: Live, { want, first }: Loop, mo
 /** Tells the person of a mod after this one that took a request outside the limits. */
 async function tellMover($: EngineInterface, live: Live, sent: string, trace: Sends['trace'] = []): Promise<void> {
   const at = trace.findIndex(({ received }) => received?.model !== undefined && received.model !== sent)
-  if (at > 0 && closedRequest(live, trace.at(-1)!.received.model ?? sent)) await notice($, [moverText(trace[at - 1]!.plugin)])
+  if (at > 0 && closedRequest(live, trace.at(-1)!.received.model ?? sent)) await notice($, [moverText(trace[at - 1]!.plugin, !live.merged.isAsked)])
 }
 
 /** A request of an agent, held to the limits and to the effort its call was given. */

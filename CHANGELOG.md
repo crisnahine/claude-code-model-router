@@ -44,6 +44,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 The ones that matter most:
 
 - **With the mod, a web search went past `max_tier`**, in 0.3.0 too. The router held each request of an agent, but not the one that WebSearch sends beside them. So an agent whose skill, fork or stage asked for Fable worked on Sonnet and searched on Fable, and a project could put every search on Fable with `CLAUDE_CODE_WEB_SEARCH_MODEL`. An agent's searches now stay inside `max_tier` as well. Your main conversation's own still run on the model they did.
+- **With the mod, `max_tier` holds more of what runs beside your agents.** A hook of type `agent` or `prompt` that your settings or a project's name a stronger model for now runs on one inside it, your own hook too. A project's advisor above it no longer runs. Where managed settings keep the mod from doing that for a hook, you get a notice.
 - **The notice of a project's advisor above your `max_tier` came only where no advisor ran**, in 0.3.0 too. Once one ran, the router took the project's `advisorModel` for your own and said nothing.
 - **A project that you cloned could lift your `max_tier` or `min_tier`**, in every version before this one. The update is all you need.
   - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.
@@ -77,6 +78,9 @@ The ones that matter most:
 - Where Claude Code fell back to an older version of a model, a limit no longer sends agents to the one that isn't there, and `/model-router models` names the one that answered.
 - An agent on a model that your settings give an ARN or a deployment's name now shows whether that model works, and a redo of it climbs.
 - With the mod, a workflow's agent that a limit holds, such as one with `route: false`, goes on once its conversation is full. It ended there.
+- With the mod and a limit set, a chain given with `--fallback-model` counts. An agent whose model failed stopped there, though the chain named one inside your limits.
+- You are told when a project's settings put your session itself above `max_tier`, and when another plugin's mod takes an agent's request outside your limits. Claude is told when an agent's own summary or an advisor ran above `max_tier`.
+- An agent on a deployment that answers as another model is no longer said to have switched models mid-run.
 - The reason for a call says when `min_tier` leaves nothing open, when an agent's file names an unknown model, and what your limits do under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`.
 
 #### Effort and second tries

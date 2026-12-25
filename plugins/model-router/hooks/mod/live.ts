@@ -27,6 +27,8 @@ import { nothingSeen, readMachine } from './machine'
 import type { Seen } from './machine'
 import { noSearches } from './searches'
 import type { Searches } from './searches'
+import { nothingMerged } from './settings'
+import type { Merged } from './settings'
 import { keepOpen, marksIn, openIn } from './storage'
 
 const BOOK = { plugin: 'model-router', key: 'book' } as const
@@ -117,7 +119,9 @@ export type Live = {
   waiting: Map<string, (Want | null)[]> // the spawns under way, by the prompt each agent starts with
   loops: Map<string, Loop>
   searches: Searches // the web searches of agents under way
+  merged: Merged // what this mod made of Claude Code's settings
   isInteractive: boolean // a person sees the session, in a terminal or in an app
+  isTerminal: boolean
   runsAsAgent: boolean
   isMarked: boolean // the settings hooks were told that this load of the mod does their work
   queued?: { said: string; before: Book } | undefined // what the last prompt typed over a turn carries, until Claude Code hands it over
@@ -135,8 +139,8 @@ export type Live = {
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(),
-  isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, isAsked: false, loaded: null, isShown: false, typed: null,
+  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(), merged: nothingMerged(),
+  isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {
@@ -235,7 +239,7 @@ export function forgetSession(live: Live, goesOn: (agentId: string, loop: Loop) 
     if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
     if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
   }
-  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
+  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]

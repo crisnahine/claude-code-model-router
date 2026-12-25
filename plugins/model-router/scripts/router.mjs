@@ -2198,8 +2198,19 @@ function startNote(agent, verifyGate) {
   return agent === "Explore" || agent === "Plan" ? ASSUMED : PRINCIPLE;
 }
 var named2 = (value, instead) => isPlain(value) ? value : instead;
-function notices(setup, theirs, holdsSteps = true) {
-  const { reg, lists, input: { options: { cap, floor, force, subagentModel, workflowModel } } } = setup;
+function isAbove(setup, model, moves = false) {
+  const { reg, lists, input: { options: { cap } } } = setup;
+  const [name, family, { runs: runs3 }] = [model.trim().toLowerCase(), reg.family(model), setup.byVariable()];
+  if (!cap || !family || !reg.stronger(runs3.get(name) ?? runs3.get(family) ?? family, cap) || !setup.permitted().has(family)) return false;
+  const id = setup.runsAs(model);
+  return !id || moves && name === family || lists.permits(family, id);
+}
+function hookNotice(setup, where, models) {
+  const model = models.find((one) => isAbove(setup, one));
+  return model ? [`A hook in ${where} runs on ${named2(model, "a model")}, above the max_tier you set (${setup.input.options.cap}), which the router can't hold there. Remove its \`model\`, or lower it, or raise max_tier.`] : [];
+}
+function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: null }) {
+  const { reg, input: { sessionModel, options: { cap, floor, force, subagentModel, workflowModel } } } = setup;
   const found = [];
   if (force) {
     found.push(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${named2(subagentModel, "one model")}, whatever model a call names, so nothing can be chosen for one. ${cap || floor ? "The router refuses each one if that model is outside your limits, unless managed settings set it. " : ""}Unset it to let each agent run on the model that fits its work.`);
@@ -2207,25 +2218,30 @@ function notices(setup, theirs, holdsSteps = true) {
     found.push(`CLAUDE_CODE_SUBAGENT_MODEL ${isPlain(subagentModel) ? `is ${subagentModel}` : "is set"}, so an agent whose call and file name no model runs on it${cap || floor ? ", inside your limits" : ""}, and Claude isn't told how to choose one. Unset it to let each agent run on the model that fits its work.`);
   }
   if (workflowModel) {
-    found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named2(workflowModel, "one model")}, whatever model its script names.${!(cap || floor) ? "" : holdsSteps ? " The router refuses each one if that model is outside your limits, unless managed settings set it." : " No settings hook hears such an agent start, so your limits don't hold it here: unset the variable, or set it to a model inside them."}`);
+    found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named2(workflowModel, "one model")}, whatever model its script names.${!(cap || floor) ? "" : holds.steps ? " The router refuses each one if that model is outside your limits, unless managed settings set it." : " No settings hook hears such an agent start, so your limits don't hold it here: unset the variable, or set it to a model inside them."}`);
   }
   if (!cap) return found;
-  const above2 = (model, moves = false) => {
-    const [name, family, { runs: runs3 }] = [model.trim().toLowerCase(), reg.family(model), setup.byVariable()];
-    if (!family || !reg.stronger(runs3.get(name) ?? runs3.get(family) ?? family, cap) || !setup.permitted().has(family)) return false;
-    const id = setup.runsAs(model);
-    return !id || moves && name === family || lists.permits(family, id);
-  };
+  const above2 = (model, moves = false) => isAbove(setup, model, moves);
   const { fallback, advisor, webSearch } = theirs;
   const chain = fallback?.models.filter((model) => above2(model, true)) ?? [];
   if (chain.length) {
-    found.push(`The fallbackModel chain in ${fallback.file} holds ${chain.map((model) => named2(model, "a model")).join(", ")}, above the max_tier you set (${cap}): a subagent whose model is overloaded can move to it. ${holdsSteps ? "The router's step guard holds that request to your limits. " : ""}Lower or remove those entries, or raise max_tier.`);
+    found.push(`The fallbackModel chain in ${fallback.file} holds ${chain.map((model) => named2(model, "a model")).join(", ")}, above the max_tier you set (${cap}): a subagent whose model is overloaded can move to it. ${holds.steps ? "The router's step guard holds that request to your limits. " : ""}Lower or remove those entries, or raise max_tier.`);
   }
-  if (advisor && above2(advisor.model)) {
+  const by = sessionModel && above2(sessionModel) ? theirs.session?.find(({ key, value }) => key === "agent" || reg.family(value) === reg.family(sessionModel)) : void 0;
+  if (by) {
+    found.push(`This session itself runs on ${named2(sessionModel, "a model")}, above the max_tier you set (${cap}), which holds agents alone, and this project's ${by.file} sets \`${by.key}\`. /model changes the model for this session.`);
+  }
+  if (!holds.hooks) {
+    const { hooks = [] } = theirs;
+    for (const file of new Set(hooks.map((one) => one.file))) found.push(...hookNotice(setup, `this project's ${file}`, hooks.filter((one) => one.file === file).map((one) => one.model)));
+  }
+  if (advisor && above2(advisor.model) && holds.advisor) {
+    found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, above the max_tier you set (${cap}), so the router ${holds.advisor === "out" ? "leaves it out here. To consult it, name it in your own ~/.claude/settings.json." : `turns the advisor off in this session. To consult one, name it as you start Claude Code, as in claude --settings '{"advisorModel": "opus"}'.`}`);
+  } else if (advisor && above2(advisor.model)) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, above the max_tier you set (${cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`);
   }
   if (webSearch && above2(webSearch.model)) {
-    found.push(`The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's ${webSearch.file} is ${named2(webSearch.model, "a model")}, above the max_tier you set (${cap}): every ${holdsSteps ? "WebSearch of the main conversation runs on it, while a subagent's is held to your limits" : "WebSearch runs on it, a subagent's too, which the router can't hold"}. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`);
+    found.push(`The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's ${webSearch.file} is ${named2(webSearch.model, "a model")}, above the max_tier you set (${cap}): every ${holds.steps ? "WebSearch of the main conversation runs on it, while a subagent's is held to your limits" : "WebSearch runs on it, a subagent's too, which the router can't hold"}. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`);
   }
   return found;
 }
@@ -2995,6 +3011,11 @@ function regionOf(env) {
   const ownForm = gov !== "gov" && /^(?:us|eu|apac|jp|au|global)$/.test(chosen2) ? `${chosen2}.${MANTLE}` : usual;
   return { ownForm, area: areaOf(usual) ?? areaOf(ownForm) };
 }
+function hookModels(hooks) {
+  const list = (value) => Array.isArray(value) ? value : [];
+  const all = Object.values(isDict(hooks) ? hooks : {}).flatMap(list).flatMap((group) => isDict(group) ? list(group.hooks) : []);
+  return all.flatMap((hook) => isDict(hook) && (hook.type === "agent" || hook.type === "prompt") && typeof hook.model === "string" ? [hook.model] : []);
+}
 function theirsIn(env, settings, layers, sets) {
   const found = (read2) => {
     for (const source of PRECEDENCE) {
@@ -3007,12 +3028,24 @@ function theirsIn(env, settings, layers, sets) {
   const text2 = (value) => typeof value === "string" ? value : null;
   const chain = found((source) => layers[source]?.fallback);
   const own2 = text2(settings.local?.advisorModel) ?? text2(settings.project?.advisorModel);
-  const advisor = found((source) => source === "flag" && settings.flag?.advisorModel === own2 ? null : text2(settings[source]?.advisorModel));
+  const advisor = own2 === text2(settings.user?.advisorModel) ? null : found((source) => source === "flag" && settings.flag?.advisorModel === own2 ? null : text2(settings[source]?.advisorModel));
   const search = found((source) => text2(sets[source]?.get(SEARCH)));
+  const setter = (key, read2) => {
+    const by = found((source) => text2(read2(source)));
+    return by ? [{ key, value: by.value, file: by.file }] : [];
+  };
+  const session = [
+    ...setter("model", (source) => settings[source]?.model),
+    ...setter("agent", (source) => settings[source]?.agent),
+    ...["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL"].flatMap((name) => setter(name, (source) => sets[source]?.get(name)))
+  ];
+  const hooks = ["project", "local"].flatMap((source) => hookModels(settings[source]?.hooks).map((model) => ({ model, file: FILES[source] })));
   return {
     ...chain ? { fallback: { models: chain.value, file: chain.file } } : {},
     ...advisor ? { advisor: { model: advisor.value, file: advisor.file } } : {},
-    ...search && search.value === env.get(SEARCH) ? { webSearch: { model: search.value, file: search.file } } : {}
+    ...search && search.value === env.get(SEARCH) ? { webSearch: { model: search.value, file: search.file } } : {},
+    ...session.length ? { session } : {},
+    ...hooks.length ? { hooks } : {}
   };
 }
 
@@ -5613,7 +5646,7 @@ async function tell(hook, change) {
   return said;
 }
 async function greeting({ store, now }, { setup, world }) {
-  const lines = notices(setup, world.theirs, false);
+  const lines = notices(setup, world.theirs, { steps: false, hooks: false, advisor: null });
   await store.editShared((was) => {
     if (Math.abs(now - was.told) < WEEK) return was;
     lines.push(MODLESS);

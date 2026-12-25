@@ -162,7 +162,7 @@ test('a variable that moves every subagent is named', () => {
 })
 
 test('the variable for workflow agents is named with what the router does about it', () => {
-  const told = (options: object, holdsSteps?: boolean) => notices(setup(options, { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' }), {}, holdsSteps).join('\n')
+  const told = (options: object, steps = true) => notices(setup(options, { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' }), {}, { steps, hooks: false, advisor: null }).join('\n')
   const runs = 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on opus, whatever model its script names.'
   for (const limit of [{ min_tier: 'sonnet' }, { max_tier: 'sonnet' }]) {
     assert.equal(told(limit), `${runs} The router refuses each one if that model is outside your limits, unless managed settings set it.`)

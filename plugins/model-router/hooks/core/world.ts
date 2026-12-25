@@ -233,6 +233,13 @@ function regionOf(env: Raw['env']): Pick<SetupInput, 'ownForm' | 'area'> {
   return { ownForm, area: areaOf(usual) ?? areaOf(ownForm) }
 }
 
+/** The models that hooks of type `agent` and `prompt` name, in one settings file or a skill's. */
+export function hookModels(hooks: unknown): string[] {
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+  const all = Object.values(isDict(hooks) ? hooks : {}).flatMap(list).flatMap(group => (isDict(group) ? list(group.hooks) : []))
+  return all.flatMap(hook => (isDict(hook) && (hook.type === 'agent' || hook.type === 'prompt') && typeof hook.model === 'string' ? [hook.model] : []))
+}
+
 /** What a project's settings set that moves a subagent past the router, where no higher source sets the same. */
 function theirsIn(env: Raw['env'], settings: Sources, layers: Layers, sets: Sets): Theirs {
   const found = <T>(read: (source: Source) => T | null | undefined): { value: T; file: string } | null => {
@@ -247,11 +254,21 @@ function theirsIn(env: Raw['env'], settings: Sources, layers: Layers, sets: Sets
   const chain = found(source => layers[source]?.fallback)
   // Once a session runs with an advisor, Claude Code names its model among the flags too, so there a project's own is still the project's (measured on 2.1.358).
   const own = text(settings.local?.advisorModel) ?? text(settings.project?.advisorModel)
-  const advisor = found(source => (source === 'flag' && settings.flag?.advisorModel === own ? null : text(settings[source]?.advisorModel)))
+  const advisor = own === text(settings.user?.advisorModel) ? null : found(source => (source === 'flag' && settings.flag?.advisorModel === own ? null : text(settings[source]?.advisorModel)))
   const search = found(source => text(sets[source]?.get(SEARCH)))
+  const setter = (key: string, read: (source: Source) => unknown): NonNullable<Theirs['session']> => {
+    const by = found(source => text(read(source)))
+    return by ? [{ key, value: by.value, file: by.file }] : []
+  }
+  const session = [...setter('model', source => settings[source]?.model), ...setter('agent', source => settings[source]?.agent),
+    ...['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL'].flatMap(name => setter(name, source => sets[source]?.get(name)))]
+  // The hooks of every source run, so nothing above a project's takes the place of its own.
+  const hooks = (['project', 'local'] as const).flatMap(source => hookModels(settings[source]?.hooks).map(model => ({ model, file: FILES[source] })))
   return {
     ...(chain ? { fallback: { models: chain.value, file: chain.file } } : {}),
     ...(advisor ? { advisor: { model: advisor.value, file: advisor.file } } : {}),
     ...(search && search.value === env.get(SEARCH) ? { webSearch: { model: search.value, file: search.file } } : {}),
+    ...(session.length ? { session } : {}),
+    ...(hooks.length ? { hooks } : {}),
   }
 }

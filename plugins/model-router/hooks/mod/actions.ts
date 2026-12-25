@@ -1,12 +1,15 @@
 // What the person can do about the routing, from the command and from the pane's own buttons.
 import type { EngineInterface } from 'claude-code'
 import { whyOut } from '../core/records'
-import { switchedText, toSet } from '../core/report'
+import { isAbove } from '../core/notes'
+import { lateText, switchedText, toSet } from '../core/report'
 import { switchesOf } from '../core/setup'
 import { isDict, listed, plain } from '../core/text'
 import { edit, load, look, optionsAt, switches } from './live'
 import type { Live } from './live'
 import { giveBack } from './searches'
+import { holdAdvisor } from './settings'
+import type { Named } from './settings'
 import { clearMarks, marksIn } from './storage'
 
 /** Turns the routing on or off for this session, and says so. */
@@ -14,8 +17,13 @@ export async function switchTo($: EngineInterface, live: Live, mode: 'auto' | 'o
   await edit($, live, book => ({ ...book, switched: switchesOf(live.options).savedMode === mode ? null : mode }))
   await load($, live) // the record as it was kept: Claude Code can refuse a write
   if (switches(live).mode === 'off') await giveBack($, live)
-  const [{ setup: { input: { options } } }, place] = await Promise.all([look($, live), optionsAt($)])
-  return options.mode === mode ? switchedText(options, place)
+  const [{ setup, world: { theirs: { advisor } } }, place] = await Promise.all([look($, live), optionsAt($)])
+  const { options } = setup.input
+  await holdAdvisor($, live, !!advisor && isAbove(setup, advisor.model))
+  const { isAsked, over, held } = live.merged
+  const isLate = (kind: keyof Named): boolean => isAsked && (mode === 'off' ? held[kind] : over[kind] && !held[kind])
+  const late = [isLate('hooks') && "a hook's model", isLate('advisor') && !live.isTerminal && "a project's advisor"].filter(one => one !== false)
+  return options.mode === mode ? [switchedText(options, place), ...(late.length ? [lateText(mode === 'auto', late)] : [])].join(' ')
     : `Routing is still ${options.mode === 'auto' ? 'on' : 'off'}, since Claude Code couldn't save the switch. Run the command again, or ${toSet('Routing mode', place)}.`
 }
 

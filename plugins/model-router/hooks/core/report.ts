@@ -107,6 +107,12 @@ export function switchedText({ mode, savedMode, cap, floor }: Options, place: Pl
     : `Routing is ${state} for this session.${mode !== 'auto' && (cap || floor) ? ` ${NO_LIMITS}` : ''} To keep it ${state}, ${toSet('Routing mode', place)}.`
 }
 
+/** What a switch of the routing changes only later, as `what` names it: Claude Code merges its settings again once one changed. */
+export function lateText(isOn: boolean, what: readonly string[]): string {
+  const named = what.join(' or ')
+  return `${named.charAt(0).toUpperCase()}${named.slice(1)} ${isOn ? 'above max_tier is held' : 'that the router held comes back'} once a settings file changes, or when you start Claude Code again.`
+}
+
 /** The family a call that names `name` runs on here, or the one it counts as where nobody can rank what a setting gives it. */
 const runsHere = (setup: Setup, name: string): string => setup.named().runs.get(name) ?? name
 

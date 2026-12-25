@@ -1016,17 +1016,65 @@ def held_requests(h):
     yield "and without the mod on Fable", h.session(call, router="hooks", options=CAP).on("STAGE", "fable")
 
 
+def hook(kind: str, model: str, event: str = "Stop", **more) -> dict:
+    """Settings with a hook of type `kind` that starts a request of its own on `model`."""
+    return {"hooks": {event: [{**more, "hooks": [{"type": kind, "prompt": "Say PROBE-HOOK-BODY. $ARGUMENTS", "model": model}]}]}}
+
+
+def hook_rows(ran: Ran) -> list:
+    return [row for row in ran.rows if "PROBE-HOOK-BODY" in json.dumps(row["body"].get("messages"))]
+
+
+def advisors(ran: Ran, who: str) -> list:
+    """The advisor's model in each request of `who`, or None."""
+    return [next((one["model"] for one in row["body"].get("tools", []) if str(one.get("type")).startswith("advisor")), None) for row in ran.rows if row["who"] == who]
+
+
 @case
 def hook_models(h):
-    """A hook of type `prompt` or `agent` runs on the model it names, over `max_tier` too."""
+    """A hook of type `prompt` or `agent` runs on the model it names, and no `turn.step` hears it. Under `max_tier` the mod lowers those that settings name as Claude Code merges its settings: one of type `agent` at once, one of type `prompt` once an agent ran on a model inside, since it needs an ID. Without the mod and under managed settings none is held, and the person reads of it."""
+    settings, told = "work/.claude/settings.json", "A hook in "
     for kind in ("prompt", "agent"):
-        h.put("work/.claude/settings.json", {"hooks": {"Stop": [{"hooks": [{"type": kind, "prompt": "Say PROBE-HOOK-BODY. $ARGUMENTS", "model": "claude-fable-5-2"}]}]}})
-        for router in ("mod", "hooks"):
-            ran = h.session(agent("A", "fable"), router=router, options=CAP)
-            yield f"an agent of the session is held to Sonnet ({router})", ran.on("A", "sonnet")
-            rows = [row for row in ran.rows if "PROBE-HOOK-BODY" in json.dumps(row["body"].get("messages"))]
-            yield f"type {kind} runs on Fable ({router})", bool(rows) and all("fable" in row["model"] for row in rows)
-            yield f"with {'tools' if kind == 'agent' else 'none'}", all(bool(row["tools"]) is (kind == "agent") for row in rows)
+        h.put(settings, hook(kind, "claude-fable-5-2"))
+        runs_on = lambda ran, model: bool(hook_rows(ran)) and all(model in row["model"] for row in hook_rows(ran))
+        ran = h.session(agent("A", "fable"), router="mod")
+        yield f"type {kind} runs on Fable with no limit", runs_on(ran, "fable")
+        yield f"with {'tools' if kind == 'agent' else 'none'}", all(bool(row["tools"]) is (kind == "agent") for row in hook_rows(ran))
+        ran = h.session(agent("A", "fable"), router="mod", options=CAP)
+        if kind == "prompt":
+            yield "in a first session under max_tier sonnet too, and the person reads of it", runs_on(ran, "fable") and told in h.debug()
+            ran = h.session(agent("A", "fable"), router="mod", options=CAP)
+        yield f"{'in the next' if kind == 'prompt' else 'under max_tier sonnet'} on Sonnet", runs_on(ran, "sonnet") and told not in h.debug()
+        ran = h.session(agent("A", "fable"), router="hooks", options=CAP)
+        yield "without the mod on Fable, while the agent of the session is held", runs_on(ran, "fable") and ran.on("A", "sonnet")
+    yield "under managed settings on Fable, and the person reads of it", runs_on(h.session(router="mod", options=CAP, managed={"availableModels": ["opus", "sonnet", "fable"]}), "fable") and told in h.debug()
+    os.remove(os.path.join(h.folder, settings))
+    h.put("config/settings.json", hook("agent", "claude-fable-5-2"))
+    yield "one of the person's own on Sonnet as well", runs_on(h.session(router="mod", options=CAP), "sonnet")
+    os.remove(os.path.join(h.config, "settings.json"))
+    h.put("other/.claude-plugin/plugin.json", {"name": "other"})
+    h.put("other/hooks/hooks.json", hook("agent", "claude-fable-5-2"))
+    yield "one of another plugin's on Fable, and the person reads of it", runs_on(h.session(router="mod", options=CAP, args=["--plugin-dir", os.path.join(h.folder, "other")]), "fable") and "A hook in another plugin's" in h.debug()
+
+
+@case
+def started_chain(h):
+    """No settings file tells of the models that `--fallback-model` names. The mod reads them from the command line under a limit, and an agent whose model fails goes on with one of them inside it."""
+    how = {"router": "mod", "options": CAP, "fails": ("sonnet",)}
+    ran = h.session(agent("A", "sonnet"), args=["--fallback-model", "claude-fable-5-2,claude-haiku-5-5"], **how)
+    yield "an agent on a failing Sonnet goes on with Haiku", "haiku" in (ran.models("A") or [""])[-1] and not any("fable" in one for one in ran.models("A"))
+    ran = h.session(agent("A", "sonnet"), args=["--fallback-model", "claude-fable-5-2"], **how)
+    yield "and stops where the chain holds Fable alone", bool(ran.models("A")) and all("sonnet" in one for one in ran.models("A"))
+
+
+@case
+def session_above(h):
+    """A project's settings can put the session itself above `max_tier`, by `model`, `agent`, `ANTHROPIC_MODEL` or `ANTHROPIC_DEFAULT_MODEL`. The limit holds agents alone, and the person reads which file and key did it."""
+    h.agents(rev="fable")
+    for key, given in (("model", {"model": "fable"}), ("agent", {"agent": "rev"}), *((name, {"env": {name: "claude-fable-5-2"}}) for name in ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL"))):
+        h.put("work/.claude/settings.json", given)
+        ran = h.session(router="mod", options=TOP, model=None)
+        yield f"with {key} the session runs on Fable, and the notice names it", ran.on("main", "fable") and f"This session itself runs on" in h.debug() and f"sets `{key}`" in h.debug()
 
 
 @case
@@ -1063,13 +1111,21 @@ def unheard_summary(h):
 
 @case
 def project_advisor(h):
-    """Once a session runs with an advisor, Claude Code names its model among the settings a flag gave too. The mod still knows a project's own, and names the file."""
-    h.put("work/.claude/settings.json", {"advisorModel": "fable"})
-    on = {"CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR": "1"}
+    """A project's `advisorModel` runs beside the main conversation and each agent. In `claude -p` Claude Code then names it among the settings a flag gave too. Under `max_tier` the mod takes one above it out of the settings, so that the person's own stands, and under managed settings a variable turns the advisor off. Without the mod it runs. The person reads which file named it."""
+    project, on = h.put("work/.claude/settings.json", {"advisorModel": "fable"}), {"CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR": "1"}
     source = "export const register = on => { on('session.start', async ($, e, next) => { const done = await next(e); $.ui.log('FLAGGED ' + ((await $.settings.read({ source: 'flag' })) || {}).advisorModel); return done }) }"
-    ran = h.session(agent("A", "sonnet"), router="mod", options=CAP, env=on, args=h.mod("reads", source))
-    yield "the advisor stands among the flags", "FLAGGED fable" in h.debug()
-    yield "and the notice names the project's file", "The advisorModel in this project's .claude/settings.json is fable" in h.debug() and ran.on("A", "sonnet")
+    both = lambda ran, model: all(advisors(ran, who) and all((one is None) if model is None else model in str(one) for one in advisors(ran, who)) for who in ("main", "A"))
+    calls, told = {"router": "mod", "env": on}, "The advisorModel in this project's .claude/settings.json is fable"
+    yield "with no limit it runs on Fable for both", both(h.session(agent("A", "sonnet"), args=h.mod("reads", source), **calls), "fable")
+    yield "and stands among the flags", "FLAGGED fable" in h.debug()
+    yield "under max_tier sonnet it runs for neither, and the notice names the file", both(h.session(agent("A", "sonnet"), options=CAP, **calls), None) and told in h.debug()
+    yield "under managed settings too", both(h.session(agent("A", "sonnet"), options=CAP, managed={"availableModels": ["opus", "sonnet", "fable"]}, **calls), None) and told in h.debug()
+    yield "without the mod it runs", both(h.session(agent("A", "sonnet"), options=CAP, router="hooks", env=on), "fable")
+    h.put("config/settings.json", {"advisorModel": "opus"})
+    yield "the person's own Opus runs in its place", both(h.session(agent("A", "sonnet"), options=CAP, **calls), "opus")
+    os.remove(project)
+    h.put("config/settings.json", {"advisorModel": "fable"})
+    yield "and their own Fable stays", both(h.session(agent("A", "sonnet"), options=CAP, **calls), "fable")
 
 
 @case
@@ -1086,6 +1142,23 @@ def later_hooks(h):
     h.put("work/.claude/settings.json", {"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": late}]}]}})
     for router, model in (("mod", "sonnet"), ("hooks", "fable")):
         yield f"a project's PreToolUse hook {'sets it' if router == 'hooks' else 'does not'} ({router})", h.session(call, router=router, options=CAP).on("A", model)
+
+
+@case
+def last_word(h):
+    """Of two installed mods, the router's `turn.step` runs before one of a later marketplace, which then has the last word. Named in `appendPlugins` of the person's own settings, the router has it. Under managed settings that key of the person's doesn't count."""
+    h.mod("shop/stepper", STEPPER % "fable")
+    h.put("shop/stepper/.claude-plugin/plugin.json", {"name": "stepper", "version": "1.0.0", "description": "d"})
+    h.put("shop/.claude-plugin/marketplace.json", {"name": "shop", "owner": {"name": "probe"}, "plugins": [{"name": "stepper", "source": "./stepper", "description": "d"}]})
+    own = "model-router@claude-code-model-router"
+    for command in (("marketplace", "add", str(Path(PLUGIN).parents[1])), ("install", own), ("marketplace", "add", os.path.join(h.folder, "shop")), ("install", "stepper@shop")):
+        run_limited([h.claude, "plugin", *command], SESSION_TIMEOUT, cwd=h.work, env=session_env(h.folder, h.config, {}))
+    saved = {**json.loads(Path(h.config, "settings.json").read_text(encoding="utf-8")), "pluginConfigs": {own: {"options": CAP}}}
+    h.put("config/settings.json", saved)
+    yield "the other mod puts the agent on Fable, and the person reads which one did", h.session(agent("A", "opus")).on("A", "fable") and "The mod of the plugin stepper moved" in h.debug()
+    h.put("config/settings.json", {**saved, "appendPlugins": [own]})
+    yield "with the router in appendPlugins it is held to Sonnet", h.session(agent("A", "opus")).on("A", "sonnet")
+    yield "but not under managed settings", h.session(agent("A", "opus"), managed={"availableModels": ["opus", "sonnet", "fable"]}).on("A", "fable")
 
 
 @case

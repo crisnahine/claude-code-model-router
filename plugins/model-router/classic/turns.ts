@@ -68,7 +68,7 @@ async function tell(hook: Hook, change: (was: Session) => Said & Partial<Session
 
 /** What the person is told at a session's first prompt. That the mod isn't running they hear once a week. */
 async function greeting({ store, now }: Hook, { setup, world }: Look): Promise<string[]> {
-  const lines = notices(setup, world.theirs, false)
+  const lines = notices(setup, world.theirs, { steps: false, hooks: false, advisor: null })
   await store.editShared(was => {
     if (Math.abs(now - was.told) < WEEK) return was
     lines.push(MODLESS)

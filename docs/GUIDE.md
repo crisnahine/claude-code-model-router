@@ -95,7 +95,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | Option | Values, the default first | What it does |
 | :- | :- | :- |
 | `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes and the checks stop too |
-| `max_tier` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The strongest model an agent may run on. A stronger one is lowered to it |
+| `max_tier` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The strongest model an agent may run on. A stronger one is lowered to it. With the mod it also holds [hooks that ask a model](#what-max_tier-holds-beside-agents) |
 | `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. If `max_tier` is weaker, `max_tier` wins |
 | `agent_effort` | `high`, `medium`, `session` | The most [effort](#effort) an agent takes over from your session when nobody chose one for it. `session` is all of it |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
@@ -176,7 +176,7 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 | "this folder's … can't be read" | You set a limit, and a project's settings file that can't be opened could hide a model setting. Make the file readable. Where the mod runs, Claude Code's read of it failed or took too long, so try again first |
 | "Model Router stopped this agent before its next request" | Claude Code moved the agent to a model outside your limits, and none inside could take over. Start it again with a model inside them. With no limit set, a project's `fallbackModel` chain moved it to a model stronger than your session's: look at that chain in the project's settings |
 | "resting after failed calls" | Two calls in a row failed because the model isn't available to you, or Claude Code twice ran another one in its place. It is tried again after a day, or at once with `/model-router models reset`. A model rests only for the provider and address where it failed, and never while your session runs on it. Where your limits leave no other model, agents still run on it, and the pane says so |
-| An agent fails with "Overloaded" | Claude Code had tried again several times by then. The router doesn't rest a model for that, since an overload passes. Set [`fallbackModel`](https://code.claude.com/docs/en/model-config#fallback-model-chains) in Claude Code to the models that take over. Under a limit, set it in your settings and not with `--fallback-model`: the router doesn't see the flag, so it stops an agent that the flag's chain moves outside your limits, or uses the chain in your settings. [Where mods are blocked](#where-mods-are-blocked), your limits don't hold a model that takes over, so name only ones inside them |
+| An agent fails with "Overloaded" | Claude Code had tried again several times by then. The router doesn't rest a model for that, since an overload passes. Set [`fallbackModel`](https://code.claude.com/docs/en/model-config#fallback-model-chains) in Claude Code to the models that take over. Under a limit, a chain given with `--fallback-model` counts as well, and only its models inside your limits take over. [Where mods are blocked](#where-mods-are-blocked), your limits don't hold a model that takes over, so name only ones inside them |
 | Claude keeps going to run a test when it seemed done | An agent changed code that nothing had checked. Set `verify_gate` to `false` to stop it |
 | An agent's shell changed files and no check was asked for | Such changes are found through Git, and [some go unnoticed](#the-check-before-a-turn-ends). Outside a Git working copy all of them do |
 | An agent forgot its task after `/clear` | A fault of Claude Code's that comes with any `SubagentStop` hook, and Model Router has one. Give the agent its task again. Before you clear, let agents in the background end first |
@@ -631,10 +631,21 @@ Install Node.js 18 or later to get routing back. `node --version` shows whether 
 
 With Node.js in place, the shell guard also answers for a single hook that fails or takes longer than 6 seconds.
 
+## What max_tier holds beside agents
+
+With the mod, `max_tier` also holds these. `min_tier` doesn't.
+
+- **A web search of an agent.** While one runs, a search of your main conversation runs on that model too.
+- **A hook of type `agent` or `prompt`** that settings give a stronger `model`, whether yours or a project's. A hook of type `agent` is an agent, so your own is held as well. One of type `prompt` needs a model's full ID, which the router knows once an agent has run on a model inside your limit. Until then the hook stays as it is, and you get a notice.
+- **A project's advisor** (`advisorModel`). It doesn't run, and you get a notice. Your own advisor stays, also above `max_tier`, since you chose it. In a terminal Claude Code has taken the project's advisor by the time the router is asked, so there the advisor is off for that session. To consult one, name it as you start: `claude --settings '{"advisorModel": "opus"}'`.
+
+`/model-router off` ends all of this at once, except for hooks. They go back when a settings file changes or you start Claude Code again, and the command says so.
+
+Not held, with a notice: a hook that another plugin, a skill or an agent's file brings, and any hook [under managed settings](SECURITY.md#known-ways-past-a-limit). [Where mods are blocked](#where-mods-are-blocked) nothing here is held, and you get a notice of what a project's settings name.
+
 ## What it can't do
 
-- It doesn't hold these to your limits: the advisor (`advisorModel`), a teammate in a terminal pane of its own, and a session started with `claude --agent`. When a project sets an advisor above `max_tier`, you get a notice as the session starts. [SECURITY.md](SECURITY.md#known-ways-past-a-limit) has every known way past a limit.
-- It holds an agent's web searches to `max_tier`, but not to `min_tier`, and only with the mod. While one of those runs, a search of your main conversation runs on that model too.
+- It doesn't hold these to your limits: a teammate in a terminal pane of its own, and your session itself, also one started with `claude --agent`. When a project's settings put your session above `max_tier`, you get a notice that names the file. [SECURITY.md](SECURITY.md#known-ways-past-a-limit) has every known way past a limit.
 - It doesn't try a failed call again, and doesn't rest an overloaded model. Set `fallbackModel` in Claude Code for that.
 - It never changes which agent runs and never approves a tool call. If another plugin's hook rewrites the same Agent call, Claude Code doesn't say which one wins.
 - It doesn't run under `claude --bare`, which starts no plugin hooks or mods.

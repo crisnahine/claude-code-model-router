@@ -47,15 +47,36 @@ export function unseenText(setup: Setup, agent: string | null, models: readonly 
     + `${above.map(model => named(model, 'a stronger model')).join(' and ')}, above the user's max_tier (${cap}). Say so when you report its result.` : null
 }
 
-/** What the person is told of another mod, whose hook runs after the router's. */
-export const moverText = (plugin: string): string => `The mod of the plugin ${named(plugin, 'another plugin')} moved an agent's request outside your max_tier or min_tier, after the router had held it. `
-  + 'Turn that plugin off, or have it leave the model of an agent\'s requests alone.'
+/** What the person is told of another mod, whose hook runs after the router's. Where the built-in guard is on, managed settings can keep the
+ *  person's `appendPlugins` from counting (measured on 2.1.358 and 2.1.355). */
+export const moverText = (plugin: string, isGuarded: boolean): string => `The mod of the plugin ${named(plugin, 'another plugin')} moved an agent's request outside your max_tier or min_tier, after the router had held it. `
+  + `${isGuarded ? 'Turn' : 'To give the router the last word, add "appendPlugins": ["model-router@claude-code-model-router"] to your own ~/.claude/settings.json and start Claude Code again. Or turn'} that plugin off.`
 
-/** What the person is told as a session opens: a variable or a project's setting that moves subagents past what the router holds.
- *  `theirs` is what a project's settings set, with the file that sets each. `holdsSteps`: running agents' requests and searches are held too. */
-export type Theirs = { fallback?: { models: readonly string[]; file: string }; advisor?: { model: string; file: string }; webSearch?: { model: string; file: string } }
-export function notices(setup: Setup, theirs: Theirs, holdsSteps = true): string[] {
-  const { reg, lists, input: { options: { cap, floor, force, subagentModel, workflowModel } } } = setup
+/** Whether `model` runs above the cap, and the lists let Claude Code run it. With `moves`, as a fallbackModel chain does, Claude
+ *  Code runs a blocked alias on a version they permit. */
+export function isAbove(setup: Setup, model: string, moves = false): boolean {
+  const { reg, lists, input: { options: { cap } } } = setup
+  const [name, family, { runs }] = [model.trim().toLowerCase(), reg.family(model), setup.byVariable()]
+  if (!cap || !family || !reg.stronger(runs.get(name) ?? runs.get(family) ?? family, cap) || !setup.permitted().has(family)) return false
+  const id = setup.runsAs(model)
+  return !id || (moves && name === family) || lists.permits(family, id)
+}
+
+/** What the person is told of the hooks in one place that name `models` and that the router can't hold. */
+export function hookNotice(setup: Setup, where: string, models: readonly string[]): string[] {
+  const model = models.find(one => isAbove(setup, one))
+  return model ? [`A hook in ${where} runs on ${named(model, 'a model')}, above the max_tier you set (${setup.input.options.cap}), which the router can't hold there. Remove its \`model\`, or lower it, or raise max_tier.`] : []
+}
+
+/** What a project's settings set, with the file that sets each. `session` is what can name the session's own model. */
+export type Theirs = { fallback?: { models: readonly string[]; file: string }; advisor?: { model: string; file: string }; webSearch?: { model: string; file: string }
+  session?: { key: string; value: string; file: string }[]; hooks?: { model: string; file: string }[] }
+/** What the router holds here beyond an agent's start: running agents' requests and searches, the hooks that settings name, and a project's advisor, which
+ *  it takes `out` of the settings or for which it turns the tool `off`. */
+export type Holds = { steps: boolean; hooks: boolean; advisor: 'out' | 'off' | null }
+/** What the person is told as a session opens: a variable or a project's setting that moves subagents past what the router holds. */
+export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: true, hooks: false, advisor: null }): string[] {
+  const { reg, input: { sessionModel, options: { cap, floor, force, subagentModel, workflowModel } } } = setup
   const found: string[] = []
   if (force) {
     found.push(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${named(subagentModel, 'one model')}, whatever model a call names, so nothing can be chosen for one. ${cap || floor ? 'The router refuses each one if that model is outside your limits, unless managed settings set it. ' : ''}`
@@ -66,32 +87,37 @@ export function notices(setup: Setup, theirs: Theirs, holdsSteps = true): string
   }
   if (workflowModel) {
     found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named(workflowModel, 'one model')}, whatever model its script names.${!(cap || floor) ? ''
-      : holdsSteps ? ' The router refuses each one if that model is outside your limits, unless managed settings set it.'
+      : holds.steps ? ' The router refuses each one if that model is outside your limits, unless managed settings set it.'
         : " No settings hook hears such an agent start, so your limits don't hold it here: unset the variable, or set it to a model inside them."}`)
   }
   if (!cap) return found
-  /** Whether `model` runs above the cap, and the lists let Claude Code run it. With `moves`, as a fallbackModel chain does, Claude
-   *  Code runs a blocked alias on a version they permit. */
-  const above = (model: string, moves = false): boolean => {
-    const [name, family, { runs }] = [model.trim().toLowerCase(), reg.family(model), setup.byVariable()]
-    if (!family || !reg.stronger(runs.get(name) ?? runs.get(family) ?? family, cap) || !setup.permitted().has(family)) return false
-    const id = setup.runsAs(model)
-    return !id || (moves && name === family) || lists.permits(family, id)
-  }
+  const above = (model: string, moves = false): boolean => isAbove(setup, model, moves)
   const { fallback, advisor, webSearch } = theirs
   const chain = fallback?.models.filter(model => above(model, true)) ?? []
   if (chain.length) {
     found.push(`The fallbackModel chain in ${fallback!.file} holds ${chain.map(model => named(model, 'a model')).join(', ')}, above the max_tier you set (${cap}): a subagent `
-      + `whose model is overloaded can move to it. ${holdsSteps ? "The router's step guard holds that request to your limits. " : ''}Lower or remove those entries, or raise max_tier.`)
+      + `whose model is overloaded can move to it. ${holds.steps ? "The router's step guard holds that request to your limits. " : ''}Lower or remove those entries, or raise max_tier.`)
   }
-  if (advisor && above(advisor.model)) {
+  // Both are said, since nothing tells whether the person named that model too.
+  const by = sessionModel && above(sessionModel) ? theirs.session?.find(({ key, value }) => key === 'agent' || reg.family(value) === reg.family(sessionModel)) : undefined
+  if (by) {
+    found.push(`This session itself runs on ${named(sessionModel, 'a model')}, above the max_tier you set (${cap}), which holds agents alone, and this project's ${by.file} sets \`${by.key}\`. /model changes the model for this session.`)
+  }
+  if (!holds.hooks) {
+    const { hooks = [] } = theirs
+    for (const file of new Set(hooks.map(one => one.file))) found.push(...hookNotice(setup, `this project's ${file}`, hooks.filter(one => one.file === file).map(one => one.model)))
+  }
+  if (advisor && above(advisor.model) && holds.advisor) {
+    found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, above the max_tier you set (${cap}), so the router ${holds.advisor === 'out' ? 'leaves it out here. To consult it, name it in your own ~/.claude/settings.json.'
+      : 'turns the advisor off in this session. To consult one, name it as you start Claude Code, as in claude --settings \'{"advisorModel": "opus"}\'.'}`)
+  } else if (advisor && above(advisor.model)) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, above the max_tier you set (${cap}): a subagent consults it, `
       + `which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`)
   }
   // `opusplan` searches on Sonnet, in plan mode too, and `default` goes out as that name, which is no model's (measured on 2.1.358).
   if (webSearch && above(webSearch.model)) {
     found.push(`The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's ${webSearch.file} is ${named(webSearch.model, 'a model')}, above the max_tier you set (${cap}): every `
-      + `${holdsSteps ? "WebSearch of the main conversation runs on it, while a subagent's is held to your limits" : "WebSearch runs on it, a subagent's too, which the router can't hold"}. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`)
+      + `${holds.steps ? "WebSearch of the main conversation runs on it, while a subagent's is held to your limits" : "WebSearch runs on it, a subagent's too, which the router can't hold"}. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`)
   }
   return found
 }

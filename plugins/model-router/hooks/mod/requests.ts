@@ -18,6 +18,8 @@ export function isLimited(live: Live): boolean {
   return switches(live).mode === 'auto' && !!(cap || floor)
 }
 
+/** The cap that the person set, also while routing is off, or null. */
+export const capSet = (live: Live): string | null => limitsOf(live).cap
 /** The cap that holds now, or null. */
 export const capOf = (live: Live): string | null => (switches(live).mode === 'auto' ? limitsOf(live).cap : null)
 
