@@ -56,9 +56,10 @@ export function sessionParts(shown: Shown): Part[] {
   const { view, board, look } = shown
   const { cap, floor } = !view || (isOff(shown) && look !== 'app') ? {} : view
   const limit = (text: string, name?: string): Part[] => (name ? [{ text, dim: true as const }, ...chip(name, look)].map(part => (isOff(shown) ? { ...part, struck: true as const } : part)) : [])
-  const [model, effort] = [board?.model ?? view?.session?.model, view?.session?.effort]
+  const [model, effort, on] = [board?.model ?? view?.session?.model, view?.session?.effort, view?.session?.on]
   return joined([
-    model ? [{ text: 'This session: ', dim: true }, ...chip(model, look), ...(effort ? [{ text: `, ${held(`${effort} effort`, look)}`, dim: true as const }] : [])] : [],
+    model ? [{ text: 'This session: ', dim: true }, ...chip(model, look), ...(effort ? [{ text: `, ${held(`${effort} effort`, look)}`, dim: true as const }] : []),
+      ...(on && on !== model ? [{ text: ', this conversation: ', dim: true as const }, ...chip(on, look)] : [])] : [],
     limit('limit ', cap), limit('minimum ', floor),
   ], look)
 }

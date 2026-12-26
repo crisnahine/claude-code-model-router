@@ -10,19 +10,27 @@ const LINES = [
   ['opus', 'for all other work, a design, a review or research too', 'builds, designs, reviews'],
 ] as const
 
-/** The open models the rule names, each weaker than the session's own, or than the strongest where that isn't known, with its work. Where
- *  `haiku` is closed, an old one or one no agent reaches, the next takes its work too. Only a Fable session has a line for `opus`. */
-function weaker(setup: Setup): (readonly [name: string, work: string, short: string])[] {
+/** The work that stays with the strong one, since nobody else would see what a weaker model misses there. */
+export const JUDGMENT = 'a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, work on security or concurrency, and any judgment that no written rule or brief settles'
+
+export type Work = readonly [name: string, work: string, short: string]
+/** The open models the rule names, each weaker than `top`, with its work. Where `haiku` is closed, an old one or one no agent reaches, the next
+ *  takes its work too. Only a Fable session has a line for `opus`. */
+export function worksUnder(setup: Setup, open: readonly string[], top: string | null): Work[] {
   const { reg, input: { parent } } = setup
-  const open = setup.inside()
   const own = reg.family(parent)
-  const top = own ? reg.clamp(own, open) : reg.strongest(open)
   const found = LINES.filter(([name]) => open.includes(name) && setup.isReached(name) && reg.stronger(top, name) && !(name === 'haiku' && setup.hasOldHaiku()) && (name !== 'opus' || own === 'fable'))
   const [[, finds], [, writes]] = LINES
   const [first, ...rest] = found
   if (first?.[0] === 'sonnet') return [['sonnet', `${finds}, or ${writes}`, 'finding, rules, clear briefs'], ...rest]
   if (first?.[0] === 'opus') return [['opus', 'to find, list or extract, to apply written rules, and for all other work, a design, a review or research too', 'finding, builds, reviews']]
   return found
+}
+/** The same for an agent: each weaker than the session's own, or than the strongest where that isn't known. */
+function weaker(setup: Setup): Work[] {
+  const { reg, input: { parent } } = setup
+  const [open, own] = [setup.inside(), reg.family(parent)]
+  return worksUnder(setup, open, own ? reg.clamp(own, open) : reg.strongest(open))
 }
 
 /** The rule under the limits as they stand, or null where Claude has nothing to choose: with routing off, with one model for every agent, and
@@ -54,7 +62,7 @@ export function guideOf(setup: Setup): string | null {
 If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise ${hasOpus ? 'name one of these where it is cheaper than yours and fits the work' : `${own}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ', but never `haiku` for a list that must be complete' : ''}.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join('\n')}
 
-For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, work on security or concurrency, and any judgment that no written rule or brief settles, ${hasOpus ? 'name `opus`' : own}, even where you would name a cheaper one: what a weaker model misses there nobody else would see.${then}
+For ${JUDGMENT}, ${hasOpus ? 'name `opus`' : own}, even where you would name a cheaper one: what a weaker model misses there nobody else would see.${then}
 
 If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: the router gives it a stronger model or more effort.`
 }

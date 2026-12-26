@@ -7,6 +7,7 @@ import type { Desk } from './mod/board'
 import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
+import { mainRequest, noteSwitch } from './mod/conversation'
 import { Counter } from './mod/delegation'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described } from './mod/guide'
@@ -169,7 +170,7 @@ export const register: Register = (on, options) => {
     await checkAdvisor($, live)
     if (agentId === undefined) {
       mainStep(live, e)
-      return yield* live.mate ? mateStep($, live, live.mate, e, next) : next(e)
+      return yield* live.mate ? mateStep($, live, live.mate, e, next) : mainRequest($, live, desk, e, next)
     }
     await wake($, live)
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
@@ -206,6 +207,7 @@ export const register: Register = (on, options) => {
 
   on('classic.PostModelSwitch', async ($, e, next) => {
     const done = await next(e)
+    noteSwitch(live, e)
     noteChange(live)
     refresh($, live, desk)
     return done

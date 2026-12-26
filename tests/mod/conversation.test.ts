@@ -1,0 +1,316 @@
+// The model of the main conversation, chosen by the work its prompts ask for: the rule as the small model reads it, what its answers lead to, and the
+// requests that go out in a session of Claude Code as play.ts plays it.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import './load.ts'
+import { play } from './play.ts'
+import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
+
+const { choicesOf, goesTo, hasPick, judgeOf, namedIn, sortingText, stayIn, toSort, wentOn } = await import('../../plugins/model-router/hooks/core/conversation.ts')
+const { JUDGMENT, guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
+const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
+const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+
+type Dict = Record<string, any>
+const [HAIKU, SONNET, OPUS, FABLE] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2']
+const auto = { session_routing: 'auto' }
+const world = (options: Dict, env: Dict = {}, user: Dict = {}, policy: Dict = {}) => worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), settings: { policy, user, project: {}, local: {}, flag: {} }, marks: {}, now: 1 })
+const setupOn = (model: string | null, options: Dict = auto, env: Dict = {}, user: Dict = {}, policy: Dict = {}) => new Setup(world(options, env, user, policy).from({ parent: model, nested: false, sessionModel: model }))
+const names = (choices: readonly (readonly string[])[]): string[] => choices.map(([name]) => name!)
+
+/** A session whose prompts are sorted as `answers` has it: the word for a prompt that holds the key, and what comes for one with none. */
+async function talk({ options = auto, answers = {}, ...how }: Dict = {}) {
+  const s = await play({ options, ...how })
+  let turns = 0
+  s.engine.sorts = async ({ prompt }) => {
+    const [, asked] = prompt.split('<request>\n')
+    const word = Object.entries(answers).find(([key]) => asked.includes(key))?.[1]
+    return typeof word === 'string' ? { isAnswered: true, text: word, model: HAIKU, usage: {} } : word ?? { isAnswered: false, reason: 'timeout' }
+  }
+  const says = async (text: string, { kind = 'composer', count = 1, reply = {} as Dict, on = {} as Dict, start = text, before = async () => {} }: Dict = {}): Promise<(string | undefined)[]> => {
+    if (kind) await s.prompt(text, { kind })
+    await before()
+    s.engine.messages.push({ role: 'user', text, toolUses: [] })
+    const turnId = `t${++turns}`
+    await s.fire('turn.start', { text: start, turnId })
+    const went: (string | undefined)[] = []
+    for (let index = 0; index < count; index++) went.push((await s.step({ index, turnId, ...on }, reply)).sent?.model)
+    await s.fire('turn.complete', { turnId, reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+    return went
+  }
+  const stay = async () => (await s.book()).stay
+  return { ...s, says, stay }
+}
+
+test('the small model reads the rule Claude gets for its agents, word for word', () => {
+  for (const model of [SONNET, OPUS, FABLE]) {
+    const setup = setupOn(model)
+    const [guide, own] = [guideOf(setup)!, setup.reg.family(model)!]
+    const choices = choicesOf(setup)
+    const text = sortingText(choices, own, null)
+    assert.deepEqual(names(choices), [...guide.matchAll(/^- `(\w+)`: /gm)].map(([, name]) => name), model)
+    for (const [name, work] of choices) assert.ok(guide.includes(`- \`${name}\`: ${work}`), `${model}: ${name}`)
+    assert.ok(guide.includes(JUDGMENT) && text.includes(`- ${judgeOf(choices, own)}: all other work, and always ${JUDGMENT}\n`), model)
+    assert.ok(text.includes(`Where nothing tells what the work is, answer ${own}.`))
+  }
+  assert.equal(judgeOf(choicesOf(setupOn(FABLE)), 'fable'), 'opus')
+  assert.equal(judgeOf(choicesOf(setupOn(OPUS)), 'opus'), 'opus')
+})
+
+test('the choices keep to the limits, to an open and new Haiku, and to where the conversation is', () => {
+  const at = (model: string | null, options: Dict = {}, least: string | null = null) => names(choicesOf(setupOn(model, { ...auto, ...options }), least))
+  assert.deepEqual(at(OPUS), ['haiku', 'sonnet'])
+  assert.deepEqual(at(FABLE), ['haiku', 'sonnet', 'opus'])
+  assert.deepEqual(at(SONNET), ['haiku'])
+  assert.deepEqual(at(HAIKU), [])
+  assert.deepEqual(at(OPUS, {}, 'sonnet'), ['sonnet'])
+  assert.deepEqual(at(OPUS, {}, 'opus'), [])
+  assert.deepEqual(at(OPUS, { min_tier: 'sonnet' }), ['sonnet'])
+  assert.deepEqual(at(OPUS, { min_tier: 'opus' }), [])
+  assert.deepEqual(at(OPUS, { max_tier: 'haiku' }), ['haiku'])
+  const set = (env: Dict, user: Dict = {}, model = OPUS, policy: Dict = {}) => names(choicesOf(setupOn(model, auto, env, user, policy)))
+  assert.deepEqual(set({}, {}, OPUS, { deniedModels: ['sonnet'] }), ['haiku'])
+  assert.deepEqual(set({}, { availableModels: ['opus', 'sonnet'] }), ['sonnet'])
+  assert.deepEqual(set({ ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-4-5' }), ['sonnet'])
+  // At a cloud provider only the person's own variables tell which version a name runs.
+  const [bedrock, on] = [{ CLAUDE_CODE_USE_BEDROCK: '1' }, 'us.anthropic.claude-opus-5-6']
+  assert.deepEqual(set(bedrock, {}, on), [])
+  assert.deepEqual(set({ ...bedrock, ANTHROPIC_DEFAULT_SONNET_MODEL: 'us.anthropic.claude-sonnet-5-6' }, {}, on), ['sonnet'])
+  // Nothing tells which model a name of a gateway's own runs.
+  assert.deepEqual(at('corp-large'), [])
+  assert.deepEqual(at(null), [])
+  // Where Haiku is out of it, Sonnet's line takes its work too, and no rule for Haiku is left in the text.
+  const [[, work]] = choicesOf(setupOn(OPUS), 'sonnet') as unknown as [readonly string[]]
+  assert.match(work!, /^to find one thing, .*, or to find or list every one/)
+  assert.doesNotMatch(sortingText(choicesOf(setupOn(OPUS), 'sonnet'), 'opus', 'sonnet'), /haiku/)
+})
+
+test('only one clear word counts, and a stronger model that the person names stands over it', () => {
+  const setup = setupOn(OPUS)
+  const choices = choicesOf(setup)
+  for (const [answer, name] of [['sonnet', 'sonnet'], [' Sonnet.\n', 'sonnet'], ['`haiku`', 'haiku'], ['**opus**', 'opus'], ['fable', null], ['', null], ['sonnet or opus', null], ['The answer is sonnet', null], ['sonnet\n\nIt is a list.', null]] as const) assert.equal(namedIn(setup, answer, 'opus'), name, answer)
+  const goes = (name: string | null, text = 'List the files') => goesTo(setup, choices, 'opus', name, text)
+  assert.deepEqual([goes('haiku'), goes('sonnet'), goes('opus'), goes(null)], ['haiku', 'sonnet', 'opus', 'opus'])
+  assert.deepEqual([goes('haiku', 'Use sonnet for this list'), goes('sonnet', 'Use opus for this'), goes('sonnet', 'Use haiku for this')], ['sonnet', 'opus', 'sonnet'])
+})
+
+test('a long prompt goes to the small model with its two ends, and as text to sort', () => {
+  const long = `START${'a'.repeat(20_000)}END`
+  const sent = toSort(long, `${'b'.repeat(5_000)}Shall I?`)
+  assert.ok(sent.length < 9_500, String(sent.length))
+  assert.match(sent, /^<before>\nb+Shall I\?\n<\/before>\n<request>\nSTARTa+\n\[12008 characters left out here\]\na+END\n<\/request>$/)
+  assert.equal(toSort('List all TODOs', ''), '<request>\nList all TODOs\n</request>')
+})
+
+test('the record of where a conversation is takes no other shape', () => {
+  assert.deepEqual(stayIn({ on: 'sonnet', own: OPUS, isFree: true, more: 1 }), { stay: { on: 'sonnet', own: OPUS, isFree: true } })
+  for (const raw of [undefined, null, 'sonnet', [], {}, { on: 'sonnet' }, { on: 1, own: OPUS }, { on: 'a b\n`', own: OPUS }]) assert.deepEqual(stayIn(raw), {}, JSON.stringify(raw))
+  const { reg } = setupOn(OPUS)
+  assert.deepEqual(wentOn(reg, { on: 'sonnet', own: OPUS, isFree: true }, HAIKU), { on: 'sonnet', own: OPUS })
+  assert.equal(wentOn(reg, { on: 'haiku', own: OPUS }, SONNET).on, 'sonnet')
+  assert.equal(wentOn(reg, { on: 'haiku', own: OPUS }, FABLE).on, 'opus')
+  const rows = (...texts: string[]) => texts.map((text, i) => ({ role: i % 2 ? 'assistant' : 'user', text }))
+  const typed = '<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>opus</command-args>'
+  assert.equal(hasPick(rows(typed, 'a', 'b')), false, 'before the first answer')
+  assert.equal(hasPick(rows('a', 'b', typed)), true)
+  assert.equal(hasPick(rows('a', 'b', typed.replace('opus', ''))), false, 'the picker alone')
+  assert.equal(hasPick(rows('a', 'b', '<local-command-stdout>Set model to `Opus 5.6` and saved as your default for new sessions</local-command-stdout>')), true)
+  assert.equal(hasPick(rows('a', 'b', '<local-command-stdout>Kept model as `Opus 5.6`</local-command-stdout>')), false)
+})
+
+test('off, which is the default, asks nothing and moves nothing', async () => {
+  for (const options of [{}, { session_routing: 'off' }, { ...auto, routing_mode: 'off' }]) {
+    const { says, seen, stay } = await talk({ options, answers: { list: 'sonnet' } })
+    assert.deepEqual(await says('list it'), [OPUS])
+    assert.deepEqual([seen.sorted, seen.logs, await stay()], [[], [], undefined])
+  }
+})
+
+test('the first prompt chooses, and all requests of its turn go there', async () => {
+  const { says, seen, stay } = await talk({ answers: { list: 'sonnet' } })
+  assert.deepEqual(await says('list every TODO', { count: 3 }), ['sonnet', 'sonnet', 'sonnet'])
+  assert.deepEqual(await stay(), { on: 'sonnet', own: OPUS })
+  assert.deepEqual(seen.logs, ['This conversation runs on Sonnet: full lists, rules, clear briefs.'])
+  const [{ model, system, prompt, effort, timeoutMs, maxTokens }, ...others] = seen.sorted as [Dict]
+  assert.deepEqual([model, effort, others.length], ['haiku', 'low', 0])
+  assert.ok(timeoutMs <= 5_000 && maxTokens <= 50)
+  assert.match(system, /Answer with one word/)
+  assert.equal(prompt, '<request>\nlist every TODO\n</request>')
+})
+
+test('a later prompt moves it up only, and at the session\'s own model it stays', async () => {
+  const { says, seen, stay } = await talk({ answers: { find: 'haiku', list: 'sonnet', design: 'opus' } })
+  assert.deepEqual(await says('find the config'), ['haiku'])
+  assert.deepEqual(await says('list every TODO'), ['sonnet'])
+  assert.match(seen.sorted[1]!.system, /under way on haiku/)
+  assert.match(seen.sorted[1]!.prompt, /^<before>\nok\n<\/before>\n/)
+  assert.deepEqual(await says('find one more'), ['sonnet'], 'haiku is no choice any more, and that answer asks for nothing stronger')
+  assert.doesNotMatch(seen.sorted[2]!.system, /haiku/)
+  assert.deepEqual([await says('design it'), await says('list it'), seen.sorted.length], [[OPUS], [OPUS], 4])
+  assert.deepEqual(await stay(), { on: 'opus', own: OPUS })
+  assert.deepEqual(seen.logs, ['This conversation runs on Haiku: finding one thing, running checks.', 'This conversation now runs on Sonnet: full lists, rules, clear briefs.', "This conversation now runs on Opus, the session's own model."])
+})
+
+test('a harder prompt goes to the session\'s own model', async () => {
+  const { says } = await talk({ answers: { list: 'sonnet', design: 'opus', 'go on': 'sonnet' } })
+  assert.deepEqual([await says('list every TODO'), await says('go on'), await says('design the cache', { count: 2 }), await says('list every TODO')], [['sonnet'], ['sonnet'], [OPUS, OPUS], [OPUS]])
+})
+
+test('no clear answer in time leaves the session\'s own model', async () => {
+  const refused = async () => { throw new Error('not in the allowlist') }
+  for (const word of [undefined, { isAnswered: false, reason: 'api-error', status: 500 }, 'fable', 'I think sonnet', '']) {
+    const { says, stay, seen } = await talk({ answers: { list: word } })
+    assert.deepEqual([await says('list it', { count: 2 }), await stay()], [[OPUS, OPUS], { on: 'opus', own: OPUS }], String(word))
+    assert.deepEqual(seen.logs, [])
+  }
+  const { says, engine } = await talk()
+  engine.sorts = refused
+  assert.deepEqual(await says('list it'), [OPUS])
+})
+
+test('/clear lets the next prompt choose freely, and so does a compaction', async () => {
+  const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
+  assert.deepEqual([await s.says('design it'), await s.says('list it')], [[OPUS], [OPUS]])
+  const compact = (trigger: string, answer: Dict = { messages: [] }) => s.fire('session.compact', { trigger, messages: [] }, async () => answer)
+  await compact('precompute')
+  await compact('manual', { skip: 'no' })
+  assert.deepEqual(await s.says('list it'), [OPUS])
+  await compact('manual')
+  assert.deepEqual([await s.says('list it'), await s.says('list it')], [['sonnet'], ['sonnet']])
+  // A turn that goes on after its compaction stays where it is, and has the prompt cache then.
+  await s.says('design it')
+  await s.prompt('list it')
+  await s.fire('turn.start', { text: 'list it', turnId: 'x' })
+  const first = await s.step({ index: 0 })
+  await compact('auto')
+  const second = await s.step({ index: 1 })
+  assert.deepEqual([first.sent!.model, second.sent!.model, await s.says('list it')], [OPUS, OPUS, [OPUS]])
+  await s.fire('session.end', { reason: 'clear' })
+  s.engine.messages.splice(0)
+  s.state.held.delete('model-router.book')
+  assert.deepEqual(await s.says('list it'), ['sonnet'])
+})
+
+test('a conversation that had answers before the option was on stays on its model', async () => {
+  const { says, engine, seen } = await talk({ answers: { list: 'sonnet' } })
+  engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] })
+  assert.deepEqual([await says('list it'), seen.sorted.length], [[OPUS], 0])
+})
+
+test('a model the person picks in mid-conversation wins until /clear', async () => {
+  const chosen = { hook_event_name: 'PostModelSwitch', from_model: OPUS, source: 'command' }
+  const other = await talk({ answers: { list: 'sonnet', design: 'opus', find: 'haiku' } })
+  await other.says('find it')
+  other.engine.model = SONNET
+  await other.fire('classic.PostModelSwitch', { ...chosen, to_model: SONNET }, async () => ({}))
+  assert.deepEqual([await other.says('design it'), await other.says('find it'), other.seen.sorted.length], [[SONNET], [SONNET], 1])
+  assert.deepEqual(await other.stay(), { on: 'sonnet', own: SONNET, isPicked: true })
+  await other.fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
+  assert.deepEqual(await other.says('find it'), [SONNET], 'also after a compaction')
+  // The session's own model again, which switches nothing.
+  const same = await talk({ answers: { list: 'sonnet' } })
+  await same.says('list it')
+  same.engine.messages.push({ role: 'user', text: '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>', toolUses: [] })
+  assert.deepEqual([await same.says('list it'), await same.says('list it'), same.seen.sorted.length], [[OPUS], [OPUS], 1])
+})
+
+test('a skill that names a model keeps it, and one that names none is sorted by its text', async () => {
+  const s = await talk({ answers: { 'Review the change': 'opus', list: 'sonnet', Work: 'sonnet' } })
+  const run = (frontmatter: Dict, on: Dict = {}, more: Dict = {}) => s.says(`/x`, { start: s.typed('x'), on, before: () => s.loads('x', frontmatter, more) })
+  assert.deepEqual(await run({}), ['sonnet'])
+  assert.match(s.seen.sorted[0]!.prompt, /<command-message>x<\/command-message>[^]*\n\nWork\.\n<\/request>/)
+  assert.deepEqual(await run({ model: 'haiku' }, { model: HAIKU }), [HAIKU])
+  assert.deepEqual(await s.stay(), { on: 'sonnet', own: OPUS })
+  assert.deepEqual(await run({ model: 'inherit' }), ['sonnet'])
+  assert.deepEqual([await run({ model: 'opus' }), await s.stay()], [[OPUS], { on: 'opus', own: OPUS }])
+  // Nothing told of the skill.
+  const deaf = await talk({ answers: { x: 'sonnet' } })
+  assert.deepEqual([await deaf.says('/x', { start: deaf.typed('x') }), deaf.seen.sorted.length], [[OPUS], 0])
+})
+
+test('a prompt nobody typed leaves the conversation where it is', async () => {
+  const s = await talk({ answers: { list: 'sonnet', report: 'opus' } })
+  await s.says('list it')
+  assert.deepEqual(await s.says('<task-notification>report</task-notification>', { kind: 'task-notification' }), ['sonnet'])
+  assert.deepEqual(await s.says('The other plugin sent a message:\nreport', { kind: '' }), ['sonnet'])
+  assert.deepEqual([await s.says('  '), s.seen.sorted.length], [['sonnet'], 1])
+})
+
+test('plan mode counts as judgment, with nothing asked', async () => {
+  for (const [model, goes] of [[OPUS, OPUS], [FABLE, 'opus']] as const) {
+    const s = await talk({ model, answers: { list: 'sonnet' } })
+    await s.state.set('engine.mode', 'plan')
+    assert.deepEqual([await s.says('list it'), s.seen.sorted.length], [[goes], 0], model)
+  }
+})
+
+test('on `opusplan` and after a fallback the request goes where Claude Code sends it', async () => {
+  const s = await talk({ model: SONNET, answers: { list: 'haiku' } })
+  assert.deepEqual([await s.says('list it', { on: { model: OPUS } }), s.seen.sorted.length], [[OPUS], 0])
+})
+
+test('where the chosen model gives no answer, the session\'s own gets the request and keeps the conversation', async () => {
+  const s = await talk({ answers: { list: 'sonnet' } })
+  await s.prompt('list it')
+  await s.fire('turn.start', { text: 'list it', turnId: 'x' })
+  const { went, done } = await s.step({ index: 0 }, {}, { replies: [{ answer: '', stopReason: null, usage: null }] })
+  assert.deepEqual([went, done.answer, await s.stay()], [['sonnet', OPUS], 'ok', { on: 'opus', own: OPUS }])
+  assert.deepEqual((await s.step({ index: 1 })).sent!.model, OPUS)
+  // Claude Code asks for older versions by itself where there is no such model, with the same messages.
+  const gone = await talk({ answers: { list: 'sonnet' } })
+  await gone.prompt('list it')
+  await gone.fire('turn.start', { text: 'list it', turnId: 'x' })
+  void gone.step({ index: 0, messageCount: 7 }, {}, { waits: () => new Promise(() => {}) })
+  await gone.rest()
+  assert.equal((await gone.step({ index: 1, messageCount: 7, model: 'claude-opus-5-5' })).sent!.model, OPUS)
+  assert.deepEqual(await gone.stay(), { on: 'opus', own: OPUS })
+})
+
+test('a turn that the person stops while its prompt is sorted chooses nothing', async () => {
+  const s = await talk()
+  const stop = new AbortController()
+  s.engine.sorts = async () => { stop.abort(); return { isAnswered: false, reason: 'aborted' } }
+  await s.prompt('list it')
+  await s.fire('turn.start', { text: 'list it', turnId: 'x' })
+  assert.equal((await s.step({}, {}, { signal: stop.signal })).sent!.model, OPUS)
+  assert.equal(await s.stay(), undefined)
+})
+
+test('an agent on the session\'s model keeps the person\'s own, and the guide stays that of it', async () => {
+  const s = await talk({ answers: { list: 'sonnet' } })
+  const before = await s.described('Agent')
+  await s.says('list it')
+  const { sent, steps } = await s.agent({ prompt: 'review it' })
+  assert.deepEqual([sent.model, sent.parentModel, steps[0]!.model, await s.described('Agent')], [undefined, OPUS, OPUS, before])
+  assert.equal((await s.agent({ prompt: 'list', model: 'sonnet' })).steps[0]!.model, 'sonnet')
+})
+
+test('a resumed conversation goes on where it was, with the person\'s own model above it', async () => {
+  const resumed = { hook_event_name: 'PostModelSwitch', from_model: OPUS, to_model: SONNET, source: 'resume' }
+  const s = await talk({ answers: { list: 'sonnet', design: 'opus' }, begin: false, model: SONNET })
+  s.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] })
+  await s.state.set('model-router.book', { stay: { on: 'sonnet', own: OPUS } })
+  await s.fire('classic.PostModelSwitch', resumed, async () => ({}))
+  await s.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+  assert.match(await s.described('Agent'), /- `sonnet`: /)
+  assert.deepEqual(await s.says('list it'), [SONNET])
+  const { sent } = await s.agent({ prompt: 'review it' })
+  assert.equal(sent.model, OPUS, 'an agent with no model named would run on Sonnet')
+  assert.equal((await s.agent({ prompt: 'list', model: 'sonnet' })).sent.model, 'sonnet')
+  assert.deepEqual([await s.says('design it', { count: 2 }), await s.says('list it')], [[OPUS, OPUS], [OPUS]])
+  // The next conversation begins on the person's own model too.
+  await s.fire('session.end', { reason: 'clear' })
+  s.engine.messages.splice(0)
+  s.state.held.delete('model-router.book')
+  assert.deepEqual(await s.says('design it'), [OPUS])
+})
+
+test('the status answer and the view say where the conversation runs', async () => {
+  const s = await talk({ answers: { list: 'sonnet' }, isInteractive: true })
+  const status = async () => (await s.fire('command.run', { command: 'model-router', args: '' })).text as string
+  assert.doesNotMatch(await status(), /This conversation/)
+  await s.says('list it')
+  assert.match(await status(), /This session runs on \*\*opus\*\* at medium effort\. This conversation runs on Sonnet: full lists, rules, clear briefs\.\n/)
+  await s.rest()
+  assert.deepEqual((await s.state.get('model-router.routes') as Dict).session, { model: 'opus', effort: 'medium', on: 'sonnet' })
+})

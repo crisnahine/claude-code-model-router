@@ -12,6 +12,7 @@ import { hookModels } from '../core/world'
 import type { Desk } from './board'
 import { beforeShell } from './changes'
 import type { Counter } from './delegation'
+import { askedBy, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
 import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, switches, tell, wantFor } from './live'
@@ -115,6 +116,7 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
   // Claude Code notes the word in a row of its own. It writes none in a turn under way that the word doesn't raise, and in some setups this mod
   // hears of none.
   if (isPersons && hasUltrathink(text)) live.isAsked = true
+  if (!isPersons) noteOther(live, text)
   await load($, live)
   const policy = command?.name === ROUTE ? [`Model Router's policy here:\n\n${await policyOf($, live)}`] : [] // under the line the skill's text names
   const { mode, verifyGate } = switches(live)
@@ -157,7 +159,7 @@ export function notRead($: EngineInterface, live: Live, before: Book): void {
 /** The main conversation's turn is over, and with it the effort a skill set for it: the next one runs at the session's own again. */
 export function turnOver(live: Live): void {
   if (live.turn.chosen !== 'no') Object.assign(live, live.own === undefined ? { isShown: false } : { effort: live.own })
-  Object.assign(live, { turn: { ...live.turn, chosen: 'no' }, loaded: null })
+  Object.assign(live, { turn: { ...live.turn, chosen: 'no' }, loaded: null, skills: undefined })
 }
 
 /** The main conversation's turn begins. The text of one that skills start opens with the name of the last, and each was loaded just before. */
@@ -166,8 +168,9 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   live.hasPrompt = true
   live.heardStop = false
   const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
+  const asked = askedBy(live, text)
   turnOver(live)
-  live.turn = { steps: 0, chosen }
+  live.turn = { steps: 0, chosen, ...asked }
   live.listed.clear()
   await load($, live)
   void dropGone($, live)
@@ -184,8 +187,10 @@ export function agentTurn($: EngineInterface, live: Live, agentId: string, { tex
 
 /** Claude Code loads a skill: for the turn that it starts, for what calls the Skill tool now, or for an agent whose file lists it, where its effort
  *  doesn't count. One with `context: fork` sets it for an agent of its own. */
-export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter, frontmatterProblem }: SkillPromptInput): void {
+export function skillLoaded($: EngineInterface, live: Live, e: SkillPromptInput): void {
+  const { skill, frontmatter, frontmatterProblem } = e
   const { effort, context, hooks } = frontmatter
+  noteSkill(live, e)
   // One of type `agent` is told of once it ran, by a settings hook. Nothing else tells of one of type `prompt`.
   const models = hooks && capOf(live) ? hookModels(hooks, ['prompt']) : []
   if (models.length) void look($, live).then(({ setup }) => notice($, live, hookNotice(setup, isPlain(skill) ? `the skill ${skill}` : 'a skill', models))).catch(() => {})
