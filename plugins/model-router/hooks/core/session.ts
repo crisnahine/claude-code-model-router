@@ -54,7 +54,7 @@ export function running(setup: Setup, model: string, effort: string | null): Run
   return { model: family, effort: isEffort(effort) ? effort : null, recommended: isEffort(floor) && (!isEffort(effort) || step(effort) >= step(floor)) }
 }
 
-const titled = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
+export const titled = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
 /** The recommended setups in words, such as "Opus or Fable at medium effort or higher, Sonnet at high or higher". */
 export function setupsText({ input: { config: { session } } }: Setup): string {
   const familiesAt = (effort: string): string => [...session].filter(([, floor]) => floor === effort).map(([family]) => titled(family)).join(' or ')

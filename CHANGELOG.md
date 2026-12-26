@@ -4,6 +4,12 @@
 
 # Changelog
 
+## Unreleased
+
+### New
+
+- **The option `session_routing`**, a prototype that is off by default. With `auto`, your own conversation runs on the weakest model that suits what your prompts ask for, and never above your session's. A small request to Haiku sorts each prompt by the rule Claude gets for its agents. A conversation then moves only to a stronger model, since each change pays for its prompt cache again. [The guide](docs/GUIDE.md#session-routing) says what comes before it and what it costs.
+
 ## 0.3.1 - 2026-12-25
 
 This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 refuse to load it, so run `claude update` first. Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.

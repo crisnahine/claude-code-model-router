@@ -101,6 +101,16 @@
         "on"
       ]
     },
+    "session_routing": {
+      "type": "string",
+      "title": "Session routing",
+      "description": "Which model your own conversation runs on. off: your session's model, as always. auto: a prototype. As you send a prompt, a small request to Haiku sorts it by the rule Claude gets for its agents, and the conversation runs on the weakest model for that work, never above your session's own. Judgment stays on your own: designs, reviews, open research, causes nobody has found, security. The first prompt chooses, also after /clear or a compaction. A later one only moves the conversation to a stronger model. Where the sorting fails or is unclear, your own model runs. One you pick with /model in mid-conversation, or a skill names, wins. It needs the plugin's mod and an open Haiku.",
+      "default": "off",
+      "options": [
+        "off",
+        "auto"
+      ]
+    },
     "session_family": {
       "type": "string",
       "title": "Session model family",

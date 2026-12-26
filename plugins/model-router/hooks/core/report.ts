@@ -85,13 +85,14 @@ export const toSet = (option: string, place: Place): string => ({
   terminal: `run \`claude\` in a terminal and set ${option} in /config there`,
 })[place]
 
-/** The answer to a bare /model-router. `isSeen`: the latest request shows the effort, where else it is an estimate. */
-export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place): string {
+/** The answer to a bare /model-router. `isSeen`: the latest request shows the effort, where else it is an estimate. `stays` says what the conversation runs on
+ *  where that isn't the session's model. */
+export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, stays: string | null = null): string {
   const { mode, savedMode } = setup.input.options
   const [state, other] = mode === 'auto' ? ['on', 'off'] : ['off', 'on']
   const counts = [`${many(calls, 'call')} routed`, changed && `${changed} changed`, redos && (redos === 1 ? '1 second try' : `${redos} second tries`)].filter(part => !!part).join(', ')
   const session = running && `This session runs on **${running.model}**${running.effort ? ` at ${running.effort} effort` : ''}${isSeen ? '' : ', estimated until the next request'}`
-    + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}\n`
+    + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}${stays ? ` ${stays}` : ''}\n`
   const forGood = mode === savedMode ? ` To turn it ${other} for good, ${toSet('Routing mode', place)}.` : ''
   return [
     `**Routing is ${state}**${mode === savedMode ? '' : ' for this session'}.${mode === 'auto' ? ` ${picksText(setup, about)}` : ''}`,

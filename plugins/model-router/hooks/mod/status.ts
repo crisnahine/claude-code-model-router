@@ -1,6 +1,7 @@
 // What the session shows of its routing: the status line and what the view draws from, and the policy the route skill reads.
 import type { EngineInterface } from 'claude-code'
 import type { Call } from '../core/call'
+import { stayText } from '../core/conversation'
 import type { Around } from '../core/notes'
 import { policyText } from '../core/report'
 import { running } from '../core/session'
@@ -14,20 +15,22 @@ import { blockOf, rungsOf } from '../view/why'
 import { PANE, publish, snapshot } from './board'
 import type { Desk } from './board'
 import { noteChange, startsAt } from './check'
-import { aroundOf, look, offerOf, OWN, sceneOf } from './live'
+import { aroundOf, isRouted, look, offerOf, ownOf, OWN, sceneOf } from './live'
 import type { Live } from './live'
 
 const TICK_MS = 1000
 const WATCH_MS = 2000
 
-type Standing = { setup: Setup; about: ReturnType<typeof aroundOf>; running: Running | null; isSeen: boolean; rungs: ReturnType<typeof rungsOf>; blocked: ReturnType<typeof blockOf> }
-/** The routing and the main conversation's setup as they stand. `isSeen`: a request showed the effort, which is an estimate before, and after the person changed it. */
+type Standing = { setup: Setup; about: ReturnType<typeof aroundOf>; running: Running | null; on: string | null; stays: string | null; isSeen: boolean; rungs: ReturnType<typeof rungsOf>; blocked: ReturnType<typeof blockOf> }
+/** The routing and the main conversation's setup as they stand. `on` is the model the conversation runs on where that isn't the session's own, and `stays`
+ *  says so. `isSeen`: a request showed the effort, which is an estimate before, and after the person changed it. */
 export async function standingOf($: EngineInterface, live: Live): Promise<Standing> {
   const { setup, world, marks, now } = await look($, live)
   const { sessionModel: model } = setup.input
   const effort = live.isShown || !model ? live.effort : startsAt(live, setup, model).effort
-  const about = aroundOf(live, world)
-  return { setup, about, running: model ? running(setup, model, effort) ?? { model: plain(model), effort, recommended: true } : null, isSeen: live.isShown, rungs: rungsOf(setup, about, marks, now), blocked: blockOf(setup, about, marks, now) }
+  const [about, { stay }] = [aroundOf(live, world), live.book]
+  const stays = isRouted(live) && stay ? stayText(setup, stay) : null
+  return { setup, about, on: stays && stay!.on, stays, running: model ? running(setup, model, effort) ?? { model: plain(model), effort, recommended: true } : null, isSeen: live.isShown, rungs: rungsOf(setup, about, marks, now), blocked: blockOf(setup, about, marks, now) }
 }
 
 /** An app shows one line of a plugin's under its prompt. A terminal shows the same as a warning, so there the line is drawn instead. The
@@ -53,10 +56,10 @@ export function again($: EngineInterface, desk: Desk): void {
 }
 
 async function draw($: EngineInterface, live: Live, desk: Desk): Promise<void> {
-  const { setup, running, rungs, blocked } = await standingOf($, live)
+  const { setup, running, on, rungs, blocked } = await standingOf($, live)
   const { sessionModel, options: { cap, floor } } = setup.input
   desk.model = sessionModel
-  const board = await publish($, desk, { cap, floor, session: { model: running?.model ?? null, effort: running?.effort ?? null }, rungs, blocked })
+  const board = await publish($, desk, { cap, floor, session: { model: running?.model ?? null, effort: running?.effort ?? null, on }, rungs, blocked })
   await pin($, desk, board)
   if ((await $.session.surfaces()).includes('desktop')) watchModel($, live, desk)
 }
@@ -81,7 +84,7 @@ export function refresh($: EngineInterface, live: Live, desk: Desk): void {
 async function lookAtModel($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   if (!(await $.ui.panes()).some(({ id }) => id === PANE)) return
   watchModel($, live, desk)
-  if (await $.session.model() === desk.model) return
+  if (ownOf(live, await $.session.model()) === desk.model) return
   noteChange(live)
   refresh($, live, desk)
 }

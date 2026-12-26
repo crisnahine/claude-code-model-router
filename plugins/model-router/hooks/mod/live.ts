@@ -9,6 +9,7 @@ import type { Call } from '../core/call'
 import type { Check } from '../core/checks'
 import { BUILT_IN } from '../core/claude'
 import type { Meant } from '../core/claude'
+import { bare } from '../core/ids'
 import type { Around } from '../core/notes'
 import type { Place } from '../core/report'
 import { sureEffort } from '../core/session'
@@ -104,7 +105,12 @@ export type Start = { want: Want | null; isLean: boolean }
 export type Chosen = 'yes' | 'no' | 'unknown'
 /** One of the main conversation's: its requests, the model the last one names, and whether a skill or the person's word set its effort, also later on. An
  *  agent that it started goes back to that when it is over, so each turn is an object of its own. */
-export type Turn = { steps: number; chosen: Chosen; model?: string }
+export type Turn = { steps: number; chosen: Chosen; model?: string
+  asks?: string // what a person asked for with it, not there where nobody typed its prompt
+  isNamed?: boolean // a skill names its model, or may
+  way?: Way | undefined }
+/** Where the requests go that Claude Code sends on `from`, null for that one. `count` is the messages of one that hasn't been answered there. */
+export type Way = { from: string; to: string | null; count?: number | undefined }
 /** The tracked files of a working copy that differ from its commit, each with the agent that alone changed it, or null for the person's own work,
  *  Claude's, and where nothing tells. `revision` is that commit and `branch` the one it is on, if any. `moved` says which agent's own commands alone led
  *  there, and `from` the last commit there that isn't its own. */
@@ -155,11 +161,14 @@ export type Live = {
   isShown: boolean // that request still shows the effort: no other was set since, nor another model, and no skill set it for a turn that is over
   own?: string | null | undefined // the effort of its latest request that no skill set one for, until another is set
   typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
+  others: Map<string, true> // the latest prompts that nobody typed
+  skills?: { text: string; isNamed: boolean } | undefined // those loaded since the last turn, and whether one names a model or may
+  resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own of a conversation that is over
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: '', searches: noSearches(), merged: nothingMerged(),
+  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: '', searches: noSearches(), merged: nothingMerged(), others: new Map(),
   isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
@@ -188,6 +197,18 @@ export const effortNow = ({ effort, picked }: Loop): string | null => (picked ? 
 
 /** This session's options that need nothing read. */
 export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesOf(live.options, live.book.switched)
+
+/** Whether the prompts of the main conversation choose its model. An agent with a session of its own runs on the one it was started on. */
+export function isRouted(live: Live): boolean {
+  const { mode, sessionRouting } = switches(live)
+  return mode === 'auto' && sessionRouting === 'auto' && !live.mate && !live.runsAsAgent
+}
+/** The person's own model where Claude Code names `model` for the session: another one where a resume put it on what this conversation had been moved to. */
+export function ownOf<M extends string | null>(live: Live, model: M): M | string {
+  const { resumed, book: { stay } } = live
+  if (!resumed || !model || bare(model) !== bare(resumed.on) || !isRouted(live)) return model
+  return stay ? (stay.isPicked ? model : stay.own) : resumed.own ?? model
+}
 
 /** Runs one read or write of the record after those before it. What it finds stands, with the changes still to be written on top.
  *  Never throws, since every later one waits on it. */
@@ -259,7 +280,7 @@ export function forgetSession(live: Live, goesOn: (agentId: string, loop: Loop) 
     if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
     if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
   }
-  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, advisor: live.advisor, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, runsAsAgent: live.runsAsAgent, mate: live.mate, isQuiet: live.isQuiet, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
+  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, advisor: live.advisor, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, runsAsAgent: live.runsAsAgent, mate: live.mate, isQuiet: live.isQuiet, isMarked: live.isMarked, resumed: live.resumed && { ...live.resumed, own: ownOf(live, live.resumed.on) }, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]
@@ -278,7 +299,8 @@ export type Look = { world: World; setup: Setup; server: string; marks: Marks; n
 /** This machine and session as they stand now, for a call from a conversation on `parent`: a subagent's when `isNested`, else the
  *  main one's. */
 export async function look($: EngineInterface, live: Live, { parent, isNested = false }: { parent?: string; isNested?: boolean } = {}): Promise<Look> {
-  const [machine, all, sessionModel] = await readTogether($, live)
+  const [machine, all, named] = await readTogether($, live)
+  const sessionModel = ownOf(live, named)
   const now = Date.now()
   const server = serverOf(machine)
   const marks = settled(marksAt(all, server), now)

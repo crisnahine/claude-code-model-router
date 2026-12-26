@@ -32,7 +32,7 @@ An agent is a helper Claude starts for a part of the work: a subagent, a teammat
 
 - Claude rarely starts an agent for you. The plugin doesn't start any either.
 - You want every agent on one model. Claude Code [does that by itself](https://code.claude.com/docs/en/sub-agents#run-every-subagent-on-one-model).
-- You want another model for the main conversation, or models that aren't Claude's. It deals only with agents, and only with Haiku, Sonnet, Opus and Fable.
+- You want another model for the main conversation, or models that aren't Claude's. It deals only with agents, and only with Haiku, Sonnet, Opus and Fable. A prototype that also moves your own conversation to a cheaper Claude model is [off by default](docs/GUIDE.md#session-routing).
 
 ## What it does
 

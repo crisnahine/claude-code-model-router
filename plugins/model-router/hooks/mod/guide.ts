@@ -1,6 +1,6 @@
 // The rule for choosing a model, where Claude reads it: in the descriptions of the tools that start agents, and in a note once it changed.
 import type { EngineInterface, ToolDescribeResult } from 'claude-code'
-import { ruled } from '../core/book'
+import { freed, ruled } from '../core/book'
 import { guideOf, ruleOf, stagesGuide } from '../core/guide'
 import type { Setup } from '../core/setup'
 import { edit, look, wake } from './live'
@@ -43,5 +43,6 @@ export async function hasNewRule($: EngineInterface, live: Live, setup: Setup): 
 export async function compacted($: EngineInterface, live: Live): Promise<void> {
   await wake($, live)
   const { setup } = await look($, live)
-  await edit($, live, book => ruled(book, setup))
+  live.turn.way = undefined
+  await edit($, live, book => freed(ruled(book, setup)))
 }

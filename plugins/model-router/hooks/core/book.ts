@@ -1,5 +1,7 @@
 // What one conversation has on record, and what Claude reads in it as each thing happens. Nothing here does I/O: each function gives
 // the record as it stands after.
+import { stayIn } from './conversation'
+import type { Stay } from './conversation'
 import { guideNote, ruleOf } from './guide'
 import { above, highest, isEffort } from './levels'
 import { handOff } from './notes'
@@ -23,6 +25,7 @@ export type Book = {
   switched: 'auto' | 'off' | null // /model-router on or off
   asked: readonly string[] // the models the person's own words asked for
   rule?: string | null // the rule for choosing a model that Claude read last (`ruleOf`), null for none; not there before it could read one
+  stay?: Stay // the model this conversation runs on, not there while nothing chose one
   isNoted: boolean // the note about handing work to agents was given
   lines: readonly string[] // for the main conversation, not given yet
   tally: Tally
@@ -55,6 +58,7 @@ export function bookIn(raw: unknown): Book {
     switched: raw.switched === 'auto' || raw.switched === 'off' ? raw.switched : null,
     asked: (Array.isArray(raw.asked) ? raw.asked : []).filter(isPlain).slice(0, ASKED),
     ...(raw.rule === null || (typeof raw.rule === 'string' && /^\w{1,8}$/.test(raw.rule)) ? { rule: raw.rule } : {}),
+    ...stayIn(raw.stay),
     isNoted: raw.isNoted === true,
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line): line is string => typeof line === 'string' && line.startsWith('Model Router: '))
       .map(line => line.slice(0, LINE)).slice(-LINES),
@@ -112,6 +116,9 @@ export const unread = ({ rule: _, ...book }: Book, before: Book): Book =>
 export const delegates = ({ mode, delegation, force }: Options, runsAsAgent: boolean): boolean => mode === 'auto' && delegation === 'on' && !force && !runsAsAgent
 
 export type Said = { book: Book; said: string[] }
+
+/** The conversation was compacted, so its next prompt may choose its model anew, but not over the person's own pick. */
+export const freed = (book: Book): Book => (book.stay && !book.stay.isPicked ? { ...book, stay: { ...book.stay, isFree: true } } : book)
 
 /** Claude has read the rule for choosing a model as it stands now. */
 export const ruled = (book: Book, setup: Setup): Book => ({ ...book, rule: ruleOf(setup) })

@@ -8,7 +8,7 @@ declare module 'claude-code' {
       routes: {
         cap?: string
         floor?: string
-        session?: { model: string; effort?: string }
+        session?: { model: string; effort?: string; on?: string } // `on` is what this conversation runs on in place of that model
         plain?: true
         // The models from the weakest up, with the work each one gets, or why it gets none.
         rungs?: { name: string; work?: string; out?: string; retry?: true }[]

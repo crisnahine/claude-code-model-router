@@ -39,10 +39,10 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const { $, top, base, disk } = world
   const { $: heard, rest } = watched($)
   const state = table()
-  const seen = { toasts: [] as string[], logs: [] as string[], lines: [] as string[], asked: [] as Input[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
+  const seen = { sorted: [] as Input[], toasts: [] as string[], logs: [] as string[], lines: [] as string[], asked: [] as Input[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
   const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
     agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], args: '', usd: 0,
-    agentType: undefined as string | undefined, commands: [] as Input[], answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
+    agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }), answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
   // What each agent's run is at. Claude Code sends all its requests at the effort of the first, whatever they ask for, but on Opus 4.8, and until the
   // agent runs a skill that sets another (seen live on 2.1.358).
@@ -55,11 +55,12 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   })
   Object.assign($, {
     state: { get: async (ref: any) => state.get(key(ref), { isVersioned: true }), set: async (ref: any, value: unknown, how: any) => state.set(key(ref), value, how) },
-    ui: { toast: (text: string) => seen.toasts.push(text), log: (text: string) => seen.logs.push(text), status: (text: string) => seen.lines.push(text), invalidate: (event: string) => { seen.stale.push(event) },
+    ui: { toast: (text: string) => seen.toasts.push(text), log: (text: string, how: Input = {}) => { if (how.to !== 'debug') seen.logs.push(text) }, status: (text: string) => seen.lines.push(text), invalidate: (event: string) => { seen.stale.push(event) },
       ask: async (question: string, how: any) => { seen.asked.push({ question, ...how }); return engine.answer(how.options) },
       panes: async () => [], open: async () => ({ isPlaced: false, reason: 'no room' }), close: async () => {} },
     agent: { list: async () => structuredClone(engine.agents) }, // as they stand at that moment: a row a hook kept never fills in later
     tool: { list: async () => engine.tools.map(name => ({ name })), check: async () => ({ decision: engine.check }) },
+    model: { complete: async (e: Input) => { seen.sorted.push(e); return engine.sorts(e) } },
     prompt: { submit: async ({ text }: Input) => { seen.prompts.push(text); return { text } } },
     command: { register: async (spec: Input) => { seen.commands.push(spec) }, run: async () => ({}), list: async () => engine.commands },
     config: { list: async () => [{ key: 'model-router.session_check', value: 'ask', isLocked: false }], set: async () => ({}) },
@@ -137,10 +138,10 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   /** One request, which the hook hears, and as `sent` what goes out; one that `isLate` ran out of its time before or after it went on, so its `.catch` is asked. Where a hook moves
    *  it to another model and leaves the effort as it was, it goes out at what `engine.efforts` has for that model. `waits` holds the reply back, and
    *  `moved` is what a later mod, `other`, makes of the request. */
-  const step = async (e: Input, reply: Input = {}, { isLate = undefined as 'before' | 'after' | undefined, waits = async () => {}, moved = undefined as ((e: Input) => Input) | undefined } = {}): Promise<Input> => {
-    if (e.agentId === undefined && !engine.messages.length) await described('Agent')
-    if (e.agentId === undefined) engine.messages.push({ role: 'assistant', text: 'ok', toolUses: [] })
+  const step = async (e: Input, reply: Input = {}, { isLate = undefined as 'before' | 'after' | undefined, waits = async () => {}, moved = undefined as ((e: Input) => Input) | undefined, signal = new AbortController().signal, replies = [] as Input[] } = {}): Promise<Input> => {
+    if (e.agentId === undefined && !engine.messages.some(({ role }) => role === 'assistant')) await described('Agent')
     let sent: Input | undefined
+    const went: string[] = [] // the models it went out on, more than one where a hook sent it again
     const run = (e: Input) => {
       let end = (_: Input): void => {}
       const result = new Promise<Input>(done => { end = done })
@@ -155,23 +156,26 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       const effort = at && !at.isOpen && !e.model.includes('opus-4-8') ? at.effort : asks
       if (at) Object.assign(at, { effort, isOpen: false })
       sent = { ...e, effort }
+      went.push(e.model)
       if (row && reply.usage !== null) Object.assign(row, { model: event.model, lastRequest: { at: since, model: e.model, effort } }) // listed once the reply begins, its own model too where a hook moved the request
       if (e.agentId !== undefined) ranAt.set(e.agentId, { model: e.model, effort })
-      return { answer: 'ok', stopReason: 'end_turn', usage: { model: e.model, input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...reply }
+      return { answer: 'ok', stopReason: 'end_turn', usage: { model: e.model, input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...(replies.shift() ?? reply) }
     }
     const hook = hooks.get('turn.step')![0]!
-    let first: ReturnType<typeof run> | undefined
+    let [first, isCaught] = [undefined as ReturnType<typeof run> | undefined, false]
     const next: any = (e: Input) => {
-      if (first) return (async function* () { return await first.result })() // the same again, with nothing sent
+      if (first && isCaught) return (async function* () { return await first.result })() // the same again, with nothing sent
       next.called = true
       next.trace = [...(moved ? [{ plugin: 'other', received: e }] : []), { plugin: 'engine', received: moved?.(e) ?? e }]
       return first = run(moved?.(e) ?? e)
     }
+    next.signal = signal
     const event = { turnId: 't', index: at ? at.index++ : 0, model: engine.model, effort: engine.effort, messageCount: count += 2, ...e }
     const drive = async (steps: AsyncGenerator<any, any>): Promise<any> => { for (;;) { const { done, value } = await steps.next(); if (done) return value } }
     const late = async (): Promise<never> => { throw new Error('timeout') }
-    const done = await (isLate === 'before' ? late() : drive(hook.run(heard, event, next)).then(done => (isLate ? late() : done))).catch(() => drive(hook.caught!(heard, event, next)))
-    return { sent, done }
+    const done = await (isLate === 'before' ? late() : drive(hook.run(heard, event, next)).then(done => (isLate ? late() : done))).catch(() => { isCaught = true; return drive(hook.caught!(heard, event, next)) })
+    if (e.agentId === undefined) engine.messages.push({ role: 'assistant', text: done.answer, toolUses: [] })
+    return { sent, done, went }
   }
 
   /** One tool call. A model's reply stands before each and after it, so it shares no millisecond with what comes before or next. */

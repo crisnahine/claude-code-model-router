@@ -68,7 +68,7 @@ What the project's own words mean, as these pages use them.
 
 **Session check**: the question a new session asks when it runs below the recommended setups. It is off unless the `session_check` option is `ask`.
 
-**Session's model**: the model the main conversation runs on.
+**Session's model**: the model you chose for the session, which the main conversation runs on. With `session_routing` at `auto` the conversation can run on a weaker one, and this word still means yours.
 
 **Settings hooks**: commands Claude Code runs at an event. They route the calls where the mod isn't loaded, and need Node.js for it.
 

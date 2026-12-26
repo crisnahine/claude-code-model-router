@@ -52,6 +52,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `spared.ts` | What the limits make of an agent that a rule's `route: false` leaves alone, for `explain`, the policy and the view |
 | `book.ts`, `records.ts`, `work.ts`, `usage.ts` | What is kept: the conversation's record, model health and the runs a redo climbs from, unchecked work, and usage by day |
 | `guide.ts` | The [guide](GLOSSARY.md#the-plugin), by which Claude chooses an agent's model |
+| `conversation.ts` | The same rule for the main conversation's own model: the text a prompt is sorted by, what its answer leads to, and the record of where the conversation is |
 | `notes.ts`, `after.ts`, `request.ts`, `session.ts`, `report.ts` | The other texts: the notes, the offer after a failed model, the models a prompt asks for, the session check, and the command's answers |
 | `lean.ts` | Which skills an agent's list leaves out, which tool it isn't shown, and for which agents |
 | `agents.ts`, `checks.ts`, `text.ts`, `types.ts` | Readers and types: the front matter of an agent's or a skill's file, whether a shell command is a check and passed, loosely typed values |
@@ -64,6 +65,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `spawns.ts`, `requests.ts`, `compaction.ts`, `ends.ts` | An agent's life: its start, each request, its compaction and its end |
 | `guide.ts` | The guide, added to the descriptions of the `Agent` and `Workflow` tools |
 | `lean.ts` | The list of skills an agent starts with, shortened as Claude Code adds it, and the tool that is kept from it |
+| `conversation.ts` | The main conversation's own model with `session_routing` on: the request that sorts a prompt, and where each request goes |
 | `turns.ts`, `tools.ts`, `results.ts` | The main conversation's prompts and turns, its tool calls, and what comes back from an Agent or Workflow call |
 | `searches.ts`, `progress.ts`, `settings.ts` | What no `turn.step` hears, held to `max_tier`: an agent's web searches, the summaries of what it is at, and the hooks and the advisor that Claude Code's settings name a model for |
 | `delegation.ts`, `changes.ts` | The count that brings the delegation note, and the files agents changed with the checks that ran |

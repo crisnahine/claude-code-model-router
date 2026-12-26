@@ -110,8 +110,8 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   const [word, isJson, rest] = [first.toLowerCase(), more.includes('--json'), more.filter(other => other !== '--json')]
   const says = (text: string, isSwitched = false): Answer => ({ text, isSwitched })
   if (word === '') {
-    const { setup, about, running, isSeen } = await standingOf($, live)
-    return says(statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($)))
+    const { setup, about, running, stays, isSeen } = await standingOf($, live)
+    return says(statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), stays))
   }
   if (word === 'models') return says(await models($, live, rest, isJson), rest.includes('reset'))
   if (word === 'usage') return says(await usage($, rest, isJson))

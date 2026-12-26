@@ -101,6 +101,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `session_check` | `off`, `ask` | [The question](#the-session-check) when a session starts |
 | `delegation` | `off`, `on` | Whether Claude is told what [agents are good for](#delegation) |
+| `session_routing` | `off`, `auto` | A prototype: which model [your own conversation](#session-routing) runs on. `auto` chooses it by the work your prompts ask for |
 | `session_family` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The family of your session's model, when its name is a gateway's or a cloud ID that Model Router can't place |
 
 To set options in a file, put them in `~/.claude/settings.json` under the plugin's name:
@@ -350,6 +351,36 @@ The list stays whole for:
 - a teammate, a fork and the agent of a skill with `context: fork`
 - a session with routing off, or where mods are blocked
 - a session with managed settings or a Team or Enterprise login, where Claude Code's built-in guard passes the plugin over
+
+## Session routing
+
+This is a prototype, and it is off. No benchmark has measured yet what it saves or what it costs in quality.
+
+With `session_routing` at `auto`, Model Router also chooses the model of your own conversation. As you send a prompt, a small request to Haiku sorts it by the rule Claude gets for its agents: the weakest model that suits the work gets it, and never one above your session's. Designs, reviews, open research, a cause nobody has found, security and all other judgment stay on your session's model, or go to Opus in a Fable session. So does every prompt in plan mode.
+
+The prompt cache belongs to one model, so a conversation that changes its model pays for all of its text again. That sets how far it moves:
+
+- The first prompt chooses freely, also after `/clear` or a compaction.
+- A later one moves the conversation only to a stronger model, and only when the prompt needs that.
+- On your session's own model it stays.
+
+A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: full lists, rules, clear briefs." The answer of `/model-router` and the view say it too. `/model` goes on showing your session's model. `/usage` prices each request by the model it ran on.
+
+What comes before it:
+
+- **A model you pick with `/model`** once the conversation has begun. It holds until `/clear`. A stronger model that a prompt names, as in "use opus for this", counts too.
+- **A skill or command that names a model.** Its turn runs on that one.
+- **Your limits and your organization's lists.** A model they close is never chosen.
+- **Your session's own model**, where the sorting fails, takes over 4 seconds or gives no clear answer. So it is too where a gateway's or a cloud provider's name doesn't tell the version, and where Haiku is closed. If the chosen model gives no answer, your session's own gets the request and keeps the conversation.
+
+What you should know before you turn it on:
+
+- Each prompt waits for its sorting, until the conversation is on your session's model.
+- The start and the end of the prompt, and the end of Claude's last answer, go to Haiku at your own provider.
+- Your agents don't change. One that runs "on your session's model" gets that model, and not the one the conversation is on.
+- A fork, a web search and the summary of a compaction run on your session's own model. They read the conversation there without its prompt cache.
+- A prompt you type while Claude works joins the turn that runs, and moves nothing.
+- It needs the mod, so it does nothing [where mods are blocked](#where-mods-are-blocked).
 
 ## Who decides the model
 

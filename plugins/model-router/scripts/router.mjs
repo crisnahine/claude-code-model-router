@@ -1514,6 +1514,7 @@ function switchesOf(options, switched2 = null) {
   return {
     mode: mode(switched2) ?? savedMode,
     savedMode,
+    sessionRouting: chosen(options, "session_routing") === "auto" ? "auto" : "off",
     delegation: chosen(options, "delegation") === "on" ? "on" : "off",
     sessionCheck: chosen(options, "session_check") === "ask" ? "ask" : "off",
     agentEffort: ["session", "medium"].find((value) => value === chosen(options, "agent_effort")) ?? "high",
@@ -2489,17 +2490,21 @@ var LINES = [
   ["sonnet", "to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a worked-out answer, figure or quote against the files it came from, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault", "full lists, rules, clear briefs"],
   ["opus", "for all other work, a design, a review or research too", "builds, designs, reviews"]
 ];
-function weaker(setup) {
+var JUDGMENT = "a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles";
+function worksUnder(setup, open3, top) {
   const { reg, input: { parent } } = setup;
-  const open3 = setup.inside();
   const own2 = reg.family(parent);
-  const top = own2 ? reg.clamp(own2, open3) : reg.strongest(open3);
   const found = LINES.filter(([name]) => open3.includes(name) && setup.isReached(name) && reg.stronger(top, name) && !(name === "haiku" && setup.hasOldHaiku()) && (name !== "opus" || own2 === "fable"));
   const [[, finds], [, writes]] = LINES;
   const [first, ...rest] = found;
   if (first?.[0] === "sonnet") return [["sonnet", `${finds}, or ${writes}`, "finding, rules, clear briefs"], ...rest];
   if (first?.[0] === "opus") return [["opus", "to find, list or extract, to apply written rules, and for all other work, a design, a review or research too", "finding, builds, reviews"]];
   return found;
+}
+function weaker(setup) {
+  const { reg, input: { parent } } = setup;
+  const [open3, own2] = [setup.inside(), reg.family(parent)];
+  return worksUnder(setup, open3, own2 ? reg.clamp(own2, open3) : reg.strongest(open3));
 }
 function guideOf(setup) {
   const { reg, input: { parent, isAliasOnly, options: { mode, force, cap, floor, subagentModel } } } = setup;
@@ -2521,7 +2526,7 @@ function guideOf(setup) {
 If the user, CLAUDE.md, a skill or the agent's file names a model, use it. Otherwise ${hasOpus ? "name one of these where it is cheaper than yours and fits the work" : `${own2}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ", but never `haiku` for a list that must be complete" : ""}.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join("\n")}
 
-For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles, ${hasOpus ? "name `opus`" : own2}, even where you'd name a cheaper one: what a weaker model misses there nobody else would see.${then}
+For ${JUDGMENT}, ${hasOpus ? "name `opus`" : own2}, even where you'd name a cheaper one: what a weaker model misses there nobody else would see.${then}
 
 If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: it gets a stronger model or more effort.`;
 }
@@ -2538,6 +2543,85 @@ function ruleOf(setup) {
   const guide = guideOf(setup);
   return guide ? hashOf(guide) : null;
 }
+
+// hooks/core/request.ts
+var FOREIGN = "(?:task-notification|command-[\\w-]+|bash-[\\w-]+|local-command-[\\w-]+|system-reminder|agent-message|pasted_content|ide_selection|ide_opened_file|terminal(?=\\s+name=)|(?<=/\\s*)terminal)(?![\\w-])";
+var FOREIGN_TAG = new RegExp(`<(/\\s*)?${FOREIGN}[^<>]*>?`, "g");
+function own(text2) {
+  const tags = [...text2.matchAll(FOREIGN_TAG)];
+  const [first, last] = [tags[0], tags.at(-1)];
+  if (!first || !last) return [text2];
+  return [text2.slice(0, first.index), ...last[1] === void 0 ? [] : [text2.slice(last.index + last[0].length)]];
+}
+var NO_WORDS = /```[^]*?(?:```|(?![^]))|^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/gm;
+var SENTENCE = /(?<=[.!?])\s+|(?<!:)\n\s*\n/;
+var JOINT = /((?:[,;()\n—–]|:(?=\s))[,;:()\s—–]*|\s-{1,3}\s|\b(?:and|or|but|so|then)\b)/;
+var NOT = "(?:not|never|cannot|\\w+n['’]t|(?:do|does|did|ca|wo|should)nt)";
+var NO = `(?:${NOT}|no|none|nothing|nobody|without|instead of|rather than)`;
+var REFUSAL = new RegExp(`\\b${NO}\\b`);
+var HANGING = new RegExp(`\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*$|(?<!\\bi )\\b(?:says?|said|told)\\b`);
+var TAKEN_BACK = new RegExp(`^(?:(?:but|and) (?:it|i|my)\\b|(?:\\S+\\s+){0,3}(?:no|wait|${NOT})\\W*$)`);
+var WORD = `(?!(?:${NO}|stop|i|we|you|they|which|why|how|whether|what|when|if|before|later|been|can|running|works?|costs?|sucks|fails|fewer|less|zero|that\\s+(?!(?:on|with)\\b))\\b)\\S+`;
+var WORDS = `(?:${WORD}\\s+){0,8}?`;
+var PART = `(?!(?:is|was|be|\\w+ed)\\b)${WORD}`;
+var THE = "(?:the|this|these|all|every|my|our)";
+var WANT = "(?:i (?:want|need|would like)|i['’]?d (?:like|prefer))";
+var OPENERS = new RegExp(`^(?:(?:please|pls|ok|yes|now|just|also|always|only|first|claude|this time(?! with)|from now on|let['’]?s|(?:can|could) (?:you|u)|(?:you|we) should|${WANT} (?:you to|you|to)|i['’]?d rather|instead of \\S+|/[\\w:-]+|(?:for(?:\\s+${WORD}){1,6}?|(?:if|when|once|after)(?:\\s+\\S+){0,5}?\\s+(?:fails?|pass|works?|done|green|it|that|this)(?: again)?)(?=\\s+(?:use|run|have|switch)\\b))\\s+)+`);
+var VERB = "(?:do(?! nothing)|redo|review|check|verify|audit|test|fix|debug|write|rewrite|plan|design|implement|build|refactor|search|look|list|investigate|explain|handle|continue|take|make)";
+var AGENT = `(?:(?:the|an?|my|our|your|both|another|two|three|several|some|multiple|\\d+)\\s+)*(?:${WORD}\\s+)?["'\`@]?(?:(?:sub)?agent|explore|plan|scout|architect|[\\w-]+:[\\w:-]+|\\w*(?:review|implement|verifi|research|test|plann|debugg|explor)er|[\\w-]+-(?:\\w*(?:er|or|expert)|architect|scientist|specialist|pro|dev|purpose))s?["'\`]?(?:\\s+(?:sub)?agents?)?`;
+var ASKS = [
+  `(?:use|try|pick|choose|run|spawn|start|launch|kick off|spin up|fan out|(?:go|stick|this time) with|but (?:on|with)|make it|put|get|ask|${WANT})`,
+  `(?!(?:write|build|make) an?\\b)${VERB}\\s+${WORDS}(?<!\\b(?:runs|\\w+ed|written|(?:the|an) (?:bug|issue|problem|error)s?)\\s+)(?:with|using)`,
+  `(?:use|launch|start|spawn|kick off|spin up|(?:review|audit|plan)\\s+${WORDS}(?:with|using))\\s+${AGENT}\\s+(?:on|with)`,
+  `(?:run(?! into)|rerun|do(?!.{0,80} run )|redo|try|(?:put|keep|have|let|make|be sure|${WANT})(?!\\s+(?:an?|me)\\b))\\s+${WORDS}(?:on|with|by|uses?)`,
+  `(?:switch|move|change|hand|give|send|delegate|leave|assign|set|upgrade|bump|escalate|offload|pass|default|limit|restrict|dispatch|stick|go)(?!.{0,80}(?:[._][a-z]|\\b(?:me|access)\\b))\\s+${WORDS}to`,
+  `${WORDS}(?:should|must|ha(?:s|ve) to|needs? to)(?:\\s+(?:be|run|use|on|by|\\w+ed(?: to)?|written|done))+`
+].join("|");
+var AFTER = "(?=\\W*$|\\s+(?:please|pls|thanks|now|here|today|again|instead|over|before|(?:when|if)(?! i\\b)|unless|until|because|since|(?:with|at) \\w+ effort|on|it['’]?s|not|this|in (?:this|parallel)|from now|as (?:the|an?)(?! (?:last|example)\\b)|(?:only )?for(?! (?:nothing|as)\\b)|to(?! (?:be|stop)\\b))\\b)";
+function modelsIn(reg, prompt) {
+  const names = reg.names.filter((n) => reg.trusted(n)).map(escaped).join("|");
+  const named3 = new RegExp(names);
+  const one = `(?:(?:only|model|latest)[\\s=]+|the\\s+(?!\\S+\\s+(?:sub)?agent)){0,3}(?:(?:an?|one|two|three|another|several|multiple|some|up to|\\d+)\\s+(?:[\\w-]+\\s+){0,2}(?=\\S+(?: [\\d.]+)?\\s+(?:sub)?agent))?["'\`*]*(?:claude[ -])?(${names})(?:[ -]\\d+(?:[.-]\\d+)*)?["'\`*]*(?:\\s+(?:(?:sub)?agents?|model)\\b)?`;
+  const ask = new RegExp(`^(?:but )?(?:(?:${ASKS})\\s+${one}${AFTER}|(?:have|let)\\s+${one}\\s+(?:${VERB}|read|go|decide|double|find|explore|research|summari[sz]e|analy[sz]e|run(?! (?:on|into)\\b))\\b)`);
+  const bare2 = new RegExp(`^${one}\\s+(?:for|(?:should|must)\\s+${VERB})\\s+${THE}(?:\\s+${PART}){0,2}\\W*$|^(?:(?:on|with)\\s+)?${one}\\s+(?:please|pls|instead)\\W*$`);
+  const more = new RegExp(`^(?:but )?(?:(?:${THE}\\s+${PART}\\s+)?(?:on|with|to)\\s+)?${one}(?:\\s+(?:for|to|as|on)\\s+(?:(?:${PART}\\s+)?(?:${THE}|of)\\s+)?${PART}(?:\\s+${PART})?)?\\W*$`);
+  const found = [];
+  let last;
+  for (const sentence of own(prompt.toLowerCase()).flatMap((text2) => text2.replace(NO_WORDS, "").split(SENTENCE))) {
+    if (!last && !named3.test(sentence)) continue;
+    const parts = sentence.split(JOINT);
+    const lastOr = parts.lastIndexOf("or");
+    let isShut3 = sentence.endsWith("?") && (lastOr > 0 || !/\b(?:can|could) (?:you|u)\b/.test(sentence));
+    let [isRefused, joint] = [false, ""];
+    for (let i = 0; i < parts.length; i += 2) {
+      const [clause, next] = [parts[i].trim(), parts[i + 1] ?? ""];
+      if (!clause) {
+        joint += next;
+        continue;
+      }
+      if (last && TAKEN_BACK.test(`${joint} ${clause}`.replace(/^\W+/, ""))) found.pop();
+      const isListed = /and|or/.test(joint);
+      const isOpen2 = named3.test(clause) && !isShut3 && !(isRefused && (isListed || i < lastOr));
+      const said = isOpen2 ? `${joint.includes("but") ? "but " : ""}${clause.replace(OPENERS, "")}` : "";
+      last = (ask.exec(said) ?? (last ? more.exec(said) : null) ?? (isRefused || isListed || next === "and" ? null : bare2.exec(said)))?.slice(1).find((name) => name);
+      if (last) found.push(last);
+      const isRefusal = REFUSAL.test(clause);
+      isShut3 ||= /^\W/.test(next) && HANGING.test(clause) || next[0] === ":" && (isRefusal || !next.includes("\n"));
+      isRefused ||= isRefusal;
+      joint = next;
+    }
+  }
+  return [...new Set(found)];
+}
+var hasUltrathink = (prompt) => /\bultrathink\b/i.test(prompt);
+
+// hooks/core/session.ts
+var variable = ({ input: { options } }) => (options.effortLevel ?? "").toLowerCase();
+var isAuto = (setup) => ["auto", "unset"].includes(variable(setup));
+var isPinned = (setup) => isEffort(variable(setup)) || isAuto(setup);
+
+// hooks/core/conversation.ts
+var stayIn = (raw) => isDict(raw) && isPlain(raw.on) && isPlain(raw.own) ? { stay: { on: raw.on, own: raw.own, ...raw.isPicked === true ? { isPicked: true } : {}, ...raw.isFree === true ? { isFree: true } : {} } } : {};
 
 // hooks/core/notes.ts
 var CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to.";
@@ -2679,77 +2763,6 @@ function switched(models, family = () => null) {
   return seen2.length > 1 ? seen2 : [];
 }
 
-// hooks/core/request.ts
-var FOREIGN = "(?:task-notification|command-[\\w-]+|bash-[\\w-]+|local-command-[\\w-]+|system-reminder|agent-message|pasted_content|ide_selection|ide_opened_file|terminal(?=\\s+name=)|(?<=/\\s*)terminal)(?![\\w-])";
-var FOREIGN_TAG = new RegExp(`<(/\\s*)?${FOREIGN}[^<>]*>?`, "g");
-function own(text2) {
-  const tags = [...text2.matchAll(FOREIGN_TAG)];
-  const [first, last] = [tags[0], tags.at(-1)];
-  if (!first || !last) return [text2];
-  return [text2.slice(0, first.index), ...last[1] === void 0 ? [] : [text2.slice(last.index + last[0].length)]];
-}
-var NO_WORDS = /```[^]*?(?:```|(?![^]))|^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/gm;
-var SENTENCE = /(?<=[.!?])\s+|(?<!:)\n\s*\n/;
-var JOINT = /((?:[,;()\n—–]|:(?=\s))[,;:()\s—–]*|\s-{1,3}\s|\b(?:and|or|but|so|then)\b)/;
-var NOT = "(?:not|never|cannot|\\w+n['’]t|(?:do|does|did|ca|wo|should)nt)";
-var NO = `(?:${NOT}|no|none|nothing|nobody|without|instead of|rather than)`;
-var REFUSAL = new RegExp(`\\b${NO}\\b`);
-var HANGING = new RegExp(`\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*$|(?<!\\bi )\\b(?:says?|said|told)\\b`);
-var TAKEN_BACK = new RegExp(`^(?:(?:but|and) (?:it|i|my)\\b|(?:\\S+\\s+){0,3}(?:no|wait|${NOT})\\W*$)`);
-var WORD = `(?!(?:${NO}|stop|i|we|you|they|which|why|how|whether|what|when|if|before|later|been|can|running|works?|costs?|sucks|fails|fewer|less|zero|that\\s+(?!(?:on|with)\\b))\\b)\\S+`;
-var WORDS = `(?:${WORD}\\s+){0,8}?`;
-var PART = `(?!(?:is|was|be|\\w+ed)\\b)${WORD}`;
-var THE = "(?:the|this|these|all|every|my|our)";
-var WANT = "(?:i (?:want|need|would like)|i['’]?d (?:like|prefer))";
-var OPENERS = new RegExp(`^(?:(?:please|pls|ok|yes|now|just|also|always|only|first|claude|this time(?! with)|from now on|let['’]?s|(?:can|could) (?:you|u)|(?:you|we) should|${WANT} (?:you to|you|to)|i['’]?d rather|instead of \\S+|/[\\w:-]+|(?:for(?:\\s+${WORD}){1,6}?|(?:if|when|once|after)(?:\\s+\\S+){0,5}?\\s+(?:fails?|pass|works?|done|green|it|that|this)(?: again)?)(?=\\s+(?:use|run|have|switch)\\b))\\s+)+`);
-var VERB = "(?:do(?! nothing)|redo|review|check|verify|audit|test|fix|debug|write|rewrite|plan|design|implement|build|refactor|search|look|list|investigate|explain|handle|continue|take|make)";
-var AGENT = `(?:(?:the|an?|my|our|your|both|another|two|three|several|some|multiple|\\d+)\\s+)*(?:${WORD}\\s+)?["'\`@]?(?:(?:sub)?agent|explore|plan|scout|architect|[\\w-]+:[\\w:-]+|\\w*(?:review|implement|verifi|research|test|plann|debugg|explor)er|[\\w-]+-(?:\\w*(?:er|or|expert)|architect|scientist|specialist|pro|dev|purpose))s?["'\`]?(?:\\s+(?:sub)?agents?)?`;
-var ASKS = [
-  `(?:use|try|pick|choose|run|spawn|start|launch|kick off|spin up|fan out|(?:go|stick|this time) with|but (?:on|with)|make it|put|get|ask|${WANT})`,
-  `(?!(?:write|build|make) an?\\b)${VERB}\\s+${WORDS}(?<!\\b(?:runs|\\w+ed|written|(?:the|an) (?:bug|issue|problem|error)s?)\\s+)(?:with|using)`,
-  `(?:use|launch|start|spawn|kick off|spin up|(?:review|audit|plan)\\s+${WORDS}(?:with|using))\\s+${AGENT}\\s+(?:on|with)`,
-  `(?:run(?! into)|rerun|do(?!.{0,80} run )|redo|try|(?:put|keep|have|let|make|be sure|${WANT})(?!\\s+(?:an?|me)\\b))\\s+${WORDS}(?:on|with|by|uses?)`,
-  `(?:switch|move|change|hand|give|send|delegate|leave|assign|set|upgrade|bump|escalate|offload|pass|default|limit|restrict|dispatch|stick|go)(?!.{0,80}(?:[._][a-z]|\\b(?:me|access)\\b))\\s+${WORDS}to`,
-  `${WORDS}(?:should|must|ha(?:s|ve) to|needs? to)(?:\\s+(?:be|run|use|on|by|\\w+ed(?: to)?|written|done))+`
-].join("|");
-var AFTER = "(?=\\W*$|\\s+(?:please|pls|thanks|now|here|today|again|instead|over|before|(?:when|if)(?! i\\b)|unless|until|because|since|(?:with|at) \\w+ effort|on|it['’]?s|not|this|in (?:this|parallel)|from now|as (?:the|an?)(?! (?:last|example)\\b)|(?:only )?for(?! (?:nothing|as)\\b)|to(?! (?:be|stop)\\b))\\b)";
-function modelsIn(reg, prompt) {
-  const names = reg.names.filter((n) => reg.trusted(n)).map(escaped).join("|");
-  const named3 = new RegExp(names);
-  const one = `(?:(?:only|model|latest)[\\s=]+|the\\s+(?!\\S+\\s+(?:sub)?agent)){0,3}(?:(?:an?|one|two|three|another|several|multiple|some|up to|\\d+)\\s+(?:[\\w-]+\\s+){0,2}(?=\\S+(?: [\\d.]+)?\\s+(?:sub)?agent))?["'\`*]*(?:claude[ -])?(${names})(?:[ -]\\d+(?:[.-]\\d+)*)?["'\`*]*(?:\\s+(?:(?:sub)?agents?|model)\\b)?`;
-  const ask = new RegExp(`^(?:but )?(?:(?:${ASKS})\\s+${one}${AFTER}|(?:have|let)\\s+${one}\\s+(?:${VERB}|read|go|decide|double|find|explore|research|summari[sz]e|analy[sz]e|run(?! (?:on|into)\\b))\\b)`);
-  const bare2 = new RegExp(`^${one}\\s+(?:for|(?:should|must)\\s+${VERB})\\s+${THE}(?:\\s+${PART}){0,2}\\W*$|^(?:(?:on|with)\\s+)?${one}\\s+(?:please|pls|instead)\\W*$`);
-  const more = new RegExp(`^(?:but )?(?:(?:${THE}\\s+${PART}\\s+)?(?:on|with|to)\\s+)?${one}(?:\\s+(?:for|to|as|on)\\s+(?:(?:${PART}\\s+)?(?:${THE}|of)\\s+)?${PART}(?:\\s+${PART})?)?\\W*$`);
-  const found = [];
-  let last;
-  for (const sentence of own(prompt.toLowerCase()).flatMap((text2) => text2.replace(NO_WORDS, "").split(SENTENCE))) {
-    if (!last && !named3.test(sentence)) continue;
-    const parts = sentence.split(JOINT);
-    const lastOr = parts.lastIndexOf("or");
-    let isShut3 = sentence.endsWith("?") && (lastOr > 0 || !/\b(?:can|could) (?:you|u)\b/.test(sentence));
-    let [isRefused, joint] = [false, ""];
-    for (let i = 0; i < parts.length; i += 2) {
-      const [clause, next] = [parts[i].trim(), parts[i + 1] ?? ""];
-      if (!clause) {
-        joint += next;
-        continue;
-      }
-      if (last && TAKEN_BACK.test(`${joint} ${clause}`.replace(/^\W+/, ""))) found.pop();
-      const isListed = /and|or/.test(joint);
-      const isOpen2 = named3.test(clause) && !isShut3 && !(isRefused && (isListed || i < lastOr));
-      const said = isOpen2 ? `${joint.includes("but") ? "but " : ""}${clause.replace(OPENERS, "")}` : "";
-      last = (ask.exec(said) ?? (last ? more.exec(said) : null) ?? (isRefused || isListed || next === "and" ? null : bare2.exec(said)))?.slice(1).find((name) => name);
-      if (last) found.push(last);
-      const isRefusal = REFUSAL.test(clause);
-      isShut3 ||= /^\W/.test(next) && HANGING.test(clause) || next[0] === ":" && (isRefusal || !next.includes("\n"));
-      isRefused ||= isRefusal;
-      joint = next;
-    }
-  }
-  return [...new Set(found)];
-}
-var hasUltrathink = (prompt) => /\bultrathink\b/i.test(prompt);
-
 // hooks/core/work.ts
 var EDITS = ["Edit", "Write", "NotebookEdit"];
 var SHELLS = ["Bash", "PowerShell"];
@@ -2835,6 +2848,7 @@ function bookIn(raw) {
     switched: raw.switched === "auto" || raw.switched === "off" ? raw.switched : null,
     asked: (Array.isArray(raw.asked) ? raw.asked : []).filter(isPlain).slice(0, ASKED),
     ...raw.rule === null || typeof raw.rule === "string" && /^\w{1,8}$/.test(raw.rule) ? { rule: raw.rule } : {},
+    ...stayIn(raw.stay),
     isNoted: raw.isNoted === true,
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line) => typeof line === "string" && line.startsWith("Model Router: ")).map((line) => line.slice(0, LINE)).slice(-LINES2),
     tally: { calls: count(tally2.calls), changed: count(tally2.changed), redos: count(tally2.redos) },
@@ -6313,11 +6327,6 @@ async function beforeWorkflow(hook) {
   const change = names.length ? `Give each of these stages the model that fits its work in its options, ${names.map((name) => `\`model: '${name}'\``).join(" or ")}, and call Workflow again` + (found.path ? ` with the whole text as \`script\`. Leave ${fileName(found.path, [hook.place.near.at(-1), hook.place.config, hook.host.home])} as it is unless the user wants it changed.` : ".") : `Ask the user to change the limits in ${OPTIONS}.`;
   return { deny: `Model Router: in this workflow's script, ${which}. ${change}` };
 }
-
-// hooks/core/session.ts
-var variable = ({ input: { options } }) => (options.effortLevel ?? "").toLowerCase();
-var isAuto = (setup) => ["auto", "unset"].includes(variable(setup));
-var isPinned = (setup) => isEffort(variable(setup)) || isAuto(setup);
 
 // hooks/core/spared.ts
 var ANY = "a-name-no-family-has";

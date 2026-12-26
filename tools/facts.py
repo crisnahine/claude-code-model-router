@@ -19,6 +19,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import zlib
 from pathlib import Path
 from urllib.parse import unquote
@@ -30,7 +31,7 @@ from skill_probe import fork, without_node
 GO, SUMMED = "FACTS-GO", "SUMMED-UP"
 SESSION_TIMEOUT = 120  # seconds for one session
 seen: list = []
-script: dict = {}  # who makes which calls in turn, which models fail and which commands fill a window, for the session that runs
+script: dict = {}  # who makes which calls in turn, which models fail and which commands fill a window, for the session that runs. In a chat also how each prompt is sorted, and which models no request finds
 CASES: dict = {}
 
 
@@ -58,7 +59,9 @@ def shell(command: str) -> dict:
 
 
 def who_asks(body: dict) -> str:
-    """The mark in an agent's brief or a skill's text, `summary`, `fork`, `main`, or `side` for a request with no tools."""
+    """The mark in an agent's brief or a skill's text, `summary`, `fork`, `main`, `sorter` for the plugin's own, or `side` for another with no tools."""
+    if "You sort the next request of a coding session" in json.dumps(body.get("system")):
+        return "sorter"
     messages = body["messages"]
     text, first = json.dumps(messages), json.dumps(messages[0])
     if "detailed summary of the conversation" in json.dumps(messages[-2:]):
@@ -96,7 +99,7 @@ class Endpoint(LocalEndpoint):
         back = results(body)
         seen.append({"who": who, "model": model, "effort": body.get("output_config", {}).get("effort"), "results": back,
                      "tools": {one["name"]: str(one.get("description")) for one in body.get("tools", [])}, "body": body})
-        if who != "main" and any(name in model for name in script["fails"]):
+        if any(name in model for name in script.get("gone", ()) if who != "sorter") or (who != "main" and any(name in model for name in script["fails"])):
             return self.send(json.dumps({"type": "error", "error": {"type": "not_found_error", "message": f"model: {model}"}}).encode(), "application/json", 404)
         said = json.dumps(body["messages"])
         calls = [] if SUMMED in said else script["calls"].get(who, [])
@@ -104,6 +107,9 @@ class Endpoint(LocalEndpoint):
         if who == "summary":  # it keeps the mark, so that the requests after it are told apart too
             mark = re.search(r"Say PROBE-[A-Z0-9-]+-BODY|fork-boilerplate", said)
             text = f"<summary>{SUMMED} {mark[0] if mark else GO}</summary>"
+        if who == "sorter":
+            asked = said.split("<request>")[-1]
+            text = next((word for key, word in script.get("sorts", {}).items() if key in asked), "no idea")
         block = calls[len(back)] if len(back) < len(calls) else says(text)
         if cloud or body.get("stream"):
             stream = events(model, block, len(seen), script["fills"].get(block.get("input", {}).get("command"), 1))
@@ -134,6 +140,13 @@ class Ran:
     def told(self, text: str) -> bool:
         """Whether Claude read `text` in the main conversation."""
         return text in json.dumps([row["body"]["messages"] for row in self.rows if row["who"] == "main"][-1:])
+
+
+class Turn(Ran):
+    """What one prompt of a session led to."""
+
+    def __init__(self, rows: list, done: dict) -> None:
+        self.rows, self.done = rows, done
 
 
 class Broken(Exception):
@@ -182,12 +195,12 @@ class Home:
 
     def session(self, *calls: dict, router: str | None = None, options: dict | None = None, settings: dict | None = None, managed: dict | None = None,
                 model: str | None = "opus", env: dict | None = None, args: list = (), agents: dict | None = None, prompt: str = GO, fails: tuple = (),
-                fills: dict | None = None, below: str = "", off: bool = False, asks: dict | None = None) -> Ran:
+                fills: dict | None = None, below: str = "", off: bool = False, asks: dict | None = None, sorts: dict | None = None) -> Ran:
         """One session whose main conversation makes `calls` in turn, and each agent of `agents` its own. `router` says what of the plugin
         runs: "mod", "hooks", "guard" (the hooks with no Node.js on PATH), or nothing. `off` says that a setting turns its hooks off.
         `asks` is what an app asks of the session as it starts it, as the Agent SDK does."""
         seen.clear()
-        script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills=fills or {})
+        script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills=fills or {}, gone=(), sorts=sorts or {})
         given = session_env(self.folder, self.config, {**self.given, "AWS_EC2_METADATA_DISABLED": "true", **(env or {})})
         if router == "guard":
             given["PATH"] = without_node(given["PATH"])
@@ -211,6 +224,36 @@ class Home:
         if router in ("hooks", "guard") and not off and "scripts/hook.sh opened]" not in self.debug():
             raise Broken(f"{ran.label} ran none of the settings hooks")
         return ran
+
+    def chat(self, *prompts: str, sorts: dict, calls: tuple = (), agents: dict | None = None, fails: tuple = (), gone: tuple = ()) -> list:
+        """One session with the mod and session_routing on that gets each prompt once the one before it was answered, and what each led to: its requests
+        and the result Claude Code gives. `sorts` has the small model's answer to a prompt by a word in it."""
+        seen.clear()
+        script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills={}, gone=gone, sorts=sorts)
+        flags = {"pluginConfigs": {"model-router@inline": {"options": {"session_routing": "auto"}}}}
+        argv = [self.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk", "--model", "opus", "--strict-mcp-config",
+                "--allowedTools", "Agent", "Bash", "--debug-file", os.path.join(self.folder, "debug.txt"), "--plugin-dir", PLUGIN, "--settings", json.dumps(flags)]
+        Path(self.folder, "debug.txt").unlink(missing_ok=True)
+        turns = []
+        with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", cwd=self.work,
+                              env=session_env(self.folder, self.config, self.given), start_new_session=True) as child:
+            late = threading.Timer(SESSION_TIMEOUT, child.kill)
+            late.start()
+            try:
+                for prompt in prompts:
+                    first = len(seen)
+                    child.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n")
+                    child.stdin.flush()
+                    done = next((row for row in map(json.loads, child.stdout) if row.get("type") == "result"), None)
+                    if done is None:
+                        raise Broken(f"a session of {len(prompts)} prompts ended at {len(turns) + 1}")
+                    turns.append(Turn(seen[first:], done))
+                child.stdin.close()
+                child.stdout.read()
+            finally:
+                late.cancel()
+                child.kill()
+        return turns
 
     def debug(self) -> str:
         """The debug log of the last session."""
@@ -865,6 +908,44 @@ def effort_by_message(h):
     held = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId ? { ...e, effort: 'high' } : e) }) }"
     ran = h.session(agent("A"), model="claude-opus-4-8", args=["--effort", "xhigh", *h.mod("holds", held)], agents={"A": [shell("echo part1"), shell("echo part2")]}, fills={"echo part2": 990_000})
     yield "the summary of an agent held to high is at the session's xhigh", [{row["effort"] for row in ran.rows if row["who"] == who} for who in ("A", "summary")] == [{"high"}, {"xhigh"}]
+
+
+@case
+def conversation_model(h):
+    """A mod's `turn.step` moves the main conversation to another model, whose price Claude Code counts. The session stays on its own: an agent with no model and the summary of a compaction run on that. A conversation that is resumed with no `--model` is put on the model of its last answer. With `session_routing` a small request to Haiku sorts each prompt, the first chooses freely and a later one only moves the conversation up."""
+    sorts = {"list": "sonnet", "design": "opus"}
+    first, second, third, fourth = h.chat(f"{GO} list", f"{GO} list more", f"{GO} design", f"{GO} list again", sorts=sorts, calls=(TRY, agent("A")))
+    yield "each request of a first prompt goes to the model it was sorted to", first.on("main", "sonnet") and len(first.models()) == 3 and first.on("sorter", "haiku") and len(first.models("sorter")) == 1
+    yield "its agent runs on the session's own", first.on("A", "opus")
+    yield "and each model is counted by its name", {"claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6"} <= set(first.done["modelUsage"])
+    yield "the next prompt of that kind stays there", second.on("main", "sonnet") and second.on("sorter", "haiku")
+    yield "a harder one goes to the session's own model", third.on("main", "opus") and third.on("sorter", "haiku")
+    yield "and there the conversation stays, with nothing sorted", fourth.on("main", "opus") and not fourth.models("sorter")
+    for label, how in (("that fails", {"fails": ("haiku",)}), ("with no clear word", {"sorts": {}})):
+        turns = h.chat(f"{GO} list", f"{GO} list more", **{"sorts": sorts, **how})
+        yield f"a sorting {label} leaves the session's own model", turns[0].models("sorter") != [] and all(one.on("main", "opus") for one in turns)
+    lost, after = h.chat(f"{GO} list", f"{GO} list more", sorts=sorts, gone=("sonnet",))
+    yield "where the API doesn't know the chosen model, the session's own answers", ["sonnet" in one for one in lost.models()][:1] == [True] and lost.models()[-1] == "claude-opus-5-6" and not lost.done["is_error"]
+    yield "and keeps the conversation", after.on("main", "opus")
+    first, compacted, freed = h.chat(f"{GO} design", "/compact", f"{GO} list", sorts=sorts)
+    yield "a prompt after a compaction chooses freely again", first.on("main", "opus") and freed.on("main", "sonnet")
+    first, compacted = h.chat(f"{GO} list", "/compact", sorts=sorts)
+    yield "the summary of a moved conversation goes out on the session's own model", first.on("main", "sonnet") and compacted.on("summary", "opus")
+    auto = {"router": "mod", "options": {"session_routing": "auto"}, "sorts": sorts}
+    ran = h.session(prompt=f"{GO} list", **auto)
+    yield "a run of `claude -p` with its prompt goes there too", ran.on("main", "sonnet") and "REPORT-main" in ran.out
+    ran = h.session(agent("A"), prompt=f"{GO} list more", model=None, args=["--continue"], **auto)
+    yield "resumed, it goes on there, and its agent runs on the session's own", ran.on("main", "sonnet") and ran.on("A", "opus")
+    ran = h.session(prompt=f"{GO} design", model=None, args=["--continue"], **auto)
+    yield "and a harder prompt goes to that one", ran.on("main", "opus")
+    lists = {"managed": {"availableModels": ["opus", "sonnet", "haiku"]}, **auto}
+    h.session(prompt=f"{GO} list", **lists)
+    ran = h.session(agent("A"), prompt=f"{GO} list more", model=None, args=["--continue"], **lists)
+    yield "also under managed settings, where no mod hears of that switch", ran.on("main", "sonnet") and ran.on("A", "opus")
+    ran = h.session(prompt=f"{GO} design", model=None, args=["--continue"], **lists)
+    yield "and there a harder prompt goes to the session's own too", ran.on("main", "opus")
+    ran = h.session(prompt=f"{GO} list", router="mod", sorts=sorts)
+    yield "without the option nothing is sorted or moved", ran.on("main", "opus") and not ran.models("sorter")
 
 
 @case
