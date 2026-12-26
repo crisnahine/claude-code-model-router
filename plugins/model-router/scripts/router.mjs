@@ -3028,6 +3028,9 @@ import { execFile as execFile2 } from "node:child_process";
 import { readdir as readdir5, readFile as readFile3, realpath as realpath3, stat as stat5 } from "node:fs/promises";
 import { basename as basename4, dirname as dirname4, join as join6, resolve as resolve4 } from "node:path";
 
+// hooks/core/lean.ts
+var saysSkill = (text2) => /\bskills?\b/i.test(text2);
+
 // hooks/core/agents.ts
 var OPENER = /^\ufeff?---[^\S\n]*\n/;
 var KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/;
@@ -3223,6 +3226,7 @@ function agentIn(path, text2) {
     isSound: isWhole2(keys),
     isSure: !!keys && isDescribed === true && isLoaded(keys),
     isSkipped: isDescribed === false,
+    saysSkill: saysSkill(text2),
     definition: {
       model: inherits ? null : model ?? null,
       inherits,
@@ -3354,7 +3358,7 @@ function definitionAmong(agent, offer, folders) {
   const fits = (isKnown2 ? near : named3.flat().filter((file) => near.includes(file) || file.description === null || offered2 === null)).map(({ definition, isSound }) => !isSound && source === "plugin" ? { model: null, effort: null, modelUnread: true, effortUnread: true } : definition);
   const [first, ...others] = fits;
   const alike2 = others.every((other) => ["model", "inherits", "effort", "among", "modelUnread", "effortUnread"].every((key) => String(other[key]) === String(first[key])));
-  if (first && alike2 && isKnown2) return { ...first, source, name: leaf };
+  if (first && alike2 && isKnown2) return { ...first, source, name: leaf, ...near.some((file) => file.saysSkill) ? { saysSkill: true } : {} };
   const models = fits.flatMap(({ model, modelUnread, among: among2 }) => modelUnread ? among2 ?? [] : model ?? []);
   return { ...unseen(agent, source), ...first && !fits.some(({ modelUnread, among: among2 }) => modelUnread && !among2) ? { among: models } : {} };
 }

@@ -83,6 +83,7 @@ export type Loop = {
   isCounted: boolean
   isWorking: boolean // a request of it went out and its run hasn't ended
   want?: Want | undefined // the effort its requests go out at
+  brief?: string | undefined // of one that may start without Claude Code's own skills, until its list is made. Empty from then on
   turn?: Turn | undefined // the main conversation's that started it, or that started the agent it comes from
   isListed?: boolean // Claude Code's list was asked whether somebody set its effort
   row?: AgentInfo // how Claude Code listed it after its latest answer or report
@@ -97,6 +98,8 @@ export type Held = Pick<Loop, 'first' | 'sent' | 'count' | 'held' | 'isOver'>
 type Offered = Offer & { plugin: string }
 /** An edit or a shell command that hasn't answered yet. */
 export type Doing = { agentId: string | undefined; path?: string; command?: string; isSkill?: true }
+/** A spawn under way: the effort its agent is to go out at, and whether that may start without Claude Code's own skills. */
+export type Start = { want: Want | null; isLean: boolean }
 /** Whether somebody chose an effort. */
 export type Chosen = 'yes' | 'no' | 'unknown'
 /** One of the main conversation's: its requests, the model the last one names, and whether a skill or the person's word set its effort, also later on. An
@@ -126,8 +129,9 @@ export type Live = {
   listed: Map<string, Promise<Listed | null>> // by working copy, as Git last told, null where it can't say
   slow: Set<string> // the working copies that Git took too long to list
   early: Map<string, number> // when Claude itself last edited each file while no agent had worked, as the call named it
-  waiting: Map<string, (Want | null)[]> // the spawns under way, by the prompt each agent starts with
+  waiting: Map<string, Start[]> // the spawns under way, by the prompt each agent starts with
   loops: Map<string, Loop>
+  rules: string // what the CLAUDE.md files tell each agent, as Claude Code last handed them on
   searches: Searches // the web searches of agents under way
   merged: Merged // what this mod made of Claude Code's settings
   advisor?: string | null | undefined // the project's advisor that Claude Code may have taken, null for none, unset until somebody looked
@@ -155,7 +159,7 @@ export type Live = {
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(), merged: nothingMerged(),
+  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: '', searches: noSearches(), merged: nothingMerged(),
   isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 

@@ -33,6 +33,7 @@ export type Definition = {
   among?: readonly string[] // with either of these, the only models that its text can name
   passed?: string | null // the model its file names, passed over since nothing here can place it
   effortUnread?: boolean // the same of its `effort`
+  saysSkill?: boolean // its file speaks of skills
   isLost?: boolean // nothing tells for sure whose file it is: `source` is the likely one, or with no file found the one that is trusted least
 }
 

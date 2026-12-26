@@ -135,6 +135,8 @@ A guide that `/model`, an install or an update changed goes into the tool's desc
 | The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,778, or 1,810 under `max_tier: opus`, or 168 where none holds any more |
 | `/model-router:route` | when you type it | 7,140, and 2,911 of policy |
 
+The mod also leaves out text that Claude Code would give [most agents](GUIDE.md#the-skills-an-agent-hears-of): the list of Claude Code's own skills, about 6,500 characters as an agent starts and again after its compaction. The case `skill-list` of `tools/facts.py` measures it.
+
 The guide isn't there [where Claude has nothing to choose](ARCHITECTURE.md#what-claude-is-told), as in a session on Haiku. With `routing_mode` at `off`, Claude reads only the list of agents, and `/model-router:route` when you type it.
 
 ### An agent's effort and the prompt cache

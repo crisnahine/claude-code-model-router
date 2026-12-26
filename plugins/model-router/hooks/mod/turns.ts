@@ -19,7 +19,7 @@ import type { Chosen, Held, Live, Loop, Picked } from './live'
 import { holdProgress } from './progress'
 import { answered, capOf, closedRequest, holdRequest, isLimited, requestDone } from './requests'
 import { afterReport } from './results'
-import { firstWant } from './spawns'
+import { firstRun } from './spawns'
 import { giveBackLast } from './searches'
 import { holdTheirs } from './settings'
 import { policyOf, refresh } from './status'
@@ -177,7 +177,7 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
 
 export function agentTurn($: EngineInterface, live: Live, agentId: string, { text, turnId }: TurnStartInput): void {
   const loop = loopOf(live, agentId)
-  if (!loop.startedAt) firstWant($, live, agentId, text)
+  if (!loop.startedAt) firstRun($, live, agentId, text)
   Object.assign(loop, { turnId, models: [], startedAt: Date.now(), hasRead: false, isStopped: false, isToldMoved: false })
   void beforeShell($, live, agentId)
 }

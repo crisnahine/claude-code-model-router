@@ -218,6 +218,18 @@ class Home:
         return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
 
+def said_in(row: dict) -> str:
+    """All that a request says to the model but its system prompt and tools."""
+    parts = [part for message in row["body"]["messages"] for part in ([{"text": message["content"]}] if isinstance(message["content"], str) else message["content"])]
+    return "\n".join(part["text"] if "text" in part else json.dumps(part, ensure_ascii=False) for part in parts)
+
+
+def listed(row: dict) -> list | None:
+    """The skills that a request's list names, None where it has no list."""
+    _, mark, rows = said_in(row).partition("The following skills are available for use with the Skill tool")
+    return re.findall(r"^- (\S+?)(?= \(|: |$)", rows.split("\n\nToday's date")[0], re.M) if mark else None
+
+
 CAP, TOP = {"max_tier": "sonnet"}, {"max_tier": "opus"}
 TRY, STOPPED = shell("echo on"), "so it was stopped before its next tool call"
 VARIABLE, STAGES = "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"
@@ -1001,6 +1013,34 @@ def agents_list(h):
     noted = re.findall(r"NOTED (\w+) (\[.*?\])", h.debug())
     yield "one in the background stays listed", [ids for name, ids in noted if name == "step"][-1] != "[]"
     yield "and can't be read as the session closes", "end" not in dict(noted) and "$.agent.list is not available" in h.debug()
+
+
+@case
+def skill_list(h):
+    """Each agent's first request lists every skill, and again once its conversation was compacted. A `prompt.attachment` hook can shorten that list or leave it out, but not where the built-in guard loads. A skill that isn't listed still runs. The router takes out those of Claude Code's own."""
+    h.agents(skilled="opus\nskills: init", plain="opus")
+    h.trust("work")
+    big, calls = "echo part2", [agent("A"), agent("P", kind="plain"), agent("E", kind="Explore")]
+
+    def first(ran: Ran, who: str) -> dict:
+        return next((row for row in ran.rows if row["who"] == who), {"body": {"messages": []}, "tools": {}})
+    for label, own in (("with no other skill there is no list", []), ("a project's own skill stays listed", ["mine"])):
+        for name in own:
+            h.put(f"work/.claude/skills/{name}/SKILL.md", f"---\nname: {name}\ndescription: Says hello.\n---\nSay MINE-HELLO.\n")
+        does, more = {"A": [*map(skill, own), skill("init")]}, " and the project's" if own else ""
+        plain, ran = h.session(*calls, agents=does), h.session(*calls, router="mod", agents=does)
+        yield f"with no plugin an agent's list has Claude Code's own skills{more}", all({*own, "init", "code-review"} <= {*(listed(first(plain, who)) or [])} for who in "APE")
+        sizes = [len(said_in(first(one, "A"))) for one in (plain, ran)]
+        yield f"with the mod {label} ({sizes[0]:,} characters of messages before and {sizes[1]:,} after)", all(listed(first(ran, who)) == (own or None) for who in "APE") and sizes[1] < sizes[0] - 4000
+        last = [row for row in ran.rows if row["who"] == "A"][-1]
+        yield f"and {'both kinds run' if own else 'one that is not listed runs'}", [one.split(":")[0] for one in last["results"]] == ["Launching skill"] * len(does["A"]) and ("MINE-HELLO" in said_in(last)) == bool(own)
+        yield "the conversation keeps its own", {*own, "init", "code-review"} <= {*(listed(first(ran, "main")) or [])}
+    ran = h.session(agent("A"), router="mod", agents={"A": [shell("echo part1"), shell(big), shell("echo part3")]}, fills={big: 990_000})
+    yield "nor do they come back once the agent's conversation was compacted", SUMMED in said_in([row for row in ran.rows if row["who"] == "A"][-1]) and all(listed(row) == ["mine"] for row in ran.rows if row["who"] == "A")
+    asks = tool("Agent", subagent_type="general-purpose", description="Task N", prompt="Say PROBE-N-BODY. Then run /simplify.", run_in_background=False)
+    for label, call, who, more in (("a brief that names one", asks, "N", {}), ("an agent whose file lists one", agent("S", kind="skilled"), "S", {}),
+                                   ("any agent where managed settings load the built-in guard", agent("A"), "A", {"managed": {"availableModels": ["opus"]}}), ("any agent with routing off", agent("A"), "A", {"options": {"routing_mode": "off"}})):
+        yield f"the list stays whole for {label}", {"mine", "init", "code-review"} <= {*(listed(first(h.session(call, router="mod", **more), who)) or [])}
 
 
 # What the router does and where a limit doesn't reach: docs/SECURITY.md.

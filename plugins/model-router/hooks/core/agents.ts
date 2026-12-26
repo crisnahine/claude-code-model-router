@@ -1,6 +1,7 @@
 // The frontmatter of an agent's or a skill's file, as far as routing needs it. The mod is told which definition Claude Code uses (the
 // `agent.offer` event: its source and description) and finds its file by that; the settings hooks work out which file wins themselves.
 import { unseen } from './claude'
+import { saysSkill } from './lean'
 import type { Definition } from './types'
 
 /** `description` is null for an agent Claude Code hasn't offered yet. */
@@ -231,7 +232,7 @@ const mayName = (head: string, name: string): boolean =>
  *  whose name it can't tell, `may` says which it could be. `isSound`: YAML surely takes all of it.
  *  `isSure`: Claude Code surely loads it. `isSkipped`: it doesn't, for want of a description, but for a plugin's (measured). `length`: how much of the text was
  *  gone through. */
-export type AgentFile = { length: number; stem: string; name: string | null | undefined; may?: (name: string) => boolean; description: string | null; isSound: boolean; isSure: boolean; isSkipped: boolean; definition: Definition }
+export type AgentFile = { length: number; stem: string; name: string | null | undefined; may?: (name: string) => boolean; description: string | null; isSound: boolean; isSure: boolean; isSkipped: boolean; saysSkill: boolean; definition: Definition }
 export function agentIn(path: string, text: string): AgentFile {
   const head = headIn(text)
   const keys = head ? entries(head) : new Map<string, Entry>()
@@ -241,7 +242,7 @@ export function agentIn(path: string, text: string): AgentFile {
   const isDescribed = keys ? isText(keys.get('description')) : undefined
   return {
     length: head === undefined ? text.length : head?.length ?? 0, stem: path.split(/[\\/]/).at(-1)!.replace(/\.md$/i, ''), name, ...(name === undefined ? { may: other => mayName(head!, other) } : {}),
-    description: textOf(keys?.get('description')), isSound: isWhole(keys), isSure: !!keys && isDescribed === true && isLoaded(keys), isSkipped: isDescribed === false,
+    description: textOf(keys?.get('description')), isSound: isWhole(keys), isSure: !!keys && isDescribed === true && isLoaded(keys), isSkipped: isDescribed === false, saysSkill: saysSkill(text),
     definition: {
       model: inherits ? null : model ?? null, inherits, effort: effort ?? null, ...(model === undefined ? { modelUnread: true } : {}), ...(among ? { among } : {}), ...(effort === undefined ? { effortUnread: true } : {}),
     },
@@ -407,7 +408,7 @@ export function definitionAmong(agent: string, offer: Offer, folders: readonly (
   const [first, ...others] = fits
   const alike = others.every(other => ['model', 'inherits', 'effort', 'among', 'modelUnread', 'effortUnread'].every(key =>
     String(other[key as keyof Definition]) === String(first![key as keyof Definition])))
-  if (first && alike && isKnown) return { ...first, source, name: leaf }
+  if (first && alike && isKnown) return { ...first, source, name: leaf, ...(near.some(file => file.saysSkill) ? { saysSkill: true } : {}) }
   const models = fits.flatMap(({ model, modelUnread, among }) => modelUnread ? among ?? [] : model ?? [])
   return { ...unseen(agent, source), ...(first && !fits.some(({ modelUnread, among }) => modelUnread && !among) ? { among: models } : {}) }
 }

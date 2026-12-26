@@ -42,7 +42,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const seen = { toasts: [] as string[], logs: [] as string[], lines: [] as string[], asked: [] as Input[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
   const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
     agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], args: '', usd: 0,
-    agentType: undefined as string | undefined, answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
+    agentType: undefined as string | undefined, commands: [] as Input[], answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
   // What each agent's run is at. Claude Code sends all its requests at the effort of the first, whatever they ask for, but on Opus 4.8, and until the
   // agent runs a skill that sets another (seen live on 2.1.358).
@@ -61,7 +61,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     agent: { list: async () => structuredClone(engine.agents) }, // as they stand at that moment: a row a hook kept never fills in later
     tool: { list: async () => engine.tools.map(name => ({ name })), check: async () => ({ decision: engine.check }) },
     prompt: { submit: async ({ text }: Input) => { seen.prompts.push(text); return { text } } },
-    command: { register: async (spec: Input) => { seen.commands.push(spec) }, run: async () => ({}) },
+    command: { register: async (spec: Input) => { seen.commands.push(spec) }, run: async () => ({}), list: async () => engine.commands },
     config: { list: async () => [{ key: 'model-router.session_check', value: 'ask', isLocked: false }], set: async () => ({}) },
   })
   $.clock.every = () => ({ cancel: () => {} })
@@ -279,6 +279,9 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   }
   /** A tool's description as Claude reads it. */
   const described = async (tool: string): Promise<string> => (await fire('tool.describe', { tool }, async () => ({ description: `What ${tool} does.` }))).description
+  /** A text that Claude Code adds for a model, as that reads it: null where it is left out. */
+  const attached = async (type: string, text: string, agentId?: string): Promise<string | null> =>
+    (await fire('prompt.attachment', { type, text, origin: { kind: 'engine' }, ...(agentId ? { agentId } : {}) }, async e => ({ text: e.text }))).text
   /** What the record holds once every write to it is done. */
   const book = async (): Promise<any> => {
     await rest()
@@ -288,5 +291,5 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
 
   load()
   if (begin) await fire('session.start', { cwd: `${top}/repo`, surface: null, isInteractive })
-  return { ...world, rest, engine, isolate, seen, state, load, fire, step, tool, agent, prompt, turn, loads, typed, resumes, described, book, day }
+  return { ...world, rest, engine, isolate, seen, state, load, fire, step, tool, agent, prompt, turn, loads, typed, resumes, described, attached, book, day }
 }

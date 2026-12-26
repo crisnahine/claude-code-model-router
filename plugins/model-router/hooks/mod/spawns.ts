@@ -4,6 +4,7 @@ import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
 import { isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
+import { startsLean } from '../core/lean'
 import { startNote } from '../core/notes'
 import { stageLeast } from '../core/pick'
 import { lastRun, started } from '../core/records'
@@ -17,7 +18,7 @@ import { definitionFor } from './agents'
 import { began } from './board'
 import type { Desk } from './board'
 import { aroundOf, edit, look, loopOf, noteRun, offerOf, OWN, remember, switches, wantFor } from './live'
-import type { Live, Look, Sent } from './live'
+import type { Live, Look, Sent, Start } from './live'
 import { count } from './storage'
 
 /** What a call reads under a limit where the check of it failed or took too long, so that nothing shows where the agent would run. */
@@ -87,14 +88,15 @@ function wantOf(setup: Setup, { facts, decision, answer }: Routed): Want | null 
 }
 
 /** Starts an agent whose requests are to go out at `want`. The first can go out before its id is known here, so the prompt it starts with finds that. */
-async function startAt(live: Live, prompt: string, want: Want | null, start: () => Promise<Spawned>): Promise<Spawned> {
+async function startAt(live: Live, prompt: string, want: Want | null, start: () => Promise<Spawned>, isLean = false): Promise<Spawned> {
   const waiting = live.waiting.get(prompt) ?? []
+  const own: Start = { want, isLean }
   live.waiting.set(prompt, waiting)
-  waiting.push(want)
+  waiting.push(own)
   try {
     return await start()
   } finally {
-    waiting.splice(waiting.indexOf(want), 1)
+    waiting.splice(waiting.indexOf(own), 1)
     if (!waiting.length) live.waiting.delete(prompt)
   }
 }
@@ -177,20 +179,22 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     else if (agentId) remember(desk.stages ??= new Map(), agentId, route)
     shows(desk, e, done, now)
     return done
-  })
+  }, startsLean(call.agent, call.kind, call.definition))
 }
 
 /** What the spawns under way with the prompt an agent's first text holds got. A workflow's agent and a teammate get theirs inside a text of
  *  Claude Code's own, with its lines indented or not. Of several that the text holds, the longest is its own. */
-function waitingFor(live: Live, text: string): (Want | null)[] {
+function waitingFor(live: Live, text: string): Start[] {
   const plain = (words: string): string => words.replace(/^[ \t]+/gm, '')
   const held = [...live.waiting.keys()].filter(prompt => prompt.trim() && plain(text).includes(plain(prompt)))
   return live.waiting.get(text) ?? live.waiting.get(held.sort((a, b) => b.length - a.length)[0] ?? text) ?? []
 }
 
-/** The effort of an agent whose first run starts before its spawn has said its id: that of its prompt, where every spawn with it got the same. */
-export function firstWant($: EngineInterface, live: Live, agentId: string, text: string): void {
-  const [want, ...others] = live.book.wants[agentId] ? [] : waitingFor(live, text)
+/** What holds for an agent whose first run starts before its spawn has said its id: what its prompt finds, where every spawn with it got the same. */
+export function firstRun($: EngineInterface, live: Live, agentId: string, text: string): void {
+  const starts = waitingFor(live, text)
+  if (starts.length && starts.every(({ isLean }) => isLean)) loopOf(live, agentId).brief = text
+  const [want, ...others] = live.book.wants[agentId] ? [] : starts.map(({ want }) => want)
   if (want && others.every(other => other?.effort === want.effort && other?.raiseOnly === want.raiseOnly && other?.most === want.most)) void edit($, live, book => wanting(book, agentId, want))
 }
 
