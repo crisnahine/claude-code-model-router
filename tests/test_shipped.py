@@ -78,9 +78,10 @@ class Shipped(unittest.TestCase):
 
     def test_who_runs_a_check_installs_no_package_unless_told_to(self):
         # A subagent can't ask, and an install fetches packages and runs their scripts as the person.
+        rule = r"nstall (?:missing dependencies|packages) only where (?:the|your) brief or the project's instructions say to\."
         for path in ("agents/implementer.md", "agents/verifier.md", "hooks/core/notes.ts"):
             text = (PLUGIN / path).read_text(encoding="utf-8")
-            self.assertRegex(text, r"Installing packages runs their own scripts, so install missing dependencies only where (?:the|your) brief or the project's instructions say to\.", path)
+            self.assertRegex(text, rule, path)
             self.assertIn("with the command that installs what is missing", text, path)
         for path in (*(PLUGIN / "agents").glob("*.md"), PLUGIN / "skills/route/SKILL.md"):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"npm (?:ci|install)|pip install|install them", path)

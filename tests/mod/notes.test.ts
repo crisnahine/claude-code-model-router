@@ -22,14 +22,15 @@ const setup = (options: object = {}, env: Record<string, string> = {}, { sources
   })
 }
 
-test('an agent is told what a real check is, what to say of an open choice, or only to expect a clear brief', () => {
-  assert.match(startNote('general-purpose', true)!, /^A change to code .*For AI models, clear instructions/)
-  assert.match(startNote('general-purpose', false)!, /^For AI models, .*The report says what was assumed/)
-  assert.deepEqual([startNote('Plan', true), startNote('Explore', true)], [startNote('general-purpose', false), startNote('general-purpose', false)], 'one that only reads')
-  assert.equal(startNote('claude', true), startNote('general-purpose', true), 'the other built-in that does any task')
-  assert.equal(startNote('code-writer', true), 'For AI models, clear instructions are the exact key to unlocking their potential.')
-  assert.match(startNote('general-purpose', true)!, / which check did not run and why, .*, and does not call the change done\. /)
-  assert.deepEqual([startNote('model-router:scout', true), startNote('', true)], [null, null])
+test('an agent that does any task is told what a real check is and to say what it assumed, and any other nothing', () => {
+  const said = startNote('general-purpose', true)!
+  assert.match(said, /^Code you change is done only once a real check of it has run and passed: .*, not a build or a syntax check alone\. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done\. /)
+  assert.match(said, / Install packages only where the brief or the project's instructions say to\. Report what you assumed where the brief left a choice open\.$/)
+  assert.ok(said.length <= 460, `${said.length} characters, in each such agent's context`)
+  assert.doesNotMatch(said, /\bskills?\b/i, 'a brief that asks for one is taken by that word')
+  assert.equal(startNote('general-purpose', false), 'Report what you assumed where the brief left a choice open.')
+  assert.equal(startNote('claude', true), said, 'the other built-in that does any task')
+  assert.deepEqual(['Explore', 'Plan', 'code-writer', 'model-router:scout', ''].map(agent => startNote(agent, true)), [null, null, null, null, null])
 })
 
 test('the rule leaves judgment to the session\'s model and names a cheaper one for the rest', () => {

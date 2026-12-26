@@ -118,7 +118,7 @@ Claude Code adds a copy of the record to the transcript once in each turn that c
 
 What Claude reads from the plugin, in characters. Sizes are for an Opus session with no option set. The script prints each of them.
 
-Every session reads the first three, whether it starts an agent or not. They stay the same from request to request, so they are read from the prompt cache. Each agent that can start agents reads the first two as well. With its start note that makes about 840 tokens, or about 440 where mods are blocked, since the guide isn't in the tool's description there.
+Every session reads the first three, whether it starts an agent or not. They stay the same from request to request, so they are read from the prompt cache. Each agent that can start agents reads the first two as well. With a start note that makes about 760 tokens, or about 350 where mods are blocked, since the guide isn't in the tool's description there.
 
 A guide that `/model`, an install or an update changed goes into the tool's description at the next `/compact`. The tools and the system prompt are then written to the cache once more: 9,000 to 10,800 tokens, about $0.05 on Opus 5.6.
 
@@ -127,7 +127,7 @@ A guide that `/model`, an install or an update changed goes into the tool's desc
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 948 |
 | The [guide](GLOSSARY.md#the-plugin) for choosing a model | in the `Agent` tool's description. Without the mod, as a note at the first prompt and after a compaction | 1,620, or 1,309 to 1,652 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod only) | 103 |
-| Start note, read by the agent | as an agent starts | 772 for `general-purpose` (183 with `verify_gate` off), 183 for `Explore` and `Plan`, 81 for others, none for the plugin's own |
+| Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), none for any other |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522 |
 | No check has passed | once for each batch, beside the agent's report | 161 |
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |

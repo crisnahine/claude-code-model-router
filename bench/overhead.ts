@@ -109,8 +109,6 @@ const texts = {
   'the line on scripts, in the Workflow tool\'s description': await added('Workflow'),
   'start note, general-purpose': startNote('general-purpose', true).length,
   'start note, general-purpose with verify_gate off': startNote('general-purpose', false).length,
-  'start note, Explore and Plan': startNote('Explore', true).length,
-  'start note, any other agent': startNote('mine', true).length,
   'delegation note': handOff(false).length,
   'ask for a check': ASK.length,
   'no check has passed': EARLY.length,

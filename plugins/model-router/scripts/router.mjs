@@ -2540,13 +2540,11 @@ function ruleOf(setup) {
 }
 
 // hooks/core/notes.ts
-var PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential.";
-var CHECK = "A change to code that can be run or type-checked counts as done only once a real check that exercises it has run and passed: the project's tests or type checker, or the changed command itself. A build or a syntax check alone, or a check command that failed to start, is not such a check. Installing packages runs their own scripts, so install missing dependencies only where the brief or the project's instructions say to. Where no real check can run here, the report says which check did not run and why, with the command that installs what is missing, and does not call the change done.";
-var ASSUMED = `${PRINCIPLE} The report says what was assumed where the brief left a choice open, so the next brief can settle it.`;
+var CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to.";
+var ASSUMED = "Report what you assumed where the brief left a choice open.";
 function startNote(agent, verifyGate) {
-  if (!agent || agent.startsWith("model-router:")) return null;
-  if (agent === "general-purpose" || agent === "claude") return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED;
-  return agent === "Explore" || agent === "Plan" ? ASSUMED : PRINCIPLE;
+  if (agent !== "general-purpose" && agent !== "claude") return null;
+  return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED;
 }
 var named2 = (value, instead) => isPlain(value) ? value : instead;
 function isAbove(setup, model, moves = false) {

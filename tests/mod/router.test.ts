@@ -44,7 +44,8 @@ test('an effort the call names is kept, and the caller sees no change of its bri
   const under = await play(ruled({ 'general-purpose': { level: 'complex' } }))
   await under.step({})
   assert.equal((await under.agent({ model: 'opus', effort: 'low' })).steps[0]!.effort, 'low', 'also under a rule with a level of its own')
-  assert.match(sent.prompt, /^List the files\.\n\nA change to code that can be run/)
+  assert.match(sent.prompt, /^List the files\.\n\nCode you change is done only once/)
+  assert.equal((await agent({ subagent_type: 'Explore', prompt: 'Find it.' })).sent.prompt, 'Find it.', 'one that changes no file')
   const description = 'Finds a file, a symbol or a setting when that takes more than a few searches. Not for a list that must be complete. Writes nothing.'
   const own = await agent({ subagent_type: 'model-router:scout', prompt: 'Look.' }, { kind: { offer: { source: 'plugin', description, provider: { plugin: 'model-router@inline' } } } })
   assert.equal(own.sent.prompt, 'Look.')

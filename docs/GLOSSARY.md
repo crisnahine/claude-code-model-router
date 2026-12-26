@@ -74,7 +74,7 @@ What the project's own words mean, as these pages use them.
 
 **Shell guard**: the script that keeps to the limits where neither the mod nor Node.js runs, or where the router fails. It routes nothing. It refuses a call it can't tell is inside, and stops an agent that runs above the cap.
 
-**Start note**: the lines the router adds for an agent as it starts, such as what counts as a real check. The role agents, forks and the agent of a skill with `context: fork` get none.
+**Start note**: the lines the router adds for an agent of the type `general-purpose` or `claude` as it starts, such as what counts as a real check. No other agent gets them, nor does a fork or the agent of a skill with `context: fork`.
 
 **Step guard**: the part of the mod that holds each request of a running agent to the limits, whatever started the agent. Where mods are blocked, a settings hook stops an agent outside them at its next tool call instead.
 

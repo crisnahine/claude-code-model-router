@@ -1257,7 +1257,7 @@ test('a teammate counts as its type, whatever its name, and holds the ask back o
   }
   const edit: Did[] = [['Edit', { file_path: join(m.root, 'repo/a.ts') }, 100, 200]]
   const plain = await m.said('started', { agent_id: 'a1', agent_type: 'general-purpose' })
-  assert.match(plain, /counts as done only once/)
+  assert.match(plain, /is done only once/)
   assert.equal(await spawn('amate-0a', 'mate'), plain)
   assert.equal(await m.send('stop', tasks), null)
   assert.deepEqual(Object.keys(m.session().book.runs.out), ['amate-0a'], 'its run is still on record')
@@ -3747,7 +3747,7 @@ test('a session writes under the plugin\'s own data folder alone, keeps no word 
 })
 
 test('an agent starts with its note, and an event no one knows is an error', async () => {
-  assert.match(await machine().said('started', { agent_id: 'a1', agent_type: 'general-purpose' }), /counts as done only once a real check/)
+  assert.match(await machine().said('started', { agent_id: 'a1', agent_type: 'general-purpose' }), /is done only once a real check/)
   assert.doesNotMatch(await machine({ options: { verify_gate: 'false' } }).said('started', { agent_id: 'a1', agent_type: 'general-purpose' }), /^$|check/)
   assert.equal(await machine().send('started', { agent_id: 'a1', agent_type: 'model-router:scout' }), null)
   assert.equal(await machine().send('started', { agent_id: 'a1', agent_type: 'fork' }), null)

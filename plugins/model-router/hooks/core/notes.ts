@@ -10,17 +10,15 @@ export type Around = Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 
 
 const PRINCIPLE = 'For AI models, clear instructions are the exact key to unlocking their potential.'
 
-const CHECK = 'A change to code that can be run or type-checked counts as done only once a real check that exercises it has run and passed: the '
-  + "project's tests or type checker, or the changed command itself. A build or a syntax check alone, or a check command that failed to start, is not such a check. "
-  + "Installing packages runs their own scripts, so install missing dependencies only where the brief or the project's instructions say to. "
-  + 'Where no real check can run here, the report says which check did not run and why, with the command that installs what is missing, and does not call the change done.'
-const ASSUMED = `${PRINCIPLE} The report says what was assumed where the brief left a choice open, so the next brief can settle it.`
+const CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. "
+  + "If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to."
+const ASSUMED = 'Report what you assumed where the brief left a choice open.'
 
-/** What an agent is told as it starts; the plugin's own agents have it in their files. */
+/** What an agent is told as it starts: only Claude Code's two types that do any task, since Explore and Plan have no tool that edits a file, the plugin's own
+ *  agents have it in their files, and the file of any other says what that one is for. */
 export function startNote(agent: string, verifyGate: boolean): string | null {
-  if (!agent || agent.startsWith('model-router:')) return null
-  if (agent === 'general-purpose' || agent === 'claude') return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED
-  return agent === 'Explore' || agent === 'Plan' ? ASSUMED : PRINCIPLE
+  if (agent !== 'general-purpose' && agent !== 'claude') return null
+  return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED
 }
 
 const named = (value: string | null | undefined, instead: string): string => (isPlain(value) ? value : instead)
