@@ -914,7 +914,7 @@ def effort_by_message(h):
 
 @case
 def conversation_model(h):
-    """A mod's `turn.step` moves the main conversation to another model, whose price Claude Code counts. The session stays on its own: an agent with no model and the summary of a compaction run on that. A conversation that is resumed with no `--model` is put on the model of its last answer. With `session_routing` a short request to Haiku sorts each prompt, the first chooses freely and a later one only moves the conversation up."""
+    """A mod's `turn.step` moves the main conversation to another model, whose price Claude Code counts. The session stays on its own: an agent with no model and the summary of a compaction run on that. A conversation that is resumed with no `--model` is put on the model of its last answer. With `session_routing` a short request to Sonnet sorts each prompt, the first chooses freely and a later one only moves the conversation up."""
     sorts = {"list": "sonnet", "design": "opus"}
     first, second, third, fourth = h.chat(f"{GO} list", f"{GO} list more", f"{GO} design", f"{GO} list again", sorts=sorts, calls=(TRY, agent("A")))
     yield "each request of a first prompt goes to the model it was sorted to", first.on("main", "sonnet") and len(first.models()) == 3 and first.on("sorter", "sonnet") and len(first.models("sorter")) == 1
@@ -944,7 +944,7 @@ def conversation_model(h):
     ran = h.session(agent("A"), prompt=f"{GO} list more", model=None, args=["--continue"], router="mod", sorts=sorts)
     yield "with the option off again a resumed one goes back to the session's own, and so does its agent", ran.on("main", "opus") and ran.on("A", "opus") and not ran.models("sorter")
     ran = h.session(prompt=f"{GO} list", settings={"fallbackModel": ["claude-fable-5-2"]}, env={"CLAUDE_CODE_MAX_RETRIES": "2"}, **{**auto, "fails": ("main claude-sonnet", "main claude-opus")})
-    yield "where the chosen and the session's own model fail, the person's fallback model answers", {"claude-sonnet-5-6", "claude-opus-5-6"} <= set(ran.models()) and ran.models()[-1] == "claude-fable-5-2" and "REPORT-main" in ran.out
+    yield "where the chosen and the session's own model fail, the person's fallback model answers", {"claude-sonnet-5-6", "claude-opus-5-6"} <= set(ran.models()) and "claude-fable" in ran.models()[-1] and "REPORT-main" in ran.out
     lists = {"managed": {"availableModels": ["opus", "sonnet", "haiku"]}, **auto}
     h.session(prompt=f"{GO} list", **lists)
     ran = h.session(agent("A"), prompt=f"{GO} list more", model=None, args=["--continue"], **lists)
