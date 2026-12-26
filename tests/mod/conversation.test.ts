@@ -305,6 +305,17 @@ test('a resumed conversation goes on where it was, with the person\'s own model 
   assert.deepEqual(await s.says('design it'), [OPUS])
 })
 
+test('where nothing tells of the resume, the record and the command line do', async () => {
+  for (const [args, goes] of [['claude --continue', OPUS], ['claude --continue --model sonnet', SONNET]] as const) {
+    const s = await talk({ answers: { list: 'sonnet', design: 'opus' }, begin: false, model: SONNET })
+    s.engine.args = args
+    s.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] })
+    await s.state.set('model-router.book', { stay: { on: 'sonnet', own: OPUS } })
+    await s.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+    assert.deepEqual([await s.says('list it'), await s.says('design it')], [[SONNET], [goes]], args)
+  }
+})
+
 test('the status answer and the view say where the conversation runs', async () => {
   const s = await talk({ answers: { list: 'sonnet' }, isInteractive: true })
   const status = async () => (await s.fire('command.run', { command: 'model-router', args: '' })).text as string

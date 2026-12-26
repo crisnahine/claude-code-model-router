@@ -12,7 +12,7 @@ import { hookModels } from '../core/world'
 import type { Desk } from './board'
 import { beforeShell } from './changes'
 import type { Counter } from './delegation'
-import { askedBy, noteOther, noteSkill } from './conversation'
+import { askedBy, findResumed, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
 import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, switches, tell, wantFor } from './live'
@@ -74,6 +74,7 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
     const read = readStart($, live, canBeMate).catch(() => {})
     if (canBeMate) await read // its first request is held too
   }
+  await findResumed($, live).catch(() => {})
   await takeStock($, live)
   await holdProgress($, live)
   void sweep($, Date.now())

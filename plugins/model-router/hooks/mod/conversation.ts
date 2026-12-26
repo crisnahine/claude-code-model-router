@@ -1,6 +1,7 @@
 // The model of the main conversation, where the option session_routing is on. It is chosen as the first request of a turn is about to go out, since only
 // then is it known what Claude Code sends that one on. Where something here fails, the request goes out as it came.
 import type { EngineInterface, HookStream, SkillPromptInput, TurnStepInput, TurnStepResult } from 'claude-code'
+import { startedAs } from '../core/book'
 import { choicesOf, goesTo, hasPick, judgeOf, namedIn, namesModel, nameOf, sortingText, stayText, toSort, wentOn } from '../core/conversation'
 import type { Stay } from '../core/conversation'
 import { bare } from '../core/ids'
@@ -40,6 +41,19 @@ export function noteSwitch(live: Live, { source, to_model: on }: { source: strin
   live.turn.way = undefined
 }
 
+/** The same as a session opens where Claude Code's guard keeps that switch from the mod: the record tells of the person's own model, and the command line that no
+ *  other was named for this session. Never throws. */
+export async function findResumed($: EngineInterface, live: Live): Promise<void> {
+  const { stay } = live.book
+  if (!stay || stay.isPicked || live.resumed || !isRouted(live)) return
+  const { reg, input: { sessionModel: on } } = (await look($, live)).setup
+  if (!on || reg.family(on) !== stay.on || bare(on) === bare(stay.own)) return
+  const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
+  const started = await startedAs(own, argv => $.process.run(argv).then(({ stdout }) => stdout, () => ''))
+  if (/\n\s*\S/.test(started) && !/ --model[= ]/.test(started)) live.resumed = { on }
+}
+
+/** Puts on record where the conversation is. */
 function settle($: EngineInterface, live: Live, stay: Stay): void {
   if (JSON.stringify(stay) !== JSON.stringify(live.book.stay)) void edit($, live, book => ({ ...book, stay }))
 }

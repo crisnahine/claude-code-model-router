@@ -926,6 +926,12 @@ def conversation_model(h):
     yield "resumed, it goes on there, and its agent runs on the session's own", ran.on("main", "sonnet") and ran.on("A", "opus")
     ran = h.session(prompt=f"{GO} design", model=None, args=["--continue"], **auto)
     yield "and a harder prompt goes to that one", ran.on("main", "opus")
+    lists = {"managed": {"availableModels": ["opus", "sonnet", "haiku"]}, **auto}
+    h.session(prompt=f"{GO} list", **lists)
+    ran = h.session(agent("A"), prompt=f"{GO} list more", model=None, args=["--continue"], **lists)
+    yield "also under managed settings, where no mod hears of that switch", ran.on("main", "sonnet") and ran.on("A", "opus")
+    ran = h.session(prompt=f"{GO} design", model=None, args=["--continue"], **lists)
+    yield "and there a harder prompt goes to the session's own too", ran.on("main", "opus")
     ran = h.session(prompt=f"{GO} list", router="mod", sorts=sorts)
     yield "without the option nothing is sorted or moved", ran.on("main", "opus") and not ran.models("sorter")
 
