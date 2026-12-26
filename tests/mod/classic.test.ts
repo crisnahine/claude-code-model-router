@@ -2340,10 +2340,11 @@ test('an agent given an exact ID counts as what modelOverrides run it on, whoeve
   await stops(chained, 'a1', [], { model: sonnet, agent_transcript_path: chained.write('main/subagents/agent-a1.jsonl', `${transcript([])}\n${rows.map(row => JSON.stringify(row)).join('\n')}`) })
   assert.deepEqual([chained.session().ends.a1.ran.model, chained.session().ends.a1.answered], ['opus', true])
   assert.equal(await chained.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: sonnet } })), '')
-  // An agent may stay where managed settings pin that ID.
-  const pin = { CLAUDE_CODE_SUBAGENT_MODEL: old }
-  for (const [file, stays] of [[policy, true], [theirs, false]] as const)
-    assert.equal(isStopped(await steps(machine({ options: { max_tier: 'opus' }, env: pin, files: { [file]: { env: pin }, [own]: { modelOverrides: { [old]: fable } } } }), 'a1', old)), !stays, `pinned in ${file}`)
+  // An agent may stay where managed settings force that ID on it, and not where they only name it as the default.
+  const named = { CLAUDE_CODE_SUBAGENT_MODEL: old }
+  const forced = { ...named, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  for (const [file, env, stays] of [[policy, forced, true], [policy, named, false], [theirs, forced, false]] as const)
+    assert.equal(isStopped(await steps(machine({ options: { max_tier: 'opus' }, env, files: { [file]: { env }, [own]: { modelOverrides: { [old]: fable } } } }), 'a1', old)), !stays, `${Object.keys(env)} in ${file}`)
   // A workflow's stage of that ID is refused where it surely runs outside.
   const stage = { model: 'claude-opus-5-6', tool_name: 'Workflow', tool_use_id: 'w1', tool_input: { script: `await agent('Look', { model: '${old}' })` } }
   assert.match((await under(own, { [old]: fable }).send('stages', stage))!.hookSpecificOutput.permissionDecisionReason, /names `claude-opus-5-5`, so it would run on fable, above/)
