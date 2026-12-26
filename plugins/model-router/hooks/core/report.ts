@@ -300,9 +300,9 @@ export function stateOf(setup: Setup, marks: Marks, name: string, now: number): 
 export const HELD_DAYS = 7 // how far back a project's asks that weren't followed are listed
 /** The `model-router.models/4` shape. `asks`: what projects' files asked for in those days and didn't get, by agent. `newer`: the override
  *  files a newer Model Router wrote. `optionProblems`: what `optionsWrong` found. `unread`: why the record of earlier runs can't be read, so that
- *  `marks` and `asks` tell of none, or null. */
+ *  `marks` and `asks` tell of none, or null. `more`: how many agents `asks` leaves out. */
 export function modelsData(setup: Setup, { problems, held }: Config, marks: Marks, now: number, asks: Readonly<Record<string, string>>, newer: readonly string[],
-  optionProblems: readonly string[] = [], unread: string | null = null) {
+  optionProblems: readonly string[] = [], unread: string | null = null, more = 0) {
   const { options } = setup.input
   const past = Object.entries(asks).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, reason]) => ({ kind: 'rule' as const, name, reason, within_days: HELD_DAYS }))
   return {
@@ -312,7 +312,7 @@ export function modelsData(setup: Setup, { problems, held }: Config, marks: Mark
       return { model: name, last_ran_as: marks[name]?.ranAs ?? null, status, detail: unread !== null && status === 'not_used' ? 'open' : detail }
     }),
     workflow_model: options.workflowModel === null ? null : plain(options.workflowModel),
-    config_problems: problems, option_problems: optionProblems, held_back: [...held, ...past] as (Dropped & { within_days?: number })[], newer_config: newer,
+    config_problems: problems, option_problems: optionProblems, held_back: [...held, ...past] as (Dropped & { within_days?: number })[], ...(more ? { held_back_more: more } : {}), newer_config: newer,
     ...(unread === null ? {} : { error: unread }),
   }
 }
@@ -335,7 +335,7 @@ export function modelsText(options: Options, data: ReturnType<typeof modelsData>
   }
   if (past.length) {
     lines.push('', `In the last ${HELD_DAYS} days projects you worked in, this one or another, asked for these, and the limits as they stood then held them back:`,
-      ...past.map(h => `- ${h.name}: ${h.reason}`))
+      ...past.map(h => `- ${h.name}: ${h.reason}`), ...(data.held_back_more ? [`- and ${data.held_back_more} more`] : []))
   }
   if (stages) lines.push('', stages)
   if (data.newer_config.length) {

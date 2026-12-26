@@ -48,10 +48,10 @@ async function models($: EngineInterface, live: Live, words: readonly string[], 
   const [{ setup, world, marks, now }, { files, settings }, manifest] = await Promise.all([look($, live), readMachine($, live.seen, live.options), $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)])
   const record = await whyUnread($) ?? await usageOf($, now, HELD_DAYS).catch(wordsOf)
   const [days, unread] = typeof record === 'string' ? [[], record] : [record, null]
-  const { held } = together(days.map(([, day]) => day))
+  const { held, more } = together(days.map(([, day]) => day))
   const newer = [isNewer(files.user) && USER_FILE, isNewer(files.project) && PROJECT_FILE].filter(file => file !== false)
   const wrong = optionsWrong(JSON.parse(manifest).userConfig, [settings.policy, settings.flag, settings.user], live.options)
-  const data = modelsData(setup, world.config, marks, now, held, newer, wrong, unread)
+  const data = modelsData(setup, world.config, marks, now, held, newer, wrong, unread, more?.held)
   const unused = words.filter(word => word !== 'reset')
   if (isJson) return json({ ...data, ...(cleared ? { cleared } : {}) }, unused)
   return `${cleared ? `${cleared}\n\n` : ''}${modelsText(world.options, data, stagesText(setup, aroundOf(live, world)))}${ignored(unused, 'models', 'reset and --json')}`
