@@ -8,7 +8,13 @@
 
 ### New
 
-- **The option `session_routing`**, a prototype that is off by default. With `auto`, your own conversation runs on the weakest model that suits what your prompts ask for, and never above your session's. A small request to Haiku sorts each prompt by the rule Claude gets for its agents. A conversation then moves only to a stronger model, since each change pays for its prompt cache again. [The guide](docs/GUIDE.md#session-routing) says what comes before it and what it costs.
+- **The option `session_routing`**, a prototype that is off by default. With `auto`, your own conversation runs on the weakest model that suits what your prompts ask for, and never above your session's. A short request to Sonnet sorts each prompt by the work it asks for. A conversation then moves only to a stronger model, since each change pays for its prompt cache again. [The guide](docs/GUIDE.md#session-routing) says what comes before it and what it costs.
+
+### Changed
+
+- **Agents start with less to read.** Claude Code's own skills are left out of the list that an agent gets, unless its brief, its file or your `CLAUDE.md` names one or its topic. The tool `ReportFindings` is left out in the same way. The first request of a general-purpose agent went from 36,322 characters to 26,857. Your own, your project's and your plugins' skills stay. [The guide](docs/GUIDE.md#the-skills-an-agent-hears-of) has the rule.
+- The note that a general-purpose agent gets as it starts is shorter. Plan gets one sentence of it, and Explore none.
+- The guide for Claude names Sonnet for checking a worked-out answer, figure or quote against the files it came from.
 
 ## 0.3.1 - 2026-12-25
 

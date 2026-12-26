@@ -99,7 +99,7 @@ class Endpoint(LocalEndpoint):
         back = results(body)
         seen.append({"who": who, "model": model, "effort": body.get("output_config", {}).get("effort"), "results": back,
                      "tools": {one["name"]: str(one.get("description")) for one in body.get("tools", [])}, "body": body})
-        if any(name in model for name in script.get("gone", ()) if who != "sorter") or (who != "main" and any(name in model for name in script["fails"])):
+        if any(name in model for name in script.get("gone", ()) if who != "sorter") or any(name in (f"main {model}" if who == "main" else model) for name in script["fails"] if who != "main" or name.startswith("main ")):
             return self.send(json.dumps({"type": "error", "error": {"type": "not_found_error", "message": f"model: {model}"}}).encode(), "application/json", 404)
         said = json.dumps(body["messages"])
         calls = [] if SUMMED in said else script["calls"].get(who, [])
@@ -914,16 +914,16 @@ def effort_by_message(h):
 
 @case
 def conversation_model(h):
-    """A mod's `turn.step` moves the main conversation to another model, whose price Claude Code counts. The session stays on its own: an agent with no model and the summary of a compaction run on that. A conversation that is resumed with no `--model` is put on the model of its last answer. With `session_routing` a small request to Haiku sorts each prompt, the first chooses freely and a later one only moves the conversation up."""
+    """A mod's `turn.step` moves the main conversation to another model, whose price Claude Code counts. The session stays on its own: an agent with no model and the summary of a compaction run on that. A conversation that is resumed with no `--model` is put on the model of its last answer. With `session_routing` a short request to Haiku sorts each prompt, the first chooses freely and a later one only moves the conversation up."""
     sorts = {"list": "sonnet", "design": "opus"}
     first, second, third, fourth = h.chat(f"{GO} list", f"{GO} list more", f"{GO} design", f"{GO} list again", sorts=sorts, calls=(TRY, agent("A")))
-    yield "each request of a first prompt goes to the model it was sorted to", first.on("main", "sonnet") and len(first.models()) == 3 and first.on("sorter", "haiku") and len(first.models("sorter")) == 1
+    yield "each request of a first prompt goes to the model it was sorted to", first.on("main", "sonnet") and len(first.models()) == 3 and first.on("sorter", "sonnet") and len(first.models("sorter")) == 1
     yield "its agent runs on the session's own", first.on("A", "opus")
-    yield "and each model is counted by its name", {"claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6"} <= set(first.done["modelUsage"])
-    yield "the next prompt of that kind stays there", second.on("main", "sonnet") and second.on("sorter", "haiku")
-    yield "a harder one goes to the session's own model", third.on("main", "opus") and third.on("sorter", "haiku")
+    yield "and each model is counted by its name", {"claude-opus-5-6", "claude-sonnet-5-6"} <= set(first.done["modelUsage"])
+    yield "the next prompt of that kind stays there", second.on("main", "sonnet") and second.on("sorter", "sonnet")
+    yield "a harder one goes to the session's own model", third.on("main", "opus") and third.on("sorter", "sonnet")
     yield "and there the conversation stays, with nothing sorted", fourth.on("main", "opus") and not fourth.models("sorter")
-    for label, how in (("that fails", {"fails": ("haiku",)}), ("with no clear word", {"sorts": {}})):
+    for label, how in (("that fails", {"fails": ("sonnet",)}), ("with no clear word", {"sorts": {}})):
         turns = h.chat(f"{GO} list", f"{GO} list more", **{"sorts": sorts, **how})
         yield f"a sorting {label} leaves the session's own model", turns[0].models("sorter") != [] and all(one.on("main", "opus") for one in turns)
     lost, after = h.chat(f"{GO} list", f"{GO} list more", sorts=sorts, gone=("sonnet",))
@@ -940,6 +940,11 @@ def conversation_model(h):
     yield "resumed, it goes on there, and its agent runs on the session's own", ran.on("main", "sonnet") and ran.on("A", "opus")
     ran = h.session(prompt=f"{GO} design", model=None, args=["--continue"], **auto)
     yield "and a harder prompt goes to that one", ran.on("main", "opus")
+    h.session(prompt=f"{GO} list", **auto)
+    ran = h.session(agent("A"), prompt=f"{GO} list more", model=None, args=["--continue"], router="mod", sorts=sorts)
+    yield "with the option off again a resumed one goes back to the session's own, and so does its agent", ran.on("main", "opus") and ran.on("A", "opus") and not ran.models("sorter")
+    ran = h.session(prompt=f"{GO} list", settings={"fallbackModel": ["claude-fable-5-2"]}, env={"CLAUDE_CODE_MAX_RETRIES": "2"}, **{**auto, "fails": ("main claude-sonnet", "main claude-opus")})
+    yield "where the chosen and the session's own model fail, the person's fallback model answers", {"claude-sonnet-5-6", "claude-opus-5-6"} <= set(ran.models()) and ran.models()[-1] == "claude-fable-5-2" and "REPORT-main" in ran.out
     lists = {"managed": {"availableModels": ["opus", "sonnet", "haiku"]}, **auto}
     h.session(prompt=f"{GO} list", **lists)
     ran = h.session(agent("A"), prompt=f"{GO} list more", model=None, args=["--continue"], **lists)

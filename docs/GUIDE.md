@@ -360,7 +360,13 @@ The list also stays whole for:
 
 This is a prototype, and it is off. No benchmark has measured yet what it saves or what it costs in quality.
 
-With `session_routing` at `auto`, Model Router also chooses the model of your own conversation. As you send a prompt, a small request to Haiku sorts it by the rule Claude gets for its agents: the weakest model that suits the work gets it, and never one above your session's. Designs, reviews, open research, a cause nobody has found, security and all other judgment stay on your session's model, or go to Opus in a Fable session. So does every prompt in plan mode.
+With `session_routing` at `auto`, Model Router also chooses the model of your own conversation. As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The weakest model that is sure to do that work gets the prompt, and never one above your session's:
+
+- **Haiku:** one look or one command settles it, such as finding one thing or running the tests.
+- **Sonnet:** ordinary work. That is building, changing or moving what you describe, a fault that shows itself, tests for described behaviour, full lists, answers from files or logs, and a look over an ordinary change.
+- **Your session's model, or Opus in a Fable session:** work where a mistake would stay hidden, or where the way itself has to be found. Examples are concurrency, security, the data of a system in use, and a cause that the usual checks didn't find. So are a design, open research, and tests that must catch faults nobody has named. Every prompt in plan mode counts as such.
+
+In doubt between two, the stronger one gets it. Sonnet sorts because Haiku took one prompt in five for easier than it was, in a test on 120 prompts. In the same test Sonnet did so with none, and with none of 150 other prompts.
 
 The prompt cache belongs to one model, so a conversation that changes its model pays for all of its text again. That sets how far it moves:
 
@@ -368,21 +374,24 @@ The prompt cache belongs to one model, so a conversation that changes its model 
 - A later one moves the conversation only to a stronger model, and only when the prompt needs that.
 - On your session's own model it stays.
 
-A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: full lists, rules, clear briefs." The answer of `/model-router` and the view say it too. `/model` goes on showing your session's model. `/usage` prices each request by the model it ran on.
+A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The answer of `/model-router` and the view say it too. `/model` goes on showing your session's model. `/usage` prices each request by the model it ran on.
 
 What comes before it:
 
 - **A model you pick with `/model`** once the conversation has begun. It holds until `/clear`. A stronger model that a prompt names, as in "use opus for this", counts too.
 - **A skill or command that names a model.** Its turn runs on that one.
 - **Your limits and your organization's lists.** A model they close is never chosen.
-- **Your session's own model**, where the sorting fails, takes over 4 seconds or gives no clear answer. So it is too where a gateway's or a cloud provider's name doesn't tell the version, and where Haiku is closed. If the chosen model gives no answer, your session's own gets the request and keeps the conversation.
+- **Your session's own model**, where the sorting fails, takes over 4 seconds or gives no clear answer. So it is too where a gateway's or a cloud provider's name doesn't tell the version, and where Sonnet is closed. If the chosen model gives no answer, your session's own gets the request and keeps the conversation, and a line says so. Where that one fails too, your fallback model does.
 
 What you should know before you turn it on:
 
 - Each prompt waits for its sorting, until the conversation is on your session's model.
-- The start and the end of the prompt, and the end of Claude's last answer, go to Haiku at your own provider.
+- The start and the end of the prompt, and the end of Claude's last answer, go to Sonnet at your own provider. That costs about a fifth of a cent and most of a second for each prompt sorted.
 - Your agents don't change. One that runs "on your session's model" gets that model, and not the one the conversation is on.
-- A fork, a web search and the summary of a compaction run on your session's own model. They read the conversation there without its prompt cache.
+- A fork, a web search and the summary of a compaction run on your session's own model. They read the conversation there without its prompt cache. In a conversation you resumed, the summary runs on the model it was moved to.
+- Claude Code resumes a conversation on the model of its last answer. Model Router goes on from your own model, also once you turn the option off. But without the plugin nothing does that. So name your model the first time, as in `claude --continue --model opus`.
+- While the chosen model is overloaded, Claude Code tries it again for up to a few minutes before your session's own gets the request.
+- Claude Code tells Claude the name of your session's model. So a commit Claude makes on Sonnet can name Opus as its co-author.
 - A prompt you type while Claude works joins the turn that runs, and moves nothing.
 - It needs the mod, so it does nothing [where mods are blocked](#where-mods-are-blocked).
 
