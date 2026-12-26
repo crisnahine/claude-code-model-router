@@ -16,6 +16,13 @@
 - The note that a general-purpose agent gets as it starts is shorter. Plan gets one sentence of it, and Explore none.
 - The guide for Claude names Sonnet for checking a worked-out answer, figure or quote against the files it came from.
 
+### Fixed
+
+- Where a skill can't run because of your limits, the way out it names now works. It could tell you to put a setting in your own `settings.json` that changed nothing.
+- Where no agent can start, the view and `/model-router` no longer say what work each model gets.
+- The view says so when an agent's file wasn't read because the project has too many of them.
+- `/model-router usage` over several days names at most 100 agents in each of its lists, and says how many more there are.
+
 ## 0.3.1 - 2026-12-25
 
 This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 refuse to load it, so run `claude update` first. Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
