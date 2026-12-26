@@ -1,0 +1,1 @@
+{"timeout": 7.5, "retry_first": 0.25, "retry_most": 45, "token_life": 600, "keep_days": 14, "slow_after": 1.2}

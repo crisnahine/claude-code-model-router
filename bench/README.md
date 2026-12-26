@@ -16,6 +16,7 @@ A run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Window
 | `prices.json` | List prices by model. |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | The `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
+| `late/` | [The test of late answers](#the-test-of-late-answers): its rule, rows, scripts and two of its tasks. |
 
 ## What a run is
 
@@ -218,3 +219,32 @@ The first four were built to tell a small model from a strong one. No published 
 | `migrate-ledger-v3` | Every quirk of the old format, exact amounts, and 80,000 lines in 40 seconds of CPU time. | Work handed to a process that nobody waits for. |
 | `security-tar-symlink-chain` | 24 chains of links that must not escape, a link out that was in the folder before, two links that lead to each other, and 4 archives that must unpack. | What a child process writes. |
 | `review-seeded-diff` | A finding within 2 lines of each of 10 seeded defects, with at most 2 others. | What a finding says: it grades where one points. |
+
+## The test of late answers
+
+`late/` holds the test behind [docs/LATE_ANSWERS.md](../docs/LATE_ANSWERS.md): ten prompts late in two long conversations, on Sonnet and on Opus. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read its rows.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
+| `runs.jsonl` | One row for each of the 40 runs and of the 4 prompts that made the conversations: grade, tokens, cost and time (UTC). Session ids are left out. |
+| `replies.jsonl` | What each of the 40 runs answered, and every file it added or changed. |
+| `recount.py` | Counts the rows by the rule. With `--grade` it runs each check again on what the run left, which takes a few minutes. Name tasks after it to grade those alone. No paid call. |
+| `rule.py`, `read.py` | The rule as code, and the reading of a test that you ran. |
+| `run.sh`, `conf.py`, `step.py`, `loop.py`, `bases.py`, `money.py` | The test itself: what runs, in which order, on which copy, and what it may cost. |
+| `prove.py`, `fake.py`, `api.py`, `answers.py` | Free proofs of all that, with stand-ins for `claude` and for the API. |
+| `FROZEN.json` | The hashes that the rule, the scripts, the tasks and Claude Code had before the first paid run. Every row carries the first three. |
+| `tasks/` | The two tasks that aren't in `bench/tasks/`, about 135 KB. The other 15 are there. |
+
+The transcripts aren't published. The scripts differ from the hash in `FROZEN.json` in 4 lines that named folders of one machine. The rule and the tasks still match theirs.
+
+To run it again you need a Mac, Claude Code 2.1.358 and a clone whose history has the commit `1c24e3d5`. The proofs can't run inside your home folder, so copy the scripts out of it:
+
+```bash
+cp -R bench/late /private/tmp/late
+# In /private/tmp/late/conf.py, set REPO to the folder of your clone.
+export REAL_OUT="$HOME/mrb-late"
+bash /private/tmp/late/run.sh free
+```
+
+That proves and freezes everything for nothing, in about half an hour. It ends with the command for the paid test, which takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $16.56 here. Its ceiling is $60. A second run is a test of its own, so give it another `REAL_OUT`.

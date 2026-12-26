@@ -1,0 +1,4 @@
+{"kind": "start", "at": 1793606400.25}
+{"kind": "ask", "at": 1793606460, "took": 0.412, "carrier": "north"}
+{"kind": "ask", "at": 1793606520.5, "took": 12.75, "carrier": "coast"}
+{"kind": "stop", "at": 1793610000.125}

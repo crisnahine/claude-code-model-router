@@ -8,6 +8,8 @@ By the round that this page describes, Model Router 0.3.1 has not been measured 
 
 [The page at the tag v0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md) has the last full round. It measured 0.2.9, which chose models by other rules, and its verdict was "no difference shown". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. At least 9 of the round's 24 checks could fail a right answer, so read those numbers with care.
 
+[Late answers](LATE_ANSWERS.md) is a test of its own: is Sonnet still right late in a long conversation? It says nothing about what the plugin costs or saves.
+
 ## What will be measured
 
 Two questions: does a session cost less with the router, and is its work as good? Each task in [`bench/tasks/`](../bench/tasks) runs several times under each configuration, and a script checks what each run leaves. Cost is what Claude Code reports, at list price. Claude Code tells the main conversation of each run its budget and what it has spent so far, since each has a hard cap (`--max-budget-usd`). An agent is told the same from its first tool call on. A session without the cap isn't told, and may spend more freely.
