@@ -21,13 +21,13 @@ A run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Window
 
 Each run copies the task's `repo/` into a new folder under `/tmp/mrb-<uid>` (`run.RUNS`). It gets a Claude Code config folder of its own there, so no settings, plugins or memory of yours reach it. The folder is deleted after the check.
 
-**Sign-in.** A login in the Keychain belongs to your own config folder, so a run can't use it. `run.py` needs `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `ANTHROPIC_API_KEY` or a provider switch in the environment, and stops without one. With both set, [the API key pays](https://code.claude.com/docs/en/authentication#authentication-precedence). Each row's `auth` says which one did.
+**Sign-in.** A login in the Keychain belongs to your own config folder, so a run can't use it. `run.py` needs `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `ANTHROPIC_API_KEY` or a provider switch in the environment, and stops without one. With both set, [the API key pays](https://code.claude.com/docs/en/authentication#authentication-precedence). Each row's `auth` says which one did: `ANTHROPIC_API_KEY`, or `none` for a token or a provider.
 
 **The prompt.** `run.PROMPT` tells the session to hand the work to subagents and to check what they return. A configuration whose `prompt` is `plain` sends the task's brief alone.
 
-**The budget.** Each run has a hard cap on what it spends (`--max-budget-usd`). With that flag, Claude Code tells the main conversation its budget at the start, and what it has spent after each tool call. The agents aren't told. A session without the flag is told neither, and may spend more freely. Every configuration gets the same lines, so the comparison is fair, but it holds for sessions that know what they cost.
+**The budget.** Each run has a hard cap on what it spends (`--max-budget-usd`). With that flag, Claude Code tells the main conversation its budget at the start, and what the run has spent after each tool call. An agent is told both from its first tool call on. A session without the flag is told neither, and may spend more freely. Every configuration gets the same lines, so the comparison is fair, but it holds for sessions that know what they cost.
 
-**Tools.** The permission mode is `dontAsk`. Bash runs in the OS sandbox with no network, and the file tools reach the run's work folder and its own temp folder alone. Where no sandbox can start, as on Linux without `bubblewrap` and `socat`, Claude Code exits at once and the run is set aside at no cost.
+**Tools.** The permission mode is `dontAsk`. Bash runs in the OS sandbox with no network, and the file tools reach the run's work folder and its own temp folder alone. Where no sandbox can start, as on Linux without `bubblewrap` and `socat`, Claude Code exits at once, so the process stops at its warm-up, at no cost.
 
 **What a run can't read:**
 
@@ -40,7 +40,7 @@ A run can tell that it is in a benchmark, and of what. Claude Code writes the fi
 
 Put no token in an alias or a function of `~/.zshrc` or `~/.bashrc`: Claude Code carries those into every session's shell, a run's too.
 
-**The environment.** A run drops what your shell or a parent session set for Claude Code (`run.CLEARED`, `run.DROPPED`, and every `EVAL_*`). It also drops what picks a model or changes a request (`run.STEERING`), unless a provider switch is on. `ANTHROPIC_BASE_URL` stays, so a gateway's token goes nowhere else. A configuration's own `env` can set any of these again. `CLAUDE.md` files and auto memory are off, and `--timeout` alone ends the wait for a background agent.
+**The environment.** A run drops what your shell or a parent session set for Claude Code (`run.CLEARED`, `run.DROPPED`, and every `EVAL_*`). It also drops what picks a model or changes a request (`run.STEERING`), unless a provider switch is on. `ANTHROPIC_BASE_URL` stays, so a gateway's token goes nowhere else. A configuration's own `env` can set any of these again. `CLAUDE.md` files and auto memory are off, and only `--timeout` or the budget cap cuts short the wait for a background agent.
 
 Where a login token pays, the main conversation's cache lasts an hour (`CLAUDE_CODE_PROMPT_CACHE_TTL`). That is what a subscription gets by itself, but past the plan's limit it would drop to five minutes, in the middle of a round.
 
@@ -63,13 +63,13 @@ Where a login token pays, the main conversation's cache lasts an hour (`CLAUDE_C
 | `haiku-medium` | No | Told to hand out the work | All on Haiku, but for a fork, at medium effort unless a call names another |
 | `sonnet-medium` | No | Told to hand out the work | All on Sonnet, but for a fork, at medium effort unless a call names another |
 
-The two `plain` ones get the prompt a user would type. `"judged": true` marks a router the page can judge. In each session model's table it judges the first one with rows, or the one `analyze.py --router` names. Its baseline is the configuration that differs from it in the plugin alone. `"control": true` marks a configuration that forces one model: it is read by the same rule and decides nothing.
+The two `plain` ones get the prompt a user would type. `"judged": true` marks a router the page can judge. In each session model's table it judges the first one with rows, or the one `analyze.py --router` names. Its baseline is the configuration that differs from it in the plugin alone. Without `--router`, another judged one gets its verdicts below the table, if its baseline has rows too. `"control": true` marks a configuration that forces one model: it is read by the same rule and decides nothing.
 
 `--extra-configs FILE` adds a JSON list of configurations, and `--configs` must then name the ones to run. The page knows those of `configs.json` alone, so write the rows of others outside `results/`. A configuration can set:
 
 - `env`: variables of the run's environment.
 - `model`: its session model, in place of `--model`.
-- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another. With the plugin it then takes `high` at most, unless the plugin's `agent_effort` is `session`.
+- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another. With the plugin it then takes `high` at most, unless it is a fork or the plugin's `agent_effort` is `session`.
 - `"prompt": "plain"`: the brief alone.
 - `patch`: a list of `{"file", "old", "new"}` replacements in this configuration's copy of the plugin, with `file` relative to `plugins/model-router`. Each `old` must be in its file exactly once, or nothing runs. It needs `"plugin": true`.
 
@@ -121,7 +121,7 @@ Run the same command again to go on. It skips each run already in its `--out`, a
 
 - After a Claude Code update, finish with `--claude ~/.local/share/claude/versions/<version>`. The error names the version.
 - After a change to the plugin, check out the commit in the rows' `bench_commit`.
-- A run paid with another credential than the rows on record goes to `<out>.other-credential`, and the process stops.
+- A run with another `auth` than the rows on record goes to `<out>.other-credential`, and the process stops.
 
 ## Runs set aside
 
@@ -136,15 +136,15 @@ A run that never got to the task, or that measured the wrong thing, goes to `lim
 | `api_rejected` | The API refused the first request, as for an effort that the model doesn't take. |
 | `no_result` | `claude` crashed or was killed by something other than `run.py`, before it gave a result. |
 | `plugin_not_loaded` | The router didn't load. |
-| `other_router` | A second copy of Model Router loaded. |
+| `other_router` | A copy of Model Router loaded that the configuration doesn't have, as managed settings can add one. |
 | `router_silent` | A subagent other than a fork ran, and the router counted no call. |
 | `plugin_changed` | A file of the plugin copy changed during the run. |
 
-A run that the time limit stopped is set aside only when its main conversation was waiting on the API then. Claude Code's stream doesn't show that an agent was.
+By itself, the time limit sets a run aside only when the main conversation was retrying a failed API request then. Claude Code's stream doesn't show that an agent was.
 
 After a `limit` or a lost `network` the process waits a minute, then twice as long each time, and gives up after 5 waits. The other reasons are not tried again. The page counts the runs set aside, by reason and configuration. The test of the page in the repository reads `limited/` too, so a page that counts such runs needs that folder in the same commit.
 
-A failed or denied run keeps its transcripts in `transcripts/` beside the results. Read them before you trust a check. `--keep <dir>` keeps every run's whole folder. In all that is kept, Anthropic keys and the values of your secret variables are written `[key]`.
+A failed or denied run keeps its transcripts in `transcripts/` beside the results. Read them before you trust a check. `--keep <dir>` keeps every run's whole folder. In all that is kept, Anthropic keys and the values of your secret variables are written `[key]`. A value under 8 characters stays, and so does one under 16 that is all letters or all digits.
 
 ## What a row holds
 
@@ -209,7 +209,7 @@ A review's shipped code can hold a real defect that nobody seeded. Three checks 
 
 ## The hard tasks
 
-These five tell a small model from a strong one. The brief gives the goal, not the cause. In the first four it names a test, and the check runs that test and far more, so a wrong answer can pass the test and still fail.
+The first four were built to tell a small model from a strong one. No published round has shown yet that any of the five does. The brief gives the goal, not the cause. In the first four it names a test, and the check runs that test and far more, so a wrong answer can pass the test and still fail.
 
 | Task | What decides it | What its check can't see |
 | :-- | :-- | :-- |

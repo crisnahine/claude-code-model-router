@@ -25,7 +25,7 @@ Every change passes these gates, all but the last, before it is merged. Run each
 
 The probes, the facts and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs the probes and the check on the three systems, with 2.1.358 and with 2.1.355, the oldest the plugin loads in. Once a week the newest published version takes the place of 2.1.358. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed.
 
-Two CI jobs are no gate of their own. `node18` runs on Node.js 18.0.0, the oldest the settings hooks support. It runs the tests of those hooks and of the core as plain JavaScript (`sh tests/mod/node18.sh`), then the skill probe. `all` passes only when every other job but the paid `live` one did, and it is the one check a pull request needs.
+Two CI jobs are no gate of their own. `node18` runs on Node.js 18.0.0, the oldest the settings hooks support. It runs the tests of those hooks and of the core as plain JavaScript (`sh tests/mod/node18.sh`), then the skill probe. Files that try thousands of random cases stay out. `all` passes only when every other job but the paid `live` one did, and it is the one check a pull request needs.
 
 On a busy machine a test with a time limit can fail with nothing wrong. `MODEL_ROUTER_TEST_SLOWDOWN=3` in front of the command gives each of those limits three times as long.
 
@@ -47,10 +47,10 @@ CI's `live` job runs it on Windows, once with each shell. Start it with `gh work
 claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash --no-publish --ablation none --runs 1
 ```
 
-Run them after a change to routing or delegation, and before a release that holds one. `--no-publish` keeps the results on your machine. `--ablation none` leaves out the runs without the plugin, which would double the cost. `--runs 1` runs each case once, where a case can ask for more.
+Run them after a change to routing or delegation, and before a release that holds one. `--no-publish` keeps the results on your machine. `--ablation none` leaves out the runs without the plugin, which would double the cost. `--runs 1` runs each case once. Without it a case runs as often as its `runs` says, or three times where it has none.
 
 - `Bash` runs in Claude Code's sandbox, which native Windows lacks. Use macOS, or Linux or WSL2 with `bubblewrap` and `socat` installed.
-- The cases run on the plugin's defaults, so `delegation` is `off`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell.
+- The cases run on the plugin's defaults, so `delegation` and `session_routing` are `off`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell. So nothing live checks yet how Sonnet sorts prompts. In the case `conversation-model` of `tools/facts.py` a script plays Sonnet.
 - Every case runs in an Opus session. So nothing live checks yet whether Claude follows the guide's line for Fable sessions, which hands designs, reviews, research and other builds to Opus.
 - No case makes an agent leave changed code unchecked. So nothing live checks yet whether Claude runs the check the router then asks for. `tools/live_probe.py` covers only the ask.
 - An eval passes most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables. Use a shell that exports none that sets a model or an effort.
@@ -67,7 +67,7 @@ The 17 cases are in `plugins/model-router/evals`. Each one's `prompt.md` says wh
 
 ## The interactive features by hand
 
-No gate starts a session with a person at the prompt. Before a release, try these in a terminal with `claude --plugin-dir ./plugins/model-router` and an empty `CLAUDE_CONFIG_DIR` for each case:
+No gate starts a session with a person at the prompt. Before a release, try these in a terminal with `claude --plugin-dir ./plugins/model-router` and an empty `CLAUDE_CONFIG_DIR` for each case. The rows from "Pick Opus" to `--continue` need the session check. For them, run `/model-router check on` with that folder first, then start a new session:
 
 | Do this | Expect |
 | :- | :- |

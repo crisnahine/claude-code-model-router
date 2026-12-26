@@ -17,7 +17,7 @@ The dollars are for the 20 tasks that the verdict rests on, until each was solve
 
 - **Why xhigh has no verdict.** The rule asks for two things: a lower cost for each task on average, and fewer dollars for all of them together. At xhigh the first holds and the second doesn't. 17 of the 20 tasks cost less with Model Router, but the one it didn't solve cost $39.45 against $15.73. In dollars a task: +$0.49 (95% range -$2.14 to +$3.11).
 - **At medium** 12 of the 20 tasks cost less with it, and 8 more. In dollars a task: -$0.13 (95% range -$0.38 to +$0.12).
-- **A higher effort costs more than the router takes off.** Claude Code starts at medium. With Model Router in a session at xhigh the work cost 1.29 times as much as without it in a session at medium (95% range 1.02 to 1.63, 20 tasks).
+- **A higher effort cost more than the router took off, but that isn't proven.** Claude Code starts at medium. With Model Router in a session at xhigh the work cost 1.29 times as much as without it in a session at medium (95% range 1.02 to 1.63, 20 tasks). In dollars a task: +$2.28 (95% range -$1.24 to +$5.80).
 - **Where Claude starts no agent, there is nothing to route.** Typed plainly, without such a command, Claude Code at medium started no agent on 24 tasks of this kind. An earlier build of Model Router changed nothing there (cost 1.00, 95% range 0.94 to 1.06).
 
 ## The task that wasn't solved
@@ -71,17 +71,17 @@ Dollars until the task was solved.
 
 - **What was measured:** Model Router 0.3.1 as released (`efdd0e94`), as it comes, on Claude Code 2.1.358, on 26 December 2026. Every session ran on Opus 5.6.
 - **The work was set off by a command that starts agents**, the same text on both sides. It names no model and no effort. Each task ran once in every setup, 84 runs in all, in an order drawn by lot. The 4 repeats came after them.
-- **The tasks:** 16 from [`bench/tasks/`](../bench/tasks), and 4 written for this round, which Haiku 5.5 alone fails and Opus 5.6 alone solves.
+- **The tasks:** 17 from [`bench/tasks/`](../bench/tasks), the one read apart among them, and 4 written for this round, which Haiku 5.5 alone fails and Opus 5.6 alone solves.
 - **Cost until solved:** everything a session spent at list price, with its agents and follow-ups. A failure that a person would see went back to the session, at most twice, and then to one new session. A run that ended unsolved is charged one more run without the plugin.
 - **Solved** means that a script checks what the run left and finds nothing wrong, and that the session came to its end.
 - **The rule was fixed before the first paid run.** For each effort it takes the mean of the tasks' log ratios and the mean of their differences in dollars, each with a 95% range by Student's t. Less or more is said only where both ranges lie on one side. Nothing by side was read before all 84 runs were in.
 
 ## What to keep in mind
 
-- One run a task and setup is little. A difference of a few percent can't be seen this way: had the plugin truly cost 20% less, this rule would have said so in 36 to 70 of 100 rounds, depending on how much the runs spread.
+- One run a task and setup is little. A difference of a few percent can't be seen this way. Had the plugin truly cost 20% less, this rule would have said so in 20 to 70 of 100 simulated rounds, depending on how much the runs spread and how many aren't solved at once.
 - Every task was set off so that agents start. How often your sessions start agents decides how much the router can change at all.
 - No run was thrown out. In the 84 runs Claude Code turned down 11 tool calls, since nobody was there to approve them: 6 without Model Router and 5 with it.
 - In the hard task one agent with Model Router was stopped by a safeguard of Anthropic's for security work, after Claude Code had moved it to Opus 4.8. The task was solved all the same.
 - The Mac did other work at times, so the runs' minutes aren't compared. A slow Mac can bring a session nearer to its time limit, on either side.
-- The runs' transcripts aren't in the repository, and neither are the scripts of this round. [BENCHMARKS.md](BENCHMARKS.md) describes the bench that is.
+- The runs' rows and transcripts aren't in the repository, and neither are this round's scripts and its 4 new tasks. [BENCHMARKS.md](BENCHMARKS.md) describes the bench that is.
 

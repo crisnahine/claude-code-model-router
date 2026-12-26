@@ -1338,7 +1338,8 @@ def _regraded(results: Results) -> str | None:
 
 
 BUDGET_TOLD = ("Claude Code tells the main conversation of each run its budget and what it has spent so far, since each has a hard cap "
-               "(`--max-budget-usd`). A session without the cap isn't told, and may spend more freely.")
+               "(`--max-budget-usd`). An agent is told the same from its first tool call on. A session without the cap isn't told, and may "
+               "spend more freely.")
 OLD_ROUND = "https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md"
 
 
@@ -1403,8 +1404,8 @@ def _empty_page(results: Results) -> dict:
         "of its own, found no proven difference in cost: [the benchmark of 0.3.1](BENCHMARK_0.3.1.md). So we claim no saving and no gain in "
         "quality.", "",
         f"[The page at the tag v0.2.9]({OLD_ROUND}) has the last full round. It measured 0.2.9, which chose models by other rules, "
-        "and its verdict was \"no difference shown\". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. 5 of the round's checks "
-        "could fail a right answer, so read those numbers with care."]),
+        "and its verdict was \"no difference shown\". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. At least 9 of the round's "
+        "24 checks could fail a right answer, so read those numbers with care."]),
         "body": "\n".join([
             "## What will be measured", "",
             "Two questions: does a session cost less with the router, and is its work as good? Each task in "
