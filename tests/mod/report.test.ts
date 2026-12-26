@@ -119,7 +119,7 @@ test('the policy says what a call to an agent runs on, what each level lifts one
   assert.match(text, /^Routing: \*\*auto\*\*\. Strongest model allowed: \*\*opus\*\*\. Models in use: haiku, sonnet and opus \(not in use: fable\)\. Delegation: \*\*off\*\*\./)
   assert.match(text, /\| lookup \| haiku \| medium \|\n\| standard \| sonnet \| medium \|\n\| complex \| opus \| high \|/)
   assert.match(text, /\| general-purpose \| opus \| as Claude Code sets it \|\n\| Explore \| haiku \| as Claude Code sets it \|\n\| not a plain name \|/)
-  assert.match(text, /\nWhat Claude reads as it chooses a model:\n\nIf the user, CLAUDE\.md, a skill or the agent's file names a model, use that one\./)
+  assert.match(text, /\nWhat Claude reads as it chooses a model:\n\nIf the user, CLAUDE\.md, a skill or the agent's file names a model, use it\./)
   assert.match(policyText(setup(), []), /Strongest model allowed: \*\*any\*\*\. Models in use: haiku, sonnet, opus and fable\. Delegation/)
   assert.match(policyText(setup({ max_tier: 'sonnet', min_tier: 'opus' }), []), /Strongest model allowed: \*\*sonnet\*\*\. The weakest one allowed, \*\*opus\*\*, is ignored, because it is stronger than that\./)
   assert.match(policyText(setup({ min_tier: 'opus' }), []), /Strongest model allowed: \*\*any\*\*\. Weakest model allowed: \*\*opus\*\*\. Models in use: opus and fable \(not in use: haiku and sonnet\)\./)

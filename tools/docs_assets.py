@@ -154,9 +154,9 @@ def badge_assets(version: str, floor: str) -> dict:
 WORKS = [  # the work as the guide in hooks/core/guide.ts has it, the model Claude names for it, what it is called here, and examples
     ("to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print", "haiku", "Haiku",
      "Where a setting is read, the total on an invoice, a test run and what failed"),
-    ("to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a stated figure or quote against its source, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault", "sonnet", "Sonnet",
+    ("to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a worked-out answer, figure or quote against the files it came from, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault", "sonnet", "Sonnet",
      "Claims by a policy, every use of a setting, a function to its spec"),
-    ("design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, work on security or concurrency, and any judgment that no written rule or brief settles", None, "Your own model",
+    ("design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles", None, "Your own model",
      "A security review, a bug nobody can reproduce, tests for faults not seen yet"),
 ]
 
@@ -190,7 +190,7 @@ def diagram_works() -> str:
                      "mut", 13, 20))
     title = "Which model an agent runs on, by its work"
     label = ("Claude names Haiku to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print, "
-             "and Sonnet to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a stated figure or quote against its source, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault. "
+             "and Sonnet to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a worked-out answer, figure or quote against the files it came from, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault. "
              "For everything else, such as design, review and research, it names no model, so the agent runs on the conversation's own. In a Fable "
              "session it names Opus for that too, save for hours of work by one agent alone. Your limits, your own words, your rule for an "
              "agent, and a stronger model in the agent's own file come before Claude's choice.")

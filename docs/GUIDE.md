@@ -60,7 +60,7 @@ The guide is a short text that the plugin adds to the description of Claude's Ag
 | :- | :- |
 | Finding one thing, reading out what plainly stands in a few files or pages, or running checks and reporting | Haiku |
 | Finding or listing every one of something | Sonnet |
-| Applying written rules to records or settings, sorting by given criteria, answering what given files settle, or checking a stated figure or quote against its source | Sonnet |
+| Applying written rules to records or settings, sorting by given criteria, answering what given files settle, or checking a worked-out answer, figure or quote against the files it came from | Sonnet |
 | Writing, moving or fixing something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault | Sonnet |
 | Everything else: designs, reviews, open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, and work on security or concurrency. Judgment that no written rule or brief settles belongs here too, such as a build whose approach is open. Each part of a review counts as one, a search for defects too, and so does the question whether a finding is real | Your session's own model. In a Fable session it is Opus, save for work that one agent carries for hours by itself |
 

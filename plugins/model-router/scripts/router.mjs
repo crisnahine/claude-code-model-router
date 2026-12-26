@@ -2486,7 +2486,7 @@ function movedOutside(setup, agent, models) {
 // hooks/core/guide.ts
 var LINES = [
   ["haiku", "to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print", "finding one thing, running checks"],
-  ["sonnet", "to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a stated figure or quote against its source, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault", "full lists, rules, clear briefs"],
+  ["sonnet", "to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a worked-out answer, figure or quote against the files it came from, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault", "full lists, rules, clear briefs"],
   ["opus", "for all other work, a design, a review or research too", "builds, designs, reviews"]
 ];
 function weaker(setup) {
@@ -2518,12 +2518,12 @@ function guideOf(setup) {
   const then = hasOpus ? `${finds} ${own2[0].toUpperCase()}${own2.slice(1)} only for work that one agent carries for hours by itself.${runs2}` : `${runs2}${reg.data.unnamed ? "" : finds}${agents}`;
   return `## Which model
 
-If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise ${hasOpus ? "name one of these where it is cheaper than yours and fits the work" : `${own2}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ", but never `haiku` for a list that must be complete" : ""}.
+If the user, CLAUDE.md, a skill or the agent's file names a model, use it. Otherwise ${hasOpus ? "name one of these where it is cheaper than yours and fits the work" : `${own2}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ", but never `haiku` for a list that must be complete" : ""}.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join("\n")}
 
-For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, work on security or concurrency, and any judgment that no written rule or brief settles, ${hasOpus ? "name `opus`" : own2}, even where you would name a cheaper one: what a weaker model misses there nobody else would see.${then}
+For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles, ${hasOpus ? "name `opus`" : own2}, even where you'd name a cheaper one: what a weaker model misses there nobody else would see.${then}
 
-If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: the router gives it a stronger model or more effort.`;
+If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: it gets a stronger model or more effort.`;
 }
 var GONE = "Model Router: what stands under \"Which model\", in the Agent tool's description or in a later note, holds no longer. Choose the `model` of a call as if it weren't there.";
 function guideNote(setup, isChange = false) {
