@@ -128,7 +128,7 @@ The cost until solved, the solved runs, and the models that Model Router's conve
 
 ## How it ran
 
-- **What was measured:** a build made before the release of 0.3.2 ([`1c24e3d5`](https://github.com/crisnahine/claude-code-model-router/tree/1c24e3d5)), on Claude Code 2.1.358, on 26 December 2026. The plugin has changed since, in 20 files, so what is released isn't quite what ran.
+- **What was measured:** a build made before the release of 0.3.2 ([`1c24e3d5`](https://github.com/crisnahine/claude-code-model-router/tree/1c24e3d5)), on Claude Code 2.1.358, on 26 December 2026. The plugin has changed since, in 21 files and its README, so what is released isn't quite what ran. The two files that sort a prompt and choose the conversation's model, both named `conversation.ts`, are the same.
 - **The sessions:** the request was typed alone, with no word on models, agents or prices. No effort was set, so all ran at medium.
 - **The runs:** all 720 are in, 6 of each task and session. A task ran once in every session, one after another, in an order drawn by lot. Every task had its first turn before any had its second. With those set aside they cost $419.38 at list price.
 - **Set aside:** No run was set aside.

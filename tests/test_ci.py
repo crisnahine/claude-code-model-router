@@ -29,7 +29,7 @@ def supported() -> str:
 
 
 def oldest() -> str:
-    """The oldest Claude Code the plugin loads in: the copy that the newest desktop app brings."""
+    """The oldest Claude Code the plugin loads in, which CI runs beside the newest."""
     return json.loads((ROOT / MANIFEST).read_text(encoding="utf-8"))["engines"]["claude-code"].removeprefix(">=")
 
 
@@ -353,7 +353,7 @@ class Workflows(unittest.TestCase):
 
 
 class SupportedVersion(unittest.TestCase):
-    """The plugin supports the newest Claude Code of each app: the release in compat/baseline.json, and the desktop app's copy in the manifest."""
+    """The plugin supports the newest Claude Code of each app: the release in compat/baseline.json, and the desktop app's copy, which can be behind that but never under the manifest's floor."""
 
     def read(self, path: str) -> str:
         return (ROOT / path).read_text(encoding="utf-8")
@@ -364,10 +364,15 @@ class SupportedVersion(unittest.TestCase):
         self.assertLessEqual(*numbers)
 
     def test_the_pages_that_state_requirements_name_the_supported_version(self):
-        sentence = f"supports the newest Claude Code of each app: {supported()} in the terminal and VS Code, and {oldest()} in the desktop app, when this version's checks began"
-        for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html"):
-            with self.subTest(path=path):
-                self.assertIn(sentence, self.read(path))
+        line = (rf"supports the newest Claude Code of each app: {re.escape(supported())} in the terminal"
+                r"(?:, VS Code and the desktop app| and VS Code, and (\d+\.\d+\.\d+) in the desktop app), when this version's checks began")
+        found = {path: re.search(line, self.read(path)) for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html")}
+        self.assertEqual([path for path, one in found.items() if not one], [])
+        self.assertEqual(len({one[0] for one in found.values()}), 1, "the pages differ")
+        desktop = found["README.md"][1]
+        if desktop:
+            low, own, high = [[int(part) for part in version.split(".")] for version in (oldest(), desktop, supported())]
+            self.assertTrue(low <= own < high, desktop)
 
     def test_the_testing_page_and_the_docs_table_name_the_supported_version(self):
         self.assertIn(f"on Claude Code {supported()}", self.read("docs/TESTING.md"))

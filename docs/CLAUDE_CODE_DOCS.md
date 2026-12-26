@@ -225,7 +225,7 @@ Only the mod hears of a request before it goes out. A settings hook learns after
 
 | Claude Code | The plugin | Test |
 | :- | :- | :- |
-| `engines` names the versions a plugin runs on ([manifest](https://code.claude.com/docs/en/plugins/manifest-reference#fields)) | Asks for `>=2.1.355`, the copy that the desktop app brought when this version's checks began. CI runs it and 2.1.358 | `test_the_manifest_floor_is_the_oldest_version_ci_runs` |
+| `engines` names the versions a plugin runs on ([manifest](https://code.claude.com/docs/en/plugins/manifest-reference#fields)) | Asks for `>=2.1.355`, the oldest that it is checked on. CI runs it and 2.1.358 | `test_the_manifest_floor_is_the_oldest_version_ci_runs` |
 | `userConfig` declares a plugin's options ([user configuration](https://code.claude.com/docs/en/plugins/manifest-reference#user-configuration)) | Its nine options have the defaults and choices the code takes | Node "each option's default and choices are those the router takes". `test_manifest_and_marketplace` |
 | Measured on 2.1.358: a `verify_gate` that is neither `true` nor `false`, such as `"false"`, keeps the mod from loading. No wrong value of another option does, and the default takes its place | [The guide](GUIDE.md#options) says so, and the settings hooks name it as a cause where they take over | Case `dropped-settings` |
 | `claude plugin validate --strict` fails on a warning ([plugin validate](https://code.claude.com/docs/en/plugins/cli-reference#plugin-validate)) | Passes it in CI | `test_every_gate_runs_as_it_is_named_and_in_this_order`, `test_no_job_or_step_can_be_skipped_or_fail_unseen` |

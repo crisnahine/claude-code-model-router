@@ -89,19 +89,23 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Run on 2026-12-25 at `926e7cb0`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
+Those of 0.3.2, on 2026-12-27. CI ran at `e0856683`, which has the plugin that is released, but for the version and a line of its README. "Here" is macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 728 of 728 pass, with the slowdown at 3 |
-| Mod tests | 1,160 of 1,160 pass |
-| Bundle, type check, benchmarks page, plugin validate | Pass, the last on Claude Code 2.1.355 and 2.1.358 |
-| Render tests | 8 of 8 pass on both versions |
-| Live probe | 45 of 45 checks pass on both versions, with no PowerShell session, since `pwsh` isn't installed |
-| Skill probe | 31 of 31 pass on both versions |
-| Facts | 69 of 69 hold on both versions |
-| Live check, scripted | 5 of 5 pass on both versions, with the default shell and with `--shell bash` |
-| In a terminal and in the apps | What a person sees and presses, gone through by script at `62137738`, a few changes to the code earlier. In a terminal 28 of 28 parts pass on both versions. On 2.1.358, 19 of 19 pass in VS Code and 14 of 14 in the desktop app |
-| By script, on both versions | With the settings hooks, the ask comes for the work of an agent that an interrupt cut off, that ended with the one that started it, or whose process was killed. It came 8 times of 8 for one out of turns. On either path a model that answers under another name counts as the one that was asked for. With the mod, an agent's hold and its unchecked code outlast a `/clear`, and a reviewer's own change in its worktree waits for a check |
-| Live check on a real model | Passes on Haiku and on Opus, with Claude Code 2.1.358 |
+| Unit tests | In CI all 730 pass on macOS, and on Linux all but one that needs macOS. On Windows 190 pass, and the others don't run there. Here those of the docs, the workflows, what ships and the round of 0.3.2 pass |
+| Mod tests | In CI 1,219 of 1,219 pass on macOS. One doesn't run on Linux and 16 don't on Windows, and the others pass. Here, on a busy machine, all pass but one that didn't end within two minutes |
+| Bundle, type check, benchmarks page | Pass here |
+| Plugin validate, render tests | Pass in CI, with 8 of 8 render tests, on 2.1.358 |
+| Live probe | 58 of 58 checks pass in CI, on the three systems and on both versions |
+| Skill probe | 31 of 31 pass there too, and on Node.js 18.0.0 |
+| Live check, scripted | 5 of 5 pass there too |
+| Facts | 73 of 73 hold in CI on 2.1.358. Nobody has run them on 2.1.355 for 0.3.2 |
+
+Three were last run on 0.3.1, and not on 0.3.2 yet:
+
+| Gate | Result on 0.3.1 |
+| :- | :- |
 | Live evals | 17 of 17 cases pass, one run each, on 2.1.358 |
+| Live check on a real model | Passes on Haiku and on Opus, on 2.1.358 |
+| In a terminal and in the apps | What a person sees and presses, gone through by script. In a terminal 28 of 28 parts pass on 2.1.355 and 2.1.358. On 2.1.358, 19 of 19 pass in VS Code and 14 of 14 in the desktop app |

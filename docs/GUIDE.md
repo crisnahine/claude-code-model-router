@@ -19,7 +19,7 @@ You need:
 - `sh` on your `PATH`. macOS and Linux have it. On Windows it comes with Git for Windows, whose recommended setup leaves it off the `PATH`. Run `where.exe sh`, and if that prints no path, add `C:\Program Files\Git\bin` to your `PATH`. Without `sh` no settings hook starts, and [where mods are blocked](#where-mods-are-blocked) nothing holds your limits.
 - Node.js 18 or later on your `PATH`, only where your organization [blocks mods](#where-mods-are-blocked).
 
-Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
+Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal, VS Code and the desktop app, when this version's checks began.
 
 To install it for all your projects, run this in Claude Code, in a terminal or in VS Code:
 
@@ -361,7 +361,7 @@ The list also stays whole for:
 
 ## Session routing
 
-This is a prototype, and it is off. By the rule of [the benchmark of 0.3.2](BENCHMARK_0.3.2.md), on 40 single requests, it won.
+This is a prototype, and it is off. It was measured on 40 single requests, in [the benchmark of 0.3.2](BENCHMARK_0.3.2.md). With session_routing at auto, Model Router won this benchmark: it cost less, and what it solved stayed within the limit. A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63).
 
 With `session_routing` at `auto`, Model Router also chooses the model of your own conversation. As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The prompt goes to the model for that work, and never to one above your session's:
 
@@ -388,11 +388,7 @@ What comes before it:
 
 What you should know before you turn it on:
 
-<<<<<<< HEAD
-- **It fits short conversations, one job each.** The first hard prompt moves a conversation to your session's model, or to Opus in a Fable session. The move pays for the whole text again, and the conversation doesn't go back to a weaker one. In a simulation of 40 prompts in one conversation it saved over a third where none was hard, and next to nothing with one hard prompt in ten. With one in four it cost about 2% more, so leave it off if your work is often hard. Sonnet's answers stayed right late in a conversation: in a test at about 109,000 tokens it solved 20 of 20 ordinary prompts, as Opus did. That rules out only that it fails more than one in seven. Use `/clear` between jobs that have nothing to do with each other: the next prompt then chooses freely again, but Claude no longer has what it found out before.
-=======
 - **It fits short conversations, one job each.** The first hard prompt moves a conversation to your session's model, or to Opus in a Fable session. The move pays for the whole text again, and the conversation doesn't go back to a weaker one. In a simulation of 40 prompts in one conversation it saved over a third where none was hard, and next to nothing with one hard prompt in ten. With one in four it cost about 2% more, so leave it off if your work is often hard. Sonnet's answers stayed right late in a conversation: [in a test at about 109,000 tokens](LATE_ANSWERS.md) it solved 20 of 20 ordinary prompts, as Opus did. That rules out only that it fails more than one in seven. Use `/clear` between jobs that have nothing to do with each other: the next prompt then chooses freely again, but Claude no longer has what it found out before.
->>>>>>> 2c4523ccd9614e057dc0852d430b612a97878391
 - Each prompt waits for its sorting, until the conversation is on your session's model.
 - Your prompt goes to Sonnet at your own provider, with the text of a skill you typed, and over 8,000 characters without its middle. The end of Claude's last answer goes with it. That costs about a fifth of a cent and most of a second for each prompt sorted.
 - The conversation keeps your session's effort on the chosen model: in a session at `xhigh`, Sonnet and Haiku run at `xhigh` too. A level that your settings save for that model doesn't count.

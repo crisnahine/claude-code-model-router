@@ -3,7 +3,7 @@
 Model Router is a Claude Code plugin. When Claude starts an agent, it helps Claude choose a model that fits the work, holds that choice to limits you set, and shows you what ran and why.
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.1"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.2"></a>
   <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.355 or later"></a>
   <a href="#requirements"><img src="docs/assets/badge-node.svg" height="28" alt="Node.js 18 or later, only where mods are blocked"></a>
   <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none"></a>
@@ -80,7 +80,7 @@ A line under each agent call says the same in short, and one at the prompt count
 - `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
 - Node.js 18 or later, only where your organization blocks mods (plugin code that runs inside Claude Code). [Less works there](docs/GUIDE.md#where-mods-are-blocked). Your limits hold as an agent starts, and one that runs outside them all the same is stopped at its next tool call. There is no pane and no `/model-router`.
 
-Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
+Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal, VS Code and the desktop app, when this version's checks began.
 
 ## Change something
 

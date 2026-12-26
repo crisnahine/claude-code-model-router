@@ -38,6 +38,12 @@ class Docs(unittest.TestCase):
                 with self.subTest(path.relative_to(ROOT).as_posix()):
                     self.assertEqual(long_sentences(path.read_text(encoding="utf-8")), [], f"split a sentence over {LONG} words")
 
+    def test_no_page_holds_the_marks_of_an_unsettled_merge(self):
+        for path in [*ROOT.glob("*.md"), *PLUGIN.rglob("*.md"), *(ROOT / "docs").glob("*.md"), *(ROOT / "bench").glob("*.md"), *(ROOT / "site").iterdir()]:
+            if path.is_file():
+                with self.subTest(path.relative_to(ROOT).as_posix()):
+                    self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?m)^(?:<{7}|={7}|>{7})(?: |$)")
+
     def test_only_words_that_run_on_count(self):
         def words(count: int) -> str:
             return " ".join(["word"] * count)

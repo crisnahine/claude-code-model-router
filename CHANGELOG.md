@@ -4,7 +4,19 @@
 
 # Changelog
 
-## Unreleased
+## 0.3.2 - 2026-12-27
+
+This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 refuse to load it, so run `claude update` first. The `stable` update channel is at 2.1.352 today, and `claude install latest` leaves it. Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal, VS Code and the desktop app, when this version's checks began.
+
+It brings the option [`session_routing`](docs/GUIDE.md#session-routing), which also chooses the model of your own conversation. The option is off by default, so your conversation stays on your session's model until you turn it on. The release also starts agents with less to read, and mends faults in the limits, the checks and the view.
+
+[The benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) measured that option on 40 everyday requests, by a rule fixed before the first paid run:
+
+- With session_routing at auto, Model Router won this benchmark: it cost less, and what it solved stayed within the limit. On these 40 tasks, each typed plainly into an Opus 5.6 session at medium, 6 times a side, a task cost 22% less on average with Model Router and session_routing at auto until it was solved (95% range 14% to 29% less). All tasks together cost 0.86 times as much.
+- With Model Router 233 of 240 runs were solved, and without it 237. At most it solves 4.3 in 100 fewer (97.5% limit), and 10 was the most we allowed.
+- A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63).
+- Each session had one request and at most three follow-ups. In a long conversation the first hard request moves it to Opus, where it stays, so less is saved there, or nothing. This round didn't measure that.
+- What ran was a build made before this release. Without the option we claim no saving: [the round of 0.3.1](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
 
 ### New
 
@@ -22,8 +34,9 @@
 - Where mods are blocked and a skill can't run because of your limits, the way out that the refusal names now works. It could tell you to put a setting in your own `settings.json` that changed nothing.
 - Where no agent can start, `/model-router` now says so and why, and the view no longer says what work each model gets.
 - The view and `/model-router explain` say so when an agent's file wasn't read because the project has too many of them.
-- Over several days, the lists of agents below the tables of `/model-router usage` and `/model-router models` name 100 at most, those called most, and say how many more there are.
+- Over several days, the lists of agents below the tables of `/model-router usage` and `/model-router models` name 100 at most, those called most, and say how many more there are. With `--json` that number stands in `spend.more` and `held_back_more`.
 - A default model for agents in managed settings no longer goes before your limits. With `CLAUDE_CODE_SUBAGENT_MODEL` set there and not forced, a fork, a skill's agent or a workflow stage on that model ran past `max_tier`.
+- Where managed settings put agents on a model whose name nobody can place, such as a gateway's, an agent on another such name no longer runs past `max_tier`.
 - Without Node.js, your own `CLAUDE_CODE_SUBAGENT_MODEL` keeps an agent above `max_tier` only with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` on. It did so alone.
 - Without Node.js, a project can no longer say with `session_family` that your session's model is inside your limits. A fork could then start above `max_tier`.
 - Without Node.js, a model name of yours with two families in it, such as `opus-sonnet-mix`, is refused only where one of them is outside your limits.
