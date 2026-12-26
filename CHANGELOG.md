@@ -22,6 +22,18 @@
 - Where no agent can start, `/model-router` now says so and why, and the view no longer says what work each model gets.
 - The view and `/model-router explain` say so when an agent's file wasn't read because the project has too many of them.
 - Over several days, the lists of agents below the tables of `/model-router usage` and `/model-router models` name 100 at most, those called most, and say how many more there are.
+- A default model for agents in managed settings no longer goes before your limits. With `CLAUDE_CODE_SUBAGENT_MODEL` set there and not forced, a fork, a skill's agent or a workflow stage on that model ran past `max_tier`.
+- Without Node.js, your own `CLAUDE_CODE_SUBAGENT_MODEL` keeps an agent above `max_tier` only with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` on. It did so alone.
+- Without Node.js, a project can no longer say with `session_family` that your session's model is inside your limits. A fork could then start above `max_tier`.
+- Without Node.js, a model name of yours with two families in it, such as `opus-sonnet-mix`, is refused only where one of them is outside your limits.
+- Where mods are blocked and your model lists close your session's model, Plan, Explore and agents with `model: inherit` stay on it. They ran on your `CLAUDE_CODE_SUBAGENT_MODEL`, also under `min_tier`.
+- In a terminal with `max_tier` set, your own advisor stays on where the project names the same model. It was off there, and nothing told you.
+- The notice that a project's advisor is off says what brings it back. The command it gave changed nothing where the project names `opus`.
+- With no `max_tier`, your own rule for an agent holds also where your own variable or `modelOverrides` runs its model on one above your session's. The agent ran on your session's model, and the reason blamed a project.
+- A Jest run with only `todo` tests is no check.
+- A printed exit code of 0 is no pass behind `!`, as in `! npm test; echo $?`, or with a flag such as `--exit-zero`.
+- Where you moved the level `lookup` to a stronger model, the guide for Claude no longer says that Explore runs on Haiku.
+- The pane's buttons say so when a change failed or takes effect only later.
 
 ## 0.3.1 - 2026-12-25
 
