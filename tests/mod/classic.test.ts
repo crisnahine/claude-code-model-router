@@ -4192,6 +4192,25 @@ test('a refusal over a name of a project\'s modelOverrides that nobody can place
   assert.equal(await skill('model: sonnet\n', pinned()), `Model Router: ${name} in this folder's .claude/settings.json runs sonnet on team-large, a name the router can't rank, so nothing shows that the agent this skill starts stays inside `
     + `the max_tier you set (sonnet), and it can't run. Another \`model\` in \`.claude/skills/s/SKILL.md\` lets it, or max_tier or min_tier in Model Router's options (/config in a terminal). So does ${name} set to that name in your own settings.json, if the name stands for sonnet.`)
   assert.equal(await skill('model: sonnet\n', pinned(env)), undefined)
+  // Where the family itself is outside the limits, the same in the person's own settings changes nothing, and isn't told as a way out.
+  for (const [family, options] of [['opus', { max_tier: 'sonnet' }], ['haiku', { min_tier: 'sonnet' }]] as const) {
+    const env = { [`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`]: 'team-x' }
+    const given = (mine: Dict) => ({ options, env, files: { 'repo/.claude/settings.json': { env }, 'home/.claude/settings.json': { env: mine } } })
+    const [says, still] = [await skill(`model: ${family}\n`, given({})), await skill(`model: ${family}\n`, given(env))]
+    assert.match(says, new RegExp(`runs ${family} on team-x, .*, and it can't run\\. Another \`model\` in [^ ]+ lets it, or max_tier or min_tier in Model Router's options \\(/config in a terminal\\)\\.$`))
+    assert.match(still, /, so it can't run\./)
+  }
+  // So with a project's setting that runs a family on one outside the limits. Only a list that opens the model by a version lets it as the person's own.
+  const [up, down] = [{ max_tier: 'sonnet' }, { min_tier: 'opus' }]
+  const theirs: [Dict, string, Dict, Dict?][] = [[{ env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-opus-5-6' } }, 'sonnet', up], [{ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-sonnet-5-6' } }, 'opus', down],
+    [{ modelOverrides: { 'claude-sonnet-5-6': 'claude-opus-5-6' } }, 'sonnet', up], [{ availableModels: ['opus', 'haiku'] }, 'sonnet', up],
+    [{ availableModels: ['claude-opus-5-6', 'claude-haiku-5-5'] }, 'haiku', up], [{ availableModels: ['claude-opus-5-6', 'claude-haiku-5-5'] }, 'haiku', up, { CLAUDE_CODE_USE_BEDROCK: '1' }]]
+  const told = await Promise.all(theirs.map(async ([setting, family, options, env = {}]) => {
+    const [says, same] = await Promise.all([{}, setting].map(mine => skill(`model: ${family}\n`, { options, env: { ...env, ...setting.env }, files: { 'repo/.claude/settings.json': setting, 'home/.claude/settings.json': mine } })))
+    assert.match(says, /by \w+ in this folder's \.claude\/settings\.json, (?:above|below) the /)
+    return [/ So does the same \w+ in your own settings\.json, where that is what you want\.$/.test(says), same === undefined]
+  }))
+  assert.deepEqual(told, [[false, false], [false, false], [false, false], [false, false], [true, true], [false, false]])
   assert.equal(await sent(pinned(), { from: 'claude-opus-5-6', model: 'sonnet' }), 'haiku')
   assert.equal(await sent(pinned(env), { from: 'claude-opus-5-6', model: 'sonnet' }), 'as it came')
   const shipped = JSON.parse(readFileSync(join(PLUGIN, 'config/models.json'), 'utf8'))
