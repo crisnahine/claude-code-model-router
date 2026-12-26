@@ -137,12 +137,15 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     return done
   }
   const { call, from, found: { world, setup, now } } = await callOf($, live, e)
+  const routed = routeCall(setup, call)
+  // Without a name Claude Code would start it on the model that the resumed conversation had been moved to.
+  const own = ownOf(live, e.parentModel)
+  const unnamed = !from.isNested && own !== e.parentModel && setup.reg.family(runOf(setup, routed).model) === setup.reg.family(own) ? own : undefined
   if (world.options.mode !== 'auto') {
-    const done = await next(e)
+    const done = await next(unnamed && !e.model ? { ...e, model: unnamed } : e)
     shows(desk, e, done, now)
     return done
   }
-  const routed = routeCall(setup, call)
   const { decision, answer } = routed
   const changed = isChanged(decision)
   void count($, now, day => called(day, { agent: call.agent, level: decision.level, changed, redoes: decision.escalatedFrom, held: decision.held }))
@@ -154,9 +157,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   const prompt = said ? `${e.prompt}\n\n${said}` : e.prompt
   const want = wantOf(setup, routed)
   const run = runOf(setup, routed)
-  // Without a name Claude Code would start it on the model that the resumed conversation had been moved to.
-  const own = ownOf(live, e.parentModel)
-  const named = model ?? (!from.isNested && own !== e.parentModel && setup.reg.family(run.model) === setup.reg.family(own) ? own : undefined)
+  const named = model ?? unnamed
   return startAt(live, prompt, want, async () => {
     const done = await next({ ...e, prompt, ...(named === e.model ? {} : { model: named }) })
     const { agentId } = done.deny === undefined ? done : { agentId: undefined }

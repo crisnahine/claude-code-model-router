@@ -74,6 +74,7 @@ export type Loop = {
   isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
   hasChanged: boolean // it changed a project file, or may have before this load of the mod
   isOld?: boolean // it was at work before this load of the mod
+  isForked?: boolean // a skill started it, with no spawn and no model named
   codeAt?: number | undefined // when it last changed code of the project's copy
   apart?: { copy: string; at: number; isBack?: true } | undefined // the same in a worktree of its own, while no check there has covered it. `isBack`: it reached the project then, as the run ended
   isToldMoved?: boolean // Claude is told that this run left the user's limits
@@ -107,7 +108,9 @@ export type Chosen = 'yes' | 'no' | 'unknown'
  *  agent that it started goes back to that when it is over, so each turn is an object of its own. */
 export type Turn = { steps: number; chosen: Chosen; model?: string
   asks?: string // what a person asked for with it, not there where nobody typed its prompt
+  args?: string // the words typed after a command's name
   isNamed?: boolean // a skill names its model, or may
+  isPlanned?: boolean // plan mode began in it, and its requests were moved for that
   way?: Way | undefined }
 /** Where the requests go that Claude Code sends on `from`, null for that one. `count` is the messages of one that hasn't been answered there. */
 export type Way = { from: string; to: string | null; count?: number | undefined }
@@ -163,6 +166,7 @@ export type Live = {
   typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
   others: Map<string, true> // the latest prompts that nobody typed
   skills?: { text: string; isNamed: boolean } | undefined // those loaded since the last turn, and whether one names a model or may
+  hasFork?: boolean // the last one that does its work in an agent names no model for it
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own of a conversation that is over
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
@@ -198,15 +202,18 @@ export const effortNow = ({ effort, picked }: Loop): string | null => (picked ? 
 /** This session's options that need nothing read. */
 export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesOf(live.options, live.book.switched)
 
-/** Whether the prompts of the main conversation choose its model. An agent with a session of its own runs on the one it was started on. */
+/** Whether the main conversation is a person's. An agent with a session of its own runs on the model it was started on. */
+export const isPersons = (live: Live): boolean => !live.mate && !live.runsAsAgent
+/** Whether the prompts of the main conversation choose its model. */
 export function isRouted(live: Live): boolean {
   const { mode, sessionRouting } = switches(live)
-  return mode === 'auto' && sessionRouting === 'auto' && !live.mate && !live.runsAsAgent
+  return mode === 'auto' && sessionRouting === 'auto' && isPersons(live)
 }
-/** The person's own model where Claude Code names `model` for the session: another one where a resume put it on what this conversation had been moved to. */
+/** The person's own model where Claude Code names `model` for the session: another one where a resume put it on what this conversation had been moved to. So it is
+ *  also once the option is off again, or the conversation would stay on the weaker one for good. */
 export function ownOf<M extends string | null>(live: Live, model: M): M | string {
   const { resumed, book: { stay } } = live
-  if (!resumed || !model || bare(model) !== bare(resumed.on) || !isRouted(live)) return model
+  if (!resumed || !model || bare(model) !== bare(resumed.on) || !isPersons(live)) return model
   return stay ? (stay.isPicked ? model : stay.own) : resumed.own ?? model
 }
 

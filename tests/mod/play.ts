@@ -273,7 +273,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     return engine.guard ? { text: 'Work.' } : fire('skill.prompt', { skill, text: 'Work.', frontmatter, source: 'projectSettings', ...more }, async () => ({ text: 'Work.' }))
   }
   /** The text of the turn that a typed skill starts. */
-  const typed = (skill: string): string => `<command-message>${skill}</command-message>\n<command-name>/${skill}</command-name>`
+  const typed = (skill: string, args = ''): string => `<command-message>${skill}</command-message>\n<command-name>/${skill}</command-name>${args && `\n<command-args>${args}</command-args>`}`
   /** An agent that ended runs again: its next request, at what Claude Code gives it then. Somebody sends it a message, or Claude Code wakes it (`isWoken`)
    *  as what it waited for is done, with no call. */
   const resumes = async ({ id }: Pick<Played, 'id'>, effort = engine.effort, { isWoken = false, description = 'd', ...e }: Input = {}): Promise<Input> => {
