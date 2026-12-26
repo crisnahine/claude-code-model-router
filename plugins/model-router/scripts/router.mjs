@@ -2627,8 +2627,8 @@ var stayIn = (raw) => isDict(raw) && isPlain(raw.on) && isPlain(raw.own) ? { sta
 var CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to.";
 var ASSUMED = "Report what you assumed where the brief left a choice open.";
 function startNote(agent, verifyGate) {
-  if (agent !== "general-purpose" && agent !== "claude") return null;
-  return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED;
+  if (agent === "general-purpose" || agent === "claude") return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED;
+  return agent === "Plan" ? ASSUMED : null;
 }
 var named2 = (value, instead) => isPlain(value) ? value : instead;
 function isAbove(setup, model, moves = false) {

@@ -127,7 +127,7 @@ A guide that `/model`, an install or an update changed goes into the tool's desc
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 948 |
 | The [guide](GLOSSARY.md#the-plugin) for choosing a model | in the `Agent` tool's description. Without the mod, as a note at the first prompt and after a compaction | 1,619, or 1,284 to 1,651 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod only) | 103 |
-| Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), none for any other |
+| Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), 59 for `Plan`, none for any other |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522 |
 | No check has passed | once for each batch, beside the agent's report | 161 |
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |

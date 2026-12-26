@@ -30,7 +30,8 @@ test('an agent that does any task is told what a real check is and to say what i
   assert.doesNotMatch(said, /\bskills?\b/i, 'a brief that asks for one is taken by that word')
   assert.equal(startNote('general-purpose', false), 'Report what you assumed where the brief left a choice open.')
   assert.equal(startNote('claude', true), said, 'the other built-in that does any task')
-  assert.deepEqual(['Explore', 'Plan', 'code-writer', 'model-router:scout', ''].map(agent => startNote(agent, true)), [null, null, null, null, null])
+  for (const gate of [true, false]) assert.equal(startNote('Plan', gate), 'Report what you assumed where the brief left a choice open.', 'one that plans and changes no file')
+  assert.deepEqual(['Explore', 'code-writer', 'model-router:scout', ''].map(agent => startNote(agent, true)), [null, null, null, null])
 })
 
 test('the rule leaves judgment to the session\'s model and names a cheaper one for the rest', () => {
