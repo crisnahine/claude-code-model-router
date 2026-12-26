@@ -1,4 +1,4 @@
-// What an agent can start without: in the list of skills it is given, the rows of the ones Claude Code ships. Each agent reads that list anew, since it
+// What an agent can start without: the tool that hands over a code review's findings, and in the list of skills it is given the rows of the ones Claude Code ships. Each agent reads that list anew, since it
 // stands behind its brief, where no other finds it in the prompt cache. The Skill tool stays, and runs one that is not listed too.
 import type { Call } from './call'
 import type { Definition } from './types'
@@ -6,8 +6,12 @@ import type { Definition } from './types'
 /** The type Claude Code gives a stage whose script names none. */
 const STAGE = 'workflow-subagent'
 
-/** Whether a text speaks of skills at all. */
-export const saysSkill = (text: string): boolean => /\bskills?\b/i.test(text)
+/** Whether a text speaks of skills at all, or of the tool that one of them hands its findings over with. */
+export const saysSkill = (text: string): boolean => /\bskills?\b|\bReportFindings\b/i.test(text)
+
+/** Whether an agent told this may need `ReportFindings`, which its own description keeps for the instructions of the `code-review` skill. Few briefs should count: agents
+ *  that differ in their tools share no prompt cache. */
+export const reviews = (told: string): boolean => /ReportFindings|code-review/i.test(told)
 
 /** Whether an agent of this kind may start without them: one of Claude Code's own types, or one whose file was read and speaks of no skill. A teammate goes on to
  *  work that its first brief doesn't tell of, and a fork has its conversation's list. */

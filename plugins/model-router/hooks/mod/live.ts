@@ -83,7 +83,7 @@ export type Loop = {
   isCounted: boolean
   isWorking: boolean // a request of it went out and its run hasn't ended
   want?: Want | undefined // the effort its requests go out at
-  brief?: string | undefined // of one that may start without Claude Code's own skills, until its list is made. Empty from then on
+  brief?: string | undefined // of one that may start without what core/lean.ts names, until its list of skills is made. Empty from then on
   turn?: Turn | undefined // the main conversation's that started it, or that started the agent it comes from
   isListed?: boolean // Claude Code's list was asked whether somebody set its effort
   row?: AgentInfo // how Claude Code listed it after its latest answer or report
@@ -98,7 +98,7 @@ export type Held = Pick<Loop, 'first' | 'sent' | 'count' | 'held' | 'isOver'>
 type Offered = Offer & { plugin: string }
 /** An edit or a shell command that hasn't answered yet. */
 export type Doing = { agentId: string | undefined; path?: string; command?: string; isSkill?: true }
-/** A spawn under way: the effort its agent is to go out at, and whether that may start without Claude Code's own skills. */
+/** A spawn under way: the effort its agent is to go out at, and whether that may start without what core/lean.ts names. */
 export type Start = { want: Want | null; isLean: boolean }
 /** Whether somebody chose an effort. */
 export type Chosen = 'yes' | 'no' | 'unknown'

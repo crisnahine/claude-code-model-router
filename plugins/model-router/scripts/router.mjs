@@ -3029,7 +3029,7 @@ import { readdir as readdir5, readFile as readFile3, realpath as realpath3, stat
 import { basename as basename4, dirname as dirname4, join as join6, resolve as resolve4 } from "node:path";
 
 // hooks/core/lean.ts
-var saysSkill = (text2) => /\bskills?\b/i.test(text2);
+var saysSkill = (text2) => /\bskills?\b|\bReportFindings\b/i.test(text2);
 
 // hooks/core/agents.ts
 var OPENER = /^\ufeff?---[^\S\n]*\n/;

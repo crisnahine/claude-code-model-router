@@ -1,6 +1,7 @@
-// The list of skills an agent starts with, as Claude Code is about to add it: the router takes out what core/lean.ts says.
-import type { EngineInterface, PromptAttachmentInput, PromptAttachmentResult } from 'claude-code'
-import { asksFor, listWithout, ownIn, ownNames } from '../core/lean'
+// The tools and the list of skills an agent starts with, as Claude Code is about to give them: the router takes out what core/lean.ts says.
+import type { EngineInterface, PromptAttachmentInput, PromptAttachmentResult, ToolOfferInput, ToolOfferResult } from 'claude-code'
+import { asksFor, listWithout, ownIn, ownNames, reviews } from '../core/lean'
+import { wake } from './live'
 import type { Live } from './live'
 
 type Attachment = Extract<PromptAttachmentInput, { detail?: undefined }>
@@ -20,4 +21,12 @@ export async function attached($: EngineInterface, live: Live, e: Attachment, ne
   loop.brief = ''
   const text = listWithout(e.text, names)
   return text === null ? { text } : next(text === e.text ? e : { ...e, text })
+}
+
+/** Whether an agent's model is shown the tool for the findings of a code review. Claude Code asks before the agent's first request, when its run may still wait for this mod to load. */
+export async function offered($: EngineInterface, live: Live, e: ToolOfferInput, next: (e: ToolOfferInput) => Promise<ToolOfferResult>): Promise<ToolOfferResult> {
+  if (e.agentId === undefined) return next(e)
+  await wake($, live)
+  const brief = live.loops.get(e.agentId)?.brief
+  return brief === undefined || reviews(`${brief}\n${live.rules}`) ? next(e) : { isOffered: false }
 }

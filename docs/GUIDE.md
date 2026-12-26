@@ -341,6 +341,8 @@ The note stays away where the session can't start an agent or runs as one itself
 
 Claude Code gives each agent a list of all skills, and its own ones alone take about 6,500 characters. No agent finds that list in the prompt cache, so each one pays for it in full. The mod takes out the skills that Claude Code ships, such as `code-review`. Yours, your project's and your plugins' stay in it. An agent can still run a skill that isn't listed, once something tells it the name.
 
+The same agents aren't shown the tool `ReportFindings`, which Claude Code's `code-review` skill hands its findings over with. An agent whose brief names that tool or `code-review` is, and so is every agent where your `CLAUDE.md` does. The built-in guard keeps your `CLAUDE.md` from the plugin, so there only the brief counts.
+
 The list stays whole for:
 
 - an agent whose brief asks for a skill, and every agent where your `CLAUDE.md` does. The word "skill" does it, and so does a name such as `/run` or `code-review`. A plain word such as "run" doesn't

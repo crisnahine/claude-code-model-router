@@ -1043,6 +1043,23 @@ def skill_list(h):
         yield f"the list stays whole for {label}", {"mine", "init", "code-review"} <= {*(listed(first(h.session(call, router="mod", **more), who)) or [])}
 
 
+@case
+def findings_tool(h):
+    """Each agent is shown the tool `ReportFindings`, which says of itself that only the instructions of a code review call for it. A `tool.offer` hook can keep it out of one agent's requests, for good. The router does, but for an agent whose brief speaks of that review."""
+    h.trust("work")
+    big, asks = "echo part2", tool("Agent", subagent_type="general-purpose", description="Task N", prompt="Say PROBE-N-BODY. Then run /code-review.", run_in_background=False)
+
+    def shown(ran: Ran, who: str) -> list:
+        return ["ReportFindings" in row["tools"] for row in ran.rows if row["who"] == who]
+    calls = [agent("A"), agent("E", kind="Explore"), asks]
+    plain, ran = h.session(*calls), h.session(*calls, router="mod", agents={"A": [shell("echo part1"), shell(big), shell("echo part3")]}, fills={big: 990_000})
+    yield "with no plugin each agent is shown it", all(shown(plain, who) == [True] for who in "AEN")
+    yield "with the mod none is, also once its conversation was compacted", SUMMED in said_in([row for row in ran.rows if row["who"] == "A"][-1]) and not any(shown(ran, "A") + shown(ran, "E")) and bool(shown(ran, "E"))
+    yield "but one whose brief names the review", shown(ran, "N") == [True]
+    yield "nor is one where managed settings load the built-in guard", shown(h.session(agent("A"), router="mod", managed={"availableModels": ["opus"]}), "A") == [False]
+    yield "and the conversation, which keeps all of its tools", next(sorted(row["tools"]) for row in ran.rows if row["who"] == "main") == next(sorted(row["tools"]) for row in plain.rows if row["who"] == "main") and all(shown(ran, "main"))
+
+
 # What the router does and where a limit doesn't reach: docs/SECURITY.md.
 
 @case

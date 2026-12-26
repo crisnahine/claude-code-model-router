@@ -1,10 +1,10 @@
-// What an agent starts without: the rows of Claude Code's own skills in its list.
+// What an agent starts without: the rows of Claude Code's own skills in its list, and the tool for a code review's findings.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
 import { play } from './play.ts'
 
-const { asksFor, listWithout, ownIn, ownNames, startsLean } = await import('../../plugins/model-router/hooks/core/lean.ts')
+const { asksFor, listWithout, ownIn, ownNames, reviews, startsLean } = await import('../../plugins/model-router/hooks/core/lean.ts')
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
 
 const HEAD = 'The following skills are available for use with the Skill tool:\n\n'
@@ -42,7 +42,7 @@ test('a brief asks for a skill by that word, a slash, quotes or a name of two wo
 test('an agent keeps the whole list where its file speaks of skills or can\'t be read, and a teammate always', () => {
   const file = (text: string) => definitionOf('mine', { source: 'projectSettings', description: 'd' }, [{ path: 'mine.md', text: `---\nname: mine\ndescription: d\n${text}` }])
   assert.ok(startsLean('mine', 'subagent', file('---\nHelp.')))
-  for (const text of ['skills: deploy\n---\nHelp.', 'tools: Read, Skill\n---\nHelp.', '---\nUse the deploy skill.']) assert.ok(!startsLean('mine', 'subagent', file(text)), text)
+  for (const text of ['skills: deploy\n---\nHelp.', 'tools: Read, Skill\n---\nHelp.', 'tools: Read, ReportFindings\n---\nHelp.', '---\nUse the deploy skill.']) assert.ok(!startsLean('mine', 'subagent', file(text)), text)
   const builtIn = { source: 'builtin', name: 'general-purpose' }
   assert.deepEqual((['subagent', 'workflow', 'teammate'] as const).map(kind => startsLean('general-purpose', kind, builtIn)), [true, true, false])
   assert.ok(!startsLean('gone', 'subagent', definitionOf('gone', { source: 'plugin', description: 'd' }, [])), 'no file was found')
@@ -93,4 +93,25 @@ test('of two agents that start at once with one prompt, the one that has to keep
   const s = await started()
   const [, mates] = await Promise.all([s.lists({ prompt: 'same' }), s.lists({ prompt: 'same' }, { kind: { spawn: { isTeammate: true } } })])
   assert.deepEqual(mates, [LIST, LIST])
+})
+
+test('an agent isn\'t shown the tool for a code review\'s findings, unless its brief, its file or a CLAUDE.md speaks of that review', async () => {
+  const shown = async (how: Parameters<typeof play>[0] = {}, rules = '', input: object = {}, more: object = {}): Promise<unknown[]> => {
+    const s = await started(how, rules)
+    const got: unknown[] = []
+    // Asked ahead of the first request, and again later, as once the list is there.
+    const ask = async (id: string) => got.push((await s.fire('tool.offer', { tool: 'ReportFindings', provider: { plugin: 'core@builtin' }, for: 'list', agentId: id }, async () => ({ isOffered: true }))).isOffered)
+    await s.agent(input, { ...more, work: async (id: string) => { await ask(id); await s.attached('skill_listing', LIST, id); await ask(id) } })
+    return got
+  }
+  for (const input of [{}, { subagent_type: 'Explore' }, { prompt: 'Review the code for bugs.' }]) assert.deepEqual(await shown({}, '', input), [false, false])
+  for (const prompt of ['Run /code-review.', 'Hand each over with ReportFindings.']) assert.deepEqual(await shown({}, '', { prompt }), [true, true], prompt)
+  assert.deepEqual(await shown({}, 'Use code-review before a commit.'), [true, true])
+  assert.deepEqual(await shown({}, '', { subagent_type: 'fork' }), [true, true])
+  assert.deepEqual(await shown({}, '', {}, { kind: { spawn: { isTeammate: true } } }), [true, true])
+  assert.deepEqual(await shown({ options: { routing_mode: 'off' } }), [true, true])
+  assert.ok(!reviews('Do the skill of a code review'))
+  const { fire } = await started()
+  const main = await fire('tool.offer', { tool: 'ReportFindings', provider: { plugin: 'core@builtin' }, for: 'list' }, async () => ({ isOffered: true }))
+  assert.ok(main.isOffered, 'the main conversation')
 })

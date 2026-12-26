@@ -53,7 +53,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `book.ts`, `records.ts`, `work.ts`, `usage.ts` | What is kept: the conversation's record, model health and the runs a redo climbs from, unchecked work, and usage by day |
 | `guide.ts` | The [guide](GLOSSARY.md#the-plugin), by which Claude chooses an agent's model |
 | `notes.ts`, `after.ts`, `request.ts`, `session.ts`, `report.ts` | The other texts: the notes, the offer after a failed model, the models a prompt asks for, the session check, and the command's answers |
-| `lean.ts` | Which skills an agent's list leaves out, and for which agents |
+| `lean.ts` | Which skills an agent's list leaves out, which tool it isn't shown, and for which agents |
 | `agents.ts`, `checks.ts`, `text.ts`, `types.ts` | Readers and types: the front matter of an agent's or a skill's file, whether a shell command is a check and passed, loosely typed values |
 
 ### `hooks/mod`: the adapter to Claude Code
@@ -63,7 +63,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `live.ts`, `machine.ts`, `agents.ts`, `storage.ts` | What one load of the mod knows, the settings and files it reads through Claude Code, the file behind an agent, and the plugin's store |
 | `spawns.ts`, `requests.ts`, `compaction.ts`, `ends.ts` | An agent's life: its start, each request, its compaction and its end |
 | `guide.ts` | The guide, added to the descriptions of the `Agent` and `Workflow` tools |
-| `lean.ts` | The list of skills an agent starts with, shortened as Claude Code adds it |
+| `lean.ts` | The list of skills an agent starts with, shortened as Claude Code adds it, and the tool that is kept from it |
 | `turns.ts`, `tools.ts`, `results.ts` | The main conversation's prompts and turns, its tool calls, and what comes back from an Agent or Workflow call |
 | `searches.ts`, `progress.ts`, `settings.ts` | What no `turn.step` hears, held to `max_tier`: an agent's web searches, the summaries of what it is at, and the hooks and the advisor that Claude Code's settings name a model for |
 | `delegation.ts`, `changes.ts` | The count that brings the delegation note, and the files agents changed with the checks that ran |
@@ -174,6 +174,7 @@ A redo that names a model stronger than the one it redoes, or the same model at 
 - **A changed guide** reaches Claude as a note at the next prompt, since the description it has read stays as it is. The record keeps which guide Claude read last (`ruleOf`), and each prompt compares it with the one that holds now (`atRule`). So the note comes after `/model`, `/model-router on` or `off`, a changed limit, a rewind, or a resume on another model. A switch and back leaves nothing to say. Without the mod, no hook is told the model of a `claude -p` or a forked session before its first answer. Till then a guide that stands is left alone, and one given then goes on standing where it has each line that holds for the model (`serves`).
 - **The start note** goes to each agent but the plugin's own and the one that a skill with `context: fork` runs in, whose brief is the skill's own text. That is so with the mod and from the settings hooks. It asks `general-purpose` and the built-in `claude` for a real check of what it changed, with no packages installed unless told to, and for the assumptions it made, and `Explore` and `Plan` for the assumptions alone. Any other agent gets one sentence on clear instructions.
 - **An agent's list of skills** goes out without the ones that Claude Code ships (`listWithout`, mod only). Claude Code writes that list behind the agent's brief, so no agent finds it in the prompt cache. The mod asks `$.command.list()` which names are Claude Code's own, and leaves out no name that another skill has too. The Skill tool stays, since an agent can be asked later to run a skill, or read a folder that has skills of its own. The spawn says whether the agent may start so (`startsLean`), and its first turn finds that by its prompt, as it does an effort.
+- **`ReportFindings`** is kept from the same agents (`tool.offer`, mod only). Its description says to call it only where the instructions of a code review say so. Agents that differ in their tools share no prompt cache, so only a text that names the tool or `code-review` makes an exception.
 - **The delegation note** comes once, with `delegation` at `on`, when the main conversation has moved 100,000 characters in a turn with no agent started, or 200,000 once it edited a file or ran code. Only the mod counts them.
 - **Unchecked work**, code an agent changed that no check has settled since, brings a line beside the agent's report, and the Stop check before the turn ends. A document or data brings neither, since no check covers them. The main conversation's own edits bring no ask.
 - **An offer** follows an agent that failed with a model error: another model for the same work.

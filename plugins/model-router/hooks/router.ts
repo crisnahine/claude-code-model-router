@@ -10,7 +10,7 @@ import { compactAgent, notCompacted } from './mod/compaction'
 import { Counter } from './mod/delegation'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described } from './mod/guide'
-import { attached } from './mod/lean'
+import { attached, offered } from './mod/lean'
 import { begin, effortNow, forgetSession, load, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
 import { holdProgress } from './mod/progress'
@@ -133,6 +133,8 @@ export const register: Register = (on, options) => {
 
   on('tool.describe', { tool: /^(?:Agent|Workflow)$/ }, async ($, e, next) => described($, live, e.tool, await next(e)))
     .catch(($, e, next) => next(e))
+
+  on('tool.offer', { tool: 'ReportFindings', for: 'list' }, ($, e, next) => offered($, live, e, next)).catch(($, e, next) => next(e))
 
   on('prompt.attachment', { type: ['instructions', 'skill_listing'] }, ($, e, next) => attached($, live, e, next)).catch(($, e, next) => next(e))
 
