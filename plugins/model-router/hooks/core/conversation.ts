@@ -35,11 +35,12 @@ export function nameOf(setup: Setup, name: string): string | null {
   return isCloud && !setup.runsAs(name) ? null : setup.stepName(name, name, floor)
 }
 
-/** Who sorts. In a test on 120 prompts Haiku took one in five for easier than it was, and Sonnet none. */
+/** Who sorts. In a test on 120 prompts Haiku took one in five for easier than it was, and Sonnet none. Where the line runs between Sonnet's work and Opus's comes from
+ *  more than 100 paid runs of each alone: Sonnet missed faults in reviews that Opus found, and was as good at working things out by rules and figures. */
 export const SORTER = 'sonnet'
 const [LOOK, LOOKS] = ['one look or one command settles it: find one thing, read out what plainly stands in one or a few places, run a command and report what it prints. Nothing to write, to weigh, or to list in full', 'single looks and commands']
-const ORDINARY = 'build, change, move, rename, convert or upgrade something that the request, a ticket or the project describes, also over many files; fix a fault that shows itself, by an error, a stack trace, steps, a log or a screen that looks wrong; write tests for described behaviour; find or list every one of something; answer from files, data or logs; look over an ordinary change; write a query, a script or a text'
-const HARD = "work where a mistake would stay hidden, or where the way itself has to be found: concurrency (races, locks, hangs, work shared by several machines), security and access rights, changing the data or schema of a system in use, a design or a choice between ways, a cause that earlier tries or the usual checks didn't find, a test suite that must catch faults nobody has named, open research, a large piece of work that nobody has described"
+const ORDINARY = 'build, change, move, rename, convert, migrate or upgrade something that the request, a ticket, a plan or the project describes, also over many files; fix a fault that shows itself, by an error, a stack trace, steps, a log, a wrong result or a screen that looks wrong; write tests for described behaviour; find or list every one of something; work an answer out from files, data or logs, also by many rules or with many figures; check claims or figures against their sources; write a query, a script or a text'
+const HARD = "work where a mistake would stay hidden, or where the way itself has to be found: a review of code that must find its faults, code that many threads or machines share, data that must survive a crash, security and access rights, making something much faster, a design or a choice between ways, a cause that earlier tries or the usual checks didn't find, tests that must catch faults nobody has named, open research, a large piece of work that nobody has described"
 
 /** The models under the session's own that a prompt may go to, the weakest first, each with its work. The lines are drawn wider than for an agent, since a person
  *  reads the conversation and can ask again. None is weaker than `least`, and there are none at all where nothing here tells which model the session's own is. */

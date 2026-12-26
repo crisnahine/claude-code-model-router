@@ -364,8 +364,8 @@ This is a prototype, and it is off. No benchmark has measured yet what it saves 
 With `session_routing` at `auto`, Model Router also chooses the model of your own conversation. As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The weakest model that is sure to do that work gets the prompt, and never one above your session's:
 
 - **Haiku:** one look or one command settles it, such as finding one thing or running the tests.
-- **Sonnet:** ordinary work. That is building, changing or moving what you describe, a fault that shows itself, tests for described behaviour, full lists, answers from files or logs, and a look over an ordinary change.
-- **Your session's model, or Opus in a Fable session:** work where a mistake would stay hidden, or where the way itself has to be found. Examples are concurrency, security, the data of a system in use, and a cause that the usual checks didn't find. So are a design, open research, and tests that must catch faults nobody has named. Every prompt in plan mode counts as such.
+- **Sonnet:** ordinary work. That is building, changing, moving or migrating what you describe, a fault that shows itself, tests for described behaviour and full lists. So are answers from files or logs, also by many rules or with many figures.
+- **Your session's model, or Opus in a Fable session:** work where a mistake would stay hidden, or where the way itself has to be found. Examples are a code review, code that many threads or machines share, data that must survive a crash, security, and a cause that the usual checks didn't find. So are a design, open research, and tests that must catch faults nobody has named. Every prompt in plan mode counts as such.
 
 In doubt between two, the stronger one gets it. Sonnet sorts because Haiku took one prompt in five for easier than it was, in a test on 120 prompts. In the same test Sonnet did so with none, and with none of 150 other prompts.
 

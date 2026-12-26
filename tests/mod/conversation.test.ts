@@ -46,7 +46,7 @@ test('the sorting model reads a line for each model, the last for all that is le
     const setup = setupOn(model)
     const text = sortingText(choicesOf(setup), setup.reg.family(model)!, null)
     assert.deepEqual([...text.matchAll(/^- (\w+): /gm)].map(([, name]) => name), on, model)
-    assert.match(text, model === SONNET ? /^- sonnet: all other work\.$/m : /^- opus: work where a mistake would stay hidden, .*concurrency .*, security and access rights, .*\.$/m)
+    assert.match(text, model === SONNET ? /^- sonnet: all other work\.$/m : /^- opus: work where a mistake would stay hidden, .*a review of code that must find its faults, .*security and access rights, .*\.$/m)
     assert.match(text, /In doubt between two, take the one further down the list\.$/)
   }
   assert.match(sortingText(choicesOf(setupOn(FABLE)), 'fable', null), /^- fable: only work that one model carries for hours by itself\.$/m)
