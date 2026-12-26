@@ -10,12 +10,13 @@ import { titled } from '../core/session'
 import type { Setup } from '../core/setup'
 import type { Desk } from './board'
 import { edit, isPersons, isRouted, likely, look, loopOf, ownOf, remember, wake } from './live'
-import type { Live } from './live'
+import type { Fork, Live } from './live'
 import { refresh } from './status'
 
 const [TIMEOUT, WORDS] = [4_000, 20] // ms and tokens for an answer of one word
 const OTHERS = 50 // prompts nobody typed that may still wait for their turn
 const FORKS = 10 // skills whose agent may still have to start
+const PLUGIN = /^\/|^.*:/ // what a call may leave out of a skill's name or put before it
 const REVIEWS = 'code-review' // Claude Code's own, which does its work in an agent and doesn't say so (measured on 2.1.358)
 const PLUGINS = /^The \S+ plugin sent a message:\n/ // Claude Code opens the turn of a plugin's prompt so, and no hook hears of that prompt (measured on 2.1.358)
 
@@ -28,14 +29,24 @@ export function noteOther(live: Live, text: string): void {
 export function noteSkill(live: Live, { skill, text, frontmatter: { agent, model, context }, frontmatterProblem }: SkillPromptInput): void {
   const names = namesModel(model, !!frontmatterProblem)
   const isFork = context === 'fork' || (skill === REVIEWS && !names)
-  const call = [...live.underWay].filter(({ isSkill }) => isSkill).at(-1)
+  // The person can type one while Claude or an agent calls another.
+  const call = [...live.underWay].filter(({ skill: called }) => called?.replace(PLUGIN, '') === skill.replace(PLUGIN, '')).at(-1) ?? null
   if (!call) {
     const [texts, isNamed] = [live.skills?.text ?? '', live.skills?.isNamed ?? false]
     live.skills = { text: `${texts}${texts && '\n\n'}${text}`, isNamed: isNamed || (!isFork && names) }
   }
   // One that an agent calls goes on that agent's model, which is the person's own only where a skill started that one too.
   const isInside = call?.agentId !== undefined && !live.loops.get(call.agentId)?.isForked
-  if (isFork) live.forks = [...live.forks, { agent: given(agent) ? String(agent) : null, isNamed: names || isInside }].slice(-FORKS)
+  if (isFork) live.forks = [...live.forks, { agent: given(agent) ? String(agent) : null, isNamed: names || isInside, call }].slice(-FORKS)
+}
+
+/** The skill that an agent with no spawn comes from: the first whose call is at work, or else the last that loaded. The others then are left from calls that
+ *  are over and from agents that have such a skill in their file, which start none for it. */
+function takeFork(live: Live): Fork | undefined {
+  const fork = live.forks.find(({ call }) => call && live.underWay.has(call))
+  const last = live.forks.at(-1)
+  live.forks = fork ? live.forks.filter(one => one !== fork) : []
+  return fork ?? last
 }
 
 /** Looks up what the person chose last. After a resume, the model that Claude Code put the session on is theirs once they choose it, and any other choice they made
@@ -52,7 +63,7 @@ async function notePick($: EngineInterface, live: Live) {
 export async function forkedOn($: EngineInterface, live: Live, { agentId, model }: { agentId: string; model: string }): Promise<string> {
   const loop = loopOf(live, agentId)
   if (loop.isForked === undefined && loop.first === null && loop.agent === null) {
-    const fork = live.forks.shift()
+    const fork = takeFork(live)
     loop.isForked = false
     if (fork && !fork.isNamed && ownOf(live, model) !== model) {
       await notePick($, live)

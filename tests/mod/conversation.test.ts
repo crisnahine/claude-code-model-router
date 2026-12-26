@@ -119,6 +119,7 @@ test('the record of where a conversation is takes no other shape', () => {
   assert.equal(pickIn(rows('a', 'b', typed, 'c', said), true), said, 'the last one')
   assert.equal(pickIn(rows('a', 'b', '<local-command-stdout>Kept model as `Opus 5.6`</local-command-stdout>'), true), null)
   for (const words of [typed, said]) assert.deepEqual([OPUS, SONNET].map(model => isFor(setupOn(OPUS), words, model)), [true, false], words)
+  assert.ok(isFor(setupOn(OPUS), typed.replace('>opus<', '>opusplan<'), SONNET), 'which is on Sonnet outside plan mode')
 })
 
 test('off, which is the default, asks nothing and moves nothing', async () => {
@@ -450,10 +451,22 @@ test('the agent of such a skill keeps the model it came on where something else 
   assert.deepEqual([await forks(s, 'f1', 'nobody'), await forks(s, 'f2', 'cut')], [OPUS, OPUS])
   // An agent from before the resume, which somebody wakes, started with no such skill.
   assert.equal((await s.step({ agentId: 'old', turnId: 'old' })).sent!.model, SONNET)
-  // Two that load before either starts.
+  // Two that Claude calls at once load before either starts.
+  await s.tool('Skill', { skill: 'x' }, { run: async () => {
+    await s.loads('x', { context: 'fork' })
+    await s.tool('Skill', { skill: 'p:y' }, { run: async () => {
+      await s.loads('y', { context: 'fork', model: 'sonnet' })
+      assert.deepEqual([(await s.step({ agentId: 'f3', turnId: 'f3' })).sent!.model, (await s.step({ agentId: 'f4', turnId: 'f4' })).sent!.model], [OPUS, SONNET])
+    } })
+  } })
+  // Nothing starts for one that an agent has in its file, and the next that the person types has its own model.
+  await s.loads('x', { context: 'fork' })
+  assert.deepEqual([await forks(s, 'f5', 'nobody'), await forks(s, 'f6')], [OPUS, OPUS])
   await s.loads('x', { context: 'fork' })
   await s.loads('y', { context: 'fork', model: 'sonnet' })
-  assert.deepEqual([(await s.step({ agentId: 'f3', turnId: 'f3' })).sent!.model, (await s.step({ agentId: 'f4', turnId: 'f4' })).sent!.model], [OPUS, SONNET])
+  assert.deepEqual([(await s.step({ agentId: 'f7', turnId: 'f7' })).sent!.model, await forks(s, 'f8')], [SONNET, OPUS])
+  // One that the person types while an agent on Sonnet calls another goes on their own.
+  await s.tool('Skill', { skill: 'z' }, { agentId: 'old', run: async () => assert.equal(await forks(s, 'f9'), OPUS) })
   // In an agent on Sonnet it goes on that one's model, and in the agent of another such skill on the person's own.
   for (const [agentId, goes] of [['old', SONNET], ['f1', OPUS]] as const) {
     await s.tool('Skill', { skill: 'x' }, { agentId, run: () => s.loads('x', { context: 'fork' }) })
@@ -469,4 +482,7 @@ test('only a command that the person typed has its turn on the model it names', 
   await called.says('list it')
   await called.tool('Skill', { skill: 'deep' }, { run: () => called.loads('deep', { model: 'opus' }) })
   assert.deepEqual([await typed(called, 'x', {}), called.seen.sorted.length], [['sonnet'], 2], 'after one that Claude called')
+  const during = await talk({ answers: { list: 'sonnet', Work: 'sonnet' } })
+  await during.says('list it')
+  await during.tool('Skill', { skill: 'deep' }, { agentId: 'a1', run: async () => assert.deepEqual([await typed(during, 'x', {}), during.seen.sorted.length], [['sonnet'], 2], 'while an agent calls another') })
 })

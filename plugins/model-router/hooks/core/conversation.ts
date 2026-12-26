@@ -100,8 +100,9 @@ export function pickIn(rows: readonly Row[], isLater: boolean): string | null {
   const first = isLater ? rows.findIndex(({ role }) => role === 'assistant') : 0
   return first < 0 ? null : rows.slice(first).filter(({ role, text }) => role === 'user' && PICK.test(text)).at(-1)?.text ?? null
 }
-/** Whether such words name `model`, by its family or its ID. */
-export const isFor = ({ reg }: Setup, pick: string, model: string): boolean => pick.toLowerCase().includes(reg.family(model) ?? bare(model).toLowerCase())
+/** Whether such words name `model`, by its family or its ID. `opusplan` stands for Sonnet outside plan mode. */
+export const isFor = ({ reg }: Setup, pick: string, model: string): boolean =>
+  pick.toLowerCase().replace('opusplan', 'opus or sonnet').includes(reg.family(model) ?? bare(model).toLowerCase())
 
 /** Whether a skill's file names the model of its turn, or may. */
 export const namesModel = (model: unknown, isUnread: boolean): boolean => (given(model) ? String(model).trim().toLowerCase() !== 'inherit' : isUnread)

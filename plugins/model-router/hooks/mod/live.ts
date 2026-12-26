@@ -100,8 +100,11 @@ export type Loop = {
 export type Held = Pick<Loop, 'first' | 'sent' | 'count' | 'held' | 'isOver'>
 /** An agent as Claude Code offers it, with the plugin it comes from. */
 type Offered = Offer & { plugin: string }
-/** An edit or a shell command that hasn't answered yet. */
-export type Doing = { agentId: string | undefined; path?: string; command?: string; isSkill?: true }
+/** An edit, a shell command or a call of a skill that hasn't answered yet. */
+export type Doing = { agentId: string | undefined; path?: string; command?: string; skill?: string }
+/** A skill that does its work in an agent which hasn't started yet: that agent's name, whether it has a model without that of the session, and the call that
+ *  loaded the skill, null where the person typed it or an agent has it in its file. */
+export type Fork = { agent: string | null; isNamed: boolean; call: Doing | null }
 /** A spawn under way: the effort its agent is to go out at, and what that is told of skills where it may start without what core/lean.ts names. */
 export type Start = { want: Want | null; asks: Asks | null }
 /** Whether somebody chose an effort. */
@@ -168,7 +171,7 @@ export type Live = {
   typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
   others: Map<string, true> // the latest prompts that nobody typed
   skills?: { text: string; isNamed: boolean } | undefined // those loaded since the last turn, and whether one names a model or may
-  forks: { agent: string | null; isNamed: boolean }[] // those that do their work in an agent that hasn't started yet: its name, and whether it has a model without that of the session
+  forks: Fork[]
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }

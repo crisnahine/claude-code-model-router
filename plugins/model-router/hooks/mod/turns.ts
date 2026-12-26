@@ -198,7 +198,7 @@ export function skillLoaded($: EngineInterface, live: Live, e: SkillPromptInput)
   const sets = context === 'fork' ? 'no' : given(effort) ? 'yes' : frontmatterProblem ? 'unknown' : 'no'
   live.hearsSkills = true
   if (!live.loaded || live.loaded === 'no') live.loaded = sets
-  if (sets !== 'no') for (const { agentId, isSkill } of live.underWay) if (isSkill) skillSets($, live, agentId, sets)
+  if (sets !== 'no') for (const { agentId, skill: called } of live.underWay) if (called !== undefined) skillSets($, live, agentId, sets)
 }
 
 /** A skill that the Skill tool loaded sets the effort of what called it, or may do so. */

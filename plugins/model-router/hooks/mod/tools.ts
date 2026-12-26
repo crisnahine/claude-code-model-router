@@ -54,7 +54,7 @@ export async function toolCall($: EngineInterface, live: Live, counter: Counter,
   if (tool === 'Agent' && id && e.effort !== undefined) remember(live.named, id, e.effort)
   await wake($, live)
   const isOn = switches(live).mode === 'auto'
-  const done = await whileUnderWay(live, { tool, agentId, command: e.command, path: e.file_path ?? e.notebook_path }, async ran => {
+  const done = await whileUnderWay(live, { tool, agentId, command: e.command, path: e.file_path ?? e.notebook_path, skill: e.skill }, async ran => {
     if (!isOn) return next(e)
     const before = agentId !== undefined && SHELLS.includes(tool) ? await beforeShell($, live, agentId, e.command) : null
     const startedAt = Date.now()
