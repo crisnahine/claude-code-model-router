@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "Our practice has two address books, the front desk's and the one on the vets' phones, and bookbridge syncs them every night. It loses edits and revives what is gone. A number that the desk deletes is back the next day if a vet touched the numbers too. A long note at the desk was cut short after a vet had changed only the town. After five weeks without the phones' server, dozens of deleted farms returned. And now and then an edit never reaches the other book at all. The faults are in how changes are merged, in bookbridge/sync/, not in the books. Find the causes and mend them. docs/sync.md has the rules that a sync must keep, docs/books.md says what a book does. data/ is a copy from the evening before a sync. We'll run sync(desk, rounds, state) through many other histories, with books of our own that keep to docs/books.md. State files that this version wrote must go on working. Leave docs/, data/ and the tests in tests/ as they are; the tests must go on passing."
+}

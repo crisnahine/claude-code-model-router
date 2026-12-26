@@ -1,0 +1,213 @@
+{
+ "as_of": "2026-12-01",
+ "units": [
+  {
+   "id": "unit-archive",
+   "title": "Archive",
+   "parent": "unit-office",
+   "staff": [
+    "p-021",
+    "p-024",
+    "p-031"
+   ]
+  },
+  {
+   "id": "unit-design",
+   "title": "Design",
+   "parent": null,
+   "staff": [
+    "p-026",
+    "p-045",
+    "p-059",
+    "p-075"
+   ]
+  },
+  {
+   "id": "unit-design-bridges",
+   "title": "Design, bridges",
+   "parent": "unit-design",
+   "staff": [
+    "p-007",
+    "p-009",
+    "p-013",
+    "p-033",
+    "p-053",
+    "p-054",
+    "p-061",
+    "p-073",
+    "p-074",
+    "p-087"
+   ]
+  },
+  {
+   "id": "unit-design-water",
+   "title": "Design, water",
+   "parent": "unit-design",
+   "staff": [
+    "p-005",
+    "p-048",
+    "p-056",
+    "p-060",
+    "p-067",
+    "p-071",
+    "p-085",
+    "p-086",
+    "p-093"
+   ]
+  },
+  {
+   "id": "unit-divers",
+   "title": "Divers",
+   "parent": "unit-marine",
+   "staff": [
+    "p-003",
+    "p-016",
+    "p-029",
+    "p-050",
+    "p-082"
+   ]
+  },
+  {
+   "id": "unit-field",
+   "title": "Field work",
+   "parent": null,
+   "staff": [
+    "p-030",
+    "p-046",
+    "p-065"
+   ]
+  },
+  {
+   "id": "unit-field-north",
+   "title": "Field work, north",
+   "parent": "unit-field",
+   "staff": [
+    "p-008",
+    "p-015",
+    "p-022",
+    "p-034",
+    "p-036",
+    "p-039",
+    "p-040",
+    "p-049",
+    "p-057",
+    "p-068",
+    "p-084",
+    "p-089"
+   ]
+  },
+  {
+   "id": "unit-field-south",
+   "title": "Field work, south",
+   "parent": "unit-field",
+   "staff": [
+    "p-010",
+    "p-012",
+    "p-018",
+    "p-027",
+    "p-035",
+    "p-044",
+    "p-052",
+    "p-055",
+    "p-064",
+    "p-066",
+    "p-088"
+   ]
+  },
+  {
+   "id": "unit-finance",
+   "title": "Finance",
+   "parent": "unit-office",
+   "staff": [
+    "p-002",
+    "p-062",
+    "p-070",
+    "p-095"
+   ]
+  },
+  {
+   "id": "unit-it",
+   "title": "Computers and lines",
+   "parent": "unit-office",
+   "staff": [
+    "p-004",
+    "p-011",
+    "p-079",
+    "p-092"
+   ]
+  },
+  {
+   "id": "unit-lidar",
+   "title": "Laser scanning",
+   "parent": "unit-survey",
+   "staff": [
+    "p-006",
+    "p-025",
+    "p-043",
+    "p-078",
+    "p-083",
+    "p-091"
+   ]
+  },
+  {
+   "id": "unit-marine",
+   "title": "Marine",
+   "parent": "unit-field",
+   "staff": [
+    "p-019",
+    "p-041",
+    "p-051",
+    "p-063",
+    "p-077",
+    "p-090"
+   ]
+  },
+  {
+   "id": "unit-office",
+   "title": "Head office",
+   "parent": null,
+   "staff": [
+    "p-014",
+    "p-020",
+    "p-042",
+    "p-069",
+    "p-076",
+    "p-081"
+   ]
+  },
+  {
+   "id": "unit-people",
+   "title": "People and training",
+   "parent": "unit-office",
+   "staff": [
+    "p-028",
+    "p-032",
+    "p-080"
+   ]
+  },
+  {
+   "id": "unit-survey",
+   "title": "Survey",
+   "parent": null,
+   "staff": [
+    "p-037",
+    "p-047",
+    "p-072"
+   ]
+  },
+  {
+   "id": "unit-survey-air",
+   "title": "Survey from the air",
+   "parent": "unit-survey",
+   "staff": [
+    "p-001",
+    "p-017",
+    "p-023",
+    "p-038",
+    "p-058",
+    "p-094",
+    "p-096"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+[Unit]
+Description=Skerry, a caching proxy for package indexes
+Documentation=file:///usr/share/doc/skerry/options.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=skerry
+Group=skerry
+RuntimeDirectory=skerry
+CacheDirectory=skerry
+ExecStartPre=/usr/bin/skerry check /etc/skerry/skerry.ini
+ExecStart=/bin/sh -c 'echo $$ > /run/skerry/skerry.pid; exec /usr/bin/skerry run'
+ExecReload=/usr/bin/skerry reload
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/cache/skerry /var/log/skerry
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

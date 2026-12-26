@@ -1,0 +1,33 @@
+{
+  "account": "brambleway-dental",
+  "name": "Brambleway Dental Group",
+  "timezone": "America/New_York",
+  "currency": "USD",
+  "tax_region": "us-east",
+  "interval": "month",
+  "journal": [
+    {
+      "at": "2026-07-06T14:12:40Z",
+      "type": "start",
+      "plan": "team",
+      "seats": 14,
+      "by": "Teodor"
+    },
+    {
+      "at": "2026-09-01T15:30:02Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 17,
+      "by": "Wenche",
+      "note": "Two new front desks and a trainee"
+    },
+    {
+      "at": "2026-10-19T13:44:51Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 23,
+      "by": "Teodor",
+      "note": "Wants single sign-on for all practices"
+    }
+  ]
+}

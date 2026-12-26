@@ -1,0 +1,37 @@
+{
+  "service": "ledger",
+  "policy": "2026-11",
+  "runtime": "3.12",
+  "image": "registry.tarnholt.example/ledger",
+  "environments": {
+    "staging": {
+      "url": "https://ledger.staging.tarnholt.internal",
+      "replicas": 1,
+      "deployers": ["team:payments"],
+      "auto": true
+    },
+    "production": {
+      "url": "https://ledger.tarnholt.internal",
+      "replicas": 3,
+      "deployers": ["oncall:payments", "group:release-managers"],
+      "auto": false,
+      "approvals": 3,
+      "window": {
+        "days": ["mon", "tue", "wed", "thu"],
+        "from": "09:00",
+        "to": "15:00"
+      }
+    }
+  },
+  "rollout": {
+    "strategy": "rolling",
+    "timeout_minutes": 15,
+    "health": "/ready"
+  },
+  "env": {
+    "WORKERS": "4",
+    "CLOSE_DAY": "3",
+    "BANK_CUTOFF": "16:30"
+  },
+  "secrets": ["ledger/db-url", "ledger/bank-certificate"]
+}

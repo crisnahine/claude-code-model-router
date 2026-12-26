@@ -1,0 +1,106 @@
+# docker compose --env-file deploy/production.env -f deploy/compose.production.yml up -d
+
+name: inkwarren
+
+x-python: &python
+  image: registry.inkwarren.example/ink-python:2026.11.2
+  restart: unless-stopped
+  working_dir: /srv/ink
+
+services:
+  gateway:
+    image: registry.inkwarren.example/ink-gateway:2026.11.2
+    entrypoint: ["/srv/ink/services/gateway/entrypoint.sh"]
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    env_file: production.env
+    environment:
+      INTAKE: intake:8000
+      PARTNERS: partners:8000
+      STOREFRONT: storefront:3000
+      ACCOUNTS: accounts:8000
+    volumes:
+      - /etc/inkwarren/tls:/etc/nginx/tls:ro
+    depends_on: [intake, partners, storefront, accounts]
+
+  storefront:
+    image: registry.inkwarren.example/ink-storefront:2026.11.2
+    command: ["node", "services/storefront/server.js"]
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      ACCOUNTS_URL: http://accounts:8000
+      MAX_PHOTO_MB: ${PHOTO_MAX_MB}
+      SHOP_LANGUAGES: en,de,da
+
+  intake:
+    <<: *python
+    command: ["python3", "-m", "services.intake.app", "8000"]
+    ports: ["127.0.0.1:8000:8000"]    # for the scripts on this host
+    env_file: production.env
+    volumes:
+      - ${STORE_ROOT}:${STORE_ROOT}
+      - ${QUEUE_ROOT}:${QUEUE_ROOT}
+
+  partners:
+    <<: *python
+    command: ["python3", "-m", "services.partners.app", "8000"]
+    env_file: production.env
+    environment:
+      # Agreed with all partners in their contracts, so it stays what it is until those change.
+      INK__UPLOADS__MAX_MB: "25"
+    volumes:
+      - ${STORE_ROOT}:${STORE_ROOT}
+      - ${QUEUE_ROOT}:${QUEUE_ROOT}
+    secrets: [partner_keys]
+
+  mailroom:
+    <<: *python
+    command: ["python3", "-m", "services.mailroom.worker"]
+    env_file: production.env
+    volumes:
+      - ${STORE_ROOT}:${STORE_ROOT}
+      - ${QUEUE_ROOT}:${QUEUE_ROOT}
+    secrets: [mailbox_password]
+
+  proofs:
+    <<: *python
+    command: ["python3", "-m", "services.proofs.worker"]
+    env_file: production.env
+    deploy: {replicas: 3}
+    volumes:
+      - ${STORE_ROOT}:${STORE_ROOT}
+      - ${QUEUE_ROOT}:${QUEUE_ROOT}
+
+  albums:
+    <<: *python
+    command: ["python3", "-m", "services.albums.worker"]
+    environment:
+      INK_ENV: production
+      STORE_ROOT: ${STORE_ROOT}
+      QUEUE_ROOT: ${QUEUE_ROOT}
+      SPOOL_ROOT: ${SPOOL_ROOT}
+    volumes:
+      - ${STORE_ROOT}:${STORE_ROOT}:ro
+      - ${QUEUE_ROOT}:${QUEUE_ROOT}
+      - ${SPOOL_ROOT}:${SPOOL_ROOT}
+
+  press:
+    <<: *python
+    command: ["python3", "-m", "services.press.worker"]
+    env_file: production.env
+    volumes:
+      - ${STORE_ROOT}:${STORE_ROOT}:ro
+      - ${QUEUE_ROOT}:${QUEUE_ROOT}
+      - ${SPOOL_ROOT}:${SPOOL_ROOT}
+
+  accounts:
+    <<: *python
+    command: ["python3", "-m", "services.accounts.app", "8000"]
+    env_file: production.env
+    volumes:
+      - ${STORE_ROOT}:${STORE_ROOT}
+
+secrets:
+  partner_keys: {file: /run/secrets/partner_keys.json}
+  mailbox_password: {file: /run/secrets/mailbox_password}

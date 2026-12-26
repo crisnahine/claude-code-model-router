@@ -1,0 +1,9 @@
+$subject
+
+Hello $name,
+
+$text
+
+You get this mail once a month. If you would rather not, there is a switch for it in your account.
+
+The gardeners of Tansy & Rook

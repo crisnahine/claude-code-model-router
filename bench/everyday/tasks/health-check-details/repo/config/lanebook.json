@@ -1,0 +1,16 @@
+{
+  "port": 8064,
+  "database": "/var/lib/lanebook/lanebook.sqlite3",
+  "tokens": {
+    "kiosk": "LANEBOOK_KIOSK_TOKEN",
+    "turnstile": "LANEBOOK_TURNSTILE_TOKEN",
+    "office": "LANEBOOK_OFFICE_TOKEN"
+  },
+  "dependencies": {
+    "database": {"required": true, "timeout_ms": 1000},
+    "turnstiles": {"required": true, "timeout_ms": 1500, "url": "http://10.4.0.20/state"},
+    "payments": {"required": true, "timeout_ms": 2500, "url": "https://terminals.corvale-pay.example/v2/merchants/merrowdale/ping"},
+    "mail": {"required": false, "timeout_ms": 2000, "url": "https://relay.fennick.example/status"},
+    "lockers": {"required": false, "timeout_ms": 1500, "url": "http://10.4.0.31/state", "enabled": false}
+  }
+}

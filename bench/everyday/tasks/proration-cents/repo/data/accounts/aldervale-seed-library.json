@@ -1,0 +1,89 @@
+{
+  "account": "aldervale-seed-library",
+  "name": "Aldervale Seed Library",
+  "timezone": "America/Chicago",
+  "currency": "USD",
+  "tax_region": "us-central",
+  "interval": "month",
+  "cost_centres": {
+    "support": 2,
+    "sales": 1
+  },
+  "journal": [
+    {
+      "at": "2025-12-01T14:19:05Z",
+      "type": "start",
+      "plan": "team",
+      "seats": 11,
+      "by": "Odile",
+      "note": "New branch opened"
+    },
+    {
+      "at": "2025-12-29T10:00:43Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 13,
+      "by": "Wenche",
+      "note": "By the customer on the web page"
+    },
+    {
+      "at": "2026-01-17T01:02:31Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 13,
+      "by": "Runa",
+      "note": "Three people left"
+    },
+    {
+      "at": "2026-02-18T23:57:28Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 10,
+      "by": "Pascal",
+      "note": "From the yearly review call"
+    },
+    {
+      "at": "2026-03-09T23:53:47Z",
+      "type": "addon",
+      "addon": "handbooks",
+      "by": "Imke",
+      "note": "By the customer on the web page"
+    },
+    {
+      "at": "2026-04-11T09:27:53Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 8,
+      "by": "Teodor",
+      "note": "Three people left"
+    },
+    {
+      "at": "2026-04-17T14:00:01Z",
+      "type": "addon_end",
+      "addon": "handbooks",
+      "by": "Teodor",
+      "note": "Agreed with sales"
+    },
+    {
+      "at": "2026-05-24T06:42:31Z",
+      "type": "coupon",
+      "percent": 20,
+      "by": "Runa"
+    },
+    {
+      "at": "2026-06-08T16:55:11Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 11,
+      "by": "Runa",
+      "note": "Agreed with sales"
+    },
+    {
+      "at": "2026-06-23T10:00:40Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 16,
+      "note": "New branch opened"
+    }
+  ]
+}

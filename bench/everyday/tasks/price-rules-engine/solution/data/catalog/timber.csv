@@ -1,0 +1,20 @@
+sku,description,unit,per,price_1,price_2,price_3,grams,marks
+TM-401,Planed redwood 18 x 44 mm,metre,1,142,136,125,380,
+TM-402,Planed redwood 18 x 94 mm,metre,1,298,279,248,820,
+TM-403,Planed redwood 18 x 144 mm,metre,1,467,437,413,1240,L
+TM-404,Planed redwood 32 x 94 mm,metre,1,539,489,462,1450,L
+TM-405,Planed redwood 44 x 94 mm,metre,1,727,699,616,1980,L
+TM-410,"Sawn carcassing 47 x 50 mm, C16",metre,1,163,149,143,1100,
+TM-411,"Sawn carcassing 47 x 100 mm, C16",metre,1,315,303,274,2200,L
+TM-412,"Sawn carcassing 47 x 150 mm, C24",metre,1,485,454,400,3350,L
+TM-413,"Sawn carcassing 47 x 200 mm, C24",metre,1,672,633,557,4450,L
+TM-420,Treated roofing batten 25 x 50 mm,metre,1,109,101,91,650,
+TM-421,Treated decking board 28 x 120 mm,metre,1,425,409,378,1950,L
+TM-422,Treated decking joist 47 x 125 mm,metre,1,432,413,,3050,L
+TM-430,"Oak board, prime, 20 x 145 mm",metre,1,2285,2113,,2100,NL
+TM-431,"Oak board, character, 20 x 145 mm",metre,1,1640,1577,,2100,L
+TM-432,"Ash board, 27 x 120 mm",metre,1,1475,1416,1268,2250,L
+TM-440,"Dowel, beech, 12 mm",metre,1,125,116,110,80,
+TM-441,"Dowel, beech, 25 mm",metre,1,389,358,337,350,
+TM-450,"Skirting, ovolo, 18 x 119 mm",metre,1,465,434,413,1050,
+TM-451,"Architrave, ovolo, 18 x 69 mm",metre,1,285,269,246,600,

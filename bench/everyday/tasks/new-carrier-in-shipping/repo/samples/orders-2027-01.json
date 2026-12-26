@@ -1,0 +1,18 @@
+[
+  {"order": "H-49310", "ship_date": "2027-01-08", "to": {"name": "Fietsatelier Drievoort", "street": "Kapelweg 14", "postcode": "5911 CT", "town": "Venlo", "country": "NL"}, "value": "767.20",
+   "parcels": [{"weight_g": 6380, "sides_cm": [45, 32, 20]}]},
+  {"order": "H-49312", "ship_date": "2027-01-11", "to": {"name": "Cycles Beaurepaire", "street": "Avenue de la Gare 17", "postcode": "67000", "town": "Strasbourg", "country": "FR"}, "value": "502.80",
+   "parcels": [{"weight_g": 8540, "sides_cm": [135, 75, 22]}]},
+  {"order": "H-49313", "ship_date": "2027-01-11", "to": {"name": "Velo Schrantz", "street": "Route d'Arlon 210", "postcode": "8010", "town": "Strassen", "country": "LU"}, "options": ["signature"], "value": "491.60",
+   "parcels": [{"weight_g": 2930, "sides_cm": [72, 72, 14]}, {"weight_g": 2930, "sides_cm": [72, 72, 14]}, {"weight_g": 940, "sides_cm": [25, 18, 10]}]},
+  {"order": "H-49317", "ship_date": "2027-01-12", "to": {"name": "Radhaus Immerzeel", "street": "Lindenstrasse 88", "postcode": "50674", "town": "Koeln", "country": "DE"}, "options": ["insurance"], "value": "1424.00",
+   "parcels": [{"weight_g": 6070, "sides_cm": [135, 75, 22]}]},
+  {"order": "H-49318", "ship_date": "2027-01-15", "to": {"name": "Nienke Terpstra", "street": "Badweg 24", "postcode": "9163 GN", "town": "Nes", "country": "NL"}, "options": ["saturday"], "value": "100.80",
+   "parcels": [{"weight_g": 814, "sides_cm": [45, 32, 20]}]},
+  {"order": "H-49320", "ship_date": "2027-01-15", "to": {"name": "Werkplaats De Omloop", "street": "Turnhoutsebaan 33", "postcode": "2140", "town": "Antwerpen", "country": "BE"}, "options": ["saturday"], "value": "388.80",
+   "parcels": [{"weight_g": 5900, "sides_cm": [110, 20, 20]}]},
+  {"order": "H-49324", "ship_date": "2027-01-18", "to": {"name": "Radl-Eck Tschofen", "street": "Walserstrasse 61", "postcode": "6992", "town": "Hirschegg", "country": "AT"}, "contents": ["battery-installed"], "value": "557.00",
+   "parcels": [{"weight_g": 3470, "sides_cm": [45, 32, 20]}]},
+  {"order": "H-49325", "ship_date": "2027-01-18", "to": {"name": "Cykelhuset Norup", "street": "Havnegade 9", "postcode": "3700", "town": "Roenne", "country": "DK"}, "value": "689.00",
+   "parcels": [{"weight_g": 55500, "sides_cm": [120, 80, 90]}]}
+]

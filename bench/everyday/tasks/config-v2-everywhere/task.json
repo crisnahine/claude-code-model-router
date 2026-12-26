@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "Six of our jobs, rates, sorting, notices, intake, retention and billing, still read their settings from config v1 (INI files). Move them to config v2: each module in jobs/ reads its settings through confkit/v2.py, and config/<job>/base.json, staging.json and production.json hold what the INI files hold today. docs/config-v2-migration.md has the rules and the exceptions, docs/config-v2-keys.md every key of the new files, and docs/config-v1.md how v1 finds a value. jobs/tracking.py has moved already. In development, staging and production, each job must give its callers exactly what it gives them today. We'll also run the jobs with v2 files that aren't in the repository, so the modules must follow the guide whatever the values are. End with the clean-up that the guide asks for. `python3 -m unittest discover tests` must still pass."
+}

@@ -1,0 +1,9 @@
+# Copy this to local.conf on a machine that needs settings of its own. Git ignores local.conf.
+# docs/config/files.md has the syntax, and docs/config/layers.md says what wins over what.
+
+[harbour]
+name = Skerry
+vhf_channel = 14
+
+[logging]
+folder = /var/log/moorings

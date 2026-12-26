@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 2,
+  "brief": "Any customer can slow down our API gateway for all others, so it needs rate limits. docs/rate-limits.md has the spec that sales and support agreed on. Build all of it into the gateway in causeway/: the limits by plan with their shared pools and exemptions, what a refused customer gets, the response headers, and the new part of the customer report. docs/architecture.md explains how a request goes through the gateway. Time is passed in as `now`, so nothing may read a clock. Gateway(config, send).handle(request, now) and admin.customer_report(gateway, customer_id, now) must keep their signatures. Where you keep the numbers is up to you, but leave config/customers.json, config/routes.json and docs/rate-limits.md as they are. Add tests in tests/test_limits.py, and leave the test files that are there now unchanged. All tests must pass."
+}

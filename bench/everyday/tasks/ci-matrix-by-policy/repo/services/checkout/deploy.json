@@ -1,0 +1,38 @@
+{
+  "service": "checkout",
+  "policy": "2026-11",
+  "runtime": "3.13",
+  "image": "registry.tarnholt.example/checkout",
+  "environments": {
+    "staging": {
+      "url": "https://checkout.staging.tarnholt.example",
+      "replicas": 2,
+      "deployers": ["team:payments"],
+      "auto": true
+    },
+    "production": {
+      "url": "https://checkout.tarnholt.example",
+      "replicas": 12,
+      "deployers": ["group:release-managers"],
+      "auto": false,
+      "approvals": 2,
+      "window": {
+        "days": ["mon", "tue", "wed", "thu"],
+        "from": "09:00",
+        "to": "15:00"
+      }
+    }
+  },
+  "rollout": {
+    "strategy": "canary",
+    "steps": [2, 10, 50, 100],
+    "timeout_minutes": 20,
+    "health": "/healthz"
+  },
+  "env": {
+    "WORKERS": "8",
+    "BASKET_TTL_MINUTES": "45",
+    "CURRENCIES": "EUR,GBP,NOK,SEK"
+  },
+  "secrets": ["checkout/db-url", "checkout/bank-key", "checkout/session-key"]
+}

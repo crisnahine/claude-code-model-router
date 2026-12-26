@@ -1,0 +1,9 @@
+{
+  "format": 2,
+  "job": "tracking",
+  "pages": {
+    "SKW": null,
+    "TNS": "https://vans.staging.tarnside.example/track/{ref}"
+  },
+  "alert": null
+}

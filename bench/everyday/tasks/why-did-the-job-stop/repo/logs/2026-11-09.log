@@ -1,0 +1,17 @@
+2026-11-09 01:40:01 INFO  [4499 import north] started, settings: production
+2026-11-09 01:40:02 INFO  [4499 import north] no feed file has come in
+2026-11-09 01:40:02 INFO  [4499 import north] ended, status: ok
+2026-11-09 02:10:04 INFO  [4500 import south] started, settings: production
+2026-11-09 02:10:05 INFO  [4500 import south] south-0412.csv is parked, 4 more behind it, nothing to load
+2026-11-09 02:10:06 INFO  [4500 import south] ended, status: ok
+2026-11-09 02:40:02 INFO  [4501 import coast] started, settings: production
+2026-11-09 02:40:02 INFO  [4501 import coast] no feed file has come in
+2026-11-09 02:40:03 INFO  [4501 import coast] ended, status: ok
+2026-11-09 04:00:04 INFO  [4502 bill] started, settings: production
+2026-11-09 04:00:05 INFO  [4502 bill] cycle S-NOV-A: due 2026-11-05, stays open, feed files of the south that wait: 5
+2026-11-09 04:00:06 INFO  [4502 bill] cycle N-NOV-B: billed, 88 bills, 1 of them on an estimate
+2026-11-09 04:00:07 INFO  [4502 bill] cycle S-NOV-B: due 2026-11-09, stays open, feed files of the south that wait: 5
+2026-11-09 04:00:07 INFO  [4502 bill] ended, status: ok
+2026-11-09 05:00:03 INFO  [4503 purge] started, settings: production
+2026-11-09 05:00:04 INFO  [4503 purge] feed files deleted from the archive: 3
+2026-11-09 05:00:05 INFO  [4503 purge] ended, status: ok

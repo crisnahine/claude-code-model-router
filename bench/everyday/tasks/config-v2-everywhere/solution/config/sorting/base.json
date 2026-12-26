@@ -1,0 +1,36 @@
+{
+  "format": 2,
+  "job": "sorting",
+  "belt": {
+    "default_chute": 40,
+    "overflow_chute": 98,
+    "wave": "45m",
+    "changeover": "90s"
+  },
+  "capacity": {
+    "1": 120,
+    "2": 120,
+    "3": 90,
+    "4": 90,
+    "5": 60,
+    "7": 150,
+    "8": 150,
+    "11": 40,
+    "12": "unlimited",
+    "40": "unlimited"
+  },
+  "rules": [
+    {"services": ["same-day"], "chute": 1},
+    {"min_kg": "25", "chute": 11},
+    {
+      "zones": ["IE-DUB", "IE-REST", "FR-NORD", "FR-REST", "BE", "NL", "LU", "DE-WEST", "DE-REST", "DK", "ES", "PT", "IT-NORTH", "IT-REST", "GB-CHI", "GB-IOM"],
+      "chute": 12
+    },
+    {"zones": ["GB-LDN", "GB-SE"], "max_kg": "5", "chute": 2},
+    {"zones": ["GB-LDN", "GB-SE"], "chute": 3},
+    {"zones": ["GB-SW", "GB-WLS"], "chute": 4},
+    {"zones": ["GB-SCT", "GB-HIL", "GB-NIR"], "max_kg": "20", "chute": 5},
+    {"zones": ["GB-MID", "GB-NW", "GB-NE", "GB-YRK", "GB-EAST"], "max_kg": "10", "chute": 7},
+    {"zones": ["GB-MID", "GB-NW", "GB-NE", "GB-YRK", "GB-EAST"], "chute": 8}
+  ]
+}

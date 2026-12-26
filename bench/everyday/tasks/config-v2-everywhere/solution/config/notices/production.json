@@ -1,0 +1,17 @@
+{
+  "format": 2,
+  "job": "notices",
+  "http": {
+    "timeout": "30s",
+    "user_agent": "tarnside-notices/3"
+  },
+  "sms": {
+    "sender": "Tarnside",
+    "token": "${SMS_TOKEN_LIVE}"
+  },
+  "retry": {
+    "attempts": 6,
+    "backoff": "2s",
+    "factor": 4
+  }
+}

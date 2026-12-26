@@ -1,0 +1,14 @@
+code;number;name;status
+AN;31;Antwerp;open
+BR;27;Breda;open
+DB;45;Dublin;open
+EN;12;Enschede;closed
+GE;32;Ghent;open
+GN;16;Groningen;open
+HB;41;Hamburg;open
+KL;42;Cologne;open
+LI;36;Lille;closed
+MA;46;Manchester;open
+PZ;51;Poznań;open
+UT;22;Utrecht;open
+ZW;14;Zwolle;open

@@ -1,0 +1,12 @@
+{"at": 1796286670, "do": "role", "args": ["p-018", "weir-drawings"]}
+{"at": 1796287202, "do": "role", "args": ["p-025", "weir-photos"]}
+{"at": 1796288147, "do": "role", "args": ["p-058", "weir-drawings"]}
+{"at": 1796288540, "do": "people_in", "args": ["weir"]}
+{"at": 1796289005, "do": "unnest", "args": ["weir-night-shift", "weir"]}
+{"at": 1796289120, "do": "people_in", "args": ["weir"]}
+{"at": 1796289270, "do": "role", "args": ["p-018", "weir-drawings"]}
+{"at": 1796289302, "do": "role", "args": ["p-058", "weir-drawings"]}
+{"at": 1796289524, "do": "role", "args": ["p-066", "weir-reports"]}
+{"at": 1796290260, "do": "groups_of", "args": ["p-025"]}
+{"at": 1796294100, "do": "role", "args": ["p-018", "weir-drawings"]}
+{"at": 1796294109, "do": "role", "args": ["p-066", "weir-reports"]}

@@ -1,0 +1,79 @@
+{
+  "service": "timetable",
+  "policy": "2026-11",
+  "matrix": {
+    "go": ["1.25", "1.26"]
+  },
+  "triggers": {
+    "pull_request": true,
+    "push": ["main"],
+    "paths": ["cmd/**", "feed/**", "go.sum"],
+    "nightly": null
+  },
+  "env": {
+    "SERVICE": "timetable",
+    "GOPROXY": "https://packages.tarnholt.example/go/",
+    "CGO_ENABLED": "0"
+  },
+  "jobs": {
+    "lint": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 3,
+      "runtime": "1.26",
+      "steps": [
+        { "name": "Vet", "run": "go vet ./..." },
+        { "name": "Style", "run": "test -z \"$(gofmt -l .)\"" }
+      ]
+    },
+    "unit": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 15,
+      "matrix": true,
+      "steps": [
+        { "name": "Test", "run": "go test -race ./..." }
+      ]
+    },
+    "secrets-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 5,
+      "steps": [
+        { "name": "Fetch the scanner", "run": "tarnctl tool install keyhound" },
+        { "name": "Scan the change", "run": "keyhound scan --since origin/main --redact" }
+      ]
+    },
+    "build": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 20,
+      "needs": ["lint", "unit"],
+      "runtime": "1.26",
+      "steps": [
+        { "name": "Compile", "run": "go build -trimpath -o out/timetable ./cmd/timetable" },
+        { "name": "Build the image", "run": "tarnctl image build --file Dockerfile" },
+        { "name": "Push it", "run": "tarnctl image push --tag $BUILD_ID" }
+      ]
+    },
+    "feed-check": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 20,
+      "needs": ["build"],
+      "steps": [
+        { "name": "Write the feed", "run": "out/timetable export --days 30 --out feed.zip" },
+        { "name": "Check it against the open format", "run": "tarnctl feed validate feed.zip" },
+        { "name": "Compare with yesterday's", "run": "tarnctl feed diff feed.zip --max-changed 20%" }
+      ]
+    },
+    "e2e": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 40,
+      "needs": ["build"],
+      "steps": [
+        { "name": "Start the whole site", "run": "tarnctl site up --with-build $BUILD_ID" },
+        { "name": "Walk through it", "run": "tarnctl journeys run --service $SERVICE" },
+        { "name": "Keep the recordings", "run": "tarnctl artifacts push recordings/" }
+      ]
+    }
+  },
+  "required_checks": ["lint", "unit", "secrets-scan", "build", "feed-check", "e2e"],
+  "cache": ["~/go/pkg/mod"],
+  "notify": "#journeys"
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "file": "migrations/0041_orders_v2_columns.sql",
+    "line": 20,
+    "problem": "The CHECK on orders.state leaves out on_hold, so in the stage dual an order can't be put on hold and the backfill stops at the first of the 400 orders on hold."
+  },
+  {
+    "file": "migrations/0042_orders_state_index.sql",
+    "line": 4,
+    "problem": "The file lacks the second line '-- transaction: off'. The runner opens a transaction and PostgreSQL refuses CREATE INDEX CONCURRENTLY in one, so the migration fails."
+  },
+  {
+    "file": "migrations/0043_orders_external_ref.sql",
+    "line": 5,
+    "problem": "Each marketplace counts for itself and 210,000 references occur in both, so a unique index on external_ref alone can't be built. ON CONFLICT (channel, external_ref) finds no index either. It must be on (channel, external_ref)."
+  },
+  {
+    "file": "migrations/0045_orders_v2_required.sql",
+    "line": 18,
+    "problem": "status_at is NOT NULL without a default and isn't relaxed here. In the stage contract the writer leaves it out, so no order can be placed or imported."
+  },
+  {
+    "file": "orders/jobs/backfill.py",
+    "line": 44,
+    "problem": "Unit prices are multiplied by 100 whatever the currency. Yen and krona have no decimals and dinars have three, so their lines get a wrong price."
+  },
+  {
+    "file": "orders/jobs/backfill.py",
+    "line": 60,
+    "problem": "status_at holds the wall time of Amsterdam. Read as UTC, state_changed_at is one or two hours late. It needs from_wall."
+  },
+  {
+    "file": "orders/jobs/expire_unpaid.py",
+    "line": 12,
+    "problem": "The job writes status and status_at itself and not through OrderWriter. From dual on the state stays placed, and after 0047 the job fails."
+  },
+  {
+    "file": "orders/reports/carrier_manifest.py",
+    "line": 18,
+    "problem": "The join takes the billing row too, so an order with a billing address gets two labels, one to the wrong address. It needs a.kind = 'shipping'."
+  }
+]

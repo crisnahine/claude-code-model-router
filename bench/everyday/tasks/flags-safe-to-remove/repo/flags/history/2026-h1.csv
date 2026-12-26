@@ -1,0 +1,109 @@
+time_utc,environment,region,tenant,flag,value,by,note
+2026-01-13T09:00Z,production,north,,booking.seat-map-v2,100,tobias.wrenfeld,north done
+2026-01-19T12:05Z,staging,all,,booking.waitlist-v2,100,greta.holm,for the end-to-end tests
+2026-01-28T08:25Z,staging,all,,billing.partner-statements,0,ravi.tamsin,back to what production has
+2026-01-28T19:45Z,production,north,,ops.stop-card-capture,100,piers.oduya,provider answers 200 with an empty body
+2026-01-28T21:10Z,production,north,,ops.stop-card-capture,0,piers.oduya,provider is back
+2026-02-03T08:00Z,production,all,,booking.legacy-calendar,0,tobias.wrenfeld,nobody uses it any more
+2026-02-03T16:00Z,staging,all,,payments.provider.kestrel,100,greta.holm,on for the release test
+2026-02-04T08:20Z,staging,all,,pricing.currency-lock,0,noor.castellan,tests run without it too
+2026-02-04T11:00Z,staging,all,,booking.group-quotes,100,noor.castellan,
+2026-02-04T14:25Z,staging,all,,payments.provider.oakpay,100,tobias.wrenfeld,
+2026-02-05T11:05Z,staging,all,,payments.provider.lumen,100,noor.castellan,design wants to see it
+2026-02-09T09:00Z,production,all,,search.fast-routes,100,tobias.wrenfeld,new index everywhere
+2026-02-10T09:10Z,production,west,,booking.seat-map-v2,100,tobias.wrenfeld,west done
+2026-02-10T09:20Z,production,all,,billing.partner-statements,100,ilsa.marrin,part of every plan until further notice
+2026-02-17T07:00Z,production,all,,pricing.currency-lock,0,ilsa.marrin,back to live rates
+2026-02-18T10:30Z,staging,all,,booking.guest-checkout,100,greta.holm,design wants to see it
+2026-02-28T11:40Z,staging,all,,notify.quiet-hours,100,noor.castellan,ready for a look
+2026-03-02T09:10Z,production,all,,ops.freeze-price-updates,100,ilsa.marrin,feed has prices in euro as pounds
+2026-03-02T13:35Z,production,all,,ops.freeze-price-updates,0,ilsa.marrin,feed repaired
+2026-03-03T09:20Z,production,isles,,booking.seat-map-v2,100,tobias.wrenfeld,isles done
+2026-03-09T09:00Z,staging,all,,pricing.round-half-even,100,piers.oduya,ready for a look
+2026-03-10T08:30Z,production,north,,booking.waitlist-v2,100,hanne.lofting,Vantry and Northgate
+2026-03-17T07:30Z,staging,all,,billing.partner-statements,100,ravi.tamsin,trying it out
+2026-03-17T10:00Z,production,west,,notify.quiet-hours,100,ravi.tamsin,west
+2026-03-17T10:20Z,production,all,,payments.provider.kestrel,100,piers.oduya,first provider live
+2026-03-17T10:50Z,staging,all,,booking.seat-map-v2,100,greta.holm,trying it out
+2026-03-17T15:35Z,staging,all,,notify.late-sailing,100,tobias.wrenfeld,trying it out
+2026-03-21T13:25Z,staging,all,,payments.provider.lumen,0,noor.castellan,
+2026-03-24T10:05Z,production,isles,,booking.guest-checkout,100,tobias.wrenfeld,"isles first, they asked for it"
+2026-03-25T16:35Z,staging,all,,pricing.fare-families,100,greta.holm,
+2026-03-27T08:50Z,staging,all,,booking.guest-checkout,0,greta.holm,back to what production has
+2026-03-30T07:55Z,staging,all,,payments.provider.kestrel,0,greta.holm,
+2026-03-31T13:15Z,staging,all,,web.map-tiles-cdn,100,noor.castellan,trying it out
+2026-03-31T14:10Z,staging,all,,notify.late-sailing,0,tobias.wrenfeld,demo is over
+2026-04-08T10:20Z,production,isles,,payments.provider.lumen,100,piers.oduya,for the crowns and kroner
+2026-04-08T15:10Z,staging,all,,web.one-page-checkout,100,piers.oduya,
+2026-04-09T13:10Z,staging,all,,booking.vehicle-height-check,100,piers.oduya,for the end-to-end tests
+2026-04-14T05:30Z,production,isles,,notify.late-sailing,100,ravi.tamsin,isles
+2026-04-14T10:00Z,production,all,,notify.quiet-hours,100,ravi.tamsin,all regions
+2026-04-16T10:35Z,staging,all,,web.one-page-checkout,0,piers.oduya,"broken build, off for now"
+2026-04-16T15:35Z,staging,all,,billing.itemised-invoice,100,hanne.lofting,for the demo
+2026-04-20T14:30Z,staging,all,,web.map-tiles-cdn,0,noor.castellan,tests run without it too
+2026-04-21T09:30Z,production,north,,web.map-tiles-cdn,20,greta.holm,one in five
+2026-04-23T12:55Z,staging,all,,payments.wallet-pay,100,ravi.tamsin,
+2026-04-24T16:40Z,staging,all,,booking.waitlist-v2,0,greta.holm,
+2026-04-25T16:20Z,staging,all,,booking.guest-checkout,100,greta.holm,for the end-to-end tests
+2026-04-28T06:00Z,production,north,,pricing.fare-families,100,ilsa.marrin,north
+2026-04-28T09:40Z,production,all,,booking.guest-checkout,100,tobias.wrenfeld,everywhere
+2026-04-28T10:40Z,staging,all,,pricing.fare-families,0,greta.holm,demo is over
+2026-05-01T13:25Z,staging,all,,payments.provider.oakpay,0,tobias.wrenfeld,
+2026-05-01T13:40Z,staging,all,,web.trust-badges,100,hanne.lofting,ready for a look
+2026-05-05T06:40Z,production,west,,booking.vehicle-height-check,100,ravi.tamsin,ships in the west have the lowest decks
+2026-05-05T07:10Z,staging,all,,web.trust-badges,0,hanne.lofting,checking the fallback
+2026-05-05T08:45Z,production,all,,booking.waitlist-v2,100,hanne.lofting,done
+2026-05-06T08:45Z,staging,all,,web.banner.home,100,noor.castellan,design wants to see it
+2026-05-06T09:45Z,staging,all,,pricing.peak-calendar,100,piers.oduya,for the demo
+2026-05-08T10:05Z,staging,all,,booking.vehicle-height-check,0,piers.oduya,checking the fallback
+2026-05-08T16:05Z,staging,all,,booking.loyalty-ids,100,tobias.wrenfeld,for the end-to-end tests
+2026-05-09T07:00Z,staging,all,,booking.group-quotes,0,noor.castellan,checking the fallback
+2026-05-10T15:30Z,staging,all,,web.banner.checkout,100,noor.castellan,design wants to see it
+2026-05-11T07:15Z,staging,all,,pricing.fare-families,100,greta.holm,on for the release test
+2026-05-11T08:30Z,production,north,,billing.itemised-invoice,100,hanne.lofting,first invoices checked by finance
+2026-05-12T05:30Z,production,all,,notify.late-sailing,100,ravi.tamsin,all regions
+2026-05-13T10:10Z,staging,all,,booking.seat-map-v2,0,greta.holm,tests run without it too
+2026-05-13T16:25Z,staging,all,,web.sticky-summary,100,piers.oduya,design wants to see it
+2026-05-16T08:15Z,staging,all,,booking.waitlist-autofill,100,ilsa.marrin,ready for a look
+2026-05-16T12:15Z,staging,all,,web.banner.checkout,0,noor.castellan,demo is over
+2026-05-17T10:45Z,staging,all,,web.one-page-checkout,100,piers.oduya,ready for a look
+2026-05-18T08:00Z,production,all,,web.one-page-checkout,50,greta.holm,EXP-024 starts
+2026-05-18T08:00Z,staging,all,,pricing.round-half-even,0,piers.oduya,back to what production has
+2026-05-18T15:10Z,staging,all,,billing.partner-statements,0,ravi.tamsin,back to what production has
+2026-05-19T06:45Z,production,all,,booking.vehicle-height-check,100,ravi.tamsin,all ships measured
+2026-05-19T13:50Z,staging,all,,notify.digest-emails,100,greta.holm,ready for a look
+2026-05-20T10:20Z,production,north,,payments.provider.oakpay,100,piers.oduya,north
+2026-05-20T15:05Z,staging,all,,notify.quiet-hours,0,noor.castellan,checking the fallback
+2026-05-26T06:00Z,production,all,,pricing.fare-families,100,ilsa.marrin,all regions
+2026-05-27T07:05Z,staging,all,,web.upsell-cabins,100,hanne.lofting,ready for a look
+2026-05-28T11:35Z,staging,all,,pricing.child-fares-by-age,100,hanne.lofting,ready for a look
+2026-06-01T07:15Z,production,all,,billing.itemised-invoice,100,hanne.lofting,all operators from the June invoices on
+2026-06-01T08:00Z,production,all,,web.sticky-summary,50,greta.holm,EXP-026 starts
+2026-06-01T16:15Z,staging,all,,web.banner.checkout,100,noor.castellan,design wants to see it
+2026-06-02T06:00Z,production,north,,notify.digest-emails,100,ravi.tamsin,Brackwater asked first
+2026-06-02T06:20Z,production,north,,pricing.round-half-even,100,ilsa.marrin,north
+2026-06-02T09:00Z,production,west,,booking.loyalty-ids,100,noor.castellan,pilot
+2026-06-03T09:00Z,production,all,,web.banner.home,100,noor.castellan,summer fares
+2026-06-05T09:55Z,staging,all,,search.port-synonyms,100,hanne.lofting,for the demo
+2026-06-08T08:00Z,production,all,,web.trust-badges,50,piers.oduya,EXP-027 starts
+2026-06-09T07:00Z,production,north,,notify.legacy-sms-gateway,0,ravi.tamsin,north on the new gateway
+2026-06-09T10:20Z,production,all,,payments.provider.oakpay,100,piers.oduya,all regions
+2026-06-12T15:35Z,staging,all,,pricing.fare-family-labels,100,greta.holm,trying it out
+2026-06-12T16:55Z,staging,all,,payments.wallet-pay,0,ravi.tamsin,checking the fallback
+2026-06-13T10:10Z,staging,all,,web.sticky-summary,0,piers.oduya,
+2026-06-13T14:00Z,staging,all,,web.banner.checkout,0,noor.castellan,
+2026-06-15T08:00Z,production,all,,web.upsell-cabins,50,noor.castellan,EXP-029 starts
+2026-06-16T06:00Z,production,all,,notify.digest-emails,100,ravi.tamsin,every office
+2026-06-16T09:30Z,production,north,,payments.wallet-pay,25,piers.oduya,a quarter of north
+2026-06-16T12:30Z,staging,all,,booking.waitlist-v2,100,greta.holm,ready for a look
+2026-06-17T13:10Z,staging,all,,payments.provider.kestrel,100,greta.holm,for the demo
+2026-06-18T12:00Z,staging,all,,search.port-synonyms,0,hanne.lofting,checking the fallback
+2026-06-18T14:45Z,staging,all,,search.nearby-ports,100,hanne.lofting,for the demo
+2026-06-19T16:40Z,staging,all,,payments.provider.oakpay,100,tobias.wrenfeld,trying it out
+2026-06-22T13:50Z,staging,all,,booking.hold-timer,100,ilsa.marrin,trying it out
+2026-06-23T07:00Z,production,west,,notify.legacy-sms-gateway,0,ravi.tamsin,west on the new gateway
+2026-06-23T09:15Z,production,all,,booking.loyalty-ids,100,noor.castellan,all regions
+2026-06-24T12:45Z,staging,all,,web.dark-theme,100,noor.castellan,for the demo
+2026-06-27T12:00Z,staging,all,,pricing.child-fares-by-age,0,hanne.lofting,
+2026-06-30T09:00Z,production,all,,search.port-synonyms,100,tobias.wrenfeld,everywhere
+2026-06-30T09:30Z,production,all,,web.map-tiles-cdn,100,greta.holm,"all, own tile server goes off in autumn"

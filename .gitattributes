@@ -6,3 +6,6 @@ bench/late/*.jsonl linguist-generated
 docs/assets/*.svg linguist-generated
 # The logos are drawn by hand; tools/docs_assets.py writes the other SVGs.
 docs/assets/logo*.svg -linguist-generated
+# Some of these samples have Windows line ends or another encoding, and their checks read them as they are.
+bench/everyday/tasks/** -text linguist-vendored
+bench/everyday/runs.csv linguist-generated

@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "The board meets on Thursday and needs the key figures for the third quarter of 2026, July to September. docs/board-figures.md defines all seven and says how we round, and docs/exports.md explains the files in exports/. Write BOARD.json in the repository root: one JSON object with exactly the seven keys that board-figures.md names, each with its figure as a number, in the form of board/2026-q2.json, which has one key less. Change no other file."
+}

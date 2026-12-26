@@ -1,0 +1,15 @@
+# The jobs of the production host, for /etc/cron.d. Times are UTC.
+# minute hour day month weekday user  command
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+MAILTO=lab-ops@inkwarren.example
+
+10 *  * * *    ink   /srv/ink/jobs/run.sh sweep-uploads
+0  1  * * *    ink   /srv/ink/jobs/run.sh backup PHOTO_MAX_MB=250 BACKUP_RATE_KB=40000
+30 2  * * *    ink   /srv/ink/jobs/run.sh partner-export
+15 4  * * *    ink   /srv/ink/jobs/run.sh contact-sheets
+0  7  * * *    ink   /srv/ink/jobs/run.sh reprint-reminders
+30 5  * * 1    ink   /srv/ink/jobs/run.sh usage-report
+
+# Off since the proofs are made on upload (June 2026).
+#45 3 * * *    ink   /srv/ink/jobs/run.sh rebuild-thumbs

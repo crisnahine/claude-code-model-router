@@ -1,0 +1,38 @@
+{
+  "service": "search",
+  "policy": "2025-06",
+  "runtime": "1.25",
+  "image": "registry.tarnholt.example/search",
+  "environments": {
+    "staging": {
+      "url": "https://search.staging.tarnholt.example",
+      "replicas": 2,
+      "deployers": ["team:discovery"],
+      "auto": true
+    },
+    "production": {
+      "url": "https://search.tarnholt.example",
+      "replicas": 10,
+      "deployers": ["team:discovery", "group:release-managers"],
+      "auto": true,
+      "approvals": 1,
+      "window": {
+        "days": ["mon", "tue", "wed", "thu", "fri"],
+        "from": "07:00",
+        "to": "19:00"
+      }
+    }
+  },
+  "rollout": {
+    "strategy": "canary",
+    "steps": [10, 50, 100],
+    "timeout_minutes": 30,
+    "health": "/healthz"
+  },
+  "env": {
+    "INDEX_BUCKET": "tarnholt-search-index",
+    "MAX_RESULTS": "60",
+    "SYNONYMS": "on"
+  },
+  "secrets": ["search/bucket-key"]
+}

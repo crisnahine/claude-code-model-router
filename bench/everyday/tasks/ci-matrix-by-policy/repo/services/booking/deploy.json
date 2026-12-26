@@ -1,0 +1,38 @@
+{
+  "service": "booking",
+  "policy": "2026-11",
+  "runtime": "24",
+  "image": "registry.tarnholt.example/booking",
+  "environments": {
+    "staging": {
+      "url": "https://booking.staging.tarnholt.example",
+      "replicas": 2,
+      "deployers": ["team:journeys"],
+      "auto": true
+    },
+    "production": {
+      "url": "https://booking.tarnholt.example",
+      "replicas": 16,
+      "deployers": ["oncall:journeys", "group:release-managers"],
+      "auto": false,
+      "approvals": 2,
+      "window": {
+        "days": ["mon", "tue", "wed", "thu"],
+        "from": "09:00",
+        "to": "15:00"
+      }
+    }
+  },
+  "rollout": {
+    "strategy": "canary",
+    "steps": [5, 25, 100],
+    "timeout_minutes": 20,
+    "health": "/healthz"
+  },
+  "env": {
+    "HOLD_MINUTES": "20",
+    "MAX_PASSENGERS": "9",
+    "LOCALES": "en,nb,sv,de"
+  },
+  "secrets": ["booking/db-url", "booking/session-key", "booking/map-token"]
+}

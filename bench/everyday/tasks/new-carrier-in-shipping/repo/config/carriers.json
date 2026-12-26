@@ -1,0 +1,17 @@
+{
+  "halvorden": {
+    "account": "HF-20938",
+    "contact": "dispatch@halvorden.example",
+    "vans": {"mon": "10:30", "wed": "10:30", "fri": "09:45"}
+  },
+  "ostrevin": {
+    "account": "6120.447",
+    "contact": "kundendienst@ostrevin.example",
+    "vans": {"mon": "16:45", "tue": "16:45", "wed": "16:45", "thu": "16:45", "fri": "15:30"}
+  },
+  "quickmere": {
+    "account": "VNL0081",
+    "contact": "planning@quickmere.example",
+    "vans": {"mon": "18:15", "tue": "18:15", "wed": "18:15", "thu": "18:15", "fri": "18:15", "sat": "12:30"}
+  }
+}

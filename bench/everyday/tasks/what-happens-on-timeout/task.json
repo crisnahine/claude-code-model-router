@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "Support asks what a customer gets when our payment provider Monteveil hangs: connections, TLS included, open at once, but no request ever gets an answer. Work it out from the code and production's settings for POST /v1/orders/{order_id}/pay, POST /v1/memberships/{membership_id}/renew and POST /v1/gift-cards. docs/failure-sheets.md says what we assume and what goes in each field. Write HANGS.json in the repository root: an object with these three routes as keys, each exactly {\"status\": 200, \"message_key\": \"...\", \"requests\": 0, \"seconds\": 0, \"records\": [\"table:status\"]}. Change no other file."
+}

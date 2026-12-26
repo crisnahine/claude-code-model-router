@@ -1,0 +1,122 @@
+heading;field
+Customer number;ref
+Customer no;ref
+Cust. ref;ref
+Ref;ref
+Klantnummer;ref
+Klantnr;ref
+Kundennummer;ref
+Kundennr;ref
+KdNr;ref
+N° client;ref
+Nr klienta;ref
+Account;ref
+Name;name
+Customer name;name
+Company;name
+Naam;name
+Bedrijfsnaam;name
+Firma;name
+Raison sociale;name
+Nazwa;name
+Type;type
+Customer type;type
+Soort;type
+Kundenart;type
+Company/person;type
+Street;street
+Address;street
+Address line 1;street
+Straat;street
+Adres;street
+Straat en nummer;street
+Straße;street
+Strasse;street
+Straße und Hausnummer;street
+Rue;street
+Ulica;street
+Postcode;postcode
+Postal code;postcode
+ZIP;postcode
+Eircode;postcode
+PLZ;postcode
+Postleitzahl;postcode
+Code postal;postcode
+Kod pocztowy;postcode
+City;city
+Town;city
+Plaats;city
+Woonplaats;city
+Ort;city
+Stadt;city
+Ville;city
+Miasto;city
+Country;country
+Land;country
+Pays;country
+Kraj;country
+E-mail;email
+E-mail address;email
+E-mailadres;email
+E-Mail-Adresse;email
+Courriel;email
+Mail;email
+Phone;phone
+Phone number;phone
+Telephone;phone
+Tel;phone
+Telefoon;phone
+Telefoonnummer;phone
+Telefon;phone
+Téléphone;phone
+Telefon kontaktowy;phone
+VAT number;vat_id
+VAT no;vat_id
+VAT ID;vat_id
+Btw-nummer;vat_id
+Btw-nr;vat_id
+USt-IdNr;vat_id
+USt-ID;vat_id
+N° TVA;vat_id
+NIP;vat_id
+Currency;currency
+Valuta;currency
+Währung;currency
+Devise;currency
+Waluta;currency
+Credit limit;credit_limit
+Limit;credit_limit
+Kredietlimiet;credit_limit
+Kreditlimit;credit_limit
+Kreditrahmen;credit_limit
+Limit kredytowy;credit_limit
+Payment days;payment_days
+Payment terms;payment_days
+Terms;payment_days
+Betaaltermijn;payment_days
+Betalingstermijn;payment_days
+Zahlungsziel;payment_days
+Termin płatności;payment_days
+Invoice by;invoice_by
+Invoice via;invoice_by
+Factuur per;invoice_by
+Rechnung per;invoice_by
+Faktura przez;invoice_by
+Customer since;customer_since
+Since;customer_since
+Klant sinds;customer_since
+Kunde seit;customer_since
+Klient od;customer_since
+Closed on;closed_on
+Closed;closed_on
+Opgeheven op;closed_on
+Geschlossen am;closed_on
+Zamknięty;closed_on
+Parent;parent_ref
+Parent ref;parent_ref
+Parent account;parent_ref
+Hoofdklant;parent_ref
+Hoofdkantoor;parent_ref
+Hauptkunde;parent_ref
+Konzernmutter;parent_ref
+Klient nadrzędny;parent_ref

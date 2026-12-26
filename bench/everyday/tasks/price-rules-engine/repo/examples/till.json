@@ -1,0 +1,10 @@
+{
+  "customer": "C1016",
+  "date": "2027-03-03",
+  "promotion": null,
+  "delivery": {"method": "collect"},
+  "lines": [
+    {"sku": "FX-342", "quantity": 80},
+    {"sku": "HT-653", "quantity": 2}
+  ]
+}

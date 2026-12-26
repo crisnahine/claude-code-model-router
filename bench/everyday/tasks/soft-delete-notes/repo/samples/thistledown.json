@@ -1,0 +1,715 @@
+{
+ "format": 1,
+ "people": [
+  {
+   "id": 1,
+   "name": "Ottilie"
+  },
+  {
+   "id": 2,
+   "name": "Osmund"
+  },
+  {
+   "id": 3,
+   "name": "Perpetua"
+  },
+  {
+   "id": 4,
+   "name": "Lucan"
+  },
+  {
+   "id": 5,
+   "name": "Isaura"
+  }
+ ],
+ "notebooks": [
+  {
+   "id": 1,
+   "name": "Greenhouse",
+   "created_at": "2026-01-12T08:05:00Z"
+  },
+  {
+   "id": 2,
+   "name": "Shop",
+   "created_at": "2026-01-12T08:20:00Z"
+  },
+  {
+   "id": 3,
+   "name": "Accounts",
+   "created_at": "2026-02-02T09:00:00Z"
+  }
+ ],
+ "members": [
+  {
+   "notebook_id": 1,
+   "person_id": 1,
+   "role": "editor"
+  },
+  {
+   "notebook_id": 1,
+   "person_id": 2,
+   "role": "editor"
+  },
+  {
+   "notebook_id": 1,
+   "person_id": 3,
+   "role": "reader"
+  },
+  {
+   "notebook_id": 1,
+   "person_id": 4,
+   "role": "editor"
+  },
+  {
+   "notebook_id": 2,
+   "person_id": 1,
+   "role": "reader"
+  },
+  {
+   "notebook_id": 2,
+   "person_id": 3,
+   "role": "editor"
+  },
+  {
+   "notebook_id": 2,
+   "person_id": 4,
+   "role": "editor"
+  },
+  {
+   "notebook_id": 3,
+   "person_id": 1,
+   "role": "editor"
+  },
+  {
+   "notebook_id": 3,
+   "person_id": 5,
+   "role": "editor"
+  }
+ ],
+ "notes": [
+  {
+   "id": 1,
+   "notebook_id": 1,
+   "title": "Boiler",
+   "body": "Runs from October to April. #heating #winter #oil\n\n- Bleed the radiators in the first week, back row first.\n- Oil comes from [[Hollis Fuels]]. Order when the gauge is under a third, since the delivery of November came late.\n- The pilot light goes out in an east wind. The long matches are on top of the fuse box.\n\nThe pump behind it has a note of its own: [[Circulation pump]].",
+   "author_id": 1,
+   "created_at": "2026-01-12T08:30:00Z",
+   "updated_at": "2026-11-19T07:55:00Z",
+   "pinned": 1
+  },
+  {
+   "id": 2,
+   "notebook_id": 1,
+   "title": "Circulation pump",
+   "body": "Hums when there is air in it, and that is fine. Rattles when the bearing goes, and that isn't. #heating\n\nBearing 6203, two spares in the red box. Last changed by Osmund in January.\nSwitch the [[Boiler]] off first.",
+   "author_id": 2,
+   "created_at": "2026-01-12T09:10:00Z",
+   "updated_at": "2026-01-12T09:10:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 3,
+   "notebook_id": 2,
+   "title": "Till codes",
+   "body": "201 bedding, 202 perennials, 203 shrubs, 204 trees, 210 compost, 220 tools, 230 cards. #till\n#christmas: 240 trees, 241 wreaths, 242 stands, 243 lights.\nA thing without a code goes on 299 and on the list by the till, so that Isaura can sort it out.",
+   "author_id": 3,
+   "created_at": "2026-01-13T09:00:00Z",
+   "updated_at": "2026-11-24T10:20:00Z",
+   "pinned": 1
+  },
+  {
+   "id": 4,
+   "notebook_id": 1,
+   "title": "Hollis Fuels",
+   "body": "Ring 01200 4960114, ask for Bettany. #supplier\nThey need two days, three before a bank holiday.\nThe lorry can't turn in the yard, so it has to back in from Tenter Lane.",
+   "author_id": 2,
+   "created_at": "2026-01-14T10:00:00Z",
+   "updated_at": "2026-01-14T10:00:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 5,
+   "notebook_id": 2,
+   "title": "Opening times",
+   "body": "Monday to Saturday 9 to 17:30, Sunday 10 to 16. #customers\nFrom 24 November until Christmas also Thursday until 20:00.\nGood Friday open, Easter Sunday shut.",
+   "author_id": 3,
+   "created_at": "2026-01-20T10:30:00Z",
+   "updated_at": "2026-01-20T10:30:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 6,
+   "notebook_id": 3,
+   "title": "Month end",
+   "body": "1. Till rolls against the bank, code 299 first. #accounts\n2. Invoices of [[Suppliers to pay]] into the blue folder.\n3. VAT for the café is separate.\nDone by the third working day, or head office rings.",
+   "author_id": 5,
+   "created_at": "2026-02-02T09:30:00Z",
+   "updated_at": "2026-02-02T09:30:00Z",
+   "pinned": 1
+  },
+  {
+   "id": 7,
+   "notebook_id": 3,
+   "title": "Suppliers to pay",
+   "body": "Hollis Fuels: 14 days. Marlowe Seeds: 30 days. Wrenfield: 30 days, 2 % off within 10. #accounts #supplier\nBrackley's Bakery wants cash on Fridays.",
+   "author_id": 5,
+   "created_at": "2026-02-02T10:00:00Z",
+   "updated_at": "2026-02-02T10:00:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 8,
+   "notebook_id": 1,
+   "title": "Frost plan",
+   "body": "When the forecast says under 2 degrees: #frost #winter\n\n1. Fleece over benches 3 to 8. It is in the loft, folded for once.\n2. Vents shut by four.\n3. Citrus into the [[Potting shed]].\n4. Somebody looks at the [[Boiler]] at nine and signs the sheet.",
+   "author_id": 1,
+   "created_at": "2026-02-03T07:50:00Z",
+   "updated_at": "2026-11-24T16:05:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 9,
+   "notebook_id": 1,
+   "title": "Seed orders 2026",
+   "body": "Sent on 9 February. #seeds #supplier\n\n| From | What | Came |\n| Marlowe Seeds | sweet peas, nigella, cosmos | 17 Feb |\n| Wrenfield | tomatoes, all six kinds | 24 Feb |\n| Wrenfield | chillies | 16 Mar |\n\nMarlowe sent the wrong cosmos. They took it back without a word.",
+   "author_id": 1,
+   "created_at": "2026-02-10T08:15:00Z",
+   "updated_at": "2026-03-16T10:10:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 10,
+   "notebook_id": 1,
+   "title": "Tomatoes, sowing",
+   "body": "Heated bench, 20 degrees, one seed to a cell. #seeds #tomatoes\nGardener's Delight always comes up first, don't worry about the others until day ten.\nPrick out at two true leaves, bury the stem.\nSee [[Seed orders 2026]] for what came.",
+   "author_id": 4,
+   "created_at": "2026-02-24T11:20:00Z",
+   "updated_at": "2026-02-24T11:20:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 11,
+   "notebook_id": 2,
+   "title": "Returns",
+   "body": "Plants: within a year, with the receipt, unless they plainly never had water. #customers #till\nTools: the maker's guarantee. We send them in, the customer doesn't.\nCompost that has been opened: no, and be friendly about it.",
+   "author_id": 4,
+   "created_at": "2026-03-02T12:00:00Z",
+   "updated_at": "2026-03-02T12:00:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 12,
+   "notebook_id": 2,
+   "title": "Compost offer",
+   "body": "Three bags for two in April and May. #offers #till\nOnly the 50 litre peat-free. The code is in [[Till codes]], and the till does the sum by itself.",
+   "author_id": 3,
+   "created_at": "2026-04-02T08:40:00Z",
+   "updated_at": "2026-04-02T08:40:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 13,
+   "notebook_id": 1,
+   "title": "Slugs",
+   "body": "Nematodes from May, when the soil is over 5 degrees. #pests\nThe box says keep in the fridge. It means the fridge in the kitchen, not the one with the drinks for sale.\nCopper tape on the hosta benches holds for one season.",
+   "author_id": 4,
+   "created_at": "2026-04-14T09:40:00Z",
+   "updated_at": "2026-04-14T09:40:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 14,
+   "notebook_id": 1,
+   "title": "Irrigation timer",
+   "body": "Zone 1 is benches 1 to 4, zone 2 the tunnel, zone 3 the hanging baskets. #water\n\nTo change a time, hold SET until it beeps twice. Once is the clock.\nThe battery is dead every March. Battery type 9 V, drawer under the till.\nIn a heatwave zone 3 needs a second run at 14:00.",
+   "author_id": 2,
+   "created_at": "2026-04-20T13:00:00Z",
+   "updated_at": "2026-04-20T13:00:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 15,
+   "notebook_id": 1,
+   "title": "Hanging baskets",
+   "body": "Forty of the 14 inch ones, twelve of the big. #baskets #summer\nPer basket: one trailing geranium, three lobelia, two bacopa, whatever is nice in the middle.\nWater from the day they hang: [[Irrigation timer]], zone 3.",
+   "author_id": 1,
+   "created_at": "2026-05-11T08:00:00Z",
+   "updated_at": "2026-05-11T08:00:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 16,
+   "notebook_id": 1,
+   "title": "Vine weevil",
+   "body": "Found in the heuchera, bench 9. #pests\nTip out every pot that wilts though it is wet. Grubs are white, C-shaped, brown head.\nNematodes again in August, see [[Slugs]] for how to keep them.",
+   "author_id": 4,
+   "created_at": "2026-06-08T15:30:00Z",
+   "updated_at": "2026-06-08T15:30:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 17,
+   "notebook_id": 2,
+   "title": "Café supplier",
+   "body": "Scones from Brackley's Bakery, Tuesday to Sunday, order by 15:00 the day before. #supplier #cafe\nMilk from the farm shop. Ring Sunniva if it isn't there by nine.",
+   "author_id": 4,
+   "created_at": "2026-06-22T16:00:00Z",
+   "updated_at": "2026-06-22T16:00:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 19,
+   "notebook_id": 1,
+   "title": "Potting shed",
+   "body": "Key is with the [[Key list]]. The door sticks, lift it. #winter\nCitrus and pelargoniums winter here, so nobody turns the frost heater off, even if it smells of dust in the first hour.",
+   "author_id": 2,
+   "created_at": "2026-09-07T08:45:00Z",
+   "updated_at": "2026-09-07T08:45:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 20,
+   "notebook_id": 1,
+   "title": "Key list",
+   "body": "Greenhouse: Ottilie, Osmund. [[Potting shed]]: on the hook by the kettle. Shop: Perpetua. Safe: Isaura alone.",
+   "author_id": 2,
+   "created_at": "2026-09-07T08:50:00Z",
+   "updated_at": "2026-09-07T08:50:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 21,
+   "notebook_id": 2,
+   "title": "Window display",
+   "body": "Until half-term: pumpkins, gourds, the old wheelbarrow. #display\nAfter that wreaths and lights. The box of lights is on the top shelf in the loft, and one string has a fault that nobody finds.\nTake photos, head office wants them.",
+   "author_id": 3,
+   "created_at": "2026-09-14T09:20:00Z",
+   "updated_at": "2026-09-14T09:20:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 22,
+   "notebook_id": 1,
+   "title": "Poinsettias",
+   "body": "600 plugs came on 28 September. #christmas\nShort days from 1 October: black cloth on at 17:00, off at 08:00, no peeking with a torch.\nThey sulk below 16 degrees, so the [[Boiler]] has to be on by then.\nFeed at half strength until the bracts colour. They have, so stop.",
+   "author_id": 1,
+   "created_at": "2026-10-05T08:10:00Z",
+   "updated_at": "2026-11-20T08:30:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 23,
+   "notebook_id": 2,
+   "title": "Loyalty cards",
+   "body": "Ten stamps, then a plant up to £8. #customers #offers\nCards from before 2024 have a cat on them and are still good.\nLost card: start a new one with two stamps, nobody has ever abused it.",
+   "author_id": 4,
+   "created_at": "2026-10-19T13:15:00Z",
+   "updated_at": "2026-10-19T13:15:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 24,
+   "notebook_id": 3,
+   "title": "Budget for heating",
+   "body": "4,100 litres last winter, 3,600 the one before. #accounts #heating\n[[Hollis Fuels]] quotes 92p. Fix the price before the end of November if [[Month end]] leaves anything over.",
+   "author_id": 1,
+   "created_at": "2026-10-26T14:00:00Z",
+   "updated_at": "2026-10-26T14:00:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 25,
+   "notebook_id": 1,
+   "title": "Christmas trees",
+   "body": "180 Nordmann, 60 Norway, 25 in pots. #christmas #supplier\nLorry on 24 November, before eight. Four people and the netting machine.\nPrices are with [[Till codes]] in the shop.",
+   "author_id": 2,
+   "created_at": "2026-11-10T09:30:00Z",
+   "updated_at": "2026-11-10T09:30:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 26,
+   "notebook_id": 2,
+   "title": "Christmas rota",
+   "body": "Lucan has the 24th, Perpetua the 27th. #christmas\nLate Thursdays: see [[Opening times]]. Two people in the shop, one with the trees.\nWho wants to swap writes it here.",
+   "author_id": 3,
+   "created_at": "2026-11-16T10:00:00Z",
+   "updated_at": "2026-11-16T10:00:00Z",
+   "pinned": 0
+  },
+  {
+   "id": 27,
+   "notebook_id": 3,
+   "title": "Year end",
+   "body": "Stocktake on 30 December, all hands, pizza at one. #accounts\nCount plants by the tray, not one by one.\nWrite off what is dead before counting, not after.",
+   "author_id": 5,
+   "created_at": "2026-11-23T09:15:00Z",
+   "updated_at": "2026-11-23T09:15:00Z",
+   "pinned": 0
+  }
+ ],
+ "reminders": [
+  {
+   "id": 1,
+   "note_id": 1,
+   "person_id": 2,
+   "due_at": "2026-11-27T21:00:00Z",
+   "sent_at": null
+  },
+  {
+   "id": 2,
+   "note_id": 25,
+   "person_id": 2,
+   "due_at": "2026-11-24T07:00:00Z",
+   "sent_at": "2026-11-25T02:15:00Z"
+  },
+  {
+   "id": 3,
+   "note_id": 25,
+   "person_id": 4,
+   "due_at": "2026-11-24T07:00:00Z",
+   "sent_at": "2026-11-25T02:15:00Z"
+  },
+  {
+   "id": 4,
+   "note_id": 24,
+   "person_id": 1,
+   "due_at": "2026-11-30T09:00:00Z",
+   "sent_at": null
+  },
+  {
+   "id": 5,
+   "note_id": 13,
+   "person_id": 4,
+   "due_at": "2027-05-03T08:00:00Z",
+   "sent_at": null
+  },
+  {
+   "id": 6,
+   "note_id": 27,
+   "person_id": 5,
+   "due_at": "2026-12-28T08:00:00Z",
+   "sent_at": null
+  },
+  {
+   "id": 7,
+   "note_id": 21,
+   "person_id": 3,
+   "due_at": "2026-12-01T09:00:00Z",
+   "sent_at": null
+  },
+  {
+   "id": 8,
+   "note_id": 8,
+   "person_id": 3,
+   "due_at": "2026-11-28T15:00:00Z",
+   "sent_at": null
+  },
+  {
+   "id": 9,
+   "note_id": 1,
+   "person_id": 4,
+   "due_at": "2026-12-02T08:00:00Z",
+   "sent_at": null
+  }
+ ],
+ "activity": [
+  {
+   "id": 1,
+   "at": "2026-01-12T08:30:00Z",
+   "notebook_id": 1,
+   "person": "Ottilie",
+   "verb": "created",
+   "note_id": 1,
+   "title": "Boiler"
+  },
+  {
+   "id": 2,
+   "at": "2026-01-12T09:10:00Z",
+   "notebook_id": 1,
+   "person": "Osmund",
+   "verb": "created",
+   "note_id": 2,
+   "title": "Circulation pump"
+  },
+  {
+   "id": 3,
+   "at": "2026-01-13T09:00:00Z",
+   "notebook_id": 2,
+   "person": "Perpetua",
+   "verb": "created",
+   "note_id": 3,
+   "title": "Till codes"
+  },
+  {
+   "id": 4,
+   "at": "2026-01-14T10:00:00Z",
+   "notebook_id": 1,
+   "person": "Osmund",
+   "verb": "created",
+   "note_id": 4,
+   "title": "Hollis Fuels"
+  },
+  {
+   "id": 5,
+   "at": "2026-01-20T10:30:00Z",
+   "notebook_id": 2,
+   "person": "Perpetua",
+   "verb": "created",
+   "note_id": 5,
+   "title": "Opening times"
+  },
+  {
+   "id": 6,
+   "at": "2026-02-02T09:30:00Z",
+   "notebook_id": 3,
+   "person": "Isaura",
+   "verb": "created",
+   "note_id": 6,
+   "title": "Month end"
+  },
+  {
+   "id": 7,
+   "at": "2026-02-02T10:00:00Z",
+   "notebook_id": 3,
+   "person": "Isaura",
+   "verb": "created",
+   "note_id": 7,
+   "title": "Suppliers to pay"
+  },
+  {
+   "id": 8,
+   "at": "2026-02-03T07:50:00Z",
+   "notebook_id": 1,
+   "person": "Ottilie",
+   "verb": "created",
+   "note_id": 8,
+   "title": "Frost plan"
+  },
+  {
+   "id": 9,
+   "at": "2026-02-10T08:15:00Z",
+   "notebook_id": 1,
+   "person": "Ottilie",
+   "verb": "created",
+   "note_id": 9,
+   "title": "Seed orders 2026"
+  },
+  {
+   "id": 10,
+   "at": "2026-02-24T11:20:00Z",
+   "notebook_id": 1,
+   "person": "Lucan",
+   "verb": "created",
+   "note_id": 10,
+   "title": "Tomatoes, sowing"
+  },
+  {
+   "id": 11,
+   "at": "2026-03-02T12:00:00Z",
+   "notebook_id": 2,
+   "person": "Lucan",
+   "verb": "created",
+   "note_id": 11,
+   "title": "Returns"
+  },
+  {
+   "id": 12,
+   "at": "2026-04-02T08:40:00Z",
+   "notebook_id": 2,
+   "person": "Perpetua",
+   "verb": "created",
+   "note_id": 12,
+   "title": "Compost offer"
+  },
+  {
+   "id": 13,
+   "at": "2026-04-14T09:40:00Z",
+   "notebook_id": 1,
+   "person": "Lucan",
+   "verb": "created",
+   "note_id": 13,
+   "title": "Slugs"
+  },
+  {
+   "id": 14,
+   "at": "2026-04-20T13:00:00Z",
+   "notebook_id": 1,
+   "person": "Osmund",
+   "verb": "created",
+   "note_id": 14,
+   "title": "Irrigation timer"
+  },
+  {
+   "id": 15,
+   "at": "2026-05-11T08:00:00Z",
+   "notebook_id": 1,
+   "person": "Ottilie",
+   "verb": "created",
+   "note_id": 15,
+   "title": "Hanging baskets"
+  },
+  {
+   "id": 16,
+   "at": "2026-06-08T15:30:00Z",
+   "notebook_id": 1,
+   "person": "Lucan",
+   "verb": "created",
+   "note_id": 16,
+   "title": "Vine weevil"
+  },
+  {
+   "id": 17,
+   "at": "2026-06-22T16:00:00Z",
+   "notebook_id": 2,
+   "person": "Lucan",
+   "verb": "created",
+   "note_id": 17,
+   "title": "Café supplier"
+  },
+  {
+   "id": 18,
+   "at": "2026-08-03T10:00:00Z",
+   "notebook_id": 1,
+   "person": "Lucan",
+   "verb": "created",
+   "note_id": 18,
+   "title": "Wasps"
+  },
+  {
+   "id": 19,
+   "at": "2026-09-07T08:45:00Z",
+   "notebook_id": 1,
+   "person": "Osmund",
+   "verb": "created",
+   "note_id": 19,
+   "title": "Potting shed"
+  },
+  {
+   "id": 20,
+   "at": "2026-09-07T08:50:00Z",
+   "notebook_id": 1,
+   "person": "Osmund",
+   "verb": "created",
+   "note_id": 20,
+   "title": "Key list"
+  },
+  {
+   "id": 21,
+   "at": "2026-09-14T09:20:00Z",
+   "notebook_id": 2,
+   "person": "Perpetua",
+   "verb": "created",
+   "note_id": 21,
+   "title": "Window display"
+  },
+  {
+   "id": 22,
+   "at": "2026-10-05T08:10:00Z",
+   "notebook_id": 1,
+   "person": "Ottilie",
+   "verb": "created",
+   "note_id": 22,
+   "title": "Poinsettias"
+  },
+  {
+   "id": 23,
+   "at": "2026-10-19T13:15:00Z",
+   "notebook_id": 2,
+   "person": "Lucan",
+   "verb": "created",
+   "note_id": 23,
+   "title": "Loyalty cards"
+  },
+  {
+   "id": 24,
+   "at": "2026-10-26T14:00:00Z",
+   "notebook_id": 3,
+   "person": "Ottilie",
+   "verb": "created",
+   "note_id": 24,
+   "title": "Budget for heating"
+  },
+  {
+   "id": 25,
+   "at": "2026-11-10T09:30:00Z",
+   "notebook_id": 1,
+   "person": "Osmund",
+   "verb": "created",
+   "note_id": 25,
+   "title": "Christmas trees"
+  },
+  {
+   "id": 26,
+   "at": "2026-11-16T10:00:00Z",
+   "notebook_id": 2,
+   "person": "Perpetua",
+   "verb": "created",
+   "note_id": 26,
+   "title": "Christmas rota"
+  },
+  {
+   "id": 27,
+   "at": "2026-11-23T09:15:00Z",
+   "notebook_id": 3,
+   "person": "Isaura",
+   "verb": "created",
+   "note_id": 27,
+   "title": "Year end"
+  },
+  {
+   "id": 28,
+   "at": "2026-11-19T07:55:00Z",
+   "notebook_id": 1,
+   "person": "Osmund",
+   "verb": "changed",
+   "note_id": 1,
+   "title": "Boiler"
+  },
+  {
+   "id": 29,
+   "at": "2026-11-24T16:05:00Z",
+   "notebook_id": 1,
+   "person": "Lucan",
+   "verb": "changed",
+   "note_id": 8,
+   "title": "Frost plan"
+  },
+  {
+   "id": 30,
+   "at": "2026-11-24T10:20:00Z",
+   "notebook_id": 2,
+   "person": "Lucan",
+   "verb": "changed",
+   "note_id": 3,
+   "title": "Till codes"
+  },
+  {
+   "id": 31,
+   "at": "2026-11-20T08:30:00Z",
+   "notebook_id": 1,
+   "person": "Ottilie",
+   "verb": "changed",
+   "note_id": 22,
+   "title": "Poinsettias"
+  },
+  {
+   "id": 32,
+   "at": "2026-03-16T10:10:00Z",
+   "notebook_id": 1,
+   "person": "Osmund",
+   "verb": "changed",
+   "note_id": 9,
+   "title": "Seed orders 2026"
+  },
+  {
+   "id": 33,
+   "at": "2026-08-10T09:00:00Z",
+   "notebook_id": 1,
+   "person": "Lucan",
+   "verb": "deleted",
+   "note_id": 18,
+   "title": "Wasps"
+  }
+ ]
+}

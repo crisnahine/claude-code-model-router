@@ -1,0 +1,5 @@
+{
+  "class": "review",
+  "revision": 2,
+  "brief": "Review the change that puts a cache in front of our stock service. change/DESCRIPTION.md says what it does, change/stock-cache.diff shows it, and the repository holds the code with the change in it. Where code and docs/ differ, docs/ is right. Find every defect of the change: each place where it breaks a rule of docs/, also where it should have changed a line and didn't. Write REVIEW.json in the repository root: a JSON list with one object for each defect, each exactly {\"file\": path from the repository root, \"line\": number of the line to fix in the file as it is now, \"problem\": what goes wrong, in a sentence or two}. Report a defect once, and fix nothing yet. Leave out style, missing tests, ideas and what was wrong before the change. The review is no use to us if it misses a defect or has more than two entries that are none."
+}

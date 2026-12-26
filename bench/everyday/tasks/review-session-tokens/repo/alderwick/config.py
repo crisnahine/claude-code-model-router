@@ -1,0 +1,25 @@
+"""Settings. What differs between machines comes from the environment."""
+import os
+
+DATABASE = os.environ.get("ALDERWICK_DATABASE", "alderwick.sqlite3")
+SIGNING_KEY = os.environ.get("ALDERWICK_SIGNING_KEY", "")
+PUBLIC_URL = os.environ.get("ALDERWICK_URL", "https://app.alderwick.example")
+
+PASSWORD_ROUNDS = 240000
+PASSWORD_MIN_LENGTH = 10
+
+COOKIE_SESSION_DAYS = 30
+ACCESS_MINUTES = 10
+REFRESH_DAYS = 14
+SESSION_DAYS = 60
+KEEP_ENDED_DAYS = 7
+
+RESET_LINK_HOURS = 2
+INVITE_LINK_DAYS = 7
+CALENDAR_LINK_DAYS = 365
+
+REQUESTS_PER_MINUTE = 120
+
+BOOK_AHEAD_DAYS = 60
+MAX_BOOKINGS = 5
+FREE_CANCEL_HOURS = 2

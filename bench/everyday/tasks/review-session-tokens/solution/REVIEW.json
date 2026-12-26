@@ -1,0 +1,37 @@
+[
+  {
+    "file": "alderwick/auth/tokens.py",
+    "line": 18,
+    "why": "Only signature and time are checked, not that purpose is access. Calendar, invitation and reset links are signed with the same key, so a calendar link that was passed on signs its holder in as the member for a year."
+  },
+  {
+    "file": "alderwick/auth/token_sessions.py",
+    "line": 60,
+    "why": "_end runs inside the transaction and the raise after it rolls it back. When a used refresh token comes again the session goes on, and the thief's newer token still works (1.4)."
+  },
+  {
+    "file": "alderwick/auth/token_sessions.py",
+    "line": 41,
+    "why": "ends_at is written but never looked at: each refresh gives 14 more days, so a session that is refreshed in time never ends, against the 60 days of 1.3."
+  },
+  {
+    "file": "alderwick/accounts.py",
+    "line": 31,
+    "why": "A new password ends the cookie sessions alone. Token sessions go on, so whoever has a stolen phone or token stays signed in after a change or a reset (3.2)."
+  },
+  {
+    "file": "alderwick/web/identity.py",
+    "line": 20,
+    "why": "The active flag is checked for a cookie and not for a token. A member who was deactivated can go on, and book rooms, until the access token runs out. 2.2 says from the next request on."
+  },
+  {
+    "file": "alderwick/web/request_log.py",
+    "line": 9,
+    "why": "Tokens come in the Authorization header now, which isn't in the list of hidden headers, so every access token is written to the log that an outside company reads."
+  },
+  {
+    "file": "alderwick/web/handlers/session.py",
+    "line": 36,
+    "why": "The cookie session isn't ended, the browser is only told to forget the cookie. A copy of it goes on for 30 days and can be traded again, even after signing out (4.2)."
+  }
+]

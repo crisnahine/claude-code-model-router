@@ -1,0 +1,18 @@
+sku,description,unit,per,price,grams,vat
+SH-501,"Softwood plywood 9 mm, 2440 x 1220",sheet,1,2288,14500,S
+SH-502,"Softwood plywood 12 mm, 2440 x 1220",sheet,1,2838,19000,S
+SH-503,"Softwood plywood 18 mm, 2440 x 1220",sheet,1,3966,28500,S
+SH-504,"Birch plywood 12 mm, 2440 x 1220",sheet,1,6545,24300,S
+SH-505,"Birch plywood 18 mm, 2440 x 1220",sheet,1,9162,36500,S
+SH-506,"Birch plywood 6 mm, 1220 x 610",panel,1,1504,3100,S
+SH-510,"MDF 6 mm, 2440 x 1220",sheet,1,1285,13800,S
+SH-511,"MDF 12 mm, 2440 x 1220",sheet,1,1881,26500,S
+SH-512,"MDF 18 mm, 2440 x 1220",sheet,1,2581,39000,S
+SH-513,"MDF 18 mm, 1220 x 610",panel,1,931,9570,S
+SH-520,"OSB3 11 mm, 2440 x 1220",sheet,1,1790,20800,S
+SH-521,"OSB3 18 mm, 2440 x 1220",sheet,1,2819,34000,S
+SH-522,"OSB3 9 mm, 2440 x 1220",sheet,1,1645,17100,S
+SH-530,"Hardboard 3 mm, 2440 x 1220",sheet,1,825,8600,S
+SH-531,"Hardboard 3 mm, 1220 x 610",panel,1,276,2150,S
+SH-540,"Oak-veneered MDF 19 mm, 2440 x 1220",sheet,1,8050,41500,S
+SH-541,"White melamine board 15 mm, 2440 x 1220",sheet,1,3260,30600,S

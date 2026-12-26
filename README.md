@@ -98,9 +98,11 @@ VS Code and the desktop app keep the options [in another place](docs/GUIDE.md#co
 
 ## Benchmark
 
-We found no proven difference in cost, on 20 tasks that were each set off by a command that starts agents. In an Opus 5.6 session at medium effort the work cost 0.94 times as much with 0.3.1 as without it (95% range 0.83 to 1.05). At xhigh it cost 0.80 times as much (0.67 to 0.95). At xhigh the dollars of all tasks together don't show a saving, because one task ran past its price limit with the router and counts as not solved. Without the router every task was solved. Run twice more on each side, that task was solved every time.
+With session_routing at auto, Model Router won this benchmark: it cost less, and what it solved stayed within the limit. On these 40 tasks, each typed plainly into an Opus 5.6 session at medium, 6 times a side, a task cost 22% less on average with Model Router and session_routing at auto until it was solved. The 95% range is 14% to 29% less. All tasks together cost 0.86 times as much. With Model Router 233 of 240 runs were solved, and without it 237. At most it solves 4.3 in 100 fewer (97.5% limit), and 10 was the most we allowed.
 
-So nothing here claims that it saves money or does better work. [The benchmark of 0.3.1](docs/BENCHMARK_0.3.1.md) has every task and the rule.
+A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63).
+
+That was with [an option](docs/GUIDE.md#session-routing) that is off by default. Each session had one request and at most three follow-ups. In a long conversation the first hard request moves it to Opus, where it stays, so less is saved there, or nothing. This round didn't measure that. Without that option we claim no saving: the round of 0.3.1 found no proven difference in cost. [The benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) has every task, the rule and what the round doesn't show.
 
 ## What it doesn't do
 

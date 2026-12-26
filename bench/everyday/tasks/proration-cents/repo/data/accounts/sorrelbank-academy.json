@@ -1,0 +1,111 @@
+{
+  "account": "sorrelbank-academy",
+  "name": "Sorrelbank Academy",
+  "timezone": "Australia/Sydney",
+  "currency": "USD",
+  "tax_region": "oceania",
+  "interval": "year",
+  "cost_centres": {
+    "support": 2,
+    "sales": 1
+  },
+  "journal": [
+    {
+      "at": "2025-11-01T10:20:47Z",
+      "type": "start",
+      "plan": "team",
+      "seats": 3,
+      "by": "Pascal",
+      "note": "New branch opened"
+    },
+    {
+      "at": "2025-12-11T22:34:12Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 6,
+      "by": "Pascal",
+      "note": "New branch opened"
+    },
+    {
+      "at": "2026-01-20T09:15:35Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 11,
+      "by": "Imke",
+      "note": "From the yearly review call"
+    },
+    {
+      "at": "2026-02-09T14:05:12Z",
+      "type": "addon",
+      "addon": "sandbox",
+      "by": "Teodor",
+      "note": "Three people left"
+    },
+    {
+      "at": "2026-03-17T13:57:06Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 11,
+      "by": "Pascal",
+      "note": "Ticket from their IT lead"
+    },
+    {
+      "at": "2026-04-17T15:04:04Z",
+      "type": "addon",
+      "addon": "phone_line",
+      "by": "Teodor",
+      "note": "Fewer seats over the summer"
+    },
+    {
+      "at": "2026-05-15T12:05:31Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 13,
+      "by": "Wenche",
+      "note": "Merged two help desks"
+    },
+    {
+      "at": "2026-06-06T15:16:38Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 16,
+      "note": "Fewer seats over the summer"
+    },
+    {
+      "at": "2026-07-02T10:58:16Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 24,
+      "by": "Teodor",
+      "note": "Moved from a rival product"
+    },
+    {
+      "at": "2026-07-20T16:43:57Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 29
+    },
+    {
+      "at": "2026-08-21T21:41:44Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 29,
+      "by": "Runa"
+    },
+    {
+      "at": "2026-09-03T11:05:11Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 28,
+      "by": "Runa",
+      "note": "Moved from a rival product"
+    },
+    {
+      "at": "2026-09-14T19:36:01Z",
+      "type": "addon_end",
+      "addon": "phone_line",
+      "by": "Teodor",
+      "note": "From the yearly review call"
+    }
+  ]
+}

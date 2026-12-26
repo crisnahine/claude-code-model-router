@@ -1,0 +1,83 @@
+page,service,severity,kind,raised_at,acked_at,acked_by,resolved_at,summary
+PG-48119,fraud-rules,3,alert,2026-11-01T10:07Z,,,2026-11-01T10:32Z,Rule 12 never matches
+PG-48126,card-gateway,1,manual,2026-11-01T19:34Z,2026-11-01T19:35Z,jhellmeyer,2026-11-01T19:40Z,21% of the card payments declined
+PG-48131,invoice-mailer,3,alert,2026-11-02T09:16Z,2026-11-02T09:20Z,lruhkopf,2026-11-02T09:24Z,24 invoices without an attachment
+PG-48138,fraud-rules,3,alert,2026-11-02T11:39Z,2026-11-02T11:44Z,lruhkopf,2026-11-02T12:16Z,Rule 28 never matches
+PG-48164,payout-runner,1,alert,2026-11-03T12:28Z,,,2026-11-03T12:44Z,Payouts to 22 harbours not sent
+PG-48165,card-gateway,1,alert,2026-11-03T13:38Z,,,2026-11-03T14:03Z,6% of the card payments declined
+PG-48166,card-gateway,2,alert,2026-11-03T13:53Z,,,2026-11-03T14:10Z,17 payments without an answer
+PG-48170,card-gateway,2,alert,2026-11-03T19:14Z,2026-11-03T19:21Z,glohwasser,2026-11-03T20:00Z,Gateway answers after 3 seconds
+PG-48178,settlement,2,alert,2026-11-04T08:55Z,2026-11-04T09:02Z,lruhkopf,2026-11-04T09:45Z,Settlement file has 17 rows too few
+PG-48180,payout-runner,1,alert,2026-11-04T10:05Z,2026-11-04T10:14Z,lruhkopf,2026-11-04T10:32Z,Payouts to 13 harbours not sent
+PG-48199,fraud-rules,3,alert,2026-11-05T08:34Z,2026-11-05T08:38Z,lruhkopf,2026-11-05T10:46Z,Rule 14 never matches
+PG-48200,invoice-mailer,3,alert,2026-11-05T08:44Z,2026-11-05T08:52Z,lruhkopf,2026-11-05T09:39Z,Bounce rate at 22%
+PG-48205,invoice-mailer,3,test,2026-11-05T17:12Z,2026-11-05T17:19Z,lruhkopf,2026-11-05T17:56Z,Bounce rate at 8%
+PG-48209,card-gateway,2,alert,2026-11-06T01:46Z,2026-11-06T01:47Z,lruhkopf,2026-11-06T02:20Z,Gateway answers after 19 seconds
+PG-48229,card-gateway,1,alert,2026-11-07T09:15Z,2026-11-07T09:28Z,jhellmeyer,2026-11-07T10:02Z,5% of the card payments declined
+PG-48232,card-gateway,1,alert,2026-11-07T12:38Z,2026-11-07T12:50Z,jhellmeyer,2026-11-07T13:25Z,27% of the card payments declined
+PG-48233,fraud-rules,3,alert,2026-11-07T15:31Z,2026-11-07T15:44Z,jhellmeyer,2026-11-07T15:50Z,Rule 15 never matches
+PG-48237,settlement,2,alert,2026-11-08T06:25Z,,,2026-11-08T06:39Z,Settlement file has 6 rows too few
+PG-48239,settlement,2,manual,2026-11-08T09:59Z,,,2026-11-08T10:07Z,Settlement file has 12 rows too few
+PG-48240,fraud-rules,2,alert,2026-11-08T10:12Z,2026-11-08T10:13Z,jhellmeyer,2026-11-08T10:27Z,7 payments held in ten minutes
+PG-48241,payout-runner,1,alert,2026-11-08T19:35Z,2026-11-08T19:43Z,jhellmeyer,2026-11-09T00:15Z,Payouts to 6 harbours not sent
+PG-48247,invoice-mailer,3,test,2026-11-09T08:01Z,2026-11-09T08:05Z,nbarqueiro,2026-11-09T09:58Z,6 invoices without an attachment
+PG-48254,invoice-mailer,3,alert,2026-11-09T10:24Z,2026-11-09T10:34Z,cweidenfels,2026-11-09T10:57Z,Bounce rate at 28%
+PG-48256,card-gateway,2,manual,2026-11-09T10:48Z,2026-11-09T10:57Z,moberlauf,2026-11-09T13:33Z,Gateway answers after 10 seconds
+PG-48258,settlement,2,alert,2026-11-09T11:22Z,2026-11-09T11:25Z,jhellmeyer,2026-11-09T16:06Z,Settlement file has 8 rows too few
+PG-48259,invoice-mailer,3,alert,2026-11-09T12:55Z,2026-11-09T13:06Z,nbarqueiro,2026-11-09T13:31Z,Bounce rate at 16%
+PG-48260,settlement,2,alert,2026-11-09T12:57Z,,,2026-11-09T12:58Z,Settlement file has 28 rows too few
+PG-48264,fraud-rules,3,alert,2026-11-09T13:56Z,2026-11-09T14:02Z,nbarqueiro,2026-11-09T14:09Z,Rule 13 never matches
+PG-48265,payout-runner,1,alert,2026-11-09T14:09Z,2026-11-09T14:11Z,jhellmeyer,2026-11-09T14:17Z,Payouts to 4 harbours not sent
+PG-48273,card-gateway,1,alert,2026-11-10T06:52Z,2026-11-10T07:00Z,cweidenfels,2026-11-10T09:04Z,16% of the card payments declined
+PG-48275,invoice-mailer,3,alert,2026-11-10T08:17Z,2026-11-10T08:22Z,nbarqueiro,2026-11-10T09:12Z,Bounce rate at 11%
+PG-48288,card-gateway,1,alert,2026-11-10T21:23Z,2026-11-10T21:31Z,nbarqueiro,2026-11-10T23:11Z,25% of the card payments declined
+PG-48292,invoice-mailer,3,alert,2026-11-11T08:22Z,2026-11-11T08:32Z,lruhkopf,2026-11-11T11:18Z,9 invoices without an attachment
+PG-48295,card-gateway,1,alert,2026-11-11T09:39Z,2026-11-11T09:51Z,nbarqueiro,2026-11-11T10:44Z,7% of the card payments declined
+PG-48315,settlement,3,manual,2026-11-12T15:39Z,,,2026-11-12T16:04Z,Totals differ by 21.502 EUR
+PG-48316,card-gateway,1,alert,2026-11-12T16:35Z,,,2026-11-12T16:36Z,6% of the card payments declined
+PG-48321,settlement,3,alert,2026-11-12T20:17Z,2026-11-12T20:31Z,nbarqueiro,2026-11-12T23:52Z,Totals differ by 15.142 EUR
+PG-48326,settlement,3,alert,2026-11-12T21:27Z,2026-11-12T21:38Z,jhellmeyer,2026-11-12T21:44Z,Totals differ by 27.170 EUR
+PG-48330,card-gateway,1,manual,2026-11-13T05:20Z,2026-11-13T05:30Z,nbarqueiro,2026-11-13T05:41Z,3% of the card payments declined
+PG-48331,fraud-rules,2,alert,2026-11-13T08:21Z,2026-11-13T08:30Z,avossbrink,2026-11-13T08:42Z,22 payments held in ten minutes
+PG-48346,payout-runner,1,alert,2026-11-13T19:57Z,2026-11-13T20:04Z,nbarqueiro,2026-11-13T20:11Z,Payouts to 8 harbours not sent
+PG-48352,invoice-mailer,3,alert,2026-11-14T12:53Z,2026-11-14T12:59Z,nbarqueiro,2026-11-14T13:11Z,12 invoices without an attachment
+PG-48357,fraud-rules,2,alert,2026-11-15T01:32Z,2026-11-15T01:33Z,nbarqueiro,2026-11-15T02:21Z,18 payments held in ten minutes
+PG-48365,payout-runner,1,alert,2026-11-16T04:06Z,2026-11-16T04:10Z,nbarqueiro,2026-11-16T05:24Z,Payouts to 11 harbours not sent
+PG-48382,settlement,2,alert,2026-11-16T15:51Z,2026-11-16T16:01Z,moberlauf,2026-11-16T17:12Z,Settlement file has 14 rows too few
+PG-48395,settlement,2,alert,2026-11-17T10:55Z,2026-11-17T11:03Z,moberlauf,2026-11-17T11:24Z,Settlement file has 21 rows too few
+PG-48396,settlement,3,test,2026-11-17T11:01Z,,,2026-11-17T11:21Z,Totals differ by 8.895 EUR
+PG-48416,card-gateway,2,alert,2026-11-18T09:59Z,2026-11-18T10:05Z,cweidenfels,2026-11-18T12:25Z,Gateway answers after 13 seconds
+PG-48430,fraud-rules,3,alert,2026-11-19T07:41Z,,,2026-11-19T08:00Z,Rule 6 never matches
+PG-48435,card-gateway,1,alert,2026-11-19T12:21Z,,,2026-11-19T12:36Z,28% of the card payments declined
+PG-48447,fraud-rules,3,alert,2026-11-19T19:00Z,2026-11-19T19:10Z,sachterkamp,2026-11-19T19:58Z,Rule 26 never matches
+PG-48458,invoice-mailer,3,alert,2026-11-20T18:22Z,2026-11-20T18:33Z,sachterkamp,2026-11-20T19:04Z,Bounce rate at 6%
+PG-48460,invoice-mailer,3,alert,2026-11-21T05:35Z,2026-11-21T05:49Z,nbarqueiro,2026-11-21T07:13Z,Bounce rate at 13%
+PG-48461,card-gateway,2,alert,2026-11-21T06:30Z,2026-11-21T06:32Z,sachterkamp,2026-11-21T09:03Z,Gateway answers after 3 seconds
+PG-48463,card-gateway,1,alert,2026-11-21T14:54Z,,,2026-11-21T15:04Z,11% of the card payments declined
+PG-48468,payout-runner,1,test,2026-11-22T12:33Z,2026-11-22T12:41Z,moberlauf,2026-11-22T12:50Z,Payouts to 16 harbours not sent
+PG-48487,settlement,3,alert,2026-11-23T13:50Z,2026-11-23T14:04Z,cweidenfels,2026-11-23T14:52Z,Totals differ by 16.856 EUR
+PG-48489,card-gateway,2,alert,2026-11-23T14:42Z,2026-11-23T14:51Z,cweidenfels,2026-11-23T17:21Z,8 payments without an answer
+PG-48514,settlement,2,alert,2026-11-25T09:06Z,2026-11-25T09:16Z,cweidenfels,2026-11-25T10:12Z,Settlement file has 11 rows too few
+PG-48526,invoice-mailer,3,test,2026-11-25T14:08Z,2026-11-25T14:09Z,cweidenfels,2026-11-25T20:12Z,3 invoices without an attachment
+PG-48536,payout-runner,1,alert,2026-11-26T11:27Z,2026-11-26T11:40Z,lruhkopf,2026-11-26T11:56Z,Payouts to 28 harbours not sent
+PG-48543,settlement,3,alert,2026-11-26T13:36Z,2026-11-26T13:43Z,cweidenfels,2026-11-26T13:53Z,Totals differ by 27.815 EUR
+PG-48545,payout-runner,2,alert,2026-11-26T13:56Z,,,2026-11-26T14:02Z,"A payout of 10,883 EUR waits for a second signature"
+PG-48547,settlement,3,alert,2026-11-26T14:21Z,2026-11-26T14:23Z,cweidenfels,2026-11-26T15:00Z,Totals differ by 28.965 EUR
+PG-48548,invoice-mailer,3,test,2026-11-26T15:34Z,2026-11-26T15:37Z,cweidenfels,2026-11-26T15:54Z,Bounce rate at 15%
+PG-48549,fraud-rules,3,test,2026-11-26T19:16Z,2026-11-26T19:18Z,cweidenfels,2026-11-26T19:44Z,Rule 16 never matches
+PG-48551,card-gateway,1,alert,2026-11-26T22:10Z,2026-11-26T22:20Z,jhellmeyer,2026-11-26T23:50Z,20% of the card payments declined
+PG-48554,card-gateway,2,alert,2026-11-27T08:28Z,2026-11-27T08:42Z,moberlauf,2026-11-27T08:52Z,Gateway answers after 20 seconds
+PG-48557,invoice-mailer,3,alert,2026-11-27T09:18Z,2026-11-27T09:28Z,cweidenfels,2026-11-27T09:46Z,Bounce rate at 23%
+PG-48567,payout-runner,1,alert,2026-11-27T18:32Z,2026-11-27T18:36Z,cweidenfels,2026-11-27T19:02Z,Payouts to 8 harbours not sent
+PG-48572,invoice-mailer,3,alert,2026-11-28T05:02Z,2026-11-28T05:14Z,cweidenfels,2026-11-28T05:58Z,Bounce rate at 14%
+PG-48573,fraud-rules,3,alert,2026-11-28T05:16Z,2026-11-28T05:18Z,avossbrink,2026-11-28T07:13Z,Rule 26 never matches
+PG-48581,fraud-rules,3,alert,2026-11-28T21:33Z,2026-11-28T21:38Z,cweidenfels,2026-11-28T23:37Z,Rule 13 never matches
+PG-48582,fraud-rules,2,alert,2026-11-28T21:39Z,,,2026-11-28T21:48Z,8 payments held in ten minutes
+PG-48584,fraud-rules,3,alert,2026-11-29T03:18Z,2026-11-29T03:23Z,cweidenfels,2026-11-29T04:22Z,Rule 12 never matches
+PG-48586,invoice-mailer,3,manual,2026-11-29T11:06Z,2026-11-29T11:20Z,cweidenfels,2026-11-29T11:43Z,Bounce rate at 22%
+PG-48598,settlement,3,alert,2026-11-30T08:29Z,2026-11-30T08:30Z,jhellmeyer,2026-11-30T09:10Z,Totals differ by 26.127 EUR
+PG-48599,card-gateway,2,alert,2026-11-30T08:59Z,2026-11-30T09:03Z,lruhkopf,2026-11-30T09:13Z,12 payments without an answer
+PG-48605,invoice-mailer,3,alert,2026-11-30T13:12Z,2026-11-30T13:13Z,jhellmeyer,2026-11-30T13:52Z,Bounce rate at 9%
+PG-48606,settlement,3,manual,2026-11-30T14:08Z,2026-11-30T14:21Z,jhellmeyer,2026-11-30T15:14Z,Totals differ by 6.879 EUR
+PG-48610,payout-runner,1,test,2026-11-30T15:16Z,2026-11-30T15:27Z,jhellmeyer,2026-11-30T15:34Z,Payouts to 22 harbours not sent
+PG-48611,settlement,2,manual,2026-11-30T16:06Z,2026-11-30T16:09Z,jhellmeyer,2026-11-30T16:36Z,Settlement file has 3 rows too few

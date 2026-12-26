@@ -1,0 +1,19 @@
+{
+  "format": 2,
+  "job": "rates",
+  "pricing": {
+    "base_charge_pence": 415,
+    "minimum_charge_pence": 495,
+    "maximum_charge_pence": 24000,
+    "per_kg": "0.4125",
+    "fuel_surcharge_bp": 1425,
+    "rounding": "nearest"
+  },
+  "extras_pence": {
+    "Saturday": 720,
+    "Before-Noon": 460,
+    "Signature": 135,
+    "Return-Label": 310,
+    "Extra-Cover": null
+  }
+}

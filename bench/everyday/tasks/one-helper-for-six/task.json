@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 1,
+  "brief": "Six modules in cairn/ each have a copy of their own of a helper that makes a slug from a title. Two of them differ on purpose: docs/ says which, and why. Replace the other four with one slug(text, limit=None) in cairn/shared/slugs.py that does what docs/slugs.md says, and leave the code of those two as it is. Nobody who uses the commands, tools/ or the other functions of the modules may notice a difference, whatever the titles, captions and tags are. CONTRIBUTING.md says what goes with a shared helper. Leave data/ and the files now in tests/ as they are. All tests must pass."
+}

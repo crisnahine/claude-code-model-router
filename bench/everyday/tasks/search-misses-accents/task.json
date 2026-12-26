@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 1,
+  "brief": "The search misses members. `find ingeborg` finds Ingeborg Wójtyński, but `find wojtynski` doesn't and `find lucja` doesn't find a single Łucja. `find GROSSKOPF` doesn't find Thea Großkopf either. The secretaries have the same trouble on the members' page. docs/search.md says how the search has to work, and that page is right. Please find the cause and fix it, for every name that a club may send us and not just for these. CONTRIBUTING.md applies as always, also for the changelog. If you write tests, put them in a new file."
+}

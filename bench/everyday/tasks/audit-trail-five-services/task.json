@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "Our five services, identity, tenants, payments, repairs and documents, get an audit trail in their constructors since the last release, and none of them writes to it yet. Make each of them write it, as docs/audit-standard.md says: what an event looks like, what we log and what we don't, what must never be in it, and what happens when the trail is down. docs/audit-actions.md lists the action, the target, the details and the reasons for each method. For the callers nothing else changes: arguments, results, errors with their texts, and the tables stay as they are. We'll check the events of many calls to each service, also of refused ones and of ones during which the trail goes down. `python3 -m unittest discover -s tests -t .` must still pass."
+}

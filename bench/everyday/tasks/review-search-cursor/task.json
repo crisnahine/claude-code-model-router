@@ -1,0 +1,5 @@
+{
+  "class": "review",
+  "revision": 2,
+  "brief": "Review the change in change.diff before it ships. It takes the catalog search from page numbers to cursors, in the API, in its client and on the search page of the shops. The repository already has it applied. The files in docs/ say how each part must behave from now on. Find every defect: a place where this change makes the code break what those documents promise. That includes code that the change should have touched and didn't. Leave out style, speed and whatever the documents accept. Write REVIEW.json in the repository root: a JSON list with one object for each defect, exactly {\"file\": its path from the root, \"line\": the number of the line to correct in that file as it is now, \"problem\": a sentence that names the field, parameter or value at fault and says what goes wrong}. The right line with a wrong reason doesn't count. We send a review back if it misses a defect or has more than two findings that aren't one."
+}

@@ -1,0 +1,226 @@
+[
+  {
+    "method": "GET",
+    "path": "/v1/customers/{customer_id}/documents",
+    "policy": [
+      "customer:own",
+      "support",
+      "admin"
+    ],
+    "enforced": [
+      "customer:own",
+      "support",
+      "auditor",
+      "admin"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/bookings",
+    "policy": [
+      "customer:own",
+      "staff",
+      "manager",
+      "finance",
+      "support",
+      "auditor",
+      "admin",
+      "service"
+    ],
+    "enforced": [
+      "customer",
+      "staff",
+      "manager",
+      "finance",
+      "support",
+      "auditor",
+      "admin",
+      "service"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/bookings/{booking_id}",
+    "policy": [
+      "staff",
+      "manager",
+      "support",
+      "admin"
+    ],
+    "enforced": [
+      "customer",
+      "staff",
+      "manager",
+      "finance",
+      "support",
+      "admin",
+      "service"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/bookings/{booking_id}/extend",
+    "policy": [
+      "customer:own",
+      "staff",
+      "manager",
+      "support",
+      "admin"
+    ],
+    "enforced": [
+      "staff",
+      "manager",
+      "support",
+      "admin"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/bookings/{booking_id}/checkout",
+    "policy": [
+      "staff",
+      "manager",
+      "admin"
+    ],
+    "enforced": [
+      "staff"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/equipment/{item_id}",
+    "policy": [
+      "admin"
+    ],
+    "enforced": [
+      "manager",
+      "admin"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/stock",
+    "policy": [
+      "staff",
+      "manager",
+      "auditor",
+      "admin",
+      "service"
+    ],
+    "enforced": [
+      "staff",
+      "manager",
+      "auditor",
+      "admin"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/stock/transfers",
+    "policy": [
+      "manager",
+      "admin"
+    ],
+    "enforced": [
+      "staff",
+      "manager",
+      "admin"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/depots/{depot_id}/rota",
+    "policy": [
+      "staff",
+      "manager",
+      "auditor",
+      "admin"
+    ],
+    "enforced": [
+      "anonymous",
+      "customer",
+      "staff",
+      "manager",
+      "finance",
+      "support",
+      "auditor",
+      "admin",
+      "service"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/pricing/discounts",
+    "policy": [
+      "staff",
+      "manager",
+      "finance",
+      "support",
+      "auditor",
+      "admin"
+    ],
+    "enforced": [
+      "customer",
+      "staff",
+      "manager",
+      "finance",
+      "support",
+      "auditor",
+      "admin",
+      "service"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/invoices/{invoice_id}/pdf",
+    "policy": [
+      "customer:own",
+      "finance",
+      "support",
+      "auditor",
+      "admin"
+    ],
+    "enforced": [
+      "customer",
+      "finance",
+      "support",
+      "auditor",
+      "admin"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/payments/{payment_id}/refund",
+    "policy": [
+      "finance",
+      "admin"
+    ],
+    "enforced": [
+      "finance",
+      "support",
+      "admin"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/payments/payouts",
+    "policy": [
+      "finance"
+    ],
+    "enforced": [
+      "finance",
+      "admin"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/users/{user_id}/sessions",
+    "policy": [
+      "auditor",
+      "admin"
+    ],
+    "enforced": [
+      "admin"
+    ]
+  }
+]

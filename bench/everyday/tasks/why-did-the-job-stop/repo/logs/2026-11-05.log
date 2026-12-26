@@ -1,0 +1,35 @@
+2026-11-05 01:40:02 INFO  [4479 import north] started, settings: production
+2026-11-05 01:40:03 INFO  [4479 import north] no feed file has come in
+2026-11-05 01:40:03 INFO  [4479 import north] ended, status: ok
+2026-11-05 02:10:03 INFO  [4480 import south] started, settings: production
+2026-11-05 02:10:03 INFO  [4480 import south] south-0412.csv: attempt 2 of 3
+2026-11-05 02:10:04 WARN  [4480 import south] south-0412.csv: line 41 turned down: the meter was removed
+2026-11-05 02:10:04 WARN  [4480 import south] south-0412.csv: line 53 turned down: more digits than the counter has
+2026-11-05 02:10:05 WARN  [4480 import south] south-0412.csv: line 71 turned down: unknown meter
+2026-11-05 02:10:06 WARN  [4480 import south] south-0412.csv: line 72 turned down: no number
+2026-11-05 02:10:06 INFO  [4480 import south] south-0412.csv: goes on after batch 3
+2026-11-05 02:10:07 ERROR [4480 import south] south-0412.csv: batch 4 of 6 rolled back: IntegrityError: CHECK constraint failed: readings_usage
+2026-11-05 02:10:08 INFO  [4480 import south] ended, status: failed
+2026-11-05 02:40:02 INFO  [4481 import coast] started, settings: production
+2026-11-05 02:40:03 INFO  [4481 import coast] coast-0380.csv: attempt 1 of 3
+2026-11-05 02:40:03 WARN  [4481 import coast] coast-0380.csv: line 11 turned down: unknown meter
+2026-11-05 02:40:04 INFO  [4481 import coast] coast-0380.csv: batch 1 of 1 loaded
+2026-11-05 02:40:04 INFO  [4481 import coast] coast-0380.csv: loaded, moved to the archive
+2026-11-05 02:40:04 INFO  [4481 import coast] ended, status: ok
+2026-11-05 04:00:04 INFO  [4482 bill] started, settings: production
+2026-11-05 04:00:05 INFO  [4482 bill] cycle C-NOV-A: billed, 66 bills, 2 of them on an estimate
+2026-11-05 04:00:05 INFO  [4482 bill] cycle S-NOV-A: due 2026-11-05, stays open, feed files of the south that wait: 2
+2026-11-05 04:00:06 INFO  [4482 bill] ended, status: ok
+2026-11-05 05:00:04 INFO  [4483 purge] started, settings: production
+2026-11-05 05:00:05 INFO  [4483 purge] feed files deleted from the archive: 3
+2026-11-05 05:00:05 INFO  [4483 purge] ended, status: ok
+2026-11-05 10:21:03 INFO  [4484 import south] started, settings: production, by hand: tbrannock
+2026-11-05 10:21:04 INFO  [4484 import south] south-0412.csv: attempt 3 of 3
+2026-11-05 10:21:04 WARN  [4484 import south] south-0412.csv: line 41 turned down: the meter was removed
+2026-11-05 10:21:05 WARN  [4484 import south] south-0412.csv: line 53 turned down: more digits than the counter has
+2026-11-05 10:21:06 WARN  [4484 import south] south-0412.csv: line 71 turned down: unknown meter
+2026-11-05 10:21:06 WARN  [4484 import south] south-0412.csv: line 72 turned down: no number
+2026-11-05 10:21:06 INFO  [4484 import south] south-0412.csv: goes on after batch 3
+2026-11-05 10:21:07 ERROR [4484 import south] south-0412.csv: batch 4 of 6 rolled back: IntegrityError: CHECK constraint failed: readings_usage
+2026-11-05 10:21:08 WARN  [4484 import south] south-0412.csv: parked after 3 attempts
+2026-11-05 10:21:08 INFO  [4484 import south] ended, status: failed

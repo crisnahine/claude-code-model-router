@@ -1,0 +1,13 @@
+note;invoice;date;net;vat;reason
+CN118;2026-0655;06-05-2026;42,12;8,84;clock-in terminals down on 16 April
+CN119;2026-0767;09-06-2026;39,00;8,19;closed since April
+CN120;2026-0783;24-06-2026;29,28;6,14;too many seats
+CN121;2026-0811;03-07-2026;49,16;10,32;too many seats
+CN122;2026-0831;08-07-2026;113,10;23,75;charged twice
+CN123;2026-0904;12-08-2026;85,10;17,87;export to payroll wrong in July
+CN124;2026-0942;26-08-2026;402,00;84,42;demo
+CN125;2026-0966;01-09-2026;49,37;0,00;too many seats
+CN126;2026-0847;15-09-2026;1332,00;279,72;price of the old contract
+CN127;2026-0999;30-09-2026;49,58;10,41;training day cancelled
+CN128;2026-1043;01-10-2026;1142,75;0,00;too many seats
+CN129;2026-0929;02-10-2026;120,60;25,32;too many seats

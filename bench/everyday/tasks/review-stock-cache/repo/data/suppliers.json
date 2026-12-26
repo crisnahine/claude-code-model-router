@@ -1,0 +1,50 @@
+[
+  {
+    "supplier": "Karrowby Tents",
+    "carton": 1,
+    "lead_days": 21,
+    "minimum_pieces": 6
+  },
+  {
+    "supplier": "Loamfield Textiles",
+    "carton": 10,
+    "lead_days": 14,
+    "minimum_pieces": 60
+  },
+  {
+    "supplier": "Brenn & Voss",
+    "carton": 6,
+    "lead_days": 9,
+    "minimum_pieces": 24
+  },
+  {
+    "supplier": "Steilwerk Climbing",
+    "carton": 1,
+    "lead_days": 28,
+    "minimum_pieces": 10
+  },
+  {
+    "supplier": "Norrask Provisions",
+    "carton": 24,
+    "lead_days": 4,
+    "minimum_pieces": 96
+  },
+  {
+    "supplier": "Aldermoor Packs",
+    "carton": 2,
+    "lead_days": 18,
+    "minimum_pieces": 8
+  },
+  {
+    "supplier": "Quillon Optics",
+    "carton": 5,
+    "lead_days": 12,
+    "minimum_pieces": 20
+  },
+  {
+    "supplier": "Harrowgate Metalworks",
+    "carton": 50,
+    "lead_days": 16,
+    "minimum_pieces": 200
+  }
+]

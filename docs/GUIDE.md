@@ -361,7 +361,7 @@ The list also stays whole for:
 
 ## Session routing
 
-This is a prototype, and it is off. No benchmark has measured yet what it saves or what it costs in quality.
+This is a prototype, and it is off. By the rule of [the benchmark of 0.3.2](BENCHMARK_0.3.2.md), on 40 single requests, it won.
 
 With `session_routing` at `auto`, Model Router also chooses the model of your own conversation. As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The prompt goes to the model for that work, and never to one above your session's:
 

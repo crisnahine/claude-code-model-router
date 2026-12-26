@@ -1400,9 +1400,15 @@ def _empty_page(results: Results) -> dict:
     own, left_out = pairs(results.configs), _left_out(results)
     return {"header": "\n".join([
         "# Benchmarks", "",
-        "By the round that this page describes, Model Router 0.3.1 has not been measured yet. A shorter one of 26 December 2026, with a rule "
-        "of its own, found no proven difference in cost: [the benchmark of 0.3.1](BENCHMARK_0.3.1.md). So we claim no saving and no gain in "
-        "quality.", "",
+        "By the round that this page describes, Model Router 0.3.2 has not been measured yet. A shorter one of 26 December "
+        "2026, with a rule of its own, asked what the option session_routing costs and solves on 40 single requests: [the "
+        "benchmark of 0.3.2](BENCHMARK_0.3.2.md). With session_routing at auto, Model Router won this benchmark: it cost less, "
+        "and what it solved stayed within the limit. On these 40 tasks, each typed plainly into an Opus 5.6 session at medium, "
+        "6 times a side, a task cost 22% less on average with Model Router and session_routing at auto until it was solved. The "
+        "95% range is 14% to 29% less. All tasks together cost 0.86 times as much. A plain Sonnet 5.6 session did the same "
+        "tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that "
+        "Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63). Without that option we "
+        "claim no saving: the round of 0.3.1 found no proven difference in cost.", "",
         f"[The page at the tag v0.2.9]({OLD_ROUND}) has the last full round. It measured 0.2.9, which chose models by other rules, "
         "and its verdict was \"no difference shown\". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. At least 9 of the round's "
         "24 checks could fail a right answer, so read those numbers with care.", "",

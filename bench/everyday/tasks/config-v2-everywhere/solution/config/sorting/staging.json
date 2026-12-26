@@ -1,0 +1,30 @@
+{
+  "format": 2,
+  "job": "sorting",
+  "belt": {
+    "overflow_chute": 41,
+    "changeover": "5s"
+  },
+  "capacity": {
+    "1": 3,
+    "2": 3,
+    "3": 2,
+    "4": null,
+    "5": null,
+    "7": null,
+    "8": null,
+    "11": null,
+    "12": null,
+    "40": null
+  },
+  "rules": [
+    {"services": ["same-day"], "chute": 1},
+    {"min_kg": "25", "chute": 11},
+    {"zones": ["GB-LDN", "GB-SE"], "max_kg": "5", "chute": 2},
+    {"zones": ["GB-LDN", "GB-SE"], "chute": 3},
+    {"zones": ["GB-SW", "GB-WLS"], "chute": 4},
+    {"zones": ["GB-SCT", "GB-HIL", "GB-NIR"], "max_kg": "20", "chute": 5},
+    {"zones": ["GB-MID", "GB-NW", "GB-NE", "GB-YRK", "GB-EAST"], "max_kg": "10", "chute": 7},
+    {"zones": ["GB-MID", "GB-NW", "GB-NE", "GB-YRK", "GB-EAST"], "chute": 8}
+  ]
+}

@@ -1,0 +1,120 @@
+{
+  "account": "glasswing-instruments",
+  "name": "Glasswing Instruments",
+  "timezone": "Asia/Tokyo",
+  "currency": "USD",
+  "tax_region": "asia",
+  "interval": "year",
+  "cost_centres": {
+    "support": 2,
+    "sales": 1
+  },
+  "journal": [
+    {
+      "at": "2025-09-04T11:22:42Z",
+      "type": "start",
+      "plan": "team",
+      "seats": 8,
+      "by": "Wenche",
+      "note": "By the customer on the web page"
+    },
+    {
+      "at": "2025-10-04T18:20:27Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 8,
+      "by": "Runa",
+      "note": "Merged two help desks"
+    },
+    {
+      "at": "2025-11-08T16:29:21Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 7,
+      "by": "Runa",
+      "note": "Moved from a rival product"
+    },
+    {
+      "at": "2025-11-27T04:14:44Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 4,
+      "by": "Pascal"
+    },
+    {
+      "at": "2025-12-13T18:39:38Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 4,
+      "by": "Pascal",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-01-20T21:51:10Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 4,
+      "by": "Odile",
+      "note": "Agreed with sales"
+    },
+    {
+      "at": "2026-01-29T06:40:00Z",
+      "type": "coupon",
+      "percent": 20,
+      "by": "Runa",
+      "note": "Merged two help desks"
+    },
+    {
+      "at": "2026-02-16T07:09:19Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 3,
+      "by": "Runa",
+      "note": "Three people left"
+    },
+    {
+      "at": "2026-02-23T18:38:16Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 3,
+      "note": "Agreed with sales"
+    },
+    {
+      "at": "2026-04-04T20:41:34Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 1,
+      "by": "Teodor",
+      "note": "Moved from a rival product"
+    },
+    {
+      "at": "2026-05-15T10:22:00Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 1,
+      "by": "Pascal",
+      "note": "Three people left"
+    },
+    {
+      "at": "2026-05-27T12:10:06Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 9,
+      "note": "Merged two help desks"
+    },
+    {
+      "at": "2026-07-02T05:41:45Z",
+      "type": "addon",
+      "addon": "sandbox",
+      "by": "Imke",
+      "note": "Fewer seats over the summer"
+    },
+    {
+      "at": "2026-07-30T17:17:14Z",
+      "type": "addon",
+      "addon": "handbooks",
+      "by": "Pascal",
+      "note": "Merged two help desks"
+    }
+  ]
+}

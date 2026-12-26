@@ -1,0 +1,50 @@
+[
+  {
+    "program": "gateway",
+    "reads": "PHOTO_MAX_MB",
+    "use": "refuse",
+    "bytes": 46137344
+  },
+  {
+    "program": "storefront",
+    "reads": "MAX_PHOTO_MB",
+    "use": "warn",
+    "bytes": 40000000
+  },
+  {
+    "program": "intake",
+    "reads": "uploads.max_mb",
+    "use": "refuse",
+    "bytes": 41943040
+  },
+  {
+    "program": "press",
+    "reads": "uploads.max_mb",
+    "use": "reserve",
+    "bytes": 335544320
+  },
+  {
+    "program": "contact-sheets",
+    "reads": "sheets.photo_max_mb",
+    "use": "skip",
+    "bytes": 20971520
+  },
+  {
+    "program": "partner-export",
+    "reads": "export.part_mb",
+    "use": "split",
+    "bytes": 39934464
+  },
+  {
+    "program": "import_folder.sh",
+    "reads": "PHOTO_MAX_MB",
+    "use": "skip",
+    "bytes": 40000000
+  },
+  {
+    "program": "check_disk.sh",
+    "reads": "PHOTO_MAX_MB",
+    "use": "reserve",
+    "bytes": 16777216000
+  }
+]

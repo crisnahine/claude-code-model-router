@@ -1,0 +1,11 @@
+{"at": 1796177400, "do": "people_in", "args": ["unit-survey"]}
+{"at": 1796177460, "do": "people_in", "args": ["unit-marine"]}
+{"at": 1796177520, "do": "role", "args": ["p-003", "weir-drawings"]}
+{"at": 1796177580, "do": "who_may_open", "args": ["weir-drawings"]}
+{"at": 1796178600, "do": "sync", "args": ["../../data/hr/2026-12-02.json"]}
+{"at": 1796178660, "do": "people_in", "args": ["unit-survey"]}
+{"at": 1796178720, "do": "people_in", "args": ["unit-design"]}
+{"at": 1796178780, "do": "role", "args": ["p-003", "weir-drawings"]}
+{"at": 1796178840, "do": "people_in", "args": ["unit-marine"]}
+{"at": 1796178900, "do": "who_may_open", "args": ["weir-drawings"]}
+{"at": 1796182800, "do": "people_in", "args": ["unit-survey"]}

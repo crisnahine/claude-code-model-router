@@ -1,0 +1,11 @@
+Dear {{first_name}},
+
+we have your mail about "{{subject}}". Its number is {{number}}.
+
+You will hear from {{team}} by {{answer_by}}. If anything changes until then, just answer this mail, and it goes to the same place.
+
+In an emergency, such as a smell of gas or water that you can't stop, please call the caretaker instead: the number is on the
+board beside every front door.
+
+Kind regards
+Wrenfield Housing Co-operative

@@ -215,12 +215,17 @@ class Shipped(unittest.TestCase):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"\$\.(?:process|prompt|agent\.spawn)\b", path.name)
 
     def test_each_page_says_of_this_version_whether_it_was_measured(self):
-        """Each says that this version isn't measured, or links the page of its round. So a new version can't stand on an older one's result."""
+        """Each says that this version isn't measured, or links the page of its round. So a new version can't stand on an older one's result.
+        A build can be measured before its release. While the changelog has changes under Unreleased, the pages name the version they will be."""
+        version = MANIFEST["version"]
+        if "\n## Unreleased\n" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"):
+            rounds = [path.stem.split("_")[1] for path in (ROOT / "docs").glob("BENCHMARK_*.md")]
+            version = max([version, *rounds], key=lambda name: [int(part) for part in name.split(".")])
         for name, times in (("README.md", 1), ("docs/FAQ.md", 1), ("docs/BENCHMARKS.md", 2), ("site/index.html", 2), ("site/llms.txt", 1)):
             page = (ROOT / name).read_text(encoding="utf-8")
             unmeasured = re.findall(r"(\d+\.\d+\.\d+) (?:\[|<a [^>]*>)?(?:isn't|has not been) measured", page)
             rounds = re.findall(r"docs/BENCHMARK_(\d+\.\d+\.\d+)\.md|\]\(BENCHMARK_(\d+\.\d+\.\d+)\.md\)", page)
-            self.assertEqual(unmeasured + [a or b for a, b in rounds], [MANIFEST["version"]] * times, name)
+            self.assertEqual(unmeasured + [a or b for a, b in rounds], [version] * times, name)
             for a, b in rounds:
                 self.assertTrue((ROOT / f"docs/BENCHMARK_{a or b}.md").is_file(), name)
         form = (ROOT / ".github/ISSUE_TEMPLATE/bug.yml").read_text(encoding="utf-8")

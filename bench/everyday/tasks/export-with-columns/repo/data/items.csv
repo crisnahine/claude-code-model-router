@@ -1,0 +1,74 @@
+id,name,category,shelf,condition,value,deposit,bought,donor,note
+T001,Cordless drill 18 V,drills,A1,good,85.00,20.00,2022-08-27,,"Two batteries, charger in the lid"
+T002,"Hammer drill, corded",drills,A1,good,110.00,25.00,2023-08-27,,
+T003,SDS rotary hammer,drills,A1,good,165.00,40.00,2020-07-26,Bronwen Mardale,"Wants its own bits, in the case"
+T004,Right-angle drill,drills,A2,good,95.00,20.00,2024-06-24,,
+T005,"Set of wood bits, 3 to 25 mm",drills,A2,good,32.00,5.00,2024-11-28,Lorna Eskrigg,
+T006,Set of masonry bits,drills,A2,good,28.00,5.00,2022-10-26,Ansel Hazelrigg,
+T007,"Hole saw set, 19 to 76 mm",drills,A2,good,46.00,10.00,2020-01-08,,
+T008,Hand drill with brace,drills,A3,good,22.00,0.00,2022-07-21,Honor Orton,
+T009,Circular saw 190 mm,saws,B1,good,120.00,30.00,2021-03-04,Fenella Zeal,Blade changed in March
+T010,Jigsaw,saws,B1,good,70.00,15.00,2021-07-02,,
+T011,Mitre saw with stand,saws,B1,good,210.00,50.00,2025-11-25,,
+T012,"Table saw, small",saws,B2,good,260.00,60.00,2024-06-07,Zelda Wetherlam,Members who had the short course only
+T013,Tenon saw,saws,B3,good,18.00,0.00,2025-01-29,,
+T014,"Panel saw, 22 inch",saws,B3,worn,16.00,0.00,2020-06-05,,
+T015,Coping saw,saws,B3,good,9.00,0.00,2020-07-06,Magnus Lonsgill,
+T016,Reciprocating saw,saws,B1,broken,98.00,20.00,2024-01-16,,
+T017,"Tile cutter, wet",saws,B4,good,135.00,30.00,2023-10-26,,
+T018,"Tile cutter, manual 600 mm",saws,B4,good,44.00,10.00,2020-06-06,,
+T019,"Bow saw, 24 inch",saws,B3,good,14.00,0.00,2025-08-25,,
+T020,"Step ladder, 5 treads",ladders,C1,good,48.00,10.00,2020-10-08,,
+T021,"Step ladder, 8 treads",ladders,C1,good,79.00,15.00,2025-12-26,Tamsin Underhay,
+T022,Extending ladder 3.5 to 6 m,ladders,C1,good,140.00,30.00,2022-06-18,,"Check the rope, with roof rack only"
+T023,Loft ladder hooks,ladders,C2,good,21.00,0.00,2023-03-13,,
+T024,"Trestles, pair",ladders,C2,good,65.00,10.00,2022-01-23,Hester Quarmby,
+T025,"Work platform, folding",ladders,C2,new,58.00,10.00,2023-07-30,Magnus Lonsgill,
+T026,"Hedge trimmer, battery",garden,D1,good,105.00,25.00,2023-06-29,Tarnbrook Parish Council,
+T027,Hedge shears,garden,D1,worn,24.00,0.00,2023-06-28,,
+T028,"Loppers, telescopic",garden,D1,good,36.00,5.00,2023-05-01,Silas Netherwick,
+T029,Post hole digger,garden,D2,good,34.00,5.00,2022-07-06,Fellside Repair Café,
+T030,Rotary cultivator,garden,D2,good,240.00,60.00,2022-10-23,Tarnbrook Parish Council,"Petrol, bring it back empty"
+T031,"Lawn aerator, spiked roller",garden,D2,good,52.00,10.00,2019-07-02,Honor Orton,
+T032,Leaf blower,garden,D2,broken,88.00,20.00,2024-01-09,,
+T033,Wheelbarrow,garden,D3,good,55.00,0.00,2022-05-02,Petra Hartsop,
+T034,Garden shredder,garden,D3,good,175.00,40.00,2024-10-26,,Trips when the fuse is under 13 A
+T035,"Pole pruner, 4 m",garden,D1,good,67.00,15.00,2023-09-28,,
+T036,"Turf cutter, manual",garden,D2,worn,72.00,15.00,2021-09-14,Tarnbrook Parish Council,Edge is blunt
+T037,Pressure washer,garden,D3,worn,160.00,40.00,2024-07-30,,"Lance seal drips, part on order"
+T038,Carpet cleaner,cleaning,E1,good,230.00,50.00,2025-01-01,Ned Ashgarth,Hoover the carpet first; £3 a bottle for the soap
+T039,Steam wallpaper stripper,cleaning,E1,good,39.00,10.00,2021-08-27,St Oswin's Youth Club,Descale after every third loan
+T040,"Drain rods, set of 10",cleaning,E2,good,27.00,5.00,2020-05-25,,
+T041,Wet and dry vacuum,cleaning,E1,good,92.00,20.00,2023-03-08,Alban Elterwick,
+T042,Window vac,cleaning,E1,good,45.00,10.00,2021-02-06,Bronwen Mardale,
+T043,Dehumidifier 12 l,cleaning,E2,good,150.00,35.00,2020-01-09,,Keep it upright for a day after the ride
+T044,Spirit level 1200 mm,measuring,F1,good,26.00,0.00,2022-02-10,Tarnbrook Parish Council,
+T045,Laser level with tripod,measuring,F1,good,118.00,30.00,2021-09-13,,Red goggles missing
+T046,Stud and cable finder,measuring,F1,good,49.00,10.00,2019-09-09,,
+T047,Moisture meter,measuring,F1,good,29.00,5.00,2019-06-21,,
+T048,Measuring wheel,measuring,F2,good,41.00,5.00,2023-02-22,,
+T049,Laser distance meter,measuring,F1,new,56.00,15.00,2021-05-25,Wilf Birkwhistle,
+T050,Multimeter,measuring,F1,good,34.00,5.00,2022-12-04,,
+T051,Pasting table,decorating,G1,good,23.00,0.00,2021-02-26,,
+T052,Paint sprayer,decorating,G1,good,112.00,25.00,2025-04-05,Tarnbrook Parish Council,Water-based paint only
+T053,Orbital sander,decorating,G2,good,58.00,10.00,2023-07-18,,
+T054,Belt sander,decorating,G2,worn,89.00,20.00,2021-06-01,,
+T055,Heat gun,decorating,G2,good,37.00,10.00,2020-01-09,Silas Netherwick,
+T056,Mitre box and clamps,decorating,G2,good,19.00,0.00,2021-11-28,,
+T057,"Caulking gun, heavy",decorating,G1,good,15.00,0.00,2019-09-28,Ulric Crosthwaite-Lee,
+T058,"Floor sander, edge",decorating,G3,good,280.00,70.00,2019-04-03,,Paper is sold at the desk
+T059,"Nail gun, second fix",decorating,G2,good,190.00,45.00,2021-01-15,,
+T060,"Plastering kit, ""Hodder""",decorating,G1,good,42.00,5.00,2023-09-24,Jocasta Finsthorpe,
+T061,"Jam pan, 9 l",kitchen,H1,good,38.00,0.00,2025-07-22,,
+T062,"Apple press, 12 l",kitchen,H1,good,145.00,30.00,2024-03-27,,Booked out every weekend in September
+T063,Pasta machine,kitchen,H2,new,33.00,5.00,2021-07-18,,
+T064,"Dehydrator, 6 trays",kitchen,H2,good,74.00,15.00,2020-12-26,,
+T065,Fondue set for eight,kitchen,H2,good,31.00,0.00,2025-06-25,,Seven forks
+T066,Sausage maker,kitchen,H2,good,47.00,10.00,2019-12-16,,
+T067,Gazebo 3 x 3 m,events,J1,good,130.00,30.00,2024-12-25,Kerensa Threlby,One peg short
+T068,"Folding tables, pair",events,J1,good,76.00,10.00,2023-07-27,Osric Applethwaite,
+T069,"Folding chairs, set of 8",events,J1,good,96.00,10.00,2020-02-03,Magnus Lonsgill,
+T070,"Urn, 20 l",events,J2,good,68.00,15.00,2024-08-01,,
+T071,PA speaker with microphone,events,J2,good,185.00,45.00,2025-08-07,Yorick Pennock,"Spare battery for the microphone, please"
+T072,Projector and screen,events,J2,good,220.00,50.00,2024-02-05,,HDMI lead in the side pocket
+T073,"Extension reel, 25 m",events,J2,good,35.00,5.00,2025-07-20,,

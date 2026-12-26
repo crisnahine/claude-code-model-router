@@ -1,0 +1,15 @@
+{
+  "about": "Rates in thousandths of a percent, as our tax adviser confirmed them on 2025-12-08 for 2026 and after.",
+  "regions": {
+    "us-east": {"name": "Sales tax", "rates": {"standard": 8875, "reduced": 4125}},
+    "us-central": {"name": "Sales tax", "rates": {"standard": 6250, "reduced": 1750}},
+    "us-west": {"name": "Sales tax", "rates": {"standard": 9500, "reduced": 9500}},
+    "eu-north": {"name": "VAT", "rates": {"standard": 25000, "reduced": 6000}},
+    "eu-central": {"name": "VAT", "rates": {"standard": 19000, "reduced": 7000}},
+    "eu-south": {"name": "VAT", "rates": {"standard": 22000, "reduced": 4000}},
+    "uk": {"name": "VAT", "rates": {"standard": 20000, "reduced": 0}},
+    "oceania": {"name": "GST", "rates": {"standard": 15000, "reduced": 15000}},
+    "asia": {"name": "Consumption tax", "rates": {"standard": 10000, "reduced": 8000}},
+    "none": {"name": "No tax", "rates": {"standard": 0, "reduced": 0}}
+  }
+}

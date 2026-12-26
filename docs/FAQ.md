@@ -24,7 +24,9 @@ No. Claude decides that. Where it starts none, the plugin only adds its guide, a
 
 ## Does it save money?
 
-Not proven. On 20 tasks [we found no proven difference in cost](BENCHMARK_0.3.1.md) between 0.3.1 and Claude Code without it. The plugin is free, and the agents Claude starts bill to your plan or API account as usual. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
+As the plugin comes, that isn't proven. One option has been measured on its own. With session_routing at auto, Model Router won this benchmark: it cost less, and what it solved stayed within the limit. On these 40 tasks, each typed plainly into an Opus 5.6 session at medium, 6 times a side, a task cost 22% less on average with Model Router and session_routing at auto until it was solved. The 95% range is 14% to 29% less. All tasks together cost 0.86 times as much. A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63). That was with [an option](GUIDE.md#session-routing) that is off by default. Each session had one request and at most three follow-ups. In a long conversation the first hard request moves it to Opus, where it stays, so less is saved there, or nothing. This round didn't measure that. Without that option we claim no saving: the round of 0.3.1 found no proven difference in cost. [The benchmark of 0.3.2](BENCHMARK_0.3.2.md) has every task, the rule and what the round doesn't show.
+
+The plugin is free, and the agents Claude starts bill to your plan or API account as usual. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
 
 ## Can I trust work a cheaper model did?
 

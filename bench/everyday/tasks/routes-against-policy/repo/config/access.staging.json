@@ -1,0 +1,5 @@
+{
+  "GET /metrics": "everyone",
+  "GET /v1/reports/revenue": "signed-in",
+  "GET /v1/users": ["users.read", "customers.search"]
+}

@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 3,
+  "brief": "Stallbook records events and has a register of webhook endpoints, but it sends nothing yet. Build the sending: signed requests, retries, order, dead letters and their routes. docs/webhooks.md is the specification, agreed with two partners, so it has to be met to the letter; the other pages in docs/ hold where it points to them. The office's database is in use: it has events and endpoints in it, and the new version must open it and carry on. Python 3.9 and the standard library alone, in the style of the code that is there. Leave the tests in tests/ as they are and passing, and add your own. We'll drive the result as the tests do, with a clock and a transport of our own, through App(config, clock, transport), App.tick(), App.nightly() and App.handle(), in many more cases than you see here."
+}

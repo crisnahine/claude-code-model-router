@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "We are about to move quillcache from 3.8.2 to 5.2.1 in one step. Before we touch anything we need the list of the calls in our code that the move breaks. docs/upgrade-quillcache.md says what counts as a break, which calls we look at and how each one is written down. The library's changelog is docs/vendor/quillcache-changelog.md, and typings/quillcache/__init__.pyi has the signatures of 3.8.2. Check every quillcache call in pellworth/ against both. Write BREAKS.json in the repository root: a JSON list with one object for each call and each change that breaks it, each exactly {\"file\": the path from the repository root, \"line\": the line number of the call, \"change\": the number of the changelog entry as a whole number, such as 603}. The list has to be complete, and has no call in it that goes on working. Change no other file."
+}

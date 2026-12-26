@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "job": "billing",
+  "invoice": {
+    "prefix": "TEST-",
+    "digits": 4,
+    "due": "7d",
+    "smallest_pence": 0
+  },
+  "late_fee": null
+}

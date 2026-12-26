@@ -1,0 +1,127 @@
+sku,name,kind,supplier,reorder_point,weight_grams
+2-TARP-3X3,"Double pack, tarp, 3 x 3 m",item,Karrowby Tents,10,1290
+2-TARP-4X3,"Double pack, tarp, 4 x 3 m",item,Karrowby Tents,10,1677
+6-MEAL-MIX,"Six trail meals, mixed",item,Norrask Provisions,30,860
+6-MEAL-VEGAN,"Six trail meals, vegan",item,Norrask Provisions,30,860
+6-PEG-ALU,"Six tent pegs, aluminium",item,Harrowgate Metalworks,60,90
+6-PEG-STEEL,"Six tent pegs, steel",item,Harrowgate Metalworks,60,234
+BAG-DOWN-0C,"Down sleeping bag, to 0 C",item,Loamfield Textiles,15,784
+BAG-DOWN-18C,"Down sleeping bag, to -18 C",item,Loamfield Textiles,15,1470
+BAG-DOWN-8C,"Down sleeping bag, to -8 C",item,Loamfield Textiles,15,980
+BAG-SYN-4C,"Synthetic sleeping bag, to -4 C",item,Loamfield Textiles,20,1485
+BAG-SYN-5C,"Synthetic sleeping bag, to 5 C",item,Loamfield Textiles,20,1080
+BAG-SYN-5C-KID,"Synthetic sleeping bag, to 5 C, for children",item,Loamfield Textiles,20,810
+BAR-DATE,"Energy bar, date",item,Norrask Provisions,240,45
+BAR-NUT,"Energy bar, nut",item,Norrask Provisions,240,45
+BAR-SALT,"Energy bar, salted oat",item,Norrask Provisions,240,45
+BINER-SCREW,"Carabiner, screw gate",item,Harrowgate Metalworks,70,44
+BINER-SNAP,"Carabiner, snap gate",item,Harrowgate Metalworks,70,40
+BINER-STEEL,"Carabiner, steel, screw gate",item,Harrowgate Metalworks,70,167
+BINO-10X42,"Binoculars, 10 x 42",item,Quillon Optics,6,646
+BINO-8X25,"Binoculars, 8 x 25",item,Quillon Optics,6,340
+CHALK-BALL,"Chalk, ball",item,Steilwerk Climbing,50,75
+CHALK-BLOCK,"Chalk, block",item,Steilwerk Climbing,50,60
+CHALK-LOOSE,"Chalk, loose, 300 g",item,Steilwerk Climbing,50,315
+COMPASS-BASE,"Compass, base plate",item,Quillon Optics,15,45
+COMPASS-MIRROR,"Compass, with mirror",item,Quillon Optics,15,72
+DRYBAG-13,"Dry bag, 13 l",item,Aldermoor Packs,35,70
+DRYBAG-35,"Dry bag, 35 l",item,Aldermoor Packs,35,119
+DRYBAG-5,"Dry bag, 5 l",item,Aldermoor Packs,35,49
+FOOTPRINT-DUO,"Ground sheet, for Duo",item,Karrowby Tents,10,380
+FOOTPRINT-SOLO,"Ground sheet, for Solo",item,Karrowby Tents,10,228
+FOOTPRINT-TRIO,"Ground sheet, for Trio",item,Karrowby Tents,10,532
+GAS-100,"Gas cartridge, 100 g",item,Norrask Provisions,150,198
+GAS-230,"Gas cartridge, 230 g",item,Norrask Provisions,150,380
+GAS-450,"Gas cartridge, 450 g",item,Norrask Provisions,150,665
+HARNESS-L,"Harness, L",item,Steilwerk Climbing,12,429
+HARNESS-M,"Harness, M",item,Steilwerk Climbing,12,390
+HARNESS-S,"Harness, S",item,Steilwerk Climbing,12,351
+HARNESS-XL,"Harness, XL",item,Steilwerk Climbing,12,468
+HELMET-KID,"Helmet, for children",item,Steilwerk Climbing,14,204
+HELMET-L,"Helmet, L/XL",item,Steilwerk Climbing,14,276
+HELMET-S,"Helmet, S/M",item,Steilwerk Climbing,14,240
+KETTLE-09L,"Kettle, 0.9 l",item,Brenn & Voss,18,220
+KETTLE-16L,"Kettle, 1.6 l",item,Brenn & Voss,18,308
+KIT-FIRST-CAMP,"First camp, for four",kit,Fennimore,0,11527
+KIT-KITCHEN-DUO,Kitchen for two,kit,Fennimore,0,1560
+KIT-KITCHEN-QUAD,Kitchen for four,kit,Fennimore,0,2927
+KIT-LIGHT,Light for the camp,kit,Fennimore,0,408
+KIT-ROPE-START,First rope,kit,Fennimore,0,4391
+KIT-SOLO-TREK,Solo trek,kit,Fennimore,0,2990
+KIT-TARP-CAMP,Tarp camp,kit,Fennimore,0,1752
+KIT-WEEKEND,Weekend kit for two,kit,Fennimore,0,4320
+LAMP-HEAD-200,"Head lamp, 200 lm",item,Quillon Optics,30,79
+LAMP-HEAD-400,"Head lamp, 400 lm",item,Quillon Optics,30,88
+LAMP-HEAD-900,"Head lamp, 900 lm",item,Quillon Optics,30,141
+LAMP-TENT-SOL,"Tent lamp, solar",item,Quillon Optics,20,156
+LAMP-TENT-USB,"Tent lamp, with a battery",item,Quillon Optics,20,130
+LIGHTER-PIEZO-BLK,"Piezo lighter, black",item,Brenn & Voss,80,25
+LIGHTER-PIEZO-ORG,"Piezo lighter, orange",item,Brenn & Voss,80,25
+LINER-COT,"Bag liner, cotton",item,Loamfield Textiles,30,256
+LINER-FLC,"Bag liner, fleece",item,Loamfield Textiles,30,384
+LINER-SLK,"Bag liner, silk",item,Loamfield Textiles,30,160
+MAT-AIR-LNG,"Air mat, long",item,Loamfield Textiles,30,648
+MAT-AIR-REG,"Air mat, regular",item,Loamfield Textiles,30,540
+MAT-AIR-WDE,"Air mat, wide",item,Loamfield Textiles,30,729
+MAT-FOAM-BLU,"Foam mat, blue",item,Loamfield Textiles,60,410
+MAT-FOAM-GRY,"Foam mat, grey",item,Loamfield Textiles,60,410
+MEAL-CHILI,"Trail meal, bean chili",item,Norrask Provisions,90,140
+MEAL-CURRY,"Trail meal, lentil curry",item,Norrask Provisions,90,140
+MEAL-OATS,"Trail meal, oats with berries",item,Norrask Provisions,90,112
+MEAL-PASTA,"Trail meal, pasta with peas",item,Norrask Provisions,90,147
+MEAL-STEW,"Trail meal, potato stew",item,Norrask Provisions,90,154
+MUG-ENA,"Mug, enamel",item,Harrowgate Metalworks,60,105
+MUG-STL,"Mug, steel, double wall",item,Harrowgate Metalworks,60,189
+PACK-DAY-18,"Day pack, 18 l",item,Aldermoor Packs,14,576
+PACK-DAY-24,"Day pack, 24 l",item,Aldermoor Packs,14,720
+PACK-DAY-30,"Day pack, 30 l",item,Aldermoor Packs,14,864
+PACK-TREK-45,"Trekking pack, 45 l",item,Aldermoor Packs,9,1665
+PACK-TREK-60,"Trekking pack, 60 l",item,Aldermoor Packs,9,1850
+PACK-TREK-75,"Trekking pack, 75 l",item,Aldermoor Packs,9,2128
+PEG-ALU,"Tent peg, aluminium",item,Harrowgate Metalworks,400,14
+PEG-SAND,"Tent peg, for sand",item,Harrowgate Metalworks,400,31
+PEG-STEEL,"Tent peg, steel",item,Harrowgate Metalworks,400,36
+POLE-ALU-180,"Tent pole, aluminium, 180 cm",item,Karrowby Tents,30,310
+POLE-ALU-210,"Tent pole, aluminium, 210 cm",item,Karrowby Tents,30,357
+POLE-ALU-240,"Tent pole, aluminium, 240 cm",item,Karrowby Tents,30,403
+POT-SET-2P,"Pot set, for two",item,Brenn & Voss,24,730
+POT-SET-4P,"Pot set, for four",item,Brenn & Voss,24,1387
+RAINCOVER-L,"Rain cover, to 90 l",item,Aldermoor Packs,25,114
+RAINCOVER-M,"Rain cover, to 60 l",item,Aldermoor Packs,25,95
+RAINCOVER-S,"Rain cover, to 30 l",item,Aldermoor Packs,25,76
+ROPE-60-DRY,"Single rope, 60 m, dry",item,Steilwerk Climbing,9,3774
+ROPE-60-STD,"Single rope, 60 m, standard",item,Steilwerk Climbing,9,3700
+ROPE-80-DRY,"Single rope, 80 m, dry",item,Steilwerk Climbing,6,5049
+ROPE-80-STD,"Single rope, 80 m, standard",item,Steilwerk Climbing,6,4950
+SLING-120,"Sling, sewn, 120 cm",item,Steilwerk Climbing,45,40
+SLING-240,"Sling, sewn, 240 cm",item,Steilwerk Climbing,45,80
+SLING-60,"Sling, sewn, 60 cm",item,Steilwerk Climbing,45,24
+SOCK-WOOL-36,"Hiking socks, wool, 36-38",item,Loamfield Textiles,60,99
+SOCK-WOOL-39,"Hiking socks, wool, 39-41",item,Loamfield Textiles,60,110
+SOCK-WOOL-42,"Hiking socks, wool, 42-44",item,Loamfield Textiles,60,121
+SOCK-WOOL-45,"Hiking socks, wool, 45-47",item,Loamfield Textiles,60,132
+SPORK-PLA,"Spork, plastic",item,Brenn & Voss,120,10
+SPORK-TI,"Spork, titanium",item,Brenn & Voss,120,17
+STOVE-1,"Stove, one burner",item,Brenn & Voss,40,480
+STOVE-2,"Stove, two burners",item,Brenn & Voss,40,2304
+STOVE-MINI,"Stove, folding",item,Brenn & Voss,40,96
+STOVE-WOOD,"Stove, for wood",item,Brenn & Voss,40,912
+TARP-3X3,"Tarp, 3 x 3 m",item,Karrowby Tents,25,620
+TARP-4X3,"Tarp, 4 x 3 m",item,Karrowby Tents,25,806
+TARP-4X5,"Tarp, 4 x 5 m",item,Karrowby Tents,25,1240
+TENT-DUO-GRN,"Tent Duo, green",item,Karrowby Tents,12,2900
+TENT-DUO-RED,"Tent Duo, red",item,Karrowby Tents,12,2900
+TENT-DUO-SND,"Tent Duo, sand",item,Karrowby Tents,12,2900
+TENT-RIDGE-4-CNV,"Ridge tent for four, canvas",item,Karrowby Tents,3,10270
+TENT-RIDGE-4-NYL,"Ridge tent for four, nylon",item,Karrowby Tents,3,7900
+TENT-SOLO-GRN,"Tent Solo, green",item,Karrowby Tents,8,1450
+TENT-SOLO-SND,"Tent Solo, sand",item,Karrowby Tents,8,1450
+TENT-TRIO-GRN,"Tent Trio, green",item,Karrowby Tents,6,4100
+TENT-TRIO-SND,"Tent Trio, sand",item,Karrowby Tents,6,4100
+TOWEL-L,"Travel towel, large",item,Loamfield Textiles,40,270
+TOWEL-M,"Travel towel, medium",item,Loamfield Textiles,40,162
+TOWEL-S,"Travel towel, small",item,Loamfield Textiles,40,90
+TROWEL-ALU,"Trowel, aluminium",item,Harrowgate Metalworks,30,60
+TROWEL-PLA,"Trowel, plastic",item,Harrowgate Metalworks,30,42
+WINDSCREEN-FLD,"Windscreen for stoves, folding",item,Brenn & Voss,24,170
+WINDSCREEN-RND,"Windscreen for stoves, round",item,Brenn & Voss,24,221

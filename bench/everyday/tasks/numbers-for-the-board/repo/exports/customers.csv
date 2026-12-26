@@ -1,0 +1,115 @@
+customer,name,country,kind,signed_up_on
+C-1001,The Brackenhythe Kitchen,GB,customer,2023-09-01
+C-1002,The Coldmere Tearooms,GB,customer,2023-09-06
+C-1003,Eetcafe Kronenvaart (friends),NL,staff,2023-09-15
+C-1004,Lunchroom Sluisoord,NL,customer,2023-09-19
+C-1005,Boterwaard Wonen,NL,customer,2023-09-16
+C-1006,The Saltmarden Tearooms,GB,customer,2023-09-21
+C-1007,Brasserie Zilverkamp,NL,customer,2023-09-29
+C-1008,Fernhollow House,GB,customer,2023-10-14
+C-1009,Brasserie Merelstee,NL,customer,2023-10-12
+C-1010,Lunchroom Pannendijk,NL,customer,2023-10-28
+C-1011,Lunchroom Lepelhorst,NL,customer,2023-10-28
+C-1012,Eetcafe Graanhof,NL,customer,2023-11-03
+C-1013,Coldmere & Daughters,GB,customer,2023-11-03
+C-1014,Lepelhorst Zorg,NL,customer,2023-11-12
+C-1015,Bakkerij Hazelbroeck,NL,customer,2023-11-18
+C-1016,Brasserie Lepelhorst,NL,customer,2023-12-04
+C-1017,Brasserie Pannendijk,NL,customer,2024-01-12
+C-1018,Thistlegate Garden Centre,GB,customer,2024-01-20
+C-1019,Tolleybrook Garden Centre,GB,customer,2024-01-23
+C-1020,Eetcafe Hazelbroeck,NL,customer,2024-01-23
+C-1021,Oldersey House,GB,customer,2024-02-07
+C-1022,Brasserie Sluisoord,NL,customer,2024-02-09
+C-1023,Lunchroom Graanhof,NL,customer,2024-02-12
+C-1024,Kastelhof Rusthuis,BE,customer,2024-03-02
+C-1025,Bakkerij Dorstwijk,NL,customer,2024-03-12
+C-1026,Kafe Nordlidby,SE,customer,2024-03-16
+C-1027,Brasserie Graanhof,NL,customer,2024-04-19
+C-1028,Koffiehuis Meulebroek,BE,customer,2024-04-25
+C-1029,Vossenbilt Rusthuis,BE,customer,2024-04-30
+C-1030,Saltmarden House,GB,customer,2024-05-01
+C-1031,Bakkerij Lepelhorst,NL,customer,2024-05-02
+C-1032,Demo Oudemolm Wonen,NL,demo,2024-05-03
+C-1033,Kafe Bjorkmyra,SE,customer,2024-05-20
+C-1034,Bakkerij Sluisoord,NL,customer,2024-05-20
+C-1035,Bakkerij Kronenvaart,NL,customer,2024-05-29
+C-1036,Kronenvaart Wonen,NL,customer,2024-05-30
+C-1037,Merelstee Zorg,NL,customer,2024-06-14
+C-1038,Bjorkmyra Handel,SE,customer,2024-06-15
+C-1039,Koffiehuis Duivekeer,BE,customer,2024-06-29
+C-1040,Marlowfen House,GB,customer,2024-07-28
+C-1041,Koffiehuis Kastelhof,BE,customer,2024-08-14
+C-1042,Dorstwijk Wonen,NL,customer,2024-08-20
+C-1043,Thistlegate House,GB,customer,2024-09-01
+C-1044,Brasserie Hazelbroeck,NL,customer,2024-09-07
+C-1045,Ashcombeley Care Home,GB,customer,2024-10-05
+C-1046,The Brackenhythe Tearooms,GB,customer,2024-10-10
+C-1047,Demo Rosendalsta Omsorg,SE,demo,2024-10-11
+C-1048,Kafe Lindhagsvik,SE,customer,2024-11-10
+C-1049,Fernhollow & Daughters,GB,customer,2024-11-30
+C-1050,Tiendewal Wonen,NL,customer,2024-12-03
+C-1051,Graanhof Zorg,NL,customer,2024-12-03
+C-1052,Taverne Vossenbilt,BE,customer,2024-12-07
+C-1053,Brasserie Tiendewal,NL,customer,2024-12-19
+C-1054,Hazelbroeck Wonen,NL,customer,2025-01-12
+C-1055,Pennywhistle Garden Centre,GB,customer,2025-01-18
+C-1056,Restaurang Nordlidby,SE,customer,2025-01-20
+C-1057,Bistro Kastelhof,BE,customer,2025-02-22
+C-1058,Zilverkamp Wonen,NL,customer,2025-02-26
+C-1059,Bakkerij Tiendewal,NL,customer,2025-03-03
+C-1060,Almkulla Handel,SE,customer,2025-03-12
+C-1061,Restaurang Vastervall,SE,customer,2025-04-14
+C-1062,Brasserie Oudemolm,NL,customer,2025-05-12
+C-1063,Coldmere Care Home,GB,customer,2025-05-18
+C-1064,Bakkerij Boterwaard,NL,customer,2025-05-22
+C-1065,The Marlowfen Tearooms,GB,customer,2025-05-25
+C-1066,Kafe Tallbrinka,SE,customer,2025-05-30
+C-1067,Oudemolm Zorg,NL,customer,2025-05-31
+C-1068,Lunchroom Boterwaard,NL,customer,2025-06-13
+C-1069,Sluisoord Wonen,NL,customer,2025-06-28
+C-1070,Koffiehuis Wijnegaard,BE,customer,2025-07-23
+C-1071,Almkulla Omsorg,SE,customer,2025-07-22
+C-1072,Nordlidby Handel,SE,customer,2025-08-09
+C-1073,Bistro Wijnegaard,BE,customer,2025-08-11
+C-1074,Hazelbroeck Zorg,NL,customer,2025-08-20
+C-1075,Bakkerij Valkenrood,NL,customer,2025-09-01
+C-1076,The Fernhollow Kitchen,GB,customer,2025-09-07
+C-1077,Restaurang Rosendalsta,SE,customer,2025-09-30
+C-1078,Saltmarden Care Home,GB,customer,2025-10-04
+C-1079,Ashcombeley & Daughters,GB,customer,2025-10-09
+C-1080,Lunchroom Dorstwijk,NL,customer,2025-10-09
+C-1081,Bistro Hoppeland,BE,customer,2025-10-13
+C-1082,Eetcafe Pannendijk,NL,customer,2025-10-30
+C-1083,Koffiehuis Hoppeland (friends),BE,staff,2025-11-02
+C-1084,Merelstee Wonen,NL,customer,2025-10-31
+C-1085,Restaurang Bjorkmyra,SE,customer,2025-11-08
+C-1086,Graanhof Wonen,NL,customer,2025-11-18
+C-1087,Eetcafe Lepelhorst,NL,customer,2025-12-11
+C-1088,Lunchroom Hazelbroeck,NL,customer,2025-12-26
+C-1089,Lunchroom Tiendewal,NL,customer,2025-12-28
+C-1090,Brasserie Ruisveld,NL,customer,2025-12-29
+C-1091,Wijnegaard Rusthuis,BE,customer,2026-01-01
+C-1092,Eetcafe Wolfsdonk,NL,customer,2026-01-08
+C-1093,Eetcafe Tiendewal,NL,customer,2026-01-15
+C-1094,Meulebroek Rusthuis,BE,customer,2026-01-16
+C-1095,Eetcafe Boterwaard,NL,customer,2026-02-02
+C-1096,Valkenrood Zorg,NL,customer,2026-02-23
+C-1097,Taverne Hoppeland,BE,customer,2026-02-23
+C-1098,Lunchroom Valkenrood,NL,customer,2026-03-04
+C-1099,Brasserie Dorstwijk,NL,customer,2026-03-06
+C-1100,Solbergaby Handel,SE,customer,2026-04-14
+C-1101,Restaurang Almkulla,SE,customer,2026-05-28
+C-1102,Pannendijk Wonen,NL,customer,2026-06-02
+C-1103,Harbrook House,GB,customer,2026-06-02
+C-1104,Sluisoord Zorg,NL,customer,2026-06-09
+C-1105,Pennywhistle & Daughters,GB,customer,2026-06-19
+C-1106,Eetcafe Ruisveld,NL,customer,2026-07-01
+C-1107,Demo Thistlegate & Daughters,GB,demo,2026-07-19
+C-1108,Bistro Vossenbilt,BE,customer,2026-07-25
+C-1109,Bistro Eikenrode,BE,customer,2026-07-31
+C-1110,The Oldersey Kitchen,GB,customer,2026-08-15
+C-1111,Brasserie Kronenvaart,NL,customer,2026-08-23
+C-1112,Lepelhorst Wonen,NL,customer,2026-08-30
+C-1113,Wickerfold House,GB,customer,2026-09-14
+C-1114,Bjorkmyra Omsorg,SE,customer,2026-09-27

@@ -1,0 +1,37 @@
+code;severity;text
+encoding;error;The file is neither UTF-8 nor Windows-1252.
+no_header;error;The file has no header.
+unknown_column;warning;We don't know this heading. The column was ignored.
+duplicate_column;error;Two columns stand for the same field.
+missing_column;error;There is no column with the customer number.
+too_many_rejected;error;More than a fifth of the rows are wrong. Nothing was imported.
+too_many_cells;error;The row has more cells than the header. A separator inside a cell needs quotes around the cell.
+cannot_clear;error;This field has to have a value and can't be cleared.
+required;error;This has to be filled in for a new customer.
+bad_ref;error;A customer number is two letters and five digits.
+unknown_branch;error;No branch has these letters.
+bad_check_digit;error;The last digit doesn't fit the number. Please look it up again.
+duplicate_ref;error;This customer number is in an earlier row of the file.
+closed_branch;error;A closed branch gets no new customers.
+too_long;error;This is too long.
+bad_value;error;This is none of the values that are possible here.
+bad_postcode;error;This is no postcode of that country.
+unknown_country;error;We don't know this country.
+not_served;error;We don't deliver to this country.
+bad_email;error;This is no e-mail address.
+email_needed;error;Invoices by e-mail need an e-mail address.
+bad_phone;warning;We couldn't read this telephone number. It was left out.
+vat_country;error;The VAT number isn't one of this country.
+bad_vat_id;error;The VAT number isn't right.
+vat_needed;error;A company in another EU country needs a VAT number.
+bad_amount;error;This is no amount as this file writes them.
+over_limit;error;The credit limit is higher than this type of customer can have.
+terms_not_allowed;error;60 days are for companies with a credit limit of 5,000 euros or more.
+bad_date;error;This is no date. Please write it as 2026-03-07 or 07.03.2026.
+date_in_future;error;This date is in the future.
+closed_too_early;error;The account can't close before the customer came.
+own_parent;error;A customer can't be its own parent.
+unknown_parent;error;The parent is neither in the register nor in the file.
+parent_has_parent;error;The parent has a parent itself.
+is_a_parent;error;Other customers have this one as their parent, so it can't have a parent.
+parent_rejected;error;The row of the parent was rejected.

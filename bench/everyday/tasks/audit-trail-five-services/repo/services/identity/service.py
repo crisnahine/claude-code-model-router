@@ -1,0 +1,188 @@
+"""Signing in, passwords, roles and API keys."""
+import datetime as dt
+import logging
+from pathlib import Path
+
+from kit import clock as clocks
+from kit.caller import Caller
+from kit.db import connect, new_id
+from kit.errors import Invalid, NotFound, Refused
+from kit.secret import digest, matches, new_token
+
+log = logging.getLogger("identity")
+
+SCHEMA = Path(__file__).with_name("schema.sql")
+SESSION = dt.timedelta(hours=10)
+FAILURES = 5
+LOCK = dt.timedelta(minutes=15)
+SHORTEST = 12
+WRONG = "The e-mail address or the password is wrong."
+
+ROLES = {
+    "tenant": set(),
+    "contractor": set(),
+    "agent": {"tenants.view", "tenants.edit", "repairs.manage", "documents.manage"},
+    "finance": {"tenants.view", "payments.view", "payments.bank_details", "payments.refund"},
+    "manager": {"tenants.view", "tenants.edit", "tenants.sensitive", "tenants.merge", "tenants.export", "tenants.erase",
+                "payments.view", "payments.refund", "payments.refund_large", "repairs.manage", "documents.manage"},
+    "admin": {"users.manage", "keys.manage", "tenants.view"},
+}
+
+
+class Identity:
+    def __init__(self, db, trail, clock=clocks.now, tokens=new_token):
+        self.db = db
+        self.trail = trail
+        self.clock = clock
+        self.tokens = tokens
+
+    def add_user(self, user_id, kind, email, name, password, role):
+        """For the import from the old system and for tests. Nothing behind the gateway calls it."""
+        salt = self.tokens()
+        with self.db:
+            self.db.execute(
+                "INSERT INTO users (id, kind, email, name, salt, password, role) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (user_id, kind, email.strip().lower(), name, salt, digest(password, salt), role))
+
+    def _user(self, user_id):
+        user = self.db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if user is None:
+            raise NotFound("There is no such user.")
+        return user
+
+    # Sessions
+
+    def sign_in(self, email, password, request_id):
+        """A token for a new session. From outside, every refusal looks the same."""
+        now = self.clock()
+        user = self.db.execute("SELECT * FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
+        if user is None or user["status"] == "disabled":
+            raise Refused(WRONG)
+        if user["locked_until"] and now < clocks.read(user["locked_until"]):
+            raise Refused(WRONG)
+        if not matches(password, user["salt"], user["password"]):
+            self._count_failure(user, now)
+            raise Refused(WRONG)
+        token = self.tokens()
+        with self.db:
+            self.db.execute("UPDATE users SET failures = 0, locked_until = NULL WHERE id = ?", (user["id"],))
+            self.db.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
+                            (token, user["id"], clocks.stamp(now + SESSION)))
+        return token
+
+    def _count_failure(self, user, now):
+        """The fifth wrong password in a row locks the account for a while."""
+        failures, locked_until = user["failures"] + 1, None
+        if failures >= FAILURES:
+            failures, locked_until = 0, clocks.stamp(now + LOCK)
+            log.warning("locked an account after %d failures", FAILURES)
+        with self.db:
+            self.db.execute("UPDATE users SET failures = ?, locked_until = ? WHERE id = ?",
+                            (failures, locked_until, user["id"]))
+
+    def who_is(self, token, request_id):
+        """The Caller behind a session's token, or None. The gateway asks for every request."""
+        row = self.db.execute("SELECT users.*, sessions.expires_at FROM sessions JOIN users ON users.id = user_id "
+                              "WHERE token = ?", (token,)).fetchone()
+        if row is None or self.clock() >= clocks.read(row["expires_at"]):
+            return None
+        return Caller(row["kind"], row["id"], request_id, frozenset(ROLES[row["role"]]))
+
+    def sign_out(self, token, request_id):
+        """Ends the session. Whether there was one stays between us and the caller."""
+        with self.db:
+            self.db.execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+    def _end_sessions(self, user_id):
+        with self.db:
+            return self.db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,)).rowcount
+
+    # Users
+
+    def change_password(self, caller, old, new):
+        """Changes the password of the person whose pages are open, and signs them out everywhere."""
+        user = self._user(caller.tenant_id or caller.id)
+        if len(new) < SHORTEST:
+            raise Invalid(f"A password has at least {SHORTEST} characters.")
+        if caller.acting_for is not None:
+            raise Refused("Only the tenant can change the password.")
+        if not matches(old, user["salt"], user["password"]):
+            raise Refused("The old password is wrong.")
+        salt = self.tokens()
+        with self.db:
+            self.db.execute("UPDATE users SET salt = ?, password = ? WHERE id = ?",
+                            (salt, digest(new, salt), user["id"]))
+        self._end_sessions(user["id"])
+
+    def users(self, caller):
+        """Everyone with an account: a list of dicts."""
+        if not caller.may("users.manage"):
+            raise Refused("You can't see the users.")
+        rows = self.db.execute("SELECT id, kind, email, name, role, status FROM users ORDER BY id")
+        return [dict(row) for row in rows]
+
+    def set_role(self, caller, user_id, role):
+        user = self._user(user_id)
+        if role not in ROLES:
+            raise Invalid(f"No role is called {role}.")
+        self._check_manager(caller, user)
+        if user["role"] == role:
+            return
+        with self.db:
+            self.db.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+        log.info("%s has another role", user_id)
+
+    def disable(self, caller, user_id, note=""):
+        """Closes an account and ends its sessions. The note is for the next person who looks at it."""
+        user = self._user(user_id)
+        self._check_manager(caller, user)
+        if user["status"] == "disabled":
+            return
+        self._end_sessions(user_id)
+        with self.db:
+            self.db.execute("UPDATE users SET status = 'disabled', note = ? WHERE id = ?", (note, user_id))
+
+    def enable(self, caller, user_id):
+        user = self._user(user_id)
+        self._check_manager(caller, user)
+        if user["status"] == "active":
+            return
+        with self.db:
+            self.db.execute("UPDATE users SET status = 'active', note = NULL, failures = 0, locked_until = NULL "
+                            "WHERE id = ?", (user_id,))
+
+    def _check_manager(self, caller, user):
+        if not caller.may("users.manage"):
+            raise Refused("You can't change users.")
+        if user["id"] == caller.id:
+            raise Refused(f"{user['name']}, someone else has to change your account.")
+
+    # API keys
+
+    def create_api_key(self, caller, label):
+        """(id, secret) of a new key. We keep a digest alone, so this is the only time that anyone sees the secret."""
+        if not label.strip():
+            raise Invalid("A key needs a label.")
+        if not caller.may("keys.manage"):
+            raise Refused("You can't make API keys.")
+        secret, salt = self.tokens(), self.tokens()
+        with self.db:
+            key_id = new_id(self.db, "K")
+            self.db.execute("INSERT INTO api_keys (id, owner_id, label, salt, secret) VALUES (?, ?, ?, ?, ?)",
+                            (key_id, caller.id, label.strip(), salt, digest(secret, salt)))
+        return key_id, secret
+
+    def revoke_api_key(self, caller, key_id):
+        key = self.db.execute("SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone()
+        if key is None:
+            raise NotFound("There is no such key.")
+        if key["owner_id"] != caller.id and not caller.may("keys.manage"):
+            raise Refused("This key belongs to someone else.")
+        if key["revoked_at"]:
+            return
+        with self.db:
+            self.db.execute("UPDATE api_keys SET revoked_at = ? WHERE id = ?", (clocks.stamp(self.clock()), key_id))
+
+
+def create(path, trail, **parts):
+    return Identity(connect(path, SCHEMA), trail, **parts)

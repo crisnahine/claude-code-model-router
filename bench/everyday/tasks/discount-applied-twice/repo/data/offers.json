@@ -1,0 +1,10 @@
+[
+  {"name": "Spring clean", "for": "machine-care", "from": "2026-03-02", "to": "2026-03-31", "percent": 15},
+  {"name": "Iced summer", "for": "HAZE-1000", "from": "2026-07-01", "to": "2026-08-15", "percent": 12},
+  {"name": "New harvest Peru", "for": "PERU-250", "from": "2026-09-07", "to": "2026-10-04", "percent": 10},
+  {"name": "New harvest Peru, the big bag", "for": "PERU-1000", "from": "2026-09-07", "to": "2026-10-04", "percent": 12},
+  {"name": "Filter weeks", "for": "filter", "from": "2026-10-12", "to": "2026-10-31", "percent": 8},
+  {"name": "Syrup for autumn", "for": "SYRH-07", "from": "2026-10-01", "to": "2026-11-15", "percent": 15},
+  {"name": "Decaf November", "for": "decaf", "from": "2026-11-02", "to": "2026-11-29", "percent": 10},
+  {"name": "Winter cups", "for": "CUPS-80", "from": "2026-11-16", "to": "2026-12-24", "percent": 12}
+]

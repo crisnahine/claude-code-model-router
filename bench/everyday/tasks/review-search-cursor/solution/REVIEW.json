@@ -1,0 +1,42 @@
+[
+  {
+    "file": "packages/api/src/search/sql.ts",
+    "line": 73,
+    "problem": "Products with the same value follow each other by id from low to high in every order, but in a descending order this goes on with the lower ids. Pages repeat some products and leave others out."
+  },
+  {
+    "file": "packages/api/src/search/page.ts",
+    "line": 46,
+    "problem": "A product without a price is written into the cursor as 0 and not as null, so the list starts again at the cheapest product, or never ends."
+  },
+  {
+    "file": "packages/api/src/search/cursor.ts",
+    "line": 24,
+    "problem": "The fingerprint leaves out in_stock. A cursor of a search with that filter is taken for one without it, and the other way round, where cursor_mismatch was promised."
+  },
+  {
+    "file": "packages/api/src/search/cursor.ts",
+    "line": 13,
+    "problem": "The signature is plain base64, so a cursor can have a + or a / in it. Pasted into a URL the + becomes a space and the answer is bad_cursor. It must be base64url."
+  },
+  {
+    "file": "packages/api/src/search/cache.ts",
+    "line": 6,
+    "problem": "The key of the cache lacks the cursor. For 30 seconds every page of a search is answered with the first one."
+  },
+  {
+    "file": "packages/client/src/searchAll.ts",
+    "line": 28,
+    "problem": "A page can be short in the middle of a list, when the shop may not show some products. Only next: null is the end, so the price feed loses products here."
+  },
+  {
+    "file": "packages/storefront/src/searchState.ts",
+    "line": 44,
+    "problem": "next isn't set back to null. The request for the new filters carries the cursor of the old search and gets cursor_mismatch, so the page shows an error."
+  },
+  {
+    "file": "packages/jobs/src/newArrivals.ts",
+    "line": 19,
+    "problem": "A request without page no longer gives a total. The mail says 'undefined new products', and it is sent also when there are none. The job must ask for page=1."
+  }
+]

@@ -1,0 +1,30 @@
+2026-11-03 01:40:03 INFO  [4468 import north] started, settings: production
+2026-11-03 01:40:04 INFO  [4468 import north] north-0403.csv: attempt 1 of 3
+2026-11-03 01:40:04 WARN  [4468 import north] north-0403.csv: line 8 turned down: unknown meter
+2026-11-03 01:40:05 WARN  [4468 import north] north-0403.csv: line 10 turned down: more digits than the counter has
+2026-11-03 01:40:05 WARN  [4468 import north] north-0403.csv: line 34 turned down: the meter was removed
+2026-11-03 01:40:07 INFO  [4468 import north] north-0403.csv: batch 1 of 2 loaded
+2026-11-03 01:40:07 INFO  [4468 import north] north-0403.csv: batch 2 of 2 loaded
+2026-11-03 01:40:08 INFO  [4468 import north] north-0403.csv: loaded, moved to the archive
+2026-11-03 01:40:09 INFO  [4468 import north] ended, status: ok
+2026-11-03 02:10:04 INFO  [4469 import south] started, settings: production
+2026-11-03 02:10:05 INFO  [4469 import south] south-0411.csv: attempt 1 of 3
+2026-11-03 02:10:06 WARN  [4469 import south] south-0411.csv: line 10 turned down: no number
+2026-11-03 02:10:07 WARN  [4469 import south] south-0411.csv: line 82 turned down: the meter was removed
+2026-11-03 02:10:08 WARN  [4469 import south] south-0411.csv: line 83 turned down: the meter was removed
+2026-11-03 02:10:08 INFO  [4469 import south] south-0411.csv: batch 1 of 5 loaded
+2026-11-03 02:10:29 ERROR [4469 import south] south-0411.csv: batch 2 of 5 rolled back: OperationalError: database is locked
+2026-11-03 02:10:30 INFO  [4469 import south] ended, status: failed
+2026-11-03 02:40:03 INFO  [4470 import coast] started, settings: production
+2026-11-03 02:40:04 INFO  [4470 import coast] coast-0378.csv: attempt 1 of 3
+2026-11-03 02:40:04 WARN  [4470 import coast] coast-0378.csv: line 5 turned down: more digits than the counter has
+2026-11-03 02:40:05 WARN  [4470 import coast] coast-0378.csv: line 14 turned down: no number
+2026-11-03 02:40:06 INFO  [4470 import coast] coast-0378.csv: batch 1 of 1 loaded
+2026-11-03 02:40:07 INFO  [4470 import coast] coast-0378.csv: loaded, moved to the archive
+2026-11-03 02:40:07 INFO  [4470 import coast] ended, status: ok
+2026-11-03 04:00:03 INFO  [4471 bill] started, settings: production
+2026-11-03 04:00:03 INFO  [4471 bill] no cycle is due
+2026-11-03 04:00:05 INFO  [4471 bill] ended, status: ok
+2026-11-03 05:00:03 INFO  [4472 purge] started, settings: production
+2026-11-03 05:00:04 INFO  [4472 purge] feed files deleted from the archive: 3
+2026-11-03 05:00:05 INFO  [4472 purge] ended, status: ok

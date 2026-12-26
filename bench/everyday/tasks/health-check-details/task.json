@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 1,
+  "brief": "GET /health only says that the process runs. Make it report each of our dependencies, as docs/health.md says. It has to answer when a probe raises or hangs, since that is when we need it. The page also says who goes by the answer, so see to it that they get along with it. The app has the probes and the clock already, and we'll run it with others, the way tests/helpers.py does. Keep to CONTRIBUTING.md, rewrite tests/test_health.py for the new answer, so that it asks the app with a probe that raises and with one that hangs, and leave the other tests as they are. All tests must pass."
+}

@@ -1,0 +1,9 @@
+Dear {{first_name}},
+
+to look into "{{subject}}" ({{number}}) somebody has to come into your home.
+
+Please tell us two times in the next ten days that suit you, between 8:00 and 17:00 on a working day. You needn't be there
+yourself: a neighbour can open the door, or you leave a key at the office and we give it back the same day.
+
+Kind regards
+For {{team}} at Wrenfield Housing Co-operative

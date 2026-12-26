@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "The access rules of our API have drifted from docs/access-policy.md. For every operation in docs/api.md, compare the callers that the policy allows with the callers that the code in this repository really lets in when it runs in production, and list each route where the two differ. A caller is let in when no access check on the way to the end of the handler turns them away: middleware, the route's rule, the files in config/ and the checks inside the handler all count. Write MISMATCHES.json in the repository root: a JSON list with one object per route, each exactly {\"method\": \"GET\", \"path\": the path as docs/api.md writes it, \"policy\": [the callers that the policy allows], \"enforced\": [the callers that the code lets in]}. Use the names of section 2 of the policy, customer:own among them, and write \"everyone\" and \"signed in\" out as the callers they stand for. Leave out routes where the two agree, and don't change any other file."
+}

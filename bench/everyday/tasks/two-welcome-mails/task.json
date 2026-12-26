@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 3,
+  "brief": "Since we deploy more often, some customers get a mail twice and some get none. support/2026-11-welcome-mails.md has what we know. Find the causes and fix them in postroom/. When you are done, the queue must keep every promise in docs/queue.md, for all the mails in docs/mails.md, with Pennant's relay as docs/relay.md describes it. We will run Postroom from postroom/app.py in a simulation, the way docs/architecture.md explains: with our own clock and relay, and with workers that are killed at any point and started again, at once or days later. What docs/architecture.md says about Postroom must stay true. After the fix we start with an empty database file, so the tables may change. All tests must pass: put your own in new files, and leave the test files that are there unchanged."
+}

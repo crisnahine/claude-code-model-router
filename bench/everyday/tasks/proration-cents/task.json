@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "Customers complain about the invoice that follows a plan change in mid-period: it's wrong by some cents, or by about a day. reports/plan-change-tickets.md has this autumn's complaints with the figures as we sent them; data/accounts/ has the accounts. Find what causes this and fix it in the code. There can be more than one cause, and a customer can be wrong: docs/billing-rules.md decides what an invoice must say, docs/invoice-format.md how it looks and how the code is called, and both are right wherever the code differs. We'll then draw up thousands of invoices and previews for other accounts, per month and per year, in many time zones, with coupons, add-ons and cancellations. Each must follow the rules to the cent and the day, not only those in the tickets. Leave docs/, data/, reports/ and the files now in tests/ as they are. The tests there must still pass; put any new ones in new files."
+}

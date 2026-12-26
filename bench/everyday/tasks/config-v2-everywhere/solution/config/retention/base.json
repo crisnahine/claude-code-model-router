@@ -1,0 +1,27 @@
+{
+  "format": 2,
+  "job": "retention",
+  "keep": {
+    "manifests": "400d",
+    "scans": "90d",
+    "photos": "30d",
+    "signatures": "180d",
+    "addresses": "60d",
+    "notices": "120d",
+    "claims": "2200d",
+    "customs-forms": "1470d",
+    "invoices": "unlimited",
+    "contracts": "unlimited",
+    "call-notes": "45d",
+    "other": "365d"
+  },
+  "purge": {
+    "grace": "48h",
+    "batch": 250,
+    "pause": "90s",
+    "max_per_night": 5000,
+    "start": "02:15"
+  },
+  "archive": {"after": "42d"},
+  "held_accounts": ["10045", "10112", "10290"]
+}

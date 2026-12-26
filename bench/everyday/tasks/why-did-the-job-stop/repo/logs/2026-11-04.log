@@ -1,0 +1,51 @@
+2026-11-04 01:40:01 INFO  [4473 import north] started, settings: production
+2026-11-04 01:40:01 INFO  [4473 import north] north-0404.csv: attempt 1 of 3
+2026-11-04 01:40:02 WARN  [4473 import north] north-0404.csv: line 2 turned down: unknown meter
+2026-11-04 01:40:03 WARN  [4473 import north] north-0404.csv: line 5 turned down: the meter was removed
+2026-11-04 01:40:04 WARN  [4473 import north] north-0404.csv: line 22 turned down: more digits than the counter has
+2026-11-04 01:40:04 INFO  [4473 import north] north-0404.csv: batch 1 of 2 loaded
+2026-11-04 01:40:05 INFO  [4473 import north] north-0404.csv: batch 2 of 2 loaded
+2026-11-04 01:40:05 INFO  [4473 import north] north-0404.csv: loaded, moved to the archive
+2026-11-04 01:40:07 INFO  [4473 import north] ended, status: ok
+2026-11-04 02:10:03 INFO  [4474 import south] started, settings: production
+2026-11-04 02:10:04 INFO  [4474 import south] south-0411.csv: attempt 2 of 3
+2026-11-04 02:10:05 WARN  [4474 import south] south-0411.csv: line 10 turned down: no number
+2026-11-04 02:10:06 WARN  [4474 import south] south-0411.csv: line 82 turned down: the meter was removed
+2026-11-04 02:10:06 WARN  [4474 import south] south-0411.csv: line 83 turned down: the meter was removed
+2026-11-04 02:10:06 INFO  [4474 import south] south-0411.csv: goes on after batch 1
+2026-11-04 02:10:07 INFO  [4474 import south] south-0411.csv: batch 2 of 5 loaded
+2026-11-04 02:10:07 INFO  [4474 import south] south-0411.csv: batch 3 of 5 loaded
+2026-11-04 02:10:08 INFO  [4474 import south] south-0411.csv: batch 4 of 5 loaded
+2026-11-04 02:10:09 INFO  [4474 import south] south-0411.csv: batch 5 of 5 loaded
+2026-11-04 02:10:09 INFO  [4474 import south] south-0411.csv: loaded, moved to the archive
+2026-11-04 02:10:10 INFO  [4474 import south] south-0412.csv: attempt 1 of 3
+2026-11-04 02:10:11 WARN  [4474 import south] south-0412.csv: line 41 turned down: the meter was removed
+2026-11-04 02:10:12 WARN  [4474 import south] south-0412.csv: line 53 turned down: more digits than the counter has
+2026-11-04 02:10:12 WARN  [4474 import south] south-0412.csv: line 71 turned down: unknown meter
+2026-11-04 02:10:13 WARN  [4474 import south] south-0412.csv: line 72 turned down: no number
+2026-11-04 02:10:13 INFO  [4474 import south] south-0412.csv: batch 1 of 6 loaded
+2026-11-04 02:10:14 INFO  [4474 import south] south-0412.csv: batch 2 of 6 loaded
+2026-11-04 02:10:14 INFO  [4474 import south] south-0412.csv: batch 3 of 6 loaded
+2026-11-04 02:10:15 ERROR [4474 import south] south-0412.csv: batch 4 of 6 rolled back: IntegrityError: CHECK constraint failed: readings_usage
+2026-11-04 02:10:16 INFO  [4474 import south] ended, status: failed
+2026-11-04 02:40:03 INFO  [4475 import coast] started, settings: production
+2026-11-04 02:40:03 INFO  [4475 import coast] coast-0379.csv: attempt 1 of 3
+2026-11-04 02:40:04 WARN  [4475 import coast] coast-0379.csv: line 4 turned down: the meter was removed
+2026-11-04 02:40:04 WARN  [4475 import coast] coast-0379.csv: line 28 turned down: no number
+2026-11-04 02:40:05 WARN  [4475 import coast] coast-0379.csv: line 34 turned down: more digits than the counter has
+2026-11-04 02:40:25 ERROR [4475 import coast] coast-0379.csv: batch 1 of 1 rolled back: OperationalError: database is locked
+2026-11-04 02:40:26 INFO  [4475 import coast] ended, status: failed
+2026-11-04 04:00:02 INFO  [4476 bill] started, settings: production
+2026-11-04 04:00:02 INFO  [4476 bill] cycle C-NOV-A: due 2026-11-04, stays open, feed files of the coast that wait: 1
+2026-11-04 04:00:03 INFO  [4476 bill] ended, status: ok
+2026-11-04 05:00:02 INFO  [4477 purge] started, settings: production
+2026-11-04 05:00:03 INFO  [4477 purge] feed files deleted from the archive: 3
+2026-11-04 05:00:04 INFO  [4477 purge] ended, status: ok
+2026-11-04 09:14:02 INFO  [4478 import coast] started, settings: production, by hand: tbrannock
+2026-11-04 09:14:02 INFO  [4478 import coast] coast-0379.csv: attempt 2 of 3
+2026-11-04 09:14:04 WARN  [4478 import coast] coast-0379.csv: line 4 turned down: the meter was removed
+2026-11-04 09:14:04 WARN  [4478 import coast] coast-0379.csv: line 28 turned down: no number
+2026-11-04 09:14:04 WARN  [4478 import coast] coast-0379.csv: line 34 turned down: more digits than the counter has
+2026-11-04 09:14:06 INFO  [4478 import coast] coast-0379.csv: batch 1 of 1 loaded
+2026-11-04 09:14:07 INFO  [4478 import coast] coast-0379.csv: loaded, moved to the archive
+2026-11-04 09:14:07 INFO  [4478 import coast] ended, status: ok

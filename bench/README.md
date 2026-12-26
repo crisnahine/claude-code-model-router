@@ -16,6 +16,7 @@ A run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Window
 | `prices.json` | List prices by model. |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | The `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
+| `everyday/` | [The everyday round](#the-everyday-round) of 0.3.2: its rule, records, scripts and tasks. |
 | `late/` | [The test of late answers](#the-test-of-late-answers): its rule, rows, scripts and two of its tasks. |
 
 ## What a run is
@@ -248,3 +249,22 @@ bash /private/tmp/late/run.sh free
 ```
 
 That proves and freezes everything for nothing, in about half an hour. It ends with the command for the paid test, which takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $16.56 here. Its ceiling is $60. A second run is a test of its own, so give it another `REAL_OUT`.
+
+## The everyday round
+
+`everyday/` holds the round of [docs/BENCHMARK_0.3.2.md](../docs/BENCHMARK_0.3.2.md): 40 everyday requests, each typed plainly into three kinds of session. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it, and its tasks stand apart from those in `tasks/`.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
+| `runs.csv` | One line for each run, also for one set aside: counts, costs and grades. `usd_unseen` is what Claude Code counted and no transcript shows, such as the plugin's own requests. |
+| `recount.py` | Reads `runs.csv` by the rule and prints the reading. No paid call. |
+| `rule.py`, `read.py`, `sim.py` | The rule as code, the reading, and how often the rule is wrong. |
+| `run.sh`, `conf.py`, `step.py`, `loop.py`, `money.py` | The round itself: what runs, in which order, until when, and what it may cost. |
+| `prove.py`, `fake.py` | Free proofs of all that, with a stand-in for `claude`. |
+| `FROZEN.json` | The hashes that the scripts, the rule, the plugin and the tasks had as the round began. |
+| `tasks/` | The 40 tasks: `task.json`, `repo/`, `solution/` and `check.py` as in [Adding a task](#adding-a-task). |
+
+The scripts here differ from those hashes in 4 lines that named folders of one machine. `read.py` adds up the tool calls that Claude Code refused, and stops with a `TypeError` where a run has one, after the verdict and the tasks. `recount.py` hands it their number. Left out are the known right and wrong answers that prove each check, and what made the tasks' files: 6,246 files, 13 MB.
+
+To run it again on a Mac, put the folder of a clone with its whole history into `REPO` in `conf.py`. `bash bench/everyday/run.sh free` then proves and freezes everything for nothing. It ends with the command for the paid round, which takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $419 here. A new round is a new study: give it a results folder of its own with `REAL_OUT`.

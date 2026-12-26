@@ -1,0 +1,112 @@
+{
+  "service": "checkout",
+  "policy": "2026-11",
+  "matrix": {
+    "python": ["3.12", "3.13", "3.14"]
+  },
+  "triggers": {
+    "pull_request": true,
+    "push": ["main"],
+    "paths": ["checkout/**", "templates/**", "tests/**", "pyproject.toml"],
+    "nightly": "01:20"
+  },
+  "env": {
+    "SERVICE": "checkout",
+    "PIP_INDEX_URL": "https://packages.tarnholt.example/pypi/",
+    "CARD_TERMINAL": "simulated"
+  },
+  "jobs": {
+    "lint": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 5,
+      "runtime": "3.13",
+      "steps": [
+        { "name": "Install", "run": "pip install -r requirements/lint.txt" },
+        { "name": "Style", "run": "ruff check checkout tests" },
+        { "name": "Types", "run": "mypy --strict checkout" }
+      ]
+    },
+    "unit": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 15,
+      "matrix": true,
+      "steps": [
+        { "name": "Install", "run": "pip install -r requirements/test.txt -e ." },
+        { "name": "Test", "run": "pytest tests/unit -n 8 --maxfail 20" }
+      ]
+    },
+    "card-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 15,
+      "steps": [
+        { "name": "Fetch the rules", "run": "tarnctl rules pull card-data" },
+        { "name": "Look for card numbers", "run": "tarnctl rules run card-data --fail-on low" },
+        { "name": "Look at the test cards", "run": "python tools/check_test_cards.py tests/data/cards.csv" }
+      ]
+    },
+    "build": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 20,
+      "needs": ["lint", "unit"],
+      "runtime": "3.13",
+      "steps": [
+        { "name": "Compile the messages", "run": "python -m checkout.i18n compile" },
+        { "name": "Build the image", "run": "tarnctl image build --file deploy/Dockerfile" },
+        { "name": "Push it", "run": "tarnctl image push --tag $BUILD_ID" }
+      ]
+    },
+    "integration": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 30,
+      "needs": ["build"],
+      "runtime": "3.13",
+      "services": {
+        "db": "postgres:16",
+        "queue": "rabbitmq:3.13"
+      },
+      "steps": [
+        { "name": "Bring the tables up to date", "run": "alembic upgrade head" },
+        { "name": "Test against the bank's sandbox", "run": "pytest tests/integration --bank sandbox" }
+      ]
+    },
+    "e2e": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 60,
+      "needs": ["build"],
+      "steps": [
+        { "name": "Start the whole site", "run": "tarnctl site up --with-build $BUILD_ID" },
+        { "name": "Pay with every kind of card", "run": "tarnctl journeys run --service checkout --suite cards" },
+        { "name": "Pay at the terminals", "run": "tarnctl journeys run --service checkout --suite terminals" },
+        { "name": "Keep the recordings", "run": "tarnctl artifacts push recordings/" }
+      ]
+    },
+    "secrets-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "steps": [
+        { "name": "Fetch the scanner", "run": "tarnctl tool install keyhound" },
+        { "name": "Scan the change", "run": "keyhound scan --since origin/main --redact" }
+      ]
+    },
+    "data-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "steps": [
+        { "name": "Fetch the rules", "run": "tarnctl rules pull personal-data" },
+        { "name": "Look for personal data in logs and fixtures", "run": "tarnctl rules run personal-data --fail-on medium" }
+      ]
+    }
+  },
+  "required_checks": [
+    "lint",
+    "unit",
+    "card-scan",
+    "build",
+    "integration",
+    "e2e",
+    "secrets-scan",
+    "data-scan"
+  ],
+  "cache": ["~/.cache/pip", ".mypy_cache"],
+  "notify": "#payments"
+}

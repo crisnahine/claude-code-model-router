@@ -1,0 +1,38 @@
+{
+  "service": "partner-api",
+  "policy": "2026-11",
+  "runtime": "24",
+  "image": "registry.tarnholt.example/partner-api",
+  "environments": {
+    "staging": {
+      "url": "https://partners.staging.tarnholt.example",
+      "replicas": 2,
+      "deployers": ["team:partners"],
+      "auto": true
+    },
+    "production": {
+      "url": "https://partners.tarnholt.example",
+      "replicas": 6,
+      "deployers": ["oncall:partners", "group:release-managers", "group:partner-support"],
+      "auto": false,
+      "approvals": 1,
+      "window": {
+        "days": ["mon", "tue", "wed", "thu"],
+        "from": "09:00",
+        "to": "17:00"
+      }
+    }
+  },
+  "rollout": {
+    "strategy": "canary",
+    "steps": [20, 100],
+    "timeout_minutes": 30,
+    "health": "/healthz"
+  },
+  "env": {
+    "RATE_PER_MINUTE": "300",
+    "SANDBOX": "on",
+    "PAGE_SIZE": "50"
+  },
+  "secrets": ["partner-api/db-url", "partner-api/signing-key"]
+}

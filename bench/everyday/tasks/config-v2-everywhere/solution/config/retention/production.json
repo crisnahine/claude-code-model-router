@@ -1,0 +1,12 @@
+{
+  "format": 2,
+  "job": "retention",
+  "purge": {
+    "grace": "24h",
+    "batch": 1000,
+    "pause": "20s",
+    "max_per_night": 60000,
+    "start": "01:40"
+  },
+  "held_accounts": ["10045", "10112", "10231", "10290", "10318"]
+}

@@ -1,0 +1,10 @@
+Your order $order is on its way
+
+Hello $name,
+
+parcel $parcel of your order $order left us today. Plants travel for one or two days.
+
+Please open the parcel on the day it arrives, stand the pots in water for an hour, and keep them out of the sun until
+the next morning. If a leaf is broken, that is no harm. If a whole plant is, send us a photo and we send you another.
+
+The gardeners of Tansy & Rook

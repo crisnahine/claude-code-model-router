@@ -1,0 +1,9 @@
+Dear {{first_name}},
+
+we think that "{{subject}}" is settled, so we have closed {{number}}.
+
+If we are wrong, simply answer this mail within 30 days. The case then opens again with everything that is in it, and you don't
+have to explain it a second time.
+
+Kind regards
+For {{team}} at Wrenfield Housing Co-operative

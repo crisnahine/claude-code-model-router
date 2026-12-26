@@ -1,0 +1,12 @@
+{
+  "customer": "C1015",
+  "date": "2027-01-18",
+  "promotion": "newyear27",
+  "delivery": {"method": "deliver", "postcode": "KD4 7QX"},
+  "lines": [
+    {"sku": "AB-101", "quantity": 4},
+    {"sku": "AB-105", "quantity": 12},
+    {"sku": "AD-205", "quantity": 2},
+    {"sku": "FX-303", "quantity": 350}
+  ]
+}

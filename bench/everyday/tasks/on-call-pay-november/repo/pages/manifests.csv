@@ -1,0 +1,87 @@
+page,service,severity,kind,raised_at,acked_at,acked_by,resolved_at,summary
+PG-48130,vehicle-scan,1,alert,2026-11-02T08:22Z,,,2026-11-02T08:29Z,Ramp 25 lets nobody through
+PG-48134,manifest-api,2,alert,2026-11-02T09:41Z,,,2026-11-02T10:00Z,18 manifests have no port of origin
+PG-48141,pdf-forms,2,alert,2026-11-02T12:36Z,2026-11-02T12:50Z,prendeiro,2026-11-02T12:55Z,Form queue stands still at 21
+PG-48144,manifest-api,1,alert,2026-11-02T13:52Z,2026-11-02T14:03Z,squintanal,2026-11-02T15:21Z,Manifests refused for 5 ships
+PG-48146,customs-link,2,alert,2026-11-02T14:21Z,2026-11-02T14:28Z,squintanal,2026-11-02T17:16Z,14 declarations came back with code 71
+PG-48148,customs-link,1,test,2026-11-02T15:42Z,2026-11-02T15:54Z,squintanal,2026-11-02T22:48Z,Customs has had nothing from us for 9 minutes
+PG-48152,customs-link,3,alert,2026-11-02T22:17Z,2026-11-02T22:27Z,squintanal,2026-11-03T00:51Z,"Certificate warning from customs, 6 days left"
+PG-48154,customs-link,2,alert,2026-11-02T23:09Z,2026-11-02T23:16Z,squintanal,2026-11-02T23:53Z,27 declarations came back with code 71
+PG-48160,customs-link,3,test,2026-11-03T11:17Z,2026-11-03T11:31Z,squintanal,2026-11-03T15:12Z,"Certificate warning from customs, 23 days left"
+PG-48161,customs-link,1,manual,2026-11-03T11:40Z,2026-11-03T11:48Z,gferrador,2026-11-03T11:58Z,Customs has had nothing from us for 4 minutes
+PG-48162,vehicle-scan,1,alert,2026-11-03T12:03Z,,,2026-11-03T12:04Z,Ramp 23 lets nobody through
+PG-48181,crew-lists,3,alert,2026-11-04T10:43Z,2026-11-04T10:56Z,squintanal,2026-11-04T13:12Z,13 crew members twice on one list
+PG-48197,vehicle-scan,2,alert,2026-11-05T04:40Z,2026-11-05T04:52Z,squintanal,2026-11-05T05:19Z,17 number plates read as unknown
+PG-48204,vehicle-scan,2,alert,2026-11-05T15:23Z,2026-11-05T15:35Z,gferrador,2026-11-05T15:52Z,13 number plates read as unknown
+PG-48216,vehicle-scan,1,alert,2026-11-06T10:13Z,2026-11-06T10:27Z,squintanal,2026-11-06T10:58Z,Ramp 14 lets nobody through
+PG-48217,manifest-api,2,alert,2026-11-06T10:17Z,2026-11-06T10:23Z,knizinska,2026-11-06T11:03Z,19 manifests have no port of origin
+PG-48219,vehicle-scan,2,alert,2026-11-06T12:32Z,2026-11-06T12:44Z,gferrador,2026-11-06T13:25Z,10 number plates read as unknown
+PG-48228,customs-link,1,alert,2026-11-07T04:25Z,2026-11-07T04:29Z,knizinska,2026-11-07T04:47Z,Customs has had nothing from us for 14 minutes
+PG-48234,pdf-forms,2,alert,2026-11-07T20:14Z,2026-11-07T20:25Z,knizinska,2026-11-07T21:57Z,Form queue stands still at 9
+PG-48244,manifest-api,3,alert,2026-11-09T03:37Z,2026-11-09T03:44Z,gferrador,2026-11-09T06:05Z,Response of 28 MB
+PG-48246,manifest-api,3,alert,2026-11-09T04:14Z,,,2026-11-09T04:38Z,Response of 19 MB
+PG-48255,manifest-api,2,alert,2026-11-09T10:40Z,2026-11-09T10:46Z,gferrador,2026-11-09T11:49Z,8 manifests have no port of origin
+PG-48261,pdf-forms,3,alert,2026-11-09T13:03Z,2026-11-09T13:06Z,msardo,2026-11-09T13:59Z,26 forms printed with an empty second page
+PG-48262,manifest-api,1,alert,2026-11-09T13:40Z,2026-11-09T13:49Z,msardo,2026-11-09T14:33Z,Manifests refused for 22 ships
+PG-48266,manifest-api,1,alert,2026-11-09T14:16Z,2026-11-09T14:17Z,msardo,2026-11-09T16:17Z,Manifests refused for 12 ships
+PG-48274,customs-link,2,alert,2026-11-10T08:09Z,,,2026-11-10T08:27Z,24 declarations came back with code 71
+PG-48276,customs-link,2,alert,2026-11-10T10:57Z,2026-11-10T11:10Z,squintanal,2026-11-10T11:52Z,16 declarations came back with code 71
+PG-48286,vehicle-scan,2,alert,2026-11-10T20:21Z,2026-11-10T20:30Z,msardo,2026-11-11T00:05Z,28 number plates read as unknown
+PG-48289,pdf-forms,2,alert,2026-11-11T05:23Z,2026-11-11T05:30Z,msardo,2026-11-11T05:42Z,Form queue stands still at 28
+PG-48291,manifest-api,3,alert,2026-11-11T07:32Z,2026-11-11T07:34Z,msardo,2026-11-11T09:05Z,Response of 3 MB
+PG-48293,pdf-forms,2,test,2026-11-11T08:29Z,,,2026-11-11T08:41Z,Form queue stands still at 9
+PG-48299,crew-lists,3,alert,2026-11-11T13:08Z,2026-11-11T13:15Z,knizinska,2026-11-11T14:40Z,8 crew members twice on one list
+PG-48309,manifest-api,3,alert,2026-11-12T06:19Z,2026-11-12T06:23Z,knizinska,2026-11-12T07:19Z,Response of 14 MB
+PG-48310,pdf-forms,3,alert,2026-11-12T07:02Z,2026-11-12T07:14Z,knizinska,2026-11-12T08:06Z,17 forms printed with an empty second page
+PG-48312,pdf-forms,3,alert,2026-11-12T09:22Z,,,2026-11-12T09:25Z,26 forms printed with an empty second page
+PG-48313,customs-link,1,alert,2026-11-12T10:15Z,2026-11-12T10:20Z,knizinska,2026-11-12T10:43Z,Customs has had nothing from us for 3 minutes
+PG-48364,manifest-api,3,alert,2026-11-16T02:56Z,2026-11-16T03:05Z,msardo,2026-11-16T04:00Z,Response of 27 MB
+PG-48369,pdf-forms,2,alert,2026-11-16T09:06Z,2026-11-16T09:07Z,knizinska,2026-11-16T09:40Z,Form queue stands still at 4
+PG-48372,pdf-forms,2,alert,2026-11-16T09:37Z,2026-11-16T09:46Z,tabrunhal,2026-11-16T10:06Z,Form queue stands still at 15
+PG-48373,vehicle-scan,1,alert,2026-11-16T09:49Z,2026-11-16T09:58Z,gferrador,2026-11-16T11:32Z,Ramp 16 lets nobody through
+PG-48377,vehicle-scan,1,alert,2026-11-16T10:56Z,2026-11-16T10:59Z,squintanal,2026-11-16T11:39Z,Ramp 6 lets nobody through
+PG-48384,pdf-forms,2,alert,2026-11-16T20:53Z,,,2026-11-16T20:58Z,Form queue stands still at 19
+PG-48387,pdf-forms,3,alert,2026-11-17T04:05Z,2026-11-17T04:16Z,tabrunhal,2026-11-17T04:56Z,3 forms printed with an empty second page
+PG-48388,manifest-api,2,manual,2026-11-17T04:41Z,2026-11-17T04:54Z,tabrunhal,2026-11-17T05:02Z,25 manifests have no port of origin
+PG-48419,customs-link,2,alert,2026-11-18T13:28Z,,,2026-11-18T13:47Z,20 declarations came back with code 71
+PG-48420,customs-link,1,alert,2026-11-18T15:32Z,2026-11-18T15:39Z,tabrunhal,2026-11-18T16:08Z,Customs has had nothing from us for 5 minutes
+PG-48421,customs-link,1,alert,2026-11-18T15:57Z,2026-11-18T16:03Z,tabrunhal,2026-11-18T16:32Z,Customs has had nothing from us for 3 minutes
+PG-48439,manifest-api,3,alert,2026-11-19T13:22Z,2026-11-19T13:28Z,msardo,2026-11-19T13:59Z,Response of 14 MB
+PG-48451,pdf-forms,3,alert,2026-11-20T09:42Z,2026-11-20T09:55Z,knizinska,2026-11-20T12:23Z,25 forms printed with an empty second page
+PG-48453,crew-lists,3,alert,2026-11-20T12:16Z,2026-11-20T12:19Z,squintanal,2026-11-20T12:40Z,12 crew members twice on one list
+PG-48454,pdf-forms,2,manual,2026-11-20T12:28Z,2026-11-20T12:29Z,gferrador,2026-11-20T12:50Z,Form queue stands still at 20
+PG-48455,vehicle-scan,1,alert,2026-11-20T13:08Z,2026-11-20T13:19Z,msardo,2026-11-20T15:10Z,Ramp 16 lets nobody through
+PG-48456,pdf-forms,3,alert,2026-11-20T14:51Z,2026-11-20T15:03Z,gferrador,2026-11-20T15:30Z,10 forms printed with an empty second page
+PG-48466,vehicle-scan,1,alert,2026-11-22T10:03Z,2026-11-22T10:14Z,gferrador,2026-11-22T10:33Z,Ramp 18 lets nobody through
+PG-48467,manifest-api,1,alert,2026-11-22T10:58Z,2026-11-22T11:06Z,gferrador,2026-11-22T13:27Z,Manifests refused for 23 ships
+PG-48472,vehicle-scan,1,alert,2026-11-23T01:32Z,2026-11-23T01:43Z,gferrador,2026-11-23T04:20Z,Ramp 9 lets nobody through
+PG-48473,manifest-api,3,alert,2026-11-23T01:55Z,2026-11-23T02:06Z,gferrador,2026-11-23T02:23Z,Response of 5 MB
+PG-48475,customs-link,1,alert,2026-11-23T08:33Z,2026-11-23T08:37Z,knizinska,2026-11-23T08:54Z,Customs has had nothing from us for 18 minutes
+PG-48476,vehicle-scan,2,alert,2026-11-23T08:59Z,2026-11-23T09:11Z,knizinska,2026-11-23T14:37Z,28 number plates read as unknown
+PG-48477,manifest-api,1,alert,2026-11-23T09:18Z,2026-11-23T09:23Z,knizinska,2026-11-23T09:32Z,Manifests refused for 20 ships
+PG-48478,manifest-api,2,alert,2026-11-23T11:13Z,2026-11-23T11:27Z,knizinska,2026-11-23T12:13Z,25 manifests have no port of origin
+PG-48479,vehicle-scan,1,alert,2026-11-23T11:17Z,2026-11-23T11:20Z,knizinska,2026-11-23T12:05Z,Ramp 22 lets nobody through
+PG-48480,manifest-api,2,manual,2026-11-23T12:07Z,2026-11-23T12:18Z,msardo,2026-11-23T14:09Z,23 manifests have no port of origin
+PG-48481,manifest-api,3,alert,2026-11-23T12:33Z,2026-11-23T12:42Z,squintanal,2026-11-23T12:58Z,Response of 3 MB
+PG-48485,pdf-forms,3,alert,2026-11-23T13:18Z,2026-11-23T13:21Z,knizinska,2026-11-23T14:18Z,23 forms printed with an empty second page
+PG-48497,vehicle-scan,2,alert,2026-11-24T04:04Z,2026-11-24T04:08Z,knizinska,2026-11-24T07:15Z,13 number plates read as unknown
+PG-48498,manifest-api,2,alert,2026-11-24T10:19Z,2026-11-24T10:30Z,gferrador,2026-11-24T15:24Z,14 manifests have no port of origin
+PG-48499,pdf-forms,3,alert,2026-11-24T10:35Z,2026-11-24T10:41Z,gferrador,2026-11-24T11:13Z,17 forms printed with an empty second page
+PG-48501,crew-lists,3,alert,2026-11-24T12:58Z,,,2026-11-24T13:09Z,20 crew members twice on one list
+PG-48509,customs-link,3,alert,2026-11-24T23:20Z,2026-11-24T23:33Z,tabrunhal,2026-11-25T01:45Z,"Certificate warning from customs, 17 days left"
+PG-48516,manifest-api,2,alert,2026-11-25T09:40Z,2026-11-25T09:53Z,msardo,2026-11-25T10:21Z,14 manifests have no port of origin
+PG-48523,customs-link,3,alert,2026-11-25T13:03Z,2026-11-25T13:12Z,prendeiro,2026-11-25T17:32Z,"Certificate warning from customs, 28 days left"
+PG-48529,vehicle-scan,1,alert,2026-11-26T02:16Z,2026-11-26T02:28Z,tabrunhal,2026-11-26T02:48Z,Ramp 11 lets nobody through
+PG-48530,manifest-api,3,alert,2026-11-26T03:01Z,2026-11-26T03:08Z,tabrunhal,2026-11-26T03:50Z,Response of 27 MB
+PG-48531,crew-lists,3,alert,2026-11-26T03:19Z,2026-11-26T03:32Z,tabrunhal,2026-11-26T03:38Z,27 crew members twice on one list
+PG-48532,customs-link,2,alert,2026-11-26T03:27Z,2026-11-26T03:35Z,tabrunhal,2026-11-26T04:30Z,3 declarations came back with code 71
+PG-48533,pdf-forms,3,alert,2026-11-26T06:20Z,,,2026-11-26T06:42Z,27 forms printed with an empty second page
+PG-48568,pdf-forms,2,alert,2026-11-27T22:05Z,2026-11-27T22:07Z,squintanal,2026-11-27T22:12Z,Form queue stands still at 12
+PG-48577,pdf-forms,2,alert,2026-11-28T13:35Z,2026-11-28T13:48Z,squintanal,2026-11-28T14:04Z,Form queue stands still at 13
+PG-48578,customs-link,1,alert,2026-11-28T14:14Z,2026-11-28T14:22Z,gferrador,2026-11-28T15:00Z,Customs has had nothing from us for 6 minutes
+PG-48592,customs-link,3,alert,2026-11-29T22:03Z,2026-11-29T22:16Z,squintanal,2026-11-29T22:28Z,"Certificate warning from customs, 14 days left"
+PG-48600,crew-lists,3,alert,2026-11-30T09:01Z,2026-11-30T09:03Z,gferrador,2026-11-30T09:19Z,10 crew members twice on one list
+PG-48601,crew-lists,3,alert,2026-11-30T10:08Z,2026-11-30T10:18Z,gferrador,2026-11-30T12:46Z,20 crew members twice on one list
+PG-48602,vehicle-scan,2,alert,2026-11-30T11:00Z,2026-11-30T11:08Z,tabrunhal,2026-11-30T11:36Z,15 number plates read as unknown
+PG-48603,customs-link,3,test,2026-11-30T12:06Z,2026-11-30T12:12Z,gferrador,2026-11-30T14:50Z,"Certificate warning from customs, 25 days left"
+PG-48618,vehicle-scan,1,alert,2026-12-01T08:10Z,2026-12-01T08:15Z,gferrador,2026-12-01T08:50Z,Ramp 10 lets nobody through

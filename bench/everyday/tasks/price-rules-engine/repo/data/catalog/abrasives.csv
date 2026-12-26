@@ -1,0 +1,23 @@
+sku,description,unit,per,price,grams,vat
+AB-101,"Aluminium oxide sheets P60, 230 x 280 mm",pack of 25,1,880,620,S
+AB-102,"Aluminium oxide sheets P80, 230 x 280 mm",pack of 25,1,867,600,S
+AB-103,"Aluminium oxide sheets P120, 230 x 280 mm",pack of 25,1,843,550,S
+AB-104,"Aluminium oxide sheets P180, 230 x 280 mm",pack of 25,1,830,520,S
+AB-105,"Aluminium oxide sheets P240, 230 x 280 mm",pack of 25,1,855,500,S
+AB-106,"Garnet sheets P100, 230 x 280 mm",pack of 25,1,1010,560,S
+AB-110,Wet and dry sheets P400,pack of 25,1,1086,480,S
+AB-111,Wet and dry sheets P800,pack of 25,1,1099,450,S
+AB-120,"Hook-and-loop discs 125 mm, P80",pack of 50,1,1311,550,S
+AB-121,"Hook-and-loop discs 125 mm, P120",pack of 50,1,1283,530,S
+AB-122,"Hook-and-loop discs 150 mm, P80",pack of 50,1,1608,780,S
+AB-130,"Sanding belts 75 x 533 mm, P60",pack of 5,1,952,410,S
+AB-131,"Sanding belts 100 x 610 mm, P80",pack of 5,1,1209,660,S
+AB-140,"Abrasive roll 115 mm x 50 m, P80",roll,1,2388,2900,S
+AB-141,"Abrasive roll 115 mm x 50 m, P120",roll,1,2425,2850,S
+AB-142,"Abrasive roll 93 mm x 50 m, P60",roll,1,2115,2400,S
+AB-150,"Flap disc 115 mm, P40",each,1,253,90,S
+AB-151,"Flap disc 115 mm, P60",each,1,257,90,S
+AB-160,"Steel wool grade 0000, 450 g",roll,1,591,460,S
+AB-161,"Steel wool grade 2, 450 g",roll,1,553,460,S
+AB-170,"Diamond sharpening plate, coarse and fine",each,1,4529,1150,S
+AB-180,"Sanding sponge, fine and medium",each,1,142,30,S

@@ -1,0 +1,30 @@
+Klantnr	Naam	Straat en nummer	Postcode	Plaats	Land	Telefoon	E-mail	BTW-nummer	Hoofdklant
+AN02016	Algemene Bouw Peeters	Scheldekaai 59	2800	Mechelen	België	0475 32 77 36	mail@algemenebouwpeeter.example	BE 0525.458.304	
+AN02029	Elektro Peeters	Kortrijksesteenweg 9	9100	Sint-Niklaas	Belgique	0475 87 95 95	info@elektropeeters.example	BE 0534.518.795	
+AN02032	Griet Verstraete	Scheldekaai 179	9100	Sint-Niklaas	Belgique	03 286 43 95	office@grietverstraete.example		
+AN02045	Baeten BV	Lange Leemstraat 14	2600	Berchem	Belgique	0475 20 87 55	mail@baetenbv.example	BE 0613.440.470	AN02016
+AN02058	Verstraete BV	Lange Leemstraat 165	2600	Berchem	België	03 926 98 68	info@verstraetebv.example	BE 0782.493.159	AN02016
+AN02061	Peeters Keukens NV	Turnhoutsebaan 122	9000	Gent	Belgique	0475 41 18 57	info@peeterskeukensnv.example	BE 0694.493.373	
+AN02074	Dakwerken Wouters	Veldstraat 143	2000	Antwerpen	BE	03 651 87 79	wouters@dakwerkenwouters.example	BE 0558.946.662	
+AN02087	Dakwerken Peeters	Lange Leemstraat 121	2600	Berchem	België	+32 (0)3 246 90 43	mail@dakwerkenpeeters.example	BE 0466.825.168	
+AN02090	Dakwerken Baeten	Grote Steenweg 157	9100	Sint-Niklaas	Belgique	03 265 16 93	baeten@dakwerkenbaeten.example	BE 0550.435.012	
+AN02102	Marijke De Smet	Lange Leemstraat 161	2800	Mechelen	Belgique	+32 (0)3 205 86 31	office@marijkedesmet.example		
+AN02115	Verstraete BV	Turnhoutsebaan 140	2800	Mechelen	Belgique	+32 (0)3 503 84 26	office@verstraetebv.example	BE 0592.153.326	
+AN02128	Elektro Claessens	Kortrijksesteenweg 164	2800	Mechelen	Belgique	0475 94 98 61	info@elektroclaessens.example	BE 0770.615.906	
+AN02131	Claessens BV	Kortrijksesteenweg 37	2800	Mechelen	België	03 948 56 99	office@claessensbv.example	BE 0460.809.782	AN02016
+AN02144	Vloeren Aerts	Veldstraat 73	9000	Gent	BE	0475 39 37 75	aerts@vloerenaerts.example	BE 0687.065.351	
+AN02157	Vloeren Aerts	Turnhoutsebaan 175	2000	Antwerpen	België	+32 (0)3 748 10 76	info@vloerenaerts.example	BE 0761.057.347	
+AN02160	Janssens BV	Grote Steenweg 111	2000	Antwerpen	Belgique	0475 73 18 10	janssens@janssensbv.example	BE 0718.149.002	
+AN02173	Dries Peeters	Kortrijksesteenweg 113	9000	Gent	België	+32 (0)3 187 87 44	info@driespeeters.example		
+AN02186	Algemene Bouw Peeters	Kortrijksesteenweg 164	2000	Antwerpen	BE	0475 93 55 96		BE 0602.426.814	
+AN02199	De Smet BV	Scheldekaai 130	9100	Sint-Niklaas	Belgique	0475 65 43 61	desmet@desmetbv.example	BE 0669.665.135	
+AN02201	Vloeren Janssens	Lange Leemstraat 8	9000	Gent	België	+32 (0)3 893 14 22	mail@vloerenjanssens.example	BE 0454.510.128	
+AN02214	"Vloeren Aerts
+(magazijn)"	Kortrijksesteenweg 161	2600	Berchem	België	+32 (0)3 394 89 12	mail@lemmenskeukensnv.example	BE 0634.530.250	
+AN02227	Vloeren Peeters	Veldstraat 10	9100	Sint-Niklaas	Belgique	0475 92 14 59	mail@vloerenpeeters.example	BE 0794.294.594	
+AN02230	Claessens BV	Scheldekaai 45	2800	Mechelen	België	+32 (0)3 870 31 50	info@claessensbv.example	BE 0504.299.832	
+AN02243	Lieven Verstraete	Turnhoutsebaan 7	2800	Mechelen	Belgique	0475 44 38 88	mail@lievenverstraete.example		
+AN02256	Elektro Wouters	Veldstraat 37	9100	Sint-Niklaas	België	0475 70 98 39	info@elektrowouters.example	BE 0618.621.161	
+AN02269	Aerts Keukens NV	Kortrijksesteenweg 84	2000	Antwerpen	België	0475 66 85 53	info@aertskeukensnv.example	BE 0632.905.501	
+AN02272	Janssens BV	Lange Leemstraat 113	9100	Sint-Niklaas	BE	03 877 50 85	info@janssensbv.example	BE 0670.846.951	
+AN02285	Van den Broeck Keukens NV	Scheldekaai 95	9000	Gent	België	+32 (0)3 335 50 20	info@vandenbroeckkeuken.example	BE 0755.501.623	

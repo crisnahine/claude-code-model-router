@@ -1,0 +1,23 @@
+sku,description,unit,per,price_1,price_2,price_3,grams,marks
+FX-301,"Wood screws 3.5 x 16 mm, countersunk",piece,100,118,108,100,90,
+FX-302,"Wood screws 3.5 x 30 mm, countersunk",piece,100,165,154,137,150,
+FX-303,"Wood screws 4.0 x 40 mm, countersunk",piece,100,227,213,194,260,
+FX-304,"Wood screws 4.0 x 50 mm, countersunk",piece,100,289,272,253,320,
+FX-305,"Wood screws 5.0 x 70 mm, countersunk",piece,100,525,497,456,680,
+FX-306,"Wood screws 5.0 x 100 mm, countersunk",piece,100,843,768,720,970,
+FX-310,"Drywall screws 3.5 x 25 mm, black",piece,100,97,90,83,140,
+FX-311,"Drywall screws 3.5 x 42 mm, black",piece,100,139,132,113,210,
+FX-315,"Decking screws 4.5 x 65 mm, green",piece,100,465,418,405,450,
+FX-316,Decking screws A2 stainless 4.5 x 60 mm,piece,100,1295,1219,,430,
+FX-320,"Coach screws M8 x 80 mm, zinc",piece,100,1875,1747,1533,2600,
+FX-321,"Coach screws M10 x 100 mm, zinc",piece,100,3115,2884,2697,5100,
+FX-330,Coach bolts M10 x 130 mm with nut,piece,100,4475,4197,3651,9200,
+FX-331,Coach bolts M12 x 180 mm with nut,piece,100,7685,7200,,17400,
+FX-340,Round wire nails 65 mm,piece,100,148,140,129,410,
+FX-341,Oval nails 50 mm,piece,100,132,126,116,190,
+FX-342,Panel pins 25 mm,piece,100,61,56,53,40,
+FX-350,"Wall plugs, brown, 7 mm",piece,100,93,84,80,50,
+FX-351,"Wall plugs, red, 6 mm",piece,100,67,60,56,30,
+FX-360,Frame fixings 10 x 100 mm,piece,100,2435,2330,2164,1850,
+FX-370,Brass slotted screws 1 inch no. 8,piece,100,1745,,,310,N
+FX-371,Brass screw cups no. 8,piece,100,935,860,,80,N

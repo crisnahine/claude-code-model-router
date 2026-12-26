@@ -1,0 +1,54 @@
+{
+  "secrets-scan": {
+    "runner": "ubuntu-24.04",
+    "timeout_minutes": 10,
+    "steps": [
+      { "name": "Fetch the scanner", "run": "tarnctl tool install keyhound" },
+      { "name": "Scan the change", "run": "keyhound scan --since origin/main --redact" }
+    ]
+  },
+  "data-scan": {
+    "runner": "ubuntu-24.04",
+    "timeout_minutes": 10,
+    "steps": [
+      { "name": "Fetch the rules", "run": "tarnctl rules pull personal-data" },
+      { "name": "Look for personal data in logs and fixtures", "run": "tarnctl rules run personal-data --fail-on medium" }
+    ]
+  },
+  "card-scan": {
+    "runner": "ubuntu-24.04",
+    "timeout_minutes": 15,
+    "steps": [
+      { "name": "Fetch the rules", "run": "tarnctl rules pull card-data" },
+      { "name": "Look for card numbers", "run": "tarnctl rules run card-data --fail-on low" }
+    ]
+  },
+  "integration": {
+    "runner": "ubuntu-24.04",
+    "timeout_minutes": 30,
+    "needs": ["build"],
+    "steps": [
+      { "name": "Start what the service calls", "run": "tarnctl stack up --wait 120" },
+      { "name": "Test against it", "run": "make integration" },
+      { "name": "Stop it", "run": "tarnctl stack down" }
+    ]
+  },
+  "e2e": {
+    "runner": "ubuntu-24.04-large",
+    "timeout_minutes": 40,
+    "needs": ["build"],
+    "steps": [
+      { "name": "Start the whole site", "run": "tarnctl site up --with-build $BUILD_ID" },
+      { "name": "Walk through it", "run": "tarnctl journeys run --service $SERVICE" },
+      { "name": "Keep the recordings", "run": "tarnctl artifacts push recordings/" }
+    ]
+  },
+  "docs": {
+    "runner": "ubuntu-24.04",
+    "timeout_minutes": 10,
+    "steps": [
+      { "name": "Check the links", "run": "tarnctl docs links" },
+      { "name": "Build the pages", "run": "tarnctl docs build --strict" }
+    ]
+  }
+}

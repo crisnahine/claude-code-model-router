@@ -1,0 +1,21 @@
+sku,description,unit,per,price_1,price_2,price_3,grams,marks
+FN-701,"Danish oil, 500 ml",tin,1,1145,1083,964,520,
+FN-702,"Danish oil, 2.5 litres",tin,1,3985,3610,3478,2450,
+FN-703,"Boiled linseed oil, 1 litre",bottle,1,865,813,714,960,
+FN-704,"Pure tung oil, 1 litre",bottle,1,2475,2373,,970,N
+FN-710,"Hardwax oil, clear satin, 750 ml",tin,1,3345,3064,2813,850,
+FN-711,"Hardwax oil, clear satin, 2.5 litres",tin,1,8995,8446,7906,2700,
+FN-712,"Hardwax oil, clear matt, 750 ml",tin,1,3345,3084,2936,850,
+FN-720,"Polyurethane varnish, gloss, 1 litre",tin,1,2165,2043,1809,1150,
+FN-721,"Polyurethane varnish, satin, 1 litre",tin,1,2165,1976,1877,1150,
+FN-722,"Yacht varnish, 2.5 litres",tin,1,5235,4852,4386,2800,
+FN-730,"Water-based stain, medium oak, 1 litre",tin,1,1835,1757,1548,1100,
+FN-731,"Water-based stain, walnut, 1 litre",tin,1,1835,1713,1519,1100,
+FN-740,"Shellac flakes, blonde, 250 g",bag,1,1995,,,260,N
+FN-741,"French polish, 500 ml",bottle,1,1425,1312,1268,450,
+FN-750,"Beeswax polish, 400 g",tin,1,1085,1037,928,510,
+FN-751,"Finishing wax, dark, 400 g",tin,1,1125,1077,,510,
+FN-760,"Decking oil, natural, 5 litres",can,1,4365,4111,3749,4900,
+FN-761,"Fence and shed treatment, 5 litres",can,1,1575,1478,1381,5300,
+FN-770,"White spirit, 2 litres",bottle,1,625,596,540,1650,
+FN-771,"Methylated spirit, 2 litres",bottle,1,995,906,816,1700,

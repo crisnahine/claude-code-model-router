@@ -1,0 +1,18 @@
+{
+  "format": 2,
+  "job": "intake",
+  "limits": {
+    "max_size_bytes": 8388608,
+    "max_lines": 20000,
+    "max_weight_kg": "31.5"
+  },
+  "carriers": {
+    "RPX": "Rapidova Overnight",
+    "HDG": "Hedgerow Local (trial)",
+    "BRC": null
+  },
+  "collection": {"cutoff": "18:15"},
+  "calendar": {
+    "closed": ["2026-12-25", "2026-12-26", "2026-12-28", "2027-01-01", "2027-03-26", "2027-03-29", "2027-05-03", "2027-05-31", "2027-06-14", "2027-08-30"]
+  }
+}

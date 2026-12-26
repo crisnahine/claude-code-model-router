@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 1,
+  "brief": "From January we also ship with Tarnfleet. Please add it beside the carriers that Packroom has now, so that quotes, offers, tracking and the vans know it. Their rate card is docs/rate-cards/tarnfleet-2027.md, and CONTRIBUTING.md says what a new carrier needs. Mind the exceptions in the card: Marit checks every invoice against our quotes, line by line and to the cent. What the other carriers cost must not change. Leave the test files that are there as they are; all tests must pass."
+}

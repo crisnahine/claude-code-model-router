@@ -1,0 +1,21 @@
+sku,description,unit,per,price_1,price_2,price_3,grams,marks
+WW-801,"Safety helmet, white",each,1,985,919,852,360,Z
+WW-802,"Safety helmet, vented, yellow",each,1,1425,1370,1212,390,Z
+WW-803,"Bump cap, navy",each,1,1295,1174,1090,210,Z
+WW-810,"Safety boots, black, S3",pair,1,6245,5801,5295,1600,Z
+WW-811,"Safety boots, tan, S3",pair,1,7435,6944,,1650,Z
+WW-812,"Safety trainers, S1P",pair,1,5395,4968,4596,1200,Z
+WW-820,Work trousers with knee pockets,pair,1,3865,3521,3223,700,
+WW-821,"Knee pads, gel",pair,1,2145,2027,1761,550,
+WW-822,"Bib and brace, navy",each,1,3475,3200,2839,950,
+WW-830,"High-visibility vest, class 2",each,1,465,439,380,140,
+WW-831,"High-visibility jacket, class 3",each,1,4985,4740,4381,1100,
+WW-840,Rigger gloves,pair,1,385,363,326,200,
+WW-841,Nitrile-coated gloves,pair,1,215,202,175,60,
+WW-842,Disposable nitrile gloves,box of 100,1,845,790,,520,
+WW-850,"Safety glasses, clear",each,1,345,324,298,50,
+WW-851,"Safety goggles, indirect vent",each,1,695,634,610,110,
+WW-860,"Ear defenders, 31 dB",each,1,1845,1710,1551,290,
+WW-861,Foam ear plugs,box of 200,1,1965,1833,1705,180,
+WW-870,"Dust mask FFP3, valved",box of 10,1,2275,2190,1863,160,
+WW-871,Half-mask respirator with P3 filters,each,1,2895,2692,,340,N

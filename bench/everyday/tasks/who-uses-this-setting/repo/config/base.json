@@ -1,0 +1,60 @@
+{
+  "store": {
+    "root": "${STORE_ROOT:-/tmp/ink/photos}",
+    "queues": "${QUEUE_ROOT:-/tmp/ink/queues}",
+    "spool": "${SPOOL_ROOT:-/tmp/ink/spool}"
+  },
+  "uploads": {
+    "max_mb": "${PHOTO_MAX_MB:-50}",
+    "types": ["jpeg", "png", "tiff", "heic"],
+    "smallest_px": 600,
+    "keep_days": "${KEEP_DAYS:-30}"
+  },
+  "proofs": {
+    "source_max_mb": "@uploads.max_mb",
+    "edge_px": 1400,
+    "thumb_px": 320,
+    "quality": 82
+  },
+  "albums": {
+    "pages_at_once": 2,
+    "bleed_mm": 3,
+    "dpi": 300
+  },
+  "mail": {
+    "host": "${MAILBOX_HOST:-localhost}",
+    "user": "${MAILBOX_USER:-photos}",
+    "attachment_max_mb": "@uploads.max_mb",
+    "pause_seconds": 60
+  },
+  "press": {
+    "spool_photos": 3,
+    "machines": ["lustre", "matt"],
+    "pause_seconds": 5
+  },
+  "accounts": {
+    "avatar_max_mb": 5,
+    "avatar_px": 512
+  },
+  "sheets": {
+    "photo_max_mb": "@uploads.max_mb",
+    "columns": 6,
+    "rows": 8,
+    "cell_px": 380
+  },
+  "export": {
+    "part_mb": 16,
+    "folder": "outgoing"
+  },
+  "reports": {
+    "large_photo_mb": 25,
+    "weeks": 8
+  },
+  "reminders": {
+    "days_before": 7
+  },
+  "fetch": {
+    "max_mb": 80,
+    "timeout_seconds": 60
+  }
+}

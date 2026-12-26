@@ -1,0 +1,73 @@
+{
+  "plans": {
+    "starter": {
+      "title": "Starter",
+      "tax_class": "standard",
+      "minimum_seats": 1,
+      "prices": {
+        "USD": {"month": 1450, "year": 14900},
+        "EUR": {"month": 1390, "year": 13900},
+        "GBP": {"month": 1190, "year": 11900}
+      }
+    },
+    "team": {
+      "title": "Team",
+      "tax_class": "standard",
+      "minimum_seats": 3,
+      "prices": {
+        "USD": {"month": 2925, "year": 29900},
+        "EUR": {"month": 2790, "year": 28500},
+        "GBP": {"month": 2375, "year": 24300}
+      }
+    },
+    "business": {
+      "title": "Business",
+      "tax_class": "standard",
+      "minimum_seats": 5,
+      "prices": {
+        "USD": {"month": 4975, "year": 50700},
+        "EUR": {"month": 4750, "year": 48500},
+        "GBP": {"month": 4050, "year": 41300}
+      }
+    },
+    "enterprise": {
+      "title": "Enterprise",
+      "tax_class": "standard",
+      "minimum_seats": 20,
+      "prices": {
+        "USD": {"month": 8315, "year": 84900},
+        "EUR": {"month": 7985, "year": 81500},
+        "GBP": {"month": 6795, "year": 69300}
+      }
+    }
+  },
+  "addons": {
+    "sandbox": {
+      "title": "Sandbox workspace",
+      "tax_class": "standard",
+      "prices": {
+        "USD": {"month": 2900, "year": 29500},
+        "EUR": {"month": 2700, "year": 27500},
+        "GBP": {"month": 2300, "year": 23500}
+      }
+    },
+    "phone_line": {
+      "title": "Phone line",
+      "tax_class": "standard",
+      "prices": {
+        "USD": {"month": 1215, "year": 12400},
+        "EUR": {"month": 1165, "year": 11900},
+        "GBP": {"month": 985, "year": 10100}
+      }
+    },
+    "handbooks": {
+      "title": "Printed handbooks",
+      "tax_class": "reduced",
+      "prices": {
+        "USD": {"month": 1870, "year": 19100},
+        "EUR": {"month": 1745, "year": 17800},
+        "GBP": {"month": 1495, "year": 15300}
+      }
+    }
+  }
+}

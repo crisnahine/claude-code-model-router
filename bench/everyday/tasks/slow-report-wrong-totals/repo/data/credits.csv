@@ -1,0 +1,12 @@
+id,customer,month,kind,of,percent,amount,reason
+K410,C014,2026-11,share,J7419,50,,half was wrong
+K411,C021,2026-11,share,M60138,25,,late by two hours
+K412,C005,2026-11,share,J7368,100,,done twice
+K413,C001,2026-11,share,M59648,100,,our mistake
+K414,C018,2026-11,share,M59380,30,,"by agreement, see letter"
+K415,C027,2026-11,share,J7403,40,,complaint of 2 November
+K416,C030,2026-11,share,M59682,15,,late
+K417,C003,2026-11,sum,,,4350,202609-C003
+K418,C033,2026-11,sum,,,1200,202610-C034
+K419,C017,2026-12,sum,,,2675,202611-C017
+K420,C019,2026-11,sum,,,18800,202608-C019

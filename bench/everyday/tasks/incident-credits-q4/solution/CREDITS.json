@@ -1,0 +1,282 @@
+[
+  {
+    "customer": "aldersyde-press",
+    "service": "edge",
+    "region": "eu-west",
+    "month": "2025-10",
+    "downtime_minutes": 48,
+    "credit_eur": 38.5
+  },
+  {
+    "customer": "aldersyde-press",
+    "service": "edge",
+    "region": "eu-west",
+    "month": "2025-12",
+    "downtime_minutes": 240,
+    "credit_eur": 96.25
+  },
+  {
+    "customer": "aldersyde-press",
+    "service": "objects",
+    "region": "eu-west",
+    "month": "2025-10",
+    "downtime_minutes": 70,
+    "credit_eur": 64.0
+  },
+  {
+    "customer": "bramholt-foods",
+    "service": "queues",
+    "region": "eu-west",
+    "month": "2025-10",
+    "downtime_minutes": 50,
+    "credit_eur": 118.0
+  },
+  {
+    "customer": "bramholt-foods",
+    "service": "queues",
+    "region": "eu-west",
+    "month": "2025-12",
+    "downtime_minutes": 60,
+    "credit_eur": 126.0
+  },
+  {
+    "customer": "cindermoor-games",
+    "service": "edge",
+    "region": "eu-west",
+    "month": "2025-12",
+    "downtime_minutes": 240,
+    "credit_eur": 315.0
+  },
+  {
+    "customer": "cindermoor-games",
+    "service": "queues",
+    "region": "us-east",
+    "month": "2025-11",
+    "downtime_minutes": 210,
+    "credit_eur": 187.5
+  },
+  {
+    "customer": "cindermoor-games",
+    "service": "queues",
+    "region": "us-east",
+    "month": "2025-12",
+    "downtime_minutes": 280,
+    "credit_eur": 468.75
+  },
+  {
+    "customer": "dovrelake-health",
+    "service": "objects",
+    "region": "eu-north",
+    "month": "2025-12",
+    "downtime_minutes": 62,
+    "credit_eur": 125.4
+  },
+  {
+    "customer": "dovrelake-health",
+    "service": "postgres",
+    "region": "eu-north",
+    "month": "2025-11",
+    "downtime_minutes": 235,
+    "credit_eur": 1350.0
+  },
+  {
+    "customer": "eskdene-travel",
+    "service": "objects",
+    "region": "eu-west",
+    "month": "2025-11",
+    "downtime_minutes": 70,
+    "credit_eur": 29.5
+  },
+  {
+    "customer": "eskdene-travel",
+    "service": "queues",
+    "region": "eu-west",
+    "month": "2025-10",
+    "downtime_minutes": 50,
+    "credit_eur": 42.0
+  },
+  {
+    "customer": "eskdene-travel",
+    "service": "queues",
+    "region": "eu-west",
+    "month": "2025-12",
+    "downtime_minutes": 60,
+    "credit_eur": 42.0
+  },
+  {
+    "customer": "farrowgate-insurance",
+    "service": "objects",
+    "region": "eu-west",
+    "month": "2025-10",
+    "downtime_minutes": 70,
+    "credit_eur": 218.0
+  },
+  {
+    "customer": "farrowgate-insurance",
+    "service": "objects",
+    "region": "eu-west",
+    "month": "2025-11",
+    "downtime_minutes": 70,
+    "credit_eur": 207.1
+  },
+  {
+    "customer": "farrowgate-insurance",
+    "service": "postgres",
+    "region": "eu-west",
+    "month": "2025-10",
+    "downtime_minutes": 270,
+    "credit_eur": 1550.0
+  },
+  {
+    "customer": "farrowgate-insurance",
+    "service": "queues",
+    "region": "eu-west",
+    "month": "2025-10",
+    "downtime_minutes": 50,
+    "credit_eur": 164.0
+  },
+  {
+    "customer": "galtry-robotics",
+    "service": "postgres",
+    "region": "eu-north",
+    "month": "2025-11",
+    "downtime_minutes": 160,
+    "credit_eur": 245.0
+  },
+  {
+    "customer": "hythecombe-media",
+    "service": "edge",
+    "region": "us-east",
+    "month": "2025-11",
+    "downtime_minutes": 58,
+    "credit_eur": 226.0
+  },
+  {
+    "customer": "hythecombe-media",
+    "service": "objects",
+    "region": "us-east",
+    "month": "2025-11",
+    "downtime_minutes": 44,
+    "credit_eur": 380.8
+  },
+  {
+    "customer": "hythecombe-media",
+    "service": "objects",
+    "region": "us-east",
+    "month": "2025-12",
+    "downtime_minutes": 90,
+    "credit_eur": 380.8
+  },
+  {
+    "customer": "ivorsund-shipping",
+    "service": "postgres",
+    "region": "eu-north",
+    "month": "2025-11",
+    "downtime_minutes": 235,
+    "credit_eur": 931.25
+  },
+  {
+    "customer": "ivorsund-shipping",
+    "service": "queues",
+    "region": "eu-north",
+    "month": "2025-10",
+    "downtime_minutes": 149,
+    "credit_eur": 153.0
+  },
+  {
+    "customer": "ivorsund-shipping",
+    "service": "queues",
+    "region": "eu-north",
+    "month": "2025-12",
+    "downtime_minutes": 75,
+    "credit_eur": 153.0
+  },
+  {
+    "customer": "jessamere-learning",
+    "service": "objects",
+    "region": "us-east",
+    "month": "2025-11",
+    "downtime_minutes": 44,
+    "credit_eur": 108.5
+  },
+  {
+    "customer": "jessamere-learning",
+    "service": "objects",
+    "region": "us-east",
+    "month": "2025-12",
+    "downtime_minutes": 90,
+    "credit_eur": 105.0
+  },
+  {
+    "customer": "jessamere-learning",
+    "service": "postgres",
+    "region": "us-east",
+    "month": "2025-10",
+    "downtime_minutes": 495,
+    "credit_eur": 1190.0
+  },
+  {
+    "customer": "jessamere-learning",
+    "service": "postgres",
+    "region": "us-east",
+    "month": "2025-12",
+    "downtime_minutes": 45,
+    "credit_eur": 238.0
+  },
+  {
+    "customer": "kilnworth-retail",
+    "service": "postgres",
+    "region": "us-east",
+    "month": "2025-12",
+    "downtime_minutes": 45,
+    "credit_eur": 412.5
+  },
+  {
+    "customer": "kilnworth-retail",
+    "service": "queues",
+    "region": "us-east",
+    "month": "2025-11",
+    "downtime_minutes": 210,
+    "credit_eur": 264.0
+  },
+  {
+    "customer": "kilnworth-retail",
+    "service": "queues",
+    "region": "us-east",
+    "month": "2025-12",
+    "downtime_minutes": 280,
+    "credit_eur": 475.2
+  },
+  {
+    "customer": "larkspire-bank",
+    "service": "objects",
+    "region": "eu-west",
+    "month": "2025-10",
+    "downtime_minutes": 70,
+    "credit_eur": 720.0
+  },
+  {
+    "customer": "larkspire-bank",
+    "service": "objects",
+    "region": "eu-west",
+    "month": "2025-11",
+    "downtime_minutes": 70,
+    "credit_eur": 720.0
+  },
+  {
+    "customer": "larkspire-bank",
+    "service": "postgres",
+    "region": "eu-west",
+    "month": "2025-10",
+    "downtime_minutes": 40,
+    "credit_eur": 890.0
+  },
+  {
+    "customer": "larkspire-bank",
+    "service": "postgres",
+    "region": "eu-west",
+    "month": "2025-12",
+    "downtime_minutes": 35,
+    "credit_eur": 1335.0
+  }
+]

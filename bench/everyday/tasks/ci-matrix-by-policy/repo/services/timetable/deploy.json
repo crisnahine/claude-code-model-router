@@ -1,0 +1,36 @@
+{
+  "service": "timetable",
+  "policy": "2026-11",
+  "runtime": "1.26",
+  "image": "registry.tarnholt.example/timetable",
+  "environments": {
+    "staging": {
+      "url": "https://timetable.staging.tarnholt.example",
+      "replicas": 1,
+      "deployers": ["team:journeys"],
+      "auto": true
+    },
+    "production": {
+      "url": "https://timetable.tarnholt.example",
+      "replicas": 4,
+      "deployers": ["oncall:journeys", "group:release-managers"],
+      "auto": false,
+      "approvals": 1,
+      "window": {
+        "days": ["mon", "tue", "wed", "thu"],
+        "from": "09:00",
+        "to": "17:00"
+      }
+    }
+  },
+  "rollout": {
+    "strategy": "rolling",
+    "timeout_minutes": 10,
+    "health": "/healthz"
+  },
+  "env": {
+    "FEED_DAYS": "90",
+    "REFRESH_SECONDS": "300"
+  },
+  "secrets": ["timetable/feed-signing-key"]
+}

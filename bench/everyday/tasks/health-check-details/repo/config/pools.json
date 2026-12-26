@@ -1,0 +1,23 @@
+{
+  "harbour": {
+    "name": "Harbour Baths",
+    "length_m": 50,
+    "lanes": ["1", "2", "3", "4", "5", "6", "7", "8"],
+    "places_in_a_lane": 8,
+    "clubs": {"7": "Merrowdale Swimming Club", "8": "Merrowdale Swimming Club"}
+  },
+  "mill": {
+    "name": "Mill Lane Pool",
+    "length_m": 25,
+    "lanes": ["A", "B", "C", "D", "E"],
+    "places_in_a_lane": 6,
+    "clubs": {"E": "Triathlon 07"}
+  },
+  "north": {
+    "name": "North End Learner Pool",
+    "length_m": 16,
+    "lanes": ["left", "middle", "right"],
+    "places_in_a_lane": 4,
+    "clubs": {}
+  }
+}

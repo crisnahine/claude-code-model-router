@@ -1,0 +1,11 @@
+[
+  {"code": "HAL", "name": "Halsund Boat Club", "water": "Upper Merrow", "gates": 2},
+  {"code": "TOL", "name": "Tolva Rowing Club", "water": "Upper Merrow", "gates": 1},
+  {"code": "HRE", "name": "Hollin Reach Oars", "water": "Long Arm", "gates": 3},
+  {"code": "PEN", "name": "Pennawick Rowing Society", "water": "Long Arm", "gates": 1},
+  {"code": "SKA", "name": "Skarvik Sculls", "water": "North Bay", "gates": 2},
+  {"code": "GAR", "name": "Garrowdeep Rowing Club", "water": "North Bay", "gates": 1},
+  {"code": "LIN", "name": "Lindmere Ladies' Eight", "water": "Lower Merrow", "gates": 1},
+  {"code": "OST", "name": "Ostrey Quay Rowers", "water": "Lower Merrow", "gates": 2},
+  {"code": "VEL", "name": "Velden Boathouse", "water": "South Arm", "gates": 2}
+]

@@ -1,0 +1,108 @@
+{
+  "account": "eastmarrow-housing",
+  "name": "Eastmarrow Housing Co-operative",
+  "timezone": "Europe/Copenhagen",
+  "currency": "EUR",
+  "tax_region": "eu-north",
+  "interval": "month",
+  "cost_centres": {
+    "support": 2,
+    "sales": 1
+  },
+  "journal": [
+    {
+      "at": "2025-12-21T15:11:12Z",
+      "type": "start",
+      "plan": "team",
+      "seats": 10,
+      "by": "Wenche",
+      "note": "From the yearly review call"
+    },
+    {
+      "at": "2026-01-09T08:22:44Z",
+      "type": "addon",
+      "addon": "handbooks",
+      "by": "Pascal",
+      "note": "Merged two help desks"
+    },
+    {
+      "at": "2026-01-29T22:34:03Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 7,
+      "by": "Odile",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-02-07T00:00:46Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 7,
+      "by": "Runa",
+      "note": "Three people left"
+    },
+    {
+      "at": "2026-03-01T00:26:12Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 3,
+      "by": "Wenche",
+      "note": "By the customer on the web page"
+    },
+    {
+      "at": "2026-04-09T12:03:19Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 2,
+      "by": "Wenche",
+      "note": "Moved from a rival product"
+    },
+    {
+      "at": "2026-05-08T02:12:20Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 1,
+      "by": "Teodor",
+      "note": "From the yearly review call"
+    },
+    {
+      "at": "2026-05-16T19:41:54Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 1,
+      "by": "Teodor",
+      "note": "Fewer seats over the summer"
+    },
+    {
+      "at": "2026-06-01T02:45:54Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 1,
+      "by": "Imke",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-07-03T08:48:31Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 1,
+      "by": "Teodor",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-07-21T09:05:49Z",
+      "type": "coupon",
+      "percent": 20,
+      "by": "Odile",
+      "note": "Ticket from their IT lead"
+    },
+    {
+      "at": "2026-08-21T15:12:42Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 2,
+      "by": "Odile",
+      "note": "Moved from a rival product"
+    }
+  ]
+}

@@ -1,0 +1,629 @@
+[
+ {
+  "number": 1,
+  "title": "Hollin Bank Round",
+  "region": "Skarrowdale",
+  "km": 7.2,
+  "ascent": 210,
+  "grade": "easy",
+  "start": {
+   "place": "Hollin Bank car park",
+   "lat": 54.412,
+   "lon": -2.318
+  },
+  "tags": [
+   "Dog friendly",
+   "Families",
+   "River"
+  ],
+  "published": "2013-04-20",
+  "changed": "2026-04-11",
+  "text": [
+   "The first walk we ever put on the site, and still the one for a Sunday with visitors. It goes up through the wood, along the wall with the view, and back beside the Skarrow.",
+   "",
+   "The bridge at the mill has been closed since the flood of 2024. Take the stepping stones 200 metres further up, or the road if the water is over them. The café in the mill is open from Easter to October, Thursday to Sunday."
+  ]
+ },
+ {
+  "number": 2,
+  "title": "Miller's Dale & the Long Causey",
+  "region": "Skarrowdale",
+  "km": 14.8,
+  "ascent": 480,
+  "grade": "moderate",
+  "start": {
+   "place": "Millersdale, by the chapel",
+   "lat": 54.431,
+   "lon": -2.352
+  },
+  "tags": [
+   "History",
+   "Views"
+  ],
+  "published": "2013-05-04",
+  "changed": "2025-09-20",
+  "text": [
+   "The Long Causey is a packhorse road of the 17th century, paved with slabs that are worn into troughs in the middle. We follow it for five kilometres over the moor, and there's no doubt at any point where to go.",
+   "",
+   "There is nothing to drink between the chapel and the inn at Tarn Foot. In fog the slabs are the only thing you'll see, so stay on them."
+  ]
+ },
+ {
+  "number": 4,
+  "title": "Tarn Foot to Skarrow Head",
+  "region": "Skarrowdale",
+  "km": 11.5,
+  "ascent": 640,
+  "grade": "moderate",
+  "start": {
+   "place": "Tarn Foot car park",
+   "lat": 54.447,
+   "lon": -2.371
+  },
+  "tags": [
+   "Views",
+   "Swimming"
+  ],
+  "published": "2013-08-17",
+  "changed": "2026-06-02",
+  "text": [
+   "Up beside the beck to the tarn, round it, and then steeply to the head of the dale. On a clear day the sea shows up behind the last ridge as a thin line of light.",
+   "",
+   "The tarn is cold in August as well. People swim at the flat rocks on its east side."
+  ]
+ },
+ {
+  "number": 5,
+  "title": "Crag Lane, the Quarries and Old Sled Road",
+  "region": "Skarrowdale",
+  "km": 9.1,
+  "ascent": 330,
+  "grade": "easy",
+  "start": {
+   "place": "Skarrowby market place",
+   "lat": 54.398,
+   "lon": -2.295
+  },
+  "tags": [
+   "History",
+   "Families"
+  ],
+  "published": "2014-03-29",
+  "changed": "2025-04-05",
+  "text": [
+   "Slate went down this road on sleds until 1911, with a man in front who had to run faster than his load. The grooves are still there.",
+   "",
+   "Children like the quarries, and the quarries don't like children: stay behind the fence. The tunnel is closed for the bats from October to April."
+  ]
+ },
+ {
+  "number": 7,
+  "title": "From Tarn Foot over the Long Causey to Hollin Bank and Back by the River",
+  "region": "Skarrowdale",
+  "km": 21.4,
+  "ascent": 720,
+  "grade": "hard",
+  "start": {
+   "place": "Tarn Foot car park",
+   "lat": 54.447,
+   "lon": -2.371
+  },
+  "tags": [
+   "Long day",
+   "Views",
+   "River"
+  ],
+  "published": "2014-06-14",
+  "changed": "2024-08-24",
+  "text": [
+   "All that is good in the dale on one long day. The way out is high and dry, the way back is low and often wet.",
+   "",
+   "There's a bus from Hollin Bank to Tarn Foot at 16:40 on weekdays, for those who find that one half is enough."
+  ]
+ },
+ {
+  "number": 8,
+  "title": "The Drovers' Road",
+  "region": "Western Fells",
+  "km": 16.3,
+  "ascent": 560,
+  "grade": "moderate",
+  "start": {
+   "place": "Withen Cross",
+   "lat": 54.455,
+   "lon": -2.602
+  },
+  "tags": [
+   "History",
+   "Dog friendly"
+  ],
+  "published": "2014-09-13",
+  "changed": "2025-10-18",
+  "text": [
+   "Cattle came this way from the north until the railway was built. It's broad, green and lonely, with walls so far apart that a whole herd could sleep between them.",
+   "",
+   "Dogs on a lead from March to July, please. The curlews nest on the ground."
+  ]
+ },
+ {
+  "number": 9,
+  "title": "Great Rassle by the Nick",
+  "region": "Western Fells",
+  "km": 12.9,
+  "ascent": 890,
+  "grade": "hard",
+  "start": {
+   "place": "Rassle Bridge",
+   "lat": 54.471,
+   "lon": -2.655
+  },
+  "tags": [
+   "Views",
+   "Scrambling"
+  ],
+  "published": "2015-05-23",
+  "changed": "2026-05-30",
+  "text": [
+   "The Nick is a cleft of eighty metres, steep but with good holds. You need your hands and a dry day. Everybody else goes round by the shoulder, which takes half an hour more and is no disgrace.",
+   "",
+   "The cairn at the top isn't at the top. The highest point is 60 metres further north, beside the wall."
+  ]
+ },
+ {
+  "number": 11,
+  "title": "Blåhø from the Church",
+  "region": "Further off",
+  "km": 13.2,
+  "ascent": 940,
+  "grade": "hard",
+  "start": {
+   "place": "The church at Vestre Lia",
+   "lat": 61.832,
+   "lon": 8.914
+  },
+  "tags": [
+   "Views",
+   "Norway"
+  ],
+  "published": "2016-07-30",
+  "changed": "2024-07-20",
+  "text": [
+   "A round mountain that looks like nothing from below. From the top you see a quarter of the country, or so they say in the shop where we bought bread.",
+   "",
+   "Snow stays in the hollow under the summit until the middle of July. The path is marked with a red T."
+  ]
+ },
+ {
+  "number": 12,
+  "title": "Mill Race and Weir",
+  "region": "Skarrowdale",
+  "km": 3.4,
+  "ascent": 40,
+  "grade": "easy",
+  "start": {
+   "place": "Skarrowby market place",
+   "lat": 54.398,
+   "lon": -2.295
+  },
+  "tags": [
+   "Families",
+   "Pushchair",
+   "River"
+  ],
+  "published": "2016-09-10",
+  "changed": "2026-03-14",
+  "text": [
+   "An hour for short legs. Kingfishers at the weir, if you're quiet, which we've never been.",
+   "",
+   "The whole way is firm enough for a pushchair but for the last gate, where two people have to lift it."
+  ]
+ },
+ {
+  "number": 13,
+  "title": "The Seven Gills",
+  "region": "Western Fells",
+  "km": 17.6,
+  "ascent": 1120,
+  "grade": "hard",
+  "start": {
+   "place": "Rassle Bridge",
+   "lat": 54.471,
+   "lon": -2.655
+  },
+  "tags": [
+   "Long day",
+   "Scrambling",
+   "River"
+  ],
+  "published": "2017-06-17",
+  "changed": "2025-07-12",
+  "text": [
+   "Seven streams, and each has cut its own small gorge. You go down into every one of them and up again on the other side. After the fourth you'll ask yourself why.",
+   "",
+   "Not after rain. The third and the sixth can't be crossed then, and there's no way out between them."
+  ]
+ },
+ {
+  "number": 14,
+  "title": "Ford and Fell: Withen Beck",
+  "region": "Western Fells",
+  "km": 8.8,
+  "ascent": 310,
+  "grade": "moderate",
+  "start": {
+   "place": "Withen Cross",
+   "lat": 54.455,
+   "lon": -2.602
+  },
+  "tags": [
+   "River",
+   "Dog friendly"
+  ],
+  "published": "2018-04-28",
+  "changed": "2026-05-16",
+  "text": [
+   "The ford is the thing here: thirty metres wide and ankle-deep on most days. Boots off, or a detour of two kilometres over the footbridge.",
+   "",
+   "If you can't see the bottom of the ford, it's too deep. Look at our guide on crossing water before you try."
+  ]
+ },
+ {
+  "number": 15,
+  "title": "Skarrowby Lights",
+  "region": "Skarrowdale",
+  "km": 4.9,
+  "ascent": 120,
+  "grade": "easy",
+  "start": {
+   "place": "Skarrowby station",
+   "lat": 54.401,
+   "lon": -2.288
+  },
+  "tags": [
+   "Winter",
+   "Families"
+  ],
+  "published": "2018-12-01",
+  "changed": "2025-11-29",
+  "text": [
+   "A walk for four o'clock in December, up to the seat above the town when the lamps go on. Take a torch for the way down.",
+   "",
+   "On the second Saturday in Advent the band plays in the market place at five."
+  ]
+ },
+ {
+  "number": 17,
+  "title": "Sands of Merrowby, There and Back",
+  "region": "Coast",
+  "km": 10.6,
+  "ascent": 30,
+  "grade": "easy",
+  "start": {
+   "place": "Merrowby promenade",
+   "lat": 54.208,
+   "lon": -2.871
+  },
+  "tags": [
+   "Sea",
+   "Dog friendly",
+   "Flat"
+  ],
+  "published": "2019-05-11",
+  "changed": "2026-02-21",
+  "text": [
+   "Five kilometres of sand each way with nothing on it but birds. Go out when the tide has just turned to fall, and you'll have six hours.",
+   "",
+   "Never cut across the bay. The channel moves, and the sand beside it doesn't carry you. The times of the tide hang in the window of the post office."
+  ]
+ },
+ {
+  "number": 18,
+  "title": "Lighthouse & Salt Pans",
+  "region": "Coast",
+  "km": 6.7,
+  "ascent": 90,
+  "grade": "easy",
+  "start": {
+   "place": "Port Orrin harbour",
+   "lat": 54.243,
+   "lon": -2.932
+  },
+  "tags": [
+   "Sea",
+   "History",
+   "Families"
+  ],
+  "published": "2019-08-24",
+  "changed": "2025-08-09",
+  "text": [
+   "Salt was boiled here from sea water over peat fires. What's left are nine stone basins, full of sea anemones today, and the keeper's garden behind the lighthouse, which is open on Wednesdays."
+  ]
+ },
+ {
+  "number": 19,
+  "title": "Orrin Cliffs in Early Summer",
+  "region": "Coast",
+  "km": 12.1,
+  "ascent": 410,
+  "grade": "moderate",
+  "start": {
+   "place": "Port Orrin harbour",
+   "lat": 54.243,
+   "lon": -2.932
+  },
+  "tags": [
+   "Sea",
+   "Views"
+  ],
+  "published": "2020-06-06",
+  "changed": "2026-06-13",
+  "text": [
+   "In May and June forty thousand birds sit on these cliffs, and you hear them before you see the sea. Bring binoculars and a hat.",
+   "",
+   "The path has moved inland by ten metres at the second stile, as the old one is now on the beach."
+  ]
+ },
+ {
+  "number": 21,
+  "title": "A Tour of Five Barns",
+  "region": "Skarrowdale",
+  "km": 8.3,
+  "ascent": 190,
+  "grade": "easy",
+  "start": {
+   "place": "Hollin Bank car park",
+   "lat": 54.412,
+   "lon": -2.318
+  },
+  "tags": [
+   "History",
+   "Dog friendly"
+  ],
+  "published": "2020-09-19",
+  "changed": "2024-10-05",
+  "text": [
+   "Every field in the upper dale has its barn, for hay above and four cows below. Five of them are open, and in the last one there's a box with coffee, tea and a slot for coins."
+  ]
+ },
+ {
+  "number": 22,
+  "title": "Norðadal Ridge",
+  "region": "Further off",
+  "km": 9.9,
+  "ascent": 620,
+  "grade": "moderate",
+  "start": {
+   "place": "Bus stop at the tunnel, Norðadal",
+   "lat": 62.031,
+   "lon": -7.012
+  },
+  "tags": [
+   "Views",
+   "Sea",
+   "Faroes"
+  ],
+  "published": "2021-07-10",
+  "changed": "2023-08-05",
+  "text": [
+   "Grass to the edge, and then nothing for four hundred metres. The ridge itself is broad and easy, and the sheep know the best line.",
+   "",
+   "Ask at the farm before you go. They have asked us to say that the gate stays as you find it."
+  ]
+ },
+ {
+  "number": 24,
+  "title": "Raven Scar, the Short Way",
+  "region": "Western Fells",
+  "km": 5.6,
+  "ascent": 380,
+  "grade": "moderate",
+  "start": {
+   "place": "Rassle Bridge",
+   "lat": 54.471,
+   "lon": -2.655
+  },
+  "tags": [
+   "Views"
+  ],
+  "published": "2021-10-02",
+  "changed": "2026-04-25",
+  "text": [
+   "Straight up beside the wall and straight down again. It's what we do when the forecast says two hours.",
+   "",
+   "The ravens begin to nest in February. Between then and June keep to the left of the wall."
+  ]
+ },
+ {
+  "number": 26,
+  "title": "Łysa Hill and the Lake",
+  "region": "Further off",
+  "km": 10.4,
+  "ascent": 260,
+  "grade": "easy",
+  "start": {
+   "place": "Forest car park above Ostrowo",
+   "lat": 54.262,
+   "lon": 18.121
+  },
+  "tags": [
+   "Lake",
+   "Families"
+  ],
+  "published": "2022-05-21",
+  "changed": "2024-05-11",
+  "text": [
+   "A hill of 329 metres is a mountain where everything else is flat. There's a wooden tower on it, and from its top you count eleven lakes.",
+   "",
+   "The path along the shore is under water in spring. A second one runs higher up in the wood."
+  ]
+ },
+ {
+  "number": 27,
+  "title": "The Old Railway, Skarrowby to Withen Halt, with a Look into the Tunnel",
+  "region": "Skarrowdale",
+  "km": 13.7,
+  "ascent": 150,
+  "grade": "easy",
+  "start": {
+   "place": "Skarrowby station",
+   "lat": 54.401,
+   "lon": -2.288
+  },
+  "tags": [
+   "Flat",
+   "Bicycles too",
+   "History"
+  ],
+  "published": "2022-05-21",
+  "changed": "2025-06-21",
+  "text": [
+   "The last train ran in 1964 and carried mostly people who wanted to be on the last train. Today it's a flat green way with two viaducts.",
+   "",
+   "The first forty metres of the tunnel are open. Then there's a grid, and behind it bats that would like to be left alone."
+  ]
+ },
+ {
+  "number": 29,
+  "title": "Café to Café along the Skarrow",
+  "region": "Skarrowdale",
+  "km": 6.1,
+  "ascent": 60,
+  "grade": "easy",
+  "start": {
+   "place": "The mill, Hollin Bank",
+   "lat": 54.414,
+   "lon": -2.321
+  },
+  "tags": [
+   "Families",
+   "River",
+   "Flat",
+   "Dog friendly"
+  ],
+  "published": "2023-03-25",
+  "changed": "2026-04-11",
+  "text": [
+   "From the scones at the mill to the plum cake in Skarrowby. Don't do it the other way round, as the plum cake is gone by noon."
+  ]
+ },
+ {
+  "number": 31,
+  "title": "Öland Alvar, 5 km",
+  "region": "Further off",
+  "km": 5.0,
+  "ascent": 10,
+  "grade": "easy",
+  "start": {
+   "place": "Resmo mill",
+   "lat": 56.541,
+   "lon": 16.447
+  },
+  "tags": [
+   "Flat",
+   "Flowers",
+   "Sweden"
+  ],
+  "published": "2023-06-10",
+  "changed": "2023-06-10",
+  "text": [
+   "A plain of limestone with no trees and thin soil. For two weeks in June it's covered with orchids. For the rest of the year it's covered with wind."
+  ]
+ },
+ {
+  "number": 33,
+  "title": "Withen Pike at Dawn",
+  "region": "Western Fells",
+  "km": 9.4,
+  "ascent": 570,
+  "grade": "moderate",
+  "start": {
+   "place": "Withen Cross",
+   "lat": 54.455,
+   "lon": -2.602
+  },
+  "tags": [
+   "Views",
+   "Winter"
+  ],
+  "published": "2024-02-17",
+  "changed": "2026-01-31",
+  "text": [
+   "Start two hours before the sun comes up. The first half is a farm track that you can't miss in the dark, and the second begins where you no longer need the torch.",
+   "",
+   "In winter take spikes for your boots. The last slope faces north and is ice from December to March."
+  ]
+ },
+ {
+  "number": 34,
+  "title": "Smørhullet: a Beach, a Hill & a Boat",
+  "region": "Further off",
+  "km": 7.7,
+  "ascent": 340,
+  "grade": "moderate",
+  "start": {
+   "place": "Quay at Indre Sand",
+   "lat": 65.914,
+   "lon": 12.302
+  },
+  "tags": [
+   "Sea",
+   "Swimming",
+   "Norway"
+  ],
+  "published": "2024-08-03",
+  "changed": "2025-08-02",
+  "text": [
+   "The boat goes at ten and comes back at four, and what lies between is up to you. We took the hill first and the beach after that.",
+   "",
+   "There's no signal on the island. The skipper counts heads, so tell him if you stay in the hut."
+  ]
+ },
+ {
+  "number": 36,
+  "title": "Tarn to Tarn: Three Swims in One Day",
+  "region": "Skarrowdale",
+  "km": 12.4,
+  "ascent": 450,
+  "grade": "moderate",
+  "start": {
+   "place": "Tarn Foot car park",
+   "lat": 54.447,
+   "lon": -2.371
+  },
+  "tags": [
+   "Swimming",
+   "Long day"
+  ],
+  "published": "2025-07-19",
+  "changed": "2026-07-04",
+  "text": [
+   "Low Tarn is brown and soft, Tarn Foot is clear, and High Tarn is so cold that you'll remember it. A towel, dry socks and something hot in a flask are all you need.",
+   "",
+   "Never alone, and not where the reeds are."
+  ]
+ },
+ {
+  "number": 38,
+  "title": "Snow Shoes on the Causey",
+  "region": "Skarrowdale",
+  "km": 8.0,
+  "ascent": 290,
+  "grade": "moderate",
+  "start": {
+   "place": "Millersdale, by the chapel",
+   "lat": 54.431,
+   "lon": -2.352
+  },
+  "tags": [
+   "Winter",
+   "Views"
+  ],
+  "published": "2026-01-24",
+  "changed": "2026-01-24",
+  "text": [
+   "Three or four days in a year there's enough snow. The posts beside the Causey stick out by a metre and lead you over the moor.",
+   "",
+   "Hanne has two pairs of snow shoes to lend, in return for a photo."
+  ]
+ }
+]

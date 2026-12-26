@@ -1,0 +1,80 @@
+{
+  "service": "reports",
+  "policy": "2026-11",
+  "matrix": {
+    "python": ["3.12", "3.13", "3.14"]
+  },
+  "triggers": {
+    "pull_request": true,
+    "push": ["main"],
+    "paths": ["reports/**", "queries/**", "tests/**"],
+    "nightly": "04:15"
+  },
+  "env": {
+    "SERVICE": "reports",
+    "PIP_INDEX_URL": "https://packages.tarnholt.example/pypi/",
+    "MPLBACKEND": "agg"
+  },
+  "jobs": {
+    "lint": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 5,
+      "runtime": "3.13",
+      "steps": [
+        { "name": "Install", "run": "pip install -r requirements/lint.txt" },
+        { "name": "Style", "run": "ruff check reports tests" },
+        { "name": "Check the queries", "run": "sqlfluff lint queries" }
+      ]
+    },
+    "unit": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 15,
+      "matrix": true,
+      "steps": [
+        { "name": "Install", "run": "pip install -r requirements/test.txt -e ." },
+        { "name": "Test", "run": "pytest tests/unit" }
+      ]
+    },
+    "secrets-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 8,
+      "steps": [
+        { "name": "Fetch the scanner", "run": "tarnctl tool install keyhound" },
+        { "name": "Scan the change", "run": "keyhound scan --since origin/main --redact" }
+      ]
+    },
+    "build": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 35,
+      "needs": ["lint", "unit"],
+      "runtime": "3.13",
+      "steps": [
+        { "name": "Compile the fonts", "run": "make -C fonts all" },
+        { "name": "Compile the chart library", "run": "pip wheel --no-binary :all: -r requirements/charts.txt -w wheels" },
+        { "name": "Build the image", "run": "tarnctl image build --file Dockerfile --context wheels=wheels" },
+        { "name": "Push it", "run": "tarnctl image push --tag $BUILD_ID" }
+      ]
+    },
+    "snapshots": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 12,
+      "needs": ["build"],
+      "runtime": "3.13",
+      "steps": [
+        { "name": "Draw every chart", "run": "python -m reports.draw --all --out drawn" },
+        { "name": "Compare with the kept ones", "run": "python tools/compare_charts.py drawn tests/charts --tolerance 0.02" }
+      ]
+    },
+    "data-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "steps": [
+        { "name": "Fetch the rules", "run": "tarnctl rules pull personal-data" },
+        { "name": "Look for personal data in logs and fixtures", "run": "tarnctl rules run personal-data --fail-on medium" }
+      ]
+    }
+  },
+  "required_checks": ["lint", "unit", "secrets-scan", "build", "snapshots", "data-scan"],
+  "cache": ["~/.cache/pip", "fonts/out"],
+  "notify": "#insight"
+}

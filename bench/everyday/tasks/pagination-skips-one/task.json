@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 1,
+  "brief": "Some nights the scripts that read our lists page by page stop because the pages don't add up, though nobody changes anything at that hour:\n\n  WalkError: jobs?sort=-opened&size=20: 148 entries, 148 received, 1088 twice\n  WalkError: jobs?sort=due&size=20: 148 entries, 147 received\n\ndata/yard.json is a backup from such a night. The scripts are right to stop, the fault is in how the API makes its pages. Find it and fix it in slipway/ for every list, sort and size: docs/lists.md says what the pages have to give. Leave docs/, data/ and the tests that are there as they are; they must still pass."
+}

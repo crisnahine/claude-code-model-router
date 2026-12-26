@@ -1,0 +1,24 @@
+{
+  "format": 2,
+  "job": "sorting",
+  "belt": {
+    "overflow_chute": 97,
+    "wave": "50m"
+  },
+  "rules": [
+    {"services": ["same-day"], "chute": 1},
+    {"min_kg": "25", "chute": 11},
+    {
+      "zones": ["IE-DUB", "IE-REST", "FR-NORD", "FR-REST", "BE", "NL", "LU", "DE-WEST", "DE-REST", "DK", "ES", "PT", "IT-NORTH", "IT-REST", "GB-CHI", "GB-IOM"],
+      "chute": 12
+    },
+    {"zones": ["GB-LDN", "GB-SE"], "max_kg": "2", "chute": 2},
+    {"zones": ["GB-LDN", "GB-SE"], "services": ["next-day"], "min_kg": "2", "max_kg": "8", "chute": 9},
+    {"zones": ["GB-LDN", "GB-SE"], "chute": 3},
+    {"zones": ["GB-SW", "GB-WLS"], "chute": 4},
+    {"zones": ["GB-SCT", "GB-HIL", "GB-NIR"], "max_kg": "20", "chute": 5},
+    {"zones": ["GB-IOW"], "chute": 6},
+    {"zones": ["GB-MID", "GB-NW", "GB-NE", "GB-YRK", "GB-EAST"], "max_kg": "10", "chute": 7},
+    {"zones": ["GB-MID", "GB-NW", "GB-NE", "GB-YRK", "GB-EAST"], "chute": 8}
+  ]
+}

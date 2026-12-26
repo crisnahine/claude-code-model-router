@@ -1,0 +1,79 @@
+# Filled in by entrypoint.sh. For nginx, 1m is 1024 * 1024 bytes.
+worker_processes auto;
+
+events {
+    worker_connections 2048;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    sendfile on;
+    keepalive_timeout 45s;
+    client_max_body_size 1m;
+    client_body_timeout 30s;
+
+    log_format lab '$time_iso8601 $status $request_time $request_length "$request" $http_x_request_id';
+    access_log /dev/stdout lab;
+
+    map $http_accept_language $lang {
+        default en;
+        ~^de de;
+        ~^da da;
+    }
+
+    server {
+        listen 80;
+        return 301 https://$host$request_uri;
+    }
+
+    server {
+        listen 443 ssl http2;
+        server_name www.inkwarren.example;
+        ssl_certificate /etc/nginx/tls/fullchain.pem;
+        ssl_certificate_key /etc/nginx/tls/key.pem;
+
+        error_page 413 /too-large.$lang.html;
+
+        location = /session {
+            internal;
+            proxy_pass http://$ACCOUNTS/session;
+            proxy_pass_request_body off;
+            proxy_set_header Content-Length "";
+        }
+
+        location /api/photos {
+            auth_request /session;
+            auth_request_set $customer $upstream_http_x_customer;
+            client_max_body_size ${UPLOAD_BODY_MB}m;
+            client_body_timeout 120s;
+            proxy_request_buffering off;
+            proxy_set_header X-Customer $customer;
+            proxy_pass http://$INTAKE/photos;
+        }
+
+        location /api/accounts {
+            auth_request /session;
+            auth_request_set $customer $upstream_http_x_customer;
+            client_max_body_size 6m;
+            proxy_set_header X-Customer $customer;
+            proxy_pass http://$ACCOUNTS/accounts;
+        }
+
+        location / {
+            proxy_set_header Host $host;
+            proxy_pass http://$STOREFRONT;
+        }
+    }
+
+    server {
+        listen 443 ssl http2;
+        server_name partners.inkwarren.example;
+        ssl_certificate /etc/nginx/tls/fullchain.pem;
+        ssl_certificate_key /etc/nginx/tls/key.pem;
+
+        location /v2/ {
+            client_max_body_size 32m;
+            proxy_pass http://$PARTNERS/v2/;
+        }
+    }
+}
