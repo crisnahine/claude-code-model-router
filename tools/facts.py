@@ -195,13 +195,15 @@ class Home:
 
     def session(self, *calls: dict, router: str | None = None, options: dict | None = None, settings: dict | None = None, managed: dict | None = None,
                 model: str | None = "opus", env: dict | None = None, args: list = (), agents: dict | None = None, prompt: str = GO, fails: tuple = (),
-                fills: dict | None = None, below: str = "", off: bool = False, asks: dict | None = None, sorts: dict | None = None) -> Ran:
+                fills: dict | None = None, below: str = "", off: bool = False, reads: bool = False, asks: dict | None = None, sorts: dict | None = None) -> Ran:
         """One session whose main conversation makes `calls` in turn, and each agent of `agents` its own. `router` says what of the plugin
         runs: "mod", "hooks", "guard" (the hooks with no Node.js on PATH), or nothing. `off` says that a setting turns its hooks off.
-        `asks` is what an app asks of the session as it starts it, as the Agent SDK does."""
+        `reads` lets it read CLAUDE.md files, as no other does. `asks` is what an app asks of the session as it starts it, as the Agent SDK does."""
         seen.clear()
         script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills=fills or {}, gone=(), sorts=sorts or {})
         given = session_env(self.folder, self.config, {**self.given, "AWS_EC2_METADATA_DISABLED": "true", **(env or {})})
+        if reads:
+            del given["CLAUDE_CODE_DISABLE_CLAUDE_MDS"]
         if router == "guard":
             given["PATH"] = without_node(given["PATH"])
             if not shutil.which("sh", path=given["PATH"]):
@@ -1098,7 +1100,7 @@ def agents_list(h):
 
 @case
 def skill_list(h):
-    """Each agent's first request lists every skill, and again once its conversation was compacted. A `prompt.attachment` hook can shorten that list or leave it out, but not where the built-in guard loads. A skill that isn't listed still runs. The router takes out those of Claude Code's own."""
+    """Each agent's first request lists every skill, and again once its conversation was compacted. A `prompt.attachment` hook can shorten that list or leave it out, but not where the built-in guard loads. A skill that isn't listed still runs. The router takes out those of Claude Code's own that the agent isn't told of."""
     h.agents(skilled="opus\nskills: init", plain="opus")
     h.trust("work")
     big, calls = "echo part2", [agent("A"), agent("P", kind="plain"), agent("E", kind="Explore")]
@@ -1139,6 +1141,38 @@ def findings_tool(h):
     yield "but one whose brief names the review", shown(ran, "N") == [True]
     yield "nor is one where managed settings load the built-in guard", shown(h.session(agent("A"), router="mod", managed={"availableModels": ["opus"]}), "A") == [False]
     yield "and the conversation, which keeps all of its tools", next(sorted(row["tools"]) for row in ran.rows if row["who"] == "main") == next(sorted(row["tools"]) for row in plain.rows if row["who"] == "main") and all(shown(ran, "main"))
+
+
+@case
+def skill_topics(h):
+    """The Skill tool tells an agent to use only names from its list, so what it is told decides which of Claude Code's own skills stay there. By a skill's topic in its brief, its file or a CLAUDE.md that skill's row stays, and by a skill's name or another name of it the whole list. An agent hears a CLAUDE.md as the conversation did, with `ReportFindings` where that speaks of `code-review`."""
+    h.put("work/.claude/skills/mine/SKILL.md", "---\nname: mine\ndescription: Says hello.\n---\nSay MINE-HELLO.\n")
+    for name, text in (("painter", "You draw charts."), ("finisher", "Finish the work. Then run /code-review and /simplify on the diff."), ("long", "Do it well. " * 2_100), ("short", "Do it well.")):
+        h.put(f"work/.claude/agents/{name}.md", f"---\nname: {name}\ndescription: d\nmodel: opus\n---\n{text}\n")
+    h.trust("work")
+    whole = {"mine", "init", "code-review", "simplify", "dataviz", "claude-api"}
+
+    def seen(ran: Ran, who: str) -> tuple:
+        row = next((row for row in ran.rows if row["who"] == who), None)
+        names = (listed(row) or []) if row else []
+        return "whole" if whole <= {*names} else names, bool(row) and "ReportFindings" in row["tools"]
+
+    def told(mark: str, text: str, kind: str = "general-purpose") -> dict:
+        return tool("Agent", subagent_type=kind, description=f"Task {mark}", prompt=f"Say PROBE-{mark}-BODY. {text}", run_in_background=False)
+    ran = h.session(told("A", "Write a script that calls Claude through the Anthropic SDK."), told("B", "Draw a chart of the results."), told("C", "Read CLAUDE.md, then run the tests."), told("D", "Then run /review on the branch."), router="mod",
+                    agents={"D": [skill("review")]})
+    yield "a brief on the Claude API keeps the row of that skill, and one on a chart that of dataviz", [(sorted(seen(ran, who)[0]), seen(ran, who)[1]) for who in "AB"] == [(["claude-api", "mine"], False), (["dataviz", "mine"], False)]
+    yield "one that says neither keeps none", seen(ran, "C") == (["mine"], False)
+    yield "`/review`, another name of `code-review`, keeps the whole list and the tool, and runs it", seen(ran, "D") == ("whole", True) and any("completed (forked execution)" in one for row in ran.rows if row["who"] == "D" for one in row["results"])
+    ran = h.session(agent("A", kind="painter"), agent("B", kind="finisher"), agent("C", kind="long"), agent("D", kind="short"), router="mod")
+    yield "an agent's file does the same: by a topic one row, and by a name the whole list and the tool", sorted(seen(ran, "A")[0]) == ["dataviz", "mine"] and seen(ran, "B") == ("whole", True)
+    yield "one too long to be read to its end keeps all, and one that asks for nothing keeps none, whatever model it names", seen(ran, "C") == ("whole", True) and seen(ran, "D") == (["mine"], False)
+    for label, rules, want in (("that says nothing of skills changes nothing", "Write tests for each change.", (["mine"], False)), ("on charts keeps the row of dataviz", "Each chart goes to docs.", (["dataviz", "mine"], False)),
+                               ("that names `/simplify` keeps the whole list", "Run /simplify at the end.", ("whole", False)), ("that names `/code-review` keeps the tool too", "Run /code-review before a commit.", ("whole", True))):
+        h.put("work/CLAUDE.md", f"RULE-MARK. {rules}\n")
+        ran = h.session(agent("A"), router="mod", reads=True)
+        names, tool_shown = seen(ran, "A")
+        yield f"a CLAUDE.md {label}", (names if names == "whole" else sorted(names), tool_shown) == want and any("RULE-MARK" in said_in(row) for row in ran.rows if row["who"] == "A")
 
 
 # What the router does and where a limit doesn't reach: docs/SECURITY.md.

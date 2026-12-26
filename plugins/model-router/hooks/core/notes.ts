@@ -14,11 +14,11 @@ const CHECK = "Code you change is done only once a real check of it has run and 
   + "If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to."
 const ASSUMED = 'Report what you assumed where the brief left a choice open.'
 
-/** What an agent is told as it starts: only Claude Code's two types that do any task, since Explore and Plan have no tool that edits a file, the plugin's own
- *  agents have it in their files, and the file of any other says what that one is for. */
+/** What an agent is told as it starts: Claude Code's two types that do any task, and Plan of what it assumed alone, since it has no tool that edits a file. Explore
+ *  only finds things, the plugin's own agents have it in their files, and the file of any other says what that one is for. */
 export function startNote(agent: string, verifyGate: boolean): string | null {
-  if (agent !== 'general-purpose' && agent !== 'claude') return null
-  return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED
+  if (agent === 'general-purpose' || agent === 'claude') return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED
+  return agent === 'Plan' ? ASSUMED : null
 }
 
 const named = (value: string | null | undefined, instead: string): string => (isPlain(value) ? value : instead)

@@ -387,9 +387,10 @@ test('a file of agents is read again only once it changed, however many lie besi
   const { $, reads, write } = host({ files: Object.fromEntries(Array.from({ length: 1200 }, (_, i) => [`repo/.claude/agents/a${i}.md`, agent(`a${i}`, 'model: haiku\n')])) })
   const seen = nothingSeen()
   const model = async () => (await definitionFor($, seen, 'a7', offer('projectSettings', 'a7'))).model
-  assert.deepEqual([await model(), await model(), reads.length], ['haiku', 'haiku', 1200])
+  // The agent's own is read once more as it starts, for what its text asks of skills.
+  assert.deepEqual([await model(), await model(), reads.length], ['haiku', 'haiku', 1200 + 1])
   write('repo/.claude/agents/a7.md', agent('a7', 'model: opus\n# changed\n'))
-  assert.deepEqual([await model(), reads.length], ['opus', 1201])
+  assert.deepEqual([await model(), reads.length], ['opus', 1201 + 2])
 })
 
 test('agents that start at once have their files looked for and read once', async () => {
@@ -398,9 +399,9 @@ test('agents that start at once have their files looked for and read once', asyn
   let listings = 0
   $.fs.list = async (path: string) => { listings++; return list(path) }
   const all = () => Promise.all(Array.from({ length: 40 }, async (_, i) => (await definitionFor($, seen, `a${i}`, offer('projectSettings', `a${i}`))).model))
-  assert.deepEqual([(await all()).slice(0, 2), reads.length, listings], [['opus', 'haiku'], 40, 1])
+  assert.deepEqual([(await all()).slice(0, 2), reads.length, listings], [['opus', 'haiku'], 40 + 40, 1], 'each once for the look, and once more for what its text asks of skills')
   await all()
-  assert.deepEqual([reads.length, listings], [40, 2], 'a later one looks at what stands then')
+  assert.deepEqual([reads.length, listings], [80, 2], 'a later one looks at what stands then')
 })
 
 test('a project\'s agents are those of each folder up to the repository\'s root, or to the home folder where there is none', async () => {

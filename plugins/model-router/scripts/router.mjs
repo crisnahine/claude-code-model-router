@@ -2627,8 +2627,8 @@ var stayIn = (raw) => isDict(raw) && isPlain(raw.on) && isPlain(raw.own) ? { sta
 var CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to.";
 var ASSUMED = "Report what you assumed where the brief left a choice open.";
 function startNote(agent, verifyGate) {
-  if (agent !== "general-purpose" && agent !== "claude") return null;
-  return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED;
+  if (agent === "general-purpose" || agent === "claude") return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED;
+  return agent === "Plan" ? ASSUMED : null;
 }
 var named2 = (value, instead) => isPlain(value) ? value : instead;
 function isAbove(setup, model, moves = false) {
@@ -3040,9 +3040,6 @@ import { execFile as execFile2 } from "node:child_process";
 import { readdir as readdir5, readFile as readFile3, realpath as realpath3, stat as stat5 } from "node:fs/promises";
 import { basename as basename4, dirname as dirname4, join as join6, resolve as resolve4 } from "node:path";
 
-// hooks/core/lean.ts
-var saysSkill = (text2) => /\bskills?\b|\bReportFindings\b/i.test(text2);
-
 // hooks/core/agents.ts
 var OPENER = /^\ufeff?---[^\S\n]*\n/;
 var KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/;
@@ -3238,7 +3235,6 @@ function agentIn(path, text2) {
     isSound: isWhole2(keys),
     isSure: !!keys && isDescribed === true && isLoaded(keys),
     isSkipped: isDescribed === false,
-    saysSkill: saysSkill(text2),
     definition: {
       model: inherits ? null : model ?? null,
       inherits,
@@ -3370,7 +3366,7 @@ function definitionAmong(agent, offer, folders) {
   const fits = (isKnown2 ? near : named3.flat().filter((file) => near.includes(file) || file.description === null || offered2 === null)).map(({ definition, isSound }) => !isSound && source === "plugin" ? { model: null, effort: null, modelUnread: true, effortUnread: true } : definition);
   const [first, ...others] = fits;
   const alike2 = others.every((other) => ["model", "inherits", "effort", "among", "modelUnread", "effortUnread"].every((key) => String(other[key]) === String(first[key])));
-  if (first && alike2 && isKnown2) return { ...first, source, name: leaf, ...near.some((file) => file.saysSkill) ? { saysSkill: true } : {} };
+  if (first && alike2 && isKnown2) return { ...first, source, name: leaf };
   const models = fits.flatMap(({ model, modelUnread, among: among2 }) => modelUnread ? among2 ?? [] : model ?? []);
   return { ...unseen(agent, source), ...first && !fits.some(({ modelUnread, among: among2 }) => modelUnread && !among2) ? { among: models } : {} };
 }

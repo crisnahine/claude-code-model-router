@@ -127,7 +127,7 @@ A guide that `/model`, an install or an update changed goes into the tool's desc
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 948 |
 | The [guide](GLOSSARY.md#the-plugin) for choosing a model | in the `Agent` tool's description. Without the mod, as a note at the first prompt and after a compaction | 1,619, or 1,284 to 1,651 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod only) | 103 |
-| Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), none for any other |
+| Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), 59 for `Plan`, none for any other |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522 |
 | No check has passed | once for each batch, beside the agent's report | 161 |
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |
@@ -135,7 +135,7 @@ A guide that `/model`, an install or an update changed goes into the tool's desc
 | The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,777, or 1,809 under `max_tier: opus`, or 168 where none holds any more |
 | `/model-router:route` | when you type it | 7,161, and 2,910 of policy |
 
-The mod also leaves out text that Claude Code would give [most agents](GUIDE.md#the-skills-an-agent-hears-of): the list of Claude Code's own skills, about 6,500 characters as an agent starts and again after its compaction. The definition of the tool `ReportFindings` goes too, 2,620 characters in each request, most of them read from the prompt cache. The cases `skill-list` and `findings-tool` of `tools/facts.py` measure both.
+The mod also leaves out text that Claude Code would give [most agents](GUIDE.md#the-skills-an-agent-hears-of): the list of Claude Code's own skills, about 6,500 characters as an agent starts and again after its compaction. The row of a skill whose topic the agent is told of stays, about 1,200 characters for `claude-api` and 1,450 for `dataviz`. The definition of the tool `ReportFindings` goes too, 2,620 characters in each request, most of them read from the prompt cache. The cases `skill-list` and `findings-tool` of `tools/facts.py` measure both.
 
 The guide isn't there [where Claude has nothing to choose](ARCHITECTURE.md#what-claude-is-told), as in a session on Haiku. With `routing_mode` at `off`, Claude reads only the list of agents, and `/model-router:route` when you type it.
 
