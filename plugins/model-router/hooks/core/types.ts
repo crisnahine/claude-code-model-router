@@ -97,7 +97,7 @@ export type Case = { facts: Facts; reg: Registry; settings: Settings }
 /** What decided where a call ended, set where `reason` is, which says it in full. The first kinds chose the model, the next ones moved the call off
  *  the one chosen, `up` and `same` are a redo's, and the last left it as it came. `on` is the limit, or the model that is closed, rests or runs as another. */
 export type Because = {
-  kind: 'call' | 'rule' | 'agent' | 'finder' | 'caller' | 'claude' | 'variable' | 'force' | 'stage'
+  kind: 'call' | 'rule' | 'agent' | 'finder' | 'caller' | 'past' | 'claude' | 'variable' | 'force' | 'stage'
     | 'cap' | 'floor' | 'short' | 'closed' | 'rests' | 'moved' | 'project' | 'up' | 'same'
     | 'spared' | 'off' | 'none' | 'unplaced' | 'unread' | 'settings' | 'unknown'
   on?: string

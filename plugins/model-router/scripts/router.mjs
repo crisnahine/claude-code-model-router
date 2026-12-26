@@ -1088,9 +1088,9 @@ function setFor(facts, reg, { rule, ownModel, pinned: pinned2, requested: reques
   if (ruleModel) return ruleModel === requested2 && (reg.has(rule.model) || rule.model === facts.toolInput.model) ? null : byRule(ruleModel, `the call names ${plain(named3)}, and ${BY_RULE}`);
   return pinned2 && reg.stronger(pinned2, requested2) ? { target: pinned2, source: "pin", why: `the call names ${plain(named3)}, and the agent's file a stronger model, ${plain(ownModel)}`, because: { kind: "agent" } } : null;
 }
-var unnamedBy = (definition) => definition?.inherits ? "the agent's definition says inherit" : definition?.passed ? `the agent's file names a model Model Router doesn't know (${plain(definition.passed)})` : `no model is named${blind(definition) ? " that could be read here" : ""}`;
+var unnamedBy = (definition) => definition?.inherits ? "the agent's definition says inherit" : definition?.isPast ? "the agent's file was not read, since this project has more agent files than Model Router looks at" : definition?.passed ? `the agent's file names a model Model Router doesn't know (${plain(definition.passed)})` : `no model is named${blind(definition) ? " that could be read here" : ""}`;
 function restsOn({ agent, definition, parent }, { builtIn: builtIn2 }, model) {
-  return builtIn2 && builtIn2 !== parent ? { why: `Claude Code runs ${agentName(agent)} on ${model}`, because: { kind: "agent" } } : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: "caller" } };
+  return builtIn2 && builtIn2 !== parent ? { why: `Claude Code runs ${agentName(agent)} on ${model}`, because: { kind: "agent" } } : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: definition?.isPast ? "past" : "caller" } };
 }
 function movedStart(facts, reg, settings, asked) {
   const { agent, definition, parent, runs: runs2 } = facts;
@@ -1370,7 +1370,7 @@ function freed(out, call) {
   })();
   return leveled({ ...blank(facts), was, level: reg.rung(was), because: { kind }, reason: `${why}, and no limit is set, so it is left as it is${ran2 && !isHidden ? ` and runs on ${shown(ran2)}` : ""}` }, facts, reg, settings, was);
 }
-var CHOSEN = ["rule", "agent", "finder", "caller", "claude", "variable", "unknown"];
+var CHOSEN = ["rule", "agent", "finder", "caller", "past", "claude", "variable", "unknown"];
 function decided2(call) {
   const { facts, reg, settings } = call;
   const limited = !!(settings.cap || settings.floor);
@@ -2230,7 +2230,7 @@ function factsOf(setup, call) {
     const redoes = { ...found, redoes: parseLevel(earlier.level) };
     const plain3 = decidedFor(setup, redoes, call);
     const named4 = plain3.action === "deny" ? null : plain3.model || plain3.was;
-    const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named4) || plain3.because?.kind === "caller" && reg.stronger(common.parent, reg.trustedModel("hardest")));
+    const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named4) || ["caller", "past"].includes(plain3.because?.kind ?? "") && reg.stronger(common.parent, reg.trustedModel("hardest")));
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? "") && reg.family(named4) !== reg.family(earlier.model);
     return named4 && !isDefault && (isSaid || getsMore(setup, redoes, call, plain3, earlier)) ? redoes : { ...found, earlier };
   }

@@ -16,6 +16,7 @@ const OUT: Readonly<Record<string, string>> = {
 // A `…` stands for the limit's own name.
 const WORDS: Readonly<Record<Because['kind'], string>> = {
   call: 'Claude picked it', rule: 'a rule picks it', agent: "the agent's own model", finder: 'it only finds and reads', caller: "its conversation's model",
+  past: "its file wasn't read: too many agent files",
   claude: "Claude Code's own choice", variable: 'the default for agents', force: 'set for every agent', stage: 'set for every workflow agent',
   cap: 'your limit is …', floor: 'your minimum is …', short: "your minimum can't be held here", project: "a project's file can't raise it higher",
   closed: OUT.not_permitted!, rests: OUT.routed_around!, moved: 'set to another model here',

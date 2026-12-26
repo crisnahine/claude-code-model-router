@@ -234,6 +234,7 @@ It gives the model, why, the effort, and once the agent has run, its time and co
 | the agent's own model | The agent's file names it, or it is one of Claude Code's own agents that has a model |
 | it only finds and reads | The built-in Explore went to Haiku |
 | its conversation's model | It runs on the model of the conversation that started it |
+| its file wasn't read: too many agent files | It runs there too, since the project has more agent files than [Model Router looks at](#who-decides-the-model). The file may name another model. If you want that one, have the call name it |
 | Claude Code's own choice | Explore in a Fable session, where `haiku` is an older version. Claude Code runs it on Opus or on Fable, by how you connect |
 | your limit is Opus, your minimum is Sonnet | `max_tier` or `min_tier` moved the call there, or the requests of an agent that a rule leaves alone |
 | not allowed here | `availableModels` or `deniedModels` closes that model |

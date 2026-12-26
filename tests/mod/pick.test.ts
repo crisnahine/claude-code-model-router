@@ -349,6 +349,7 @@ test('a rule\'s level lifts a call that runs on its conversation\'s model, and n
   assert.equal(call({ session: null }).held, null)
   assert.equal(runs({ session: null, options: { min_tier: 'sonnet' } }), 'opus', 'under a limit an unknown model gives way to one for any work')
   assert.match(call({ options: { max_tier: 'sonnet' } }, { agent: 'mine', file: { inherits: true } }).reason, /^the agent's definition says inherit, so it runs on its conversation's model, opus/)
+  assert.match(call({}, { agent: 'mine', file: { source: 'project', unread: true, isPast: true } }).reason, /^the agent's file was not read, since this project has more agent files than Model Router looks at, so it runs on its conversation's model, opus; the router writes opus on the call$/)
 })
 
 test('Explore goes where the lookup level says, and never above its conversation', () => {

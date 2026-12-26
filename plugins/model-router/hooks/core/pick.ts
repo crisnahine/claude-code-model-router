@@ -325,13 +325,14 @@ function setFor(facts: Facts, reg: Registry, { rule, ownModel, pinned, requested
 }
 
 const unnamedBy = (definition: Facts['definition']): string => (definition?.inherits ? "the agent's definition says inherit"
+  : definition?.isPast ? "the agent's file was not read, since this project has more agent files than Model Router looks at"
   : definition?.passed ? `the agent's file names a model Model Router doesn't know (${plain(definition.passed)})`
     : `no model is named${blind(definition) ? ' that could be read here' : ''}`)
 
 /** Why a call that nothing names a model for runs on `model`: its conversation runs on it, or Claude Code gives this agent of its own that one. */
 function restsOn({ agent, definition, parent }: Facts, { builtIn }: Asked, model: string): { why: string; because: Because } {
   return builtIn && builtIn !== parent ? { why: `Claude Code runs ${agentName(agent)} on ${model}`, because: { kind: 'agent' } }
-    : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: 'caller' } }
+    : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: definition?.isPast ? 'past' : 'caller' } }
 }
 
 /** What moves a call that nothing names a model for off its conversation's: the built-in Explore only finds, which is the weakest model's work, and the

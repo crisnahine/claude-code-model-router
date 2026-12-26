@@ -1266,6 +1266,8 @@ test('why a call runs where it does, in a few words that hold for how the router
     [line(fable, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-4-5' } }, { agent: 'Explore' }), "(Claude Code's own choice)"],
     [line('my-gateway', {}, { agent: 'Explore' }), "(its conversation's model isn't known)"],
     [line(opus, {}, {}, { unread: true }), "(its file can't be read here)"],
+    [line(opus, {}, {}, { unread: true, isPast: true, source: 'project' }), "Opus · its file wasn't read: too many agent files"],
+    [line(opus, cap('sonnet'), {}, { unread: true, isPast: true, source: 'project' }), 'Sonnet · from Opus: your limit is Sonnet'],
     [line(opus, { env: run, ...lists('sonnet', 'opus') }, {}, { model: 'my-gateway-model' }), '(my-gateway-model is not allowed here)'],
     // A closed name is given as a version or a gateway has it, and is never taken for the model that ran.
     [line(opus, { env: { ...run, CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'my-gateway-model' }, ...lists('opus', 'sonnet') }, { kind: 'workflow' }), 'Sonnet · my-gateway-model is not allowed here'],
@@ -1419,6 +1421,7 @@ test('the short reason says what decided where a call ended, on any machine and 
       agent: () => !!file || facts.definition?.source === 'builtin',
       finder: () => call.agent === 'Explore' && !named,
       caller: () => ended === facts.parent || (kind === 'workflow' && ended === facts.session) || (call.agent === 'fork' && !ended),
+      past: () => !!facts.definition?.isPast && ended === facts.parent,
       claude: () => !ended && !!facts.parent,
       variable: () => !!subagentModel && !named && !file,
       force: () => force,

@@ -201,7 +201,7 @@ function factsOf(setup: Setup, call: Call): Facts {
     const named = plain.action === 'deny' ? null : plain.model || plain.was
     // One that names none takes the redo's own steps, as the guide tells Claude, and neither a weaker model that a default sets nor its
     // conversation's, where one before that is for the hardest work.
-    const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named) || (plain.because?.kind === 'caller' && reg.stronger(common.parent, reg.trustedModel('hardest'))))
+    const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named) || (['caller', 'past'].includes(plain.because?.kind ?? '') && reg.stronger(common.parent, reg.trustedModel('hardest'))))
     // A weaker one that the person's own words ask for is what they want.
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? '') && reg.family(named) !== reg.family(earlier.model)
     return named && !isDefault && (isSaid || getsMore(setup, redoes, call, plain, earlier)) ? redoes : { ...found, earlier }

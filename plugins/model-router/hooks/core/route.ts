@@ -32,7 +32,7 @@ function freed(out: Decision, call: Case): Decision {
   return leveled({ ...blank(facts), was, level: reg.rung(was), because: { kind }, reason: `${why}, and no limit is set, so it is left as it is${ran && !isHidden ? ` and runs on ${shown(ran)}` : ''}` }, facts, reg, settings, was)
 }
 
-const CHOSEN: readonly (Because['kind'] | undefined)[] = ['rule', 'agent', 'finder', 'caller', 'claude', 'variable', 'unknown']
+const CHOSEN: readonly (Because['kind'] | undefined)[] = ['rule', 'agent', 'finder', 'caller', 'past', 'claude', 'variable', 'unknown']
 
 function decided(call: Case): Decision {
   const { facts, reg, settings } = call
