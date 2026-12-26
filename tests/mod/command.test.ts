@@ -449,6 +449,10 @@ test("models lists what a project's files asked for in vain, and the files a new
   const { held_back: held, newer_config: newer } = JSON.parse(await run('models --json'))
   assert.deepEqual(held.map((one: any) => [one.name, one.reason]), [['lab:one', 'weaker than the call'], ['lab:two', 'weaker than the call']])
   assert.deepEqual(newer, ['your model-router.json'])
+  for (const back of [3, 4]) await store.set(dayOf(now, back), { ...NO_DAY, held: Object.fromEntries(Array.from({ length: 60 }, (_, n) => [`many-${back}-${n}`, 'weaker than the call'])) })
+  const many = JSON.parse(await run('models --json'))
+  assert.deepEqual([many.held_back.length, many.held_back_more, 'held_back_more' in JSON.parse(await session().run('models --json'))], [100, 22, false])
+  assert.match(await run('models'), /\n- many-4-\d+: weaker than the call\n- and 22 more(?:\n|$)/)
   assert.match(await run('models twice'), /Ignored twice: models takes only reset and --json\.$/)
 })
 

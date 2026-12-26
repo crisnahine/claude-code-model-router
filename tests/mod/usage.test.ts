@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
+import type { Day } from '../../plugins/model-router/hooks/core/usage.ts'
 
 const { called, failedOnce, finished, NO_DAY, spent, together, usageData, usageText } = await import('../../plugins/model-router/hooks/core/usage.ts')
 
@@ -49,7 +50,7 @@ test('days add up in every figure', () => {
   const day = together([one, two, failedOnce(NO_DAY)])
   assert.deepEqual(day.agents, { a: { calls: 2, changed: 1, levels: { standard: 1 }, efforts: { high: 1, unset: 1 }, ranOn: { m: 1, 'not reported': 1 }, priced: 2, usd: 3 } })
   assert.deepEqual([day.tokens, day.redos, day.errors, day.held, day.noPrice, day.plan], [{ m: 12 }, { lookup: 1 }, 2, { a: 'why' }, ['a'], true])
-  assert.deepEqual(together([unpriced('b'), one, unpriced('c')]).noEstimate, ['b', 'c'])
+  assert.deepEqual(together([unpriced('b'), one, unpriced('c')]).noEstimate, ['c', 'b'], 'the latest first')
   assert.deepEqual([usageData(7, null, together([two, one])).spend.subscription, usageData(7, null, one).spend.subscription], [true, false])
 })
 
@@ -97,6 +98,26 @@ test('a name no table should hold is hidden wherever it is kept, and one a langu
   assert.deepEqual(Object.keys(together([day, day]).agents), ['not a plain name', '__proto__'])
   assert.equal(JSON.stringify(day).includes(odd), false)
   assert.deepEqual([day.held, day.runs, day.tokens, day.noEstimate], [{ 'not a plain name': 'why' }, { 'not a plain name': 1 }, { 'not a plain name': 5 }, ['not a plain name']])
+})
+
+test('days as one name as many agents as one day does, those called most and then the latest, and say how many more there are', () => {
+  const dayOf = (n: number, calls = 1): Day => Array.from({ length: 60 }, (_, i) => `agent-${n}-${i}`).reduce((day, agent, i) => {
+    const seen = Array.from({ length: i ? 1 : calls }).reduce<Day>(all => called(all, { agent, level: null, changed: false, held: `why ${n}` }), day)
+    return i % 2 ? seen : { ...seen, noPrice: [...seen.noPrice, agent], noEstimate: [...seen.noEstimate, agent] }
+  }, NO_DAY)
+  const few = together([dayOf(1)])
+  assert.deepEqual([Object.keys(few.held).length, few.noPrice.length, few.noEstimate.length, few.more], [60, 30, 30, { held: 0, noPrice: 0, noEstimate: 0 }])
+  assert.doesNotMatch(usageText(1, null, few), / more\./)
+  const all = together([dayOf(1, 3), ...[2, 3, 4, 5].map(n => dayOf(n))])
+  const from = (names: readonly string[]): string[] => [...new Set(names.map(name => name.split('-')[1]!))].sort()
+  assert.deepEqual([Object.keys(all.held).length, all.noPrice.length, all.noEstimate.length, all.more], [100, 100, 100, { held: 200, noPrice: 50, noEstimate: 50 }])
+  assert.deepEqual([Object.keys(all.held), all.noPrice, all.noEstimate].map(names => names[0]), Array(3).fill('agent-1-0'), 'one that was called most stays, however long ago')
+  assert.deepEqual([Object.keys(all.held).slice(1), all.noPrice.slice(1)].map(from), [['4', '5'], ['2', '3', '4', '5']])
+  assert.deepEqual([all.held['agent-1-0'], all.held['agent-5-3']], ['why 1', 'why 5'])
+  assert.match(usageText(7, null, all), /, such as workflow agents: agent-1-0, [^.]* and 50 more\.\n/)
+  assert.deepEqual(usageData(7, null, all).spend.more, { unknown_price: 50, no_estimate: 50 })
+  const priced = spent(all, 'agent-1-0', figures(1), null)
+  assert.match(usageText(7, null, priced), /at another model's rates for: agent-1-0, [^.]* and 50 more\.\n/)
 })
 
 test('a flood of names is bounded, and nothing of it is lost', () => {

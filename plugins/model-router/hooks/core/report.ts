@@ -34,9 +34,18 @@ export type About = Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | '
 /** How a call goes here that names no model, for an agent with no file of its own, but for what `more` says of it. */
 export const tried = (setup: Setup, about: About, more: Partial<Call> = {}): ReturnType<typeof routeCall> =>
   routeCall(setup, { ...about, agent: '', toolInput: {}, definition: { source: 'builtin' }, kind: 'subagent', last: null, ...more })
+/** Whether no agent can start here: none for a call that names a model, an ID of the lists or none, nor one that a rule is for or whose file says
+ *  `inherit`. A fork, which can still run on its conversation's model, is left out. */
+export function startsNone(setup: Setup, about: About): boolean {
+  const { reg, lists } = setup
+  if (tried(setup, about).decision.action !== 'deny') return false
+  const others: Partial<Call>[] = [...[...reg.byStrength(), ...lists.allow ?? []].map(model => ({ toolInput: { model } })),
+    ...[...reg.data.rules.keys()].map(agent => ({ agent, definition: { source: 'user' } })), { definition: { source: 'user', inherits: true } }]
+  return others.every(more => tried(setup, about, more).decision.action === 'deny')
+}
 /** Why a call is refused, in words for the person; null for one that goes out. */
 const refusalOf = ({ action, reason }: Decision): string | null => (action !== 'deny' ? null
-  : reason.replace(/^Model Router: /, '').replace('Ask the user to ', 'A way out is to ').replaceAll('the user set', 'you set').replace(/\btheir (?=environment|own settings)/g, 'your '))
+  : reason.replace(/^Model Router: /, '').replace(/(?:Call it again, or where that doesn't help, a|A)sk the user to /, 'A way out is to ').replaceAll('the user set', 'you set').replace(/\btheir (?=environment|own settings)/g, 'your '))
 /** What an agent runs on that only the variables name a model for (`ends`, where it is known), and whether that is the one they name; or why it can't start. */
 export function byVariable(setup: Setup, about: About): { runs: string | null; ends: string | null; isNamed: boolean; refusal: string | null } {
   const { reg, input: { options } } = setup
@@ -67,7 +76,8 @@ function picksText(setup: Setup, about: About): string {
   const { cap, floor, force } = options
   const set = variableModel(options)
   const { runs, isNamed, refusal } = byVariable(setup, about)
-  if (force) return refusal ? `No agent can start: ${refusal}` : `Every agent runs on ${runs ? `**${runs}**` : CONVERSATIONS}, since ${FORCE} is set.`
+  if (refusal && (force || startsNone(setup, about))) return `No agent can start: ${refusal}`
+  if (force) return `Every agent runs on ${runs ? `**${runs}**` : CONVERSATIONS}, since ${FORCE} is set.`
   const limits = [cap && `no higher than **${cap}**`, floor && `no lower than **${floor}**`].filter(part => !!part).join(' and ')
   const picks = !set ? "Claude picks the model that fits each agent's work"
     : refusal ? `An agent that no model is named for can't start, since ${VARIABLE} names **${set}**`
@@ -290,9 +300,9 @@ export function stateOf(setup: Setup, marks: Marks, name: string, now: number): 
 export const HELD_DAYS = 7 // how far back a project's asks that weren't followed are listed
 /** The `model-router.models/4` shape. `asks`: what projects' files asked for in those days and didn't get, by agent. `newer`: the override
  *  files a newer Model Router wrote. `optionProblems`: what `optionsWrong` found. `unread`: why the record of earlier runs can't be read, so that
- *  `marks` and `asks` tell of none, or null. */
+ *  `marks` and `asks` tell of none, or null. `more`: how many agents `asks` leaves out. */
 export function modelsData(setup: Setup, { problems, held }: Config, marks: Marks, now: number, asks: Readonly<Record<string, string>>, newer: readonly string[],
-  optionProblems: readonly string[] = [], unread: string | null = null) {
+  optionProblems: readonly string[] = [], unread: string | null = null, more = 0) {
   const { options } = setup.input
   const past = Object.entries(asks).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, reason]) => ({ kind: 'rule' as const, name, reason, within_days: HELD_DAYS }))
   return {
@@ -302,7 +312,7 @@ export function modelsData(setup: Setup, { problems, held }: Config, marks: Mark
       return { model: name, last_ran_as: marks[name]?.ranAs ?? null, status, detail: unread !== null && status === 'not_used' ? 'open' : detail }
     }),
     workflow_model: options.workflowModel === null ? null : plain(options.workflowModel),
-    config_problems: problems, option_problems: optionProblems, held_back: [...held, ...past] as (Dropped & { within_days?: number })[], newer_config: newer,
+    config_problems: problems, option_problems: optionProblems, held_back: [...held, ...past] as (Dropped & { within_days?: number })[], ...(more ? { held_back_more: more } : {}), newer_config: newer,
     ...(unread === null ? {} : { error: unread }),
   }
 }
@@ -325,7 +335,7 @@ export function modelsText(options: Options, data: ReturnType<typeof modelsData>
   }
   if (past.length) {
     lines.push('', `In the last ${HELD_DAYS} days projects you worked in, this one or another, asked for these, and the limits as they stood then held them back:`,
-      ...past.map(h => `- ${h.name}: ${h.reason}`))
+      ...past.map(h => `- ${h.name}: ${h.reason}`), ...(data.held_back_more ? [`- and ${data.held_back_more} more`] : []))
   }
   if (stages) lines.push('', stages)
   if (data.newer_config.length) {

@@ -1088,9 +1088,9 @@ function setFor(facts, reg, { rule, ownModel, pinned: pinned2, requested: reques
   if (ruleModel) return ruleModel === requested2 && (reg.has(rule.model) || rule.model === facts.toolInput.model) ? null : byRule(ruleModel, `the call names ${plain(named3)}, and ${BY_RULE}`);
   return pinned2 && reg.stronger(pinned2, requested2) ? { target: pinned2, source: "pin", why: `the call names ${plain(named3)}, and the agent's file a stronger model, ${plain(ownModel)}`, because: { kind: "agent" } } : null;
 }
-var unnamedBy = (definition) => definition?.inherits ? "the agent's definition says inherit" : definition?.passed ? `the agent's file names a model Model Router doesn't know (${plain(definition.passed)})` : `no model is named${blind(definition) ? " that could be read here" : ""}`;
+var unnamedBy = (definition) => definition?.inherits ? "the agent's definition says inherit" : definition?.isPast ? "the agent's file was not read, since this project has more agent files than Model Router looks at" : definition?.passed ? `the agent's file names a model Model Router doesn't know (${plain(definition.passed)})` : `no model is named${blind(definition) ? " that could be read here" : ""}`;
 function restsOn({ agent, definition, parent }, { builtIn: builtIn2 }, model) {
-  return builtIn2 && builtIn2 !== parent ? { why: `Claude Code runs ${agentName(agent)} on ${model}`, because: { kind: "agent" } } : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: "caller" } };
+  return builtIn2 && builtIn2 !== parent ? { why: `Claude Code runs ${agentName(agent)} on ${model}`, because: { kind: "agent" } } : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: definition?.isPast ? "past" : "caller" } };
 }
 function movedStart(facts, reg, settings, asked) {
   const { agent, definition, parent, runs: runs2 } = facts;
@@ -1370,7 +1370,7 @@ function freed(out, call) {
   })();
   return leveled({ ...blank(facts), was, level: reg.rung(was), because: { kind }, reason: `${why}, and no limit is set, so it is left as it is${ran2 && !isHidden ? ` and runs on ${shown(ran2)}` : ""}` }, facts, reg, settings, was);
 }
-var CHOSEN = ["rule", "agent", "finder", "caller", "claude", "variable", "unknown"];
+var CHOSEN = ["rule", "agent", "finder", "caller", "past", "claude", "variable", "unknown"];
 function decided2(call) {
   const { facts, reg, settings } = call;
   const limited = !!(settings.cap || settings.floor);
@@ -2230,7 +2230,7 @@ function factsOf(setup, call) {
     const redoes = { ...found, redoes: parseLevel(earlier.level) };
     const plain3 = decidedFor(setup, redoes, call);
     const named4 = plain3.action === "deny" ? null : plain3.model || plain3.was;
-    const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named4) || plain3.because?.kind === "caller" && reg.stronger(common.parent, reg.trustedModel("hardest")));
+    const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named4) || ["caller", "past"].includes(plain3.because?.kind ?? "") && reg.stronger(common.parent, reg.trustedModel("hardest")));
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? "") && reg.family(named4) !== reg.family(earlier.model);
     return named4 && !isDefault && (isSaid || getsMore(setup, redoes, call, plain3, earlier)) ? redoes : { ...found, earlier };
   }
@@ -6115,14 +6115,15 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
     const limit = past2 ? `max_tier you set (${cap})` : `min_tier you set (${floor})`;
     const own2 = placed(reg, name ?? null) ?? setup.renamed() ?? facts.parent;
     if (to !== void 0) {
-      return `Model Router: ${byTheirs(facts, from)} runs ${own2} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}` + (plainly(reg, to) ? "" : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own2}.`);
+      return `Model Router: ${byTheirs(facts, from)} runs ${own2} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}` + (plainly(reg, to) || bounds(reg, setup.input.options, own2) ? "" : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own2}.`);
     }
     const id = !from && name && reg.has(bare(name)) ? setup.lists.idsOf(one).map(([key]) => key).find((key) => PLAIN.test(key) && mayRunOn(setup, key).every(([end]) => end && !bounds(reg, setup.input.options, end))) : void 0;
     if (id && shown2 !== null) {
       return `Model Router: this skill${where} may start an agent of its own on ${one}, ${past2 ? "above" : "below"} the ${limit}. ${MAPS} moves only the versions it names, and nothing shows which one \`${bare(name)}\` runs here. So it can't run. \`model: ${id}\` in ${named3} lets it, or ${HOW}.`;
     }
     const on = !name || placed(reg, name) || setup.placed(name) ? one : `${unrankedText(reg, name)}, counted as ${one}`;
-    return `${says} ${on}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ""}, ${past2 ? "above" : "below"} the ${limit}, so it can't run. ${change}` + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : "");
+    const isTheirs = from === LIST && facts.whose.has(from) && !!own2 && setup.lists.opensAlias(own2);
+    return `${says} ${on}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ""}, ${past2 ? "above" : "below"} the ${limit}, so it can't run. ${change}` + (isTheirs ? ` So does the same ${from} in your own settings.json, where that is what you want.` : "");
   }
   if (!answer2?.deny && definition?.isMaybe) return outside2(hook, found, { ...file, skill: { ...file.skill, agent: null } }, starts2, ", where Claude Code hasn't loaded its agent,");
   return answer2?.deny ?? null;
@@ -6399,7 +6400,7 @@ function endOf2(setup, call, routed3) {
 var variableModel = ({ subagentModel }) => subagentModel && subagentModel.toLowerCase() !== "inherit" ? plain(subagentModel) : null;
 var CONVERSATIONS = "its conversation's own model";
 var tried = (setup, about, more = {}) => routeCall(setup, { ...about, agent: "", toolInput: {}, definition: { source: "builtin" }, kind: "subagent", last: null, ...more });
-var refusalOf = ({ action, reason }) => action !== "deny" ? null : reason.replace(/^Model Router: /, "").replace("Ask the user to ", "A way out is to ").replaceAll("the user set", "you set").replace(/\btheir (?=environment|own settings)/g, "your ");
+var refusalOf = ({ action, reason }) => action !== "deny" ? null : reason.replace(/^Model Router: /, "").replace(/(?:Call it again, or where that doesn't help, a|A)sk the user to /, "A way out is to ").replaceAll("the user set", "you set").replace(/\btheir (?=environment|own settings)/g, "your ");
 function byVariable(setup, about) {
   const { reg, input: { options } } = setup;
   const { decision } = tried(setup, about);

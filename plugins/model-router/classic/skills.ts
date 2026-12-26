@@ -11,7 +11,7 @@ import { blind, placed, SESSION, surelyDecided, unrankedText } from '../hooks/co
 import { bare, plainly } from '../hooks/core/ids'
 import { isEffort } from '../hooks/core/levels'
 import { bounds, byTheirs } from '../hooks/core/limits'
-import { MAPS } from '../hooks/core/lists'
+import { LIST, MAPS } from '../hooks/core/lists'
 import type { Setup } from '../hooks/core/setup'
 import { OPTIONS, truthy } from '../hooks/core/text'
 
@@ -365,7 +365,8 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
     const own = placed(reg, name ?? null) ?? setup.renamed() ?? facts.parent
     if (to !== undefined) {
       return `Model Router: ${byTheirs(facts, from)} runs ${own} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}`
-        + (plainly(reg, to) ? '' : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own}.`)
+        // Nor does that help where the family the name stands for is itself outside the limits.
+        + (plainly(reg, to) || bounds(reg, setup.input.options, own) ? '' : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own}.`)
     }
     // Nothing here knows the version that an alias runs, and an entry of modelOverrides moves the one it names. The ID in place of the alias makes that sure.
     const id = !from && name && reg.has(bare(name)) ? setup.lists.idsOf(one!).map(([key]) => key).find(key => PLAIN.test(key) && mayRunOn(setup, key).every(([end]) => end && !bounds(reg, setup.input.options, end))) : undefined
@@ -374,8 +375,10 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
         + `\`${bare(name)}\` runs here. So it can't run. \`model: ${id}\` in ${named} lets it, or ${HOW}.`
     }
     const on = !name || placed(reg, name) || setup.placed(name) ? one : `${unrankedText(reg, name)}, counted as ${one}`
+    // The same list opens the model as the person's own, where Claude Code may not load the project's. A variable or an override does the same in either's settings.
+    const isTheirs = from === LIST && facts.whose.has(from) && !!own && setup.lists.opensAlias(own)
     return `${says} ${on}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ''}, ${past ? 'above' : 'below'} the ${limit}, so it can't run. ${change}`
-      + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : '')
+      + (isTheirs ? ` So does the same ${from} in your own settings.json, where that is what you want.` : '')
   }
   if (!answer?.deny && definition?.isMaybe) return outside(hook, found, { ...file, skill: { ...file.skill, agent: null } }, starts, ", where Claude Code hasn't loaded its agent,")
   return answer?.deny ?? null

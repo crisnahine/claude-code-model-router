@@ -1,8 +1,7 @@
 // What the router decided, in the few plain words a drawing has room for. The full reason is the router's own.
 import { UNNAMED, worksOf } from '../core/guide'
-import type { Call } from '../core/call'
 import type { Marks } from '../core/records'
-import { byVariable, modelsOf, stateOf, tried, variableModel } from '../core/report'
+import { byVariable, modelsOf, startsNone, stateOf, tried, variableModel } from '../core/report'
 import type { About } from '../core/report'
 import type { Setup } from '../core/setup'
 import type { Because, Decision } from '../core/types'
@@ -17,6 +16,7 @@ const OUT: Readonly<Record<string, string>> = {
 // A `…` stands for the limit's own name.
 const WORDS: Readonly<Record<Because['kind'], string>> = {
   call: 'Claude picked it', rule: 'a rule picks it', agent: "the agent's own model", finder: 'it only finds and reads', caller: "its conversation's model",
+  past: "its file wasn't read: too many agent files",
   claude: "Claude Code's own choice", variable: 'the default for agents', force: 'set for every agent', stage: 'set for every workflow agent',
   cap: 'your limit is …', floor: 'your minimum is …', short: "your minimum can't be held here", project: "a project's file can't raise it higher",
   closed: OUT.not_permitted!, rests: OUT.routed_around!, moved: 'set to another model here',
@@ -44,14 +44,11 @@ function workOf(setup: Setup, about: About): Map<string, string> {
   return new Map(ends && !refusal ? [[ends, force || setup.inside().length === 1 ? 'every agent' : UNNAMED]] : [])
 }
 
-/** Why no agent can start here, in a few words; undefined where a call gets through that names a model, an ID of the lists or none, or an agent
- *  that a rule is for or whose file says `inherit`. A fork, which can still run on its conversation's model, is left out. */
+/** Why no agent can start here, in a few words; undefined where one can. */
 export function blockOf(setup: Setup, about: About, marks: Marks, now: number): string | undefined {
-  const { reg, lists, input: { options: { force } } } = setup
+  const { reg, input: { options: { force } } } = setup
+  if (!startsNone(setup, about)) return undefined
   const { facts, decision } = tried(setup, about)
-  const others = (): Partial<Call>[] => [...[...reg.byStrength(), ...lists.allow ?? []].map(model => ({ toolInput: { model } })),
-    ...[...reg.data.rules.keys()].map(agent => ({ agent, definition: { source: 'user' } })), { definition: { source: 'user', inherits: true } }]
-  if (decision.action !== 'deny' || others().some(more => tried(setup, about, more).decision.action !== 'deny')) return undefined
   if (facts.unread.length) return WORDS.settings
   if (!force || !setup.inside().length) return 'no model inside your limits is allowed here'
   const forced = reg.family(decision.was)
@@ -63,7 +60,7 @@ export function rungsOf(setup: Setup, about: About, marks: Marks, now: number): 
   const isClosed = (name: string): boolean => setup.reg.has(name) && !setup.permitted().has(name) // nothing tells it of one that a limit leaves unused
   if (setup.input.options.mode !== 'auto') return modelsOf(setup).map(name => ({ name, ...(isClosed(name) ? { out: OUT.not_permitted! } : {}) }))
   const { reg, input: { parent, options: { cap, force } } } = setup
-  const works = workOf(setup, about)
+  const works = startsNone(setup, about) ? new Map<string, string>() : workOf(setup, about)
   // A model above the one that calls with no name run on has no work of its own, but Claude can name it, and under a limit a redo climbs there.
   const usual = force || !reg.family(parent) ? null : reg.strongest([...works.keys()])
   const isSpare = (name: string): boolean => !!usual && reg.stronger(name, usual)
