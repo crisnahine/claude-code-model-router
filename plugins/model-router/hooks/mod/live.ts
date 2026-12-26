@@ -9,6 +9,7 @@ import type { Call } from '../core/call'
 import type { Check } from '../core/checks'
 import { BUILT_IN } from '../core/claude'
 import type { Meant } from '../core/claude'
+import { stayText } from '../core/conversation'
 import { bare } from '../core/ids'
 import { NOTHING } from '../core/lean'
 import type { Asks } from '../core/lean'
@@ -213,6 +214,15 @@ export const isPersons = (live: Live): boolean => !live.mate && !live.runsAsAgen
 export function isRouted(live: Live): boolean {
   const { mode, sessionRouting } = switches(live)
   return mode === 'auto' && sessionRouting === 'auto' && isPersons(live)
+}
+/** What the person reads of where that was moved to, null on the session's own model. */
+export const staysOf = (live: Live, setup: Setup): string | null => (isRouted(live) && live.book.stay ? stayText(setup, live.book.stay) : null)
+/** What the router says of a call. One from the main conversation goes by the session's own model, which isn't its conversation's where that was moved. A
+ *  fork from one that is resumed there does run on its conversation's. */
+export function saidOf(live: Live, setup: Setup, text: string): string {
+  const { reg, input: { nested, parent } } = setup
+  const isOwn = !nested && staysOf(live, setup) !== null && reg.family(parent) !== live.book.stay!.on
+  return isOwn ? text.replaceAll("its conversation's", "your session's") : text
 }
 /** The person's own model where Claude Code names `model` for the session: another one where a resume put it on what this conversation had been moved to. So it is
  *  also once the option is off again, or the conversation would stay on the weaker one for good. */

@@ -651,6 +651,10 @@ function keptBy(facts, pins, isOwn2 = false) {
   if (pins.every((pin) => facts.managed.has(pin))) return `managed settings set it, so ${how}`;
   return facts.policyUnread && !pins.some((pin) => facts.projectPins.has(pin)) ? `managed settings could not be read, so ${how}` : "";
 }
+function managedPins({ subagentModel, workflowModel, force }, { managed, policyUnread, projectPins }) {
+  const isTheirs = (pin) => managed.has(pin) || policyUnread && !projectPins.has(pin);
+  return [force && [FORCE, VARIABLE].every(isTheirs) ? subagentModel : null, isTheirs(WORKFLOW) ? workflowModel : null].filter((name) => !!name);
+}
 var holdsAny = (reg, facts, { cap }) => !facts.saved && !!cap && reg.names.some((name) => reg.stronger(name, cap));
 function outside(out, reg, settings, pin, model, kept2, shut) {
   const named3 = pin.named || model;
@@ -682,7 +686,7 @@ function unplacedForce(out, reg, facts, settings, variable2) {
   if ((settings.cap || settings.floor) && project2.length) {
     return denied(out, `this folder's settings set ${project2.join(" and ")}, which run every subagent on ${shown2}, a model Model Router doesn't know, so it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the user to unset ${project2.join(" and ")} in this folder's settings.`, { was: null });
   }
-  return Object.assign(out, { was: null, because: { kind: "force" }, reason: `${FORCE} pins every subagent's model to ${shown2}, a model Model Router doesn't know, so ${holdsAny(reg, facts, settings) && !keptBy(facts, [VARIABLE]) ? `${HELD} max_tier` : "it is kept"}` });
+  return Object.assign(out, { was: null, because: { kind: "force" }, reason: `${FORCE} pins every subagent's model to ${shown2}, a model Model Router doesn't know, so ${holdsAny(reg, facts, settings) && !keptBy(facts, [FORCE, VARIABLE]) ? `${HELD} max_tier` : "it is kept"}` });
 }
 function unknownForce(out, reg, facts, settings) {
   if (facts.projectPins.has(FORCE)) {
@@ -884,11 +888,12 @@ function withoutProject(reg, facts, settings) {
 function topOf(reg, facts, settings, { rule, ownModel, pinned: pinned2, requested: requested2, envDefault }) {
   if (!facts.bound) return null;
   const mine = unmoved(facts);
+  const ruled2 = reg.family(rule.model) && runsAs(reg, mine, rule.model);
   return reg.strongest([
     facts.bound,
     withoutProject(reg, facts, settings),
     runsAs(reg, mine, facts.toolInput.model),
-    reg.family(rule.model),
+    ruled2,
     reg.trustedModel(rule.level),
     pinned2 && facts.definition?.source !== "project" ? runsAs(reg, mine, ownModel) : null,
     envDefault && !(requested2 || pinned2 || facts.projectPins.has(VARIABLE)) ? runsAs(reg, inVariable(mine), settings.subagentModel) : null
@@ -1023,7 +1028,7 @@ function workflowPin(out, facts, reg, settings, asked) {
     mover: shut ? "availableModels or deniedModels" : mover(reg, at, set)
   };
   if (ran2 !== SESSION && projectAbove(out, reg, at, shut ? { ...pin, name: VARIABLE } : pin, model, shut ? VARIABLE : WORKFLOW, shut ? settings.subagentModel : set)) return out;
-  const got = outside(out, reg, settings, pin, model, keptBy(facts, [WORKFLOW]), false);
+  const got = outside(out, reg, settings, pin, model, keptBy(facts, [WORKFLOW], shut), false);
   if (typeof got !== "string") return got;
   out.level = reg.rung(model, asked.effort);
   return pinned(out, pin, model, ruledEffort(reg, asked), facts, shut ? shutPin(set, model) : { kind: "stage" }, "", shut ? `; ${closes}, so this runs on ${ran2 === SESSION ? "the session's model" : model}${got}` : got);
@@ -2305,7 +2310,7 @@ function settled(setup, facts, decision) {
   const isIn = (one) => reg.has(one) && !outside3(one);
   const [open3 = []] = [setup.usable(), reg.byStrength().filter((name) => reg.trusted(name) && !setup.isClosed(name))].map((names) => names.filter(isIn)).filter((names) => names.length);
   const other = isIn(facts.parent) && (isLeft2 || !open3.length) ? facts.parent : past2 && reg.clamp(decision.model ?? ran2, open3);
-  if (!past2 && !other) return decision;
+  if (!past2 && (!other || ![SESSION, other].includes(surelyDecided(reg, facts, settings, other).name))) return decision;
   if (isIn(other)) {
     const [end2] = past2 ?? [];
     const because = !end2 || !bounds(reg, settings, end2) ? decision.because : cap && reg.stronger(end2, cap) ? { kind: "cap", on: cap } : { kind: "floor", on: floor };
@@ -2429,11 +2434,7 @@ function placedIn(setup, name) {
   const family = reg.family(name);
   return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel));
 }
-function isManaged(setup, { managed, policyUnread, projectPins }, family) {
-  const { options } = setup.input;
-  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]];
-  return pins.some(([name, value]) => value && [placedIn(setup, value), setup.requested(value)].includes(family) && (managed.has(name) || policyUnread && !projectPins.has(name)));
-}
+var isManaged = (setup, around2, family) => managedPins(setup.input.options, around2).some((name) => [placedIn(setup, name), setup.requested(name)].includes(family));
 function strayedTo(setup, { around: around2 }, model) {
   const { reg, input: { options } } = setup;
   const family = placedIn(setup, model);
@@ -2512,11 +2513,12 @@ function guideOf(setup) {
   const lines = weaker(setup);
   if (!lines.length) return null;
   const own2 = reg.data.unnamed ? "name your own model" : "leave `model` out";
-  const [[explores]] = lines;
-  const isHaiku = explores === "haiku";
+  const explores = reg.clamp(reg.modelFor("lookup"), setup.inside(), reg.family(parent) ?? reg.strongest(setup.inside()));
+  const isHaiku = lines[0][0] === "haiku";
   const hasOpus = lines.some(([name]) => name === "opus");
   const isKnown2 = (reg.family(parent) || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore");
-  const finds = isKnown2 && explores !== "opus" ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${isHaiku ? " or a full list" : ""}.` : "";
+  const isTold = isKnown2 && explores !== "opus" && lines.some(([name]) => name === explores);
+  const finds = isTold ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${explores === "haiku" ? " or a full list" : ""}.` : "";
   const runs2 = reg.data.unnamed ? "" : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ", within the limits the user set" : ""}.`;
   const strong = reg.family(parent) && reg.clamp(reg.family(parent), setup.inside());
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : "";
@@ -2672,7 +2674,7 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
     for (const file of new Set(hooks.map((one) => one.file))) found.push(...hookNotice(setup, `this project's ${file}`, hooks.filter((one) => one.file === file).map((one) => one.model)));
   }
   if (advisor && holds.advisor && (theirs.vast || above2(advisor.model))) {
-    found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, ${theirs.vast ? "which may run on any model here" : `above the max_tier you set (${cap})`}, so the router ${holds.advisor === "out" ? "leaves it out here. To consult it, name it in your own ~/.claude/settings.json." : `turns the advisor off in this session. To consult one, name it as you start Claude Code, as in claude --settings '{"advisorModel": "opus"}'.`}`);
+    found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, ${theirs.vast ? "which may run on any model here" : `above the max_tier you set (${cap})`}, so the router ${holds.advisor === "out" ? "leaves it out here. To consult it, name it in your own ~/.claude/settings.json." : `turns the advisor off in this session. To consult it, name it in your own ~/.claude/settings.json and start Claude Code again.${advisor.model === "opus" ? "" : ` To consult another, start it as claude --settings '{"advisorModel": "opus"}'.`}`}`);
   } else if (advisor && above2(advisor.model)) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, above the max_tier you set (${cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`);
   }
@@ -4250,6 +4252,7 @@ var SKIPPED = /^[= ]*[1-9]\d* skipped(?:, \d+ (?:deselected|warnings?))* in [\d.
 var NODES = /^ *ok \d+ .*(?:# SKIP\b.*|\n +---)$/gm;
 var DID = /^[sxu]*\.[.sxu]*\n-{60,}$|\.\.\. ok$|^(?:Success: no issues found\b|All checks passed!$)/m;
 var RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass|TOTAL:) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b(?!\n(?:coverage: .*\n)?ok .*\[no tests to run\]$)/m;
+var [JEST_FILES, JEST_TESTS] = [/^PASS .*\.[cm]?[jt]sx?(?: \(.*)?$|^Test Suites: (?:\d+ skipped, )?\d+ passed, .*$/gm, /^Tests: /m];
 var DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/;
 var OWN2 = /^(?:\(\w+ completed with no output\)|Exit code \d+|Shell cwd was reset to .+)$/gm;
 var plain2 = (output) => (output.length > 4e4 ? `${output.slice(0, 2e4)}
@@ -4260,7 +4263,7 @@ function neverRan({ commands, at, isLost }, output, isError = false) {
   const says = (list, shown2 = text2) => list.some((one) => one.test(text2)) && !RAN.test(shown2);
   const others = text2.replace(SKIPPED, "");
   if (!text2.trim() && commands[at].words.includes("--if-present")) return true;
-  return ONLY_MAKE.test(text2.trimStart()) || (isError || isLost) && says(UNSTARTED, text2.replace(NOT_SET_UP, "")) || others !== text2 && !DID.test(text2) && !RAN.test(others.replace(NODES, "")) || says(NOTHING) && !(DOC_TESTS.test(text2) && commands.some(({ words: words2 }) => words2[0] === "tail"));
+  return ONLY_MAKE.test(text2.trimStart()) || (isError || isLost) && says(UNSTARTED, text2.replace(NOT_SET_UP, "")) || others !== text2 && !DID.test(text2) && !RAN.test(others.replace(NODES, "")) || says(NOTHING, JEST_TESTS.test(text2) ? text2.replace(JEST_FILES, "") : text2) && !(DOC_TESTS.test(text2) && commands.some(({ words: words2 }) => words2[0] === "tail"));
 }
 var BACKGROUND = /^Command .{0,80}\bbackground(?:ed by user)? (?:with |\()ID: (\w+)/m;
 var PERSISTED = /^<persisted-output>/;
@@ -4395,6 +4398,8 @@ var CODE2 = /^(?:[^$]*\\n)?([^$]*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pip
 function heard({ commands, at }, rows) {
   const bare2 = rows.map((row) => row.trim());
   const [own2, printed2] = [/* @__PURE__ */ new Set(), new Set(bare2)];
+  const { words: words2 } = commands[at];
+  const [isTurned, isKept] = [words2.includes("!"), words2.some((word2) => NO_FAIL.test(word2))];
   let says = null;
   for (const [n, command] of commands.slice(0, ECHOS).entries()) {
     const [name = "", ...args] = unwrapped(command.words).rest;
@@ -4407,13 +4412,15 @@ function heard({ commands, at }, rows) {
       const row = [...bare2].reverse().find((one) => /^\d+$/.test(codeIn(one)));
       if (row === void 0) continue;
       own2.add(row);
-      if (Number(codeIn(row))) return { rest: rows, says: false };
-      if (follows([status ? "&&" : "|"], ";")) says = true;
+      const [isZero, isNext] = [!Number(codeIn(row)), follows([status ? "&&" : "|"], ";")];
+      if (isZero === (isTurned && isNext && !!status)) return { rest: rows, says: false };
+      if (isZero && isNext && !isKept) says = true;
     } else {
       const lines = text2.split(/\\n|\n/).map((line) => line.trim()).filter(Boolean);
       if (!lines.length || !lines.every((line) => printed2.has(line))) continue;
-      if (follows(["&&", "||", "|"], "||") || n > at && command.words[0] === "else") return { rest: rows, says: false };
-      if (follows(["&&"], "&&")) says = true;
+      const isNext = follows(["&&"], "&&");
+      if (isTurned && isNext || follows(["&&", "||", "|"], "||") || n > at && command.words[0] === "else") return { rest: rows, says: false };
+      if (isNext && !isKept) says = true;
       for (const line of lines) own2.add(line);
     }
   }
@@ -4480,8 +4487,8 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed2).includes(placed2(step2.model)));
   if (!own2 && !isTheirs) return null;
   const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true);
-  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]];
-  if (pins.some(([name, value]) => value && placed2(value) === placed2(step2.model) && (around2.managed.has(name) || around2.policyUnread && !around2.projectPins.has(name)))) return null;
+  const known = (model2) => placed2(model2) ?? bare(model2);
+  if (managedPins(options, around2).some((name) => known(name) === known(step2.model))) return null;
   if (own2 && around2.unread.length) return { answer: unreadStop(around2.unread) };
   const most = options.cap ?? reg.strongest([(setup.unrankable().has(bare(sessionModel)) ? null : session) ?? reg.trustedModel("complex"), setup.leastOpen()]);
   const [cap, floor] = own2 ? [options.cap ?? (isTheirs ? most : null), options.floor] : [session, null];
@@ -6493,7 +6500,7 @@ function policyText(setup, about, agents) {
 var WEEK = 7 * 864e5;
 var ROUTE = "model-router:route";
 var AGENTS = ["general-purpose", "Explore", ...["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`)];
-var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. An agent that runs outside your limits is stopped before its next tool call, after one request there. Only the mod holds every request. The pane, `/model-router`, the session check, the note about agents, and your rules for workflow agents need it too.";
+var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. An agent that runs outside your limits is stopped before its next tool call, after one request there. Only the mod holds every request. The pane, `/model-router`, the session check, `session_routing`, the note about agents, and your rules for workflow agents need it too.";
 var UNKEPT = "Model Router can't write to its data folder, so it keeps no record of this session: a redo starts as any other agent, and nothing asks for a check before finishing.";
 var DELIVERED = /^\s*Another Claude session sent a message:\s*<(?:teammate|cross-session)-message/;
 var MACHINE = /^\s*<(?:task-notification|command-[\w-]+|bash-[\w-]+|local-command-[\w-]+|system-reminder|agent-message)(?![\w-])/;

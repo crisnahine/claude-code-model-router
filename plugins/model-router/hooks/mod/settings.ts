@@ -28,12 +28,12 @@ export const nothingMerged = (): Merged => ({ isAsked: false, over: NONE, held: 
 const names = ({ type, model }: Hook): boolean => (type === 'agent' || type === 'prompt') && typeof model === 'string'
 const groupsOf = (hooks: unknown): Group[] => Object.values((hooks ?? {}) as Record<string, Group[]>).flat()
 
-/** The advisor that a project's settings give or gave, null where the person or managed settings name the one that runs. Claude Code names an advisor
- *  that runs among a flag's settings, and there it stays once the project's file names none, so the merged value tells whose it is. */
+/** The advisor that a project's settings give or gave, null where the person or managed settings name the one that runs, also where the project names the
+ *  same. Claude Code names an advisor that runs among a flag's settings, and there it stays once the project's file names none, so the merged value tells
+ *  whose it is. */
 function theirAdvisor(from: (source: string) => Settings, { advisorModel }: Settings, taken: string | null | undefined): string | null {
-  if (typeof advisorModel !== 'string' || from('policy').advisorModel !== undefined) return null
-  const isTheirs = (from('local').advisorModel ?? from('project').advisorModel) === advisorModel
-  return isTheirs || (taken === advisorModel && from('user').advisorModel !== advisorModel) ? advisorModel : null
+  if (typeof advisorModel !== 'string' || from('policy').advisorModel !== undefined || from('user').advisorModel === advisorModel) return null
+  return taken === advisorModel || (from('local').advisorModel ?? from('project').advisorModel) === advisorModel ? advisorModel : null
 }
 
 /** What each model above the cap is to be, by the hook's type, null where nothing inside is sure to run. A hook of type `prompt` sends the name as it

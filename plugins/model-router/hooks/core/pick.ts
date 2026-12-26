@@ -52,7 +52,8 @@ function withoutProject(reg: Registry, facts: Facts, settings: Settings): string
 function topOf(reg: Registry, facts: Facts, settings: Settings, { rule, ownModel, pinned, requested, envDefault }: Asked): string | null {
   if (!facts.bound) return null
   const mine = unmoved(facts)
-  return reg.strongest([facts.bound, withoutProject(reg, facts, settings), runsAs(reg, mine, facts.toolInput.model), reg.family(rule.model),
+  const ruled = reg.family(rule.model) && runsAs(reg, mine, rule.model) // a rule's `default` is ignored and lifts nothing
+  return reg.strongest([facts.bound, withoutProject(reg, facts, settings), runsAs(reg, mine, facts.toolInput.model), ruled,
     reg.trustedModel(rule.level), pinned && facts.definition?.source !== 'project' ? runsAs(reg, mine, ownModel) : null,
     envDefault && !(requested || pinned || facts.projectPins.has(VARIABLE)) ? runsAs(reg, inVariable(mine), settings.subagentModel) : null])
 }
@@ -239,7 +240,7 @@ function workflowPin(out: Decision, facts: Facts, reg: Registry, settings: Setti
   const pin: Pin = { name: WORKFLOW, scope: 'workflow agent', named: shut ? model : family, moved: shut ? `, since ${closes}` : movedText(reg, at, set),
     mover: shut ? 'availableModels or deniedModels' : mover(reg, at, set) }
   if (ran !== SESSION && projectAbove(out, reg, at, shut ? { ...pin, name: VARIABLE } : pin, model, shut ? VARIABLE : WORKFLOW, shut ? settings.subagentModel : set)) return out
-  const got = outside(out, reg, settings, pin, model, keptBy(facts, [WORKFLOW]), false)
+  const got = outside(out, reg, settings, pin, model, keptBy(facts, [WORKFLOW], shut), false)
   if (typeof got !== 'string') return got
   out.level = reg.rung(model, asked.effort)
   return pinnedTo(out, pin, model, ruledEffort(reg, asked), facts, shut ? shutPin(set, model) : { kind: 'stage' }, '', shut ? `; ${closes}, so this runs on ${ran === SESSION ? "the session's model" : model}${got}` : got)

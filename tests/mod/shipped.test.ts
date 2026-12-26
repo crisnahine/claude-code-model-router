@@ -11,6 +11,7 @@ const { definitionOf } = await import('../../plugins/model-router/hooks/core/age
 const { build } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
+const { asksIn } = await import('../../plugins/model-router/hooks/core/lean.ts')
 const { HANDOFF } = await import('../../plugins/model-router/hooks/core/notes.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { ARGUMENTS } = await import('../../plugins/model-router/hooks/mod/command.ts')
@@ -59,6 +60,14 @@ test('the skill\'s table and the architect\'s step give the work the models that
   const rows = [...plugin('skills/route/SKILL.md').matchAll(/^\| (To [^|]*) \| `(\w+)` \|/gm)].map(([, work, model]) => [model, work!.replace(/^To/, 'to')])
   assert.deepEqual(rows, rule)
   for (const [model, work] of rule) assert.ok(plugin('agents/architect.md').includes(`\`${model}\` ${work}`), model)
+})
+
+test('the skill says what a brief is read for, and the plugin\'s own README what is kept and which prompts are sorted', () => {
+  assert.equal(asksIn('Give your findings to ReportFindings.').all, true, 'a brief is read for what an agent is shown')
+  assert.match(plugin('skills/route/SKILL.md'), / It never reads the brief to choose a model or an effort\.$/m)
+  // The settings hooks keep it as `away` (classic/runs.ts), and `choose` (mod/conversation.ts) asks nothing for a conversation on the session's own model.
+  assert.match(plugin('README.md'), /^\*\*What it keeps\.\*\* .* Where mods are blocked, also the command of a check that an agent left running in the background\. No prompt, /m)
+  assert.match(plugin('README.md'), / sorts your prompts until your own conversation is on your session's model\. /)
 })
 
 test('each option\'s default and choices are those the router takes', () => {

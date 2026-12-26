@@ -2,6 +2,7 @@
 // it came. Claude Code silently drops the whole mod if $ is passed to anything but a function declaration at the top level of a file.
 import type { EngineInterface, Register } from 'claude-code'
 import { reset, switchTo } from './mod/actions'
+import type { Outcome } from './mod/actions'
 import { forget, keepClosed, labelNow, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
 import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
@@ -37,11 +38,18 @@ async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> 
   await Promise.all([askAtStart($, live, desk).then(() => refresh($, live, desk)), openAtStart($, desk)])
 }
 
+/** Draws the pane again after a button's work, and says in a toast what it can't show: that nothing changed, or that something does only later. */
+async function pressed($: EngineInterface, live: Live, desk: Desk, work: Promise<Outcome>): Promise<void> {
+  const { text, isUnseen } = await work
+  refresh($, live, desk)
+  if (isUnseen) $.ui.toast(text)
+}
+
 /** What the pane's buttons do. Each is drawn again by what it changed. */
 function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
   return {
-    route: to => switchTo($, live, to).then(() => refresh($, live, desk)),
-    retry: () => reset($).then(() => refresh($, live, desk)),
+    route: to => pressed($, live, desk, switchTo($, live, to)),
+    retry: () => pressed($, live, desk, reset($)),
     close: () => shut($),
     unfold: id => unfold($, id),
   }

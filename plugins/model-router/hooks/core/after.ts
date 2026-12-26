@@ -2,7 +2,7 @@
 import { type Call, routeCall } from './call'
 import { unrankedText } from './claude'
 import { bare } from './ids'
-import { bounds, VARIABLE, WORKFLOW } from './limits'
+import { bounds, managedPins, VARIABLE } from './limits'
 import type { Setup } from './setup'
 import { isPlain, OPTIONS } from './text'
 import type { World } from './world'
@@ -46,11 +46,8 @@ function placedIn(setup: Setup, name: string | null): string | null {
   return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel))
 }
 /** Whether managed settings pin agents to `family`, or may, which outranks the user's limits. */
-function isManaged(setup: Setup, { managed, policyUnread, projectPins }: World['around'], family: string): boolean {
-  const { options } = setup.input
-  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
-  return pins.some(([name, value]) => value && [placedIn(setup, value), setup.requested(value)].includes(family) && (managed.has(name) || (policyUnread && !projectPins.has(name))))
-}
+const isManaged = (setup: Setup, around: World['around'], family: string): boolean =>
+  managedPins(setup.input.options, around).some(name => [placedIn(setup, name), setup.requested(name)].includes(family))
 
 /** Where the model that an agent's last request went out on stands outside the user's limits, as a clause; null where the agent may stay on it: one
  *  inside or that nobody can place, one that managed settings pin, and one under the floor where the lists leave nothing open from there up

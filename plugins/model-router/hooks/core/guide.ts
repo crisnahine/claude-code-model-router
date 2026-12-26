@@ -42,15 +42,16 @@ export function guideOf(setup: Setup): string | null {
   if (!lines.length) return null
   // With the user's `unnamed` setting, a call that names no model runs on that one.
   const own = reg.data.unnamed ? 'name your own model' : 'leave `model` out'
-  // The built-in Explore goes to the weakest model of all, unless the user has a rule for it. A settings hook may write this before anything
-  // names the session's model, and the hook that starts Explore is told that.
-  const [[explores]] = lines as [(typeof lines)[number]]
+  // The built-in Explore goes to the level `lookup`, unless the user has a rule for it, and what it runs on is told where that is one of these. A
+  // settings hook may write this before anything names the session's model, and the hook that starts Explore is told that.
+  const explores = reg.clamp(reg.modelFor('lookup'), setup.inside(), reg.family(parent) ?? reg.strongest(setup.inside()))
   // From a search for every one of something Haiku comes back with much of it missing, so it is never asked for a full list.
-  const isHaiku = explores === 'haiku'
+  const isHaiku = lines[0]![0] === 'haiku'
   // In a Fable session judgment goes to Opus, which scores as well or better at the same effort on most published tests, for much less.
   const hasOpus = lines.some(([name]) => name === 'opus')
   const isKnown = (reg.family(parent) || (isAliasOnly && !parent)) && !setup.hasOldHaiku() && !reg.data.rules.has('Explore')
-  const finds = isKnown && explores !== 'opus' ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${isHaiku ? ' or a full list' : ''}.` : ''
+  const isTold = isKnown && explores !== 'opus' && lines.some(([name]) => name === explores)
+  const finds = isTold ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${explores === 'haiku' ? ' or a full list' : ''}.` : ''
   const runs = reg.data.unnamed ? '' : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ', within the limits the user set' : ''}.`
   // Every agent that can start agents reads the same text, and one on a weaker model must not take such work for its own. The note a settings
   // hook gives reaches the conversation alone.

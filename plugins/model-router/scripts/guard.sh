@@ -158,11 +158,15 @@ strings() { printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\/?/g' -e 's/\\
 # Prints the text that strings on stdin give each key named $1.
 given() { sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'; }
 call='s/.*"tool_input" *: *{//'
-# Sets `family` to the tier that a model's name says itself, which is none where it says two. Mythos counts as Fable.
+# Sets `family` to the tier that a model's name says itself, and to nothing where it says none. One that says two does so too where both are inside the
+# limits, and else is on no tier. Mythos counts as Fable.
 family() {
   family=
   for tier in haiku sonnet opus fable; do case $1 in *"$tier"*) family=$family$tier ;; esac; done
   case $1 in *mythos*) family=${family}fable ;; esac
+  case $family in ''|haiku|sonnet|opus|fable) return ;; esac
+  for tier in haiku sonnet opus fable; do case $family in *"$tier"*) fits "$tier" || return 0 ;; esac; done
+  family=
 }
 
 # A model's name as Claude Code reads it, with any [1m] in it at its end. One longer than any provider's shows as `?`, since a search through many
@@ -176,7 +180,7 @@ models() {
     BEGIN { for (n = 32; n < 127; n++) letter[sprintf("%02x", n)] = n == 34 || n == 92 ? "?" : sprintf("%c", n) }
     { count = split($0, part, /\\u00/); printf "%s", part[1] }
     { for (n = 2; n <= count; n++) { hex = tolower(substr(part[n], 1, 2)); printf "%s%s", (hex in letter ? letter[hex] : "?"), substr(part[n], 3) }; print "" }' | awk -v id="$id" '
-    function sets(name) { return tolower(name) ~ /^(anthropic_default_(haiku|sonnet|opus|fable)|claude_code_(workflow_)?subagent)_model$/ }
+    function sets(name) { return tolower(name) ~ /^((anthropic_default_(haiku|sonnet|opus|fable)|claude_code_(workflow_)?subagent)_model|claude_code_subagent_model_force)$/ }
     /^ *: *[^ ]/ && sets(before) { print tolower(before) "=?" }
     before == ":" && (key == id || key ~ /^claude-[a-z0-9.@:-]*$/ || sets(key)) {
       model = length($0) > 254 ? "?" : tolower($0); long = gsub(/\[1m]/, "", model) ? "[1m]" : ""; gsub(/^ +| +$/, "", model); gsub(/[^ -~]|\\/, "?", model)
@@ -186,11 +190,12 @@ models() {
     END { print " read=" }'
 }
 # Sets `told` to the model that the input names ahead of the call, `project` to what a project's files give, and `mine` to what the person's do. What a
-# project gives every agent stands behind `=:`, and what it gives every stage is left out, since Claude Code takes that from none (measured on 2.1.357).
+# project gives every agent stands behind `=:`, and what it gives every stage is left out, since Claude Code takes that from none (measured on 2.1.357). So
+# is the value of the variable that forces the one for every agent on them, which is no model.
 gather() {
   told=$(strings 's/"tool_input".*//' | given model | names)
   id=${told%"[1m]"}
-  project=$nl$(models "$theirs" | sed -e 's/^\(claude_code_workflow_.*\)=.*/\1=-/' -e 's/^claude_code_subagent_model=/&:/')$nl
+  project=$nl$(models "$theirs" | sed -e 's/^\(claude_code_workflow_.*\)=.*/\1=-/' -e 's/^\(claude_code_subagent_model_force\)=.*/\1=-/' -e 's/^claude_code_subagent_model=/&:/')$nl
   mine=$nl$(models "$own" | sed '/^claude_code_/d')$nl
   # With no more processes, as above.
   case $project in *"$nl read=$nl"*) ;; *) exit 1 ;; esac
@@ -222,8 +227,11 @@ stands() {
       talk=$(strings 's/"tool_input".*//' | given transcript_path | tr '?' '/')
       [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o '"requestedModel":"[^"]*"' | tail -n 1 | sed -e 's/"$//' -e 's/.*"//' | names)
       latest="=${latest%"[1m]"}"
+      # That it isn't above max_tier takes the person's own settings, as above. One under min_tier would keep an agent running too.
+      said=$(plain "$CLAUDE_PLUGIN_OPTION_SESSION_FAMILY"); rank "$said"
+      if { [ "$cap" = 0 ] || [ "$rank" -le "$cap" ]; } && theirs_set SESSION_FAMILY; then said=$(plain "$(saved session_family)"); fi
     fi
-    [ "$latest" != "=$short" ] || found=$(plain "$CLAUDE_PLUGIN_OPTION_SESSION_FAMILY")
+    [ "$latest" != "=$short" ] || found=$said
   fi
   family=$found
 }
@@ -245,8 +253,8 @@ odd() {
 judge() { if odd "$1"; then family=; else stands "$1"; fi; }
 
 # An agent is about to use a tool, and the input names the model its last request asked for. One above max_tier stops, whatever started it. It may
-# stay where nobody can place its model, and where a variable that no project's file sets names that one, as managed settings can. Under min_tier
-# nothing here tells whether a stronger one is open to it.
+# stay where nobody can place its model, and where a variable that no project's file sets names that one, as managed settings can. The one for every
+# agent has to be forced on them, by no project either, and is a default else. Under min_tier nothing here tells whether a stronger one is open to it.
 if [ "$event" = step ]; then
   case $cap in 0|4) exit 0 ;; esac # nothing is above the strongest
   gather
@@ -268,9 +276,10 @@ if [ "$event" = step ]; then
   unset IFS
   case $theirs$own in *unread-file*) open=1 ;; esac
   if [ "$most" -le "$cap" ] && [ -z "$open$unranked" ]; then exit 0; fi
-  for pair in "subagent=${CLAUDE_CODE_SUBAGENT_MODEL-}" "workflow_subagent=${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}"; do
+  case $(plain "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE-}") in 1|true|yes|on) forced=${CLAUDE_CODE_SUBAGENT_MODEL-} ;; *) forced= ;; esac
+  for pair in "subagent=$forced" "workflow_subagent=${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}"; do
     stands "$(printf '%s' "${pair#*=}" | names)"
-    if [ -z "$open$unranked" ] && [ "$family" = "$ran" ]; then case $project in *"${nl}claude_code_${pair%%=*}_model="*) ;; *) exit 0 ;; esac; fi
+    if [ -z "$open$unranked" ] && [ "$family" = "$ran" ]; then case $project in *"${nl}claude_code_${pair%%=*}_model"*) ;; *) exit 0 ;; esac; fi
   done
   where="ran on $ran, above the max_tier the user set"
   if [ -n "$unranked" ]; then where="ran on a name nobody can rank that this folder's settings may give, which counts as above the max_tier the user set"

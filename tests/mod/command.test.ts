@@ -250,7 +250,7 @@ test('a switch that could not be saved is not said to hold', async () => {
   const { $, live, run } = session()
   const { set } = $.state
   $.state.set = async () => { throw new Error('over 100,000 characters') }
-  assert.equal(await run('off'), "Routing is still on, since Claude Code couldn't save the switch. Run the command again, or set Routing mode in /config.")
+  assert.equal(await run('off'), "Routing is still on, since Claude Code couldn't save the switch. Try again, or set Routing mode in /config.")
   assert.equal(live.book.switched, null)
   $.state.set = set
   await run('off')

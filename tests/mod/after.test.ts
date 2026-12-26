@@ -69,7 +69,7 @@ test('only a model the agent moved to counts, by its family', () => {
 
 test('where a project\'s file holds too much to work through, an agent counts as outside whatever name its request asked for, but for one that managed settings pin', () => {
   const many = Object.fromEntries(Array.from({ length: 1_000 }, (_, at) => [`m${at}`, 'x']))
-  const pin = { CLAUDE_CODE_SUBAGENT_MODEL: 'fable' }
+  const pin = { CLAUDE_CODE_SUBAGENT_MODEL: 'fable', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
   const told = (model: string, options: Record<string, string>, policy: Record<string, string> = {}, isApart = false) => {
     const own = { modelOverrides: { ...many, 'claude-haiku-5-5': 'claude-fable-5-2' } }
     // The hooks' path hands on each of a project's files apart too, since there can be one more.

@@ -1,7 +1,6 @@
 // What the session shows of its routing: the status line and what the view draws from, and the policy the route skill reads.
 import type { EngineInterface } from 'claude-code'
 import type { Call } from '../core/call'
-import { stayText } from '../core/conversation'
 import type { Around } from '../core/notes'
 import { policyText } from '../core/report'
 import { running } from '../core/session'
@@ -15,7 +14,7 @@ import { blockOf, rungsOf } from '../view/why'
 import { PANE, publish, snapshot } from './board'
 import type { Desk } from './board'
 import { noteChange, startsAt } from './check'
-import { aroundOf, isRouted, look, offerOf, ownOf, OWN, sceneOf } from './live'
+import { aroundOf, look, offerOf, ownOf, OWN, saidOf, sceneOf, staysOf } from './live'
 import type { Live } from './live'
 
 const TICK_MS = 1000
@@ -28,9 +27,8 @@ export async function standingOf($: EngineInterface, live: Live): Promise<Standi
   const { setup, world, marks, now } = await look($, live)
   const { sessionModel: model } = setup.input
   const effort = live.isShown || !model ? live.effort : startsAt(live, setup, model).effort
-  const [about, { stay }] = [aroundOf(live, world), live.book]
-  const stays = isRouted(live) && stay ? stayText(setup, stay) : null
-  return { setup, about, on: stays && stay!.on, stays, running: model ? running(setup, model, effort) ?? { model: plain(model), effort, recommended: true } : null, isSeen: live.isShown, rungs: rungsOf(setup, about, marks, now), blocked: blockOf(setup, about, marks, now) }
+  const [about, stays] = [aroundOf(live, world), staysOf(live, setup)]
+  return { setup, about, on: stays && live.book.stay!.on, stays, running: model ? running(setup, model, effort) ?? { model: plain(model), effort, recommended: true } : null, isSeen: live.isShown, rungs: rungsOf(setup, about, marks, now), blocked: blockOf(setup, about, marks, now) }
 }
 
 /** An app shows one line of a plugin's under its prompt. A terminal shows the same as a warning, so there the line is drawn instead. The
@@ -109,5 +107,5 @@ export function dryCall({ define, ...around }: Around, agent: string, toolInput:
 export async function policyOf($: EngineInterface, live: Live): Promise<string> {
   const names = ['general-purpose', 'Explore', ...OWN].filter(agent => offerOf(live, agent))
   const { setup, around } = await sceneOf($, live, names)
-  return policyText(setup, around, [...new Set([...names, ...setup.reg.data.rules.keys()])].map(agent => dryCall(around, agent)))
+  return saidOf(live, setup, policyText(setup, around, [...new Set([...names, ...setup.reg.data.rules.keys()])].map(agent => dryCall(around, agent))))
 }

@@ -79,6 +79,16 @@ test('what the rule says of Explore is what the router does with it', () => {
   assert.deepEqual(says({ options: { min_tier: 'sonnet' } }), ['sonnet', 'sonnet'])
   assert.deepEqual(says({ session: 'claude-fable-5-2', options: { min_tier: 'opus' } }), [undefined, 'opus'], 'judgment goes to opus there, so nothing keeps it off Explore')
   assert.deepEqual(says({ policy: { deniedModels: ['haiku'] } }), ['sonnet', 'sonnet'])
+  // It goes by the level `lookup`, whichever model has the first line.
+  const [second, third] = [2, 3].map(needs => ({ user: { levels: { lookup: { needs } } } })) as [object, object]
+  assert.deepEqual(says(second), ['sonnet', 'sonnet'])
+  assert.deepEqual(says({ ...second, session: 'claude-fable-5-2' }), ['sonnet', 'sonnet'])
+  assert.deepEqual(says({ ...second, options: { max_tier: 'sonnet' } }), [undefined, 'sonnet'], 'the strongest there is')
+  assert.deepEqual(says({ ...second, policy: { deniedModels: ['sonnet'] } }), [undefined, 'opus'], 'its work goes up to the session\'s own')
+  assert.deepEqual(says({ ...second, session: 'claude-sonnet-5-6' })[0], undefined, 'where it stays on the session\'s model')
+  assert.deepEqual(says(third)[0], undefined)
+  assert.deepEqual(says({ ...third, session: 'claude-fable-5-2' }), [undefined, 'opus'])
+  assert.deepEqual(says({ user: { models: { titan: { strength: 1.5, cost: 0.5 } } } }), [undefined, 'titan'], 'a model of the user\'s own that the rule has no line for')
   for (const machine of [{ env: { CLAUDE_CODE_USE_BEDROCK: '1' } }, { session: 'my-gateway-name' }, { user: { agents: { Explore: { route: false } } } }, { user: { agents: { Explore: { model: 'opus' } } } }]) {
     const [said, runs] = says(machine)
     assert.equal(said, undefined, JSON.stringify(machine))

@@ -273,13 +273,32 @@ test('where the user\'s own lists close every model from min_tier up, a request 
 
 test('a model managed settings pinned stays, and one the user or a project pinned does not', () => {
   // Claude Code takes the workflow variable from no project, so one a project names too may still be the managed settings'.
-  for (const [name, unread] of [['CLAUDE_CODE_SUBAGENT_MODEL', 'sonnet'], ['CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', null]] as const) {
-    const env = { [name]: 'opus' }
+  for (const [name, more, unread] of [['CLAUDE_CODE_SUBAGENT_MODEL', { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, 'sonnet'], ['CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', {}, null]] as const) {
+    const env = { [name]: 'opus', ...more }
     const by = (source: string) => goes({ cap: 'sonnet', env, settings: { [source]: { env } } }, OPUS)
     assert.deepEqual(['policy', 'user', 'project'].map(by), [null, 'sonnet', 'sonnet'], name)
     assert.equal(goes({ cap: 'sonnet', env, settings: { policy: undefined } }, OPUS), null, name)
     assert.equal(goes({ cap: 'sonnet', env, settings: { policy: undefined, project: { env } } }, OPUS), unread, name)
     assert.equal(goes({ cap: 'sonnet', env, settings: { policy: { env } } }, FABLE), 'sonnet', name)
+  }
+})
+
+test('a request on the model that managed settings only name as the default for agents is held, whoever else forces it on them', () => {
+  const [name, force] = [{ CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }, { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }]
+  const at = (settings: Raw['settings'], more: Record<string, string> = {}) => goes({ cap: 'sonnet', env: { ...name, ...more }, settings }, OPUS)
+  assert.deepEqual([at({ policy: { env: name } }), at({ policy: undefined })], ['sonnet', 'sonnet'])
+  for (const source of ['user', 'project']) assert.equal(at({ policy: { env: name }, [source]: { env: force } }, force), 'sonnet', source)
+  assert.equal(at({ policy: undefined, project: { env: force } }, force), 'sonnet', 'a project\'s, where nothing could read theirs')
+  const off = { ...name, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '0' }
+  assert.equal(at({ policy: { env: off } }, off), 'sonnet')
+  const low = { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }
+  assert.equal(goes({ floor: 'opus', env: low, settings: { policy: { env: low } } }, HAIKU), 'opus', 'under min_tier too')
+})
+
+test('a name of managed settings that nothing places keeps a request for that name, and for no other that nothing places', () => {
+  for (const env of [{ CLAUDE_CODE_SUBAGENT_MODEL: 'team-x', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'team-x' }] as Record<string, string>[]) {
+    const at = (model: string) => goes({ cap: 'sonnet', env, settings: { policy: { env } } }, model)
+    assert.deepEqual(['team-x', 'Team-X[1m]', 'team-y'].map(at), [null, null, 'sonnet'], Object.keys(env)[0])
   }
 })
 
@@ -351,7 +370,7 @@ test('with min_tier alone a project takes no request above the session\'s model,
 const filled = (count: number, first: object = {}) => ({ ...first, ...Object.fromEntries(Array.from({ length: count }, (_, at) => [`m${at}`, 'x'])) })
 
 test('under a limit no request goes out where a project\'s file can\'t be read or holds too much to work through, and with none only what its chain may have moved is held', () => {
-  const pin = { env: { CLAUDE_CODE_SUBAGENT_MODEL: FABLE } }
+  const pin = { env: { CLAUDE_CODE_SUBAGENT_MODEL: FABLE, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }
   const hooks = { Stop: [{ hooks: Array(1_001).fill({ type: 'agent', prompt: 'p' }) }] }
   const files: [string, object | null, string][] = [
     ['one that can\'t be read', null, 'not read'],

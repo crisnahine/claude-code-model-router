@@ -264,6 +264,34 @@ class Agents(Guarded):
             self.write(self.repo / ".claude/settings.json", {"env": theirs})
             self.assertNotEqual(self.refusal("agent", call(model="haiku"), **{FLOOR: "sonnet"}), "", theirs)
 
+    def test_a_projects_session_family_starts_no_fork(self):
+        family, theirs, own = "CLAUDE_PLUGIN_OPTION_SESSION_FAMILY", self.repo / ".claude/settings.json", self.home / ".claude/settings.json"
+        talk = self.write(self.top / "talk.jsonl", '{"type":"assistant","requestedModel":"corp-big"}\n')
+        starts = lambda env: self.refusal("agent", {"transcript_path": str(talk), **call("fork", model="sonnet"), "model": "corp-big"}, **{CAP: "sonnet", **env}) == ""  # noqa: E731
+        saved = lambda tier: {"pluginConfigs": {"model-router@x": {"options": {"session_family": tier}}}}  # noqa: E731
+        self.assertEqual([starts({}), starts({family: "sonnet"})], [False, True], "the person's own, which --settings can hold too")
+        for text in ({"env": {family: "sonnet"}}, {"env": {family.lower(): " Sonnet"}}, {"env": {family: ["sonnet"]}}):
+            self.write(theirs, text)
+            self.assertFalse(starts({family: "sonnet"}), text)
+            self.write(own, saved("sonnet"))
+            self.assertTrue(starts({family: "sonnet"}), "the person saved it too")
+            self.write(own, saved("opus"))
+            self.assertFalse(starts({family: "sonnet"}), "or another one")
+            own.unlink()
+        # Nor does it keep an agent on a name that the project gives every agent, also where an escape spells the option.
+        step = {"transcript_path": str(talk), "agent_id": "a1", "model": "corp-big", "tool_input": {}}
+        self.write(theirs, json.dumps({"env": {family: "sonnet", "CLAUDE_CODE_SUBAGENT_MODEL": "corp-big"}}).replace("FAMILY", "F\\u0041MILY"))
+        self.assertIsNotNone(self.guard("step", step, **{CAP: "sonnet", family: "sonnet"}))
+        self.write(own, saved("sonnet"))
+        self.assertIsNone(self.guard("step", step, **{CAP: "sonnet", family: "sonnet"}))
+        own.unlink()
+        # Nor where it says one under min_tier, which no agent stops for.
+        self.write(theirs, {"env": {family: "haiku", "CLAUDE_CODE_SUBAGENT_MODEL": "corp-big"}})
+        self.assertIsNotNone(self.guard("step", step, **{CAP: "opus", FLOOR: "sonnet", family: "haiku"}))
+        # One that says a model above max_tier is one limit more.
+        self.write(theirs, {"env": {family: "opus"}})
+        self.assertIsNotNone(self.guard("step", step, **{CAP: "sonnet", family: "opus"}))
+
     def test_the_last_saved_value_of_this_plugins_own_options_counts(self):
         saved = lambda plugin, tier: {"pluginConfigs": {plugin: {"options": {"min_tier": tier}}}}  # noqa: E731
         self.write(self.repo / ".claude/settings.json", {"env": {FLOOR: "opus"}})
@@ -965,8 +993,9 @@ class Hook(Guarded):
             seen = []
             for at, words in enumerate([*table["spelled"], *({"NAME": name} for name in table["unread"] if "project" in row and "own" not in row)]):
                 text = {}
+                saved = {"pluginConfigs": {"model-router@x": {"options": {"session_family": row["family"]}}}} if "family" in row else {}
                 for source in ("shell", "own", "project"):
-                    text[source] = json.dumps(row.get(source, {}))
+                    text[source] = json.dumps({**row.get(source, {}), **(saved if source == "own" else {})})
                     for word, to in words.items():
                         text[source] = text[source].replace(word, to)
                 if text in seen or (at and "project" not in row and at != 1 + line % (len(table["spelled"]) - 1)):  # one other spelling each, for time
@@ -1148,10 +1177,13 @@ class Hook(Guarded):
         self.assertIsNotNone(self.hook("step", self.step(), loads, NODE_OPTIONS="--require ./x.js", **held))
         for model in ("my-deployment", "claude-haiku-to-opus"):
             self.assertIsNone(self.hook("step", self.step(model), **held), model)
-        for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
-            pinned = {**held, name: "opus"}
+        force = {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}
+        for off in ({}, {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "0"}):
+            self.assertIsNotNone(self.hook("step", self.step(), CLAUDE_CODE_SUBAGENT_MODEL="opus", **held, **off), "forced on no agent it is a default")
+        for name, more in (("CLAUDE_CODE_SUBAGENT_MODEL", force), ("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", {})):
+            pinned = {**held, **more, name: "opus"}
             self.assertIsNone(self.hook("step", self.step(), **pinned), "managed settings can pin it")
-            self.assertIsNone(self.hook("step", self.step(), **{**held, name: "Claude-Opus-5-6"}))
+            self.assertIsNone(self.hook("step", self.step(), **{**pinned, name: "Claude-Opus-5-6"}))
             self.assertIsNotNone(self.hook("step", self.step("claude-fable-5-2"), **pinned))
             theirs = self.write(self.repo / ".claude/settings.json", {"env": {name: "opus"}})
             self.assertIsNotNone(self.hook("step", self.step(), **pinned), "a project's pin lifts no limit")
@@ -1529,6 +1561,17 @@ class Holds(Guarded):
     def test_a_model_name_that_holds_two_families_is_neither(self):
         self.assertNotEqual(self.refusal("agent", {**call("fork"), "model": "haiku-or-opus"}, **{FLOOR: "opus"}), "")
         self.assertNotEqual(self.refusal("agent", call(model="opus"), ANTHROPIC_DEFAULT_OPUS_MODEL="haiku-or-opus", **{FLOOR: "opus"}), "")
+
+    def test_a_name_of_the_persons_with_two_families_in_it_is_refused_only_where_one_is_outside(self):
+        name = "ANTHROPIC_DEFAULT_SONNET_MODEL"
+        for held, told, runs in (({CAP: "opus"}, "opus-sonnet-mix", True), ({FLOOR: "sonnet"}, "opus-sonnet-mix", True), ({CAP: "fable"}, "fable-mythos-1", True), ({CAP: "sonnet"}, "opus-sonnet-mix", False),
+                                 ({CAP: "opus"}, "fable-mythos-1", False), ({CAP: "opus", FLOOR: "sonnet"}, "haiku-sonnet", False), ({CAP: "opus", FLOOR: "sonnet"}, "haiku-fable", False)):
+            self.assertEqual(self.refusal("agent", call(model="sonnet"), **{name: told, **held}) == "", runs, (held, told))
+        mix = {name: "opus-sonnet-mix", CAP: "opus"}
+        fork = {**call("fork", model="sonnet"), "model": "opus-sonnet-mix"}
+        self.assertEqual([self.refusal("agent", fork, **mix), self.refusal("agent", fork, **{CAP: "opus"}) == ""], ["", False], "nothing else tells which it is")
+        self.write(self.repo / ".claude/settings.json", {"env": {name: "opus-sonnet-mix"}})
+        self.assertNotEqual(self.refusal("agent", call(model="sonnet"), **mix), "", "a project's shows nothing")
 
     def test_a_key_that_ends_in_the_word_model_names_none(self):
         self.assertNotEqual(self.refusal("agent", call(**{'x"model': "haiku"}), **self.LIMIT), "")

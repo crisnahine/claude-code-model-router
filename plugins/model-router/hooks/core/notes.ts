@@ -114,7 +114,8 @@ export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: tr
   }
   if (advisor && holds.advisor && (theirs.vast || above(advisor.model))) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, ${theirs.vast ? 'which may run on any model here' : `above the max_tier you set (${cap})`}, so the router ${holds.advisor === 'out' ? 'leaves it out here. To consult it, name it in your own ~/.claude/settings.json.'
-      : 'turns the advisor off in this session. To consult one, name it as you start Claude Code, as in claude --settings \'{"advisorModel": "opus"}\'.'}`)
+      // A flag's settings that name the same model tell nothing: Claude Code writes a project's advisor there too.
+      : `turns the advisor off in this session. To consult it, name it in your own ~/.claude/settings.json and start Claude Code again.${advisor.model === 'opus' ? '' : ' To consult another, start it as claude --settings \'{"advisorModel": "opus"}\'.'}`}`)
   } else if (advisor && above(advisor.model)) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, above the max_tier you set (${cap}): a subagent consults it, `
       + `which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`)

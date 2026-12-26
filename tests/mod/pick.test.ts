@@ -458,6 +458,23 @@ test('a call held to the session\'s model says which of the project\'s files ask
   assert.equal(call({ repo: { models: { titan: { strength: 5, cost: 1 } } } }, { ...mine, file: { model: 'titan' } }).ran, 'titan', 'nothing but the project\'s word ranks a model it added')
 })
 
+test('the user\'s own rule goes past the session\'s model by what their own settings run its model on, and by nothing of a project\'s', () => {
+  const [rule, to]: [Machine, string] = [{ own: { agents: { mine: { model: 'sonnet' } } } }, 'claude-fable-5-2']
+  const ends = (machine: Machine, ask: Ask = { agent: 'mine' }): unknown[] => {
+    const { ran, held, decision } = call({ ...rule, ...machine }, ask)
+    return [ran, held?.split(', held to ')[0] ?? null, decision.because?.kind]
+  }
+  for (const machine of [{ mine: { [SONNET]: to } }, { user: { modelOverrides: { 'claude-sonnet-7-1': to } } }, { own: { agents: { mine: { model: 'claude-sonnet-5' } } }, user: { modelOverrides: { 'claude-sonnet-5': to } } }]) {
+    assert.deepEqual(ends(machine), ['fable', null, 'rule'], JSON.stringify(machine))
+    assert.deepEqual(ends({ ...machine, options: { max_tier: 'opus' } }), ['opus', null, 'cap'], 'a limit holds it all the same')
+  }
+  for (const machine of [{ theirs: { [SONNET]: to } }, { project: { modelOverrides: { 'claude-sonnet-7-1': to } } }, { mine: { [SONNET]: 'claude-sonnet-5' }, theirs: { [SONNET]: to } }]) {
+    assert.deepEqual(ends(machine), ['opus', 'a project\'s settings run sonnet on fable', 'project'], JSON.stringify(machine))
+  }
+  // A rule whose name the router ignores lifts nothing.
+  assert.deepEqual(ends({ own: { agents: { mine: { model: 'default' } } } }, { agent: 'mine', file: { source: 'project', model: 'fable' } }), ['opus', 'a project\'s agent file names fable for mine', 'project'])
+})
+
 test('a resting model is routed around only where another one is inside the limits and the session\'s bound', () => {
   assert.equal(runs({ session: 'haiku', options: { min_tier: 'sonnet' }, down: ['sonnet'] }), 'sonnet', 'or every call would be refused for a day')
   assert.equal(runs({ session: 'sonnet', options: { min_tier: 'opus' }, down: ['opus'] }), 'opus')
@@ -643,6 +660,7 @@ test('under a limit, a model that nobody here can place is refused where a proje
   }
   const says = (machine: Machine) => call({ mine: both, ...machine }).reason.split("doesn't know, so ")[1]
   assert.deepEqual([says(max), says({ ...max, isAliasOnly: true }), says({ ...max, policy: { env: both } }), says({ options: { min_tier: 'opus' } }), says({})], ['each of its requests is held to max_tier', ...Array(4).fill('it is kept')])
+  assert.equal(says({ ...max, policy: { env: { [variable]: 'team-x' } } }), 'each of its requests is held to max_tier', 'where they only name it, and the person forces it')
   for (const machine of [{ ...max, mine: both }, { ...max, policy: { env: both }, theirs: both }, { theirs: both }]) assert.equal(goes(machine), 'as it came')
 })
 
@@ -907,6 +925,11 @@ test('a stage of a workflow variable the lists close is judged by what runs it: 
   assert.equal(goes({ options: { max_tier: 'opus' }, user: { availableModels: ['haiku', 'sonnet', 'opus', 'fable'] }, mine: { [STAGES]: 'my-gateway' } }, stage), 'as it came', 'and a name nothing places is closed too')
   assert.match(call({ ...own, options: { max_tier: 'sonnet' } }, stage).deny!, /runs every workflow agent on opus, since availableModels and deniedModels close fable, above the max_tier the user set \(sonnet\)/)
   assert.match(call({ ...own, session: 'my-gateway', options: { max_tier: 'sonnet' } }, stage).deny!, /close fable, which CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL names, so every workflow agent runs on the session's model, which the router can't tell here/)
+  // One of managed settings stands over the limits by the model it names, and not by what runs in its place.
+  for (const more of [{}, { [AGENTS]: 'opus' }]) {
+    const env = { [STAGES]: 'fable', ...more }
+    assert.match(call({ options: { max_tier: 'sonnet' }, policy: { env, availableModels: ['haiku', 'sonnet', 'opus'] }, mine: env }, stage).reason, /managed settings set it, so the agent starts, and each of its requests is held to the limits$/)
+  }
 })
 
 test('what the workflow variable makes of a stage, and what the reason says of it', () => {
@@ -1160,6 +1183,20 @@ test('where no model from the floor up is open, a call says so whether or not it
   assert.equal(deny({ model: 'haiku' }), "Model Router: availableModels and deniedModels close opus, and leave nothing open from the min_tier the user set (opus) up to opus, the most this call may run on, so general-purpose can't start "
     + '(open inside min_tier: fable). Call it again and name a model that is open inside min_tier, or ask the user to open one in availableModels or deniedModels, '
     + "or to change min_tier in Model Router's options (/config in a terminal).")
+})
+
+test('through the settings hooks a call on its conversation\'s model goes out naming none where the lists close that one and the person\'s variable would take its place', () => {
+  const at = (machine: Machine, ask: Ask) => call({ isAliasOnly: true, options: { min_tier: 'opus' }, user: { availableModels: ['haiku', 'sonnet', 'corp-llm'] }, ...machine }, ask)
+  for (const ask of [{ agent: 'Explore' }, { agent: 'Plan', file: { source: 'builtin' } }, { agent: 'mine', file: { inherits: true } }] as Ask[]) {
+    for (const variable of ['haiku', 'corp-llm']) {
+      const { sent, ran, deny } = at({ mine: { [AGENTS]: variable } }, ask)
+      assert.deepEqual([sent, ran, deny], [null, 'opus', undefined], `${ask.agent} ${variable}`)
+    }
+    // A closed name leads back to the conversation's where no variable has a say, or only a closed one.
+    for (const mine of [{}, { [AGENTS]: 'inherit' }, { [AGENTS]: 'fable' }] as Record<string, string>[]) assert.equal(at({ mine }, ask).ran, 'opus', JSON.stringify(mine))
+    assert.equal(at({ mine: { [AGENTS]: 'haiku' }, user: { availableModels: ['haiku', 'opus'] } }, ask).ran, 'opus', 'nor where the name is open')
+    assert.equal(at({ mine: { [AGENTS]: 'haiku' }, session: 'haiku' }, ask).ran, 'sonnet', 'and outside the limits it is written as before')
+  }
 })
 
 test('through the settings hooks no call goes past the bound where only a project\'s settings open or leave the model it was to run on', () => {

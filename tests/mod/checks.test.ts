@@ -518,6 +518,33 @@ test('the row by which a tool says that its run was cut off, or counts what time
   assert.equal(isOpen(checkOf('dotnet test | tail; echo "code ${PIPESTATUS[0]}"'), `Test Run Aborted.\n${vstest}\ncode 0`), false, 'an exit code that is seen decides')
 })
 
+test('what a line prints for a code of 0 shows no pass of a check behind `!` or with a flag that keeps its code at 0', () => {
+  for (const [line, text, open] of [['! npm test >/dev/null 2>&1; echo $?', '0', true], ['! npm test && echo OK', 'OK', true], ['! npm run lint; echo "code $?"', 'code 0', true], ['if ! npm test >/dev/null 2>&1; then echo broken; fi', 'broken', true], ['if ! npm test; then echo broken; fi; echo $?', '3 passed\n0', false],
+    ['ruff check --exit-zero . > o.txt; echo $?', '0', true], ['ruff check --exit-zero . >o.txt && echo OK', 'OK', true], ['pylint --exit-zero src; echo $?', 'a.py:1:0: C0114: Missing module docstring\n0', true], ['pylint --exit-zero src | tail -3; echo "code ${PIPESTATUS[0]}"', 'code 0', true],
+    ['ruff check --exit-zero .; echo $?', 'ruff failed\n2', true],
+    // The output's own count or line decides then, as in any line that hides the code, and so it does where `!` shows that the check passed.
+    ['ruff check --exit-zero .; echo $?', 'All checks passed!\n0', false], ['ruff check --exit-zero . && echo OK', 'Found 1 error.\nOK', true], ['! npm test; echo $?', '3 passed\n1', false], ['! npm test; echo $?', '1 failed, 3 passed\n0', true],
+    // A pipe keeps each command's code as it was, which bash 3.2 and zsh 5.9 showed for `! false | cat`.
+    ['! npm run lint | tail -3; echo "code ${PIPESTATUS[0]}"', 'compiled\ncode 0', false], ['! npm run lint | tail -3; echo "code ${PIPESTATUS[0]}"', 'compiled\ncode 1', true]] as const) assert.equal(isOpen(checkOf(line), text), open, `${line}: ${text}`)
+})
+
+// Jest 30 printed these, without its rows on files where it finds that an agent runs it.
+test('a Jest run with nothing but `todo` tests checked nothing, though Jest counts its files as passed', () => {
+  const summary = (suites: string, tests: string): string => `Test Suites: ${suites}\nTests:       ${tests}\nSnapshots:   0 total\nTime:        1.186 s\nRan all test suites.`
+  const [plain, piped] = [checkOf('npx jest'), checkOf('npx jest 2>&1 | tail -20')]
+  const todo = summary('1 passed, 1 total', '2 todo, 2 total')
+  for (const text of [todo, `PASS todo/a.test.js\n  \u270E todo a\n  \u270E todo b\n\n${todo}`, `PASS web b src/a.test.tsx (5.2 s, 24 MB heap size)\n\n${todo}`, `PASS two/a.test.js\n\n${summary('1 skipped, 1 passed, 1 of 2 total', '1 skipped, 1 todo, 2 total')}`]) {
+    for (const own of [text, text.replaceAll('\n', '\r\n')]) for (const check of [plain, piped]) assert.equal(neverRan(check, own), true, own)
+  }
+  // One test that ran is enough, also in another package, and a file that Jest couldn't load is a failure Claude knows of.
+  const real = summary('1 passed, 1 total', '1 todo, 1 passed, 2 total')
+  for (const text of [real, `PASS real/a.test.js\n\n${real}`, `${todo}\n\n${real}`, `FAIL b.test.js\n  \u25CF Test suite failed to run\n\nPASS a.test.js\n\n${summary('1 failed, 1 passed, 2 total', '1 todo, 1 total')}`, summary('1 failed, 1 passed, 2 total', '1 todo, 1 total')]) {
+    assert.equal(neverRan(plain, text), false, text)
+  }
+  // Where the line cuts Jest's row of tests off, the row of a file tells that they ran, whatever a test is called.
+  assert.equal(neverRan(checkOf('npx jest --verbose 2>&1 | head -3'), 'PASS src/find.test.js\n  \u2713 says that no files were found (3 ms)\n  \u2713 finds one'), false)
+})
+
 // Node 22.22.3 printed these for files of skipped tests, of `todo` ones and of both, in each of its two forms.
 test('a Node run that tested nothing shows no pass, whether its tests were skipped or are still to do, and also where `tail` cuts off that none passed', () => {
   const summary = (mark: string, tests: number, pass: number, skipped: number, todo: number, suites = 0) =>

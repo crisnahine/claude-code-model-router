@@ -18,7 +18,7 @@ import { whyOf } from '../view/why'
 import { definitionFor } from './agents'
 import { began } from './board'
 import type { Desk } from './board'
-import { aroundOf, edit, look, loopOf, noteRun, offerOf, ownOf, OWN, remember, switches, wantFor } from './live'
+import { aroundOf, edit, look, loopOf, noteRun, offerOf, ownOf, OWN, remember, saidOf, switches, wantFor } from './live'
 import type { Live, Look, Sent, Start } from './live'
 import { count } from './storage'
 
@@ -74,10 +74,10 @@ function shows(desk: Desk, e: AgentSpawnInput, done: Spawned, now: number): void
 async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<Route | { deny: string }> {
   const { found: { setup, world }, from: { parent: model } } = await lookFrom($, live, e)
   const { reg, input: { options: { cap, floor }, sessionModel } } = setup
-  const reason = "a fork runs on its conversation's model"
+  const reason = saidOf(live, setup, "a fork runs on its conversation's model")
   const held = holdStep(setup, world, { model, first: null, sent: null, again: false })
   if (held && 'answer' in held) return { deny: held.answer.replace('this agent stopped', "a fork can't start") }
-  if (!held) return { model, why: whyOf({ because: { kind: 'caller' } }), reason }
+  if (!held) return { model, why: saidOf(live, setup, whyOf({ because: { kind: 'caller' } })!), reason }
   // Only a setting can tell which family a name such as a cloud deployment's is of.
   const own = reg.family(model) ?? setup.placed(model, model === sessionModel)
   const isRaised = !!own && reg.stronger(reg.family(held.model), own)
@@ -183,7 +183,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     const spared = sparedRun(setup, call, routed, done.deny === undefined ? done.model : undefined)
     const [ends, why] = [spared ? spared.model : run.model, whyOf(spared ?? decision)]
     const route: Route = { ...(ends ? { model: ends } : {}), ...(decision.was ? { was: decision.was } : {}),
-      ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why } : {}), reason: spared?.reason ?? decision.reason }
+      ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why: saidOf(live, setup, why) } : {}), reason: saidOf(live, setup, spared?.reason ?? decision.reason) }
     if (id) remember(desk.routes, id, route)
     if (agentId && id) remember(desk.calls, agentId, id)
     else if (agentId) remember(desk.stages ??= new Map(), agentId, route)

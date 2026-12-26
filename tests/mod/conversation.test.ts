@@ -340,6 +340,45 @@ test('the status answer and the view say where the conversation runs', async () 
   assert.deepEqual((await s.state.get('model-router.routes') as Dict).session, { model: 'opus', effort: 'medium', on: 'sonnet' })
 })
 
+test('where the conversation was moved, an agent on the session\'s model is said to run on that, and not on its conversation\'s', async () => {
+  const s = await talk({ answers: { list: 'sonnet', design: 'opus' }, isInteractive: true })
+  /** What the view says of the latest call. */
+  const told = async (ask: Dict, how: Dict = {}, one = s): Promise<unknown[]> => {
+    const { id } = await one.agent(ask, how)
+    await one.rest()
+    const { calls = {}, routes } = await one.state.get('model-router.routes') as Dict
+    const { model, why, reason } = routes[calls[id] ?? Object.keys(routes).at(-1)!]
+    return [model, why, reason]
+  }
+  const explained = async () => /^Why: (.*?)[;.]/m.exec((await s.fire('command.run', { command: 'model-router', args: 'explain' })).text)![1]
+  const [its, yours] = ['no model is named, so it runs on its conversation\'s model, opus', 'no model is named, so it runs on your session\'s model, opus']
+  assert.deepEqual([await told({ prompt: 'a' }), await explained()], [['opus', "its conversation's model", its], its])
+  await s.says('list it')
+  assert.deepEqual([await told({ prompt: 'b' }), await explained()], [['opus', "your session's model", yours], yours])
+  assert.deepEqual(await told({ prompt: 'c', subagent_type: 'fork' }), [OPUS, "your session's model", "a fork runs on your session's model"])
+  assert.deepEqual((await told({ prompt: 'd', model: 'haiku' })).slice(0, 2), ['haiku', 'Claude picked it'])
+  // An agent's own conversation is where it was.
+  await s.agent({ prompt: 'e', model: 'haiku' }, { work: async (from: string) => { assert.equal((await told({ prompt: 'f' }, { from }))[1], "its conversation's model") } })
+  // A fork of one that is resumed where it was moved to goes on there.
+  assert.deepEqual(await told({ prompt: 'h', subagent_type: 'fork' }, {}, await resumed({ isInteractive: true })), [SONNET, "its conversation's model", "a fork runs on its conversation's model"])
+  // Back on the session's own model both are the same.
+  await s.says('design it')
+  assert.deepEqual([await told({ prompt: 'g' }), await explained()], [['opus', "its conversation's model", its], its])
+})
+
+test('and so say the policy and the status answer', async () => {
+  const says = async (args: string, env: Dict = {}): Promise<unknown[]> => {
+    const s = await talk({ answers: { list: 'sonnet' }, isInteractive: true, env })
+    const whose = async () => /(its conversation|your session)'s own/.exec((await s.fire('command.run', { command: 'model-router', args })).text)?.[1]
+    const before = await whose()
+    await s.says('list it')
+    return [before, await whose()]
+  }
+  const moved = ['its conversation', 'your session']
+  assert.deepEqual(await says('policy'), moved)
+  assert.deepEqual(await says('', { CLAUDE_CODE_SUBAGENT_MODEL: 'inherit', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), moved)
+})
+
 /** A conversation that was moved to Sonnet and is resumed there, with `options` now. */
 async function resumed({ options = auto, model = SONNET, isHeard = true, ...how }: Dict = {}) {
   const s = await talk({ options, begin: false, model, ...how })

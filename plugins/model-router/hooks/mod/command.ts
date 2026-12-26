@@ -10,7 +10,7 @@ import { reset, switchTo } from './actions'
 import { toggle } from './board'
 import type { Desk } from './board'
 import { setCheck } from './check'
-import { aroundOf, look, optionsAt, sceneOf, switches } from './live'
+import { aroundOf, look, optionsAt, saidOf, sceneOf, switches } from './live'
 import type { Live } from './live'
 import { readMachine } from './machine'
 import { dryCall, policyOf, standingOf } from './status'
@@ -44,7 +44,7 @@ const ignored = (words: readonly string[], command: string, takes: string): stri
   (words.length ? `\n\nIgnored ${words.map(plain).join(' ')}: ${command} takes only ${takes}.` : '')
 
 async function models($: EngineInterface, live: Live, words: readonly string[], isJson: boolean): Promise<string> {
-  const cleared = words.includes('reset') ? await reset($) : null
+  const cleared = words.includes('reset') ? (await reset($)).text : null
   const [{ setup, world, marks, now }, { files, settings }, manifest] = await Promise.all([look($, live), readMachine($, live.seen, live.options), $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)])
   const record = await whyUnread($) ?? await usageOf($, now, HELD_DAYS).catch(wordsOf)
   const [days, unread] = typeof record === 'string' ? [[], record] : [record, null]
@@ -98,10 +98,13 @@ async function explain($: EngineInterface, live: Live, words: readonly string[],
   const call = dryCall(around, agent, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) })
   const isKnown = !call.definition?.isLost
   const unused = typed && !effort ? [...rest, '--effort', typed] : rest
-  if (isJson) return json({ ...explainData(setup, call), agent_known: isKnown }, unused)
+  if (isJson) {
+    const data = explainData(setup, call)
+    return json({ ...data, reason: saidOf(live, setup, data.reason), agent_known: isKnown }, unused)
+  }
   const unknown = isKnown ? '' : (!blind(call.definition ?? null) ? "What this agent's own file names counts here as it stands on disk: " : "A model in this agent's own file isn't counted here: ")
     + `${live.offers.size ? 'the latest request offered no agent of this name' : 'no request has gone out since this session opened or an option changed'}.\n\n`
-  return unknown + explainText(setup, call) + ignored(unused, 'explain', `--agent, --model, --effort (${EFFORTS.join(', ')}) and --json`)
+  return unknown + saidOf(live, setup, explainText(setup, call)) + ignored(unused, 'explain', `--agent, --model, --effort (${EFFORTS.join(', ')}) and --json`)
 }
 
 /** Answers `/model-router ARGS`. */
@@ -111,7 +114,7 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   const says = (text: string, isSwitched = false): Answer => ({ text, isSwitched })
   if (word === '') {
     const { setup, about, running, stays, isSeen } = await standingOf($, live)
-    return says(statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), stays))
+    return says(saidOf(live, setup, statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), stays)))
   }
   if (word === 'models') return says(await models($, live, rest, isJson), rest.includes('reset'))
   if (word === 'usage') return says(await usage($, rest, isJson))
@@ -123,7 +126,7 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
       : '`/model-router check` takes `on` or `off`: whether a new session below the recommended setups asks about its model and effort.')
   }
   if (more.length) return says(noSuch)
-  if (word === 'on' || word === 'off') return says(await switchTo($, live, word === 'on' ? 'auto' : 'off'), true)
+  if (word === 'on' || word === 'off') return says((await switchTo($, live, word === 'on' ? 'auto' : 'off')).text, true)
   if (word === 'policy') return says(await policyOf($, live))
   if (word === 'view') return says(await toggle($, desk), true)
   return says(word === 'help' ? HELP : noSuch)

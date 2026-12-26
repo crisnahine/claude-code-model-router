@@ -3216,8 +3216,9 @@ test('the pane shows what a run came to, one that a message wakes at work again,
   assert.deepEqual((await drawn(s)).agents, [])
 })
 
-test('the pane\'s buttons turn the routing off and on, let a model that rests be tried again, and close the pane for good', async () => {
-  const s = await play({ isInteractive: true })
+/** A session with the pane drawn, where Sonnet rests after failed calls, and a press on one of the pane's buttons. */
+async function pressed(options: Record<string, string> = {}) {
+  const s = await play({ isInteractive: true, options })
   await s.store.set('health', { [USUAL]: { sonnet: { fails: 2, until: Date.now() + 3_600_000, why: 'not_found_error' } } })
   await s.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch' })
   await drawn(s)
@@ -3229,6 +3230,32 @@ test('the pane\'s buttons turn the routing off and on, let a model that rests be
     await button.onPress()
     return button
   }
+  return { s, press }
+}
+
+test('a button of the pane says so where it changed nothing or where something changes only later, and else the pane shows what it did', async () => {
+  const { s, press } = await pressed({ max_tier: 'opus' })
+  const [{ set }, { store }] = [s.$.state, s.$]
+  s.$.state.set = async () => { throw new Error('over 100,000 characters') }
+  await press('route')
+  assert.equal((await drawn(s)).routing, true)
+  assert.deepEqual(s.seen.toasts.splice(0), ["Routing is still on, since Claude Code couldn't save the switch. Try again, or set Routing mode in /config."])
+  s.$.state.set = set
+  s.$.store = { ...store, set: async () => ({ isSet: false, version: 1 }) }
+  await press('retry')
+  assert.deepEqual(s.seen.toasts.splice(0), ["What earlier runs showed could not be cleared, since Claude Code didn't save the change. Try again."])
+  s.$.store = { ...store, get: async () => { throw new Error('no') } }
+  await press('retry')
+  assert.deepEqual(s.seen.toasts.splice(0), ["Nothing is cleared, since the record of earlier runs can't be read."])
+  s.$.store = store
+  const value = { hooks: { Stop: [{ hooks: [{ type: 'agent', prompt: 'p', model: 'claude-fable-5-2' }] }] } }
+  await s.fire('settings.read', { layers: [{ source: 'user', settings: value }] }, async () => ({ value }))
+  await press('route')
+  assert.match(s.seen.toasts.splice(0).join('\n'), /^Routing is off for this session\. .* A hook's model that the router held comes back once a settings file changes, or when you start Claude Code again\.$/)
+})
+
+test('the pane\'s buttons turn the routing off and on, let a model that rests be tried again, and close the pane for good', async () => {
+  const { s, press } = await pressed()
   const off = await press('route')
   assert.equal((await drawn(s)).routing, false)
   await off.onPress() // a second press on a button not drawn anew yet
@@ -3240,6 +3267,7 @@ test('the pane\'s buttons turn the routing off and on, let a model that rests be
   assert.equal(await s.store.get('view-closed'), undefined)
   await press('close')
   assert.equal(await s.store.get('view-closed'), true)
+  assert.deepEqual(s.seen.toasts, [], 'the pane shows each of these')
 })
 
 test('the pane stays closed only where the person closed it', async () => {

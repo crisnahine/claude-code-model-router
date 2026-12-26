@@ -13,14 +13,14 @@ const OUT: Readonly<Record<string, string>> = {
   project_model_under_floor: 'not used while a minimum is set', not_permitted: 'not allowed here', routed_around: 'resting after failed calls',
 }
 
-// A `…` stands for the limit's own name.
-const WORDS: Readonly<Record<Because['kind'], string>> = {
+// A `…` stands for the limit's own name. With routing off no call has a line.
+const WORDS: Readonly<Record<Exclude<Because['kind'], 'off'>, string>> = {
   call: 'Claude picked it', rule: 'a rule picks it', agent: "the agent's own model", finder: 'it only finds and reads', caller: "its conversation's model",
   past: "its file wasn't read: too many agent files",
   claude: "Claude Code's own choice", variable: 'the default for agents', force: 'set for every agent', stage: 'set for every workflow agent',
   cap: 'your limit is …', floor: 'your minimum is …', short: "your minimum can't be held here", project: "a project's file can't raise it higher",
   closed: OUT.not_permitted!, rests: OUT.routed_around!, moved: 'set to another model here',
-  up: 'one step up', same: 'no step left', spared: 'a rule leaves it alone', off: 'routing is off', none: 'no other model is allowed here',
+  up: 'one step up', same: 'no step left', spared: 'a rule leaves it alone', none: 'no other model is allowed here',
   unplaced: "your limits don't know the model Claude named", unread: "its file can't be read here", settings: "this folder's settings can't be read",
   unknown: "its conversation's model isn't known",
 }
@@ -28,11 +28,11 @@ const OF_ONE: readonly Because['kind'][] = ['closed', 'rests', 'moved'] // what 
 
 /** Why a call runs on the model it does; undefined for one that doesn't start. */
 export function whyOf({ because, was, escalatedFrom }: Pick<Decision, 'because'> & Partial<Decision>): string | undefined {
-  if (!because) return undefined
-  const { kind, on } = because
+  if (!because || because.kind === 'off') return undefined
+  const { on } = because
   // The line names `was` itself: "from Opus: not allowed here".
-  const one = OF_ONE.includes(kind) && on !== was ? `${plainName(on) ? modelName(on!) : 'the model named'} is ` : ''
-  return `${escalatedFrom ? 'a second try, ' : ''}${one}${WORDS[kind].replace('…', modelName(on ?? ''))}`
+  const one = OF_ONE.includes(because.kind) && on !== was ? `${plainName(on) ? modelName(on!) : 'the model named'} is ` : ''
+  return `${escalatedFrom ? 'a second try, ' : ''}${one}${WORDS[because.kind].replace('…', modelName(on ?? ''))}`
 }
 
 /** The work each model gets. Where the person's own variable chooses, one gets it all, even outside the limits where managed settings name it,

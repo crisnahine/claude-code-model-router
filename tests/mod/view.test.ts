@@ -1390,6 +1390,7 @@ test('the short reason says what decided where a call ended, on any machine and 
     const say = `${n}: ${why}; ${decision.reason}`
     assert.equal(because === null, decision.action === 'deny', say)
     if (!because) { assert.equal(why, undefined); continue }
+    if (because.kind === 'off') { assert.deepEqual([why, mode], [undefined, 'off'], say); continue } // no line stands under a call then
     assert.match(why!, /^(?:a second try, )?[A-Za-z0-9][^,…]*[a-z0-9]$/, say)
     assert.doesNotMatch(why!, /undefined|null|  /, say)
     assert.doesNotMatch(`${why} ${decision.reason}`, /\b(?:parent|caller)/, say) // the card has one word for it, `conversation`, in both
@@ -1436,7 +1437,6 @@ test('the short reason says what decided where a call ended, on any machine and 
       up: () => !!escalatedFrom && !noStep && !(reg.stronger(ran, ended) && reg.stronger(ran, runs(ended))),
       same: () => noStep && ended === ran,
       spared: () => rule?.route === false,
-      off: () => mode !== 'auto',
       none: () => /^(?:the call names .* can place it; )?(?:availableModels and deniedModels leave no model|the settings here leave no model|no model a call can name) /.test(decision.reason),
       unplaced: () => !!named && !reg.family(named),
       unread: () => !facts.definition || !!facts.definition.unread || !!facts.definition.modelUnread,
@@ -1448,7 +1448,7 @@ test('the short reason says what decided where a call ended, on any machine and 
     const moved = escalatedFrom ? undefined : / the user set \(\w+\), so it runs on |; raised to (?:the floor|\w+ for the floor) the user set /.exec(decision.reason)?.[0]
     if (moved) assert.ok(['cap', 'floor', 'short'].includes(by), say)
     // Only what no call can move, and what routing leaves alone, runs under the minimum with another reason.
-    if (ended && runsBelow && reg.stronger(floor, ended) && !force && !(kind === 'workflow' && workflowModel)) assert.ok(['short', 'spared', 'off', 'none', 'settings', 'unread'].includes(by), say)
+    if (ended && runsBelow && reg.stronger(floor, ended) && !force && !(kind === 'workflow' && workflowModel)) assert.ok(['short', 'spared', 'none', 'settings', 'unread'].includes(by), say)
   }
   console.log(`# ${JSON.stringify(Object.fromEntries([...seen].sort()))}`)
 })

@@ -219,7 +219,7 @@ test("where the mod isn't asked about the settings or is asked too late, a varia
   const start = async (session: Session, options = {}) => { session.load(options as any); await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: false }) }
   const session = await play({ options: { max_tier: 'sonnet' }, ...given })
   assert.equal(session.variables[DISABLED], '1')
-  assert.ok(session.seen.logs.some(line => /advisorModel in this project's .* so the router turns the advisor off in this session\. To consult one, name it as you start Claude Code/.test(line)))
+  assert.ok(session.seen.logs.some(line => /advisorModel in this project's .* so the router turns the advisor off in this session\. To consult it, name it in your own/.test(line)))
   assert.ok(session.seen.logs.some(line => /^A hook in this project's .*settings\.json runs on claude-fable-5-2, above .* can't hold there/.test(line)))
   await session.fire('command.run', { command: 'model-router', args: 'off' })
   assert.equal(session.variables[DISABLED], undefined)
@@ -286,6 +286,36 @@ test("in a terminal a project's advisor stays off once the project names none, s
   late.names('fable')
   await late.step({})
   assert.equal(late.off(), undefined, 'a terminal takes none that comes later')
+})
+
+test("in a terminal the person's own advisor stays on where the project names the same model, and the notice of a project's says what brings it", async () => {
+  const opens = async (model: string, more: Record<string, object> = {}) => {
+    const project = { advisorModel: model }
+    const session = await play({ options: { max_tier: 'sonnet' }, files: { [PROJECT_FILE]: project }, settings: { project, ...more }, begin: false })
+    const merges = async () => (await merge(session, { user: {}, project, ...more })).advisorModel
+    await merges() // Claude Code asks about the settings before the session opens
+    await starts(session)
+    return { ...session, merges, off: () => session.variables[DISABLED], told: session.seen.logs.filter(line => line.includes('advisorModel')).join('\n') }
+  }
+  const [same, another] = [/To consult it, name it in your own ~\/\.claude\/settings\.json and start Claude Code again\./, /To consult another, start it as claude --settings '\{"advisorModel": "(\w+)"\}'\.$/]
+  for (const model of ['opus', 'fable', OPUS]) {
+    const theirs = await opens(model)
+    assert.equal(theirs.off(), '1', model)
+    assert.match(theirs.told, same)
+    const other = another.exec(theirs.told)?.[1]
+    assert.equal(other, model === 'opus' ? undefined : 'opus', 'a flag that names the same model changes nothing')
+    if (other) assert.equal((await opens(model, { flag: { advisorModel: other } })).off(), undefined)
+    assert.equal((await opens(model, { user: { advisorModel: 'haiku' } })).off(), '1', 'where the person names another')
+    const own = await opens(model, { user: { advisorModel: model } })
+    for (const again of [async () => {}, async () => { await own.fire('session.end', { reason: 'clear' }); own.state.held.clear() }, async () => { own.load() }]) {
+      await again()
+      assert.equal(await own.merges(), model)
+      await starts(own)
+      await own.step({})
+      assert.deepEqual([own.off(), own.told], [undefined, ''], "the person's own")
+    }
+    assert.doesNotMatch((await own.fire('command.run', { command: 'model-router', args: 'off' })).text, /settings file/, 'nothing of it was held')
+  }
 })
 
 test("outside a terminal a project's advisor that comes later is held too, and one that goes stays held", async () => {

@@ -310,7 +310,8 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
   const isIn = (one: string | null): one is string => reg.has(one) && !outside(one)
   const [open = []] = [setup.usable(), reg.byStrength().filter(name => reg.trusted(name) && !setup.isClosed(name))].map(names => names.filter(isIn)).filter(names => names.length)
   const other = isIn(facts.parent) && (isLeft || !open.length) ? facts.parent : past && reg.clamp(decision.model ?? ran, open)
-  if (!past && !other) return decision
+  // Nor is it written where the lists close it and the person's variable would then decide.
+  if (!past && (!other || ![SESSION, other].includes(surelyDecided(reg, facts, settings, other)!.name))) return decision
   if (isIn(other)) {
     const [end] = past ?? []
     const because: Because | null = !end || !bounds(reg, settings, end) ? decision.because : cap && reg.stronger(end, cap) ? { kind: 'cap', on: cap } : { kind: 'floor', on: floor! }

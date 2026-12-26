@@ -1303,7 +1303,7 @@ test('a data folder that takes no file is told of once, and brings no notice and
   rmSync(m.data, { recursive: true })
   writeFileSync(m.data, '') // no folder can stand there
   const first = (await m.send('prompt', { prompt: 'go' }))!
-  assert.match(first.systemMessage, /^Model Router runs from settings hooks here.*\nModel Router can't write to its data folder/s)
+  assert.match(first.systemMessage, /^Model Router runs from settings hooks here.* The pane, `\/model-router`, the session check, `session_routing`, the note about agents, and your rules for workflow agents need it too\.\nModel Router can't write to its data folder/s)
   assert.match(first.hookSpecificOutput.additionalContext, /## Which model/)
   m.write('main.jsonl', chain([user('go'), note(first.hookSpecificOutput.additionalContext), ANSWER]))
   assert.equal(await m.send('prompt', { prompt: 'go' }), null, 'nor the rule for choosing a model')
@@ -2018,11 +2018,11 @@ test('an agent may stay on a model outside the limits where the router let it ou
   const cap = { max_tier: 'sonnet' }
   assert.equal(await steps(machine({ options: cap, files: own }), 'a1', opus, { agent_type: 'mine' }), null, "the person's own rule")
   assert.equal(isStopped(await steps(machine({ options: cap, files: { ...own, 'repo/.claude/agents/mine.md': own['home/.claude/agents/mine.md'] } }), 'a1', opus, { agent_type: 'mine' })), true, "a project's agent of that name")
-  // A pin of managed settings, for a stage or for each agent, and not one of a project's.
-  for (const name of ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']) {
-    const pin = { env: { [name]: 'opus' } }
-    for (const [file, stays] of [['managed/managed-settings.json', true], ['repo/.claude/settings.json', false]] as const)
-      assert.equal(isStopped(await steps(machine({ options: cap, env: pin.env, files: { [file]: pin } }), 'a1', opus)), !stays, `${name} in ${file}`)
+  // A pin of managed settings, for a stage or for each agent, and not one of a project's. A name that they force on none is only a default.
+  const name = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }
+  for (const [env, isPin] of [[{ ...name, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, true], [{ CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' }, true], [name, false]] as const) {
+    for (const [file, stays] of [['managed/managed-settings.json', isPin], ['repo/.claude/settings.json', false]] as const)
+      assert.equal(isStopped(await steps(machine({ options: cap, env, files: { [file]: { env } } }), 'a1', opus)), !stays, `${Object.keys(env)} in ${file}`)
   }
   // Under the floor, where nothing from there up is open.
   const lists = (deniedModels: string[]) => machine({ options: { min_tier: 'opus' }, files: { 'managed/managed-settings.json': { deniedModels } } })
@@ -2250,6 +2250,8 @@ test('a workflow with a stage that plainly runs outside the limits is refused, w
   assert.equal(await call(machine({ options: cap, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), { script: script() }), null)
   assert.match(why(await call(machine({ options: cap, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), { script: script(", { model: 'fable' }") })), /on fable/)
   assert.equal(await call(machine({ options: cap, env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'haiku' } }), { script: script() }), null)
+  const env = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }
+  assert.match(why(await call(machine({ options: cap, env, files: { 'managed/managed-settings.json': { env } } }), { script: script() })), /names no model, so it would run on opus, above/, 'also where the organization only names it as the default')
   const spared = (agent: string) => ({ 'home/.claude/model-router.json': { agents: { [agent]: { route: false } } } })
   const mine = ", { agentType: 'mine', model: 'fable' }"
   assert.equal(await call(machine({ options: cap, files: spared('workflow-subagent') }), { script: script() }), null)

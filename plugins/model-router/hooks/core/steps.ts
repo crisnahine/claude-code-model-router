@@ -2,7 +2,7 @@
 // agent to another model mid-run, so each request is held to the user's limits on its own.
 import { unrankedText } from './claude'
 import { bare } from './ids'
-import { byTheirs, rankIt, unreadWhy, VARIABLE, WORKFLOW } from './limits'
+import { byTheirs, managedPins, rankIt, unreadWhy } from './limits'
 import { LIST, MAPS, PRECEDENCE, THEIRS } from './lists'
 import type { Source } from './lists'
 import type { Setup } from './setup'
@@ -43,10 +43,9 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   const isTheirs = isOther && (!!theirs.fallback || (around.unread.length > 0 && !chain.map(placed).includes(placed(step.model))))
   if (!own && !isTheirs) return null
   const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true)
-  // Managed settings outrank the user's limits.
-  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
-  if (pins.some(([name, value]) => value && placed(value) === placed(step.model)
-    && (around.managed.has(name) || (around.policyUnread && !around.projectPins.has(name))))) return null
+  // Managed settings outrank the user's limits. A name of theirs that nothing places stands for itself alone.
+  const known = (model: string): string => placed(model) ?? bare(model)
+  if (managedPins(options, around).some(name => known(name) === known(step.model))) return null
   if (own && around.unread.length) return { answer: unreadStop(around.unread) }
   // With no `max_tier` a project takes no agent above the session's model, as for a call, or above the weakest that the person's own settings leave from
   // `min_tier` up. A name that a project gives says nothing of the session's.

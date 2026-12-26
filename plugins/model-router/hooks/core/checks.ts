@@ -427,6 +427,9 @@ const NODES = /^ *ok \d+ .*(?:# SKIP\b.*|\n +---)$/gm
 const DID = /^[sxu]*\.[.sxu]*\n-{60,}$|\.\.\. ok$|^(?:Success: no issues found\b|All checks passed!$)/m
 /** What a run that did test something prints: the same output can say of one package or suite that it has no tests. */
 const RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass|TOTAL:) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b(?!\n(?:coverage: .*\n)?ok .*\[no tests to run\]$)/m
+/** Jest's rows on files that are well, as one with nothing but tests still to do is for it. Its row of tests says whether one ran, and where that was cut off,
+ *  these do: a test's name can say `no files found`. */
+const [JEST_FILES, JEST_TESTS] = [/^PASS .*\.[cm]?[jt]sx?(?: \(.*)?$|^Test Suites: (?:\d+ skipped, )?\d+ passed, .*$/gm, /^Tests: /m]
 /** All that `| tail -5` leaves of `cargo test` in a library without tests in its docs, which it comes to only once the others passed. */
 const DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/
 /** Claude Code's own words in a result. */
@@ -442,7 +445,7 @@ export function neverRan({ commands, at, isLost }: Check, output: string, isErro
   const says = (list: readonly RegExp[], shown = text): boolean => list.some(one => one.test(text)) && !RAN.test(shown)
   const others = text.replace(SKIPPED, '')
   if (!text.trim() && commands[at]!.words.includes('--if-present')) return true
-  return ONLY_MAKE.test(text.trimStart()) || ((isError || isLost) && says(UNSTARTED, text.replace(NOT_SET_UP, ''))) || (others !== text && !DID.test(text) && !RAN.test(others.replace(NODES, ''))) || (says(NOTHING) && !(DOC_TESTS.test(text) && commands.some(({ words }) => words[0] === 'tail')))
+  return ONLY_MAKE.test(text.trimStart()) || ((isError || isLost) && says(UNSTARTED, text.replace(NOT_SET_UP, ''))) || (others !== text && !DID.test(text) && !RAN.test(others.replace(NODES, ''))) || (says(NOTHING, JEST_TESTS.test(text) ? text.replace(JEST_FILES, '') : text) && !(DOC_TESTS.test(text) && commands.some(({ words }) => words[0] === 'tail')))
 }
 
 /** How a result says that its command goes on in the background, with the id that names its output file. */
@@ -586,6 +589,8 @@ const CODE = /^(?:[^$]*\\n)?([^$]*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pi
 function heard({ commands, at }: Check, rows: readonly string[]): { rest: readonly string[]; says: boolean | null } {
   const bare = rows.map(row => row.trim())
   const [own, printed] = [new Set<string>(), new Set(bare)]
+  const { words } = commands[at]!
+  const [isTurned, isKept] = [words.includes('!'), words.some(word => NO_FAIL.test(word))]
   let says: boolean | null = null
   for (const [n, command] of commands.slice(0, ECHOS).entries()) {
     const [name = '', ...args] = unwrapped(command.words).rest
@@ -599,13 +604,16 @@ function heard({ commands, at }: Check, rows: readonly string[]): { rest: readon
       const row = [...bare].reverse().find(one => /^\d+$/.test(codeIn(one)))
       if (row === undefined) continue
       own.add(row)
-      if (Number(codeIn(row))) return { rest: rows, says: false }
-      if (follows([status ? '&&' : '|'], ';')) says = true
+      const [isZero, isNext] = [!Number(codeIn(row)), follows([status ? '&&' : '|'], ';')]
+      // After `!` a 0 is a check that failed, while a pipe keeps the code that the check itself gave.
+      if (isZero === (isTurned && isNext && !!status)) return { rest: rows, says: false }
+      if (isZero && isNext && !isKept) says = true
     } else {
       const lines = text.split(/\\n|\n/).map(line => line.trim()).filter(Boolean)
       if (!lines.length || !lines.every(line => printed.has(line))) continue
-      if (follows(['&&', '||', '|'], '||') || (n > at && command.words[0] === 'else')) return { rest: rows, says: false }
-      if (follows(['&&'], '&&')) says = true
+      const isNext = follows(['&&'], '&&')
+      if ((isTurned && isNext) || follows(['&&', '||', '|'], '||') || (n > at && command.words[0] === 'else')) return { rest: rows, says: false }
+      if (isNext && !isKept) says = true
       for (const line of lines) own.add(line)
     }
   }
