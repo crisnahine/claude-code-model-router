@@ -667,6 +667,7 @@ test('no agent is said to be able to start only where the router refuses every c
     const why = blockOf(setup, aroundOf(begin(options), world), {}, NOW)
     if (!why || call.agent === 'fork') continue
     blocked++
+    assert.deepEqual(rungsOf(setup, aroundOf(begin(options), world), {}, NOW).filter(({ work }) => work), [], `${why}: the ladder promises no agent either`)
     assert.match(why, /^(each has to run on (Haiku|Sonnet|Opus|Fable), |each has to run on a model your|no model inside|this folder's settings)/)
     for (const kind of ['subagent', 'teammate'] as const) {
       const { facts, decision } = routeCall(setup, { ...call, kind, last: null, ...world.around } as Parameters<typeof routeCall>[1])
@@ -695,8 +696,8 @@ test('the button of an app that turns routing off stays where it is pressed, so 
 })
 
 test('each open model says when it gets work, also one stronger than the session', () => {
-  const says = (session: string, options = {}, env: Record<string, string> = {}, policy = {}): (string | undefined)[] => {
-    const world = worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {} } })
+  const says = (session: string, options = {}, env: Record<string, string> = {}, policy = {}, sources = {}): (string | undefined)[] => {
+    const world = worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {}, ...sources } })
     return rungsOf(new Setup(world.from({ parent: session, nested: false, sessionModel: session })), aroundOf(begin(options), world), {}, NOW).map(({ work, out }) => out ?? work)
   }
   const [checks, brief, rest, named] = ['finding one thing, running checks', 'full lists, rules, clear briefs', 'agents no model is named for', 'when Claude names it']
@@ -714,6 +715,10 @@ test('each open model says when it gets work, also one stronger than the session
   assert.deepEqual(says('claude-opus-5-6', { max_tier: 'sonnet' }, forced), [undefined, undefined, 'above your limit', 'above your limit'])
   assert.deepEqual(says('claude-opus-5-6', { max_tier: 'sonnet' }, forced, { env: forced }), [undefined, undefined, 'every agent', 'above your limit'])
   assert.deepEqual(says('my-gateway-name'), [checks, brief, undefined, undefined])
+  // A project's settings that can't be read stop every agent under a limit, and none without one.
+  assert.deepEqual(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, {}, { local: undefined }), [undefined, undefined, 'above your limit', 'above your limit'])
+  assert.deepEqual(says('claude-opus-5-6', { min_tier: 'sonnet' }, {}, {}, { local: undefined }), ['below your minimum', undefined, undefined, undefined])
+  assert.deepEqual(says('claude-opus-5-6', {}, {}, {}, { local: undefined }), says('claude-opus-5-6'))
 })
 
 test('a model that only the project ranks gets no work under a limit, and is not said to be past it', () => {

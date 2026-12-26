@@ -107,6 +107,15 @@ test('where the forced model is outside the limits, how the routing stands and t
   assert.match(kept, /^\*\*Routing is on\*\*\. Every agent runs on \*\*opus\*\*, since CLAUDE_CODE_SUBAGENT_MODEL_FORCE is set\.\n/)
 })
 
+test('how the routing stands says that no agent can start where a project\'s settings can\'t be read under a limit, or the lists leave no model inside it', () => {
+  const says = (options: object, call_: object, more: More = {}): string => report.statusText(setup(options, undefined, more), { ...call(''), ...call_ }, { calls: 0, changed: 0, redos: 0 }, null, true, 'config').split('\n')[0]!
+  const [unread, picks] = [{ unread: ['.claude/settings.json (too much in it)'] }, "**Routing is on**. Claude picks the model that fits each agent's work"]
+  assert.match(says({ max_tier: 'sonnet' }, unread), /^\*\*Routing is on\*\*\. No agent can start: this folder's \.claude\/settings\.json \(too much in it\) can't be read, so .* you set, and this agent can't start\. A way out is to look at the file\.$/)
+  assert.match(says({ max_tier: 'sonnet' }, {}, { settings: { policy: { availableModels: ['opus'] } } }), /^\*\*Routing is on\*\*\. No agent can start: max_tier is sonnet, and availableModels /)
+  assert.equal(says({}, unread), `${picks}.`, 'with no limit every call goes out')
+  assert.equal(says({ max_tier: 'sonnet' }, unread, { user: { agents: { mine: { route: false } } } }), `${picks}, no higher than **sonnet**.`, 'an agent that a rule leaves alone still starts')
+})
+
 test('a switch says whether it lasts', () => {
   assert.equal(switchedText(setup({}, undefined, { switched: 'off' }).input.options, 'config'), 'Routing is off for this session. To keep it off, set Routing mode in /config.')
   for (const limit of ['max_tier', 'min_tier']) assert.equal(switchedText(setup({ [limit]: 'sonnet' }, undefined, { switched: 'off' }).input.options, 'config'), "Routing is off for this session. Your limits don't hold until it is on again. To keep it off, set Routing mode in /config.")
