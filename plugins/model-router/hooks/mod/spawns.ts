@@ -35,12 +35,15 @@ function isMovedOn({ reg }: Setup, trace: Next['trace'], sent: string | undefine
   return asked !== undefined && (reg.family(asked) ?? asked) !== (reg.family(sent) ?? sent)
 }
 
+const isForked = (live: Live, { parentAgentId }: AgentSpawnInput): boolean => !!parentAgentId && !!live.loops.get(parentAgentId)?.isForked
+
 /** What the call finds from the conversation it comes from. A main one that was resumed counts as on the person's own model, but a fork takes the one that
  *  Claude Code put it on. In plan mode Claude Code names Sonnet for a main one on `opusplan`, though that one's
  *  requests go out on Opus, and so does an agent that takes over its model (measured on 2.1.355 and 2.1.358). */
 async function lookFrom($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<{ found: Look; from: Sent['from'] }> {
   const isNested = !!e.parentAgentId
-  const from = { parent: isNested || e.fork ? e.parentModel : ownOf(live, e.parentModel), isNested }
+  // One that a skill's agent starts comes from the person's own model too, where that agent does.
+  const from = { parent: (isNested && !isForked(live, e)) || e.fork ? e.parentModel : ownOf(live, e.parentModel), isNested }
   const found = await look($, live, from)
   const [{ reg, input }, { model }] = [found.setup, live.turn]
   if (!model || from.isNested || e.permissionMode !== 'plan' || reg.family(e.parentModel) !== 'sonnet' || reg.family(model) !== 'opus') return { found, from }
@@ -141,7 +144,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   const routed = routeCall(setup, call)
   // Without a name Claude Code would start it on the model that the resumed conversation had been moved to.
   const own = ownOf(live, e.parentModel)
-  const unnamed = !from.isNested && own !== e.parentModel && setup.reg.family(runOf(setup, routed).model) === setup.reg.family(own) ? own : undefined
+  const unnamed = (!from.isNested || isForked(live, e)) && own !== e.parentModel && setup.reg.family(runOf(setup, routed).model) === setup.reg.family(own) ? own : undefined
   if (world.options.mode !== 'auto') {
     const done = await next(unnamed && !e.model ? { ...e, model: unnamed } : e)
     shows(desk, e, done, now)

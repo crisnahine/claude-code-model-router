@@ -256,6 +256,7 @@ test('where the chosen model gives no answer, the session\'s own gets the reques
   await s.fire('turn.start', { text: 'list it', turnId: 'x' })
   const { went, done } = await s.step({ index: 0 }, {}, { replies: [{ answer: '', stopReason: null, usage: null }] })
   assert.deepEqual([went, done.answer, await s.stay()], [['sonnet', OPUS], 'ok', { on: 'opus', own: OPUS }])
+  assert.equal(s.seen.logs.at(-1), "Sonnet gave no answer. This conversation now runs on Opus, the session's own model.")
   assert.deepEqual((await s.step({ index: 1 })).sent!.model, OPUS)
   // Claude Code asks for older versions by itself where there is no such model, with the same messages.
   const gone = await talk({ answers: { list: 'sonnet' } })
@@ -366,7 +367,29 @@ test('a fallback model that the person set is asked where the session\'s own fai
   await s.rest()
   const { went } = await s.step({ index: 0, messageCount: 7, model: HAIKU }, {}, { replies: [{ answer: '', stopReason: null, usage: null }] })
   assert.deepEqual(went, [OPUS, HAIKU])
-  assert.deepEqual(s.seen.logs.at(-1), "Sonnet gave no answer. This conversation now runs on Opus, the session's own model.")
+  assert.deepEqual(s.seen.logs, ['This conversation runs on Sonnet: ordinary work.'], 'nothing says that Opus answered')
+  // One that was on the session's own already isn't sent there again.
+  const own = await resumed({ answers: { design: 'opus' } })
+  await own.prompt('design it')
+  await own.fire('turn.start', { text: 'design it', turnId: 'x' })
+  void own.step({ index: 0, messageCount: 7 }, {}, { waits: () => new Promise(() => {}) })
+  await own.rest()
+  assert.deepEqual((await own.step({ index: 0, messageCount: 7, model: HAIKU })).went, [HAIKU])
+})
+
+test('a model that the person picks after a resume is theirs, also the one the conversation had been moved to', async () => {
+  const pick = { role: 'user', text: '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>sonnet</command-args>', toolUses: [] }
+  for (const options of [auto, {}]) {
+    const s = await resumed({ options, answers: { design: 'opus' } })
+    s.engine.messages.push(pick)
+    assert.deepEqual([await s.says('design it'), await s.stay()], [[SONNET], { on: 'sonnet', own: SONNET, isPicked: true }])
+    const next = await resumed({ options, answers: { design: 'opus' } })
+    await next.fire('session.end', { reason: 'clear' })
+    next.engine.messages.splice(0)
+    next.state.held.delete('model-router.book')
+    next.engine.messages.push(pick)
+    assert.deepEqual(await next.says('design it'), [SONNET], 'after /clear')
+  }
 })
 
 test('plan mode that begins in mid-turn moves the rest of the turn up', async () => {
@@ -387,9 +410,14 @@ test('a model named after a command counts as in a plain prompt', async () => {
 })
 
 test('the agent of a skill with `context: fork` runs on the person\'s own model after a resume, unless the skill names one', async () => {
-  for (const [frontmatter, goes] of [[{ context: 'fork' }, OPUS], [{ context: 'fork', model: 'sonnet' }, SONNET]] as const) {
-    const s = await resumed({ answers: { list: 'sonnet' } })
-    await s.loads('x', frontmatter)
-    for (const index of [0, 1]) assert.equal((await s.step({ index, agentId: 'f1', turnId: 'f' })).sent!.model, goes, JSON.stringify(frontmatter))
+  const files = { 'repo/.claude/agents/lister.md': '---\nname: lister\ndescription: d\nmodel: sonnet\n---\nList.\n', 'repo/.claude/agents/plain.md': '---\nname: plain\ndescription: d\n---\nHelp.\n' }
+  for (const [skill, frontmatter, goes] of [['x', { context: 'fork' }, OPUS], ['x', { context: 'fork', model: 'sonnet' }, SONNET], ['x', { context: 'fork', agent: 'plain' }, OPUS], ['x', { context: 'fork', agent: 'lister' }, SONNET], ['code-review', {}, OPUS]] as const) for (const isNamed of [true, false]) {
+    const s = await resumed({ answers: { list: 'sonnet' }, files })
+    // Claude Code may not have named its agents yet when the first message after a resume is such a skill.
+    if (skill === 'x' && isNamed) for (const agent of ['lister', 'plain']) await s.fire('agent.offer', { agent, description: 'd', source: 'projectSettings', provider: { plugin: 'engine' } }, async () => ({ isOffered: true }))
+    await s.loads(skill, frontmatter)
+    for (const index of [0, 1]) assert.equal((await s.step({ index, agentId: 'f1', turnId: 'f' })).sent!.model, goes, `${skill} ${JSON.stringify(frontmatter)}`)
+    // An agent with no model that this one starts goes by the same.
+    assert.equal((await s.agent({ prompt: 'review it' }, { from: 'f1', kind: { parentModel: SONNET } })).sent.model, goes === OPUS ? OPUS : undefined)
   }
 })

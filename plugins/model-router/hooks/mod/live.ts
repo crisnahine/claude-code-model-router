@@ -76,7 +76,7 @@ export type Loop = {
   isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
   hasChanged: boolean // it changed a project file, or may have before this load of the mod
   isOld?: boolean // it was at work before this load of the mod
-  isForked?: boolean // a skill started it, with no spawn and no model named
+  isForked?: boolean // a skill started it, with no spawn, and neither names a model
   codeAt?: number | undefined // when it last changed code of the project's copy
   apart?: { copy: string; at: number; isBack?: true } | undefined // the same in a worktree of its own, while no check there has covered it. `isBack`: it reached the project then, as the run ended
   isToldMoved?: boolean // Claude is told that this run left the user's limits
@@ -168,7 +168,7 @@ export type Live = {
   typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
   others: Map<string, true> // the latest prompts that nobody typed
   skills?: { text: string; isNamed: boolean } | undefined // those loaded since the last turn, and whether one names a model or may
-  hasFork?: boolean // the last one that does its work in an agent names no model for it
+  fork?: { agent: string | null; isNamed: boolean } // the last one that does its work in an agent: that agent's name, and whether the skill names a model or may
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own of a conversation that is over
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
@@ -355,10 +355,10 @@ export const offerOf = (live: Live, agent: string): Offered | undefined => live.
   ?? (OWN.includes(agent) ? { source: 'plugin', description: null, plugin: 'model-router' }
     : agent === 'general-purpose' || (agent === 'Explore' && !live.offers.size) ? { source: 'built-in', description: null, plugin: 'engine' } : undefined)
 
-/** What an agent runs by, for a dry run. Claude Code names its agents only with the first request, so before that the files of a project's and the
+/** What an agent runs by, for a dry run and for a skill's own agent. Claude Code names its agents only with the first request, so before that the files of a project's and the
  *  person's own tell, in the order in which it takes them, one that can't be read too, and then the names of its built-in ones, which such a
  *  file stands over. */
-async function likely($: EngineInterface, live: Live, name: string): Promise<Definition> {
+export async function likely($: EngineInterface, live: Live, name: string): Promise<Definition> {
   if (live.offers.size || OWN.includes(name)) return definitionFor($, live.seen, name, offerOf(live, name))
   for (const source of ['projectSettings', 'userSettings']) {
     const found = await likelyFrom($, live.seen, name, source)

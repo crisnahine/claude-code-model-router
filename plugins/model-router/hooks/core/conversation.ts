@@ -95,8 +95,10 @@ const PICK = /^\s*<command-name>\/model<\/command-name>[^]*<command-args>\s*[^<\
 /** Whether the person chose a model after the first answer, also the one the session had: only the conversation's own rows tell of that. */
 export function hasPick(rows: readonly Row[]): boolean {
   const first = rows.findIndex(({ role }) => role === 'assistant')
-  return first >= 0 && rows.slice(first).some(({ role, text }) => role === 'user' && PICK.test(text))
+  return first >= 0 && isPickIn(rows.slice(first))
 }
+/** Whether they show a choice at all. */
+export const isPickIn = (rows: readonly Row[]): boolean => rows.some(({ role, text }) => role === 'user' && PICK.test(text))
 
 /** Whether a skill's file names the model of its turn, or may. */
 export const namesModel = (model: unknown, isUnread: boolean): boolean => (given(model) ? String(model).trim().toLowerCase() !== 'inherit' : isUnread)

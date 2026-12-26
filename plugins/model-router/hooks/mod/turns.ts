@@ -277,7 +277,7 @@ async function tellMover($: EngineInterface, live: Live, sent: string, trace: Se
 
 /** A request of an agent, held to the limits and to the effort its call was given. */
 export async function* agentStep($: EngineInterface, live: Live, desk: Desk, asked: AgentStep, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
-  const e = { ...asked, model: forkedOn(live, asked) }
+  const e = { ...asked, model: await forkedOn($, live, asked) }
   const held = await holdRequest($, live, e)
   const loop = loopOf(live, e.agentId)
   if (held && 'answer' in held) {

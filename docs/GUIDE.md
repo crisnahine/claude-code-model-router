@@ -374,21 +374,21 @@ The prompt cache belongs to one model, so a conversation that changes its model 
 - A later one moves the conversation only to a stronger model, and only when the prompt needs that.
 - On your session's own model it stays.
 
-A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The answer of `/model-router` and the view say it too. `/model` goes on showing your session's model. `/usage` prices each request by the model it ran on.
+A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The answer of `/model-router` and the view say it too. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. `/usage` prices each request by the model it ran on.
 
 What comes before it:
 
 - **A model you pick with `/model`** once the conversation has begun. It holds until `/clear`. A stronger model that a prompt names, as in "use opus for this", counts too.
 - **A skill or command that names a model.** Its turn runs on that one.
 - **Your limits and your organization's lists.** A model they close is never chosen.
-- **Your session's own model**, where the sorting fails, takes over 4 seconds or gives no clear answer. So it is too where a gateway's or a cloud provider's name doesn't tell the version, and where Sonnet is closed. If the chosen model gives no answer, your session's own gets the request and keeps the conversation, and a line says so. Where that one fails too, your fallback model does.
+- **Your session's own model**, where the sorting fails, takes over 4 seconds or gives no clear answer. So it is too where a gateway's or a cloud provider's name doesn't tell the version, and where Sonnet is closed. If the chosen model gives no answer, your session's own gets the request and keeps the conversation, and a line says so. Where that one fails too, a fallback model you set for Claude Code does. Of a list, that can be the second one.
 
 What you should know before you turn it on:
 
 - Each prompt waits for its sorting, until the conversation is on your session's model.
 - The start and the end of the prompt, and the end of Claude's last answer, go to Sonnet at your own provider. That costs about a fifth of a cent and most of a second for each prompt sorted.
-- Your agents don't change. One that runs "on your session's model" gets that model, and not the one the conversation is on.
-- A fork, a web search and the summary of a compaction run on your session's own model. They read the conversation there without its prompt cache. In a conversation you resumed, the summary runs on the model it was moved to.
+- Your agents don't change. One that runs "on your session's model" gets that model, and not the one the conversation is on. So does the agent of a skill, unless the skill or the agent's file names a model.
+- A fork, a web search and the summary of a compaction run on your session's own model. They read the conversation there without its prompt cache. In a conversation you resumed, they run on the model it was moved to.
 - Claude Code resumes a conversation on the model of its last answer. Model Router goes on from your own model, also once you turn the option off. But without the plugin nothing does that. So name your model the first time, as in `claude --continue --model opus`.
 - While the chosen model is overloaded, Claude Code tries it again for up to a few minutes before your session's own gets the request.
 - Claude Code tells Claude the name of your session's model. So a commit Claude makes on Sonnet can name Opus as its co-author.

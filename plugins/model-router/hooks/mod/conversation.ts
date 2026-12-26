@@ -2,18 +2,20 @@
 // then is it known what Claude Code sends that one on. Where something here fails, the request goes out as it came.
 import type { EngineInterface, HookStream, SkillPromptInput, TurnStepInput, TurnStepResult } from 'claude-code'
 import { startedAs } from '../core/book'
-import { SORTER, choicesOf, goesTo, hasPick, judgeOf, namedIn, namesModel, nameOf, sortingText, stayText, toSort, wentOn } from '../core/conversation'
+import { SORTER, choicesOf, goesTo, hasPick, isPickIn, judgeOf, namedIn, namesModel, nameOf, sortingText, stayText, toSort, wentOn } from '../core/conversation'
 import type { Stay } from '../core/conversation'
 import { bare } from '../core/ids'
+import { given } from '../core/text'
 import { titled } from '../core/session'
 import type { Setup } from '../core/setup'
 import type { Desk } from './board'
-import { edit, isPersons, isRouted, look, loopOf, ownOf, remember, wake } from './live'
+import { edit, isPersons, isRouted, likely, look, loopOf, ownOf, remember, wake } from './live'
 import type { Live } from './live'
 import { refresh } from './status'
 
 const [TIMEOUT, WORDS] = [4_000, 20] // ms and tokens for an answer of one word
 const OTHERS = 50 // prompts nobody typed that may still wait for their turn
+const REVIEWS = 'code-review' // Claude Code's own, which does its work in an agent and doesn't say so (measured on 2.1.358)
 const PLUGINS = /^The \S+ plugin sent a message:\n/ // Claude Code opens the turn of a plugin's prompt so, and no hook hears of that prompt (measured on 2.1.358)
 
 /** A prompt that nobody typed enters, such as an agent's report. Its turn goes on with the work at hand. */
@@ -22,19 +24,24 @@ export function noteOther(live: Live, text: string): void {
 }
 
 /** Claude Code loads a skill, whose text tells what the turn that it may start asks for. One with `context: fork` does its work in an agent. */
-export function noteSkill(live: Live, { text, frontmatter: { model, context }, frontmatterProblem }: SkillPromptInput): void {
+export function noteSkill(live: Live, { skill, text, frontmatter: { agent, model, context }, frontmatterProblem }: SkillPromptInput): void {
   const [texts, isNamed] = [live.skills?.text ?? '', live.skills?.isNamed ?? false]
   const names = namesModel(model, !!frontmatterProblem)
-  live.skills = { text: `${texts}${texts && '\n\n'}${text}`, isNamed: isNamed || (context !== 'fork' && names) }
-  if (context === 'fork') live.hasFork = !names
+  const isFork = context === 'fork' || skill === REVIEWS
+  live.skills = { text: `${texts}${texts && '\n\n'}${text}`, isNamed: isNamed || (!isFork && names) }
+  if (isFork) live.fork = { agent: given(agent) ? String(agent) : null, isNamed: names }
 }
 
 /** The model for a request of an agent. One that a skill with `context: fork` started has no spawn, and after a resume Claude Code puts it on the model the
- *  conversation had been moved to (measured on 2.1.358). It gets the person's own, as any agent with no model does. */
-export function forkedOn(live: Live, { agentId, model }: { agentId: string; model: string }): string {
-  const loop = loopOf(live, agentId)
-  if (loop.first === null && loop.agent === null && live.hasFork) loop.isForked = true
-  return loop.isForked ? ownOf(live, model) : model
+ *  conversation had been moved to (measured on 2.1.358). It gets the person's own, unless the skill or the file of the agent it names has a model. */
+export async function forkedOn($: EngineInterface, live: Live, { agentId, model }: { agentId: string; model: string }): Promise<string> {
+  const [loop, { fork }, own] = [loopOf(live, agentId), live, ownOf(live, model)]
+  if (own === model) return model
+  if (loop.isForked === undefined && loop.first === null && loop.agent === null && fork) {
+    const file = fork.agent === null ? null : await likely($, live, fork.agent).catch(() => null)
+    loop.isForked = !fork.isNamed && !namesModel(file?.model, !!file?.unread)
+  }
+  return loop.isForked ? own : model
 }
 
 /** What the main conversation's turn that begins asks for, and whether a skill names its model. Nothing is asked where nobody typed its text. */
@@ -106,13 +113,17 @@ async function choose($: EngineInterface, setup: Setup, asked: Asked, signal: Ab
 
 /** What a request of the main conversation goes out on, null for what Claude Code sends it on. */
 async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index }: TurnStepInput, signal: AbortSignal): Promise<string | null> {
+  const rows = await $.session.messages()
+  // Once the person chose a model after a resume, also the one Claude Code had put the session on, it is theirs.
+  if (live.resumed && (live.book.stay ? hasPick(rows) : isPickIn(rows))) live.resumed = undefined
   const { setup } = await look($, live)
   const { reg, input: { sessionModel } } = setup
   const [{ stay }, own] = [live.book, reg.family(sessionModel)]
   if (!isRouted(live) && !live.turn.isNamed && sessionModel) {
     // The option is off again. A resumed conversation goes back to the person's own model.
     const named = ownOf(live, model)
-    if (stay) await leave($, live, desk, setup, wentOn(reg, stay, named))
+    if (stay && !stay.isPicked && hasPick(rows)) settle($, live, { on: reg.family(model) ?? own ?? model, own: model, isPicked: true })
+    else if (stay) await leave($, live, desk, setup, wentOn(reg, stay, named))
     return bare(named) === bare(model) ? null : named
   }
   // On a model that nothing places, or on one that a skill, a fallback or `opusplan` names, it goes as it came.
@@ -121,7 +132,6 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
     return null
   }
   if (stay?.isPicked) return null
-  const rows = await $.session.messages()
   if (stay && (bare(stay.own) !== bare(sessionModel) || hasPick(rows))) {
     live.resumed = undefined
     settle($, live, { on: reg.family(model) ?? own, own: model, isPicked: true })
@@ -163,23 +173,29 @@ export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e
   await wake($, live)
   if (!isRouted(live) && !live.book.stay && !live.resumed) return yield* next(e)
   const { turn } = live
-  /** After a failure: the session's own model, which Claude Code may not name again. */
-  const back = async (): Promise<string> => {
+  /** After a failure: the session's own model, which Claude Code may not name again, and what the person reads once that answers. */
+  const back = async (): Promise<{ own: string; said: string | null }> => {
     const { setup } = await look($, live)
     const own = setup.input.sessionModel ?? e.model
-    const was = live.book.stay?.on
-    await leave($, live, desk, setup, { on: setup.reg.family(own) ?? own, own }, was ? `${titled(was)} gave no answer. ` : '')
+    const [was, on] = [live.book.stay?.on, setup.reg.family(own) ?? own]
+    settle($, live, { on, own })
+    refresh($, live, desk)
     turn.way = { from: e.model, to: own }
-    return own
+    return { own, said: was && was !== on ? `${titled(was)} gave no answer. ${stayText(setup, { on, own }, true)}` : null }
   }
   let { way } = turn
   if (way?.count === e.messageCount) {
     // Claude Code asks again with the same messages: for an older version, where the API knows no such model, or for the person's fallback model (measured on
     // 2.1.358). The session's own comes first, and where that fails too, what Claude Code asks for.
-    const own = await back()
-    if (bare(own) === bare(e.model)) return yield* next(e)
+    const failed = way.to
+    const { own, said } = await back()
+    if (bare(own) === bare(e.model) || bare(own) === bare(failed)) {
+      turn.way = { from: e.model, to: null }
+      return yield* next(e)
+    }
     try {
       const done = yield* next({ ...e, model: own })
+      if (said && done.usage) $.ui.log(said)
       if (done.usage || done.stopReason || next.signal.aborted) return done
     } catch (error) {
       if (next.signal.aborted) throw error
@@ -197,6 +213,9 @@ export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e
   const done = yield* next({ ...e, model: to })
   way.count = undefined
   if (done.usage || done.stopReason || next.signal.aborted) return done
-  const own = await back()
-  return bare(own) === bare(to) ? done : yield* next({ ...e, model: own })
+  const { own, said } = await back()
+  if (bare(own) === bare(to)) return done
+  const again = yield* next({ ...e, model: own })
+  if (said && again.usage) $.ui.log(said)
+  return again
 }
