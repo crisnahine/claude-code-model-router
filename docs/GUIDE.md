@@ -363,16 +363,16 @@ This is a prototype, and it is off. No benchmark has measured yet what it saves 
 
 With `session_routing` at `auto`, Model Router also chooses the model of your own conversation. As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The weakest model that is sure to do that work gets the prompt, and never one above your session's:
 
-- **Haiku:** one look or one command settles it, such as finding one thing or running the tests.
-- **Sonnet:** ordinary work. That is building, changing, moving or migrating what you describe, a fault that shows itself, tests for described behaviour and full lists. So are answers from files or logs, also by many rules or with many figures.
-- **Your session's model, or Opus in a Fable session:** work where a mistake would stay hidden, or where the way itself has to be found. Examples are a code review, code that many threads or machines share, data that must survive a crash, security, and a cause that the usual checks didn't find. So are a design, open research, and tests that must catch faults nobody has named. Every prompt in plan mode counts as such.
+- **Haiku:** a single look or command, and a described change to code that is there, where running it or its tests shows whether it is right. That can be a fault that comes every time, a small feature, a rename, an upgrade or a migration by a plan. It doesn't get what touches logins, money, waiting, retries or several things at once.
+- **Sonnet:** the other ordinary work. That is an answer worked out from files, data or logs, a full list, a check of claims or figures, an explanation, and a text, a query, a script or tests for described behaviour. So is something new built from a long description, how a screen looks, and what can't be run on your machine, such as deployment.
+- **Your session's model, or Opus in a Fable session:** work where a mistake would stay hidden, or where the way itself has to be found. Examples are a code review, code that many threads or machines share, data that must survive a crash, security, what hangs or fails only now and then, and a cause that the usual checks didn't find. So are a design, open research, and tests that must catch faults nobody has named. Every prompt in plan mode counts as such.
 
-In doubt between two, the stronger one gets it. Sonnet sorts because Haiku took one prompt in five for easier than it was, in a test on 120 prompts. In the same test Sonnet did so with none, and with none of 150 other prompts.
+In doubt between two, the stronger one gets it. Sonnet sorts because Haiku took one prompt in five for easier than it was, in a test on 120 prompts. In the same test Sonnet sent none that needs Opus to a weaker model, and none in a test on 150 others.
 
 The prompt cache belongs to one model, so a conversation that changes its model pays for all of its text again. That sets how far it moves:
 
 - The first prompt chooses freely, also after `/clear` or a compaction.
-- A later one moves the conversation only to a stronger model, and only when the prompt needs that.
+- A later one moves the conversation only to a stronger model, and only when the prompt needs that. One that says the last answer is wrong needs at least the next stronger one.
 - On your session's own model it stays.
 
 A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The answer of `/model-router` and the view say it too. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. `/usage` prices each request by the model it ran on.

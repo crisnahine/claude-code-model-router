@@ -53,8 +53,14 @@ test('the sorting model reads a line for each model, the last for all that is le
   assert.equal(judgeOf(choicesOf(setupOn(FABLE)), 'fable'), 'opus')
   assert.equal(judgeOf(choicesOf(setupOn(OPUS)), 'opus'), 'opus')
   // Where Sonnet is closed, its work goes up, never down.
-  assert.match(sortingText(choicesOf(setupOn(OPUS, auto, {}, {}, { deniedModels: ['sonnet'] })), 'opus', null), /^- haiku: one look .*\n- opus: all other work\.$/m)
+  assert.match(sortingText(choicesOf(setupOn(OPUS, auto, {}, {}, { deniedModels: ['sonnet'] })), 'opus', null), /^- haiku: one look .*described change or fix.*\n- opus: all other work\.$/m)
   assert.equal(SORTER, 'sonnet')
+})
+
+test('a prompt that turns the last answer down is told to go at least one model up', () => {
+  const up = (model: string, from: string | null) => /is at least (\w+)\./.exec(sortingText(choicesOf(setupOn(model), from), setupOn(model).reg.family(model)!, from))?.[1]
+  assert.deepEqual([up(OPUS, 'haiku'), up(OPUS, 'sonnet'), up(FABLE, 'opus'), up(SONNET, 'haiku')], ['sonnet', 'opus', 'fable', 'sonnet'])
+  assert.equal(up(OPUS, null), undefined)
 })
 
 test('the choices keep to the limits, to an open and new Haiku, and to where the conversation is', () => {
@@ -81,7 +87,7 @@ test('the choices keep to the limits, to an open and new Haiku, and to where the
   assert.deepEqual(at(null), [])
   // Where Haiku is out of it, Sonnet's line takes its work too, and no rule for Haiku is left in the text.
   const [[, work]] = choicesOf(setupOn(OPUS), 'sonnet') as unknown as [readonly string[]]
-  assert.match(work!, /^the ordinary work .*: look something up, run a command, build, /)
+  assert.match(work!, /^the ordinary work .*: look something up, run a command, change or fix what /)
   assert.doesNotMatch(sortingText(choicesOf(setupOn(OPUS), 'sonnet'), 'opus', 'sonnet'), /haiku/)
 })
 
@@ -152,7 +158,7 @@ test('a later prompt moves it up only, and at the session\'s own model it stays'
   assert.doesNotMatch(seen.sorted[2]!.system, /haiku/)
   assert.deepEqual([await says('design it'), await says('list it'), seen.sorted.length], [[OPUS], [OPUS], 4])
   assert.deepEqual(await stay(), { on: 'opus', own: OPUS })
-  assert.deepEqual(seen.logs, ['This conversation runs on Haiku: single looks and commands.', 'This conversation now runs on Sonnet: ordinary work.', "This conversation now runs on Opus, the session's own model."])
+  assert.deepEqual(seen.logs, ['This conversation runs on Haiku: single looks, and described changes to code.', 'This conversation now runs on Sonnet: ordinary work.', "This conversation now runs on Opus, the session's own model."])
 })
 
 test('a harder prompt goes to the session\'s own model', async () => {

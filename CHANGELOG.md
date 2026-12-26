@@ -8,7 +8,7 @@
 
 ### New
 
-- **The option `session_routing`**, a prototype that is off by default. With `auto`, your own conversation runs on the weakest model that suits what your prompts ask for, and never above your session's. A short request to Sonnet sorts each prompt by the work it asks for. A conversation then moves only to a stronger model, since each change pays for its prompt cache again. [The guide](docs/GUIDE.md#session-routing) says what comes before it and what it costs.
+- **The option `session_routing`**, a prototype that is off by default. With `auto`, your own conversation runs on the weakest model that suits what your prompts ask for, and never above your session's. A short request to Sonnet sorts each prompt by the work it asks for. Haiku gets single looks and described changes to code that a run of it can check, and Sonnet the other ordinary work. A conversation then moves only to a stronger model, since each change pays for its prompt cache again. A prompt that says the last answer is wrong moves it up by at least one. [The guide](docs/GUIDE.md#session-routing) says what comes before it and what it costs.
 
 ### Changed
 
