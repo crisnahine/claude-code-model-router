@@ -4,7 +4,8 @@ import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
 import { isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
-import { startsLean } from '../core/lean'
+import { asksIn, startsLean, together } from '../core/lean'
+import type { Asks } from '../core/lean'
 import { startNote } from '../core/notes'
 import { stageLeast } from '../core/pick'
 import { lastRun, started } from '../core/records'
@@ -90,9 +91,9 @@ function wantOf(setup: Setup, { facts, decision, answer }: Routed): Want | null 
 }
 
 /** Starts an agent whose requests are to go out at `want`. The first can go out before its id is known here, so the prompt it starts with finds that. */
-async function startAt(live: Live, prompt: string, want: Want | null, start: () => Promise<Spawned>, isLean = false): Promise<Spawned> {
+async function startAt(live: Live, prompt: string, want: Want | null, start: () => Promise<Spawned>, asks: Asks | null = null): Promise<Spawned> {
   const waiting = live.waiting.get(prompt) ?? []
-  const own: Start = { want, isLean }
+  const own: Start = { want, asks }
   live.waiting.set(prompt, waiting)
   waiting.push(own)
   try {
@@ -184,7 +185,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     else if (agentId) remember(desk.stages ??= new Map(), agentId, route)
     shows(desk, e, done, now)
     return done
-  }, startsLean(call.agent, call.kind, call.definition))
+  }, startsLean(call.agent, call.kind, call.definition) ? together([asksIn(e.prompt), call.definition?.asks]) : null)
 }
 
 /** What the spawns under way with the prompt an agent's first text holds got. A workflow's agent and a teammate get theirs inside a text of
@@ -198,7 +199,8 @@ function waitingFor(live: Live, text: string): Start[] {
 /** What holds for an agent whose first run starts before its spawn has said its id: what its prompt finds, where every spawn with it got the same. */
 export function firstRun($: EngineInterface, live: Live, agentId: string, text: string): void {
   const starts = waitingFor(live, text)
-  if (starts.length && starts.every(({ isLean }) => isLean)) loopOf(live, agentId).brief = text
+  const asks = starts.flatMap(({ asks }) => asks ?? [])
+  if (asks.length && asks.length === starts.length) loopOf(live, agentId).asks = together(asks)
   const [want, ...others] = live.book.wants[agentId] ? [] : starts.map(({ want }) => want)
   if (want && others.every(other => other?.effort === want.effort && other?.raiseOnly === want.raiseOnly && other?.most === want.most)) void edit($, live, book => wanting(book, agentId, want))
 }

@@ -3,6 +3,8 @@ import type { EngineInterface, FsEntry } from 'claude-code'
 import { agentIn, definitionAmong, isOf } from '../core/agents'
 import type { AgentFile, Offer } from '../core/agents'
 import { unseen } from '../core/claude'
+import { ANYTHING, asksIn, together } from '../core/lean'
+import type { Asks } from '../core/lean'
 import type { Definition } from '../core/types'
 import { parsed, slashed } from '../core/world'
 import { foldersOf, homes, madeOf, textOf } from './machine'
@@ -12,11 +14,15 @@ const HEAD = 24_000 // how much of an agent file is read
 // The entries looked at for one source, and of a project's the folders and the frontmatter in all: a repository can hold any number, and long ones take a moment
 // each. So many files are read at once.
 const [MOST, PLACES, TEXT, ONCE] = [5_000, 1_000, 4_000_000, 50]
+const SAME = 20 // files that may be one agent's, of which more aren't read for what they ask of skills
 const OWN = 'model-router'
 
 type File = { path: string; stat: { size: number; mtimeMs: number } }
 type Search = { left: number; seen: Set<string> }
-export type Found = { folders: AgentFile[][]; isCut: boolean } // `isCut`: there is more than was looked at
+/** An agent's file as it was read. `isCut`: it goes on past that. What it asks of Claude Code's own skills is read only for an agent that starts, since a
+ *  repository can hold any number of files. */
+type Made = AgentFile & { path: string; isCut: boolean; asks?: Promise<Asks> }
+export type Found = { folders: Made[][]; isCut: boolean } // `isCut`: there is more than was looked at
 
 /** The Markdown files under `folder`, which lies at `real`. A link is followed, and none leads into a folder a second time. */
 async function filesUnder($: EngineInterface, folder: string, real: string, search: Search): Promise<File[]> {
@@ -44,15 +50,15 @@ async function filesAt($: EngineInterface, place: string, search: Search): Promi
 
 /** What the agent files at each of `places` say, as far as they are looked at. A file that can't be read is passed over, as Claude Code does. */
 async function agentsAt($: EngineInterface, seen: Seen, places: readonly string[], isProjects: boolean): Promise<Found> {
-  const [search, folders]: [Search, AgentFile[][]] = [{ left: MOST, seen: new Set() }, []]
+  const [search, folders]: [Search, Made[][]] = [{ left: MOST, seen: new Set() }, []]
   let text = isProjects ? TEXT : Infinity
   for (const place of isProjects ? places.slice(0, PLACES) : places) {
     const files = await filesAt($, place, search)
     if (!files) return { folders, isCut: true }
-    const own: AgentFile[] = []
+    const own: Made[] = []
     for (let at = 0; at < files.length; at += ONCE) {
       if (text < 0) return { folders, isCut: true }
-      const some = await Promise.all(files.slice(at, at + ONCE).map(({ path, stat }) => madeOf($, seen, path, text => agentIn(path, text), { head: HEAD, stat })))
+      const some = await Promise.all(files.slice(at, at + ONCE).map(({ path, stat }) => madeOf($, seen, path, (text): Made => ({ ...agentIn(path, text), path, isCut: stat.size > HEAD }), { head: HEAD, stat })))
       for (const file of some) if (file) own.push(file), text -= file.length
     }
     folders.push(own) // only whole, since a second file of the same name may be the one that runs
@@ -114,7 +120,17 @@ export async function definitionFor($: EngineInterface, seen: Seen, agent: strin
   if (!offer) return unseen(agent)
   const { folders, isCut } = await filesOf($, seen, offer)
   const found = definitionAmong(agent, offer, folders)
-  return isCut && found.unread && offer.source === 'projectSettings' ? { ...found, isPast: true } : found
+  if (found.unread) return isCut && offer.source === 'projectSettings' ? { ...found, isPast: true } : found
+  const own = folders.flat().filter(file => isOf(file, found.name ?? agent, offer.source === 'plugin'))
+  return own.length ? { ...found, asks: await asksOf($, own) } : found
+}
+
+/** What the files that may be an agent's ask of Claude Code's own skills, but for the model each names, which says nothing of its work. One that isn't read to its end can
+ *  ask for any. */
+async function asksOf($: EngineInterface, files: readonly Made[]): Promise<Asks> {
+  if (files.length > SAME) return ANYTHING
+  return together(await Promise.all(files.map(file => file.asks ??= file.isCut ? Promise.resolve(ANYTHING)
+    : $.fs.read(file.path, { offset: 0, length: HEAD }).then(text => asksIn(text.replace(/^model[ \t]*:.*$/m, '')), () => ANYTHING))))
 }
 
 /** The same where Claude Code has made no offer yet, from the files of `source`: null where none of them may be the agent's. */

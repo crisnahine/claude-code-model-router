@@ -12,6 +12,7 @@ import type { Spent } from '../core/usage'
 import { checked, edited, isReviewer, shellLine } from '../core/work'
 import { began, noted } from './board'
 import type { Desk } from './board'
+import { forget } from './lean'
 import { AGENTS, edit, effortNow, look, loopOf, switches } from './live'
 import type { Live, Loop } from './live'
 import { ranAt } from './spawns'
@@ -192,7 +193,7 @@ export async function runEnded($: EngineInterface, live: Live, desk: Desk, e: En
   loop.row = undefined
   // Where the agent's own work ended during the run, Claude Code can start the next one before it tells of this one's end.
   const isLast = (loop.turnId ?? e.turnId) === e.turnId
-  if (isLast) loop.isWorking = false
+  if (isLast) loop.isWorking = false, forget(loop)
   const { name, model, effort } = ranOn(loop, agent, e.usage?.model)
   const used = agent ? figuresOf(agent, loop.summaries) : []
   if (name && used.length) record($, live, e.agentId, name, now, model, effort, spentOf(used, agent!.cost, plan))

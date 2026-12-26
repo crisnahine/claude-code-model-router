@@ -340,14 +340,18 @@ The note stays away where the session can't start an agent or runs as one itself
 
 ### The skills an agent hears of
 
-Claude Code gives each agent a list of all skills, and its own ones alone take about 6,500 characters. No agent finds that list in the prompt cache, so each one pays for it in full. The mod takes out the skills that Claude Code ships, such as `code-review`. Yours, your project's and your plugins' stay in it. An agent can still run a skill that isn't listed, once something tells it the name.
+Claude Code gives each agent a list of all skills, and its own ones alone take about 6,500 characters. No agent finds that list in the prompt cache, so each one pays for it in full. The mod takes out the skills that Claude Code ships, such as `code-review`. Yours, your project's and your plugins' stay in it. The Skill tool tells an agent to use only names from the list. So take it that an agent uses none of Claude Code's own skills that it isn't shown.
 
-The same agents aren't shown the tool `ReportFindings`, which Claude Code's `code-review` skill hands its findings over with. An agent whose brief names that tool or `code-review` is, and so is every agent where your `CLAUDE.md` does. The built-in guard keeps your `CLAUDE.md` from the plugin, so there only the brief counts.
+What an agent is told decides what it is shown, by its brief, its own file and your `CLAUDE.md`:
 
-The list stays whole for:
+- **A topic** keeps the skill for it. `claude-api` stays where the text names Claude, Anthropic, one of its models or an LLM, and `dataviz` where it speaks of a chart, a graph, a plot, a dashboard or a visualization. Claude Code itself and the file `CLAUDE.md` don't count as Claude. The other skills whose text says when to use them stay in the same way, such as `run` for a screenshot of your app.
+- **The word "skill"** keeps the whole list, and so does a name such as `/run`, `code-review` or its other name `/review`. A plain word such as "simplify" doesn't.
 
-- an agent whose brief asks for a skill, and every agent where your `CLAUDE.md` does. The word "skill" does it, and so does a name such as `/run` or `code-review`. A plain word such as "run" doesn't
-- an agent whose file speaks of skills, or can't be found
+The same agents aren't shown the tool `ReportFindings`, which Claude Code's `code-review` skill hands its findings over with. An agent whose brief or file names that tool or `code-review` is, and so is every agent where your `CLAUDE.md` does. The built-in guard keeps your `CLAUDE.md` from the plugin, so there only the brief and the agent's file count.
+
+The list also stays whole for:
+
+- an agent whose file can't be found, or is longer than 24,000 bytes, since no more of it is read
 - a teammate, a fork and the agent of a skill with `context: fork`
 - a session with routing off, or where mods are blocked
 - a session with managed settings or a Team or Enterprise login, where Claude Code's built-in guard passes the plugin over
