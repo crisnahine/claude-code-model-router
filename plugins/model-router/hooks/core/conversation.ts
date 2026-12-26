@@ -3,6 +3,7 @@
 import { worksUnder } from './guide'
 import type { Work } from './guide'
 import type { Registry } from './registry'
+import { bare } from './ids'
 import { modelsIn } from './request'
 import { titled } from './session'
 import type { Setup } from './setup'
@@ -92,13 +93,14 @@ export function goesTo({ reg }: Setup, choices: readonly Work[], own: string, na
 
 type Row = { role: string; text: string }
 const PICK = /^\s*<command-name>\/model<\/command-name>[^]*<command-args>\s*[^<\s]|^\s*<local-command-stdout>Set model to /
-/** Whether the person chose a model after the first answer, also the one the session had: only the conversation's own rows tell of that. */
-export function hasPick(rows: readonly Row[]): boolean {
-  const first = rows.findIndex(({ role }) => role === 'assistant')
-  return first >= 0 && isPickIn(rows.slice(first))
+/** What names the model that the person chose last, also the one the session had, null where they chose none: only the conversation's own rows tell of that.
+ *  `isLater`: a choice from before the first answer doesn't count. */
+export function pickIn(rows: readonly Row[], isLater: boolean): string | null {
+  const first = isLater ? rows.findIndex(({ role }) => role === 'assistant') : 0
+  return first < 0 ? null : rows.slice(first).filter(({ role, text }) => role === 'user' && PICK.test(text)).at(-1)?.text ?? null
 }
-/** Whether they show a choice at all. */
-export const isPickIn = (rows: readonly Row[]): boolean => rows.some(({ role, text }) => role === 'user' && PICK.test(text))
+/** Whether such words name `model`, by its family or its ID. */
+export const isFor = ({ reg }: Setup, pick: string, model: string): boolean => pick.toLowerCase().includes(reg.family(model) ?? bare(model).toLowerCase())
 
 /** Whether a skill's file names the model of its turn, or may. */
 export const namesModel = (model: unknown, isUnread: boolean): boolean => (given(model) ? String(model).trim().toLowerCase() !== 'inherit' : isUnread)

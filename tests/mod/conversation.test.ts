@@ -6,7 +6,7 @@ import './load.ts'
 import { play } from './play.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
-const { SORTER, choicesOf, goesTo, hasPick, judgeOf, namedIn, sortingText, stayIn, toSort, wentOn } = await import('../../plugins/model-router/hooks/core/conversation.ts')
+const { SORTER, choicesOf, goesTo, isFor, judgeOf, namedIn, pickIn, sortingText, stayIn, toSort, wentOn } = await import('../../plugins/model-router/hooks/core/conversation.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
@@ -112,11 +112,13 @@ test('the record of where a conversation is takes no other shape', () => {
   assert.equal(wentOn(reg, { on: 'haiku', own: OPUS }, FABLE).on, 'opus')
   const rows = (...texts: string[]) => texts.map((text, i) => ({ role: i % 2 ? 'assistant' : 'user', text }))
   const typed = '<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>opus</command-args>'
-  assert.equal(hasPick(rows(typed, 'a', 'b')), false, 'before the first answer')
-  assert.equal(hasPick(rows('a', 'b', typed)), true)
-  assert.equal(hasPick(rows('a', 'b', typed.replace('opus', ''))), false, 'the picker alone')
-  assert.equal(hasPick(rows('a', 'b', '<local-command-stdout>Set model to `Opus 5.6` and saved as your default for new sessions</local-command-stdout>')), true)
-  assert.equal(hasPick(rows('a', 'b', '<local-command-stdout>Kept model as `Opus 5.6`</local-command-stdout>')), false)
+  const said = '<local-command-stdout>Set model to `Opus 5.6` and saved as your default for new sessions</local-command-stdout>'
+  assert.deepEqual([pickIn(rows(typed, 'a', 'b'), true), pickIn(rows(typed, 'a', 'b'), false)], [null, typed], 'before the first answer')
+  assert.equal(pickIn(rows('a', 'b', typed), true), typed)
+  assert.equal(pickIn(rows('a', 'b', typed.replace('opus', '')), true), null, 'the picker alone')
+  assert.equal(pickIn(rows('a', 'b', typed, 'c', said), true), said, 'the last one')
+  assert.equal(pickIn(rows('a', 'b', '<local-command-stdout>Kept model as `Opus 5.6`</local-command-stdout>'), true), null)
+  for (const words of [typed, said]) assert.deepEqual([OPUS, SONNET].map(model => isFor(setupOn(OPUS), words, model)), [true, false], words)
 })
 
 test('off, which is the default, asks nothing and moves nothing', async () => {
@@ -367,7 +369,7 @@ test('a fallback model that the person set is asked where the session\'s own fai
   await s.rest()
   const { went } = await s.step({ index: 0, messageCount: 7, model: HAIKU }, {}, { replies: [{ answer: '', stopReason: null, usage: null }] })
   assert.deepEqual(went, [OPUS, HAIKU])
-  assert.deepEqual(s.seen.logs, ['This conversation runs on Sonnet: ordinary work.'], 'nothing says that Opus answered')
+  assert.deepEqual(s.seen.logs, ['This conversation runs on Sonnet: ordinary work.', 'Sonnet gave no answer. This one is from Haiku, your fallback model.'])
   // One that was on the session's own already isn't sent there again.
   const own = await resumed({ answers: { design: 'opus' } })
   await own.prompt('design it')
@@ -378,8 +380,23 @@ test('a fallback model that the person set is asked where the session\'s own fai
 })
 
 test('a model that the person picks after a resume is theirs, also the one the conversation had been moved to', async () => {
-  const pick = { role: 'user', text: '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>sonnet</command-args>', toolUses: [] }
+  const picks = (name: string) => ({ role: 'user', text: `<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>${name}</command-args>`, toolUses: [] })
+  const pick = picks('sonnet')
   for (const options of [auto, {}]) {
+    // The last thing typed before the exit was another one, so Claude Code's own choice of the last answer's model isn't theirs.
+    const before = await resumed({ options, answers: { list: 'sonnet' } })
+    before.engine.messages.push(pick, picks('opus'))
+    assert.deepEqual([await before.says('list it', { count: 2 }), await before.stay()], [[OPUS, OPUS], { on: 'opus', own: OPUS, isPicked: true }])
+    assert.equal((await before.agent({ prompt: 'review it' }, { kind: { parentModel: SONNET } })).sent.model, OPUS)
+    before.engine.messages.push({ role: 'assistant', text: 'y', toolUses: [] })
+    assert.deepEqual(await before.says('list more'), [OPUS])
+    before.engine.messages.push(pick)
+    assert.deepEqual(await before.says('design it'), [SONNET], 'chosen after all')
+    // A skill that starts an agent, right after the choice.
+    const at = await resumed({ options })
+    at.engine.messages.push(pick)
+    await at.loads('x', { context: 'fork' })
+    assert.equal((await at.step({ agentId: 'f1', turnId: 'f' })).sent!.model, SONNET)
     const s = await resumed({ options, answers: { design: 'opus' } })
     s.engine.messages.push(pick)
     assert.deepEqual([await s.says('design it'), await s.stay()], [[SONNET], { on: 'sonnet', own: SONNET, isPicked: true }])
@@ -420,4 +437,36 @@ test('the agent of a skill with `context: fork` runs on the person\'s own model 
     // An agent with no model that this one starts goes by the same.
     assert.equal((await s.agent({ prompt: 'review it' }, { from: 'f1', kind: { parentModel: SONNET } })).sent.model, goes === OPUS ? OPUS : undefined)
   }
+})
+
+test('the agent of such a skill keeps the model it came on where something else gave it that', async () => {
+  const own = 'repo/.claude/agents/own.md'
+  const forks = async (s: Awaited<ReturnType<typeof resumed>>, id: string, agent?: string) => {
+    await s.loads('x', { context: 'fork', ...(agent ? { agent } : {}) })
+    return (await s.step({ agentId: id, turnId: id })).sent!.model
+  }
+  // Claude Code takes no model from an agent that nothing defines, nor from a file it can't read.
+  const s = await resumed({ files: { [own]: '---\nname: own\ndescription: d\nmodel: [\n---\nHelp.\n', 'repo/.claude/agents/cut.md': '---\nname: cut\n' } })
+  assert.deepEqual([await forks(s, 'f1', 'nobody'), await forks(s, 'f2', 'cut')], [OPUS, OPUS])
+  // An agent from before the resume, which somebody wakes, started with no such skill.
+  assert.equal((await s.step({ agentId: 'old', turnId: 'old' })).sent!.model, SONNET)
+  // Two that load before either starts.
+  await s.loads('x', { context: 'fork' })
+  await s.loads('y', { context: 'fork', model: 'sonnet' })
+  assert.deepEqual([(await s.step({ agentId: 'f3', turnId: 'f3' })).sent!.model, (await s.step({ agentId: 'f4', turnId: 'f4' })).sent!.model], [OPUS, SONNET])
+  // In an agent on Sonnet it goes on that one's model, and in the agent of another such skill on the person's own.
+  for (const [agentId, goes] of [['old', SONNET], ['f1', OPUS]] as const) {
+    await s.tool('Skill', { skill: 'x' }, { agentId, run: () => s.loads('x', { context: 'fork' }) })
+    assert.equal((await s.step({ agentId: `in-${agentId}`, turnId: 'z' })).sent!.model, goes, agentId)
+  }
+})
+
+test('only a command that the person typed has its turn on the model it names', async () => {
+  const typed = (s: Awaited<ReturnType<typeof talk>>, skill: string, frontmatter: Dict) => s.says(`/${skill}`, { start: s.typed(skill), before: () => s.loads(skill, frontmatter) })
+  const own = await talk({ answers: { Work: 'sonnet' } })
+  assert.deepEqual([await typed(own, 'code-review', { model: 'opus' }), own.seen.sorted.length], [[OPUS], 0], "a project's own, by that name")
+  const called = await talk({ answers: { list: 'sonnet', Work: 'sonnet' } })
+  await called.says('list it')
+  await called.tool('Skill', { skill: 'deep' }, { run: () => called.loads('deep', { model: 'opus' }) })
+  assert.deepEqual([await typed(called, 'x', {}), called.seen.sorted.length], [['sonnet'], 2], 'after one that Claude called')
 })

@@ -168,13 +168,13 @@ export type Live = {
   typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
   others: Map<string, true> // the latest prompts that nobody typed
   skills?: { text: string; isNamed: boolean } | undefined // those loaded since the last turn, and whether one names a model or may
-  fork?: { agent: string | null; isNamed: boolean } // the last one that does its work in an agent: that agent's name, and whether the skill names a model or may
-  resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own of a conversation that is over
+  forks: { agent: string | null; isNamed: boolean }[] // those that do their work in an agent that hasn't started yet: its name, and whether it has a model without that of the session
+  resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, searches: noSearches(), merged: nothingMerged(), others: new Map(),
+  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, searches: noSearches(), merged: nothingMerged(), others: new Map(), forks: [],
   isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
@@ -216,7 +216,7 @@ export function isRouted(live: Live): boolean {
 export function ownOf<M extends string | null>(live: Live, model: M): M | string {
   const { resumed, book: { stay } } = live
   if (!resumed || !model || bare(model) !== bare(resumed.on) || !isPersons(live)) return model
-  return stay ? (stay.isPicked ? model : stay.own) : resumed.own ?? model
+  return resumed.own ?? (stay && !stay.isPicked ? stay.own : model)
 }
 
 /** Runs one read or write of the record after those before it. What it finds stands, with the changes still to be written on top.
