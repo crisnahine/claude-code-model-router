@@ -9,6 +9,7 @@
 ### New
 
 - **The option `session_routing`**, a prototype that is off by default. It needs the mod and an open Sonnet. With `auto`, your own conversation runs on the weakest model that suits what your prompts ask for, and never above your session's. A short request to Sonnet sorts your prompts by the work they ask for. Haiku gets single looks and commands, and Sonnet ordinary work, such as a change that you describe. A conversation then moves only to a stronger model, since each change pays for its prompt cache again. A prompt that says the last answer is wrong moves it up by at least one. [The guide](docs/GUIDE.md#session-routing) says what comes before it and what it costs.
+- **A test of Sonnet late in a conversation.** At about 109,000 tokens it solved 20 of 20 ordinary prompts, as Opus did. That rules out a failure rate above 13.9%, and no lower one. [Late answers](docs/LATE_ANSWERS.md) has the rule, every task and what the test doesn't show.
 
 ### Changed
 

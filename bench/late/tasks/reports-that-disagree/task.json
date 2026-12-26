@@ -1,0 +1,5 @@
+{
+ "class": "root-cause",
+ "revision": 1,
+ "brief": "The reports of tally/ disagree with each other and with the tills. INCIDENT.md tells of three days on which that came out, with the one cause found so far. RULES.md says what a report holds, and that it follows from the events that have arrived and from nothing else. Find every cause and mend tally/ so that this holds, within the times RULES.md gives. Keep Service, its three calls and what they take and return. The state file is yours to change: we start the mended service on an empty folder and send it all events again. test_tally.py must pass unchanged, but it covers a quiet day alone. Use the standard library only."
+}

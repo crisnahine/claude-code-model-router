@@ -1,0 +1,5 @@
+{
+ "class": "cross-module",
+ "revision": 1,
+ "brief": "relay/ is to go from seconds to whole milliseconds. MIGRATION.md is the plan and says what changes, what must stay as it is for others, and what happens to the files of version 4; data/ holds a settings file, a journal and a database as version 4 left them. Carry the plan out through all of relay/. Keep every module, function, class, argument and attribute under its name, add no argument that a caller must give, and leave data/ and MIGRATION.md as they are. test_relay.py is written for version 5 already: it must pass unchanged, but it looks at a few places only, and we will check every module. Use the standard library only."
+}

@@ -1405,7 +1405,9 @@ def _empty_page(results: Results) -> dict:
         "quality.", "",
         f"[The page at the tag v0.2.9]({OLD_ROUND}) has the last full round. It measured 0.2.9, which chose models by other rules, "
         "and its verdict was \"no difference shown\". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. At least 9 of the round's "
-        "24 checks could fail a right answer, so read those numbers with care."]),
+        "24 checks could fail a right answer, so read those numbers with care.", "",
+        "[Late answers](LATE_ANSWERS.md) is a test of its own: is Sonnet still right late in a long conversation? It says nothing about "
+        "what the plugin costs or saves."]),
         "body": "\n".join([
             "## What will be measured", "",
             "Two questions: does a session cost less with the router, and is its work as good? Each task in "
