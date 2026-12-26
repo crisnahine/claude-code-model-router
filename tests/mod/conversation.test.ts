@@ -58,9 +58,12 @@ test('the sorting model reads a line for each model, the last for all that is le
 })
 
 test('a prompt that turns the last answer down is told to go at least one model up', () => {
+  const own = (model: string, from: string, options: Dict = {}) => { const setup = setupOn(model, { ...auto, ...options }); return /is at least (\w+)\./.exec(sortingText(choicesOf(setup), setup.reg.family(model)!, from))?.[1] }
   const up = (model: string, from: string | null) => /is at least (\w+)\./.exec(sortingText(choicesOf(setupOn(model), from), setupOn(model).reg.family(model)!, from))?.[1]
   assert.deepEqual([up(OPUS, 'haiku'), up(OPUS, 'sonnet'), up(FABLE, 'opus'), up(SONNET, 'haiku')], ['sonnet', 'opus', 'fable', 'sonnet'])
   assert.equal(up(OPUS, null), undefined)
+  // After a compaction the session's own model is sorted from too, and nothing is above it.
+  assert.deepEqual([own(OPUS, 'opus'), own(FABLE, 'fable'), own(OPUS, 'haiku', { min_tier: 'sonnet' })], ['opus', 'fable', 'opus'])
 })
 
 test('the choices keep to the limits, to an open and new Haiku, and to where the conversation is', () => {

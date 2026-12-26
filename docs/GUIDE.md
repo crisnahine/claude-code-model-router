@@ -386,6 +386,7 @@ What comes before it:
 
 What you should know before you turn it on:
 
+- **It fits short conversations, one job each.** The first hard prompt moves a conversation to your session's model, which pays for the whole text again, and it stays there. In a simulation of 40 prompts in one conversation it saved about a third where none was hard. It saved next to nothing with one hard prompt in ten, and cost about 5% more with one in four. So use `/clear` between jobs: the next prompt then chooses freely again.
 - Each prompt waits for its sorting, until the conversation is on your session's model.
 - The start and the end of the prompt, and the end of Claude's last answer, go to Sonnet at your own provider. That costs about a fifth of a cent and most of a second for each prompt sorted.
 - Your agents don't change. One that runs "on your session's model" gets that model, and not the one the conversation is on. So does the agent of a skill, unless the skill or the agent's file names a model.
