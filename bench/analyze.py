@@ -1399,8 +1399,10 @@ def _empty_page(results: Results) -> dict:
     own, left_out = pairs(results.configs), _left_out(results)
     return {"header": "\n".join([
         "# Benchmarks", "",
-        "Model Router 0.3.1 has not been measured yet, so we claim no saving and no gain in quality for it.", "",
-        f"[The page at the tag v0.2.9]({OLD_ROUND}) has the last published round. It measured 0.2.9, which chose models by other rules, "
+        "By the round that this page describes, Model Router 0.3.1 has not been measured yet. A shorter one of 26 December 2026, with a rule "
+        "of its own, found no proven difference in cost: [the benchmark of 0.3.1](BENCHMARK_0.3.1.md). So we claim no saving and no gain in "
+        "quality.", "",
+        f"[The page at the tag v0.2.9]({OLD_ROUND}) has the last full round. It measured 0.2.9, which chose models by other rules, "
         "and its verdict was \"no difference shown\". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. 5 of the round's checks "
         "could fail a right answer, so read those numbers with care."]),
         "body": "\n".join([

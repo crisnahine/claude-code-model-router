@@ -24,7 +24,7 @@ No. Claude decides that. Where it starts none, the plugin only adds its guide an
 
 ## Does it save money?
 
-We don't know yet: 0.3.1 [isn't measured](BENCHMARKS.md). The plugin is free, and the agents Claude starts bill to your plan or API account as usual. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
+Not proven. On 20 tasks [we found no proven difference in cost](BENCHMARK_0.3.1.md) between 0.3.1 and Claude Code without it. The plugin is free, and the agents Claude starts bill to your plan or API account as usual. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
 
 ## Can I trust work a cheaper model did?
 

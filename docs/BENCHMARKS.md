@@ -1,12 +1,12 @@
 <!-- Page head, written by tools/docs_assets.py: edit PAGES in tools/docs_pages.py, then run it. -->
-<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="CLAUDE_CODE_DOCS.md">Built on the docs</a> &nbsp;&middot;&nbsp; Next: <a href="TESTING.md">Testing</a></p>
+<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="CLAUDE_CODE_DOCS.md">Built on the docs</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_0.3.1.md">Benchmark of 0.3.1</a></p>
 <!-- End of page head. -->
 
 # Benchmarks
 
-Model Router 0.3.1 has not been measured yet, so we claim no saving and no gain in quality for it.
+By the round that this page describes, Model Router 0.3.1 has not been measured yet. A shorter one of 26 December 2026, with a rule of its own, found no proven difference in cost: [the benchmark of 0.3.1](BENCHMARK_0.3.1.md). So we claim no saving and no gain in quality.
 
-[The page at the tag v0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md) has the last published round. It measured 0.2.9, which chose models by other rules, and its verdict was "no difference shown". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. 5 of the round's checks could fail a right answer, so read those numbers with care.
+[The page at the tag v0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md) has the last full round. It measured 0.2.9, which chose models by other rules, and its verdict was "no difference shown". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. 5 of the round's checks could fail a right answer, so read those numbers with care.
 
 ## What will be measured
 

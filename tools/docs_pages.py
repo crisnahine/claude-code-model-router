@@ -15,6 +15,7 @@ PAGES = [
     ("docs/PERFORMANCE.md", "Performance", "What does it cost in time, disk and context?", 2),
     ("docs/CLAUDE_CODE_DOCS.md", "Built on the docs", "Which Claude Code docs does it follow, and where?", 3),
     ("docs/BENCHMARKS.md", "Benchmarks", "How is it measured against Claude Code without it?", 3),
+    ("docs/BENCHMARK_0.3.1.md", "Benchmark of 0.3.1", "What did tasks cost with 0.3.1 and without it?", 3),
     ("docs/TESTING.md", "Testing", "Which checks gate a change, and how do I run them?", 3),
     ("CHANGELOG.md", "Changelog", "What is in each release?", 4),
     ("CONTRIBUTING.md", "Contributing", "How does a change get merged?", 4),

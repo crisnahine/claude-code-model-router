@@ -98,7 +98,9 @@ VS Code and the desktop app keep the options [in another place](docs/GUIDE.md#co
 
 ## Benchmark
 
-0.3.1 isn't measured yet, so nothing here claims that it saves money or does better work. [BENCHMARKS.md](docs/BENCHMARKS.md) says where that stands.
+We found no proven difference in cost, on 20 tasks that were each set off by a command that starts agents. In an Opus 5.6 session at medium effort the work cost 0.94 times as much with 0.3.1 as without it (95% range 0.83 to 1.05). At xhigh it cost 0.80 times as much (0.67 to 0.95). At xhigh the dollars of all tasks together don't show a saving, because one task ran past its price limit with the router and counts as not solved. Without the router every task was solved. Run twice more on each side, that task was solved every time.
+
+So nothing here claims that it saves money or does better work. [The benchmark of 0.3.1](docs/BENCHMARK_0.3.1.md) has every task and the rule.
 
 ## What it doesn't do
 
