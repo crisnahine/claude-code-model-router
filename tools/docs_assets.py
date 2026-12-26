@@ -191,7 +191,7 @@ def diagram_works() -> str:
     title = "Which model an agent runs on, by its work"
     label = ("Claude names Haiku to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print, "
              "and Sonnet to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a worked-out answer, figure or quote against the files it came from, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault. "
-             "For everything else, such as design, review and research, it names no model, so the agent runs on the conversation's own. In a Fable "
+             "For everything else, such as design, review and research, it names no model, so the agent runs on the session's own. In a Fable "
              "session it names Opus for that too, save for hours of work by one agent alone. Your limits, your own words, your rule for an "
              "agent, and a stronger model in the agent's own file come before Claude's choice.")
     return svg(w, h, title, label, "".join(out))
@@ -204,7 +204,7 @@ def diagram_redo() -> str:
     steps = [
         ("1. Agent call", ["Runs on the model", "that fits the work:"], "sonnet, medium", 2),
         ("2. Claude marks it", ["The result fell short:", '"Redo:" goes in front'], None, -1),
-        ("3. Your own model", ["The redo runs on the", "conversation's model:"], "opus, medium", 4),
+        ("3. Your own model", ["The redo runs on your", "session's own model:"], "opus, medium", 4),
         ("4. Then the effort", ["Short again: the same", "model, one step up:"], "opus, high", 4),
     ]
     cw, gap, top = 196, 28, 92
@@ -235,7 +235,7 @@ def diagram_redo() -> str:
     out.append(lines(32, 264, note, "mut", 13, 20))
     title = "Redo escalation: your own model, then more effort"
     label = ("A call runs on the model that fits its work, for example Sonnet at medium effort. When its result falls short, Claude marks a redo by "
-             "starting the call's description with Redo. The redo runs on the conversation's own model, here Opus at medium. When that falls short "
+             "starting the call's description with Redo. The redo runs on the session's own model, here Opus at medium. When that falls short "
              "too, the next redo runs the same model one effort step up, Opus at high. From xhigh on Opus, a redo goes to the next stronger model "
              "where a max_tier you set allows one, else one more effort step.")
     return svg(w, h, title, label, "".join(out))
@@ -304,7 +304,7 @@ PRECEDENCE = [
     ("Your rule for the agent", "in ~/.claude/model-router.json; a project's can only raise a call", False),
     ("The call's model or the agent file's", "when both name one, the stronger of the two", False),
     ("CLAUDE_CODE_SUBAGENT_MODEL", "where neither names one, except for Explore, Plan and 3 more built-ins", True),
-    ("The conversation's own model", "for the built-in Explore, which only finds, Haiku", False),
+    ("Your session's own model", "or the model of the agent that started it; for the built-in Explore, Haiku", False),
 ]
 
 
@@ -342,7 +342,7 @@ def diagram_precedence() -> str:
     title = "Who decides the model: the order of authority"
     label = ("Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then your own words for a call that names the model you asked for, then your rule for "
              "the agent in model-router.json, then the model the call or the agent's file names, the stronger one when both do, then "
-             "CLAUDE_CODE_SUBAGENT_MODEL, which leaves out the built-in Explore, Plan, web-fetch, claude-code-guide and statusline-setup, then the conversation's own model, or Haiku for Explore. An agent "
+             "CLAUDE_CODE_SUBAGENT_MODEL, which leaves out the built-in Explore, Plan, web-fetch, claude-code-guide and statusline-setup, then the session's own model or that of the agent that started this one, or Haiku for Explore. An agent "
              "that CLAUDE_CODE_SUBAGENT_MODEL_FORCE puts on a model outside max_tier and min_tier is refused, unless your organization's managed "
              "settings set it. Any other winner must be inside max_tier, no weaker than min_tier, allowed by your settings and not resting after failed calls, else the "
              "next usable model up runs, as far as your session's own or min_tier, or the strongest one under it. A project's rule can only raise a call. A redo "

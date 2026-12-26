@@ -31,7 +31,7 @@ python3 tools/skill_probe.py
 python3 tools/facts.py
 ```
 
-They call no model and spend nothing. The type check and the bundle need `npm` and the network, and install what they use in a temporary folder. The three `claude` commands and the last four need `claude` on your `PATH`, and the facts macOS or Linux. [docs/TESTING.md](docs/TESTING.md) says what each checks, and which of them CI runs where.
+They call no model and spend nothing. The type check and the bundle need `npm` and the network, and install what they use in a temporary folder. The type check also needs `curl`. The three `claude` commands and the last four need `claude` on your `PATH`, and the facts macOS or Linux. [docs/TESTING.md](docs/TESTING.md) says what each checks, and which of them CI runs where.
 
 - After a change under `hooks/core` or `classic`, run `sh tools/bundle.sh` and commit `scripts/router.mjs` with the change. The settings hooks run that file.
 - After a change to routing or delegation, run the paid [live evals](docs/TESTING.md#live-evals) before a release.
@@ -41,7 +41,7 @@ A daily workflow compares Claude Code's releases and docs with `compat/baseline.
 
 ## What a change must include
 
-- Its tests, and an update to every page it makes wrong, in the same commit.
+- Its tests, a line in `CHANGELOG.md` under `## Unreleased`, and an update to every page it makes wrong, in the same commit.
 - An entry in [docs/GLOSSARY.md](docs/GLOSSARY.md) for a word the docs use that a reader wouldn't know.
 - A new version in `plugin.json` when it touches `plugins/model-router/` (its `README.md` aside). Installs keep their cached copy until the version changes, and CI's `version` job fails a reused one.
 - A new schema version for a shape it breaks. The old shape stays readable. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#compatibility) lists the shapes and what breaks each.

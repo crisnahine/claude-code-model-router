@@ -24,13 +24,13 @@ What the project's own words mean, as these pages use them.
 
 **Exact ID**: a full model ID, such as `claude-opus-5-6`, in place of an alias.
 
-**Family**: all versions of one model: Haiku, Sonnet, Opus or Fable. The options call it a tier.
+**Family**: all versions of one model: Haiku, Sonnet, Opus or Fable. The options `max_tier` and `min_tier` call it a tier.
 
 **Floor**: the `min_tier` option, the weakest model an agent may run on. A cap weaker than the floor wins.
 
-**Fork**: an agent that starts with a copy of the conversation and runs on its model. A skill with `context: fork` starts an agent too.
+**Fork**: an agent that starts with a copy of the conversation. It runs on the session's model, or on that of the agent that started it. A skill with `context: fork` starts an agent too.
 
-**Guide**: the short text Claude reads in the Agent tool's description, or in a note where mods are blocked. It says which model fits which work.
+**Guide**: the short text Claude reads in the Agent tool's description, or in a note once it changed and where the settings hooks do the routing. It says which model fits which work.
 
 **Held**: kept inside a limit, or of an effort, at the most that `agent_effort` allows. A held value of a project's file is one the router didn't apply.
 
@@ -54,7 +54,7 @@ What the project's own words mean, as these pages use them.
 
 **Recommended setup**: a model, with the lowest effort for it, that suits a session that plans and delegates: Opus or Fable at `medium`, or Sonnet at `high`.
 
-**Redo**: a call whose `description` starts with "Redo:". It runs on the session's own model where the run it repeats was on a weaker one, and with more effort where it wasn't. In a Fable session Opus comes first.
+**Redo**: a call whose `description` starts with "Redo:". It runs on the session's own model where the run it repeats was on a weaker one, in a Fable session on Opus first. Else it gets more effort, or a stronger model that `max_tier` allows.
 
 **Registry**: the models and levels the router knows, from `config/models.json` and the override files.
 
@@ -86,7 +86,7 @@ What the project's own words mean, as these pages use them.
 
 **Unchecked work**: code an agent changed that no check has covered since, such as a test, a type check, a linter or a review.
 
-**Unnamed call**: a call that names no model. It runs on the model in the agent's file, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on its conversation's. The variable alone doesn't move five built-in agents: Explore, which the router puts on Haiku, Plan, `web-fetch`, `claude-code-guide` and `statusline-setup`. Your `unnamed` setting can put a call on a cheaper model.
+**Unnamed call**: a call that names no model. It runs on the model in the agent's file, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on the session's, or on that of the agent that made the call. The variable alone doesn't move five built-in agents: Explore, which the router puts on Haiku, Plan, `web-fetch`, `claude-code-guide` and `statusline-setup`. Your `unnamed` setting can put a call on a cheaper model.
 
 **Usable**: inside the limits, open in your model lists (`availableModels` and `deniedModels`), and not routed around.
 

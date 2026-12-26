@@ -52,10 +52,11 @@ An agent's own call takes longer there. A `head`, a `tr` and a `grep` look for `
 | A limit, and mods are blocked | 103.9 | 19.8 | 7.2 |
 | The same, with `modelOverrides` in the project's settings | 276.2 | 107.7 | 70.9 |
 
-Three things take longer, and the script doesn't time them:
+Four things take longer, and the script doesn't time them:
 
-- The mod waits up to two seconds for Claude Code's settings. A source that misses that is read without waiting from then on.
-- With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that and the mod one more, and the mod looks at up to 200 changed files, code first. One more follows a command that moved the working copy to another commit, and up to two after one that names two Git calls which can do so. Those five also run as an agent starts, in the background, so its first command waits only for what is left of them. A command that names a Git call which can put code back or move to another commit, such as `git checkout` or `git commit`, waits for them once more before it runs. In a repository of 50,000 files they take about 0.2 s, and an agent's commands took no longer there than without that start (2.1.358). In a repository with another one inside that `.gitmodules` doesn't name, two more follow the five each time. The mod gives each Git command of its own four seconds, and asks for no list again where one took longer. A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
+- The mod waits up to two seconds for Claude Code's settings. A source that misses that is read without waiting from then on, but under a limit an agent waits up to three more for a project's settings that are still unread.
+- With [`session_routing`](GUIDE.md#session-routing) at `auto`, a prompt that Sonnet sorts waits for that, 4 seconds at most.
+- With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that and the mod one more, or two on a branch with an odd sign in its name, such as `fix#12`. The mod looks at up to 200 changed files, code first. One more follows a command that moved the working copy to another commit, and up to two after one that names two Git calls which can do so. Those five also run as an agent starts, in the background, so its first command waits only for what is left of them. A command that names a Git call which can put code back or move to another commit, such as `git checkout` or `git commit`, waits for them once more before it runs. In a repository of 50,000 files they take about 0.2 s, and an agent's commands took no longer there than without that start (2.1.358). In a repository with another one inside that `.gitmodules` doesn't name, two more follow the five each time. The mod gives each Git command of its own four seconds, and asks for no list again where one took longer. A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
 - The mod asks for the summary itself when an agent that a limit holds to another model runs out of room, and [on some models](#an-agents-effort-and-the-prompt-cache) for one whose effort the router changed. That request takes the place of Claude Code's own.
 
 The pane reads the agents once a second, only while it is drawn and an agent works. While it is open in the desktop app, the mod also reads the session's model every two seconds, and draws nothing unless that changed.
@@ -87,7 +88,7 @@ So an `Agent` call takes 243 ms in all (`agent`, `started`, `stopped`, `answered
 Eight hooks can read transcripts, and then their times grow with those:
 
 - `stopped` reads the agent's, up to 48 MiB. Where the agent's shell changed files, it also reads the last 4 MiB of the conversation's and of up to 20 other agents'. `step` reads the same, but only of an agent outside your limits.
-- `agent` reads the last 1 MiB of the conversation's to see whether you typed `ultrathink`, and up to 48 MiB where the turn is longer. It does so only where your session's effort is above `agent_effort`. It waits up to 0.4 seconds for the row of its own call, with that word or without it, since only that row shows that nothing is still to come. That took up to 70 ms for each call (measured by hand on 2.1.355 and 2.1.358).
+- `agent` reads the last 1 MiB of the conversation's to see whether you typed `ultrathink`, and up to 48 MiB where the turn is longer. It does so only where your session's effort is above `agent_effort`. It waits up to 0.4 seconds for the row of its own call, with that word or without it, since only that row shows that nothing is still to come. That took up to 70 ms for each call (measured by hand on 2.1.355 and 2.1.358). With no `max_tier`, `agent` also goes back up to 48 MiB where the turn runs on another model than the session's, to see what brought it.
 - `prompt` reads the last 1 MiB of the conversation's, and goes further back only where that doesn't show which guide Claude read, up to 48 MiB.
 - `stop`, and the `prompt` that brings a report, read the last 4 MiB of the conversation's while an agent's work is unchecked.
 - `answered`, and that `prompt` too, read as much until Claude was told that no check has passed. A call that another hook refused shows only there.
@@ -110,7 +111,7 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 | One day's counts, in the plugin's store (mod) | 13,598 | 180 days, 100 names a day |
 | `sessions/<id>.json` (settings hooks) | 17,832 | 14 days, 100 calls and 100 agents |
 
-Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,656 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes.
+Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,656 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes. With `session_routing` at `auto`, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
 
 [SECURITY.md](SECURITY.md) says what each one holds.
 
@@ -128,7 +129,7 @@ A guide that `/model`, an install or an update changed goes into the tool's desc
 | The [guide](GLOSSARY.md#the-plugin) for choosing a model | in the `Agent` tool's description. Without the mod, as a note at the first prompt and after a compaction | 1,619, or 1,284 to 1,651 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod only) | 103 |
 | Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), 59 for `Plan`, none for any other |
-| Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522 |
+| Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522, or 707 where nobody watches, as in `claude -p` (not in the script) |
 | No check has passed | once for each batch, beside the agent's report | 161 |
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |
 | Delegation note (mod only) | once in a conversation, with `delegation` at `on`, in a [long turn](ARCHITECTURE.md#what-claude-is-told) | 881 |
@@ -146,6 +147,6 @@ An agent that the router holds to an effort sends each request at that one, and 
 - **From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on: nothing.** Claude Code states the other effort after the conversation, as it does after `/effort`, and [keeps the cache](https://code.claude.com/docs/en/prompt-caching#changing-effort-level). Its own summary is as good or better, so the mod leaves it alone.
 - **On an older model, or with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` set: the whole conversation.** The request would find none of it in the cache. With a full window of a million tokens that is over $5 on Opus 4.8. So the mod asks for the summary itself, at the agent's effort. Where that fails, Claude Code makes its own.
 
-A summary by the mod passes over `PreCompact` hooks. So where your settings have one, Claude Code makes the summary. The mod can't see such a hook of a plugin's, nor that your organization has a HIPAA configuration, which costs the cache too.
+A summary by the mod passes over `PreCompact` hooks. So where your settings have one, Claude Code makes the summary, but not for an agent that a limit holds to another model. The mod can't see such a hook of a plugin's, nor that your organization has a HIPAA configuration, which costs the cache too.
 
 The requests that say how an agent in the background gets on go out at `low` effort in a terminal, and at the session's with the Agent SDK's `agentProgressSummaries`. No hook hears of them.
