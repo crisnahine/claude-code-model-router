@@ -14,7 +14,7 @@ It helps where Claude starts agents in sessions on Opus or Fable, or where the u
 - Commands: /model-router, with on, off, view, usage [days], models, models reset, explain, policy, check on, check off or help. None costs a model turn. /model-router:route [task] is a skill that asks Claude which model fits a task.
 - Where mods are blocked, settings hooks run the same router with Node.js 18, without the pane, the status line, /model-router, the session check and the delegation note. They hold the limits as an agent starts, and stop one that runs outside them all the same at its next tool call. Of a workflow stage they hold only the limits, and they refuse a workflow whose script plainly breaks them. Without Node.js only the limits hold.
 - It opens no network connection of its own and stores no prompt and no brief. Its records stay on the user's machine.
-- Benchmark: 0.3.1 isn't measured yet, and no saving or gain in quality is claimed for it.
+- Benchmark: on 20 tasks, no proven difference in cost between 0.3.1 and Claude Code without it. With it 1 of 21 tasks at xhigh effort wasn't solved in its first run, and without it every task was. Run twice more on each side, that task was solved every time. No saving or gain in quality is claimed: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/docs/BENCHMARK_0.3.1.md
 
 ## Docs
 
