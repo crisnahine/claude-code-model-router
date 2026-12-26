@@ -38,8 +38,8 @@ export function nameOf(setup: Setup, name: string): string | null {
 /** Who sorts. In a test on 120 prompts Haiku took one in five for easier than it was, and Sonnet none. Where the line runs between Sonnet's work and Opus's comes from
  *  more than 100 paid runs of each alone: Sonnet missed faults in reviews that Opus found, and was as good at working things out by rules and figures. */
 export const SORTER = 'sonnet'
-const [DESCRIBED, CHANGES] = ["one look or one command settles it, such as finding one thing or running the tests; or code that is there gets a described change or fix, and running it or its tests shows whether that is right: a fault that comes every time and shows itself by an error, a stack trace, steps or a failing test, a small feature, a rename, an upgrade, a conversion, a migration by a plan, also over many files. Never when it touches logins, money, waiting, retries or several things at once", 'single looks, and described changes to code']
-const ORDINARY = "work an answer out from files, data, logs or documents, also by many rules or with many figures; find or list every one of something; check claims or figures against their sources; explain how something works; write a text, a query, a script or tests for described behaviour; build something new from a long description; change how a screen looks, or what can't be run here, such as deployment and infrastructure"
+const [LOOK, LOOKS] = ['one look or one command settles it: find one thing, read out what plainly stands in one or a few places, run a command and report what it prints. Nothing to write, to weigh, or to list in full', 'single looks and commands']
+const ORDINARY = 'build, change, move, rename, convert, migrate or upgrade something that the request, a ticket, a plan or the project describes, also over many files; fix a fault that comes every time and shows itself by an error, a stack trace, steps, a log, a wrong result or a screen that looks wrong; write tests for described behaviour; find or list every one of something; work an answer out from files, data or logs, also by many rules or with many figures; check claims or figures against their sources; write a query, a script or a text'
 const HARD = "work where a mistake would stay hidden, or where the way itself has to be found: a review of code that must find its faults, code that many threads or machines share, data that must survive a crash, security and access rights, making something much faster, a design or a choice between ways, anything that hangs, races or fails only now and then, a cause that earlier tries or the usual checks didn't find, tests that must catch faults nobody has named, open research, a large piece of work that nobody has described"
 
 /** The models under the session's own that a prompt may go to, the weakest first, each with its work. The lines are drawn wider than for an agent, since a person
@@ -48,8 +48,8 @@ export function choicesOf(setup: Setup, least: string | null = null): Work[] {
   const { reg, input: { parent } } = setup
   const own = reg.family(parent)
   const open = own ? worksUnder(setup, setup.inside().filter(name => !reg.stronger(least, name) && nameOf(setup, name) !== null), own).map(([name]) => name) : []
-  const work = (name: string): Work => (name === 'haiku' ? [name, DESCRIBED, CHANGES]
-    : name === 'sonnet' ? [name, `the ${open.includes('haiku') ? 'other ordinary work: ' : 'ordinary work that most requests ask for: look something up, run a command, change or fix what the request, a ticket, a plan or the project describes, also over many files; '}${ORDINARY}`, 'ordinary work']
+  const work = (name: string): Work => (name === 'haiku' ? [name, LOOK, LOOKS]
+    : name === 'sonnet' ? [name, `the ordinary work that most requests ask for: ${open.includes('haiku') ? '' : 'look something up, run a command, '}${ORDINARY}`, 'ordinary work']
       : [name, open.includes('sonnet') ? HARD : 'all other work', open.includes('sonnet') ? 'hard or risky work' : 'all but hours of work alone'])
   return open.map(work)
 }
