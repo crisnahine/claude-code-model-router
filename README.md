@@ -68,14 +68,22 @@ These five together cost <!--f requests_saved-->4% less<!--/f-->. Your mix of wo
 
 ## If your session runs on Fable
 
-**Work with agents cost less there, without any option on.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, at the session's effort, and with it on Opus and Sonnet at `medium`. We measured an earlier version of the plugin in a <!--f fable-->Fable 5.2<!--/f--> session in <!--f fable_month-->December 2026<!--/f-->, on <!--f fable_tasks-->20<!--/f--> tasks, each set off by a command that starts agents. With Model Router a task cost **<!--f fable_medium-->44% less<!--/f-->** on average at `medium` effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->), and **<!--f fable_xhigh-->70% less<!--/f-->** at `xhigh` (<!--f fable_xhigh_range-->63% to 75%<!--/f-->).
+**Work with agents cost <!--f agents_fable-->50% less<!--/f--> there, without any option on.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, and with it on Opus and Sonnet. The round of <!--f agents_month-->December 2026<!--/f--> had <!--f agents_of-->20<!--/f--> tasks at `medium` effort, each set off by a command that starts agents:
 
-Two things speak against it:
+| Your session | A task with Model Router, on average | All <!--f agents_of-->20<!--/f--> tasks | Solved, one run each |
+| :- | :- | :- | :- |
+| Fable 5.2 | **<!--f agents_fable-->50% less<!--/f-->** (95% range <!--f agents_fable_range-->43% to 56%<!--/f-->) | <!--f agents_fable_bill-->$49.21<!--/f-->, without it <!--f agents_plain_fable_bill-->$107.81<!--/f--> | <!--f agents_fable_solved-->21<!--/f--> of <!--f agents_every-->21<!--/f-->, without it <!--f agents_fable_plain_solved-->21<!--/f--> |
+| Opus 5.6 | <!--f agents_opus-->13% less<!--/f--> (<!--f agents_opus_range-->2% to 23%<!--/f-->), not proven in dollars | <!--f agents_opus_bill-->$42.48<!--/f-->, without it <!--f agents_plain_opus_bill-->$45.89<!--/f--> | <!--f agents_opus_solved-->21<!--/f--> of <!--f agents_every-->21<!--/f-->, without it <!--f agents_opus_plain_solved-->21<!--/f--> |
 
-- **`xhigh` with the plugin is no saving against plain `medium`.** With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->).
-- **The tasks don't show that you need Fable.** A plain <!--f opus-->Opus 5.6<!--/f--> session solved the same ones for less: <!--f fable_medium_opus_bill-->$47.93<!--/f--> at `medium` and <!--f fable_xhigh_opus_bill-->$83.82<!--/f--> at `xhigh`, against <!--f fable_medium_bill-->$61.58<!--/f--> and <!--f fable_xhigh_bill-->$116.63<!--/f--> on Fable with Model Router.
+By a rule fixed before the first paid run that is a win: it cost less in the Fable session, and in neither session was it shown to cost more or to solve fewer tasks. In an Opus session we claim no saving for this part.
 
-[Read this before you quote it](docs/BENCHMARK_FABLE_5.2.md#before-you-quote-this).
+What speaks against it:
+
+- **The tasks don't show that you need Fable.** Plain Opus 5.6 solved them too, for <!--f agents_plain_opus_bill-->$45.89<!--/f-->.
+- **The plugin had met these tasks.** We had widened a line of its guide after reading sessions on them, so the round doesn't tell what it saves on other work.
+- **`xhigh` with the plugin is no saving against plain `medium`.** In [the round before](docs/BENCHMARK_FABLE_5.2.md), with an earlier version, a task cost <!--f fable_medium-->44% less<!--/f--> at `medium` and <!--f fable_xhigh-->70% less<!--/f--> at `xhigh`, each against the same effort without the plugin. But with it at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->).
+
+[Read this before you quote it](docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md#before-you-quote-this).
 
 ## What it is like to use
 

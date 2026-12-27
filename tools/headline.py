@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Renews every figure that the pages quote from the newest benchmark round, and from the one in a Fable session: counts their records, draws the charts and fills the pages.
+"""Renews every figure that the pages quote from the newest benchmark round, and from the two on work with agents: counts their records, draws the charts and fills the pages.
 
 Run: python3 tools/headline.py            write bench/headline.json, the charts and the pages, then docs/BENCHMARKS.md and the site's questions, which take figures from them
      python3 tools/headline.py --check    change nothing, and fail if a file is out of date, a figure is typed by hand or a sentence no longer holds
@@ -17,6 +17,7 @@ import io
 import json
 import math
 import re
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -116,6 +117,7 @@ def count(hand: dict) -> dict:
         "by_task": {t: {**{s: [usd[t][s], won[t][s]] for s in SIDES.values()}, "runs": size[t], "ran_on": ran(by[t]["router"]),
                         **({} if any(won[t].values()) else {"a_run": [mean(r["usd"] for r in by[t][s].values()) for s in SIDES.values()]})} for t in named},
         "fable": count_fable(hand["fable"]),
+        "agents": count_agents(hand["agents"]),
         "rule_says": re.findall(r"^(?:VERDICT|COST|QUALITY|ALWAYS) +(.+)$", recount.reading(), re.M),
     }
     return json.loads(json.dumps(out), parse_float=lambda x: round(float(x), 6))
@@ -144,6 +146,14 @@ def count_fable(about: dict) -> dict:
     return {"tasks": len(tasks), "all_tasks": len({t for t, _ in runs}), "sum_usd": {s: math.fsum(usd[s]) for s in sides}, "opus_usd": about["opus_usd"]["value"],
             "solved": {s: sum(r["solved"] == "1" for (_, side), r in runs.items() if side == s) for s in sides},
             "medium": against("plugin-medium", "plain-medium"), "xhigh": against("plugin-xhigh", "plain-xhigh"), "xhigh_to_medium": against("plugin-xhigh", "plain-medium")}
+
+
+def count_agents(about: dict) -> dict:
+    """What work with agents cost in two kinds of session. The round's own recount.py says it, in a process of its own, since the round's conf.py empties the environment."""
+    told = subprocess.run([sys.executable, "-B", str((ROOT / about["records"]).with_name("recount.py")), "json"], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    f = json.loads(told)
+    return {"tasks": f["base"], "of": f["of"], "least": f["least"], "all_tasks": f["whole"], "why": f["why"], "verdict": f["said"]["VERDICT"][0], "solved": f["solved"], "usd": {side: round(usd, 6) for side, usd in f["until"].items()}, "opus_usd": f["costs"]["opus"]["dollars"],
+            **{s: {"word": f["costs"][s]["word"], **dict(zip(("ratio", "low", "high"), f["costs"][s]["ratio"] or (1, 1, 1)))} for s in ("fable", "opus", "cross")}}
 
 
 def ran(runs: dict) -> str:
@@ -265,6 +275,7 @@ def said(hand: dict, c: dict) -> dict:
         **{name: one["value"] for name, one in hand["elsewhere"].items()},
         **{f"{name}_{what}": say for name, (mean_, low, high) in c["difference"].items() for what, say in (("apart", apart(mean_)), ("apart_range", apart_range(low, high)))},
         **said_fable(hand["fable"], c["fable"]),
+        **said_agents(hand["agents"], c["agents"]),
     }
     return {name: str(value) for name, value in out.items()}
 
@@ -276,6 +287,23 @@ def said_fable(about: dict, c: dict) -> dict:
                     f"fable_{effort}_bill": f"${c['sum_usd'][f'plugin-{effort}']:.2f}", f"fable_{effort}_opus_bill": f"${c['opus_usd'][effort]:.2f}",
                     f"fable_{effort}_solved": f"{c['solved'][f'plugin-{effort}']} of {c['all_tasks']}", f"fable_{effort}_plain_solved": c["solved"][f"plain-{effort}"]})
     return out
+
+
+def said_agents(about: dict, c: dict) -> dict:
+    times, ends = lambda a: f"{a['ratio']:.2f} times", lambda a: f"{a['low']:.2f} to {a['high']:.2f}"  # noqa: E731
+    out = {"agents_month": month(about["date"]), "agents_tasks": c["tasks"], "agents_of": c["of"], "agents_least": c["least"], "agents_every": c["all_tasks"], "agents_why": c["verdict"].partition(": ")[2].rstrip(".") if c["why"] else "",
+           "agents_cross": times(c["cross"]), "agents_cross_range": ends(c["cross"]), "agents_opus_usd_range": "{} to {}".format(*(f"${abs(v):.2f} {'less' if v < 0 else 'more'}" for v in c["opus_usd"][1:]))}
+    out.update({"agents_" + ("plain_" if side.startswith("plain") else "") + side.split("-")[1] + "_bill": f"${usd:,.2f}" for side, usd in c["usd"].items()})
+    for s in ("fable", "opus"):
+        out.update({f"agents_{s}": less(c[s]["ratio"]), f"agents_{s}_range": spread(c[s]), f"agents_{s}_times": times(c[s]), f"agents_{s}_span": ends(c[s]),
+                    f"agents_{s}_solved": c["solved"][f"plugin-{s}"], f"agents_{s}_plain_solved": c["solved"][f"plain-{s}"]})
+    return out
+
+
+def facts_agents(c: dict) -> dict:
+    return {"agents won": not c["why"], "agents too few": "too few" in c["why"], **{f"agents {word.split()[1]} on {s}": c[s]["word"] == word for s in ("fable", "opus") for word in ("costs less", "costs more")},
+            **{f"agents fewer on {s}": f"fewer in {s}" in c["why"] for s in ("fable", "opus")}, "agents more than plain Opus": c["cross"]["word"] == "costs more",
+            "agents solved all": set(c["solved"].values()) == {c["all_tasks"]}, "agents dollars open": c["opus_usd"][1] < 0 < c["opus_usd"][2] and c["opus"]["high"] < 1}
 
 
 def facts(hand: dict, c: dict) -> dict:
@@ -300,7 +328,7 @@ def facts(hand: dict, c: dict) -> dict:
         "opus is cheaper than fable": all(fable["opus_usd"][effort] < fable["sum_usd"][f"plugin-{effort}"] for effort in ("medium", "xhigh")),
         **({"solves more": d["router"][1] > 0, "solves more than sonnet": d["router_to_sonnet"][1] > 0, "solves fewer than sonnet": d["router_to_sonnet"][2] < 0} if d else {}),
     }
-    return {**out, "won": out["costs less"] and out["kept"], "sonnet won": out["sonnet costs less"] and out["sonnet kept"]}
+    return {**out, **facts_agents(c["agents"]), "won": out["costs less"] and out["kept"], "sonnet won": out["sonnet costs less"] and out["sonnet kept"]}
 
 
 def met(needs: list, known: dict) -> bool:
@@ -694,6 +722,11 @@ def llms_fable_line(s: dict, page: str) -> str:
             f"What to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{page}")
 
 
+def llms_agents_line(hand: dict, s: dict) -> str:
+    """The line on the newest round of work with agents. Its words are in bench/headline.json."""
+    return hand["agents"]["words"]["llms"].format(**s) + f" What to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{hand['agents']['page']}"
+
+
 # ---------------------------------------------------------------- write
 
 def dump(value, pad: str = "") -> str:
@@ -724,7 +757,7 @@ def build() -> tuple:
                   "rule-words": "```text\n" + "\n".join("\n".join(textwrap.wrap(line, 92)) for line in c["rule_says"]) + "\n```", "site-requests": html_table(tables["requests"]), "site-sides": html_table(tables["sides"])}
         before, part, after = own_part(page, read(page), version)
         if page == "site/llms.txt":
-            for start, line in (("- Benchmark: ", llms_line(hand, s)), ("- Benchmark in a Fable session: ", llms_fable_line(s, hand["fable"]["page"]))):
+            for start, line in (("- Benchmark: ", llms_line(hand, s)), ("- Benchmark in a Fable session: ", llms_fable_line(s, hand["fable"]["page"])), ("- Benchmark of work with agents: ", llms_agents_line(hand, s))):
                 part, found = re.subn(rf"(?m)^{start}.*$", lambda m: line, part)
                 wrong += [] if found == 1 else [f"{page}: it needs one line that starts with `{start}`"]
         else:

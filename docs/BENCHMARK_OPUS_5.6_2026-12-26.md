@@ -1,5 +1,5 @@
 <!-- Page head, written by tools/docs_assets.py: edit PAGES in tools/docs_pages.py, then run it. -->
-<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="BENCHMARK_OPUS_5.6.md">Benchmark on Opus 5.6</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_FABLE_5.2.md">Benchmark on Fable 5.2</a></p>
+<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="BENCHMARK_OPUS_5.6.md">Benchmark on Opus 5.6</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md">Benchmark on Fable 5.2 and Opus 5.6, December 2026</a></p>
 <!-- End of page head. -->
 
 # Benchmark on Opus 5.6, 26 December 2026

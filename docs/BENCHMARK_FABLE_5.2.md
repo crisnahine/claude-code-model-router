@@ -1,5 +1,5 @@
 <!-- Page head, written by tools/docs_assets.py: edit PAGES in tools/docs_pages.py, then run it. -->
-<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="BENCHMARK_OPUS_5.6_2026-12-26.md">Benchmark on Opus 5.6, 26 December 2026</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_0.3.1.md">Benchmark of 0.3.1</a></p>
+<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md">Benchmark on Fable 5.2 and Opus 5.6, December 2026</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_0.3.1.md">Benchmark of 0.3.1</a></p>
 <!-- End of page head. -->
 
 # Benchmark on Fable 5.2
@@ -42,7 +42,7 @@ Some figures here were worked out after the result was known. By themselves they
 - **One run a task and side in the cost.** The ranges allow for how much the tasks differ. They can't show how a single task would come out a second time. The repeats of three tasks aren't in the cost.
 - **In a plain Fable conversation this saving isn't shown.** In an earlier round, without a command that starts agents, Claude Code started none and the plugin changed nothing. That was in an Opus session, and [the rule's own sentence](#the-result-in-the-rules-own-words) says how it came out.
 - **xhigh with the plugin is no saving against plain medium.** With Model Router at xhigh the work cost 1.01 times as much as without it at medium (95% range 0.85 to 1.21). That proves no difference either way. With the plugin on both sides, each of the 20 tasks cost more at xhigh than at medium, $116.63 against $61.58 in all.
-- **It measured an earlier version, and the plugin has changed since.** Now agents start with less to read, and the guide that Claude picks models by has changed. No round has measured that in a Fable session.
+- **It measured an earlier version, and the plugin has changed since.** Now agents start with less to read, and the guide that Claude picks models by has changed. [The round of December 2026](BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md) measured a newer build in a Fable session.
 - **List prices.** All costs are at Anthropic's [list prices](../bench/prices.json). A plan, a discount or a cloud provider counts in another way, so this says nothing about anybody's bill.
 
 ## The three tasks that one side alone solved

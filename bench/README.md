@@ -38,13 +38,14 @@ What each file does:
 | `configs.json` | The [configurations](#configurations). |
 | `prices.json` | List prices by model. |
 | `won.json` | What won: a fingerprint of each protected part of the design, and the round that won with it, or `pending`. `python3 tools/won.py` keeps it, and [the strategy](../docs/STRATEGY.md) says why. |
-| `headline.json` | Every figure of the newest round and of the one in a Fable session that a page quotes ([Renewing the figures](#renewing-the-figures)). |
+| `headline.json` | Every figure of the newest round of single requests, and of the two on work with agents, that a page quotes ([Renewing the figures](#renewing-the-figures)). |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | Made by a round, none here now: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
-| `always/` | [The round at `always`](#the-round-at-always) on Opus 5.6, the newest: its rule, records, scripts and tasks. |
+| `always/` | [The round at `always`](#the-round-at-always) on Opus 5.6, the newest of single requests: its rule, records, scripts and tasks. |
 | `everyday/` | [The everyday round](#the-everyday-round) on Opus 5.6, the one before: its rule, records, scripts and tasks. |
 | `climb/` | [The two hardest tasks of that round](#the-two-hardest-tasks) on stronger settings: its rule and records. |
 | `fable/` | [The round in a Fable session](#the-round-in-a-fable-session), on Fable 5.2: its rule, records and scripts. |
+| `agents/` | [The round on work with agents](#the-round-on-work-with-agents), in a Fable 5.2 and an Opus 5.6 session: its rule, records and scripts. |
 | `late/` | [The test of late answers](#the-test-of-late-answers): its rule, rows, scripts and two of its tasks. |
 
 ## Renewing the figures
@@ -70,7 +71,7 @@ For a new round:
    - on the other pages, the links that `grep -rn BENCHMARK_ README.md docs plugins site` finds
    - in `.gitattributes`, the two lines on `everyday/`, which a new folder needs too
 
-The figures of [the round in a Fable session](#the-round-in-a-fable-session) have names that start with `fable`. They come from `fable/runs.csv`, and `hand.fable` names that round.
+The figures of [the round in a Fable session](#the-round-in-a-fable-session) have names that start with `fable`. They come from `fable/runs.csv`, and `hand.fable` names that round. Those of [the round on work with agents](#the-round-on-work-with-agents) start with `agents`. They come from `agents/recount.py`, and `hand.agents` has the round and its words.
 
 ## What a run is
 
@@ -378,6 +379,25 @@ A new round is a new study. Run `export REAL_OUT=<a new folder>` before both com
 | `recount.py` | Prints the page's table and figures from `runs.csv` and the medium runs in `everyday/runs.csv`. No paid call. |
 
 The scripts are those of the everyday round with other settings and limits, and aren't here. The rule names `look.py`, which looked for the disputed line in what the runs wrote. A second script of ours found the same ones among the 96 runs.
+
+## The round on work with agents
+
+`agents/` holds the round of [docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md](../docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md): 21 tasks, each set off by a command that starts agents, with and without the plugin, in a Fable 5.2 session and in an Opus 5.6 session at medium. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
+| `runs.csv` | One line for each run, also for one set aside. `visible_ok` is 1 where a person would see nothing wrong, and `solved` where the check passed too. `sessions` says how each of its sessions ended: `end` is by itself, the others are by force. `left` counts the jobs that each left behind. `usd` is the price by the transcripts, and `usd_gap` the most by which it differs from Claude Code's own total for a session that ended by itself. `load_start` and `load_end` have what a fixed small job took and its CPU time, in seconds. |
+| `conversations.csv` | One line for each main conversation and each agent of the runs that count: what it was started for, its model, effort, tokens and cost. |
+| `recount.py` | Reads both files by the rule and prints the reading, and then the page's other figures. No paid call. |
+| `rule.py`, `read.py`, `sim.py` | The rule as code, the reading, and how often the rule is wrong. |
+| `run.sh`, `conf.py`, `step.py`, `loop.py`, `money.py` | The round itself: what runs, in which order, until when, and what it may cost. |
+| `commands/` | The four commands that set the tasks off. |
+| `prove.py`, `fake.py`, `api.py` | Free proofs of all that, with a stand-in for `claude` and one for the API. |
+| `pagewords.py`, `publish.py`, `judged.py` | The page's words for each way that the round could come out, what wrote the page, and what looks at the build that goes out. |
+| `FROZEN.json` | The hashes that the scripts, the rule, the plugin and the tasks had as the round began. |
+
+The scripts here differ from those hashes in 3 lines that named folders of one machine. Sixteen of the tasks are in [`tasks/`](tasks). The other five aren't in this repository, so the round can't be run again from here as it was.
 
 ## The round in a Fable session
 

@@ -18,6 +18,7 @@ PAGES = [
     ("docs/BENCHMARKS.md", "Benchmarks", "How is it measured against Claude Code without it?", 3),
     ("docs/BENCHMARK_OPUS_5.6.md", "Benchmark on Opus 5.6", "What did requests cost with session routing?", 3),
     ("docs/BENCHMARK_OPUS_5.6_2026-12-26.md", "Benchmark on Opus 5.6, 26 December 2026", "What did everyday requests cost with session routing?", 3),
+    ("docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md", "Benchmark on Fable 5.2 and Opus 5.6, December 2026", "What did work with agents cost, and was it solved?", 3),
     ("docs/BENCHMARK_FABLE_5.2.md", "Benchmark on Fable 5.2", "What did work with agents cost in a Fable session?", 3),
     ("docs/BENCHMARK_0.3.1.md", "Benchmark of 0.3.1", "What did tasks cost with 0.3.1 and without it?", 3),
     ("docs/LATE_ANSWERS.md", "Late answers", "Does Sonnet stay right late in a long conversation?", 3),

@@ -28,13 +28,13 @@
     },
     "guide text": {
       "fingerprint": "419b0174d873cf64",
-      "round": "pending",
-      "why": "the lines around the rule now name its new place"
+      "round": "docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md",
+      "build": "246b21d86"
     },
     "guide place": {
       "fingerprint": "7df90635eee32908",
-      "round": "pending",
-      "why": "the guide now stands under the list of agents, and no longer in the descriptions of two tools; the tests compare more sessions"
+      "round": "docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md",
+      "build": "246b21d86"
     }
   }
 }

@@ -156,6 +156,13 @@ class Copies(unittest.TestCase):
             self.assertIn(f"\n{page}: out of date", told)
         self.assertIn(f"{UNTRUE}In a Fable session work with agents cost less with Model Router", told)
 
+    def test_new_records_of_the_round_on_work_with_agents_are_seen_on_every_page_that_quotes_it(self):
+        self.times("bench/agents/runs.csv", 3 if COUNTED["agents"]["fable"]["word"] == "costs less" else .2)
+        told = check(self.root, "--check").stderr
+        for page in ("README.md", "CHANGELOG.md", "docs/FAQ.md", "docs/STRATEGY.md", "plugins/model-router/README.md", "site/index.html", "site/llms.txt"):
+            self.assertRegex(told, rf"(?m)^{page}: out of date")
+        self.assertIn(f"{UNTRUE}The round on work with agents came out as the pages say, in the Fable and in the Opus session", told)
+
     def test_new_records_renew_every_page_and_say_which_sentence_is_no_longer_true(self):
         dearer = COUNTED["router"]["word"] == "costs less"  # whatever came out, the records are made to say the other thing
         self.times(NEWEST["records"], 2 if dearer else .2)

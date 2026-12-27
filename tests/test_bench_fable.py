@@ -91,7 +91,7 @@ class FableRound(unittest.TestCase):
             told = " ".join(re.sub(r"<!--.*?-->|<[^>]*>|[`*]", "", page, flags=re.S).split())
             with self.subTest(name):
                 self.assertIn(f"{said['fable_cross']} as much as without it at medium ({'' if name == 'CHANGELOG.md' else '95% range '}{said['fable_cross_range']})", told)
-                self.assertRegex(told, r"plain Opus 5\.6 (?:session solved the same (?:tasks|ones)|did the tasks) (?:\[?for less)|Opus 5\.6 alone solves these tasks too")
+                self.assertRegex(told, r"plain Opus 5\.6 (?:session solved the same (?:tasks|ones)|did the tasks) (?:\[?for less)|Opus 5\.6 alone solves these tasks too|[Pp]lain Opus 5\.6 solved them too, for \$\d")
                 self.assertIn("BENCHMARK_FABLE_5.2.md", page)
         # Nothing fills the changelog's lines under Unreleased.
         line = next(line for line in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if "BENCHMARK_FABLE_5.2.md" in line)
