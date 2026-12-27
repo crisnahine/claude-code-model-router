@@ -179,6 +179,15 @@ class DocsAssets(unittest.TestCase):
         self.assertLess({"logo-mark.svg", "works.svg"}, named)
         self.assertEqual([name for name in named if not (ROOT / "docs/assets" / name).exists()], [])
 
+    def test_no_flag_that_a_reader_types_from_the_site_breaks_after_its_hyphens(self):
+        page = (ROOT / "site/index.html").read_text(encoding="utf-8")
+        self.assertIn("\n.whole { white-space: nowrap; }", page)
+        shown = [code for code in re.findall(r"<code[^>]*>(.*?)</code>", page) if re.search(r"--(marketplace|version)", code)]
+        bare = [re.sub(r"<[^>]*>", "", code) for code in shown]
+        self.assertEqual(bare, [*["/plugin install model-router --marketplace crisnahine/claude-code-model-router"] * 2, "claude --version"])
+        for code in shown:
+            self.assertRegex(code, r'<span class="whole">--(marketplace|version)</span>')
+
     def test_the_version_badge_alt_text_follows_the_plugin_version(self):
         files = self.build(version="9.8.7", released="2030-01-01")
         for path in ("README.md", "site/index.html"):
