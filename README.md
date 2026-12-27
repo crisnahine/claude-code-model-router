@@ -128,7 +128,7 @@ Against plain Sonnet the work cost <!--f over_sonnet-->48% more<!--/f--> per tas
 ## What it doesn't do
 
 - **It saves nothing on work that stays on Opus.** In the benchmark all <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f--> stayed there. They cost <!--f kept_more-->2% to 4% more<!--/f-->.
-- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which pays for the whole text again. It stays there until `/clear` or a compaction, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md). But 20 are few: it could still fail up to one in seven.
+- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which pays for the whole text again. It stays there until `/clear` or a compaction, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md). But 20 runs of ten tasks are few: it could still fail one in seven, or more.
 - **It can sort wrongly**, and it doesn't check the answers.
 - **A repository's settings can turn it off.** The plugin can't see that, so it can't warn you. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
 
