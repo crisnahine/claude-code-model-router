@@ -1,5 +1,5 @@
 // One Agent call: the facts its routing needs, and what the mod sets on it.
-import { blind, isFork, meantBy, runsAs, runsAt, sendsNone, SESSION, surely, surelyDecided, takenOver } from './claude'
+import { blind, claudeRuns, isFork, meantBy, runsAs, runsAt, sendsNone, SESSION, surely, surelyDecided, takenOver } from './claude'
 import type { Meant } from './claude'
 import { bare, compare, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
@@ -418,10 +418,21 @@ export function routeCall(whole: Setup, call: Call): Routed {
 export const endsOn = (reg: Registry, { facts, decision, answer }: Routed): string | null =>
   (answer?.model ? runsAs(reg, facts, answer.model) : null) ?? (decision.model || decision.was)
 
+/** The model that a call names, or else its agent's file, where the lists close that one version, the router sends its family's alias, and Claude Code by itself would
+ *  run the agent on another family: the variable's or its conversation's. Null for any other call. */
+export function closedName({ reg, settings }: Setup, { facts, decision: { action, model, was }, answer }: Omit<Routed, 'sent'>): string | null {
+  const name = String((given(facts.toolInput.model) ? facts.toolInput.model : facts.definition?.model) ?? '').trim()
+  if (action !== 'rewrite' || model !== was || !answer?.model || !facts.blocked.has(name)) return null
+  const alone = claudeRuns(reg, facts, settings(), facts.toolInput.model)
+  return (alone === SESSION ? facts.parent : alone) === model ? null : name
+}
+
 /** Whether the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. One that it leaves on the
  *  model it names has a model in its `answer` only where a listed ID goes out, since that model's alias would run its conversation's. */
-export const isChanged = ({ decision: { action, model, was, effort, isHeld }, answer }: Pick<Routed, 'decision' | 'answer'>): boolean =>
-  action === 'deny' || isHeld || (action === 'rewrite' ? model !== was || !!effort : !!answer?.model)
+export function isChanged(setup: Setup, routed: Omit<Routed, 'sent'>): boolean {
+  const { decision: { action, model, was, effort, isHeld }, answer } = routed
+  return action === 'deny' || isHeld || (action === 'rewrite' ? model !== was || !!effort || !!closedName(setup, routed) : !!answer?.model)
+}
 
 /** The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's alias. */
 function exactId({ lists }: Setup, { action, model, version: id }: Decision): string | null {

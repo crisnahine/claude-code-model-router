@@ -196,6 +196,18 @@ test('where modelOverrides moves one version alone, explain and the policy keep 
   assert.match(policyText(at({ 'claude-opus-5-5': 'claude-sonnet-5-6' }), []), /\| complex \| opus \|/)
 })
 
+test('explain says that the router changes a call whose own model the lists close, and what it sends', () => {
+  const lists = { settings: { user: { availableModels: ['opus', 'claude-sonnet-5-6', 'haiku'] } } }
+  const mine = (model: string) => ({ ...call('mine'), definition: { source: 'user', model } })
+  assert.match(explainText(setup({}, undefined, lists), mine('claude-sonnet-4-5')), /`mine` runs on \*\*sonnet\*\*.* The router changes the call\.\nWhy: the agent names its own model; availableModels or deniedModels closes claude-sonnet-4-5 here, so the router sends sonnet\.\n/)
+  assert.match(explainText(setup({}, undefined, lists), mine('claude-sonnet-5-6')), /The router leaves the call as it is\./)
+  assert.match(explainText(setup({}, undefined, lists), call('general-purpose', { model: 'claude-sonnet-4-5' })), /The router changes the call\.\nWhy: the call names a model; availableModels or deniedModels closes claude-sonnet-4-5 here, so the router sends sonnet\.\n/)
+  assert.match(explainText(setup(), mine('claude-sonnet-4-5')), /The router leaves the call as it is\./)
+  assert.match(explainText(setup({}, 'claude-sonnet-5-6', lists), mine('claude-sonnet-4-5')), /runs on \*\*sonnet\*\*.* The router leaves the call as it is\./, 'as on its conversation\'s model')
+  const variable = { ...lists, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'claude-sonnet-5-6' } }
+  assert.match(explainText(setup({}, undefined, variable), mine('claude-sonnet-4-5')), /runs on \*\*sonnet\*\*.* The router leaves the call as it is\./, 'as on the variable\'s model')
+})
+
 test('explain says where the router sends a listed ID in place of an alias that the lists don\'t open', () => {
   const lists = (...availableModels: string[]) => setup({}, 'us.anthropic.claude-opus-5-6', { env: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1' }, settings: { user: { availableModels } } })
   const named = call('general-purpose', { model: 'sonnet' })
