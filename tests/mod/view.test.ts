@@ -599,6 +599,7 @@ test('an agent unfolds to what it is doing, the full reason and its size', () =>
   assert.deepEqual(moreOf(WORKING, shown()), ['Now: Reading the fixtures', 'general-purpose, 21.9k tokens in use'])
   assert.deepEqual(moreOf(DONE, shown()), ['Explore only finds, so it runs on haiku.'])
   const why = (reason: string): string => moreOf(DONE, shown({ view: { ...VIEW, routes: { t1: { model: 'opus', reason } } } }))[0]!
+  assert.equal(why('no model is named, and your `unnamed` setting runs such a call on sonnet'), 'No model is named, and your unnamed setting runs such a call on sonnet.', 'the pane draws no Markdown')
   assert.equal(why('the call names a model; raised to the floor the user set (opus), inside the bound, opus'), 'The call names a model; raised to the min_tier you set (opus).')
   assert.equal(why("haiku is below the min_tier the user set (sonnet), so it runs on sonnet, the next one up, inside the bound, opus, which the user's own rule sets"), 'Haiku is below the min_tier you set (sonnet), so it runs on sonnet, the next one up, no higher than opus, which your own rule sets.')
   const has = (unfolded: string, drawn: (more: Partial<Shown>) => string[]): boolean[] => ['Now: Reading the fixtures', 'Explore only finds, so it runs on haiku.'].map(line => drawn({ unfolded }).includes(line))

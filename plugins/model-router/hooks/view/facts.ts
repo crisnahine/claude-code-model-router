@@ -1,5 +1,5 @@
 // What the pane says, in words and numbers, for whichever surface draws it.
-import { listed, toPerson } from '../core/text'
+import { listed, toPerson, unmarked } from '../core/text'
 import type { Asking } from '../mod/board'
 import { isCostOpen, knownCost, modelOf, routeOf } from './ladder'
 import type { Agent, Board, Past, Routes } from './ladder'
@@ -79,7 +79,7 @@ export const isUnfolded = ({ id }: Agent, { unfolded }: Shown): boolean => unfol
 
 /** What an unfolded agent adds. */
 export function moreOf(agent: Agent, { view }: Shown): string[] {
-  const reason = toPerson(routeOf(view, agent)?.reason ?? '')
+  const reason = unmarked(toPerson(routeOf(view, agent)?.reason ?? ''))
   const facts = [agent.type, agent.tokens && `${short(agent.tokens)} tokens in use`].filter(Boolean).join(', ')
   return [agent.doing && `Now: ${agent.doing}`, reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/(?<!\.)\.+$/, '').replace(/(?<!…)$/, '.')}`, facts].filter(line => !!line) as string[]
 }

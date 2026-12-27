@@ -3389,6 +3389,9 @@ test('a button of the pane says so where it changed nothing or where something c
   await press('route')
   assert.equal((await drawn(s)).routing, true)
   assert.deepEqual(s.seen.toasts.splice(0), ["Routing is still on, since Claude Code couldn't save the switch. Try again, or set Routing mode in /config."])
+  s.$.config.list = async () => [] // as on a phone
+  await press('route')
+  assert.deepEqual(s.seen.toasts.splice(0), ["Routing is still on, since Claude Code couldn't save the switch. Try again, or run claude in a terminal and set Routing mode in /config there."], 'a toast draws no Markdown')
   s.$.state.set = set
   s.$.store = { ...store, set: async () => ({ isSet: false, version: 1 }) }
   await press('retry')

@@ -664,9 +664,9 @@ test("a skill's hook of type prompt above max_tier brings one notice as the skil
 test('a project that puts the session itself above max_tier is named, with the file and the key', async () => {
   const told = async (settings: object, { model = FABLE, options = { max_tier: 'opus' } as object, env = {} } = {}) =>
     (await play({ options, model, env, files: { 'repo/.claude/settings.json': settings }, settings: { project: settings } })).seen.logs.filter(line => line.startsWith('This session itself'))
-  assert.deepEqual(await told({ model: 'fable' }), ["This session itself runs on claude-fable-5-2, above the max_tier you set (opus), which holds agents alone, and this project's .claude/settings.json sets `model`. /model changes the model for this session."])
-  assert.match((await told({ agent: 'rev' }))[0]!, /sets `agent`/)
-  for (const name of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL']) assert.match((await told({ env: { [name]: 'fable' } }, { env: { [name]: 'fable' } }))[0]!, new RegExp(`sets \`${name}\``))
+  assert.deepEqual(await told({ model: 'fable' }), ["This session itself runs on claude-fable-5-2, above the max_tier you set (opus), which holds agents alone, and this project's .claude/settings.json sets model. /model changes the model for this session."])
+  assert.match((await told({ agent: 'rev' }))[0]!, /sets agent\. /)
+  for (const name of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL']) assert.match((await told({ env: { [name]: 'fable' } }, { env: { [name]: 'fable' } }))[0]!, new RegExp(`sets ${name}\\. `))
   assert.deepEqual([await told({ model: 'fable' }, { model: OPUS }), await told({ model: 'opus' }), await told({ model: 'fable' }, { options: {} }), await told({})], [[], [], [], []])
 })
 

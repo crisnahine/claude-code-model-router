@@ -1,5 +1,5 @@
 // Each event of the settings hooks: what answers it, and the form Claude Code reads the answer in.
-import { isDict } from '../hooks/core/text'
+import { isDict, unmarked } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { afterAgent, afterFailure, afterWorkflow, beforeAgent } from './calls'
 import type { Host } from './machine'
@@ -23,12 +23,12 @@ const EVENTS: Readonly<Record<string, readonly [(hook: Hook) => Promise<Answer>,
 /** An answer in the form Claude Code reads. With `isOver` the agent whose call is refused stops too. */
 function written(answer: Answer, name: string, isOver: boolean): Dict | null {
   const { deny, updated, said = [], shown } = answer ?? {}
-  if (deny !== undefined && name !== 'PreToolUse') return { decision: 'block', reason: deny }
+  if (deny !== undefined && name !== 'PreToolUse') return { decision: 'block', reason: name === 'UserPromptExpansion' ? unmarked(deny) : deny } // what a person typed, else Claude's own stop
   const own: Dict = {
     ...(deny === undefined ? {} : { permissionDecision: 'deny', permissionDecisionReason: deny }), ...(updated ? { updatedInput: updated } : {}),
     ...(said.length ? { additionalContext: said.join('\n\n').slice(0, MOST) } : {}),
   }
-  const out: Dict = { ...(isOver && deny !== undefined ? { continue: false, stopReason: deny } : {}), ...(shown ? { systemMessage: shown } : {}), ...(Object.keys(own).length ? { hookSpecificOutput: { hookEventName: name, ...own } } : {}) }
+  const out: Dict = { ...(isOver && deny !== undefined ? { continue: false, stopReason: deny } : {}), ...(shown ? { systemMessage: unmarked(shown) } : {}), ...(Object.keys(own).length ? { hookSpecificOutput: { hookEventName: name, ...own } } : {}) }
   return Object.keys(out).length ? out : null
 }
 

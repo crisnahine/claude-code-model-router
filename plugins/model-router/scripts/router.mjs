@@ -12,6 +12,7 @@ var PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/;
 var isDict = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 var dicts = (value) => Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter(([, one]) => isDict(one)));
 var toPerson = (reason) => reason.replace(/^Model Router: /, "").replace(/Call it again and name ([^,]{1,400}), or ask the user to /, "A way out is to name $1, or to ").replace(/(?:Call it again, or where that doesn't help, a|A)sk the user to /, "A way out is to ").replace(/\btheir (?=environment|own settings)/g, "your ").replaceAll("the floor the user set", "the min_tier you set").replaceAll("the user set", "you set").replaceAll("the user's", "your").replace(/((?:runs on ([\w-]+), the next one up|you set \(([\w-]+)\))), inside the bound, ([\w-]+)(?!, which|[\w-])/g, (whole, before, on, set, top) => top === (on ?? set) ? before : whole).replaceAll(", inside the bound, ", ", no higher than ");
+var unmarked = (text2) => text2.replaceAll("`", "");
 function hashOf(text2) {
   let hash = 2166136261;
   for (let at = 0; at < text2.length; at++) hash = Math.imul(hash ^ text2.charCodeAt(at), 16777619);
@@ -6762,13 +6763,13 @@ var EVENTS = {
 };
 function written(answer2, name, isOver2) {
   const { deny, updated, said = [], shown: shown2 } = answer2 ?? {};
-  if (deny !== void 0 && name !== "PreToolUse") return { decision: "block", reason: deny };
+  if (deny !== void 0 && name !== "PreToolUse") return { decision: "block", reason: name === "UserPromptExpansion" ? unmarked(deny) : deny };
   const own2 = {
     ...deny === void 0 ? {} : { permissionDecision: "deny", permissionDecisionReason: deny },
     ...updated ? { updatedInput: updated } : {},
     ...said.length ? { additionalContext: said.join("\n\n").slice(0, MOST3) } : {}
   };
-  const out = { ...isOver2 && deny !== void 0 ? { continue: false, stopReason: deny } : {}, ...shown2 ? { systemMessage: shown2 } : {}, ...Object.keys(own2).length ? { hookSpecificOutput: { hookEventName: name, ...own2 } } : {} };
+  const out = { ...isOver2 && deny !== void 0 ? { continue: false, stopReason: deny } : {}, ...shown2 ? { systemMessage: unmarked(shown2) } : {}, ...Object.keys(own2).length ? { hookSpecificOutput: { hookEventName: name, ...own2 } } : {} };
   return Object.keys(out).length ? out : null;
 }
 async function answer(event, input, host2, now = Date.now(), tell3 = () => {

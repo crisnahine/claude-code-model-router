@@ -17,6 +17,10 @@ export const toPerson = (reason: string): string => reason.replace(/^Model Route
   .replace(/((?:runs on ([\w-]+), the next one up|you set \(([\w-]+)\))), inside the bound, ([\w-]+)(?!, which|[\w-])/g, (whole, before: string, on?: string, set?: string, top?: string) => (top === (on ?? set) ? before : whole))
   .replaceAll(', inside the bound, ', ', no higher than ')
 
+/** A text for where Claude Code draws no Markdown: a line in the chat, what a settings hook tells the person (both seen live on 2.1.358), a toast and the pane.
+ *  In a command's answer it does. */
+export const unmarked = (text: string): string => text.replaceAll('`', '')
+
 /** A short hash that tells one text from another. */
 export function hashOf(text: string): string {
   let hash = 0x811c9dc5
