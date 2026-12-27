@@ -11,7 +11,7 @@ const LINES = [
 ] as const
 
 /** The work that stays with the strong one, since nobody else would see what a weaker model misses there. */
-export const JUDGMENT = 'a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles'
+const JUDGMENT = 'a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles'
 
 export type Work = readonly [name: string, work: string, short: string]
 /** The open models the rule names, each weaker than `top`, with its work. Where `haiku` is closed, an old one or one no agent reaches, the next
