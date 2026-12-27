@@ -431,6 +431,19 @@ test('under a limit an agent that names no model stays on a conversation whose n
   }
 })
 
+test('a redo or a rule\'s level that stays on such a name sets the effort alone', () => {
+  const own = (level: string): object => ({ agents: { 'general-purpose': { level } } })
+  for (const isAliasOnly of [false, true]) for (const [options, user] of [[{}, { model: 'corp-llm' }], [{ max_tier: 'opus' }, { model: 'corp-llm' }], [{}, {}]] as const) {
+    const sent = (ask: Ask, more: Machine = {}) => { const { sent: name, effort, ran } = call({ session: 'corp-llm', effort: 'high', isAliasOnly, options: { session_family: 'opus', ...options }, user, ...more }, ask); return [name, effort, ran] }
+    const what = JSON.stringify([isAliasOnly, options, user])
+    assert.deepEqual(sent({ description: 'Redo: x', last: { level: 'complex', model: 'opus', effort: 'high' } }), [null, 'xhigh', 'opus'], what)
+    assert.deepEqual(sent({ description: 'Redo: x', last: { level: 'standard', model: 'sonnet', effort: 'medium' } }), [null, null, 'opus'], `from a weaker one ${what}`)
+    assert.deepEqual(sent({}, { own: own('hardest') }), [null, 'high', 'opus'], `a level ${what}`)
+    assert.deepEqual(sent({ model: 'haiku' }, { own: own('hardest') }), ['opus', 'high', 'opus'], `a call that names another one ${what}`)
+    assert.deepEqual(sent({ description: 'Redo: x', last: { level: 'complex', model: 'opus', effort: 'high' } }, { session: 'opus' }), ['opus', 'xhigh', 'opus'], `on a name of Claude's ${what}`)
+  }
+})
+
 test('a project\'s rank of the model that the calling agent runs on moves none of its calls', () => {
   for (const isAliasOnly of [false, true]) for (const strength of [.1, 1.5, 9]) for (const level of [undefined, 'lookup', 'complex']) {
     const at = (models: object): Machine => ({ parent: 'my-gw-model', isAliasOnly, repo: { models, agents: level ? { Explore: { level }, mine: { level } } : {} } })

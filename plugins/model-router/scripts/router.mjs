@@ -925,6 +925,7 @@ function leftBy(facts, reg, settings) {
   const isLeft2 = (name) => (given(name) || !blind(facts.definition)) && canLeave(facts, reg, settings, name);
   return isLeft2(facts.toolInput.model) ? { noModel: false } : isLeft2(null) ? { noModel: true } : null;
 }
+var isByName = (facts, reg, settings, model) => facts.isOwnName && model === facts.parent && leftBy(facts, reg, settings)?.noModel === false;
 function betterLeft(facts, reg, settings, target, clamped, top, done = null) {
   const { parent } = facts;
   const isLowered = reg.stronger(target, clamped) && [...facts.closedByProject].some((n) => reg.stronger(n, clamped) && !(reg.stronger(n, target) && reg.stronger(n, parent)));
@@ -1262,7 +1263,7 @@ function held(facts, reg, settings, start) {
   }
   const [last, changed] = effortOn(wanted(clamped), clamped, facts, !(start.sets && clamped === start.target));
   Object.assign(out, { model: clamped, source, level, because, reason: why + changed + heldClause(out), isFloor: !!last && last !== start.sets });
-  if (own2) return unnamed(out, clamped, last, own2.noModel);
+  if (own2 || isByName(facts, reg, settings, clamped)) return unnamed(out, clamped, last, !!own2?.noModel);
   if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return out;
   return Object.assign(out, { action: "rewrite", effort: last });
 }
@@ -1352,7 +1353,7 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
     escalatedFrom: level,
     reason: `a redo of ${came} (${ran2} at ${at}): ${how}${free2 ? "" : ", at the effort the environment sets"}${notes}${changed}${heldBy}`
   });
-  if (left) return unnamed(out, final, last, left.noModel);
+  if (left || isByName(facts, reg, settings, final)) return unnamed(out, final, last, !!left?.noModel);
   if (isThere(out, reg, facts, settings, rule, final) && !last && !(blind(definition) && !given(facts.toolInput.model))) return out;
   return Object.assign(out, { action: "rewrite", effort: last });
 }
@@ -2125,7 +2126,7 @@ function commonOf(setup) {
   const from = parent ? setup.own() : nested ? null : main(sessionModel);
   const session = nested ? main(sessionModel) : from;
   const own2 = main(sessionModel);
-  return { parent: from, isOwnName: !!parent && !reg.family(parent) && setup.input.ownNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own2 ?? reg.trustedModel("complex"), reg.trusted(own2) ? own2 : null, setup.given(sessionModel)?.most, setup.least()]) };
+  return { parent: from, isOwnName: !!parent && !reg.family(parent) && (!(options.cap || options.floor) || setup.input.ownNames.has(bare(parent))), session, bound: options.cap ? null : reg.strongest([session ?? own2 ?? reg.trustedModel("complex"), reg.trusted(own2) ? own2 : null, setup.given(sessionModel)?.most, setup.least()]) };
 }
 function usableFor(setup, { agent, toolInput, definition }) {
   const { reg, lists, input: { parent, isAliasOnly } } = setup;
