@@ -327,12 +327,14 @@ export function keepSession($: EngineInterface, live: Live): void {
 export async function takeSession($: EngineInterface, live: Live): Promise<void> {
   const { value } = await $.state.get(SESSION).catch(() => ({ value: undefined }))
   if (!value) return
-  // Claude Code can tell a new load of its settings before this is read. An effort that stood there already is no news.
-  if (live.flagged !== undefined && live.flagged === value.flagged) live.typed = value.typed
+  // The person can set an effort before this is read, and then neither the one before holds nor what the requests showed. Claude Code can tell a new load of its settings
+  // before it too. An effort that stood there already is no news.
+  if (live.typed === undefined || (live.flagged !== undefined && live.flagged === value.flagged)) {
+    live.typed = value.typed
+    live.own ??= value.own
+  }
   live.resumed ??= value.resumed
-  live.own ??= value.own
   live.logo ??= value.logo ?? null
-  live.typed ??= value.typed
   live.flagged ??= value.flagged
   if (value.isMate) live.mate ??= unheld()
   if (value.isFreed) live.turn.isFreed = true

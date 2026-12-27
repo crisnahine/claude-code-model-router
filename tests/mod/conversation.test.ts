@@ -756,6 +756,21 @@ test('after a resume `auto` goes by the effort of the person\'s own model, and n
   assert.match((await s.fire('command.run', { command: 'model-router', args: '' })).text, /This session runs on \*\*opus\*\* at medium effort, estimated until the next request\./)
 })
 
+test('an effort that the person sets right after the mod loaded again stands over the one it had kept', async () => {
+  for (const hasAnswer of [false, true]) for (const [args, level] of [['auto', 'medium'], ['low', 'low']]) {
+    const s = await talk({ options: auto, answers: { list: 'sonnet' }, isInteractive: true })
+    const sets = (args: string) => s.fire('command.run', { command: 'effort', args }, async () => ({ text: '' }))
+    await sets('high')
+    s.engine.effort = 'high'
+    if (hasAnswer) await s.says('list it')
+    await s.rest()
+    s.load()
+    await sets(args!)
+    await s.fire('session.start', { cwd: '/repo', surface: null, isInteractive: true })
+    assert.match((await s.fire('command.run', { command: 'model-router', args: '' })).text, new RegExp(`This session runs on \\*\\*opus\\*\\* at ${level} effort, estimated`), `${hasAnswer} ${args}`)
+  }
+})
+
 test('a commit is signed with the model that the conversation runs on, from the first request that goes there, and Claude is told of it', async () => {
   const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
   const says = async (text: string) => [await s.says(text, { count: 2 }), s.rows.splice(0), s.seen.sorted.splice(0).length]
