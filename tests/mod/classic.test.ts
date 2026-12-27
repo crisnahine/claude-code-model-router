@@ -2094,6 +2094,24 @@ test('an agent may stay on a model outside the limits where the router let it ou
     Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: after })
     assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' })), !stays, `${what}, max_tier from ${before} to ${after}`)
   }
+  // It may stay also once its call has answered and messages continue it.
+  for (const isBackground of [false, true]) for (const [after, stays] of [['sonnet', true], ['haiku', false]] as const) {
+    const m = machine({ options: { max_tier: 'sonnet' }, env: force, files: managed(force) })
+    const ends = (now: number) => m.send('stopped', { agent_id: 'a1', agent_type: 'general-purpose', model: opus, last_assistant_message: 'Done.', agent_transcript_path: m.write('main/subagents/agent-a1.jsonl', transcript([['Read', {}, 1, 2]], { model: opus, from: now - 100 })) }, now)
+    await m.agent({})
+    if (isBackground) await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel: opus } }), NOW + 50)
+    assert.equal(await steps(m, 'a1', opus, {}, { call: 't1' }), null)
+    await ends(NOW + 1000)
+    await (isBackground ? m.send('prompt', { source: 'system', prompt: '<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>t1</tool-use-id>\n<status>completed</status>\n<summary>Agent "Fix it" finished</summary>\n</task-notification>' }, NOW + 1100)
+      : m.send('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: opus } }), NOW + 1100))
+    for (const now of [NOW + 2000, NOW + 4000]) {
+      const message = await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, now)
+      assert.equal(message, null, `${isBackground} ${now - NOW}`)
+      if (now === NOW + 4000) Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: after })
+      assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' }, now + 100)), now === NOW + 4000 && !stays, `${isBackground} ${after} ${now - NOW}`)
+      await ends(now + 200)
+    }
+  }
   // Under the floor, where nothing from there up is open.
   const lists = (deniedModels: string[]) => machine({ options: { min_tier: 'opus' }, files: { 'managed/managed-settings.json': { deniedModels } } })
   assert.equal(await steps(lists(['opus', 'fable']), 'a1', haiku), null)
