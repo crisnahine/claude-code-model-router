@@ -144,6 +144,11 @@ test('with routing off no answer states a limit, a rule or an order as one that 
   assert.equal(policyText(off, [call('general-purpose')]), `Routing: **off**. Every call is left as it is, and no limit or rule of Model Router holds until it is on again.\n\n${says}\n\n${table}`)
   const forced = setup({ routing_mode: 'off' }, undefined, { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } })
   assert.match(policyText(forced, []), /^Routing: \*\*off\*\*\. .*\n\nCLAUDE_CODE_SUBAGENT_MODEL_FORCE is set, so every agent runs on haiku/)
+  // What Claude Code runs all the same: a forced model, and not one that the lists close.
+  const runsOn = (made: InstanceType<typeof Setup>, model: string): string => /runs on \*\*(\w+)\*\*/.exec(explainText(made, call('general-purpose', { model })))![1]!
+  assert.match(policyText(forced, [call('Explore')]), /\| Explore \| haiku \|/)
+  const closes = (settings: object, model = 'claude-opus-5-6') => setup({ routing_mode: 'off' }, model, { settings })
+  assert.deepEqual([runsOn(forced, 'opus'), runsOn(closes({ user: { availableModels: ['haiku', 'sonnet'] } }, 'claude-sonnet-5-6'), 'opus'), runsOn(closes({ policy: { deniedModels: ['fable'] } }), 'fable'), runsOn(closes({}), 'fable')], ['haiku', 'sonnet', 'opus', 'fable'])
   assert.equal(explainText(off, call('general-purpose', { model: 'fable' })),
     "`general-purpose` runs on **fable**, at the effort Claude Code sets. The router leaves the call as it is.\nWhy: routing is off.\nYour limits don't hold until it is on again.")
   assert.match(explainText(setup({ routing_mode: 'off' }), call('general-purpose')), /\nWhy: routing is off\.$/)

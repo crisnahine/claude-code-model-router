@@ -1158,7 +1158,7 @@ function pickFor(facts, reg, settings) {
   const { rule, isSaid, requested: requested2, ownModel, pinned: pinned2, envDefault, builtIn: builtIn2 } = asked;
   if (requested2 || pinned2) out.was = requested2 || pinned2;
   else if (definition && !ownModel) out.was = builtIn2 === void 0 ? envDefault || facts.parent : builtIn2;
-  if (settings.mode !== "auto") return left({ kind: "off" }, `routing is ${settings.mode}`);
+  if (settings.mode !== "auto") return left({ kind: "off" }, `routing is ${settings.mode}`, { was: surely(reg, facts, settings, toolInput.model) });
   if (leftAlone(facts, reg)) return left({ kind: "spared" }, "a rule in model-router.json leaves this agent alone", { was: surely(reg, facts, settings, toolInput.model) });
   const pins = settings.force ? [FORCE, ...settings.subagentModel ? [VARIABLE] : []] : facts.workflow && settings.workflowModel ? [WORKFLOW] : [];
   if (!usable.length && !(pins.length && keptBy(facts, pins))) return nothingUsable(out, facts, reg, settings);
