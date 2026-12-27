@@ -206,6 +206,13 @@ test('explain says that the router changes a call whose own model the lists clos
   assert.match(explainText(setup({}, 'claude-sonnet-5-6', lists), mine('claude-sonnet-4-5')), /runs on \*\*sonnet\*\*.* The router leaves the call as it is\./, 'as on its conversation\'s model')
   const variable = { ...lists, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'claude-sonnet-5-6' } }
   assert.match(explainText(setup({}, undefined, variable), mine('claude-sonnet-4-5')), /runs on \*\*sonnet\*\*.* The router leaves the call as it is\./, 'as on the variable\'s model')
+  // The variable's own version can be closed, and an alias by the version that modelOverrides runs it on.
+  const old = { ...lists, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'claude-sonnet-4-5' } }
+  assert.match(explainText(setup({}, undefined, old), call('general-purpose')), /runs on \*\*sonnet\*\*.* The router changes the call\.\nWhy: .*; availableModels or deniedModels closes claude-sonnet-4-5 here, so the router sends sonnet\.\n/)
+  assert.doesNotMatch(explainText(setup({}, 'claude-sonnet-5-6', old), call('general-purpose')), /changes the call|closes/, 'as on its conversation\'s model')
+  assert.match(explainText(setup({}, undefined, { env: old.env }), call('general-purpose')), /The router leaves the call as it is\./, 'no lists')
+  const moved = { settings: { user: { availableModels: ['opus', 'sonnet'], modelOverrides: { 'claude-haiku-4-5-20251001': 'claude-sonnet-5-6' } } } }
+  assert.match(explainText(setup({}, undefined, moved), call('general-purpose', { model: 'haiku' })), /runs on \*\*sonnet\*\*.* The router changes the call\.\nWhy: .*; availableModels or deniedModels closes haiku here, so the router sends sonnet\.\n/)
 })
 
 test('explain says where the router sends a listed ID in place of an alias that the lists don\'t open', () => {
