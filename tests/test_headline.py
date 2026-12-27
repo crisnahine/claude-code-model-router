@@ -32,7 +32,7 @@ class Headline(unittest.TestCase):
             self.assertRegex(svg.getAttribute("aria-label"), r"\d+% less", path.name)
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"<script|https?://(?!www\.w3\.org/2000/svg)", path.name)
             if "-saving-" in path.name:  # it is the one that gets passed on alone, and the rule allows no saving without its setting
-                self.assertIn(">Model Router with session_routing on</text>", path.read_text(encoding="utf-8"))
+                self.assertIn(f">Model Router with session_routing at {NEWEST['setting']}</text>", path.read_text(encoding="utf-8"))
 
     def test_the_table_of_all_rounds_has_each_round_that_has_a_page(self):
         table = "\n".join(line for line in (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8").splitlines() if line.startswith("| ["))
@@ -107,6 +107,16 @@ class Copies(unittest.TestCase):
             text = re.sub(r"<!--.*?-->", "", (self.root / page).read_text(encoding="utf-8"))
             self.assertNotIn("left all reviews on Opus", text, page)
             self.assertIn(now, text, page)
+
+    def test_the_setting_that_ran_stands_beside_the_saving_on_every_page_and_is_the_one_in_the_rule(self):
+        """The rule allows no saving without it, and `on` can be either of two."""
+        self.change("bench/headline.json", '"setting": "auto"', '"setting": "always"')
+        done = check(self.root)
+        self.assertIn("in claims(): The setting that ran is the one that the round's rule names", done.stderr)
+        for page in ("README.md", "docs/BENCHMARKS.md", "docs/FAQ.md", "docs/STRATEGY.md", "plugins/model-router/README.md", "bench/README.md", "CHANGELOG.md"):
+            self.assertRegex(re.sub(r"<!--.*?-->", "", (self.root / page).read_text(encoding="utf-8")), r"(?i)(session_routing`(\]\([^)]*\))?|the option) at `always`", page)
+        self.assertRegex((self.root / "site/index.html").read_text(encoding="utf-8"), r"<code>session_routing</code> at <!--f setting--><code>always</code><!--/f-->")
+        self.assertIn("with session_routing at always won", (self.root / "site/llms.txt").read_text(encoding="utf-8"))
 
     def test_a_block_that_lacks_a_run_is_left_out_as_the_rule_has_it_and_its_money_stays_in_the_sum(self):
         counted, records = BOOK["counted"], self.root / NEWEST["records"]

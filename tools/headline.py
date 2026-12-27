@@ -192,7 +192,7 @@ def said(hand: dict, c: dict) -> dict:
     more = sorted({round(100 * (change(k) - 1)) for k in kept})
     ten = [c["by_task"][t] for t, _ in requests(hand, c)]
     out = {
-        "date": about["date"], "month": month(about["date"]), "ran": about["ran"], "opus": about["opus"], "sonnet": about["sonnet"], "claude_code": about["claude_code"], "effort": about["effort"],
+        "date": about["date"], "month": month(about["date"]), "ran": about["ran"], "setting": f"`{about['setting']}`", "opus": about["opus"], "sonnet": about["sonnet"], "claude_code": about["claude_code"], "effort": about["effort"],
         "tasks": c["tasks"], "each": c["each"], "runs": c["runs"], "all_runs": c["all_runs"], "spent": f"${c['spent']:,.0f}",
         "saved": less(router["ratio"]), "saved_range": spread(router), "saved_all": less(router["all"]),
         "sonnet_saved": less(sonnet["ratio"]), "sonnet_range": spread(sonnet), "sonnet_all": less(sonnet["all"]),
@@ -230,7 +230,7 @@ def said_fable(about: dict, c: dict) -> dict:
 def claims(hand: dict, c: dict) -> list:
     """What the pages say in words, and whether the figures still bear it out."""
     share = [(k["left"] / k["runs"], change(k)) for k in c["kinds"]]
-    fable = c["fable"]
+    fable, rule = c["fable"], (ROOT / hand["round"]["records"]).with_name("RULES.md").read_text(encoding="utf-8")
     worst, half = c["by_task"][c["worst"]["task"]], c["stayed"]["sonnet"]["usd"] / c["stayed"]["router"]["usd"] if c["stayed"]["runs"] else 0
     return [
         ("Model Router won against Opus alone: a lower cost, and no more unsolved than the rule allows", c["router"]["word"] == "costs less" and c["quality"]["word"] == "kept"),
@@ -240,6 +240,7 @@ def claims(hand: dict, c: dict) -> list:
         ("Work that stayed on Opus cost a little more, and some did", any(not s for s, _ in share) and all(r >= 1 for s, r in share if not s)),
         ("The more of a kind of work went to Sonnet, the more it saved", all(a[1] <= b[1] for a in share for b in share if a[0] > b[0])),
         ("What ran left all reviews on Opus: `ran` in bench/headline.json says so where they did, and only there", ("left all reviews on Opus" in hand["round"]["ran"]) == any(k["name"] == "Reviews" and not k["left"] for k in c["kinds"])),
+        ("The setting that ran is the one that the round's rule names", f"session_routing at {hand['round']['setting']}" in rule.replace("`", "")),
         ("Every task ran equally often in each kind of session", all(one["runs"] == c["each"] for one in c["by_task"].values())),
         ("What left Opus ran on Sonnet", bool(c["gone_to"]) and all("sonnet" in name for name in c["gone_to"])),
         ("Sonnet costs half as much per token", c["price"] == [2]),
@@ -387,7 +388,7 @@ def draw_saving(hand: dict, c: dict) -> tuple:
     """The saving in one figure, and by kind of work."""
     s, about = said(hand, c), hand["round"]
     chart, right = Chart("What Model Router saved, by kind of work"), W - PAD
-    chart.text(PAD, 36, "Model Router with session_routing on", "ink b", 19)  # the setting, for whoever sees the picture alone
+    chart.text(PAD, 36, f"Model Router with session_routing at {about['setting']}", "ink b", 19)  # the setting, for whoever sees the picture alone
     chart.text(PAD, 98, s["saved"], "ink b", 46)
     x = PAD + 46 * .545 * len(s["saved"]) + 12
     chart.text(x, 68, "cost per task, on average,", "ink b")
@@ -421,7 +422,7 @@ def draw_saving(hand: dict, c: dict) -> tuple:
     chart.text(PAD, y + 71, f"{c['tasks']} tasks, {c['each']} runs each, Claude Code {about['claude_code']}, {about['effort']} effort", "mut", 15)
     chart.height = y + 88
     told = " ".join(f"{name}: " + ", ".join(f"{k['name'].lower()} {less(change(k))}" for k in kinds) + "." for name, _, kinds in groups(c))
-    return chart, (f"With Model Router and session_routing on, a task cost {s['saved']} on average than on {about['opus']} alone (95% range {s['saved_range']}). By kind of work, in dollars at list price. {told} All {c['tasks']} tasks together: {s['saved_all']}. "
+    return chart, (f"With Model Router and session_routing at {about['setting']}, a task cost {s['saved']} on average than on {about['opus']} alone (95% range {s['saved_range']}). By kind of work, in dollars at list price. {told} All {c['tasks']} tasks together: {s['saved_all']}. "
                    f"Solved, of {c['runs']} runs: Opus alone {s['solved_opus']}, Model Router {c['solved']['router']}. Plain {about['sonnet']} cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}. "
                    f"{c['tasks']} tasks, {c['each']} runs each, Claude Code {about['claude_code']}, {about['effort']} effort.")
 
@@ -571,6 +572,8 @@ def fill(page: str, text: str, figures: dict, blocks: dict) -> str:
     start = re.search(r"^[ \t]*(?:[-*>] |\d+\. )?<!--f .*$", text, re.M)
     if start and page.endswith(".md"):
         raise SystemExit(f"{page}: a line starts with a mark, and GitHub then shows its Markdown as it is typed. Put a word before it: {start[0][:80]}")
+    if page.endswith(".html"):
+        figures = {name: re.sub(r"`([^`]+)`", r"<code>\1</code>", value) for name, value in figures.items()}
     text = MARK.sub(lambda m: m[1] + known(m[2], figures) + m[4], text)
     return BLOCK.sub(lambda m: f"{m[1]}\n{known(m[2], blocks)}\n\n{m[3]}", text)
 
@@ -597,11 +600,12 @@ def old_links(text: str, newest: str) -> list:
 
 def llms_line(s: dict, page: str) -> str:
     """The line on the benchmark in site/llms.txt, which has no comments to put marks in."""
-    return (f"- Benchmark: in the project's own benchmark of {s['month']}, with {s['tasks']} everyday requests and {s['each']} runs each, in an {s['opus']} session at {s['effort']} effort on Claude Code {s['claude_code']}, Model Router with session_routing on won against Opus alone. By a rule fixed before the first paid run, a win costs less, and rules out that it solves over {s['allowed']} fewer. "
-            f"A task cost {s['saved']} on average (95% range {s['saved_range']}), and all tasks together {s['saved_all']} at list price. {s['solved']} runs were solved, against {s['solved_opus']}. "
+    line = (f"- Benchmark: in the project's own benchmark of {s['month']}, with {s['tasks']} everyday requests and {s['each']} runs each, all by claude -p in a sandbox, in an {s['opus']} session at {s['effort']} effort on Claude Code {s['claude_code']}, Model Router with session_routing at {s['setting']} won against Opus alone. By a rule fixed before the first paid run, a win costs less, and rules out that it solves over {s['allowed']} fewer. "
+            f"A task cost {s['saved']} on average (geometric mean, 95% range {s['saved_range']}), and all tasks together {s['saved_all']} at list price. {s['solved']} runs were solved, against {s['solved_opus']}. "
             f"A plain {s['sonnet']} session cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}, so by the same rule it would have won too, and by more. Against it the work cost {s['over_sonnet']} per task with Model Router. What that buys is Opus on hard work without choosing by hand, and the round doesn't prove that this is worth its price. "
             f"It saved only where it picked Sonnet, so nothing on {s['kept_kinds']}. Long conversations weren't measured. {s['ran']} As installed, without session_routing, the project claims no saving in an Opus session. "
             f"Every task, the rule and what to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{page}")
+    return line.replace("`", "")  # as that page writes every name
 
 
 def llms_fable_line(s: dict, page: str) -> str:
