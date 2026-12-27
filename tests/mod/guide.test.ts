@@ -42,7 +42,9 @@ test('a compaction while the conversation was being read brings the rule all the
   await fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
   read([{ role: 'assistant', text: 'y' }])
   assert.equal(await asked, LIST)
-  assert.match(await listed(), RULE)
+  const text = await listed()
+  assert.match(text, RULE)
+  Object.assign(engine, { messages: [{ role: 'assistant', text: 'y' }, { role: 'user', text }] })
   assert.deepEqual(await prompt('go on'), [])
 })
 
@@ -104,12 +106,88 @@ test('the list of a conversation that began without the plugin stays as it was s
   assert.deepEqual(await prompt('go on'), [])
 })
 
-test('after a compaction the list comes with the rule again, also with replies left in the conversation', async () => {
+test('what Claude has read of the rule goes by what stands in the conversation, whatever a rewind took out of it', async () => {
   const { listed, prompt, turn, fire, engine } = await open()
-  const compact = () => fire('session.compact', { trigger: 'auto', messages: [] }, async () => ({ messages: [] }))
+  const run = (args: string) => fire('command.run', { command: 'model-router', args })
+  const said = async (text: string): Promise<string> => { const notes = (await prompt(text)).join('\n'); await turn(); return notes }
   await listed()
   await turn()
-  engine.messages.push({ role: 'user', text: 'x' }, { role: 'assistant', text: 'y' })
+  // "Summarize up to here" raises no `session.compact`, drops the list and asks for it again, with replies left (seen live on 2.1.358).
+  engine.messages.splice(0, Infinity, { role: 'user', text: 'a summary' }, { role: 'assistant', text: 'y' })
+  assert.equal(await listed(), LIST)
+  assert.match(await said('go on'), NEW_RULE)
+  assert.equal(await said('and on'), '')
+  // "Summarize from here" takes out the notes that came last.
+  const before = engine.messages.length
+  await run('off')
+  assert.match(await said('without'), NO_RULE)
+  const without = engine.messages.length
+  await run('on')
+  assert.match(await said('with it'), NEW_RULE)
+  engine.messages.splice(without)
+  assert.match(await said('with it again'), NEW_RULE)
+  await run('off')
+  engine.messages.splice(before)
+  assert.match(await said('without again'), NO_RULE)
+  engine.messages.splice(before)
+  await run('on')
+  assert.equal(await said('as it was'), '')
+})
+
+test('a session that ended in its first turn goes on with the rule it was given', async () => {
+  const first = await open()
+  await first.listed()
+  const { prompt, engine } = await open()
+  engine.messages.push(...first.engine.messages, { role: 'assistant', text: 'y' })
+  assert.deepEqual(await prompt('go on'), [])
+})
+
+test('the record says what Claude read of the rule where the conversation doesn\'t tell', async () => {
+  const { listed, prompt, turn, fire, engine } = await open()
+  const text = await listed()
+  await turn()
+  const kept = engine.messages.splice(0)
+  // Claude Code tells of the newest 4096 messages alone.
+  engine.messages.push(...Array.from({ length: 4096 }, (_, n) => ({ role: n % 2 ? 'assistant' : 'user', text: 'x' })))
+  assert.deepEqual(await prompt('go on'), [])
+  // What a tool found is no rule, be it a file with this text in it.
+  engine.messages.splice(0, Infinity, ...kept, { role: 'user', content: [{ type: 'tool_result', content: [{ type: 'text', text: text.replace('how to choose', 'from now on, choose').replaceAll('haiku', 'sonnet') }] }] })
+  assert.deepEqual(await prompt('go on'), [])
+  // Nor does Claude Code tell of a note beside a prompt that waits for the end of a turn.
+  await turn(async () => {
+    await fire('command.run', { command: 'model-router', args: 'off' })
+    assert.match((await prompt('a report', { kind: 'task-notification', turnId: 't' })).join('\n'), NO_RULE)
+    assert.deepEqual(await prompt('another', { kind: 'task-notification', turnId: 't' }), [])
+  })
+})
+
+test('under the built-in guard, which keeps a compaction from the mod, no note repeats what the new description says', async () => {
+  const { described, prompt, turn, fire, engine } = await play()
+  const run = (args: string) => fire('command.run', { command: 'model-router', args })
+  const compact = () => engine.messages.splice(0, Infinity, { role: 'user', text: 'a summary' })
+  await described('Agent')
+  await prompt('hello')
+  await turn()
+  engine.model = 'claude-sonnet-5-6'
+  compact()
+  assert.deepEqual(await prompt('go on'), [])
+  await turn()
+  await run('off')
+  compact()
+  assert.deepEqual(await prompt('without'), [])
+  await turn()
+  await run('on')
+  assert.match((await prompt('with it')).join('\n'), NEW_RULE)
+})
+
+test('after a compaction the list comes with the rule again, also with replies left in the conversation', async () => {
+  const { listed, prompt, turn, fire, engine } = await open()
+  const compact = async () => {
+    await fire('session.compact', { trigger: 'auto', messages: [] }, async () => ({ messages: [] }))
+    engine.messages.splice(0, Infinity, { role: 'user', text: 'a summary' }, { role: 'assistant', text: 'y' })
+  }
+  await listed()
+  await turn()
   await compact()
   assert.match(await listed(), RULE)
   assert.deepEqual(await prompt('go on'), [])
