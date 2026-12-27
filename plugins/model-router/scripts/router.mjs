@@ -4302,7 +4302,7 @@ var PERSISTED = /^<persisted-output>/;
 var PASSED = /^[ \t]*(?:ok \d|# Subtest: |[\u2713\u2714\u221A] (?! *(?:All specs|Test run with|No ESLint) )).*$|^Ran all test suites.*$|^\? .*\[no test files\]$|^.* PASSED(?: +\[ *\d+%\])?$|^.* \.\.\. ok$/gm;
 var AROUND = /^(?:[$>] .*|yarn run v[\d.]+|Done in [\d.]+m?s\.|Check file:.*)$/;
 var [TELLS, HELP] = [/^(?:g?make|just|task|ninja)$/, /^(?:Report bugs to <|[Uu]sage: (?:\S*\/)?(?:g?make|just|task|ninja)\b|For more information, try |unknown (?:shorthand )?flag: | +-w FLAG )/m];
-var SILENT = /(?:^|[\s:/._-])(?:\w*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i;
+var SILENT = /(?:^|[\s:/._-])(?:[a-z\d]*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i;
 function namesIn2(words2) {
   const { rest } = unwrapped(words2);
   const tool = base(rest[0] ?? "");

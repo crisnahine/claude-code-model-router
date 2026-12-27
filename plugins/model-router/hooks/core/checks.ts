@@ -475,7 +475,7 @@ const AROUND = /^(?:[$>] .*|yarn run v[\d.]+|Done in [\d.]+m?s\.|Check file:.*)$
  *  flag they don't know. */
 const [TELLS, HELP] = [/^(?:g?make|just|task|ninja)$/, /^(?:Report bugs to <|[Uu]sage: (?:\S*\/)?(?:g?make|just|task|ninja)\b|For more information, try |unknown (?:shorthand )?flag: | +-w FLAG )/m]
 /** Checks that say nothing where all is well, by their tool or the script's name. A test runner always says something, so its silence is no pass. */
-const SILENT = /(?:^|[\s:/._-])(?:\w*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i
+const SILENT = /(?:^|[\s:/._-])(?:[a-z\d]*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i
 /** What a command runs, each by its name: a tool, a script's file or a task, and nothing of what that is given. */
 function namesIn(words: readonly string[]): string[] {
   const { rest } = unwrapped(words)
