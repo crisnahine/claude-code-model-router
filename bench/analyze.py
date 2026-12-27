@@ -1395,6 +1395,21 @@ def _error_rates() -> list[str]:
         "- One that costs 15% less and solves as much: " + told("cheaper"), ""]
 
 
+# The rounds that have a page of their own, the newest first. tests/test_shipped.py lets this page link the round of the current version once, and none of
+# an older one, so docs/README.md has those links.
+ROUNDS = [
+    "| Round | What ran | Cost with Model Router, against the same session without it (95% range) |",
+    "| :- | :- | :- |",
+    "| [0.3.1 on Fable](BENCHMARK_0.3.1_FABLE.md) | A Fable 5.2 session, 20 tasks set off by a command that starts agents | "
+    "44% less at medium (34% to 52%), 70% less at xhigh (63% to 75%) |",
+    "| 0.3.2, with `session_routing` on | An Opus 5.6 session at medium, 40 requests typed plainly | 22% less (14% to 29%) |",
+    "| 0.3.1 | An Opus 5.6 session, the same 20 tasks as on Fable | No proven difference: 0.94 times at medium (0.83 to 1.05), "
+    "0.80 times at xhigh (0.67 to 0.95) |", "",
+    "In the round on Fable, the work cost 1.01 times as much with Model Router at xhigh as without it at medium (95% range 0.85 to 1.21). Opus 5.6 "
+    "alone solves those tasks too, for less than a Fable session with Model Router. Each round has a page in [the index](README.md), which says what to "
+    "know before you quote it."]
+
+
 def _empty_page(results: Results) -> dict:
     """The page while no run of this version is on record: what will be measured, against what and by which rule."""
     own, left_out = pairs(results.configs), _left_out(results)
@@ -1403,7 +1418,8 @@ def _empty_page(results: Results) -> dict:
         "By the round that this page describes, Model Router 0.3.2 has not been measured yet. A shorter one of 26 December "
         "2026 measured one option that is off by default, `session_routing`, on 40 single requests. [The benchmark of "
         "0.3.2](BENCHMARK_0.3.2.md) says how it did against Opus 5.6 alone and against plain Sonnet 5.6. Without that option we "
-        "claim no saving: the round of 0.3.1 found no proven difference in cost.", "",
+        "claim no saving in an Opus session: the round of 0.3.1 there found no proven difference in cost.", "",
+        *ROUNDS, "",
         f"[The page at the tag v0.2.9]({OLD_ROUND}) has the last full round. It measured 0.2.9, which chose models by other rules, "
         "and its verdict was \"no difference shown\". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. At least 9 of the round's "
         "24 checks could fail a right answer, so read those numbers with care.", "",

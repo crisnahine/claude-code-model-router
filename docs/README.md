@@ -37,11 +37,15 @@ Model Router is a Claude Code plugin that helps Claude run each agent on the mod
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="BENCHMARK_0.3.2.md"><b>Benchmark of 0.3.2</b></a><br>What did everyday requests cost with session routing?</td>
-<td width="50%" valign="top"><a href="BENCHMARK_0.3.1.md"><b>Benchmark of 0.3.1</b></a><br>What did tasks cost with 0.3.1 and without it?</td>
+<td width="50%" valign="top"><a href="BENCHMARK_0.3.1_FABLE.md"><b>Benchmark of 0.3.1 on Fable</b></a><br>What did work with agents cost in a Fable session?</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="BENCHMARK_0.3.1.md"><b>Benchmark of 0.3.1</b></a><br>What did tasks cost with 0.3.1 and without it?</td>
 <td width="50%" valign="top"><a href="LATE_ANSWERS.md"><b>Late answers</b></a><br>Does Sonnet stay right late in a long conversation?</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="TESTING.md"><b>Testing</b></a><br>Which checks gate a change, and how do I run them?</td>
+<td width="50%"></td>
 </tr>
 <tr><th colspan="2" align="left">The project<br><sub>What changed, and how to take part.</sub></th></tr>
 <tr>

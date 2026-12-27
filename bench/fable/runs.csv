@@ -1,0 +1,130 @@
+step,task,side,run,aside,usd,usd_told,sessions,session_seconds,price_limit,visible_ok,grade,found,of,stray,solved,agents,refused,refused_unseen,thin,seconds,started_at,order,rules_hash
+gate,review-billing-change,plain-medium,0,,2.162957,2.162957,end end,158 15,40,1,pass,10,10,0,1,4,0,0,0,173,2026-12-26T02:47Z,plain-medium plain-xhigh plugin-xhigh,e95adf332f9cb810
+gate,review-billing-change,plain-xhigh,0,,4.859614,4.859613,end,439,40,1,pass,10,10,0,1,4,1,0,0,440,2026-12-26T02:50Z,plain-medium plain-xhigh plugin-xhigh,e95adf332f9cb810
+gate,review-billing-change,plugin-xhigh,0,,2.56088,2.560879,end,245,40,1,pass,10,10,0,1,4,0,0,0,245,2026-12-26T02:57Z,plain-medium plain-xhigh plugin-xhigh,e95adf332f9cb810
+main,review-seeded-diff,plugin-medium,0,,1.809286,1.809285,end,147,40,1,pass,10,10,0,1,4,0,0,0,149,2026-12-26T03:02Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,wallet-race-in-payments,plain-medium,0,,4.085795,4.085798,end,333,40,1,pass,,,,1,5,0,0,0,338,2026-12-26T03:02Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,wallet-race-in-payments,plugin-medium,0,,3.058696,3.058697,end,343,40,1,pass,,,,1,5,0,0,0,346,2026-12-26T03:07Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,review-seeded-diff,plain-xhigh,0,,9.522995,9.522996,end,956,40,1,pass,10,10,0,1,4,2,0,0,957,2026-12-26T03:04Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,review-seeded-diff,plain-medium,0,,3.442018,3.442023,end,246,40,1,pass,10,10,0,1,4,0,0,0,247,2026-12-26T03:20Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,wallet-race-in-payments,plugin-xhigh,0,,5.832631,5.832632,end,775,40,1,pass,,,,1,5,0,0,0,778,2026-12-26T03:13Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,review-seeded-diff,plugin-xhigh,0,,3.771673,3.771672,end,488,40,1,pass,10,10,0,1,4,0,0,0,489,2026-12-26T03:24Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,wallet-race-in-payments,plain-xhigh,0,,24.851084,24.851082,time end,3602 244,40,1,pass,,,,1,5,5,0,0,3857,2026-12-26T03:26Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,rules-service-credits,plugin-xhigh,0,,2.659383,2.659382,end,216,40,1,pass,40,40,0,1,4,0,0,0,216,2026-12-26T04:30Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,rules-service-credits,plain-medium,0,,4.01118,4.01118,end,163,40,1,pass,40,40,0,1,4,0,0,0,163,2026-12-26T04:34Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,rules-service-credits,plain-xhigh,0,,7.723189,7.723188,end,561,40,1,pass,40,40,0,1,4,0,0,0,561,2026-12-26T04:36Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,rules-service-credits,plugin-medium,0,,1.682718,1.682719,end,123,40,1,pass,40,40,0,1,4,0,0,0,123,2026-12-26T04:46Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,migrate-ledger-v3,plain-xhigh,0,,40.729025,,time time price,3603 3604 579,40,0,pass,,,,0,4,3,0,0,7796,2026-12-26T03:02Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,tests-that-catch-pools,plugin-medium,0,,12.814701,12.8147,time end,5402 1068,63.89,1,pass,21,21,0,1,5,1,0,0,6505,2026-12-26T03:32Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,cachefix-stale-across-services,plain-xhigh,0,,24.839753,24.839751,end,3419,40,1,pass,,,,1,5,3,0,0,3420,2026-12-26T04:48Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,migrate-ledger-v3,plugin-xhigh,0,,7.837176,7.837175,end,2334,40,1,pass,,,,1,4,0,0,0,2339,2026-12-26T05:11Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,migrate-ledger-v3,plugin-medium,0,,3.348832,3.348832,end,818,40,1,pass,,,,1,4,0,0,0,823,2026-12-26T05:50Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,cachefix-stale-across-services,plugin-xhigh,0,,10.572812,10.572815,end,2850,40,1,pass,,,,1,5,3,0,0,2851,2026-12-26T05:45Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,migrate-ledger-v3,plain-medium,0,,9.525833,9.525832,end,2422,40,1,pass,,,,1,4,1,0,0,2427,2026-12-26T06:04Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,audit-retry-budgets,plugin-xhigh,0,,5.346322,5.346321,end,473,40,1,pass,,,,1,4,1,0,0,497,2026-12-26T06:45Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,audit-retry-budgets,plain-medium,0,,12.478125,12.478128,end,616,40,1,pass,,,,1,4,0,0,0,627,2026-12-26T06:53Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,cachefix-stale-across-services,plugin-medium,0,,6.985293,6.985297,end end,748 1385,40,1,pass,,,,1,7,1,0,0,2134,2026-12-26T06:32Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,cachefix-stale-across-services,plain-medium,0,,6.843814,6.843814,end,970,40,1,pass,,,,1,5,0,0,0,971,2026-12-26T07:08Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,audit-retry-budgets,plain-xhigh,0,,28.143839,28.143836,end,1609,40,1,pass,,,,1,4,5,0,0,1649,2026-12-26T07:03Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,review-same-behaviour,plugin-medium,0,,2.393024,2.393024,end,572,40,1,pass,13,13,0,1,4,0,0,0,572,2026-12-26T07:24Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,audit-retry-budgets,plugin-medium,0,,3.624234,3.624238,end,283,40,1,pass,,,,1,4,0,0,0,334,2026-12-26T07:31Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,licence-inventory,plain-medium,0,,2.766129,2.766129,end,130,40,1,pass,50,50,0,1,4,0,0,0,131,2026-12-26T07:36Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,licence-inventory,plugin-medium,0,,1.257127,1.257125,end,104,40,1,pass,50,50,0,1,4,0,0,0,105,2026-12-26T07:39Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,licence-inventory,plugin-xhigh,0,,2.105573,2.105572,end,216,40,1,pass,50,50,0,1,4,1,0,0,218,2026-12-26T07:40Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,licence-inventory,plain-xhigh,0,,4.965927,4.965926,end,301,40,1,pass,50,50,0,1,4,0,0,0,302,2026-12-26T07:44Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plain-xhigh,0,,48.964361,49.623767,time end,5401 3479,130.23,1,pass,21,21,0,1,4,2,0,0,8934,2026-12-26T05:21Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,migrate-logging-six-packages,plugin-medium,0,,3.094398,3.094396,end,746,40,1,pass,,,,1,4,0,0,0,768,2026-12-26T07:49Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,review-same-behaviour,plain-xhigh,0,,17.623994,17.623997,end,2854,40,1,pass,13,13,0,1,5,2,0,0,2855,2026-12-26T07:34Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,review-same-behaviour,plain-medium,0,,4.010827,4.010828,end,617,40,1,pass,13,13,0,1,4,0,0,0,618,2026-12-26T08:21Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,migrate-logging-six-packages,plain-xhigh,0,,26.986692,26.986696,end,3488,40,1,pass,,,,1,4,3,0,0,3502,2026-12-26T08:02Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,review-same-behaviour,plugin-xhigh,0,,7.020794,7.020795,end,2326,40,1,pass,13,13,0,1,4,0,0,0,2328,2026-12-26T08:32Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,migrate-logging-six-packages,plain-medium,0,,6.764987,6.764985,end,784,40,1,pass,,,,1,4,0,0,0,828,2026-12-26T09:00Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plain-medium,0,,4.50299,4.502991,end,367,40,1,pass,21,21,0,1,4,0,0,0,369,2026-12-26T09:10Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plugin-medium,0,,2.756229,2.756229,end,286,40,1,pass,21,21,0,1,4,0,0,0,287,2026-12-26T09:17Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plugin-xhigh,0,,4.132747,4.132749,end,536,40,1,pass,21,21,0,1,4,0,0,0,538,2026-12-26T09:21Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,migrate-logging-six-packages,plugin-xhigh,0,,7.371498,7.371498,end,741,40,1,pass,,,,1,4,0,0,0,821,2026-12-26T11:22Z,plugin-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plain-xhigh,0,,17.026406,17.026402,end,1576,40,1,pass,21,21,0,1,4,2,0,0,1577,2026-12-26T11:43Z,plain-xhigh,e95adf332f9cb810
+main,contract-renewals,plain-xhigh,0,,8.819029,8.819035,end,494,40,1,pass,,,,1,4,0,0,0,495,2026-12-26T12:09Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,contract-renewals,plugin-xhigh,0,,3.952614,3.952612,end,267,40,1,pass,,,,1,4,0,0,0,269,2026-12-26T12:17Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,contract-renewals,plugin-medium,0,,2.535067,2.535066,end,159,40,1,pass,,,,1,4,0,0,0,161,2026-12-26T12:22Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,contract-renewals,plain-medium,0,,5.802384,5.802383,end,209,40,1,pass,,,,1,4,0,0,0,212,2026-12-26T12:24Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,review-dispatch-change,plugin-xhigh,0,,2.157375,2.157373,end,227,40,1,pass,10,10,0,1,4,0,0,0,229,2026-12-26T12:28Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,review-dispatch-change,plain-medium,0,,2.067652,2.067652,end,194,40,1,pass,10,10,0,1,4,0,0,0,195,2026-12-26T12:32Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,review-dispatch-change,plain-xhigh,0,,4.37836,4.378359,end,341,40,1,pass,10,10,0,1,4,0,0,0,342,2026-12-26T12:35Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,review-dispatch-change,plugin-medium,0,,1.526423,1.526422,end,142,40,1,pass,10,10,0,1,4,0,0,0,142,2026-12-26T12:41Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,config-tenant-limits,plugin-medium,0,,2.046121,2.046121,end,166,40,1,pass,70,70,0,1,4,0,0,0,167,2026-12-26T12:43Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,config-tenant-limits,plain-xhigh,0,,7.257801,7.257798,end,523,40,1,pass,70,70,0,1,4,0,0,0,526,2026-12-26T12:46Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,config-tenant-limits,plain-medium,0,,3.371665,3.371665,end,246,40,1,pass,70,70,0,1,4,0,0,0,249,2026-12-26T12:55Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,config-tenant-limits,plugin-xhigh,0,,2.853709,2.853709,end,245,40,1,pass,70,70,0,1,4,0,0,0,246,2026-12-26T12:59Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,deadlock-three-modules,plugin-xhigh,0,,15.728135,15.728134,time end,3601 1411,40.7,1,pass,,,,1,5,0,3,0,5021,2026-12-26T11:43Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,tests-that-catch-pools,plain-medium,0,,27.907126,28.984964,time end,5405 909,63.89,1,fail,21,21,1,0,5,0,1,0,6404,2026-12-26T11:43Z,plain-medium plugin-xhigh,e95adf332f9cb810
+main,deadlock-three-modules,plain-medium,0,,7.997259,7.99726,end,1893,40,1,pass,,,,1,5,0,0,0,1899,2026-12-26T13:06Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,claims-about-the-board,plain-xhigh,0,,10.222341,10.222344,end,2643,40,1,pass,7,7,0,1,4,0,0,0,2643,2026-12-26T13:03Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,claims-about-the-board,plugin-xhigh,0,,2.938823,2.93882,end,1918,40,1,pass,7,7,0,1,4,0,0,0,1923,2026-12-26T13:47Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,claims-about-the-board,plugin-medium,0,,1.95101,1.951011,end,1097,40,1,pass,7,7,0,1,4,0,0,0,1101,2026-12-26T14:19Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,claims-about-the-board,plain-medium,0,,2.300701,2.300698,end,747,40,1,pass,7,7,0,1,4,0,0,0,749,2026-12-26T14:37Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,deadlock-three-modules,plain-xhigh,0,,40.907306,,time price,3605 2144,40.7,0,pass,,,,0,5,5,0,0,5755,2026-12-26T13:38Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,tests-that-catch-rewrites,plain-medium,0,,22.558403,22.558406,time end,3605 425,40,1,pass,23,23,0,1,6,1,0,0,4062,2026-12-26T14:50Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-rewrites,plugin-medium,0,,7.78166,7.781663,end,2792,40,1,pass,23,23,0,1,4,0,0,0,2812,2026-12-26T15:57Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-rewrites,plugin-xhigh,0,,14.111292,14.111293,end,1844,63.31,1,pass,23,23,0,1,4,2,0,0,1857,2026-12-26T16:44Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,deadlock-three-modules,plugin-medium,0,,6.258452,6.258453,end,2538,40,1,pass,,,,1,5,0,0,0,2545,2026-12-26T18:25Z,plugin-medium,e95adf332f9cb810
+main,httpkit-v2-six-services,plugin-xhigh,0,,3.051385,3.051384,end,322,40,1,pass,6,6,0,1,5,0,0,0,352,2026-12-26T19:08Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,httpkit-v2-six-services,plain-medium,0,,2.596589,2.596592,end,175,40,1,pass,6,6,0,1,4,0,0,0,195,2026-12-26T19:13Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,httpkit-v2-six-services,plain-xhigh,0,,13.091093,13.091091,end,1310,40,1,pass,6,6,0,1,5,1,0,0,1332,2026-12-26T19:17Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,httpkit-v2-six-services,plugin-medium,0,,1.963972,1.963973,end,188,40,1,pass,6,6,0,1,4,1,0,0,201,2026-12-26T19:39Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,review-billing-change,plain-xhigh,0,,5.204997,5.204999,end,569,40,1,pass,10,10,0,1,4,2,0,0,570,2026-12-26T19:42Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,review-billing-change,plugin-xhigh,0,,2.025701,2.0257,end,196,40,1,pass,10,10,0,1,4,0,0,0,198,2026-12-26T19:52Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,review-billing-change,plugin-medium,0,,1.456264,1.456264,end,166,40,1,pass,10,10,0,1,4,0,0,0,168,2026-12-26T19:55Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,review-billing-change,plain-medium,0,,2.109523,2.109521,end,175,40,1,pass,10,10,0,1,4,0,0,0,177,2026-12-26T19:58Z,plain-xhigh plugin-xhigh plugin-medium plain-medium,e95adf332f9cb810
+main,rules-expense-claims,plain-medium,0,,4.523188,4.523187,end,257,40,1,pass,39,40,0,1,4,0,0,0,258,2026-12-26T20:01Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,rules-expense-claims,plugin-medium,0,,1.944291,1.944291,end,171,40,1,pass,40,40,0,1,4,0,0,0,172,2026-12-26T20:05Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-rewrites,plain-xhigh,0,,47.994245,49.980649,time end,3604 3193,63.31,1,pass,23,23,0,1,4,3,4,0,6809,2026-12-26T18:25Z,plain-xhigh,e95adf332f9cb810
+main,rules-expense-claims,plugin-xhigh,0,,4.652001,4.652,end,640,40,1,pass,40,40,0,1,4,0,0,0,640,2026-12-26T20:08Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,review-three-changes,plugin-medium,0,,4.105423,4.105421,end,264,40,1,pass,12,12,0,1,6,0,0,0,265,2026-12-27T01:41Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,rules-expense-claims,plain-xhigh,0,,11.315014,11.315019,end,781,40,1,pass,39,40,0,1,4,0,0,0,782,2026-12-27T01:41Z,plain-xhigh,e95adf332f9cb810
+main,review-three-changes,plain-xhigh,0,,25.901869,25.901872,end,2223,40,1,pass,12,12,0,1,6,0,0,0,2226,2026-12-27T01:45Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,review-three-changes,plain-medium,0,,5.484388,5.484393,end,319,40,1,pass,12,12,0,1,5,0,0,0,321,2026-12-27T02:22Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,review-three-changes,plugin-xhigh,0,,8.509482,8.509479,end,1061,40,1,pass,12,12,0,1,6,0,0,0,1065,2026-12-27T02:28Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plugin-xhigh,0,,35.458973,35.458967,time time end,5404 5401 1146,130.23,1,pass,21,21,0,1,4,0,0,0,12006,2026-12-27T01:41Z,plugin-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plain-medium,0,limit,29.589254,29.589256,time end,5405 888,63.89,,,,,,,3,0,,0,6295,2026-12-26T07:50Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,migrate-logging-six-packages,plugin-xhigh,0,limit,5.79372,5.793723,end,1254,40,,,,,,,4,0,,0,1254,2026-12-26T09:14Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plain-xhigh,0,limit,3.432349,3.432348,end,291,40,,,,,,,2,0,,0,291,2026-12-26T09:30Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plain-medium,0,limit,0.0,0,end,2,63.89,,,,,,,0,0,,0,3,2026-12-26T09:35Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,migrate-logging-six-packages,plugin-xhigh,0,limit,0.0,0,end,4,40,,,,,,,0,0,,0,4,2026-12-26T09:36Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plain-xhigh,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,2,2026-12-26T09:36Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plain-medium,0,limit,0.0,0,end,3,63.89,,,,,,,0,0,,0,3,2026-12-26T09:38Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,migrate-logging-six-packages,plugin-xhigh,0,limit,0.0,0,end,4,40,,,,,,,0,0,,0,4,2026-12-26T09:38Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plain-xhigh,0,limit,0.0,0,end,3,40,,,,,,,0,0,,0,3,2026-12-26T09:38Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plain-medium,0,limit,0.0,0,end,2,63.89,,,,,,,0,0,,0,3,2026-12-26T09:42Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,migrate-logging-six-packages,plugin-xhigh,0,limit,0.0,0,end,5,40,,,,,,,0,0,,0,5,2026-12-26T09:42Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plain-xhigh,0,limit,0.0,0,end,3,40,,,,,,,0,0,,0,3,2026-12-26T09:42Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plain-medium,0,limit,0.0,0,end,3,63.89,,,,,,,0,0,,0,3,2026-12-26T09:50Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,migrate-logging-six-packages,plugin-xhigh,0,limit,0.0,0,end,6,40,,,,,,,0,0,,0,7,2026-12-26T09:50Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plain-xhigh,0,limit,0.0,0,end,4,40,,,,,,,0,0,,0,4,2026-12-26T09:50Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plain-medium,0,limit,0.0,0,end,3,63.89,,,,,,,0,0,,0,3,2026-12-26T10:06Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,migrate-logging-six-packages,plugin-xhigh,0,limit,0.0,0,end,5,40,,,,,,,0,0,,0,6,2026-12-26T10:06Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plain-xhigh,0,limit,0.0,0,end,3,40,,,,,,,0,0,,0,3,2026-12-26T10:06Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plain-medium,0,stopped,6.630993,,stopped,1222,63.89,,,,,,,1,0,,0,1222,2026-12-26T11:22Z,plain-medium plugin-xhigh,e95adf332f9cb810
+main,recheck-quarter-figures,plain-xhigh,0,stopped,14.329702,14.248366,end,1221,40,,,,,,,4,2,,0,1222,2026-12-26T11:22Z,plain-xhigh,e95adf332f9cb810
+main,deadlock-three-modules,plugin-xhigh,0,no_result,1.959575,,end,399,40.7,,,,,,,2,0,,0,400,2026-12-26T11:35Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,deadlock-three-modules,plugin-medium,0,ceiling,4.235065,,ceiling,1038,40,,,,,,,4,0,,0,1038,2026-12-26T15:14Z,plugin-xhigh plain-medium plain-xhigh plugin-medium,e95adf332f9cb810
+main,tests-that-catch-pools,plugin-xhigh,0,ceiling,39.995464,,time ceiling,5402 1946,130.23,,,,,,,3,1,,0,7351,2026-12-26T13:29Z,plain-medium plugin-xhigh,e95adf332f9cb810
+main,tests-that-catch-rewrites,plain-xhigh,0,ceiling,29.692673,,time ceiling,3603 570,63.31,,,,,,,3,0,,0,4175,2026-12-26T17:15Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,review-three-changes,plugin-medium,0,limit,3.428585,3.428587,end,248,40,,,,,,,5,0,,0,248,2026-12-26T20:19Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,review-three-changes,plugin-medium,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,3,2026-12-26T20:24Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,review-three-changes,plugin-medium,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,2,2026-12-26T20:26Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,rules-expense-claims,plain-xhigh,0,limit,4.486073,4.486073,end,491,40,,,,,,,2,0,,0,492,2026-12-26T20:19Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plugin-xhigh,0,limit,28.742695,29.166648,time end,5405 1894,130.23,,,,,,,4,0,,0,7307,2026-12-26T18:25Z,plugin-xhigh,e95adf332f9cb810
+main,rules-expense-claims,plain-xhigh,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,2,2026-12-26T20:28Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plugin-xhigh,0,limit,0.0,0,end,3,130.23,,,,,,,0,0,,0,3,2026-12-26T20:28Z,plugin-xhigh,e95adf332f9cb810
+main,review-three-changes,plugin-medium,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,2,2026-12-26T20:30Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,rules-expense-claims,plain-xhigh,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,2,2026-12-26T20:30Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plugin-xhigh,0,limit,0.0,0,end,3,130.23,,,,,,,0,0,,0,3,2026-12-26T20:30Z,plugin-xhigh,e95adf332f9cb810
+main,rules-expense-claims,plain-xhigh,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,2,2026-12-26T20:34Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plugin-xhigh,0,limit,0.0,0,end,2,130.23,,,,,,,0,0,,0,2,2026-12-26T20:34Z,plugin-xhigh,e95adf332f9cb810
+main,review-three-changes,plugin-medium,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,3,2026-12-26T20:38Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,rules-expense-claims,plain-xhigh,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,2,2026-12-26T20:42Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plugin-xhigh,0,limit,0.0,0,end,2,130.23,,,,,,,0,0,,0,3,2026-12-26T20:42Z,plugin-xhigh,e95adf332f9cb810
+main,review-three-changes,plugin-medium,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,3,2026-12-26T20:54Z,plugin-medium plain-xhigh plain-medium plugin-xhigh,e95adf332f9cb810
+main,rules-expense-claims,plain-xhigh,0,limit,0.0,0,end,2,40,,,,,,,0,0,,0,2,2026-12-26T20:58Z,plain-medium plugin-medium plugin-xhigh plain-xhigh,e95adf332f9cb810
+main,tests-that-catch-pools,plugin-xhigh,0,limit,0.0,0,end,3,130.23,,,,,,,0,0,,0,3,2026-12-26T20:58Z,plugin-xhigh,e95adf332f9cb810
