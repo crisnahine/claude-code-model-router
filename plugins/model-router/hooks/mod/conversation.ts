@@ -192,6 +192,12 @@ function takeBack($: EngineInterface, live: Live, chosen: Stay, was: Stay | unde
   if (said) $.ui.log(said)
 }
 
+/** What the turn does as it ends with no answer, before what it was to do already: the last choice is taken back first. */
+function undoing(turn: Turn, run: () => void): void {
+  const { undo } = turn
+  turn.undo = () => { run(); undo?.() }
+}
+
 /** An answer tells which model a family's name runs on. */
 function noteId(live: Live, { reg }: Setup, id: string | undefined): void {
   const family = reg.family(id)
@@ -337,7 +343,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]
   const said = isMoved ? stayText(setup, chosen, !!from) : null
   settle($, live, chosen)
-  turn.undo = () => takeBack($, live, chosen, stay, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE))
+  undoing(turn, () => takeBack($, live, chosen, stay, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE)))
   if (said) $.ui.log(said)
   if (isMoved) refresh($, live, desk)
   return goes(on)
@@ -409,18 +415,19 @@ function sentAt({ chosen }: Turn, { most, efforts }: To, e: TurnStepInput): Turn
   return effort ? { ...e, effort } as TurnStepInput : e
 }
 
-/** The same on the model its prompt was sorted to. Where it gets no answer there, it goes out on the session's own, and the conversation stays on that. */
+/** The same on the model its prompt was sorted to. Where it gets no answer there, it goes out on the session's own, and the conversation stays on that once it answers. */
 async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepInput, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const { turn } = live
   /** After a failure: the session's own model, which Claude Code may not name again, and what the person reads once that answers. */
   const back = async (): Promise<{ own: string; said: string | null; other: string | null }> => {
     const { setup } = await look($, live)
     const own = setup.input.sessionModel ?? e.model
-    const [was, on] = [live.book.stay?.on, setup.reg.family(own) ?? own]
+    const [{ stay }, on] = [live.book, setup.reg.family(own) ?? own]
+    const was = stay?.on
     settle($, live, { on, own })
     refresh($, live, desk)
     turn.way = { from: e.model, ...(bare(ownOf(live, e.model)) === bare(e.model) ? { to: own } : homeOf(live, setup, e.model, own)) }
-    turn.undo = undefined
+    undoing(turn, () => takeBack($, live, { on, own }, stay, null)) // where that one gives none either
     const failed = was && was !== on ? `${titled(was)} gave no answer.` : null
     const other = setup.reg.family(e.model)
     return { own, said: failed && `${failed} ${stayText(setup, { on, own }, true)}`, other: failed && other && `${failed} This one is from ${titled(other)}, your fallback model.` }

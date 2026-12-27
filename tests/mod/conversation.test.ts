@@ -947,6 +947,28 @@ test('where the chosen model gives no answer, the session\'s own gets the reques
   assert.deepEqual([third.model, third.effort], [OPUS, 'high'])
 })
 
+test('where the session\'s own model gives no answer either, the conversation stays where it was', async () => {
+  const none = { answer: '', stopReason: null, usage: null }
+  for (const isResumed of [false, true]) for (const isAgain of [false, true]) {
+    const s = await (isResumed ? resumed : talk)({ answers: { list: 'sonnet' } })
+    const [sonnet, name] = [isResumed ? SONNET : 'sonnet', JSON.stringify([isResumed, isAgain])]
+    for (const text of ['list one', 'list two']) {
+      const was = await s.stay()
+      await s.prompt(text)
+      await s.fire('turn.start', { text, turnId: text })
+      const { went } = await s.asks({ index: 0, turnId: text, messageCount: 7 }, none)
+      assert.deepEqual(went, [sonnet, OPUS], name)
+      // Claude Code asks for an older version, or for the same again.
+      if (isAgain) for (const model of ['claude-opus-5-5', undefined]) await s.asks({ index: 0, turnId: text, messageCount: 7, ...(model ? { model } : {}) }, none)
+      await s.ends(text, 'error')
+      assert.deepEqual(await s.stay(), was, `${name} ${text}`)
+      s.engine.messages.push({ role: 'assistant', text: 'API Error: 529 Overloaded.', toolUses: [], isError: true })
+      assert.deepEqual([await s.says('list it'), await s.stay()], [[sonnet], { on: 'sonnet', own: OPUS }], `${name} ${text}`)
+    }
+    assert.ok(!s.seen.logs.some(line => line.includes('gave no answer')), name)
+  }
+})
+
 test('a first prompt that fails counts as no answer, so the next one is sorted', async () => {
   const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
   const status = async () => (await s.fire('command.run', { command: 'model-router', args: '' })).text
