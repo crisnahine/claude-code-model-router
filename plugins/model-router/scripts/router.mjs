@@ -2398,8 +2398,8 @@ function routeCall(whole, call) {
 }
 var endsOn = (reg, { facts, decision, answer: answer2 }) => (answer2?.model ? runsAs(reg, facts, answer2.model) : null) ?? (decision.model || decision.was);
 function closedName({ reg, settings }, { facts, decision: { action, model, was }, answer: answer2 }) {
-  const name = String((given(facts.toolInput.model) ? facts.toolInput.model : facts.definition?.model) ?? "").trim();
-  if (action !== "rewrite" || model !== was || !answer2?.model || !facts.blocked.has(name)) return null;
+  const name = String([facts.toolInput.model, facts.definition?.model, takesVariable(reg, facts) ? settings().subagentModel : null].find(given) ?? "").trim();
+  if (action !== "rewrite" || model !== was || !answer2?.model || !name || !isShut(reg, facts, name)) return null;
   const alone2 = claudeRuns(reg, facts, settings(), facts.toolInput.model);
   return (alone2 === SESSION ? facts.parent : alone2) === model ? null : name;
 }
