@@ -129,7 +129,7 @@ test('under a limit no ordinary setup is refused, with the mod and with the sett
 const pinned = (names: Dict): Dict => ({ env: Object.fromEntries(Object.entries(names).map(([family, name]) => [`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`, name])) })
 const mapped = (names: Dict): Dict => ({ modelOverrides: Object.fromEntries(Object.entries(names).map(([family, name]) => [USUAL[family][0], name])) })
 test('a name with several families in it counts as the strongest of them, with the mod, the settings hooks and the shell guard', async () => {
-  const { calls } = JSON.parse(readFileSync(new URL('../fixtures/names.json', import.meta.url), 'utf8')) // tests/test_guard.py takes the same rows
+  const { calls } = JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/names.json', import.meta.url).href), 'utf8')) // tests/test_guard.py takes the same rows
   for (const { what, limits, session = 'claude-fable-5-2', own, project, model, fork, runs } of calls) {
     const at = { limits, session, user: own, project }
     assert.equal(fork ? mod(at).request(session) === 'left' : mod(at).call(model) === model, runs, `${what}, with the mod`)
