@@ -24,7 +24,7 @@ const NOT = '(?:not|never|cannot|\\w+n[\'’]t|(?:do|does|did|ca|wo|should)nt)'
 const NO = `(?:${NOT}|no|none|nothing|nobody|without|instead of|rather than)`
 const REFUSAL = new RegExp(`\\b${NO}\\b`)
 /** Words that leave what follows them refused or in another's mouth: "do not, under any circumstances, use opus". */
-const HANGING = new RegExp(`\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*$|(?<!\\bi )\\b(?:says?|said|told)\\b`)
+const HANGING = new RegExp(`$(?<=\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*)|(?<!\\bi )\\b(?:says?|said|told)\\b`)
 /** "Use opus, no wait", "I'd like opus but it's too expensive". */
 const TAKEN_BACK = new RegExp(`^(?:(?:but|and) (?:it|i|my)\\b|(?:\\S+\\s+){0,3}(?:no|wait|${NOT})\\W*$)`)
 

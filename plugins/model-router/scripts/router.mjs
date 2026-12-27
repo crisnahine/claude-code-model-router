@@ -2590,7 +2590,7 @@ var JOINT = /((?:[,;()\n—–]|:(?=\s))[,;:()\s—–]*|\s-{1,3}\s|\b(?:and|or|
 var NOT = "(?:not|never|cannot|\\w+n['’]t|(?:do|does|did|ca|wo|should)nt)";
 var NO = `(?:${NOT}|no|none|nothing|nobody|without|instead of|rather than)`;
 var REFUSAL = new RegExp(`\\b${NO}\\b`);
-var HANGING = new RegExp(`\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*$|(?<!\\bi )\\b(?:says?|said|told)\\b`);
+var HANGING = new RegExp(`$(?<=\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*)|(?<!\\bi )\\b(?:says?|said|told)\\b`);
 var TAKEN_BACK = new RegExp(`^(?:(?:but|and) (?:it|i|my)\\b|(?:\\S+\\s+){0,3}(?:no|wait|${NOT})\\W*$)`);
 var WORD = `(?!(?:${NO}|stop|i|we|you|they|which|why|how|whether|what|when|if|before|later|been|can|running|works?|costs?|sucks|fails|fewer|less|zero|that\\s+(?!(?:on|with)\\b))\\b)\\S+`;
 var WORDS = `(?:${WORD}\\s+){0,8}?`;
