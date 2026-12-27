@@ -363,7 +363,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   const { from, least } = cacheOf(live.book, own, await hasAnswer($, live, rows))
   live.unsorted = least !== own ? null : stay ? live.unsorted : LATE
   if (!isAlways) await tellFirst($, live, own)
-  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? await lastAnswer($, rows) : '', own, from, least }, signal)
+  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from && least !== own ? await lastAnswer($, rows) : '', own, from, least }, signal)
   if (on === null || live.turn !== turn) return AS_IS // its turn is over
   if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile
   const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]

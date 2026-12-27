@@ -1138,6 +1138,17 @@ test('after a prompt that failed, the next one is sorted beside Claude\'s last a
     await s.says('list it')
     assert.equal(before(), 'An "API Error" means that the server refused.', line)
   }
+  // A prompt that nothing sorts doesn't wait for that look, beside the one that each prompt has.
+  const s = await talk({ answers: { list: 'sonnet', design: 'opus' }, isSigned: false })
+  await s.says('list it')
+  const { messages } = s.$.session
+  let looks = 0
+  s.$.session.messages = (how: Dict = {}) => { if (how.as === 'api') looks++; return messages(how) }
+  for (const [text, times, sorted] of [['list more', 2, 2], ['design it', 2, 3], ['design more', 1, 3]] as const) {
+    looks = 0
+    await s.says(text)
+    assert.deepEqual([looks, s.seen.sorted.length], [times, sorted], text)
+  }
 })
 
 test('a turn that the person stops while its prompt is sorted chooses nothing', async () => {
