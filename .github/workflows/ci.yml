@@ -38,12 +38,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
       - name: A plugin change carries a new version
         env:
           BASE: ${{ github.base_ref }}
         run: python3 tools/plugin_version.py "origin/$BASE"
-      # The merge of a new version is the release (docs/RELEASING.md).
-      - name: A release has a won round for each protected part, and no place left to fill
+      # The merge of a new version is the release (docs/RELEASING.md). This plays the build that was measured, which needs Node.js.
+      - name: A release does what its won round measured, and has no place left to fill
         env:
           BASE: ${{ github.base_ref }}
         run: python3 tools/won.py --release "origin/$BASE"

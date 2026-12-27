@@ -5,7 +5,7 @@ A Claude Code plugin in TypeScript. These rules hold for everybody who changes i
 ## Before you start
 
 - Read [docs/STRATEGY.md](docs/STRATEGY.md) before you touch a protected part: the text that sorts prompts, who sorts, which model answers, the effort after a move, the option defaults, and the guide for agents with its place.
-- `tests/mod/won.test.ts` fails when one of them does something else. Undo the change, or ask the maintainer. Don't run `tools/won.py --pending` or `--renew` only to make the test pass.
+- `tests/mod/won.test.ts` fails when one of them does something else in the sessions it plays. Undo the change, or ask the maintainer. Don't run `tools/won.py --pending` or `--renew` only to make the test pass, and never edit `bench/won.json` by hand.
 - To find where something is, read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Commands
@@ -25,7 +25,7 @@ python3 tools/docs_assets.py                                     # after a chang
 
 ## Where code goes
 
-- `hooks/core` decides, and has every text that Claude reads. It starts nothing, reads no file and calls no Claude Code function, since the mod and the settings hooks share it.
+- `hooks/core` decides, and has the texts that Claude reads, but for a few short ones in `hooks/mod`. It starts nothing, reads no file and calls no Claude Code function, since the mod and the settings hooks share it.
 - `hooks/mod` talks to Claude Code. `hooks/view` draws and decides nothing. `classic` is the same router where mods are blocked.
 - Pass `$` only to a function declared at the top level of a file, and give `$.env.get` a string literal. Else Claude Code drops the whole mod without a word.
 - A failure lets the event go on. Only a limit the user set may stop something.
@@ -33,7 +33,7 @@ python3 tools/docs_assets.py                                     # after a chang
 
 ## What we support and claim
 
-- Support the newest Claude Code of each app and nothing older. Take out code for old versions instead of adding a branch.
+- Support the newest Claude Code of each app, and keep the plugin working down to the floor, `engines` in `plugin.json`. Take out code for anything older instead of adding a branch.
 - Make no claim without a measurement. A figure stands with its source: a result page, a case in `tools/facts.py`, or "measured by hand" with the version.
 - Look up what Claude Code or a model does in the official docs or in the installed program. Don't go by memory.
 

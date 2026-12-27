@@ -1,8 +1,9 @@
-"""Repeats, on the real Claude Code, the facts that docs/CLAUDE_CODE_DOCS.md and docs/SECURITY.md mark as measured, against a local
+"""Repeats, on the real Claude Code, the facts for which docs/CLAUDE_CODE_DOCS.md and docs/SECURITY.md name a case, against a local
 endpoint that plays the model. No model is called and nothing is spent.
 
 Each case below repeats one fact, and the row of the docs names it. A case runs its sessions in a throwaway home, and the cases run side by
-side, so all of them take one to two minutes, and longer with few cores. It needs macOS or Linux, with `claude`, Node.js and Git on PATH.
+side. All of them take at least two and a half minutes, which `progress-summary` needs alone, and longer with few cores. It needs macOS or
+Linux, with `claude`, Node.js and Git on PATH.
 Run it from the repository root, with the names of cases to run those alone:
 python3 tools/facts.py [--list] [NAME ...]
 """
@@ -252,9 +253,11 @@ class Home:
                     turns.append(Turn(seen[first:], done))
                 child.stdin.close()
                 child.stdout.read()
+                child.wait()
             finally:
                 late.cancel()
                 child.kill()
+                self.ran.append(Ran(f"session {len(self.ran) + 1}", child.poll(), "", ""))
         return turns
 
     def debug(self) -> str:
@@ -819,14 +822,14 @@ def dropped_settings(h):
         yield f"where their own file {'is dropped' if sets else 'stands'} beside a project's list, an agent named sonnet runs on {model} (hooks)", h.session(agent("A", "sonnet"), router="hooks", options=CAP).on("A", model)
     yield "where it stops after one request if it uses a tool", h.session(agent("A", "sonnet"), router="hooks", options=CAP, agents={"A": [TRY]}).stopped("A", "opus")
     h.put("work/.claude/settings.json", {})
-    values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "agent_effort": True, "session_check": True, "delegation": [], "session_family": 0}
+    values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "agent_effort": True, "session_check": True, "delegation": [], "session_routing": 5, "session_family": 0}
     for name, value, loads in (*((name, value, True) for name, value in values.items()), ("verify_gate", False, True), ("verify_gate", "false", False), ("verify_gate", 0, False)):
         h.put("config/settings.json", option(name, value))
         try:
             h.session(agent("A"), router="mod")
         except Broken:
             pass
-        yield f"with {name} at {json.dumps(value)} the mod {'loads' if loads else 'does not load'}", ("must be a boolean" in h.debug()) != loads
+        yield f"with {name} at {json.dumps(value)} the mod {'loads' if loads else 'does not load'}", ("hooks module model-router@inline loaded" in h.debug()) == loads
 
 
 @case
@@ -976,7 +979,7 @@ def conversation_model(h):
 
 @case
 def commit_name(h):
-    """Before each request Claude Code asks a mod for the line that signs a commit, and waits for the answer. Where that changed it goes to Claude in a row after all that was sent before, so what the prompt cache holds stands. The question doesn't tell for whom it is, the row does."""
+    """Before each request Claude Code asks a mod for the line that signs a commit, and waits for the answer. Where that changed it goes to Claude in a row after all that was sent before, so what the prompt cache holds stands. The question doesn't tell for whom it is, the row does. Under managed settings a mod hears neither."""
     sorts = {"list": "sonnet", "design": "opus"}
     first, second, third = h.chat(f"{GO} list", f"{GO} list more", f"{GO} design", sorts=sorts, calls=(TRY, agent("A"), agent("B", "haiku")))
     mains = [[row for row in turn.rows if row["who"] == "main"] for turn in (first, second, third)]
@@ -985,6 +988,8 @@ def commit_name(h):
     every = [row for rows in mains for row in rows]
     yield "all that an earlier request said stays as it was", all(extends(row, before) for before, row in zip(every, every[1:]))
     yield "an agent signs with its own", [{signed(row) for row in first.rows if row["who"] == who} for who in ("A", "B")] == [{"Opus 5.6"}, {"Haiku 5.5"}]
+    ran = h.session(prompt=f"{GO} list", router="mod", options={"session_routing": "always"}, sorts=sorts, model=None, settings={"model": "opus"}, managed={"availableModels": ["opus", "sonnet", "haiku"]})
+    yield "under managed settings a moved conversation signs with the session's model, and Claude isn't told which one it runs on", ran.on("main", "sonnet") and signed(ran.rows[-1]) == "Opus 5.6" and "now runs on" not in said_in(ran.rows[-1])
 
 
 @case
@@ -1108,7 +1113,8 @@ def shared_start(h):
         return json.dumps([body["tools"], [one for one in body["system"] if "billing-header" not in one["text"]]])
     plain, ran = (h.session(agent("A"), agents={"A": [shell("echo 1")]}, router=router) for router in (None, "mod"))
     yield "the tools and the system prompt are those of a session without the plugin", start(plain) == start(ran)
-    yield "so they are where session_routing keeps the conversation on its model", start(plain) == start(h.session(router="mod", options={"session_routing": "auto"}, sorts={GO: "opus"}))
+    routed = h.session(router="mod", options={"session_routing": "always"}, sorts={GO: "opus"}, model=None, settings={"model": "opus"})
+    yield "so they are where session_routing keeps the conversation on its model", bool(routed.models("sorter")) and start(plain) == start(routed)
     yield "the guide stands in the conversation once", [said_in(row).count(guide) for row in ran.rows if row["who"] == "main"] == [1, 1]
     yield "and in that of an agent that can start agents, from its second request on", [said_in(row).count(guide) for row in ran.rows if row["who"] == "A"] == [0, 1]
     back = h.session(router="mod", args=["--continue"], options={"max_tier": "haiku"}, prompt=f"{GO} again")
@@ -1938,11 +1944,11 @@ def main(argv: list | None = None) -> int:
     if missing:
         print(f"Not on PATH: {', '.join(missing)}.")
         return 1
-    if len(args.names) == 1:
+    if len(args.names) == 1:  # as `play_all` runs each
+        if args.names[0] in ("linked-folder", "many-folders", "skill-topics") and re.search(r"/claude-\d+/.*scratchpad", os.path.realpath(tempfile.gettempdir())):
+            print("The temp folder is in a session's scratchpad, where Claude Code loads no skill and no CLAUDE.md that it finds: this case needs a TMPDIR elsewhere.")
         return play(args.names[0])
     print(versions(shutil.which("claude")))
-    if re.search(r"/claude-\d+/.*scratchpad", os.path.realpath(tempfile.gettempdir())):
-        print("The temp folder is in a session's scratchpad, where Claude Code loads no skill it finds: linked-folder and many-folders need a TMPDIR elsewhere.")
     return play_all(args.names or list(CASES), min(8, os.cpu_count() or 1))
 
 

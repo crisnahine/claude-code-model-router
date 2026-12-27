@@ -364,8 +364,8 @@ class SupportedVersion(unittest.TestCase):
         self.assertLessEqual(*numbers)
 
     def test_the_pages_that_state_requirements_name_the_supported_version(self):
-        line = (rf"supports the newest Claude Code of each app: {re.escape(supported())} in the terminal"
-                r"(?:, VS Code and the desktop app| and VS Code, and (\d+\.\d+\.\d+) in the desktop app), when this version's checks began")
+        line = (rf"This version was checked on {re.escape(supported())}, the newest Claude Code in the terminal"
+                r"(?:, VS Code and the desktop app| and VS Code, and on (\d+\.\d+\.\d+), the newest in the desktop app,) when the checks began")
         found = {path: re.search(line, self.read(path)) for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html")}
         self.assertEqual([path for path, one in found.items() if not one], [])
         self.assertEqual(len({one[0] for one in found.values()}), 1, "the pages differ")

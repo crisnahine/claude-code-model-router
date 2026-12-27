@@ -211,9 +211,9 @@ class LongTurnVerdicts(unittest.TestCase):
         for guides in (("",), (GUIDE * 2,), (GUIDE, GUIDE + "x"), *((GUIDE.replace(f"`{model}`", "`fable`"),) for model in ("haiku", "sonnet"))):
             self.assertEqual(self.checks(guides=guides), [True] * 5 + [False], guides)
 
-    def test_the_rule_is_read_from_under_the_list_of_agents_and_a_second_one_shows(self):
+    def test_the_rule_is_read_from_under_the_list_of_agents_and_one_in_a_tools_description_counts_for_none(self):
         plain, listed = [{"name": "Agent", "description": "Starts one."}], [{"role": "system", "content": [{"type": "text", "text": f"Agents.\n\n{GUIDE}\n\nThe following skills are available"}]}]
-        for messages, tools, found in ((listed, plain, GUIDE), ([{"role": "user", "content": "go"}], plain, ""), (listed * 2, plain, GUIDE * 2), (listed, [{"name": "Agent", "description": GUIDE}], GUIDE * 2)):
+        for messages, tools, found in ((listed, plain, GUIDE), ([{"role": "user", "content": "go"}], plain, ""), (listed * 2, plain, GUIDE * 2), *((messages, [{"name": "Agent", "description": GUIDE}], "") for messages in (listed, [{"role": "user", "content": "go"}]))):
             self.assertEqual(live_probe.guide_in({"messages": messages, "tools": tools}), found)
 
 
@@ -233,7 +233,7 @@ class LiveCheck(unittest.TestCase):
     def session(self, **change) -> dict:
         def call(parent, name, ident):
             return {"type": "assistant", "parent_tool_use_id": parent,
-                    "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": {}}]}}
+                    "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": {"command": f"python3 {live_check.OUTPUT}"}}]}}
 
         def ran(ident, model):
             return {"type": "user", "tool_use_result": {"resolvedModel": model}, "message": {"content": [{"type": "tool_result", "tool_use_id": ident}]}}
@@ -258,7 +258,7 @@ class LiveCheck(unittest.TestCase):
         on_record = {"type": "system", "pluginRow": {"data": f"{live_probe.TOLD_MAIN}: {live_check.OUTPUT}"}}
         done = self.session()["rows"]
         for change, wanted in (({"returncode": 1}, [1]), ({"is_error": True}, [1]), ({"rows": done[-1:]}, [2, 3, 4]), ({"rows": [*done[:2], done[-1]]}, [3]),
-                               ({"model": "claude-sonnet-5-6"}, []), ({"model": "claude-opus-5-6"}, [3]), ({"second": "claude-opus-5-6"}, [3]),
+                               ({"model": "claude-sonnet-5-6"}, []), ({"model": "claude-opus-5-6"}, [3]), ({"second": "claude-opus-5-6"}, []), ({"model": "claude-opus-5-6", "second": "claude-haiku-5-5"}, [3]),
                                ({"wrote": False}, [4]), ({"tool": "Write"}, [3, 4]), ({"transcript": []}, [5]), ({"kept": [{"work": {"wrote": {}}}]}, [5]),
                                ({"transcript": [on_record]}, [5]),  # its own record tells the conversation nothing
                                ({"transcript": [asked]}, [])):  # the Stop check's ask shows that the plugin read the write
