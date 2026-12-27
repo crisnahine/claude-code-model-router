@@ -1,0 +1,244 @@
+[
+ {
+  "train": "40211",
+  "wagon": "2746-527",
+  "reasons": [
+   "overhaul"
+  ]
+ },
+ {
+  "train": "40211",
+  "wagon": "7841-474",
+  "reasons": [
+   "dangerous"
+  ]
+ },
+ {
+  "train": "40211",
+  "wagon": "2394-133",
+  "reasons": [
+   "weight"
+  ]
+ },
+ {
+  "train": "40211",
+  "wagon": "2394-292",
+  "reasons": [
+   "defect"
+  ]
+ },
+ {
+  "train": "40211",
+  "wagon": "4576-462",
+  "reasons": [
+   "height"
+  ]
+ },
+ {
+  "train": "40219",
+  "wagon": "2394-430",
+  "reasons": [
+   "defect"
+  ]
+ },
+ {
+  "train": "40219",
+  "wagon": "4576-694",
+  "reasons": [
+   "height"
+  ]
+ },
+ {
+  "train": "40219",
+  "wagon": "2746-869",
+  "reasons": [
+   "route"
+  ]
+ },
+ {
+  "train": "40219",
+  "wagon": "5377-237",
+  "reasons": [
+   "defect"
+  ]
+ },
+ {
+  "train": "40307",
+  "wagon": "7841-519",
+  "reasons": [
+   "dangerous"
+  ]
+ },
+ {
+  "train": "40307",
+  "wagon": "7841-141",
+  "reasons": [
+   "overhaul"
+  ]
+ },
+ {
+  "train": "40307",
+  "wagon": "6955-120",
+  "reasons": [
+   "weight"
+  ]
+ },
+ {
+  "train": "40307",
+  "wagon": "5377-143",
+  "reasons": [
+   "defect"
+  ]
+ },
+ {
+  "train": "40307",
+  "wagon": "6955-676",
+  "reasons": [
+   "weight"
+  ]
+ },
+ {
+  "train": "40307",
+  "wagon": "2746-436",
+  "reasons": [
+   "overhaul",
+   "brake"
+  ]
+ },
+ {
+  "train": "40455",
+  "wagon": "5377-292",
+  "reasons": [
+   "weight"
+  ]
+ },
+ {
+  "train": "40455",
+  "wagon": "4576-703",
+  "reasons": [
+   "weight"
+  ]
+ },
+ {
+  "train": "40455",
+  "wagon": "7841-865",
+  "reasons": [
+   "tunnel"
+  ]
+ },
+ {
+  "train": "40455",
+  "wagon": "2746-435",
+  "reasons": [
+   "brake"
+  ]
+ },
+ {
+  "train": "40455",
+  "wagon": "2746-748",
+  "reasons": [
+   "brake"
+  ]
+ },
+ {
+  "train": "40455",
+  "wagon": "5377-105",
+  "reasons": [
+   "weight",
+   "route"
+  ]
+ },
+ {
+  "train": "40455",
+  "wagon": "7841-275",
+  "reasons": [
+   "defect"
+  ]
+ },
+ {
+  "train": "41102",
+  "wagon": "2746-383",
+  "reasons": [
+   "overhaul",
+   "defect"
+  ]
+ },
+ {
+  "train": "41102",
+  "wagon": "5377-809",
+  "reasons": [
+   "weight"
+  ]
+ },
+ {
+  "train": "41102",
+  "wagon": "2746-131",
+  "reasons": [
+   "brake"
+  ]
+ },
+ {
+  "train": "41102",
+  "wagon": "7841-230",
+  "reasons": [
+   "dangerous"
+  ]
+ },
+ {
+  "train": "41102",
+  "wagon": "4576-606",
+  "reasons": [
+   "height"
+  ]
+ },
+ {
+  "train": "41206",
+  "wagon": "7841-502",
+  "reasons": [
+   "tunnel"
+  ]
+ },
+ {
+  "train": "41206",
+  "wagon": "5377-554",
+  "reasons": [
+   "weight"
+  ]
+ },
+ {
+  "train": "41206",
+  "wagon": "5377-381",
+  "reasons": [
+   "defect"
+  ]
+ },
+ {
+  "train": "41310",
+  "wagon": "2746-181",
+  "reasons": [
+   "overhaul",
+   "defect"
+  ]
+ },
+ {
+  "train": "41310",
+  "wagon": "5377-849",
+  "reasons": [
+   "weight"
+  ]
+ },
+ {
+  "train": "41310",
+  "wagon": "4576-806",
+  "reasons": [
+   "height"
+  ]
+ },
+ {
+  "train": "41310",
+  "wagon": "2746-874",
+  "reasons": [
+   "route"
+  ]
+ }
+]

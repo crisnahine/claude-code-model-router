@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 2,
+  "brief": "In January the transmitter gets new meters, and lookout/dead-air.js, which notices that the station has gone silent, is written anew for them. It has no tests, so nobody could tell whether the new one does the same. Please write them in tests/dead-air.test.js, the way CONTRIBUTING.md wants tests. docs/dead-air.md is what the watch promises, now and in January: test every promise on that page, with its limits, its defaults and its exceptions. What the page leaves open will be different in the new one, so don't tie it down. We'll run your file on the watch that we have, on new ones that keep to the page, and on a pile of copies in each of which one promise is broken, and it should tell them apart. Add no other file, and leave all that is there as it is."
+}

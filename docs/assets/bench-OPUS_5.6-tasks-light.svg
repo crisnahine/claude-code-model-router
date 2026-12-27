@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 318" width="500" height="318" role="img" aria-label="Dot chart of all 48 tasks by their cost with Model Router, against Opus alone. The 21 that went to Sonnet every time cost 45% less on average, the 18 that stayed on Opus 1% more, and the 9 that did both 14% less.">
+<title>What each of the 48 tasks cost with Model Router, against Opus alone</title>
+<style>text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.b{font-weight:600}.ink{fill:#0C1524}.mut{fill:#4A5871}.sonnet{fill:#0A78B8}.opus{fill:#8C959F}.moved{fill:#0A78B8;fill-opacity:.16}.onsonnet{fill:#FFFFFF}.onopus{fill:#0C1524}.ln{stroke:#D2DBE7}.lnm{stroke:#4A5871}.card{fill:#FFFFFF;stroke:#D2DBE7}.bare{fill:#FFFFFF}</style>
+<rect x="0.5" y="0.5" width="499" height="317" rx="12" class="card"/>
+<text x="20" y="36" class="ink b" font-size="19">Each task with Model Router, against Opus alone</text>
+<circle cx="27.0" cy="59.0" r="7" class="sonnet"/>
+<text x="40" y="64" class="mut" font-size="15">21 went to Sonnet</text>
+<circle cx="188.2" cy="59.0" r="7" class="opus"/>
+<text x="201.2" y="64" class="mut" font-size="15">18 stayed on Opus</text>
+<path d="M349.4 52.0a7 7 0 0 0 0 14z" class="sonnet"/><path d="M349.4 52.0a7 7 0 0 1 0 14z" class="opus"/>
+<text x="362.4" y="64" class="mut" font-size="15">9 ran on both</text>
+<path d="M52.0 112.0L52.0 278.0" class="ln" stroke-width="1" fill="none"/>
+<text x="52" y="299" class="mut" font-size="15" text-anchor="middle">60% less</text>
+<path d="M151.0 112.0L151.0 278.0" class="ln" stroke-width="1" fill="none"/>
+<text x="151" y="299" class="mut" font-size="15" text-anchor="middle">40% less</text>
+<path d="M250.0 112.0L250.0 278.0" class="ln" stroke-width="1" fill="none"/>
+<text x="250" y="299" class="mut" font-size="15" text-anchor="middle">20% less</text>
+<path d="M349.0 112.0L349.0 278.0" class="lnm" stroke-width="1.5" fill="none" stroke-dasharray="6 4"/>
+<text x="349" y="299" class="ink b" font-size="15" text-anchor="middle">Opus alone</text>
+<path d="M448.0 112.0L448.0 278.0" class="ln" stroke-width="1" fill="none"/>
+<text x="448" y="299" class="mut" font-size="15" text-anchor="middle">20% more</text>
+<path d="M40.0 278.0L460.0 278.0" class="lnm" stroke-width="1" fill="none"/>
+<circle cx="64.4" cy="268.0" r="7" class="sonnet"/>
+<circle cx="94.8" cy="268.0" r="7" class="sonnet"/>
+<circle cx="100.4" cy="253.5" r="7" class="sonnet"/>
+<circle cx="103.3" cy="238.3" r="7" class="sonnet"/>
+<circle cx="103.7" cy="222.8" r="7" class="sonnet"/>
+<circle cx="107.1" cy="207.7" r="7" class="sonnet"/>
+<circle cx="108.3" cy="192.2" r="7" class="sonnet"/>
+<circle cx="108.8" cy="176.8" r="7" class="sonnet"/>
+<circle cx="118.5" cy="268.0" r="7" class="sonnet"/>
+<circle cx="119.2" cy="252.5" r="7" class="sonnet"/>
+<circle cx="128.4" cy="240.0" r="7" class="sonnet"/>
+<circle cx="128.8" cy="224.5" r="7" class="sonnet"/>
+<circle cx="129.6" cy="209.0" r="7" class="sonnet"/>
+<circle cx="131.0" cy="193.6" r="7" class="sonnet"/>
+<circle cx="132.4" cy="261.2" r="7" class="sonnet"/>
+<circle cx="144.9" cy="252.0" r="7" class="sonnet"/>
+<circle cx="148.0" cy="268.0" r="7" class="sonnet"/>
+<circle cx="170.3" cy="268.0" r="7" class="sonnet"/>
+<path d="M183.2 252.3a7 7 0 0 0 0 14z" class="sonnet"/><path d="M183.2 252.3a7 7 0 0 1 0 14z" class="opus"/>
+<circle cx="183.6" cy="243.8" r="7" class="sonnet"/>
+<circle cx="192.6" cy="231.2" r="7" class="sonnet"/>
+<circle cx="194.9" cy="215.9" r="7" class="sonnet"/>
+<circle cx="218.3" cy="268.0" r="7" class="opus"/>
+<path d="M222.8 246.2a7 7 0 0 0 0 14z" class="sonnet"/><path d="M222.8 246.2a7 7 0 0 1 0 14z" class="opus"/>
+<path d="M224.5 230.8a7 7 0 0 0 0 14z" class="sonnet"/><path d="M224.5 230.8a7 7 0 0 1 0 14z" class="opus"/>
+<path d="M265.3 261.0a7 7 0 0 0 0 14z" class="sonnet"/><path d="M265.3 261.0a7 7 0 0 1 0 14z" class="opus"/>
+<path d="M279.1 254.1a7 7 0 0 0 0 14z" class="sonnet"/><path d="M279.1 254.1a7 7 0 0 1 0 14z" class="opus"/>
+<path d="M299.6 261.0a7 7 0 0 0 0 14z" class="sonnet"/><path d="M299.6 261.0a7 7 0 0 1 0 14z" class="opus"/>
+<path d="M309.9 249.4a7 7 0 0 0 0 14z" class="sonnet"/><path d="M309.9 249.4a7 7 0 0 1 0 14z" class="opus"/>
+<circle cx="338.0" cy="268.0" r="7" class="opus"/>
+<circle cx="347.1" cy="255.4" r="7" class="opus"/>
+<circle cx="349.1" cy="240.1" r="7" class="opus"/>
+<circle cx="350.6" cy="224.7" r="7" class="opus"/>
+<circle cx="352.4" cy="209.3" r="7" class="opus"/>
+<circle cx="355.1" cy="194.0" r="7" class="opus"/>
+<circle cx="357.9" cy="268.0" r="7" class="opus"/>
+<circle cx="358.6" cy="178.9" r="7" class="opus"/>
+<circle cx="360.5" cy="163.5" r="7" class="opus"/>
+<circle cx="361.3" cy="148.0" r="7" class="opus"/>
+<path d="M362.8 246.3a7 7 0 0 0 0 14z" class="sonnet"/><path d="M362.8 246.3a7 7 0 0 1 0 14z" class="opus"/>
+<circle cx="363.8" cy="235.3" r="7" class="opus"/>
+<circle cx="363.9" cy="132.8" r="7" class="opus"/>
+<circle cx="366.7" cy="220.1" r="7" class="opus"/>
+<circle cx="367.4" cy="204.6" r="7" class="opus"/>
+<circle cx="407.7" cy="268.0" r="7" class="opus"/>
+<circle cx="409.3" cy="252.6" r="7" class="opus"/>
+<circle cx="413.2" cy="237.6" r="7" class="opus"/>
+<path d="M436.7 261.0a7 7 0 0 0 0 14z" class="sonnet"/><path d="M436.7 261.0a7 7 0 0 1 0 14z" class="opus"/>
+</svg>

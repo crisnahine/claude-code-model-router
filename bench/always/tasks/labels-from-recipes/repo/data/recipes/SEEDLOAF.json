@@ -1,0 +1,33 @@
+{
+  "code": "SEEDLOAF",
+  "kind": "product",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "loss": 12,
+      "parts": [
+        { "recipe": "SPONGE", "grams": 500 },
+        { "ingredient": "WF81", "grams": 480 },
+        { "ingredient": "WATER", "grams": 290 },
+        { "ingredient": "PSEED", "grams": 190 },
+        { "ingredient": "SSEED", "grams": 26 },
+        { "ingredient": "RAPO", "grams": 25 },
+        { "ingredient": "SALT", "grams": 20 },
+        { "ingredient": "YEAST", "grams": 10 }
+      ]
+    },
+    {
+      "from": "2026-12-14",
+      "loss": 12,
+      "parts": [
+        { "recipe": "SPONGE", "grams": 500 },
+        { "ingredient": "WF81", "grams": 480 },
+        { "ingredient": "WATER", "grams": 290 },
+        { "ingredient": "PSEED", "grams": 230 },
+        { "ingredient": "RAPO", "grams": 25 },
+        { "ingredient": "SALT", "grams": 20 },
+        { "ingredient": "YEAST", "grams": 10 }
+      ]
+    }
+  ]
+}

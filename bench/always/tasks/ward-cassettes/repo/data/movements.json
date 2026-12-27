@@ -1,0 +1,22 @@
+[
+  {"id": "M-000001", "at": "2026-02-03T08:15", "kind": "received", "article": "A-119", "lot": "DX-4", "pieces": 25, "ref": null},
+  {"id": "M-000002", "at": "2026-06-15T08:15", "kind": "received", "article": "A-160", "lot": "PC-2", "pieces": 55, "ref": null},
+  {"id": "M-000003", "at": "2026-08-11T08:15", "kind": "received", "article": "A-110", "lot": "F0214", "pieces": 60, "ref": null},
+  {"id": "M-000004", "at": "2026-08-11T08:15", "kind": "received", "article": "A-111", "lot": "F0309", "pieces": 44, "ref": null},
+  {"id": "M-000005", "at": "2026-09-02T08:15", "kind": "received", "article": "A-103", "lot": "K7781", "pieces": 31, "ref": null},
+  {"id": "M-000006", "at": "2026-09-28T08:15", "kind": "received", "article": "A-127", "lot": "PR513", "pieces": 7, "ref": null},
+  {"id": "M-000007", "at": "2026-10-19T08:15", "kind": "received", "article": "A-104", "lot": "K6630", "pieces": 140, "ref": null},
+  {"id": "M-000008", "at": "2026-10-19T08:15", "kind": "received", "article": "A-126", "lot": "PR101", "pieces": 80, "ref": null},
+  {"id": "M-000009", "at": "2026-10-19T08:15", "kind": "received", "article": "A-127", "lot": "PR511", "pieces": 12, "ref": null},
+  {"id": "M-000010", "at": "2026-10-19T08:15", "kind": "received", "article": "A-155", "lot": "FT33", "pieces": 15, "ref": null},
+  {"id": "M-000011", "at": "2026-11-16T08:15", "kind": "received", "article": "A-118", "lot": "DX-9", "pieces": 90, "ref": null},
+  {"id": "M-000012", "at": "2026-11-16T08:15", "kind": "received", "article": "A-119", "lot": "DX-7", "pieces": 100, "ref": null},
+  {"id": "M-000013", "at": "2026-11-16T08:15", "kind": "received", "article": "A-140", "lot": "OX5-2", "pieces": 70, "ref": null},
+  {"id": "M-000014", "at": "2026-11-16T08:15", "kind": "received", "article": "A-141", "lot": "OX1-8", "pieces": 40, "ref": null},
+  {"id": "M-000015", "at": "2026-11-16T08:15", "kind": "received", "article": "A-161", "lot": "PS-1", "pieces": 30, "ref": null},
+  {"id": "M-000016", "at": "2026-12-07T08:15", "kind": "received", "article": "A-103", "lot": "K7790", "pieces": 200, "ref": null},
+  {"id": "M-000017", "at": "2026-12-07T08:15", "kind": "received", "article": "A-111", "lot": "F0350", "pieces": 300, "ref": null},
+  {"id": "M-000018", "at": "2026-12-07T08:15", "kind": "received", "article": "A-128", "lot": "PR902", "pieces": 50, "ref": null},
+  {"id": "M-000019", "at": "2026-12-07T08:15", "kind": "received", "article": "A-160", "lot": "PC-3", "pieces": 1000, "ref": null},
+  {"id": "M-000020", "at": "2026-12-07T08:15", "kind": "received", "article": "A-170", "lot": "EN70", "pieces": 120, "ref": null}
+]

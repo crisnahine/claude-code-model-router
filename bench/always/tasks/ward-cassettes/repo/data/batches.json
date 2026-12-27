@@ -1,0 +1,22 @@
+[
+  {"article": "A-103", "lot": "K7781", "expires": "2027-03-31", "received": "2026-09-02", "pieces": 31, "status": "free"},
+  {"article": "A-103", "lot": "K7790", "expires": "2027-11-30", "received": "2026-12-07", "pieces": 200, "status": "free"},
+  {"article": "A-104", "lot": "K6630", "expires": "2028-01-31", "received": "2026-10-19", "pieces": 140, "status": "free"},
+  {"article": "A-110", "lot": "F0214", "expires": "2027-06-30", "received": "2026-08-11", "pieces": 60, "status": "free"},
+  {"article": "A-111", "lot": "F0309", "expires": "2027-02-28", "received": "2026-08-11", "pieces": 44, "status": "free"},
+  {"article": "A-111", "lot": "F0350", "expires": "2028-05-31", "received": "2026-12-07", "pieces": 300, "status": "free"},
+  {"article": "A-118", "lot": "DX-9", "expires": "2027-08-31", "received": "2026-11-16", "pieces": 90, "status": "free"},
+  {"article": "A-119", "lot": "DX-4", "expires": "2027-01-11", "received": "2026-02-03", "pieces": 25, "status": "free"},
+  {"article": "A-119", "lot": "DX-7", "expires": "2027-10-31", "received": "2026-11-16", "pieces": 100, "status": "free"},
+  {"article": "A-126", "lot": "PR101", "expires": "2027-12-31", "received": "2026-10-19", "pieces": 80, "status": "free"},
+  {"article": "A-127", "lot": "PR511", "expires": "2027-05-31", "received": "2026-10-19", "pieces": 12, "status": "free"},
+  {"article": "A-127", "lot": "PR513", "expires": "2027-05-31", "received": "2026-09-28", "pieces": 7, "status": "free"},
+  {"article": "A-128", "lot": "PR902", "expires": "2028-03-31", "received": "2026-12-07", "pieces": 50, "status": "free"},
+  {"article": "A-140", "lot": "OX5-2", "expires": "2028-06-30", "received": "2026-11-16", "pieces": 70, "status": "free"},
+  {"article": "A-141", "lot": "OX1-8", "expires": "2028-06-30", "received": "2026-11-16", "pieces": 40, "status": "free"},
+  {"article": "A-155", "lot": "FT33", "expires": "2027-09-30", "received": "2026-10-19", "pieces": 15, "status": "free"},
+  {"article": "A-160", "lot": "PC-2", "expires": "2027-04-30", "received": "2026-06-15", "pieces": 55, "status": "blocked"},
+  {"article": "A-160", "lot": "PC-3", "expires": "2028-02-29", "received": "2026-12-07", "pieces": 1000, "status": "free"},
+  {"article": "A-161", "lot": "PS-1", "expires": "2027-07-31", "received": "2026-11-16", "pieces": 30, "status": "free"},
+  {"article": "A-170", "lot": "EN70", "expires": "2027-04-30", "received": "2026-12-07", "pieces": 120, "status": "free"}
+]

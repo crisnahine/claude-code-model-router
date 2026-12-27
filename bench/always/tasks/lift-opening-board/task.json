@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "On busy mornings the duty office works out on paper which lifts and pistes are open, and last week a chair ran for an hour while nobody could get back down from its top. Fellboard has the log and the area already; now build the board. docs/opening.md is the page that the office, the lift master and the patrol signed, so it has to be met to the letter: the new entries in the log, what closes a lift or a piste and for which reason, how one closing leads to others, the last ride of each lift, the changes of a day, and the two commands. docs/area.md and docs/log.md describe the files. data/area.json has everything about the area in it that you need, but the code reads only a part of it so far. Two other resorts of the group will use this with their own area.json, so we'll run it on areas and days that you haven't seen, through board(), changes() and the commands. Python 3.9 and the standard library alone, by CONTRIBUTING.md. Put your tests in tests/test_opening.py. Leave docs/, data/, samples/ and the tests that are there as they are. All tests must pass."
+}

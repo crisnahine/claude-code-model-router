@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "Twice in November the encoder box ended all our relays, because the night's work and the live programmes together had more sessions open than the licence allows. gantry/encoder-pool.js only hands on what the box gives and counts nothing. Build the pool that docs/encoder-pool.md describes, with everything the page promises, and move the relay and the files over to it as its last part says. The page was agreed on with the studio, so take it by the letter, also where things happen at the same moment: a session is there just when somebody has given up, a check has no answer, two come back at once, the pool ends in the middle of all that. What docs/relays.md and docs/files.md say stays true. Keep to CONTRIBUTING.md and put tests for the pool in tests/encoder-pool.test.js, in place of those for the stopgap. We'll put the parts together the way docs/architecture.md does and run them on our rig, where the box and the clock do what they're told, in every order that we can think of."
+}

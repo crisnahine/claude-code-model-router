@@ -1,0 +1,15 @@
+room,kind,goods,state,remark
+F1,store,frozen,in use,
+F2,store,frozen,in use,new evaporator since November
+F3,store,raw tuna,in use,
+F4,store,bait,in use,rented by the longliners
+F5,store,frozen,out of use,floor heating broken
+B1,blast,frozen,in use,
+C1,store,fresh,in use,
+C2,store,fresh,in use,sensor hangs above the door
+C3,store,frozen,in use,chill room until October
+C4,store,ready,in use,smokehouse
+T1,tank,live,in use,lobster
+T2,tank,live,in use,crab
+I1,silo,ice,in use,
+L1,hall,none,in use,loading

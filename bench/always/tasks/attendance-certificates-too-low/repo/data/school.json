@@ -1,0 +1,196 @@
+{
+  "name": "Tarnholt School of Languages",
+  "town": "Tarnholt",
+  "buildings": {
+    "mill": "Mill Street",
+    "quay": "Quay House"
+  },
+  "courses": [
+    {
+      "id": "DE-A1-02",
+      "title": "German A1, evenings",
+      "building": "mill",
+      "room": "2",
+      "teacher": "R. Ambersley",
+      "planned_on": "2026-07-06",
+      "first_day": "2026-09-16",
+      "lessons": 23,
+      "slots": [
+        {
+          "weekday": "Wed",
+          "start": "18:30",
+          "minutes": 90
+        },
+        {
+          "weekday": "Fri",
+          "start": "17:00",
+          "minutes": 90
+        }
+      ]
+    },
+    {
+      "id": "DE-B2-01",
+      "title": "German B2, mornings",
+      "building": "mill",
+      "room": "4",
+      "teacher": "R. Ambersley",
+      "planned_on": "2026-07-06",
+      "first_day": "2026-09-17",
+      "lessons": 24,
+      "slots": [
+        {
+          "weekday": "Thu",
+          "start": "09:00",
+          "minutes": 135
+        },
+        {
+          "weekday": "Fri",
+          "start": "09:00",
+          "minutes": 90
+        }
+      ]
+    },
+    {
+      "id": "ES-A2-03",
+      "title": "Spanish A2, evenings and Saturdays",
+      "building": "quay",
+      "room": "11",
+      "teacher": "C. Obregal",
+      "planned_on": "2026-08-31",
+      "first_day": "2026-09-15",
+      "lessons": 23,
+      "slots": [
+        {
+          "weekday": "Tue",
+          "start": "18:45",
+          "minutes": 75
+        },
+        {
+          "weekday": "Sat",
+          "start": "09:30",
+          "minutes": 180
+        }
+      ]
+    },
+    {
+      "id": "FR-A2-04",
+      "title": "French A2, lunch breaks",
+      "building": "mill",
+      "room": "2",
+      "teacher": "H. Delacombe",
+      "planned_on": "2026-07-13",
+      "first_day": "2026-09-16",
+      "lessons": 33,
+      "slots": [
+        {
+          "weekday": "Wed",
+          "start": "12:15",
+          "minutes": 45
+        },
+        {
+          "weekday": "Thu",
+          "start": "12:15",
+          "minutes": 45
+        },
+        {
+          "weekday": "Fri",
+          "start": "12:15",
+          "minutes": 45
+        }
+      ]
+    },
+    {
+      "id": "FR-B1-07",
+      "title": "French B1, evenings and Saturdays",
+      "building": "mill",
+      "room": "3",
+      "teacher": "H. Delacombe",
+      "planned_on": "2026-08-24",
+      "first_day": "2026-09-14",
+      "lessons": 23,
+      "slots": [
+        {
+          "weekday": "Mon",
+          "start": "18:30",
+          "minutes": 75
+        },
+        {
+          "weekday": "Sat",
+          "start": "09:00",
+          "minutes": 180
+        }
+      ]
+    },
+    {
+      "id": "IT-A1-05",
+      "title": "Italian A1, evenings",
+      "building": "mill",
+      "room": "4",
+      "teacher": "L. Santoverde",
+      "planned_on": "2026-08-24",
+      "first_day": "2026-09-16",
+      "lessons": 24,
+      "slots": [
+        {
+          "weekday": "Wed",
+          "start": "19:00",
+          "minutes": 90
+        },
+        {
+          "weekday": "Thu",
+          "start": "19:00",
+          "minutes": 90
+        }
+      ]
+    },
+    {
+      "id": "NL-B1-01",
+      "title": "Dutch B1, evenings",
+      "building": "mill",
+      "room": "1",
+      "teacher": "J. Vennekamp",
+      "planned_on": "2026-08-31",
+      "first_day": "2026-09-18",
+      "lessons": 12,
+      "slots": [
+        {
+          "weekday": "Fri",
+          "start": "18:30",
+          "minutes": 120
+        }
+      ]
+    },
+    {
+      "id": "PT-A1-06",
+      "title": "Portuguese A1, intensive",
+      "building": "quay",
+      "room": "12",
+      "teacher": "C. Obregal",
+      "planned_on": "2026-10-12",
+      "first_day": "2026-11-09",
+      "lessons": 21,
+      "slots": [
+        {
+          "weekday": "Mon",
+          "start": "09:00",
+          "minutes": 120
+        },
+        {
+          "weekday": "Wed",
+          "start": "09:00",
+          "minutes": 120
+        },
+        {
+          "weekday": "Thu",
+          "start": "09:00",
+          "minutes": 120
+        },
+        {
+          "weekday": "Fri",
+          "start": "09:00",
+          "minutes": 60
+        }
+      ]
+    }
+  ]
+}

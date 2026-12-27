@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "From January we send every ward a cassette a day with its doses laid out, and dispensary has to work the cassettes out, fill them from the stock and book in what comes back. Build it: docs/cassettes.md is what we agreed with the wards, so it has to be met to the letter, and docs/prescriptions.md, docs/data.md and docs/stock.md hold for it as well. docs/conventions.md says how we write code here. Node 22, no packages. What is there has to go on working. Leave data/ and the tests in test/ as they are, and add tests of your own in new files. We'll run the new commands through bin/dispensary.js with --data and --now, on our own data folders and on many more cases than data/ has."
+}

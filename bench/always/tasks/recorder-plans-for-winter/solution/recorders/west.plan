@@ -1,0 +1,19 @@
+# west, the cellar of the concert hall. It is damp there, so the disks are changed each spring.
+
+set format flac
+set keep 730d
+set copies 2
+
+line W1             # the hall
+wed      05:00-05:20 x-disk-test
+thu      19:50-22:15 phil-thursday       keep=30d copies=1      # by agreement with the orchestra
+fri      20:50-23:15 jazz-cellar
+
+line W2             # studio 3
+set copies 1
+sun-tue  23:58-01:35 night-owls          keep=42d
+tue      19:13-20:05 your-turn           format=opus96 keep=90d
+thu      18:58-20:05 your-turn           format=opus96 keep=90d
+thu      23:58-01:05 new-voices          keep=always copies=2
+sat      09:58-12:05 saturday-gang       format=opus96 keep=180d
+sat      23:58-03:05 club-night          keep=42d

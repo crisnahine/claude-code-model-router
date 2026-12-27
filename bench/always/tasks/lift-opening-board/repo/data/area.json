@@ -1,0 +1,40 @@
+{
+  "name": "Skarnfell",
+  "valley": ["village", "birkhof"],
+  "gauges": [
+    {"id": "ridge", "name": "Ridge"},
+    {"id": "saddle", "name": "Saddle"},
+    {"id": "summit", "name": "Summit"}
+  ],
+  "zones": [
+    {"id": "north-bowl", "name": "North Bowl"},
+    {"id": "east-face", "name": "East Face"},
+    {"id": "gully", "name": "Gully"}
+  ],
+  "lifts": [
+    {"id": "gondola", "name": "Skarn Gondola", "from": "village", "to": "middle", "down": true, "ride": 11, "first": "08:15", "last": "16:20", "gauge": "ridge", "hold": 22},
+    {"id": "nursery", "name": "Nursery Tow", "from": "village", "to": "meadow", "down": false, "ride": 4, "first": "08:30", "last": "16:30", "gauge": null, "hold": null},
+    {"id": "crow", "name": "Crow Chair", "from": "middle", "to": "ridge", "down": false, "ride": 8, "first": "08:30", "last": "15:50", "gauge": "ridge", "hold": 16},
+    {"id": "mill", "name": "Mill Tow", "from": "lower-hut", "to": "middle", "down": false, "ride": 6, "first": "08:40", "last": "16:00", "gauge": null, "hold": null},
+    {"id": "bowl", "name": "Bowl Chair", "from": "bowl", "to": "ridge", "down": false, "ride": 9, "first": "08:50", "last": "15:35", "gauge": "ridge", "hold": 15},
+    {"id": "birk", "name": "Birkhof Chair", "from": "birkhof", "to": "saddle", "down": true, "ride": 13, "first": "08:30", "last": "16:05", "gauge": "saddle", "hold": 19},
+    {"id": "saddle", "name": "Saddle Tow", "from": "hollow", "to": "saddle", "down": false, "ride": 5, "first": "08:45", "last": "15:45", "gauge": "saddle", "hold": 17},
+    {"id": "summit", "name": "Summit Chair", "from": "saddle", "to": "summit", "down": false, "ride": 10, "first": "09:15", "last": "15:10", "gauge": "summit", "hold": 14},
+    {"id": "traverse", "name": "Traverse Tow", "from": "ridge", "to": "saddle", "down": false, "ride": 7, "first": "09:00", "last": "15:20", "gauge": "ridge", "hold": 18}
+  ],
+  "pistes": [
+    {"id": "meadow", "name": "Nursery Slope", "from": "meadow", "to": "village", "grade": "blue", "minutes": 7, "up_to": null, "zones": []},
+    {"id": "village-run", "name": "Village Run", "from": "middle", "to": "village", "grade": "red", "minutes": 16, "up_to": 4, "zones": []},
+    {"id": "mill-run", "name": "Mill Run", "from": "middle", "to": "lower-hut", "grade": "blue", "minutes": 9, "up_to": null, "zones": []},
+    {"id": "raven", "name": "Raven", "from": "ridge", "to": "middle", "grade": "blue", "minutes": 13, "up_to": 4, "zones": []},
+    {"id": "chimney", "name": "Chimney", "from": "ridge", "to": "middle", "grade": "black", "minutes": 8, "up_to": 2, "zones": ["gully"]},
+    {"id": "north", "name": "North Bowl", "from": "ridge", "to": "bowl", "grade": "red", "minutes": 10, "up_to": 3, "zones": ["north-bowl"]},
+    {"id": "bowl-exit", "name": "Bowl Track", "from": "bowl", "to": "lower-hut", "grade": "blue", "minutes": 18, "up_to": 4, "zones": []},
+    {"id": "long-mile", "name": "Long Mile", "from": "saddle", "to": "birkhof", "grade": "red", "minutes": 22, "up_to": 4, "zones": []},
+    {"id": "hollow", "name": "Hollow", "from": "saddle", "to": "hollow", "grade": "blue", "minutes": 8, "up_to": null, "zones": []},
+    {"id": "ridge-back", "name": "Ridge Back", "from": "saddle", "to": "middle", "grade": "red", "minutes": 12, "up_to": 3, "zones": ["gully"]},
+    {"id": "east", "name": "East Face", "from": "summit", "to": "hollow", "grade": "black", "minutes": 15, "up_to": 2, "zones": ["east-face"]},
+    {"id": "summit-run", "name": "Summit Run", "from": "summit", "to": "saddle", "grade": "red", "minutes": 11, "up_to": 3, "zones": ["east-face"]},
+    {"id": "old-road", "name": "Old Road", "from": "hollow", "to": "birkhof", "grade": "blue", "minutes": 27, "up_to": null, "zones": []}
+  ]
+}

@@ -1,0 +1,15 @@
+[
+  {"id": "RX-2003", "patient": "P-118", "substance": "metoprolol", "form": "tablet", "critical": false, "schedule": {"kind": "daily", "times": ["08:00", "20:00"]}, "start": "2027-01-04T20:00", "stop": null, "pauses": [], "dose": 7.5},
+  {"id": "RX-2004", "patient": "P-118", "substance": "furosemide", "form": "tablet", "critical": false, "schedule": {"kind": "daily", "times": ["08:00"]}, "start": "2027-01-04T20:00", "stop": null, "pauses": [], "dose": 60},
+  {"id": "RX-2007", "patient": "P-121", "substance": "furosemide", "form": "tablet", "critical": false, "schedule": {"kind": "daily", "times": ["08:00", "18:00"]}, "start": "2027-01-06T08:00", "stop": null, "pauses": [], "dose": 40},
+  {"id": "RX-2008", "patient": "P-121", "substance": "digoxin", "form": "tablet", "critical": true, "schedule": {"kind": "every-days", "days": 2, "times": ["08:00"]}, "start": "2027-01-06T08:00", "stop": null, "pauses": [], "dose": 0.375},
+  {"id": "RX-2011", "patient": "P-118", "substance": "oxycodone", "form": "tablet", "critical": false, "schedule": {"kind": "daily", "times": ["08:00", "20:00"]}, "start": "2027-01-09T08:00", "stop": "2027-01-14T08:00", "pauses": [], "dose": 10},
+  {"id": "RX-2012", "patient": "P-126", "substance": "prednisolone", "form": "tablet", "critical": true, "schedule": {"kind": "daily", "times": ["08:00"]}, "start": "2027-01-08T08:00", "stop": null, "pauses": [], "steps": [{"days": 3, "dose": 40}, {"days": 3, "dose": 25}, {"days": 4, "dose": 12.5}]},
+  {"id": "RX-2013", "patient": "P-126", "substance": "paracetamol", "form": "tablet", "critical": false, "schedule": {"kind": "interval", "hours": 8}, "start": "2027-01-10T22:30", "stop": null, "pauses": [], "dose": 1000},
+  {"id": "RX-2016", "patient": "P-130", "substance": "enoxaparin", "form": "ampoule", "critical": true, "schedule": {"kind": "daily", "times": ["19:00"]}, "start": "2027-01-10T19:00", "stop": null, "pauses": [], "dose": 40},
+  {"id": "RX-2017", "patient": "P-130", "substance": "paracetamol", "form": "tablet", "critical": false, "schedule": {"kind": "interval", "hours": 6}, "start": "2027-01-11T12:00", "stop": null, "pauses": [], "dose": 750},
+  {"id": "RX-2018", "patient": "P-131", "substance": "paracetamol", "form": "suppository", "critical": false, "schedule": {"kind": "as-needed"}, "start": "2027-01-11T09:00", "stop": null, "pauses": [], "dose": 1000},
+  {"id": "RX-2019", "patient": "P-131", "substance": "fentanyl", "form": "patch", "critical": false, "schedule": {"kind": "every-days", "days": 3, "times": ["10:00"]}, "start": "2027-01-09T09:00", "stop": null, "pauses": [], "dose": 0.6},
+  {"id": "RX-2021", "patient": "P-137", "substance": "digoxin", "form": "tablet", "critical": false, "schedule": {"kind": "weekdays", "weekdays": ["mon", "wed", "fri"], "times": ["08:00"]}, "start": "2026-12-14T08:00", "stop": null, "pauses": [], "dose": 0.125},
+  {"id": "RX-2022", "patient": "P-137", "substance": "metoprolol", "form": "tablet", "critical": false, "schedule": {"kind": "daily", "times": ["08:00", "20:00"]}, "start": "2026-12-14T08:00", "stop": null, "pauses": [{"from": "2027-01-10T00:00", "to": "2027-01-12T00:00"}], "dose": 5}
+]

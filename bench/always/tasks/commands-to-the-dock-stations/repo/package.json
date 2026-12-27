@@ -1,0 +1,9 @@
+{
+  "name": "dockline",
+  "version": "0.9.0",
+  "private": true,
+  "description": "Talks to the dock stations of Varnmouth town bikes",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test 'test/*.test.js'" }
+}

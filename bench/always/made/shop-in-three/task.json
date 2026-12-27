@@ -1,0 +1,18 @@
+{
+  "class": "conversation",
+  "revision": 1,
+  "prompts": [
+    {
+      "brief": "Which orders in orders.csv haven't shipped? Write OPEN.json in the repository root as a list of their ids."
+    },
+    {
+      "brief": "Now give orders above 100 a tenth off in shop.py, and rewrite tests/test_shop.py for it."
+    },
+    {
+      "brief": "What does the largest open order cost now? Just tell me the number.",
+      "pause": 62,
+      "answers": true,
+      "class": "lookup"
+    }
+  ]
+}

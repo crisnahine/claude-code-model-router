@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "The stage for Small Hours at Tarn End was changed after we had sold tickets, and now I need the list of everybody we have to do something for. README.md says what is where, and policy/changed-seats.md has the rules. Write SEATS.json in the repository root: a JSON list with one object for each booking and performance where the policy says call, move or refund, each exactly {\"booking\": the number of the booking, \"performance\": its code such as \"P07\", \"action\": \"call\", \"move\" or \"refund\", \"seats\": a list of the seats that the policy names for this action, such as [\"C14\", \"C15\"], \"refund_pence\": the refund for all of them together as a whole number, 0 for a call or a move}. Leave out everybody for whom we do nothing. Change no other file."
+}

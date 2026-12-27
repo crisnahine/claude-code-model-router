@@ -1,0 +1,104 @@
+[
+  {
+    "code": "RYE75",
+    "name": "Rye loaf",
+    "grams": 750,
+    "price": 420,
+    "line": "bread",
+    "recipe": "RYELOAF",
+    "stressed": [],
+    "from": "2024-01-02"
+  },
+  {
+    "code": "SEE50",
+    "name": "Pumpkin seed loaf",
+    "grams": 500,
+    "price": 460,
+    "line": "bread",
+    "recipe": "SEEDLOAF",
+    "stressed": ["pumpkin seeds"],
+    "from": "2024-01-02"
+  },
+  {
+    "code": "SPE50",
+    "name": "Spelt loaf",
+    "grams": 500,
+    "price": 440,
+    "line": "bread",
+    "recipe": "SPELTLOAF",
+    "stressed": [],
+    "from": "2024-01-02",
+    "until": "2026-12-31"
+  },
+  {
+    "code": "PLU45",
+    "name": "Plum cake",
+    "grams": 450,
+    "price": 680,
+    "line": "cake",
+    "recipe": "PLUMCAKE",
+    "stressed": ["plums"],
+    "from": "2025-03-03"
+  },
+  {
+    "code": "HAZ60",
+    "name": "Hazelnut ring",
+    "grams": 600,
+    "price": 890,
+    "line": "cake",
+    "recipe": "HAZELRING",
+    "stressed": ["[hazelnuts]"],
+    "from": "2024-09-02"
+  },
+  {
+    "code": "STO90",
+    "name": "Almond stollen",
+    "grams": 900,
+    "price": 1650,
+    "line": "cake",
+    "recipe": "STOLLEN",
+    "stressed": ["almond paste", "raisins"],
+    "from": "2026-11-02",
+    "until": "2026-12-24"
+  },
+  {
+    "code": "CRO06",
+    "name": "Butter croissant",
+    "grams": 60,
+    "price": 160,
+    "line": "pastry",
+    "recipe": "CROISSANT",
+    "stressed": ["butter ([milk])"],
+    "from": "2024-01-02"
+  },
+  {
+    "code": "CHO08",
+    "name": "Chocolate croissant",
+    "grams": 80,
+    "price": 220,
+    "line": "pastry",
+    "recipe": "CHOCCROISSANT",
+    "stressed": ["chocolate filling"],
+    "from": "2024-01-02"
+  },
+  {
+    "code": "APP11",
+    "name": "Apple turnover",
+    "grams": 110,
+    "price": 260,
+    "line": "pastry",
+    "recipe": "TURNOVER",
+    "stressed": ["apples"],
+    "from": "2024-01-02"
+  },
+  {
+    "code": "CHE09",
+    "name": "Cheese twist",
+    "grams": 90,
+    "price": 240,
+    "line": "pastry",
+    "recipe": "CHEESETWIST",
+    "stressed": ["cheese ([milk])"],
+    "from": "2026-02-02"
+  }
+]

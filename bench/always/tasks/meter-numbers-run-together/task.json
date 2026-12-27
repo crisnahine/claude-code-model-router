@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "Since we put up the Tessaro gateways, meters run into each other. Take the files in samples/inbox: after `node --experimental-strip-types src/cli.ts import samples/inbox book.json`, `node --experimental-strip-types src/cli.ts show book.json 990417000123400561` has 990417000123400600 in its first line, a number that is on none of our plates, and below it a register that goes down from one night to the next, because readings of other meters at Harrowfen are mixed in. Several meters are missing from `list` and `monthly` altogether. The meters behind the old gateways, with eight digits, are fine. Please find the cause and fix it. Every command has to keep each meter apart from all others and print its number as it is on the plate, and everything else has to stay as docs/ says it is, the form of the book too. I'll throw the old book away and import everything again once it's fixed. Leave docs/, data/, samples/ and the tests that are there as they are; the tests must still pass. If you write tests, put them in a new file."
+}

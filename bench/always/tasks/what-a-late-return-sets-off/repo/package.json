@@ -1,0 +1,9 @@
+{
+  "name": "hutbook",
+  "version": "3.4.1",
+  "private": true,
+  "description": "What happens at the hire huts of Selwick Shore Bikes",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test 'test/*.test.js'" }
+}

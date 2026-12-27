@@ -1,0 +1,17 @@
+performance,date,starts,captions,day_price
+P01,2027-01-29,19:30,no,weekend
+P02,2027-01-30,19:30,no,weekend
+P03,2027-02-03,19:30,no,weekday
+P04,2027-02-05,19:30,no,weekend
+P05,2027-02-06,14:30,no,weekend
+P06,2027-02-10,19:30,no,weekday
+P07,2027-02-11,19:30,no,weekday
+P08,2027-02-12,19:30,no,weekend
+P09,2027-02-13,14:30,yes,weekend
+P10,2027-02-13,19:30,no,weekend
+P11,2027-02-19,19:30,no,weekend
+P12,2027-02-24,19:30,yes,weekday
+P13,2027-02-26,19:30,no,weekend
+P14,2027-03-06,19:30,no,weekend
+P15,2027-03-10,14:30,yes,weekday
+P16,2027-03-14,14:30,no,weekend

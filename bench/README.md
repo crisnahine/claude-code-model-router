@@ -5,21 +5,21 @@
 <!--block recount-->
 
 ```bash
-python3 bench/everyday/recount.py
+python3 bench/always/recount.py
 ```
 
 <!--/block-->
 
-It reads <!--f all_runs-->720<!--/f--> recorded runs by the rule that was fixed before the first of them, and prints the verdict. In that round Model Router won against <!--f opus-->Opus 5.6<!--/f--> alone. With `session_routing` at <!--f setting-->`auto`<!--/f-->, a task cost <!--f saved-->22% less<!--/f--> on average, and all <!--f tasks-->40<!--/f--> together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router. <!--f ran-->What ran was an earlier version of the plugin. It left all reviews on Opus, and `auto` still acted in `claude -p`.<!--/f--> [Read the whole result][bench].
+It reads <!--f all_runs-->576<!--/f--> recorded runs by the rule that was fixed before the first of them, and prints the verdict. In that round Model Router won against <!--f opus-->Opus 5.6<!--/f--> alone. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost <!--f saved-->25% less<!--/f--> on average, and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->. Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 fewer to 5.1 more<!--/f-->). <!--f ran-->What ran sorted prompts as this version does. Where `auto` acts, it sorts the same way.<!--/f--> [Read the whole result][bench].
 
 This folder measures what a session costs with Model Router and without it, and whether its work passes a check. It is Python's standard library alone, and none of it ships with the plugin.
 
 | You want to | Go to | Costs money |
 | :-- | :-- | :-- |
 | Read the results | [The newest round][bench], and [the rounds since 0.2.9](../docs/BENCHMARKS.md) | No |
-| Doubt the rule | [Its words][rule], and `everyday/sim.py`, which counts how often it is wrong | No |
+| Doubt the rule | [Its words][rule], and `always/odds_seen.py`, which counts how often it is wrong | No |
 | Look at a task and its check | [The folder of the round][round], in `tasks/` | No |
-| Run that round again | [The everyday round](#the-everyday-round) | <!--f spent-->$419<!--/f--> here |
+| Run that round again | [The round at `always`](#the-round-at-always) | At most <!--f spent-->$295<!--/f--> here |
 | Measure with tasks or settings of your own | [Running a round](#running-a-round) | Yes, or usage of your plan |
 | Bring a new round into the pages | [Renewing the figures](#renewing-the-figures) | No |
 
@@ -41,7 +41,8 @@ What each file does:
 | `headline.json` | Every figure of the newest round and of the one in a Fable session that a page quotes ([Renewing the figures](#renewing-the-figures)). |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | Made by a round, none here now: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
-| `everyday/` | [The everyday round](#the-everyday-round) on Opus 5.6: its rule, records, scripts and tasks. |
+| `always/` | [The round at `always`](#the-round-at-always) on Opus 5.6, the newest: its rule, records, scripts and tasks. |
+| `everyday/` | [The everyday round](#the-everyday-round) on Opus 5.6, the one before: its rule, records, scripts and tasks. |
 | `climb/` | [The two hardest tasks of that round](#the-two-hardest-tasks) on stronger settings: its rule and records. |
 | `fable/` | [The round in a Fable session](#the-round-in-a-fable-session), on Fable 5.2: its rule, records and scripts. |
 | `late/` | [The test of late answers](#the-test-of-late-answers): its rule, rows, scripts and two of its tasks. |
@@ -304,6 +305,41 @@ bash /private/tmp/late/run.sh free
 
 That proves and freezes everything for nothing, in about half an hour. It ends with the path of the script and the step for the paid test. Run that with `bash`. It takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $16.56 here. Its ceiling is $60. A second run is a test of its own, so give it another `REAL_OUT`.
 
+## The round at `always`
+
+`always/` holds the round of [docs/BENCHMARK_OPUS_5.6.md](../docs/BENCHMARK_OPUS_5.6.md): 48 new requests, each typed plainly into three kinds of session, with `session_routing` at `always`. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it, and its tasks stand apart from those in `tasks/`.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
+| `RULES.blank.md` | The same page before `run.sh free` put the numbers of `conf.py` into it. |
+| `runs.csv` | One line for each run, also for one set aside: counts, costs and grades. `usd` is all that the run spent, and `usd_unseen` the part that no transcript shows, such as the plugin's own requests. `reserved` is 1 where a run was cut off and nothing was left to read its price from: there `usd` is the whole amount that was held for it, an upper bound. `own` says what the plugin's requests sorted, and by which word. `load_start` and `load_end` have what a fixed small job took and its CPU time, in seconds. `rules_hash` is the start of the hash of `RULES.md`. |
+| `recount.py` | Reads `runs.csv` by the rule and prints the reading, and below it what the page works out beside the rule. No paid call. |
+| `rule.py`, `read.py` | The rule as code, and the reading. |
+| `odds_seen.py`, `odds.py` | How often the rule is wrong: on studies drawn from the runs of `everyday/`, and on made-up ones. No paid call. |
+| `run.sh`, `conf.py`, `step.py`, `loop.py`, `money.py` | The round itself: what runs, in which order, until when, and what it may cost. |
+| `prove.py`, `fake.py`, `api.py`, `made/` | Free proofs of all that, with a stand-in for `claude`, one for the API, and made-up tasks. |
+| `FROZEN.json` | The hashes that the scripts, the rule, the plugin and the tasks had as the round began. |
+| `tasks/` | The tasks: `task.json`, `repo/`, `solution/` and `check.py` as in [Adding a task](#adding-a-task). |
+
+The rule and the plugin still match those hashes. The scripts differ in 9 lines that named folders of one machine, and the tasks in what is left out: the known right and wrong answers that prove each check, and what made the tasks' files (3,737 files, 10 MB).
+
+To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `246b21d8`. In `conf.py`, put the folder of the clone into `REPO`, and into `BUILD` a folder that this fills with the plugin that ran:
+
+```bash
+mkdir -p /tmp/build && git archive 246b21d8 plugins/model-router | tar -x -C /tmp/build --strip-components=1
+```
+
+`run.sh free` fills the rule's page itself, so it needs the one with the blanks:
+
+```bash
+cp bench/always/RULES.blank.md bench/always/RULES.md
+```
+
+Then run `export REAL_OUT=<a new folder>`, and `bash bench/always/run.sh free`. That proves and freezes everything for nothing, and ends with the path of the script and the step for the paid round. Run that with `bash`. It takes `CLAUDE_CODE_OAUTH_TOKEN`.
+
+A new round is a new study. To measure a newer build or other tasks, copy the scripts and the rule to a folder of their own, and change `conf.py` there before the first paid run.
+
 ## The everyday round
 
 `everyday/` holds the round of [docs/BENCHMARK_OPUS_5.6_2026-12-26.md](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md): 40 everyday requests, each typed plainly into three kinds of session. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it, and its tasks stand apart from those in `tasks/`.
@@ -366,10 +402,10 @@ The scripts here differ from those hashes in 4 lines that named folders of one m
 
 <!--block links-->
 
-[bench]: ../docs/BENCHMARK_OPUS_5.6_2026-12-26.md
-[every task]: ../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#every-task
-[doubts]: ../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this
-[rule]: ../bench/everyday/RULES.md
-[round]: ../bench/everyday
+[bench]: ../docs/BENCHMARK_OPUS_5.6.md
+[every task]: ../docs/BENCHMARK_OPUS_5.6.md#every-task
+[doubts]: ../docs/BENCHMARK_OPUS_5.6.md#before-you-quote-this
+[rule]: ../bench/always/RULES.md
+[round]: ../bench/always
 
 <!--/block-->

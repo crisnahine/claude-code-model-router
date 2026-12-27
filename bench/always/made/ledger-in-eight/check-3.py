@@ -1,0 +1,6 @@
+import importlib.util, sys
+from pathlib import Path
+_spec = importlib.util.spec_from_file_location("made_helper", Path(__file__).resolve().parent.parent / "made_helper.py")
+made = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(made)
+made.holds("STEP3.json", {"sum": 14})

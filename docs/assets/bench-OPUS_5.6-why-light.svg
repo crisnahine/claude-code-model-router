@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 220" width="500" height="220" role="img" aria-label="Runs on Sonnet, and cost against Opus 5.6 alone: answers from files 40 of 44, 38% less; changes and tests 20 of 36, 20% less; builds 22 of 36, 14% less; reviews 8 of 24, 9% less; faults to find 16 of 52, 7% less.">
+<title>How much of each kind of work went to Sonnet, and what it cost</title>
+<style>text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.b{font-weight:600}.ink{fill:#0C1524}.mut{fill:#4A5871}.sonnet{fill:#0A78B8}.opus{fill:#8C959F}.moved{fill:#0A78B8;fill-opacity:.16}.onsonnet{fill:#FFFFFF}.onopus{fill:#0C1524}.ln{stroke:#D2DBE7}.lnm{stroke:#4A5871}.card{fill:#FFFFFF;stroke:#D2DBE7}.bare{fill:#FFFFFF}</style>
+<rect x="0.5" y="0.5" width="499" height="219" rx="12" class="card"/>
+<text x="20" y="36" class="ink b" font-size="19">What went to Sonnet, and what each kind cost</text>
+<rect x="20.0" y="52.5" width="12.0" height="12" rx="2" class="sonnet"/>
+<text x="38" y="64" class="mut" font-size="15">Sonnet</text>
+<rect x="100.0" y="52.5" width="12.0" height="12" rx="2" class="opus"/>
+<text x="118" y="64" class="mut" font-size="15">Opus</text>
+<text x="392" y="64" class="mut" font-size="15" text-anchor="end">runs on Sonnet</text>
+<text x="480" y="64" class="mut" font-size="15" text-anchor="end">vs Opus</text>
+<text x="20" y="93" class="ink" font-size="16">Answers from files</text>
+<rect x="186.0" y="81" width="113.5" height="14" rx="2" class="sonnet"/>
+<rect x="301.5" y="81" width="10.5" height="14" rx="2" class="opus"/>
+<text x="392" y="93" class="mut" font-size="15" text-anchor="end">40 of 44</text>
+<text x="480" y="93" class="ink b" font-size="16" text-anchor="end">38% less</text>
+<text x="20" y="119" class="ink" font-size="16">Changes and tests</text>
+<rect x="186.0" y="107" width="69.0" height="14" rx="2" class="sonnet"/>
+<rect x="257.0" y="107" width="55.0" height="14" rx="2" class="opus"/>
+<text x="392" y="119" class="mut" font-size="15" text-anchor="end">20 of 36</text>
+<text x="480" y="119" class="ink b" font-size="16" text-anchor="end">20% less</text>
+<text x="20" y="145" class="ink" font-size="16">Builds</text>
+<rect x="186.0" y="133" width="76.0" height="14" rx="2" class="sonnet"/>
+<rect x="264.0" y="133" width="48.0" height="14" rx="2" class="opus"/>
+<text x="392" y="145" class="mut" font-size="15" text-anchor="end">22 of 36</text>
+<text x="480" y="145" class="ink b" font-size="16" text-anchor="end">14% less</text>
+<text x="20" y="171" class="ink" font-size="16">Reviews</text>
+<rect x="186.0" y="159" width="41.0" height="14" rx="2" class="sonnet"/>
+<rect x="229.0" y="159" width="83.0" height="14" rx="2" class="opus"/>
+<text x="392" y="171" class="mut" font-size="15" text-anchor="end">8 of 24</text>
+<text x="480" y="171" class="ink b" font-size="16" text-anchor="end">9% less</text>
+<text x="20" y="197" class="ink" font-size="16">Faults to find</text>
+<rect x="186.0" y="185" width="37.8" height="14" rx="2" class="sonnet"/>
+<rect x="225.8" y="185" width="86.2" height="14" rx="2" class="opus"/>
+<text x="392" y="197" class="mut" font-size="15" text-anchor="end">16 of 52</text>
+<text x="480" y="197" class="ink b" font-size="16" text-anchor="end">7% less</text>
+</svg>

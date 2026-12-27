@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "After the mock exam on 5 December, some sheets in the archives lack the last answers, though the tablets said \"handed in\", and in one centre nothing was saved any more from half past ten on. support/2026-12-05-mock-exam.md has what the invigilators reported. Find the faults in inkroom/saving/, which brings the sheets to the archive, and mend them. docs/saving.md has everything that the Saver promises, and it's right wherever the code differs. We'll then play hundreds of other exams on it, on a clock that we turn ourselves, the way tests/clock.py does, with archives of our own that keep to docs/archive.md: slow ones, busy ones, and tablets that go away in the middle of it. Saver(archive, delay, slots) and its three methods must stay as docs/saving.md describes them. How it works inside is up to you. Leave docs/, papers/, support/ and the test files that are there as they are, and put new tests in new files. All tests must pass."
+}

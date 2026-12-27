@@ -1,0 +1,17 @@
+[
+  {"id": "A-103", "name": "Metoprolol 5 mg", "substance": "metoprolol", "form": "tablet", "strength": 5, "halves": true, "keep": "shelf", "reserve": 20},
+  {"id": "A-104", "name": "Metoprolol 25 mg", "substance": "metoprolol", "form": "tablet", "strength": 25, "halves": true, "keep": "shelf", "reserve": 20},
+  {"id": "A-110", "name": "Furosemide 20 mg", "substance": "furosemide", "form": "tablet", "strength": 20, "halves": false, "keep": "shelf", "reserve": 10},
+  {"id": "A-111", "name": "Furosemide 40 mg", "substance": "furosemide", "form": "tablet", "strength": 40, "halves": true, "keep": "shelf", "reserve": 30},
+  {"id": "A-118", "name": "Digoxin 0.125 mg", "substance": "digoxin", "form": "tablet", "strength": 0.125, "halves": false, "keep": "shelf", "reserve": 10},
+  {"id": "A-119", "name": "Digoxin 0.25 mg", "substance": "digoxin", "form": "tablet", "strength": 0.25, "halves": true, "keep": "shelf", "reserve": 10},
+  {"id": "A-126", "name": "Prednisolone 1 mg", "substance": "prednisolone", "form": "tablet", "strength": 1, "halves": false, "keep": "shelf", "reserve": 0},
+  {"id": "A-127", "name": "Prednisolone 5 mg", "substance": "prednisolone", "form": "tablet", "strength": 5, "halves": true, "keep": "shelf", "reserve": 0},
+  {"id": "A-128", "name": "Prednisolone 20 mg", "substance": "prednisolone", "form": "tablet", "strength": 20, "halves": true, "keep": "shelf", "reserve": 0},
+  {"id": "A-140", "name": "Oxycodone 5 mg", "substance": "oxycodone", "form": "tablet", "strength": 5, "halves": false, "keep": "safe", "reserve": 10},
+  {"id": "A-141", "name": "Oxycodone 10 mg", "substance": "oxycodone", "form": "tablet", "strength": 10, "halves": false, "keep": "safe", "reserve": 10},
+  {"id": "A-155", "name": "Fentanyl 0.6 mg", "substance": "fentanyl", "form": "patch", "strength": 0.6, "halves": false, "keep": "safe", "reserve": 0},
+  {"id": "A-160", "name": "Paracetamol 500 mg", "substance": "paracetamol", "form": "tablet", "strength": 500, "halves": true, "keep": "shelf", "reserve": 100},
+  {"id": "A-161", "name": "Paracetamol 1000 mg", "substance": "paracetamol", "form": "suppository", "strength": 1000, "halves": false, "keep": "shelf", "reserve": 0},
+  {"id": "A-170", "name": "Enoxaparin 40 mg", "substance": "enoxaparin", "form": "ampoule", "strength": 40, "halves": false, "keep": "cold", "reserve": 20}
+]

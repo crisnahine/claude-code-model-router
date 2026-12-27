@@ -1,0 +1,16 @@
+{
+  "code": "PLUMCAKE",
+  "kind": "product",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "loss": 9,
+      "parts": [
+        { "recipe": "CAKEDOUGH", "grams": 540 },
+        { "recipe": "PLUMFILL", "grams": 380 },
+        { "recipe": "CRUMBLE", "grams": 110 },
+        { "recipe": "GLAZE", "grams": 15 }
+      ]
+    }
+  ]
+}

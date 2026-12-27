@@ -1,0 +1,8 @@
+[
+  {"id": "P-118", "name": "Odalys Fenn", "ward": "N2", "bed": "04", "away": [], "fasting": []},
+  {"id": "P-121", "name": "Berit Askholm", "ward": "N2", "bed": "07", "away": [{"from": "2027-01-11T16:00", "to": "2027-01-11T21:00"}], "fasting": []},
+  {"id": "P-126", "name": "Tomasz Wrzecion", "ward": "N2", "bed": "11", "away": [], "fasting": [{"from": "2027-01-12T00:00", "to": null}]},
+  {"id": "P-130", "name": "Ilse Kranendonk", "ward": "S1", "bed": "02A", "away": [], "fasting": [{"from": "2027-01-11T00:00", "to": "2027-01-11T17:00"}]},
+  {"id": "P-131", "name": "Rafiq Osmani", "ward": "S1", "bed": "02B", "away": [], "fasting": []},
+  {"id": "P-137", "name": "Henny Dorrestein", "ward": "G4", "bed": "01", "away": [], "fasting": []}
+]

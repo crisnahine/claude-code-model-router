@@ -1,0 +1,23 @@
+# north, machine room, rack 2. Lines N1 to N3.
+# In trouble call the technicians first: 4410 by day, 4499 by night.
+
+set keep 60d        # the technicians want two months of their own jobs
+
+line N1             # studio 1
+daily    00:00-00:00 x-licence-log       keep=always copies=3   # the law, not the policy: ask Hedda before you touch it
+mon-fri  05:58-09:05 breakfast           keep=90d
+daily    17:55-18:25 evening-news        keep=30d
+fri,sat  22:58-00:05 late-crates         format=flac keep=42d
+sun      10:55-12:05 sunday-table        keep=90d
+
+line N2             # studio 2
+mon      04:00-04:10 x-tone-check        format=flac
+mon-sat  05:25-05:50 farm-report         keep=30d
+daily    11:55-12:35 midday-news         keep=30d
+mon-fri  22:55-00:05 europe-tonight      keep=7d
+sun      21:55-23:05 tramontane-hour     format=flac keep=42d
+
+line N3             # studio 3
+sat      09:55-12:05 saturday-gang       keep=180d
+tue,thu  18:55-20:05 your-turn           keep=30d
+sun-tue  23:55-01:35 night-owls          format=flac keep=30d

@@ -1,0 +1,18 @@
+{
+  "code": "MARE",
+  "title": "The Salt Mare",
+  "pieces": [
+    {"id": "moon", "kind": "built", "on": "chandelier", "depth_cm": 22, "weight_kg": 15.4},
+    {"id": "sky", "kind": "cloth", "at_cm": 92, "give_cm": 20, "depth_cm": 5, "width_cm": 1240, "height_cm": 720, "fabric": "cotton-sateen", "hem": "pipe-hem"},
+    {"id": "lx1", "kind": "lamps", "at_cm": 658, "give_cm": 50, "depth_cm": 25, "lamps": {"spot-moving": 4, "fresnel-1k": 4}},
+    {"id": "gull", "kind": "built", "on": "gauze", "depth_cm": 10, "weight_kg": 4.6},
+    {"id": "bell-rope", "kind": "built", "on": "sky", "depth_cm": 18, "weight_kg": 10.9},
+    {"id": "lx2", "kind": "lamps", "at_cm": 138, "give_cm": 50, "depth_cm": 30, "lamps": {"fresnel-1k": 3, "par-64": 6, "profile-36": 6}},
+    {"id": "gauze", "kind": "cloth", "at_cm": 305, "give_cm": 40, "depth_cm": 5, "width_cm": 1100, "height_cm": 720, "fabric": "gauze", "hem": "chain-hem", "moves": true},
+    {"id": "forest", "kind": "cloth", "at_cm": 238, "give_cm": 50, "depth_cm": 10, "width_cm": 1180, "height_cm": 600, "fabric": "filled-cloth", "hem": "chain-hem"},
+    {"id": "skyline", "kind": "cloth", "at_cm": 440, "give_cm": 100, "depth_cm": 10, "width_cm": 1050, "height_cm": 420, "fabric": "canvas", "hem": "chain-hem", "moves": true},
+    {"id": "chandelier", "kind": "built", "at_cm": 568, "give_cm": 20, "depth_cm": 10, "weight_kg": 282.8},
+    {"id": "roof", "kind": "built", "at_cm": 371, "give_cm": 50, "depth_cm": 16, "weight_kg": 258.6, "moves": true},
+    {"id": "lx3", "kind": "lamps", "at_cm": 517, "give_cm": 20, "depth_cm": 35, "lamps": {"profile-26": 3, "batten-led": 7, "spot-moving": 7}}
+  ]
+}

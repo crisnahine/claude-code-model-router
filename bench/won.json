@@ -3,28 +3,28 @@
   "parts": {
     "sorting text": {
       "fingerprint": "70658a2409091f78",
-      "round": "pending",
-      "why": "plain reviews now go to Sonnet, from 5.6 on"
+      "round": "docs/BENCHMARK_OPUS_5.6.md",
+      "build": "246b21d8"
     },
     "who sorts": {
       "fingerprint": "6233604ea67c1f3a",
-      "round": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md",
-      "build": "1c24e3d5"
+      "round": "docs/BENCHMARK_OPUS_5.6.md",
+      "build": "246b21d8"
     },
     "which model answers": {
       "fingerprint": "cbc1846420c6fa8a",
-      "round": "pending",
-      "why": "a model that the person picks now stands, and auto acts in fewer sessions; the tests compare more sessions; a prompt that no model answers moves nothing"
+      "round": "docs/BENCHMARK_OPUS_5.6.md",
+      "build": "246b21d8"
     },
     "effort after a move": {
       "fingerprint": "54c464dee873cfca",
-      "round": "pending",
-      "why": "a moved conversation now runs at the effort of its new model, and at most at the session's"
+      "round": "docs/BENCHMARK_OPUS_5.6.md",
+      "build": "246b21d8"
     },
     "option defaults": {
       "fingerprint": "5c085223ff37f960",
-      "round": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md",
-      "build": "1c24e3d5"
+      "round": "docs/BENCHMARK_OPUS_5.6.md",
+      "build": "246b21d8"
     },
     "guide text": {
       "fingerprint": "419b0174d873cf64",

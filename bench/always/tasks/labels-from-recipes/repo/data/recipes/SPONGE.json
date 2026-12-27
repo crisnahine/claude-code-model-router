@@ -1,0 +1,14 @@
+{
+  "code": "SPONGE",
+  "kind": "base",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "parts": [
+        { "ingredient": "WF81", "grams": 1000 },
+        { "ingredient": "WATER", "grams": 640 },
+        { "ingredient": "YEAST", "grams": 12 }
+      ]
+    }
+  ]
+}

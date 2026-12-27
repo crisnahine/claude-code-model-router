@@ -1,0 +1,16 @@
+{
+  "code": "NINE",
+  "title": "Nine Days of Rain",
+  "pieces": [
+    {"id": "arch", "kind": "built", "at_cm": 45, "give_cm": 60, "depth_cm": 10, "weight_kg": 66.3, "moves": true},
+    {"id": "lx1", "kind": "lamps", "at_cm": 309, "give_cm": 20, "depth_cm": 35, "lamps": {"spot-moving": 7}},
+    {"id": "traveller", "kind": "cloth", "at_cm": 148, "give_cm": 100, "depth_cm": 20, "width_cm": 1200, "height_cm": 650, "fabric": "velvet", "fullness": 50, "hem": "chain-hem", "moves": true},
+    {"id": "gauze", "kind": "cloth", "at_cm": 563, "give_cm": 20, "depth_cm": 5, "width_cm": 1100, "height_cm": 720, "fabric": "gauze", "hem": "pipe-hem", "moves": true},
+    {"id": "lx2", "kind": "lamps", "at_cm": 473, "give_cm": 50, "depth_cm": 35, "lamps": {"profile-26": 7}},
+    {"id": "snow-cloth", "kind": "cloth", "at_cm": 613, "give_cm": 50, "depth_cm": 30, "width_cm": 1050, "height_cm": 240, "fabric": "silk-parachute", "fullness": 100, "hem": "chain-hem"},
+    {"id": "weathercock", "kind": "built", "on": "gauze", "depth_cm": 28, "weight_kg": 10.5},
+    {"id": "ship-rail", "kind": "built", "at_cm": 363, "give_cm": 50, "depth_cm": 10, "weight_kg": 254.0},
+    {"id": "lantern", "kind": "built", "on": "ship-rail", "depth_cm": 8, "weight_kg": 10.0},
+    {"id": "border-2", "kind": "cloth", "at_cm": 255, "give_cm": 80, "depth_cm": 10, "width_cm": 1240, "height_cm": 110, "fabric": "velvet", "fullness": 50}
+  ]
+}

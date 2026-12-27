@@ -1,0 +1,10 @@
+{
+  "name": "gantry",
+  "version": "1.9.0",
+  "description": "Relays and files of Pellworth Radio",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "bin": { "gantry": "bin/gantry.js" },
+  "scripts": { "test": "node --test tests/*.test.js" }
+}

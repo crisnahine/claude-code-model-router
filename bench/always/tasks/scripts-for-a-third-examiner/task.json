@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "The writing papers of the December session are marked twice, and the last files from the examiners have come in. Which scripts have to go to a third examiner? docs/double-marking.md has the rules, and docs/mark-files.md explains the files in marks/. Write the list into THIRD.csv in the repository root, in the form of sessions/2026-06/THIRD.csv: one line for each script, in any order, with the columns script, lower and higher. Give the totals exactly, with a point for the half ones. Change no other file."
+}

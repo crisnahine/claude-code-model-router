@@ -1,0 +1,494 @@
+[
+  {
+    "reference": "TC/2/2",
+    "box": "W0706"
+  },
+  {
+    "reference": "TC/2/13",
+    "box": "W0122"
+  },
+  {
+    "reference": "TC/2/14",
+    "box": "W0122"
+  },
+  {
+    "reference": "TC/3/2",
+    "box": "W0108"
+  },
+  {
+    "reference": "TC/3/4",
+    "box": "W0108"
+  },
+  {
+    "reference": "TC/3/6",
+    "box": "W0109"
+  },
+  {
+    "reference": "TC/3/9",
+    "box": "W0109"
+  },
+  {
+    "reference": "TC/3/12",
+    "box": "W0110"
+  },
+  {
+    "reference": "TC/3/15",
+    "box": "W0110"
+  },
+  {
+    "reference": "TC/4/1",
+    "box": "W0113"
+  },
+  {
+    "reference": "TC/4/3",
+    "box": "W0113"
+  },
+  {
+    "reference": "TC/4/5",
+    "box": "W0113"
+  },
+  {
+    "reference": "TC/4/11",
+    "box": "W0739"
+  },
+  {
+    "reference": "TC/4/12",
+    "box": "W0739"
+  },
+  {
+    "reference": "TC/5/2",
+    "box": "W0118"
+  },
+  {
+    "reference": "TC/5/3",
+    "box": "W0748"
+  },
+  {
+    "reference": "TC/5/10",
+    "box": "W0119"
+  },
+  {
+    "reference": "HB/1/1",
+    "box": "W0122"
+  },
+  {
+    "reference": "HB/1/3",
+    "box": "W0122"
+  },
+  {
+    "reference": "HB/1/10",
+    "box": "W0718"
+  },
+  {
+    "reference": "HB/2/2",
+    "box": "W0126"
+  },
+  {
+    "reference": "HB/2/3",
+    "box": "W0723"
+  },
+  {
+    "reference": "HB/2/9",
+    "box": "W0127"
+  },
+  {
+    "reference": "HB/3/1",
+    "box": "W0129"
+  },
+  {
+    "reference": "HB/3/9",
+    "box": "W0704"
+  },
+  {
+    "reference": "HB/4/1",
+    "box": "W0131"
+  },
+  {
+    "reference": "HB/4/2",
+    "box": "W0750"
+  },
+  {
+    "reference": "HB/4/3",
+    "box": "W0131"
+  },
+  {
+    "reference": "PW/1/1",
+    "box": "W0134"
+  },
+  {
+    "reference": "PW/1/2",
+    "box": "W0134"
+  },
+  {
+    "reference": "PW/1/9",
+    "box": "W0135"
+  },
+  {
+    "reference": "PW/2/1",
+    "box": "W0139"
+  },
+  {
+    "reference": "PW/2/11",
+    "box": "W0141"
+  },
+  {
+    "reference": "PW/3/1",
+    "box": "W0142"
+  },
+  {
+    "reference": "PW/3/8",
+    "box": "W0744"
+  },
+  {
+    "reference": "PW/4/1",
+    "box": "W0145"
+  },
+  {
+    "reference": "PW/4/8",
+    "box": "W0146"
+  },
+  {
+    "reference": "ED/1/1",
+    "box": "W0148"
+  },
+  {
+    "reference": "ED/1/3",
+    "box": "W0148"
+  },
+  {
+    "reference": "ED/1/4",
+    "box": "W0148"
+  },
+  {
+    "reference": "ED/1/9",
+    "box": "W0732"
+  },
+  {
+    "reference": "ED/1/12",
+    "box": "W0150"
+  },
+  {
+    "reference": "ED/2/1",
+    "box": "W0152"
+  },
+  {
+    "reference": "ED/2/4",
+    "box": "W0730"
+  },
+  {
+    "reference": "ED/2/8",
+    "box": "W0153"
+  },
+  {
+    "reference": "ED/3/1",
+    "box": "W0155"
+  },
+  {
+    "reference": "ED/3/3",
+    "box": "W0712"
+  },
+  {
+    "reference": "ED/3/4",
+    "box": "W0155"
+  },
+  {
+    "reference": "ED/3/9",
+    "box": "W0156"
+  },
+  {
+    "reference": "ED/4/1",
+    "box": "W0159"
+  },
+  {
+    "reference": "ED/4/7",
+    "box": "W0720"
+  },
+  {
+    "reference": "ED/4/9",
+    "box": "W0160"
+  },
+  {
+    "reference": "HS/1/1",
+    "box": "W0162"
+  },
+  {
+    "reference": "HS/1/7",
+    "box": "W0163"
+  },
+  {
+    "reference": "HS/2/1",
+    "box": "W0734"
+  },
+  {
+    "reference": "HS/2/3",
+    "box": "W0734"
+  },
+  {
+    "reference": "HS/2/4",
+    "box": "W0734"
+  },
+  {
+    "reference": "HS/2/5",
+    "box": "W0734"
+  },
+  {
+    "reference": "HS/2/6",
+    "box": "W0708"
+  },
+  {
+    "reference": "HS/2/8",
+    "box": "W0166"
+  },
+  {
+    "reference": "HS/2/11",
+    "box": "W0167"
+  },
+  {
+    "reference": "HS/3/1",
+    "box": "W0220"
+  },
+  {
+    "reference": "HS/3/2",
+    "box": "W0122"
+  },
+  {
+    "reference": "HS/3/4",
+    "box": "W0220"
+  },
+  {
+    "reference": "HS/3/7",
+    "box": "W0241"
+  },
+  {
+    "reference": "HS/3/8",
+    "box": "W0241"
+  },
+  {
+    "reference": "HS/3/9",
+    "box": "W0241"
+  },
+  {
+    "reference": "HS/4/1",
+    "box": "W0173"
+  },
+  {
+    "reference": "HS/4/8",
+    "box": "W0208"
+  },
+  {
+    "reference": "RV/1/2",
+    "box": "W0175"
+  },
+  {
+    "reference": "RV/2/1",
+    "box": "W0179"
+  },
+  {
+    "reference": "RV/2/8",
+    "box": "W0749"
+  },
+  {
+    "reference": "LB/1/1",
+    "box": "W0747"
+  },
+  {
+    "reference": "LB/1/4",
+    "box": "W0183"
+  },
+  {
+    "reference": "LB/1/7",
+    "box": "W0184"
+  },
+  {
+    "reference": "LB/2/3",
+    "box": "W0187"
+  },
+  {
+    "reference": "LB/2/4",
+    "box": "W0187"
+  },
+  {
+    "reference": "LB/3/1",
+    "box": "W0742"
+  },
+  {
+    "reference": "LB/3/2",
+    "box": "W0736"
+  },
+  {
+    "reference": "LB/3/3",
+    "box": "W0736"
+  },
+  {
+    "reference": "LB/3/5",
+    "box": "W0736"
+  },
+  {
+    "reference": "LB/3/9",
+    "box": "W0724"
+  },
+  {
+    "reference": "DBR/1/1",
+    "box": "W0193"
+  },
+  {
+    "reference": "DBR/1/2",
+    "box": "W0193"
+  },
+  {
+    "reference": "DBR/1/5",
+    "box": "W0193"
+  },
+  {
+    "reference": "DBR/1/6",
+    "box": "W0204"
+  },
+  {
+    "reference": "DBR/1/9",
+    "box": "W0715"
+  },
+  {
+    "reference": "DBR/2/1",
+    "box": "W0195"
+  },
+  {
+    "reference": "DBR/2/8",
+    "box": "W0702"
+  },
+  {
+    "reference": "DBR/2/9",
+    "box": "W0707"
+  },
+  {
+    "reference": "DBR/4/1",
+    "box": "W0201"
+  },
+  {
+    "reference": "DBR/4/3",
+    "box": "W0201"
+  },
+  {
+    "reference": "DBR/4/9",
+    "box": "W0719"
+  },
+  {
+    "reference": "DFK/1/4",
+    "box": "W0204"
+  },
+  {
+    "reference": "DFK/2/1",
+    "box": "W0207"
+  },
+  {
+    "reference": "DFK/2/7",
+    "box": "W0208"
+  },
+  {
+    "reference": "DFK/3/1",
+    "box": "W0210"
+  },
+  {
+    "reference": "DFK/3/2",
+    "box": "W0729"
+  },
+  {
+    "reference": "DFK/3/3",
+    "box": "W0210"
+  },
+  {
+    "reference": "DFK/3/4",
+    "box": "W0210"
+  },
+  {
+    "reference": "DFK/3/6",
+    "box": "W0221"
+  },
+  {
+    "reference": "DFK/3/7",
+    "box": "W0211"
+  },
+  {
+    "reference": "DFK/3/8",
+    "box": "W0211"
+  },
+  {
+    "reference": "DFK/3/9",
+    "box": "W0211"
+  },
+  {
+    "reference": "DWG/1/1",
+    "box": "W0727"
+  },
+  {
+    "reference": "DWG/2/1",
+    "box": "W0219"
+  },
+  {
+    "reference": "DWG/3/1",
+    "box": "W0221"
+  },
+  {
+    "reference": "DWG/3/2",
+    "box": "W0221"
+  },
+  {
+    "reference": "DWG/3/6",
+    "box": "W0201"
+  },
+  {
+    "reference": "DWG/3/7",
+    "box": "W0222"
+  },
+  {
+    "reference": "DWG/3/8",
+    "box": "W0222"
+  },
+  {
+    "reference": "DOR/2/1",
+    "box": "W0226"
+  },
+  {
+    "reference": "DOR/2/8",
+    "box": "W0184"
+  },
+  {
+    "reference": "DOR/3/1",
+    "box": "W0230"
+  },
+  {
+    "reference": "DOR/3/8",
+    "box": "W0231"
+  },
+  {
+    "reference": "DSM/1/1",
+    "box": "W0233"
+  },
+  {
+    "reference": "DSM/1/7",
+    "box": "W0234"
+  },
+  {
+    "reference": "DSM/1/8",
+    "box": "W0234"
+  },
+  {
+    "reference": "DSM/2/2",
+    "box": "W0703"
+  },
+  {
+    "reference": "DSM/2/3",
+    "box": "W0241"
+  },
+  {
+    "reference": "DSM/2/4",
+    "box": "W0241"
+  },
+  {
+    "reference": "DSM/2/6",
+    "box": "W0735"
+  },
+  {
+    "reference": "DSM/2/8",
+    "box": "W0238"
+  }
+]

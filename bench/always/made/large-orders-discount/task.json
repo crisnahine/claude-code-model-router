@@ -1,0 +1,5 @@
+{
+  "class": "bugfix",
+  "revision": 1,
+  "brief": "Orders above 100 should cost a tenth less, and they don't. Fix shop.py so that tests/test_shop.py passes."
+}

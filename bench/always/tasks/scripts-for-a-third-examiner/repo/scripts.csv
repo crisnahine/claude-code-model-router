@@ -1,0 +1,175 @@
+script,level,centre,state
+B1-1276,B1,Tarvin,valid
+B2-1463,B2,Ansley Cross,valid
+B1-1283,B1,Port Hallam,valid
+A2-1227,A2,Merrowby,valid
+B1-1348,B1,Ansley Cross,valid
+B2-1364,B2,Port Hallam,valid
+B2-1427,B2,Merrowby,valid
+A2-1268,A2,Ansley Cross,valid
+B2-1398,B2,Tarvin,valid
+B2-1541,B2,Ansley Cross,valid
+B2-1471,B2,Quernmoor,valid
+A2-1229,A2,Merrowby,valid
+B2-1455,B2,Tarvin,valid
+C1-1531,C1,Merrowby,valid
+B2-1543,B2,Port Hallam,valid
+B1-1316,B1,Quernmoor,valid
+B2-1434,B2,Ansley Cross,valid
+A2-1240,A2,Quernmoor,valid
+B2-1395,B2,Quernmoor,valid
+B2-1448,B2,Merrowby,valid
+B2-1457,B2,Merrowby,valid
+A2-1224,A2,Ansley Cross,valid
+B1-1321,B1,Tarvin,valid
+B1-1315,B1,Quernmoor,valid
+B2-1452,B2,Quernmoor,valid
+B1-1293,B1,Quernmoor,valid
+B2-1424,B2,Merrowby,valid
+C1-1528,C1,Tarvin,void
+A2-1208,A2,Port Hallam,void
+B1-1296,B1,Ansley Cross,valid
+B1-1303,B1,Port Hallam,valid
+C1-1488,C1,Ansley Cross,valid
+B1-1310,B1,Quernmoor,valid
+B1-1271,B1,Tarvin,valid
+B2-1468,B2,Ansley Cross,valid
+C1-1513,C1,Tarvin,valid
+C1-1527,C1,Merrowby,valid
+B1-1302,B1,Port Hallam,valid
+B2-1390,B2,Quernmoor,valid
+B1-1305,B1,Merrowby,valid
+B1-1318,B1,Merrowby,valid
+A2-1214,A2,Quernmoor,void
+B2-1551,B2,Merrowby,valid
+C1-1532,C1,Ansley Cross,valid
+C1-1523,C1,Quernmoor,void
+C1-1533,C1,Port Hallam,valid
+B1-1273,B1,Merrowby,valid
+B2-1368,B2,Tarvin,valid
+B1-1281,B1,Ansley Cross,valid
+B1-1324,B1,Quernmoor,valid
+C1-1507,C1,Port Hallam,valid
+C1-1493,C1,Ansley Cross,valid
+A2-1243,A2,Tarvin,valid
+B1-1323,B1,Tarvin,valid
+B2-1422,B2,Merrowby,valid
+B1-1342,B1,Quernmoor,valid
+B1-1287,B1,Ansley Cross,valid
+B2-1547,B2,Merrowby,valid
+B2-1414,B2,Port Hallam,valid
+B2-1379,B2,Merrowby,void
+B2-1537,B2,Port Hallam,valid
+B2-1404,B2,Tarvin,valid
+B2-1375,B2,Port Hallam,valid
+B2-1449,B2,Ansley Cross,valid
+A2-1232,A2,Merrowby,valid
+B1-1304,B1,Ansley Cross,valid
+B1-1544,B1,Quernmoor,valid
+A2-1213,A2,Merrowby,valid
+C1-1516,C1,Merrowby,valid
+B2-1401,B2,Ansley Cross,valid
+C1-1498,C1,Quernmoor,valid
+A2-1257,A2,Ansley Cross,valid
+A2-1542,A2,Tarvin,valid
+B2-1382,B2,Port Hallam,valid
+C1-1494,C1,Tarvin,valid
+B1-1312,B1,Port Hallam,valid
+A2-1245,A2,Merrowby,valid
+C1-1536,C1,Port Hallam,valid
+C1-1539,C1,Quernmoor,valid
+B2-1417,B2,Ansley Cross,valid
+B1-1274,B1,Ansley Cross,valid
+B1-1361,B1,Ansley Cross,valid
+B1-1299,B1,Ansley Cross,valid
+A2-1246,A2,Merrowby,valid
+B1-1326,B1,Merrowby,valid
+A2-1266,A2,Quernmoor,valid
+C1-1497,C1,Merrowby,valid
+B2-1366,B2,Port Hallam,valid
+B1-1278,B1,Port Hallam,valid
+B1-1346,B1,Quernmoor,valid
+B2-1418,B2,Tarvin,valid
+A2-1254,A2,Tarvin,valid
+B1-1332,B1,Port Hallam,void
+B1-1286,B1,Ansley Cross,valid
+B1-1336,B1,Tarvin,valid
+B2-1474,B2,Ansley Cross,valid
+B2-1460,B2,Merrowby,valid
+B1-1351,B1,Tarvin,valid
+B2-1385,B2,Ansley Cross,valid
+C1-1477,C1,Tarvin,valid
+A2-1205,A2,Quernmoor,valid
+A2-1269,A2,Port Hallam,valid
+C1-1490,C1,Merrowby,valid
+B1-1311,B1,Quernmoor,valid
+B2-1458,B2,Merrowby,valid
+B2-1387,B2,Ansley Cross,valid
+A2-1219,A2,Port Hallam,valid
+A2-1262,A2,Ansley Cross,valid
+B1-1331,B1,Quernmoor,void
+C1-1485,C1,Tarvin,valid
+B1-1290,B1,Quernmoor,valid
+B1-1298,B1,Ansley Cross,void
+C1-1545,C1,Tarvin,valid
+B2-1392,B2,Merrowby,valid
+A2-1203,A2,Ansley Cross,void
+C1-1499,C1,Tarvin,valid
+B1-1339,B1,Tarvin,valid
+B2-1446,B2,Quernmoor,valid
+B2-1384,B2,Port Hallam,valid
+B2-1420,B2,Tarvin,valid
+B1-1350,B1,Port Hallam,valid
+B2-1433,B2,Port Hallam,valid
+A2-1267,A2,Tarvin,valid
+A2-1233,A2,Tarvin,valid
+A2-1238,A2,Port Hallam,valid
+B2-1429,B2,Tarvin,valid
+B2-1466,B2,Tarvin,void
+C1-1480,C1,Quernmoor,valid
+B2-1377,B2,Quernmoor,valid
+A2-1251,A2,Port Hallam,valid
+B2-1393,B2,Merrowby,valid
+A2-1264,A2,Merrowby,valid
+A2-1252,A2,Ansley Cross,valid
+B2-1445,B2,Quernmoor,valid
+B2-1408,B2,Quernmoor,void
+A2-1207,A2,Ansley Cross,valid
+C1-1519,C1,Quernmoor,valid
+C1-1502,C1,Tarvin,void
+B1-1354,B1,Tarvin,valid
+B2-1439,B2,Ansley Cross,valid
+C1-1521,C1,Ansley Cross,valid
+B2-1406,B2,Quernmoor,valid
+A2-1210,A2,Merrowby,valid
+B1-1279,B1,Port Hallam,valid
+A2-1202,A2,Tarvin,valid
+B2-1442,B2,Ansley Cross,valid
+A2-1221,A2,Quernmoor,valid
+B2-1371,B2,Merrowby,valid
+B2-1435,B2,Port Hallam,valid
+C1-1525,C1,Ansley Cross,valid
+B1-1357,B1,Port Hallam,valid
+B1-1344,B1,Quernmoor,valid
+C1-1486,C1,Quernmoor,void
+B2-1432,B2,Quernmoor,valid
+B2-1425,B2,Tarvin,valid
+B1-1335,B1,Quernmoor,void
+A2-1236,A2,Tarvin,valid
+C1-1549,C1,Port Hallam,valid
+A2-1216,A2,Ansley Cross,valid
+C1-1483,C1,Port Hallam,valid
+B2-1411,B2,Tarvin,valid
+C1-1526,C1,Tarvin,valid
+C1-1476,C1,Port Hallam,valid
+B2-1438,B2,Ansley Cross,valid
+B1-1550,B1,Tarvin,valid
+C1-1504,C1,Port Hallam,valid
+B1-1308,B1,Port Hallam,valid
+A2-1260,A2,Quernmoor,valid
+B2-1374,B2,Ansley Cross,valid
+B1-1360,B1,Merrowby,valid
+B1-1328,B1,Tarvin,valid
+B1-1538,B1,Quernmoor,valid
+A2-1249,A2,Merrowby,void
+C1-1510,C1,Tarvin,valid

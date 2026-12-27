@@ -1,0 +1,19 @@
+{
+  "code": "RYELOAF",
+  "kind": "product",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "loss": 13,
+      "parts": [
+        { "recipe": "SOUR", "grams": 900 },
+        { "ingredient": "RF99", "grams": 420 },
+        { "ingredient": "WF81", "grams": 260 },
+        { "ingredient": "WATER", "grams": 330 },
+        { "ingredient": "MALT", "grams": 22 },
+        { "ingredient": "SALT", "grams": 26 },
+        { "ingredient": "YEAST", "grams": 9 }
+      ]
+    }
+  ]
+}

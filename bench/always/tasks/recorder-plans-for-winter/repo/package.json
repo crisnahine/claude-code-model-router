@@ -1,0 +1,10 @@
+{
+  "name": "reelroom",
+  "version": "4.2.0",
+  "description": "The recorders of Radio Vennmoor",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "bin": { "reelroom": "bin/reelroom.js" },
+  "scripts": { "test": "node --test tests/*.test.js" }
+}

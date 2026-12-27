@@ -1,0 +1,605 @@
+From: Ilvar Stenquist <ilvar@tornmere.example>
+Date: Mon, 7 Dec 2026 17:21:44 +0000
+Subject: [PATCH] Release plain results automatically
+
+Until now a person in the laboratory looked at every result. With this, the
+plain ones go out by themselves (docs/auto-release.md):
+
+- When all results of a sample are there, the sample goes into a queue. Every
+  minute a run goes through it and lets the results out or holds them for a
+  person.
+- src/auto/ has the rules, the comparison with the last result, the controls
+  and the run.
+- The controls of the analysers are kept now. So far they were thrown away.
+- The two new statuses are known to the ward's list, the worklist and the
+  figures.
+- A lead switches it on and off over the API. It starts switched off.
+---
+diff --git a/bin/labdesk.js b/bin/labdesk.js
+--- a/bin/labdesk.js
++++ b/bin/labdesk.js
+@@ -1,11 +1,15 @@
+ #!/usr/bin/env node
+ import { createServer } from "node:http";
++import { setTimeout as sleep } from "node:timers/promises";
+ import { createApp } from "../src/api/app.js";
+ import { readUsers } from "../src/api/users.js";
++import { runAutoRelease } from "../src/auto/run.js";
++import { connectLamp } from "../src/lamp.js";
+ import { log } from "../src/log.js";
+ import { Store } from "../src/store.js";
+ 
+ const store = new Store();
++const lamp = connectLamp(process.env.LABDESK_LAMP);
+ const app = createApp({ store, users: readUsers(process.env.LABDESK_USERS), clock: Date.now });
+ 
+ createServer(async (request, response) => {
+@@ -22,3 +26,14 @@ createServer(async (request, response) => {
+   response.writeHead(answer.status, { "content-type": "application/json" });
+   response.end(JSON.stringify(answer.body));
+ }).listen(Number(process.env.LABDESK_PORT ?? 8080));
++
++// One run after the other: the next one starts a minute after the last has ended.
++for (;;) {
++  try {
++    const list = await runAutoRelease({ store, lamp, log }, Date.now());
++    if (list.length > 1) log.info(list.join("\n"));
++  } catch (error) {
++    log.error("the run broke off", error);
++  }
++  await sleep(60_000);
++}
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "labdesk",
+-  "version": "3.3.2",
++  "version": "3.4.0",
+   "private": true,
+   "description": "Results of the hospital laboratory, from the analyser to the ward",
+   "type": "module",
+diff --git a/src/api/app.js b/src/api/app.js
+--- a/src/api/app.js
++++ b/src/api/app.js
+@@ -3,9 +3,10 @@ import { registerSample, takeMessage } from "../intake/intake.js";
+ import { figures } from "../reports/figures.js";
+ import { wardList } from "../reports/ward-list.js";
+ import { correct, release } from "../results/service.js";
+-import { RECEIVED } from "../results/states.js";
++import { isWaiting } from "../results/states.js";
+ 
+ const LAB = ["lab", "lead"];
++const LEAD = ["lead"];
+ 
+ function json(text) {
+   try {
+@@ -34,7 +35,7 @@ const ROUTES = [
+       return { taken: lines.length };
+     },
+   ],
+-  ["GET", /^\/worklist$/, LAB, async ({ store }) => store.results((result) => result.status === RECEIVED)],
++  ["GET", /^\/worklist$/, LAB, async ({ store }) => store.results(isWaiting)],
+   ["POST", /^\/results\/(\d+)\/release$/, LAB, async ({ store, user, now }, id) => release(store, Number(id), user.name, now)],
+   [
+     "POST",
+@@ -54,6 +55,18 @@ const ROUTES = [
+   ],
+   ["GET", /^\/patients\/([A-Za-z0-9-]+)\/([A-Z]+)$/, LAB, async ({ store }, patient, test) => store.history(patient, test)],
+   ["GET", /^\/figures\/(\d{4}-\d{2}-\d{2})$/, LAB, async ({ store }, day) => figures(store, dayFrom(day))],
++  ["GET", /^\/auto-release$/, LAB, async ({ store }) => ({ on: (await store.settings()).autoRelease, queue: await store.queueLength() })],
++  [
++    "POST",
++    /^\/auto-release$/,
++    LEAD,
++    async ({ store, body }) => {
++      const { on } = json(body);
++      if (typeof on !== "boolean") throw new Refused(400, "on is true or false");
++      await store.change({ autoRelease: on });
++      return { on };
++    },
++  ],
+ ];
+ 
+ export function createApp({ store, users, clock }) {
+diff --git a/src/auto/change.js b/src/auto/change.js
+new file mode 100644
+--- /dev/null
++++ b/src/auto/change.js
+@@ -0,0 +1,24 @@
++import { isOut } from "../results/states.js";
++import { readValue } from "../values.js";
++
++const HOUR = 3_600_000;
++
++/** The number of the last time (docs/auto-release.md, 2.8), or null. */
++async function lastNumber(store, result, now) {
++  const history = await store.history(result.patient, result.test);
++  const numbers = history
++    .filter((earlier) => earlier.id < result.id && isOut(earlier) && now - earlier.releasedAt <= 72 * HOUR)
++    .map((earlier) => readValue(earlier.value))
++    .filter((read) => read !== null && read.sign === "");
++  return numbers.at(-1)?.number ?? null;
++}
++
++/** Whether a number is more than `delta` percent away from the last one. */
++export async function changedTooMuch(store, result, number, delta, now) {
++  if (!delta) return false;
++  const last = await lastNumber(store, result, now);
++  if (last === null) return false;
++  // In whole thousandths, because 3.4 is 15.000000000000002 percent less than 4 otherwise. After a 0 every other number is too much.
++  const [before, after] = [last, number].map((n) => Math.round(n * 1000));
++  return Math.abs(after - before) * 100 > before * delta;
++}
+diff --git a/src/auto/controls.js b/src/auto/controls.js
+new file mode 100644
+--- /dev/null
++++ b/src/auto/controls.js
+@@ -0,0 +1,7 @@
++const HOUR = 3_600_000;
++
++/** Whether the last control of a test on an analyser came out right, and is no older than 24 hours. */
++export async function controlPassed(store, analyser, test, now) {
++  const last = await store.lastControl(analyser, test);
++  return last !== null && last.passed && now - last.at <= 24 * HOUR;
++}
+diff --git a/src/auto/decide.js b/src/auto/decide.js
+new file mode 100644
+--- /dev/null
++++ b/src/auto/decide.js
+@@ -0,0 +1,20 @@
++import { isCritical } from "../tests.js";
++import { readValue } from "../values.js";
++import { changedTooMuch } from "./change.js";
++import { controlPassed } from "./controls.js";
++import { ruleFor } from "./rules.js";
++
++/** Why a result can't go out by itself (docs/auto-release.md, section 2), or null when it can. */
++export async function reasonToHold(store, result, now) {
++  const rule = ruleFor(result.test, result.ward);
++  if (!rule) return "no-rule";
++  if (result.flag !== "") return "flag";
++  if (!controlPassed(store, result.analyser, result.test, now)) return "control";
++
++  const value = readValue(result.value);
++  if (value === null) return "no-number";
++  if (isCritical(result.test, result.value)) return "critical";
++  if (value.number < rule.low || value.number > rule.high) return "range";
++  if (await changedTooMuch(store, result, value.number, rule.delta, now)) return "change";
++  return null;
++}
+diff --git a/src/auto/rules.js b/src/auto/rules.js
+new file mode 100644
+--- /dev/null
++++ b/src/auto/rules.js
+@@ -0,0 +1,24 @@
++/** The general rules: from `low` to `high`, and at most `delta` percent away from the last result. */
++const GENERAL = {
++  K: { low: 3.5, high: 5.1, delta: 15 },
++  NA: { low: 135, high: 146, delta: 5 },
++  GLU: { low: 3.9, high: 7.8, delta: 0 },
++  HB: { low: 115, high: 175, delta: 12 },
++  CREA: { low: 45, high: 104, delta: 25 },
++  CRP: { low: 0, high: 5, delta: 0 },
++};
++
++/** What a ward has instead (docs/auto-release.md, section 4). */
++const OF_WARD = {
++  dialysis: { K: { high: 5.9, delta: 40 }, CREA: { high: 550, delta: 60 } },
++  oncology: { HB: { low: 85, delta: 20 } },
++  thyroid: { TSH: { low: 0.4, high: 4.2, delta: 0 } },
++};
++
++/** The rule for a test on a ward, or null when there is none. */
++export function ruleFor(test, ward) {
++  const general = GENERAL[test];
++  const own = OF_WARD[ward]?.[test];
++  if (!own) return general ?? null;
++  return Object.assign(general ?? {}, own);
++}
+diff --git a/src/auto/run.js b/src/auto/run.js
+new file mode 100644
+--- /dev/null
++++ b/src/auto/run.js
+@@ -0,0 +1,50 @@
++import { autoRelease, hold } from "../results/service.js";
++import { HELD, RECEIVED } from "../results/states.js";
++import { reasonToHold } from "./decide.js";
++
++// The printer's list has 200 lines, and one of them is the heading.
++const MOST = 199;
++
++/** Decide about one sample and return its line for the list. */
++async function decide(store, sample, now) {
++  const results = await store.resultsOfSample(sample);
++  if (results.some((result) => result.status !== RECEIVED)) return `${sample}: a person was faster`;
++
++  const reasons = [];
++  for (const result of results) {
++    const reason = await reasonToHold(store, result, now);
++    if (reason) {
++      await hold(store, result, reason);
++      reasons.push(`${result.test} ${reason}`);
++    } else {
++      await autoRelease(store, result, now);
++    }
++  }
++  return reasons.length ? `${sample}: held, ${reasons.join(", ")}` : `${sample}: released`;
++}
++
++/**
++ * One run of automatic release (docs/auto-release.md, section 1).
++ * @returns {Promise<string[]>} the list for the printer
++ */
++export async function runAutoRelease({ store, lamp, log }, now) {
++  const list = [`Automatic release, ${new Date(now).toISOString()}`];
++  const samples = await store.transaction(async () => {
++    const { autoRelease: on } = await store.settings();
++    return on ? store.takeFromQueue(MOST) : null;
++  });
++  if (!samples) return list;
++
++  for (const sample of samples) {
++    try {
++      list.push(await store.transaction(() => decide(store, sample, now)));
++    } catch (error) {
++      log.error(`automatic release of ${sample}`, error);
++      list.push(`${sample}: went wrong, see the log`);
++    }
++  }
++
++  const held = await store.transaction(() => store.results((result) => result.status === HELD));
++  lamp.show(held.length).catch(() => {});
++  return list;
++}
+diff --git a/src/intake/intake.js b/src/intake/intake.js
+--- a/src/intake/intake.js
++++ b/src/intake/intake.js
+@@ -22,17 +22,19 @@ async function takeResult(store, message, now) {
+     value: message.value,
+     flag: message.flag,
+     status: RECEIVED,
++    reason: null,
+     receivedAt: now,
+     releasedAt: null,
+     releasedBy: null,
+     history: [],
+   });
+   await callWhenCritical(store, result, now);
++  if (there.length + 1 === sample.tests.length) await store.enqueue(sample.id);
+ }
+ 
+ /** Take one message of an analyser. */
+ export async function takeMessage(store, line, now) {
+   const message = readMessage(line);
+-  // Nothing looks at the controls yet.
+-  if (message.kind === "result") await takeResult(store, message, now);
++  if (message.kind === "result") return takeResult(store, message, now);
++  return store.addControl({ analyser: message.analyser, test: message.test, passed: message.passed, at: now });
+ }
+diff --git a/src/lamp.js b/src/lamp.js
+new file mode 100644
+--- /dev/null
++++ b/src/lamp.js
+@@ -0,0 +1,8 @@
++/** The lamp over the laboratory's door. Without an address there is none. */
++export function connectLamp(address) {
++  return {
++    async show(held) {
++      if (address) await fetch(`${address}/show`, { method: "POST", body: String(held) });
++    },
++  };
++}
+diff --git a/src/reports/figures.js b/src/reports/figures.js
+--- a/src/reports/figures.js
++++ b/src/reports/figures.js
+@@ -1,4 +1,5 @@
+-import { isOut } from "../results/states.js";
++import { AUTO } from "../results/service.js";
++import { HELD, isOut } from "../results/states.js";
+ 
+ const DAY = 86_400_000;
+ 
+@@ -8,9 +9,12 @@ function median(numbers) {
+   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+ }
+ 
++const groups = (items, key) => Object.entries(Object.groupBy(items, key));
++
+ /** The figures of the day that starts at `day` (docs/results.md, section 4). */
+ export async function figures(store, day) {
+   const out = await store.results((result) => isOut(result) && result.releasedAt >= day && result.releasedAt < day + DAY);
++  const held = await store.results((result) => result.status === HELD);
+   const waits = [];
+   for (const result of out) {
+     const sample = await store.sample(result.sample);
+@@ -18,6 +22,9 @@ export async function figures(store, day) {
+   }
+   return {
+     out: out.length,
+-    minutes: Object.fromEntries(Object.entries(Object.groupBy(waits, (wait) => wait.test)).map(([test, all]) => [test, Math.round(median(all.map((wait) => wait.minutes)))])),
++    // A result that was corrected later went out automatically all the same.
++    automatically: out.filter((result) => result.releasedBy === AUTO).length,
++    held: Object.fromEntries(groups(held, (result) => result.reason).map(([reason, results]) => [reason, results.length])),
++    minutes: Object.fromEntries(groups(waits, (wait) => wait.test).map(([test, all]) => [test, Math.round(median(all.map((wait) => wait.minutes)))])),
+   };
+ }
+diff --git a/src/results/service.js b/src/results/service.js
+--- a/src/results/service.js
++++ b/src/results/service.js
+@@ -1,6 +1,9 @@
+ import { Refused } from "../errors.js";
+ import { readValue } from "../values.js";
+-import { CORRECTED, RECEIVED, RELEASED } from "./states.js";
++import { AUTO_RELEASED, CORRECTED, HELD, isWaiting, RELEASED } from "./states.js";
++
++/** Who released what went out by itself (docs/auto-release.md, section 5). */
++export const AUTO = "auto";
+ 
+ async function load(store, id) {
+   const result = await store.result(id);
+@@ -8,13 +11,29 @@ async function load(store, id) {
+   return result;
+ }
+ 
++async function letOut(store, result, changes, now) {
++  const next = { ...result, ...changes, reason: null, releasedAt: now };
++  await store.save(next);
++  await store.addNotice({ ward: next.ward, result: next.id, value: next.value, at: now });
++  return next;
++}
++
+ /** A person releases a result. */
+ export async function release(store, id, person, now) {
+   const result = await load(store, id);
+-  if (result.status !== RECEIVED) throw new Refused(409, `result ${id} is ${result.status}`);
+-  const next = { ...result, status: RELEASED, releasedAt: now, releasedBy: person };
++  if (!isWaiting(result)) throw new Refused(409, `result ${id} is ${result.status}`);
++  return letOut(store, result, { status: RELEASED, releasedBy: person }, now);
++}
++
++/** Automatic release lets a result go out. */
++export async function autoRelease(store, result, now) {
++  return letOut(store, result, { status: AUTO_RELEASED, releasedBy: AUTO }, now);
++}
++
++/** Automatic release leaves a result for a person. */
++export async function hold(store, result, reason) {
++  const next = { ...result, status: HELD, reason };
+   await store.save(next);
+-  await store.addNotice({ ward: next.ward, result: next.id, value: next.value, at: now });
+   return next;
+ }
+ 
+diff --git a/src/results/states.js b/src/results/states.js
+--- a/src/results/states.js
++++ b/src/results/states.js
+@@ -1,8 +1,15 @@
+ export const RECEIVED = "received";
++export const HELD = "held";
+ export const RELEASED = "released";
++export const AUTO_RELEASED = "auto-released";
+ export const CORRECTED = "corrected";
+ 
+ /** Whether the ward has the result (docs/results.md, 1.3). */
+ export function isOut(result) {
+-  return result.status === RELEASED || result.status === CORRECTED;
++  return [RELEASED, AUTO_RELEASED, CORRECTED].includes(result.status);
++}
++
++/** Whether the result waits for a person in the laboratory. */
++export function isWaiting(result) {
++  return result.status === RECEIVED || result.status === HELD;
+ }
+diff --git a/src/store.js b/src/store.js
+--- a/src/store.js
++++ b/src/store.js
+@@ -4,23 +4,26 @@ const copy = (value) => (value === undefined ? null : structuredClone(value));
+  * Keeps everything, in memory for now. What it hands out are copies, so a change is kept only by `save`.
+  *
+  * A sample has `id`, `patient`, `ward`, `tests` and `receivedAt`. A result has `id`, `sample`, `patient`, `ward`, `test`, `analyser`, `value`, `flag`,
+- * `status`, `receivedAt`, `releasedAt`, `releasedBy` and `history`.
++ * `status`, `reason`, `receivedAt`, `releasedAt`, `releasedBy` and `history`.
+  */
+ export class Store {
+   #samples = new Map();
+   #results = new Map();
++  #controls = [];
+   #calls = [];
+   #notices = [];
++  #queue = [];
++  #settings = { autoRelease: false };
+   #last = Promise.resolve();
+ 
+   /** Do `job` while no other transaction runs. When it throws, everything is as it was before. */
+   transaction(job) {
+     const turn = this.#last.then(async () => {
+-      const before = structuredClone([this.#samples, this.#results, this.#calls, this.#notices]);
++      const before = structuredClone([this.#samples, this.#results, this.#controls, this.#calls, this.#notices, this.#queue, this.#settings]);
+       try {
+         return await job();
+       } catch (error) {
+-        [this.#samples, this.#results, this.#calls, this.#notices] = before;
++        [this.#samples, this.#results, this.#controls, this.#calls, this.#notices, this.#queue, this.#settings] = before;
+         throw error;
+       }
+     });
+@@ -66,6 +69,15 @@ export class Store {
+     return found.reverse();
+   }
+ 
++  async addControl(control) {
++    this.#controls.push(copy(control));
++  }
++
++  /** The last control of a test on an analyser, or null. */
++  async lastControl(analyser, test) {
++    return copy(this.#controls.findLast((control) => control.analyser === analyser && control.test === test));
++  }
++
+   async addCall(call) {
+     this.#calls.push(copy(call));
+   }
+@@ -82,4 +94,26 @@ export class Store {
+   async notices() {
+     return copy(this.#notices);
+   }
++
++  /** Put a sample at the end of the queue for automatic release. */
++  async enqueue(sample) {
++    this.#queue.push(sample);
++  }
++
++  async queueLength() {
++    return this.#queue.length;
++  }
++
++  /** Take up to `most` samples off the queue, those that have waited longest first. */
++  async takeFromQueue(most) {
++    return this.#queue.splice(0, most);
++  }
++
++  async settings() {
++    return copy(this.#settings);
++  }
++
++  async change(settings) {
++    Object.assign(this.#settings, settings);
++  }
+ }
+diff --git a/test/auto-release.test.js b/test/auto-release.test.js
+new file mode 100644
+--- /dev/null
++++ b/test/auto-release.test.js
+@@ -0,0 +1,130 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { controlPassed } from "../src/auto/controls.js";
++import { runAutoRelease } from "../src/auto/run.js";
++import { HOUR, laboratory, MINUTE } from "./helpers.js";
++
++const lamp = { show: async () => {} };
++const log = { error: (text, error) => assert.fail(`${text}: ${error}`) };
++
++/** A laboratory with automatic release on and good controls. */
++async function automatic() {
++  const lab = laboratory();
++  await lab.call("t-lead", "POST", "/auto-release", { on: true });
++  for (const name of ["K", "NA", "GLU", "HB", "CREA", "CRP", "TSH"]) await lab.call("t-lab", "POST", "/messages", `CTL|A1|${name}|PASS`);
++  lab.run = async () => {
++    lab.now += MINUTE;
++    return runAutoRelease({ store: lab.store, lamp, log }, lab.now);
++  };
++  lab.decided = async (id) => {
++    const { status, reason } = await lab.store.result(id);
++    return reason ? `${status} ${reason}` : status;
++  };
++  return lab;
++}
++
++test("plain results go out by themselves", async () => {
++  const lab = await automatic();
++  await lab.bring("P1", "surgery", "K 4.1", "NA 140");
++  assert.deepEqual((await lab.run()).slice(1), ["T-1: released"]);
++  const result = await lab.store.result(1);
++  assert.deepEqual([result.status, result.releasedBy, result.releasedAt], ["auto-released", "auto", lab.now]);
++  assert.equal((await lab.call("t-ward", "GET", "/wards/surgery/results")).body.length, 2);
++  assert.equal((await lab.store.notices()).length, 2);
++});
++
++test("what a person has to see", async () => {
++  const lab = await automatic();
++  for (const text of ["TSH 2", "K 4.1 H", "K CLOT", "K 6.4", "K 5.2", "K 5.1", "K 3.5"]) await lab.bring(`P${text}`, "surgery", text);
++  await lab.run();
++  const reasons = [];
++  for (const id of [1, 2, 3, 4, 5, 6, 7]) reasons.push(await lab.decided(id));
++  assert.deepEqual(reasons, ["held no-rule", "held flag", "held no-number", "held critical", "held range", "auto-released", "auto-released"]);
++});
++
++test("a value that jumps", async () => {
++  const lab = await automatic();
++  await lab.bring("P1", "surgery", "K 4.0");
++  await lab.run();
++  await lab.bring("P1", "surgery", "K 4.6");
++  await lab.bring("P2", "surgery", "GLU 4.0");
++  await lab.run();
++  await lab.bring("P2", "surgery", "GLU 7.8");
++  await lab.run();
++  assert.deepEqual([await lab.decided(2), await lab.decided(4)], ["auto-released", "auto-released"]);
++  lab.now += 71 * HOUR;
++  await lab.call("t-lab", "POST", "/messages", "CTL|A1|K|PASS");
++  await lab.bring("P3", "surgery", "K 3.6");
++  await lab.run();
++  await lab.bring("P3", "surgery", "K 4.2");
++  await lab.run();
++  assert.equal(await lab.decided(6), "held change");
++});
++
++test("a ward with a rule of its own", async () => {
++  const lab = await automatic();
++  await lab.bring("P1", "dialysis", "K 5.8", "CREA 540");
++  await lab.bring("P2", "thyroid", "TSH 2.2");
++  await lab.run();
++  assert.deepEqual([await lab.decided(1), await lab.decided(2), await lab.decided(3)], ["auto-released", "auto-released", "auto-released"]);
++});
++
++test("a control counts for a day", async () => {
++  const lab = laboratory();
++  const { store } = lab;
++  assert.equal(await controlPassed(store, "A1", "K", lab.now), false);
++  await store.addControl({ analyser: "A1", test: "K", passed: true, at: lab.now });
++  assert.equal(await controlPassed(store, "A1", "K", lab.now + 24 * HOUR), true);
++  assert.equal(await controlPassed(store, "A1", "K", lab.now + 24 * HOUR + 1), false);
++  assert.equal(await controlPassed(store, "A2", "K", lab.now), false);
++  await store.addControl({ analyser: "A1", test: "K", passed: false, at: lab.now });
++  assert.equal(await controlPassed(store, "A1", "K", lab.now), false);
++});
++
++test("a person who was faster, and one who comes later", async () => {
++  const lab = await automatic();
++  await lab.bring("P1", "surgery", "K 4.1", "NA 140");
++  await lab.call("t-lab", "POST", "/results/1/release");
++  assert.deepEqual((await lab.run()).slice(1), ["T-1: a person was faster"]);
++  assert.deepEqual([await lab.decided(1), await lab.decided(2)], ["released", "received"]);
++  await lab.bring("P2", "surgery", "K 6.0");
++  await lab.run();
++  assert.equal((await lab.call("t-lab", "POST", "/results/3/release")).body.status, "released");
++  assert.equal(await lab.decided(3), "released");
++});
++
++test("a run takes 199 samples", async () => {
++  const lab = await automatic();
++  for (let n = 0; n < 203; n += 1) await lab.bring(`P${n}`, "surgery", "K 4.1");
++  assert.equal((await lab.run()).length, 200);
++  assert.deepEqual((await lab.call("t-lab", "GET", "/auto-release")).body, { on: true, queue: 4 });
++  assert.equal((await lab.run()).length, 5);
++});
++
++test("the switch", async () => {
++  const lab = laboratory();
++  await lab.bring("P1", "surgery", "K 4.1");
++  assert.equal((await runAutoRelease({ store: lab.store, lamp, log }, lab.now)).length, 1);
++  assert.deepEqual((await lab.call("t-lab", "GET", "/auto-release")).body, { on: false, queue: 1 });
++  assert.equal((await lab.call("t-lab", "POST", "/auto-release", { on: true })).status, 403);
++  assert.equal((await lab.call("t-ward", "GET", "/auto-release")).status, 403);
++  assert.equal((await lab.call("t-lead", "POST", "/auto-release", { on: "yes" })).status, 400);
++});
++
++test("a lamp that doesn't answer", async () => {
++  const lab = await automatic();
++  await lab.bring("P1", "surgery", "K 4.1");
++  const broken = { show: async () => { throw new Error("no lamp"); } };
++  assert.equal((await runAutoRelease({ store: lab.store, lamp: broken, log }, lab.now)).length, 2);
++});
++
++test("the figures tell them apart", async () => {
++  const lab = await automatic();
++  await lab.bring("P1", "surgery", "K 4.1");
++  await lab.bring("P2", "surgery", "K 6.0");
++  await lab.bring("P3", "surgery", "NA 131");
++  await lab.run();
++  await lab.call("t-lab", "POST", "/results/3/release");
++  const { body } = await lab.call("t-lab", "GET", "/figures/2026-12-07");
++  assert.deepEqual([body.out, body.automatically, body.held], [2, 1, { range: 1 }]);
++});

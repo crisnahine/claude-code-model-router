@@ -1,0 +1,16 @@
+{
+  "code": "CRUMBLE",
+  "kind": "named",
+  "label": "vanilla crumble",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "parts": [
+        { "ingredient": "WF55", "grams": 500 },
+        { "ingredient": "BUTT", "grams": 260 },
+        { "ingredient": "SUGAR", "grams": 240 },
+        { "ingredient": "VANI", "grams": 12 }
+      ]
+    }
+  ]
+}

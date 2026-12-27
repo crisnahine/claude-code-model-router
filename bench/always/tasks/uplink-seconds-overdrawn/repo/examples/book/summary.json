@@ -1,0 +1,28 @@
+{
+  "through": 5,
+  "bookings": [
+    {
+      "number": 1,
+      "mission": "tern",
+      "day": "2026-12-02",
+      "ref": "tern-0410",
+      "seconds": 120,
+      "state": "sent",
+      "sent": 95
+    },
+    {
+      "number": 2,
+      "mission": "petrel",
+      "day": "2026-12-02",
+      "seconds": 60,
+      "state": "cancelled"
+    },
+    {
+      "number": 3,
+      "mission": "tern",
+      "day": "2026-12-03",
+      "seconds": 120,
+      "state": "asked"
+    }
+  ]
+}

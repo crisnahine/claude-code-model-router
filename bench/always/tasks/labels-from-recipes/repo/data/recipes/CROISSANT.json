@@ -1,0 +1,11 @@
+{
+  "code": "CROISSANT",
+  "kind": "product",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "loss": 14,
+      "parts": [{"recipe": "LAMDOUGH", "grams": 1000}, {"ingredient": "EGG", "grams": 16}]
+    }
+  ]
+}

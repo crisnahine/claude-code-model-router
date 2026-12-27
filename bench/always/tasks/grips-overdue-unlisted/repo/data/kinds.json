@@ -1,0 +1,6 @@
+{
+  "grip": {"test_after_hours": 500},
+  "hanger": {"test_after_hours": 1500},
+  "sheave": {"test_after_hours": 1000},
+  "brake": {"test_after_hours": 250}
+}

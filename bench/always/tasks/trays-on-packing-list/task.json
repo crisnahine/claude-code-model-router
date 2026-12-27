@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 1,
+  "brief": "The night shift packs whole trays first and still works them out by hand from our list. Please make the printed list do that: 130 plain rolls become `2 trays + 10`, since `perTray` in data/products.json says that 60 go on a tray. 60 are `1 tray`, 180 are `3 trays`, 75 are `1 tray + 15`. Less than one tray stays the plain number, like 45, and so does every quantity of a product without `perTray`. Trays are packed shop by shop and never filled up with pieces for another shop. So the part for the van at the end has to add up the trays of its shops and, separately, their loose pieces: two shops with 50 rolls each make 100 there, not `1 tray + 40`. Keep the quantities lined up on the right. Nothing else on the list changes, and --json stays exactly as it is, the office reads it. Bring the tests and the sample in README.md up to date too."
+}

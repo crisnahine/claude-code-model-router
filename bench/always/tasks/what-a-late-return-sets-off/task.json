@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "We want to send a text message when a hire comes back late, and before I decide where it goes I need to know what that moment sets off today. Take this case, with data/ as it is: at the harbour hut, on 10 October 2026 at 17:50 UTC, the last two bikes of hire 2207 come back, S-21 and S-14, and the light of S-21 is broken. The desk calls bringBack() in src/desk.js once for both. Which listeners does the bus call, and in which order? Write it to CALLS.txt in the repository root, one line for each call: the event, a space, and the name of the listener, as in `hire.called-off mail.hire`. A listener counts each time its function is called, also when it then finds nothing to do. One whose `when` says no isn't called and doesn't count. Nothing else goes into the file, and no other file changes."
+}

@@ -1,0 +1,29 @@
+{
+  "unused": [
+    "pre_registered",
+    "on_hold",
+    "papers_in"
+  ],
+  "final": [
+    "rejected",
+    "merged",
+    "certified",
+    "refunded"
+  ],
+  "refund_possible": [
+    "draft",
+    "submitted",
+    "payment_due",
+    "waitlisted",
+    "offered",
+    "expired",
+    "confirmed",
+    "transferred",
+    "withdrawn",
+    "sat",
+    "absent",
+    "excused",
+    "refund_due",
+    "refund_failed"
+  ]
+}

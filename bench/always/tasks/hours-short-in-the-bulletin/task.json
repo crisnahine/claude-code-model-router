@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "In the storm of 28 November our buoy KB4 measured a gust of 41.2 m/s, and `python3 -m swellbook --store data/store bulletin 2026-11-28` says 34.8 for that hour. The reading did come in, it's in data/passes/. support/2026-12-storm.md has what we know so far, and it isn't the only day. Please find out why and mend it where it goes wrong, so that every command gives what docs/ says and new segments are what docs/store.md says, whatever the passes bring. Our three stores have been filled by this version since spring, some of them tidied now and then, and we go on with them: what they hold has to come out right as well, also on the read-only backup. We'll run the commands on many stores, old ones and new ones. Leave docs/, data/ and the tests that are there as they are. The tests must still pass."
+}

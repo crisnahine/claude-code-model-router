@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "When an arrival is late or a train is cancelled, our desk looks for new trains for the boxes by hand, and it takes an hour that we don't have. Please build it into the hub program: the commands `late` and `cancel`. docs/missed-connections.md is what the desk, the yard and the people who talk to customers have agreed on: which boxes, in which order, onto which train, and what goes into the file, the journal, the notices and the output. The other pages in docs/ hold as well where it points to them. Stick to it exactly, because the notices go out by themselves and the desk won't look at each one. Python 3.9, standard library, in the style of the code that is there. Leave data/ and the tests in tests/ as they are and passing. New tests in files of their own are welcome. We'll run both commands on the files of some hundred other days and compare every box, journal entry and notice with the page."
+}

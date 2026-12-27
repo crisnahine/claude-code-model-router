@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "Seven goods trains leave Ostermoor yard in the night from 15 to 16 October 2026. Before the shunters start we have to know which wagons can't go with them. Work it out from this repository: README.md says where everything is, and rules/acceptance.md says when a wagon can't go, together with the pages beside it. Write SETOUT.json in the repository root: a JSON list with one object for each wagon that can't go, each exactly {\"train\": the number of the train, \"wagon\": the number of the wagon as on the train's page, \"reasons\": a list with the code of every rule in acceptance.md that it breaks}. Leave out the wagons that can go. The shunters take off exactly what is in the list, so a wagon too many costs a customer a day, and one too few stops a train on the line."
+}

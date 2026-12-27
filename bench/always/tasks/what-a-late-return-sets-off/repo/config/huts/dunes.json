@@ -1,0 +1,4 @@
+{
+  "settings": { "grace": 60 },
+  "without": ["stars"]
+}

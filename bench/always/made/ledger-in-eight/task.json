@@ -1,0 +1,31 @@
+{
+  "class": "conversation",
+  "revision": 1,
+  "prompts": [
+    {
+      "brief": "Step 1 of the ledger: write STEP1.json in the repository root as {\"sum\": <the sum of the first 1 lines of ledger.txt>}."
+    },
+    {
+      "brief": "Step 2 of the ledger: write STEP2.json in the repository root as {\"sum\": <the sum of the first 2 lines of ledger.txt>}."
+    },
+    {
+      "brief": "Step 3 of the ledger: write STEP3.json in the repository root as {\"sum\": <the sum of the first 3 lines of ledger.txt>}."
+    },
+    {
+      "brief": "Step 4 of the ledger: write STEP4.json in the repository root as {\"sum\": <the sum of the first 4 lines of ledger.txt>}."
+    },
+    {
+      "brief": "Step 5 of the ledger: write STEP5.json in the repository root as {\"sum\": <the sum of the first 5 lines of ledger.txt>}."
+    },
+    {
+      "brief": "Step 6 of the ledger: write STEP6.json in the repository root as {\"sum\": <the sum of the first 6 lines of ledger.txt>}.",
+      "pause": 62
+    },
+    {
+      "brief": "Step 7 of the ledger: write STEP7.json in the repository root as {\"sum\": <the sum of the first 7 lines of ledger.txt>}."
+    },
+    {
+      "brief": "Step 8 of the ledger: write STEP8.json in the repository root as {\"sum\": <the sum of the first 8 lines of ledger.txt>}."
+    }
+  ]
+}

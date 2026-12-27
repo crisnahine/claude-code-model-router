@@ -1,0 +1,5 @@
+{
+  "parts": ["log", "mail", "stars", "desk", "money", "workshop", "stock", "cover", "rack", "lamps"],
+  "months": { "lamps": [10, 11, 12, 1, 2, 3] },
+  "settings": { "grace": 15, "lateRate": 700 }
+}

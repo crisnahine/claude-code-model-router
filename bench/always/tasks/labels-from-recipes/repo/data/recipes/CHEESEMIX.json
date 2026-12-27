@@ -1,0 +1,16 @@
+{
+  "code": "CHEESEMIX",
+  "kind": "named",
+  "label": "cheese mix",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "parts": [
+        { "ingredient": "CHEDD", "grams": 760 },
+        { "ingredient": "MUST", "grams": 90 },
+        { "ingredient": "RAPO", "grams": 80 },
+        { "ingredient": "WATER", "grams": 70 }
+      ]
+    }
+  ]
+}

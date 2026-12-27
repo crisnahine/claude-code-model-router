@@ -1,0 +1,14 @@
+{
+  "code": "LINN",
+  "title": "The Linden Clock",
+  "pieces": [
+    {"id": "skyline", "kind": "cloth", "at_cm": 629, "give_cm": 20, "depth_cm": 10, "width_cm": 1180, "height_cm": 420, "fabric": "canvas", "hem": "pipe-hem"},
+    {"id": "lx1", "kind": "lamps", "at_cm": 300, "give_cm": 40, "depth_cm": 25, "lamps": {"profile-36": 5, "batten-led": 6, "fresnel-1k": 7}},
+    {"id": "chandelier", "kind": "built", "at_cm": 59, "give_cm": 60, "depth_cm": 24, "weight_kg": 184.3},
+    {"id": "weathercock", "kind": "built", "on": "skyline", "depth_cm": 8, "weight_kg": 14.5},
+    {"id": "gull", "kind": "built", "on": "chandelier", "depth_cm": 10, "weight_kg": 9.9},
+    {"id": "lx2", "kind": "lamps", "at_cm": 366, "give_cm": 100, "depth_cm": 25, "lamps": {"profile-26": 4}},
+    {"id": "harbour", "kind": "cloth", "at_cm": 165, "give_cm": 50, "depth_cm": 10, "width_cm": 1100, "height_cm": 700, "fabric": "canvas", "hem": "pipe-hem"},
+    {"id": "legs-1", "kind": "cloth", "at_cm": 501, "give_cm": 50, "depth_cm": 10, "width_cm": 420, "height_cm": 680, "fabric": "wool-serge", "fullness": 50, "hem": "pipe-hem", "moves": true}
+  ]
+}

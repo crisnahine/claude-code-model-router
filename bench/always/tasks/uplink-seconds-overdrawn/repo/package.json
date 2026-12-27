@@ -1,0 +1,10 @@
+{
+  "name": "uplink",
+  "version": "2.3.0",
+  "description": "Keeps the book of our transmitter's seconds",
+  "private": true,
+  "type": "module",
+  "bin": { "uplink": "bin/uplink.js" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}

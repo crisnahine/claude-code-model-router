@@ -1,10 +1,10 @@
 <!-- Page head, written by tools/docs_assets.py: edit PAGES in tools/docs_pages.py, then run it. -->
-<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="CLAUDE_CODE_DOCS.md">Built on the docs</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_OPUS_5.6_2026-12-26.md">Benchmark on Opus 5.6, 26 December 2026</a></p>
+<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="CLAUDE_CODE_DOCS.md">Built on the docs</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_OPUS_5.6.md">Benchmark on Opus 5.6</a></p>
 <!-- End of page head. -->
 
 # Benchmarks
 
-**The newest result, of December 2026: Model Router won against Opus 5.6 alone.** With its option `session_routing` at `auto`, a task cost 22% less on average (95% range 14% to 29%), and all 40 everyday tasks together 14% less in dollars. It solved 233 of 240 runs, and Opus alone 237. Plain Sonnet 5.6 cost 47% less and solved 234, so by the same rule it would have won too. Against it the work cost 48% more per task with Model Router. What ran was an earlier version of the plugin. It left all reviews on Opus, and `auto` still acted in `claude -p`. [Read the benchmark on Opus 5.6](BENCHMARK_OPUS_5.6_2026-12-26.md). By the longer round that this page describes below, this version has not been measured yet.
+**The newest result, of December 2026: Model Router won against Opus 5.6 alone.** With its option `session_routing` at `always`, a task cost 25% less on average (95% range 18% to 31%), and all 48 tasks together 16% less in dollars. It solved 184 of 192 runs, and Opus alone 184. Plain Sonnet 5.6 cost 44% less and solved 181. Against plain Sonnet the work cost 34% more per task with Model Router, and 43% more in dollars. It solved 1.6 runs in 100 more (95% range 1.9 fewer to 5.1 more). By the same rule plain Sonnet would have won against Opus too, at a lower price. What ran sorted prompts as this version does. Where `auto` acts, it sorts the same way. [Read the benchmark on Opus 5.6](BENCHMARK_OPUS_5.6.md). By the longer round that this page describes below, this version has not been measured yet.
 
 The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: our rounds without it proved none there.
 
@@ -12,7 +12,9 @@ The option is a prototype, and off by default. **Without it we claim no saving i
 
 | What was compared | Verdict | Cost | Solved |
 | :- | :- | :- | :- |
-| [Opus 5.6, 26 December 2026](BENCHMARK_OPUS_5.6_2026-12-26.md): 40 everyday requests in an Opus 5.6 session, with the option and without the plugin | **Won**, by a rule fixed first | **22% less** per task, 14% less in all | 233 of 240, against 237 |
+| [Opus 5.6, 27 December 2026](BENCHMARK_OPUS_5.6.md): 48 requests in an Opus 5.6 session, with the option at `always` and without the plugin | **Won**, by a rule fixed first | **25% less** per task, 16% less in all | 184 of 192, against 184 |
+| The same round: plain Sonnet 5.6 against Opus 5.6, both without the plugin | Would have won too | 44% less per task, 41% less in all | 181 of 192, against 184 |
+| [Opus 5.6, 26 December 2026](BENCHMARK_OPUS_5.6_2026-12-26.md): 40 everyday requests in an Opus 5.6 session, with the option at `auto` on an earlier build, and without the plugin | **Won**, by a rule fixed first | **22% less** per task, 14% less in all | 233 of 240, against 237 |
 | The same round: plain Sonnet 5.6 against Opus 5.6, both without the plugin | Would have won too | 47% less per task, 46% less in all | 234 of 240, against 237 |
 | [Opus 5.6, work with agents](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task over 20 of them, not proven | 21 of 21, against 21 |
 | The same round: these tasks at `xhigh` | No proven difference | 20% less per task over 20 of them, but more dollars in all | 20 of 21, against 21 |

@@ -386,7 +386,7 @@ The note stays away where the session can't start an agent or runs as one itself
 
 ## Session routing
 
-**This is a prototype, and it is off by default.** It is for an Opus session with a mix of small and hard requests that you don't want to sort by hand. In [our benchmark](BENCHMARK_OPUS_5.6_2026-12-26.md) of single requests to `claude -p`, a task with the option at <!--f setting-->`auto`<!--/f--> cost <!--f saved-->22% less<!--/f--> on average than on Opus alone. <!--f ran-->What ran was an earlier version of the plugin. It left all reviews on Opus, and `auto` still acted in `claude -p`.<!--/f--> Plain Sonnet was cheaper still, so if it is good enough for all your work, type `/model sonnet` and leave this off.
+**This is a prototype, and it is off by default.** It is for an Opus session with a mix of small and hard requests that you don't want to sort by hand. In [our benchmark](BENCHMARK_OPUS_5.6.md) of single requests to `claude -p` it won against Opus alone: with the option at <!--f setting-->`always`<!--/f--> a task cost <!--f saved-->25% less<!--/f--> on average. <!--f ran-->What ran sorted prompts as this version does. Where `auto` acts, it sorts the same way.<!--/f--> Plain Sonnet was the cheapest, so if it is good enough for all your work, type `/model sonnet` and leave this off.
 
 With `session_routing` on, Model Router also chooses the model of your own conversation, and never one above your session's. So in a Sonnet session hard work stays on Sonnet. Set it in [`/config`](#configuration). It has two ways to be on:
 

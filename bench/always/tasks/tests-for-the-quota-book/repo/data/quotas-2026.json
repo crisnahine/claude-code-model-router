@@ -1,0 +1,6 @@
+{
+  "DM-7": {"cod": 8000, "haddock": 14500, "saithe": 6000},
+  "DM-12": {"cod": 20000, "ling": 9000, "hake": 4000},
+  "DM-15": {"monkfish": 7200, "ling": 3100, "cod": 2500},
+  "DM-31": {"haddock": 21000, "saithe": 11000, "cod": 12250}
+}

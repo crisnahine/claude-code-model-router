@@ -1,0 +1,18 @@
+{
+  "code": "CAKEDOUGH",
+  "kind": "base",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "parts": [
+        { "ingredient": "WF55", "grams": 900 },
+        { "ingredient": "SUGAR", "grams": 420 },
+        { "ingredient": "MARG", "grams": 390 },
+        { "ingredient": "EGG", "grams": 260 },
+        { "ingredient": "WATER", "grams": 110 },
+        { "ingredient": "BAKPO", "grams": 26 },
+        { "ingredient": "SALT", "grams": 7 }
+      ]
+    }
+  ]
+}

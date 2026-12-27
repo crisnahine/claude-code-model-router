@@ -1,0 +1,12 @@
+section;from;to;class;height_mm;tunnel
+S01;Ostermoor;Veldrup;D4;4650;no
+S02;Veldrup;Hask;C4;4450;no
+S03;Hask;Tyrsnes;D2;4300;yes
+S04;Veldrup;Linde;D3;4650;no
+S05;Linde;Karby;C2;4450;no
+S06;Linde;Morsund;D4;4650;yes
+S07;Ostermoor;Aldeby;D4;4650;no
+S08;Aldeby;Grenholt;C3;4300;no
+S09;Aldeby;Nyhavn;D3;4450;yes
+S10;Grenholt;Sandvig;D4;4650;no
+S11;Hask;Orvik;C2;4300;no

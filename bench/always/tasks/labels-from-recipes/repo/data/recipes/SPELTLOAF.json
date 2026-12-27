@@ -1,0 +1,16 @@
+{
+  "code": "SPELTLOAF",
+  "kind": "product",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "loss": 12,
+      "parts": [
+        { "ingredient": "SPF", "grams": 1000 },
+        { "ingredient": "WATER", "grams": 640 },
+        { "ingredient": "SALT", "grams": 20 },
+        { "ingredient": "YEAST", "grams": 18 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "code": "HARE",
+  "title": "The Hare and the Magistrate",
+  "pieces": [
+    {"id": "lx1", "kind": "lamps", "at_cm": 544, "give_cm": 60, "depth_cm": 30, "lamps": {"wash-led": 5, "fresnel-1k": 4}},
+    {"id": "pennant", "kind": "built", "on": "backcloth", "depth_cm": 20, "weight_kg": 17.7},
+    {"id": "moon", "kind": "built", "on": "ship-rail", "depth_cm": 20, "weight_kg": 11.3, "moves": true},
+    {"id": "lx2", "kind": "lamps", "at_cm": 361, "give_cm": 80, "depth_cm": 35, "lamps": {"profile-26": 6}},
+    {"id": "bell-rope", "kind": "built", "on": "ship-rail", "depth_cm": 22, "weight_kg": 17.9, "moves": true},
+    {"id": "backcloth", "kind": "cloth", "at_cm": 275, "give_cm": 100, "depth_cm": 5, "width_cm": 1100, "height_cm": 740, "fabric": "filled-cloth", "hem": "pipe-hem", "moves": true},
+    {"id": "legs-2", "kind": "cloth", "at_cm": 188, "give_cm": 60, "depth_cm": 10, "width_cm": 480, "height_cm": 700, "fabric": "velvet", "fullness": 75},
+    {"id": "legs-1", "kind": "cloth", "at_cm": 592, "give_cm": 60, "depth_cm": 10, "width_cm": 420, "height_cm": 700, "fabric": "velvet", "fullness": 75, "hem": "chain-hem"},
+    {"id": "gauze", "kind": "cloth", "at_cm": 50, "give_cm": 20, "depth_cm": 5, "width_cm": 1100, "height_cm": 700, "fabric": "gauze", "hem": "chain-hem"},
+    {"id": "ship-rail", "kind": "built", "at_cm": 438, "give_cm": 0, "depth_cm": 8, "weight_kg": 242.0}
+  ]
+}

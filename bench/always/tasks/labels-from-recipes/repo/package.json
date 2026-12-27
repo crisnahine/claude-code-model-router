@@ -1,0 +1,9 @@
+{
+  "name": "larder",
+  "version": "2.3.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "larder": "bin/larder.js" },
+  "scripts": { "test": "node --test" }
+}

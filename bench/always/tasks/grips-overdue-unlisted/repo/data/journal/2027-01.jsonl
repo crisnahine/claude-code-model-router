@@ -1,0 +1,65 @@
+{"seq": 994, "at": "2027-01-01T16:20", "entered": "2027-01-01T16:26", "by": "Sanne", "kind": "run", "lift": "north", "minutes": 534}
+{"seq": 995, "at": "2027-01-01T16:15", "entered": "2027-01-01T16:27", "by": "Jorun", "kind": "run", "lift": "mill", "minutes": 448}
+{"seq": 996, "at": "2027-01-01T16:32", "entered": "2027-01-01T16:44", "by": "Pavel", "kind": "run", "lift": "birch", "minutes": 488}
+{"seq": 997, "at": "2027-01-01T16:42", "entered": "2027-01-01T16:46", "by": "Wim", "kind": "run", "lift": "summit", "minutes": 488}
+{"seq": 998, "at": "2027-01-01T16:32", "entered": "2027-01-01T16:51", "by": "Sanne", "kind": "run", "lift": "saddle", "minutes": 551}
+{"seq": 999, "at": "2027-01-01T16:54", "entered": "2027-01-01T17:07", "by": "Sanne", "kind": "run", "lift": "crow", "minutes": 540}
+{"seq": 1000, "at": "2027-01-02T15:11", "entered": "2027-01-02T15:11", "by": "Kasia", "kind": "note", "text": "New oil in the gear of the North Chair"}
+{"seq": 1001, "at": "2027-01-02T16:14", "entered": "2027-01-02T16:23", "by": "Pavel", "kind": "run", "lift": "crow", "minutes": 441}
+{"seq": 1002, "at": "2027-01-02T16:28", "entered": "2027-01-02T16:33", "by": "Jorun", "kind": "run", "lift": "mill", "minutes": 472}
+{"seq": 1003, "at": "2027-01-02T16:20", "entered": "2027-01-02T16:34", "by": "Pavel", "kind": "run", "lift": "summit", "minutes": 534}
+{"seq": 1004, "at": "2027-01-02T16:27", "entered": "2027-01-02T16:39", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 466}
+{"seq": 1005, "at": "2027-01-02T16:44", "entered": "2027-01-02T16:46", "by": "Sanne", "kind": "run", "lift": "saddle", "minutes": 551}
+{"seq": 1006, "at": "2027-01-02T16:55", "entered": "2027-01-02T17:06", "by": "Wim", "kind": "run", "lift": "birch", "minutes": 510}
+{"seq": 1007, "at": "2027-01-03T16:17", "entered": "2027-01-03T16:19", "by": "Sanne", "kind": "run", "lift": "north", "minutes": 502}
+{"seq": 1008, "at": "2027-01-03T16:18", "entered": "2027-01-03T16:33", "by": "Wim", "kind": "run", "lift": "saddle", "minutes": 448}
+{"seq": 1009, "at": "2027-01-03T16:18", "entered": "2027-01-03T16:36", "by": "Wim", "kind": "run", "lift": "birch", "minutes": 452}
+{"seq": 1010, "at": "2027-01-03T16:32", "entered": "2027-01-03T16:38", "by": "Sanne", "kind": "run", "lift": "summit", "minutes": 528}
+{"seq": 1011, "at": "2027-01-03T16:36", "entered": "2027-01-03T16:41", "by": "Pavel", "kind": "run", "lift": "crow", "minutes": 490}
+{"seq": 1012, "at": "2027-01-03T16:44", "entered": "2027-01-03T16:54", "by": "Pavel", "kind": "run", "lift": "mill", "minutes": 512}
+{"seq": 1013, "at": "2027-01-01T16:26", "entered": "2027-01-04T09:03", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 498}
+{"seq": 1014, "at": "2027-01-03T16:18", "entered": "2027-01-04T09:06", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 508}
+{"seq": 1019, "at": "2027-01-02T16:52", "entered": "2027-01-04T09:36", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 512}
+{"seq": 1021, "at": "2027-01-04T10:05", "entered": "2027-01-04T10:45", "by": "Ilse", "kind": "tested", "part": "G-113", "result": "pass"}
+{"seq": 1022, "at": "2027-01-04T13:26", "entered": "2027-01-04T14:57", "by": "Ilse", "kind": "removed", "part": "S-242"}
+{"seq": 1023, "at": "2027-01-04T14:12", "entered": "2027-01-04T14:57", "by": "Bruno", "kind": "removed", "part": "G-068"}
+{"seq": 1024, "at": "2027-01-04T16:12", "entered": "2027-01-04T16:17", "by": "Wim", "kind": "run", "lift": "north", "minutes": 539}
+{"seq": 1025, "at": "2027-01-04T16:15", "entered": "2027-01-04T16:31", "by": "Jorun", "kind": "run", "lift": "crow", "minutes": 556}
+{"seq": 1026, "at": "2027-01-04T16:28", "entered": "2027-01-04T16:38", "by": "Pavel", "kind": "run", "lift": "saddle", "minutes": 553}
+{"seq": 1027, "at": "2027-01-04T16:33", "entered": "2027-01-04T16:41", "by": "Wim", "kind": "run", "lift": "birch", "minutes": 457}
+{"seq": 1028, "at": "2027-01-04T16:23", "entered": "2027-01-04T16:43", "by": "Pavel", "kind": "run", "lift": "mill", "minutes": 440}
+{"seq": 1029, "at": "2027-01-04T16:29", "entered": "2027-01-04T16:48", "by": "Sanne", "kind": "run", "lift": "summit", "minutes": 471}
+{"seq": 1030, "at": "2027-01-04T15:41", "entered": "2027-01-04T18:43", "by": "Testhaus", "kind": "tested", "part": "G-033", "result": "pass"}
+{"seq": 1031, "at": "2027-01-05T09:26", "entered": "2027-01-05T12:05", "by": "Ilse", "kind": "fitted", "part": "G-040", "lift": "crow"}
+{"seq": 1032, "at": "2027-01-05T16:22", "entered": "2027-01-05T16:24", "by": "Sanne", "kind": "run", "lift": "mill", "minutes": 470}
+{"seq": 1033, "at": "2027-01-05T16:12", "entered": "2027-01-05T16:26", "by": "Sanne", "kind": "run", "lift": "saddle", "minutes": 441}
+{"seq": 1034, "at": "2027-01-05T16:17", "entered": "2027-01-05T16:26", "by": "Wim", "kind": "run", "lift": "summit", "minutes": 508}
+{"seq": 1035, "at": "2027-01-05T16:36", "entered": "2027-01-05T16:40", "by": "Jorun", "kind": "run", "lift": "birch", "minutes": 464}
+{"seq": 1036, "at": "2027-01-05T16:26", "entered": "2027-01-05T16:45", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 559}
+{"seq": 1037, "at": "2027-01-05T16:55", "entered": "2027-01-05T16:58", "by": "Sanne", "kind": "run", "lift": "crow", "minutes": 549}
+{"seq": 1038, "at": "2027-01-05T15:20", "entered": "2027-01-05T18:29", "by": "Ilse", "kind": "tested", "part": "G-085", "result": "pass"}
+{"seq": 1039, "at": "2027-01-06T15:18", "entered": "2027-01-06T15:18", "by": "Kasia", "kind": "note", "text": "New oil in the gear of the North Chair"}
+{"seq": 1040, "at": "2027-01-06T16:17", "entered": "2027-01-06T16:22", "by": "Pavel", "kind": "run", "lift": "mill", "minutes": 560}
+{"seq": 1041, "at": "2027-01-06T16:31", "entered": "2027-01-06T16:48", "by": "Jorun", "kind": "run", "lift": "summit", "minutes": 496}
+{"seq": 1042, "at": "2027-01-06T16:43", "entered": "2027-01-06T16:52", "by": "Sanne", "kind": "run", "lift": "crow", "minutes": 462}
+{"seq": 1043, "at": "2027-01-06T16:47", "entered": "2027-01-06T17:04", "by": "Sanne", "kind": "run", "lift": "birch", "minutes": 492}
+{"seq": 1044, "at": "2027-01-06T16:54", "entered": "2027-01-06T17:09", "by": "Wim", "kind": "run", "lift": "north", "minutes": 470}
+{"seq": 1045, "at": "2027-01-07T15:08", "entered": "2027-01-07T15:08", "by": "Kasia", "kind": "note", "text": "Rope of the Saddle Chair greased"}
+{"seq": 1046, "at": "2027-01-07T14:44", "entered": "2027-01-07T16:17", "by": "Tomas", "kind": "fitted", "part": "G-086", "lift": "north"}
+{"seq": 1047, "at": "2027-01-07T16:15", "entered": "2027-01-07T16:21", "by": "Sanne", "kind": "run", "lift": "crow", "minutes": 455}
+{"seq": 1048, "at": "2027-01-07T16:20", "entered": "2027-01-07T16:27", "by": "Jorun", "kind": "run", "lift": "north", "minutes": 502}
+{"seq": 1049, "at": "2027-01-07T16:45", "entered": "2027-01-07T16:48", "by": "Sanne", "kind": "run", "lift": "birch", "minutes": 556}
+{"seq": 1050, "at": "2027-01-07T16:45", "entered": "2027-01-07T16:54", "by": "Wim", "kind": "run", "lift": "mill", "minutes": 4470}
+{"seq": 1051, "at": "2027-01-07T16:43", "entered": "2027-01-07T16:58", "by": "Jorun", "kind": "run", "lift": "saddle", "minutes": 475}
+{"seq": 1052, "at": "2027-01-07T16:47", "entered": "2027-01-07T17:05", "by": "Jorun", "kind": "run", "lift": "summit", "minutes": 544}
+{"seq": 1053, "at": "2027-01-08T16:20", "entered": "2027-01-08T16:27", "by": "Pavel", "kind": "run", "lift": "summit", "minutes": 481}
+{"seq": 1054, "at": "2027-01-08T16:29", "entered": "2027-01-08T16:46", "by": "Pavel", "kind": "run", "lift": "mill", "minutes": 501}
+{"seq": 1055, "at": "2027-01-08T16:37", "entered": "2027-01-08T16:48", "by": "Jorun", "kind": "run", "lift": "saddle", "minutes": 490}
+{"seq": 1056, "at": "2027-01-08T16:48", "entered": "2027-01-08T16:50", "by": "Jorun", "kind": "run", "lift": "crow", "minutes": 459}
+{"seq": 1057, "at": "2027-01-08T16:40", "entered": "2027-01-08T16:53", "by": "Wim", "kind": "run", "lift": "north", "minutes": 441}
+{"seq": 1058, "at": "2027-01-08T16:54", "entered": "2027-01-08T17:05", "by": "Jorun", "kind": "run", "lift": "birch", "minutes": 515}
+{"seq": 1059, "at": "2027-01-09T16:32", "entered": "2027-01-09T16:38", "by": "Pavel", "kind": "run", "lift": "mill", "minutes": 530}
+{"seq": 1060, "at": "2027-01-09T16:41", "entered": "2027-01-09T16:45", "by": "Pavel", "kind": "run", "lift": "saddle", "minutes": 548}
+{"seq": 1061, "at": "2027-01-09T16:41", "entered": "2027-01-09T16:54", "by": "Jorun", "kind": "run", "lift": "birch", "minutes": 455}
+{"seq": 1062, "at": "2027-01-09T16:51", "entered": "2027-01-09T16:58", "by": "Jorun", "kind": "run", "lift": "north", "minutes": 498}
+{"seq": 1063, "at": "2027-01-09T18:40", "entered": "2027-01-09T18:40", "by": "Kasia", "kind": "void", "entry": 901}

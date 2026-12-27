@@ -1,0 +1,15 @@
+{
+  "code": "GLAZE",
+  "kind": "named",
+  "label": "apricot glaze",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "parts": [
+        { "ingredient": "APJAM", "grams": 700 },
+        { "ingredient": "SUGAR", "grams": 180 },
+        { "ingredient": "WATER", "grams": 120 }
+      ]
+    }
+  ]
+}

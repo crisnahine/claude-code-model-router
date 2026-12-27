@@ -1,0 +1,6 @@
+{
+  "harbour": { "front-light": { "count": 4, "least": 4 }, "mirror": { "count": 9, "least": 3 }, "wheel-28": { "count": 2, "least": 1 } },
+  "dunes": { "front-light": { "count": 6, "least": 4 }, "mirror": { "count": 2, "least": 3, "ordered": true }, "wheel-28": { "count": 3, "least": 1 } },
+  "station": { "front-light": { "count": 11, "least": 4 }, "mirror": { "count": 7, "least": 3 }, "wheel-28": { "count": 1, "least": 1 } },
+  "mill": { "front-light": { "count": 5, "least": 2 }, "mirror": { "count": 5, "least": 2 }, "wheel-28": { "count": 1, "least": 1 } }
+}

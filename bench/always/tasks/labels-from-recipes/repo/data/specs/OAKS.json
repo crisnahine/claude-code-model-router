@@ -1,0 +1,43 @@
+{
+  "code": "OAKS",
+  "name": "Oakenhythe Oils",
+  "specs": [
+    {
+      "ingredient": "MARG",
+      "from": "2024-01-01",
+      "name": "margarine",
+      "parts": [
+        { "name": "rapeseed oil", "percent": 52 },
+        { "name": "palm fat", "percent": 26 },
+        { "name": "water", "percent": 20.7 },
+        { "name": "lecithins ([soya])", "percent": 0.8, "class": "emulsifier" },
+        { "name": "citric acid", "percent": 0.5, "class": "acid", "carried": true }
+      ]
+    },
+    {
+      "ingredient": "MARG",
+      "from": "2026-12-01",
+      "name": "margarine",
+      "parts": [
+        { "name": "rapeseed oil", "percent": 68 },
+        { "name": "water", "percent": 19.4 },
+        { "name": "shea fat", "percent": 11 },
+        { "name": "lecithins", "percent": 1.1, "class": "emulsifier" },
+        { "name": "citric acid", "percent": 0.5, "class": "acid", "carried": true }
+      ]
+    },
+    { "ingredient": "RAPO", "from": "2024-01-01", "name": "rapeseed oil" },
+    {
+      "ingredient": "MUST",
+      "from": "2024-01-01",
+      "name": "mustard",
+      "parts": [
+        { "name": "water", "percent": 55 },
+        { "name": "[mustard] seeds", "percent": 28 },
+        { "name": "vinegar", "percent": 14 },
+        { "name": "salt", "percent": 3 }
+      ],
+      "traces": ["celery"]
+    }
+  ]
+}

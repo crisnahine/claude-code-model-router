@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "Recordings in our sound vault lose pieces. `export` stops with \"chunk ... is missing\", weeks after anybody touched the recording, and sometimes nobody ever did. support/2026-12-missing-sound.md has what we know so far. Please find out why, and fix it in strongroom/ where it goes wrong, so that no recording loses a chunk any more, whatever is done in a vault and in whatever order, and what nobody holds still goes on the day that docs/sweeping.md says. Everything else in docs/ stays as it is promised there. Our three vaults have run with this for months, so the new version also has to put right what the fault has left behind in them, and by itself, since nobody will type an extra command. A chunk that is gone is gone until somebody takes the same sound in again, and all else in such a vault has to go on working. Keep to CONTRIBUTING.md. We'll run the commands on new vaults and on old ones, some with chunks missing already."
+}

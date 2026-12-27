@@ -1,0 +1,9 @@
+{
+  "name": "goods-in",
+  "version": "2.6.0",
+  "private": true,
+  "description": "Reads the scans of a delivery and books the packs into the pharmacy's stock",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}

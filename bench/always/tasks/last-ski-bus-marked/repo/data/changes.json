@@ -1,0 +1,14 @@
+{
+  "2026-12-24": [
+    {"line": "1", "route": "Old Bridge", "start": "19:40"},
+    {"line": "2", "route": "Railway Station", "start": "17:00"}
+  ],
+  "2027-01-15": [
+    {"line": "3", "route": "Varn Gondola", "start": "16:45"},
+    {"line": "1", "route": "Old Bridge", "start": "24:20"},
+    {"line": "1", "route": "Varn Gondola", "start": "12:10"}
+  ],
+  "2027-02-06": [
+    {"line": "2", "route": "Birkhaus Chair", "start": "19:15"}
+  ]
+}

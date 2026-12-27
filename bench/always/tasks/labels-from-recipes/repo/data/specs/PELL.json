@@ -1,0 +1,20 @@
+{
+  "code": "PELL",
+  "name": "Pellbrook Dairy",
+  "specs": [
+    { "ingredient": "BUTT", "from": "2024-01-01", "name": "butter ([milk])" },
+    { "ingredient": "MILKP", "from": "2024-01-01", "name": "skimmed [milk] powder" },
+    { "ingredient": "CHEDD", "from": "2024-01-01", "name": "cheese ([milk])" },
+    {
+      "ingredient": "MARG",
+      "from": "2025-09-01",
+      "name": "margarine",
+      "parts": [
+        { "name": "sunflower oil", "percent": 58 },
+        { "name": "water", "percent": 24 },
+        { "name": "whey powder ([milk])", "percent": 17 },
+        { "name": "sorbic acid", "percent": 1, "class": "preservative" }
+      ]
+    }
+  ]
+}

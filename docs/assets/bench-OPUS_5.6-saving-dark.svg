@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 437" width="500" height="437" role="img" aria-label="With Model Router and session_routing at always, a task cost 25% less on average than on Opus 5.6 alone (95% range 18% to 31%). By kind of work, in dollars at list price. Mostly went to Sonnet: answers from files 38% less, changes and tests 20% less, builds 14% less. Mostly stayed on Opus: reviews 9% less, faults to find 7% less. All 48 tasks together: 16% less. Solved, of 192 runs: Opus alone 184, Model Router 184. Plain Sonnet 5.6 cost 44% less per task and solved 181. 48 tasks, 4 runs each, Claude Code 2.1.358, medium effort.">
+<title>What Model Router saved, by kind of work</title>
+<style>text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.b{font-weight:600}.ink{fill:#E7EDF6}.mut{fill:#9BA9BD}.sonnet{fill:#3D9BE0}.opus{fill:#6E7681}.moved{fill:#3D9BE0;fill-opacity:.16}.onsonnet{fill:#0C1524}.onopus{fill:#FFFFFF}.ln{stroke:#26344B}.lnm{stroke:#9BA9BD}.card{fill:#0F1828;stroke:#26344B}.bare{fill:#0F1828}</style>
+<rect x="0.5" y="0.5" width="499" height="436" rx="12" class="card"/>
+<text x="20" y="36" class="ink b" font-size="19">Model Router with session_routing at always</text>
+<text x="20" y="98" class="ink b" font-size="46">25% less</text>
+<text x="232.56" y="68" class="ink b" font-size="16">cost per task, on average,</text>
+<text x="232.56" y="89" class="ink b" font-size="16">than on Opus 5.6 alone</text>
+<text x="232.56" y="111" class="mut" font-size="15">95% range: 18% to 31%</text>
+<rect x="20.0" y="130.5" width="12.0" height="12" rx="2" class="sonnet"/>
+<text x="38" y="142" class="mut" font-size="15">Mostly went to Sonnet</text>
+<text x="480" y="142" class="mut" font-size="15" text-anchor="end">in dollars, at list price</text>
+<path d="M214.0 150.0L214.0 222.0" class="lnm" stroke-width="1" fill="none"/>
+<text x="20" y="167" class="ink" font-size="16">Answers from files</text>
+<path d="M214.0 155h184.0a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-184.0z" class="sonnet"/>
+<text x="410" y="167" class="ink b" font-size="16">38% less</text>
+<text x="20" y="191" class="ink" font-size="16">Changes and tests</text>
+<path d="M214.0 179h97.7a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-97.7z" class="sonnet"/>
+<text x="323.719" y="191" class="ink b" font-size="16">20% less</text>
+<text x="20" y="215" class="ink" font-size="16">Builds</text>
+<path d="M214.0 203h64.4a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-64.4z" class="sonnet"/>
+<text x="290.358" y="215" class="ink b" font-size="16">14% less</text>
+<rect x="20.0" y="234.5" width="12.0" height="12" rx="2" class="opus"/>
+<text x="38" y="246" class="mut" font-size="15">Mostly stayed on Opus</text>
+<path d="M214.0 254.0L214.0 302.0" class="lnm" stroke-width="1" fill="none"/>
+<text x="20" y="271" class="ink" font-size="16">Reviews</text>
+<path d="M214.0 259h42.9a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-42.9z" class="opus"/>
+<text x="268.947" y="271" class="ink b" font-size="16">9% less</text>
+<text x="20" y="295" class="ink" font-size="16">Faults to find</text>
+<path d="M214.0 283h30.8a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-30.8z" class="opus"/>
+<text x="256.778" y="295" class="ink b" font-size="16">7% less</text>
+<path d="M20.0 311.0L480.0 311.0" class="ln" stroke-width="1" fill="none"/>
+<text x="20" y="335" class="ink b" font-size="16">All 48 tasks</text>
+<path d="M214.0 323h76.4a4.0 4.0 0 0 1 4.0 4.0v6.0a4.0 4.0 0 0 1 -4.0 4.0h-76.4z" class="ink"/>
+<text x="302.448" y="335" class="ink b" font-size="16">16% less</text>
+<path d="M20.0 349.0L480.0 349.0" class="ln" stroke-width="1" fill="none"/>
+<text x="20" y="374" class="ink" font-size="15">Solved, of 192 runs: Opus 184, Model Router 184.</text>
+<text x="20" y="396" class="ink" font-size="15">Plain Sonnet 5.6: 44% less per task, 181 solved.</text>
+<text x="20" y="420" class="mut" font-size="15">48 tasks, 4 runs each, Claude Code 2.1.358, medium effort</text>
+</svg>

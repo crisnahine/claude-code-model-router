@@ -1,0 +1,44 @@
+[
+  {
+    "rule": "L2",
+    "file": "migrations/0005_lots.sql",
+    "line": 17,
+    "problem": "The inner join drops every pallet whose product has no line in shelf_lives. Ice, salt and cartons are gone from the stock after the migration. It has to be a LEFT JOIN."
+  },
+  {
+    "rule": "L5",
+    "file": "coldroom/allocation.py",
+    "line": 15,
+    "problem": "min_days is counted from the day on which the order leaves. The customer's days_under_way are left out, so goods reach a distant customer with too few days left."
+  },
+  {
+    "rule": "O2",
+    "file": "coldroom/allocation.py",
+    "line": 35,
+    "problem": "The statement no longer asks whether the cartons are still free. When another desk reserves between the reading and this update, both get the same cartons, and nobody gets TryAgain."
+  },
+  {
+    "rule": "O3",
+    "file": "coldroom/allocation.py",
+    "line": 49,
+    "problem": "It takes off the whole reservation and not what is left to pick. Picking has lowered `reserved` for the picked cartons already, so a partly picked order that is cancelled frees cartons of other orders."
+  },
+  {
+    "rule": "L3",
+    "file": "coldroom/jobs/sweep.py",
+    "line": 7,
+    "problem": "A pallet that expires today is put on hold, though it is good through this day."
+  },
+  {
+    "rule": "L6",
+    "file": "coldroom/jobs/replenish.py",
+    "line": 10,
+    "problem": "It still looks at all pallets of the product, so one on hold is brought down to the pick place."
+  },
+  {
+    "rule": "L9",
+    "file": "coldroom/trace.py",
+    "line": 7,
+    "problem": "It reads the reservations alone. They are deleted when an order is sent, so nobody who has got the goods is named. The lines in `sent` have to be read too."
+  }
+]

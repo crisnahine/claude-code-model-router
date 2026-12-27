@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "Brannock has called back lots of the creatinine reagent, and by tomorrow the laboratory lead needs the list of samples we have to do something about. README.md says where everything is. recall/ has the two letters and our plan, and policy/recalls.md says which samples we follow up and what happens with each of them. Work it out from the analysers' files, the bench books, the reports, the samples and the patients' stays. Write RECALL.json in the repository root: one JSON object with the number of each sample that we follow up as a key, like \"S-1109-001\", and as its value what happens with it: \"note\", \"repeat\", \"recollect\" or \"letter\", as section 3 of the policy has them. Samples that we don't follow up stay out of it. Change no other file."
+}

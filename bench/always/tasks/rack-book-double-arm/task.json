@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "Two bundles have ended up on the same arm in our rack book, twice this month. I can make it happen on an empty book:\n\n  python3 -m rackbook --book try.json put B-2041 3200 880 C3 4\n  python3 -m rackbook --book try.json shift B-2041 C3 5\n  python3 -m rackbook --book try.json put B-2077 1800 410 C3 5\n\nThe last one has to be refused, since B-2041 lies on the arms 5 to 8 by then. Instead it says \"B-2077 lies on C3, arms 5 to 6\", and from there on `show C3` and the screens at the racks are wrong too. Please find the cause and fix it in rackbook/. I want to be able to trust the book again, so when you are done it has to be right after any row of put, take, shift, swap and undo, given one by one or with `run`, as docs/rack-book.md says. Our own book I have put right by hand, so there is nothing to repair in it, but we go on with that file. Leave docs/, data/ and the tests that are there as they are. They must still pass."
+}

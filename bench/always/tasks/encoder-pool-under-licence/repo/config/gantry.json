@@ -1,0 +1,11 @@
+{
+  "box": { "address": "10.4.0.31", "port": 7010 },
+  "control": { "port": 7020 },
+  "encoders": { "sessions": 4, "forLive": 1 },
+  "folders": { "recordings": "/srv/studio/recordings", "files": "/srv/listen-again" },
+  "partners": {
+    "fairholt": { "address": "10.4.8.2", "port": 9100, "format": "mp3" },
+    "skarn-bay": { "address": "10.4.9.2", "port": 9100, "format": "opus" },
+    "highmoor": { "address": "10.4.10.2", "port": 9100, "format": "aac" }
+  }
+}

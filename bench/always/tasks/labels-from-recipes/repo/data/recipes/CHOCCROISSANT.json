@@ -1,0 +1,11 @@
+{
+  "code": "CHOCCROISSANT",
+  "kind": "product",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "loss": 12,
+      "parts": [{"recipe": "LAMDOUGH", "grams": 760}, {"recipe": "CHOCFILL", "grams": 230}, {"ingredient": "EGG", "grams": 12}]
+    }
+  ]
+}

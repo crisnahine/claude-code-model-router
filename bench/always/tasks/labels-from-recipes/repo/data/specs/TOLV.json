@@ -1,0 +1,10 @@
+{
+  "code": "TOLV",
+  "name": "Tolverne Mill",
+  "specs": [
+    { "ingredient": "WF55", "from": "2024-01-01", "name": "[wheat] flour" },
+    { "ingredient": "WF55", "from": "2026-06-01", "name": "[wheat] flour", "traces": ["soya"] },
+    { "ingredient": "WF81", "from": "2024-01-01", "name": "[wheat] flour" },
+    { "ingredient": "RF99", "from": "2024-01-01", "name": "[rye] flour", "traces": ["wheat"] }
+  ]
+}

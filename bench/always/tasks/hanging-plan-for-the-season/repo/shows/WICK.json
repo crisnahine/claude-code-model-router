@@ -1,0 +1,15 @@
+{
+  "code": "WICK",
+  "title": "Wick and Tallow",
+  "pieces": [
+    {"id": "lx1", "kind": "lamps", "at_cm": 652, "give_cm": 0, "depth_cm": 30, "lamps": {"batten-led": 2}},
+    {"id": "traveller", "kind": "cloth", "at_cm": 255, "give_cm": 50, "depth_cm": 20, "width_cm": 1200, "height_cm": 690, "fabric": "velvet", "fullness": 100, "hem": "pipe-hem"},
+    {"id": "lx2", "kind": "lamps", "at_cm": 140, "give_cm": 20, "depth_cm": 25, "lamps": {"par-64": 3, "fresnel-1k": 2, "batten-led": 5}},
+    {"id": "chandelier", "kind": "built", "at_cm": 412, "give_cm": 0, "depth_cm": 20, "weight_kg": 56.2},
+    {"id": "signboard", "kind": "built", "at_cm": 40, "give_cm": 20, "depth_cm": 14, "weight_kg": 207.9},
+    {"id": "sky", "kind": "cloth", "at_cm": 352, "give_cm": 0, "depth_cm": 5, "width_cm": 1300, "height_cm": 760, "fabric": "cotton-sateen"},
+    {"id": "moon", "kind": "built", "on": "lx2", "depth_cm": 18, "weight_kg": 2.3},
+    {"id": "star-row", "kind": "built", "on": "chandelier", "depth_cm": 4, "weight_kg": 8.7},
+    {"id": "forest", "kind": "cloth", "at_cm": 523, "give_cm": 80, "depth_cm": 10, "width_cm": 1050, "height_cm": 700, "fabric": "gauze", "hem": "pipe-hem"}
+  ]
+}

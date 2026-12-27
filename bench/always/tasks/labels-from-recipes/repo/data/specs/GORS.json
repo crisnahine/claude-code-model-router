@@ -1,0 +1,21 @@
+{
+  "code": "GORS",
+  "name": "Gorsefield Fruit",
+  "specs": [
+    { "ingredient": "PLUM", "from": "2024-01-01", "name": "plums" },
+    { "ingredient": "APPLE", "from": "2024-01-01", "name": "apples" },
+    {
+      "ingredient": "APJAM",
+      "from": "2024-01-01",
+      "name": "apricot jam",
+      "parts": [
+        { "name": "sugar", "percent": 50 },
+        { "name": "apricots", "percent": 45 },
+        { "name": "water", "percent": 3.6 },
+        { "name": "pectins", "percent": 1.2, "class": "gelling agent" },
+        { "name": "citric acid", "percent": 0.2, "class": "acid" }
+      ]
+    },
+    { "ingredient": "RAIS", "from": "2024-01-01", "name": "raisins" }
+  ]
+}
