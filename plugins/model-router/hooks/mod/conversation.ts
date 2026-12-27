@@ -171,9 +171,21 @@ export async function findResumed($: EngineInterface, live: Live): Promise<void>
   if (started.trimEnd().includes('\n') && modelIn(started) === null) live.resumed = { on }
 }
 
-/** Puts on record where the conversation is. */
-function settle($: EngineInterface, live: Live, stay: Stay): void {
-  if (JSON.stringify(stay) !== JSON.stringify(live.book.stay)) void edit($, live, book => ({ ...book, stay }))
+/** Puts on record where a request takes the conversation. An answer makes that so. Where the turn ends with none, no prompt cache holds the conversation there, so it is again
+ *  where it was, and the person reads `said` then. */
+function settle($: EngineInterface, live: Live, stay: Stay, said: string | null = null): void {
+  const { turn, turn: { undo }, book: { stay: was } } = live
+  if (JSON.stringify(stay) === JSON.stringify(was)) return
+  void edit($, live, book => ({ ...book, stay }))
+  turn.undo = () => {
+    // What the person said of the model since stands, and so does a compaction.
+    if (JSON.stringify(live.book.stay) === JSON.stringify(stay)) {
+      leaveWay(live)
+      void edit($, live, ({ stay: _, ...book }) => ({ ...book, ...(was ? { stay: was } : {}) }))
+      if (said) $.ui.log(said)
+    }
+    undo?.()
+  }
 }
 
 /** The same, and tells the person where the conversation runs on another model from here on. */
@@ -184,22 +196,6 @@ async function leave($: EngineInterface, live: Live, desk: Desk, setup: Setup, s
   const said = stayText(setup, stay, true)
   if (said) $.ui.log(said)
   refresh($, live, desk)
-}
-
-/** A prompt's choice got no answer, as where the person stopped the turn. No prompt cache holds the conversation there, so it is again where it was, and the person
- *  reads that where they had read of a move. */
-function takeBack($: EngineInterface, live: Live, chosen: Stay, was: Stay | undefined, said: string | null): void {
-  // What the person said of the model since stands, and so does a compaction.
-  if (JSON.stringify(live.book.stay) !== JSON.stringify(chosen)) return
-  leaveWay(live)
-  void edit($, live, ({ stay: _, ...book }) => ({ ...book, ...(was ? { stay: was } : {}) }))
-  if (said) $.ui.log(said)
-}
-
-/** What the turn does as it ends with no answer, before what it was to do already: the last choice is taken back first. */
-function undoing(turn: Turn, run: () => void): void {
-  const { undo } = turn
-  turn.undo = () => { run(); undo?.() }
 }
 
 /** An answer tells which model a family's name runs on. */
@@ -354,8 +350,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile
   const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]
   const said = isMoved ? stayText(setup, chosen, !!from) : null
-  settle($, live, chosen)
-  undoing(turn, () => takeBack($, live, chosen, stay, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE)))
+  settle($, live, chosen, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE))
   if (said) $.ui.log(said)
   if (isMoved) refresh($, live, desk)
   return goes(on)
@@ -439,7 +434,6 @@ async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepIn
     settle($, live, { on, own })
     refresh($, live, desk)
     turn.way = { from: e.model, ...(bare(ownOf(live, e.model)) === bare(e.model) ? { to: own } : homeOf(live, setup, e.model, own)) }
-    undoing(turn, () => takeBack($, live, { on, own }, stay, null)) // where that one gives none either
     const failed = was && was !== on ? `${titled(was)} gave no answer.` : null
     const other = setup.reg.family(e.model)
     return { own, said: failed && `${failed} ${stayText(setup, { on, own }, true)}`, other: failed && other && `${failed} This one is from ${titled(other)}, your fallback model.` }

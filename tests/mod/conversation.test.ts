@@ -554,6 +554,25 @@ test('/model-router on gives the choice back, and so does the default in /model'
   for (const options of [{}, always]) assert.equal(await says(await talk({ options }), 'on'), 'Routing is on, as the option Routing mode sets it.')
 })
 
+test('only an answer uses the free choice up: any after a compaction, and that to a prompt of theirs where the person gave it back', async () => {
+  type Does = (s: Awaited<ReturnType<typeof talk>>) => Promise<unknown>
+  const none = { reply: { usage: null, stopReason: null }, reason: 'error' }
+  const [report, prompt, skill]: ((how?: Dict) => Does)[] = [
+    how => s => s.says(`<task-notification>${s.engine.messages.length}</task-notification>`, { kind: 'task-notification', ...how }), how => s => s.says('design more', how),
+    how => s => s.says('/x', { start: s.typed('x'), before: () => s.loads('x', { model: 'opus' }), ...how })]
+  const compacts: Does = s => s.fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
+  const givesBack: Does = async s => { await s.picks(SAVED); await s.fire('command.run', { command: 'model-router', args: 'on' }) }
+  const rows: [what: string, does: Does[], compacted: string, givenBack: string][] = [
+    ['a prompt', [prompt!()], OPUS, OPUS], ['a skill with a model', [skill!()], OPUS, OPUS], ['a report', [report!()], OPUS, 'sonnet'],
+    ['a report that fails', [report!(none)], 'sonnet', 'sonnet'], ['a skill with a model that fails', [skill!(none)], 'sonnet', 'sonnet'],
+  ]
+  for (const [what, does, ...goes] of rows) for (const [i, gives] of [compacts, givesBack].entries()) {
+    const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
+    for (const one of [prompt!(), gives, ...does]) await one(s)
+    assert.deepEqual(await s.says('list it'), [goes[i]], `${what}, ${i ? 'given back' : 'compacted'}`)
+  }
+})
+
 test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 session at medium effort or below', async () => {
   const TOLD = "Model Router chooses the model of this conversation by the work your prompts ask for, up to Opus, the session's own. A model you pick with /model stands. To turn this off, set Session routing in /config."
   const goes = async (how: Dict = {}, args = 'claude') => {
