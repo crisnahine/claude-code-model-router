@@ -174,8 +174,9 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
   const asked = askedBy(live, text)
   turnOver(live)
-  // The choice that the person gave back is for their next prompt, and not for a turn that nobody typed.
-  live.turn = { steps: 0, chosen, ...asked, ...(asked.asks === undefined && live.turn.isFreed ? { isFreed: true } : {}) }
+  // The choice that the person gave back is for the next prompt of theirs that gets an answer, and not for a turn that nobody typed.
+  const undo = (): void => { live.turn.isFreed = true }
+  live.turn = { steps: 0, chosen, ...asked, ...(!live.turn.isFreed ? {} : asked.asks === undefined ? { isFreed: true } : { undo }) }
   live.listed.clear()
   await load($, live)
   void dropGone($, live)
