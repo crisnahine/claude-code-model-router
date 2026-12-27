@@ -28,7 +28,7 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 
 The last one runs a `git log`, which takes nearly all of its time. The mod's own part is about 0.1 ms.
 
-Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after about 4 ms. There are two exceptions. As a session starts, `opened` runs before the mod can show that it runs, so it starts Node.js. With `max_tier` set, `stopped` does so where it was a hook of type `agent` that ended. An `Agent` call has five of them, a `Skill` call three, a `Workflow` call three and a `SendMessage` call two. Every other tool call has one, `step`.
+Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after about 4 ms. Two of them can still start Node.js. `opened` does as a session starts, since the mod can't show yet that it runs. With `max_tier` set, `stopped` does where it was a hook of type `agent` that ended. An `Agent` call has five of them, a `Skill` call three, a `Workflow` call three and a `SendMessage` call two. Every other tool call has one, `step`.
 
 ### Before each tool call
 
