@@ -95,18 +95,18 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Those of 0.3.2, on 2026-12-27. CI ran at `e0856683`. The plugin has changed since, in how `session_routing` works and in where the guide stands, so these gates have to pass again before the release. "Here" is macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3.
+Those of 0.3.2, on 2026-12-28. CI ran at `565be57c`, on the plugin that is released. All of these gates pass:
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | In CI all 730 pass on macOS, and on Linux all but one that needs macOS. On Windows 190 pass, and the others don't run there. Here those of the docs, the workflows, what ships and the everyday round pass |
-| Mod tests | In CI 1,219 of 1,219 pass on macOS. One doesn't run on Linux and 16 don't on Windows, and the others pass. Here, on a busy machine, all pass but one that didn't end within two minutes |
-| Bundle, type check, benchmarks page | Pass here |
-| Plugin validate, render tests | Pass in CI, with 8 of 8 render tests, on 2.1.358 |
-| Live probe | 58 of 58 checks pass in CI, on the three systems and on both versions |
+| Unit tests | 805 on macOS and on Linux. One doesn't run on macOS and two don't on Linux. On Windows 247 pass, and the others don't run there |
+| Mod tests | 1,332. All run on macOS, all but one on Linux and all but 17 on Windows |
+| Bundle, type check, benchmarks page | Pass |
+| Plugin validate, render tests | Pass, with 8 of 8 render tests, on 2.1.358 |
+| Live probe | 58 of 58 checks pass on macOS, Linux and Windows, on 2.1.358 and on 2.1.355 |
 | Skill probe | 31 of 31 pass there too, and on Node.js 18.0.0 |
 | Live check, scripted | 5 of 5 pass there too |
-| Facts | 73 of 73 hold in CI on 2.1.358. Nobody has run them on 2.1.355 for 0.3.2 |
+| Facts | 74 of 74 hold on 2.1.358. Nobody has run them on 2.1.355 for 0.3.2 |
 
 These run on a real model or by hand. All three last ran at `654d1144`, on 2.1.358:
 
