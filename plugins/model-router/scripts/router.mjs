@@ -5602,12 +5602,12 @@ async function wholeLog(path, since, calls = Infinity) {
     return log.isOver || isTold || log.steps.length >= calls && !log.underWay.length;
   });
 }
+var sentBy = ({ sent, ends: ends2 }, agentId, call) => (typeof call === "string" ? sent[call] : void 0) ?? Object.values(sent).find((one) => one.agentId === agentId) ?? ends2[agentId]?.sent;
 async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, define }, name, model, about) {
   const { reg, input: { options: { cap } } } = setup;
   const where = world.options.mode === "auto" ? toldOutside(under2(setup, setup.input.sessionModel), world, model) : null;
   if (!where) return null;
-  const call = (await about())?.toolUseId;
-  const sent = (typeof call === "string" ? session.sent[call] : void 0) ?? Object.values(session.sent).find((one) => one.agentId === agentId);
+  const sent = sentBy(session, agentId, (await about())?.toolUseId);
   const isLowered = !sent?.cap || reg.stronger(sent.cap, cap);
   if (sent?.asked && sent.asked === ranOn2(setup, model) && !(cap && reg.stronger(sent.asked, cap) && (isLowered || name === "fork"))) return null;
   if (![...reg.data.rules].some(([agent2, { route }]) => route === false && loose(agent2) === loose(name))) return where;
@@ -5711,8 +5711,10 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const from = last?.ran?.model ?? (startedAs2 && ranOn2(setup, startedAs2));
   const models = ranIn(setup, log);
   const moved = isAuto2 && !stopped ? movedOutside(setup, name, models) ?? (reg.has(from) ? movedOutside(setup, name, [from, ...models]) : null) : null;
+  const about = async () => typeof input.agent_transcript_path === "string" ? aboutAgent(dirname4(input.agent_transcript_path), agentId) : null;
+  const sent = sentBy(session, agentId, (await about())?.toolUseId);
   const isNew = isAuto2 && !moved && !found && !!model && !last?.isToldMoved && !last?.strayed;
-  const strayed = isNew ? await strayOf(hook, seen2, name, model, async () => typeof input.agent_transcript_path === "string" ? aboutAgent(dirname4(input.agent_transcript_path), agentId) : null) : null;
+  const strayed = isNew ? await strayOf(hook, seen2, name, model, about) : null;
   const ranOut = strayed && ranText(name, strayed);
   const outside3 = stopped ?? moved;
   const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name ?? null;
@@ -5731,6 +5733,7 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
     ...stopped ? { stopped } : {},
     ...stays ? { stays } : {},
     ...ranOut || last?.strayed ? { strayed: ranOut || last.strayed } : {},
+    ...sent?.asked && sent.cap && reg.stronger(sent.asked, sent.cap) ? { sent: { asked: sent.asked, cap: sent.cap } } : {},
     ...Object.keys(open3).length ? { away: open3 } : {}
   };
   await store.edit((was) => {
