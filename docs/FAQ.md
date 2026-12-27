@@ -46,7 +46,7 @@ Claude sends the call again, marked as a redo. The new run goes to your session'
 
 ## Does it change the main conversation's model?
 
-Only if you ask for it. In a terminal, after `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)). With `session_routing` on, your conversation runs on a cheaper model where that suits the work. A model that you pick stands for that session, until you type `/model-router on`. With `always`, a new session sorts your prompts again. In a terminal `/model` also saves your pick for new sessions, and `auto` leaves those alone until you choose the default there ([session routing](GUIDE.md#session-routing)).
+Only if you ask for it. In a terminal, after `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)). With `session_routing` on, your conversation runs on a cheaper model where that suits the work. A model that you pick stands for that session, until you type `/model-router on`. The desktop app doesn't tell the plugin what you chose before the first prompt, so name it in that prompt. With `always`, a new session sorts your prompts again. In a terminal `/model` also saves your pick for new sessions, and `auto` leaves those alone until you choose the default there ([session routing](GUIDE.md#session-routing)).
 
 ## Which model versions does it use?
 
