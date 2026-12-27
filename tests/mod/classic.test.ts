@@ -2107,6 +2107,13 @@ test('an agent may stay on a model outside the limits where the router let it ou
     await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel } }))
     assert.equal(isStopped(await steps(m, 'a1', haiku, {}, { call: 't1' })), !stays, resolvedModel)
   }
+  // Nor does anything tell that from a min_tier which came or was raised while the agent ran, so that one counts from the next call on.
+  const raised = machine()
+  await raised.agent({ model: 'haiku' })
+  Object.assign(raised.host.env, { CLAUDE_PLUGIN_OPTION_MIN_TIER: 'opus' })
+  assert.equal(await steps(raised, 'a1', haiku, {}, { call: 't1' }), null)
+  assert.equal((await raised.agent({ model: 'haiku' }, { tool_use_id: 't2' }))!.hookSpecificOutput.updatedInput.model, 'opus')
+  assert.equal(isStopped(await steps(raised, 'a2', haiku)), true, 'one that no call started')
 })
 
 test('an agent whose model answers at once may stay where the router let it out, though its files are not all there at its first tool call', async () => {
