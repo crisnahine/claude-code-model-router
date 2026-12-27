@@ -152,11 +152,11 @@ export async function noteSwitch($: EngineInterface, live: Live, desk: Desk, { s
   else if (source !== 'resume') await notePick($, live, desk, own, { own, isNone: asked === null })
 }
 
-/** The same as a session opens where Claude Code's guard keeps that switch from the mod: the record tells of the person's own model, and the command line that no
- *  other was named for this session. Never throws. */
+/** The same as a session opens or /resume brings another conversation, where Claude Code's guard keeps that switch from the mod: the record tells of the person's own
+ *  model, and the command line that no other was named for this session. Never throws. */
 export async function findResumed($: EngineInterface, live: Live): Promise<void> {
   const { stay } = live.book
-  if (!stay || live.resumed || !isPersons(live)) return
+  if (!stay || !isPersons(live)) return
   const { reg, input: { sessionModel: on, ownNames } } = (await look($, live)).setup
   // Where the person's settings or variables name that model, the session is on it by their own choice.
   if (!on || reg.family(on) !== stay.on || bare(on) === bare(stay.own) || [...ownNames].some(name => reg.family(name) === stay.on)) return

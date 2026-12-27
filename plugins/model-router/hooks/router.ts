@@ -8,7 +8,7 @@ import type { Desk } from './mod/board'
 import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
-import { countAsked, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
+import { countAsked, findResumed, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
 import { Counter } from './mod/delegation'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described, listed } from './mod/guide'
@@ -117,6 +117,7 @@ export const register: Register = (on, options) => {
         keepCounted($, live)
         keepTypes($, live)
         return (live.loading ? load($, live) : wake($, live)).then(async () => {
+          if (e.id !== undefined && !e.messages) await findResumed($, live).catch(() => {}) // by /resume, and not a rewind
           keepSession($, live)
           if (live.said?.by) await edit($, live, book => book) // what the person picked, which the record that was read may lack
           refresh($, live, desk)

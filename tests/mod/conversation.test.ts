@@ -934,6 +934,31 @@ test('what Claude Code tells of the session only once outlasts a reload of the m
   assert.deepEqual(await pick.says('list it'), [OPUS])
 })
 
+test('a conversation that /resume opens in a running session goes on from the person\'s own model, also where nothing tells of the switch', async () => {
+  for (const options of [always, {}]) for (const isHeard of [true, false]) {
+    const s = await talk({ options, answers: { list: 'sonnet', design: 'opus', other: 'opus' }, guard: !isHeard })
+    s.engine.args = 'claude'
+    await s.says('other thing')
+    await clears(s, { on: SONNET, isHeard, book: { stay: { on: 'sonnet', own: OPUS } } })
+    assert.deepEqual([await s.says('design it'), (await s.book()).choice?.by], [[OPUS], undefined], JSON.stringify([options, isHeard]))
+  }
+  // After one that was resumed too, on another model.
+  const next = await resumed({ answers: { find: 'haiku', design: 'opus' }, isHeard: false, args: 'claude --continue' })
+  await next.says('design it')
+  await clears(next, { on: HAIKU, isHeard: false, book: { stay: { on: 'haiku', own: OPUS } } })
+  assert.deepEqual(await next.says('design it'), [OPUS])
+  // A rewind is none: the model stays the one that the person picked in an app, which nothing tells either.
+  const s = await talk({ answers: { list: 'sonnet', design: 'opus' }, guard: true })
+  s.engine.args = 'claude'
+  await s.says('list it')
+  const kept = structuredClone(await s.book())
+  s.engine.model = SONNET
+  await s.says('design it')
+  await s.fire('session.load', { id: 's1', messages: [] }, async () => { await s.state.set('model-router.book', kept); return { id: 's1' } })
+  await s.rest()
+  assert.deepEqual(await s.says('design it'), [SONNET])
+})
+
 test('where nothing tells of the resume, the record and the command line do', async () => {
   for (const [args, goes] of [['claude --continue', OPUS], ['claude --continue --model sonnet', SONNET]] as const) {
     const s = await talk({ answers: { list: 'sonnet', design: 'opus' }, begin: false, model: SONNET })
