@@ -180,7 +180,7 @@ This version was checked on 2.1.358, the newest Claude Code in the terminal, VS 
 
 [Guide](docs/GUIDE.md) · [Questions](docs/FAQ.md) · [Security](docs/SECURITY.md) · [Strategy](docs/STRATEGY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Every page](docs/README.md)
 
-Found a bug? Open a [GitHub issue](https://github.com/crisnahine/claude-code-model-router/issues), or ask on [Discord](https://discord.gg/6rmDEdFKr).
+Found a bug, or have a question? Open a [GitHub issue](https://github.com/crisnahine/claude-code-model-router/issues).
 
 <p>
   <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="24" alt="version 0.3.2"></a>
