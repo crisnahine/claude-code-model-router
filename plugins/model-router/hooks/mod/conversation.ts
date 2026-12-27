@@ -405,7 +405,10 @@ export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e
   const isAlone = isIdle(live)
   const done = yield* isAlone ? next(e) : routed($, live, desk, e, next)
   if (!done.usage) return done
-  live.turn.undo = undefined
+  if (live.turn.undo) {
+    live.turn.undo = undefined
+    keepSession($, live) // the choice that the person gave back is used up
+  }
   if (live.book.isCompacted) await edit($, live, ({ isCompacted: _, ...book }) => book) // its prompt cache is there again
   // Nor does the next prompt choose freely then, unless the person turned the routing on meanwhile.
   if (isAlone && isIdle(live) && live.book.stay?.isFree) await edit($, live, book => (book.stay ? { ...book, stay: { on: book.stay.on, own: book.stay.own } } : book))

@@ -569,11 +569,21 @@ test('only an answer uses the free choice up: any after a compaction, and that t
     await s.ends('x', 'aborted')
   }
   const loads: Does = async s => { await s.rest(); await reloads(s) }
+  /** The mod loads again between two requests of the prompt's turn. */
+  const midway: Does = async s => {
+    await s.prompt('design more')
+    await s.fire('turn.start', { text: 'design more', turnId: 'x' })
+    await s.asks({ index: 0 })
+    await loads(s)
+    await s.asks({ index: 1 })
+    await s.ends('x')
+  }
   const rows: [what: string, does: Does[], compacted: string, givenBack: string][] = [
     ['a prompt', [prompt!()], OPUS, OPUS], ['a skill with a model', [skill!()], OPUS, OPUS], ['a report', [report!()], OPUS, 'sonnet'],
     ['a report that fails', [report!(none)], 'sonnet', 'sonnet'], ['a skill with a model that fails', [skill!(none)], 'sonnet', 'sonnet'],
     ['a prompt that fails, then a report', [prompt!(none), report!()], OPUS, 'sonnet'], ['one that is stopped, then a report', [stopped, report!()], OPUS, 'sonnet'],
     ['one that is stopped, then a load and a report', [stopped, loads, report!()], OPUS, 'sonnet'], ['one that fails, then a report that does', [prompt!(none), report!(none)], 'sonnet', 'sonnet'],
+    ['a load in the turn of a prompt, then a compaction and a report', [midway, compacts, report!()], OPUS, OPUS], ['a load in the turn of a prompt, then a compaction', [midway, compacts], 'sonnet', 'sonnet'],
   ]
   for (const [what, does, ...goes] of rows) for (const [i, gives] of [compacts, givesBack].entries()) {
     const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
