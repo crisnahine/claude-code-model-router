@@ -70,6 +70,7 @@ export async function handBack($: EngineInterface, live: Live): Promise<void> {
   const { reg, input: { sessionModel: own } } = (await look($, live)).setup
   const on = reg.family(own)
   live.turn.isFreed = true
+  keepSession($, live)
   await noteSaid($, live, { ...live.book.choice, by: 'router' }, own && on ? { on, own, isFree: true } : undefined)
 }
 
@@ -325,7 +326,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   }
   const asks = index === 0 ? live.turn.asks : undefined
   if (asks === undefined) {
-    if (!stay) return AS_IS
+    if (!stay) return theirs
     const choices = choicesOf(setup, stay.on)
     const stays = choices.some(([name]) => name === stay.on) ? stay.on : own
     // Plan mode can begin in mid-turn.
@@ -340,6 +341,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   if (!isAlways) await tellFirst($, live, own)
   const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? last : '', own, from, least }, signal)
   if (on === null || live.turn !== turn) return AS_IS // its turn is over
+  if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile
   const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]
   const said = isMoved ? stayText(setup, chosen, !!from) : null
   settle($, live, chosen)

@@ -83,7 +83,10 @@ async function sortingTexts(): Promise<unknown> {
 async function sorter(): Promise<unknown> {
   const out: unknown[] = []
   for (const model of MODELS) for (const from of [null, 'haiku', 'sonnet']) out.push([model, from, (await sorted(model, {}, from)).map(({ system: _, prompt: __, ...how }) => Object.entries(how).sort())])
-  return out
+  // Nor is another model asked where that one gives no answer.
+  const s = await open()
+  await s.says(null)
+  return [...out, s.seen.sorted.map(({ system: _, prompt: __, ...how }) => Object.entries(how).sort())]
 }
 
 /** The models alone of what `says` gives. */

@@ -135,7 +135,7 @@ const ONLY: Partial<Record<Left, string>> = {
   model: 'acts only in an Opus 5.6 session',
   effort: 'acts only up to `medium` effort',
 }
-const FAILED: Readonly<Record<string, string>> = { refused: 'was refused', timeout: 'took too long', 'api-error': 'gave an error' }
+const FAILED: Readonly<Record<string, string>> = { refused: 'was refused', aborted: 'took too long', 'api-error': 'gave an error' }
 /** Why a conversation stays on the session's own model though no prompt was found to need it: it had an answer before any was sorted, or how the sorting ended. */
 export const LATE = 'late'
 
