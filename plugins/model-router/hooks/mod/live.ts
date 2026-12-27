@@ -192,6 +192,7 @@ export type Live = {
   rows: Set<string> // the answers of /model that were read
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   unsorted: string | null // why the conversation stays on the session's own model though no prompt was found to need it, null where nothing here tells
+  isTold?: boolean | undefined // the store was asked whether the person read what `auto` does, and they have by now
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }

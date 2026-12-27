@@ -243,11 +243,13 @@ async function choose($: EngineInterface, live: Live, setup: Setup, asked: Asked
   return signal.aborted ? null : goesTo(setup, choices, own, name, words)
 }
 
-/** Tells the person once what `auto` does, in the first session where it acts. Never throws. */
+/** Tells the person once what `auto` does, in the first session where it acts. The store is asked once a session, since it answers behind its writes. Never throws. */
 async function tellFirst($: EngineInterface, live: Live, own: string): Promise<void> {
+  if (live.isTold) return
+  live.isTold = true
   if (await $.store.get(TOLD).catch(() => false)) return
   await notice($, live, [autoText(own, await optionsAt($))])
-  await saves(() => $.store.set(TOLD, true))
+  void saves(() => $.store.set(TOLD, true))
 }
 
 const answersIn = (rows: readonly SessionMessage[]): SessionMessage[] => rows.filter(({ role }) => role === 'assistant')
