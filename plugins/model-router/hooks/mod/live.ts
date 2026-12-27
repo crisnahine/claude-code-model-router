@@ -240,6 +240,12 @@ export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesO
 
 /** Whether the main conversation is a person's. An agent with a session of its own runs on the model it was started on. */
 export const isPersons = (live: Live): boolean => !live.mate && !live.runsAsAgent
+/** The effort of the session, given as its requests show it: after a resume the usual one of the model that Claude Code put it on, in whose place the person's own model
+ *  runs at its own. */
+export function homeEffort({ resumed, typed }: Live, setup: Setup, effort: string | null): string | null {
+  const own = setup.input.sessionModel
+  return resumed && !typed && own && effort === startEffort(setup, resumed.on) ? startEffort(setup, own) : effort
+}
 const MOST = 'medium' // the effort of a session up to which `session_routing: auto` was tested
 /** Why the prompts of the main conversation don't choose its model, null where they do, and `by` says who does. `auto` leaves every session alone but one at a person's
  *  prompt for which nobody named a model, on what it was tested on. */
@@ -476,6 +482,6 @@ export async function sceneOf($: EngineInterface, live: Live, names: readonly st
   const { setup, world } = found
   const model = setup.input.sessionModel
   // Its latest request tells nothing of the next one's effort once another was set.
-  const sessionEffort = live.isShown ? live.effort : model ? sureEffort(setup, model, live.logo ?? live.typed) : null
+  const sessionEffort = live.isShown ? homeEffort(live, setup, live.effort) : model ? sureEffort(setup, model, live.logo ?? live.typed) : null
   return { ...found, around: { ...aroundOf(live, world), sessionEffort, define: name => known.get(name) ?? null } }
 }

@@ -14,7 +14,7 @@ import { blockOf, rungsOf } from '../view/why'
 import { PANE, publish, snapshot } from './board'
 import type { Desk } from './board'
 import { noteChange, startsAt } from './check'
-import { aroundOf, idOf, look, offerOf, ownOf, OWN, saidOf, sceneOf, staysOf } from './live'
+import { aroundOf, homeEffort, idOf, look, offerOf, ownOf, OWN, saidOf, sceneOf, staysOf } from './live'
 import type { Live } from './live'
 
 const NOTICED = { plugin: 'model-router', key: 'noticed' } as const
@@ -27,7 +27,7 @@ type Standing = { setup: Setup; about: ReturnType<typeof aroundOf>; running: Run
 export async function standingOf($: EngineInterface, live: Live): Promise<Standing> {
   const { setup, world, marks, now } = await look($, live)
   const { sessionModel: model } = setup.input
-  const effort = live.isShown || !model ? live.effort : startsAt(live, setup, model).effort
+  const effort = live.isShown || !model ? homeEffort(live, setup, live.effort) : startsAt(live, setup, model).effort
   const about = aroundOf(live, world)
   return { setup, about, on: staysOf(live, setup) && live.book.stay!.on, running: model ? running(setup, model, effort) ?? { model: plain(model), effort, recommended: true } : null, isSeen: live.isShown, rungs: rungsOf(setup, about, marks, now), blocked: blockOf(setup, about, marks, now) }
 }

@@ -246,6 +246,7 @@ test('no clear answer in time leaves the session\'s own model', async () => {
   for (const word of [undefined, { isAnswered: false, reason: 'api-error', status: 500 }, 'fable', 'I think sonnet', '']) {
     const { says, stay, seen } = await talk({ answers: { list: word } })
     assert.deepEqual([await says('list it', { count: 2 }), await stay()], [[OPUS, OPUS], { on: 'opus', own: OPUS }], String(word))
+    assert.equal(seen.sorted.length, 1, 'no other model is asked in its place')
     assert.deepEqual(seen.logs, [])
   }
   const { says, engine } = await talk()
@@ -1136,6 +1137,22 @@ test('after a resume the view names the person\'s own model as the session\'s, a
   await app.says('list it')
   await app.rest()
   assert.equal(app.seen.lines.at(-1)!.replaceAll('\u00a0', ' '), 'Sonnet 5.6 answers · routing on')
+})
+
+test('after a resume the status answer and a dry run go by the effort of the person\'s own model, not of the one the session was put on', async () => {
+  const asked = (s: Awaited<ReturnType<typeof talk>>, args: string): Promise<string> => s.fire('command.run', { command: 'model-router', args }).then(({ text }) => text)
+  const says = async (s: Awaited<ReturnType<typeof talk>>, effort: string): Promise<unknown[]> => {
+    await s.fire('turn.start', { text: 'design it', turnId: 'x' })
+    await s.step({ index: 0, effort })
+    return [/ at (\w+) effort/.exec(await asked(s, ''))?.[1], /, (at [^.]+)\. The router /.exec(await asked(s, 'explain --model opus'))?.[1]]
+  }
+  for (const [saved, sent] of [[{ [OPUS]: { effortLevel: 'xhigh' } }, 'medium'], [{ [SONNET]: { effortLevel: 'xhigh' } }, 'xhigh'], [{ [SONNET]: { effortLevel: 'low' }, [OPUS]: { effortLevel: 'high' } }, 'low']] as const) {
+    const settings = { user: { modelSettings: saved } }
+    const usual = saved[OPUS as keyof typeof saved] ? (saved as Dict)[OPUS].effortLevel : 'medium'
+    const fresh = await says(await talk({ options: always, settings, effort: usual }), usual)
+    assert.equal(fresh[0], usual)
+    assert.deepEqual(await says(await resumed({ settings, effort: sent }), sent), fresh, JSON.stringify(saved))
+  }
 })
 
 test('and so say the policy and the status answer', async () => {
