@@ -728,7 +728,7 @@ Model Router runs as a mod, which is plugin code inside Claude Code. An organiza
 | Tells Claude which model fits which work | yes, under the list of agents | yes, in a note at the first prompt | no |
 | Your rules, for each Agent call | yes | yes | no |
 | Your limits, as an agent starts | yes | yes | yes, by refusing |
-| Your limits, on agents already running | yes, at each request | from an agent's first tool call on, by stopping it | the same for `max_tier` |
+| Your limits, on agents already running | yes, at each request | from an agent's first tool call on, by stopping it ([some may stay](#with-nodejs)) | the same for `max_tier` |
 | Redos and the Stop check | yes | yes | no |
 | [`agent_effort`](#effort) | yes | for an agent the main conversation starts on its own model | no |
 | Workflow stages | yes | your limits only: a stage outside them stops, and some scripts are refused | `max_tier` only, by stopping |
@@ -743,7 +743,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 
 **The guide** comes as a note at the first prompt of every session, after a compaction, and when you switch to a model that needs another one. After a `/rewind` to before that note, and in a `claude -p` session on Fable, it comes again with the second prompt.
 
-**An agent that runs outside your limits is stopped before its first tool call there.** No hook hears of an agent's model before that. So its first request still goes out, and an agent that uses no tool runs to its end. The same goes for one that moves outside them while it runs. Claude reads which agent it was and why with its report, or for a teammate at your next prompt at the latest. Two may stay: one that your own rule `route: false` leaves alone, and one on a model that your organization's managed settings force on agents. Your rule doesn't count for an agent whose file is a project's. Where mods are blocked, it doesn't count either once the search for that file takes too long. An agent under `min_tier` may stay too where nothing stronger is open to it.
+**An agent that runs outside your limits is stopped before its first tool call there.** No hook hears of an agent's model before that. So its first request still goes out, and an agent that uses no tool runs to its end. The same goes for one that moves outside them while it runs. Claude reads which agent it was and why with its report, or for a teammate at your next prompt at the latest. Two may stay: one that your own rule `route: false` leaves alone, and one on a model that your organization's managed settings force on agents. Your rule doesn't count for an agent whose file is a project's. Where mods are blocked, it doesn't count either once the search for that file takes too long. An agent under `min_tier` may stay too: where nothing stronger is open to it, or where you set or raised `min_tier` after Claude started it. A `max_tier` that you set or lower meanwhile stops it.
 
 **Under a limit, more is refused at the start**, since a stopped agent has cost a request and its work isn't done. The message says what to change:
 

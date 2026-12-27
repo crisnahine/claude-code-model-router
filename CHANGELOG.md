@@ -69,6 +69,7 @@ Nobody else has to change anything.
 - `/model-router on` over a saved `off` does what a session with routing on does as it opens. It tells you what a project's settings do to your limits, and holds teammates in terminal panes and the models of `--fallback-model`.
 - Under a limit, a project's `modelOverrides` entry that gives a family its own name, such as `haiku`, no longer keeps agents from starting.
 - Where mods are blocked, on Windows with Node.js 18 or 20, the look at what an agent's shell changed could start a `git.exe` that lay in the project's folder. It starts Git from another folder now.
+- Where mods are blocked, a `max_tier` that you set or lower stops an agent at work above it too. One whose call named its model went on.
 - Where mods are blocked and the look for a skill's file takes too long, the refusal says that a busy machine can cause it, and to try once more.
 - Where mods are blocked and your model lists close your session's model, Plan, Explore and agents with `model: inherit` stay on it. They ran on your `CLAUDE_CODE_SUBAGENT_MODEL`, also under `min_tier`.
 - Where `min_tier` raises a fork and only a setting tells your model's family, as with a cloud deployment's name, the line under the call names `min_tier`. It blamed `max_tier`.
