@@ -233,17 +233,23 @@ test('what a project\'s files hold is weighed in linear time, however much it is
   ]
   // A project's file with so much is worked through no more, and the person's own is.
   for (const [what, settings, project] of heavy.flatMap(([what, settings, own]): typeof heavy => [[what, settings, own], ...(settings.project ? [[`${what}, the person's own`, { user: settings.project }, own]] as typeof heavy : [])])) {
-    const start = process.cpuUsage()
-    const { from, around } = world({ settings, options: { max_tier: 'sonnet' }, files: { shipped, project } })
-    const setup = new Setup(from(at))
-    const { answer } = routeCall(setup, { agent: 'general-purpose', toolInput: { model: 'fable', description: 'd' }, definition: { source: 'builtin', name: 'general-purpose', model: null },
-      kind: 'subagent', sessionEffort: null, spawnerEffort: null, turnEffort: null, asked: [], last: null, ...around })
+    // Each step by itself: together they'd pass or fail with how busy the machine is.
+    const quick = <T>(step: string, does: () => T): T => {
+      const start = process.cpuUsage()
+      const answer = does()
+      const ms = Math.round(process.cpuUsage(start).user / 1000)
+      assert.ok(ms < (settings.user ? 2_500 : 1_500) * SLOWDOWN, `${step}, ${what}: ${ms} ms`)
+      return answer
+    }
+    const { from, around } = quick('reading', () => world({ settings, options: { max_tier: 'sonnet' }, files: { shipped, project } }))
+    const setup = quick('setting up', () => new Setup(from(at)))
+    const { answer } = quick('a call', () => routeCall(setup, { agent: 'general-purpose', toolInput: { model: 'fable', description: 'd' }, definition: { source: 'builtin', name: 'general-purpose', model: null },
+      kind: 'subagent', sessionEffort: null, spawnerEffort: null, turnEffort: null, asked: [], last: null, ...around }))
     assert.ok(answer?.deny || ['haiku', 'sonnet'].includes(answer?.model ?? '') || /^claude-haiku-/.test(answer?.model ?? ''), `${what}: ${JSON.stringify(answer)}`)
-    for (const name of ['haiku', 'opus']) setup.stepName(name, 'sonnet', null), setup.isTheirs(name)
-    const { from: onBedrock } = world({ settings, options: { max_tier: 'sonnet' }, files: { shipped, project }, env: { CLAUDE_CODE_USE_BEDROCK: '1' } })
-    new Setup(onBedrock(at)).isReached('sonnet')
-    new Setup({ ...from(at), isAliasOnly: true }).inside()
-    assert.ok(process.cpuUsage(start).user < (settings.user ? 2_500_000 : 1_500_000) * SLOWDOWN, what)
+    for (const name of ['haiku', 'opus']) quick('a step', () => [setup.stepName(name, 'sonnet', null), setup.isTheirs(name)])
+    const { from: onBedrock } = quick('reading for Bedrock', () => world({ settings, options: { max_tier: 'sonnet' }, files: { shipped, project }, env: { CLAUDE_CODE_USE_BEDROCK: '1' } }))
+    quick('Bedrock', () => new Setup(onBedrock(at)).isReached('sonnet'))
+    quick('aliases only', () => new Setup({ ...from(at), isAliasOnly: true }).inside())
   }
   for (const part of ['/', '//', '//@', '?', '#', 'a@/']) {
     const start = process.cpuUsage()

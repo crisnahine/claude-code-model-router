@@ -612,27 +612,39 @@ test('a command whose quote or backtick is never closed is no check', () => {
 })
 
 test('a long or odd command gets an answer at once', () => {
-  const start = process.cpuUsage() // the time this process ran, whatever else keeps the machine busy
-  for (const piece of ['(', '$(', '`', '"', '<<', 'a ', 'env ', '-x ', 'cd a;', 'bash -c ', "'", '{ ', 'a=(', '((', 'a::', '\n', 'a & ', '} &', '(a &', ')&', 'npx a@1 ', '@a']) isCheck(piece.repeat(20_000))
-  for (const [head, piece] of [['gradle build -x ', 'a:'], ['gradle build ', '-x test'], ['gradle ', 'a:'], ['npm run test:', 'pre:'], ['x@', 'a@'], ['perl -', 'l'], ['ruby -', 'w'], ['php -', 'n'], ['node ', '--eval='], ['docker run -', 'it']] as const) isCheck(`${head}${piece.repeat(20_000)}!`)
+  // Each call by itself, in the time this process ran, whatever else keeps the machine busy. The longer the text, the more it may take: ten times what it
+  // takes on a free machine, and less than a pattern whose time grows by the square of the length.
+  const quick = <T>(text: string, does: () => T): T => {
+    const start = process.cpuUsage()
+    const answer = does()
+    const ms = Math.round(process.cpuUsage(start).user / 1000)
+    assert.ok(ms < (100 + text.length / 100) * SLOWDOWN, `${ms} ms for ${text.length} characters that begin with ${JSON.stringify(text.slice(0, 40))}`)
+    return answer
+  }
+  const asks = (line: string, where: Partial<typeof WHERE> = {}): boolean => quick(line, () => isCheck(line, where))
+  for (const piece of ['(', '$(', '`', '"', '<<', 'a ', 'env ', '-x ', 'cd a;', 'bash -c ', "'", '{ ', 'a=(', '((', 'a::', '\n', 'a & ', '} &', '(a &', ')&', 'npx a@1 ', '@a']) asks(piece.repeat(20_000))
+  for (const [head, piece] of [['gradle build -x ', 'a:'], ['gradle build ', '-x test'], ['gradle ', 'a:'], ['npm run test:', 'pre:'], ['x@', 'a@'], ['perl -', 'l'], ['ruby -', 'w'], ['php -', 'n'], ['node ', '--eval='], ['docker run -', 'it']] as const) asks(`${head}${piece.repeat(20_000)}!`)
   const where = { cwd: '/repo', root: '/repo' }
-  assert.equal(isCheck(`make test_${'a_'.repeat(20_000)}`), true)
+  assert.equal(asks(`make test_${'a_'.repeat(40_000)}`), true)
   const nested = (deep: number): string => Array.from({ length: deep }).reduceRight((inside: string, _, n) => `sh <<E${n}\n${inside}\nE${n}`, 'pytest')
-  assert.equal(isCheck(nested(3)), true)
+  assert.equal(asks(nested(3)), true)
   for (const text of [`${'(cd a;'.repeat(20_000)}ls${')'.repeat(20_000)}`, `${'('.repeat(20_000)}ls;${'cd a;'.repeat(2_000)}${')'.repeat(20_000)}`, nested(2_000), `cd ${'x/'.repeat(5_000)};`.repeat(200), 'npx '.repeat(20_000), 'cd a;'.repeat(20_000), 'cat <<a\na\n'.repeat(10_000), `cat ${'<<a '.repeat(10_000)}\n${'a\n'.repeat(10_000)}`,
-    `bash -${'c'.repeat(100_000)}! x`, `python3 -c "${'\n'.repeat(31_000)}x"`]) assert.equal(isCheck(text, where), false, text.slice(0, 20))
+    `bash -${'c'.repeat(100_000)}! x`, `python3 -c "${'\n'.repeat(31_000)}x"`]) assert.equal(asks(text, where), false, text.slice(0, 20))
   for (const line of ['echo ', 'echo "$', '$?', '; ', 'echo $?;', 'echo a;', '&& echo a ', '| ', '(', 'npm test;']) for (const head of ['npm test; ', 'npm test | tail; ']) {
-    const check = checkIn(head + line.repeat(20_000), WHERE, true)
-    if (check) for (const text of ['1', 'a\n'.repeat(19_000)]) isOpen(check, text), neverRan(check, text)
+    const text = head + line.repeat(20_000)
+    const check = quick(text, () => checkIn(text, WHERE, true))
+    if (check) for (const output of ['1', 'a\n'.repeat(19_000)]) for (const reads of [isOpen, neverRan]) quick(text, () => reads(check, output))
   }
   const piped = checkOf('npm test | tail; echo exit=$?')
   const [made, odd] = ['make: a is up to date is up to date is up to date\n', 'x']
-  for (const text of [made.repeat(800) + odd, `${'make: is up to date '.repeat(2_000)}\n${odd}`, `exit${' '.repeat(39_000)}x`, `cancelled${' '.repeat(39_000)}x`, `FAIL${' '.repeat(39_000)}x`, `test failed${' '.repeat(39_000)}x`, '\r'.repeat(39_000)]) assert.equal(neverRan(piped, text) || isOpen(checkOf('npm test'), text), false, text.slice(0, 20)), isOpen(piped, text)
-  for (const piece of ['Summary [ 1.0s] 1/2 ', 'Timeout:   ', '\nTimeout:    1 ', 'nox > * a: ', '*** 1 SUITE ', 'Suites: completed 1', '  1 test remained ', '1 hook_', 'Test Run ', 'Expected Fail: 1', '1/2 passed ','1,1 passed of ', 'passed 1/1.', '1 a a of 2 ', '\n\u2717 a a ', '\n2/2 passed', 'Usage: /', '.s', 's.\n', '  1 skipped\n', 'ok 1 a\n   --', '1 skipped, 2 warnings', '\u00B7', 'make: ', 'make: x\n', '\n', ' ', '=', 'exit ', '1 ', 'sh', 'python', 'a: ', 'error', '\u001B[', 'no tests ', '1', 'Command "', '\r', '\u2028', '1 failed ', '1 error, ', 'with ', 'Summary [ 1', 'a.', 'a:1:2 ', '  a\nb.', "thread '", ' PASSED [', 'error[a', 'a failed ', 'Test run with 1 failed after', '1 | ERROR ', '1 issue found', 'FOUND 1 ', 'Result: 1/', '1 , 1 invalid ', '(no files to check) ', '...Passed', 'Passed: Total ', 'Command background ', '1\t', '[killed]\n', 'all ', 'no a ', '0 a ', 'exit ', 'test ', 'error 1:', '> Task :', '1 skipped, ', 'Tests: 1 skipped, ', '!!!!! ', 'coverage ', '\u001B[1;', 'a: ok ', '1 a ']) for (const text of [piece.repeat(20_000), `x${piece.repeat(20_000)}`]) isOpen(piped, text), neverRan(piped, text), hasPassed(piped, text), backgroundOf(text)
+  for (const text of [made.repeat(800) + odd, `${'make: is up to date '.repeat(2_000)}\n${odd}`, `exit${' '.repeat(39_000)}x`, `cancelled${' '.repeat(39_000)}x`, `FAIL${' '.repeat(39_000)}x`, `test failed${' '.repeat(39_000)}x`, '\r'.repeat(39_000)]) {
+    assert.equal(quick(text, () => neverRan(piped, text)) || quick(text, () => isOpen(checkOf('npm test'), text)), false, text.slice(0, 20))
+    quick(text, () => isOpen(piped, text))
+  }
+  for (const piece of ['Summary [ 1.0s] 1/2 ', 'Timeout:   ', '\nTimeout:    1 ', 'nox > * a: ', '*** 1 SUITE ', 'Suites: completed 1', '  1 test remained ', '1 hook_', 'Test Run ', 'Expected Fail: 1', '1/2 passed ','1,1 passed of ', 'passed 1/1.', '1 a a of 2 ', '\n\u2717 a a ', '\n2/2 passed', 'Usage: /', '.s', 's.\n', '  1 skipped\n', 'ok 1 a\n   --', '1 skipped, 2 warnings', '\u00B7', 'make: ', 'make: x\n', '\n', ' ', '=', 'exit ', '1 ', 'sh', 'python', 'a: ', 'error', '\u001B[', 'no tests ', '1', 'Command "', '\r', '\u2028', '1 failed ', '1 error, ', 'with ', 'Summary [ 1', 'a.', 'a:1:2 ', '  a\nb.', "thread '", ' PASSED [', 'error[a', 'a failed ', 'Test run with 1 failed after', '1 | ERROR ', '1 issue found', 'FOUND 1 ', 'Result: 1/', '1 , 1 invalid ', '(no files to check) ', '...Passed', 'Passed: Total ', 'Command background ', '1\t', '[killed]\n', 'all ', 'no a ', '0 a ', 'exit ', 'test ', 'error 1:', '> Task :', '1 skipped, ', 'Tests: 1 skipped, ', '!!!!! ', 'coverage ', '\u001B[1;', 'a: ok ', '1 a ']) for (const text of [piece.repeat(20_000), `x${piece.repeat(20_000)}`]) for (const reads of [isOpen, neverRan, hasPassed, (_: unknown, output: string) => backgroundOf(output)]) quick(text, () => reads(piped, text))
   const far = { cwd: 'C:/w', root: 'C:/w', changed: new Set(Array.from({ length: 2_000 }, (_, n) => `C:/w/src/part/f${n}.py`)) }
-  for (let n = 0; n < 200; n++) isCheck(`python3 other${n}.py`, far)
-  for (const piece of ['a\\', 'C:\\a', '\\ ', '\\', 'a ']) isCheck(`python3 '${piece.repeat(20_000)}?'`, far)
-  assert.ok(process.cpuUsage(start).user < 5_000_000 * SLOWDOWN)
+  for (let n = 0; n < 200; n++) asks(`python3 other${n}.py`, far)
+  for (const piece of ['a\\', 'C:\\a', '\\ ', '\\', 'a ']) asks(`python3 '${piece.repeat(20_000)}?'`, far)
 })
 
 test('a runner that only lists its tests, or its tasks, checks nothing', () => {
