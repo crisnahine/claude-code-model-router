@@ -48,9 +48,10 @@ const isOn = (name: string, model: string): boolean => (familyOf(model) ? family
 export function ladderOf(view: Routes | undefined, agents: readonly Agent[], past: readonly Past[] = []): Ladder {
   const listed: readonly Listed[] = view?.rungs ?? []
   const rungs: Rung[] = [...listed].reverse().map(({ name, work, out }) => ({ name, ...(work ? { work } : {}), ...(out ? { out } : {}), count: 0, usd: 0, isShort: false }))
+  /** The person can rank a second model of a family, so of its rungs the one whose name says the most of the model's own comes first. */
   const on = (model: string): number => {
-    const found = rungs.findIndex(({ name }) => name !== OTHER && isOn(name, model))
-    if (found >= 0) return found
+    const fits = rungs.flatMap(({ name }, at) => (name !== OTHER && isOn(name, model) ? [{ at, said: model.toLowerCase().includes(name.toLowerCase()) ? name.length : 0 }] : []))
+    if (fits.length) return fits.reduce((best, one) => (one.said > best.said ? one : best)).at
     const other = rungs.findIndex(({ name }) => name === OTHER)
     return other >= 0 ? other : rungs.push({ name: OTHER, count: 0, usd: 0, isShort: false }) - 1
   }

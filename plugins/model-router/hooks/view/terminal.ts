@@ -1,6 +1,6 @@
 // The pane in a terminal: the sign and the count, the ladder, the agents, and what the person can do, each with the rows it takes.
 import type { Elements, RenderElement } from 'claude-code'
-import { countPart, counts, ESTIMATES, fitted, inOrder, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf, total } from './facts'
+import { countPart, counts, ESTIMATES, fitted, inOrder, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf, total } from './facts'
 import type { Shown } from './facts'
 import { costOf, ladderLines, ladderOf, modelOf, routeOf } from './ladder'
 import type { Agent, Ladder } from './ladder'
@@ -192,7 +192,9 @@ export function terminalPane(kit: Kit, shown: Shown, columns = 80, rows = 40): R
   }
   const foot = rows < LEAST ? [] : [buttons(kit, shown, width, true)]
   const isUncounted = agents.length > 1 && rows - height([head, ...foot]) === COUNTED - 1
-  return page(kit, [head, ...bare, ...(isUncounted ? [quiet(kit, `${agents.length - 1} more`, width)] : []), ...foot], 0).drawn
+  // Claude Code would cut a longer text off without a sign.
+  const last = agents.length || board.blocked ? bare : [quiet(kit, nothingYet(shown), width)]
+  return page(kit, [head, ...last, ...(isUncounted ? [quiet(kit, `${agents.length - 1} more`, width)] : []), ...foot], 0).drawn
 }
 
 type Draw = readonly [typeof agentCard, rowGap: number]
