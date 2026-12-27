@@ -95,6 +95,9 @@ function leftBy(facts: Facts, reg: Registry, settings: Settings): { noModel: boo
   return isLeft(facts.toolInput.model) ? { noModel: false } : isLeft(null) ? { noModel: true } : null
 }
 
+/** Whether the call runs on `model` as it came, by its conversation's own name for that: at a gateway the alias may not work. */
+const isByName = (facts: Facts, reg: Registry, settings: Settings, model: string): boolean => facts.isOwnName && model === facts.parent && leftBy(facts, reg, settings)?.noModel === false
+
 /** Whether a call does better on its conversation's model than on `clamped`, the best the lists leave open for `target`: a project's settings
  *  close what it would run on without them, and they lower no call, or `clamped` is under the user's floor, or under `done`, the run a redo
  *  repeats, or under a limit it is past `top` or closed itself. Says why, and whether the call has to drop the model it names to run there. */
@@ -283,7 +286,7 @@ function redoOf({ earlier: done, teammate }: Facts, reg: Registry, settings: Set
   const level = done && parseLevel(done.level)
   if (!level || !reg.family(done.model)) return null
   return { done, level, free: !envEffort(settings, teammate),
-    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes.
+    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes, where that gives no more.
     keeps: !!(settings.subagentEffort && !settings.effortLevel && !teammate) }
 }
 
@@ -548,7 +551,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): 
   }
   const [last, changed] = effortOn(wanted(clamped), clamped, facts, !(start.sets && clamped === start.target))
   Object.assign(out, { model: clamped, source, level, because, reason: why + changed + heldClause(out), isFloor: !!last && last !== start.sets })
-  if (own) return unnamed(out, clamped, last, own.noModel)
+  if (own || isByName(facts, reg, settings, clamped)) return unnamed(out, clamped, last, !!own?.noModel)
   if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return out
   return Object.assign(out, { action: 'rewrite', effort: last })
 }
@@ -636,7 +639,7 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable], final, settings.cap ?? out.bound, settings.floor)
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final)!
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded
-  const kept = keeps && final === ran && !done.noEffort ? before : null
+  const kept = keeps && final === ran && !done.noEffort && !above(facts.turnEffort ?? settings.subagentEffort?.toLowerCase(), before) ? before : null
   const [last, changed] = effortOn(free ? effort : kept, final, facts)
   // The session's effort floor can lift a kept effort, which is a step too.
   out.noStep = final === ran && !(last && above(last, before))
@@ -649,7 +652,7 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
     : facts.usable.includes(lost) ? { kind: 'project' } : movedWhy(reg, facts, settings, lost, final).because!)
   Object.assign(out, { model: final, source: 'router', because, level: redoLevel(reg, final, last, level), escalatedFrom: level,
     reason: `a redo of ${came} (${ran} at ${at}): ${how}${free ? '' : ', at the effort the environment sets'}${notes}${changed}${heldBy}` })
-  if (left) return unnamed(out, final, last, left.noModel)
+  if (left || isByName(facts, reg, settings, final)) return unnamed(out, final, last, !!left?.noModel)
   if (isThere(out, reg, facts, settings, rule, final) && !last && !(blind(definition) && !given(facts.toolInput.model))) return out
   return Object.assign(out, { action: 'rewrite', effort: last })
 }

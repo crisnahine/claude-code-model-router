@@ -151,7 +151,7 @@ export const howStarted = (pid: string): string[] => ['sh', '-c', `echo "--max-t
 /** What that command prints by `run`, '' where it fails. A busy Windows can take longer over it than it may, so it gets a second try. */
 export async function startedAs(pid: string, run: (argv: string[]) => Promise<string>): Promise<string> {
   const told = await run(howStarted(pid))
-  return !pid || /\n\s*\S/.test(told) ? told : run(howStarted(pid))
+  return !pid || told.trimEnd().includes('\n') ? told : run(howStarted(pid))
 }
 const PRINTED = /[^ !#-[\]-~]+/ // what a system may print another way than it was typed: line ends, quotes, backslashes and all beyond ASCII
 /** The line without what looks like such a `flag` in the prompt that it can hold, one of `prompts`. */
@@ -161,10 +161,12 @@ function flagsIn(started: string, prompts: readonly string[], flag: RegExp): str
 }
 /** What --model names for this session, null where it isn't there. */
 export const modelIn = (started: string, prompts: readonly string[] = []): string | null => / --model[= ]\s*"?([^\s"]+)/.exec(flagsIn(started, prompts, /--model\b/))?.[1] ?? null
+/** What --effort names for it, null where it isn't there. */
+export const effortIn = (started: string, prompts: readonly string[] = []): string | null => / --effort[= ]\s*"?([^\s"]+)/.exec(flagsIn(started, prompts, /--effort\b/))?.[1] ?? null
 /** The most turns and dollars such a run may take, Infinity for no limit. One that reaches its limit ends with an error in place of the
  *  answer it had, and an ask takes it closer. */
 export function limitsIn(started: string, prompts: readonly string[]): { turns: number; usd: number } {
-  const flags = flagsIn(started, prompts, /--max-[\w-]+[= ][\d.]/)
+  const flags = flagsIn(started, prompts, /--max-[\w-]{1,40}[= ][\d.]/)
   const most = (flag: string): number => Math.min(...[...flags.matchAll(new RegExp(`--max-${flag}[= ]([\\d.]+)`, 'g'))].map(([, limit]) => Number(limit)))
   return { turns: most('turns'), usd: most('budget-usd') }
 }

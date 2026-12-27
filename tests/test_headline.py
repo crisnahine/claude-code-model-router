@@ -54,11 +54,12 @@ class Copies(unittest.TestCase):
         (self.root / path).write_text(text.replace(old, new, times), encoding="utf-8")
 
     def test_a_figure_typed_by_hand_is_found_on_the_first_page_and_on_the_others(self):
-        self.change("README.md", "## Requirements\n", "It costs 31% less.\n\n## Requirements\n")
+        self.change("README.md", "## Requirements\n", "It costs 31% less, or $5.10 in place of 32%.\n\n## Requirements\n")
         self.change("docs/GUIDE.md", "\n### The routing pane\n", f"\nIt solved {SAID['solved']} runs.\n\n### The routing pane\n")
         done = check(self.root, "--check")
         self.assertEqual(done.returncode, 1)
-        self.assertIn("README.md: typed by hand, so put it between marks: 31% less", done.stderr)
+        for figure in ("31% less", "$5.10", "32%"):
+            self.assertIn(f"README.md: typed by hand, so put it between marks: {figure}\n", done.stderr)
         self.assertIn(f"docs/GUIDE.md: typed by hand, so put it between marks: {SAID['solved']}", done.stderr)
 
     def test_a_line_that_starts_with_a_mark_is_refused(self):

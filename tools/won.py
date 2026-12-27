@@ -22,6 +22,8 @@ RECORD = "bench/won.json"
 PENDING = "pending"
 # The two sentences for the verdict in bench/everyday/RULES.md, where they were fixed before the first paid run.
 WON, LOST = "Model Router won this benchmark", "Model Router didn't win this benchmark"
+# The line on a round's page that says for which of the parts it counts.
+JUDGED = re.compile(r"\*\*What this round judged:\*\* (session routing|the guide for agents)\.")
 PLACE = re.compile(r"<!--\s*to fill\b:?\s*(.*?)\s*-->", re.S | re.I)
 TESTING = "docs/TESTING.md"
 RAN_AT = re.compile(r"\bCI ran at `([0-9a-f]{7,40})`")
@@ -43,7 +45,7 @@ def measured(build: str, root: Path = ROOT) -> dict[str, str]:
     if packed.returncode:
         raise SystemExit(f"{build}, the build that was measured, isn't in this repository. Fetch it, then run this again.")
     with tempfile.TemporaryDirectory() as folder:
-        subprocess.run(["tar", "-x", "-C", folder], input=packed.stdout, check=True)
+        subprocess.run(["tar", "-xf", "-", "-C", folder], input=packed.stdout, check=True)
         shutil.copytree(root / "tests/mod", Path(folder) / "tests/mod")
         return fingerprints(Path(folder))
 
@@ -57,7 +59,7 @@ def write(record: dict, root: Path = ROOT) -> None:
 
 
 def build_of(page: str, root: Path = ROOT) -> str:
-    """The commit that a result page says was measured. Stops at a page that isn't there, or that names no won round."""
+    """The commit that a result page says was measured. Stops at a page that isn't there, or that names no won round or a build that no round froze."""
     if not re.fullmatch(r"docs/BENCHMARK_[\w.-]+\.md", page) or not (root / page).is_file():
         raise SystemExit(f"{page} is no result page. Name one that exists, as docs/BENCHMARK_<model>.md.")
     text = " ".join((root / page).read_text(encoding="utf-8").split())
@@ -68,21 +70,34 @@ def build_of(page: str, root: Path = ROOT) -> str:
     found = re.search(r"\*\*What was measured:\*\*.{0,300}?`([0-9a-f]{7,40})`", text)
     if not found:
         raise SystemExit(f'{page} doesn\'t say which build ran. Name its commit in the line "**What was measured:**".')
-    return found[1]
+    build = found[1]
+    frozen = [json.loads(path.read_text(encoding="utf-8"))["commit"] for path in sorted(root.glob("bench/*/FROZEN.json"))]
+    if not any(build.startswith(commit) or commit.startswith(build) for commit in frozen):
+        raise SystemExit(f"{page} names {build}, and no round froze that build. The FROZEN.json among the round's records in bench/ has the commit that ran.")
+    return build
+
+
+def judged(page: str, name: str, root: Path = ROOT) -> bool:
+    """Whether the round of `page` says anything about the part `name`. A round of single requests starts no agent, and one of work with agents isn't about the sorting."""
+    found = JUDGED.findall(" ".join((root / page).read_text(encoding="utf-8").split()))
+    if len(found) != 1:
+        raise SystemExit(f'{page} doesn\'t say what the round judged. Give it one line, "**What this round judged:** session routing." or "**What this round judged:** the guide for agents."')
+    return name.startswith("guide ") == (found[0] == "the guide for agents")
 
 
 def renew(page: str, root: Path = ROOT) -> str:
-    """Puts each part that the build of `page` had as it is now on record as what that round won with. The others stay as they stand."""
+    """Puts each part that the round of `page` judged, and that its build had as it is now, on record as what that round won with. The others stay as they stand."""
     build, record = build_of(page, root), read(root)
     now, then = fingerprints(root), measured(build, root)
-    other = [name for name in now if now[name] != then.get(name)]
+    left = [name for name in now if not judged(page, name, root)]
+    other = [name for name in now if name not in left and now[name] != then.get(name)]
     said = f"{page} measured {build}, which differs from this build in: {', '.join(other)}. So that round says nothing about these. They need one of their own."
-    if len(other) == len(now):
+    same = {name: {"fingerprint": print_, "round": page, "build": build} for name, print_ in now.items() if name not in other + left}
+    if not same:
         raise SystemExit(said)
-    same = {name: {"fingerprint": print_, "round": page, "build": build} for name, print_ in now.items() if name not in other}
     record["parts"].update(same)
     write(record, root)
-    return "\n".join([f"{RECORD}: on record as what won in {page}: {', '.join(same)}.", *([said] if other else [])])
+    return "\n".join([f"{RECORD}: on record as what won in {page}: {', '.join(same)}.", *([said] if other else []), *([f"That round judged nothing else, so these stay as they stand: {', '.join(left)}."] if left else [])])
 
 
 def pend(why: str, root: Path = ROOT) -> str:
@@ -137,6 +152,8 @@ def untrue(base: str, root: Path = ROOT) -> list[str]:
             out.append(f'::error file={RECORD}::"{name}" isn\'t what is on record')
         elif name in fresh and (part.get("build"), then[part["round"]].get(name)) != (builds[part["round"]], print_):
             out.append(f'::error file={RECORD}::"{name}" isn\'t what {part["round"]} measured')
+        elif name in fresh and not judged(part["round"], name, root):
+            out.append(f'::error file={RECORD}::{part["round"]} didn\'t judge "{name}"')
     return out
 
 
@@ -165,6 +182,9 @@ def release(base: str, root: Path = ROOT) -> str:
     """Stops a release that has something waiting. The merge of a new version into `main` is the release (docs/RELEASING.md)."""
     old, new = version(base, root), version("HEAD", root)
     if old == new:
+        # A later release takes what is on record then for looked at.
+        if at(base, RECORD, root) != at("HEAD", RECORD, root) and (found := untrue(base, root)):
+            raise SystemExit("\n".join([*found, "No release, but the next one goes by this record. Only tools/won.py writes it."]))
         return f"No release: the version is still {new}."
     found = [*waiting(root), *untrue(base, root), *unready(root)]
     if found:

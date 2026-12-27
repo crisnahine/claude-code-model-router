@@ -4,7 +4,7 @@
 
 # Testing
 
-Every change passes these gates, all but the last, before it is merged. Run each from the repository's root. CI (`.github/workflows/ci.yml`) runs them on each pull request and each push to `main`. The checks of the version and of the release run on pull requests only, and the unit tests hold the checks of the docs and of the benchmarks page.
+Every change passes these gates, all but the last, before it is merged into `main`. A change to the plugin does that [with its release](../CONTRIBUTING.md#checks). Run each from the repository's root. CI (`.github/workflows/ci.yml`) runs them on each pull request and each push to `main`. The checks of the version and of the release run on pull requests only, and the unit tests hold the checks of the docs and of the benchmarks page.
 
 | Gate | Command | What it checks |
 | :- | :- | :- |
@@ -15,7 +15,7 @@ Every change passes these gates, all but the last, before it is merged. Run each
 | Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, with warnings as errors |
 | Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.358 in CI's `validate` job |
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
-| Release | `python3 tools/won.py --release origin/main` | Each [protected part](STRATEGY.md#what-may-not-change-without-a-new-won-round) of a new version does what the build of its won round did. The [latest results](#latest-results) are of the same plugin, no page has a place left to fill, and the changelog has nothing unreleased |
+| Release | `python3 tools/won.py --release origin/main` | Each [protected part](STRATEGY.md#what-may-not-change-without-a-new-won-round) of a new version does what the build of its won round did. The [latest results](#latest-results) are of the same plugin, no page has a place left to fill, and the changelog has nothing unreleased. With no new version, only a changed `bench/won.json` is checked |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` is the page that the rows in `bench/results/` give, or that none give |
 | Live probe | `python3 tools/live_probe.py` | The mod in real sessions. In the first an agent writes a file: its model and effort, what is recorded, what Claude is told, and the [guide](GLOSSARY.md#the-plugin) under the list of agents, the same on each request. In the second, with `delegation` at `on`, the note comes once and stops nothing. In the third each agent whose call names no model runs on its author's, `Explore` on Haiku, and one with none on the session's. The fourth is the same at `xhigh`, where an agent on the session's model goes out at `high`. In the fifth, `max_tier` at `sonnet` holds a fork and the summary of its full conversation. On Windows and where `pwsh` is installed, one more repeats the first with PowerShell |
@@ -82,6 +82,7 @@ No gate starts a session with a person at the prompt. Before a release, try thes
 | Start with `--model opus --effort low` | The question names Opus at low |
 | Start with `--model opus`, or with `--model sonnet --effort xhigh` | No question |
 | Resume a session with `--continue` | No question |
+| Start on Haiku with `--permission-mode dontAsk` | No question |
 | Have Claude start an agent from an Opus session, to find where one setting is read | The call names `haiku`. The line under it names the model, the effort, the time and the cost. The pane puts a mark on that model's rung, and the status line counts the agent |
 | Ask for a review by an agent from the same session | The call names no model, and the agent runs on Opus |
 | Ask for the review again with "Redo:" in front of its description | The agent runs on Opus one effort step higher |

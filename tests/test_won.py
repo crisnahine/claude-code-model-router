@@ -17,7 +17,7 @@ from support import ROOT
 sys.path.insert(0, str(ROOT / "tools"))
 import won  # noqa: E402
 
-RESULT = "**What was measured:** a build ([`abcdef12`](https://example.com)).\n\nWith session_routing at auto, Model Router won\nthis benchmark: it cost less.\n"
+RESULT = "**What was measured:** a build ([`abcdef12`](https://example.com)).\n**What this round judged:** session\nrouting.\n\nWith session_routing at auto, Model Router won\nthis benchmark: it cost less.\n"
 
 
 class Record(unittest.TestCase):
@@ -31,6 +31,7 @@ class Record(unittest.TestCase):
                     self.assertTrue(part["why"])
                 else:
                     self.assertEqual(won.build_of(part["round"]), part["build"])
+                    self.assertTrue(won.judged(part["round"], name))
 
     def test_the_pages_tell_the_round_that_the_sorting_on_record_won(self):
         """They name no version of the plugin, so this and the release check below keep a later design off an earlier one's figures. That round can't judge the guide."""
@@ -65,6 +66,8 @@ class Tool(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root, True)
         self.write("docs/BENCHMARK_1.0.0.md", RESULT)
+        for name, commit in (("first", "1234567"), ("second", "abcdef12")):
+            self.write(f"bench/{name}/FROZEN.json", json.dumps({"commit": commit}))
         self.now = {"sorting text": "a1", "who sorts": "b1"}
         self.then = dict(self.now)
         self.put({"sorting text": {"fingerprint": "a0", "round": "docs/BENCHMARK_0.9.0.md", "build": "1234567"}, "who sorts": {"fingerprint": "b1", "round": "docs/BENCHMARK_0.9.0.md", "build": "1234567"}})
@@ -93,13 +96,46 @@ class Tool(unittest.TestCase):
         self.write("docs/BENCHMARK_1.0.1.md", RESULT.replace("won\nthis", "didn't win\nthis"))
         self.write("docs/BENCHMARK_1.0.2.md", "**What was measured:** `abcdef12`. It went well.\n")
         self.write("docs/BENCHMARK_1.0.3.md", RESULT.replace("`abcdef12`", "the last one"))
+        self.write("docs/BENCHMARK_1.0.4.md", RESULT.replace("`abcdef12`", "`abcdef13`"))
+        self.write("docs/BENCHMARK_1.0.5.md", RESULT.replace("session\nrouting.", "all of it."))
+        self.write("docs/BENCHMARK_1.0.6.md", f"{RESULT}**What this round judged:** the guide for agents.\n")
         for page, said in (("", "is no result page"), ("docs/BENCHMARK_1.0.9.md", "is no result page"), ("docs/GUIDE.md", "is no result page"), ("BENCHMARK_1.0.0.md", "is no result page"),
                            ("docs/../docs/BENCHMARK_1.0.0.md", "is no result page"), ("docs/BENCHMARK_1.0.1.md", "wasn't won"), ("docs/BENCHMARK_1.0.2.md", "names no verdict"),
-                           ("docs/BENCHMARK_1.0.3.md", "doesn't say which build ran")):
+                           ("docs/BENCHMARK_1.0.3.md", "doesn't say which build ran"), ("docs/BENCHMARK_1.0.4.md", "names abcdef13, and no round froze that build"),
+                           ("docs/BENCHMARK_1.0.5.md", "doesn't say what the round judged"), ("docs/BENCHMARK_1.0.6.md", "doesn't say what the round judged")):
             with self.subTest(page):
                 self.refuses(said, lambda: won.renew(page, self.root))
         with self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr"):
             won.main(["--renew"])
+        self.write("docs/BENCHMARK_1.0.4.md", RESULT.replace("`abcdef12`", f"`abcdef12{'0' * 32}`"))
+        self.assertEqual(won.build_of("docs/BENCHMARK_1.0.4.md", self.root), f"abcdef12{'0' * 32}", "the whole hash of the same commit")
+
+    def test_a_round_counts_only_for_what_its_page_says_it_judged_and_by_its_own_build(self):
+        """A round of single requests starts no agent, so it says nothing about the guide, and one of work with agents says nothing about the sorting."""
+        single, agents = "docs/BENCHMARK_1.0.0.md", "docs/BENCHMARK_AGENTS.md"
+        waits = {name: {"fingerprint": print_, "round": "pending", "why": "x"} for name, print_ in (("sorting text", "a1"), ("who sorts", "b1"), ("guide text", "c1"), ("guide place", "d1"))}
+        self.now = {name: part["fingerprint"] for name, part in waits.items()}
+        self.write(agents, RESULT.replace("abcdef12", "1234567").replace("session\nrouting", "the guide for agents"))
+        builds = {"abcdef12": self.now, "1234567": {**self.now, "sorting text": "a0"}}
+        by = {page: {name: {"fingerprint": self.now[name], "round": page, "build": build} for name in names}
+              for page, build, names in ((single, "abcdef12", ("sorting text", "who sorts")), (agents, "1234567", ("guide text", "guide place")))}
+        self.git("init", "-q", "-b", "main")
+        self.commit("1.0.0")
+        with unittest.mock.patch.object(won, "measured", lambda build, root: builds[build]):
+            for page, other in ((single, agents), (agents, single)):
+                self.put(waits)
+                said = won.renew(page, self.root)
+                self.assertIn(f"on record as what won in {page}: {', '.join(by[page])}.", said)
+                self.assertIn(f"these stay as they stand: {', '.join(by[other])}.", said)
+                self.assertNotIn("differs", said, "nothing is said of what it didn't judge")
+                self.assertEqual(won.read(self.root)["parts"], {**waits, **by[page]})
+            won.renew(single, self.root)
+            self.assertEqual(won.read(self.root)["parts"], {**by[single], **by[agents]})
+            self.commit("1.0.1")
+            self.assertIn("can go out", won.release("HEAD~1", self.root))
+            for name, page, build in (("guide place", single, "abcdef12"), ("who sorts", agents, "1234567")):
+                self.put({**by[single], **by[agents], name: {"fingerprint": self.now[name], "round": page, "build": build}})
+                self.refuses(f'{page} didn\'t judge "{name}"', lambda: won.release("HEAD~1", self.root))
 
     def test_a_round_counts_only_for_the_parts_that_its_build_had(self):
         before = won.read(self.root)["parts"]
@@ -196,6 +232,17 @@ class Tool(unittest.TestCase):
         self.put({"who sorts": parts["who sorts"]})
         self.refuses('"sorting text" isn\'t what is on record', lambda: won.release("HEAD~1", self.root))
 
+    def test_a_record_changed_by_hand_fails_also_where_no_release_goes_out(self):
+        """Later releases go by what `main` has on record."""
+        self.git("init", "-q", "-b", "main")
+        won.renew("docs/BENCHMARK_1.0.0.md", self.root)
+        self.commit("1.0.0")
+        self.now["sorting text"] = "a2"
+        parts = won.read(self.root)["parts"]
+        self.put({**parts, "sorting text": {**parts["sorting text"], "fingerprint": "a2"}})
+        self.commit("1.0.0")
+        self.refuses('"sorting text" isn\'t what docs/BENCHMARK_1.0.0.md measured', lambda: won.release("HEAD~1", self.root))
+
     def test_a_later_release_that_leaves_the_record_alone_does_not_play_the_old_build_again(self):
         """Its code may not run any more in the sessions that the tests play by then."""
         self.git("init", "-q", "-b", "main")
@@ -236,6 +283,21 @@ class Tool(unittest.TestCase):
 
 
 class Builds(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node") and shutil.which("git"), "needs Node.js and git")
+    def test_the_build_that_was_measured_is_played_and_not_the_plugin_as_it_is_now(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            part, script = root / won.PLUGIN / "a.txt", root / "tests/mod/won.ts"
+            for path in (part, script):
+                path.parent.mkdir(parents=True)
+            part.write_text("then", encoding="utf-8")
+            script.write_text("the sessions of then", encoding="utf-8")
+            for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "x"]):
+                subprocess.run(["git", *args], cwd=root, capture_output=True, check=True)
+            part.write_text("now", encoding="utf-8")
+            script.write_text(f"import {{ readFileSync }} from 'node:fs'\nconsole.log(JSON.stringify({{ part: readFileSync(new URL('../../{won.PLUGIN}/a.txt', import.meta.url), 'utf8') }}))\n", encoding="utf-8")
+            self.assertEqual((won.fingerprints(root), won.measured("HEAD", root)), ({"part": "now"}, {"part": "then"}))
+
     def test_a_build_that_is_not_in_the_repository_is_named(self):
         with self.assertRaises(SystemExit) as raised:
             won.measured("0" * 40)

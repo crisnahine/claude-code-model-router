@@ -1,7 +1,7 @@
 // What a session shows and counts after the person changed something in it: the effort, the model, the conversation or the plugin itself.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { WINDOWS } from './host.ts'
@@ -179,7 +179,7 @@ test('on Windows to run the file an agent wrote is its check, however the comman
 const ASKS = 'no check has passed on it since'
 
 test('code that an agent deletes or moves brings the ask, and what was gone before its command does not', async () => {
-  const commits = '-c user.name=x -c user.email=x@x commit -qm more'
+  const commits = '-c user.name=x -c user.email=x@x -c commit.gpgsign=false commit -qm more'
   const [passed, failed] = [{ text: '# pass 1' }, { text: 'Exit code 1\n# fail 1', isError: true }]
   for (const [command, isAsked, { before = '', ...result } = {}] of [
     ['rm src/a.ts', true], ['git rm -q src/a.ts', true], ['mv src/a.ts lib/c.ts', true], ['git mv src/a.ts lib/c.ts', true], ['rm -r src', true],
@@ -207,7 +207,7 @@ test('code that an agent deletes or moves brings the ask, and what was gone befo
 })
 
 test('code that an agent puts back to a commit brings the ask, but not where it undoes its own change', async () => {
-  const me = '-c user.name=x -c user.email=x@x'
+  const me = '-c user.name=x -c user.email=x@x -c commit.gpgsign=false'
   const [mine, edits, checks, back, reset] = ['echo mine > src/a.ts', 'echo 3 > src/a.ts', 'npm test', 'git checkout -- src/a.ts', 'git reset -q --hard HEAD~1']
   const [commits, again, twoBack] = [`${edits}; git ${me} commit -qam more`, `echo 4 > src/a.ts; git ${me} commit -qam again`, 'git reset -q --hard HEAD~2']
   const [spare, remote] = ['git branch spare', 'git update-ref refs/remotes/origin/feature feature; git branch -qD feature']
@@ -293,7 +293,7 @@ test('how often a line can move the commit is counted, and however long it is in
 })
 
 test('where Claude Code says nothing of a working copy, Git is asked itself, starts nothing that the repository names and is left alone once it takes too long', async () => {
-  const me = '-c user.name=x -c user.email=x@x'
+  const me = '-c user.name=x -c user.email=x@x -c commit.gpgsign=false'
   /** The project with a repository inside that `.gitmodules` doesn't name, both with programs in their settings. */
   const embeds = async (env: Record<string, string> = {}) => {
     const s = await play({ env })
@@ -342,9 +342,18 @@ test('where Claude Code says nothing of a working copy, Git is asked itself, sta
   }
   const partial = await embeds()
   partial.sh(`git config remote.origin.url "ext::sh -c echo% fetch% >>% ${partial.top.replaceAll('\\', '/')}/started"; git config remote.origin.promisor true; git config protocol.ext.allow always; git config extensions.partialClone origin; git config core.repositoryformatversion 1`)
+  partial.sh(`GIT_COMMITTER_DATE=2035-01-01T00:00:00Z git ${me} commit -qam 3`) // so that the look reads it
   partial.sh(`tree=$(git rev-parse 'HEAD^{tree}'); rm -f .git/objects/$(echo $tree | cut -c1-2)/$(echo $tree | cut -c3-)`)
   await partial.agent(['printf 4 > src/a.ts'])
   assert.deepEqual(partial.started(), [], 'an object that is not there')
+  if (process.platform !== 'win32') { // nor with an older Git, which doesn't know the variable for that
+    const [path, real] = [process.env.PATH!, execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()]
+    partial.write('older/git', `#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec "${real}" "$@"\n`)
+    chmodSync(`${partial.top}/older/git`, 0o755)
+    process.env.PATH = `${partial.top}/older:${path}`
+    await partial.agent(['printf 5 > src/a.ts']).finally(() => { process.env.PATH = path })
+    assert.deepEqual(partial.started(), [], 'with an older Git')
+  }
   partial.sh('git log --name-only; true')
   assert.deepEqual(partial.started(), ['fetch'])
   /** How often Git is asked for its list where it answers `word` in its own way. */

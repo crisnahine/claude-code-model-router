@@ -24,7 +24,7 @@
 ## Still open
 
 - **The round on this build.** The build that won left all reviews on Opus, had the guide in the descriptions of two tools, and kept a moved conversation at the session's effort. So what points 2, 4 and 5 say of these is newer and waits for its round, as do smaller changes that `python3 tools/won.py` lists. <!-- to fill: the round on the final build: its cost against Opus 5.6 alone with the range, the solved runs, and the link to its page -->
-- **A checker after large changes**, which writes and runs cases of its own. It isn't tested yet. <!-- to fill: the trial of the checker that writes and runs its own cases: its rule, its figures, and whether it stays -->
+- **The guide for agents on this build.** Its line for Sonnet and its place changed since 0.3.1, the last build measured with work that starts agents. The six live evals on that choice passed all of 36 runs. <!-- to fill: the round with work that starts agents on the final build: its result and the link to its page -->
 
 ## Tried and dropped
 
@@ -33,8 +33,9 @@
 - **High effort everywhere:** a session at `xhigh` with the plugin cost [1.29 times](BENCHMARK_0.3.1.md) one at `medium` without it (95% range 1.02 to 1.63, not proven in dollars).
 - **Notes with general advice at a session's start:** they didn't win. No figure is published.
 - **The first wording for reviews:** 41 of 48 went to Sonnet, and its rule asked for 90 in 100 (commit `2474bc4d`).
-- **A sorting line that sends large builds from a page of rules to Opus:** it sent 48 of 48 there, and 0 of 48 ordinary changes. But Opus's own work went lower 6 of 286 times (2.1 in 100, and its rule allowed 2), among it 2 of 12 answers on reviews of access rights. A later try needs new prompts (our trial, not published).
+- **A sorting line that sends large builds from a page of rules to Opus:** it sent 48 of 48 there, and 0 of 48 ordinary changes. But 6 of 286 answers sent Opus's work to a weaker model. That is 2.1 in 100, and the rule of that trial allowed 2. Two of the 6 were among the 12 answers on reviews of access rights. A later try needs new prompts (our trial, not published).
 - **A second look at Sonnet's finished work by one request without tools:** Haiku asked three times, Sonnet and Opus each named 4 of 14 known faults, and its rule asked for 7. So hard work stays on Opus (our trial, not published).
+- **A checker after large changes,** which writes and runs 12 cases of its own: Sonnet named the known fault in 6 of 16 tries and on 3 of 6 tasks, and its rule asked for 8 and 4. Opus named none in 13 tries and passed its price limit. Neither raised a false alarm on 8 clean answers (our trial, not published).
 - **A stronger model or more effort for the two hardest tasks,** without the plugin: [no setting solved both every time](BENCHMARK_OPUS_5.6_2026-12-26.md#the-two-hardest-tasks-on-stronger-settings). They were chosen after their failures, so it is a hint and no more.
 
 ## What may not change without a new won round
@@ -51,7 +52,7 @@ Paths start at `plugins/model-router/`.
 | **Guide text** | `hooks/core/guide.ts` | Claude chooses each agent's model by it |
 | **Guide place** | `hooks/mod/guide.ts` | In the tools or the system prompt it would cost each session the prompt cache that all sessions share |
 
-`bench/won.json` has a fingerprint of what each part does, and the round that won with it or `pending`. `python3 tools/won.py` prints how each part stands. `tests/mod/won.test.ts` fails when a part does something else in the sessions that it plays, and tidying the code changes nothing there. It doesn't play every case: a change that makes you edit `tests/mod/conversation.test.ts` touches a protected part too. A new session in `tests/mod/won.ts` changes fingerprints as well. After one, run `--renew` with the page of the last won round: it puts back each part that the measured build did the same way, and leaves the others.
+`bench/won.json` has a fingerprint of what each part does, and the round that won with it or `pending`. `python3 tools/won.py` prints how each part stands. `tests/mod/won.test.ts` fails when a part does something else in the sessions that it plays, and tidying the code changes nothing there. It doesn't play every case: a change that makes you edit `tests/mod/conversation.test.ts` touches a protected part too. A new session in `tests/mod/won.ts` changes fingerprints as well. After one, run `--renew` with the page of the last won round of each kind: it puts back each part that the measured build did the same way, and leaves the others.
 
 **All else may change freely**, with its tests and pages: the drawings, what a person reads, the limits, the path without mods, support for a newer Claude Code, and a new option that is off as shipped. Where it adds text to every session, measure with `python3 bench/overhead.py`.
 
@@ -62,7 +63,7 @@ In two cases, and not for each release:
 - **Claude has a new model, or a new version of one.** The figures are about the models that ran, so the pages name those.
 - **A protected part changes.** The claim would else be about another design.
 
-**A release that leaves the protected parts alone needs no new round and no new page.** The guard proves that it does. `python3 tools/won.py --release origin/main` plays this build, and stops the release where a part differs from what is on record as won.
+**A release that leaves the protected parts alone needs no new round and no new page.** One command proves that a release leaves them alone. `python3 tools/won.py --release origin/main` plays this build, and stops the release where a part differs from what is on record as won. A new model makes a round due, but holds up no release: the pages name the models that ran.
 
 So the pages for readers name Claude's models, the month and the page of the round beside a figure, and no version of the plugin. Where the build that ran was an earlier one, they say so. The page of the round names that build.
 
@@ -72,15 +73,15 @@ So the pages for readers name Claude's models, the month and the page of the rou
    - Write down the rule before you start: how many prompts, and what has to come out. Our trials asked that at least 90 in 100 plain reviews go to Sonnet, and that at most 2 in 100 answers on hard prompts go too low.
    - Use easy and hard prompts that nobody tuned the text on, and new ones after a failed trial. There is no script for this: `sort` in `hooks/mod/conversation.ts` shows the request.
    - For the guide, the [live evals](TESTING.md#live-evals) are the small trial. They are paid too.
-2. **Go on with it on a branch:** `python3 tools/won.py --pending "what you are trying"`. The tests then pass, and a release fails.
-3. **Run [a round](../bench/README.md#the-everyday-round)** by a rule fixed before the first paid run, and publish the result whichever way it goes. Its page lists what a newer build needs changed in the scripts, such as `always` in place of `auto`, which does nothing in `claude -p`. That round starts no agent, so it can't judge the guide. For the guide, run the live evals and a round with work that starts agents, as [that of 0.3.1](BENCHMARK_0.3.1.md) was.
-4. **Won? Renew the record** with the round's page: `python3 tools/won.py --renew <its page>`. The page has to name its verdict and the commit that ran. A part that this build did in another way stays as it was. Never edit `bench/won.json` by hand: a release plays the measured build again and compares. **Not won?** Undo the change in Git, together with its entry in `bench/won.json`, and add a line under "Tried and dropped".
+2. **Go on with it on a branch**, with a line under `## Unreleased` in the changelog: `python3 tools/won.py --pending "what you are trying"`. The tests then pass, and a release fails.
+3. **Run [a round](../bench/README.md#the-everyday-round)** by a rule fixed before the first paid run, and publish the result whichever way it goes. Write two sentences into that rule for step 4, which looks for them: `Model Router won this benchmark` for a win, and `Model Router didn't win this benchmark` for all else. The everyday round's page lists what a newer build needs changed in the scripts, such as `always` in place of `auto`, which does nothing in `claude -p`. That round starts no agent, so it can't judge the guide. For the guide, run the live evals and a round with work that starts agents, as [that of 0.3.1](BENCHMARK_0.3.1.md) was in an Opus session. The folder `bench/fable/` has the rule and the scripts of one in a Fable session. [`bench/run.py`](../bench/README.md#running-a-round) runs such tasks too, but it freezes nothing. With it, put a `FROZEN.json` with the `commit` beside the rule before the first paid run.
+4. **Won? Renew the record** with the round's page: `python3 tools/won.py --renew <its page>`. Each round has a page of its own. It names the verdict, and the commit that ran, as the round's `FROZEN.json` in `bench/` has it. One line says what it judged: `**What this round judged:** session routing.`, or `the guide for agents.` in its place. Only those parts are renewed, and only where this build does the same. For the guide, wait until the live evals pass too. Never edit `bench/won.json` by hand: CI plays the measured build again and compares. **Not won?** Undo the change in Git, together with its entry in `bench/won.json`, and add a line under "Tried and dropped".
 
 ## When a new model comes out
 
 Claude Code moves `haiku`, `sonnet` and `opus` to a new version by itself, so the plugin uses it at once. Do this as soon as one is out, before the [new round](#when-a-new-round-is-due), and where a trial fails, change the sorting text by the steps above:
 
-- **A new Sonnet** sorts and does the ordinary work from its first day. Have it sort new prompts, by the rule in step 1 above. Then have it do the tasks in `bench/everyday/tasks/` that went to Sonnet, and compare what it solves.
-- **A new Opus:** `auto` leaves its sessions alone until a round is won in one. `isTested` in `hooks/core/ids.ts` names the version, so change it in the build that the round runs. `always` doesn't wait.
+- **A new Sonnet** sorts and does the ordinary work from its first day. Have it sort new prompts, by the rule in step 1 above. Then have it do the everyday tasks that went to Sonnet, and compare what it solves. In `bench/everyday/runs.csv` they are the rows of `plugin` whose `ran_on` names Sonnet. `bench/run.py` reads `bench/tasks/` alone, so copy them there on a branch that isn't merged, and run them with `--configs defaults-plain --model <the new Sonnet>`.
+- **A new Opus:** `auto` leaves its sessions alone until a round is won in one. `isTested` in `hooks/core/ids.ts` names the version, so change it in the build that the round runs. `tests/test_docs_sentences.py` then names the pages to change. `always` doesn't wait.
 - **A new Haiku** keeps to single looks and commands until a trial and a round give it more.
 - **A new family** gets no line in the sorting text until a trial and a round give it one.

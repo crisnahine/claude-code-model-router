@@ -7,14 +7,14 @@
       "why": "plain reviews now go to Sonnet, from 5.6 on"
     },
     "who sorts": {
-      "fingerprint": "9e8de70eca78440b",
+      "fingerprint": "6233604ea67c1f3a",
       "round": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md",
       "build": "1c24e3d5"
     },
     "which model answers": {
-      "fingerprint": "0170b4083664b6ad",
+      "fingerprint": "cbc1846420c6fa8a",
       "round": "pending",
-      "why": "a model that the person picks now stands, and auto acts in fewer sessions; the tests compare more sessions"
+      "why": "a model that the person picks now stands, and auto acts in fewer sessions; the tests compare more sessions; a prompt that no model answers moves nothing"
     },
     "effort after a move": {
       "fingerprint": "54c464dee873cfca",

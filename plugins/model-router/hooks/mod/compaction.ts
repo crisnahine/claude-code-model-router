@@ -45,8 +45,9 @@ Put the whole summary between <summary> and </summary>, and write nothing after 
 /** The summary in a reply, or null for one that holds none. One left unclosed is none, since a refusal can cut the reply there and comes
  *  back as any other answer. A tag Claude Code marks its own text with is defused, since the conversation's text can put one there. */
 function summaryIn(reply: string): string | null {
-  const text = /<summary>([\s\S]*)<\/summary>/.exec(reply)?.[1]?.trim()
-  return text ? text.replace(/<(?=\s*\/?\s*system-reminder)/gi, '&lt;') : null
+  const [from, to] = [reply.indexOf('<summary>'), reply.lastIndexOf('</summary>')]
+  const text = from >= 0 && from < to ? reply.slice(from + '<summary>'.length, to).trim() : ''
+  return text ? text.replace(/<(?=\s*(?:\/\s*)?system-reminder)/gi, '&lt;') : null
 }
 
 /** Where a conversation can be cut, the rows before summarized and the rest kept: at a reply after a user row, with the call of every

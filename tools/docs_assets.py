@@ -123,9 +123,7 @@ BADGES = [
     ("version", "version", None),
     ("claude-code", "claude code", None),
     ("node", "node.js", "only where mods are blocked"),
-    ("dependencies", "dependencies", "none"),
     ("license", "license", "Apache-2.0"),
-    ("discord", "discord", "join the chat"),
 ]
 
 

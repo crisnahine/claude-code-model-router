@@ -29,7 +29,7 @@ def without_fences(text: str) -> str:
 
 def links(text: str) -> list:
     """The relative link targets in a Markdown page, outside code."""
-    found = re.findall(r'\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)|^\[[^\]]+\]: <?([^\s>]+)|(?:href|src)="([^"]+)"',
+    found = re.findall(r'\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)|^\[[^\]]+\]: <?([^\s>]+)|(?:href|src|srcset)="([^"]+)"',
                        re.sub(r"`[^`\n]*`", "", without_fences(text)), re.M)
     return [t for pair in found for t in pair if t and not re.match(r"[a-z]+:", t)]
 
@@ -86,8 +86,8 @@ class DocsAssets(unittest.TestCase):
         self.assertEqual(broken, [])
 
     def test_a_link_with_a_title_in_brackets_or_by_reference_is_read(self):
-        self.assertEqual(links('[a](A.md "title") [b](<B.md>) [c][c] [d](D.md#x)\n\n[c]: C.md\n`[e](E.md)` [f](https://x.io/F.md)'),
-                         ["A.md", "B.md", "D.md#x", "C.md"])
+        self.assertEqual(links('[a](A.md "title") [b](<B.md>) [c][c] [d](D.md#x)\n\n[c]: C.md\n`[e](E.md)` [f](https://x.io/F.md) <source srcset="g.svg">'),
+                         ["A.md", "B.md", "D.md#x", "C.md", "g.svg"])
 
     def test_every_full_address_of_a_file_here_names_one(self):
         addresses = [(page, path, anchor)

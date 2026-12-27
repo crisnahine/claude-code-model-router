@@ -49,7 +49,7 @@ async function leaveMark($: EngineInterface, live: Live): Promise<void> {
 
 /** How Claude Code starts a teammate in a pane, below the line with the turns: these flags come first, so a prompt that names them after a flag or in
  *  a later line is none. */
-const MATE = /^.*\n(?:(?! --).)* --agent-id \S+@\S+ --agent-name \S+ --team-name /
+const MATE = /^.*\n(?:(?! --).)* --agent-id (?=\S+@\S)\S+ --agent-name \S+ --team-name /
 
 /** Takes from the command line, under a limit, what nothing else tells: the models of --fallback-model, and whether Claude Code started this session as
  *  a teammate in a terminal pane of its own. A model outside the limits is never used, so words of the prompt that look like the flag do no harm. */
@@ -64,7 +64,7 @@ async function isApps($: EngineInterface, live: Live): Promise<boolean> {
   if (!['settings', 'plugins'].includes(await optionsAt($))) return false
   const started = `${await commandLine($)} `
   const effort = / --effort[= ](\S+) /.exec(started)?.[1]
-  if (isEffort(effort)) live.typed ??= effort // an app draws no logo that names it
+  if (live.typed === undefined && isEffort(effort)) live.typed = effort // an app draws no logo that names it
   return !/ (?:-p|--print) /.test(started)
 }
 
@@ -90,6 +90,7 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   void sweep($, Date.now())
   const found = await look($, live)
   const off = await holdTheirs($, live, found)
+  keepSession($, live) // with the advisor that a terminal started with
   if (found.world.options.mode === 'auto') await notice($, live, theirNotices(live, found, off))
 }
 
@@ -116,6 +117,8 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
   if (isPersons && hasUltrathink(text)) live.isAsked = true
   if (!isPersons) noteOther(live, text)
   else live.others.delete(text)
+  // Its own skill loads after this. One that loaded before started an agent, or is in the file of one, and no turn here took it (measured on 2.1.358).
+  if (command) Object.assign(live, { skills: undefined, loaded: null })
   await load($, live)
   const policy = command?.name === ROUTE ? [`Model Router's policy here:\n\n${await policyOf($, live)}`] : [] // under the line the skill's text names
   const { mode, verifyGate } = switches(live)
@@ -171,7 +174,8 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
   const asked = askedBy(live, text)
   turnOver(live)
-  live.turn = { steps: 0, chosen, ...asked }
+  // The choice that the person gave back is for their next prompt, and not for a turn that nobody typed.
+  live.turn = { steps: 0, chosen, ...asked, ...(asked.asks === undefined && live.turn.isFreed ? { isFreed: true } : {}) }
   live.listed.clear()
   await load($, live)
   void dropGone($, live)

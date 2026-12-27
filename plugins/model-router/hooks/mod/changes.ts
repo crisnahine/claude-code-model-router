@@ -85,7 +85,7 @@ async function afterEdit($: EngineInterface, live: Live, path: string, agentId: 
 
 /** Runs Git in the working copy `own`. It fetches no object that a partial clone lacks, since the repository's settings can name what does that. */
 function gitIn($: EngineInterface, own: string, args: readonly string[]): Promise<ProcessRunResult> {
-  return $.process.run(['git', '-C', own, ...args], { env: { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', NOTHING: '' }, timeoutMs: GIT_MS })
+  return $.process.run(['git', '-C', own, ...args], { env: { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', NOTHING: '' }, timeoutMs: GIT_MS })
 }
 const namesIn = ({ stdout }: ProcessRunResult): string[] => stdout.split('\0').slice(0, -1)
 
