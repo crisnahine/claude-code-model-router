@@ -4,6 +4,8 @@
 
 # Releasing
 
+A change to the plugin reaches `main` only as a release. So begin with a branch from `main`, and merge the pull requests that wait for this release into it.
+
 Work the steps in order, and tick each one only once it is checked.
 
 1. Set the version in `plugins/model-router/.claude-plugin/plugin.json`, the one manifest that holds it. Installs keep their cached copy until the version changes, so never reuse one. CI's `version` job fails a pull request that does. The bug form names the version too, and `tests/test_shipped.py` fails until it does. No page for readers names it beside a benchmark. After a new round, follow [these steps](../bench/README.md#renewing-the-figures). One command renews the figures, tables and charts between marks, and the steps name what is typed by hand.
@@ -34,8 +36,8 @@ Work the steps in order, and tick each one only once it is checked.
    - `bench/prices.json`, against the [list prices](https://platform.claude.com/docs/en/about-claude/pricing). Only the benchmark uses it.
 6. Check that the design is still [the one that won](STRATEGY.md):
    - Did a new model come out since the last release? Then first do what [the strategy](STRATEGY.md#when-a-new-model-comes-out) says for its family.
-   - Run `python3 tools/won.py`. No protected part may be `CHANGED` or `pending`. If none is and Claude has no new model, the release needs [no new round](STRATEGY.md#when-a-new-round-is-due) and no new page of one.
-7. Run the gates in [TESTING.md](TESTING.md). If routing or delegation changed since the last release, run the [live evals](TESTING.md#live-evals) too. `gh workflow run ci.yml --ref <branch>` runs CI on a branch with no pull request, without the `version` and `live` jobs.
+   - Run `python3 tools/won.py`. No protected part may be `CHANGED` or `pending`. If none is, the release needs [no new round](STRATEGY.md#when-a-new-round-is-due) and no new page of one.
+7. Run the gates in [TESTING.md](TESTING.md). If routing or delegation changed since the last release, run the [live evals](TESTING.md#live-evals) too. Run the gates on a real model and by hand first, and fill in their rows: while a page has a place to fill, the unit tests fail here and in CI. `gh workflow run ci.yml --ref <branch>` runs CI on a branch with no pull request, without the `version` and `live` jobs.
    - Fill in the latest results on that page, with the commit that CI ran at. A later change to the plugin needs new results.
    - Commit that, then run `python3 tools/won.py --release origin/main`. It fails while one of these is so:
      - A protected part has no won round, or does something else than the build that its round measured. The check plays that build again, so it needs Node.js 22.15 or later, and the build's commit in the history.
