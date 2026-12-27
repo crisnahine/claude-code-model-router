@@ -219,10 +219,13 @@ test('explain says where the router sends a listed ID in place of an alias that 
   for (const entry of ['eu.anthropic.claude-sonnet-5-6', 'claude-sonnet-5']) {
     const lost = lists('opus', entry, 'haiku')
     assert.equal(explainText(lost, named).split('\nModels in use')[0], "`general-purpose` runs on a model nothing here can tell, at the effort Claude Code sets. The router leaves the call as it is.\n"
-      + "Why: the call names a model; availableModels and deniedModels leave sonnet open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model.", entry)
-    assert.match(modelsText(lost.input.options, models(lost)), /\| sonnet \| [^|]* \| open, but availableModels and deniedModels let in no form that is sure to start it here \|/, entry)
+      + "Why: the call names a model; availableModels or deniedModels may close the version that sonnet runs here, and Claude Code then runs the agent on its conversation's model.", entry)
+    assert.match(modelsText(lost.input.options, models(lost)), /\| sonnet \| [^|]* \| open, but availableModels or deniedModels may close the version it runs here \|/, entry)
     assert.match(explainText(lost, call('general-purpose', { model: 'opus' })), /runs on \*\*opus\*\*/, "the session's own")
   }
+  // The version that the person's own variable names can be closed too, where the lists let in every other.
+  const pinned = setup({}, 'us.anthropic.claude-opus-5-6', { env: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1', ANTHROPIC_DEFAULT_SONNET_MODEL: 'us.anthropic.claude-sonnet-5-5' }, settings: { policy: { deniedModels: ['claude-sonnet-5-5'] } } })
+  assert.match(modelsText(pinned.input.options, models(pinned)), /\| sonnet \| [^|]* \| open, but availableModels or deniedModels may close the version it runs here \|/)
 })
 
 test('the policy says what a limit, a lock or a forced model leaves of a level', () => {

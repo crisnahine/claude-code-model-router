@@ -72,7 +72,7 @@ function oneEnd(setup: Setup, call: Call, routed: Routed): End {
   const why = closed ? `${decision.reason.replace(`; the router writes ${goes} on the call`, '')}; availableModels or deniedModels closes ${plain(closed)} here, so the router sends ${goes}` : spared?.reason ?? decision.reason
   return { action: decision.isHeld || listed ? 'rewrite' : action, level, effort, model: action === 'deny' || lost ? null : spared ? spared.model : isUnsure ? goes : endsOn(setup.reg, routed),
     reason: `${why}${moved && `; the call goes out as ${answer!.model}${moved}`}${listed ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed}` : ''}`
-      + `${lost ? `; availableModels and deniedModels leave ${lost} open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model` : ''}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
+      + `${lost ? `; availableModels or deniedModels may close the version that ${lost} runs here, and Claude Code then runs the agent on its conversation's model` : ''}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
     isChanged: isChanged(setup, routed) || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false, isLeast: !!top }
 }
 
