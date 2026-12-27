@@ -179,7 +179,7 @@ test('on Windows to run the file an agent wrote is its check, however the comman
 const ASKS = 'no check has passed on it since'
 
 test('code that an agent deletes or moves brings the ask, and what was gone before its command does not', async () => {
-  const commits = '-c user.name=x -c user.email=x@x commit -qm more'
+  const commits = '-c user.name=x -c user.email=x@x -c commit.gpgsign=false commit -qm more'
   const [passed, failed] = [{ text: '# pass 1' }, { text: 'Exit code 1\n# fail 1', isError: true }]
   for (const [command, isAsked, { before = '', ...result } = {}] of [
     ['rm src/a.ts', true], ['git rm -q src/a.ts', true], ['mv src/a.ts lib/c.ts', true], ['git mv src/a.ts lib/c.ts', true], ['rm -r src', true],
@@ -207,7 +207,7 @@ test('code that an agent deletes or moves brings the ask, and what was gone befo
 })
 
 test('code that an agent puts back to a commit brings the ask, but not where it undoes its own change', async () => {
-  const me = '-c user.name=x -c user.email=x@x'
+  const me = '-c user.name=x -c user.email=x@x -c commit.gpgsign=false'
   const [mine, edits, checks, back, reset] = ['echo mine > src/a.ts', 'echo 3 > src/a.ts', 'npm test', 'git checkout -- src/a.ts', 'git reset -q --hard HEAD~1']
   const [commits, again, twoBack] = [`${edits}; git ${me} commit -qam more`, `echo 4 > src/a.ts; git ${me} commit -qam again`, 'git reset -q --hard HEAD~2']
   const [spare, remote] = ['git branch spare', 'git update-ref refs/remotes/origin/feature feature; git branch -qD feature']
@@ -293,7 +293,7 @@ test('how often a line can move the commit is counted, and however long it is in
 })
 
 test('where Claude Code says nothing of a working copy, Git is asked itself, starts nothing that the repository names and is left alone once it takes too long', async () => {
-  const me = '-c user.name=x -c user.email=x@x'
+  const me = '-c user.name=x -c user.email=x@x -c commit.gpgsign=false'
   /** The project with a repository inside that `.gitmodules` doesn't name, both with programs in their settings. */
   const embeds = async (env: Record<string, string> = {}) => {
     const s = await play({ env })

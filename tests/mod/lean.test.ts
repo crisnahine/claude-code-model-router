@@ -100,7 +100,9 @@ test('a skill whose row says when to use it stays for an agent that is told of i
   for (const prompt of ['Draw a chart of the results.', 'Build the dashboards.', 'A page that visualizes the day']) assert.deepEqual(await s.lists({ prompt }), Array(2).fill(shortWith('dataviz')), prompt)
   assert.deepEqual(await s.lists({ prompt: 'Start the app, take a screenshot, and plot what Haiku said.' }), Array(2).fill(shortWith('claude-api', 'dataviz', 'run')))
   const topics = { 'claude-approvals': ['Tighten the custom classifier for auth.', 'Read .claude/classifiers/security.md first.', 'Edit .claude/approvals.yml.'], 'workflow-authoring': ['Write a script for a workflow that reviews each file.', 'Mend the workflow script.'],
-    'update-config': ['Find out why our PreToolUse hook no longer runs.', 'Add a PostToolUse hook.', 'Edit settings.json.'] }
+    'update-config': ['Find out why our PreToolUse hook no longer runs.', 'Add a PostToolUse hook.', 'Edit settings.json.'], 'keybindings-help': ['Add a key binding for save.', 'Rebind Ctrl+S.'],
+    loop: ['Look at the deploy every 5 minutes.', 'Poll until the build is through.'], 'plugin-authoring': ['Write a mod that shows the time.', 'Add a slash command.'], schedule: ['Add a cron job for the report.', 'Run it on a schedule.'],
+    'artifact-design': ['Publish it as an artifact.'], 'artifact-diagramming': ['Publish it as an artifact.'], 'artifact-capabilities': ['Publish it as an artifact.'], 'eval-builder': ['Run the evals again.'] }
   for (const [skill, prompts] of Object.entries(topics)) for (const prompt of prompts) assert.ok(asksIn(prompt).topics.includes(skill), prompt)
   for (const prompt of ['Train the classifier on the new data.', 'Write a script for the release.', 'Call the hook after each use of the tool.']) assert.deepEqual(asksIn(prompt).topics, [], prompt)
   // Claude Code, its files and its folder stand in most briefs and rules.
@@ -128,7 +130,7 @@ test('an agent\'s file asks for a skill as a brief does, and one that is read in
 test('the other names of a skill ask for it too', async () => {
   const s = await started()
   for (const prompt of ['Then run /review on the branch.', 'End with /ship:review.', 'Then /ship.']) assert.deepEqual(await s.lists({ prompt }), [LIST, LIST], prompt)
-  assert.ok(asksFor(asksIn('/proactive 5m look'), new Set(['loop'])))
+  for (const [typed, skill] of [['/proactive 5m look', 'loop'], ['/routines', 'schedule'], ['/ship:steward', 'steward']] as const) assert.ok(asksFor(asksIn(typed), new Set([skill])), typed)
   assert.deepEqual(await s.lists({ prompt: 'Do a review.' }), [SHORT, SHORT])
 })
 
