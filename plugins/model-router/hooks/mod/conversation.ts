@@ -185,7 +185,7 @@ function settle($: EngineInterface, live: Live, stay: Stay, said: string | null 
     if (JSON.stringify(live.book.stay) === JSON.stringify(stay)) {
       leaveWay(live)
       void edit($, live, ({ stay: _, ...book }) => ({ ...book, ...(was ? { stay: was } : {}) }))
-      if (said) $.ui.log(said)
+      if (said && live.book.choice?.by !== 'person') $.ui.log(said)
     }
     undo?.()
   }

@@ -894,10 +894,10 @@ test('a prompt that is stopped before any answer moves nothing, also while it is
     await s.fire('turn.start', { text, turnId: 'x' })
   }
   /** Claude Code ends no signal of the hook that sorts with the turn, and tells of the turn's end only once that is through (measured on 2.1.358). */
-  const stops = async (s: Awaited<ReturnType<typeof talk>>, text: string, isSent: boolean, reason = 'aborted') => {
+  const stops = async (s: Awaited<ReturnType<typeof talk>>, text: string, isSent: boolean, reason = 'aborted', meanwhile = async () => {}) => {
     await begins(s, text)
     const stop = new AbortController()
-    if (isSent) await s.asks({ index: 0 }, { answer: '', stopReason: null, usage: null }, { signal: stop.signal, waits: async () => { if (reason === 'aborted') stop.abort() } })
+    if (isSent) await s.asks({ index: 0 }, { answer: '', stopReason: null, usage: null }, { signal: stop.signal, waits: async () => { await meanwhile(); if (reason === 'aborted') stop.abort() } })
     else await s.signs()
     await s.ends('x', reason)
     return s.seen.logs.splice(0)
@@ -919,6 +919,12 @@ test('a prompt that is stopped before any answer moves nothing, also while it is
   const begun = await talk({ answers: { list: 'sonnet', design: 'opus' } })
   await begun.says('list it')
   assert.deepEqual([await begun.says('design it', { reason: 'aborted' }), await begun.says('list more')], [[OPUS], [OPUS]])
+  // Where they picked the session's own model meanwhile, no prompt chooses, and they read of none that does.
+  for (const reason of ['aborted', 'error']) {
+    const s = await talk({ answers: { list: 'sonnet' } })
+    assert.deepEqual(await stops(s, 'list it', true, reason, () => s.picks('Opus 5.6')), ['This conversation runs on Sonnet: ordinary work.'], reason)
+    assert.deepEqual([await s.says('list more'), s.seen.sorted.length], [[OPUS], 1], reason)
+  }
   // What the person said of the model meanwhile stands.
   const picked = await talk({ answers: { list: 'sonnet', design: 'opus' } })
   await picked.says('list it')
