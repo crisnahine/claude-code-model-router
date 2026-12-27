@@ -370,7 +370,8 @@ export class Setup {
     const mine = overridesOf(layers, THEIRS, 'given')
     const given = this.isLimited ? files.flatMap(file => [...file.given].filter(([id, to]) => mine.get(id) !== to)) : []
     const keys = new Set([...mine, ...given].flatMap(([id, to]) => (bare(id) === bare(to) ? [] : [bare(id)])))
-    const moved = new Set([...keys].map(id => reg.family(id)))
+    // An entry that gives a family its own name moves it nowhere.
+    const moved = new Set([...mine, ...given].flatMap(([id, to]) => (bare(id) === bare(to) || reg.family(id) === bare(to) ? [] : [reg.family(id)])))
     const [claims, touched] = [new Map<string, Map<string, Claim>>(), new Set<string>()]
     for (const [id, to] of given) {
       const own = reg.family(id) ?? this.placed(id)

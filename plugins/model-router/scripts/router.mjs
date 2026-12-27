@@ -1800,7 +1800,7 @@ var Setup = class {
     const mine = overridesOf(layers, THEIRS, "given");
     const given2 = this.isLimited ? files.flatMap((file) => [...file.given].filter(([id, to]) => mine.get(id) !== to)) : [];
     const keys = new Set([...mine, ...given2].flatMap(([id, to]) => bare(id) === bare(to) ? [] : [bare(id)]));
-    const moved = new Set([...keys].map((id) => reg.family(id)));
+    const moved = new Set([...mine, ...given2].flatMap(([id, to]) => bare(id) === bare(to) || reg.family(id) === bare(to) ? [] : [reg.family(id)]));
     const [claims, touched] = [/* @__PURE__ */ new Map(), /* @__PURE__ */ new Set()];
     for (const [id, to] of given2) {
       const own2 = reg.family(id) ?? this.placed(id);
