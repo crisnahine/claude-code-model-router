@@ -13,7 +13,7 @@ import type { Registry } from './registry'
 import type { Options, Setup } from './setup'
 import { dicts, isDict, isPlain } from './text'
 import type { Dict } from './text'
-import { ASK, checked, EARLY, isUnchecked, isUnwarned, NO_WORK, warned } from './work'
+import { ASK, byClock, checked, EARLY, isUnchecked, isUnwarned, NO_WORK, warned } from './work'
 import type { Work } from './work'
 
 /** The effort an agent's requests go out at. `effort` is what the router set for it. One that is only a least (`raiseOnly`) leaves more as it is: a
@@ -133,8 +133,9 @@ export function atRule(book: Book, setup: Setup): Said {
 /** What waits to be said, as a prompt enters the main conversation or an agent's call answers. `isBack`: an agent's work came back with it,
  *  and with none still out, Claude hears that nothing has checked it. */
 export function owed(book: Book, verifyGate: boolean, isBack: boolean, now: number): Said {
-  const early = isBack && verifyGate && isUnwarned(book.work) && !Object.keys(book.runs.out).length
-  return { book: { ...book, lines: [], work: early ? warned(book.work, now) : book.work }, said: [...book.lines, ...(early ? [EARLY] : [])] }
+  const work = byClock(book.work, now)
+  const early = isBack && verifyGate && isUnwarned(work) && !Object.keys(book.runs.out).length
+  return { book: { ...book, lines: [], work: early ? warned(work, now) : work }, said: [...book.lines, ...(early ? [EARLY] : [])] }
 }
 
 /** The note about handing work to agents, once in a conversation. */
@@ -172,5 +173,5 @@ export function limitsIn(started: string, prompts: readonly string[]): { turns: 
  *  still runs. */
 export function atStop(book: Book, { mode, verifyGate }: Pick<Options, 'mode' | 'verifyGate'>, isPaused: boolean, now: number): Said {
   if (mode !== 'auto' || !verifyGate || isPaused || !isUnchecked(book.work)) return { book, said: [] }
-  return { book: { ...book, lines: [], work: checked(book.work, now) }, said: [...book.lines, ASK] }
+  return { book: { ...book, lines: [], work: checked(byClock(book.work, now), now) }, said: [...book.lines, ASK] }
 }

@@ -2792,8 +2792,22 @@ var HIDDEN2 = /(?:^|\/)\.(?!github(?:\/|$))[^/]*[^./][^/]*(?:\/|$)/i;
 var CODE = new RegExp("\\.(?:[cm]?[jt]sx?|vue|svelte|astro|pyi?|ipynb|rb|php|go|rs|java|kts?|scala|sbt|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|cu|mm?|swift|cs|fs|vb|(?:cs|fs|vb)proj|dart|exs?|erl|hs|mli?|clj[cs]?|lua|p[lm]|r|jl|sh|bash|zsh|fish|psm?1|bat|cmd|sql|tf|hcl|proto|graphql|gql|sol|zig|nim|sv|vhdl?|gleam|cr|elm|[fc]sx|pyx|f90|hxx|ino|nix|rkt|tcl|lisp)$|(?:^|/)(?:package\\.json|tsconfig[\\w.-]*\\.json|pyproject\\.toml|setup\\.cfg|requirements[\\w.-]*\\.txt|Cargo\\.toml|go\\.mod|CMakeLists\\.txt|pom\\.xml|composer\\.json|Gemfile|Rakefile|Makefile|justfile|Dockerfile(?:\\.(?!md$)[\\w-]+)?)$", "i");
 var NO_WORK = { wrote: {} };
 var isCode = (path) => CODE.test(path);
+function byClock(work, now) {
+  const ahead = Math.max(changedAt(work), work.settled ?? 0, work.warned ?? 0) - now;
+  if (ahead <= 0) return work;
+  const moved = (at) => at - ahead - 1;
+  const { edited: edited2, apart, settled: settled3, warned: warned2 } = work;
+  return {
+    wrote: work.wrote,
+    ...edited2 === void 0 ? {} : { edited: moved(edited2) },
+    ...settled3 === void 0 ? {} : { settled: moved(settled3) },
+    ...warned2 === void 0 ? {} : { warned: moved(warned2) },
+    ...apart ? { apart: Object.fromEntries(Object.entries(apart).map(([copy, at]) => [copy, moved(at)])) } : {}
+  };
+}
 function wrote(work, path, mtime, now, byAgent) {
-  return { ...work, wrote: newest(work.wrote, path, mtime, KEPT2), ...byAgent && isCode(path) ? { edited: now } : {} };
+  const isOpen2 = byAgent && isCode(path);
+  return { ...isOpen2 ? byClock(work, now) : work, wrote: newest(work.wrote, path, mtime, KEPT2), ...isOpen2 ? { edited: now } : {} };
 }
 var isMemory = (path) => MEMORY.test(path);
 var isWork = (path, isNew) => !NOT_WORK.test(path) && !isMemory(path) && !(isNew && HIDDEN2.test(path));
@@ -2884,8 +2898,9 @@ function atRule(book, setup) {
   return { book: isSame4 ? book : ruled(book, setup), said: isSame4 ? [] : [guideNote(setup, true)] };
 }
 function owed(book, verifyGate, isBack, now) {
-  const early = isBack && verifyGate && isUnwarned(book.work) && !Object.keys(book.runs.out).length;
-  return { book: { ...book, lines: [], work: early ? warned(book.work, now) : book.work }, said: [...book.lines, ...early ? [EARLY] : []] };
+  const work = byClock(book.work, now);
+  const early = isBack && verifyGate && isUnwarned(work) && !Object.keys(book.runs.out).length;
+  return { book: { ...book, lines: [], work: early ? warned(work, now) : work }, said: [...book.lines, ...early ? [EARLY] : []] };
 }
 var howStarted = (pid) => ["sh", "-c", `echo "--max-turns=\${CLAUDE_CODE_MAX_TURNS%%[!0-9]*}"
 { [ "$OS" = Windows_NT ] && powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine" 2>/dev/null; } ||
@@ -2906,7 +2921,7 @@ function limitsIn(started2, prompts) {
 }
 function atStop(book, { mode, verifyGate }, isPaused, now) {
   if (mode !== "auto" || !verifyGate || isPaused || !isUnchecked(book.work)) return { book, said: [] };
-  return { book: { ...book, lines: [], work: checked(book.work, now) }, said: [...book.lines, ASK] };
+  return { book: { ...book, lines: [], work: checked(byClock(book.work, now), now) }, said: [...book.lines, ASK] };
 }
 
 // classic/log.ts
