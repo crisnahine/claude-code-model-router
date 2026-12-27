@@ -105,7 +105,7 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
 }
 
 /** What the person is told of the hooks that stay above their `max_tier`. */
-export const unheldHooks = (live: Live, setup: Setup): string[] => hookNotice(setup, "your settings or the project's", live.merged.left)
+const unheldHooks = (live: Live, setup: Setup): string[] => hookNotice(setup, "your settings or the project's", live.merged.left)
 
 /** Claude Code goes on with an advisor whatever the files say later: in a terminal with the one it started with, elsewhere with one that came later
  *  too (measured on 2.1.355 and 2.1.358). Where a project named several, one above the limit counts. */
