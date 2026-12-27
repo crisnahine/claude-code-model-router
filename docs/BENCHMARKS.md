@@ -16,8 +16,8 @@ The option is a prototype, and off by default. **Without it we claim no saving i
 | The same round: plain Sonnet 5.6 against Opus 5.6, both without the plugin | Would have won too | 47% less per task, 46% less in all | 234 of 240, against 237 |
 | [Opus 5.6, work with agents](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task over 20 of them, not proven | 21 of 21, against 21 |
 | The same round: these tasks at `xhigh` | No proven difference | 20% less per task over 20 of them, but more dollars in all | 20 of 21, against 21 |
-| [Fable 5.2, work with agents](BENCHMARK_FABLE_5.2.md): the same tasks in a Fable 5.2 session, at medium effort | **Costs less**, by a rule fixed first | **44% less** per task (34% to 52%) | 21 of 21, against 20 |
-| The same round: these tasks at `xhigh` | **Costs less** | **70% less** per task (63% to 75%) | 21 of 21, against 19, where two runs were ended for their price |
+| [Fable 5.2, work with agents](BENCHMARK_FABLE_5.2.md): the same tasks in a Fable 5.2 session, at medium effort | **Costs less**, by a rule fixed first | **44% less** per task over 20 of them (34% to 52%) | 21 of 21, against 20 |
+| The same round: these tasks at `xhigh` | **Costs less** | **70% less** per task over 20 of them (63% to 75%) | 21 of 21, against 19, where two runs were ended for their price |
 | [0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md): the last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right answer | No difference shown | No difference shown | 93 of 96, against 92 |
 | [Late answers](LATE_ANSWERS.md): Sonnet against Opus late in two long sessions, without the plugin | Passed | Not its question | 20 of 20, against 20 |
 

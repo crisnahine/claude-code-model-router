@@ -1427,8 +1427,8 @@ def _empty_page(results: Results) -> dict:
         "not proven | 21 of 21, against 21 |",
         "| The same round: these tasks at `xhigh` | No proven difference | 20% less per task over 20 of them, but more dollars in all | 20 of 21, against 21 |",
         f"| [{s['fable']}, work with agents]({fable}): the same tasks in a {s['fable']} session, at medium effort | **Costs less**, by a rule fixed first | "
-        f"**{s['fable_medium']}** per task ({s['fable_medium_range']}) | {s['fable_medium_solved']}, against {s['fable_medium_plain_solved']} |",
-        f"| The same round: these tasks at `xhigh` | **Costs less** | **{s['fable_xhigh']}** per task ({s['fable_xhigh_range']}) | {s['fable_xhigh_solved']}, against {s['fable_xhigh_plain_solved']}, where two runs were ended for their price |",
+        f"**{s['fable_medium']}** per task over {s['fable_tasks']} of them ({s['fable_medium_range']}) | {s['fable_medium_solved']}, against {s['fable_medium_plain_solved']} |",
+        f"| The same round: these tasks at `xhigh` | **Costs less** | **{s['fable_xhigh']}** per task over {s['fable_tasks']} of them ({s['fable_xhigh_range']}) | {s['fable_xhigh_solved']}, against {s['fable_xhigh_plain_solved']}, where two runs were ended for their price |",
         f"| [0.2.9]({OLD_ROUND}): the last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right "
         "answer | No difference shown | No difference shown | 93 of 96, against 92 |",
         "| [Late answers](LATE_ANSWERS.md): Sonnet against Opus late in two long sessions, without the plugin | Passed | Not its question | 20 of 20, against 20 |"]),
