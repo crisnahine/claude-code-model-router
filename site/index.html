@@ -303,7 +303,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
 <section id="results">
   <div class="wrap">
     <h2>What does a request cost?</h2>
-    <p class="intro">Ten of the <!--f tasks-->40<!--/f--> tasks, the first of each kind by name, so nobody picked the winners. The real requests are longer, <!--f words_from-->73<!--/f--> to <!--f words_to-->180<!--/f--> words, and name the pages that say what is right. The price is the mean of <!--f each-->6<!--/f--> runs. These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Router. Your mix of work decides what you save.</p>
+    <p class="intro">Ten of the <!--f tasks-->40<!--/f--> tasks, the first of each kind by name, so nobody picked the winners. The real requests are longer, <!--f words_from-->73<!--/f--> to <!--f words_to-->180<!--/f--> words, and name the pages that say what is right. The price is the mean of <!--f each-->6<!--/f--> runs. These ten together cost <!--f requests_saved-->17% less<!--/f-->. Your mix of work decides what you save.</p>
     <div class="table">
 <!--block site-requests-->
 
@@ -339,15 +339,15 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
         <li><b>You type as before, and have the last word.</b> When it leaves your session's model, a line in the chat says so, and the status line names the new one. Write "use opus for this" in a prompt to get a stronger model, or pick any model with <code>/model</code>. Your pick stands for that session, until you type <code>/model-router on</code>. With <code>always</code>, a new session sorts your prompts again.</li>
       </ul>
     </div>
-    <p>The two figures count in two ways. For <!--f saved-->22% less<!--/f--> each task weighs the same (95% range <!--f saved_range-->14% to 29%<!--/f-->). The <!--f saved_all-->14% less<!--/f--> adds up the dollars, and the dearer tasks mostly stayed on Opus. Costs are at list price, and an unsolved run is charged one more run on Opus alone.</p>
-    <p><b>What "won" means.</b> By a rule fixed before the first paid run, it must cost less, and we must rule out that it solves over <!--f allowed-->10 in 100<!--/f--> fewer runs. Our runs rule out more than <!--f worse-->4.3 in 100<!--/f--> fewer. <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this">Read this before you quote us</a>.</p>
+    <p>For <!--f saved-->22% less<!--/f--> each task weighs the same (95% range <!--f saved_range-->14% to 29%<!--/f-->). The <!--f saved_all-->14% less<!--/f--> adds up the dollars, and the dearer tasks mostly stayed on Opus. Costs are at list price, and an unsolved run is charged one more run on Opus alone.</p>
+    <p><b>What "won" means.</b> The same tasks ran with the plugin and on Opus alone. By a rule fixed before the first paid run, the plugin must cost less. It may solve fewer runs, but at most <!--f allowed-->10 in 100<!--/f--> fewer. It solved <!--f fewer-->4 runs<!--/f--> fewer than Opus alone, <!--f solved-->233 of 240<!--/f--> against <!--f solved_opus-->237<!--/f-->. With bad luck it could be up to <!--f worse-->4.3 in 100<!--/f--> fewer, which the rule allows. <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this">Read this before you quote us</a>.</p>
   </div>
 </section>
 
 <section id="who">
   <div class="wrap">
     <h2>Why not just use Sonnet?</h2>
-    <p class="intro">If Sonnet is good enough for all your work, do that. Model Router is for a mix, where hard work should get Opus without you choosing each time.</p>
+    <p class="intro">If Sonnet is good enough for all your work, do that.</p>
     <div class="grid three">
       <div class="card"><h3>Small and hard requests, mixed</h3><p><b>Model Router.</b> Hard work gets Opus, and you don't sort by hand.</p></div>
       <div class="card"><h3>Nearly all ordinary</h3><p><code>/model sonnet</code>, and no plugin. It was the cheapest here.</p></div>
