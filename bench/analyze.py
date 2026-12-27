@@ -348,6 +348,11 @@ def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str 
     builds = {r.get("plugin_hash") for r in ours}
     if len(builds) > 1:
         why.append(f"`{name}`'s runs loaded {len(builds)} plugin builds (`plugin_hash`)")
+    for who, runs in ((name, ours), (base, theirs)):  # run.py compares these only with the rows of its own --out
+        for key, what in (("env_hash", "environments"), ("session_effort", "efforts")):
+            had = {r.get(key) for r in runs}
+            if len(had) > 1:
+                why.append(f"`{who}`'s runs had {len(had)} {what} (`{key}`)")
     paid = rowfile.credentials(ours + theirs)
     if len(paid) > 1:
         why.append(f"the runs paid with {len(paid)} credentials (`auth`): {', '.join(f'`{a}`' for a in paid)}; they "
@@ -355,12 +360,13 @@ def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str 
     versions = sorted({str(r.get("claude_version")) for r in ours + theirs})
     if len(versions) > 1:
         why.append(f"the runs ran on {len(versions)} Claude Code versions (`claude_version`): {', '.join(versions)}")
-    # A task may have its own budget, but both sides must have run it at that one.
-    for task in sorted({r["task"] for r in ours} & {r["task"] for r in theirs}):
-        a, b = (", ".join(sorted({str(r["budget_usd"]) for r in side if r["task"] == task})) for side in (ours, theirs))
-        if a != b:
-            why.append(f"`{task}` ran at budget {a} under `{name}` and {b} under `{base}` (`budget_usd`)")
-            break
+    # A task may have its own budget or time limit, but both sides must have run it at that one.
+    for key, what in (("budget_usd", "budget"), ("timeout", "time limit")):
+        for task in sorted({r["task"] for r in ours} & {r["task"] for r in theirs}):
+            a, b = (", ".join(sorted({str(r.get(key)) for r in side if r["task"] == task})) for side in (ours, theirs))
+            if a != b:
+                why.append(f"`{task}` ran at {what} {a} under `{name}` and {b} under `{base}` (`{key}`)")
+                break
     dirty = sum(bool(r.get("bench_dirty")) for r in ours + theirs)
     if dirty:
         why.append(f"{dirty} of the runs ran from code with uncommitted changes (`bench_dirty`)")
@@ -1398,16 +1404,16 @@ def _error_rates() -> list[str]:
 def _empty_page(results: Results) -> dict:
     """The page while no run of this version is on record: what the shorter rounds found, what will be measured, against what and by which rule."""
     own, left_out = pairs(results.configs), _left_out(results)
-    s = json.loads((BENCH / "headline.json").read_text(encoding="utf-8"))["said"]  # the newest round's figures, by tools/headline.py
-    newest = f"BENCHMARK_{s['version']}.md"
+    book = json.loads((BENCH / "headline.json").read_text(encoding="utf-8"))  # the newest round's figures, by tools/headline.py
+    s, newest = book["said"], Path(book["hand"]["round"]["page"]).name
     return {"header": "\n".join([
         "# Benchmarks", "",
         f"**The newest result: Model Router {s['version']} won against {s['opus']} alone.** With its option `session_routing` on, a task cost "
         f"{s['saved']} on average (95% range {s['saved_range']}), and all {s['tasks']} everyday tasks together {s['saved_all']} in dollars. It "
         f"solved {s['solved']} runs, and Opus alone {s['solved_opus']}. Plain {s['sonnet']} cost {s['sonnet_saved']} and solved "
-        f"{s['solved_sonnet']}, so by the same rule it would have won too. What ran was a build from before the release, which left all reviews on Opus. [Read the benchmark of {s['version']}]({newest}). By the "
+        f"{s['solved_sonnet']}, so by the same rule it would have won too. Against it the work cost {s['over_sonnet']} per task with Model Router. What ran was a build from before the release, which left all reviews on Opus. [Read the benchmark of {s['version']}]({newest}). By the "
         f"longer round that this page describes below, {s['version']} has not been measured yet.", "",
-        "The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: no round has proven one there.", "",
+        "The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: the rounds of 0.2.9 and 0.3.1 proved none there.", "",
         f"**In a {s['fable']} session work with agents cost less without any option on.** Model Router {s['fable_version']} took off {s['fable_medium'].split()[0]} a task at medium effort and "
         f"{s['fable_xhigh'].split()[0]} at `xhigh`. With it at `xhigh` the work cost {s['fable_cross']} as much as without it at medium (95% range {s['fable_cross_range']}), and a plain {s['opus']} "
         "session solved the same tasks for less. [Read this before you quote it](BENCHMARK_0.3.1_FABLE.md#before-you-quote-this).", "",
@@ -1417,9 +1423,9 @@ def _empty_page(results: Results) -> dict:
         f"**Won**, by a rule fixed first | **{s['saved']}** per task, {s['saved_all']} in all | {s['solved']}, against {s['solved_opus']} |",
         f"| The same round: plain {s['sonnet']} against {s['opus']}, both without the plugin | Would have won too | {s['sonnet_saved']} per task, "
         f"{s['sonnet_all']} in all | {s['solved_sonnet']} of {s['runs']}, against {s['solved_opus']} |",
-        "| [0.3.1](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task, "
+        "| [0.3.1](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task over 20 of them, "
         "not proven | 21 of 21, against 21 |",
-        "| The same round: these tasks at `xhigh` | No proven difference | 20% less per task, but more dollars in all | 20 of 21, against 21 |",
+        "| The same round: these tasks at `xhigh` | No proven difference | 20% less per task over 20 of them, but more dollars in all | 20 of 21, against 21 |",
         f"| [{s['fable_version']} on Fable](BENCHMARK_0.3.1_FABLE.md): the same tasks in a {s['fable']} session, at medium effort | **Costs less**, by a rule fixed first | "
         f"**{s['fable_medium']}** per task ({s['fable_medium_range']}) | {s['fable_medium_solved']}, against {s['fable_medium_plain_solved']} |",
         f"| The same round: these tasks at `xhigh` | **Costs less** | **{s['fable_xhigh']}** per task ({s['fable_xhigh_range']}) | {s['fable_xhigh_solved']}, against {s['fable_xhigh_plain_solved']}, where two runs were ended for their price |",
@@ -1427,8 +1433,8 @@ def _empty_page(results: Results) -> dict:
         "answer | No difference shown | No difference shown | 93 of 96, against 92 |",
         "| [Late answers](LATE_ANSWERS.md): Sonnet against Opus late in two long sessions, without the plugin | Passed | Not its question | 20 of 20, against 20 |"]),
         "body": "\n".join([
-            "## What will be measured next", "",
-            "Two questions: does a session cost less with the router, and is its work as good? Each task in "
+            "## The longer round", "",
+            "It asks two questions: does a session cost less with the router, and is its work as good? [The strategy](STRATEGY.md#still-open) says which round comes next. Each task in "
             "[`bench/tasks/`](../bench/tasks) runs several times under each configuration, and a script checks what each run leaves. "
             f"Cost is what Claude Code reports, at list price. {BUDGET_TOLD}", "",
             *[f"- `{c['id']}`: {c['description']}." for c in results.configs], "",

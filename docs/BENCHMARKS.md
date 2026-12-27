@@ -4,9 +4,9 @@
 
 # Benchmarks
 
-**The newest result: Model Router 0.3.2 won against Opus 5.6 alone.** With its option `session_routing` on, a task cost 22% less on average (95% range 14% to 29%), and all 40 everyday tasks together 14% less in dollars. It solved 233 of 240 runs, and Opus alone 237. Plain Sonnet 5.6 cost 47% less and solved 234, so by the same rule it would have won too. What ran was a build from before the release, which left all reviews on Opus. [Read the benchmark of 0.3.2](BENCHMARK_0.3.2.md). By the longer round that this page describes below, 0.3.2 has not been measured yet.
+**The newest result: Model Router 0.3.2 won against Opus 5.6 alone.** With its option `session_routing` on, a task cost 22% less on average (95% range 14% to 29%), and all 40 everyday tasks together 14% less in dollars. It solved 233 of 240 runs, and Opus alone 237. Plain Sonnet 5.6 cost 47% less and solved 234, so by the same rule it would have won too. Against it the work cost 48% more per task with Model Router. What ran was a build from before the release, which left all reviews on Opus. [Read the benchmark of 0.3.2](BENCHMARK_0.3.2.md). By the longer round that this page describes below, 0.3.2 has not been measured yet.
 
-The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: no round has proven one there.
+The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: the rounds of 0.2.9 and 0.3.1 proved none there.
 
 **In a Fable 5.2 session work with agents cost less without any option on.** Model Router 0.3.1 took off 44% a task at medium effort and 70% at `xhigh`. With it at `xhigh` the work cost 1.01 times as much as without it at medium (95% range 0.85 to 1.21), and a plain Opus 5.6 session solved the same tasks for less. [Read this before you quote it](BENCHMARK_0.3.1_FABLE.md#before-you-quote-this).
 
@@ -14,16 +14,16 @@ The option is a prototype, and off by default. **Without it we claim no saving i
 | :- | :- | :- | :- |
 | [0.3.2](BENCHMARK_0.3.2.md): 40 everyday requests in an Opus 5.6 session, with the option and without the plugin | **Won**, by a rule fixed first | **22% less** per task, 14% less in all | 233 of 240, against 237 |
 | The same round: plain Sonnet 5.6 against Opus 5.6, both without the plugin | Would have won too | 47% less per task, 46% less in all | 234 of 240, against 237 |
-| [0.3.1](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task, not proven | 21 of 21, against 21 |
-| The same round: these tasks at `xhigh` | No proven difference | 20% less per task, but more dollars in all | 20 of 21, against 21 |
+| [0.3.1](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task over 20 of them, not proven | 21 of 21, against 21 |
+| The same round: these tasks at `xhigh` | No proven difference | 20% less per task over 20 of them, but more dollars in all | 20 of 21, against 21 |
 | [0.3.1 on Fable](BENCHMARK_0.3.1_FABLE.md): the same tasks in a Fable 5.2 session, at medium effort | **Costs less**, by a rule fixed first | **44% less** per task (34% to 52%) | 21 of 21, against 20 |
 | The same round: these tasks at `xhigh` | **Costs less** | **70% less** per task (63% to 75%) | 21 of 21, against 19, where two runs were ended for their price |
 | [0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md): the last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right answer | No difference shown | No difference shown | 93 of 96, against 92 |
 | [Late answers](LATE_ANSWERS.md): Sonnet against Opus late in two long sessions, without the plugin | Passed | Not its question | 20 of 20, against 20 |
 
-## What will be measured next
+## The longer round
 
-Two questions: does a session cost less with the router, and is its work as good? Each task in [`bench/tasks/`](../bench/tasks) runs several times under each configuration, and a script checks what each run leaves. Cost is what Claude Code reports, at list price. Claude Code tells the main conversation of each run its budget and what it has spent so far, since each has a hard cap (`--max-budget-usd`). An agent is told the same from its first tool call on. A session without the cap isn't told, and may spend more freely.
+It asks two questions: does a session cost less with the router, and is its work as good? [The strategy](STRATEGY.md#still-open) says which round comes next. Each task in [`bench/tasks/`](../bench/tasks) runs several times under each configuration, and a script checks what each run leaves. Cost is what Claude Code reports, at list price. Claude Code tells the main conversation of each run its budget and what it has spent so far, since each has a hard cap (`--max-budget-usd`). An agent is told the same from its first tool call on. A session without the cap isn't told, and may spend more freely.
 
 - `plugin-plain`: Model Router as shipped, sent the task alone, as a user would type it.
 - `plugin`: Model Router as shipped, told to hand the work to subagents.

@@ -36,6 +36,10 @@ def printed(run) -> tuple[int, str]:
 
 
 class Verdict(unittest.TestCase):
+    def test_a_row_that_holds_another_kind_of_line_break_stays_one_row(self):
+        """Claude Code writes U+2028, U+2029 and U+0085 into a transcript as they are (measured on 2.1.358)."""
+        self.assertEqual(record.rows(json.dumps({"text": "one\u2028two\u2029three\x85four"}, ensure_ascii=False) + '\n{"a": 1}\n'), [{"text": "one\u2028two\u2029three\x85four"}, {"a": 1}])
+
     def test_one_failed_check_a_bad_exit_or_a_time_out_fails_the_session_and_prints_what_is_known(self):
         self.assertEqual(printed(lambda: live_probe.verdict("A", *ENDED, {"it ran": True}, "requests: 5")),
                          (0, "A:\nPASS it ran\nPASS claude ended by itself, without an error (exit 0)\n"))

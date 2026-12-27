@@ -4,9 +4,9 @@
 <rect x="0.5" y="0.5" width="499" height="329" rx="12" class="card"/>
 <text x="20" y="36" class="ink b" font-size="19">What all 40 tasks cost until solved</text>
 <rect x="20.0" y="50.5" width="12.0" height="12" rx="2" class="opus"/>
-<text x="38" y="62" class="mut" font-size="15">work on Opus</text>
+<text x="38" y="62" class="mut" font-size="15">stayed on Opus</text>
 <rect x="158.0" y="50.5" width="12.0" height="12" rx="2" class="sonnet"/>
-<text x="176" y="62" class="mut" font-size="15">work on Sonnet</text>
+<text x="176" y="62" class="mut" font-size="15">went to Sonnet</text>
 <text x="480" y="62" class="mut" font-size="15" text-anchor="end">at list price</text>
 <path d="M293.7 130L480.0 130L416.4 188L300.7 188z" class="moved"/>
 <text x="20" y="98" class="ink b" font-size="16">Opus 5.6 alone: $30.64</text>

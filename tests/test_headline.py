@@ -10,6 +10,8 @@ import xml.dom.minidom
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+BOOK = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))
+NEWEST, SAID = BOOK["hand"]["round"], BOOK["said"]
 
 
 def check(root: Path, *options: str) -> subprocess.CompletedProcess:
@@ -23,8 +25,7 @@ class Headline(unittest.TestCase):
         self.assertEqual((done.returncode, done.stderr), (0, ""))
 
     def test_each_chart_is_an_image_that_says_its_figures_in_words_too(self):
-        version = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))["hand"]["round"]["version"]
-        charts = sorted((ROOT / "docs/assets").glob(f"bench-{version}-*.svg"))
+        charts = sorted((ROOT / "docs/assets").glob(f"bench-{Path(NEWEST['page']).stem.split('_', 1)[1]}-*.svg"))
         self.assertEqual(len(charts), 8)
         for path in charts:
             svg = xml.dom.minidom.parse(str(path)).documentElement
@@ -32,6 +33,10 @@ class Headline(unittest.TestCase):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"<script|https?://(?!www\.w3\.org/2000/svg)", path.name)
             if "-saving-" in path.name:  # it is the one that gets passed on alone, and the rule allows no saving without its setting
                 self.assertIn(">Model Router with session_routing on</text>", path.read_text(encoding="utf-8"))
+
+    def test_the_table_of_all_rounds_has_each_round_that_has_a_page(self):
+        table = "\n".join(line for line in (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8").splitlines() if line.startswith("| ["))
+        self.assertEqual([page.name for page in (ROOT / "docs").glob("BENCHMARK_*.md") if f"]({page.name})" not in table], [])
 
 
 class Copies(unittest.TestCase):
@@ -50,11 +55,11 @@ class Copies(unittest.TestCase):
 
     def test_a_figure_typed_by_hand_is_found_on_the_first_page_and_on_the_others(self):
         self.change("README.md", "## Requirements\n", "It costs 31% less.\n\n## Requirements\n")
-        self.change("docs/GUIDE.md", "\n### The routing pane\n", "\nIt solved 233 of 240 runs.\n\n### The routing pane\n")
+        self.change("docs/GUIDE.md", "\n### The routing pane\n", f"\nIt solved {SAID['solved']} runs.\n\n### The routing pane\n")
         done = check(self.root, "--check")
         self.assertEqual(done.returncode, 1)
         self.assertIn("README.md: typed by hand, so put it between marks: 31% less", done.stderr)
-        self.assertIn("docs/GUIDE.md: typed by hand, so put it between marks: 233 of 240", done.stderr)
+        self.assertIn(f"docs/GUIDE.md: typed by hand, so put it between marks: {SAID['solved']}", done.stderr)
 
     def test_a_line_that_starts_with_a_mark_is_refused(self):
         self.change("README.md", "These ten together cost <!--f requests_saved-->", "<!--f requests_saved-->")
@@ -81,17 +86,53 @@ class Copies(unittest.TestCase):
         self.assertIn("no longer true, so rewrite it on the pages and in claims(): In a Fable session work with agents cost less with Model Router", told)
 
     def test_new_records_renew_every_page_and_say_which_sentence_is_no_longer_true(self):
-        self.double("bench/everyday/runs.csv")
+        self.double(NEWEST["records"])
         self.assertIn("README.md: out of date", check(self.root, "--check").stderr)
         done = check(self.root)
         self.assertEqual(done.returncode, 1)
         self.assertIn("no longer true, so rewrite it on the pages and in claims(): Model Router won against Opus alone", done.stderr)
         saved = json.loads((self.root / "bench/headline.json").read_text(encoding="utf-8"))["said"]["saved"]
         self.assertRegex(saved, r"^\d+% more$")
-        for page in ("README.md", "docs/BENCHMARKS.md", "docs/BENCHMARK_0.3.2.md", "docs/FAQ.md", "docs/GUIDE.md", "plugins/model-router/README.md", "bench/README.md", "site/index.html", "site/llms.txt", "CHANGELOG.md"):
+        for page in ("README.md", "docs/BENCHMARKS.md", NEWEST["page"], "docs/FAQ.md", "docs/GUIDE.md", "plugins/model-router/README.md", "bench/README.md", "site/index.html", "site/llms.txt", "CHANGELOG.md"):
             text = (self.root / page).read_text(encoding="utf-8")
             self.assertIn(saved, re.sub(r"<!--.*?-->", "", text), page)
-            self.assertNotIn("22% less", text, page)
+            self.assertNotIn(SAID["saved"], text, page)
+
+    def test_a_block_that_lacks_a_run_is_left_out_as_the_rule_has_it_and_its_money_stays_in_the_sum(self):
+        counted, records = BOOK["counted"], self.root / NEWEST["records"]
+        head, first, *rest = records.read_text(encoding="utf-8").splitlines(keepends=True)
+        names, cells = head.strip().split(","), first.split(",")
+        cells[names.index("aside")] = "limit"
+        records.write_text(head + ",".join(cells) + "".join(rest), encoding="utf-8")
+        done, task = check(self.root), cells[names.index("task")]
+        now = json.loads((self.root / "bench/headline.json").read_text(encoding="utf-8"))["counted"]
+        self.assertEqual((now["runs"], now["aside"], now["spent"]), (counted["runs"] - 1, counted["aside"] + 1, counted["spent"]))
+        solved = re.search(rf"^\| `{task}` \|.*$", (self.root / NEWEST["page"]).read_text(encoding="utf-8"), re.M)[0]
+        self.assertEqual(re.findall(r"/(\d+)", solved), [str(counted["by_task"][task]["runs"] - 1)] * 3)
+        self.assertIn("in claims(): Every task ran equally often", done.stderr)
+
+    def test_a_new_round_takes_the_links_the_charts_and_the_command_and_leaves_the_page_before_it_alone(self):
+        """Also where both rounds are of one version."""
+        page, folder = NEWEST["page"].replace(".md", "_NEXT.md"), Path(NEWEST["records"]).parent
+        shutil.copytree(self.root / folder, self.root / "bench/next")
+        shutil.copy(self.root / NEWEST["page"], self.root / page)
+        self.change("tools/docs_pages.py", f'    ("{NEWEST["page"]}"', f'    ("{page}", "The next round", "What did it cost?", 3),\n    ("{NEWEST["page"]}"')
+        self.change("bench/headline.json", f'"page": "{NEWEST["page"]}"', f'"page": "{page}"')
+        self.change("bench/headline.json", f'"records": "{NEWEST["records"]}"', '"records": "bench/next/runs.csv"')
+        self.double("bench/next/runs.csv")
+        self.change("docs/GUIDE.md", "\n### The routing pane\n", f"\nA task cost <!--f saved-->less<!--/f--> in [the round]({Path(NEWEST['page']).name}).\n\n### The routing pane\n")
+        before = {path: path.read_bytes() for path in (self.root / "docs/assets").glob("bench-*.svg")}
+        told = (self.root / NEWEST["page"]).read_text(encoding="utf-8").split("\n# ", 1)[1]
+        done = check(self.root)
+        self.assertIn(f"docs/GUIDE.md: a line has the newest round's figures and a link to {Path(NEWEST['page']).name}, the page of a round before it", done.stderr)
+        self.assertIn("README.md: its command counts a round before the newest, so write python3 bench/next/recount.py", done.stderr)
+        self.assertEqual(before, {path: path.read_bytes() for path in before})
+        self.assertEqual(told, (self.root / NEWEST["page"]).read_text(encoding="utf-8").split("\n# ", 1)[1])
+        self.assertEqual(len(list((self.root / "docs/assets").glob("bench-*_NEXT-*.svg"))), 8)
+        for name in ("README.md", "docs/BENCHMARKS.md"):
+            self.assertIn(Path(page).name, (self.root / name).read_text(encoding="utf-8"), name)
+        for name in ("bench/README.md", page):
+            self.assertIn("\npython3 bench/next/recount.py\n", (self.root / name).read_text(encoding="utf-8"), name)
 
 
 if __name__ == "__main__":

@@ -93,6 +93,13 @@ class Rows(unittest.TestCase):
         (self.task["dir"] / "check.py").write_text(CHECK, encoding="utf-8")
         self.assertEqual(regrade.regrade(first, self.task)[0]["grade"]["reason"], OLD["reason"] + rowfile.STOPPED_PASSES)
 
+    def test_a_folder_that_a_run_put_in_place_of_a_shipped_file_is_laid_out(self):
+        (self.task["dir"] / "repo" / "notes").write_text("shipped", encoding="utf-8")
+        row = self.row()
+        row["final_answer"]["files"]["notes/one.txt"] = "x"
+        new, why = regrade.regrade(row, self.task)
+        self.assertEqual((why, new["passed"]), (None, True))
+
     def test_a_row_that_cannot_be_graded_is_left_as_it_was_and_says_why(self):
         final = self.row()["final_answer"]
         for row, said in ((self.row(final_answer=None), "kept no work"),
