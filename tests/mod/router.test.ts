@@ -1119,6 +1119,33 @@ test('where no row tells that a prompt typed over a turn was handed over, the me
   }
 })
 
+test('a prompt that enters while the one before it is handed over loses nothing', async () => {
+  /** A prompt typed over a turn, with what is said beside it. */
+  const typedOver = async (s: Awaited<ReturnType<typeof play>>): Promise<string> => {
+    await s.state.set('model-router.book', { ...(await s.state.get('model-router.book') as object), lines: ['Model Router: waits'] })
+    const lines = await s.prompt('typed over', { turnId: 't' })
+    assert.deepEqual(lines, ['Model Router: waits'])
+    return lines[0]!
+  }
+  const two = await play({ guard: true })
+  await two.turn()
+  const [a, b] = [await two.agent({ model: 'sonnet' }, { background: true, fails: GONE }), await two.agent({ model: 'sonnet' }, { background: true, fails: GONE })]
+  await typedOver(two)
+  for (const lines of await Promise.all([a.report(), b.report()])) assert.ok(said(lines, 'looks unavailable here'))
+
+  const s = await play()
+  await s.turn()
+  const first = await typedOver(s)
+  const { messages } = s.$.session
+  const { open, isOpen } = gate()
+  s.$.session.messages = async (how: any) => { await isOpen; return messages(how) }
+  const second = s.prompt('use haiku agents for the rest', { turnId: 't' })
+  await s.fire('session.append', { door: 'hook-context', message: { content: [{ type: 'text', text: first }] } })
+  open()
+  await second
+  assert.deepEqual((await s.book()).asked, ['haiku'])
+})
+
 test('a dropped report brings back what waited', async () => {
   const { agent, tool, write, top } = await play()
   write('repo/a.ts', '1')

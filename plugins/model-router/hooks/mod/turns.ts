@@ -106,8 +106,9 @@ export async function checkAdvisor($: EngineInterface, live: Live): Promise<void
 
 /** What Claude reads beside a prompt that enters the main conversation, and the record as it was before that was said. */
 export async function beforePrompt($: EngineInterface, live: Live, { text, origin, command, turnId }: PromptSubmitInput): Promise<{ said: string[]; before?: Book }> {
-  if (live.queued) handedOver(live, (await messagesNow($)).slice(live.queued.from))
-  if (live.queued) notRead($, live, live.queued.before)
+  const { queued } = live
+  if (queued) handedOver(live, (await messagesNow($)).slice(queued.from))
+  if (queued && live.queued === queued) notRead($, live, queued.before)
   const isPersons = PERSONS.includes(origin.kind)
   // Claude Code notes the word in a row of its own. It writes none in a turn under way that the word doesn't raise, and in some setups this mod
   // hears of none.
