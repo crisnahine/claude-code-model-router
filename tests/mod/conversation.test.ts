@@ -948,6 +948,24 @@ test('what Claude Code tells of the session only once outlasts a reload of the m
   app.engine.effort = 'high'
   await reloads(app)
   assert.deepEqual([await app.says('list it'), app.seen.sorted.length], [[OPUS], 0])
+  // An /effort typed after that, where Claude Code reads its settings again as the mod loads: before the mod reads what it kept, meanwhile, or after it.
+  for (const when of ['before', 'meanwhile', 'after']) {
+    const typed = await talk({ options: auto, answers, isInteractive: true })
+    typed.$.session.surfaces = async () => ['vscode']
+    const rereads = () => typed.fire('settings.read', { layers: [{ source: 'user', settings: {} }, { source: 'flag', settings: { effortLevel: 'medium' } }] })
+    await rereads()
+    await typed.fire('command.run', { command: 'effort', args: 'high' }, async () => ({ text: '' }))
+    typed.engine.effort = 'high'
+    await typed.rest()
+    const { get } = typed.$.state
+    typed.$.state.get = async (ref: Dict) => { if (when === 'meanwhile' && ref.key === 'session') await rereads(); return get(ref) }
+    typed.load()
+    if (when === 'before') await rereads()
+    await typed.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+    if (when === 'after') await rereads()
+    assert.match((await typed.fire('command.run', { command: 'model-router', args: '' })).text, / at high effort/, when)
+    assert.deepEqual([await typed.says('list it'), typed.seen.sorted.length], [[OPUS], 0], when)
+  }
   // A pick, which a /clear leaves in no record.
   const pick = await talk({ answers })
   await pick.picks('Opus 5.6')

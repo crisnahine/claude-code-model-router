@@ -321,6 +321,8 @@ export function keepSession($: EngineInterface, live: Live): void {
 async function takeSession($: EngineInterface, live: Live): Promise<void> {
   const { value } = await $.state.get(SESSION).catch(() => ({ value: undefined }))
   if (!value) return
+  // Claude Code can tell a new load of its settings before this is read. An effort that stood there already is no news.
+  if (live.flagged !== undefined && live.flagged === value.flagged) live.typed = value.typed ?? null
   live.resumed ??= value.resumed
   live.own ??= value.own
   live.logo ??= value.logo ?? null
