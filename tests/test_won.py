@@ -65,6 +65,8 @@ class Tool(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root, True)
         self.write("docs/BENCHMARK_1.0.0.md", RESULT)
+        for name, commit in (("first", "1234567"), ("second", "abcdef12")):
+            self.write(f"bench/{name}/FROZEN.json", json.dumps({"commit": commit}))
         self.now = {"sorting text": "a1", "who sorts": "b1"}
         self.then = dict(self.now)
         self.put({"sorting text": {"fingerprint": "a0", "round": "docs/BENCHMARK_0.9.0.md", "build": "1234567"}, "who sorts": {"fingerprint": "b1", "round": "docs/BENCHMARK_0.9.0.md", "build": "1234567"}})
@@ -93,13 +95,34 @@ class Tool(unittest.TestCase):
         self.write("docs/BENCHMARK_1.0.1.md", RESULT.replace("won\nthis", "didn't win\nthis"))
         self.write("docs/BENCHMARK_1.0.2.md", "**What was measured:** `abcdef12`. It went well.\n")
         self.write("docs/BENCHMARK_1.0.3.md", RESULT.replace("`abcdef12`", "the last one"))
+        self.write("docs/BENCHMARK_1.0.4.md", RESULT.replace("`abcdef12`", "`abcdef13`"))
         for page, said in (("", "is no result page"), ("docs/BENCHMARK_1.0.9.md", "is no result page"), ("docs/GUIDE.md", "is no result page"), ("BENCHMARK_1.0.0.md", "is no result page"),
                            ("docs/../docs/BENCHMARK_1.0.0.md", "is no result page"), ("docs/BENCHMARK_1.0.1.md", "wasn't won"), ("docs/BENCHMARK_1.0.2.md", "names no verdict"),
-                           ("docs/BENCHMARK_1.0.3.md", "doesn't say which build ran")):
+                           ("docs/BENCHMARK_1.0.3.md", "doesn't say which build ran"), ("docs/BENCHMARK_1.0.4.md", "names abcdef13, and no round froze that build")):
             with self.subTest(page):
                 self.refuses(said, lambda: won.renew(page, self.root))
         with self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr"):
             won.main(["--renew"])
+        self.write("docs/BENCHMARK_1.0.4.md", RESULT.replace("`abcdef12`", f"`abcdef12{'0' * 32}`"))
+        self.assertEqual(won.build_of("docs/BENCHMARK_1.0.4.md", self.root), f"abcdef12{'0' * 32}", "the whole hash of the same commit")
+
+    def test_a_round_counts_for_the_guide_only_where_its_page_says_what_judged_it(self):
+        """The everyday round starts no agent."""
+        waits = {"fingerprint": "c1", "round": "pending", "why": "its new place"}
+        self.now["guide place"] = self.then["guide place"] = "c1"
+        self.put({**won.read(self.root)["parts"], "guide place": waits})
+        self.assertIn("Left as it stands: guide place. ", won.renew("docs/BENCHMARK_1.0.0.md", self.root))
+        parts = won.read(self.root)["parts"]
+        self.assertEqual((parts["guide place"], parts["who sorts"]["round"]), (waits, "docs/BENCHMARK_1.0.0.md"))
+        self.git("init", "-q", "-b", "main")
+        self.commit("1.0.0")
+        self.put({**parts, "guide place": {**parts["who sorts"], "fingerprint": "c1"}})
+        self.commit("1.0.1")
+        self.refuses('docs/BENCHMARK_1.0.0.md doesn\'t say what judged "guide place"', lambda: won.release("HEAD~1", self.root))
+        self.write("docs/BENCHMARK_1.0.0.md", f"{RESULT}\n**The guide was\njudged by:** a round with agents.\n")
+        self.assertNotIn("Left", won.renew("docs/BENCHMARK_1.0.0.md", self.root))
+        self.assertEqual(won.read(self.root)["parts"]["guide place"], {"fingerprint": "c1", "round": "docs/BENCHMARK_1.0.0.md", "build": "abcdef12"})
+        self.assertIn("can go out", won.release("HEAD~1", self.root))
 
     def test_a_round_counts_only_for_the_parts_that_its_build_had(self):
         before = won.read(self.root)["parts"]
@@ -196,6 +219,17 @@ class Tool(unittest.TestCase):
         self.put({"who sorts": parts["who sorts"]})
         self.refuses('"sorting text" isn\'t what is on record', lambda: won.release("HEAD~1", self.root))
 
+    def test_a_record_changed_by_hand_fails_also_where_no_release_goes_out(self):
+        """Later releases go by what `main` has on record."""
+        self.git("init", "-q", "-b", "main")
+        won.renew("docs/BENCHMARK_1.0.0.md", self.root)
+        self.commit("1.0.0")
+        self.now["sorting text"] = "a2"
+        parts = won.read(self.root)["parts"]
+        self.put({**parts, "sorting text": {**parts["sorting text"], "fingerprint": "a2"}})
+        self.commit("1.0.0")
+        self.refuses('"sorting text" isn\'t what docs/BENCHMARK_1.0.0.md measured', lambda: won.release("HEAD~1", self.root))
+
     def test_a_later_release_that_leaves_the_record_alone_does_not_play_the_old_build_again(self):
         """Its code may not run any more in the sessions that the tests play by then."""
         self.git("init", "-q", "-b", "main")
@@ -236,6 +270,21 @@ class Tool(unittest.TestCase):
 
 
 class Builds(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node") and shutil.which("git"), "needs Node.js and git")
+    def test_the_build_that_was_measured_is_played_and_not_the_plugin_as_it_is_now(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            part, script = root / won.PLUGIN / "a.txt", root / "tests/mod/won.ts"
+            for path in (part, script):
+                path.parent.mkdir(parents=True)
+            part.write_text("then", encoding="utf-8")
+            script.write_text("the sessions of then", encoding="utf-8")
+            for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "x"]):
+                subprocess.run(["git", *args], cwd=root, capture_output=True, check=True)
+            part.write_text("now", encoding="utf-8")
+            script.write_text(f"import {{ readFileSync }} from 'node:fs'\nconsole.log(JSON.stringify({{ part: readFileSync(new URL('../../{won.PLUGIN}/a.txt', import.meta.url), 'utf8') }}))\n", encoding="utf-8")
+            self.assertEqual((won.fingerprints(root), won.measured("HEAD", root)), ({"part": "now"}, {"part": "then"}))
+
     def test_a_build_that_is_not_in_the_repository_is_named(self):
         with self.assertRaises(SystemExit) as raised:
             won.measured("0" * 40)
