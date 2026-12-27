@@ -61,7 +61,7 @@ async function talk({ options = always, answers = {}, isSigned = true, line, ...
     return s.step(e, reply, more)
   }
   const ends = (turnId: string, reason = 'answer') => s.fire('turn.complete', { turnId, reason, answer: reason === 'answer' ? 'done' : '', durationMs: 1, isAborted: reason === 'aborted' })
-  const says = async (text: string, { kind = 'composer', count = 1, reply = {} as Dict, on = {} as Dict, start = text, before = async () => {}, reason = 'answer' }: Dict = {}): Promise<(string | undefined)[]> => {
+  const says = async (text: string, { kind = 'composer', count = 1, reply = {} as Dict, on = {} as Dict, start = text, before = async () => {}, reason = 'answer', line = 'API Error: 529 Overloaded.' }: Dict = {}): Promise<(string | undefined)[]> => {
     if (kind) await s.prompt(text, { kind })
     await before()
     s.engine.messages.push({ role: 'user', text, toolUses: [] })
@@ -70,7 +70,7 @@ async function talk({ options = always, answers = {}, isSigned = true, line, ...
     const went: (string | undefined)[] = []
     for (let index = 0; index < count; index++) went.push((await asks({ index, turnId, ...on }, reply)).sent?.model)
     // Claude Code's own line, which only the rows have (measured on 2.1.358).
-    if (reply.usage === null && reason !== 'aborted') s.engine.messages.push({ role: 'assistant', text: 'API Error: 529 Overloaded.', toolUses: [], isError: true })
+    if (reply.usage === null && reason !== 'aborted') s.engine.messages.push({ role: 'assistant', text: line, toolUses: [], isError: true })
     await ends(turnId, reason)
     return went
   }
@@ -1025,6 +1025,24 @@ test('a first prompt that fails counts as no answer, so the next one is sorted',
   await late.says('list it', { reply: failed, reason: 'error' })
   await reloads(late, always)
   assert.deepEqual([await late.says('list it'), late.seen.sorted.length], [[OPUS], 0])
+})
+
+test('after a prompt that failed, the next one is sorted beside Claude\'s last answer, and not beside the line that tells of the failure', async () => {
+  const failed = { usage: null, stopReason: null }
+  for (const line of ['API Error: 529 Overloaded.', 'Credit balance is too low']) for (const isReloaded of line.startsWith('API') ? [false, true] : [false]) {
+    const s = await talk({ answers: { yes: 'sonnet', list: 'sonnet' } })
+    const before = () => /^<before>\n([^]*)\n<\/before>\n<request>\n/.exec(s.seen.sorted.at(-1)!.prompt)?.[1]
+    await s.says('list it', { reply: { answer: 'Shall I now fix the race in the lock?' } })
+    for (const count of [1, 2]) {
+      await s.says('yes', { reply: failed, reason: 'error', line })
+      assert.equal(before(), 'Shall I now fix the race in the lock?', `${line} ${count}`)
+    }
+    if (isReloaded) await reloads(s)
+    await s.says('yes', { reply: { answer: 'An "API Error" means that the server refused.' } })
+    assert.equal(before(), 'Shall I now fix the race in the lock?', line)
+    await s.says('list it')
+    assert.equal(before(), 'An "API Error" means that the server refused.', line)
+  }
 })
 
 test('a turn that the person stops while its prompt is sorted chooses nothing', async () => {

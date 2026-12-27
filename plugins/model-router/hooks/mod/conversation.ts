@@ -271,6 +271,14 @@ async function hasAnswer($: EngineInterface, { book: { stay, isCompacted } }: Li
   if (!answersIn(rows).length || stay || isCompacted) return answersIn(rows).length > 0
   return $.session.messages({ as: 'api' }).then(given => given.some(({ role }) => role === 'assistant'), () => true)
 }
+/** The text of Claude's last answer among these rows, '' for none. A line that tells of a failure stands there as one too, whatever it says, and also after a resume. Claude
+ *  isn't given it, and each other text as the row has it (measured on 2.1.358). */
+async function lastAnswer($: EngineInterface, rows: readonly SessionMessage[]): Promise<string> {
+  const last = answersIn(rows).filter(({ text }) => text.trim()).at(-1)?.text ?? ''
+  const given = last ? await $.session.messages({ as: 'api' }).catch(() => []) : []
+  const texts = given.flatMap(({ role, content }) => (role === 'assistant' ? content.flatMap(({ type, text }) => (type === 'text' && typeof text === 'string' && text.trim() ? [text] : [])) : []))
+  return texts.some(text => text.trim() === last.trim()) ? last : texts.at(-1) ?? last
+}
 /** The model that the conversation's prompt cache is on as its next prompt comes, null for none, and the weakest that this prompt can choose, null for any. One that had
  *  answers before anything chose here has it on the session's own, until it is compacted. */
 function cacheOf({ stay, isCompacted }: Book, own: string, hasAnswers: boolean): { from: string | null; least: string | null } {
@@ -338,11 +346,10 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
     await leave($, live, desk, setup, { on, own: sessionModel, ...(stay.isFree && turn.isFreed ? { isFree: true } : {}) })
     return goes(on)
   }
-  const last = answersIn(rows).filter(({ text }) => text.trim()).at(-1)?.text ?? ''
   const { from, least } = cacheOf(live.book, own, await hasAnswer($, live, rows))
   live.unsorted = least !== own ? null : stay ? live.unsorted : LATE
   if (!isAlways) await tellFirst($, live, own)
-  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? last : '', own, from, least }, signal)
+  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? await lastAnswer($, rows) : '', own, from, least }, signal)
   if (on === null || live.turn !== turn) return AS_IS // its turn is over
   if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile
   const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]
