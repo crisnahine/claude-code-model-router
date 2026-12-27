@@ -106,7 +106,7 @@ This is about one option, [`session_routing`](docs/GUIDE.md#session-routing), a 
 | Opus 5.6 with the option | 22% less (95% range 14% to 29%) | 14% less | 233 of 240 |
 | Sonnet 5.6 | 47% less (45% to 49%) | 46% less | 234 of 240 |
 
-By a rule fixed first, the option won against Opus alone. It saved only where it picked Sonnet, so nothing on reviews and larger faults. Sessions more than an hour apart save less, and long conversations weren't measured.
+By a rule fixed first, the option won against Opus alone. It saved only where it picked Sonnet, so nothing on larger faults, nor on reviews, which all stayed on Opus then. Sessions more than an hour apart save less, and long conversations weren't measured.
 
 **Why not just use Sonnet?** On these tasks that was cheaper. A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63). The option is for an Opus session with a mix of small and hard requests that you don't want to sort by hand.
 

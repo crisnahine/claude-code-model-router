@@ -6,7 +6,7 @@
 
 ## Unreleased
 
-- With `session_routing` at `auto`, a review that only says what is wrong now goes to Sonnet, where your `sonnet` is 5.6 or newer. A search for security holes, a review of code that decides who may log in or do what, and one that also mends what it finds stay on your session's model, or on Opus in a Fable session.
+- With `session_routing` on, a review that only says what is wrong now goes to Sonnet, where your `sonnet` is 5.6 or newer. Your session's model, or Opus in a Fable session, keeps four kinds: a search for security holes, a review of code that decides who may log in or do what, one about threads, locks, races, recovery after a crash or data that several machines share, and one that also mends what it finds.
 
 ## 0.3.2 - 2026-12-27
 

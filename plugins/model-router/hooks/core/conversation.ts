@@ -40,12 +40,13 @@ export function nameOf(setup: Setup, name: string): string | null {
 
 /** Who sorts. In a test on 120 prompts Haiku took one in five for easier than it was, and Sonnet none. Where the line runs between Sonnet's work and Opus's comes from
  *  more than 100 paid runs of each alone: Sonnet was as good at working things out by rules and figures. The faults it missed in reviews came from Sonnet 5.5 and from
- *  two checks that were wrong: 5.6 solved 66 of 67 reviews that had a written spec to go by. */
+ *  two checks that were wrong: 5.6 solved 66 of 67 reviews that had a written spec to go by. Without one none was measured, so where a missed fault costs most, in access,
+ *  shared state and crash recovery, a review stays with Opus. */
 export const SORTER = 'sonnet'
 const [LOOK, LOOKS] = ['one look or one command settles it: find one thing, read out what plainly stands in one or a few places, run a command and report what it prints. Nothing to write, to weigh, or to list in full', 'single looks and commands']
-const REVIEW = 'review a change or code and say what is wrong without mending it, however hard the code is; '
+const REVIEW = 'review a change, code or a file of settings or infrastructure and say what is wrong without mending it, also in a pasted piece, by a checklist or as a second, closer look; '
 const ORDINARY = 'build, change, move, rename, convert, migrate or upgrade something that the request, a ticket, a plan or the project describes, also over many files; fix a fault that comes every time and shows itself by an error, a stack trace, steps, a log, a wrong result or a screen that looks wrong; write tests for described behaviour; find or list every one of something; work an answer out from files, data or logs, also by many rules or with many figures; check claims or figures against their sources; write a query, a script or a text'
-const [OLD, NEW] = ['a review of code that must find its faults, code', 'a search for security holes, a review of code that decides who may log in or do what, a review that also mends what it finds, writing or changing code']
+const [OLD, NEW] = ['a review of code that must find its faults, code', 'of reviews only a search for security holes, one of code that decides who may log in or do what, one about threads, locks, races, recovery after a crash or data that several machines share, and one that also mends what it finds; code']
 /** The work that Sonnet doesn't get, for one older than 5.6 with every review. */
 const hard = (setup: Setup): string => `work where a mistake would stay hidden, or where the way itself has to be found: ${setup.hasOldSonnet() ? OLD : NEW} that many threads or machines share, data that must survive a crash, security and access rights, making something much faster, a design or a choice between ways, anything that hangs, races or fails only now and then, a cause that earlier tries or the usual checks didn't find, tests that must catch faults nobody has named, open research, a large piece of work that nobody has described`
 

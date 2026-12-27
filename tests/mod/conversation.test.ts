@@ -58,15 +58,15 @@ test('the sorting model reads a line for each model, the last for all that is le
   assert.equal(SORTER, 'sonnet')
 })
 
-test('a review that mends nothing is Sonnet\'s from 5.6 on, but not where it looks for security holes or reads what decides on access', () => {
+test('a review that mends nothing is Sonnet\'s from 5.6 on, but not where it is about security, access, shared state or a crash', () => {
   /** The lines for Sonnet and for the model that gets the hard work. */
   const lines = (env: Dict = {}, user: Dict = {}, model = OPUS) => {
     const setup = setupOn(model, always, env, user)
     const text = sortingText(setup, choicesOf(setup), setup.reg.family(model)!, null)
     return ['sonnet', 'opus'].map(name => new RegExp(`^- ${name}: (.*)$`, 'm').exec(text)?.[1] ?? '') as [string, string]
   }
-  const REVIEW = /(?:: |, )review a change or code and say what is wrong without mending it, however hard the code is; build, /
-  const NEW = /: a search for security holes, a review of code that decides who may log in or do what, a review that also mends what it finds, writing or changing code that many threads or machines share, /
+  const REVIEW = /(?:: |, )review a change, code or a file of settings or infrastructure and say what is wrong without mending it, also in a pasted piece, by a checklist or as a second, closer look; build, /
+  const NEW = /: of reviews only a search for security holes, one of code that decides who may log in or do what, one about threads, locks, races, recovery after a crash or data that several machines share, and one that also mends what it finds; code that many threads or machines share, data that must survive a crash, /
   const OLD = /: a review of code that must find its faults, code that many threads or machines share, /
   const bedrock = (sonnet: string) => ({ CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_DEFAULT_SONNET_MODEL: sonnet })
   const us = 'us.anthropic.claude-opus-5-6'
@@ -86,7 +86,7 @@ test('a review that mends nothing is Sonnet\'s from 5.6 on, but not where it loo
     assert.doesNotMatch(ordinary, /review/, name)
     assert.match(ordinary, /build, change, move/, name)
     assert.match(hard, OLD, name)
-    assert.doesNotMatch(hard, /mends what it finds/, name)
+    assert.doesNotMatch(hard, /of reviews only|mends what it finds/, name)
   }
 })
 
@@ -123,7 +123,7 @@ test('the choices keep to the limits, to an open and new Haiku, and to where the
   assert.deepEqual(at(null), [])
   // Where Haiku is out of it, Sonnet's line takes its work too, and no rule for Haiku is left in the text.
   const [[, work]] = choicesOf(setupOn(OPUS), 'sonnet') as unknown as [readonly string[]]
-  assert.match(work!, /^the ordinary work .*: look something up, run a command, review a change or code /)
+  assert.match(work!, /^the ordinary work .*: look something up, run a command, review a change, code or /)
   assert.doesNotMatch(sortingText(setupOn(OPUS), choicesOf(setupOn(OPUS), 'sonnet'), 'opus', 'sonnet'), /haiku/)
 })
 
@@ -184,7 +184,7 @@ test('the first prompt chooses, and all requests of its turn go there', async ()
   assert.deepEqual([model, effort, others.length], ['sonnet', 'low', 0])
   assert.ok(timeoutMs <= 5_000 && maxTokens <= 50)
   assert.match(system, /Answer with one word/)
-  assert.match(system, /^- sonnet: .*: review a change or code and say what is wrong without mending it, /m)
+  assert.match(system, /^- sonnet: .*: review a change, code or a file of settings or infrastructure and say what is wrong without mending it, /m)
   assert.equal(prompt, '<request>\nlist every TODO\n</request>')
 })
 
