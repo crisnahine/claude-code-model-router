@@ -2581,7 +2581,7 @@ var HANGING = new RegExp(`\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*$|(?<
 var TAKEN_BACK = new RegExp(`^(?:(?:but|and) (?:it|i|my)\\b|(?:\\S+\\s+){0,3}(?:no|wait|${NOT})\\W*$)`);
 var WORD = `(?!(?:${NO}|stop|i|we|you|they|which|why|how|whether|what|when|if|before|later|been|can|running|works?|costs?|sucks|fails|fewer|less|zero|that\\s+(?!(?:on|with)\\b))\\b)\\S+`;
 var WORDS = `(?:${WORD}\\s+){0,8}?`;
-var PART = `(?!(?:is|was|be|\\w+ed)\\b)${WORD}`;
+var PART = `(?!(?:is|was|be|\\w+ed)\\b)${WORD}(?!\\S)`;
 var THE = "(?:the|this|these|all|every|my|our)";
 var WANT = "(?:i (?:want|need|would like)|i['’]?d (?:like|prefer))";
 var OPENERS = new RegExp(`^(?:(?:please|pls|ok|yes|now|just|also|always|only|first|claude|this time(?! with)|from now on|let['’]?s|(?:can|could) (?:you|u)|(?:you|we) should|${WANT} (?:you to|you|to)|i['’]?d rather|instead of \\S+|/[\\w:-]+|(?:for(?:\\s+${WORD}){1,6}?|(?:if|when|once|after)(?:\\s+\\S+){0,5}?\\s+(?:fails?|pass|works?|done|green|it|that|this)(?: again)?)(?=\\s+(?:use|run|have|switch)\\b))\\s+)+`);
@@ -4306,7 +4306,7 @@ var NODES = /^ *ok \d+ .*(?:# SKIP\b.*|\n +---)$/gm;
 var DID = /^[sxu]*\.[.sxu]*\n-{60,}$|\.\.\. ok$|^(?:Success: no issues found\b|All checks passed!$)/m;
 var RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass|TOTAL:) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b(?!\n(?:coverage: .*\n)?ok .*\[no tests to run\]$)/m;
 var [JEST_FILES, JEST_TESTS] = [/^PASS .*\.[cm]?[jt]sx?(?: \(.*)?$|^Test Suites: (?:\d+ skipped, )?\d+ passed, .*$/gm, /^Tests: /m];
-var DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/;
+var DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; (?=.* 0 filtered out;).*$/;
 var OWN2 = /^(?:\(\w+ completed with no output\)|Exit code \d+|Shell cwd was reset to .+)$/gm;
 var plain2 = (output) => (output.length > 4e4 ? `${output.slice(0, 2e4)}
 ${output.slice(-2e4)}` : output).replace(/\u001B\[[\d;?]*[A-Za-z]/g, "").replaceAll("\r\n", "\n").replace(OWN2, "");
@@ -4316,7 +4316,7 @@ function neverRan({ commands, at, isLost }, output, isError = false) {
   const says = (list, shown2 = text2) => list.some((one) => one.test(text2)) && !RAN.test(shown2);
   const others = text2.replace(SKIPPED, "");
   if (!text2.trim() && commands[at].words.includes("--if-present")) return true;
-  return ONLY_MAKE.test(text2.trimStart()) || (isError || isLost) && says(UNSTARTED, text2.replace(NOT_SET_UP, "")) || others !== text2 && !DID.test(text2) && !RAN.test(others.replace(NODES, "")) || says(NOTHING, JEST_TESTS.test(text2) ? text2.replace(JEST_FILES, "") : text2) && !(DOC_TESTS.test(text2) && commands.some(({ words: words2 }) => words2[0] === "tail"));
+  return ONLY_MAKE.test(text2.trimStart()) || (isError || isLost) && says(UNSTARTED, text2.replace(NOT_SET_UP, "")) || others !== text2 && !DID.test(text2) && !RAN.test(others.replace(NODES, "")) || says(NOTHING, JEST_TESTS.test(text2) ? text2.replace(JEST_FILES, "") : text2) && !(DOC_TESTS.test(text2.trimEnd()) && commands.some(({ words: words2 }) => words2[0] === "tail"));
 }
 var BACKGROUND = /^Command .{0,80}\bbackground(?:ed by user)? (?:with |\()ID: (\w+)/m;
 var PERSISTED = /^<persisted-output>/;

@@ -124,7 +124,7 @@ const spent = (one: RegExp, text: string, tries = 1): number => Math.min(...Arra
 /** The first text over which the pattern's time grows by more than the length does, null for none. A busy machine slows both lengths alike. What takes long
  *  over a short text can double with each piece more, so the lengths go up in small steps and end there. */
 function slowed(one: RegExp): string | null {
-  for (const [head, piece] of slowFor(one)) for (const end of ['\u2028', '\0x']) {
+  for (const [head, piece] of slowFor(one)) for (const end of ['\u2028', '\0x', '\u2028x y z']) {
     const of = (times: number): string => head + piece.repeat(times) + end
     const text = (length: number): string => of(Math.ceil(length / piece.length))
     const slow = (ms: number, { length }: string): string => `${Math.round(ms)} ms for ${length} characters: ${[head, piece, end].map(part => JSON.stringify(part)).join(', ')}, the second again and again`
