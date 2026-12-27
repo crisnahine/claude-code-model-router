@@ -88,7 +88,7 @@ export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'
   return counts && `${unrankedText(reg, bare(name))} that ${odd.get(bare(name))} in this folder's settings may give, ${counts}`
 }
 
-const named = (agent: string): string => (TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent')
+const named = (agent: string | null): string => (agent && TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent')
 /** What Claude reads of an agent that was stopped for it. */
 export const stoppedText = (agent: string, where: string): string =>
   `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. `
@@ -115,7 +115,7 @@ export function movedOutside(setup: Setup, agent: string | null, models: readonl
     const where = cap && reg.stronger(family, cap) ? `above the user's max_tier (${cap})`
       : floor && reg.stronger(floor, family) ? `below the user's min_tier (${floor})` : null
     if (!where) continue
-    const who = agent && TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent'
+    const who = named(agent)
     // A deployment's own name says nothing of the model behind it, and its answers name that one from the first on.
     if (asked && !reg.family(asked)) {
       return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : 'a deployment'}${setup.placed(asked) ? `, which is set as ${setup.placed(asked)} here,` : ''} and answered as ${family}, ${where}. `
