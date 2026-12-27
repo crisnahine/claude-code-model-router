@@ -1748,11 +1748,12 @@ var Setup = class {
     return { ...options, subagentModel: known(options.subagentModel), workflowModel: known(options.workflowModel) };
   });
   /** Whether family `name` runs a version older than `least`, or may: the one the user or the lists name, else the one a cloud provider still gives that name
-   *  (model-config.md). A major version alone runs as its newest. True too where the lists leave the family open and no agent reaches it. */
+   *  (model-config.md). A major version alone runs as its newest. True too where the lists leave the family open and no agent reaches it. A gateway can write 5.5 for
+   *  5-5. */
   mayBeOlder(name, least) {
     if (this.lists.permitted().has(name) && !this.isReached(name)) return true;
     const { ids } = this.aliasOf(name);
-    const found = (ids.length ? ids : [this.runsAs(name)]).map((id) => version(id, name)).filter(({ length }) => length);
+    const found = (ids.length ? ids : [this.runsAs(name)]).map((id) => version(id?.replace(/(\d)\.(?=\d)/g, "$1-"), name)).filter(({ length }) => length);
     return found.length ? found.some(([major, minor = least[1]]) => compare([major, minor], least) < 0) : this.input.isCloud;
   }
   /** 5.5 is the first Haiku that finds as well as a stronger model. */

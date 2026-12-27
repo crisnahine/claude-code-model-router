@@ -183,7 +183,7 @@ export type Live = {
   loaded: Chosen | null // whether one of the skills loaded since the last turn sets an effort; null where none was
   isShown: boolean // that request still shows the effort: no other was set since, nor another model, and no skill set it for a turn that is over
   own?: string | null | undefined // the effort of its latest request that no skill set one for, until another is set
-  typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
+  typed?: string | null | undefined // the effort that the person set with /effort, --effort or an app's own control, null once they took that back
   others: Map<string, true> // the latest prompts that nobody typed
   ids: Map<string, string> // the model that each family's name ran on here, as its answers tell
   asked: Asked // the conversation's requests that the day's usage doesn't have yet
@@ -199,7 +199,7 @@ export type Live = {
 
 export const begin = (options: PluginOptions): Live => ({
   options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, searches: noSearches(), merged: nothingMerged(), others: new Map(), ids: new Map(), asked: NO_ASKED, forks: [], rows: new Set(),
-  isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, isCompacted: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null, unsorted: null,
+  isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, isCompacted: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, unsorted: null,
 })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {
@@ -322,11 +322,11 @@ export async function takeSession($: EngineInterface, live: Live): Promise<void>
   const { value } = await $.state.get(SESSION).catch(() => ({ value: undefined }))
   if (!value) return
   // Claude Code can tell a new load of its settings before this is read. An effort that stood there already is no news.
-  if (live.flagged !== undefined && live.flagged === value.flagged) live.typed = value.typed ?? null
+  if (live.flagged !== undefined && live.flagged === value.flagged) live.typed = value.typed
   live.resumed ??= value.resumed
   live.own ??= value.own
   live.logo ??= value.logo ?? null
-  live.typed ??= value.typed ?? null
+  live.typed ??= value.typed
   live.flagged ??= value.flagged
   if (value.isMate) live.mate ??= unheld()
   if (value.advisor === undefined || live.advisor !== undefined) return

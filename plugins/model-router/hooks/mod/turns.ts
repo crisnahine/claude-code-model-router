@@ -64,7 +64,7 @@ async function isApps($: EngineInterface, live: Live): Promise<boolean> {
   if (!['settings', 'plugins'].includes(await optionsAt($))) return false
   const started = `${await commandLine($)} `
   const effort = / --effort[= ](\S+) /.exec(started)?.[1]
-  if (isEffort(effort)) live.typed ??= effort // an app draws no logo that names it
+  if (live.typed === undefined && isEffort(effort)) live.typed = effort // an app draws no logo that names it
   return !/ (?:-p|--print) /.test(started)
 }
 
@@ -117,6 +117,8 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
   if (isPersons && hasUltrathink(text)) live.isAsked = true
   if (!isPersons) noteOther(live, text)
   else live.others.delete(text)
+  // Its own skill loads after this. One that loaded before started an agent, or is in the file of one, and no turn here took it (measured on 2.1.358).
+  if (command) Object.assign(live, { skills: undefined, loaded: null })
   await load($, live)
   const policy = command?.name === ROUTE ? [`Model Router's policy here:\n\n${await policyOf($, live)}`] : [] // under the line the skill's text names
   const { mode, verifyGate } = switches(live)
@@ -172,7 +174,8 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
   const asked = askedBy(live, text)
   turnOver(live)
-  live.turn = { steps: 0, chosen, ...asked }
+  // The choice that the person gave back is for their next prompt, and not for a turn that nobody typed.
+  live.turn = { steps: 0, chosen, ...asked, ...(asked.asks === undefined && live.turn.isFreed ? { isFreed: true } : {}) }
   live.listed.clear()
   await load($, live)
   void dropGone($, live)

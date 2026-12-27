@@ -122,7 +122,7 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   if (word === '') {
     const rows = switches(live).sessionRouting === 'off' ? [] : await noteWords($, live, desk).catch(() => [])
     const { setup, about, running, isSeen } = await standingOf($, live)
-    return says(saidOf(live, setup, statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), routingOf(live, setup, rows))))
+    return says(saidOf(live, setup, statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), await routingOf($, live, setup, rows))))
   }
   if (word === 'models') return says(await models($, live, rest, isJson), rest.some(isReset))
   if (word === 'usage') return says(await usage($, rest, isJson))
