@@ -804,6 +804,32 @@ test('an agent at work as the limit comes counts by its own model until its next
   }
 })
 
+test("why a hook of the mod failed stands in the debug log, and what comes of the event hangs on no such line", async () => {
+  const at = async (options: object, breaks: (session: any) => void, isLate?: 'before') => {
+    const session = await play({ options })
+    await session.prompt('Go on.')
+    breaks(session)
+    const told = session.seen.debug.length
+    const spawned = await session.fire('agent.spawn', { tool_use_id: 't1', prompt: 'p', description: 'd', subagentType: 'general-purpose', model: 'sonnet', parentModel: OPUS, background: false, fork: false, provider: { plugin: 'engine' } }, async () => ({ model: SONNET, agentId: 'a1' }), { isLate })
+    const { sent } = await session.step({ agentId: 'a2', model: SONNET }, {}, { isLate })
+    const packed = await session.fire('session.compact', { agentId: 'a2', trigger: 'auto', messages: [] }, async () => ({ messages: [] }), { isLate })
+    const typed = await session.fire('command.run', { command: 'model-router', args: '' }, async () => ({ text: 'none' }), { isLate })
+    return { lines: [...new Set(session.seen.debug.slice(told))], isDenied: !!spawned.deny, model: sent?.model, isSkipped: !!packed.skip, text: typed.text, logs: session.seen.logs }
+  }
+  const breaks = (session: any): void => { session.$.env.get = () => { throw new TypeError('no such\nvariable') } }
+  const mute = (session: any): void => { session.$.ui.log = () => { throw new Error('no log') } }
+  const [line, late] = ['Model Router: a hook of the plugin failed (throw): no such variable', 'Model Router: a hook of the plugin failed (timeout)']
+  for (const [options, isHeld] of [[{}, false], [{ max_tier: 'sonnet' }, true]] as const) {
+    const { lines, ...done } = await at(options, breaks)
+    assert.deepEqual(lines, [line])
+    assert.deepEqual(done, { isDenied: isHeld, model: SONNET, isSkipped: false, text: 'none', logs: [] })
+    assert.deepEqual(await at(options, session => { breaks(session); mute(session) }), { lines: [], ...done })
+    const { lines: said, ...left } = await at(options, () => {}, 'before')
+    assert.deepEqual([said, left], [[late], { ...done, isSkipped: isHeld }])
+    assert.deepEqual(await at(options, mute, 'before'), { lines: [], ...left })
+  }
+})
+
 test('under a limit a call whose check fails or takes too long is refused, and one that had gone on, a run that goes on or one with no limit is not', async () => {
   const at = async (options: object, isLate: 'before' | 'after', more: object = {}) => {
     const session = await play({ options })
