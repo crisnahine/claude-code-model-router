@@ -11,7 +11,7 @@ import { reset, switchTo } from './actions'
 import { toggle } from './board'
 import type { Desk } from './board'
 import { setCheck } from './check'
-import { noteWords } from './conversation'
+import { noteWords, routingOf } from './conversation'
 import { aroundOf, look, optionsAt, saidOf, sceneOf, switches } from './live'
 import type { Live } from './live'
 import { readMachine } from './machine'
@@ -120,9 +120,9 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   const [word, isJson, rest] = [first.toLowerCase(), more.some(isJsonFlag), more.filter(other => !isJsonFlag(other))]
   const says = (text: string, isSwitched = false): Answer => ({ text, isSwitched })
   if (word === '') {
-    if (switches(live).sessionRouting !== 'off') await noteWords($, live, desk).catch(() => {})
-    const { setup, about, running, stays, isSeen } = await standingOf($, live)
-    return says(saidOf(live, setup, statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), stays)))
+    const rows = switches(live).sessionRouting === 'off' ? [] : await noteWords($, live, desk).catch(() => [])
+    const { setup, about, running, isSeen } = await standingOf($, live)
+    return says(saidOf(live, setup, statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), routingOf(live, setup, rows))))
   }
   if (word === 'models') return says(await models($, live, rest, isJson), rest.some(isReset))
   if (word === 'usage') return says(await usage($, rest, isJson))

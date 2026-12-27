@@ -2,7 +2,8 @@
 // then is it known what Claude Code sends that one on. Where something here fails, the request goes out as it came.
 import type { EngineInterface, HookStream, ModelUsage, SessionAppendInput, SessionMessage, SkillPromptInput, TurnStepInput, TurnStepResult } from 'claude-code'
 import { modelIn } from '../core/book'
-import { FREE, SORTER, choicesOf, goesTo, isDefault, isFor, judgeOf, namedIn, namesModel, nameOf, setIn, sortingText, stayText, toSort, wentOn } from '../core/conversation'
+import type { Book } from '../core/book'
+import { FREE, LATE, SORTER, choicesOf, goesTo, isDefault, isFor, judgeOf, namedIn, namesModel, nameOf, routingText, setIn, sortingText, stayText, toSort, wentOn } from '../core/conversation'
 import type { Choice, Stay } from '../core/conversation'
 import { bare } from '../core/ids'
 import { above } from '../core/levels'
@@ -12,7 +13,7 @@ import { startEffort, titled, usualEffort } from '../core/session'
 import type { Setup } from '../core/setup'
 import { asked, NO_ASKED, withAsked } from '../core/usage'
 import type { Desk } from './board'
-import { edit, idOf, isPersons, isRouted, keepSession, leaveWay, likely, look, loopOf, optionsAt, ownOf, pickedOf, remember, switches, wake } from './live'
+import { edit, idOf, isPersons, isRouted, keepSession, leaveWay, leftBy, likely, look, loopOf, optionsAt, ownOf, pickedOf, remember, switches, wake } from './live'
 import type { Doing, Fork, Live, To, Turn } from './live'
 import { commandLine } from './machine'
 import { notice, refresh } from './status'
@@ -224,6 +225,7 @@ async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, 
   }
   const name = reply?.isAnswered ? namedIn(setup, reply.text, own) : null
   const why = !reply ? 'refused' : reply.isAnswered ? 'no clear answer' : reply.reason
+  live.unsorted = name ? null : why
   $.ui.log(`Model Router: the prompt was sorted as ${name ?? `none (${why})`} in ${Date.now() - began} ms`, { to: 'debug' })
   return name
 }
@@ -246,6 +248,25 @@ async function tellFirst($: EngineInterface, live: Live, own: string): Promise<v
   if (await $.store.get(TOLD).catch(() => false)) return
   await notice($, live, [autoText(own, await optionsAt($))])
   await saves(() => $.store.set(TOLD, true))
+}
+
+const answersIn = (rows: readonly SessionMessage[]): SessionMessage[] => rows.filter(({ role }) => role === 'assistant')
+/** The model that the conversation's prompt cache is on as its next prompt comes, null for none, and the weakest that this prompt can choose, null for any. One that had
+ *  answers before anything chose here has it on the session's own, until it is compacted. */
+function cacheOf({ stay, isCompacted }: Book, own: string, hasAnswers: boolean): { from: string | null; least: string | null } {
+  const from = stay && (hasAnswers || !stay.isFree) ? stay.on : hasAnswers ? own : null
+  return { from, least: (stay ? stay.isFree : isCompacted) ? null : from }
+}
+
+/** How the option stands for the conversation with these rows, in a line for the person, null where it is off. */
+export function routingOf(live: Live, setup: Setup, rows: readonly SessionMessage[]): string | null {
+  const { book, book: { stay } } = live
+  const [by, own] = [leftBy(live, setup), setup.reg.family(setup.input.sessionModel)]
+  if (by === 'off') return null
+  // Giving the choice back helps only where nothing else keeps the prompts from it.
+  const left = by === 'person' ? leftBy(live, setup, 'router') ?? by : by
+  const least = own && cacheOf(book, own, answersIn(rows).length > 0).least
+  return left === 'off' ? null : routingText(setup, left, by === 'person', stay, least, stay ? live.unsorted : LATE)
 }
 
 const AS_IS: To = { to: null }
@@ -297,18 +318,17 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
     await leave($, live, desk, setup, { on, own: sessionModel, ...(stay.isFree && turn.isFreed ? { isFree: true } : {}) })
     return goes(on)
   }
-  // One that had answers before anything chose here has its prompt cache on the session's own, until it is compacted.
-  const answers = rows.filter(({ role }) => role === 'assistant')
+  const answers = answersIn(rows)
   const last = answers.filter(({ text }) => text.trim()).at(-1)?.text ?? ''
-  const from = stay && (answers.length || !stay.isFree) ? stay.on : answers.length ? own : null
-  const isFree = stay ? stay.isFree : live.book.isCompacted
+  const { from, least } = cacheOf(live.book, own, answers.length > 0)
+  live.unsorted = least !== own ? null : stay ? live.unsorted : LATE
   if (!isAlways) await tellFirst($, live, own)
-  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? last : '', own, from, least: isFree ? null : from }, signal)
+  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? last : '', own, from, least }, signal)
   if (on === null || live.turn !== turn) return AS_IS // its turn is over
   const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]
   const said = isMoved ? stayText(setup, chosen, !!from) : null
   settle($, live, chosen)
-  turn.undo = () => takeBack($, live, chosen, stay, said && (stay && !isFree ? stayText(setup, stay, true) : FREE))
+  turn.undo = () => takeBack($, live, chosen, stay, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE))
   if (said) $.ui.log(said)
   if (isMoved) refresh($, live, desk)
   return goes(on)

@@ -10,7 +10,7 @@ import type { Check } from '../core/checks'
 import { BUILT_IN } from '../core/claude'
 import type { Meant } from '../core/claude'
 import { PICKED, stayText } from '../core/conversation'
-import type { Choice } from '../core/conversation'
+import type { Choice, Left } from '../core/conversation'
 import { bare, isTested } from '../core/ids'
 import { NOTHING } from '../core/lean'
 import type { Asks } from '../core/lean'
@@ -191,13 +191,14 @@ export type Live = {
   forks: Fork[]
   rows: Set<string> // the answers of /model that were read
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
+  unsorted: string | null // why the conversation stays on the session's own model though no prompt was found to need it, null where nothing here tells
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
 
 export const begin = (options: PluginOptions): Live => ({
   options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, searches: noSearches(), merged: nothingMerged(), others: new Map(), ids: new Map(), asked: NO_ASKED, forks: [], rows: new Set(),
-  isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, isCompacted: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
+  isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, isCompacted: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null, unsorted: null,
 })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {
@@ -239,16 +240,21 @@ export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesO
 /** Whether the main conversation is a person's. An agent with a session of its own runs on the model it was started on. */
 export const isPersons = (live: Live): boolean => !live.mate && !live.runsAsAgent
 const MOST = 'medium' // the effort of a session up to which `session_routing: auto` was tested
-/** Whether the prompts of the main conversation choose its model, where `by` says who does. `auto` leaves every session alone but one at a person's prompt for which
- *  nobody named a model, on what it was tested on. */
-export function isRouted(live: Live, setup: Setup, by = live.book.choice?.by): boolean {
+/** Why the prompts of the main conversation don't choose its model, null where they do, and `by` says who does. `auto` leaves every session alone but one at a person's
+ *  prompt for which nobody named a model, on what it was tested on. */
+export function leftBy(live: Live, setup: Setup, by = live.book.choice?.by): Left | null {
   const { options: { mode, sessionRouting }, sessionModel: own, isNamed } = setup.input
-  if (mode !== 'auto' || sessionRouting === 'off' || !isPersons(live) || by === 'person') return false
-  if (sessionRouting === 'always') return true
-  if (!(live.isInteractive || live.isApps) || (isNamed && by !== 'router') || !own || !isTested(own)) return false
+  if (mode !== 'auto' || sessionRouting === 'off') return 'off'
+  if (!isPersons(live)) return 'agent'
+  if (by === 'person') return 'person'
+  if (sessionRouting === 'always') return null
+  if (!(live.isInteractive || live.isApps)) return 'print'
+  if (isNamed && by !== 'router') return 'named'
+  if (!own || !isTested(own)) return 'model'
   const effort = live.own ?? live.logo ?? startEffort(setup, own, live.typed) // the session's, whatever one turn runs at
-  return isEffort(effort) && !above(effort, MOST)
+  return isEffort(effort) && !above(effort, MOST) ? null : 'effort'
 }
+export const isRouted = (live: Live, setup: Setup, by = live.book.choice?.by): boolean => leftBy(live, setup, by) === null
 /** What the person reads of where that was moved to, null on the session's own model. */
 export const staysOf = (live: Live, setup: Setup): string | null => (isRouted(live, setup) && live.book.stay ? stayText(setup, live.book.stay) : null)
 /** The same of a model they picked where the prompts would choose one, else null. */
