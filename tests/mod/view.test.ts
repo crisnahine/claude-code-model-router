@@ -529,6 +529,12 @@ test('in the narrowest pane of an app a line breaks at any space of a card, and 
   assert.deepEqual([20, 24].map(rows), [['column', 'wrap'], [undefined, 'nowrap']])
   const agents = all(appPane(kit(), shown({ look: 'app' }), 'vscode', 20), 'Box').find(one => below(one).some(child => child.props?.label === 'Show details'))!
   assert.equal(agents.props.columnGap, 'md', 'without a gap VS Code moves a button after a text to the right, also on a line of its own')
+  // Nor does a line above the cards hold words together, which would break before the comma or the dot after them.
+  const heads = (columns: number, view: Routes): string[] => all(appPane(kit(), shown({ look: 'app', view, board: { ...BOARD, on: 'claude-sonnet-5-6' } }), 'vscode', columns), 'Text').map(one => raw(one).join('')).filter(text => /^This session|^\d+\sdone|failed/.test(text))
+  for (const view of [VIEW, { ...VIEW, cap: 'sonnet' }]) {
+    assert.ok(heads(24, view).some(text => text.includes('medium\u00a0effort, this conversation: Sonnet 5.6')))
+    assert.deepEqual(heads(20, view), heads(24, view).map(text => text.replace(/\u00a0(?!·)/g, ' ')))
+  }
 })
 
 test('an app\'s map keeps its words inside, in as many lines as they need, beside the longest name', () => {
