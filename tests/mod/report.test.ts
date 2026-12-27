@@ -249,6 +249,9 @@ test('a dry run gives its reason in words for the person who asked, with the nam
   for (const [options, input, more] of [[{ min_tier: 'opus' }, {}, pin], [{ min_tier: 'sonnet' }, { model: 'haiku' }, { settings: { user: { availableModels: ['opus', 'haiku'] } } }], [{ max_tier: 'sonnet' }, {}, force], [{ min_tier: 'fable' }, { model: 'haiku' }, {}]] as [object, object, More][]) {
     assert.doesNotMatch(why(options, input, more), /the user\b|the floor|the bound|Model Router: |Ask the/, JSON.stringify([options, input, more]))
   }
+  const open = explainText(setup({ min_tier: 'opus' }, 'claude-sonnet-5-6', { settings: { user: { availableModels: ['sonnet', 'fable'] } } }), call('general-purpose'))
+  assert.match(open, /so general-purpose can't start \(open inside min_tier: fable\)\. A way out is to name a model that is open inside min_tier, or to open one in availableModels or deniedModels, or to change min_tier in /)
+  assert.doesNotMatch(open, /the user\b|Call it again/)
   // Claude and a program read it as it was written.
   assert.match(explainData(setup({ min_tier: 'opus' }), call('general-purpose', { model: 'haiku' })).reason, /; raised to the floor the user set \(opus\), inside the bound, opus[;.]/)
 })
