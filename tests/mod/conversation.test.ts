@@ -488,6 +488,15 @@ test('/model-router on gives the choice back, and so does the default in /model'
     await s.picks(SAVED)
     assert.deepEqual(await s.says('list it'), [OPUS])
   }
+  // Also where an agent's report starts a turn before the next prompt, which that one alone can use up.
+  for (const back of [on, (s: Awaited<ReturnType<typeof talk>>) => s.picks('Opus 5.6 (default)')]) {
+    const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
+    await s.picks(SAVED)
+    await s.says('design it')
+    await back(s)
+    for (const report of ['one', 'two']) assert.deepEqual(await s.says(`<task-notification>${report}</task-notification>`, { kind: 'task-notification', count: 2 }), [OPUS, OPUS])
+    assert.deepEqual([await s.says('design more'), await s.says('<task-notification>three</task-notification>', { kind: 'task-notification' }), await s.says('list it'), s.seen.sorted.length], [[OPUS], [OPUS], [OPUS], 1])
+  }
   // Also in mid-turn, and with an agent at work before the next prompt.
   const busy = await talk({ answers: { list: 'sonnet', design: 'opus' } })
   await busy.picks(SAVED)
