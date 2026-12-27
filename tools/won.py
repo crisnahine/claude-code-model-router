@@ -14,7 +14,6 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Iterable
 
 from plugin_version import MANIFEST, PLUGIN
 
@@ -23,8 +22,8 @@ RECORD = "bench/won.json"
 PENDING = "pending"
 # The two sentences for the verdict in bench/everyday/RULES.md, where they were fixed before the first paid run.
 WON, LOST = "Model Router won this benchmark", "Model Router didn't win this benchmark"
-# Stands on a round's page before what judged the guide: work that started agents.
-JUDGED = "**The guide was judged by:**"
+# The line on a round's page that says for which of the parts it counts.
+JUDGED = re.compile(r"\*\*What this round judged:\*\* (session routing|the guide for agents)\.")
 PLACE = re.compile(r"<!--\s*to fill\b:?\s*(.*?)\s*-->", re.S | re.I)
 TESTING = "docs/TESTING.md"
 RAN_AT = re.compile(r"\bCI ran at `([0-9a-f]{7,40})`")
@@ -78,26 +77,27 @@ def build_of(page: str, root: Path = ROOT) -> str:
     return build
 
 
-def unjudged(page: str, names: Iterable[str], root: Path = ROOT) -> list[str]:
-    """Those of the parts that the round of `page` says nothing about: the guide's, unless the page says what judged them. An everyday round starts no agent."""
-    text = " ".join((root / page).read_text(encoding="utf-8").split())
-    return [] if JUDGED in text else [name for name in names if name.startswith("guide ")]
+def judged(page: str, name: str, root: Path = ROOT) -> bool:
+    """Whether the round of `page` says anything about the part `name`. A round of single requests starts no agent, and one of work with agents isn't about the sorting."""
+    found = JUDGED.findall(" ".join((root / page).read_text(encoding="utf-8").split()))
+    if len(found) != 1:
+        raise SystemExit(f'{page} doesn\'t say what the round judged. Give it one line, "**What this round judged:** session routing." or "**What this round judged:** the guide for agents."')
+    return name.startswith("guide ") == (found[0] == "the guide for agents")
 
 
 def renew(page: str, root: Path = ROOT) -> str:
-    """Puts each part that the build of `page` had as it is now on record as what that round won with. The others stay as they stand."""
+    """Puts each part that the round of `page` judged, and that its build had as it is now, on record as what that round won with. The others stay as they stand."""
     build, record = build_of(page, root), read(root)
     now, then = fingerprints(root), measured(build, root)
-    other = [name for name in now if now[name] != then.get(name)]
+    left = [name for name in now if not judged(page, name, root)]
+    other = [name for name in now if name not in left and now[name] != then.get(name)]
     said = f"{page} measured {build}, which differs from this build in: {', '.join(other)}. So that round says nothing about these. They need one of their own."
-    left = unjudged(page, [name for name in now if name not in other], root)
     same = {name: {"fingerprint": print_, "round": page, "build": build} for name, print_ in now.items() if name not in other + left}
-    saying = [*([said] if other else []), *([f"Left as it stands: {', '.join(left)}. {page} has no line \"{JUDGED}\", and a round that starts no agent can't judge the guide."] if left else [])]
     if not same:
-        raise SystemExit("\n".join(saying))
+        raise SystemExit(said)
     record["parts"].update(same)
     write(record, root)
-    return "\n".join([f"{RECORD}: on record as what won in {page}: {', '.join(same)}.", *saying])
+    return "\n".join([f"{RECORD}: on record as what won in {page}: {', '.join(same)}.", *([said] if other else []), *([f"That round judged nothing else, so these stay as they stand: {', '.join(left)}."] if left else [])])
 
 
 def pend(why: str, root: Path = ROOT) -> str:
@@ -152,8 +152,8 @@ def untrue(base: str, root: Path = ROOT) -> list[str]:
             out.append(f'::error file={RECORD}::"{name}" isn\'t what is on record')
         elif name in fresh and (part.get("build"), then[part["round"]].get(name)) != (builds[part["round"]], print_):
             out.append(f'::error file={RECORD}::"{name}" isn\'t what {part["round"]} measured')
-        elif name in fresh and unjudged(part["round"], [name], root):
-            out.append(f'::error file={RECORD}::{part["round"]} doesn\'t say what judged "{name}"')
+        elif name in fresh and not judged(part["round"], name, root):
+            out.append(f'::error file={RECORD}::{part["round"]} didn\'t judge "{name}"')
     return out
 
 
