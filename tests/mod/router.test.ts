@@ -3387,7 +3387,7 @@ test('the pane\'s buttons turn the routing off and on, let a model that rests be
 })
 
 test('the pane stays closed only where the person closed it', async () => {
-  for (const [id, kind, isClosed] of [['model-router', 'person', true], ['model-router', 'engine', undefined], ['another', 'person', undefined]] as const) {
+  for (const [id, kind, isClosed] of [['model-router', 'person', true], ['model-router', 'plugin', undefined], ['model-router', 'unload', undefined], ['another', 'person', undefined]] as const) {
     const s = await play({ isInteractive: true })
     await s.fire('ui.close', { id, origin: { kind } })
     await s.rest()
