@@ -16,7 +16,7 @@ import { aroundOf, look, optionsAt, saidOf, sceneOf, switches } from './live'
 import type { Live } from './live'
 import { readMachine } from './machine'
 import { dryCall, policyOf, standingOf } from './status'
-import { dayOf, usageOf, whyUnread, wordsOf } from './storage'
+import { dayOf, usageOf, whyUnkept, whyUnread, wordsOf } from './storage'
 
 export const COMMAND = 'model-router'
 export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this session"
@@ -76,8 +76,9 @@ async function usage($: EngineInterface, words: readonly string[], isJson: boole
   const [first] = all[0] ?? []
   const day = together(all.filter(([date]) => date >= from).map(([, one]) => one))
   const since = first && first > from ? first : null
-  if (isJson) return json(usageData(days, since, day), unused)
-  return usageText(days, since, day) + others
+  const unkept = await whyUnkept($)
+  if (isJson) return json({ ...usageData(days, since, day), ...(unkept === null ? {} : { unkept }) }, unused)
+  return `${usageText(days, since, day)}${unkept === null ? '' : `\n\nClaude Code can't write the usage record, so runs can be missing here: ${unkept}`}${others}`
 }
 
 const FLAGS = ['agent', 'model', 'effort'] as const

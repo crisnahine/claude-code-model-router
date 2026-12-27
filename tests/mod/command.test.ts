@@ -326,6 +326,19 @@ test('usage says that its record can\'t be read, and not that nothing went on', 
   }
 })
 
+test('usage says that its record can\'t be written, also in a session that had nothing to write', async () => {
+  const NONE = 'No activity recorded in the last 7 days.'
+  const { $, run } = session()
+  assert.equal(await run('usage'), NONE)
+  Object.assign($.store, { set: async () => { throw new Error('ENOSPC: no space left on device, write') } })
+  const says = `${NONE}\n\nClaude Code can't write the usage record, so runs can be missing here: ENOSPC: no space left on device, write`
+  assert.equal(await run('usage'), says)
+  assert.equal(await run('usage x'), `${says}\n\nIgnored \`x\`: usage takes only a number of days, 1 or more, and --json.`)
+  const { schema, unkept, agents } = JSON.parse(await run('usage --json'))
+  assert.deepEqual([schema, unkept, agents], ['model-router.usage/2', 'ENOSPC: no space left on device, write', []])
+  assert.equal(JSON.parse(await session().run('usage --json')).unkept, undefined, 'a store that takes writes again')
+})
+
 test('models says that the record of earlier runs can\'t be read, and a reset not that there is nothing to clear', async () => {
   const { $, run, store } = session({ options: { max_tier: 'opus' } })
   await store.set('health', { [USUAL]: { haiku: { ranAs: 'claude-haiku-5-5' } } })
