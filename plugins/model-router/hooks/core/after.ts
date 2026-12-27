@@ -91,15 +91,15 @@ export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'
 const named = (agent: string | null): string => (agent && TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent')
 /** What Claude reads of an agent that was stopped for it. */
 export const stoppedText = (agent: string, where: string): string =>
-  `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. `
+  `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing showed that as it started. `
   + `Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`
 /** What Claude reads in place of sending a message to such an agent, or to one that was done before a tool call could stop it. */
 export const wakesText = (agent: string, where: string, isStopped: boolean): string =>
-  `Model Router: ${named(agent)} ${isStopped ? 'was stopped, since it ran' : 'ran'} on ${where}. A message would wake it there, so this one isn't sent. ${isStopped ? 'It had done no work yet. ' : ''}`
+  `Model Router: ${named(agent)} ${isStopped ? 'was stopped, since it ran' : 'ran'} on ${where}. A message would wake it there, so this one isn't sent. `
   + `Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`
 /** What Claude reads of one that was done before a tool call could stop it. */
 export const ranText = (agent: string, where: string): string =>
-  `Model Router: ${named(agent)} ran on ${where}. Nothing had shown that model before. Say so when you report its result.`
+  `Model Router: ${named(agent)} ran on ${where}. Nothing showed that as it started. Say so when you report its result.`
 
 /** A line for the conversation that gets the report, when the agent's requests or the replies to them, in order, moved to a model
  *  outside the user's limits; null when none did. */

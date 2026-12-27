@@ -2023,6 +2023,24 @@ test('an agent whose last request went out on a model outside the limits stops b
   for (const more of [{ agent_id: undefined }, { agent_type: '' }, { model: undefined }]) assert.equal(await steps(m, 'a2', opus, more), null, JSON.stringify(more))
 })
 
+test('a max_tier that was set or lowered while an agent runs stops it, also where its call named that model or a fallback moved a fork there', async () => {
+  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  for (const [before, asks] of [[{}, 'opus'], [{ max_tier: 'opus' }, 'opus'], [{}, undefined]] as const) {
+    const m = machine({ options: before })
+    await m.agent({ ...(asks ? { model: asks } : {}) })
+    assert.equal(await steps(m, 'a1', opus, {}, { call: 't1' }), null, 'under the limit of its start')
+    Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: 'sonnet' })
+    assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' }, NOW + 1800)), true, `${JSON.stringify(before)} ${asks}`)
+    // It may have worked under the limit of its start.
+    const message = await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 2000)
+    assert.match(message!.hookSpecificOutput.permissionDecisionReason, /was stopped, since it ran on opus, above the max_tier the user set \(sonnet\)\. A message would wake it there, so this one isn't sent\. Start a new agent/)
+  }
+  const m = machine({ options: { max_tier: 'sonnet' } })
+  await m.agent({ subagent_type: 'fork', model: 'opus' }, { model: sonnet })
+  assert.equal(await steps(m, 'a1', sonnet, { agent_type: 'fork' }, { call: 't1' }), null)
+  assert.equal(isStopped(await steps(m, 'a1', opus, { agent_type: 'fork' }, { call: 't1' }, NOW + 1800)), true, 'a fork')
+})
+
 test('an agent may stay on a model outside the limits where the router let it out there on purpose', async () => {
   const [haiku, opus] = ['claude-haiku-5-5', 'claude-opus-5-6']
   const own = { 'home/.claude/model-router.json': { agents: { mine: { route: false } } }, 'home/.claude/agents/mine.md': '---\nname: mine\ndescription: d\nmodel: opus\n---\nx' }
@@ -2585,7 +2603,7 @@ test('an agent that used no tool ran to its end outside the limits, which Claude
   await m.agent({ model: 'sonnet' })
   const at = { model: 'claude-opus-5-6', agent_transcript_path: m.write('one.jsonl', transcript([], { model: 'claude-opus-5-6' })) }
   await stops(m, 'a1', [], at)
-  assert.match(await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-opus-5-6' } })), /agent `general-purpose` ran on opus, above the max_tier the user set \(sonnet\)\. Nothing had shown that model before\./)
+  assert.match(await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-opus-5-6' } })), /agent `general-purpose` ran on opus, above the max_tier the user set \(sonnet\)\. Nothing showed that as it started\./)
   await stops(m, 'a1', [], at, NOW + 5000)
   assert.equal((await m.said('prompt', { prompt: 'go on' }, NOW + 6000)).includes('ran on opus'), false)
 })

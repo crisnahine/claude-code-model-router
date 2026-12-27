@@ -247,14 +247,16 @@ async function wholeLog(path: string, since: number, calls = Infinity): Promise<
  *  the router itself let its call go out on. `about` reads what Claude Code keeps of it. The agents' files are searched last, and only where a rule of
  *  the person's may be for this one, since a repository can make that long. */
 async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
+  const { reg, input: { options: { cap } } } = setup
   const where = world.options.mode === 'auto' ? toldOutside(asOn(setup, setup.input.sessionModel), world, model) : null
   if (!where) return null
   const call = (await about())?.toolUseId
   const sent = (typeof call === 'string' ? session.sent[call] : undefined) ?? Object.values(session.sent).find(one => one.agentId === agentId)
-  if (sent?.asked && sent.asked === ranOn(setup, model)) return null
-  if (![...setup.reg.data.rules].some(([agent, { route }]) => route === false && loose(agent) === loose(name))) return where
+  // Under a cap the router lets no call ask for more. One that did went out before the cap was set or lowered, or was a fork's, which takes no model.
+  if (sent?.asked && sent.asked === ranOn(setup, model) && !(cap && reg.stronger(sent.asked, cap))) return null
+  if (![...reg.data.rules].some(([agent, { route }]) => route === false && loose(agent) === loose(name))) return where
   const agent = await nameOf(name)
-  return leftAlone({ agent, definition: await define(agent) }, setup.reg) ? null : where
+  return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where
 }
 
 /** What the requests of a transcript ran on, by family where one is known. An answer names that itself, so no override moves it on. */

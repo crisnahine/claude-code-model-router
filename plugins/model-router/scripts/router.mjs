@@ -2472,9 +2472,9 @@ function toldOutside(setup, world, model) {
   return counts && `${unrankedText(reg, bare(name))} that ${odd.get(bare(name))} in this folder's settings may give, ${counts}`;
 }
 var named = (agent) => agent && TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
-var stoppedText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`;
-var wakesText = (agent, where, isStopped) => `Model Router: ${named(agent)} ${isStopped ? "was stopped, since it ran" : "ran"} on ${where}. A message would wake it there, so this one isn't sent. ${isStopped ? "It had done no work yet. " : ""}Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`;
-var ranText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}. Nothing had shown that model before. Say so when you report its result.`;
+var stoppedText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing showed that as it started. Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`;
+var wakesText = (agent, where, isStopped) => `Model Router: ${named(agent)} ${isStopped ? "was stopped, since it ran" : "ran"} on ${where}. A message would wake it there, so this one isn't sent. Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`;
+var ranText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}. Nothing showed that as it started. Say so when you report its result.`;
 function movedOutside(setup, agent, models) {
   const { reg, input: { options: { cap, floor } } } = setup;
   const familyOf = (model) => reg.family(model) || setup.placed(model);
@@ -5568,14 +5568,15 @@ async function wholeLog(path, since, calls = Infinity) {
   });
 }
 async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, define }, name, model, about) {
+  const { reg, input: { options: { cap } } } = setup;
   const where = world.options.mode === "auto" ? toldOutside(under2(setup, setup.input.sessionModel), world, model) : null;
   if (!where) return null;
   const call = (await about())?.toolUseId;
   const sent = (typeof call === "string" ? session.sent[call] : void 0) ?? Object.values(session.sent).find((one) => one.agentId === agentId);
-  if (sent?.asked && sent.asked === ranOn2(setup, model)) return null;
-  if (![...setup.reg.data.rules].some(([agent2, { route }]) => route === false && loose(agent2) === loose(name))) return where;
+  if (sent?.asked && sent.asked === ranOn2(setup, model) && !(cap && reg.stronger(sent.asked, cap))) return null;
+  if (![...reg.data.rules].some(([agent2, { route }]) => route === false && loose(agent2) === loose(name))) return where;
   const agent = await nameOf3(name);
-  return leftAlone({ agent, definition: await define(agent) }, setup.reg) ? null : where;
+  return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where;
 }
 var ranIn = (setup, { models }) => models.map(({ name, isAsked }) => isAsked ? ranOn2(setup, name) : setup.reg.family(name) ?? setup.placed(name) ?? name);
 var startedOn = ({ sent }, agentId) => Object.values(sent).find((one) => one.agentId === agentId)?.ranAs ?? null;
