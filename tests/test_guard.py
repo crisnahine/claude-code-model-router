@@ -352,6 +352,12 @@ class Agents(Guarded):
                 local = self.write(self.repo / ".claude/settings.local.json", {"modelOverrides": {}})
                 self.assertNotEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(start), **limit), "", (start, link))
                 local.unlink()
+        for bare in ("bare.git", ".bare"):
+            (tree / ".git").write_text(f"gitdir: {self.top}/{bare}/worktrees/one\n", encoding="utf-8")
+            self.assertEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(tree), **limit), "")
+            local = self.write(self.top / bare / ".claude/settings.local.json", {"modelOverrides": {}})
+            self.assertNotEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(tree), **limit), "", bare)
+            local.unlink()
         # The tree's own `.git` file ends the search, so the folder above it is no part of the project.
         above = self.write(self.top / "trees/.claude/settings.json", {"modelOverrides": {}})
         self.assertEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(tree / "below"), **limit), "")

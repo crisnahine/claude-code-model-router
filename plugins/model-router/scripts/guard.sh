@@ -66,7 +66,7 @@ while [ -n "$d" ] && { [ -z "$folders" ] || ! [ "$d" -ef "${HOME-}" ]; } && ! [ 
   if [ -f "$d/.git" ]; then
     link=$(head -c 4096 2>/dev/null <"$d/.git" | sed -n 's/^gitdir: *//p')
     case $link in ''|/*|[A-Za-z]:*) ;; *) link=$d/$link ;; esac
-    case $link in */.git/worktrees/*) main=${link%/.git/worktrees/*} folders="$folders${link%/.git/worktrees/*}/.claude$nl" ;; esac
+    case $link in */worktrees/*) main=${link%/worktrees/*} main=${main%/.git} folders="$folders$main/.claude$nl" ;; esac
   fi
   for kind in skills commands; do
     if [ -e "$d/.claude/$kind" ]; then kinds="$kinds$d/.claude/$kind$nl"; else kinds="$kinds$main/.claude/$kind$nl"; fi
