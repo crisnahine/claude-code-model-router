@@ -316,6 +316,7 @@ After the result was known, ten Claude readers compared the answers. They got on
 
 ## How it ran
 
+- **What this round judged:** session routing.
 - **What was measured:** a build made before the release of 0.3.2 ([`1c24e3d5`](https://github.com/crisnahine/claude-code-model-router/tree/1c24e3d5)), on Claude Code 2.1.358, on 26 December 2026. What is released isn't what ran. Much of the plugin has changed since, also the text and the code that sort a prompt. In a clone, `git diff --stat 1c24e3d5 -- plugins/model-router` names the files.
   - In that build `auto` was the option's only way to be on. It sorted the prompts of every session, also in `claude -p` and where `--model` names the model, as in all of ours. Now a model named with `--model` stands, so the same commands would stay on Opus, at `auto` and at `always`. And `auto` does nothing in `claude -p`.
   - A review that only says what is wrong goes to Sonnet now. Our six reviews all stayed on Opus, and some may not today.

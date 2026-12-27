@@ -1,12 +1,12 @@
 // The model of the main conversation, where the option session_routing is on. It is chosen as the first request of a turn is about to go out, since only
 // then is it known what Claude Code sends that one on. Where something here fails, the request goes out as it came.
 import type { EngineInterface, HookStream, ModelUsage, SessionAppendInput, SessionMessage, SkillPromptInput, TurnStepInput, TurnStepResult } from 'claude-code'
-import { modelIn } from '../core/book'
+import { effortIn, modelIn } from '../core/book'
 import type { Book } from '../core/book'
 import { FREE, LATE, SORTER, choicesOf, goesTo, isDefault, isFor, judgeOf, namedIn, namesModel, nameOf, routingText, setIn, sortingText, stayText, toSort, wentOn } from '../core/conversation'
 import type { Choice, Stay } from '../core/conversation'
 import { bare } from '../core/ids'
-import { above } from '../core/levels'
+import { above, isEffort } from '../core/levels'
 import { autoText } from '../core/report'
 import { given, isPlain } from '../core/text'
 import { startEffort, titled, usualEffort } from '../core/session'
@@ -92,14 +92,16 @@ async function notePick($: EngineInterface, live: Live, desk: Desk, said: string
 
 const ROWS = 4_096 // the most rows Claude Code gives with their IDs, which it leaves out where nobody says how many (measured on 2.1.355 and 2.1.358)
 /** Looks up what the person said of the model since the last look: with --model as this process started, and with /model, which an event tells of too, but not in some
- *  setups. Gives the conversation's rows. */
+ *  setups. That command line can name an effort too. Gives the conversation's rows. */
 export async function noteWords($: EngineInterface, live: Live, desk: Desk): Promise<SessionMessage[]> {
   const read = await $.session.messages({ last: ROWS })
   const rows = Array.isArray(read) ? read : []
   const { CLAUDE_PID: pid = '' } = await $.process.hookEnv()
   if (pid !== (live.book.choice?.pid ?? '')) {
     const prompts = [...rows.filter(({ role }) => role === 'user').map(({ text }) => text), live.turn.asks ?? '']
-    const named = modelIn(await commandLine($), prompts)
+    const started = await commandLine($)
+    const [named, effort] = [modelIn(started, prompts), effortIn(started, prompts)]
+    if (live.typed === undefined && isEffort(effort)) live.typed = effort
     if (named && named !== 'default') await notePick($, live, desk, named, { pid })
     else await noteSaid($, live, { ...live.book.choice, pid })
   }
@@ -190,6 +192,12 @@ function takeBack($: EngineInterface, live: Live, chosen: Stay, was: Stay | unde
   if (said) $.ui.log(said)
 }
 
+/** What the turn does as it ends with no answer, before what it was to do already: the last choice is taken back first. */
+function undoing(turn: Turn, run: () => void): void {
+  const { undo } = turn
+  turn.undo = () => { run(); undo?.() }
+}
+
 /** An answer tells which model a family's name runs on. */
 function noteId(live: Live, { reg }: Setup, id: string | undefined): void {
   const family = reg.family(id)
@@ -253,6 +261,12 @@ async function tellFirst($: EngineInterface, live: Live, own: string): Promise<v
 }
 
 const answersIn = (rows: readonly SessionMessage[]): SessionMessage[] => rows.filter(({ role }) => role === 'assistant')
+/** Whether the conversation with these rows had an answer. Where a first request failed they hold a line of Claude Code's own as one, which Claude isn't given (measured
+ *  on 2.1.358). */
+async function hasAnswer($: EngineInterface, { book: { stay, isCompacted } }: Live, rows: readonly SessionMessage[]): Promise<boolean> {
+  if (!answersIn(rows).length || stay || isCompacted) return answersIn(rows).length > 0
+  return $.session.messages({ as: 'api' }).then(given => given.some(({ role }) => role === 'assistant'), () => true)
+}
 /** The model that the conversation's prompt cache is on as its next prompt comes, null for none, and the weakest that this prompt can choose, null for any. One that had
  *  answers before anything chose here has it on the session's own, until it is compacted. */
 function cacheOf({ stay, isCompacted }: Book, own: string, hasAnswers: boolean): { from: string | null; least: string | null } {
@@ -261,19 +275,19 @@ function cacheOf({ stay, isCompacted }: Book, own: string, hasAnswers: boolean):
 }
 
 /** How the option stands for the conversation with these rows, in a line for the person, null where it is off. */
-export function routingOf(live: Live, setup: Setup, rows: readonly SessionMessage[]): string | null {
+export async function routingOf($: EngineInterface, live: Live, setup: Setup, rows: readonly SessionMessage[]): Promise<string | null> {
   const { book, book: { stay } } = live
   const [by, own] = [leftBy(live, setup), setup.reg.family(setup.input.sessionModel)]
   if (by === 'off') return null
   // Giving the choice back helps only where nothing else keeps the prompts from it.
   const left = by === 'person' ? leftBy(live, setup, 'router') ?? by : by
-  const least = own && cacheOf(book, own, answersIn(rows).length > 0).least
+  const least = own && cacheOf(book, own, await hasAnswer($, live, rows)).least
   return left === 'off' ? null : routingText(setup, left, by === 'person', stay, least, stay ? live.unsorted : LATE)
 }
 
 const AS_IS: To = { to: null }
-/** After a resume Claude Code sends the effort it has for `model`, which it put the session on, where nobody chose another. */
-const homeOf = (setup: Setup, model: string, to: string): To => ({ to, efforts: [startEffort(setup, model), startEffort(setup, to)] })
+/** After a resume Claude Code sends the effort it has for `model`, which it put the session on, where nobody chose another. One that the person set holds on each. */
+const homeOf = ({ typed }: Live, setup: Setup, model: string, to: string): To => (typed ? { to } : { to, efforts: [startEffort(setup, model), startEffort(setup, to)] })
 type Step = Pick<TurnStepInput, 'model' | 'index'>
 /** Where a request of the main conversation goes. On another model than the session's own it runs at the effort that one has by itself, and never above the session's. */
 async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index }: Step, signal: AbortSignal): Promise<To> {
@@ -287,7 +301,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   if (sessionModel && live.book.stay && bare(live.book.stay.own) !== bare(sessionModel)) await notePick($, live, desk, sessionModel, { own: sessionModel })
   const [{ stay, choice }, own, named, isOpen] = [live.book, reg.family(sessionModel), ownOf(live, model), isRouted(live, setup)]
   const isResumed = bare(named) !== bare(model)
-  const theirs = isResumed ? homeOf(setup, model, named) : AS_IS
+  const theirs = isResumed ? homeOf(live, setup, model, named) : AS_IS
   // Where `auto` moved nothing the person reads nothing of it.
   const picked = isAlways || stay ? pickedOf(live, setup) : null
   if (picked) void notice($, live, [picked])
@@ -304,10 +318,10 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   }
   /** For a request on family `on`. After a resume, the session's own has to be named too, and the other one not. */
   const goes = (on: string): To => {
-    if (on === own) return on === reg.family(model) ? AS_IS : homeOf(setup, model, sessionModel)
+    if (on === own) return on === reg.family(model) ? AS_IS : homeOf(live, setup, model, sessionModel)
     const to = nameOf(setup, on)
     const [most, theirs] = [to && usualEffort(setup, idOf(live, setup, on)), startEffort(setup, sessionModel)]
-    return { to: on === reg.family(model) ? null : to, most, ...(isResumed ? { efforts: [startEffort(setup, model), above(most, theirs) ? theirs : most] } : {}) }
+    return { to: on === reg.family(model) ? null : to, most, ...(isResumed && !live.typed ? { efforts: [startEffort(setup, model), above(most, theirs) ? theirs : most] } : {}) }
   }
   const asks = index === 0 ? live.turn.asks : undefined
   if (asks === undefined) {
@@ -320,9 +334,8 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
     await leave($, live, desk, setup, { on, own: sessionModel, ...(stay.isFree && turn.isFreed ? { isFree: true } : {}) })
     return goes(on)
   }
-  const answers = answersIn(rows)
-  const last = answers.filter(({ text }) => text.trim()).at(-1)?.text ?? ''
-  const { from, least } = cacheOf(live.book, own, answers.length > 0)
+  const last = answersIn(rows).filter(({ text }) => text.trim()).at(-1)?.text ?? ''
+  const { from, least } = cacheOf(live.book, own, await hasAnswer($, live, rows))
   live.unsorted = least !== own ? null : stay ? live.unsorted : LATE
   if (!isAlways) await tellFirst($, live, own)
   const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? last : '', own, from, least }, signal)
@@ -330,7 +343,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]
   const said = isMoved ? stayText(setup, chosen, !!from) : null
   settle($, live, chosen)
-  turn.undo = () => takeBack($, live, chosen, stay, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE))
+  undoing(turn, () => takeBack($, live, chosen, stay, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE)))
   if (said) $.ui.log(said)
   if (isMoved) refresh($, live, desk)
   return goes(on)
@@ -387,6 +400,8 @@ export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e
   if (!done.usage) return done
   live.turn.undo = undefined
   if (live.book.isCompacted) await edit($, live, ({ isCompacted: _, ...book }) => book) // its prompt cache is there again
+  // Nor does the next prompt choose freely then, unless the person turned the routing on meanwhile.
+  if (isAlone && isIdle(live) && live.book.stay?.isFree) await edit($, live, book => (book.stay ? { ...book, stay: { on: book.stay.on, own: book.stay.own } } : book))
   if (isAlone) return done
   await noteAnswer($, live, done.usage.model)
   if (!isOff(live)) noteAsked(live, 'main', done.usage.model, done.usage)
@@ -400,18 +415,19 @@ function sentAt({ chosen }: Turn, { most, efforts }: To, e: TurnStepInput): Turn
   return effort ? { ...e, effort } as TurnStepInput : e
 }
 
-/** The same on the model its prompt was sorted to. Where it gets no answer there, it goes out on the session's own, and the conversation stays on that. */
+/** The same on the model its prompt was sorted to. Where it gets no answer there, it goes out on the session's own, and the conversation stays on that once it answers. */
 async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepInput, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const { turn } = live
   /** After a failure: the session's own model, which Claude Code may not name again, and what the person reads once that answers. */
   const back = async (): Promise<{ own: string; said: string | null; other: string | null }> => {
     const { setup } = await look($, live)
     const own = setup.input.sessionModel ?? e.model
-    const [was, on] = [live.book.stay?.on, setup.reg.family(own) ?? own]
+    const [{ stay }, on] = [live.book, setup.reg.family(own) ?? own]
+    const was = stay?.on
     settle($, live, { on, own })
     refresh($, live, desk)
-    turn.way = { from: e.model, ...(bare(ownOf(live, e.model)) === bare(e.model) ? { to: own } : homeOf(setup, e.model, own)) }
-    turn.undo = undefined
+    turn.way = { from: e.model, ...(bare(ownOf(live, e.model)) === bare(e.model) ? { to: own } : homeOf(live, setup, e.model, own)) }
+    undoing(turn, () => takeBack($, live, { on, own }, stay, null)) // where that one gives none either
     const failed = was && was !== on ? `${titled(was)} gave no answer.` : null
     const other = setup.reg.family(e.model)
     return { own, said: failed && `${failed} ${stayText(setup, { on, own }, true)}`, other: failed && other && `${failed} This one is from ${titled(other)}, your fallback model.` }

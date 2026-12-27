@@ -49,6 +49,14 @@ test("an agent's web search runs on a model inside max_tier, and afterwards the 
     cut.abort()
     await moment()
     assert.equal(session.variables[NAME], was, 'one that never answers')
+    const [both, still] = [new AbortController(), await search(session, 'a1')]
+    const settles = await search(session, 'a1', { signal: both.signal })
+    both.abort()
+    await settles.fails()
+    assert.match(String(session.variables[NAME]), /sonnet/, 'one that is cut off and then fails too, while another goes on')
+    await still.ends()
+    await (await search(session, 'a1')).ends()
+    assert.equal(session.variables[NAME], was, 'and after them')
     assert.equal((await search(session, undefined)).at, was, "the main conversation's own")
     await search(session, 'a1')
     await session.fire('session.end', { reason: 'unload' })
@@ -375,10 +383,31 @@ test("in a terminal a project's advisor stays off once the project names none, s
   await one.start()
   await one.fire('session.end', { reason: 'unload' })
   assert.equal(one.off(), undefined)
-  const late = await advised(null)
-  late.names('fable')
-  await late.step({})
-  assert.equal(late.off(), undefined, 'a terminal takes none that comes later')
+})
+
+test("in a terminal the person's own advisor, or none, stays where the project names another one later, also over /model-router on, a reload and /clear", async () => {
+  for (const user of [{ advisorModel: 'opus' }, {}]) for (const options of [{}, { max_tier: 'none' }]) for (const isCleared of [false, true]) {
+    const late = await advised(null, { settings: { user }, options: { max_tier: 'sonnet', ...options } })
+    const reloads = () => late.load({ max_tier: 'sonnet' } as any)
+    const merges = async () => (await merge(late, { user, project: late.settings.project })).advisorModel
+    if (isCleared) {
+      await late.clears()
+      await late.fire('session.load', { messages: [] }, async () => ({}))
+      await late.rest()
+    }
+    late.names('fable')
+    for (const [name, again] of Object.entries({
+      'a request': async () => {},
+      '/model-router on': async () => { await late.route('off'); await late.route('on') },
+      'a reload': async () => { reloads(); await late.start() },
+      'a request before the reload is told of': async () => { reloads() },
+      'the settings asked for before that': async () => { reloads(); assert.equal(await merges(), user.advisorModel); await late.start() },
+    })) {
+      await again()
+      await late.step({})
+      assert.deepEqual([late.off(), late.seen.logs.filter(line => line.includes('turns the advisor off'))], [undefined, []], JSON.stringify([name, user, options, isCleared]))
+    }
+  }
 })
 
 test("/model-router on says what a session that opened with the routing off told nothing of, once, and nothing of an advisor that the person turned off", async () => {
@@ -476,6 +505,11 @@ test("outside a terminal a project's advisor that comes later is held too, and o
   guarded.names('haiku')
   await guarded.step({ agentId: 'a1' })
   assert.equal(guarded.off(), '1')
+  const again = await advised(null, { isInteractive: false })
+  again.load()
+  again.names('fable')
+  await again.step({})
+  assert.equal(again.off(), '1', 'after a reload that nothing told of yet')
   const asked = await advised('fable', { isInteractive: false })
   const runs = async (sources: object) => (await merge(asked, sources)).advisorModel
   assert.equal(await runs({ project: { advisorModel: 'fable' } }), undefined)

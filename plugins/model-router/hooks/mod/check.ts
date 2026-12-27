@@ -55,10 +55,10 @@ export function noteFlag($: EngineInterface, live: Live, effort: unknown): boole
   return true
 }
 
-/** The effort the main conversation starts at on `model`, and as `flag` one that --effort set, which holds on any model. */
+/** The effort the main conversation starts at on `model`, or that its requests showed before a reload of the mod, and as `flag` one that --effort set, which holds on any model. */
 export function startsAt(live: Live, setup: Setup, model: string): { effort: string | null; flag: string | null } {
   const usual = startEffort(setup, model)
-  return { effort: live.logo ?? startEffort(setup, model, live.typed), flag: live.logo === usual ? null : live.logo }
+  return { effort: live.own ?? live.logo ?? startEffort(setup, model, live.typed), flag: live.logo === usual ? null : live.logo }
 }
 
 /** Whether managed settings own the option; a list that fails counts as owned, so nothing offers to write it. */

@@ -34,6 +34,8 @@ python3 tools/facts.py
 
 They call no model and spend nothing. The type check and the bundle need `npm` and the network, and install what they use in a temporary folder. The type check also needs `curl`. The three `claude` commands and the last four need `claude` on your `PATH`, and the facts macOS or Linux. [docs/TESTING.md](docs/TESTING.md) says what each checks, and which of them CI runs where.
 
+**A change to the plugin goes into `main` only as a release**, since installs read `main`. Keep the version as it is, and put your line under `## Unreleased`. The check of the version then stays red on your pull request, and that is expected. The maintainer merges it into a release branch and sets the version, the heading and the results there, by [docs/RELEASING.md](docs/RELEASING.md).
+
 - After a change under `hooks/core` or `classic`, run `sh tools/bundle.sh` and commit `scripts/router.mjs` with the change. The settings hooks run that file.
 - After a change to routing or delegation, run the paid [live evals](docs/TESTING.md#live-evals) before a release.
 - A change to the table of models, or to the guide Claude chooses a model by, also updates the eval cases and their graders. `tests/test_eval_cases.py`, `tests/test_eval_graders.py` and `tests/mod/shipped.test.ts` check the cases with no model call.
@@ -45,7 +47,7 @@ A daily workflow compares Claude Code's releases and docs with `compat/baseline.
 - A look at [the strategy](docs/STRATEGY.md) before it touches a protected part, such as the text that sorts prompts. `tests/mod/won.test.ts` fails on such a change until it is on record as waiting for a round, and no release goes out before that round is won. A release that leaves these parts alone needs [no new round](docs/STRATEGY.md#when-a-new-round-is-due).
 - Its tests, a line in `CHANGELOG.md` under `## Unreleased`, and an update to every page it makes wrong, in the same commit.
 - An entry in [docs/GLOSSARY.md](docs/GLOSSARY.md) for a word the docs use that a reader wouldn't know.
-- A new version in `plugin.json` when it touches `plugins/model-router/` (its `README.md` aside). Installs keep their cached copy until the version changes, and CI's `version` job fails a reused one.
+- No new version in `plugin.json`: the maintainer sets it [with the release](#checks). Installs keep their cached copy until the version changes, so CI's `version` job fails a plugin change under an old one.
 - A new schema version for a shape it breaks. The old shape stays readable. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#compatibility) lists the shapes and what breaks each.
 
 ## Rules

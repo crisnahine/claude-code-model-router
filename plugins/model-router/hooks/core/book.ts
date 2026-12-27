@@ -161,6 +161,8 @@ function flagsIn(started: string, prompts: readonly string[], flag: RegExp): str
 }
 /** What --model names for this session, null where it isn't there. */
 export const modelIn = (started: string, prompts: readonly string[] = []): string | null => / --model[= ]\s*"?([^\s"]+)/.exec(flagsIn(started, prompts, /--model\b/))?.[1] ?? null
+/** What --effort names for it, null where it isn't there. */
+export const effortIn = (started: string, prompts: readonly string[] = []): string | null => / --effort[= ]\s*"?([^\s"]+)/.exec(flagsIn(started, prompts, /--effort\b/))?.[1] ?? null
 /** The most turns and dollars such a run may take, Infinity for no limit. One that reaches its limit ends with an error in place of the
  *  answer it had, and an ask takes it closer. */
 export function limitsIn(started: string, prompts: readonly string[]): { turns: number; usd: number } {
