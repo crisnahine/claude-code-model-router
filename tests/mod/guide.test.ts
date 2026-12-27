@@ -180,6 +180,16 @@ test('under the built-in guard, which keeps a compaction from the mod, no note r
   assert.match((await prompt('with it')).join('\n'), NEW_RULE)
 })
 
+test('an agent under way keeps the list it was sent, and a new or a compacted one gets the rule with it', async () => {
+  const { listed, engine } = await open()
+  const [user, reply] = [{ role: 'user', text: 'x' }, { role: 'assistant', text: 'y' }]
+  // Claude Code gives a new agent the list after its first reply, and leaves no reply where it compacts (seen live on 2.1.358).
+  for (const [of, rows, isTold] of [['new', [user, reply, user], true], ['compacted', [user], true], ['under way', [user, reply, user, reply, user], false]] as const) {
+    engine.histories.set('a1', [...rows])
+    assert.equal(RULE.test(await listed('a1')), isTold, of)
+  }
+})
+
 test('after a compaction the list comes with the rule again, also with replies left in the conversation', async () => {
   const { listed, prompt, turn, fire, engine } = await open()
   const compact = async () => {

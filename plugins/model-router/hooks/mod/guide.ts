@@ -21,6 +21,12 @@ async function hasNone($: EngineInterface): Promise<boolean> {
   return (await $.tool.list()).some(({ name }) => name === 'Agent') && (await $.session.messages()).some(({ role }) => role === 'assistant')
 }
 
+/** Whether an agent has had its list of agents for a while. Claude Code gives it that after its first reply, and after a compaction, which leaves none. */
+async function isUnderWay($: EngineInterface, agentId: string): Promise<boolean> {
+  const rows = await $.session.messages({ agentId, as: 'api' })
+  return Array.isArray(rows) && rows.filter(({ role }) => role === 'assistant').length > 1
+}
+
 /** Notes which rule Claude reads, in a conversation where nothing tells of it yet. */
 async function noteRule($: EngineInterface, live: Live, setup: Setup): Promise<void> {
   if (live.book.rule !== undefined) return
@@ -35,8 +41,8 @@ export async function listed($: EngineInterface, live: Live, e: Listing, next: (
   await wake($, live)
   if (!live.merged.isAsked || !done.text || !WHOLE.test(done.text) || done.text.includes(HEAD)) return done
   const isMain = e.agentId === undefined
-  // Asked about the list of a conversation under way, which began without the plugin: a word more there costs the prompt cache of all that follows.
-  if (isMain && !live.isCompacted && await hasNone($).catch(() => false)) return done
+  // Asked about the list of a conversation under way, or of an agent, which began without the plugin: a word more there costs the prompt cache of all that follows.
+  if (e.agentId === undefined ? !live.isCompacted && await hasNone($).catch(() => false) : await isUnderWay($, e.agentId).catch(() => false)) return done
   const { setup } = await look($, live)
   if (isMain) {
     live.isCompacted = false
