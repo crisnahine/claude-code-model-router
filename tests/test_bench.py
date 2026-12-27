@@ -1438,8 +1438,7 @@ class SequentialLooks(unittest.TestCase):
         need = {runs: least(runs) for runs in analyze.LOOKS}
         for (runs, tasks) in need.items():
             self.assertEqual([self.read(*self.pair_rows(k, runs), draws=10)[0] for k in (tasks - 1, tasks)], ["NONE", "WIN"], runs)
-        self.assertGreater(need[4], len(run.load_tasks()))  # so the README leaves out what no round of these tasks can reach
-        self.assertIn(f"a WIN needs at least {need[6]} tasks at 6 rounds, {need[8]} at 8 or {need[10]} at 10.",
+        self.assertIn(f"a WIN needs at least {need[4]} tasks at 4 rounds, {need[6]} at 6, {need[8]} at 8 or {need[10]} at 10. There are {len(run.load_tasks())},",
                       (run.BENCH / "README.md").read_text(encoding="utf-8"))
 
     def test_a_look_is_read_on_the_first_runs_of_each_task_and_the_first_look_that_decides_wins(self):
