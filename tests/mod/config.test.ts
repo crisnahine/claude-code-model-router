@@ -138,6 +138,9 @@ test('a level that needs more than the strongest model or less than the weakest 
   }
   assert.deepEqual([at(4).problems, build(shipped, { levels: { hardest: { needs: 5 } }, models: { saga: { strength: 5 } } }).problems], [[], []])
   assert.match(build(shipped, {}, { levels: { standard: { needs: 9 } } }).problems.join(), /^the project's model-router\.json: levels\.standard\.needs 9 is outside/)
+  // A project's own model widens the range for nobody.
+  const beside = at(9, { models: { titan: { strength: 9 } } })
+  assert.deepEqual([beside.registry.has('titan'), beside.registry.data.levels.get('standard')!.needs, beside.problems], [true, 2, [`${MINE}levels.standard.needs 9 is outside the model strengths 1 to 4, dropped`]])
 })
 
 test('a number past what a computer holds is no number', () => {
@@ -176,6 +179,11 @@ test('the person\'s setting for unnamed calls is theirs alone, and a standard le
   assert.deepEqual([5, { effort: 'high' }, { needs: 1 }, { needs: 9, effort: 'high' }].flatMap(unnamed => at({ unnamed }) as string[]).map(line => line.split(' ').slice(0, 3).join(' ')),
     ['unnamed must be', 'unnamed needs a', 'unnamed effort is', 'unnamed needs 9'])
   for (const project of [{}, { models: { saga: { strength: 9 } } }]) assert.deepEqual(at({ unnamed: { needs: 4, effort: 'high' } }, project), ['unnamed needs 4 runs on fable, the strongest model, so no session is above it, dropped'])
+})
+
+test('a strength below 0 is none, since a name that nothing ranks stands at 0', () => {
+  const { registry, problems } = build(shipped, { models: { mini: { strength: -1, cost: -1 }, tiny: { strength: 0 } } }, {})
+  assert.deepEqual([registry.has('mini'), registry.has('tiny'), problems], [false, true, [`${MINE}models.mini.strength is below 0, dropped`, `${MINE}models.mini has no strength, so it is left out`]])
 })
 
 test('a model with no strength is left out, and told of', () => {
