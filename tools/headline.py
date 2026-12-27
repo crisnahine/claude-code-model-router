@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Renews every figure that the pages quote from the newest benchmark round: counts its records, draws the charts and fills the pages.
+"""Renews every figure that the pages quote from the newest benchmark round, and from the one in a Fable session: counts their records, draws the charts and fills the pages.
 
 Run: python3 tools/headline.py            write bench/headline.json, the charts and the pages, then docs/BENCHMARKS.md and the site's questions, which take figures from them
      python3 tools/headline.py --check    change nothing, and fail if a file is out of date, a figure is typed by hand or a sentence no longer holds
@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import html
+import importlib.util
 import io
 import json
 import math
@@ -30,8 +31,10 @@ BOOK = "bench/headline.json"
 SIDES = {"plain": "opus", "plugin": "router", "sonnet": "sonnet"}  # a side's name in the records, and here
 DOUBTS = "\n## Before you quote this\n"  # what stands under it on a round's page tells of that round in detail, by hand
 # The first pages may have no measured figure typed by hand. The others hold figures of other things too, so there only those of this round are looked for.
-LOUD = ("saved", "saved_range", "saved_all", "sonnet_saved", "sonnet_range", "sonnet_all", "over_sonnet", "over_sonnet_all", "solved", "bill_opus", "bill_router", "bill_sonnet")
+LOUD = ("saved", "saved_range", "saved_all", "sonnet_saved", "sonnet_range", "sonnet_all", "over_sonnet", "over_sonnet_all", "solved", "bill_opus", "bill_router", "bill_sonnet",
+        "fable_medium", "fable_medium_range", "fable_xhigh", "fable_xhigh_range")
 STRICT, LOOSE = ("README.md", "plugins/model-router/README.md"), ("CHANGELOG.md", "bench/README.md", "docs/FAQ.md", "docs/GUIDE.md", "site/index.html", "site/llms.txt")
+HISTORY = ("docs/STRATEGY.md",)  # it tells what each round found, so the newest round's figures there stay as typed
 
 
 # ---------------------------------------------------------------- count
@@ -101,9 +104,35 @@ def count(hand: dict) -> dict:
         "worst": {"task": max(sorted(by), key=lambda t: won[t]["opus"] - won[t]["router"]), "only_opus": max((lost.count(t) for t in lost), default=0)},
         "kinds": kinds,
         "by_task": {t: {**{s: [usd[t][s], won[t][s]] for s in SIDES.values()}, "ran_on": ran(by[t]["router"])} for t in named},
+        "fable": count_fable(hand["fable"]),
         "rule_says": re.findall(r"^(?:VERDICT|COST|QUALITY|ALWAYS) +(.+)$", recount.reading(), re.M),
     }
     return json.loads(json.dumps(out), parse_float=lambda x: round(float(x), 6))
+
+
+def script(folder: Path, name: str):
+    """A script of another round, under a name of its own, since each round has a rule.py."""
+    spec = importlib.util.spec_from_file_location(f"{folder.name}_{name}", folder / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def count_fable(about: dict) -> dict:
+    """What work with agents cost in a Fable session, by that round's own rule."""
+    folder = (ROOT / about["records"]).parent
+    rule, tasks = script(folder, "rule"), [t["name"] for t in script(folder, "conf").TASKS]  # the hard task isn't among them, and never counts for the cost
+    with open(ROOT / about["records"], newline="", encoding="utf-8") as f:
+        runs = {(r["task"], r["side"]): r for r in csv.DictReader(f) if r["step"] == "main" and not r["aside"]}
+    sides = sorted({side for _, side in runs})
+    usd = {s: [rule.until_solved(float(runs[t, s]["usd"]), runs[t, s]["visible_ok"] == "1", float(runs[t, f"plain-{s.split('-')[1]}"]["usd"])) for t in tasks] for s in sides}
+
+    def against(ours: str, base: str) -> dict:
+        got = rule.compare(list(zip(usd[base], usd[ours])))
+        return {"ratio": got["ratio"][0], "low": got["ratio"][1], "high": got["ratio"][2], "dollars": got["dollars"], "word": got["word"]}
+    return {"tasks": len(tasks), "all_tasks": len({t for t, _ in runs}), "sum_usd": {s: sum(usd[s]) for s in sides}, "opus_usd": about["opus_usd"]["value"],
+            "solved": {s: sum(r["solved"] == "1" for (_, side), r in runs.items() if side == s) for s in sides},
+            "medium": against("plugin-medium", "plain-medium"), "xhigh": against("plugin-xhigh", "plain-xhigh"), "xhigh_to_medium": against("plugin-xhigh", "plain-medium")}
 
 
 def ran(runs: dict) -> str:
@@ -177,13 +206,24 @@ def said(hand: dict, c: dict) -> dict:
         "requests": len(ten), "requests_saved": less(sum(t["router"][0] for t in ten) / sum(t["opus"][0] for t in ten)),
         **{f"range_{s}": f"{100 * low:.1f}% to {100 * high:.1f}%" for s, (low, high) in c["solved_range"].items()},
         **{name: one["value"] for name, one in hand["elsewhere"].items()},
+        **said_fable(hand["fable"], c["fable"]),
     }
     return {name: str(value) for name, value in out.items()}
+
+
+def said_fable(about: dict, c: dict) -> dict:
+    out = {"fable": about["model"], "fable_version": about["version"], "fable_tasks": c["tasks"], "fable_cross": f"{c['xhigh_to_medium']['ratio']:.2f} times", "fable_cross_range": "{low:.2f} to {high:.2f}".format(**c["xhigh_to_medium"])}
+    for effort in ("medium", "xhigh"):
+        out.update({f"fable_{effort}": less(c[effort]["ratio"]), f"fable_{effort}_range": spread(c[effort]), f"fable_{effort}_times": f"{c[effort]['ratio']:.2f} times",
+                    f"fable_{effort}_bill": f"${c['sum_usd'][f'plugin-{effort}']:.2f}", f"fable_{effort}_opus_bill": f"${c['opus_usd'][effort]:.2f}",
+                    f"fable_{effort}_solved": f"{c['solved'][f'plugin-{effort}']} of {c['all_tasks']}", f"fable_{effort}_plain_solved": c["solved"][f"plain-{effort}"]})
+    return out
 
 
 def claims(c: dict) -> list:
     """What the pages say in words, and whether the figures still bear it out."""
     share = [(k["left"] / k["runs"], change(k)) for k in c["kinds"]]
+    fable = c["fable"]
     worst, half = c["by_task"][c["worst"]["task"]], c["stayed"]["sonnet"]["usd"] / c["stayed"]["router"]["usd"] if c["stayed"]["runs"] else 0
     return [
         ("Model Router won against Opus alone: a lower cost, and no more unsolved than the rule allows", c["router"]["word"] == "costs less" and c["quality"]["word"] == "kept"),
@@ -197,6 +237,9 @@ def claims(c: dict) -> list:
         ("Sonnet costs half as much per token", c["price"] == [2]),
         ("On the runs that stayed on Opus, plain Sonnet cost about half", .45 < half < .55),
         ("One build went to Sonnet every time, and Opus alone solved it more often", worst["ran_on"].split()[0] == "sonnet" and "," not in worst["ran_on"] and worst["router"][1] < worst["opus"][1]),
+        ("In a Fable session work with agents cost less with Model Router, at medium and at xhigh", fable["medium"]["word"] == fable["xhigh"]["word"] == "costs less"),
+        ("In a Fable session no difference is proven between xhigh with Model Router and medium without it", fable["xhigh_to_medium"]["word"] == "no proven difference"),
+        ("A plain Opus session did the same tasks for less than a Fable session with Model Router", all(fable["opus_usd"][effort] < fable["sum_usd"][f"plugin-{effort}"] for effort in ("medium", "xhigh"))),
     ]
 
 
@@ -533,8 +576,15 @@ def llms_line(s: dict, page: str) -> str:
     return (f"- Benchmark: in the project's own benchmark of {s['tasks']} everyday requests, {s['each']} runs each, in an {s['opus']} session at {s['effort']} effort on Claude Code {s['claude_code']}, Model Router with session_routing on won against Opus alone. By a rule fixed before the first paid run, a win costs less, and rules out that it solves over {s['allowed']} fewer. "
             f"A task cost {s['saved']} on average (95% range {s['saved_range']}), and all tasks together {s['saved_all']} at list price. {s['solved']} runs were solved, against {s['solved_opus']}. "
             f"A plain {s['sonnet']} session cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}, so by the same rule it would have won too, and by more. Against it the work cost {s['over_sonnet']} with Model Router. What that buys is Opus on hard work without choosing by hand, and the round doesn't prove that this is worth its price. "
-            f"It saved only where it picked Sonnet, so nothing on {s['kept_kinds']}. Long conversations weren't measured. What ran was an earlier build, which left all reviews on Opus. As installed, without session_routing, the project claims no saving. "
+            f"It saved only where it picked Sonnet, so nothing on {s['kept_kinds']}. Long conversations weren't measured. What ran was an earlier build, which left all reviews on Opus. As installed, without session_routing, the project claims no saving in an Opus session. "
             f"Every task, the rule and what to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{page}")
+
+
+def llms_fable_line(s: dict, page: str) -> str:
+    """The line below it, on the round in a Fable session."""
+    return (f"- Benchmark in a Fable session: on {s['fable_tasks']} tasks that a command starting agents set off, in a {s['fable']} session, the work cost {s['fable_medium']} per task with Model Router {s['fable_version']} at medium effort (95% range {s['fable_medium_range']}) and {s['fable_xhigh']} at xhigh ({s['fable_xhigh_range']}), as installed and without any option on. "
+            f"Without the plugin the agents ran on Fable too, and with it on Opus and Sonnet. With Model Router at xhigh the work cost {s['fable_cross']} as much as without it at medium (95% range {s['fable_cross_range']}). A plain {s['opus']} session solved the same tasks for less than a Fable session with Model Router, so the round doesn't show that they need Fable. No later version was measured there. "
+            f"What to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{page}")
 
 
 # ---------------------------------------------------------------- write
@@ -561,14 +611,15 @@ def build() -> tuple:
             **{f"docs/assets/bench-{version}-{name}-{theme}.svg": chart.svg(theme, alt) for name, (chart, alt) in drawn.items() for theme in INKS}}
     tables = {"requests": requests_table(hand, c), "sides": sides_table(hand, c), "results": results_table(hand, c), "by-kind": kinds_table(hand, c), "every-task": tasks_table(hand, c), "conditions": rule_table(c)}
     wrong = [f"no longer true, so rewrite it on the pages and in claims(): {words}" for words, holds in claims(c) if not holds]
-    for page in (*STRICT, *LOOSE, hand["round"]["page"]):
+    for page in (*STRICT, *LOOSE, *HISTORY, hand["round"]["page"]):
         blocks = {**{f"chart-{name}": picture(f"bench-{version}-{name}", chart, alt, page) for name, (chart, alt) in drawn.items()}, **tables, "links": links(hand, page),
                   "rule-words": "```text\n" + "\n".join("\n".join(textwrap.wrap(line, 92)) for line in c["rule_says"]) + "\n```", "site-requests": html_table(tables["requests"]), "site-sides": html_table(tables["sides"])}
         before, part, after = own_part(page, read(page), version)
         if page == "site/llms.txt":
-            part, found = re.subn(r"(?m)^- Benchmark: .*$", lambda m: llms_line(s, hand["round"]["page"]), part)
-            wrong += [] if found == 1 else [f"{page}: it needs one line that starts with `- Benchmark: `"]
-        else:
+            for start, line in (("- Benchmark: ", llms_line(s, hand["round"]["page"])), ("- Benchmark in a Fable session: ", llms_fable_line(s, hand["fable"]["page"]))):
+                part, found = re.subn(rf"(?m)^{start}.*$", lambda m: line, part)
+                wrong += [] if found == 1 else [f"{page}: it needs one line that starts with `{start}`"]
+        elif page not in HISTORY:
             wrong += [f"{page}: typed by hand, so put it between marks: {figure}" for figure in by_hand(page, part, s)]
         want[page] = before + fill(page, part, s, blocks) + after
     return want, wrong

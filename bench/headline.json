@@ -1,5 +1,5 @@
 {
-  "about": "Every figure of the newest benchmark round that a page quotes. A person writes `hand`: the round, its kinds of work, the words for the requests on the first page, and the figures that its records can't give, each with where it comes from. `python3 tools/headline.py` counts the rest from the records.",
+  "about": "Every figure of the newest benchmark round that a page quotes, and of the round in a Fable session. A person writes `hand`: the round, its kinds of work, the words for the requests on the first page, and the figures that its records can't give, each with where it comes from. `python3 tools/headline.py` counts the rest from the records.",
   "hand": {
     "round": {
       "version": "0.3.2",
@@ -12,6 +12,13 @@
       "opus_id": "claude-opus-5-6",
       "sonnet": "Sonnet 5.6",
       "sonnet_id": "claude-sonnet-5-6"
+    },
+    "fable": {
+      "version": "0.3.1",
+      "model": "Fable 5.2",
+      "page": "docs/BENCHMARK_0.3.1_FABLE.md",
+      "records": "bench/fable/runs.csv",
+      "opus_usd": {"value": {"medium": 47.93, "xhigh": 83.82}, "from": "docs/BENCHMARK_0.3.1.md: what Opus 5.6 without the plugin cost on the same tasks"}
     },
     "kinds": [
       {"name": "Data or logs", "tasks": ["numbers-for-the-board", "why-did-the-job-stop"]},
@@ -141,7 +148,26 @@
     "far_stays": "14% more",
     "far_usd_opus": "$0.11",
     "far_usd_sonnet": "$0.06",
-    "late": "20 of 20"
+    "late": "20 of 20",
+    "fable": "Fable 5.2",
+    "fable_version": "0.3.1",
+    "fable_tasks": "20",
+    "fable_cross": "1.01 times",
+    "fable_cross_range": "0.85 to 1.21",
+    "fable_medium": "44% less",
+    "fable_medium_range": "34% to 52%",
+    "fable_medium_times": "0.56 times",
+    "fable_medium_bill": "$61.58",
+    "fable_medium_opus_bill": "$47.93",
+    "fable_medium_solved": "21 of 21",
+    "fable_medium_plain_solved": "20",
+    "fable_xhigh": "70% less",
+    "fable_xhigh_range": "63% to 75%",
+    "fable_xhigh_times": "0.30 times",
+    "fable_xhigh_bill": "$116.63",
+    "fable_xhigh_opus_bill": "$83.82",
+    "fable_xhigh_solved": "21 of 21",
+    "fable_xhigh_plain_solved": "19"
   },
   "counted": {
     "tasks": 40,
@@ -302,6 +328,16 @@
       "review-stock-cache": {"opus": [0.660468, 6], "router": [0.635118, 6], "sonnet": [0.322574, 6], "ran_on": "opus 6"},
       "one-helper-for-six": {"opus": [0.533859, 6], "router": [0.594877, 6], "sonnet": [0.285044, 6], "ran_on": "opus 6"},
       "tests-for-the-parser": {"opus": [0.649015, 6], "router": [0.635745, 6], "sonnet": [0.292136, 6], "ran_on": "opus 6"}
+    },
+    "fable": {
+      "tasks": 20,
+      "all_tasks": 21,
+      "sum_usd": {"plain-medium": 117.24345, "plain-xhigh": 459.14129, "plugin-medium": 61.57852, "plugin-xhigh": 116.631126},
+      "opus_usd": {"medium": 47.93, "xhigh": 83.82},
+      "solved": {"plain-medium": 20, "plain-xhigh": 19, "plugin-medium": 21, "plugin-xhigh": 21},
+      "medium": {"ratio": 0.561867, "low": 0.478668, "high": 0.659527, "dollars": [-2.783246, -4.431999, -1.134494], "word": "costs less"},
+      "xhigh": {"ratio": 0.3049, "low": 0.253558, "high": 0.366637, "dollars": [-17.125508, -26.389238, -7.861778], "word": "costs less"},
+      "xhigh_to_medium": {"ratio": 1.012465, "low": 0.846372, "high": 1.211154, "dollars": [-0.030616, -1.649006, 1.587774], "word": "no proven difference"}
     },
     "rule_says": [
       "With session_routing at auto, Model Router won this benchmark: it cost less, and what it solved stayed within the limit.",

@@ -11,6 +11,7 @@
 - **[Session routing](GUIDE.md#session-routing) won [the round of 0.3.2](BENCHMARK_0.3.2.md)** against Opus 5.6 alone, on 40 everyday tasks, 6 runs a side. A task cost 0.78 times as much (95% range 0.71 to 0.86). 233 of 240 runs were solved, against 237.
 - **Plain Sonnet 5.6 was cheaper still:** 0.53 times, with 234 solved.
 - **The saving comes only from work that moved to Sonnet.** What stayed on Opus [cost about the same](BENCHMARK_0.3.2.md#before-you-quote-this).
+- **In a Fable session choosing models for agents cost less** (0.3.1, <!--f fable_tasks-->20<!--/f--> tasks that start agents): <!--f fable_medium_times-->0.56 times<!--/f--> at `medium` and <!--f fable_xhigh_times-->0.30 times<!--/f--> at `xhigh`. With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->), and plain Opus 5.6 did the tasks [for less](BENCHMARK_0.3.1_FABLE.md#before-you-quote-this).
 
 ## Why it wins
 
@@ -27,7 +28,7 @@
 
 ## Tried and dropped
 
-- **Only choosing models for agents** (0.3.1): [no proven saving](BENCHMARK_0.3.1.md), 0.94 times the cost at medium effort (95% range 0.83 to 1.05).
+- **Only choosing models for agents in an Opus session** (0.3.1): [no proven saving](BENCHMARK_0.3.1.md), 0.94 times the cost at medium effort (95% range 0.83 to 1.05).
 - **Haiku for changes to code:** a blind review [found more serious faults](GUIDE.md#session-routing).
 - **High effort everywhere:** a session at `xhigh` with the plugin cost [1.29 times](BENCHMARK_0.3.1.md) one at `medium` without it (95% range 1.02 to 1.63, not proven in dollars).
 - **Notes with general advice at a session's start:** they didn't win. No figure is published.

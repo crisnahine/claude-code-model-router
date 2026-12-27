@@ -84,6 +84,19 @@ class FableRound(unittest.TestCase):
             # The sentence on xhigh against medium stands wherever the round's cost does.
             self.assertIn("1.01 times as much as without it", " ".join(page.split()))
 
+    def test_each_page_that_names_the_saving_says_what_speaks_against_it(self):
+        said = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))["said"]
+        for name in ("README.md", "CHANGELOG.md", "docs/FAQ.md", "docs/STRATEGY.md", "docs/BENCHMARKS.md", "plugins/model-router/README.md", "site/index.html", "site/llms.txt"):
+            page = (ROOT / name).read_text(encoding="utf-8")
+            told = " ".join(re.sub(r"<!--.*?-->|<[^>]*>|[`*]", "", page, flags=re.S).split())
+            with self.subTest(name):
+                self.assertIn(f"{said['fable_cross']} as much as without it at medium ({'' if name == 'CHANGELOG.md' else '95% range '}{said['fable_cross_range']})", told)
+                self.assertRegex(told, r"plain Opus 5\.6 (?:session solved the same (?:tasks|ones)|did the tasks) (?:\[?for less)|Opus 5\.6 alone solves these tasks too")
+                self.assertIn("BENCHMARK_0.3.1_FABLE.md", page)
+        # Nothing fills the changelog's lines under Unreleased.
+        line = next(line for line in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if "BENCHMARK_0.3.1_FABLE.md" in line)
+        self.assertEqual([said[name] for name in ("fable_tasks", "fable_medium", "fable_medium_range", "fable_xhigh", "fable_xhigh_range") if said[name] not in line], [])
+
     def test_the_rule_is_the_one_that_each_run_was_made_under(self):
         digest = hashlib.sha256(b"RULES.md\0" + (ROUND / "RULES.md").read_bytes() + b"\0").hexdigest()[:16]
         self.assertEqual({digest}, {json.loads((ROUND / "FROZEN.json").read_text(encoding="utf-8"))["rules_hash"], *(row["rules_hash"] for row in table("runs.csv"))})

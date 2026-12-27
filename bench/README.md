@@ -34,7 +34,7 @@ What each file does:
 | `configs.json` | The [configurations](#configurations). |
 | `prices.json` | List prices by model. |
 | `won.json` | What won: a fingerprint of each protected part of the design, and the round that won with it. `python3 tools/won.py` keeps it, and [the strategy](../docs/STRATEGY.md) says why. |
-| `headline.json` | Every figure of the newest round that a page quotes ([Renewing the figures](#renewing-the-figures)). |
+| `headline.json` | Every figure of the newest round and of the one in a Fable session that a page quotes ([Renewing the figures](#renewing-the-figures)). |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | The `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
 | `everyday/` | [The everyday round](#the-everyday-round) of 0.3.2: its rule, records, scripts and tasks. |
@@ -55,6 +55,8 @@ For a new round:
 2. Give it a page like [the newest round's][bench], with the same marks. Add the page to `PAGES` in `tools/docs_pages.py`.
 3. Change `hand` in `bench/headline.json`: the round, its kinds of work, the words for the requests on the first page, and the figures that no record gives.
 4. Run the command. Where it says that a sentence is no longer true, rewrite the sentence and its line in `claims()`.
+
+The figures of [the round in a Fable session](#the-round-in-a-fable-session) have names that start with `fable`. They come from `fable/runs.csv`, and `hand.fable` names that round.
 
 ## What a run is
 

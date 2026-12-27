@@ -69,6 +69,17 @@ These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Rout
 - **Much of a day's work comes out right on either.** In <!--f all_solved-->36 of the 40<!--/f--> tasks every run was solved in all three kinds of session. Of the <!--f gone_runs-->114<!--/f--> runs that went to Sonnet <!--f gone_solved-->108<!--/f--> were solved. Opus alone solved <!--f gone_opus-->112<!--/f--> in the same rounds.
 - **It sorts before it runs.** A short request to Sonnet reads your prompt. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Security, access rights, shared state and causes nobody has found stay on Opus, also in a review. In doubt between two, the stronger one gets it. The figures here are of an earlier build, which left all reviews on Opus.
 
+## If your session runs on Fable
+
+**Work with agents cost less there, without any option on.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, at the session's effort, and with it on Opus and Sonnet at `medium`. We measured version <!--f fable_version-->0.3.1<!--/f--> in a <!--f fable-->Fable 5.2<!--/f--> session, on <!--f fable_tasks-->20<!--/f--> tasks, each set off by a command that starts agents. With Model Router a task cost **<!--f fable_medium-->44% less<!--/f-->** on average at `medium` effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->), and **<!--f fable_xhigh-->70% less<!--/f-->** at `xhigh` (<!--f fable_xhigh_range-->63% to 75%<!--/f-->).
+
+Two things speak against it:
+
+- **`xhigh` with the plugin is no saving against plain `medium`.** With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->).
+- **The tasks don't show that you need Fable.** A plain <!--f opus-->Opus 5.6<!--/f--> session solved the same ones for less: <!--f fable_medium_opus_bill-->$47.93<!--/f--> at `medium` and <!--f fable_xhigh_opus_bill-->$83.82<!--/f--> at `xhigh`, against <!--f fable_medium_bill-->$61.58<!--/f--> and <!--f fable_xhigh_bill-->$116.63<!--/f--> on Fable with Model Router.
+
+Later versions weren't measured there. [Read this before you quote it](docs/BENCHMARK_0.3.1_FABLE.md#before-you-quote-this).
+
 ## What it is like to use
 
 - **You type as before.** No command, and no model to pick.
@@ -119,7 +130,7 @@ Your prompts go to Sonnet at your own provider to be sorted, and nowhere else. T
 
 ## It routes agents too
 
-An agent is a helper that Claude starts for a part of the work. When nothing names a model for one, it runs on your session's, even for a file search. Model Router changes that as installed. We [claim no saving](docs/BENCHMARKS.md) for it.
+An agent is a helper that Claude starts for a part of the work. When nothing names a model for one, it runs on your session's, even for a file search. Model Router changes that as installed. In an Opus session we [claim no saving](docs/BENCHMARKS.md) for it. [On Fable](#if-your-session-runs-on-fable) the work cost less.
 
 - **Claude picks by a short guide.** Haiku finds things, Sonnet works to a clear brief, and the rest stays on your model.
 - **Your limits hold.** You set the strongest and the weakest model that an agent may run on.
