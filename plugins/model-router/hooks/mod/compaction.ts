@@ -1,17 +1,19 @@
 // No `turn.step` hook hears the request that compacts an agent's conversation, and Claude Code sends it on the agent's own model, whatever
 // its requests were held to. So under a limit a held agent's summary is made here, on the model its requests go out on. It goes out at the
-// session's effort too, so one is also made here where that would cost the prompt cache.
+// session's effort too, so one is also made here where that would cost the prompt cache. A teammate in a terminal pane of its own is an agent too: its
+// conversation is that session's own, which has no agent's id.
 import type { EngineInterface, ModelEffort, SessionCompactInput, SessionCompactResult, SessionMessage } from 'claude-code'
 import { hasOneEffort } from '../core/ids'
 import { isDict, truthy } from '../core/text'
-import { effortNow, look, loopOf } from './live'
+import { effortNow, look } from './live'
 import type { Live, Loop } from './live'
-import { added, hold } from './requests'
+import { added, heldBy, hold, modelOf } from './requests'
 
 const TIMEOUT = 600_000 // a provider ends a request at ten minutes
 const FILES = 20 // the files a summary names
 const LONGEST = 20_000 // tokens of a summary, where the agent's own request doesn't set it
 const REFUSED = 'Claude Code refused the request'
+type Compacted = ReturnType<typeof heldBy>
 
 /** Asks for what Claude Code's own compaction asks for, since the summary replaces all that came before it. */
 function summaryPrompt(instructions: string | undefined): string {
@@ -62,8 +64,9 @@ function cuts(messages: readonly SessionMessage[]): number[] {
 }
 
 /** The agent's own transcript file, where it can be seen. A workflow's agent has it in the folder of its run. */
-async function transcriptOf($: EngineInterface, agentId: string): Promise<string | null> {
+async function transcriptOf($: EngineInterface, agentId: string | undefined): Promise<string | null> {
   const main = (await $.session.info()).transcriptPath
+  if (agentId === undefined) return main || null
   if (!main.endsWith('.jsonl') || !/^[\w-]{1,128}$/.test(agentId)) return null
   const folder = `${main.slice(0, -'.jsonl'.length)}/subagents`
   const seen = async (folders: readonly string[]): Promise<string[]> => {
@@ -102,24 +105,24 @@ const asText = (rows: readonly SessionMessage[]): string => rows.map(({ role, te
  *  agent's own request again with the prompt after it, as Claude Code's own compaction does. Claude Code refuses that for an agent past the 16
  *  that answered last and in a cloud session. Text, which no prompt cache holds, goes out with a `model` alone: for an agent already left once,
  *  and from the first for one whose messages no mod can read, as a workflow's agent. Never throws. */
-async function compactOn($: EngineInterface, loop: Loop, { agentId, messages, instructions }: SessionCompactInput & { agentId: string }, model?: string): Promise<SessionCompactResult | string> {
-  const effort = effortNow(loop) as ModelEffort | null
+async function compactOn($: EngineInterface, loop: Compacted, { agentId, messages, instructions }: SessionCompactInput, model?: string): Promise<SessionCompactResult | string> {
+  const [effort, whose] = [effortNow(loop as Loop) as ModelEffort | null | undefined, agentId === undefined ? {} : { agentId }]
   let why = 'it holds nothing before its last exchange'
   for (const cut of cuts(messages)) {
     try {
       const wanted = messages.length - cut + 1
-      const rows = await $.session.messages({ agentId, last: wanted })
+      const rows = await $.session.messages({ ...whose, last: wanted })
       const upTo = Array.isArray(rows) && rows.length === wanted ? rows[0]?.uuid : undefined
       const [prompt, gone] = [summaryPrompt(instructions), messages.slice(0, cut)]
       const fromText = () => {
         if (!model) throw new Error(REFUSED)
         return $.model.complete({ model, prompt: `The conversation so far, a message on each line:\n${asText(gone)}\n\n${prompt}`, maxTokens: LONGEST, timeoutMs: TIMEOUT })
       }
-      const reply = await (!upTo ? fromText() : $.model.complete({ ...(model ? { model } : {}), ...(effort ? { effort } : {}), from: { agentId, upTo }, prompt, timeoutMs: TIMEOUT }).catch(error => {
+      const reply = await (!upTo ? fromText() : $.model.complete({ ...(model ? { model } : {}), ...(effort ? { effort } : {}), from: { ...whose, upTo }, prompt, timeoutMs: TIMEOUT }).catch(error => {
         if (!loop.isLeft) throw error
         return fromText()
       }))
-      loop.summaries = { model: reply.model ?? model ?? loop.models.at(-1)!, ...added(loop.summaries, reply.usage) }
+      loop.summaries = { model: reply.model ?? model ?? loop.models!.at(-1)!, ...added(loop.summaries ?? null, reply.usage) }
       if (reply.isAnswered || reply.reason === 'empty-reply') {
         const summary = reply.isAnswered ? summaryIn(reply.text) : null
         if (!summary) return 'the model gave no summary'
@@ -135,16 +138,10 @@ async function compactOn($: EngineInterface, loop: Loop, { agentId, messages, in
   return why
 }
 
-/** The model an agent is listed on, else the session's: Claude Code lists no workflow's agent. */
-async function modelOf($: EngineInterface, agentId: string): Promise<string> {
-  const listed = (await $.agent.list().catch(() => [])).find(({ id }) => id === agentId)
-  return listed?.model ?? $.session.model()
-}
-
 /** Whether Claude Code's own summary would find none of the agent's conversation in the prompt cache, since the router changed the effort of its
  *  requests. Else that one is as good or better. So it is where the person has a hook on compactions, which hears of that one alone. */
-async function losesCache($: EngineInterface, live: Live, loop: Loop): Promise<boolean> {
-  const [effort, model] = [effortNow(loop), loop.models.at(-1)]
+async function losesCache($: EngineInterface, live: Live, loop: Compacted): Promise<boolean> {
+  const [effort, model] = [effortNow(loop as Loop), loop.models?.at(-1)]
   if (!effort || !model || effort === loop.own) return false
   const { setup: { reg } } = await look($, live)
   if (Object.values(live.seen.settings).some(source => isDict(source) && isDict(source.hooks) && source.hooks.PreCompact)) return false
@@ -156,12 +153,13 @@ export const notCompacted = (why: string): string =>
   `Model Router did not compact this agent's conversation, since Claude Code would do it on a model outside max_tier or min_tier and no summary could be made inside them: ${why}.`
 
 /** Compacts an agent's conversation. One this mod saw no request of, as a fork that starts long or after a reload of the mod, is judged
- *  by the model it is listed on. A skip ends the agent. */
-export async function compactAgent($: EngineInterface, live: Live, e: SessionCompactInput & { agentId: string },
+ *  by the model it is listed on, else by the session's. So is a teammate in a pane of its own, since /model can have moved that since its last request. A skip
+ *  ends the agent. */
+export async function compactAgent($: EngineInterface, live: Live, e: SessionCompactInput,
   next: (e: SessionCompactInput) => Promise<SessionCompactResult>): Promise<SessionCompactResult> {
-  const loop = loopOf(live, e.agentId)
-  const isUnseen = loop.held === undefined
-  const held = isUnseen ? await hold($, live, { model: await modelOf($, e.agentId), first: null, sent: null, again: false }) : loop.held
+  const [loop, isMate] = [heldBy(live, e.agentId), e.agentId === undefined]
+  const isUnseen = !isMate && loop.held === undefined
+  const held = isMate || isUnseen ? await hold($, live, { model: await modelOf($, e.agentId) ?? await $.session.model(), first: null, sent: null, again: false }) : loop.held
   if (!held) {
     const made = await losesCache($, live, loop).catch(() => false) ? await compactOn($, loop, e) : ''
     return typeof made === 'string' ? next(e) : made

@@ -5,9 +5,9 @@ import { Setup } from '../core/setup'
 import { closedStep, holdStep } from '../core/steps'
 import { truthy } from '../core/text'
 import { load, look } from './live'
-import type { Live } from './live'
+import type { Live, Look } from './live'
 import { capOf, capSet } from './requests'
-import { inSettings, isInherited } from './searches'
+import { inLine, inSettings, isInherited } from './searches'
 
 type Layers = readonly { source: string; settings: Settings }[]
 type Hook = { type?: unknown; model?: unknown }
@@ -137,16 +137,19 @@ async function dropInherited($: EngineInterface, live: Live, note: string): Prom
   await $.env.set('MODEL_ROUTER_ADVISOR', undefined)
 }
 
+/** Whose variable turns the advisor off where it has to be: this mod's or one that the person set. Null where it isn't turned off so. */
+export type Off = 'ours' | 'theirs' | null
+
 /** Holds the advisor that a project's settings name, as they stand. Where one of its files holds too much to work through, that may run any name on another model. */
-export async function holdTheirs($: EngineInterface, live: Live, { setup, world: { theirs: { advisor, vast } } }: Awaited<ReturnType<typeof look>>): Promise<boolean> {
+export async function holdTheirs($: EngineInterface, live: Live, { setup, world: { theirs: { advisor, vast } } }: Look): Promise<Off> {
   return holdAdvisor($, live, advisor?.model, model => !!vast || isAbove(setup, model))
 }
 
 /** A session in a terminal takes the advisor from the settings files before it asks a mod about them, and where the built-in guard is on Claude Code
- *  asks none. There a variable that it reads at each request turns a project's advisor off, and on again once nothing holds it. Whether it is off so.
- *  One that the person set stays. `named` is the project's advisor as the files stand now, and with no `isOver` nothing is held. */
-export async function holdAdvisor($: EngineInterface, live: Live, named?: string, isOver: (model: string) => boolean = () => false): Promise<boolean> {
-  try {
+ *  asks none. There a variable that it reads at each request turns a project's advisor off, and on again once nothing holds it. One that the person set
+ *  stays. `named` is the project's advisor as the files stand now, and with no `isOver` nothing is held. Several agents' requests come here at once. */
+export async function holdAdvisor($: EngineInterface, live: Live, named?: string, isOver: (model: string) => boolean = () => false): Promise<Off> {
+  return inLine(live, async () => {
     const { note, isOurs, model, isOther } = await noted($)
     if (isOther) await dropInherited($, live, note)
     if (model) live.advisor ??= model
@@ -156,15 +159,14 @@ export async function holdAdvisor($: EngineInterface, live: Live, named?: string
     const isOff = isOut && truthy(await $.env.get('CLAUDE_CODE_DISABLE_ADVISOR_TOOL'))
     let isNowOurs = isOurs && isOut
     if (isOut && !isOff) {
-      if ('deny' in await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', '1')) return false
+      if ('deny' in await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', '1')) return null
       isNowOurs = true
     } else if (!isOut && isOurs) await letAdvisor($, live)
-    if (!isOurs && !isNowOurs && !(advisor && capSet(live))) return isOut
+    const off = !isOut ? null : isNowOurs ? 'ours' : 'theirs'
+    if (!isOurs && !isNowOurs && !(advisor && capSet(live))) return off
     const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
     const now = `${own} ${isNowOurs ? 'off' : 'on'} ${advisor && /^\S{1,200}$/.test(advisor) ? advisor : '-'}`
     if (now !== note) await $.env.set('MODEL_ROUTER_ADVISOR', now)
-    return isOut
-  } catch {
-    return false
-  }
+    return off
+  }).catch(() => null)
 }

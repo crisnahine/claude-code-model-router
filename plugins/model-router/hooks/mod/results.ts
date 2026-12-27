@@ -50,7 +50,6 @@ async function due($: EngineInterface, live: Live, isBack: boolean): Promise<str
 export async function afterAgent($: EngineInterface, live: Live, { id, isMain }: { id: string; isMain: boolean }, done: Answered): Promise<string[]> {
   const sent = live.sent.get(id)
   live.sent.delete(id)
-  if (done.deny !== undefined) return []
   if (done.isError) return sent ? afterFailure($, live, sent, done.text ?? '') : []
   const { status, agentId, resolvedModel, modelsUsed } = recordOf(done)
   // Claude Code names every model a request asked for, also one that the router kept the agent off.
@@ -91,5 +90,5 @@ export async function afterReport($: EngineInterface, live: Live, text: string):
 }
 
 export async function afterWorkflow($: EngineInterface, live: Live, done: Answered): Promise<string[]> {
-  return done.deny !== undefined || done.isError ? [] : due($, live, false)
+  return done.isError ? [] : due($, live, false)
 }

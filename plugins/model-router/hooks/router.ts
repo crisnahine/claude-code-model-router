@@ -242,14 +242,14 @@ export const register: Register = (on, options) => {
   on('session.compact', async ($, e, next) => {
     const { agentId, trigger } = e
     if (agentId === undefined) {
-      const done = await next(e)
+      const done = await (live.mate ? compactAgent($, live, e, next) : next(e))
       // The one made ahead of time installs nothing.
       if (done.skip === undefined && trigger !== 'precompute') await compacted($, live)
       return done
     }
     await wake($, live)
-    return compactAgent($, live, { ...e, agentId }, next)
-  }).catch(($, e, next) => (next.called || e.agentId === undefined || !isLimited(live) ? next(e) : { skip: notCompacted('the plugin failed') }))
+    return compactAgent($, live, e, next)
+  }).catch(($, e, next) => (next.called || (e.agentId === undefined && !live.mate) || !isLimited(live) ? next(e) : { skip: notCompacted('the plugin failed') }))
 
   // One hook with a list of the two names. With a second hook, Claude Code shows /model-router without the words typed after it, and with a
   // pattern or no filter it leaves out those of every other plugin's command.

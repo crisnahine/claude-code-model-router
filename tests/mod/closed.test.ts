@@ -121,6 +121,60 @@ test('with no max_tier, and for a search managed settings name the model of, the
   }
 })
 
+/** Holds back each change of `name` from here on, and lets those go that wait. */
+function slowed({ $ }: Session, name: string) {
+  const { set } = $.env
+  let [go, waits] = [(): void => {}, 0]
+  const gate = new Promise<void>(done => { go = done })
+  $.env.set = async (one: string, value: string | undefined) => { if (one === name) { waits++; await gate }; return set(one, value) }
+  return { go: async () => { go(); await moment(); await moment() }, waits: () => waits }
+}
+
+test("a search that begins while another's end is still to come keeps the variable, and one cut off while it is being set gives it back", async () => {
+  const session = await play({ options: { max_tier: 'sonnet' }, model: FABLE })
+  for (const agentId of ['a1', 'a2']) await session.step({ agentId, model: FABLE })
+  const first = await search(session, 'a1')
+  const late = slowed(session, NAME)
+  let [at, end] = [undefined as string | undefined, () => {}]
+  const second = session.tool('WebSearch', { query: 'q' }, { agentId: 'a2', run: async () => { await moment(); await moment(); at = session.variables[NAME]; await new Promise<void>(done => { end = done }) } })
+  await moment()
+  await moment()
+  assert.equal(late.waits(), 1)
+  void first.ends()
+  await moment()
+  await late.go()
+  await moment()
+  assert.match(String(at), /sonnet/)
+  end()
+  await second
+  assert.equal(NAME in session.variables, false)
+  const other = await play({ options: { max_tier: 'sonnet' }, model: FABLE })
+  await other.step({ agentId: 'a1', model: FABLE })
+  const [slow, cut] = [slowed(other, NAME), new AbortController()]
+  void search(other, 'a1', { signal: cut.signal })
+  while (!slow.waits()) await moment()
+  cut.abort()
+  await slow.go()
+  assert.deepEqual([NAME in other.variables, (await other.state.get('model-router.search')) ?? null], [false, null])
+})
+
+test("a search is held by the agent's own model where the request that asked for it went out before the limit did: before /model-router on or a reload of the mod", async () => {
+  const at = async (session: Session) => { const one = await search(session, 'a1'); await one.ends(); return one.at }
+  for (const [model, held] of [[FABLE, /sonnet/], [HAIKU, /^undefined$/]] as const) {
+    const off = await play({ options: { max_tier: 'sonnet', routing_mode: 'off' }, model: FABLE })
+    await asks(off, 'a1', model)
+    await off.fire('command.run', { command: 'model-router', args: 'on' })
+    assert.match(String(await at(off)), held)
+    const free = await play({ model: FABLE })
+    await asks(free, 'a1', model)
+    free.load({ max_tier: 'sonnet' })
+    await starts(free)
+    assert.match(String(await at(free)), held)
+    free.engine.agents = []
+    assert.match(String(await at(free)), /sonnet/, 'where nothing tells its model')
+  }
+})
+
 test("a project's advisor above max_tier is named once it runs too, where Claude Code names its model among the flags", async () => {
   const files = { 'repo/.claude/settings.json': { advisorModel: 'fable' } }
   const notices = async (settings: object) => (await play({ options: { max_tier: 'sonnet' }, files, settings: { project: files['repo/.claude/settings.json'], ...settings } })).seen.logs.filter(line => line.includes('advisorModel'))
@@ -302,6 +356,31 @@ test("in a terminal a project's advisor stays off once the project names none, s
   late.names('fable')
   await late.step({})
   assert.equal(late.off(), undefined, 'a terminal takes none that comes later')
+})
+
+test("a project's advisor is held by the model it names: a whole ID whatever a variable makes of its alias, and a gateway's name by the family the person gives it to", async () => {
+  for (const [model, max_tier, env, isHeld] of [[FABLE, 'opus', { ANTHROPIC_DEFAULT_FABLE_MODEL: OPUS }, true], ['fable', 'opus', { ANTHROPIC_DEFAULT_FABLE_MODEL: OPUS }, false], [SONNET, 'opus', { ANTHROPIC_DEFAULT_SONNET_MODEL: FABLE }, false],
+    ['glm-5', 'sonnet', { ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-5' }, true]] as const) {
+    const { off, seen } = await advised(model, { options: { max_tier }, env })
+    assert.deepEqual([off(), seen.logs.filter(line => line.startsWith('The advisorModel')).length], isHeld ? ['1', 1] : [undefined, 0], `${model} ${JSON.stringify(env)}`)
+  }
+})
+
+test("two requests that look at the advisor at once give its variable back once nothing holds it", async () => {
+  const one = await advised(null, { isInteractive: false })
+  for (const agentId of ['a1', 'a2']) await one.step({ agentId })
+  one.names('fable')
+  const slow = slowed(one, NOTE)
+  const first = one.step({ agentId: 'a1' })
+  while (!slow.waits()) await moment()
+  const second = one.step({ agentId: 'a2' })
+  await moment()
+  await moment()
+  await slow.go()
+  await Promise.all([first, second])
+  assert.deepEqual([one.off(), one.variables[NOTE]], ['1', '4242 off fable'])
+  await one.route('off')
+  assert.equal(one.off(), undefined)
 })
 
 test("in a terminal the person's own advisor stays on where the project names the same model, and the notice of a project's says what brings it", async () => {
@@ -489,6 +568,41 @@ test('a teammate in a pane that a chain moves outside the limits stops, and one 
   await typed.step({ messageCount: 4 }, { usage: null, stopReason: null })
   typed.engine.model = FABLE
   assert.match((await typed.step({ messageCount: 4 })).sent!.model, /sonnet/)
+})
+
+test('a teammate in a pane is compacted on a model inside the limits, by the one that its pane is on now', async () => {
+  const usage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  const exchange = (n: number) => [{ role: 'assistant', text: `step ${n}`, toolUses: [] }, { role: 'user', text: `more ${n}`, toolUses: [] }]
+  const compacts = async (model: string, given: Record<string, any> = {}, { to = model, isLate = undefined as 'before' | undefined, fails = false } = {}) => {
+    const { session } = await startedWith(PANE, { options: { max_tier: 'sonnet' }, model, ...given })
+    await session.step({})
+    session.engine.model = to
+    const messages = [1, 2, 3].flatMap(exchange)
+    session.$.session.messages = async ({ agentId, last }: { agentId?: string; last?: number } = {}) => messages.map((row, at) => ({ ...row, uuid: `row${at}` })).slice(-(agentId === undefined ? last ?? 0 : 0))
+    session.engine.sorts = async () => (fails ? { isAnswered: false, reason: 'api-error', status: 529, usage } : { isAnswered: true, text: '<summary>The state</summary>', usage })
+    session.seen.sorted.length = 0
+    let own = 0
+    const done = await session.fire('session.compact', { trigger: 'auto', messages }, async () => { own++; return { messages: [] } }, { isLate })
+    return { own, done, asked: session.seen.sorted, toasts: session.seen.toasts }
+  }
+  const held = await compacts(FABLE)
+  assert.deepEqual([held.own, held.asked.map(({ model, from }) => [model, from])], [0, [['sonnet', { upTo: 'row3' }]]])
+  assert.match(held.done.messages[0].text, /The state/)
+  assert.equal(held.done.messages.length, 3)
+  const { own, asked } = await compacts(SONNET, {}, { to: FABLE })
+  assert.deepEqual([own, asked.map(({ model }) => model)], [0, ['sonnet']], 'after /model, before any request on that one')
+  for (const [model, given, more] of [[SONNET, {}, {}], [FABLE, { options: {} }, {}], [FABLE, { options: { max_tier: 'sonnet', routing_mode: 'off' } }, {}], [FABLE, {}, { to: SONNET }]] as const) {
+    const free = await compacts(model, given, more)
+    assert.deepEqual([free.own, free.asked], [1, []], JSON.stringify([model, given, more]))
+  }
+  const failed = await compacts(FABLE, {}, { fails: true })
+  assert.deepEqual([failed.own, failed.toasts], [0, [failed.done.skip]])
+  const late = await compacts(FABLE, {}, { isLate: 'before' })
+  assert.match(late.done.skip, /since .* on a model outside max_tier or min_tier .*: the plugin failed\.$/)
+  const person = await play({ options: { max_tier: 'sonnet' }, model: FABLE })
+  let count = 0
+  await person.fire('session.compact', { trigger: 'auto', messages: exchange(1) }, async () => { count++; return { messages: [] } }, { isLate: 'before' })
+  assert.equal(count, 1, "a person's own conversation is never held")
 })
 
 test("a session that is no teammate in a pane keeps its model, and without a limit, agent teams or a terminal nothing asks how it was started for one", async () => {
