@@ -32,7 +32,7 @@ What the project's own words mean, as these pages use them.
 
 **Fork**: an agent that starts with a copy of the conversation. It runs on the session's model, or on that of the agent that started it. A skill with `context: fork` starts an agent too.
 
-**Guide**: the short text Claude reads under the list of agents, or in a note once it changed and where the settings hooks do the routing. It says which model fits which work.
+**Guide**: the short text that says which model fits which work. Claude reads it under the list of agents, or in the descriptions of two tools where the built-in guard loads. Once it changed, and where the settings hooks do the routing, it comes in a note.
 
 **Held**: kept inside a limit. A held effort is at most what `agent_effort` allows. A held value of a project's file is one the router didn't apply.
 

@@ -462,7 +462,7 @@ The mod looks at a project's `.claude/agents` folders, the nearest first: at up 
 
 ### The guide Claude reads
 
-[Your first session](#your-first-session) shows what the guide says, and `/model-router policy` prints it as it stands for you. It stands under the list of agents, so a session carries it from the start. It is about 1,700 characters long and holds for a script's `agent()` calls too.
+[Your first session](#your-first-session) shows what the guide says, and `/model-router policy` prints it as it stands for you. It stands under the list of agents, so a session carries it from the start. Where your organization [manages Claude Code](SECURITY.md#which-part-runs), it stands in the descriptions of two tools instead ([what that costs](PERFORMANCE.md#in-context)). It is about 1,700 characters long and holds for a script's `agent()` calls too.
 
 The guide follows your settings. It hands work only to models inside your limits and lists that are weaker than your session's own. With the mod it also names your session's own, or the strongest your limits allow, for an agent on a weaker model that starts agents itself. Where it hands work to Opus, as in a Fable session, it leaves that out. It leaves out Haiku where your settings or a cloud provider make `haiku` a version older than 5.5. It isn't there when Claude has nothing to choose:
 
