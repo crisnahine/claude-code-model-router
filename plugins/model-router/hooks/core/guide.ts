@@ -13,12 +13,15 @@ const LINES = [
 /** The work that stays with the strong one, since nobody else would see what a weaker model misses there. */
 const JUDGMENT = 'a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles'
 
+/** The family of the session's model. The person tells it where the name doesn't: with `session_family`, or a variable of theirs for a family. */
+const ownOf = (setup: Setup): string | null => setup.reg.family(setup.input.parent) ?? setup.own()
+
 export type Work = readonly [name: string, work: string, short: string]
 /** The open models the rule names, each weaker than `top`, with its work. Where `haiku` is closed, an old one or one no agent reaches, the next
  *  takes its work too. Only a Fable session has a line for `opus`. */
 export function worksUnder(setup: Setup, open: readonly string[], top: string | null): Work[] {
-  const { reg, input: { parent } } = setup
-  const own = reg.family(parent)
+  const { reg } = setup
+  const own = ownOf(setup)
   const found = LINES.filter(([name]) => open.includes(name) && setup.isReached(name) && reg.stronger(top, name) && !(name === 'haiku' && setup.hasOldHaiku()) && (name !== 'opus' || own === 'fable'))
   const [[, finds], [, writes]] = LINES
   const [first, ...rest] = found
@@ -28,8 +31,8 @@ export function worksUnder(setup: Setup, open: readonly string[], top: string | 
 }
 /** The same for an agent: each weaker than the session's own, or than the strongest where that isn't known. */
 function weaker(setup: Setup): Work[] {
-  const { reg, input: { parent } } = setup
-  const [open, own] = [setup.inside(), reg.family(parent)]
+  const { reg } = setup
+  const [open, own] = [setup.inside(), ownOf(setup)]
   return worksUnder(setup, open, own ? reg.clamp(own, open) : reg.strongest(open))
 }
 
@@ -44,21 +47,21 @@ export function guideOf(setup: Setup): string | null {
   const lines = weaker(setup)
   if (!lines.length) return null
   // With the user's `unnamed` setting, a call that names no model runs on that one.
-  const own = reg.data.unnamed ? 'name your own model' : 'leave `model` out'
+  const [family, own] = [ownOf(setup), reg.data.unnamed ? 'name your own model' : 'leave `model` out']
   // The built-in Explore goes to the level `lookup`, unless the user has a rule for it, and what it runs on is told where that is one of these. A
   // settings hook may write this before anything names the session's model, and the hook that starts Explore is told that.
-  const explores = reg.clamp(reg.modelFor('lookup'), setup.inside(), reg.family(parent) ?? reg.strongest(setup.inside()))
+  const explores = reg.clamp(reg.modelFor('lookup'), setup.inside(), family ?? reg.strongest(setup.inside()))
   // From a search for every one of something Haiku comes back with much of it missing, so it is never asked for a full list.
   const isHaiku = lines[0]![0] === 'haiku'
   // In a Fable session judgment goes to Opus, which scores as well or better at the same effort on most published tests, for much less.
   const hasOpus = lines.some(([name]) => name === 'opus')
-  const isKnown = (reg.family(parent) || (isAliasOnly && !parent)) && !setup.hasOldHaiku() && !reg.data.rules.has('Explore')
+  const isKnown = (family || (isAliasOnly && !parent)) && !setup.hasOldHaiku() && !reg.data.rules.has('Explore')
   const isTold = isKnown && explores !== 'opus' && lines.some(([name]) => name === explores)
   const finds = isTold ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${explores === 'haiku' ? ' or a full list' : ''}.` : ''
   const runs = reg.data.unnamed ? '' : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ', within the limits the user set' : ''}.`
   // Every agent that can start agents reads the same text, and one on a weaker model must not take such work for its own. The note a settings
   // hook gives reaches the conversation alone.
-  const strong = reg.family(parent) && reg.clamp(reg.family(parent)!, setup.inside())
+  const strong = family && reg.clamp(family, setup.inside())
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : ''
   const then = hasOpus ? `${finds} ${own[0]!.toUpperCase()}${own.slice(1)} only for work that one agent carries for hours by itself.${runs}` : `${runs}${reg.data.unnamed ? '' : finds}${agents}`
   return `${HEAD}
@@ -101,10 +104,9 @@ export function ruleIn(text: string, setup: Setup): string | null | undefined {
 export const UNNAMED = 'agents no model is named for'
 /** The work each model gets by the rule, in a few words for the view: a weaker one's own, and the session's model what needs judgment. */
 export function worksOf(setup: Setup): Map<string, string> {
-  const { reg, input: { parent } } = setup
+  const { reg } = setup
   const works = new Map<string, string>(guideOf(setup) ? weaker(setup).map(([name, , short]) => [name, short]) : [])
-  const open = setup.inside()
-  const own = reg.family(parent)
+  const [open, own] = [setup.inside(), ownOf(setup)]
   if (own && open.length) works.set(reg.clamp(own, open), works.has('opus') ? 'hours of work alone' : works.has('sonnet') ? 'design, review, research' : works.size ? 'everything else' : open.length === 1 ? 'every agent' : UNNAMED)
   return works
 }

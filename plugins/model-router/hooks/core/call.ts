@@ -73,7 +73,7 @@ export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'isOwnName' | 'se
   const from = parent ? setup.own() : nested ? null : main(sessionModel)
   const session = nested ? main(sessionModel) : from
   const own = main(sessionModel)
-  return { parent: from, isOwnName: !!parent && !reg.family(parent) && setup.input.ownNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, setup.given(sessionModel)?.most, setup.least()]) }
+  return { parent: from, isOwnName: !!parent && !reg.family(parent) && (!(options.cap || options.floor) || setup.input.ownNames.has(bare(parent))), session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, setup.given(sessionModel)?.most, setup.least()]) }
 }
 
 /** The usable models and the families the lists close for this call. `opened` has each family whose alias they close and an exact ID opens, with
@@ -179,7 +179,7 @@ function factsOf(setup: Setup, call: Call): Facts {
     managed: call.managed, policyUnread: call.policyUnread,
     projectPins: call.projectPins,
     ...setup.named(), byVariable: setup.byVariable(), unread: call.unread, whose: setup.input.whose,
-    earlier: null, onRecord: true, redoes: null,
+    earlier: null, onRecord: true, redoes: null, firstRun: null,
     asked: call.asked, hasOldHaiku: setup.hasOldHaiku(),
     opensNoOther: !!lists.allow?.every(entry => [parent, sessionModel].some(own => own && bare(own) === bare(entry))),
   }
@@ -192,6 +192,7 @@ function factsOf(setup: Setup, call: Call): Facts {
     const [session, most] = [isEffort(call.sessionEffort) ? highest([call.sessionEffort, DEFAULT_EFFORT]) : null, found.takes.get(run.model ?? '')]
     return { ...run, effort: found.spawnerEffort ?? (above(session, most) ? most! : session), inherited: true }
   }
+  const firstRun = nested && !found.isOtherVersion ? inherited({ model: found.parent }).effort ?? null : null
   if (call.last) {
     const earlier = inherited(call.last)
     // A redo is no first run, so what it names is weighed as a redo would run it.
@@ -204,10 +205,10 @@ function factsOf(setup: Setup, call: Call): Facts {
     const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named) || (['caller', 'past'].includes(plain.because?.kind ?? '') && reg.stronger(common.parent, reg.trustedModel('hardest'))))
     // A weaker one that the person's own words ask for is what they want.
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? '') && reg.family(named) !== reg.family(earlier.model)
-    return named && !isDefault && (isSaid || getsMore(setup, redoes, call, plain, earlier)) ? redoes : { ...found, earlier }
+    return named && !isDefault && (isSaid || getsMore(setup, redoes, call, plain, earlier)) ? redoes : { ...found, earlier, firstRun }
   }
   const named = unmarkedRun(setup, found, call)
-  return named?.level ? { ...found, earlier: inherited(named), onRecord: false } : found
+  return named?.level ? { ...found, earlier: inherited(named), onRecord: false, firstRun } : found
 }
 
 /** The effort a skill set for this turn: the session's level is that one then, held to any cap. */

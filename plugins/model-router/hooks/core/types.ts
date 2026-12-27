@@ -66,6 +66,7 @@ export type Facts = Moves & {
   earlier: Earlier | null
   onRecord: boolean // false when `earlier` is what a marked redo would run at unmarked, not a finished run
   redoes: Level | null // the level of the run a redo that runs as named redoes
+  firstRun: string | null // the effort that a first run of an agent's own call would have on its conversation's model, the least of a redo there
   teammate: boolean
   workflow: boolean
   sessionEffort: string | null

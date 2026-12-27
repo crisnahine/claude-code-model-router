@@ -95,6 +95,9 @@ function leftBy(facts: Facts, reg: Registry, settings: Settings): { noModel: boo
   return isLeft(facts.toolInput.model) ? { noModel: false } : isLeft(null) ? { noModel: true } : null
 }
 
+/** Whether the call runs on `model` as it came, by its conversation's own name for that: at a gateway the alias may not work. */
+const isByName = (facts: Facts, reg: Registry, settings: Settings, model: string): boolean => facts.isOwnName && model === facts.parent && leftBy(facts, reg, settings)?.noModel === false
+
 /** Whether a call does better on its conversation's model than on `clamped`, the best the lists leave open for `target`: a project's settings
  *  close what it would run on without them, and they lower no call, or `clamped` is under the user's floor, or under `done`, the run a redo
  *  repeats, or under a limit it is past `top` or closed itself. Says why, and whether the call has to drop the model it names to run there. */
@@ -548,7 +551,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): 
   }
   const [last, changed] = effortOn(wanted(clamped), clamped, facts, !(start.sets && clamped === start.target))
   Object.assign(out, { model: clamped, source, level, because, reason: why + changed + heldClause(out), isFloor: !!last && last !== start.sets })
-  if (own) return unnamed(out, clamped, last, own.noModel)
+  if (own || isByName(facts, reg, settings, clamped)) return unnamed(out, clamped, last, !!own?.noModel)
   if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return out
   return Object.assign(out, { action: 'rewrite', effort: last })
 }
@@ -649,7 +652,7 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
     : facts.usable.includes(lost) ? { kind: 'project' } : movedWhy(reg, facts, settings, lost, final).because!)
   Object.assign(out, { model: final, source: 'router', because, level: redoLevel(reg, final, last, level), escalatedFrom: level,
     reason: `a redo of ${came} (${ran} at ${at}): ${how}${free ? '' : ', at the effort the environment sets'}${notes}${changed}${heldBy}` })
-  if (left) return unnamed(out, final, last, left.noModel)
+  if (left || isByName(facts, reg, settings, final)) return unnamed(out, final, last, !!left?.noModel)
   if (isThere(out, reg, facts, settings, rule, final) && !last && !(blind(definition) && !given(facts.toolInput.model))) return out
   return Object.assign(out, { action: 'rewrite', effort: last })
 }

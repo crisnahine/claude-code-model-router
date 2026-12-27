@@ -739,10 +739,10 @@ function movedWhy(reg, facts, settings, target, final, ran2 = final) {
   };
 }
 function effortOn(effort, model, facts, isLeast = false) {
-  const { toolInput, definition, sessionEffort, effortCaps, effortLock } = facts;
+  const { toolInput, definition, parent, sessionEffort, firstRun, effortCaps, effortLock } = facts;
   const named3 = [toolInput.effort, definition?.effort].find(given) ?? null;
   if (!isEffort(effort) || named3 !== null && !isEffort(named3)) return [null, ""];
-  const own2 = named3 === null ? takenOver(facts, model) : null;
+  const own2 = named3 === null ? takenOver(facts, model) ?? (model === parent ? firstRun : null) : null;
   const other = isLeast && named3 === null ? replaced(facts, model) : null;
   const [least, why] = above(named3, own2 ?? effort) ? [named3, `the ${named3} that ${toolInput.effort ? "the call" : "the agent's file"} names`] : other && !(isEffort(own2) && !above(other, own2)) ? [other, `at least the ${other} it may run at there without that`] : [own2, `at least ${own2 === sessionEffort ? `the session's ${own2}` : `the ${own2} it takes over from the session`} on its own model`];
   const isLifted = isEffort(least) && above(least, effort);
@@ -925,6 +925,7 @@ function leftBy(facts, reg, settings) {
   const isLeft2 = (name) => (given(name) || !blind(facts.definition)) && canLeave(facts, reg, settings, name);
   return isLeft2(facts.toolInput.model) ? { noModel: false } : isLeft2(null) ? { noModel: true } : null;
 }
+var isByName = (facts, reg, settings, model) => facts.isOwnName && model === facts.parent && leftBy(facts, reg, settings)?.noModel === false;
 function betterLeft(facts, reg, settings, target, clamped, top, done = null) {
   const { parent } = facts;
   const isLowered = reg.stronger(target, clamped) && [...facts.closedByProject].some((n) => reg.stronger(n, clamped) && !(reg.stronger(n, target) && reg.stronger(n, parent)));
@@ -1262,7 +1263,7 @@ function held(facts, reg, settings, start) {
   }
   const [last, changed] = effortOn(wanted(clamped), clamped, facts, !(start.sets && clamped === start.target));
   Object.assign(out, { model: clamped, source, level, because, reason: why + changed + heldClause(out), isFloor: !!last && last !== start.sets });
-  if (own2) return unnamed(out, clamped, last, own2.noModel);
+  if (own2 || isByName(facts, reg, settings, clamped)) return unnamed(out, clamped, last, !!own2?.noModel);
   if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return out;
   return Object.assign(out, { action: "rewrite", effort: last });
 }
@@ -1352,7 +1353,7 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
     escalatedFrom: level,
     reason: `a redo of ${came} (${ran2} at ${at}): ${how}${free2 ? "" : ", at the effort the environment sets"}${notes}${changed}${heldBy}`
   });
-  if (left) return unnamed(out, final, last, left.noModel);
+  if (left || isByName(facts, reg, settings, final)) return unnamed(out, final, last, !!left?.noModel);
   if (isThere(out, reg, facts, settings, rule, final) && !last && !(blind(definition) && !given(facts.toolInput.model))) return out;
   return Object.assign(out, { action: "rewrite", effort: last });
 }
@@ -2125,7 +2126,7 @@ function commonOf(setup) {
   const from = parent ? setup.own() : nested ? null : main(sessionModel);
   const session = nested ? main(sessionModel) : from;
   const own2 = main(sessionModel);
-  return { parent: from, isOwnName: !!parent && !reg.family(parent) && setup.input.ownNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own2 ?? reg.trustedModel("complex"), reg.trusted(own2) ? own2 : null, setup.given(sessionModel)?.most, setup.least()]) };
+  return { parent: from, isOwnName: !!parent && !reg.family(parent) && (!(options.cap || options.floor) || setup.input.ownNames.has(bare(parent))), session, bound: options.cap ? null : reg.strongest([session ?? own2 ?? reg.trustedModel("complex"), reg.trusted(own2) ? own2 : null, setup.given(sessionModel)?.most, setup.least()]) };
 }
 function usableFor(setup, { agent, toolInput, definition }) {
   const { reg, lists, input: { parent, isAliasOnly } } = setup;
@@ -2230,6 +2231,7 @@ function factsOf(setup, call) {
     earlier: null,
     onRecord: true,
     redoes: null,
+    firstRun: null,
     asked: call.asked,
     hasOldHaiku: setup.hasOldHaiku(),
     opensNoOther: !!lists.allow?.every((entry) => [parent, sessionModel].some((own3) => own3 && bare(own3) === bare(entry)))
@@ -2240,6 +2242,7 @@ function factsOf(setup, call) {
     const [session, most] = [isEffort(call.sessionEffort) ? highest([call.sessionEffort, DEFAULT_EFFORT]) : null, found.takes.get(run.model ?? "")];
     return { ...run, effort: found.spawnerEffort ?? (above(session, most) ? most : session), inherited: true };
   };
+  const firstRun = nested && !found.isOtherVersion ? inherited({ model: found.parent }).effort ?? null : null;
   if (call.last) {
     const earlier = inherited(call.last);
     const redoes = { ...found, redoes: parseLevel(earlier.level) };
@@ -2247,10 +2250,10 @@ function factsOf(setup, call) {
     const named4 = plain3.action === "deny" ? null : plain3.model || plain3.was;
     const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named4) || ["caller", "past"].includes(plain3.because?.kind ?? "") && reg.stronger(common.parent, reg.trustedModel("hardest")));
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? "") && reg.family(named4) !== reg.family(earlier.model);
-    return named4 && !isDefault && (isSaid || getsMore(setup, redoes, call, plain3, earlier)) ? redoes : { ...found, earlier };
+    return named4 && !isDefault && (isSaid || getsMore(setup, redoes, call, plain3, earlier)) ? redoes : { ...found, earlier, firstRun };
   }
   const named3 = unmarkedRun(setup, found, call);
-  return named3?.level ? { ...found, earlier: inherited(named3), onRecord: false } : found;
+  return named3?.level ? { ...found, earlier: inherited(named3), onRecord: false, firstRun } : found;
 }
 var turnOf = ({ sessionEffort, turnEffort }) => turnEffort && [sessionEffort, turnEffort].find(isEffort) || null;
 var caseOf = (setup, facts) => ({ facts, reg: setup.reg, settings: setup.settings() });
@@ -2423,12 +2426,12 @@ function runOf(setup, { facts, decision }) {
 var TYPE = /^[\w:-]{1,80}$/;
 var swapped = (models) => `Model Router: this agent switched models mid-run (${models[0]} to ${models.at(-1)}), so its result needs a check before it is relied on.`;
 function offerAfter(setup, call, asked) {
-  const { reg, input: { options, parent } } = setup;
+  const { reg, input: { options } } = setup;
   if (options.force) return null;
   const usable = setup.usable();
   const vouched = usable.filter((name) => reg.trusted(name));
   const others = (vouched.length ? vouched : usable).filter((name) => name !== asked);
-  const own2 = reg.family(parent);
+  const own2 = setup.own();
   const weaker2 = others.filter((name) => !reg.stronger(name, asked)).sort((a, b) => reg.strength(b) - reg.strength(a));
   const stronger = others.filter((name) => reg.stronger(name, asked));
   const isWithin2 = (name) => own2 !== null && !reg.stronger(name, own2);
@@ -2503,9 +2506,10 @@ var LINES = [
   ["opus", "for all other work, a design, a review or research too", "builds, designs, reviews"]
 ];
 var JUDGMENT = "a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles";
+var ownOf = (setup) => setup.reg.family(setup.input.parent) ?? setup.own();
 function worksUnder(setup, open3, top) {
-  const { reg, input: { parent } } = setup;
-  const own2 = reg.family(parent);
+  const { reg } = setup;
+  const own2 = ownOf(setup);
   const found = LINES.filter(([name]) => open3.includes(name) && setup.isReached(name) && reg.stronger(top, name) && !(name === "haiku" && setup.hasOldHaiku()) && (name !== "opus" || own2 === "fable"));
   const [[, finds], [, writes]] = LINES;
   const [first, ...rest] = found;
@@ -2514,8 +2518,8 @@ function worksUnder(setup, open3, top) {
   return found;
 }
 function weaker(setup) {
-  const { reg, input: { parent } } = setup;
-  const [open3, own2] = [setup.inside(), reg.family(parent)];
+  const { reg } = setup;
+  const [open3, own2] = [setup.inside(), ownOf(setup)];
   return worksUnder(setup, open3, own2 ? reg.clamp(own2, open3) : reg.strongest(open3));
 }
 var HEAD = "## Which model";
@@ -2524,15 +2528,15 @@ function guideOf(setup) {
   if (mode !== "auto" || force || subagentModel && subagentModel.toLowerCase() !== "inherit") return null;
   const lines = weaker(setup);
   if (!lines.length) return null;
-  const own2 = reg.data.unnamed ? "name your own model" : "leave `model` out";
-  const explores = reg.clamp(reg.modelFor("lookup"), setup.inside(), reg.family(parent) ?? reg.strongest(setup.inside()));
+  const [family, own2] = [ownOf(setup), reg.data.unnamed ? "name your own model" : "leave `model` out"];
+  const explores = reg.clamp(reg.modelFor("lookup"), setup.inside(), family ?? reg.strongest(setup.inside()));
   const isHaiku = lines[0][0] === "haiku";
   const hasOpus = lines.some(([name]) => name === "opus");
-  const isKnown2 = (reg.family(parent) || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore");
+  const isKnown2 = (family || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore");
   const isTold = isKnown2 && explores !== "opus" && lines.some(([name]) => name === explores);
   const finds = isTold ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${explores === "haiku" ? " or a full list" : ""}.` : "";
   const runs2 = reg.data.unnamed ? "" : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ", within the limits the user set" : ""}.`;
-  const strong = reg.family(parent) && reg.clamp(reg.family(parent), setup.inside());
+  const strong = family && reg.clamp(family, setup.inside());
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : "";
   const then = hasOpus ? `${finds} ${own2[0].toUpperCase()}${own2.slice(1)} only for work that one agent carries for hours by itself.${runs2}` : `${runs2}${reg.data.unnamed ? "" : finds}${agents}`;
   return `${HEAD}

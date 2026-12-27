@@ -15,14 +15,14 @@ export const swapped = (models: readonly string[]): string =>
 
 /** Another model for a call that failed on `asked`, or null where none would run it. `setup` holds the health with this failure in it. */
 export function offerAfter(setup: Setup, call: Call, asked: string): string | null {
-  const { reg, input: { options, parent } } = setup
+  const { reg, input: { options } } = setup
   if (options.force) return null // neither a named model nor a route-around moves the call
   const usable = setup.usable()
   // A model a project added is offered only where no other is usable.
   const vouched = usable.filter(name => reg.trusted(name))
   const others = (vouched.length ? vouched : usable).filter(name => name !== asked)
   // In the order the router itself goes: up as far as the conversation's own model, the weakest ahead, then down, then further up.
-  const own = reg.family(parent)
+  const own = setup.own()
   const weaker = others.filter(name => !reg.stronger(name, asked)).sort((a, b) => reg.strength(b) - reg.strength(a))
   const stronger = others.filter(name => reg.stronger(name, asked))
   const isWithin = (name: string): boolean => own !== null && !reg.stronger(name, own)
