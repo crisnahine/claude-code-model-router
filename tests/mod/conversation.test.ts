@@ -970,6 +970,14 @@ test('what Claude Code tells of the session only once outlasts a reload of the m
   app.engine.effort = 'high'
   await reloads(app)
   assert.deepEqual([await app.says('list it'), app.seen.sorted.length], [[OPUS], 0])
+  // One that only its requests showed, which the answer goes by too.
+  const shown = await talk({ options: auto, answers, isInteractive: true })
+  shown.engine.effort = 'high'
+  await shown.says('design it')
+  await reloads(shown)
+  assert.match((await shown.fire('command.run', { command: 'model-router', args: '' })).text, / at high effort, estimated .*\nSession routing is `auto`, which acts only up to `medium` effort\./)
+  await shown.fire('session.compact', { trigger: 'manual' }, async () => ({ messages: [] }))
+  assert.deepEqual([await shown.says('list it'), shown.seen.sorted.length], [[OPUS], 1])
   // An /effort typed after that, where Claude Code reads its settings again as the mod loads: before the mod reads what it kept, meanwhile, or after it.
   for (const when of ['before', 'meanwhile', 'after']) {
     const typed = await talk({ options: auto, answers, isInteractive: true })
