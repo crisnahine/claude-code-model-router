@@ -42,7 +42,7 @@ Some figures here were worked out after the result was known. By themselves they
 - **One run a task and side in the cost.** The ranges allow for how much the tasks differ. They can't show how a single task would come out a second time. The repeats of three tasks aren't in the cost.
 - **In a plain Fable conversation this saving isn't shown.** In an earlier round, without a command that starts agents, Claude Code started none and the plugin changed nothing. That was in an Opus session, and [the rule's own sentence](#the-result-in-the-rules-own-words) says how it came out.
 - **xhigh with the plugin is no saving against plain medium.** With Model Router at xhigh the work cost 1.01 times as much as without it at medium (95% range 0.85 to 1.21). That proves no difference either way. With the plugin on both sides, each of the 20 tasks cost more at xhigh than at medium, $116.63 against $61.58 in all.
-- **It measured 0.3.1, and the plugin has changed since.** Now agents start with less to read, and the guide that Claude picks models by has changed. No round has measured that in a Fable session.
+- **It measured an earlier version, and the plugin has changed since.** Now agents start with less to read, and the guide that Claude picks models by has changed. No round has measured that in a Fable session.
 - **List prices.** All costs are at Anthropic's [list prices](../bench/prices.json). A plan, a discount or a cloud provider counts in another way, so this says nothing about anybody's bill.
 
 ## The three tasks that one side alone solved

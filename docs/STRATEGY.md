@@ -28,7 +28,7 @@
 
 ## Tried and dropped
 
-- **Only choosing models for agents in an Opus session** (0.3.1): [no proven saving](BENCHMARK_0.3.1.md), 0.94 times the cost at medium effort (95% range 0.83 to 1.05).
+- **Only choosing models for agents in an Opus session** (December 2026, an earlier version): [no proven saving](BENCHMARK_0.3.1.md), 0.94 times the cost at medium effort (95% range 0.83 to 1.05).
 - **Haiku for changes to code:** a blind review [found more serious faults](GUIDE.md#session-routing) (not published).
 - **High effort everywhere:** a session at `xhigh` with the plugin cost [1.29 times](BENCHMARK_0.3.1.md) one at `medium` without it (95% range 1.02 to 1.63, not proven in dollars).
 - **Notes with general advice at a session's start:** they didn't win. No figure is published.
