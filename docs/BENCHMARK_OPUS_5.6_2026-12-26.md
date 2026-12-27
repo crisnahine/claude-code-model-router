@@ -185,7 +185,7 @@ This is what [the rule][rule] asked. Each limit is a one-sided 97.5% limit over 
 
 <!--/block-->
 
-**Solved** means that the task's check passes. The exact 95% ranges over the runs (Clopper-Pearson) are <!--f range_opus-->96.4% to 99.7%<!--/f--> on Opus alone, <!--f range_router-->94.1% to 98.8%<!--/f--> with Model Router and <!--f range_sonnet-->94.6% to 99.1%<!--/f--> on Sonnet. They decide nothing. They are too narrow, for Model Router by about half, since its failures sit on a few tasks.
+**Solved** means that the task's check passes, and that the session came to its end. Some checks allow a slip or two. The exact 95% ranges over the runs (Clopper-Pearson) are <!--f range_opus-->96.4% to 99.7%<!--/f--> on Opus alone, <!--f range_router-->94.1% to 98.8%<!--/f--> with Model Router and <!--f range_sonnet-->94.6% to 99.1%<!--/f--> on Sonnet. They decide nothing. They are too narrow, for Model Router by about half, since its failures sit on a few tasks.
 
 ## By kind of task
 

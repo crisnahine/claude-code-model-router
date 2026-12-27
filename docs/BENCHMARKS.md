@@ -38,7 +38,7 @@ The router is judged against Claude Code without it, given the same prompt: `plu
 
 The rule is fixed before the first run that counts. The router gets one verdict against each baseline.
 
-- A task counts as solved only when its check passes. A run that the time limit or the budget cap stopped counts as failed, whatever its files hold.
+- A task counts as solved only when its check passes. Some checks allow a slip or two. A run that the time limit or the budget cap stopped counts as failed, whatever its files hold.
 - The router's runs and the baseline's are paired by task. The pass-rate gap is the mean of the tasks' gaps.
 - The cost of a run is compared twice, on each task's mean. The tasks' log ratios weigh every task the same. Their differences in dollars say whether all the tasks together cost less.
 - The study is read after 4, 6, 8 and 10 runs of each task, on those first runs, and the first look that decides ends it. Runs past 10 are not read.

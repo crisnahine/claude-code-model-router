@@ -1355,7 +1355,7 @@ def _rule() -> list[str]:
     return [
         "## How a verdict is reached", "",
         "The rule is fixed before the first run that counts. The router gets one verdict against each baseline.", "",
-        "- A task counts as solved only when its check passes. A run that the time limit or the budget cap stopped counts "
+        "- A task counts as solved only when its check passes. Some checks allow a slip or two. A run that the time limit or the budget cap stopped counts "
         "as failed, whatever its files hold.",
         "- The router's runs and the baseline's are paired by task. The pass-rate gap is the mean of the tasks' gaps.",
         "- The cost of a run is compared twice, on each task's mean. The tasks' log ratios weigh every task the same. Their differences in "
