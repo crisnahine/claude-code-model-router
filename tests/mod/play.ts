@@ -77,7 +77,6 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     command: { register: async (spec: Input) => { seen.commands.push(spec) }, run: async () => ({}), list: async () => engine.commands },
     config: { list: async () => [{ key: 'model-router.session_check', value: 'ask', isLocked: false }], set: async () => ({}) },
   })
-  $.clock.every = () => ({ cancel: () => {} })
   $.env.set = async (name: string, value: string | undefined) => {
     seen.env[name] = value
     if (value === undefined) delete world.variables[name]
