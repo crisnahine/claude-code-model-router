@@ -1162,8 +1162,10 @@ test('a prompt that enters while the one before it is handed over loses nothing'
   const first = await typedOver(s)
   const { messages } = s.$.session
   const { open, isOpen } = gate()
-  s.$.session.messages = async (how: any) => { await isOpen; return messages(how) }
+  const read = gate()
+  s.$.session.messages = async (how: any) => { read.open(); await isOpen; return messages(how) }
   const second = s.prompt('use haiku agents for the rest', { turnId: 't' })
+  await read.isOpen
   await s.fire('session.append', { door: 'hook-context', message: { content: [{ type: 'text', text: first }] } })
   open()
   await second
