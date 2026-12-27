@@ -103,7 +103,7 @@ export const autoText = (own: string, place: Place): string => `Model Router cho
 export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, routing: string | null = null): string {
   const { options, options: { mode, savedMode } } = setup.input
   const [state, other] = mode === 'auto' ? ['on', 'off'] : ['off', 'on']
-  const counts = [`${many(calls, 'call')} routed`, changed && `${changed} changed`, redos && (redos === 1 ? '1 second try' : `${redos} second tries`)].filter(part => !!part).join(', ')
+  const counts = [`${many(calls, 'call')} routed`, changed && `${changed} changed or refused`, redos && (redos === 1 ? '1 second try' : `${redos} second tries`)].filter(part => !!part).join(', ')
   const session = running && `This session runs on **${running.model}**${running.effort ? ` at ${running.effort} effort` : ''}${isSeen ? '' : ', estimated until the next request'}`
     + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}\n`
   const forGood = mode === savedMode ? ` To turn it ${other} for good, ${toSet('Routing mode', place)}.` : ''
@@ -249,7 +249,7 @@ export function explainData(setup: Setup, call: Call, end = endOf(setup, call, r
   const reason = isSame ? end.reason.replace(WRITTEN, '') : end.reason
   return {
     schema: 'model-router.explain/1', agent: plain(call.agent), level, action: isSame ? 'keep' : action, model, effort,
-    reason: `${(reason ?? '').replace(/\.+$/, '')}.`, models_in_use: setup.usable(),
+    reason: `${(reason ?? '').replace(/(?<!\.)\.+$/, '')}.`, models_in_use: setup.usable(),
   }
 }
 
@@ -299,7 +299,8 @@ export function stateOf(setup: Setup, marks: Marks, name: string, now: number): 
   if (floor && reg.stronger(floor, ran) && !setup.usable().includes(name)) return ['below_floor', `${moved}below your minimum`]
   if (!setup.permitted().has(name)) return ['not_permitted', 'not permitted by the availableModels or deniedModels setting']
   if (why) return ['routed_around', `resting until it is tried again (${why})`]
-  return marks[name]?.ranAs ? ['working', 'open, and has run'] : ['not_used', 'open, no finished run on record']
+  if (marks[name]?.ranAs) return ['working', 'open, and has run']
+  return ['not_used', setup.isReached(name) ? 'open, no finished run on record' : 'open, but availableModels and deniedModels let in no form that is sure to start it here']
 }
 
 export const HELD_DAYS = 7 // how far back a project's asks that weren't followed are listed

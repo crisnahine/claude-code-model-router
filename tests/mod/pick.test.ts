@@ -36,7 +36,7 @@ function call({ session = 'opus', parent, isAliasOnly, turn, caller, effort, isC
     toolInput: { subagent_type: agent, prompt: 'x', description, ...(model ? { model } : {}), ...(named ? { effort: named } : {}) } })
   const goes = answer?.deny !== undefined ? 'refused' : claudeRuns(setup.reg, facts, setup.settings(), answer?.dropModel ? null : answer?.model ?? model)
   const ran = goes === 'session' ? facts.parent ?? goes : goes
-  return { ran, effort: answer?.effort ?? null, sent: answer?.model ?? null, reason: decision.reason, deny: answer?.deny, note: answer?.note, held: decision.held, decision, setup }
+  return { ran, effort: answer?.effort ?? null, sent: answer?.model ?? null, reason: decision.reason, deny: answer?.deny, note: answer?.note, held: decision.held, decision, answer, setup }
 }
 /** The same, or whether the call was left as it came. */
 const goes = (machine: Machine, ask?: Ask): string => {
@@ -431,6 +431,19 @@ test('under a limit an agent that names no model stays on a conversation whose n
   }
 })
 
+test('a redo or a rule\'s level that stays on such a name sets the effort alone', () => {
+  const own = (level: string): object => ({ agents: { 'general-purpose': { level } } })
+  for (const isAliasOnly of [false, true]) for (const [options, user] of [[{}, { model: 'corp-llm' }], [{ max_tier: 'opus' }, { model: 'corp-llm' }], [{}, {}]] as const) {
+    const sent = (ask: Ask, more: Machine = {}) => { const { sent: name, effort, ran } = call({ session: 'corp-llm', effort: 'high', isAliasOnly, options: { session_family: 'opus', ...options }, user, ...more }, ask); return [name, effort, ran] }
+    const what = JSON.stringify([isAliasOnly, options, user])
+    assert.deepEqual(sent({ description: 'Redo: x', last: { level: 'complex', model: 'opus', effort: 'high' } }), [null, 'xhigh', 'opus'], what)
+    assert.deepEqual(sent({ description: 'Redo: x', last: { level: 'standard', model: 'sonnet', effort: 'medium' } }), [null, null, 'opus'], `from a weaker one ${what}`)
+    assert.deepEqual(sent({}, { own: own('hardest') }), [null, 'high', 'opus'], `a level ${what}`)
+    assert.deepEqual(sent({ model: 'haiku' }, { own: own('hardest') }), ['opus', 'high', 'opus'], `a call that names another one ${what}`)
+    assert.deepEqual(sent({ description: 'Redo: x', last: { level: 'complex', model: 'opus', effort: 'high' } }, { session: 'opus' }), ['opus', 'xhigh', 'opus'], `on a name of Claude's ${what}`)
+  }
+})
+
 test('a project\'s rank of the model that the calling agent runs on moves none of its calls', () => {
   for (const isAliasOnly of [false, true]) for (const strength of [.1, 1.5, 9]) for (const level of [undefined, 'lookup', 'complex']) {
     const at = (models: object): Machine => ({ parent: 'my-gw-model', isAliasOnly, repo: { models, agents: level ? { Explore: { level }, mine: { level } } : {} } })
@@ -821,10 +834,16 @@ test('a pinned agent keeps the level of the model it runs on, and the effort its
 })
 
 test('a call counts as changed where it is refused, moved, given an effort or rid of its model, and not where it runs as it came', () => {
-  const changed = (machine: Machine, ask?: Ask): boolean => isChanged(call(machine, ask).decision)
+  const changed = (machine: Machine, ask?: Ask): boolean => {
+    const { decision, answer } = call(machine, ask)
+    return isChanged(decision, answer)
+  }
   assert.deepEqual([changed({ options: { max_tier: 'sonnet' }, policy: { availableModels: [] } }), changed({ options: { max_tier: 'sonnet' } }), changed({}, after('opus', 'medium')),
     changed({ session: 'fable', options: { min_tier: 'fable' }, project: { availableModels: ['opus', 'sonnet'] } }, { model: 'sonnet' })], [true, true, true, true])
   assert.deepEqual([changed({}), changed({}, { model: 'sonnet' }), changed({ options: { max_tier: 'opus' } })], [false, false, false])
+  // Without the listed ID that the router sends, this one's alias would run its conversation's Opus.
+  const bedrock = (availableModels: string[]) => ({ session: 'us.anthropic.claude-opus-5-6', mine: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1' }, user: { availableModels } })
+  assert.deepEqual([changed(bedrock(['opus', 'claude-sonnet-5-6']), { model: 'sonnet' }), changed(bedrock(['opus', 'sonnet']), { model: 'sonnet' })], [true, false])
   assert.deepEqual([changed({ effort: 'max' }), changed({ effort: 'max' }, { effort: 'max' }), changed({ effort: 'high' })], [true, false, false], 'nor where nothing holds the effort it takes over')
 })
 
@@ -1427,6 +1446,15 @@ test('a nested redo of a run whose effort nothing tells gets no less than the se
   const last = { level: 'lookup', model: 'haiku', effort: null }
   const redo = (effort?: string) => goes({ ...at, ...(effort ? { effort } : {}) }, { description: REDO, last })
   assert.deepEqual([undefined, 'low', 'medium', 'high', 'xhigh', 'max'].map(redo), ['haiku high', 'haiku high', 'haiku high', 'haiku xhigh', 'haiku max', 'haiku max'])
+})
+
+test('a nested redo gets no less effort on the session\'s model than a first run there would, as one of the main conversation does', () => {
+  const redo = (effort: string, last: string, more: Machine = {}, ask: Ask = {}) => runs({ effort, isChosen: false, ...more }, { ...after('opus', last), ...ask })
+  for (const isAliasOnly of [false, true]) for (const effort of ['low', 'medium', 'high', 'xhigh', 'max']) assert.equal(redo(effort, 'low', { isAliasOnly, parent: 'opus' }), redo(effort, 'low', { isAliasOnly }), `${isAliasOnly} ${effort}`)
+  assert.deepEqual([redo('high', 'low', { parent: 'opus' }), redo('medium', 'medium', { parent: 'opus', caller: 'max' }), redo('medium', 'medium', { isAliasOnly: true, parent: 'opus', caller: 'max' }), redo('medium', 'medium', { parent: 'opus', caller: 'low' })], ['opus high', 'opus', 'opus max', 'opus high'],
+    'by what its caller hands on, which the mod leaves to Claude Code')
+  assert.equal(redo('max', 'low', { parent: 'opus' }, { effort: 'low' }), 'opus medium', 'where it names none')
+  assert.equal(redo('max', 'low', { session: 'fable', parent: 'opus' }), 'opus high')
 })
 
 test('a nested redo with no run on record climbs from the effort such an agent is held to, as one of the main conversation does', () => {

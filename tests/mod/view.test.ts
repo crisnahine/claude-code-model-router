@@ -22,9 +22,9 @@ const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
 const { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } = await import('../../plugins/model-router/hooks/view/draw.ts')
 const { climbLines, counts, inOrder, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
-const { chip, familyOf, lasted, modelName, money, plainName, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
+const { chip, familyOf, lasted, modelName, money, plainName, rowsOf, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
 const { default: Moving } = await import('../../plugins/model-router/hooks/view/motion.ts')
-const { callParts } = await import('../../plugins/model-router/hooks/view/parts.ts')
+const { callParts, line } = await import('../../plugins/model-router/hooks/view/parts.ts')
 const { mapOf, modelIcon, stateIcon } = await import('../../plugins/model-router/hooks/view/svg.ts')
 const { terminalPane } = await import('../../plugins/model-router/hooks/view/terminal.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
@@ -94,6 +94,7 @@ test('a model reads as its family and version, and one of a family not known her
     'arn:aws:bedrock:us-east-1:1:inference-profile/us.anthropic.claude-fable-5-2-v1', 'anthropic.claude-mythos-5-2-v1:0', 'claude-nova-7-1-v2:0'].map(modelName), ['Opus 5.5', 'Haiku 4.5', 'Haiku 4.5', 'Opus 4', 'Sonnet 5.6', 'Fable 5.2', 'Mythos 5.2', 'Nova 7.1'])
   assert.deepEqual(['team-sonnet-2', 'my-opus-12', 'sonnet-v3', 'my-claude/haiku-7', 'anthropic/claude-sonnet-4.5', 'claude-opus-5-6-fast'].map(modelName), ['Sonnet', 'Opus', 'Sonnet', 'Haiku', 'Sonnet', 'Opus'])
   assert.equal(familyOf('claude-mythos-5-2'), 'fable')
+  assert.deepEqual(['corp-sonnet-opus', 'opus-to-haiku'].map(familyOf), ['opus', 'opus'], 'the strongest, as the limits count it')
   assert.deepEqual(['bars', 'plain', 'app'].map(look => textOf(chip('my-gateway/model:v2', look as Look))), ['◆ my-gateway/model:v2', '? my-gateway/model:v2', 'my-gateway/model:v2'])
 })
 
@@ -204,7 +205,7 @@ test('an agent stands on the rung of its own model where the person ranks anothe
   for (const rungs of [['sonnet', 'team-sonnet-2', 'opus'], ['team-sonnet-2', 'sonnet', 'opus']]) assert.deepEqual(on(rungs, 'claude-sonnet-5-6', 'claude-sonnet-5-6', 'team-sonnet-2').sort(), ['sonnet 2', 'team-sonnet-2 1'], rungs.join())
   assert.deepEqual(on(['sonnet', 'claude-opus-4-8', 'opus'], 'claude-opus-4-8', 'claude-opus-4-8-20260101', 'claude-opus-5-6', 'opus').sort(), ['claude-opus-4-8 2', 'opus 2'])
   assert.deepEqual(on(['sonnet', 'claude-', 'opus'], 'claude-opus-5-6'), ['opus 1'], 'a name that only begins like it is another model')
-  assert.deepEqual(on(['sonnet', 'opus'], 'my-sonnet-gateway'), ['sonnet 1'])
+  assert.deepEqual([on(['sonnet', 'opus'], 'my-sonnet-gateway'), on(['sonnet', 'opus'], 'corp-sonnet-opus')], [['sonnet 1'], ['opus 1']])
 })
 
 test('the pane in a terminal draws its ladder in the order the agents started, and the newest of them where not all fit', () => {
@@ -232,6 +233,8 @@ test('a model\'s mark keeps to its name where a line breaks', () => {
   assert.ok(texts({}).includes('▅\u00a0') && !texts({}).includes('▅ '))
   assert.ok(texts({ board: { ...BOARD, agents: [{ ...DONE, model: 'team/large' }] } }).includes('◆\u00a0'))
   assert.ok(texts({ look: 'plain' }).includes('O '))
+  // The pane counts its rows by the parts, so what is drawn is the same to the letter.
+  for (const look of ['bars', 'plain', 'spoken'] as const) for (const parts of [sessionParts(shown({ look, view: { ...VIEW, cap: 'sonnet', floor: 'sonnet' } })), chip('team/large', look)]) assert.deepEqual(raw(line(kit(), parts)), [written(parts)])
   const card = all(appPane(kit(), shown({ look: 'app' }), 'desktop'), 'Text').flatMap(({ props }) => props.children)
   assert.ok(card.some(text => typeof text === 'string' && text.endsWith('high\u00a0effort')))
 })
@@ -633,6 +636,11 @@ test('the lowest pane with no agent says in one short row what the whole one say
   assert.ok(inTerminal(none(false, capped), 76, 5).join(' ').includes("Your limits don't hold until it is on again."), 'where there is room it is all there')
   const blocked = inTerminal({ board: { routing: true, blocked: 'each has to run on Opus, above your limit', agents: [] } }, 76, 2).join(' ')
   assert.match(blocked, /each has to run on Opus/)
+  // Where the reason has no room, Claude Code would cut it off in the middle.
+  for (const [columns, rows] of [[56, 2], [36, 2], [28, 3]] as const) {
+    const lines = inTerminal({ board: { routing: true, blocked: 'each has to run on Opus, above your limit', agents: [] } }, columns, rows)
+    assert.deepEqual([lines.some(line => line.includes('no agent can start')), lines.at(-1)], [true, '/model-router says why'], `${columns}x${rows}`)
+  }
 })
 
 test('with routing off no limit is shown as one that holds', () => {
@@ -738,6 +746,7 @@ test('each open model says when it gets work, also one stronger than the session
   assert.deepEqual(says('claude-opus-5-6', { max_tier: 'sonnet' }, forced), [undefined, undefined, 'above your limit', 'above your limit'])
   assert.deepEqual(says('claude-opus-5-6', { max_tier: 'sonnet' }, forced, { env: forced }), [undefined, undefined, 'every agent', 'above your limit'])
   assert.deepEqual(says('my-gateway-name'), [checks, brief, undefined, undefined])
+  for (const [family, plain] of [['sonnet', 'claude-sonnet-5-6'], ['opus', 'claude-opus-5-6']] as const) assert.deepEqual(says('my-gateway-name', { session_family: family }), says(plain), family)
   // A project's settings that can't be read stop every agent under a limit, and none without one.
   assert.deepEqual(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, {}, { local: undefined }), [undefined, undefined, 'above your limit', 'above your limit'])
   assert.deepEqual(says('claude-opus-5-6', { min_tier: 'sonnet' }, {}, {}, { local: undefined }), ['below your minimum', undefined, undefined, undefined])
@@ -1081,6 +1090,15 @@ test('a status line with one row and no room for its open states says how many m
   assert.deepEqual([await draw(20, { routing: false, agents: [] }), await draw(20, { agents: [DONE] }), await draw(20, { agents: [] })], ['▁▃▅▇ routing off', '▁▃▅▇ 1 done', '▁▃▅▇ routing on'])
   for (let columns = 24; columns < 100; columns++) for (const routing of [true, false]) assert.ok((await draw(columns, { routing })).length <= columns - 4, `${columns}`)
   assert.equal(await draw(40, {}, 2), '▁▃▅▇ routing on · 3 working · 2 failed · 1 stopped · 4 waiting', 'with a second row for it all of them stand')
+  // Claude Code cuts what goes past the last row there is, with no sign.
+  const few = [...some('running', 3), ...some('failed', 1)]
+  assert.deepEqual([await draw(36, { agents: few, on: 'claude-sonnet-5-6' }, 2), await draw(40, { agents: few, on: 'claude-sonnet-5-6' }, 2)],
+    ['▁▃▅▇ ▃ Sonnet 5.6 answers · 1 failed · 3 working', '▁▃▅▇ routing on · ▃ Sonnet 5.6 answers · 3 working · 1 failed'])
+  for (const maxRows of [2, 3, 4, 5]) for (let columns = 30; columns <= 60; columns++) for (const board of [{}, { on: 'claude-sonnet-5-6' }, { on: 'claude-sonnet-5-6', routing: false }]) {
+    const { $ } = engine({ routes: VIEW, board: { ...BOARD, agents, ...board } })
+    const text = raw(await drawStatus($, { surface: 'terminal', props: { text: null, maxRows, columns } } as any, ROW)).join('\n')
+    assert.ok(rowsOf(text, columns - 4) <= maxRows, `${columns} columns, ${maxRows} rows: ${text}`)
+  }
 })
 
 test('the status line names the model that answers where that isn\'t the session\'s own, at any width from 80 columns, and first in an app', async () => {

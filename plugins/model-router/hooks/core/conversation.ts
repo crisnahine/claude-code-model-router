@@ -87,7 +87,7 @@ export function toSort(prompt: string, answer: string): string {
   const [text, before] = [prompt, answer].map(words => words.replace(/<(\/?(?:request|before))>/gi, '[$1]')) as [string, string]
   const left = text.length - START - END
   const short = left > 0 ? `${text.slice(0, START)}\n[${left} characters left out here]\n${text.slice(-END)}` : text
-  return `${before ? `<before>\n${before.slice(-BEFORE)}\n</before>\n` : ''}<request>\n${short}\n</request>`
+  return `${before ? `<before>\n${before.slice(-BEFORE)}\n</before>\n` : ''}<request>\n${short}\n</request>`.replace(/\p{Cs}/gu, '') // the half that a cut leaves of a character
 }
 
 /** The model that the answer names, null for any answer but one name. One weaker than those it had to choose from still says that none stronger is needed. */
@@ -135,7 +135,7 @@ const ONLY: Partial<Record<Left, string>> = {
   model: 'acts only in an Opus 5.6 session',
   effort: 'acts only up to `medium` effort',
 }
-const FAILED: Readonly<Record<string, string>> = { refused: 'was refused', timeout: 'took too long', 'api-error': 'gave an error' }
+const FAILED: Readonly<Record<string, string>> = { refused: 'was refused', aborted: 'took too long', 'api-error': 'gave an error' }
 /** Why a conversation stays on the session's own model though no prompt was found to need it: it had an answer before any was sorted, or how the sorting ended. */
 export const LATE = 'late'
 

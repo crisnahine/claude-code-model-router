@@ -59,10 +59,10 @@ export function blockOf(setup: Setup, about: About, marks: Marks, now: number): 
 export function rungsOf(setup: Setup, about: About, marks: Marks, now: number): NonNullable<Routes['rungs']> {
   const isClosed = (name: string): boolean => setup.reg.has(name) && !setup.permitted().has(name) // nothing tells it of one that a limit leaves unused
   if (setup.input.options.mode !== 'auto') return modelsOf(setup).map(name => ({ name, ...(isClosed(name) ? { out: OUT.not_permitted! } : {}) }))
-  const { reg, input: { parent, options: { cap, force } } } = setup
+  const { reg, input: { options: { cap, force } } } = setup
   const works = startsNone(setup, about) ? new Map<string, string>() : workOf(setup, about)
   // A model above the one that calls with no name run on has no work of its own, but Claude can name it, and under a limit a redo climbs there.
-  const usual = force || !reg.family(parent) ? null : reg.strongest([...works.keys()])
+  const usual = force || !setup.own() ? null : reg.strongest([...works.keys()])
   const isSpare = (name: string): boolean => !!usual && reg.stronger(name, usual)
   // Where nothing else can take the calls of one that rests, they still go to it.
   const isKept = (name: string): boolean => {

@@ -43,7 +43,7 @@ export const usualEffort = (setup: Setup, model: string): string | null => start
 
 /** What `startEffort` tells where that is certain, else null: a flag that nothing shows may stand over a saved level or a default, and an older version may not have
  *  the effort. `set` is the one that the session shows was set for it. */
-export function sureEffort(setup: Setup, model: string, set: string | null): string | null {
+export function sureEffort(setup: Setup, model: string, set: string | null = null): string | null {
   const family = setup.reg.family(model)
   const isSet = !!setup.lists.lockedEffort || isPinned(setup) || !!set
   return isSet && family && !isOlder(setup.runsAs(model), family) ? startEffort(setup, model, set) : null

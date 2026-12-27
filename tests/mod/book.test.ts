@@ -8,8 +8,8 @@ import { test } from 'node:test'
 import './load.ts'
 import type { Book, Want } from '../../plugins/model-router/hooks/core/book.ts'
 
-const { bookIn, chosenFor, heldEffort, howStarted, later, limitsIn, NO_BOOK, owed, startedAs, wanting } = await import('../../plugins/model-router/hooks/core/book.ts')
-const { EARLY, edited, NO_WORK } = await import('../../plugins/model-router/hooks/core/work.ts')
+const { atStop, bookIn, chosenFor, heldEffort, howStarted, later, limitsIn, NO_BOOK, owed, startedAs, wanting } = await import('../../plugins/model-router/hooks/core/book.ts')
+const { ASK, checked, EARLY, edited, NO_WORK, wrote } = await import('../../plugins/model-router/hooks/core/work.ts')
 const { taskOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 
 const A = 'Model Router: a'
@@ -59,6 +59,28 @@ test('a report brings the line that nothing checked its work only once no other 
   const book = { ...NO_BOOK, lines: [A], work: edited(NO_WORK, 10) }
   assert.deepEqual(owed(book, true, true, 60).said, [A, EARLY])
   assert.deepEqual(owed({ ...book, runs: { out: { a1: {} }, done: {} } } as never, true, true, 60).said, [A])
+})
+
+test('a clock that goes back brings each ask once, and takes none from the work that comes after', () => {
+  const [HOUR, options] = [3_600_000, { mode: 'auto', verifyGate: true } as const]
+  for (const work of [wrote(checked(NO_WORK, HOUR - 9), 'a.ts', HOUR, HOUR, true), edited(NO_WORK, HOUR, '/w/a'), edited(NO_WORK, HOUR)]) {
+    let book: Book = { ...NO_BOOK, work }
+    const at = (now: number, does: 'report' | 'stop' | 'edit'): string[] => {
+      if (does === 'edit') return book = { ...book, work: wrote(book.work, 'b.ts', now, now, true) }, []
+      const done = does === 'stop' ? atStop(book, options, false, now) : owed(book, true, true, now)
+      book = done.book
+      return done.said
+    }
+    assert.deepEqual([at(1000, 'report'), at(1001, 'report'), at(1002, 'stop'), at(1003, 'stop')], [[EARLY], [], [ASK], []])
+    assert.deepEqual([at(1010, 'edit'), at(1011, 'report'), at(1012, 'report'), at(1013, 'stop'), at(1014, 'stop')], [[], [EARLY], [], [ASK], []])
+    // It goes back between an ask and the next edit.
+    assert.deepEqual([at(500, 'edit'), at(501, 'stop'), at(502, 'stop')], [[], [ASK], []])
+    // A check that starts after that covers the work.
+    at(600, 'edit')
+    book = { ...owed(book, true, false, 300).book }
+    book = { ...book, work: checked(book.work, 310) }
+    assert.deepEqual(at(320, 'stop'), [])
+  }
 })
 
 test('what a run may take is read from how it was started, on each system, and from the variable that says the same', async () => {

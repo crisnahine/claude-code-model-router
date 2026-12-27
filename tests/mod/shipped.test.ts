@@ -71,7 +71,7 @@ test('the skill says what a brief is read for, and the plugin\'s own README what
 })
 
 test('each option\'s default and choices are those the router takes', () => {
-  const fields: Record<string, { type: string; default: unknown; options?: string[] }> = manifest.userConfig
+  const fields: Record<string, { type: string; default: unknown; options?: string[]; title: string; description: string }> = manifest.userConfig
   const defaults = Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default]))
   const [none, set] = [world().options, world(defaults).options]
   assert.deepEqual(set, none, 'what /config shows as the default is what an unset option does')
@@ -80,6 +80,11 @@ test('each option\'s default and choices are those the router takes', () => {
   assert.deepEqual(Object.keys(fields).sort(), [...Object.keys(choices), 'verify_gate'].sort())
   const reg = new Setup(world().from({ parent: null, nested: false, sessionModel: null })).reg
   assert.deepEqual(choices.agent_effort.map(most => models.map(name => reg.takesOn(name, most))), [models.map(() => 'high'), ['medium', 'medium', 'medium', 'high'], models.map(() => null)])
+  // /config cuts a longer one off in the middle of a word (seen on 2.1.358).
+  for (const [name, { description }] of Object.entries(fields)) assert.ok(description.length <= 1024, `${name}: ${description.length} characters`)
+  // Its search reads the descriptions too, and lists what it finds in this order. So no option above another one holds that one's title.
+  const all = Object.entries(fields)
+  for (const [at, [, { title }]] of all.entries()) assert.deepEqual(all.slice(0, at).filter(([, { description }]) => description.toLowerCase().includes(title.toLowerCase())).map(([name]) => name), [], title)
   for (const [name, options] of Object.entries(choices)) {
     assert.deepEqual(fields[name]!.options, options, name)
     // Each choice but the default changes what the router reads.

@@ -3,7 +3,7 @@ import { escaped } from './ids'
 import type { Registry } from './registry'
 
 // Tags around pasted text, editor text or Claude Code's own; one with no ">" runs to the next "<".
-const FOREIGN = '(?:task-notification|command-[\\w-]+|bash-[\\w-]+|local-command-[\\w-]+|system-reminder|agent-message|pasted_content|ide_selection|ide_opened_file|terminal(?=\\s+name=)|(?<=/\\s*)terminal)(?![\\w-])'
+const FOREIGN = '(?:task-notification|command-[\\w-]+|bash-[\\w-]+|local-command-[\\w-]+|system-reminder|agent-message|pasted_content|ide_selection|ide_opened_file|terminal(?=\\s+name=)|terminal(?<=/\\s*terminal))(?![\\w-])'
 const FOREIGN_TAG = new RegExp(`<(/\\s*)?${FOREIGN}[^<>]*>?`, 'g')
 
 /** The person's own text: what stands before the first foreign tag, and what stands after the last when it closes a block. */
@@ -61,7 +61,7 @@ export function modelsIn(reg: Registry, prompt: string): string[] {
   const named = new RegExp(names)
   // An article goes with "an opus agent" and "the opus model"; "the opus agents" are at work already.
   const one = `(?:(?:only|model|latest)[\\s=]+|the\\s+(?!\\S+\\s+(?:sub)?agent)){0,3}(?:(?:an?|one|two|three|another|several|multiple|some|up to|\\d+)\\s+(?:[\\w-]+\\s+){0,2}(?=\\S+(?: [\\d.]+)?\\s+(?:sub)?agent))?`
-    + `["'\`*]*(?:claude[ -])?(${names})(?:[ -]\\d+(?:[.-]\\d+)*)?["'\`*]*(?:\\s+(?:(?:sub)?agents?|model)\\b)?`
+    + `["'\`*]*(?:claude[ -])?(${names})(?:[ -]\\d+(?:[.-]\\d+)*)?["'\`*]*(?!["'\`*])(?:\\s+(?:(?:sub)?agents?|model)\\b)?`
   const ask = new RegExp(`^(?:but )?(?:(?:${ASKS})\\s+${one}${AFTER}|(?:have|let)\\s+${one}\\s+(?:${VERB}|read|go|decide|double|find|explore|research|summari[sz]e|analy[sz]e|run(?! (?:on|into)\\b))\\b)`)
   /** Without such words: "opus for the review", "opus should review this", "with opus please". */
   const bare = new RegExp(`^${one}\\s+(?:for|(?:should|must)\\s+${VERB})\\s+${THE}(?:\\s+${PART}){0,2}\\W*$|^(?:(?:on|with)\\s+)?${one}\\s+(?:please|pls|instead)\\W*$`)

@@ -32,7 +32,7 @@
     "routing_mode": {
       "type": "string",
       "title": "Routing mode",
-      "description": "auto: Claude gets a short guide for choosing each agent's model, and Model Router keeps that choice inside your limits. An agent whose call names none runs on its file's model or your session's own. The built-in Explore, which only finds, runs on Haiku where that is 5.5 or later. off: every call is left as it is. Your limits, the notes, the checks and session routing stop too.",
+      "description": "auto: Claude gets a short guide for choosing each agent's model, and Model Router keeps that choice inside your limits. An agent whose call names none runs on its file's model or your session's own. The built-in Explore, which only finds, runs on Haiku where that is 5.5 or later. off: every call is left as it is. Your limits, the notes, the checks and the routing of your own conversation stop too.",
       "default": "auto",
       "options": [
         "auto",
@@ -104,7 +104,7 @@
     "session_routing": {
       "type": "string",
       "title": "Session routing",
-      "description": "Which model your own conversation runs on. This is a prototype. off: your session's model. auto: as you send a prompt, a small request to Sonnet sorts it by the work it asks for, and the conversation runs on the weakest model for that work, never above your session's own. Work where a mistake would stay hidden stays on Opus or your own: designs, open research, causes nobody has found, security, and what threads or machines share. The first prompt chooses, also after /clear or a compaction. A later one only moves the conversation to a stronger model. Where the sorting fails or is unclear, your own model runs. auto acts only where nothing names a model, not even a project's settings, in an Opus 5.6 session at medium effort or below, and not in claude -p. always: the same in every session but one that runs as an agent (claude --agent), also with a model saved in your settings. One you pick for a session with --model, /model or an app's picker stands in both, and so does one that a skill names. /model-router on gives the choice back. It needs the plugin's mod and an open Sonnet, and picks no model outside max_tier or min_tier but your session's own.",
+      "description": "Which model your own conversation runs on. This is a prototype. off: your session's model. auto: as you send a prompt, a small request to Sonnet sorts it, and the conversation runs on the weakest model for that work, never above your session's own. Designs, open research, causes nobody has found, security, and what threads or machines share stay on Opus or your own. The first prompt chooses, also after /clear or a compaction. A later one only moves to a stronger model. Where the sorting fails, your own model runs. auto acts only where nothing names a model, not even a project's settings, in an Opus 5.6 session at medium effort or below, and not in claude -p. always: the same in every session but one that runs as an agent, also with a model saved in your settings. A model that you pick for a session or a skill names stands in both. /model-router on gives the choice back. It needs the plugin's mod and an open Sonnet, and picks no model outside max_tier or min_tier but your session's own.",
       "default": "off",
       "options": [
         "off",

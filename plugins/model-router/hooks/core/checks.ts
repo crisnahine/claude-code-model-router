@@ -420,7 +420,7 @@ const UNSTARTED = [
   /is not recognized as (?:an internal or external command|the name of a cmdlet)/, /^npm (?:error|ERR!) (?:Missing script|could not determine executable|404 |enoent .*package\.json|npx canceled )/m, /^Error: no test specified$|^ESLint couldn't find an eslint\.config|^Could not find '.*'$/m,
   /^(?:g?make|just)\S*: \*\*\* No rule to make target/m, /\bCommand "[^"\n]+" (?:not found|is not defined)\b|\bMissing script: |Couldn't find a script named|^error: (?:Script not found|Failed to spawn: |no such command)|^Task not found: /m,
   // The folder holds no project of the tool's.
-  /\b(?:could not|couldn't) (?:find|locate) (?:an? |`)?(?:(?:package|composer|deno)\.json|(?:pyproject|Cargo)\.toml|Package\.swift|Gemfile)\b/i, /\bNo (?:justfile|Rakefile|package\.json)\b.* found\b|\bno POM in this directory\b/,
+  /\b(?:could not|couldn't) (?:find|locate) (?:an? |`)?(?:(?:package|composer|deno)\.json|(?:pyproject|Cargo)\.toml|Package\.swift|Gemfile)\b/i, /\bNo (?:justfile|Rakefile|package\.json)\b.{0,200} found\b|\bno POM in this directory\b/,
   /\bgo\.mod file not found\b|\bcannot find main module\b|\bdoes not contain (?:main module|a Gradle build|a project or solution file)\b|^tsc: The TypeScript Compiler - /m,
   // What the tool runs on isn't there: TypeScript itself, Docker or Java.
   /\bThis is not the tsc command you are looking for\b|\bCannot connect to the Docker daemon\b|\bfailed to connect to the docker API\b|\bUnable to locate a Java Runtime\b|\bJAVA_HOME (?:is (?:not set|set to an invalid directory)|environment variable is not defined)\b/,
@@ -491,7 +491,7 @@ function namesIn(words: readonly string[]): string[] {
   })
   return TASK_ANY.has(tool) ? names : names.slice(0, 1)
 }
-const TESTS = /(?:^|[_.-])(?:tests?|specs?)[\w.-]*\.\w+$/i // a file of tests, whose runner says something
+const TESTS = /(?:^|[_.-])(?:tests?|specs?)[\w.-]{0,255}\.\w+$/i // a file of tests, whose runner says something
 function isQuiet({ commands, at }: Check): boolean {
   const names = namesIn(commands[at]!.words)
   return names.length > 0 && names.every(name => SILENT.test(name) && !TESTS.test(name))
@@ -500,7 +500,7 @@ function isQuiet({ commands, at }: Check): boolean {
 const endOf = (rows: string): RegExp => new RegExp(`^(?:tail|Select-Object|select) .*(?:-|-n ?|--lines[= ]|-Last )${rows}(?!\\S)`, 'i')
 const [SHORT, ROW] = [endOf('[1-3]'), endOf('1')]
 /** A row that would count what failed too, as pytest's last one does. */
-const TOLD = /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?)\b|\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b|\bpassed\b.* in [\d.]+m?s\b/i
+const TOLD = /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?)\b|\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b|\bpassed\b.{0,200} in [\d.]+m?s\b/i
 /** Playwright's count of what passed, which stands last and below what failed. It says that nothing did only where the blank row or the dots above it show. */
 const LAST_COUNT = /^(?<!^ *[\u00B7\u00B0\u00B1\u00D7TF]*\n(?: +\d+ skipped\n)?) +\d+ passed \([\d.]+(?:ms|[smh])\)$/gm
 
@@ -508,13 +508,13 @@ const LAST_COUNT = /^(?<!^ *[\u00B7\u00B0\u00B1\u00D7TF]*\n(?: +\d+ skipped\n)?)
 // lines, and a count is one of a summary: only other counts and a summary's words stand before it, and no sentence goes on after it.
 const BESIDE = '(?:[Tt]ests?|doctests?|propert(?:y|ies)|cases?|Spec|Files|Suites|Snapshots|Errors|examples?|specs?|runs?|assertions?|features?|scenarios?|steps?|files?|inspected|Executed|result|TOTAL|DONE|passed|skipped|xfailed|xpassed'
   + '|deselected|completed|failed|FAILED|failures|problems?|warnings?|[Ff]ound|Scanned|success(?:es)?|modules?|unittests?|Build|with|and|svelte-check)\\b'
-const COUNT = new RegExp('^(?![^\\w\\n]*\\d+ (?:errors?|failures?)[^\\w\\n]*$)(?:' // a bare `2 errors` says too little
-  + `Summary(?: \\[ *[\\d.]+s\\]|:)|\\[(?:ERROR|doctest)\\]|[^\\w\\n]|\\d+ \\||\\d+ errors?\\b|(?:\\d+%? )?${BESIDE})*?([1-9]\\d*)(?: (?:out )?of \\d+)?(?: tests?)? (?:failed|FAILED|fail|failing|failures?|errors?|offenses?|issues?|diagnostics?)\\b`
+const COUNT = new RegExp('^(?![^\\w\\n\\r\\u2028\\u2029]*\\d+ (?:errors?|failures?)[^\\w\\n]*$)(?:' // a bare `2 errors` says too little
+  + `Summary(?: \\[ *[\\d.]+s\\]|:)|\\[ERROR\\]|[^\\w\\n\\r\\u2028\\u2029]|\\d+ \\||\\d+ errors?\\b|(?:\\d+%? )?${BESIDE})*?([1-9]\\d*)(?: (?:out )?of \\d+)?(?: tests?)? (?:failed|FAILED|fail|failing|failures?|errors?|offenses?|issues?|diagnostics?)\\b`
   + '(?! \\(\\d+ fixed, 0 remaining\\)| detected, \\1 offenses? corrected|[,:;]? (?!(?:in|out|found|(?:is )?detected|generated|occurred|and)\\b)[A-Za-z])', 'm')
 const FAILED = [
   COUNT, /\b(?<!\b[Ee]xpected )(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]]|-->)| (?:failure|(?:doc)?tests?\b|propert))/m,
   /\bFAIL(?:ED|URES?)?\b(?![-_]|(?: *[:=])? *0\b| (?:to|is|if|on)\b)/, /\bnot ok \d(?!.*# (?:SKIP|TODO))/i, /^(?:!{5,} |INTERNALERROR> )/m, /\bthreshold\b.{0,200} not met\b|\bcoverage\b.{0,200} (?:less than|not reached)\b/i,
-  /^[^\w\n]*(?:error\b.* (?:failed|exited with|could not compile)\b|npm (?:ERR!|error) |lerna ERR! |g?make\S*: \*\*\* |ERROR +run failed)|\bELIFECYCLE\b|^Found [1-9]\d* problems?$/m, /\b(?:[Tt]ests?|[Ss]uite|[Rr]un)\b.{0,60}(?<!\d|\b0 tests?) [Ff]ailed\b(?!(?: *[:=])? *0\b)|\.\.\.Failed$/m,
+  /^[^\w\n\r\u2028\u2029]*(?:error\b.* (?:failed|exited with|could not compile)\b|npm (?:ERR!|error) |lerna ERR! |g?make\S*: \*\*\* |ERROR +run failed)|\bELIFECYCLE\b|^Found [1-9]\d* problems?$/m, /\b(?:[Tt]ests?|[Ss]uite|[Rr]un)\b.{0,60}(?<!\d|\b0 tests?) [Ff]ailed\b(?!(?: *[:=])? *0\b)|\.\.\.Failed$/m,
   // One thing that a linter or a compiler found, by its place in a file.
   /^\S+\.\w+:\d+:\d+: (?!warning|note|info|\w: \[Corrected\])\S/m, /(?<!\d:?)(?:\d+[:,]\d+(?:\) ?:|:| -)?|\d+(?:\) ?:|:)) +error\b/m, /^(?:error(?:\[[\w-]+\])?:|[A-Z]+\d{3,4}) .*\n *--> /m, /^In \S.* line \d+:$/m,
 ]
@@ -522,7 +522,7 @@ const FAILED = [
 const CLEAR = [
   /(?<![\d.,/])(?:100%|[1-9]\d*) (?:\w+ )?(?:pass(?:ed|ing)?|succe(?:eded|sses|ssful|ss))\b/i, /(?<![\w./,-])([1-9][\d,]*) ?\/ ?\1 (?:\([\d.]+ ?%\) )?(?:[\w-]+ ){0,2}pass(?:ed|ing)?\b/i, /\b(?:pass(?:ed)?|succeeded|ok)\b(?:[:=]| *\])? *(?:Total )?(?:100%|[1-9](?![\d.]*%))/i,
   /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?|violations?|vulnerabilities|remaining)\b/i, /\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b/i, /^# ERROR: 0$/, // the last is Automake's
-  /^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)/, /^(?:\W*|Result: )(?:OK|PASS)(?: \(.*\))?\W*$/, /\.\.\.Passed$| PASSED in [\d.]+s$/, /(?<!\bnot )\b(?:all|everything)\b.{0,80}\b(?:pass(?:ed|es)?|ok|good|clean|fine|green)\W*$/i,
+  /^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)/, /^(?:\W*|Result: )(?:OK|PASS)(?: \(.{0,200}\))?\W*$/, /\.\.\.Passed$| PASSED in [\d.]+s$/, /(?<!\bnot )\b(?:all|everything)\b.{0,80}\b(?:pass(?:ed|es)?|ok|good|clean|fine|green)\W*$/i,
   /\bBUILD SUCCESS(?:FUL)?\b|\bTEST SUCCEEDED\b|^Build succeeded|^Success! |\bSuccessfully ran target|\bcongratulations :\)|\brated at 10\.00\/10|^Checked \d+ files?(?: in .*\. No fixes applied\.)?$|\bAll specs passed!|\bwas successful\b|: success$|^ *Finished `?\w+`? .*target\(s\)/,
 ]
 const SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:(?!expected )\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i
@@ -599,7 +599,7 @@ const CUTS = /^(?:head(?!\S)|(?:Select-Object|select)\b(?!.* -Last ))/i
 const SHOWS = /^(?:tail|head|cat|[ef]?grep|rg|sed|g?awk|cut|sort|uniq)$/
 const ECHOS = 100 // commands of a line that are looked at for what they print
 const ECHOES = /^(?:echo|printf|Write-(?:Host|Output))$/i
-const CODE = /^(?:[^$]*\\n)?([^$]*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pipestatus\[1)\])\}?([^$]*)$/i
+const CODE = /^(?:[^$]*\\n)?((?:(?!\\n)[^$])*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pipestatus\[1)\])\}?([^$]*)$/i
 
 /** The rows of an output without those that the line itself prints, and what those say of the check: `npm test; echo exit=$?`. */
 function heard({ commands, at }: Check, rows: readonly string[]): { rest: readonly string[]; says: boolean | null } {

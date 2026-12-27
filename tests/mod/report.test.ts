@@ -50,7 +50,7 @@ test('how the routing stands: the limits, what the session runs on, and the call
     + 'This session runs on **sonnet** at medium effort, estimated until the next request, below the recommended setups (Opus or Fable at medium effort or higher, Sonnet at high or higher).\nSo far: 1 call routed.\n\n'
     + '`/model-router off` turns it off for this session. To turn it off for good, set Routing mode in /config. `/model-router help` lists the rest.')
   assert.ok(statusText(limited, { calls: 1, changed: 0, redos: 0 }, session, false, 'terminal').endsWith('To turn it off for good, run `claude` in a terminal and set Routing mode in /config there. `/model-router help` lists the rest.'))
-  assert.match(statusText(limited, { calls: 3, changed: 2, redos: 1 }, null, true), /\n\nSo far: 3 calls routed, 2 changed, 1 second try\.\n/)
+  assert.match(statusText(limited, { calls: 3, changed: 2, redos: 1 }, null, true), /\n\nSo far: 3 calls routed, 2 changed or refused, 1 second try\.\n/)
   assert.match(statusText(limited, { calls: 3, changed: 2, redos: 2 }, null, true), /, 2 second tries\.\n/)
   const off = statusText(setup({}, undefined, { switched: 'off' }), { calls: 0, changed: 0, redos: 0 }, { model: 'opus', effort: null, recommended: true }, true)
   assert.match(off, /^\*\*Routing is off\*\* for this session\.\n\nThis session runs on \*\*opus\*\*\.\nSo far: 0 calls routed\.\n\n`\/model-router on` turns it on for this session\. `\/model-router help` lists the rest\.$/, 'the saved option is on already')
@@ -144,6 +144,11 @@ test('with routing off no answer states a limit, a rule or an order as one that 
   assert.equal(policyText(off, [call('general-purpose')]), `Routing: **off**. Every call is left as it is, and no limit or rule of Model Router holds until it is on again.\n\n${says}\n\n${table}`)
   const forced = setup({ routing_mode: 'off' }, undefined, { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } })
   assert.match(policyText(forced, []), /^Routing: \*\*off\*\*\. .*\n\nCLAUDE_CODE_SUBAGENT_MODEL_FORCE is set, so every agent runs on haiku/)
+  // What Claude Code runs all the same: a forced model, and not one that the lists close.
+  const runsOn = (made: InstanceType<typeof Setup>, model: string): string => /runs on \*\*(\w+)\*\*/.exec(explainText(made, call('general-purpose', { model })))![1]!
+  assert.match(policyText(forced, [call('Explore')]), /\| Explore \| haiku \|/)
+  const closes = (settings: object, model = 'claude-opus-5-6') => setup({ routing_mode: 'off' }, model, { settings })
+  assert.deepEqual([runsOn(forced, 'opus'), runsOn(closes({ user: { availableModels: ['haiku', 'sonnet'] } }, 'claude-sonnet-5-6'), 'opus'), runsOn(closes({ policy: { deniedModels: ['fable'] } }), 'fable'), runsOn(closes({}), 'fable')], ['haiku', 'sonnet', 'opus', 'fable'])
   assert.equal(explainText(off, call('general-purpose', { model: 'fable' })),
     "`general-purpose` runs on **fable**, at the effort Claude Code sets. The router leaves the call as it is.\nWhy: routing is off.\nYour limits don't hold until it is on again.")
   assert.match(explainText(setup({ routing_mode: 'off' }), call('general-purpose')), /\nWhy: routing is off\.$/)
@@ -161,6 +166,32 @@ test('the policy names the conversation\'s model only for an agent that runs on 
   assert.equal(runsOn(setup({}, gateway), named), asIs)
   assert.equal(runsOn(setup({}, undefined, { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'team/large' } }), call('general-purpose')), asIs)
   assert.equal(runsOn(setup({}, gateway), { ...call('mine'), definition: { source: 'user', modelUnread: true } }), asIs, 'its file may name any model')
+})
+
+test('explain and the policy name the model that a setting runs an alias on, also where the router writes that alias', () => {
+  const pinned = setup({}, undefined, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-6' } })
+  assert.equal(explainText(pinned, call('Explore')).split('\nModels in use')[0], '`Explore` runs on **sonnet**, at the effort Claude Code sets. The router changes the call.\n'
+    + 'Why: Explore only finds, so it runs on haiku; the call goes out as haiku, which ANTHROPIC_DEFAULT_HAIKU_MODEL runs on sonnet.')
+  assert.match(explainText(pinned, call('general-purpose', { model: 'haiku' })), /runs on \*\*sonnet\*\*/)
+  assert.match(policyText(pinned, [call('Explore')]), /\| Explore \| sonnet \|/)
+  assert.match(explainText(setup(), call('Explore')), /runs on \*\*haiku\*\*[^;]*so it runs on haiku\.\n/)
+})
+
+test('explain says where the router sends a listed ID in place of an alias that the lists don\'t open', () => {
+  const lists = (...availableModels: string[]) => setup({}, 'us.anthropic.claude-opus-5-6', { env: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1' }, settings: { user: { availableModels } } })
+  const named = call('general-purpose', { model: 'sonnet' })
+  const sent = lists('opus', 'claude-sonnet-5-6', 'haiku')
+  assert.equal(explainText(sent, named).split('\nModels in use')[0], "`general-purpose` runs on **sonnet**, at the effort Claude Code sets. The router changes the call.\n"
+    + "Why: the call names a model; availableModels names sonnet in a form that doesn't open it here, so the router sends claude-sonnet-5-6.")
+  assert.deepEqual([explainData(sent, named).action, explainData(lists('opus', 'sonnet', 'haiku'), named).action], ['rewrite', 'keep'])
+  // One that no form of the list is sure to open may run on the conversation's Opus after all.
+  for (const entry of ['eu.anthropic.claude-sonnet-5-6', 'claude-sonnet-5']) {
+    const lost = lists('opus', entry, 'haiku')
+    assert.equal(explainText(lost, named).split('\nModels in use')[0], "`general-purpose` runs on a model nothing here can tell, at the effort Claude Code sets. The router leaves the call as it is.\n"
+      + "Why: the call names a model; availableModels and deniedModels leave sonnet open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model.", entry)
+    assert.match(modelsText(lost.input.options, models(lost)), /\| sonnet \| [^|]* \| open, but availableModels and deniedModels let in no form that is sure to start it here \|/, entry)
+    assert.match(explainText(lost, call('general-purpose', { model: 'opus' })), /runs on \*\*opus\*\*/, "the session's own")
+  }
 })
 
 test('the policy says what a limit, a lock or a forced model leaves of a level', () => {
@@ -218,6 +249,9 @@ test('a dry run gives its reason in words for the person who asked, with the nam
   for (const [options, input, more] of [[{ min_tier: 'opus' }, {}, pin], [{ min_tier: 'sonnet' }, { model: 'haiku' }, { settings: { user: { availableModels: ['opus', 'haiku'] } } }], [{ max_tier: 'sonnet' }, {}, force], [{ min_tier: 'fable' }, { model: 'haiku' }, {}]] as [object, object, More][]) {
     assert.doesNotMatch(why(options, input, more), /the user\b|the floor|the bound|Model Router: |Ask the/, JSON.stringify([options, input, more]))
   }
+  const open = explainText(setup({ min_tier: 'opus' }, 'claude-sonnet-5-6', { settings: { user: { availableModels: ['sonnet', 'fable'] } } }), call('general-purpose'))
+  assert.match(open, /so general-purpose can't start \(open inside min_tier: fable\)\. A way out is to name a model that is open inside min_tier, or to open one in availableModels or deniedModels, or to change min_tier in /)
+  assert.doesNotMatch(open, /the user\b|Call it again/)
   // Claude and a program read it as it was written.
   assert.match(explainData(setup({ min_tier: 'opus' }), call('general-purpose', { model: 'haiku' })).reason, /; raised to the floor the user set \(opus\), inside the bound, opus[;.]/)
 })

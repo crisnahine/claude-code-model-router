@@ -358,6 +358,17 @@ class Agents(Guarded):
             local = self.write(self.top / bare / ".claude/settings.local.json", {"modelOverrides": {}})
             self.assertNotEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(tree), **limit), "", bare)
             local.unlink()
+        # A submodule's `.git` leads to no worktree, also in a repository below a folder of that name, or in a linked worktree.
+        for folder, link in (("worktrees/proj/sub", "../.git/modules/sub"), ("trees/one/sub", f"{self.repo}/.git/worktrees/one/modules/sub")):
+            above = [self.write(at / ".claude/settings.json", {"modelOverrides": {}}) for at in (self.top, self.repo)]
+            self.write(self.top / folder / ".git", f"gitdir: {link}\n")
+            self.assertEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(self.top / folder), **limit), "", folder)
+            for file in above:
+                file.unlink()
+        self.write(self.top / "worktrees/proj/trees/two/.git", "gitdir: ../../.git/worktrees/two\n")
+        local = self.write(self.top / "worktrees/proj/.claude/settings.local.json", {"modelOverrides": {}})
+        self.assertNotEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(self.top / "worktrees/proj/trees/two"), **limit), "")
+        local.unlink()
         # The tree's own `.git` file ends the search, so the folder above it is no part of the project.
         above = self.write(self.top / "trees/.claude/settings.json", {"modelOverrides": {}})
         self.assertEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(tree / "below"), **limit), "")

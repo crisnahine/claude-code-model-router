@@ -420,6 +420,7 @@ test('with nothing read, a request is held by its own name', () => {
   const name = (model: string, cap: string | null, floor: string | null) => closedStep(model, cap, floor)?.model ?? null
   assert.deepEqual([OPUS, 'gpt-5', HAIKU, 'claude-mythos-5'].map(model => name(model, 'sonnet', null)), ['sonnet', 'sonnet', null, 'sonnet'])
   assert.deepEqual([HAIKU, SONNET, 'gpt-5'].map(model => name(model, null, 'sonnet')), ['sonnet', null, null])
+  assert.deepEqual(['haiku-to-opus-router', 'opus-haiku'].flatMap(model => [name(model, 'sonnet', null), name(model, null, 'sonnet')]), ['sonnet', null, 'sonnet', null], 'the strongest family in it counts')
   assert.equal(name(HAIKU, 'haiku', 'opus'), null, 'a cap weaker than the floor wins')
   assert.equal(name(FABLE, null, null), null)
   assert.equal(name('claude-mythos-5', 'fable', null), null)

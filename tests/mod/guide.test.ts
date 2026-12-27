@@ -92,9 +92,23 @@ test('the list goes by the session\'s model and the limits, and a change after i
   await turn()
   await run('off')
   assert.match((await prompt('go on')).join('\n'), NO_RULE)
+  await turn()
+  assert.deepEqual(await prompt('and on'), [], 'once')
   assert.equal(await listed('a1'), LIST, 'nor does an agent that starts now read any')
   await run('on')
   assert.match((await prompt('and now')).join('\n'), NEW_RULE)
+})
+
+test('a session on a name that tells no family gets the rule of the family that the person says it counts as', async () => {
+  const ARN = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123'
+  const bedrock = { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1' }
+  for (const [family, plain] of [['haiku', 'claude-haiku-5-5'], ['sonnet', 'claude-sonnet-5-6'], ['opus', 'claude-opus-5-6'], ['fable', 'claude-fable-5-2']] as const) {
+    const rule = await (await open({ model: plain })).listed()
+    assert.equal(rule === LIST, family === 'haiku')
+    assert.equal(await (await open({ model: 'corp-llm', options: { session_family: family } })).listed(), rule, family)
+    const usual = await (await open({ model: `us.anthropic.${plain}`, env: bedrock })).listed()
+    assert.equal(await (await open({ model: ARN, env: { ...bedrock, [`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`]: ARN } })).listed(), usual, `${family} by its variable`)
+  }
 })
 
 test('the list of a conversation that began without the plugin stays as it was sent, and the next prompt brings the rule', async () => {

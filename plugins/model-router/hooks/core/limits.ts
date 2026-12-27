@@ -173,10 +173,10 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
  *  nor on the session's own model than an agent takes over from the session, and held to the settings' cap and lock. With `isLeast`, as for a rule's
  *  level, also never less than what it may take the place of. A name that is no level, such as a number, stays as it is. */
 export function effortOn(effort: string | null, model: string | null, facts: Facts, isLeast = false): [string | null, string] {
-  const { toolInput, definition, sessionEffort, effortCaps, effortLock } = facts
+  const { toolInput, definition, parent, sessionEffort, firstRun, effortCaps, effortLock } = facts
   const named = [toolInput.effort, definition?.effort].find(given) ?? null
   if (!isEffort(effort) || (named !== null && !isEffort(named))) return [null, '']
-  const own = named === null ? takenOver(facts, model) : null // one that names its effort takes none over
+  const own = named === null ? takenOver(facts, model) ?? (model === parent ? firstRun : null) : null // one that names its effort takes none over
   const other = isLeast && named === null ? replaced(facts, model) : null
   const [least, why] = above(named, own ?? effort) ? [named, `the ${named} that ${toolInput.effort ? 'the call' : "the agent's file"} names`]
     : other && !(isEffort(own) && !above(other, own)) ? [other, `at least the ${other} it may run at there without that`]

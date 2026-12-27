@@ -56,9 +56,10 @@ const titled = (name: string): string => name.charAt(0).toUpperCase() + name.sli
 /** An ID without what a provider writes after the version: `-20251001`, `@20251001`, `-v1:0`. */
 const bare = (model: string): string => (model.toLowerCase().split('[')[0] ?? '').replace(/-v\d+(?::\d+)?$/, '').replace(/[-@]\d{8}$/, '')
 
+/** The family that a name says, the strongest of several. */
 export function familyOf(model: string | undefined): Family | undefined {
   const name = (model ?? '').toLowerCase()
-  return name.includes('mythos') ? 'fable' : ORDER.find(family => name.includes(family))
+  return name.includes('mythos') ? 'fable' : ORDER.filter(family => name.includes(family)).at(-1)
 }
 export const styleOf = (model: string | undefined): Style | undefined => {
   const family = familyOf(model)
@@ -90,12 +91,12 @@ export const modelMark = (model: string | undefined, look: Look): string => {
 
 const hasMarks = (look: Look): boolean => look === 'bars' || look === 'plain'
 
-/** A model's mark and name. Only the terminal's marks are characters: an app draws its own beside the name, and a screen reader would read them
+/** A model's mark and name, which keep to one line. Only the terminal's marks are characters: an app draws its own beside the name, and a screen reader would read them
  *  out. An app's name has no color, since its themes' shades of some are too faint to read as text. */
 export function chip(model: string, look: Look, dim = false): Part[] {
   const color = look === 'app' ? undefined : styleOf(model)?.color
   const tint = { ...(color ? { color } : {}), ...(dim ? { dim: true as const } : {}) }
-  return [...(!hasMarks(look) ? [] : [{ text: `${modelMark(model, look)} `, ...tint }]), { text: modelName(model), ...tint }]
+  return [...(!hasMarks(look) ? [] : [{ text: held(`${modelMark(model, look)} `, look), ...tint }]), { text: modelName(model), ...tint }]
 }
 
 /** The four marks in order, weakest first: the plugin's own sign, with a gap after it. */
@@ -109,6 +110,26 @@ export const joined = (groups: readonly (readonly Part[])[], look: Look): Part[]
   groups.filter(group => group.length).flatMap((group, at) => (at ? [dot(look), ...group] : [...group]))
 export const size = (parts: readonly Part[]): number => parts.reduce((sum, part) => sum + part.text.length, 0)
 export const textOf = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
+
+// Letters of two cells: Chinese, Japanese, Korean and emoji.
+const WIDE = /[\u1100-\u115f\u2e80-\ud7ff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3ffff}]|\p{Emoji_Presentation}/u
+export const cellsOf = (text: string): number => [...text].reduce((sum, letter) => sum + (WIDE.test(letter) ? 2 : 1), 0)
+/** The rows a text takes in `room` cells, as Claude Code wraps it: after a full row the next begins with the space, and a word longer than a row
+ *  begins on the one before where it then takes fewer. */
+export function rowsOf(text: string, room: number): number {
+  let [rows, end] = [1, 0]
+  const put = (cells: number): void => { [rows, end] = end && end + cells > room ? [rows + 1, cells] : [rows, end + cells] }
+  for (const [at, word] of text.split(' ').entries()) {
+    if (at) put(1)
+    const cells = cellsOf(word)
+    if (cells <= room) put(cells)
+    else {
+      if (Math.ceil(cells / room) <= Math.ceil((cells - (room - end)) / room)) end = room
+      for (const letter of word) put(cellsOf(letter))
+    }
+  }
+  return rows
+}
 
 const LEAST = '<$0.001'
 export function money(cost: number): string {
