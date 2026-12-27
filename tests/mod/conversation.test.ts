@@ -663,6 +663,22 @@ test('after a resume an effort that the person set holds, also where it is the o
   for (const how of [{}, { args: 'claude --continue' }, { typed: ['medium', 'auto'] }, { args, typed: ['auto'] }]) assert.deepEqual(await goes('design it', 'medium', high, how), [OPUS, 'high'], JSON.stringify(how))
 })
 
+test('after a resume `auto` goes by the effort of the person\'s own model, and not by that of the one Claude Code put the session on', async () => {
+  const goes = async (saved: Dict, effort: string, { typed, ...how }: Dict = {}) => {
+    const s = await resumed({ options: auto, answers: { list: 'sonnet' }, isInteractive: true, settings: { user: { modelSettings: saved } }, args: 'claude --continue', ...how })
+    if (typed) await s.fire('command.run', { command: 'effort', args: typed }, async () => ({ text: '' }))
+    s.engine.effort = effort
+    return [await s.says('list it'), await s.says('list more'), s.seen.sorted.length, s.seen.logs.filter(line => line.startsWith('Model Router chooses')).length]
+  }
+  const [low, high] = [[[SONNET], [SONNET], 2, 1], [[OPUS], [OPUS], 0, 0]]
+  assert.deepEqual(await goes({ [SONNET]: { effortLevel: 'high' } }, 'high'), low)
+  assert.deepEqual(await goes({ [OPUS]: { effortLevel: 'high' } }, 'medium'), high)
+  // One that the person set holds on their own model too.
+  assert.deepEqual(await goes({ [SONNET]: { effortLevel: 'high' } }, 'high', { typed: 'high' }), high)
+  assert.deepEqual(await goes({ [SONNET]: { effortLevel: 'high' } }, 'high', { args: 'claude --continue --effort high' }), high)
+  assert.deepEqual(await goes({ [OPUS]: { effortLevel: 'high' } }, 'medium', { typed: 'medium' }), low)
+})
+
 test('a commit is signed with the model that the conversation runs on, from the first request that goes there, and Claude is told of it', async () => {
   const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
   const says = async (text: string) => [await s.says(text, { count: 2 }), s.rows.splice(0), s.seen.sorted.splice(0).length]

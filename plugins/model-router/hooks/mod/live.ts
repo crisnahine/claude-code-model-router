@@ -240,6 +240,12 @@ export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesO
 
 /** Whether the main conversation is a person's. An agent with a session of its own runs on the model it was started on. */
 export const isPersons = (live: Live): boolean => !live.mate && !live.runsAsAgent
+/** The effort of the person's own model where the session showed `effort`: after a resume Claude Code sends what it has for the model it put the session on, unless the
+ *  person set one. */
+export function homeEffort({ resumed, typed }: Live, setup: Setup, effort: string | null): string | null {
+  const { sessionModel: own } = setup.input
+  return resumed && !typed && own && effort === startEffort(setup, resumed.on) ? startEffort(setup, own) : effort
+}
 const MOST = 'medium' // the effort of a session up to which `session_routing: auto` was tested
 /** Why the prompts of the main conversation don't choose its model, null where they do, and `by` says who does. `auto` leaves every session alone but one at a person's
  *  prompt for which nobody named a model, on what it was tested on. */
@@ -252,7 +258,7 @@ export function leftBy(live: Live, setup: Setup, by = live.book.choice?.by): Lef
   if (!(live.isInteractive || live.isApps)) return 'print'
   if (isNamed && by !== 'router') return 'named'
   if (!own || !isTested(own)) return 'model'
-  const effort = live.own ?? live.logo ?? startEffort(setup, own, live.typed) // the session's, whatever one turn runs at
+  const effort = homeEffort(live, setup, live.own ?? live.logo ?? startEffort(setup, own, live.typed)) // the session's, whatever one turn runs at
   return isEffort(effort) && !above(effort, MOST) ? null : 'effort'
 }
 export const isRouted = (live: Live, setup: Setup, by = live.book.choice?.by): boolean => leftBy(live, setup, by) === null
