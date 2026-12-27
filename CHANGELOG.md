@@ -85,7 +85,7 @@ Nobody else has to change anything.
 - A Jest run with only `todo` tests is no check.
 - A printed exit code of 0 is no pass behind `!`, as in `! npm test; echo $?`, or with a flag such as `--exit-zero`.
 - Where an agent went on working during a `/clear`, the old conversation forgot that its code was unchecked. It remembers that now, so when you resume it, Claude is asked for a check.
-- After your computer's clock went back, Claude was asked more than once to check the same code.
+- After your computer's clock went back, Claude was asked again and again to check the same code. Until the clock has caught up, it can still be asked twice, or not at all for code that an agent's shell changed.
 - Where you moved the level `lookup` to a stronger model, the guide for Claude no longer says that Explore runs on Haiku.
 - `/model-router explain` and `/model-router policy` now name the model that really runs, also while routing is off or a variable of yours runs `haiku` on another model. `explain` also says when the router sends a full model ID in place of a short name, and when your lists may close the version that a short name runs.
 - After an option changed or the plugin was updated, `/model-router` names the effort that your session runs at. It named your saved one until the next request. It also counts calls as "changed or refused", where it said only "changed".
