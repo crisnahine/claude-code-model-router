@@ -32,7 +32,7 @@ If nearly all your work is ordinary, do that: type `/model sonnet`, and leave `s
 
 ## What does it cost?
 
-The plugin is free, and Claude bills your plan or API account as usual. With `session_routing` on, each prompt that is sorted costs about <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. On a plan such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured how much longer they last. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
+The plugin is free, and Claude bills your plan or API account as usual. With `session_routing` on, each prompt that is sorted costs about <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. On a plan such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured whether they last longer. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
 
 ## Can I trust work a cheaper model did?
 

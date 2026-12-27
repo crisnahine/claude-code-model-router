@@ -13,7 +13,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/bench-0.3.2-bill-dark.svg">
-    <img src="assets/bench-0.3.2-bill-light.svg" width="560" alt="The bill for all 40 tasks at list price. Opus 5.6 alone: $30.64, 237 of 240 runs solved. With Model Router: $26.40, 14% less, 233 solved. The part that it sent to Sonnet fell from $12.48 to $7.77, and the part that stayed on Opus went from $18.16 to $18.63. Plain Sonnet 5.6: $16.66, 46% less, 234 solved. Per task, on average, Model Router cost 22% less and plain Sonnet 47% less.">
+    <img src="assets/bench-0.3.2-bill-light.svg" width="560" alt="What all 40 tasks cost until solved, at list price. Opus 5.6 alone: $30.64, 237 of 240 runs solved. With Model Router: $26.40, 14% less, 233 solved. The part that it sent to Sonnet fell from $12.48 to $7.77, and the part that stayed on Opus went from $18.16 to $18.63. Plain Sonnet 5.6: $16.66, 46% less, 234 solved. Per task, on average, Model Router cost 22% less and plain Sonnet 47% less.">
   </picture>
 </p>
 
@@ -27,7 +27,7 @@ We ran <!--f tasks-->40<!--/f--> everyday tasks in three kinds of session, <!--f
 
 <!--block results-->
 
-| Session | A task, on average (95% range) | All 40 tasks | Solved |
+| Session | Cost of a task, on average (95% range) | Cost of all 40 tasks | Solved |
 | :- | :- | :- | :- |
 | Opus 5.6 alone | - | $30.64 | 237 of 240 |
 | **With Model Router** | **22% less** (14% to 29%) | $26.40, 14% less | 233 of 240 |
@@ -36,6 +36,8 @@ We ran <!--f tasks-->40<!--/f--> everyday tasks in three kinds of session, <!--f
 <!--/block-->
 
 **Why there are two figures.** For <!--f saved-->22% less<!--/f--> each task counts the same, by the mean of the tasks' own ratios. The <!--f saved_all-->14% less<!--/f--> adds up the dollars at list price, and the dearer tasks mostly stayed on Opus. The rule asks for a saving by both.
+
+**What the dollars hold.** All that a session spent, by the mean of <!--f each-->6<!--/f--> runs a task. An unsolved run is charged one more run of its task on Opus alone, in any kind of session. So the sums are the cost until solved, and no invoice.
 
 ## Why it won
 
@@ -61,7 +63,7 @@ The chart adds up each kind's dollars, so its figures go with the <!--f saved_al
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/bench-0.3.2-tasks-dark.svg">
-    <img src="assets/bench-0.3.2-tasks-light.svg" width="560" alt="Dot chart of all 40 tasks by their cost against Opus alone. The 17 that went to Sonnet every time cost 43% less on average, the 17 that stayed on Opus 2% more, and the 6 that did both 11% less. csv-import-rules went to Sonnet and was solved in 1 of 6 runs, on Opus alone in 4 and on plain Sonnet in 2.">
+    <img src="assets/bench-0.3.2-tasks-light.svg" width="560" alt="Dot chart of all 40 tasks by their cost with Model Router, against Opus alone. The 17 that went to Sonnet every time cost 43% less on average, the 17 that stayed on Opus 2% more, and the 6 that did both 11% less. csv-import-rules went to Sonnet and was solved in 1 of 6 runs, on Opus alone in 4 and on plain Sonnet in 2.">
   </picture>
 </p>
 

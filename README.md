@@ -19,13 +19,15 @@ Model Router is a free Claude Code plugin. With one option on, it sorts what you
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-0.3.2-saving-dark.svg">
-    <img src="docs/assets/bench-0.3.2-saving-light.svg" width="560" alt="With Model Router a task cost 22% less on average than on Opus 5.6 alone (95% range 14% to 29%). By kind of work, in dollars at list price. Mostly went to Sonnet: data or logs 49% less, docs or config 42% less, questions from files 34% less, small changes 29% less, small bugs 28% less, questions about code 27% less, larger builds 15% less. Stayed on Opus: hard faults 2% more, reviews 4% more, tests or tidying 4% more. All 40 tasks together: 14% less. Solved, of 240 runs: Opus alone 237, Model Router 233. Plain Sonnet 5.6 cost 47% less per task and solved 234. 40 tasks, 6 runs each, Claude Code 2.1.358, medium effort.">
+    <img src="docs/assets/bench-0.3.2-saving-light.svg" width="560" alt="With Model Router and session_routing on, a task cost 22% less on average than on Opus 5.6 alone (95% range 14% to 29%). By kind of work, in dollars at list price. Mostly went to Sonnet: data or logs 49% less, docs or config 42% less, questions from files 34% less, small changes 29% less, small bugs 28% less, questions about code 27% less, larger builds 15% less. Stayed on Opus: hard faults 2% more, reviews 4% more, tests or tidying 4% more. All 40 tasks together: 14% less. Solved, of 240 runs: Opus alone 237, Model Router 233. Plain Sonnet 5.6 cost 47% less per task and solved 234. 40 tasks, 6 runs each, Claude Code 2.1.358, medium effort.">
   </picture>
 </p>
 
 <!--/block-->
 
-The two figures count in two ways. For <!--f saved-->22% less<!--/f--> each task weighs the same. The <!--f saved_all-->14% less<!--/f--> adds up the dollars, and the dearer tasks mostly stayed on Opus. A rule fixed before the first paid run says what a win is. [See every task][every task], or [read this before you quote us][doubts].
+**What "won" means.** By [a rule fixed before the first paid run][rule], it must cost less, and we must rule out that it solves over <!--f allowed-->10 in 100<!--/f--> fewer runs. That limit came out at <!--f worse-->4.3 in 100<!--/f-->.
+
+**Two figures, two ways to count.** For <!--f saved-->22% less<!--/f--> each task weighs the same. The <!--f saved_all-->14% less<!--/f--> adds up the dollars, and the dearer tasks mostly stayed on Opus. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
 
 ## What a request costs
 
@@ -57,7 +59,7 @@ These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Rout
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-0.3.2-bill-dark.svg">
-    <img src="docs/assets/bench-0.3.2-bill-light.svg" width="560" alt="The bill for all 40 tasks at list price. Opus 5.6 alone: $30.64, 237 of 240 runs solved. With Model Router: $26.40, 14% less, 233 solved. The part that it sent to Sonnet fell from $12.48 to $7.77, and the part that stayed on Opus went from $18.16 to $18.63. Plain Sonnet 5.6: $16.66, 46% less, 234 solved. Per task, on average, Model Router cost 22% less and plain Sonnet 47% less.">
+    <img src="docs/assets/bench-0.3.2-bill-light.svg" width="560" alt="What all 40 tasks cost until solved, at list price. Opus 5.6 alone: $30.64, 237 of 240 runs solved. With Model Router: $26.40, 14% less, 233 solved. The part that it sent to Sonnet fell from $12.48 to $7.77, and the part that stayed on Opus went from $18.16 to $18.63. Plain Sonnet 5.6: $16.66, 46% less, 234 solved. Per task, on average, Model Router cost 22% less and plain Sonnet 47% less.">
   </picture>
 </p>
 
@@ -65,9 +67,14 @@ These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Rout
 
 - **Sonnet costs half as much per token**, by Anthropic's [list prices](bench/prices.json).
 - **Much of a day's work comes out right on either.** In <!--f all_solved-->36 of the 40<!--/f--> tasks every run was solved in all three kinds of session. Of the <!--f gone_runs-->114<!--/f--> runs that went to Sonnet <!--f gone_solved-->108<!--/f--> were solved. Opus alone solved <!--f gone_opus-->112<!--/f--> in the same rounds.
-- **It sorts before it runs.** A short request to Sonnet reads your prompt. Changes you describe, faults that show themselves, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Reviews, security, shared state and causes nobody has found stay on Opus. In doubt, Opus gets it.
-- **You see it.** A line in the chat says: "This conversation runs on Sonnet: ordinary work."
-- **You come first.** Pick a model with `/model`, or write "use opus for this", and that counts.
+- **It sorts before it runs.** A short request to Sonnet reads your prompt. Changes you describe, faults that show themselves, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Reviews, security, shared state and causes nobody has found stay on Opus. In doubt between two, the stronger one gets it.
+
+## What it is like to use
+
+- **You type as before.** No command, and no model to pick.
+- **You see where it runs.** A line in the chat says: "This conversation runs on Sonnet: ordinary work."
+- **You have the last word.** Write "use opus for this" in a prompt, or pick a model with `/model` once the conversation has begun.
+- **If the sorting fails,** your session's own model does the work.
 
 ## Why not just use Sonnet?
 
@@ -81,10 +88,10 @@ These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Rout
 
 | 40 tasks, 6 runs each | Opus 5.6 alone | With Model Router | Plain Sonnet 5.6 |
 | :- | :- | :- | :- |
-| A task, on average | - | **22% less** | 47% less |
-| All 40 tasks | $30.64 | $26.40, 14% less | $16.66, 46% less |
+| Cost of a task, on average | - | **22% less** | 47% less |
+| Cost of all 40 tasks | $30.64 | $26.40, 14% less | $16.66, 46% less |
 | Runs solved, of 240 | 237 | 233 | 234 |
-| Time a session took | - | 1.14 times as long | 1.17 times as long |
+| Time a task took, on average | - | 1.14 times as long | 1.17 times as long |
 
 <!--/block-->
 
@@ -96,14 +103,15 @@ Against plain Sonnet the work cost <!--f over_sonnet-->48% more<!--/f--> per tas
 
 - **The plugin** is free. Claude bills your plan or API account as before.
 - **Sorting** a prompt costs about <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. The dollars above include it.
-- **On a plan** such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured how much longer they last.
-- **Pauses.** If all your sessions start over an hour apart, we reckon <!--f far_less-->11% less<!--/f--> per task than on Opus alone, and that isn't proven. With an API key a pause of five minutes is enough, unless you [keep the cache longer](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets).
+- **Time.** A task took <!--f time-->1.14 times<!--/f--> as long as on Opus alone, on average and on a busy machine.
+- **On a plan** such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured whether they last longer.
+- **Pauses.** If all your sessions start over an hour apart, we reckon <!--f far_less-->11% less<!--/f--> per task than on Opus alone, which isn't proven, and <!--f far_stays-->14% more<!--/f--> for work that stays on Opus. With an API key a pause of five minutes is enough, unless you [keep the cache longer](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets).
 - **Some answers.** In <!--f only_opus-->4 of 240<!--/f--> pairs of runs, Opus alone solved the task and Model Router didn't. In <!--f only_opus_worst-->3<!--/f--> of them it was <!--f worst-->`csv-import-rules`<!--/f-->, a build that went to Sonnet. It was solved in <!--f worst_router-->1 of 6<!--/f--> runs, on Opus alone in <!--f worst_opus-->4 of 6<!--/f-->, and on plain Sonnet in <!--f worst_sonnet-->2 of 6<!--/f-->.
 
 ## What it doesn't do
 
-- **It saves nothing on work that stays on Opus.** Here that was <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f-->, which cost <!--f kept_more-->2% to 4% more<!--/f-->.
-- **It saves less in a long, mixed conversation, or nothing.** The first hard prompt moves it to Opus, where it stays until `/clear`. So clear between jobs. We haven't measured long ones with the plugin. Late in two of them Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts, [as Opus did](docs/LATE_ANSWERS.md).
+- **It saves nothing on work that stays on Opus.** Here all <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f--> did, and cost <!--f kept_more-->2% to 4% more<!--/f-->.
+- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which reads the whole text again at full price. It stays there until `/clear`, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md).
 - **It can sort wrongly**, and it doesn't check the answers.
 - **It can't hold off a repository's settings.** They can turn it off, and nothing in it can see that. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
 
@@ -144,7 +152,7 @@ python3 bench/everyday/recount.py
 
 It counts all <!--f all_runs-->720<!--/f--> runs again by the same rule, and makes no paid call. [The round's folder][round] has the rule, every run, and each task with its check.
 
-Three reasons for doubt: we measured our own plugin, Claude wrote the tasks, and only our word says that the rule came first.
+Four reasons for doubt: we measured our own plugin, Claude wrote the tasks, only our word says that the rule came first, and what ran was a build made shortly before this release.
 
 ## Requirements
 

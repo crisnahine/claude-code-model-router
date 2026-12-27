@@ -30,6 +30,8 @@ class Headline(unittest.TestCase):
             svg = xml.dom.minidom.parse(str(path)).documentElement
             self.assertRegex(svg.getAttribute("aria-label"), r"\d+% less", path.name)
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"<script|https?://(?!www\.w3\.org/2000/svg)", path.name)
+            if "-saving-" in path.name:  # it is the one that gets passed on alone, and the rule allows no saving without its setting
+                self.assertIn(">Model Router with session_routing on</text>", path.read_text(encoding="utf-8"))
 
 
 class Copies(unittest.TestCase):

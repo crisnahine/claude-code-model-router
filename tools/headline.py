@@ -231,15 +231,15 @@ def requests_table(hand: dict, c: dict) -> str:
 def sides_table(hand: dict, c: dict) -> str:
     s, about = said(hand, c), hand["round"]
     return table([f"{c['tasks']} tasks, {c['each']} runs each", f"{about['opus']} alone", "With Model Router", f"Plain {about['sonnet']}"], [
-        ["A task, on average", "-", f"**{s['saved']}**", s["sonnet_saved"]],
-        [f"All {c['tasks']} tasks", s["bill_opus"], f"{s['bill_router']}, {s['saved_all']}", f"{s['bill_sonnet']}, {s['sonnet_all']}"],
+        ["Cost of a task, on average", "-", f"**{s['saved']}**", s["sonnet_saved"]],
+        [f"Cost of all {c['tasks']} tasks", s["bill_opus"], f"{s['bill_router']}, {s['saved_all']}", f"{s['bill_sonnet']}, {s['sonnet_all']}"],
         [f"Runs solved, of {c['runs']}", s["solved_opus"], c["solved"]["router"], s["solved_sonnet"]],
-        ["Time a session took", "-", f"{s['time']} as long", f"{s['time_sonnet']} as long"]])
+        ["Time a task took, on average", "-", f"{s['time']} as long", f"{s['time_sonnet']} as long"]])
 
 
 def results_table(hand: dict, c: dict) -> str:
     s, about = said(hand, c), hand["round"]
-    return table(["Session", "A task, on average (95% range)", f"All {c['tasks']} tasks", "Solved"], [
+    return table(["Session", "Cost of a task, on average (95% range)", f"Cost of all {c['tasks']} tasks", "Solved"], [
         [f"{about['opus']} alone", "-", s["bill_opus"], f"{s['solved_opus']} of {c['runs']}"],
         ["**With Model Router**", f"**{s['saved']}** ({s['saved_range']})", f"{s['bill_router']}, {s['saved_all']}", s["solved"]],
         [f"Plain {about['sonnet']}", f"{s['sonnet_saved']} ({s['sonnet_range']})", f"{s['bill_sonnet']}, {s['sonnet_all']}", f"{s['solved_sonnet']} of {c['runs']}"]])
@@ -330,12 +330,13 @@ def draw_saving(hand: dict, c: dict) -> tuple:
     """The saving in one figure, and by kind of work."""
     s, about = said(hand, c), hand["round"]
     chart, right = Chart("What Model Router saved, by kind of work"), W - PAD
-    chart.text(PAD, 64, s["saved"], "ink b", 46)
+    chart.text(PAD, 36, "Model Router with session_routing on", "ink b", 19)  # the setting, for whoever sees the picture alone
+    chart.text(PAD, 98, s["saved"], "ink b", 46)
     x = PAD + 46 * .545 * len(s["saved"]) + 12
-    chart.text(x, 34, "cost per task, on average,", "ink b")
-    chart.text(x, 55, f"than on {about['opus']} alone", "ink b")
-    chart.text(x, 77, f"95% range: {s['saved_range']}", "mut", 15)
-    zero, y = 214, 84
+    chart.text(x, 68, "cost per task, on average,", "ink b")
+    chart.text(x, 89, f"than on {about['opus']} alone", "ink b")
+    chart.text(x, 111, f"95% range: {s['saved_range']}", "mut", 15)
+    zero, y = 214, 118
     most = max(100 * (1 - change(k)) for k in c["kinds"])
     scale = (right - 78 - zero) / most
     for at, (name, look, kinds) in enumerate(groups(c)):
@@ -363,13 +364,13 @@ def draw_saving(hand: dict, c: dict) -> tuple:
     chart.text(PAD, y + 71, f"{c['tasks']} tasks, {c['each']} runs each, Claude Code {about['claude_code']}, {about['effort']} effort", "mut", 15)
     chart.height = y + 88
     told = " ".join(f"{name}: " + ", ".join(f"{k['name'].lower()} {less(change(k))}" for k in kinds) + "." for name, _, kinds in groups(c))
-    return chart, (f"With Model Router a task cost {s['saved']} on average than on {about['opus']} alone (95% range {s['saved_range']}). By kind of work, in dollars at list price. {told} All {c['tasks']} tasks together: {s['saved_all']}. "
+    return chart, (f"With Model Router and session_routing on, a task cost {s['saved']} on average than on {about['opus']} alone (95% range {s['saved_range']}). By kind of work, in dollars at list price. {told} All {c['tasks']} tasks together: {s['saved_all']}. "
                    f"Solved, of {c['runs']} runs: Opus alone {s['solved_opus']}, Model Router {c['solved']['router']}. Plain {about['sonnet']} cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}. "
                    f"{c['tasks']} tasks, {c['each']} runs each, Claude Code {about['claude_code']}, {about['effort']} effort.")
 
 
 def parts_of(c: dict) -> dict:
-    """The four parts of the bill in whole cents, so that each two add up to the sum as it is printed."""
+    """The four parts of the cost in whole cents, so that each two add up to the sum as it is printed."""
     out = {}
     for side in ("opus", "router"):
         total, gone = round(100 * c["sum_usd"][side]), round(100 * c["gone"][side]["usd"])
@@ -381,9 +382,10 @@ def draw_bill(hand: dict, c: dict) -> tuple:
     """What all the tasks cost in the three kinds of session, and which model did the work."""
     s, about, part = said(hand, c), hand["round"], parts_of(c)
     chart, right = Chart(f"What all {c['tasks']} tasks cost, in three kinds of session"), W - PAD
-    chart.text(PAD, 36, f"The bill for all {c['tasks']} tasks", "ink b", 19)
+    chart.text(PAD, 36, f"What all {c['tasks']} tasks cost until solved", "ink b", 19)
     chart.key(PAD, 62, "work on Opus", "opus")
     chart.key(PAD + 138, 62, "work on Sonnet", "sonnet")
+    chart.text(right, 62, "at list price", "mut", 15, "end")
     scale = (right - PAD) / max(c["sum_usd"].values())
     rows = [(f"{about['opus']} alone", "opus", f"{s['solved_opus']} of {c['runs']} runs solved"),
             ("With Model Router", "router", f"{s['saved_all']}. Per task {s['saved']}. {c['solved']['router']} runs solved"),
@@ -406,7 +408,7 @@ def draw_bill(hand: dict, c: dict) -> tuple:
             chart.bar(PAD, y + 26, c["sum_usd"][side] * scale, tall, "sonnet")
         chart.text(PAD, y + 67, words, "mut", 15)
     chart.height = top + 3 * step + 4
-    return chart, (f"The bill for all {c['tasks']} tasks at list price. {about['opus']} alone: {s['bill_opus']}, {s['solved_opus']} of {c['runs']} runs solved. With Model Router: {s['bill_router']}, {s['saved_all']}, {c['solved']['router']} solved. "
+    return chart, (f"What all {c['tasks']} tasks cost until solved, at list price. {about['opus']} alone: {s['bill_opus']}, {s['solved_opus']} of {c['runs']} runs solved. With Model Router: {s['bill_router']}, {s['saved_all']}, {c['solved']['router']} solved. "
                    f"The part that it sent to Sonnet fell from ${part['opus'][1]:.2f} to ${part['router'][1]:.2f}, and the part that stayed on Opus went from ${part['opus'][0]:.2f} to ${part['router'][0]:.2f}. "
                    f"Plain {about['sonnet']}: {s['bill_sonnet']}, {s['sonnet_all']}, {s['solved_sonnet']} solved. Per task, on average, Model Router cost {s['saved']} and plain Sonnet {s['sonnet_saved']}.")
 
@@ -419,7 +421,7 @@ def draw_why(hand: dict, c: dict) -> tuple:
     chart.key(PAD, 64, "Sonnet", "sonnet")
     chart.key(PAD + 80, 64, "Opus", "opus")
     chart.text(runs, 64, "runs on Sonnet", "mut", 15, "end")
-    chart.text(right, 64, "cost", "mut", 15, "end")
+    chart.text(right, 64, "vs Opus", "mut", 15, "end")
     y = 76
     for k in kinds:
         part = k["left"] / k["runs"] * wide
@@ -441,7 +443,7 @@ def draw_tasks(hand: dict, c: dict) -> tuple:
     tasks = [{"name": t, "at": 100 * (one["router"][0] / one["opus"][0] - 1), "look": "opus" if one["ran_on"] == f"opus {c['each']}" else "sonnet" if "opus" not in one["ran_on"] else "both"} for t, one in c["by_task"].items()]
     worst, one = c["worst"]["task"], c["by_task"][c["worst"]["task"]]
     low, high = 20 * math.floor(min(t["at"] for t in tasks) / 20), 20 * math.ceil(max(t["at"] for t in tasks) / 20)
-    chart, r, base, x0, x1 = Chart(f"What each of the {c['tasks']} tasks cost against Opus alone"), 7, 278, 52, W - 52
+    chart, r, base, x0, x1 = Chart(f"What each of the {c['tasks']} tasks cost with Model Router, against Opus alone"), 7, 278, 52, W - 52
     px = lambda v: x0 + (x1 - x0) * (v - low) / (high - low)  # noqa: E731
 
     def dot(x: float, y: float, look: str) -> None:
@@ -450,7 +452,7 @@ def draw_tasks(hand: dict, c: dict) -> tuple:
         else:
             chart.parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" class="{look}"/>')
 
-    chart.text(PAD, 36, "What each task cost, against Opus alone", "ink b", 19)
+    chart.text(PAD, 36, "Each task with Model Router, against Opus alone", "ink b", 19)
     x = PAD + r
     for look, words in (("sonnet", f"{c['always']['tasks']} went to Sonnet"), ("opus", f"{c['never']['tasks']} stayed on Opus"), ("both", f"{c['some']['tasks']} ran on both")):
         dot(x, 59, look)
@@ -475,7 +477,7 @@ def draw_tasks(hand: dict, c: dict) -> tuple:
         chart.rect(W - PAD - 8.1 * max(map(len, words)), 96 + 20 * at - 15, 8.1 * max(map(len, words)), 21, "bare")
         chart.text(W - PAD, 96 + 20 * at, line, "ink", 15, "end")
     chart.height = base + 40
-    return chart, (f"Dot chart of all {c['tasks']} tasks by their cost against Opus alone. The {c['always']['tasks']} that went to Sonnet every time cost {less(c['always']['ratio'])} on average, the {c['never']['tasks']} that stayed on Opus {less(c['never']['ratio'])}, "
+    return chart, (f"Dot chart of all {c['tasks']} tasks by their cost with Model Router, against Opus alone. The {c['always']['tasks']} that went to Sonnet every time cost {less(c['always']['ratio'])} on average, the {c['never']['tasks']} that stayed on Opus {less(c['never']['ratio'])}, "
                    f"and the {c['some']['tasks']} that did both {less(c['some']['ratio'])}. {worst} went to Sonnet and was solved in {one['router'][1]} of {c['each']} runs, on Opus alone in {one['opus'][1]} and on plain Sonnet in {one['sonnet'][1]}.")
 
 
@@ -527,7 +529,7 @@ def by_hand(page: str, text: str, figures: dict) -> list:
 
 def llms_line(s: dict, page: str) -> str:
     """The line on the benchmark in site/llms.txt, which has no comments to put marks in."""
-    return (f"- Benchmark: in the project's own benchmark of {s['tasks']} everyday requests, {s['each']} runs each, in an {s['opus']} session at {s['effort']} effort on Claude Code {s['claude_code']}, Model Router with session_routing at auto won against Opus alone, by a rule fixed before the first paid run. "
+    return (f"- Benchmark: in the project's own benchmark of {s['tasks']} everyday requests, {s['each']} runs each, in an {s['opus']} session at {s['effort']} effort on Claude Code {s['claude_code']}, Model Router with session_routing at auto won against Opus alone. By a rule fixed before the first paid run, a win costs less, and rules out that it solves over {s['allowed']} fewer. "
             f"A task cost {s['saved']} on average (95% range {s['saved_range']}), and all tasks together {s['saved_all']} at list price. {s['solved']} runs were solved, against {s['solved_opus']}. "
             f"A plain {s['sonnet']} session cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}, so by the same rule it would have won too, and by more. Against it the work cost {s['over_sonnet']} with Model Router. What that buys is Opus on hard work without choosing by hand, and the round doesn't prove that this is worth its price. "
             f"It saved only where it picked Sonnet, so nothing on {s['kept_kinds']}. Sessions more than an hour apart save less, and long conversations weren't measured. As installed, without session_routing, the project claims no saving. "

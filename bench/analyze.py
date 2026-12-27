@@ -1408,18 +1408,18 @@ def _empty_page(results: Results) -> dict:
         f"{s['solved_sonnet']}, so by the same rule it would have won too. [Read the benchmark of {s['version']}]({newest}). By the "
         f"longer round that this page describes below, {s['version']} has not been measured yet.", "",
         "The option is a prototype, and off by default. **Without it we claim no saving**: no round has proven one.", "",
-        "| Round | What was compared | Cost | Solved | Verdict |",
-        "| :- | :- | :- | :- | :- |",
-        f"| [{s['version']}]({newest}) | {s['tasks']} everyday requests in an {s['opus']} session, with the option and without the plugin | "
-        f"**{s['saved']}** per task, {s['saved_all']} in all | {s['solved']}, against {s['solved_opus']} | **Won**, by a rule fixed first |",
-        f"| The same round | Plain {s['sonnet']} against {s['opus']}, both without the plugin | {s['sonnet_saved']} per task, {s['sonnet_all']} in all | "
-        f"{s['solved_sonnet']} of {s['runs']}, against {s['solved_opus']} | Would have won too |",
-        "| [0.3.1](BENCHMARK_0.3.1.md) | 21 long tasks that start agents, as installed, at medium effort | 6% less per task, not proven | 21 of 21, against 21 | "
-        "No proven difference |",
-        "| The same round | The same tasks at `xhigh` | 20% less per task, but more dollars in all | 20 of 21, against 21 | No proven difference |",
-        f"| [0.2.9]({OLD_ROUND}) | The last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right "
-        "answer | No difference shown | 93 of 96, against 92 | No difference shown |",
-        "| [Late answers](LATE_ANSWERS.md) | Sonnet against Opus late in long conversations, without the plugin | Not its question | 20 of 20, against 20 | Passed |"]),
+        "| What was compared | Verdict | Cost | Solved |",
+        "| :- | :- | :- | :- |",
+        f"| [{s['version']}]({newest}): {s['tasks']} everyday requests in an {s['opus']} session, with the option and without the plugin | "
+        f"**Won**, by a rule fixed first | **{s['saved']}** per task, {s['saved_all']} in all | {s['solved']}, against {s['solved_opus']} |",
+        f"| The same round: plain {s['sonnet']} against {s['opus']}, both without the plugin | Would have won too | {s['sonnet_saved']} per task, "
+        f"{s['sonnet_all']} in all | {s['solved_sonnet']} of {s['runs']}, against {s['solved_opus']} |",
+        "| [0.3.1](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task, "
+        "not proven | 21 of 21, against 21 |",
+        "| The same round: these tasks at `xhigh` | No proven difference | 20% less per task, but more dollars in all | 20 of 21, against 21 |",
+        f"| [0.2.9]({OLD_ROUND}): the last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right "
+        "answer | No difference shown | No difference shown | 93 of 96, against 92 |",
+        "| [Late answers](LATE_ANSWERS.md): Sonnet against Opus late in two long sessions, without the plugin | Passed | Not its question | 20 of 20, against 20 |"]),
         "body": "\n".join([
             "## What will be measured next", "",
             "Two questions: does a session cost less with the router, and is its work as good? Each task in "

@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 318" width="500" height="318" role="img" aria-label="Dot chart of all 40 tasks by their cost against Opus alone. The 17 that went to Sonnet every time cost 43% less on average, the 17 that stayed on Opus 2% more, and the 6 that did both 11% less. csv-import-rules went to Sonnet and was solved in 1 of 6 runs, on Opus alone in 4 and on plain Sonnet in 2.">
-<title>What each of the 40 tasks cost against Opus alone</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 318" width="500" height="318" role="img" aria-label="Dot chart of all 40 tasks by their cost with Model Router, against Opus alone. The 17 that went to Sonnet every time cost 43% less on average, the 17 that stayed on Opus 2% more, and the 6 that did both 11% less. csv-import-rules went to Sonnet and was solved in 1 of 6 runs, on Opus alone in 4 and on plain Sonnet in 2.">
+<title>What each of the 40 tasks cost with Model Router, against Opus alone</title>
 <style>text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.b{font-weight:600}.ink{fill:#0C1524}.mut{fill:#4A5871}.sonnet{fill:#0A78B8}.opus{fill:#8C959F}.moved{fill:#0A78B8;fill-opacity:.16}.onsonnet{fill:#FFFFFF}.onopus{fill:#0C1524}.ln{stroke:#D2DBE7}.lnm{stroke:#4A5871}.card{fill:#FFFFFF;stroke:#D2DBE7}.bare{fill:#FFFFFF}</style>
 <rect x="0.5" y="0.5" width="499" height="317" rx="12" class="card"/>
-<text x="20" y="36" class="ink b" font-size="19">What each task cost, against Opus alone</text>
+<text x="20" y="36" class="ink b" font-size="19">Each task with Model Router, against Opus alone</text>
 <circle cx="27.0" cy="59.0" r="7" class="sonnet"/>
 <text x="40" y="64" class="mut" font-size="15">17 went to Sonnet</text>
 <circle cx="188.2" cy="59.0" r="7" class="opus"/>

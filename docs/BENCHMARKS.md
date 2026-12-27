@@ -8,14 +8,14 @@
 
 The option is a prototype, and off by default. **Without it we claim no saving**: no round has proven one.
 
-| Round | What was compared | Cost | Solved | Verdict |
-| :- | :- | :- | :- | :- |
-| [0.3.2](BENCHMARK_0.3.2.md) | 40 everyday requests in an Opus 5.6 session, with the option and without the plugin | **22% less** per task, 14% less in all | 233 of 240, against 237 | **Won**, by a rule fixed first |
-| The same round | Plain Sonnet 5.6 against Opus 5.6, both without the plugin | 47% less per task, 46% less in all | 234 of 240, against 237 | Would have won too |
-| [0.3.1](BENCHMARK_0.3.1.md) | 21 long tasks that start agents, as installed, at medium effort | 6% less per task, not proven | 21 of 21, against 21 | No proven difference |
-| The same round | The same tasks at `xhigh` | 20% less per task, but more dollars in all | 20 of 21, against 21 | No proven difference |
-| [0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md) | The last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right answer | No difference shown | 93 of 96, against 92 | No difference shown |
-| [Late answers](LATE_ANSWERS.md) | Sonnet against Opus late in long conversations, without the plugin | Not its question | 20 of 20, against 20 | Passed |
+| What was compared | Verdict | Cost | Solved |
+| :- | :- | :- | :- |
+| [0.3.2](BENCHMARK_0.3.2.md): 40 everyday requests in an Opus 5.6 session, with the option and without the plugin | **Won**, by a rule fixed first | **22% less** per task, 14% less in all | 233 of 240, against 237 |
+| The same round: plain Sonnet 5.6 against Opus 5.6, both without the plugin | Would have won too | 47% less per task, 46% less in all | 234 of 240, against 237 |
+| [0.3.1](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task, not proven | 21 of 21, against 21 |
+| The same round: these tasks at `xhigh` | No proven difference | 20% less per task, but more dollars in all | 20 of 21, against 21 |
+| [0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md): the last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right answer | No difference shown | No difference shown | 93 of 96, against 92 |
+| [Late answers](LATE_ANSWERS.md): Sonnet against Opus late in two long sessions, without the plugin | Passed | Not its question | 20 of 20, against 20 |
 
 ## What will be measured next
 
