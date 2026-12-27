@@ -8,17 +8,19 @@ What the project's own words mean, as these pages use them.
 
 ## The plugin
 
-**Alias**: a model's short name: `haiku`, `sonnet`, `opus` or `fable`. The router sends aliases, and Claude Code picks the version.
+**Alias**: a model's short name: `haiku`, `sonnet`, `opus` or `fable`. The router mostly sends aliases, and Claude Code then picks the version.
 
 **Book**: the record of one conversation that the router keeps: its switch, what Claude was told, the runs and the unchecked work.
 
 **Brief**: the prompt of a call, in which Claude words the task for the agent.
 
-**Built-in guard**: a part of Claude Code, not of this plugin. It loads with managed settings, a `managed-mcp.json` file, or a Team or Enterprise login, and keeps some events from your mods ([when it loads](SECURITY.md#which-part-runs)).
+**Built-in guard**: a part of Claude Code, not of this plugin. It loads where your organization manages Claude Code: with managed settings, a `managed-mcp.json` file, or just a Team or Enterprise login. It keeps some events from your mods ([more](SECURITY.md#which-part-runs)).
 
 **Call**: one request to start an agent. An Agent call starts a subagent or a teammate, and a workflow script starts its own.
 
 **Cap**: the `max_tier` option, the strongest model an agent may run on. The mod also holds [what runs beside agents](GUIDE.md#what-max_tier-holds-beside-agents) to it, such as their web searches.
+
+**Check before a turn ends**: what Claude is asked for, once, when an agent changed code and no check has run on it since. The `verify_gate` option turns it off. The changelog calls it the Stop check.
 
 **Clamp**: to replace a pick that isn't usable. The next stronger usable model takes its place, up to the session's own or the floor. Where there is none, the strongest usable one below does.
 
@@ -32,7 +34,7 @@ What the project's own words mean, as these pages use them.
 
 **Fork**: an agent that starts with a copy of the conversation. It runs on the session's model, or on that of the agent that started it. A skill with `context: fork` starts an agent too.
 
-**Guide**: the short text that says which model fits which work. Claude reads it under the list of agents, or in the descriptions of two tools where the built-in guard loads. Once it changed, and where the settings hooks do the routing, it comes in a note.
+**Guide**: the short text that says which model fits which work. Claude reads it under the list of agents, or in the descriptions of two tools where your organization manages Claude Code. It comes in a note instead in two cases: after it changed during a session, and where the settings hooks do the routing.
 
 **Held**: kept inside a limit. A held effort is at most what `agent_effort` allows. A held value of a project's file is one the router didn't apply.
 
@@ -40,7 +42,7 @@ What the project's own words mean, as these pages use them.
 
 **Level**: a model with an effort: lookup, standard, complex, hardest or frontier. A rule can lift an agent to one.
 
-**Limits**: the cap and the floor together. They hold agents, and not your session's own model. [Session routing](GUIDE.md#session-routing) picks no other model outside them.
+**Limits**: the cap and the floor together. They hold agents, and not your session's own model. [Session routing](GUIDE.md#session-routing) stays inside them too, except that it can always use your session's own model.
 
 **Mod**: plugin code that runs inside Claude Code. Model Router's mod does the whole job where Claude Code loads it.
 
@@ -81,8 +83,6 @@ What the project's own words mean, as these pages use them.
 **Start note**: the lines the router adds for an agent of the type `general-purpose` or `claude` as it starts, such as what counts as a real check. `Plan` gets only the one on what it assumed. No other agent gets any, nor does a fork or the agent of a skill with `context: fork`.
 
 **Step guard**: the part of the mod that holds each request of a running agent to the limits, whatever started the agent. Where mods are blocked, a settings hook stops an agent outside them at its next tool call instead.
-
-**Stop check**: the ask Claude gets before it ends a turn when an agent changed code and no check has run on it since. The `verify_gate` option turns it off.
 
 **Strength**: a model's place in the ranking, from Haiku at 1 to Fable at 4.
 
