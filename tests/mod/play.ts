@@ -57,7 +57,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     surfaces: async () => (isInteractive ? ['terminal'] : []), model: async () => engine.model, cwd: async () => engine.copies.get(caller.getStore() ?? '') ?? $.session.root(), id: async () => engine.id, turns: async () => engine.turns, usage: async () => ({ rateLimits: [], cost: { usd: engine.usd } }),
     info: async () => ({ transcriptPath: '', platform: machine.windows ? 'windows' : 'macos', agentType: engine.agentType }), messages: async ({ last, as, agentId }: { last?: number; as?: string; agentId?: string } = {}) => {
       const rows = agentId ? engine.histories.get(agentId) ?? [] : await engine.messages
-      return as === 'api' ? rows.map(({ role, text, content = [{ type: 'text', text }] }) => ({ role, content })) : rows.filter(({ isBeside }) => !isBeside).map(row => (last ? { ...row, uuid: idOf(row) } : row))
+      return as === 'api' ? rows.filter(({ isPast }) => !isPast).map(({ role, text, content = [{ type: 'text', text }] }) => ({ role, content })) : rows.filter(({ isBeside }) => !isBeside).map(row => (last ? { ...row, uuid: idOf(row) } : row))
     },
   })
   Object.assign($, {

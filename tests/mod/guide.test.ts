@@ -164,7 +164,8 @@ test('the record says what Claude read of the rule where the conversation doesn\
 test('under the built-in guard, which keeps a compaction from the mod, no note repeats what the new description says', async () => {
   const { described, prompt, turn, fire, engine } = await play()
   const run = (args: string) => fire('command.run', { command: 'model-router', args })
-  const compact = () => engine.messages.splice(0, Infinity, { role: 'user', text: 'a summary' })
+  // What the summary stands for is still told, but not of the conversation as the model gets it (seen live on 2.1.358).
+  const compact = () => { for (const row of engine.messages) row.isPast = true; engine.messages.push({ role: 'user', text: 'a summary' }) }
   await described('Agent')
   await prompt('hello')
   await turn()
@@ -178,6 +179,12 @@ test('under the built-in guard, which keeps a compaction from the mod, no note r
   await turn()
   await run('on')
   assert.match((await prompt('with it')).join('\n'), NEW_RULE)
+
+  const cut = await play()
+  await cut.described('Agent')
+  cut.engine.messages.push({ role: 'user', text: 'a prompt that Esc ended before an answer' })
+  await cut.fire('command.run', { command: 'model-router', args: 'off' })
+  assert.match((await cut.prompt('go on')).join('\n'), NO_RULE, 'the description it was sent still stands')
 })
 
 test('an agent under way keeps the list it was sent, and a new or a compacted one gets the rule with it', async () => {

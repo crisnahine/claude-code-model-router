@@ -15,7 +15,7 @@ const WHOLE = /^Available agent types\b/
 /** So many messages Claude Code tells of at most, the newest (Types, `ApiMessage`). */
 const MOST = 4096
 
-/** Whether the conversation had an answer and can start agents. With nothing on record of the rule, it began without the plugin, and Claude Code goes on
+/** Whether the conversation had an answer, also one that a compaction took from what Claude gets, and can start agents. With nothing on record of the rule, it began without the plugin, and Claude Code goes on
  *  sending what it began with. */
 async function hasNone($: EngineInterface): Promise<boolean> {
   return (await $.tool.list()).some(({ name }) => name === 'Agent') && (await $.session.messages()).some(({ role }) => role === 'assistant')
@@ -71,8 +71,8 @@ async function readRule($: EngineInterface, live: Live, setup: Setup): Promise<s
   if (!isOver) return rule // a note beside a prompt that waits for the end of a turn doesn't stand there yet
   const rows = await $.session.messages({ as: 'api' })
   const hasReply = rows.some(({ role }) => role === 'assistant')
-  // The built-in guard keeps a compaction from this mod. That leaves no reply, and Claude Code asks for a new description.
-  if (!isAsked && rule !== undefined) return rows.length && !hasReply ? ruleOf(setup) : rule
+  // The built-in guard keeps a compaction from this mod. That leaves none of the replies there were, and Claude Code asks for a new description.
+  if (!isAsked && rule !== undefined) return !hasReply && await hasNone($) ? ruleOf(setup) : rule
   if (isAsked) {
     // What a tool found is no rule, be it a file with the same words.
     const texts = rows.flatMap(({ role, content }) => (role === 'user' ? content.flatMap(part => (part.type === 'text' ? [part.text] : [])) : []))
