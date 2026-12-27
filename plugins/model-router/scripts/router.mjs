@@ -6478,6 +6478,7 @@ function byVariable(setup, about) {
   const isNamed4 = !set || !ends2 || reg.family(set) === ends2 && bare(set) !== "opusplan";
   return { runs: isNamed4 ? set : ends2, ends: ends2, isNamed: isNamed4, refusal: refusalOf(decision) };
 }
+var runsHere = (setup, name) => setup.named().runs.get(name) ?? name;
 var limitsText = ({ cap, floor, floorIgnored }) => `Strongest model allowed: **${cap ?? "any"}**.` + (floorIgnored ? ` The weakest one allowed, **${floorIgnored}**, is ignored, because it is stronger than that.` : floor ? ` Weakest model allowed: **${floor}**.` : "");
 function heldFor(setup, model, named3) {
   const [effort, held2] = capped(named3, setup.lists.effortCap(model, setup.runsAs(model)), setup.lists.lockedEffort);
@@ -6487,7 +6488,7 @@ function atLevel(setup, level) {
   const { reg } = setup;
   const usable = setup.usable();
   const model = usable.length ? reg.clamp(reg.modelFor(level), usable, commonOf(setup).parent) : null;
-  return { model, ...heldFor(setup, model, reg.effort(level)) };
+  return { model: model && runsHere(setup, model), ...heldFor(setup, model, reg.effort(level)) };
 }
 function takesText(setup, about) {
   const { reg, lists, input: { isAliasOnly, options: { agentEffort: most, force } } } = setup;

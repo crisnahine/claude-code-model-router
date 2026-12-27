@@ -174,6 +174,12 @@ test('explain and the policy name the model that a setting runs an alias on, als
     + 'Why: Explore only finds, so it runs on haiku; the call goes out as haiku, which ANTHROPIC_DEFAULT_HAIKU_MODEL runs on sonnet.')
   assert.match(explainText(pinned, call('general-purpose', { model: 'haiku' })), /runs on \*\*sonnet\*\*/)
   assert.match(policyText(pinned, [call('Explore')]), /\| Explore \| sonnet \|/)
+  // Both of the policy's tables, for a rule's level too.
+  const [opus, user] = [{ ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-sonnet-5-6' }, { agents: { mine: { level: 'complex' } } }]
+  const text = policyText(setup({}, 'claude-haiku-5-5', { env: opus, user }), [call('mine')])
+  assert.match(text, /\| mine \| sonnet \| high \|/)
+  assert.match(text, /\| complex \| sonnet \| high \|/)
+  assert.match(policyText(setup({}, 'claude-haiku-5-5', { user }), [call('mine')]), /\| complex \| opus \| high \|/)
   assert.match(explainText(setup(), call('Explore')), /runs on \*\*haiku\*\*[^;]*so it runs on haiku\.\n/)
 })
 
