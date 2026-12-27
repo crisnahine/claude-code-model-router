@@ -99,6 +99,10 @@ test('a skill whose row says when to use it stays for an agent that is told of i
   for (const prompt of ['Write a script that calls Claude through the Anthropic SDK.', 'Use claude-opus-5-6 for it.', 'Set ANTHROPIC_API_KEY.', 'Compare two LLMs.']) assert.deepEqual(await s.lists({ prompt }), Array(2).fill(shortWith('claude-api')), prompt)
   for (const prompt of ['Draw a chart of the results.', 'Build the dashboards.', 'A page that visualizes the day']) assert.deepEqual(await s.lists({ prompt }), Array(2).fill(shortWith('dataviz')), prompt)
   assert.deepEqual(await s.lists({ prompt: 'Start the app, take a screenshot, and plot what Haiku said.' }), Array(2).fill(shortWith('claude-api', 'dataviz', 'run')))
+  const topics = { 'claude-approvals': ['Tighten the custom classifier for auth.', 'Read .claude/classifiers/security.md first.', 'Edit .claude/approvals.yml.'], 'workflow-authoring': ['Write a script for a workflow that reviews each file.', 'Mend the workflow script.'],
+    'update-config': ['Find out why our PreToolUse hook no longer runs.', 'Add a PostToolUse hook.', 'Edit settings.json.'] }
+  for (const [skill, prompts] of Object.entries(topics)) for (const prompt of prompts) assert.ok(asksIn(prompt).topics.includes(skill), prompt)
+  for (const prompt of ['Train the classifier on the new data.', 'Write a script for the release.', 'Call the hook after each use of the tool.']) assert.deepEqual(asksIn(prompt).topics, [], prompt)
   // Claude Code, its files and its folder stand in most briefs and rules.
   for (const prompt of ['Read CLAUDE.md and .claude/rules.', 'This file guides Claude Code (claude.ai/code).', 'See ~/.claude/plans and CLAUDE.local.md', 'Run the tests and start on the parser.']) assert.deepEqual(await s.lists({ prompt }), [SHORT, SHORT], prompt)
   assert.deepEqual(await (await started({}, 'Contents of /repo/CLAUDE.md:\n\nEach chart goes to docs.')).lists(), Array(2).fill(shortWith('dataviz')))
