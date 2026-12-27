@@ -35,6 +35,11 @@ const git = (at: string, ...args: string[]): string => execFileSync('git', ['-C'
 const fits = (matcher: any, e: any): boolean => Object.entries(matcher ?? {}).every(([key, want]) =>
   (Array.isArray(want) ? want : [want]).some(one => (one instanceof RegExp ? typeof e[key] === 'string' && one.test(e[key]) : one && typeof one === 'object' ? fits(one, e[key] ?? {}) : e[key] === one)))
 
+function frozen<T>(value: T): T {
+  if (typeof value === 'object' && value) Object.values(value).forEach(frozen)
+  return Object.freeze(value)
+}
+
 export async function play({ options = {}, model = 'claude-opus-5-6', effort = 'medium', guard = false, isInteractive = false, begin = true, ...machine }:
   Parameters<typeof host>[0] & { options?: Record<string, any>; model?: string; effort?: string; guard?: boolean; isInteractive?: boolean; begin?: boolean } = {}) {
   const world = host(machine)
@@ -118,29 +123,33 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   }
   /** What Claude Code tells a `.catch` of why its hook failed. */
   const failure = (error: unknown): Input => ((error as Error).message === 'timeout' ? { kind: 'timeout', budget: 1_000 } : { kind: 'throw', message: (error as Error).message, budget: 1_000 })
+  /** An event as a hook gets it: frozen to every depth (Types), so that writing to it throws. */
+  const given = <T>(e: T): T => frozen(structuredClone(e))
   /** Fires one event through the mod down to `core`, as Claude Code answers it. With `isLate` the hook ran out of its time before or after it went on, so
    *  its `.catch` is asked. */
   const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = new AbortController().signal, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
     if (event === 'turn.start' && e.agentId) underWay.set(e.agentId, { index: 0, effort: '', isOpen: true })
     const hook = hooks.get(event)?.find(({ matcher }) => fits(matcher, e))
     if (!hook) return core(e)
-    let answer: Promise<any> | undefined
+    let [answer, isCaught] = [undefined as Promise<any> | undefined, false]
     const trace: Input[] = []
     const next: any = (sent: Input) => {
       next.called = true
       trace.push({ plugin: 'engine', received: moved(sent) })
       if (event === 'session.end' && sent.reason === 'clear') engine.id += '+' // another session
-      return answer ??= core(sent)
+      // Each call runs what is below again, but for a spawn, which gives the same agent (seen live on 2.1.358), and for a `.catch`.
+      return answer = answer && (isCaught || event === 'agent.spawn') ? answer : core(sent)
     }
     Object.assign(next, { origin: { plugin: by }, trace, signal })
     try {
       if (isLate === 'before') throw new Error('timeout')
-      const done = await caller.run(e.agentId, () => hook.run(heard, e, next))
+      const done = await caller.run(e.agentId, () => hook.run(heard, given(e), next))
       if (isLate) throw new Error('timeout')
       return done
     } catch (error) {
       if (!hook.caught) throw error
-      return hook.caught(heard, e, Object.assign(next, { error: failure(error) }))
+      isCaught = true
+      return hook.caught(heard, given(e), Object.assign(next, { error: failure(error) }))
     }
   }
 
@@ -182,7 +191,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     const event = { turnId: 't', index: at ? at.index++ : 0, model: engine.model, effort: engine.effort, messageCount: count += 2, ...e }
     const drive = async (steps: AsyncGenerator<any, any>): Promise<any> => { for (;;) { const { done, value } = await steps.next(); if (done) return value } }
     const late = async (): Promise<never> => { throw new Error('timeout') }
-    const done = await (isLate === 'before' ? late() : drive(hook.run(heard, event, next)).then(done => (isLate ? late() : done))).catch(error => { isCaught = true; return drive(hook.caught!(heard, event, Object.assign(next, { error: failure(error) }))) })
+    const done = await (isLate === 'before' ? late() : drive(hook.run(heard, given(event), next)).then(done => (isLate ? late() : done))).catch(error => { isCaught = true; return drive(hook.caught!(heard, given(event), Object.assign(next, { error: failure(error) }))) })
     if (e.agentId === undefined && done.usage !== null) engine.messages.push({ role: 'assistant', text: done.answer, toolUses: [] })
     return { sent, done, went }
   }
