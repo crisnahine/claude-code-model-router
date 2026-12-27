@@ -80,7 +80,7 @@ async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Pr
   if (!held) return { model, why: saidOf(live, setup, whyOf({ because: { kind: 'caller' } })!), reason }
   // Only a setting can tell which family a name such as a cloud deployment's is of.
   const own = reg.family(model) ?? setup.placed(model, model === sessionModel)
-  const isRaised = !!own && reg.stronger(reg.family(held.model), own)
+  const isRaised = !cap || (!!own && reg.stronger(reg.family(held.model), own))
   const [kind, on, name] = isRaised ? ['floor', floor, 'min_tier'] as const : ['cap', cap, 'max_tier'] as const
   return { model: held.model, was: own ?? model, why: whyOf({ because: { kind, on: on! } }), reason: `${reason}, and ${name}, ${on}, holds each of its requests` }
 }

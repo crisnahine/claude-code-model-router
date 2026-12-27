@@ -3128,6 +3128,12 @@ test('a fork that a limit moves says so under its call and in the pane, and one 
   assert.deepEqual(await says({ max_tier: 'haiku' }), [...Array(2).fill('Haiku · from Opus: your limit is Haiku · medium effort'), `${mine}, and max_tier, haiku, ${each}`])
   assert.deepEqual(await says({ min_tier: 'opus' }, 'claude-sonnet-5-6'), [...Array(2).fill('Opus · from Sonnet: your minimum is Opus · medium effort'), `${mine}, and min_tier, opus, ${each}`])
   assert.deepEqual(await says({ max_tier: 'opus' }), [...Array(2).fill("Opus 5.6 · its conversation's model · medium effort"), mine])
+  // Nothing tells which model the conversation's is, and no max_tier is set.
+  const odd = await play({ isInteractive: true, options: { min_tier: 'sonnet' }, model: 'acme-x', settings: { project: { modelOverrides: { 'claude-opus-5-6': 'acme-x' } } }, files: { 'repo/.claude/settings.json': { modelOverrides: { 'claude-opus-5-6': 'acme-x' } } } })
+  await odd.agent({ subagent_type: 'fork' })
+  await odd.rest()
+  const [route] = Object.values((await odd.state.get('model-router.routes') as any).routes) as any[]
+  assert.deepEqual([route.why, route.reason], ['your minimum is Sonnet', `${mine}, and min_tier, sonnet, ${each}`])
   // A setting alone tells which model the conversation's is.
   const raised = [...Array(2).fill('Sonnet · from Haiku: your minimum is Sonnet · medium effort'), `${mine}, and min_tier, sonnet, ${each}`]
   for (const options of [{}, { max_tier: 'opus' }] as Record<string, string>[]) {
