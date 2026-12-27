@@ -2562,6 +2562,30 @@ test('a workflow\'s agent at work as the mod loads again counts under its own ty
   }
 })
 
+test('an agent\'s request between two conversations leaves the unchecked code of each under its own session', async () => {
+  const s = await play({ files: { 'repo/a.ts': '1' } })
+  const edits = (text: string) => s.agent({}, { work: async (id: string) => { s.write('repo/a.ts', text); await s.tool('Edit', { file_path: `${s.top}/repo/a.ts` }, { agentId: id }) } })
+  const open = async () => { await s.book(); return Object.keys(await s.store.get('open') as object).length }
+  await edits('2')
+  assert.equal(await open(), 1)
+  await s.fire('session.load', { messages: [] }, async () => {
+    // Another mod's hook takes its time as the session ends, and an agent goes on meanwhile.
+    await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }, async e => {
+      const now = s.engine.id
+      s.engine.id = 's1'
+      await s.step({ agentId: 'other', index: 0 })
+      await s.rest()
+      s.engine.id = now
+      return e
+    })
+    s.state.held.clear()
+    return { id: s.engine.id }
+  })
+  assert.equal(await open(), 1, 'the first conversation can be resumed')
+  await edits('3')
+  assert.equal(await open(), 2)
+})
+
 test('all that a fork and an agent a message woke used counts once where the mod loads again while they work, also after a clear', async () => {
   const usage = (tokens: number) => [{ model: 'claude-opus-5-6', input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }]
   for (const isCleared of [false, true]) {
