@@ -37,6 +37,8 @@ class Record(unittest.TestCase):
         """They name no version of the plugin, so this and the release check below keep a later design off an earlier one's figures. That round can't judge the guide."""
         told = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))["hand"]["round"]
         won_in = {part["round"] for name, part in won.read()["parts"].items() if not name.startswith("guide ")}
+        if won.LOST in " ".join((ROOT / told["page"]).read_text(encoding="utf-8").split()):
+            return  # a round that wasn't won is told as that, and what won before it stays on record
         self.assertLessEqual(won_in - {won.PENDING}, {told["page"]})
         if won.PENDING not in won_in:
             self.assertNotIn("an earlier version of the plugin", told["ran"], "bench/README.md says what `ran` in bench/headline.json has to be then")

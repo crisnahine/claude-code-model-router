@@ -297,7 +297,7 @@ def untrue(hand: dict, c: dict) -> list:
     """The sentences that the figures no longer bear out."""
     known, setting = facts(hand, c), hand["round"]["setting"]
     rule = (ROOT / hand["round"]["records"]).with_name("RULES.md").read_text(encoding="utf-8").replace("`", "")
-    named = f"session_routing at {setting}" in rule or f'"session_routing": "{setting}"' in rule
+    named = f'"session_routing": "{setting}"' in rule if '"session_routing": "' in rule else f"session_routing at {setting}" in rule  # a rule may speak of another round's setting too
     return ["The setting that ran is the one that the round's rule names"] * (not named) + [words for words, *needs in hand["claims"] if not met(needs, known)]
 
 
