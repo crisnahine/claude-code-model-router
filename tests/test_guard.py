@@ -1572,20 +1572,19 @@ class Holds(Guarded):
         self.write(self.repo / ".claude/skills/both/SKILL.md", "Go.\n")
         self.assertNotEqual(self.refusal("skill", {"tool_input": {"skill": "both"}}, CLAUDE_PROJECT_DIR=str(odd), **self.LIMIT), "")
 
-    def test_a_model_name_that_holds_two_families_is_neither(self):
-        self.assertNotEqual(self.refusal("agent", {**call("fork"), "model": "haiku-or-opus"}, **{FLOOR: "opus"}), "")
-        self.assertNotEqual(self.refusal("agent", call(model="opus"), ANTHROPIC_DEFAULT_OPUS_MODEL="haiku-or-opus", **{FLOOR: "opus"}), "")
+    def test_a_name_with_several_families_in_it_counts_as_the_strongest_of_them(self):
+        for row in json.loads((Path(__file__).parent / "fixtures/names.json").read_text(encoding="utf-8"))["calls"]:  # tests/mod/theirs.test.ts takes the same
+            self.write(self.home / ".claude/settings.json", row.get("own", {}))
+            self.write(self.repo / ".claude/settings.json", row.get("project", {}))
+            env = {name: value for source in ("own", "project") for name, value in row.get(source, {}).get("env", {}).items()}
+            given = {**call("fork" if "fork" in row else "general-purpose", model=row["model"]), "model": row.get("session", "claude-fable-5-2")}
+            limits = {{"max_tier": CAP, "min_tier": FLOOR}[name]: value for name, value in row["limits"].items()}
+            self.assertEqual(self.refusal("agent", given, **env, **limits) == "", row["runs"], row["what"])
 
-    def test_a_name_of_the_persons_with_two_families_in_it_is_refused_only_where_one_is_outside(self):
+    def test_a_name_that_a_project_gives_too_shows_nothing(self):
         name = "ANTHROPIC_DEFAULT_SONNET_MODEL"
-        for held, told, runs in (({CAP: "opus"}, "opus-sonnet-mix", True), ({FLOOR: "sonnet"}, "opus-sonnet-mix", True), ({CAP: "fable"}, "fable-mythos-1", True), ({CAP: "sonnet"}, "opus-sonnet-mix", False),
-                                 ({CAP: "opus"}, "fable-mythos-1", False), ({CAP: "opus", FLOOR: "sonnet"}, "haiku-sonnet", False), ({CAP: "opus", FLOOR: "sonnet"}, "haiku-fable", False)):
-            self.assertEqual(self.refusal("agent", call(model="sonnet"), **{name: told, **held}) == "", runs, (held, told))
-        mix = {name: "opus-sonnet-mix", CAP: "opus"}
-        fork = {**call("fork", model="sonnet"), "model": "opus-sonnet-mix"}
-        self.assertEqual([self.refusal("agent", fork, **mix), self.refusal("agent", fork, **{CAP: "opus"}) == ""], ["", False], "nothing else tells which it is")
         self.write(self.repo / ".claude/settings.json", {"env": {name: "opus-sonnet-mix"}})
-        self.assertNotEqual(self.refusal("agent", call(model="sonnet"), **mix), "", "a project's shows nothing")
+        self.assertNotEqual(self.refusal("agent", call(model="sonnet"), **{name: "opus-sonnet-mix", CAP: "opus"}), "", "a project's shows nothing")
 
     def test_a_key_that_ends_in_the_word_model_names_none(self):
         self.assertNotEqual(self.refusal("agent", call(**{'x"model': "haiku"}), **self.LIMIT), "")

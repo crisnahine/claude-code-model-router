@@ -1,5 +1,5 @@
 {
- "$comment": "What an agent counts as that a hook sees before a tool call, under max_tier at sonnet, by the name that Claude Code tells of its model. The settings hooks (tests/mod/classic.test.ts) and the shell guard (tests/test_guard.py) both take each row, in each of the spellings that settings can have. `own` is the person's settings.json, `project` the folder's, `shell` what their shell sets. `stops`: null where the agent goes on, the family it counts as, or `name` for one nobody can rank that a project gives. `guard`: what the guard says where it can't say the same (docs/SECURITY.md). A row's own `unread` is what the guard does with those, where it differs.",
+ "$comment": "What an agent counts as that a hook sees before a tool call, under max_tier at sonnet, by the name that Claude Code tells of its model. The settings hooks (tests/mod/classic.test.ts) and the shell guard (tests/test_guard.py) both take each row, in each of the spellings that settings can have. `own` is the person's settings.json, `project` the folder's, `shell` what their shell sets. `stops`: null where the agent goes on, the family it counts as, or `name` for one nobody can rank that a project gives. `guard`: what the guard says where it can't say the same (docs/SECURITY.md). A row's own `unread` is what the guard does with those, where it differs. `calls` are Agent calls whose `model`, or for a fork whose conversation's, runs on a name with several families in it, which counts as the strongest of them. `runs`: the call starts as it stands, with the mod too (tests/mod/theirs.test.ts).",
  "spelled": [
   {
    "NAME": "corp/llm"
@@ -106,5 +106,20 @@
   {"what": "the same, which the person chose for the session", "told": "corp/llm", "session": "corp/llm", "family": "sonnet", "own": {"model": "NAME"}, "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "NAME"}}, "guard": "name", "stops": null},
   {"what": "the session's own, a Sonnet, which a project gives every agent", "told": "corp/llm", "session": "corp/llm", "family": "sonnet", "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "unread": "name", "stops": null},
   {"what": "the session's own, an Opus, which a project gives every agent", "told": "corp/llm", "session": "corp/llm", "family": "opus", "project": {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "NAME"}}, "unread": "name", "stops": "opus"}
+ ],
+ "calls": [
+  {"what": "Opus and Sonnet under max_tier at opus", "limits": {"max_tier": "opus"}, "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "opus-sonnet-mix"}}, "model": "sonnet", "runs": true},
+  {"what": "Opus and Sonnet above min_tier at sonnet", "limits": {"min_tier": "sonnet"}, "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "opus-sonnet-mix"}}, "model": "sonnet", "runs": true},
+  {"what": "Fable by both its names", "limits": {"max_tier": "fable"}, "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "fable-mythos-1"}}, "model": "sonnet", "runs": true},
+  {"what": "Opus and Sonnet above max_tier at sonnet", "limits": {"max_tier": "sonnet"}, "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "opus-sonnet-mix"}}, "model": "sonnet", "runs": false},
+  {"what": "Fable by both its names above max_tier", "limits": {"max_tier": "opus"}, "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "fable-mythos-1"}}, "model": "sonnet", "runs": false},
+  {"what": "Haiku and Sonnet between both limits", "limits": {"max_tier": "opus", "min_tier": "sonnet"}, "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "haiku-sonnet"}}, "model": "sonnet", "runs": true},
+  {"what": "Haiku and Fable, one on each side of both limits", "limits": {"max_tier": "opus", "min_tier": "sonnet"}, "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "haiku-fable"}}, "model": "sonnet", "runs": false},
+  {"what": "Haiku and Opus above min_tier at opus", "limits": {"min_tier": "opus"}, "own": {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "haiku-or-opus"}}, "model": "opus", "runs": true},
+  {"what": "Opus and Sonnet, which a project gives", "limits": {"max_tier": "opus"}, "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "opus-sonnet-mix"}}, "model": "sonnet", "runs": false},
+  {"what": "a fork of a conversation on such a name", "limits": {"max_tier": "opus"}, "session": "opus-sonnet-mix", "fork": true, "model": "sonnet", "runs": true},
+  {"what": "a fork where the person gives the name", "limits": {"max_tier": "opus"}, "session": "opus-sonnet-mix", "own": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "opus-sonnet-mix"}}, "fork": true, "model": "sonnet", "runs": true},
+  {"what": "a fork above max_tier", "limits": {"max_tier": "sonnet"}, "session": "opus-sonnet-mix", "fork": true, "model": "sonnet", "runs": false},
+  {"what": "a fork where a project gives the name", "limits": {"max_tier": "opus"}, "session": "opus-sonnet-mix", "project": {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "opus-sonnet-mix"}}, "fork": true, "model": "sonnet", "runs": false}
  ]
 }

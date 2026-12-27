@@ -1,6 +1,6 @@
 // What a project's files say of models under a limit, on both of the router's paths: they can take something away, and never make a start certain.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -70,8 +70,8 @@ function hooks(at: Machine) {
   const send = async (event: string, input: Dict) =>
     (await answer(event, { session_id: 's1', cwd: join(root, work), prompt_id: 'p1', transcript_path: join(root, 'main.jsonl'), model: session, effort: { level: 'medium' }, tool_use_id: 't1', ...input }, host, Date.now()))?.hookSpecificOutput
   return {
-    async call(model?: string): Promise<string> {
-      const said = await send('agent', { tool_input: { description: 'Look', prompt: 'x', subagent_type: 'helper', ...(model ? { model } : {}) } })
+    async call(model?: string, type = 'helper'): Promise<string> {
+      const said = await send('agent', { tool_input: { description: 'Look', prompt: 'x', subagent_type: type, ...(model ? { model } : {}) } })
       return said?.permissionDecision === 'deny' ? `refused: ${said.permissionDecisionReason}` : said?.updatedInput?.model ?? model ?? 'none'
     },
     /** What Claude reads with the result of a call. */
@@ -128,6 +128,15 @@ test('under a limit no ordinary setup is refused, with the mod and with the sett
 
 const pinned = (names: Dict): Dict => ({ env: Object.fromEntries(Object.entries(names).map(([family, name]) => [`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`, name])) })
 const mapped = (names: Dict): Dict => ({ modelOverrides: Object.fromEntries(Object.entries(names).map(([family, name]) => [USUAL[family][0], name])) })
+test('a name with several families in it counts as the strongest of them, with the mod, the settings hooks and the shell guard', async () => {
+  const { calls } = JSON.parse(readFileSync(new URL('../fixtures/names.json', import.meta.url), 'utf8')) // tests/test_guard.py takes the same rows
+  for (const { what, limits, session = 'claude-fable-5-2', own, project, model, fork, runs } of calls) {
+    const at = { limits, session, user: own, project }
+    assert.equal(fork ? mod(at).request(session) === 'left' : mod(at).call(model) === model, runs, `${what}, with the mod`)
+    assert.equal(await hooks(at).call(model, fork ? 'fork' : 'helper') === model, runs, `${what}, with the settings hooks`)
+  }
+})
+
 test('a name that the person gives to several families is inside the limits where one of them is, with the mod and with the settings hooks', async () => {
   const [SMALL, LARGE, LONG, SAYS, OPUS, HAIKU] = ['corp-llm', 'corp-large', 'corp-llm[1m]', 'anthropic/claude-opus-5-6', 'claude-opus-5-6', 'claude-haiku-5-5']
   const [cap, top, low, floor, both] = [{ max_tier: 'sonnet' }, { max_tier: 'opus' }, { min_tier: 'sonnet' }, { min_tier: 'opus' }, { max_tier: 'opus', min_tier: 'sonnet' }]
