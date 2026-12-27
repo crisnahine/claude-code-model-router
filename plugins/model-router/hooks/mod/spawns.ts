@@ -157,7 +157,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     return done
   }
   const { decision, answer } = routed
-  const changed = isChanged(decision, answer)
+  const changed = isChanged(routed)
   void count($, now, day => called(day, { agent: call.agent, level: decision.level, changed, redoes: decision.escalatedFrom, held: decision.held }))
   void edit($, live, book => counted(book, changed, !!decision.escalatedFrom))
   if (answer?.deny !== undefined) return { deny: answer.deny }

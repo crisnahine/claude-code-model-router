@@ -420,7 +420,7 @@ export const endsOn = (reg: Registry, { facts, decision, answer }: Routed): stri
 
 /** Whether the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. One that it leaves on the
  *  model it names has a model in its `answer` only where a listed ID goes out, since that model's alias would run its conversation's. */
-export const isChanged = ({ action, model, was, effort, isHeld }: Decision, answer: Routed['answer'] = null): boolean =>
+export const isChanged = ({ decision: { action, model, was, effort, isHeld }, answer }: Pick<Routed, 'decision' | 'answer'>): boolean =>
   action === 'deny' || isHeld || (action === 'rewrite' ? model !== was || !!effort : !!answer?.model)
 
 /** The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's alias. */

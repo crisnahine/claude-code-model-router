@@ -2392,7 +2392,7 @@ function routeCall(whole, call) {
   return { facts, decision, sent, answer: { effort: decision.effort, ...model ? { model } : {}, ...dropModel ? { dropModel } : {}, ...note ? { note } : {} } };
 }
 var endsOn = (reg, { facts, decision, answer: answer2 }) => (answer2?.model ? runsAs(reg, facts, answer2.model) : null) ?? (decision.model || decision.was);
-var isChanged = ({ action, model, was, effort, isHeld: isHeld2 }, answer2 = null) => action === "deny" || isHeld2 || (action === "rewrite" ? model !== was || !!effort : !!answer2?.model);
+var isChanged = ({ decision: { action, model, was, effort, isHeld: isHeld2 }, answer: answer2 }) => action === "deny" || isHeld2 || (action === "rewrite" ? model !== was || !!effort : !!answer2?.model);
 function exactId({ lists }, { action, model, version: id }) {
   return action === "rewrite" && id && lists.permits(model ?? "", id) ? id : null;
 }
@@ -5789,7 +5789,7 @@ async function beforeAgent(hook) {
   const run = runOf(setup, route);
   const id = String(tool_use_id);
   await store.edit((was) => {
-    const now = { ...seen(hook, was), book: counted(was.book, isChanged(decision, answer2), !!decision.escalatedFrom) };
+    const now = { ...seen(hook, was), book: counted(was.book, isChanged(route), !!decision.escalatedFrom) };
     if (answer2?.deny !== void 0) return now;
     const { name, model, effort } = toolInput;
     const given2 = { subagent_type: call.agent, name, ...model ? { model } : {}, ...effort ? { effort } : {}, ...markedRedo(toolInput) ? { description: "Redo:" } : {} };
@@ -6435,7 +6435,7 @@ function oneEnd(setup, call, routed3) {
     effort,
     model: action === "deny" || lost ? null : spared ? spared.model : endsOn(setup.reg, routed3),
     reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer2.model}${moved}`}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${lost ? `; availableModels and deniedModels leave ${lost} open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
-    isChanged: isChanged(decision, answer2) || (most ? null : false),
+    isChanged: isChanged(routed3) || (most ? null : false),
     isStopped: !!spared?.isStopped,
     isOpen: false,
     isEffortOpen: false,
