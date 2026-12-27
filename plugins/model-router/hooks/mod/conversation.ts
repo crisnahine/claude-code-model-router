@@ -122,7 +122,7 @@ type Asked = { asks: string; words: string; last: string; own: string; from: str
 /** Has a prompt sorted. Null where that fails, takes too long or brings no clear answer. */
 async function sort($: EngineInterface, setup: Setup, { asks, last, own, from, least }: Asked, signal: AbortSignal): Promise<string | null> {
   const [choices, began] = [choicesOf(setup, least), Date.now()]
-  const reply = await $.model.complete({ model: SORTER, system: sortingText(choices, own, from), prompt: toSort(asks, last), maxTokens: WORDS, effort: 'low', timeoutMs: TIMEOUT }, { signal }).catch(() => null)
+  const reply = await $.model.complete({ model: SORTER, system: sortingText(setup, choices, own, from), prompt: toSort(asks, last), maxTokens: WORDS, effort: 'low', timeoutMs: TIMEOUT }, { signal }).catch(() => null)
   const name = reply?.isAnswered ? namedIn(setup, reply.text, own) : null
   const why = !reply ? 'refused' : reply.isAnswered ? 'no clear answer' : reply.reason
   $.ui.log(`Model Router: the prompt was sorted as ${name ?? `none (${why})`} in ${Date.now() - began} ms`, { to: 'debug' })

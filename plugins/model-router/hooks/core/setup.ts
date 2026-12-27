@@ -314,15 +314,18 @@ export class Setup {
     return { ...options, subagentModel: known(options.subagentModel), workflowModel: known(options.workflowModel) }
   })
 
-  /** Whether `haiku` runs one older than 5.5, the first that finds as well as a stronger model, or may: the one the user or the lists name, else the
-   *  one a cloud provider still gives that name (model-config.md). A major version alone runs as its newest. True too
-   *  where the lists leave `haiku` open and no agent reaches it. */
-  readonly hasOldHaiku = lazy((): boolean => {
-    if (this.lists.permitted().has('haiku') && !this.isReached('haiku')) return true
-    const { ids } = this.aliasOf('haiku')
-    const found = (ids.length ? ids : [this.runsAs('haiku')]).map(id => version(id, 'haiku')).filter(({ length }) => length)
-    return found.length ? found.some(([major, minor = 5]) => compare([major!, minor], [5, 5]) < 0) : this.input.isCloud
-  })
+  /** Whether family `name` runs a version older than `least`, or may: the one the user or the lists name, else the one a cloud provider still gives that name
+   *  (model-config.md). A major version alone runs as its newest. True too where the lists leave the family open and no agent reaches it. */
+  private mayBeOlder(name: string, least: readonly [major: number, minor: number]): boolean {
+    if (this.lists.permitted().has(name) && !this.isReached(name)) return true
+    const { ids } = this.aliasOf(name)
+    const found = (ids.length ? ids : [this.runsAs(name)]).map(id => version(id, name)).filter(({ length }) => length)
+    return found.length ? found.some(([major, minor = least[1]]) => compare([major!, minor], least) < 0) : this.input.isCloud
+  }
+  /** 5.5 is the first Haiku that finds as well as a stronger model. */
+  readonly hasOldHaiku = lazy(() => this.mayBeOlder('haiku', [5, 5]))
+  /** 5.6 is the first Sonnet that finds nearly every fault in a review. */
+  readonly hasOldSonnet = lazy(() => this.mayBeOlder('sonnet', [5, 6]))
 
   /** The family of a name that something here gives a model: by itself, or as the person's own settings declare it. `default` can be any default. */
   private familyOf(name: string): string | null {

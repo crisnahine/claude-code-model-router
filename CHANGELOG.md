@@ -4,6 +4,10 @@
 
 # Changelog
 
+## Unreleased
+
+- With `session_routing` at `auto`, a review that only says what is wrong now goes to Sonnet, where your `sonnet` is 5.6 or newer. A search for security holes, a review of code that decides who may log in or do what, and one that also mends what it finds stay on your session's model, or on Opus in a Fable session.
+
 ## 0.3.2 - 2026-12-27
 
 This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 refuse to load it, so run `claude update` first. The `stable` update channel is at 2.1.352 today, and `claude install latest` leaves it. Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal, VS Code and the desktop app, when this version's checks began.
