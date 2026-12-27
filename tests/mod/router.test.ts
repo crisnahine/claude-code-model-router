@@ -3329,7 +3329,8 @@ test('the line under a call names the model its agent runs on as soon as a reque
   await pinned.agent({ subagent_type: 'Explore' }, { runs: () => 'claude-sonnet-5-6', work: (agentId: string) => pinned.step({ agentId, model: 'claude-sonnet-5-6' }) })
   await pinned.rest()
   assert.match(textOf(callParts(Object.values((await pinned.state.get('model-router.routes') as any).routes)[0] as any, 'app')), /^Sonnet 5\.6 · from Opus: it only finds and reads · /)
-})
+  // An override of an old version leaves the alias where it was, so the line is that of any other Explore.
+  const old = await play({ isInteractive: true, settings: { user: { modelOverrides: { 'claude-haiku-4-5-20251001': 'claude-sonnet-5-6' } } } })
   await old.agent({ subagent_type: 'Explore' }, { runs: () => 'claude-haiku-5-5', work: (agentId: string) => old.step({ agentId, model: 'claude-haiku-5-5' }) })
   await old.rest()
   assert.match(textOf(callParts(Object.values((await old.state.get('model-router.routes') as any).routes)[0] as any, 'app')), /^Haiku 5\.5 · from Opus: it only finds and reads · /)
