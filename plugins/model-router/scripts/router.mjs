@@ -1708,7 +1708,7 @@ var Setup = class {
     names = names.filter((n) => this.permitted().has(n));
     if (!floor) return names;
     const above2 = names.filter((n) => strength(n) >= this.reg.strength(floor));
-    return above2.length ? above2 : names.slice(-1);
+    return above2.length ? above2 : names.sort((a, b) => strength(a) - strength(b)).slice(-1);
   });
   /** The family of the model that the conversation runs on, null where nothing here tells it. Under a limit a name that only a project's settings give a model
    *  tells nothing, whatever words are in it. */

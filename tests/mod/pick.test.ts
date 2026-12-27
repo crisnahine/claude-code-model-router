@@ -1464,6 +1464,14 @@ test('where the variable for agents sets the effort, a redo keeps that of its la
   assert.deepEqual([redo('xhigh', 'medium', { turn: 'low', effort: 'low' }).effort, redo('low', 'medium', { turn: 'max', effort: 'max' }).effort], ['medium', null], 'the turn\'s goes before it')
 })
 
+test('where no open model reaches the floor, the one that runs the strongest here stands in, whatever its name', () => {
+  for (const isAliasOnly of [false, true]) {
+    const at: Machine = { isAliasOnly, options: { min_tier: 'fable' }, mine: { ANTHROPIC_DEFAULT_FABLE_MODEL: 'claude-sonnet-7-1' } }
+    for (const model of ['haiku', 'opus', undefined]) assert.equal(call(at, { model }).ran, 'opus', `${isAliasOnly} ${model}`)
+    assert.equal(call({ ...at, mine: {}, policy: { availableModels: ['haiku', 'sonnet'] } }, { model: 'haiku' }).ran, 'sonnet')
+  }
+})
+
 test('a nested redo with no run on record climbs from the effort such an agent is held to, as one of the main conversation does', () => {
   const redo = (effort: string, more: Machine = {}) => goes({ effort, isChosen: false, ...more }, { model: 'opus', description: REDO })
   for (const parent of [undefined, 'opus']) {
