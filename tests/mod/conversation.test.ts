@@ -550,6 +550,11 @@ test('/model-router on gives the choice back, and so does the default in /model'
   assert.deepEqual(await off.says('list it'), [OPUS])
   await on(off)
   assert.deepEqual(await off.says('list it'), ['sonnet'])
+  // The default in /model gives nothing back where no model was picked: the conversation doesn't leave the one that has its prompt cache.
+  const none = await talk({ answers: { list: 'sonnet', design: 'opus' } })
+  await none.says('design it')
+  await none.picks('Opus 5.6 (default)')
+  assert.deepEqual(await none.says('list it'), [OPUS])
   // Without the option, and without a pick, the answer says nothing of it.
   for (const options of [{}, always]) assert.equal(await says(await talk({ options }), 'on'), 'Routing is on, as the option Routing mode sets it.')
 })
