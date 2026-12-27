@@ -256,6 +256,7 @@ test('no clear answer in time leaves the session\'s own model', async () => {
   for (const word of [undefined, { isAnswered: false, reason: 'api-error', status: 500 }, 'fable', 'I think sonnet', '']) {
     const { says, stay, seen } = await talk({ answers: { list: word } })
     assert.deepEqual([await says('list it', { count: 2 }), await stay()], [[OPUS, OPUS], { on: 'opus', own: OPUS }], String(word))
+    assert.equal(seen.sorted.length, 1, 'no other model is asked in its place')
     assert.deepEqual(seen.logs, [])
   }
   const { says, engine } = await talk()

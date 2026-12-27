@@ -2082,6 +2082,18 @@ test('an agent may stay on a model outside the limits where the router let it ou
     for (const [file, stays] of [['managed/managed-settings.json', isPin], ['repo/.claude/settings.json', false]] as const)
       assert.equal(isStopped(await steps(machine({ options: cap, env, files: { [file]: { env } } }), 'a1', opus)), !stays, `${Object.keys(env)} in ${file}`)
   }
+  // One that the call before let out there, since what forces its model names none that can be placed. It stops only where the cap was lowered since.
+  const force = { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  const managed = (env: Dict): Dict => ({ 'managed/managed-settings.json': { env } })
+  for (const [what, env, files] of [
+    ['managed settings force agents, and name no model', force, managed(force)], ['they say inherit', { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'inherit' }, managed({ ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'inherit' })],
+    ['they can\'t be read', force, { 'managed/managed-settings.json': '{' }], ['they force the name of a deployment', { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'my-deploy' }, { 'managed/managed-settings.json': { env: { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'my-deploy' }, availableModels: ['opus', 'sonnet'] } }],
+  ] as [string, Record<string, string>, Dict][]) for (const [before, after, stays] of [['sonnet', 'sonnet', true], ['haiku', 'sonnet', true], ['opus', 'sonnet', false], [undefined, 'sonnet', false]] as const) {
+    const m = machine({ options: before ? { max_tier: before } : {}, env, files })
+    assert.equal((await m.agent({}))?.hookSpecificOutput?.permissionDecision, undefined, what)
+    Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: after })
+    assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' })), !stays, `${what}, max_tier from ${before} to ${after}`)
+  }
   // Under the floor, where nothing from there up is open.
   const lists = (deniedModels: string[]) => machine({ options: { min_tier: 'opus' }, files: { 'managed/managed-settings.json': { deniedModels } } })
   assert.equal(await steps(lists(['opus', 'fable']), 'a1', haiku), null)

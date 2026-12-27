@@ -643,6 +643,23 @@ test('a variable that pins workflow agents decides a stage whatever model its sc
   }
 })
 
+test('a stage that says `inherit` runs on the session\'s model under a limit too, whatever the variable for agents says', async () => {
+  const env = { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }
+  const runs = (session: string) => ({ model }: { model?: string }) => (!model || model === 'inherit' ? session : model)
+  for (const [model, max_tier, goes] of [['claude-opus-5-6', undefined, 'inherit'], ['claude-opus-5-6', 'opus', 'opus'], ['claude-opus-5-6', 'fable', 'opus'], ['claude-opus-5-6', 'sonnet', 'sonnet'], ['claude-fable-5-2', 'opus', 'opus']] as const) {
+    const { sent } = await (await play({ env, model, options: max_tier ? { max_tier } : {} })).agent({ model: 'inherit' }, { workflow: true, runs: runs(model) })
+    assert.equal(sent.model, goes, `${model} ${max_tier}`)
+  }
+})
+
+test('a call whose agent something else refuses gets no line that says where it runs', async () => {
+  const s = await play({ isInteractive: true })
+  await s.agent({ subagent_type: 'Explore' })
+  await s.agent({ subagent_type: 'Explore' }, { fails: 'spawn' })
+  await s.rest()
+  assert.deepEqual(Object.keys((await s.state.get('model-router.routes') as any).routes), ['toolu_1'])
+})
+
 test('a workflow stage keeps its effort, is raised to a rule\'s, and takes no part in redos', async () => {
   const { agent, book } = await play()
   assert.equal((await agent({ model: 'opus' }, { workflow: true })).steps[0]!.effort, 'medium')
@@ -2029,6 +2046,10 @@ test('the record counts each call, the ones changed or refused, and the second t
   assert.equal((await agent({ model: 'haiku', description: 'Redo: Fix it' })).sent.model, 'sonnet')
   assert.ok((await agent({}, { workflow: true })).deny)
   assert.deepEqual((await book()).tally, { calls: 4, changed: 2, redos: 1 })
+  // One that goes out with a listed ID, where the alias it names would run its conversation's model.
+  const listed = await play({ model: 'us.anthropic.claude-opus-5-6', env: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1' }, settings: { user: { availableModels: ['opus', 'claude-sonnet-5-6', 'haiku'] } } })
+  assert.equal((await listed.agent({ model: 'sonnet' })).sent.model, 'claude-sonnet-5-6')
+  assert.deepEqual((await listed.book()).tally, { calls: 1, changed: 1, redos: 0 })
 })
 
 const reads = async ({ tool }: { tool: (name: string, input?: object, how?: object) => Promise<any> }, times: number, how = {}): Promise<any[]> => {
@@ -3299,6 +3320,11 @@ test('the line under a call names the model its agent runs on as soon as a reque
   const HAIKU = 'Haiku 5.5 · from Opus: moved after the call · medium effort'
   assert.deepEqual(seen.map(one => textOf(callParts(one, 'app'))), ['Opus 5.6 · Claude picked it · medium effort', 'Fable 5.2 · from Opus: moved after the call · medium effort',
     'Sonnet 5.6 · from Opus: moved after the call · medium effort', HAIKU, HAIKU])
+  // An alias that a variable of the person's runs on another family moves nothing after the call.
+  const pinned = await play({ isInteractive: true, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-6' } })
+  await pinned.agent({ subagent_type: 'Explore' }, { runs: () => 'claude-sonnet-5-6', work: (agentId: string) => pinned.step({ agentId, model: 'claude-sonnet-5-6' }) })
+  await pinned.rest()
+  assert.match(textOf(callParts(Object.values((await pinned.state.get('model-router.routes') as any).routes)[0] as any, 'app')), /^Sonnet 5\.6 · from Opus: it only finds and reads · /)
 })
 
 test('the pane shows what a run came to, one that a message wakes at work again, and none of them after a clear', async () => {

@@ -15,7 +15,7 @@ import { asked, NO_ASKED, withAsked } from '../core/usage'
 import type { Desk } from './board'
 import { edit, idOf, isPersons, isRouted, keepSession, leaveWay, leftBy, likely, look, loopOf, optionsAt, ownOf, pickedOf, remember, switches, wake } from './live'
 import type { Doing, Fork, Live, To, Turn } from './live'
-import { commandLine } from './machine'
+import { commandLine, noteFailure } from './machine'
 import { notice, refresh } from './status'
 import { total } from './requests'
 import { count, saves } from './storage'
@@ -463,7 +463,7 @@ async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepIn
   }
   const isLeft = e.index > 0 && !!live.book.stay && !turn.isPlanned && await isPlanning($)
   if (isLeft) turn.isPlanned = true
-  if (way?.from !== e.model || e.index === 0 || isLeft) way = turn.way = { from: e.model, ...await wayAhead($, live, desk, e, next.signal).catch(() => AS_IS) }
+  if (way?.from !== e.model || e.index === 0 || isLeft) way = turn.way = { from: e.model, ...await wayAhead($, live, desk, e, next.signal).catch((error: unknown) => { noteFailure($, { kind: 'throw', message: String(error) }); return AS_IS }) }
   turn.ahead = undefined
   const [at, to] = [sentAt(turn, way, e), way.to ?? e.model]
   // After a resume Claude Code can name the chosen model itself.

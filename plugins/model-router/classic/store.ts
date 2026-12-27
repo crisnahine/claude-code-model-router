@@ -27,6 +27,7 @@ const DAY = 86_400_000
 export type Sent = Meant & {
   was: string | null
   given: { subagent_type?: unknown; name?: unknown; model?: unknown; effort?: unknown; description?: string } // as Claude made the call, with the agent's own name, and of its description a redo's mark alone
+  cap?: string // the max_tier it went out under
   note?: string // what Claude reads beside the result
   agentId?: string // of a call in the background
   ranAs?: string // what that one said it would run on
