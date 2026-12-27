@@ -49,8 +49,9 @@ export const noPrograms = (names: readonly string[]): string[] =>
 
 export type Changed = { path: string; mtime: number }
 
-/** Whether a command line names the file at `path`, whatever folder it runs in. */
-export const isNamed = (line: string, path: string): boolean => line.split(/[\s'"`;&|()<>=]+/).some(word => !!word && `/${path}`.endsWith(`/${word.replaceAll('\\', '/').replace(/^\.\//, '')}`))
+/** Whether a command line names the file at `path`, whatever folder it runs in. A path that starts above the project holds more than `path` does. */
+export const isNamed = (line: string, path: string): boolean => line.split(/[\s'"`;&|()<>=]+/).map(word => word.replaceAll('\\', '/').replace(/^\.\//, ''))
+  .some(word => !!word && (`/${path}`.endsWith(`/${word}`) || (/^(?:[/~$]|\.\.\/|[a-z]:\/)/i.test(word) && word.endsWith(`/${path}`))))
 
 /** The project files that changed from `since` to `until` and hold no file tool's write: an agent's shell changed them. */
 export const byShell = (work: Work, files: readonly Changed[], since: number, until: number): string[] =>
@@ -80,8 +81,8 @@ export const openSince = (work: Work): number | null => (isUnchecked(work) ? cha
 /** Whether an agent's work came back unchecked and nothing has said so. */
 export const isUnwarned = (work: Work): boolean => isUnchecked(work) && changedAt(work) > (work.warned ?? 0)
 
-/** Whether an agent reviews, by the last part of its name: `code-reviewer`, `codeReviewer`, `lab:review`, not `preview-builder`. */
-export const isReviewer = (agent: string): boolean => /(?:^|[^a-z])review/i.test(agent.split(':').at(-1)!.replace(/([a-z])([A-Z])/g, '$1-$2'))
+/** Whether an agent reviews, by the last part of its name: `code-reviewer`, `codeReviewer`, `APIReviewer`, `lab:review`, not `preview-builder`. */
+export const isReviewer = (agent: string): boolean => /(?:^|[^a-z])review/i.test(agent.split(':').at(-1)!.replace(/([a-z])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, '$1$3-$2'))
 
 export const ASK = 'Model Router: an agent changed code and no check has passed on it since, so its report is the only word on it. '
   + "Run the project's own check that covers it before the turn ends: its tests, type check or linter. A build alone, or reading it over, is no check. "

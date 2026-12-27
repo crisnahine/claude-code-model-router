@@ -2795,7 +2795,7 @@ function wrote(work, path, mtime, now, byAgent) {
 var isMemory = (path) => MEMORY.test(path);
 var isWork = (path, isNew) => !NOT_WORK.test(path) && !isMemory(path) && !(isNew && HIDDEN2.test(path));
 var noPrograms = (names) => ["core.fsmonitor", ...names.filter((name) => name.startsWith("filter."))].flatMap((name) => name.includes("=") ? [`--config-env=${name}=NOTHING`] : ["-c", `${name}=`]);
-var isNamed = (line, path) => line.split(/[\s'"`;&|()<>=]+/).some((word2) => !!word2 && `/${path}`.endsWith(`/${word2.replaceAll("\\", "/").replace(/^\.\//, "")}`));
+var isNamed = (line, path) => line.split(/[\s'"`;&|()<>=]+/).map((word2) => word2.replaceAll("\\", "/").replace(/^\.\//, "")).some((word2) => !!word2 && (`/${path}`.endsWith(`/${word2}`) || /^(?:[/~$]|\.\.\/|[a-z]:\/)/i.test(word2) && word2.endsWith(`/${path}`)));
 var unsettled = (work) => Object.entries(work.wrote).filter(([, mtime]) => mtime > (work.settled ?? 0)).map(([path]) => path);
 function edited(work, now, apart) {
   if (apart === void 0) return { ...work, edited: Math.max(work.edited ?? 0, now) };
@@ -2810,7 +2810,7 @@ var warned = (work, now) => ({ ...work, warned: now });
 var changedAt = ({ edited: edited2 = 0, apart = {} }) => Math.max(edited2, ...Object.values(apart));
 var isUnchecked = (work) => changedAt(work) > (work.settled ?? 0);
 var isUnwarned = (work) => isUnchecked(work) && changedAt(work) > (work.warned ?? 0);
-var isReviewer = (agent) => /(?:^|[^a-z])review/i.test(agent.split(":").at(-1).replace(/([a-z])([A-Z])/g, "$1-$2"));
+var isReviewer = (agent) => /(?:^|[^a-z])review/i.test(agent.split(":").at(-1).replace(/([a-z])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, "$1$3-$2"));
 var ASK = "Model Router: an agent changed code and no check has passed on it since, so its report is the only word on it. Run the project's own check that covers it before the turn ends: its tests, type check or linter. A build alone, or reading it over, is no check. Where none covers it, a change to security, data, a public API or concurrency goes to model-router:reviewer, and for any other one line to the user says that it is unchecked. Work that is not finished, or that waits on the user, ends the turn with a line saying so.";
 var WHOLE2 = "Only your last message is delivered here, so after the check end with your whole answer again, in the form that was asked for, and add such a line only where that form has room for it.";
 var atEnd = (said, isWatched) => said.map((line) => line === ASK && !isWatched ? `${ASK} ${WHOLE2}` : line);
