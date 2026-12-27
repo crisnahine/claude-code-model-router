@@ -280,7 +280,7 @@ def facts(hand: dict, c: dict) -> dict:
         "none set aside": not c["aside"], "it went to Sonnet alone": bool(c["gone_to"]) and all("sonnet" in name for name in c["gone_to"]), "some left": bool(c["gone"]["runs"]), "some stayed": bool(c["stayed"]["runs"]),
         "some always left": bool(c["always"]["tasks"]), "some always stayed": bool(c["never"]["tasks"]), "some were mixed": bool(c["some"]["tasks"]), "what always left cost less": c["always"]["ratio"] < 1, "what always stayed cost more": c["never"]["ratio"] >= 1,
         "most right on either": 2 * c["all_solved"] > c["tasks"], "Sonnet costs half per token": c["price"] == [2],
-        "sonnet at half the cost": .45 < half < .55, "one task to name": c["worst"]["only_opus"] > 1, "one build that Sonnet missed": worst["ran_on"].split()[0] == "sonnet" and "," not in worst["ran_on"] and worst["router"][1] < worst["opus"][1],
+        "sonnet at half the cost": .45 < half < .55, "one task to name": worst["opus"][1] - worst["router"][1] > 1, "one build that Sonnet missed": worst["ran_on"].split()[0] == "sonnet" and "," not in worst["ran_on"] and worst["router"][1] < worst["opus"][1],
         "fable costs less": fable["medium"]["word"] == fable["xhigh"]["word"] == "costs less", "fable not proven across": fable["xhigh_to_medium"]["word"] == "no proven difference",
         "opus is cheaper than fable": all(fable["opus_usd"][effort] < fable["sum_usd"][f"plugin-{effort}"] for effort in ("medium", "xhigh")),
         **({"solves more": d["router"][1] > 0, "solves more than sonnet": d["router_to_sonnet"][1] > 0, "solves fewer than sonnet": d["router_to_sonnet"][2] < 0} if d else {}),
@@ -440,14 +440,15 @@ def draw_saving(hand: dict, c: dict) -> tuple:
     chart, right = Chart("What Model Router saved, by kind of work" if c["router"]["ratio"] < 1 else "What a task cost with Model Router, by kind of work"), W - PAD
     chart.text(PAD, 36, f"Model Router with session_routing at {about['setting']}", "ink b", 19)  # the setting, for whoever sees the picture alone
     chart.text(PAD, 98, s["saved"], "ink b", 46)
-    x = PAD + 46 * .545 * len(s["saved"]) + 12
+    x = PAD + 46 * (.545 if s["saved"].endswith("less") else .6) * len(s["saved"]) + 12
     chart.text(x, 68, "cost per task, on average,", "ink b")
-    chart.text(x, 89, f"than on {about['opus']} alone", "ink b")
+    chart.text(x, 89, f"{'as' if s['saved'] == 'as much' else 'than'} on {about['opus']} alone", "ink b")
     chart.text(x, 111, f"95% range: {s['saved_range']}", "mut", 15)
     y, each = 118, [100 * (1 - v) for v in (*map(change, c["kinds"]), c["router"]["all"])]
     most, least = max(*each, 0), min(*each, 0)
-    zero = 214 if least > -.2 * most else 176 + (right - 78 - 176) * -least / (most - least)  # the bars of what cost more go to the left, and need room there
-    scale = (right - 78 - zero) / most if least > -.2 * most else (right - 78 - 176) / (most - least)
+    room = 78 if least > -.2 * most else 10 + 9.6 * max(len(less(1 - v / 100)) for v in each)
+    zero = 214 if least > -.2 * most else 176 + (right - room - 176) * -least / (most - least)  # the bars of what cost more go to the left, and need room there
+    scale = (right - room - zero) / most if least > -.2 * most else (right - room - 176) / (most - least)
     for at, (name, look, kinds) in enumerate(groups(c)):
         chart.key(PAD, y + 24, name, look)
         if not at:
@@ -473,7 +474,7 @@ def draw_saving(hand: dict, c: dict) -> tuple:
     chart.text(PAD, y + 71, f"{c['tasks']} tasks, {runs_each(c)} runs each, Claude Code {about['claude_code']}, {about['effort']} effort", "mut", 15)
     chart.height = y + 88
     told = " ".join(f"{name}: " + ", ".join(f"{k['name'].lower()} {less(change(k))}" for k in kinds) + "." for name, _, kinds in groups(c))
-    return chart, (f"With Model Router and session_routing at {about['setting']}, a task cost {s['saved']} on average than on {about['opus']} alone (95% range {s['saved_range']}). By kind of work, in dollars at list price. {told} All {c['tasks']} tasks together: {s['saved_all']}. "
+    return chart, (f"With Model Router and session_routing at {about['setting']}, a task cost {s['saved']} on average {'as' if s['saved'] == 'as much' else 'than'} on {about['opus']} alone (95% range {s['saved_range']}). By kind of work, in dollars at list price. {told} All {c['tasks']} tasks together: {s['saved_all']}. "
                    f"Solved, of {c['runs']} runs: Opus alone {s['solved_opus']}, Model Router {c['solved']['router']}. Plain {about['sonnet']} cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}. "
                    f"{c['tasks']} tasks, {runs_each(c)} runs each, Claude Code {about['claude_code']}, {about['effort']} effort.")
 
@@ -556,12 +557,13 @@ def draw_tasks(hand: dict, c: dict) -> tuple:
     tasks = [{"name": t, "at": 100 * (one["router"][0] / one["opus"][0] - 1), "look": "opus" if one["ran_on"] == f"opus {one['runs']}" else "sonnet" if "opus" not in one["ran_on"] else "both"} for t, one in c["by_task"].items()]
     worst, one = c["worst"]["task"], c["by_task"][c["worst"]["task"]]
     reach = [min(0, *(t["at"] for t in tasks)), max(0, *(t["at"] for t in tasks))]
-    step = 20 if reach[1] - reach[0] <= 120 else 50 if reach[1] - reach[0] <= 300 else 100  # so that the names of the marks don't meet
-    low, high = step * math.floor(reach[0] / step), step * max(1 + math.floor(reach[0] / step), math.ceil(reach[1] / step))
+    ends = lambda step: (step * math.floor(reach[0] / step), step * max(1 + math.floor(reach[0] / step), math.ceil(reach[1] / step)))  # noqa: E731
+    step = next(s for s in (20, 50, 100, 200, 500, 1000, 10000) if ends(s)[1] - ends(s)[0] <= 5 * s)  # with more than six marks their names meet
+    low, high = ends(step)
     chart, r, base, x0, x1 = Chart(f"What each of the {c['tasks']} tasks cost with Model Router, against Opus alone"), 7, 278, 52, W - 52
     px = lambda v: x0 + (x1 - x0) * (v - low) / (high - low)  # noqa: E731
 
-    def dot(x: float, y: float, look: str) -> None:
+    def dot(x: float, y: float, look: str, r: float = r) -> None:
         if look == "both":  # its left half is Sonnet's and its right one Opus's
             chart.parts.append(f'<path d="M{x:.1f} {y - r:.1f}a{r} {r} 0 0 0 0 {2 * r}z" class="sonnet"/><path d="M{x:.1f} {y - r:.1f}a{r} {r} 0 0 1 0 {2 * r}z" class="opus"/>')
         else:
@@ -577,15 +579,19 @@ def draw_tasks(hand: dict, c: dict) -> tuple:
         chart.line(px(v), 112, px(v), base, "lnm" if not v else "ln", 1.5 if not v else 1, "6 4" if not v else "")
         chart.text(px(v), base + 21, "Opus alone" if not v else less(1 + v / 100), "ink b" if not v else "mut", 15, "middle")
     chart.line(x0 - 12, base, x1 + 12, base, "lnm")
-    put, gap = [], 2 * r + 1.5
-    worst = worst if one["router"][1] < one["opus"][1] else ""  # where Opus alone solved no task more often, none is named
-    for t in sorted(tasks, key=lambda t: (t["name"] == worst, t["at"])):  # the one with a name last, so that it lies on top
-        x = px(t["at"])
-        near = [(a, b) for a, b in put if abs(a - x) < gap]
-        spots = sorted([base - r - 3.0, *(b - math.sqrt(gap ** 2 - (a - x) ** 2) for a, b in near)], reverse=True)
-        y = min(spots) if t["name"] == worst else next(v for v in spots if all((a - x) ** 2 + (b - v) ** 2 >= gap ** 2 - 1e-6 for a, b in near))
-        put.append((x, y))
-        dot(x, y, t["look"])
+    worst = worst if one["opus"][1] - one["router"][1] > 1 else ""  # one run less is chance, so then no task is named
+    tasks.sort(key=lambda t: (t["name"] == worst, t["at"]))  # the one with a name last, so that it lies on top
+    for r in (7, 6, 5, 4, 3, 2.5, 2):  # smaller dots where the pile would reach the label
+        put, gap = [], 2 * r + 1.5
+        for t in tasks:
+            x = px(t["at"])
+            near = [(a, b) for a, b in put if abs(a - x) < gap]
+            spots = sorted([base - r - 3.0, *(b - math.sqrt(gap ** 2 - (a - x) ** 2) for a, b in near)], reverse=True)
+            put.append((x, min(spots) if t["name"] == worst else next(v for v in spots if all((a - x) ** 2 + (b - v) ** 2 >= gap ** 2 - 1e-6 for a, b in near))))
+        if min(y for _, y in put) - r >= 122:
+            break
+    for t, (x, y) in zip(tasks, put):
+        dot(x, y, t["look"], r)
     x, y = put[-1]
     words = [f"{worst}: solved {one['router'][1]} of {one['runs']},", f"Opus alone {one['opus'][1]}, plain Sonnet {one['sonnet'][1]}"] if worst else []
     if worst:

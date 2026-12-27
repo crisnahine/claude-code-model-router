@@ -45,10 +45,28 @@ class Headline(unittest.TestCase):
 class Words(unittest.TestCase):
     """How a figure is said, whichever way a round comes out."""
 
-    def test_a_range_says_on_which_side_of_nothing_its_ends_lie(self):
+    def tool(self):
         spec = importlib.util.spec_from_file_location("headline_words", ROOT / "tools/headline.py")
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)
+        return tool
+
+    def test_the_chart_of_all_tasks_hides_no_dot_and_names_no_task_for_one_lost_run(self):
+        tool, runs = self.tool(), 4
+        near = lambda cost, n: [cost + .012 * (k % 9) for k in range(n)]  # noqa: E731
+        for costs, lost in ((near(.6, 48), 2), (near(.5, 20) + near(1.1, 27) + [2.4], 1), (near(.45, 30) + near(1.05, 17) + [1.75], 2)):
+            by = {f"task-{n}": {"opus": [1, runs], "router": [cost, runs - lost * (not n)], "sonnet": [.5, runs], "runs": runs, "ran_on": f"{'opus' if cost > 1 else 'sonnet'} {runs}"} for n, cost in enumerate(costs)}
+            part = {"tasks": 1, "ratio": 1}
+            chart, _ = tool.draw_tasks(BOOK["hand"], {**COUNTED, "tasks": len(by), "by_task": by, "worst": {"task": "task-0", "only_opus": lost}, "always": part, "never": part, "some": part})
+            drawn = " ".join(chart.parts)
+            dots = [(float(y), float(r)) for y, r in re.findall(r'cy="(-?[\d.]+)" r="([\d.]+)"', drawn)][2:]  # the first two are the key's
+            self.assertEqual(len(dots), len(by))
+            self.assertGreaterEqual(min(y - r for y, r in dots), 122)  # the label ends above it
+            self.assertLessEqual(len(re.findall(r">(?:\d+% (?:less|more)|Opus alone)</text>", drawn)), 6)
+            self.assertEqual("task-0: solved" in drawn, lost > 1)
+
+    def test_a_range_says_on_which_side_of_nothing_its_ends_lie(self):
+        tool = self.tool()
         for low, high, words in ((.71, .86, "14% to 29%"), (.88, 1.05, "5% more to 12% less"), (1.12, 1.45, "12% to 45%"), (.88, .998, "0.2% to 12%")):
             self.assertEqual(tool.spread({"low": low, "high": high}), words)
         for low, high, words in ((-.062, .015, "6.2 fewer to 1.5 more"), (-.063, -.012, "1.2 to 6.3 fewer"), (.004, .05, "0.4 to 5.0 more")):
