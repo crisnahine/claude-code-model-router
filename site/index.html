@@ -113,6 +113,8 @@
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+/* Room for the header that stays on top, also where Shift+Tab scrolls up to a link. */
+@media (min-width: 901px) { html { scroll-padding-top: 72px; } }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration-color: color-mix(in srgb, var(--route) 70%, transparent); text-underline-offset: 3px; }
 a:hover { color: var(--route); }
@@ -168,7 +170,7 @@ h1 { font-size: clamp(32px, 4.4vw, 48px); line-height: 1.1; letter-spacing: -0.0
 .badges img { height: 26px; width: auto; }
 @media (max-width: 900px) { .hero { padding-top: 32px; } }
 
-section { padding: 64px 0; scroll-margin-top: 64px; }
+section { padding: 64px 0; }
 section + section { border-top: 1px solid var(--line); }
 h2 { font-size: clamp(28px, 3.6vw, 38px); line-height: 1.15; letter-spacing: -0.015em; margin: 0 0 14px; }
 h3 { font-size: 20px; margin: 0 0 6px; line-height: 1.3; }
