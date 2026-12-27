@@ -108,10 +108,10 @@ Those of 0.3.2, on 2026-12-27. CI ran at `e0856683`. The plugin has changed sinc
 | Live check, scripted | 5 of 5 pass there too |
 | Facts | 73 of 73 hold in CI on 2.1.358. Nobody has run them on 2.1.355 for 0.3.2 |
 
-These run on a real model or by hand. The first two last ran at `d15de24e`, and the last one on 0.3.1: <!-- to fill: these three on the build that is released, or a word that one wasn't run on it -->
+These run on a real model or by hand. All three last ran at `654d1144`, on 2.1.358:
 
 | Gate | Result |
 | :- | :- |
-| Live evals | 17 of 17 cases pass, one run each, on 2.1.358. With the guide where it stands now, the six `route-*` cases passed all of 36 runs |
-| Live check on a real model | Passes on Haiku and on Opus, on 2.1.358 |
-| In a terminal and in the apps | What a person sees and presses, gone through by script. In a terminal 28 of 28 parts pass on 2.1.355 and 2.1.358. On 2.1.358, 19 of 19 pass in VS Code and 14 of 14 in the desktop app |
+| Live evals | 17 of 17 cases pass, one run each. With the guide where it stands now, the six `route-*` cases passed all of 36 runs |
+| Live check on a real model | Passes on Haiku and on Opus |
+| In a terminal and in the apps | What a person sees and presses, gone through by script. In a terminal 28 of 28 parts pass, in VS Code 33 of 33 and in the desktop app 22 of 22. `auto` wasn't tried in the desktop app, where it needs an account |
