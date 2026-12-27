@@ -343,6 +343,7 @@ test('a compaction frees that conversation too, until a request of it is answere
 })
 
 const PICKED = 'You picked the model of this session, so no prompt changes it. `/model-router on` lets the prompts choose it again.'
+const NOTED = PICKED.replaceAll('`', '') // as the chat has it, where Claude Code draws no Markdown
 const SAVED = 'Opus 5.6'
 /** What the pane has of a session's model and of the one its conversation runs on. */
 const drawn = async (s: Awaited<ReturnType<typeof talk>>): Promise<unknown[]> => {
@@ -386,18 +387,18 @@ test('a model that the person picked for the session stands, however and wheneve
     const first = await talk({ options, answers, isInteractive: true })
     await picks(first)
     assert.deepEqual([await first.says('list it', { count: 2 }), await first.says('list more'), first.seen.sorted.length], [[OPUS, OPUS], [OPUS], 0], `${how}, before the first prompt`)
-    assert.deepEqual(first.seen.logs, options === always ? [PICKED] : [], how)
+    assert.deepEqual(first.seen.logs, options === always ? [NOTED] : [], how)
     const later = await talk({ options, answers, isInteractive: true })
     assert.deepEqual([await later.says('list it'), await drawn(later)], [['sonnet'], [OPUS, SONNET]], how)
     await picks(later)
     if (!how.startsWith('with nothing')) assert.deepEqual(await drawn(later), [OPUS, undefined], `${how}, in the pane at once`)
     assert.deepEqual([await later.says('list more'), await later.says('list all'), later.seen.sorted.length], [[OPUS], [OPUS], 1], `${how}, in mid-conversation`)
-    assert.equal(later.seen.logs.filter(line => line === PICKED).length, 1, how)
+    assert.equal(later.seen.logs.filter(line => line === NOTED).length, 1, how)
   }
   for (const args of ['claude --model opus', 'claude --model=claude-opus-5-6 --continue', 'claude --model opus list --model it']) for (const options of [always, auto]) {
     const s = await starts(args, { options, isInteractive: true })
     assert.deepEqual([await s.says('list it'), await s.says('list more'), s.seen.sorted.length], [[OPUS], [OPUS], 0], args)
-    assert.deepEqual(s.seen.logs, options === always ? [PICKED] : [], args)
+    assert.deepEqual(s.seen.logs, options === always ? [NOTED] : [], args)
   }
   // Words of the prompt are no flag, and neither is a model that the account, the settings or a variable gives.
   for (const [args, how] of [['claude -p list what --model opus does'], ['claude --model default'], ['claude --fallback-model opus'], [''], ['claude', { settings: { user: { model: 'opus' } } }], ['claude --settings {"model":"opus"}', { settings: { flag: { model: OPUS } } }], ['claude', { env: { ANTHROPIC_MODEL: OPUS } }]] as [string, Dict?][]) {
@@ -409,7 +410,7 @@ test('a model that the person picked for the session stands, however and wheneve
   await fell.says('list it')
   fell.engine.model = FABLE
   await fell.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'auto', requested_model: null, from_model: OPUS, to_model: FABLE }, async () => ({}))
-  assert.deepEqual([await fell.says('list more'), await fell.stay(), fell.seen.logs.includes(PICKED)], [['sonnet'], { on: 'sonnet', own: FABLE }, false])
+  assert.deepEqual([await fell.says('list more'), await fell.stay(), fell.seen.logs.includes(NOTED)], [['sonnet'], { on: 'sonnet', own: FABLE }, false])
 })
 
 test('a pick that nothing tells of shows in the session\'s model', async () => {
@@ -608,7 +609,7 @@ test('only an answer uses the free choice up: any after a compaction, and that t
 })
 
 test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 session at medium effort or below', async () => {
-  const TOLD = "Model Router chooses the model of this conversation by the work your prompts ask for, up to Opus, the session's own. A model you pick with /model stands. To turn this off, set Session routing in /config."
+  const TOLD = "Model Router chooses the model of this conversation by the work your prompts ask for, up to Opus, the session's own. \"Use opus for this.\" in a prompt gets a stronger model. Another model that you pick with /model stands. To turn this off, set Session routing in /config."
   const goes = async (how: Dict = {}, args = 'claude') => {
     const s = await talk({ options: auto, answers: { list: 'sonnet' }, isInteractive: true, begin: false, ...how })
     s.engine.args = args
@@ -642,6 +643,18 @@ test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 
   s.state.held.clear()
   await s.says('list it')
   assert.deepEqual(s.seen.logs, [TOLD, RUNS, RUNS])
+  // It comes with a prompt that is sorted, so a conversation that had an answer before, or a plan, doesn't use it up.
+  for (const [what, begins, ends] of [
+    ['an answer from before', async (one: typeof s) => { one.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] }) }, async () => {}],
+    ['plan mode', (one: typeof s) => one.state.set('engine.mode', 'plan'), (one: typeof s) => one.state.set('engine.mode', 'default')],
+  ] as const) {
+    const one = await talk({ options: auto, answers: { list: 'sonnet' }, isInteractive: true })
+    await begins(one)
+    assert.deepEqual([await one.says('list it'), one.seen.sorted.length, one.seen.logs], [[OPUS], 0, []], what)
+    await ends(one)
+    await clears(one)
+    assert.deepEqual([await one.says('list it'), one.seen.logs], [['sonnet'], [TOLD, RUNS]], what)
+  }
 })
 
 test('`auto` asks and reads nothing in a session that it leaves alone', async () => {

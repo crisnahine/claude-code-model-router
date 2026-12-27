@@ -97,7 +97,7 @@ export const toSet = (option: string, place: Place): string => ({
 })[place]
 
 /** What the person reads in the first session whose model `session_routing: auto` chooses. */
-export const autoText = (own: string, place: Place): string => `Model Router chooses the model of this conversation by the work your prompts ask for, up to ${titled(own)}, the session's own. A model you pick with /model stands. To turn this off, ${toSet('Session routing', place)}.`
+export const autoText = (own: string, place: Place): string => `Model Router chooses the model of this conversation by the work your prompts ask for, up to ${titled(own)}, the session's own. "Use ${own} for this." in a prompt gets a stronger model. Another model that you pick with /model stands. To turn this off, ${toSet('Session routing', place)}.`
 
 /** The answer to a bare /model-router. `isSeen`: the latest request shows the effort, where else it is an estimate. `routing` says how `session_routing` stands. */
 export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, routing: string | null = null): string {

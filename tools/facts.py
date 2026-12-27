@@ -1484,7 +1484,7 @@ def session_above(h):
     for key, given in (("model", {"model": "fable"}), ("agent", {"agent": "rev"}), *((name, {"env": {name: "claude-fable-5-2"}}) for name in ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL"))):
         h.put("work/.claude/settings.json", given)
         ran = h.session(router="mod", options=TOP, model=None)
-        yield f"with {key} the session runs on Fable, and the notice names it", ran.on("main", "fable") and f"This session itself runs on" in h.debug() and f"sets `{key}`" in h.debug()
+        yield f"with {key} the session runs on Fable, and the notice names it", ran.on("main", "fable") and f"This session itself runs on" in h.debug() and f"sets {key}. " in h.debug()
 
 
 @case

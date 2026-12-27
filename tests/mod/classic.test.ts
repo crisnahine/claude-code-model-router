@@ -1320,7 +1320,7 @@ test('a data folder that takes no file is told of once, and brings no notice and
   rmSync(m.data, { recursive: true })
   writeFileSync(m.data, '') // no folder can stand there
   const first = (await m.send('prompt', { prompt: 'go' }))!
-  assert.match(first.systemMessage, /^Model Router runs from settings hooks here.* The pane, `\/model-router`, the session check, `session_routing`, the note about agents, and your rules for workflow agents need it too\.\nModel Router can't write to its data folder/s)
+  assert.match(first.systemMessage, /^Model Router runs from settings hooks here.* The pane, \/model-router, the session check, session_routing, the note about agents, and your rules for workflow agents need it too\.\nModel Router can't write to its data folder/s)
   assert.match(first.hookSpecificOutput.additionalContext, /## Which model/)
   m.write('main.jsonl', chain([user('go'), note(first.hookSpecificOutput.additionalContext), ANSWER]))
   assert.equal(await m.send('prompt', { prompt: 'go' }), null, 'nor the rule for choosing a model')
@@ -2916,6 +2916,9 @@ test('a skill that starts an agent runs only inside the limits, called or typed,
   assert.deepEqual([await call('small'), await call('nowhere'), await call('../x'), await call('fork', machine({ files }))], [undefined, undefined, undefined, undefined])
   assert.match((await m.send('command', { command_name: 'fork' }))!.reason, /on opus, above/)
   assert.equal((await m.send('command', { command_name: 'fork' }))!.decision, 'block')
+  // Claude reads the names marked. What a person typed is refused in a line that draws no Markdown.
+  const WAY = "Another `model` in `.claude/skills/fork/SKILL.md` lets it, or max_tier or min_tier in Model Router's options (/config in a terminal)."
+  assert.deepEqual([(await call('fork')).endsWith(WAY), (await m.send('command', { command_name: 'fork' }))!.reason.endsWith(WAY.replaceAll('`', ''))], [true, true])
   for (const other of [{ expansion_type: 'mcp_prompt' }, { command_source: 'builtin' }]) assert.equal(await m.send('command', { command_name: 'fork', ...other }), null, 'a prompt of a server\'s or a command of Claude Code\'s own with that name')
   await call('calm')
   await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'calm' }, agent_id: 'a1', prompt_id: 'p2' })
@@ -3122,7 +3125,7 @@ test('a skill that starts an agent is found wherever Claude Code loads it from, 
   // A typed command tells no model: the session's start and a switch do.
   const typed = machine({ files: bare, options: { max_tier: 'sonnet' } })
   const reason = async () => (await typed.send('command', { command_name: 'go' }))?.reason as string | undefined
-  assert.match(await reason() ?? '', /can't be told before Claude has answered here once.*Ask Claude for it in words, or send another prompt first\. A `model` in `\.claude/)
+  assert.match(await reason() ?? '', /can't be told before Claude has answered here once.*Ask Claude for it in words, or send another prompt first\. A model in \.claude/)
   await typed.send('opened', { source: 'startup', model: 'claude-haiku-5-5' })
   assert.equal(await reason(), undefined)
   await typed.send('switched', { from_model: 'claude-haiku-5-5', to_model: 'claude-opus-5-6', source: 'command' })
@@ -4354,7 +4357,7 @@ test("a hook of type agent that ran above max_tier brings the person one notice,
   const options = { max_tier: 'sonnet' }
   const m = machine({ options })
   assert.equal(await m.send('stopped', { ...ran, model: 'claude-sonnet-5-6' }), null)
-  assert.deepEqual(await m.send('stopped', ran), { systemMessage: "Model Router: A hook in another plugin, a skill, an agent's file or your own settings runs on claude-fable-5-2, above the max_tier you set (sonnet), which the router can't hold there. Remove its `model`, or lower it, or raise max_tier." })
+  assert.deepEqual(await m.send('stopped', ran), { systemMessage: "Model Router: A hook in another plugin, a skill, an agent's file or your own settings runs on claude-fable-5-2, above the max_tier you set (sonnet), which the router can't hold there. Remove its model, or lower it, or raise max_tier." })
   assert.equal(await m.send('stopped', ran), null, 'told once in a session')
   assert.deepEqual(m.session().ends, {}, 'it is no agent of the conversation')
   assert.ok(await m.send('stopped', { ...ran, session_id: 's2', agent_type: 'reviewer' }), 'in a session started with --agent')

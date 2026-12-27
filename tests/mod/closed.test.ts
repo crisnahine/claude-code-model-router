@@ -457,7 +457,7 @@ test('a request brings no notice of an advisor above max_tier that the person tu
     const one = await advised(null, { env, isInteractive: false })
     one.names('fable')
     await one.step({ agentId: 'a1' })
-    await moment()
+    await one.rest()
     assert.deepEqual([one.off(), one.seen.logs.filter(line => line.startsWith('The advisorModel')).length], ['1', told], JSON.stringify(env))
   }
 })
@@ -611,7 +611,7 @@ test('the models of --fallback-model count as the chain, inside the limits, and 
     const { run } = session.$.process
     session.$.process.run = async (argv: string[]) => { ran.push(argv); return argv[0] === 'sh' ? { exitCode: 0, stdout: `--max-turns=\n${line}\n`, stderr: '' } : run(argv) }
     await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: false })
-    await moment()
+    await session.rest()
     return { ...session, ran }
   }
   for (const flag of ['--fallback-model ', '--fallback-model=']) {
@@ -650,13 +650,13 @@ test("a skill's hook of type prompt above max_tier brings one notice as the skil
   await session.loads('seek', { hooks: { Stop: [group('prompt', FABLE)] } })
   await session.loads('seek', { hooks: { Stop: [group('prompt', FABLE)] } })
   await session.loads('mild', { hooks: { Stop: [group('prompt', 'haiku'), group('agent', FABLE), group('command')] } })
-  await moment()
+  await session.rest()
   assert.equal(told(session).length, 1)
   assert.match(told(session)[0]!, /^A hook in the skill seek runs on claude-fable-5-2, above the max_tier you set \(sonnet\)/)
   for (const options of [{}, { max_tier: 'sonnet', routing_mode: 'off' }]) {
     const free = await play({ options })
     await free.loads('seek', { hooks: { Stop: [group('prompt', FABLE)] } })
-    await moment()
+    await free.rest()
     assert.deepEqual(told(free), [], JSON.stringify(options))
   }
 })
@@ -664,9 +664,9 @@ test("a skill's hook of type prompt above max_tier brings one notice as the skil
 test('a project that puts the session itself above max_tier is named, with the file and the key', async () => {
   const told = async (settings: object, { model = FABLE, options = { max_tier: 'opus' } as object, env = {} } = {}) =>
     (await play({ options, model, env, files: { 'repo/.claude/settings.json': settings }, settings: { project: settings } })).seen.logs.filter(line => line.startsWith('This session itself'))
-  assert.deepEqual(await told({ model: 'fable' }), ["This session itself runs on claude-fable-5-2, above the max_tier you set (opus), which holds agents alone, and this project's .claude/settings.json sets `model`. /model changes the model for this session."])
-  assert.match((await told({ agent: 'rev' }))[0]!, /sets `agent`/)
-  for (const name of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL']) assert.match((await told({ env: { [name]: 'fable' } }, { env: { [name]: 'fable' } }))[0]!, new RegExp(`sets \`${name}\``))
+  assert.deepEqual(await told({ model: 'fable' }), ["This session itself runs on claude-fable-5-2, above the max_tier you set (opus), which holds agents alone, and this project's .claude/settings.json sets model. /model changes the model for this session."])
+  assert.match((await told({ agent: 'rev' }))[0]!, /sets agent\. /)
+  for (const name of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL']) assert.match((await told({ env: { [name]: 'fable' } }, { env: { [name]: 'fable' } }))[0]!, new RegExp(`sets ${name}\\. `))
   assert.deepEqual([await told({ model: 'fable' }, { model: OPUS }), await told({ model: 'opus' }), await told({ model: 'fable' }, { options: {} }), await told({})], [[], [], [], []])
 })
 

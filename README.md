@@ -86,10 +86,10 @@ Two things speak against it:
 
 - **You type as before.** No command, no model to pick.
 - **You see when it leaves your model.** A line in the chat says: "This conversation runs on Sonnet: ordinary work." The status line then names the model too. Until such a line comes, your session's own model answers. `/model-router` says which one it is now.
-- **You have the last word.** Write "use opus for this" in a prompt to get a stronger model, or pick any model with `/model`. Your pick stands for that session, until you type `/model-router on`. With `always`, a new session sorts your prompts again. In a terminal `/model` also saves your pick for new sessions, and `auto` leaves those alone until you choose the default there.
+- **You have the last word.** Write "Use opus for this." in a prompt to get a stronger model. Or pick a model with `/model`. Your pick stands for that session, until you type `/model-router on`. In an app, choosing the model that your session already has [is no pick](docs/GUIDE.md#what-comes-before-session-routing). With `always`, a new session sorts your prompts again. In a terminal `/model` also saves your pick for new sessions, and `auto` leaves those alone until you choose the default there.
 - **It can be on in two ways.** `auto` acts only in an Opus 5.6 session at `medium` effort or below, where nothing names a model, and not in `claude -p`. `always` acts in [nearly every session](docs/GUIDE.md#session-routing), unless you pick a model for it. In a Sonnet session hard work then stays on Sonnet, and in a Fable session it goes to Opus.
 - **A higher effort stays with your own model.** In a session at `xhigh`, ordinary work runs on Sonnet at Sonnet's own effort: `medium`, or the level you saved for it.
-- **In the desktop app** a model that you once chose there counts as a pick in every session. Type `/model-router on` in each conversation that you want sorted.
+- **In the desktop app** a model that you chose before the first prompt is no pick, since the app doesn't tell the plugin of it. Name it in that prompt: "Use fable for this."
 - **If the sorting fails,** your session's own model does the work.
 
 ## Why not just use Sonnet?

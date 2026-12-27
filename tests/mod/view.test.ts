@@ -529,6 +529,12 @@ test('in the narrowest pane of an app a line breaks at any space of a card, and 
   assert.deepEqual([20, 24].map(rows), [['column', 'wrap'], [undefined, 'nowrap']])
   const agents = all(appPane(kit(), shown({ look: 'app' }), 'vscode', 20), 'Box').find(one => below(one).some(child => child.props?.label === 'Show details'))!
   assert.equal(agents.props.columnGap, 'md', 'without a gap VS Code moves a button after a text to the right, also on a line of its own')
+  // Nor does a line above the cards hold words together, which would break before the comma or the dot after them.
+  const heads = (columns: number, view: Routes): string[] => all(appPane(kit(), shown({ look: 'app', view, board: { ...BOARD, on: 'claude-sonnet-5-6' } }), 'vscode', columns), 'Text').map(one => raw(one).join('')).filter(text => /^This session|^\d+\sdone|failed/.test(text))
+  for (const view of [VIEW, { ...VIEW, cap: 'sonnet' }]) {
+    assert.ok(heads(24, view).some(text => text.includes('medium\u00a0effort, this conversation: Sonnet 5.6')))
+    assert.deepEqual(heads(20, view), heads(24, view).map(text => text.replace(/\u00a0(?!·)/g, ' ')))
+  }
 })
 
 test('an app\'s map keeps its words inside, in as many lines as they need, beside the longest name', () => {
@@ -593,6 +599,7 @@ test('an agent unfolds to what it is doing, the full reason and its size', () =>
   assert.deepEqual(moreOf(WORKING, shown()), ['Now: Reading the fixtures', 'general-purpose, 21.9k tokens in use'])
   assert.deepEqual(moreOf(DONE, shown()), ['Explore only finds, so it runs on haiku.'])
   const why = (reason: string): string => moreOf(DONE, shown({ view: { ...VIEW, routes: { t1: { model: 'opus', reason } } } }))[0]!
+  assert.equal(why('no model is named, and your `unnamed` setting runs such a call on sonnet'), 'No model is named, and your unnamed setting runs such a call on sonnet.', 'the pane draws no Markdown')
   assert.equal(why('the call names a model; raised to the floor the user set (opus), inside the bound, opus'), 'The call names a model; raised to the min_tier you set (opus).')
   assert.equal(why("haiku is below the min_tier the user set (sonnet), so it runs on sonnet, the next one up, inside the bound, opus, which the user's own rule sets"), 'Haiku is below the min_tier you set (sonnet), so it runs on sonnet, the next one up, no higher than opus, which your own rule sets.')
   const has = (unfolded: string, drawn: (more: Partial<Shown>) => string[]): boolean[] => ['Now: Reading the fixtures', 'Explore only finds, so it runs on haiku.'].map(line => drawn({ unfolded }).includes(line))
