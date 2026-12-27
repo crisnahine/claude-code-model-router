@@ -253,6 +253,12 @@ async function tellFirst($: EngineInterface, live: Live, own: string): Promise<v
 }
 
 const answersIn = (rows: readonly SessionMessage[]): SessionMessage[] => rows.filter(({ role }) => role === 'assistant')
+/** Whether the conversation with these rows had an answer. Where a first request failed they hold a line of Claude Code's own as one, which Claude isn't given (measured
+ *  on 2.1.358). */
+async function hasAnswer($: EngineInterface, { book: { stay, isCompacted } }: Live, rows: readonly SessionMessage[]): Promise<boolean> {
+  if (!answersIn(rows).length || stay || isCompacted) return answersIn(rows).length > 0
+  return $.session.messages({ as: 'api' }).then(given => given.some(({ role }) => role === 'assistant'), () => true)
+}
 /** The model that the conversation's prompt cache is on as its next prompt comes, null for none, and the weakest that this prompt can choose, null for any. One that had
  *  answers before anything chose here has it on the session's own, until it is compacted. */
 function cacheOf({ stay, isCompacted }: Book, own: string, hasAnswers: boolean): { from: string | null; least: string | null } {
@@ -261,13 +267,13 @@ function cacheOf({ stay, isCompacted }: Book, own: string, hasAnswers: boolean):
 }
 
 /** How the option stands for the conversation with these rows, in a line for the person, null where it is off. */
-export function routingOf(live: Live, setup: Setup, rows: readonly SessionMessage[]): string | null {
+export async function routingOf($: EngineInterface, live: Live, setup: Setup, rows: readonly SessionMessage[]): Promise<string | null> {
   const { book, book: { stay } } = live
   const [by, own] = [leftBy(live, setup), setup.reg.family(setup.input.sessionModel)]
   if (by === 'off') return null
   // Giving the choice back helps only where nothing else keeps the prompts from it.
   const left = by === 'person' ? leftBy(live, setup, 'router') ?? by : by
-  const least = own && cacheOf(book, own, answersIn(rows).length > 0).least
+  const least = own && cacheOf(book, own, await hasAnswer($, live, rows)).least
   return left === 'off' ? null : routingText(setup, left, by === 'person', stay, least, stay ? live.unsorted : LATE)
 }
 
@@ -320,9 +326,8 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
     await leave($, live, desk, setup, { on, own: sessionModel, ...(stay.isFree && turn.isFreed ? { isFree: true } : {}) })
     return goes(on)
   }
-  const answers = answersIn(rows)
-  const last = answers.filter(({ text }) => text.trim()).at(-1)?.text ?? ''
-  const { from, least } = cacheOf(live.book, own, answers.length > 0)
+  const last = answersIn(rows).filter(({ text }) => text.trim()).at(-1)?.text ?? ''
+  const { from, least } = cacheOf(live.book, own, await hasAnswer($, live, rows))
   live.unsorted = least !== own ? null : stay ? live.unsorted : LATE
   if (!isAlways) await tellFirst($, live, own)
   const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? last : '', own, from, least }, signal)

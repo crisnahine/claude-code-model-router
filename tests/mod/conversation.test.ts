@@ -69,6 +69,8 @@ async function talk({ options = always, answers = {}, isSigned = true, line, ...
     await s.fire('turn.start', { text: start, turnId })
     const went: (string | undefined)[] = []
     for (let index = 0; index < count; index++) went.push((await asks({ index, turnId, ...on }, reply)).sent?.model)
+    // Claude Code's own line, which only the rows have (measured on 2.1.358).
+    if (reply.usage === null && reason !== 'aborted') s.engine.messages.push({ role: 'assistant', text: 'API Error: 529 Overloaded.', toolUses: [], isError: true })
     await ends(turnId, reason)
     return went
   }
@@ -903,6 +905,21 @@ test('where the chosen model gives no answer, the session\'s own gets the reques
   assert.equal(again.seen.logs.at(-1), "Sonnet gave no answer. This conversation now runs on Opus, the session's own model.")
   const third = (await again.asks({ index: 1 })).sent!
   assert.deepEqual([third.model, third.effort], [OPUS, 'high'])
+})
+
+test('a first prompt that fails counts as no answer, so the next one is sorted', async () => {
+  const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
+  const status = async () => (await s.fire('command.run', { command: 'model-router', args: '' })).text
+  const failed = { usage: null, stopReason: null }
+  await s.says('design it', { reply: failed, reason: 'error' })
+  assert.match(await status(), /Your next prompt chooses the model of this conversation\./)
+  assert.deepEqual([await s.says('list it'), s.seen.sorted.length], [['sonnet'], 2])
+  // One that had an answer before the option was on stays, also after a failure.
+  const late = await talk({ options: {}, answers: { list: 'sonnet' } })
+  await late.says('list it')
+  await late.says('list it', { reply: failed, reason: 'error' })
+  await reloads(late, always)
+  assert.deepEqual([await late.says('list it'), late.seen.sorted.length], [[OPUS], 0])
 })
 
 test('a turn that the person stops while its prompt is sorted chooses nothing', async () => {
