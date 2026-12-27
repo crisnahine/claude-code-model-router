@@ -158,15 +158,11 @@ strings() { printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\/?/g' -e 's/\\
 # Prints the text that strings on stdin give each key named $1.
 given() { sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'; }
 call='s/.*"tool_input" *: *{//'
-# Sets `family` to the tier that a model's name says itself, and to nothing where it says none. One that says two does so too where both are inside the
-# limits, and else is on no tier. Mythos counts as Fable.
+# Sets `family` to the strongest tier that a model's name says itself, and to nothing where it says none. Mythos counts as Fable.
 family() {
   family=
-  for tier in haiku sonnet opus fable; do case $1 in *"$tier"*) family=$family$tier ;; esac; done
-  case $1 in *mythos*) family=${family}fable ;; esac
-  case $family in ''|haiku|sonnet|opus|fable) return ;; esac
-  for tier in haiku sonnet opus fable; do case $family in *"$tier"*) fits "$tier" || return 0 ;; esac; done
-  family=
+  for tier in haiku sonnet opus fable; do case $1 in *"$tier"*) family=$tier ;; esac; done
+  case $1 in *mythos*) family=fable ;; esac
 }
 
 # A model's name as Claude Code reads it, with any [1m] in it at its end. One longer than any provider's shows as `?`, since a search through many

@@ -64,6 +64,12 @@ test('a model of the person\'s own is found by its whole name where that holds a
   assert.deepEqual([1, 2, 3, 4].map(needs => registry.select(needs)), ['haiku', 'zeta', 'zeta', 'fable'])
 })
 
+test('a name with several families in it is the strongest one\'s, and one family\'s word inside another\'s counts for nothing', () => {
+  const reg = build(shipped, { models: { 'opus-mini': { strength: 1.5, cost: 1.5 } } }).registry
+  const placed = ['corp-sonnet-opus', 'corp-opus-sonnet', 'haiku-to-fable', 'corp-opus-fable', 'opus-to-mythos', 'opus-mini-or-haiku', 'opus-mini-or-sonnet', 'claude-sonnet-5-6'].map(name => reg.family(name))
+  assert.deepEqual(placed, ['opus', 'opus', 'fable', 'fable', 'fable', 'opus-mini', 'sonnet', 'sonnet'])
+})
+
 test('a model\'s level goes by its effort too', () => {
   const { registry } = build(shipped)
   assert.deepEqual([null, 'medium', 'high', 'xhigh', 'max'].map(effort => registry.rung('opus', effort)), ['complex', 'complex', 'complex', 'hardest', 'hardest'])

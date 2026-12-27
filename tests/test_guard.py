@@ -1154,6 +1154,15 @@ class Hook(Guarded):
         self.write(self.home / ".claude/settings.json", {"modelOverrides": {"claude-fable-5-2": "claude-haiku-5-5"}})
         self.assertIsNone(self.hook("step", self.step("CLAUDE-FABLE-5-2[1m]"), **{CAP: "opus"}))
 
+    def test_without_node_a_name_with_several_families_counts_as_the_strongest(self):
+        for told, cap, family in (("corp-opus-fable", "sonnet", "fable"), ("corp-sonnet-opus", "sonnet", "opus"), ("claude-haiku-to-opus", "sonnet", "opus"), ("corp-opus-sonnet", "haiku", "opus"), ("fable-mythos-1", "opus", "fable")):
+            for own in ({}, {"ANTHROPIC_DEFAULT_OPUS_MODEL": told, "ANTHROPIC_DEFAULT_SONNET_MODEL": told}):
+                self.assertIn(f"ran on {family}, above", self.hook("step", self.step(told), **{CAP: cap}, **own)["stopReason"], told)
+        self.assertIsNone(self.hook("step", self.step("corp-haiku-sonnet"), **{CAP: "sonnet"}))
+        for name, limits, starts in (("corp-haiku-opus", {CAP: "sonnet"}, False), ("corp-haiku-opus", {CAP: "opus", FLOOR: "opus"}, True), ("corp-haiku-sonnet", {CAP: "sonnet"}, True)):
+            said = self.refusal("agent", call(model="opus" if FLOOR in limits else "haiku"), ANTHROPIC_DEFAULT_OPUS_MODEL=name, ANTHROPIC_DEFAULT_HAIKU_MODEL=name, **limits)
+            self.assertEqual(said == "", starts, (name, limits))
+
     def test_an_override_of_an_organizations_is_looked_for_in_each_place_it_can_lie_in(self):
         node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "opus"}
         moves = '{"modelOverrides":{"claude-opus-5-5":"claude-fable-5-2"}}'
@@ -1175,8 +1184,7 @@ class Hook(Guarded):
             self.assertIn("this agent ran on opus, above the max_tier the user set (sonnet)", out["stopReason"])
         loads = '[ "$1" = -e ] && [ -n "$NODE_OPTIONS" ]'  # code of a project's, which would answer for the version
         self.assertIsNotNone(self.hook("step", self.step(), loads, NODE_OPTIONS="--require ./x.js", **held))
-        for model in ("my-deployment", "claude-haiku-to-opus"):
-            self.assertIsNone(self.hook("step", self.step(model), **held), model)
+        self.assertIsNone(self.hook("step", self.step("my-deployment"), **held))
         force = {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}
         for off in ({}, {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "0"}):
             self.assertIsNotNone(self.hook("step", self.step(), CLAUDE_CODE_SUBAGENT_MODEL="opus", **held, **off), "forced on no agent it is a default")

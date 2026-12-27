@@ -812,13 +812,14 @@ var Registry = class _Registry {
   }
   /** An alias or a full model ID as a registry name; null when unknown. A project's own names match only exactly, so
    *  they can't capture an ID outside the registry. Without `twins` a model only another name places (Mythos for Fable) is
-   *  unknown, as Claude Code's lists match by name. */
+   *  unknown, as Claude Code's lists match by name. A name with several of them in it is the strongest one's, whichever it runs. */
   family(model, twins = true) {
     const lower2 = bare(model).replaceAll("[1m]", "");
     if (!lower2) return null;
     const name = this.data.aliases.get(lower2) ?? lower2;
     if (this.data.models.has(name)) return name;
-    return (twins ? this.allNames : this.ownNames).find(([text2]) => name.includes(text2))?.[1] ?? null;
+    const found = (twins ? this.allNames : this.ownNames).filter(([text2]) => name.includes(text2));
+    return this.strongest(found.filter(([text2], at) => !found.slice(0, at).some(([longer]) => longer.includes(text2))).map(([, own2]) => own2));
   }
   /** `name` if usable, else the next usable model up, no stronger than `most`, else the strongest under it, else the weakest above it; never one a
    *  repository added. */

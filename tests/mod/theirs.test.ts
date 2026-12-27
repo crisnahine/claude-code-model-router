@@ -156,6 +156,8 @@ test('a name that the person gives to several families is inside the limits wher
     ['one on each side of both limits', { limits: both, session: SMALL, user: pinned({ haiku: SMALL, fable: SMALL }) }, ['opus', 'sonnet', 'opus'], { [SMALL]: 'opus' }],
     ['by modelOverrides', { limits: cap, session: SMALL, user: mapped({ sonnet: SMALL, opus: SMALL }) }, ['none', 'sonnet', 'sonnet'], { [SMALL]: 'left' }],
     ['a name that says its family', { limits: cap, session: OPUS, user: pinned({ sonnet: SAYS, opus: SAYS }) }, ['haiku', 'haiku', 'haiku'], { [SAYS]: 'haiku' }],
+    ['one that says two', { limits: cap, session: 'claude-sonnet-5-6', user: pinned({ opus: 'corp-sonnet-opus' }) }, ['sonnet', 'sonnet', 'sonnet'], { 'corp-sonnet-opus': 'sonnet' }],
+    ['one that says Haiku and Fable', { limits: cap, session: 'claude-sonnet-5-6', user: pinned({ fable: 'haiku-to-fable' }), file: 'fable' }, ['sonnet', 'sonnet', 'sonnet'], { 'haiku-to-fable': 'sonnet' }],
     ["the second by a project's", { limits: cap, session: OPUS, user: pinned({ opus: SMALL }), project: pinned({ sonnet: SMALL }) }, ['haiku', 'haiku', 'haiku'], { [SMALL]: 'haiku' }],
   ]
   for (const [of, at, calls, requests] of rows) {
