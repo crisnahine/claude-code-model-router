@@ -170,8 +170,8 @@ async function alone<T>(path: string, task: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Changes the file at `path` from what stands there now, and says whether it could. A write that fails loses the change alone: no answer
- *  hangs on it. */
+/** Changes the file at `path` from what stands there now, and says whether it could. A write that fails loses the change alone. Only two answers hang
+ *  on it: the Stop check then doesn't ask, and a session's first prompt tells the person that nothing is kept. */
 async function update<T>(path: string, shape: (raw: unknown) => T, change: (was: T) => T): Promise<{ now: T; isKept: boolean }> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 }).catch(() => {})
   return alone(path, async () => {
