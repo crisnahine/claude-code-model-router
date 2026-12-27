@@ -783,6 +783,9 @@ test('a commit is signed with the model that the conversation runs on, from the 
   assert.deepEqual(await says('list more'), [['sonnet', 'sonnet'], [], 1])
   assert.deepEqual(await says('design it'), [[OPUS, OPUS], [now('Opus 5.6', OPUS)], 1])
   assert.deepEqual(await says('design more'), [[OPUS, OPUS], [], 0])
+  // The last of these rows is the one that counts.
+  s.engine.model = SONNET
+  assert.deepEqual(await says('design more'), [[SONNET, SONNET], [now('Sonnet 5.6', SONNET)], 0])
   // Claude learns that it is back also where the mod was loaded anew meanwhile, and a conversation after /clear was never elsewhere.
   for (const options of [{}, always]) {
     const back = await talk({ answers: { list: 'sonnet', design: 'opus' } })
