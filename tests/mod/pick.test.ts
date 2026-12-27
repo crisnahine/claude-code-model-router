@@ -1459,6 +1459,13 @@ test('where the variable for agents sets the effort, a redo keeps that of its la
   assert.deepEqual([redo('xhigh', 'medium').effort, redo('XHIGH', 'medium').effort, redo('low', 'medium').effort, redo('medium', 'medium').effort], [null, null, 'medium', 'medium'])
   assert.equal(redo('xhigh', 'medium').note, undefined, 'nor is Claude told that the settings allow no more')
   assert.deepEqual([redo('xhigh', 'medium', { turn: 'low', effort: 'low' }).effort, redo('low', 'medium', { turn: 'max', effort: 'max' }).effort], ['medium', null], 'the turn\'s goes before it')
+  // So does the calling agent's, and one that the agent's file names.
+  for (const isAliasOnly of [false, true]) {
+    const nested = (variable: string, caller?: string) => redo(variable, 'high', { isAliasOnly, session: 'fable', parent: 'fable', ...(caller ? { caller } : {}) }).effort
+    assert.deepEqual([nested('xhigh', 'medium'), nested('max', 'low'), nested('xhigh', 'max'), nested('xhigh'), nested('low', 'max')], ['high', 'high', null, null, 'max'], `${isAliasOnly}`)
+    const filed = (effort: string) => call({ isAliasOnly, session: 'fable', mine: { CLAUDE_CODE_SUBAGENT_EFFORT: 'xhigh' } }, { ...after('fable', 'high'), agent: 'mine', file: { effort } }).effort
+    assert.deepEqual([filed('low'), filed('max')], ['high', null], `${isAliasOnly} in its file`)
+  }
 })
 
 test('where no open model reaches the floor, the one that runs the strongest here stands in, whatever its name', () => {
