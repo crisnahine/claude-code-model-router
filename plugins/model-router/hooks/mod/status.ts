@@ -14,22 +14,22 @@ import { blockOf, rungsOf } from '../view/why'
 import { PANE, publish, snapshot } from './board'
 import type { Desk } from './board'
 import { noteChange, startsAt } from './check'
-import { aroundOf, idOf, look, offerOf, ownOf, OWN, pickedOf, saidOf, sceneOf, staysOf } from './live'
+import { aroundOf, idOf, look, offerOf, ownOf, OWN, saidOf, sceneOf, staysOf } from './live'
 import type { Live } from './live'
 
 const NOTICED = { plugin: 'model-router', key: 'noticed' } as const
 const TICK_MS = 1000
 const WATCH_MS = 2000
 
-type Standing = { setup: Setup; about: ReturnType<typeof aroundOf>; running: Running | null; on: string | null; stays: string | null; isSeen: boolean; rungs: ReturnType<typeof rungsOf>; blocked: ReturnType<typeof blockOf> }
-/** The routing and the main conversation's setup as they stand. `on` is the model the conversation runs on where that isn't the session's own, and `stays`
- *  says so, or that the person picked the model. `isSeen`: a request showed the effort, which is an estimate before, and after the person changed it. */
+type Standing = { setup: Setup; about: ReturnType<typeof aroundOf>; running: Running | null; on: string | null; isSeen: boolean; rungs: ReturnType<typeof rungsOf>; blocked: ReturnType<typeof blockOf> }
+/** The routing and the main conversation's setup as they stand. `on` is the model the conversation runs on where that isn't the session's own. `isSeen`: a request
+ *  showed the effort, which is an estimate before, and after the person changed it. */
 export async function standingOf($: EngineInterface, live: Live): Promise<Standing> {
   const { setup, world, marks, now } = await look($, live)
   const { sessionModel: model } = setup.input
   const effort = live.isShown || !model ? live.effort : startsAt(live, setup, model).effort
-  const [about, stays] = [aroundOf(live, world), staysOf(live, setup)]
-  return { setup, about, on: stays && live.book.stay!.on, stays: stays ?? pickedOf(live, setup), running: model ? running(setup, model, effort) ?? { model: plain(model), effort, recommended: true } : null, isSeen: live.isShown, rungs: rungsOf(setup, about, marks, now), blocked: blockOf(setup, about, marks, now) }
+  const about = aroundOf(live, world)
+  return { setup, about, on: staysOf(live, setup) && live.book.stay!.on, running: model ? running(setup, model, effort) ?? { model: plain(model), effort, recommended: true } : null, isSeen: live.isShown, rungs: rungsOf(setup, about, marks, now), blocked: blockOf(setup, about, marks, now) }
 }
 
 /** An app shows one line of a plugin's under its prompt. A terminal shows the same as a warning, so there the line is drawn instead. The

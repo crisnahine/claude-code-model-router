@@ -99,18 +99,17 @@ export const toSet = (option: string, place: Place): string => ({
 /** What the person reads in the first session whose model `session_routing: auto` chooses. */
 export const autoText = (own: string, place: Place): string => `Model Router chooses the model of this conversation by the work your prompts ask for, up to ${titled(own)}, the session's own. A model you pick with /model stands. To turn this off, ${toSet('Session routing', place)}.`
 
-/** The answer to a bare /model-router. `isSeen`: the latest request shows the effort, where else it is an estimate. `stays` says what the conversation runs on
- *  where that isn't the session's model. */
-export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, stays: string | null = null): string {
+/** The answer to a bare /model-router. `isSeen`: the latest request shows the effort, where else it is an estimate. `routing` says how `session_routing` stands. */
+export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, routing: string | null = null): string {
   const { options, options: { mode, savedMode } } = setup.input
   const [state, other] = mode === 'auto' ? ['on', 'off'] : ['off', 'on']
   const counts = [`${many(calls, 'call')} routed`, changed && `${changed} changed`, redos && (redos === 1 ? '1 second try' : `${redos} second tries`)].filter(part => !!part).join(', ')
   const session = running && `This session runs on **${running.model}**${running.effort ? ` at ${running.effort} effort` : ''}${isSeen ? '' : ', estimated until the next request'}`
-    + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}${stays ? ` ${stays}` : ''}\n`
+    + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}\n`
   const forGood = mode === savedMode ? ` To turn it ${other} for good, ${toSet('Routing mode', place)}.` : ''
   return [
     `**Routing is ${state}**${mode === savedMode ? '' : ' for this session'}.${mode === 'auto' ? ` ${picksText(setup, about)}` : unheld(options)}`,
-    `${session ?? ''}So far: ${counts}.`,
+    `${session ?? ''}${routing ? `${routing}\n` : ''}So far: ${counts}.`,
     `\`/model-router ${other}\` turns it ${other} for this session.${forGood} \`/model-router help\` lists the rest.`,
   ].join('\n\n')
 }
