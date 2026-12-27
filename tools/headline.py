@@ -589,7 +589,7 @@ def by_hand(page: str, text: str, figures: dict) -> list:
     """The figures of the round that stand in a page outside the marks, which a new round would leave as they are."""
     text = re.sub(r"<!--.*?-->|\]\([^)]*\)", " ", MARK.sub(" ", BLOCK.sub(" ", without_questions(text))), flags=re.S)
     if page in STRICT or page.startswith("docs/BENCHMARK_"):
-        return re.findall(r"\$\d[\d.]*|\b(?!95% )\d+% \w+|\b\d+ of (?:the )?\d+|\b\d\.\d\d times", text.split(DOUBTS)[0])
+        return re.findall(r"\$\d[\d.]*|\b(?!95% )\d+%(?: \w+)?|\b\d+ of (?:the )?\d+|\b\d\.\d\d times", text.split(DOUBTS)[0])
     return [figures[name] for name in LOUD if re.search(rf"(?<!\d){re.escape(figures[name])}(?!\d)", text)]
 
 

@@ -33,7 +33,7 @@
 - **High effort everywhere:** a session at `xhigh` with the plugin cost [1.29 times](BENCHMARK_0.3.1.md) one at `medium` without it (95% range 1.02 to 1.63, not proven in dollars).
 - **Notes with general advice at a session's start:** they didn't win. No figure is published.
 - **The first wording for reviews:** 41 of 48 went to Sonnet, and its rule asked for 90 in 100 (commit `2474bc4d`).
-- **A sorting line that sends large builds from a page of rules to Opus:** it sent 48 of 48 there, and 0 of 48 ordinary changes. But Opus's own work went lower 6 of 286 times (2.1 in 100, and its rule allowed 2), among it 2 of 12 answers on reviews of access rights. A later try needs new prompts (our trial, not published).
+- **A sorting line that sends large builds from a page of rules to Opus:** it sent 48 of 48 there, and 0 of 48 ordinary changes. But 6 of 286 answers sent Opus's work to a weaker model. That is 2.1 in 100, and the rule of that trial allowed 2. Two of the 6 were among the 12 answers on reviews of access rights. A later try needs new prompts (our trial, not published).
 - **A second look at Sonnet's finished work by one request without tools:** Haiku asked three times, Sonnet and Opus each named 4 of 14 known faults, and its rule asked for 7. So hard work stays on Opus (our trial, not published).
 - **A stronger model or more effort for the two hardest tasks,** without the plugin: [no setting solved both every time](BENCHMARK_OPUS_5.6_2026-12-26.md#the-two-hardest-tasks-on-stronger-settings). They were chosen after their failures, so it is a hint and no more.
 
@@ -62,7 +62,7 @@ In two cases, and not for each release:
 - **Claude has a new model, or a new version of one.** The figures are about the models that ran, so the pages name those.
 - **A protected part changes.** The claim would else be about another design.
 
-**A release that leaves the protected parts alone needs no new round and no new page.** The guard proves that it does. `python3 tools/won.py --release origin/main` plays this build, and stops the release where a part differs from what is on record as won.
+**A release that leaves the protected parts alone needs no new round and no new page.** One command proves that a release leaves them alone. `python3 tools/won.py --release origin/main` plays this build, and stops the release where a part differs from what is on record as won.
 
 So the pages for readers name Claude's models, the month and the page of the round beside a figure, and no version of the plugin. Where the build that ran was an earlier one, they say so. The page of the round names that build.
 

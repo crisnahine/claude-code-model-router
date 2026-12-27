@@ -34,6 +34,8 @@ python3 tools/facts.py
 
 They call no model and spend nothing. The type check and the bundle need `npm` and the network, and install what they use in a temporary folder. The type check also needs `curl`. The three `claude` commands and the last four need `claude` on your `PATH`, and the facts macOS or Linux. [docs/TESTING.md](docs/TESTING.md) says what each checks, and which of them CI runs where.
 
+A change to the plugin needs a new version, and `tools/won.py --release` fails for a new version until its [release](docs/RELEASING.md) is ready. So such a change goes to `main` only as part of a release.
+
 - After a change under `hooks/core` or `classic`, run `sh tools/bundle.sh` and commit `scripts/router.mjs` with the change. The settings hooks run that file.
 - After a change to routing or delegation, run the paid [live evals](docs/TESTING.md#live-evals) before a release.
 - A change to the table of models, or to the guide Claude chooses a model by, also updates the eval cases and their graders. `tests/test_eval_cases.py`, `tests/test_eval_graders.py` and `tests/mod/shipped.test.ts` check the cases with no model call.
