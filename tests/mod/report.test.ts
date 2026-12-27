@@ -184,6 +184,14 @@ test('explain says where the router sends a listed ID in place of an alias that 
   assert.equal(explainText(sent, named).split('\nModels in use')[0], "`general-purpose` runs on **sonnet**, at the effort Claude Code sets. The router changes the call.\n"
     + "Why: the call names a model; availableModels names sonnet in a form that doesn't open it here, so the router sends claude-sonnet-5-6.")
   assert.deepEqual([explainData(sent, named).action, explainData(lists('opus', 'sonnet', 'haiku'), named).action], ['rewrite', 'keep'])
+  // One that no form of the list is sure to open may run on the conversation's Opus after all.
+  for (const entry of ['eu.anthropic.claude-sonnet-5-6', 'claude-sonnet-5']) {
+    const lost = lists('opus', entry, 'haiku')
+    assert.equal(explainText(lost, named).split('\nModels in use')[0], "`general-purpose` runs on a model nothing here can tell, at the effort Claude Code sets. The router leaves the call as it is.\n"
+      + "Why: the call names a model; availableModels and deniedModels leave sonnet open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model.", entry)
+    assert.match(modelsText(lost.input.options, models(lost)), /\| sonnet \| [^|]* \| open, but availableModels and deniedModels let in no form that is sure to start it here \|/, entry)
+    assert.match(explainText(lost, call('general-purpose', { model: 'opus' })), /runs on \*\*opus\*\*/, "the session's own")
+  }
 })
 
 test('the policy says what a limit, a lock or a forced model leaves of a level', () => {

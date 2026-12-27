@@ -51,14 +51,23 @@ export type End = Pick<Decision, 'level' | 'model' | 'effort' | 'reason'> & {
   isLeast: boolean // the agent may run at more than `effort`
 }
 
+/** The model whose alias the call goes out on though the lists leave it open in no form that is sure to start it here, null where there is none. */
+function unreached(setup: Setup, call: Call, { facts, decision, answer }: Routed): string | null {
+  const family = decision.model || decision.was
+  const goes = answer?.model ?? surelyDecided(setup.reg, facts, setup.settings(), call.toolInput.model)?.name
+  return family && bare(goes) === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family) ? family : null
+}
+
 function oneEnd(setup: Setup, call: Call, routed: Routed): End {
   const { decision, answer } = routed
   const { action, level, effort } = decision
   const [spared, most, top] = [sparedRun(setup, call, routed), mayHold(setup, call, routed), mayRise(setup, call, routed)]
   const listed = action === 'keep' && answer?.model
+  const lost = action === 'deny' || spared ? null : unreached(setup, call, routed)
   const moved = action === 'rewrite' && answer?.model ? movedText(setup.reg, routed.facts, answer.model) : ''
-  return { action: decision.isHeld || listed ? 'rewrite' : action, level, effort, model: action === 'deny' ? null : spared ? spared.model : endsOn(setup.reg, routed),
-    reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer!.model}${moved}`}${listed ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed}` : ''}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
+  return { action: decision.isHeld || listed ? 'rewrite' : action, level, effort, model: action === 'deny' || lost ? null : spared ? spared.model : endsOn(setup.reg, routed),
+    reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer!.model}${moved}`}${listed ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed}` : ''}`
+      + `${lost ? `; availableModels and deniedModels leave ${lost} open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model` : ''}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
     isChanged: isChanged(decision, answer) || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false, isLeast: !!top }
 }
 

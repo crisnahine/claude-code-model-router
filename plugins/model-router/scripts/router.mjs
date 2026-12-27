@@ -6396,18 +6396,24 @@ function sparedRun(setup, call, { facts, decision }, model) {
     reason: `${decision.reason}, and ${holds.join(" and ")} ${holds.length > 1 ? "hold" : "holds"} each of its requests`
   };
 }
+function unreached(setup, call, { facts, decision, answer: answer2 }) {
+  const family = decision.model || decision.was;
+  const goes = answer2?.model ?? surelyDecided(setup.reg, facts, setup.settings(), call.toolInput.model)?.name;
+  return family && bare(goes) === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family) ? family : null;
+}
 function oneEnd(setup, call, routed3) {
   const { decision, answer: answer2 } = routed3;
   const { action, level, effort } = decision;
   const [spared, most, top] = [sparedRun(setup, call, routed3), mayHold(setup, call, routed3), mayRise(setup, call, routed3)];
   const listed5 = action === "keep" && answer2?.model;
+  const lost = action === "deny" || spared ? null : unreached(setup, call, routed3);
   const moved = action === "rewrite" && answer2?.model ? movedText(setup.reg, routed3.facts, answer2.model) : "";
   return {
     action: decision.isHeld || listed5 ? "rewrite" : action,
     level,
     effort,
-    model: action === "deny" ? null : spared ? spared.model : endsOn(setup.reg, routed3),
-    reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer2.model}${moved}`}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
+    model: action === "deny" || lost ? null : spared ? spared.model : endsOn(setup.reg, routed3),
+    reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer2.model}${moved}`}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${lost ? `; availableModels and deniedModels leave ${lost} open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
     isChanged: isChanged(decision, answer2) || (most ? null : false),
     isStopped: !!spared?.isStopped,
     isOpen: false,

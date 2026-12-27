@@ -299,7 +299,8 @@ export function stateOf(setup: Setup, marks: Marks, name: string, now: number): 
   if (floor && reg.stronger(floor, ran) && !setup.usable().includes(name)) return ['below_floor', `${moved}below your minimum`]
   if (!setup.permitted().has(name)) return ['not_permitted', 'not permitted by the availableModels or deniedModels setting']
   if (why) return ['routed_around', `resting until it is tried again (${why})`]
-  return marks[name]?.ranAs ? ['working', 'open, and has run'] : ['not_used', 'open, no finished run on record']
+  if (marks[name]?.ranAs) return ['working', 'open, and has run']
+  return ['not_used', setup.isReached(name) ? 'open, no finished run on record' : 'open, but availableModels and deniedModels let in no form that is sure to start it here']
 }
 
 export const HELD_DAYS = 7 // how far back a project's asks that weren't followed are listed
