@@ -8,11 +8,11 @@ Short answers. The [guide](GUIDE.md) has the details.
 
 ## What is Model Router?
 
-A free, open-source plugin for Claude Code. It helps Claude choose a model for each agent it starts, holds that choice to your limits, and shows you what ran and why. It needs Claude Code 2.1.355 or later ([install it](GUIDE.md#install-update-and-uninstall)). It is an independent project by Cris Nahine, not made or endorsed by Anthropic.
+A free, open-source plugin for Claude Code that runs each piece of work on the model that fits. For the agents that Claude starts, it helps Claude choose, holds that choice to your limits, and shows you what ran and why. With the option [`session_routing`](GUIDE.md#session-routing), off by default, it also picks the model of your own conversation: Sonnet for ordinary requests, Opus for the hard ones. It needs Claude Code 2.1.355 or later ([install it](GUIDE.md#install-update-and-uninstall)). It is an independent project by Cris Nahine, not made or endorsed by Anthropic.
 
 ## Does it pick the model, or does Claude?
 
-Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find single things and run checks, Sonnet to make complete lists, apply written rules and write to a clear brief (the task as Claude words it for the agent). The rest gets no model, so it runs on your session's own. In a Fable session Claude names Opus for it. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
+For an agent Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find single things and run checks, Sonnet to make complete lists, apply written rules and write to a clear brief (the task as Claude words it for the agent). The rest gets no model, so it runs on your session's own. In a Fable session Claude names Opus for it. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
 
 ## Why did an agent run on Sonnet when I wanted Opus?
 
@@ -24,11 +24,15 @@ No. Claude decides that. Where it starts none, the plugin only adds its guide, a
 
 ## Does it save money?
 
-As the plugin comes, that isn't proven: the round of 0.3.1 found no proven difference in cost. One option saved money in our benchmark, and it is off by default. With [`session_routing`](GUIDE.md#session-routing) on, a request typed into an Opus 5.6 session cost 22% less on average than on Opus alone, and all 40 together 14% less in dollars. It solved 233 of 240 runs, and Opus alone 237. Sessions more than an hour apart save less, and long conversations weren't measured.
+With one option on, it did in our benchmark. With [`session_routing`](GUIDE.md#session-routing) at `auto`, a request typed into an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> together cost <!--f saved_all-->14% less<!--/f--> in dollars. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Sessions more than an hour apart save less, and long conversations weren't measured. The option is a prototype, and off by default. Without it we claim no saving: the round of 0.3.1 found no proven difference in cost.
 
-A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63). So if Sonnet is good enough for all your work, type `/model sonnet`. [The benchmark of 0.3.2](BENCHMARK_0.3.2.md) has every task and what to know before you quote it.
+## Why not just use Sonnet?
 
-The plugin is free, and the agents Claude starts bill to your plan or API account as usual. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
+If nearly all your work is ordinary, do that: type `/model sonnet`, and leave `session_routing` off. In the same benchmark plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> per task than Opus and solved <!--f solved_sonnet-->234<!--/f--> of the <!--f runs-->240<!--/f--> runs. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router. What you get for that is Opus on hard work, without choosing each time. These tasks don't prove that it is worth its price. [The benchmark of 0.3.2](BENCHMARK_0.3.2.md) has every task and what to know before you quote it.
+
+## What does it cost?
+
+The plugin is free, and Claude bills your plan or API account as usual. With `session_routing` on, each prompt that is sorted costs about <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. On a plan such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured whether they last longer. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
 
 ## Can I trust work a cheaper model did?
 

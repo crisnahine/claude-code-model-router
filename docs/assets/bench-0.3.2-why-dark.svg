@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 350" width="500" height="350" role="img" aria-label="The more of a kind of work went to Sonnet, the more it saved. Runs on Sonnet, and cost against Opus 5.6 alone: data or logs 12 of 12, 49% less; docs or config 12 of 12, 42% less; questions from files 30 of 36, 34% less; small changes 13 of 18, 29% less; small bugs 16 of 24, 28% less; questions about code 8 of 12, 27% less; larger builds 23 of 42, 15% less; hard faults 0 of 36, 2% more; reviews 0 of 36, 4% more; tests or tidying 0 of 12, 4% more.">
+<title>How much of each kind of work went to Sonnet, and what it saved</title>
+<style>text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.b{font-weight:600}.ink{fill:#E7EDF6}.mut{fill:#9BA9BD}.sonnet{fill:#3D9BE0}.opus{fill:#6E7681}.moved{fill:#3D9BE0;fill-opacity:.16}.onsonnet{fill:#0C1524}.onopus{fill:#FFFFFF}.ln{stroke:#26344B}.lnm{stroke:#9BA9BD}.card{fill:#0F1828;stroke:#26344B}.bare{fill:#0F1828}</style>
+<rect x="0.5" y="0.5" width="499" height="349" rx="12" class="card"/>
+<text x="20" y="36" class="ink b" font-size="19">The more went to Sonnet, the more it saved</text>
+<rect x="20.0" y="52.5" width="12.0" height="12" rx="2" class="sonnet"/>
+<text x="38" y="64" class="mut" font-size="15">Sonnet</text>
+<rect x="100.0" y="52.5" width="12.0" height="12" rx="2" class="opus"/>
+<text x="118" y="64" class="mut" font-size="15">Opus</text>
+<text x="392" y="64" class="mut" font-size="15" text-anchor="end">runs on Sonnet</text>
+<text x="480" y="64" class="mut" font-size="15" text-anchor="end">vs Opus</text>
+<text x="20" y="93" class="ink" font-size="16">Data or logs</text>
+<rect x="186.0" y="81" width="126.0" height="14" rx="2" class="sonnet"/>
+<text x="392" y="93" class="mut" font-size="15" text-anchor="end">12 of 12</text>
+<text x="480" y="93" class="ink b" font-size="16" text-anchor="end">49% less</text>
+<text x="20" y="119" class="ink" font-size="16">Docs or config</text>
+<rect x="186.0" y="107" width="126.0" height="14" rx="2" class="sonnet"/>
+<text x="392" y="119" class="mut" font-size="15" text-anchor="end">12 of 12</text>
+<text x="480" y="119" class="ink b" font-size="16" text-anchor="end">42% less</text>
+<text x="20" y="145" class="ink" font-size="16">Questions from files</text>
+<rect x="186.0" y="133" width="104.0" height="14" rx="2" class="sonnet"/>
+<rect x="292.0" y="133" width="20.0" height="14" rx="2" class="opus"/>
+<text x="392" y="145" class="mut" font-size="15" text-anchor="end">30 of 36</text>
+<text x="480" y="145" class="ink b" font-size="16" text-anchor="end">34% less</text>
+<text x="20" y="171" class="ink" font-size="16">Small changes</text>
+<rect x="186.0" y="159" width="90.0" height="14" rx="2" class="sonnet"/>
+<rect x="278.0" y="159" width="34.0" height="14" rx="2" class="opus"/>
+<text x="392" y="171" class="mut" font-size="15" text-anchor="end">13 of 18</text>
+<text x="480" y="171" class="ink b" font-size="16" text-anchor="end">29% less</text>
+<text x="20" y="197" class="ink" font-size="16">Small bugs</text>
+<rect x="186.0" y="185" width="83.0" height="14" rx="2" class="sonnet"/>
+<rect x="271.0" y="185" width="41.0" height="14" rx="2" class="opus"/>
+<text x="392" y="197" class="mut" font-size="15" text-anchor="end">16 of 24</text>
+<text x="480" y="197" class="ink b" font-size="16" text-anchor="end">28% less</text>
+<text x="20" y="223" class="ink" font-size="16">Questions about code</text>
+<rect x="186.0" y="211" width="83.0" height="14" rx="2" class="sonnet"/>
+<rect x="271.0" y="211" width="41.0" height="14" rx="2" class="opus"/>
+<text x="392" y="223" class="mut" font-size="15" text-anchor="end">8 of 12</text>
+<text x="480" y="223" class="ink b" font-size="16" text-anchor="end">27% less</text>
+<text x="20" y="249" class="ink" font-size="16">Larger builds</text>
+<rect x="186.0" y="237" width="68.0" height="14" rx="2" class="sonnet"/>
+<rect x="256.0" y="237" width="56.0" height="14" rx="2" class="opus"/>
+<text x="392" y="249" class="mut" font-size="15" text-anchor="end">23 of 42</text>
+<text x="480" y="249" class="ink b" font-size="16" text-anchor="end">15% less</text>
+<text x="20" y="275" class="ink" font-size="16">Hard faults</text>
+<rect x="186.0" y="263" width="126.0" height="14" rx="2" class="opus"/>
+<text x="392" y="275" class="mut" font-size="15" text-anchor="end">0 of 36</text>
+<text x="480" y="275" class="ink" font-size="16" text-anchor="end">2% more</text>
+<text x="20" y="301" class="ink" font-size="16">Reviews</text>
+<rect x="186.0" y="289" width="126.0" height="14" rx="2" class="opus"/>
+<text x="392" y="301" class="mut" font-size="15" text-anchor="end">0 of 36</text>
+<text x="480" y="301" class="ink" font-size="16" text-anchor="end">4% more</text>
+<text x="20" y="327" class="ink" font-size="16">Tests or tidying</text>
+<rect x="186.0" y="315" width="126.0" height="14" rx="2" class="opus"/>
+<text x="392" y="327" class="mut" font-size="15" text-anchor="end">0 of 12</text>
+<text x="480" y="327" class="ink" font-size="16" text-anchor="end">4% more</text>
+</svg>

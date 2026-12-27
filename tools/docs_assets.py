@@ -418,7 +418,8 @@ def faq_entries(text: str) -> list:
             blocks.append([line[3:]])
         elif blocks:
             blocks[-1].append(line)
-    return [(lines[0].strip(), " ".join("\n".join(lines[1:]).split())) for lines in blocks]
+    # The marks of tools/headline.py around a figure stay in the page.
+    return [(lines[0].strip(), " ".join(re.sub(r"<!--.*?-->", "", "\n".join(lines[1:])).split())) for lines in blocks]
 
 
 def md_link(target: str) -> str:

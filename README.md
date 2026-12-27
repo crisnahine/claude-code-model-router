@@ -1,126 +1,166 @@
-# Model Router
+<h1 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg"><img src="docs/assets/logo-light.svg" width="360" alt="Model Router"></picture></h1>
 
-Model Router is a Claude Code plugin. When Claude starts an agent, it helps Claude choose a model that fits the work, holds that choice to limits you set, and shows you what ran and why.
+<p align="center"><b>Opus for the hard work. Sonnet for the rest. No typing <code>/model</code> all day.</b></p>
 
-<p align="center">
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.2"></a>
-  <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.355 or later"></a>
-  <a href="#requirements"><img src="docs/assets/badge-node.svg" height="28" alt="Node.js 18 or later, only where mods are blocked"></a>
-  <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none"></a>
-  <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="28" alt="license: Apache-2.0"></a>
-  <a href="https://discord.gg/6rmDEdFKr"><img src="docs/assets/badge-discord.svg" height="28" alt="Discord: join the chat"></a>
-</p>
+Model Router is a free Claude Code plugin. With one option on, it sorts what you ask for in an Opus session. Ordinary requests run on Sonnet, which costs half as much per token. Hard work stays on Opus.
+
+**It won our benchmark against <!--f opus-->Opus 5.6<!--/f--> alone.** A task cost **<!--f saved-->22% less<!--/f-->** on average, and all <!--f tasks-->40<!--/f--> everyday tasks together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->: [why not just use that?](#why-not-just-use-sonnet)
+
+**Install it** in Claude Code, in a terminal or VS Code:
 
 ```text
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-That is for a terminal or VS Code. The guide says how to [install it in the desktop app](docs/GUIDE.md#install-update-and-uninstall). It works as installed. Check the [requirements](#requirements): it needs a current Claude Code.
+**Then turn the saving on:** set `session_routing` to `auto` in `/config` ([in the apps](docs/GUIDE.md#configuration)). It is a prototype, off until you do, and it starts with your next conversation.
 
-## Is it for you?
+<!--block chart-saving-->
 
-An agent is a helper Claude starts for a part of the work: a subagent, a teammate in an agent team, or a stage of a workflow. When nothing names a model for one, it runs on your session's own. So in an Opus session, a plain file search runs on Opus too.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-0.3.2-saving-dark.svg">
+    <img src="docs/assets/bench-0.3.2-saving-light.svg" width="560" alt="With Model Router and session_routing on, a task cost 22% less on average than on Opus 5.6 alone (95% range 14% to 29%). By kind of work, in dollars at list price. Mostly went to Sonnet: data or logs 49% less, docs or config 42% less, questions from files 34% less, small changes 29% less, small bugs 28% less, questions about code 27% less, larger builds 15% less. Stayed on Opus: hard faults 2% more, reviews 4% more, tests or tidying 4% more. All 40 tasks together: 14% less. Solved, of 240 runs: Opus alone 237, Model Router 233. Plain Sonnet 5.6 cost 47% less per task and solved 234. 40 tasks, 6 runs each, Claude Code 2.1.358, medium effort.">
+  </picture>
+</p>
 
-**It helps if**
+<!--/block-->
 
-- Claude starts agents in your sessions: at your request, or from skills, workflows and agent teams.
-- You work on Opus or Fable and don't want either for every search and test run.
-- You want a firm limit, such as no agent above Sonnet, or none on Haiku.
-- You want to see which agent ran on which model, and what it cost.
+**What "won" means.** By [a rule fixed before the first paid run][rule], it must cost less, and we must rule out that it solves over <!--f allowed-->10 in 100<!--/f--> fewer runs. That limit came out at <!--f worse-->4.3 in 100<!--/f-->.
 
-**You don't need it if**
+**Two figures, two ways to count.** For <!--f saved-->22% less<!--/f--> each task weighs the same. The <!--f saved_all-->14% less<!--/f--> adds up the dollars, and the dearer tasks mostly stayed on Opus. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
 
-- Claude rarely starts an agent for you. The plugin doesn't start any either.
-- You want every agent on one model. Claude Code [does that by itself](https://code.claude.com/docs/en/sub-agents#run-every-subagent-on-one-model).
-- You want another model for your main conversation, or models that aren't Claude's. For the first, type `/model sonnet`. An option that picks between Claude models for you, [`session_routing`](docs/GUIDE.md#session-routing), is a prototype and off by default.
+## What a request costs
 
-## What it does
+Ten of the <!--f tasks-->40<!--/f--> tasks, the first of each kind by name, so nobody picked the winners. The price is the mean of <!--f each-->6<!--/f--> runs:
 
-- **Claude picks, by a short guide.** The plugin adds the guide to the tool Claude starts agents with. Haiku finds single things and runs checks. Sonnet makes complete lists, applies written rules, answers from given files and writes to a clear brief (the task as Claude words it for the agent). Everything else stays on your session's model, or in a Fable session goes to Opus.
-- **Your limits hold.** You set the strongest and the weakest model an agent may use, and the plugin holds each agent to them as it starts and while it runs.
-- **A second try gets more.** When Claude sends failed work out again, the new run goes to your session's model, in a Fable session to Opus first. If it was there already, it gets more effort, or a stronger model that your `max_tier` allows.
-- **Agents don't take over your highest effort.** In a session at `xhigh` or `max`, a subagent nobody chose an effort for runs at `high`, and so does one on a model you saved a higher level for. `agent_effort` changes that. [Forks, teammates and workflow stages](docs/GUIDE.md#effort) keep theirs.
-- **Agents' code gets a check.** When an agent changed code and no check has run on it since, Claude is asked once to run the project's own.
-- **Five agents come with it.** `scout` and `verifier` run on Haiku, `implementer` on Sonnet, and `architect` and `reviewer` on Opus. Claude picks one when it fits, and [you can name them](docs/GUIDE.md#role-agents).
+<!--block requests-->
 
-## What you see
+| You ask Claude to | Opus alone | With Model Router | Plain Sonnet |
+| :- | -: | :- | -: |
+| Work out the board's figures for the quarter | $0.46 | **$0.25** on Sonnet | $0.22 |
+| Bring three services' CI in line with a policy | $0.41 | **$0.22** on Sonnet | $0.21 |
+| List every call that a library upgrade breaks | $0.53 | **$0.28** on Sonnet | $0.29 |
+| Add an option `--columns` to the export | $0.40 | **$0.20** on Sonnet | $0.21 |
+| Fix the crash on an empty upload | $0.37 | **$0.20** on Sonnet | $0.19 |
+| Say what customers get when payments hang | $0.44 | **$0.36** mostly on Opus | $0.23 |
+| Add an audit trail to five services | $1.30 | $1.28 on Opus | $0.64 |
+| Find why some invoices are wrong by cents | $0.90 | $0.90 on Opus | $0.56 |
+| Review the new configuration loader | $0.57 | $0.65 on Opus | $0.30 |
+| Turn four copies of a helper into one | $0.53 | $0.59 on Opus | $0.29 |
 
-A pane beside the chat, or above the prompt in a narrow window or Claude Code's classic renderer, draws the models as a ladder, with a mark for each agent on the one it runs on. It opens by itself in a terminal of [144 columns or more](docs/GUIDE.md#the-routing-pane). The figures here are made up:
+<!--/block-->
 
-```text
-▁▃▅▇ Model Router                                          routing on
-This session: ▅ Opus 5.6, medium effort
+These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Router. Your mix of work decides what you save.
 
-▇ Fable   ────────────────────────────────────────────────
-▅ Opus    ───┬───────✓────────────────────────────────────  1  $0.412
-▃ Sonnet  ───│───✓────────────────────────────────────────  1  $0.061
-▁ Haiku   ───✓────────────────────────────────────────────  1  $0.004
+## Why it won
 
-3 done                                                    $0.477 est.
+<!--block chart-bill-->
 
-✓ review the retry design                            4m 23s    $0.412
-  ▅ Opus 5.6 · its conversation's model · medium effort
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-0.3.2-bill-dark.svg">
+    <img src="docs/assets/bench-0.3.2-bill-light.svg" width="560" alt="What all 40 tasks cost until solved, at list price. Opus 5.6 alone: $30.64, 237 of 240 runs solved. With Model Router: $26.40, 14% less, 233 solved. The part that it sent to Sonnet fell from $12.48 to $7.77, and the part that stayed on Opus went from $18.16 to $18.63. Plain Sonnet 5.6: $16.66, 46% less, 234 solved. Per task, on average, Model Router cost 22% less and plain Sonnet 47% less.">
+  </picture>
+</p>
 
-✓ fix the flaky webhook test                         1m 37s    $0.061
-  ▃ Sonnet 5.6 · Claude picked it · medium effort
+<!--/block-->
 
-✓ find the webhook endpoint                             21s    $0.004
-  ▁ Haiku 5.5 · from Opus: it only finds and reads · medium effort
+- **Sonnet costs half as much per token**, by Anthropic's [list prices](bench/prices.json).
+- **Much of a day's work comes out right on either.** In <!--f all_solved-->36 of the 40<!--/f--> tasks every run was solved in all three kinds of session. Of the <!--f gone_runs-->114<!--/f--> runs that went to Sonnet <!--f gone_solved-->108<!--/f--> were solved. Opus alone solved <!--f gone_opus-->112<!--/f--> in the same rounds.
+- **It sorts before it runs.** A short request to Sonnet reads your prompt. Changes you describe, faults that show themselves, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Reviews, security, shared state and causes nobody has found stay on Opus. In doubt between two, the stronger one gets it.
 
-Costs are Claude Code's own estimates.
+## What it is like to use
 
-[ turn routing off ]   [ close ]   Ctrl+X, then Tab to a button
-```
+- **You type as before.** No command, and no model to pick.
+- **You see where it runs.** A line in the chat says: "This conversation runs on Sonnet: ordinary work."
+- **You have the last word.** Write "use opus for this" in a prompt, or pick a model with `/model` once the conversation has begun.
+- **If the sorting fails,** your session's own model does the work.
 
-A line under each agent call says the same in short, and one at the prompt counts the agents and what they cost. The desktop app and VS Code show it all as cards and buttons. Claude reads none of it, so it costs no tokens. The guide says [what each part means](docs/GUIDE.md#in-a-session).
+## Why not just use Sonnet?
 
-## Requirements
+| Your work | What to use |
+| :- | :- |
+| Small and hard requests, mixed | **Model Router.** Hard work gets Opus, and you don't sort by hand |
+| Nearly all ordinary | `/model sonnet`, and no plugin. It was the cheapest here |
+| Nearly all hard | Opus alone. The plugin saves nothing on work that stays there |
 
-- Claude Code 2.1.355 or later. In a terminal, `claude --version` shows yours and `claude update` updates it. On the `stable` channel, or with Homebrew, WinGet, apt, dnf or apk, [it takes another step](docs/FAQ.md#what-happens-on-an-older-claude-code). The desktop app has a copy of its own: type `/status` in the Code tab and read the Claude Code row, and update the app if it is older. The VS Code panel has its own copy too, with the version number of the extension: update the extension if it is older.
-- `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
-- Node.js 18 or later, only where your organization blocks mods (plugin code that runs inside Claude Code). [Less works there](docs/GUIDE.md#where-mods-are-blocked). Your limits hold as an agent starts, and one that runs outside them all the same is stopped at its next tool call. There is no pane and no `/model-router`.
+<!--block sides-->
 
-Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal, VS Code and the desktop app, when this version's checks began.
+| 40 tasks, 6 runs each | Opus 5.6 alone | With Model Router | Plain Sonnet 5.6 |
+| :- | :- | :- | :- |
+| Cost of a task, on average | - | **22% less** | 47% less |
+| Cost of all 40 tasks | $30.64 | $26.40, 14% less | $16.66, 46% less |
+| Runs solved, of 240 | 237 | 233 | 234 |
+| Time a task took, on average | - | 1.14 times as long | 1.17 times as long |
 
-## Change something
+<!--/block-->
+
+Against plain Sonnet the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->58% more<!--/f--> in dollars. What you get for it is Opus on hard work, without choosing each time.
+
+**We haven't proven that this is worth its price.** Of the <!--f stayed_runs-->126<!--/f--> runs that stayed on Opus <!--f stayed_solved-->125<!--/f--> were solved. Plain Sonnet solved <!--f stayed_sonnet-->124<!--/f--> in the same rounds, at about half the cost. By our rule it would have won against Opus too, and by more.
+
+## What it costs
+
+- **The plugin** is free. Claude bills your plan or API account as before.
+- **Sorting** a prompt costs about <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. The dollars above include it.
+- **Time.** A task took <!--f time-->1.14 times<!--/f--> as long as on Opus alone, on average and on a busy machine.
+- **On a plan** such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured whether they last longer.
+- **Pauses.** If all your sessions start over an hour apart, we reckon <!--f far_less-->11% less<!--/f--> per task than on Opus alone, which isn't proven, and <!--f far_stays-->14% more<!--/f--> for work that stays on Opus. With an API key a pause of five minutes is enough, unless you [keep the cache longer](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets).
+- **Some answers.** In <!--f only_opus-->4 of 240<!--/f--> pairs of runs, Opus alone solved the task and Model Router didn't. In <!--f only_opus_worst-->3<!--/f--> of them it was <!--f worst-->`csv-import-rules`<!--/f-->, a build that went to Sonnet. It was solved in <!--f worst_router-->1 of 6<!--/f--> runs, on Opus alone in <!--f worst_opus-->4 of 6<!--/f-->, and on plain Sonnet in <!--f worst_sonnet-->2 of 6<!--/f-->.
+
+## What it doesn't do
+
+- **It saves nothing on work that stays on Opus.** Here all <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f--> did, and cost <!--f kept_more-->2% to 4% more<!--/f-->.
+- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which reads the whole text again at full price. It stays there until `/clear`, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md).
+- **It can sort wrongly**, and it doesn't check the answers.
+- **It can't hold off a repository's settings.** They can turn it off, and nothing in it can see that. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
+
+Your prompts go to Sonnet at your own provider to be sorted, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
+
+## It routes agents too
+
+An agent is a helper that Claude starts for a part of the work. When nothing names a model for one, it runs on your session's, even for a file search. Model Router changes that as installed. We [claim no saving](docs/BENCHMARKS.md) for it.
+
+- **Claude picks by a short guide.** Haiku finds things, Sonnet works to a clear brief, and the rest stays on your model.
+- **Your limits hold.** You set the strongest and the weakest model that an agent may run on.
+- **A second try gets more:** your session's model, more effort, or a stronger model that you allow.
+- **Five agents come with it.** `scout` and `verifier` run on Haiku, `implementer` on Sonnet, and `architect` and `reviewer` on Opus.
+
+A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the model it ran on, why, and what it cost.
+
+## Change it, or turn it off
 
 | To | Do this |
 | :- | :- |
 | Keep agents off costly models | Set `max_tier` in `/config`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
-| Pick the model for one piece of work | Say so in your prompt: "Use opus for the review." |
-| Fix one agent's model for good | Add `{"agents": {"code-reviewer": {"model": "opus"}}}` to `~/.claude/model-router.json` |
-| Ask what a call would run on, and why | `/model-router explain --agent code-reviewer` |
-| See what agents ran on and cost in the last 7 days | `/model-router usage` |
-| Turn routing off for this session | `/model-router off` |
+| See what your agents ran on and cost | `/model-router usage` |
+| Turn all of it off for this session | `/model-router off` |
+| Leave your own conversations alone | Set `session_routing` to `off` |
+| Turn all of it off for good | Set `routing_mode` to `off` |
+| Remove it | `claude plugin uninstall model-router@claude-code-model-router` |
 
-VS Code and the desktop app keep the options [in another place](docs/GUIDE.md#configuration). The guide has [every option](docs/GUIDE.md#options), [every command](docs/GUIDE.md#commands) and [what to do about a surprise](docs/GUIDE.md#fix-a-surprise).
+The guide has [every option](docs/GUIDE.md#options), [every command](docs/GUIDE.md#commands) and [what to do about a surprise](docs/GUIDE.md#fix-a-surprise).
 
-## Benchmark
+## Check the benchmark yourself
 
-This is about one option, [`session_routing`](docs/GUIDE.md#session-routing), a prototype that is **off by default**. It picks your own conversation's model by the work you ask for. We ran 40 single requests, 6 times each, in three kinds of session:
+```bash
+git clone https://github.com/crisnahine/claude-code-model-router
+cd claude-code-model-router
+python3 bench/everyday/recount.py
+```
 
-| Session | Mean cost of a task | All tasks, in dollars | Solved |
-| :- | :- | :- | :- |
-| Opus 5.6 alone | - | - | 237 of 240 |
-| Opus 5.6 with the option | 22% less (95% range 14% to 29%) | 14% less | 233 of 240 |
-| Sonnet 5.6 | 47% less (45% to 49%) | 46% less | 234 of 240 |
+It counts all <!--f all_runs-->720<!--/f--> runs again by the same rule, and makes no paid call. [The round's folder][round] has the rule, every run, and each task with its check.
 
-By a rule fixed first, the option won against Opus alone. It saved only where it picked Sonnet, so nothing on larger faults, nor on reviews, which all stayed on Opus then. Sessions more than an hour apart save less, and long conversations weren't measured.
+Four reasons for doubt: we measured our own plugin, Claude wrote the tasks, only our word says that the rule came first, and what ran was a build made shortly before this release.
 
-**Why not just use Sonnet?** On these tasks that was cheaper. A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63). The option is for an Opus session with a mix of small and hard requests that you don't want to sort by hand.
+## Requirements
 
-Without it we claim no saving. Read [the benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) before you quote this.
+- Claude Code 2.1.355 or later. `claude --version` shows yours, and `claude update` updates it. [Older ones](docs/FAQ.md#what-happens-on-an-older-claude-code) refuse it or aren't supported.
+- `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
+- Mods, which are plugin code that runs inside Claude Code. Where your organization blocks them, `session_routing` does nothing, [less works](docs/GUIDE.md#where-mods-are-blocked), and you need Node.js 18 or later.
 
-[The strategy](docs/STRATEGY.md) says why this design won, what was dropped, and what may not change without a new won round.
-
-## What it doesn't do
-
-- Claude makes the choice, and it can choose badly. The plugin doesn't read the brief to correct it.
-- It doesn't try a failed call again, and it doesn't step in when a model is overloaded. For that, set `fallbackModel` in Claude Code.
-- A repository's settings can turn the plugin off, and nothing in the plugin can see that. They can also choose the model of your main conversation's web searches, which `max_tier` doesn't hold. [SECURITY.md](docs/SECURITY.md#what-a-repository-can-do) says what else they can do, and lists [every known way past a limit](docs/SECURITY.md#known-ways-past-a-limit).
-
-It opens no network connection of its own, and stores no prompt and no brief. What it keeps stays on your machine: [counts, models, costs, names of changed files and each agent call's short description](docs/SECURITY.md#what-it-stores). Where mods are blocked, it also keeps the command of a check that an agent left running.
+Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal, VS Code and the desktop app, when this version's checks began. In the desktop app you [install it another way](docs/GUIDE.md#install-update-and-uninstall).
 
 ## More
 
@@ -128,4 +168,20 @@ It opens no network connection of its own, and stores no prompt and no brief. Wh
 
 Found a bug? Open a [GitHub issue](https://github.com/crisnahine/claude-code-model-router/issues), or ask on [Discord](https://discord.gg/6rmDEdFKr).
 
-Apache-2.0, see [LICENSE](LICENSE). Copyright 2026 Cris Nahine. An independent project, not made or endorsed by Anthropic.
+<p>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="24" alt="version 0.3.2"></a>
+  <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="24" alt="Claude Code 2.1.355 or later"></a>
+  <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="24" alt="license: Apache-2.0"></a>
+</p>
+
+Apache-2.0, see [LICENSE](LICENSE). An independent project, not made or endorsed by Anthropic.
+
+<!--block links-->
+
+[bench]: docs/BENCHMARK_0.3.2.md
+[every task]: docs/BENCHMARK_0.3.2.md#every-task
+[doubts]: docs/BENCHMARK_0.3.2.md#before-you-quote-this
+[rule]: bench/everyday/RULES.md
+[round]: bench/everyday
+
+<!--/block-->
