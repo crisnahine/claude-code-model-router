@@ -730,6 +730,22 @@ test('a call from a subagent runs on that agent\'s model, a redo goes no higher,
   assert.equal((await resumed.agent({}, { ...from, tool_use_id: 't2' }))?.hookSpecificOutput.updatedInput.model, 'opus')
 })
 
+test('the model and effort of an agent that makes a call leave those of its conversation as they are', async () => {
+  const [opus, fable] = ['claude-opus-5-6', 'claude-fable-5-2']
+  const m = machine({ options: { max_tier: 'opus' }, files: { 'repo/.claude/skills/fk/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n' } })
+  await m.send('stop', { model: opus, effort: { level: 'medium' } })
+  await m.agent({}, { agent_id: 'a9', agent_type: 'general-purpose', model: fable, tool_use_id: 't0' })
+  assert.equal(await m.send('command', { command_name: 'fk' }), null, 'a skill with an agent of its own runs on the session\'s model')
+  assert.equal(m.session().other, null)
+  // The transcript of the conversation has no row of an agent's call, so nothing there tells of a word for more effort.
+  const max = { effort: { level: 'max' } }
+  const own = machine()
+  const effortOf = async (id: string) => (await own.agent({}, { tool_use_id: id, transcript_path: own.write('own.jsonl', chain([user('go', { promptId: 'p1' }), callRow(id)])), ...max }))?.hookSpecificOutput.updatedInput?.effort
+  assert.equal(await effortOf('t1'), 'high')
+  await own.agent({}, { tool_use_id: 't2', agent_id: 'a1', agent_type: 'general-purpose', transcript_path: join(own.root, 'own.jsonl'), ...max })
+  assert.deepEqual([await effortOf('t3'), own.session().turn], ['high', null])
+})
+
 test('a project\'s agent file may raise a call as far as the session\'s own model while a typed skill or a fallback runs the turn on a weaker one', async () => {
   const [SONNET, OPUS] = ['claude-sonnet-5-6', 'claude-opus-5-6']
   const files = { 'repo/.claude/agents/deep.md': '---\nname: deep\ndescription: x\nmodel: opus\n---\nGo.\n', 'repo/.claude/model-router.json': { models: { titan: { strength: 4, cost: 4 } } } }
@@ -1978,8 +1994,20 @@ test('a model or a server a project\'s settings chose leaves no mark where it fa
     const m = machine({ files: { 'repo/.claude/settings.json': { env } }, env })
     const given = { model: 'sonnet' }
     for (const id of ['a1', 'a2']) assert.match((await inBackground(m, id, 'failed', { given })).said, /re-issued with model: "opus"/)
-    for (const id of ['a3', 'a4']) await inBackground(m, id, 'completed', { given, resolvedModel: 'claude-haiku-5-5', did: {} })
+    for (const id of ['a3', 'a4']) await inBackground(m, id, 'completed', { given, resolvedModel: 'claude-haiku-5-5', did: { model: 'claude-haiku-5-5' } })
     assert.deepEqual(marksOf(m), {})
+  }
+})
+
+test('a call that failed on an overload or was stopped leaves no mark on its model, and brings no word', async () => {
+  for (const error of ['API Error: 529 overloaded_error', 'Request was aborted by the user']) {
+    const m = machine()
+    for (const id of ['t1', 't2']) {
+      await m.agent({ model: 'sonnet' }, { tool_use_id: id })
+      assert.equal(await m.said('failed', { tool_use_id: id, tool_input: { subagent_type: 'general-purpose', description: 'Fix it', model: 'sonnet' }, model: 'claude-opus-5-6', error }), '', error)
+    }
+    assert.equal(existsSync(join(m.data, 'health.json')) && !!marksOf(m).sonnet, false, error)
+    assert.equal((await m.agent({ model: 'sonnet' }, { tool_use_id: 't3' }))?.hookSpecificOutput.updatedInput?.model ?? 'sonnet', 'sonnet', error)
   }
 })
 
@@ -2023,6 +2051,24 @@ test('an agent whose last request went out on a model outside the limits stops b
   for (const more of [{ agent_id: undefined }, { agent_type: '' }, { model: undefined }]) assert.equal(await steps(m, 'a2', opus, more), null, JSON.stringify(more))
 })
 
+test('a max_tier that was set or lowered while an agent runs stops it, also where its call named that model or a fallback moved a fork there', async () => {
+  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  for (const [before, asks] of [[{}, 'opus'], [{ max_tier: 'opus' }, 'opus'], [{}, undefined]] as const) {
+    const m = machine({ options: before })
+    await m.agent({ ...(asks ? { model: asks } : {}) })
+    assert.equal(await steps(m, 'a1', opus, {}, { call: 't1' }), null, 'under the limit of its start')
+    Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: 'sonnet' })
+    assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' }, NOW + 1800)), true, `${JSON.stringify(before)} ${asks}`)
+    // It may have worked under the limit of its start.
+    const message = await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 2000)
+    assert.match(message!.hookSpecificOutput.permissionDecisionReason, /was stopped, since it ran on opus, above the max_tier the user set \(sonnet\)\. A message would wake it there, so this one isn't sent\. Start a new agent/)
+  }
+  const m = machine({ options: { max_tier: 'sonnet' } })
+  await m.agent({ subagent_type: 'fork', model: 'opus' }, { model: sonnet })
+  assert.equal(await steps(m, 'a1', sonnet, { agent_type: 'fork' }, { call: 't1' }), null)
+  assert.equal(isStopped(await steps(m, 'a1', opus, { agent_type: 'fork' }, { call: 't1' }, NOW + 1800)), true, 'a fork')
+})
+
 test('an agent may stay on a model outside the limits where the router let it out there on purpose', async () => {
   const [haiku, opus] = ['claude-haiku-5-5', 'claude-opus-5-6']
   const own = { 'home/.claude/model-router.json': { agents: { mine: { route: false } } }, 'home/.claude/agents/mine.md': '---\nname: mine\ndescription: d\nmodel: opus\n---\nx' }
@@ -2061,6 +2107,13 @@ test('an agent may stay on a model outside the limits where the router let it ou
     await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel } }))
     assert.equal(isStopped(await steps(m, 'a1', haiku, {}, { call: 't1' })), !stays, resolvedModel)
   }
+  // Nor does anything tell that from a min_tier which came or was raised while the agent ran, so that one counts from the next call on.
+  const raised = machine()
+  await raised.agent({ model: 'haiku' })
+  Object.assign(raised.host.env, { CLAUDE_PLUGIN_OPTION_MIN_TIER: 'opus' })
+  assert.equal(await steps(raised, 'a1', haiku, {}, { call: 't1' }), null)
+  assert.equal((await raised.agent({ model: 'haiku' }, { tool_use_id: 't2' }))!.hookSpecificOutput.updatedInput.model, 'opus')
+  assert.equal(isStopped(await steps(raised, 'a2', haiku)), true, 'one that no call started')
 })
 
 test('an agent whose model answers at once may stay where the router let it out, though its files are not all there at its first tool call', async () => {
@@ -2585,7 +2638,7 @@ test('an agent that used no tool ran to its end outside the limits, which Claude
   await m.agent({ model: 'sonnet' })
   const at = { model: 'claude-opus-5-6', agent_transcript_path: m.write('one.jsonl', transcript([], { model: 'claude-opus-5-6' })) }
   await stops(m, 'a1', [], at)
-  assert.match(await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-opus-5-6' } })), /agent `general-purpose` ran on opus, above the max_tier the user set \(sonnet\)\. Nothing had shown that model before\./)
+  assert.match(await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-opus-5-6' } })), /agent `general-purpose` ran on opus, above the max_tier the user set \(sonnet\)\. Nothing showed that as it started\./)
   await stops(m, 'a1', [], at, NOW + 5000)
   assert.equal((await m.said('prompt', { prompt: 'go on' }, NOW + 6000)).includes('ran on opus'), false)
 })
