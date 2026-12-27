@@ -141,11 +141,25 @@ The cost until solved, the solved runs, and the models that Model Router's conve
 
 ## What the unsolved runs got wrong
 
-Nobody would have seen any of the 16. The files were there, the tests that came with the task passed, and each session reported its work as finished. The checks found this:
+Nobody would have seen any of the 16. The files were there, the tests that came with the task passed, and each session reported its work as finished. The checks failed them, and a Claude model read why:
 
 - **11 are in `csv-import-rules`.** 8 of them miss one line of its rules alone, on how an old postcode is written after a change of country, and that line can be read in two ways. Counted as solved, they would make it 239 on Opus, 236 with Model Router and 237 on Sonnet, and the verdict would stay.
 - Two more of the 11, one with Model Router and one on Sonnet, refuse a whole file when a single row lacks its customer number. The last lists a row's problems in the wrong order.
 - **The other 5:** one lost edit in each kind of session, one flag left out of a list with Model Router, and one fault missed in a review on Sonnet.
+
+## A blind reading
+
+After the result was known, ten Claude readers compared the answers. They got one run of each task and side, drawn by lot, without the sides' names. Each serious fault that they named was then checked by running the code.
+
+| Of 40 answers each | Opus 5.6 | With Model Router | Sonnet 5.6 |
+| :- | -: | -: | -: |
+| Serious faults | 4 | 3 | 4 |
+| To merge as it is | 36 | 37 | 29 |
+
+- **In 23 of the 40, Model Router's session ran on Opus itself.** There the reading compares Opus with Opus.
+- **In the 17 where it ran on Sonnet**, the readers put Opus alone first 3 times and Model Router never. In 14 they saw no difference. Model Router's answers had 3 serious faults there, and Opus's 1. That leans towards Opus, and is too little to prove anything.
+- **Plain Sonnet** had fewer answers to merge as they are than Opus: 7 tasks against it and none for it. It is one of many comparisons.
+- **What it can't show:** each side had solved 39 of these 40, so it says little about the runs that failed. The wording tells Opus from Sonnet in 39 of the 40 tasks, which can sway a reader.
 
 ## How it ran
 
@@ -165,7 +179,7 @@ Nobody would have seen any of the 16. The files were there, the tests that came 
 - **Other sessions.** Nothing was measured in a session on another model or at another effort, on another machine, or with a `CLAUDE.md`.
 - **Other work.** These tasks aren't drawn from anybody's own work. The rule's ranges allow for how much tasks like these differ, and not for another kind of work or another mix. A vague request without a written rule may be sorted in another way.
 - **Time.** The Mac was under load, with other work beside the round. So this page gives no minutes, only a comparison. On average a session took 1.14 times as long with Model Router as on Opus alone (95% range 1.06 to 1.23), and 1.17 times on plain Sonnet (1.03 to 1.33).
-- **What a person would say of the work.** Claude wrote the tasks, and scripts grade them. So "solved" means that the task's check passes. Nobody read the answers for this page, and a check can miss a fault.
+- **What a person would say of the work.** Claude wrote the tasks, and scripts grade them. So "solved" means that the task's check passes. A check can miss a fault. [Ten Claude readers](#a-blind-reading) read one answer a task from each side, and no person did.
 - **A bill.** Costs are Anthropic's [list prices](../bench/prices.json). A plan, a discount or a cloud provider counts in another way.
 - **The rest of the plugin.** No session started an agent, on any side, and Model Router never chose Haiku. So this round says nothing about the plugin's main job, choosing models for agents. [The round of 0.3.1](BENCHMARK_0.3.1.md) had work that starts agents, without this option, and found no proven difference in cost.
 
