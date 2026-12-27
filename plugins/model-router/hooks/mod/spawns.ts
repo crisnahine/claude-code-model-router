@@ -190,7 +190,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     const [ends, why] = [spared ? spared.model : endsOn(setup.reg, routed), whyOf(spared ?? decision)]
     const route: Route = { ...(ends ? { model: ends } : {}), ...(decision.was ? { was: decision.was } : {}),
       ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why: saidOf(live, setup, why) } : {}), reason: saidOf(live, setup, spared?.reason ?? decision.reason) }
-    if (id) remember(desk.routes, id, route)
+    if (id && done.deny === undefined) remember(desk.routes, id, route)
     if (agentId && id) remember(desk.calls, agentId, id)
     else if (agentId) remember(desk.stages ??= new Map(), agentId, route)
     shows(desk, e, done, now)

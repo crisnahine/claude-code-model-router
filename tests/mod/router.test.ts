@@ -652,6 +652,14 @@ test('a stage that says `inherit` runs on the session\'s model under a limit too
   }
 })
 
+test('a call whose agent something else refuses gets no line that says where it runs', async () => {
+  const s = await play({ isInteractive: true })
+  await s.agent({ subagent_type: 'Explore' })
+  await s.agent({ subagent_type: 'Explore' }, { fails: 'spawn' })
+  await s.rest()
+  assert.deepEqual(Object.keys((await s.state.get('model-router.routes') as any).routes), ['toolu_1'])
+})
+
 test('a workflow stage keeps its effort, is raised to a rule\'s, and takes no part in redos', async () => {
   const { agent, book } = await play()
   assert.equal((await agent({ model: 'opus' }, { workflow: true })).steps[0]!.effort, 'medium')
