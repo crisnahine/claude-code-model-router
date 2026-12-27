@@ -5896,7 +5896,7 @@ import { readdir as readdir6, realpath as realpath4, stat as stat6 } from "node:
 import { basename as basename5, dirname as dirname5, join as join7, relative as relative2, sep as sep2 } from "node:path";
 var SKILLS = 2e3;
 var MANY = "a folder of skills or commands here can't be read, or holds too many of them";
-var LONG = "there are too many folders and files here to look through in time";
+var LONG = "the look through the folders and files here took too long, on a busy machine or since there are too many of them";
 var FOLDERS2 = 2e4;
 var LARGEST3 = 1e6;
 var LAST = ["node_modules", ".git"];
@@ -6183,7 +6183,7 @@ async function startsSkill(hook, name) {
     throw error;
   });
   if (isHeld2) {
-    if (typeof files === "string") return `Model Router: ${files}, so nothing shows whether this one stays inside your max_tier and min_tier, and it can't run. Change ${HOW} to run it.`;
+    if (typeof files === "string") return `Model Router: ${files}, so nothing shows whether this one stays inside your max_tier and min_tier, and it can't run. ${files === LONG ? "Try once more. If it goes on, change" : "Change"} ${HOW} to run it.`;
     for (const file of files) {
       if (!file.skill.forks) continue;
       const refused2 = await outside2(hook, found, file) ?? (other ? await outside2(hook, { ...found, setup: under2(found.setup, other) }, file, "may start") : null);
