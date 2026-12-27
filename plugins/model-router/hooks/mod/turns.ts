@@ -90,6 +90,7 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   void sweep($, Date.now())
   const found = await look($, live)
   const off = await holdTheirs($, live, found)
+  keepSession($, live) // with the advisor that a terminal started with
   if (found.world.options.mode === 'auto') await notice($, live, theirNotices(live, found, off))
 }
 

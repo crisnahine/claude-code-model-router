@@ -5,7 +5,7 @@ import { lateText } from '../core/report'
 import { Setup } from '../core/setup'
 import { closedStep, holdStep } from '../core/steps'
 import { truthy } from '../core/text'
-import { load, look } from './live'
+import { load, look, takeSession } from './live'
 import type { Live, Look } from './live'
 import { capOf, capSet } from './requests'
 import { inLine, inSettings, isInherited } from './searches'
@@ -71,6 +71,7 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
   const cap = capSet(live)
   if (!cap) return value
   // A new load reads what the last one noted. Where the session opened before Claude Code asked, the variable has done its work.
+  if (isFirst) await (live.loading ?? takeSession($, live))
   if (isFirst && live.advisor === undefined) await noted($).then(({ model }) => { live.advisor = model }, () => {})
   else if (isFirst && !live.isTerminal) await holdAdvisor($, live)
   try {

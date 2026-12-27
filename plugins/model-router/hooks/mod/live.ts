@@ -305,13 +305,13 @@ export const unheld = (): Held => ({ first: null, sent: null, count: null, held:
  *  written again after it. What comes before the record was read waits for that, since a resume can still put it back. Never throws. */
 export function keepSession($: EngineInterface, live: Live): void {
   void live.loading?.then(() => {
-    const { resumed, own, logo, typed, flagged, mate } = live
-    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, logo, typed, flagged, isMate: !!mate })))
+    const { resumed, own, logo, typed, flagged, mate, isTerminal, advisor } = live
+    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, logo, typed, flagged, isMate: !!mate, ...(isTerminal ? { advisor } : {}) })))
   }).catch(() => {})
 }
 
 /** Takes that back, but for what an event told since. Never throws. */
-async function takeSession($: EngineInterface, live: Live): Promise<void> {
+export async function takeSession($: EngineInterface, live: Live): Promise<void> {
   const { value } = await $.state.get(SESSION).catch(() => ({ value: undefined }))
   if (!value) return
   live.resumed ??= value.resumed
@@ -320,6 +320,8 @@ async function takeSession($: EngineInterface, live: Live): Promise<void> {
   live.typed ??= value.typed ?? null
   live.flagged ??= value.flagged
   if (value.isMate) live.mate ??= unheld()
+  if (value.advisor === undefined || live.advisor !== undefined) return
+  Object.assign(live, { advisor: value.advisor, isTerminal: true }) // null too: a terminal that started with none takes none later
 }
 
 /** Takes up the open work of a session that goes on after it was killed, which the record it left doesn't have. Nothing waits for it, since the store
