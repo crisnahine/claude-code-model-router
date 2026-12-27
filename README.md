@@ -4,7 +4,7 @@
 
 Model Router is a free Claude Code plugin. With one option on, ordinary requests in an Opus session run on Sonnet, which costs half as much per token.
 
-**It won our benchmark against <!--f opus-->Opus 5.6<!--/f--> alone.** With `session_routing` on, a task cost **<!--f saved-->22% less<!--/f-->** on average, and all <!--f tasks-->40<!--/f--> everyday tasks together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->: [why not just use that?](#why-not-just-use-sonnet)
+**It won our benchmark of December 2026 against <!--f opus-->Opus 5.6<!--/f--> alone.** With `session_routing` on, a task cost **<!--f saved-->22% less<!--/f-->** on average, and all <!--f tasks-->40<!--/f--> everyday tasks together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->: [why not just use that?](#why-not-just-use-sonnet)
 
 **Install it** in Claude Code, in a terminal or VS Code:
 
@@ -28,6 +28,8 @@ Model Router is a free Claude Code plugin. With one option on, ordinary requests
 **What "won" means.** By [a rule fixed before the first paid run][rule], it must cost less, and we must rule out that it solves over <!--f allowed-->10 in 100<!--/f--> fewer runs. Our runs rule out more than <!--f worse-->4.3 in 100<!--/f--> fewer.
 
 **Two figures, two ways to count.** For <!--f saved-->22% less<!--/f--> each task weighs the same. The <!--f saved_all-->14% less<!--/f--> adds up the dollars, and the dearer tasks mostly stayed on Opus. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
+
+The figures hold for the models named: we measure again when Claude has a new model, or a new version of one, or when we change a part that won.
 
 ## What a request costs
 
@@ -67,18 +69,18 @@ These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Rout
 
 - **Sonnet costs half as much per token**, by Anthropic's [list prices](bench/prices.json).
 - **Most of these tasks came out right on either.** In <!--f all_solved-->36 of the 40<!--/f--> every run was solved in all three kinds of session. Of the <!--f gone_runs-->114<!--/f--> runs that went to Sonnet <!--f gone_solved-->108<!--/f--> were solved. Opus alone solved <!--f gone_opus-->112<!--/f--> in the same rounds.
-- **It sorts before it runs.** Sonnet first sorts your prompt, in a short request of its own. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Security, access rights and shared state stay on Opus, also in a review. So do causes nobody has found, and a review that also mends what it finds. In doubt between two, the stronger one gets it. The figures here are of an earlier build, which left all reviews on Opus.
+- **It sorts before it runs.** Sonnet first sorts your prompt, in a short request of its own. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Security, access rights and shared state stay on Opus, also in a review. So do causes nobody has found, and a review that also mends what it finds. In doubt between two, the stronger one gets it. What we measured was an earlier version of the plugin, which left all reviews on Opus.
 
 ## If your session runs on Fable
 
-**Work with agents cost less there, without any option on.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, at the session's effort, and with it on Opus and Sonnet at `medium`. We measured version <!--f fable_version-->0.3.1<!--/f--> in a <!--f fable-->Fable 5.2<!--/f--> session, on <!--f fable_tasks-->20<!--/f--> tasks, each set off by a command that starts agents. With Model Router a task cost **<!--f fable_medium-->44% less<!--/f-->** on average at `medium` effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->), and **<!--f fable_xhigh-->70% less<!--/f-->** at `xhigh` (<!--f fable_xhigh_range-->63% to 75%<!--/f-->).
+**Work with agents cost less there, without any option on.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, at the session's effort, and with it on Opus and Sonnet at `medium`. We measured an earlier version of the plugin in a <!--f fable-->Fable 5.2<!--/f--> session in December 2026, on <!--f fable_tasks-->20<!--/f--> tasks, each set off by a command that starts agents. With Model Router a task cost **<!--f fable_medium-->44% less<!--/f-->** on average at `medium` effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->), and **<!--f fable_xhigh-->70% less<!--/f-->** at `xhigh` (<!--f fable_xhigh_range-->63% to 75%<!--/f-->).
 
 Two things speak against it:
 
 - **`xhigh` with the plugin is no saving against plain `medium`.** With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->).
 - **The tasks don't show that you need Fable.** A plain <!--f opus-->Opus 5.6<!--/f--> session solved the same ones for less: <!--f fable_medium_opus_bill-->$47.93<!--/f--> at `medium` and <!--f fable_xhigh_opus_bill-->$83.82<!--/f--> at `xhigh`, against <!--f fable_medium_bill-->$61.58<!--/f--> and <!--f fable_xhigh_bill-->$116.63<!--/f--> on Fable with Model Router.
 
-Later versions weren't measured there. [Read this before you quote it](docs/BENCHMARK_0.3.1_FABLE.md#before-you-quote-this).
+[Read this before you quote it](docs/BENCHMARK_0.3.1_FABLE.md#before-you-quote-this).
 
 ## What it is like to use
 
@@ -164,7 +166,7 @@ python3 bench/everyday/recount.py
 
 It counts all <!--f all_runs-->720<!--/f--> runs again by the same rule, and makes no paid call. [The round's folder][round] has the rule, every run, and each task with its check.
 
-Four reasons for doubt: we measured our own plugin, Claude wrote the tasks, only our word says that the rule came first, and what ran was a build made shortly before this release.
+Three reasons for doubt: we measured our own plugin, Claude wrote the tasks, and only our word says that the rule came first.
 
 ## Requirements
 

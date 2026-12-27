@@ -42,7 +42,7 @@ A daily workflow compares Claude Code's releases and docs with `compat/baseline.
 
 ## What a change must include
 
-- A look at [the strategy](docs/STRATEGY.md) before it touches a protected part, such as the text that sorts prompts. `tests/mod/won.test.ts` fails on such a change until it is on record as waiting for a round, and no release goes out before that round is won.
+- A look at [the strategy](docs/STRATEGY.md) before it touches a protected part, such as the text that sorts prompts. `tests/mod/won.test.ts` fails on such a change until it is on record as waiting for a round, and no release goes out before that round is won. A release that leaves these parts alone needs [no new round](docs/STRATEGY.md#when-a-new-round-is-due).
 - Its tests, a line in `CHANGELOG.md` under `## Unreleased`, and an update to every page it makes wrong, in the same commit.
 - An entry in [docs/GLOSSARY.md](docs/GLOSSARY.md) for a word the docs use that a reader wouldn't know.
 - A new version in `plugin.json` when it touches `plugins/model-router/` (its `README.md` aside). Installs keep their cached copy until the version changes, and CI's `version` job fails a reused one.

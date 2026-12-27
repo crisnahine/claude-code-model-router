@@ -32,6 +32,12 @@ class Record(unittest.TestCase):
                 else:
                     self.assertEqual(won.build_of(part["round"]), part["build"])
 
+    def test_the_pages_tell_the_round_that_the_sorting_on_record_won(self):
+        """They name no version of the plugin, so this and the release check below keep a later design off an earlier one's figures. That round can't judge the guide."""
+        told = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))["hand"]["round"]["page"]
+        won_in = {part["round"] for name, part in won.read()["parts"].items() if not name.startswith("guide ")}
+        self.assertLessEqual(won_in - {won.PENDING}, {told})
+
     def test_the_strategy_page_has_a_row_for_each_protected_part(self):
         page = (ROOT / "docs/STRATEGY.md").read_text(encoding="utf-8").split("\n## What may not change without a new won round\n", 1)[1].split("\n## ", 1)[0]
         rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in page.splitlines() if line.startswith("| ")][2:]

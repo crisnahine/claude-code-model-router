@@ -54,6 +54,17 @@ Paths start at `plugins/model-router/`.
 
 **All else may change freely**, with its tests and pages: the drawings, what a person reads, the limits, the path without mods, support for a newer Claude Code, and a new option that is off as shipped. Where it adds text to every session, measure with `python3 bench/overhead.py`.
 
+## When a new round is due
+
+In two cases, and not for each release:
+
+- **Claude has a new model, or a new version of one.** The figures are about the models that ran, so the pages name those.
+- **A protected part changes.** The claim would else be about another design.
+
+**A release that leaves the protected parts alone needs no new round and no new page.** The guard proves that it does. `python3 tools/won.py --release origin/main` plays this build, and stops the release where a part differs from what is on record as won.
+
+So the pages for readers name Claude's models, the month and the page of the round beside a figure, and no version of the plugin. Where the build that ran was an earlier one, they say so. The page of the round names that build.
+
 ## How to change a protected part
 
 1. **Try it small first**, with no benchmark run. It calls a model on the owner's account, about <!--f sort_usd-->a fifth of a cent<!--/f--> for each prompt sorted, so ask first.
@@ -66,7 +77,7 @@ Paths start at `plugins/model-router/`.
 
 ## When a new model comes out
 
-Claude Code moves `haiku`, `sonnet` and `opus` to a new version by itself, so the plugin uses it at once. Do this as soon as one is out, and where a trial fails, change the sorting text by the steps above:
+Claude Code moves `haiku`, `sonnet` and `opus` to a new version by itself, so the plugin uses it at once. Do this as soon as one is out, before the [new round](#when-a-new-round-is-due), and where a trial fails, change the sorting text by the steps above:
 
 - **A new Sonnet** sorts and does the ordinary work from its first day. Have it sort new prompts, by the rule in step 1 above. Then have it do the tasks in `bench/everyday/tasks/` that went to Sonnet, and compare what it solves.
 - **A new Opus:** `auto` leaves its sessions alone until a round is won in one. `isTested` in `hooks/core/ids.ts` names the version, so change it in the build that the round runs. `always` doesn't wait.

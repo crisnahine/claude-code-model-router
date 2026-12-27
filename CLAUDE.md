@@ -35,6 +35,7 @@ python3 tools/docs_assets.py                                     # after a chang
 
 - Support the newest Claude Code of each app, and keep the plugin working down to the floor, `engines` in `plugin.json`. Take out code for anything older instead of adding a branch.
 - Make no claim without a measurement. A figure stands with its source: a result page, a case in `tools/facts.py`, or "measured by hand" with the version.
+- Beside a benchmark name Claude's models and the month, and no version of the plugin. A release needs no new round of its own: [the strategy](docs/STRATEGY.md#when-a-new-round-is-due) says when one is due.
 - Look up what Claude Code or a model does in the official docs or in the installed program. Don't go by memory.
 
 ## Words and commits
