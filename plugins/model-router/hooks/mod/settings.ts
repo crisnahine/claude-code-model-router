@@ -1,6 +1,7 @@
 // What Claude Code's settings name a model for and no `turn.step` hears: a hook of type `agent` or `prompt`, and the advisor.
 import type { EngineInterface, Settings } from 'claude-code'
 import { hookNotice, isAbove, notices } from '../core/notes'
+import { lateText } from '../core/report'
 import { Setup } from '../core/setup'
 import { closedStep, holdStep } from '../core/steps'
 import { truthy } from '../core/text'
@@ -15,6 +16,13 @@ type Group = { hooks: Hook[] }
 /** Of the two kinds of setting, those that something holds for. */
 export type Named = { hooks: boolean; advisor: boolean }
 const NONE: Named = { hooks: false, advisor: false }
+/** What the last merge of the settings doesn't fit any more since the routing was turned on or off, in words. */
+export function lateNow({ merged: { isAsked, over, held }, isTerminal }: Live, isOn: boolean): string[] {
+  const isLate = (kind: keyof Named): boolean => isAsked && (isOn ? over[kind] && !held[kind] : held[kind])
+  const late = [isLate('hooks') && "a hook's model", isLate('advisor') && !isTerminal && "a project's advisor"].filter(one => one !== false)
+  return late.length ? [lateText(isOn, late)] : []
+}
+
 /** What the last merge of the settings came to. `isAsked`: Claude Code asks this mod about them, which it doesn't where the built-in guard is on. */
 export type Merged = {
   isAsked: boolean

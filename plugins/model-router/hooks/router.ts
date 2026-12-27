@@ -20,8 +20,8 @@ import { holdProgress } from './mod/progress'
 import { answered, blindHold, isLimited } from './mod/requests'
 import { giveBack } from './mod/searches'
 import { notStarted, spawn } from './mod/spawns'
-import { heldSettings, holdAdvisor } from './mod/settings'
-import { again, refresh, watchModel } from './mod/status'
+import { heldSettings, holdAdvisor, lateNow } from './mod/settings'
+import { again, notice, refresh, watchModel } from './mod/status'
 import { written } from './mod/storage'
 import { FETCHER, isOwn, toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
@@ -129,7 +129,11 @@ export const register: Register = (on, options) => {
         // Of the agents that go on in another conversation.
         keepCounted($, live)
         keepTypes($, live)
-        return load($, live).then(() => refresh($, live, desk))
+        return load($, live).then(() => {
+          refresh($, live, desk)
+          // The conversation before may have had the routing off as Claude Code merged its settings.
+          return switches(live).mode === 'auto' ? notice($, live, lateNow(live, true)) : undefined
+        })
       })
     }
     return done

@@ -267,6 +267,25 @@ test('/model-router off says what comes back only with the next merge of the set
   assert.match(await run('off'), / A hook's model or a project's advisor stays held until /)
 })
 
+test('a clear that drops /model-router off says of a hook\'s model that was merged meanwhile that it is held only later', async () => {
+  const session = await play({ options: { max_tier: 'sonnet' } })
+  const clear = async () => {
+    await session.fire('session.end', { reason: 'clear' })
+    session.state.held.clear()
+    await session.fire('session.load', { messages: [] }, async () => ({}))
+    await session.book()
+  }
+  const late = () => session.seen.logs.filter(line => / above max_tier is held only once a settings file changes or Claude Code restarts\.$/.test(line))
+  const settings = { user: { hooks: { Stop: [group('agent', FABLE)] } }, project: { advisorModel: 'fable' } }
+  await merge(session, settings)
+  await clear()
+  assert.deepEqual(late(), [])
+  await session.fire('command.run', { command: 'model-router', args: 'off' })
+  await merge(session, settings)
+  await clear()
+  assert.deepEqual(late(), ["A hook's model or a project's advisor above max_tier is held only once a settings file changes or Claude Code restarts."])
+})
+
 test('/model-router on says of a hook whose model nothing can hold that it runs on, and not that it is held later', async () => {
   for (const [hook, args] of [[group('prompt', 'fable'), ['off', 'on', 'on']], [group('prompt', FABLE), ['on']]] as const) {
     const session = await play({ options: { max_tier: 'sonnet' }, isInteractive: true })

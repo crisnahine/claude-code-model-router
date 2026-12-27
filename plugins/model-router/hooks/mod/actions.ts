@@ -2,7 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 import { FREE } from '../core/conversation'
 import { whyOut } from '../core/records'
-import { lateText, switchedText, toSet } from '../core/report'
+import { switchedText, toSet } from '../core/report'
 import { switchesOf } from '../core/setup'
 import { isDict, listed, plain } from '../core/text'
 import type { Desk } from './board'
@@ -11,8 +11,7 @@ import { edit, isRouted, load, look, optionsAt, switches } from './live'
 import type { Live } from './live'
 import { holdProgress } from './progress'
 import { giveBack } from './searches'
-import { holdTheirs, theirNotices } from './settings'
-import type { Named } from './settings'
+import { holdTheirs, lateNow, theirNotices } from './settings'
 import { notice } from './status'
 import { clearMarks, marksIn, whyUnread } from './storage'
 
@@ -39,10 +38,7 @@ export async function switchTo($: EngineInterface, live: Live, desk: Desk, mode:
   const { options } = found.setup.input
   await holdProgress($, live)
   const off = await holdTheirs($, live, found)
-  const { isAsked, over, held } = live.merged
-  const isLate = (kind: keyof Named): boolean => isAsked && (mode === 'off' ? held[kind] : over[kind] && !held[kind])
-  const late = [isLate('hooks') && "a hook's model", isLate('advisor') && !live.isTerminal && "a project's advisor"].filter(one => one !== false)
-  const more = [...(late.length ? [lateText(mode === 'auto', late)] : []), ...(isBack && isRouted(live, found.setup) ? [FREE] : [])].join(' ')
+  const more = [...lateNow(live, mode === 'auto'), ...(isBack && isRouted(live, found.setup) ? [FREE] : [])].join(' ')
   if (options.mode === 'auto') await notice($, live, theirNotices(live, found, off)) // what a session that opened with the routing off told nothing of
   if (options.mode === mode) return { text: [switchedText(options, place), more].filter(part => part).join(' '), unseen: more }
   return unseen(`Routing is still ${options.mode === 'auto' ? 'on' : 'off'}, since Claude Code couldn't save the switch. Try again, or ${toSet('Routing mode', place)}.`)
