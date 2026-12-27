@@ -49,7 +49,7 @@ Nobody else has to change anything.
 - The note that an agent of the type `general-purpose` or `claude` gets as it starts is shorter. Plan gets one sentence of it, and every other agent none.
 - The guide for Claude names Sonnet for checking a worked-out answer, figure or quote against the files it came from.
 - **The pages were checked against the code, line by line, and corrected.** The README, the benchmark's page and the site begin with what the option saves, why, what it costs and when plain Sonnet is the better choice. [The security page](docs/SECURITY.md#known-ways-past-a-limit) names more ways past a limit.
-- For contributors: `python3 tools/headline.py` works out the figures and charts that these pages begin with from the round's records. [The strategy](docs/STRATEGY.md) says which design won its benchmark and why. `bench/won.json` has a fingerprint of each protected part, a test fails when one changes, and CI fails a release while one waits for a won round.
+- For contributors: `python3 tools/headline.py` works out the figures and charts that these pages begin with from the round's records. [The strategy](docs/STRATEGY.md) says which design won its benchmark and why. `bench/won.json` has a fingerprint of each protected part, a test fails when one changes. CI fails a release while one waits for a won round, or does something else than the build that was measured.
 
 ### Fixed
 

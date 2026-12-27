@@ -50,7 +50,7 @@ Paths start at `plugins/model-router/`.
 | **Guide text** | `hooks/core/guide.ts` | Claude chooses each agent's model by it |
 | **Guide place** | `hooks/mod/guide.ts` | In the tools or the system prompt it would cost each session the prompt cache that all sessions share |
 
-`bench/won.json` has a fingerprint of what each part does, and the round that won with it or `pending`. `python3 tools/won.py` prints how each part stands. `tests/mod/won.test.ts` fails when a part does something else in the sessions that it plays, and tidying the code changes nothing there. It doesn't play every case: a change that makes you edit `tests/mod/conversation.test.ts` touches a protected part too. A new session in `tests/mod/won.ts` changes fingerprints as well, so add one before a round, or while every part is as it won.
+`bench/won.json` has a fingerprint of what each part does, and the round that won with it or `pending`. `python3 tools/won.py` prints how each part stands. `tests/mod/won.test.ts` fails when a part does something else in the sessions that it plays, and tidying the code changes nothing there. It doesn't play every case: a change that makes you edit `tests/mod/conversation.test.ts` touches a protected part too. A new session in `tests/mod/won.ts` changes fingerprints as well. After one, run `--renew` with the page of the last won round: it puts back each part that the measured build did the same way, and leaves the others.
 
 **All else may change freely**, with its tests and pages: the drawings, what a person reads, the limits, the path without mods, support for a newer Claude Code, and a new option that is off as shipped. Where it adds text to every session, measure with `python3 bench/overhead.py`.
 
@@ -62,7 +62,7 @@ Paths start at `plugins/model-router/`.
    - For the guide, the [live evals](TESTING.md#live-evals) are the small trial. They are paid too.
 2. **Go on with it on a branch:** `python3 tools/won.py --pending "what you are trying"`. The tests then pass, and a release fails.
 3. **Run [a round](../bench/README.md#the-everyday-round)** by a rule fixed before the first paid run, and publish the result whichever way it goes. Its page lists what a newer build needs changed in the scripts, such as `always` in place of `auto`, which does nothing in `claude -p`. That round starts no agent, so it can't judge the guide. For the guide, run the live evals and a round with work that starts agents, as [that of 0.3.1](BENCHMARK_0.3.1.md) was.
-4. **Won? Renew the record** with the round's page: `python3 tools/won.py --renew docs/BENCHMARK_0.3.2.md`. The page has to name its verdict and the commit that ran, with the same protected parts. **Not won?** Undo the change in Git, together with its entry in `bench/won.json`, and add a line under "Tried and dropped".
+4. **Won? Renew the record** with the round's page: `python3 tools/won.py --renew docs/BENCHMARK_0.3.2.md`. The page has to name its verdict and the commit that ran. A part that this build did in another way stays as it was. Never edit `bench/won.json` by hand: a release plays the measured build again and compares. **Not won?** Undo the change in Git, together with its entry in `bench/won.json`, and add a line under "Tried and dropped".
 
 ## When a new model comes out
 
