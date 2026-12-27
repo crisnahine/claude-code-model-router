@@ -249,7 +249,7 @@ export function explainData(setup: Setup, call: Call, end = endOf(setup, call, r
   const reason = isSame ? end.reason.replace(WRITTEN, '') : end.reason
   return {
     schema: 'model-router.explain/1', agent: plain(call.agent), level, action: isSame ? 'keep' : action, model, effort,
-    reason: `${(reason ?? '').replace(/\.+$/, '')}.`, models_in_use: setup.usable(),
+    reason: `${(reason ?? '').replace(/(?<!\.)\.+$/, '')}.`, models_in_use: setup.usable(),
   }
 }
 

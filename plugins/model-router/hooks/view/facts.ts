@@ -81,7 +81,7 @@ export const isUnfolded = ({ id }: Agent, { unfolded }: Shown): boolean => unfol
 export function moreOf(agent: Agent, { view }: Shown): string[] {
   const reason = toPerson(routeOf(view, agent)?.reason ?? '')
   const facts = [agent.type, agent.tokens && `${short(agent.tokens)} tokens in use`].filter(Boolean).join(', ')
-  return [agent.doing && `Now: ${agent.doing}`, reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.+$/, '').replace(/(?<!…)$/, '.')}`, facts].filter(line => !!line) as string[]
+  return [agent.doing && `Now: ${agent.doing}`, reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/(?<!\.)\.+$/, '').replace(/(?<!…)$/, '.')}`, facts].filter(line => !!line) as string[]
 }
 
 /** The way from the model a session is on to the one recommended for it: the ladder in a terminal, one line in an app. */

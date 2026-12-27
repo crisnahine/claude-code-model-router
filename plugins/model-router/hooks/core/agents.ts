@@ -8,7 +8,7 @@ export type Offer = { source: string; description: string | null }
 
 const OPENER = /^\ufeff?---[^\S\n]*\n/
 const KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/ // a long run of blanks is taken whole, not tried again at each length
-const BLOCK = /(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/ // a text that goes on below, with how far in it stands and how it ends
+const BLOCK = /(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#[^]*)?$/ // a text that goes on below, with how far in it stands and how it ends
 const ANCHOR = /^&([\w-]+)[ \t]+(?=[\w"'])/
 const UNSURE = '? ' // stands for a value that is text on one try and none on the next, and before one that is text either way
 const NO_VALUE = /^(?:null|Null|NULL|~)?$/
