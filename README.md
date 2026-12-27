@@ -25,11 +25,11 @@ Model Router is a free Claude Code plugin. With one option on, ordinary requests
 
 <!--/block-->
 
-**What "won" means.** By [a rule fixed before the first paid run][rule], it must cost less, and we must rule out that it solves over <!--f allowed-->10 in 100<!--/f--> fewer runs. Our runs rule out more than <!--f worse-->4.3 in 100<!--/f--> fewer.
+**What "won" means.** The same tasks ran with the plugin and on Opus alone. By [a rule fixed before the first paid run][rule], the plugin must cost less. It may solve fewer runs, but at most <!--f allowed-->10 in 100<!--/f--> fewer. It solved <!--f fewer-->4 runs<!--/f--> fewer than Opus alone, <!--f solved-->233 of 240<!--/f--> against <!--f solved_opus-->237<!--/f-->. With bad luck it could be up to <!--f worse-->4.3 in 100<!--/f--> fewer, which the rule allows.
 
-**Two figures, two ways to count.** For <!--f saved-->22% less<!--/f--> each task weighs the same. [The ordinary mean and the middle task saved less](docs/BENCHMARK_OPUS_5.6_2026-12-26.md#each-condition-of-the-rule). The <!--f saved_all-->14% less<!--/f--> adds up the dollars, and the dearer tasks mostly stayed on Opus. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
+**Two ways to count.** For <!--f saved-->22% less<!--/f--> each task weighs the same. [The ordinary mean and the middle task saved less](docs/BENCHMARK_OPUS_5.6_2026-12-26.md#each-condition-of-the-rule). The <!--f saved_all-->14% less<!--/f--> adds up the dollars, and the dearer tasks mostly stayed on Opus. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
 
-The figures hold for the models named: we measure again when Claude has a new model, or a new version of one, or when we change a part that won.
+The figures hold for the models named. We measure again when Claude has a new one, or we change a part that won.
 
 ## What a request costs
 
@@ -52,7 +52,7 @@ Ten of the <!--f tasks-->40<!--/f--> tasks, the first of each kind by name, so n
 
 <!--/block-->
 
-These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Router. Your mix of work decides what you save.
+These ten together cost <!--f requests_saved-->17% less<!--/f-->. Your mix of work decides what you save.
 
 ## Why it won
 
@@ -84,7 +84,7 @@ Two things speak against it:
 
 ## What it is like to use
 
-- **You type as before.** No command, and no model to pick.
+- **You type as before.** No command, no model to pick.
 - **You see when it leaves your model.** A line in the chat says: "This conversation runs on Sonnet: ordinary work." The status line then names the model too. Until such a line comes, your session's own model answers. `/model-router` says which one it is now.
 - **You have the last word.** Write "use opus for this" in a prompt to get a stronger model, or pick any model with `/model`. Your pick stands for that session, until you type `/model-router on`. With `always`, a new session sorts your prompts again. With `auto` it doesn't, since `/model` also saves your pick for new sessions: choose the default there to undo that.
 - **It can be on in two ways.** `auto` acts only in an Opus 5.6 session at `medium` effort or below, where nothing names a model, and not in `claude -p`. `always` acts in [every session](docs/GUIDE.md#session-routing), unless you pick a model for it. In a Sonnet session hard work then stays on Sonnet, and in a Fable session it goes to Opus.
@@ -121,22 +121,22 @@ Against plain Sonnet the work cost <!--f over_sonnet-->48% more<!--/f--> per tas
 
 - **The plugin** is free. Claude bills your plan or API account as before.
 - **Sorting** a prompt costs about <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. The dollars above include it.
-- **Time.** A task took <!--f time-->1.14 times<!--/f--> as long as on Opus alone, on average and on a busy machine.
+- **Time.** A task took <!--f time-->1.14 times<!--/f--> as long as on Opus, on a busy machine.
 - **On a plan** such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured whether they last longer.
 - **Some answers.** In <!--f only_opus-->4 of 240<!--/f--> pairs of runs, Opus alone solved the task and Model Router didn't. In <!--f only_opus_worst-->3<!--/f--> of them it was <!--f worst-->`csv-import-rules`<!--/f-->, a build that went to Sonnet. It was solved in <!--f worst_router-->1 of 6<!--/f--> runs, on Opus alone in <!--f worst_opus-->4 of 6<!--/f-->, and on plain Sonnet in <!--f worst_sonnet-->2 of 6<!--/f-->.
 
 ## What it doesn't do
 
-- **It saves nothing on work that stays on Opus.** In the benchmark all <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f--> did, and cost <!--f kept_more-->2% to 4% more<!--/f-->.
-- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which pays for the whole text again. It stays there until `/clear` or a compaction, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md). That rules out only that it fails more than one in seven.
+- **It saves nothing on work that stays on Opus.** In the benchmark all <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f--> stayed there. They cost <!--f kept_more-->2% to 4% more<!--/f-->.
+- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which pays for the whole text again. It stays there until `/clear` or a compaction, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md). But 20 runs of ten tasks are few: it could still fail one in seven, or more.
 - **It can sort wrongly**, and it doesn't check the answers.
-- **It can't hold off a repository's settings.** They can turn it off, and nothing in it can see that. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
+- **A repository's settings can turn it off.** The plugin can't see that, so it can't warn you. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
 
 With `session_routing` on, your prompts go to Sonnet at your own provider to be sorted, with the end of Claude's last answer, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
 
 ## It routes agents too
 
-An agent is a helper that Claude starts for a part of the work. When nothing names a model for one, it runs on your session's, even for a file search. Model Router changes that as installed. In an Opus session we [claim no saving](docs/BENCHMARKS.md) for it. [On Fable](#if-your-session-runs-on-fable) the work cost less.
+When nothing names a model for an agent, it runs on your session's, in an Opus session even for a file search. Model Router changes that as installed. In an Opus session we [claim no saving](docs/BENCHMARKS.md) for it. [On Fable](#if-your-session-runs-on-fable) the work cost less.
 
 - **Claude picks by a short guide.** Haiku finds things, Sonnet works to a clear brief, and the rest stays on your model, or goes to Opus in a Fable session.
 - **Your limits hold.** You set the strongest and the weakest model that an agent may run on.

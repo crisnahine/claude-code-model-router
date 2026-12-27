@@ -96,6 +96,10 @@ class FableRound(unittest.TestCase):
         # Nothing fills the changelog's lines under Unreleased.
         line = next(line for line in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if "BENCHMARK_FABLE_5.2.md" in line)
         self.assertEqual([said[name] for name in ("fable_tasks", "fable_medium", "fable_medium_range", "fable_xhigh", "fable_xhigh_range") if said[name] not in line], [])
+        # One task's cost is in no comparison, and the table gives the solved runs of all 21 beside the saving.
+        table = [line for line in (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8").splitlines() if line.startswith("| ")]
+        for effort in ("fable_medium", "fable_xhigh"):
+            self.assertEqual(sum(f"| **{said[effort]}** per task over {said['fable_tasks']} of them ({said[effort + '_range']}) |" in line for line in table), 1, effort)
 
     def test_the_rule_is_the_one_that_each_run_was_made_under(self):
         digest = hashlib.sha256(b"RULES.md\0" + (ROUND / "RULES.md").read_bytes() + b"\0").hexdigest()[:16]

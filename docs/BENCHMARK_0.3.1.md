@@ -75,7 +75,7 @@ Dollars until the task was solved.
 - **The work was set off by a command that starts agents**, the same text on both sides. It names no model and no effort. Each task ran once in every setup, 84 runs in all, in an order drawn by lot. The 4 repeats came after them.
 - **The tasks:** 17 from [`bench/tasks/`](../bench/tasks), the one read apart among them, and 4 written for this round, which Haiku 5.5 alone fails and Opus 5.6 alone solves.
 - **Cost until solved:** everything a session spent at list price, with its agents and follow-ups. A failure that a person would see went back to the session, at most twice, and then to one new session. A run that ended unsolved is charged one more run without the plugin.
-- **Solved** means that a script checks what the run left and finds nothing wrong, and that the session came to its end.
+- **Solved** means that the task's check passes, and that the session came to its end. Some checks allow a slip or two.
 - **The rule was fixed before the first paid run.** For each effort it takes the mean of the tasks' log ratios and the mean of their differences in dollars, each with a 95% range by Student's t. Less or more is said only where both ranges lie on one side. Nothing by side was read before all 84 runs were in.
 
 ## What to keep in mind

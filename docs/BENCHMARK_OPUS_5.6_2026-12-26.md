@@ -6,7 +6,7 @@
 
 **Model Router won: with its option [`session_routing`](GUIDE.md#session-routing) at `auto`, a task cost <!--f saved-->22% less<!--/f--> on average than on <!--f opus-->Opus 5.6<!--/f--> alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> tasks together cost <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->.** Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->.
 
-"Won" is by [a rule fixed before the first paid run][rule]: cost less than Opus alone, and rule out that it solves over <!--f allowed-->10 in 100<!--/f--> fewer. By the same rule plain Sonnet would have won too, and by more. The option is a prototype, and **off by default**. What ran was [an earlier build](#how-it-ran), which left all reviews on Opus.
+"Won" is by [a rule fixed before any paid run][rule]: cost less than Opus alone, and solve at most <!--f allowed-->10 in 100<!--/f--> fewer, also with bad luck. By the same rule plain Sonnet would have won too, and by more. The option is a prototype, and **off by default**. What ran was [an earlier build](#how-it-ran), which left all reviews on Opus.
 
 <!--block chart-bill-->
 
@@ -185,7 +185,7 @@ This is what [the rule][rule] asked. Each limit is a one-sided 97.5% limit over 
 
 <!--/block-->
 
-**Solved** means that the task's check passes. The exact 95% ranges over the runs (Clopper-Pearson) are <!--f range_opus-->96.4% to 99.7%<!--/f--> on Opus alone, <!--f range_router-->94.1% to 98.8%<!--/f--> with Model Router and <!--f range_sonnet-->94.6% to 99.1%<!--/f--> on Sonnet. They decide nothing. They are too narrow, for Model Router by about half, since its failures sit on a few tasks.
+**Solved** means that the task's check passes, and that the session came to its end. Some checks allow a slip or two. The exact 95% ranges over the runs (Clopper-Pearson) are <!--f range_opus-->96.4% to 99.7%<!--/f--> on Opus alone, <!--f range_router-->94.1% to 98.8%<!--/f--> with Model Router and <!--f range_sonnet-->94.6% to 99.1%<!--/f--> on Sonnet. They decide nothing. They are too narrow, for Model Router by about half, since its failures sit on a few tasks.
 
 ## By kind of task
 

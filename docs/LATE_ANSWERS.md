@@ -14,7 +14,7 @@ The option [`session_routing`](GUIDE.md#session-routing), off by default, can ke
 - **Ten late prompts.** Each went to a copy of both conversations, once on Sonnet and once on Opus. That makes 40 runs in 20 pairs, in an order drawn by lot.
 - **The same start.** Both models got the same files, the same conversation and the same prompt. There was no follow-up.
 - **The set-up:** Claude Code 2.1.358 at medium effort, in the night to 27 December 2026. Model Router didn't run.
-- **Solved** means that the task's own check passes and the session ended by itself with an answer. Anything else is a miss.
+- **Solved** means that the task's check passes, and that the session came to its end. Some checks allow a slip or two. No run here had one. A session that ended without an answer would be a miss.
 
 ## The rule
 
@@ -52,7 +52,7 @@ Sonnet had filled its cache while the conversations were made. Opus had to write
 
 ## What it doesn't show
 
-- **20 pairs are few.** They come from ten tasks and two conversations, so they say little about other work.
+- **20 pairs are few.** The 13.9% counts them as 20 independent draws, but they are ten tasks, twice each, in two conversations. Counted by task, ten of ten rules out only a rate above 25.9%. And they say little about other work.
 - **The tasks weren't hard for Sonnet.** In an earlier round of ours it had solved all ten in fresh sessions, twice each, and we knew that when we chose them. Haiku 5.5 solved 19 of those 20. So this shows whether length harms Sonnet, not how far it can go.
 - **The router didn't choose them.** In our trials of its sorting, two for each task as a first prompt, nine of the ten went to Sonnet. `cachefix-stale-across-services` went to Opus. So did one of the prompts that made the longer conversation. Without that task Sonnet has 18 of 18, which leaves up to 15.3%. The records of that round and of these trials aren't published.
 - **Long in tokens, not in turns.** The late prompt was the third, and about other files than the first two. Whether Sonnet remembers what was said early wasn't tested.

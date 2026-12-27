@@ -75,6 +75,7 @@ class LateAnswers(unittest.TestCase):
         solved, of, left = re.search(r"^PASS: Sonnet 5\.6 solved (\d+) of (\d+), 0 pairs out\. That rules out a failure rate above ([\d.]+)%", said, re.M).groups()
         self.assertIn(f"Sonnet 5.6 solved {solved} of {of} ordinary prompts", page)
         self.assertIn(f"rules out a failure rate above {left}% (95%, one-sided)", page)
+        self.assertIn(f"The {left}% counts them as {of} independent draws, but they are ten tasks, twice each, in two conversations. Counted by task, ten of ten rules out only a rate above {100 * (1 - .05 ** .1):.1f}%.", page)
         cost, made = re.search(r"\$([\d.]+) spent, \$([\d.]+) of it on making the conversations", said).groups()
         self.assertIn(f"the test cost ${cost}, ${made} of it for making the conversations", page)
         tasks = re.findall(r"^  ([\w-]+) +sonnet (\d+ of \d+), (\$[\d.]+) +opus (\d+ of \d+), (\$[\d.]+)$", said, re.M)

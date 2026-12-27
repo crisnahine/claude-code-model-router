@@ -108,6 +108,14 @@ class Copies(unittest.TestCase):
             self.assertNotIn("left all reviews on Opus", text, page)
             self.assertIn(now, text, page)
 
+    def test_a_round_that_solves_no_fewer_runs_than_opus_alone_has_what_won_means_written_anew(self):
+        self.assertEqual(SAID["fewer"], f"{int(SAID['solved_opus']) - int(SAID['solved'].split()[0])} runs")
+        path = self.root / NEWEST["records"]
+        head, *rows = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        side, solved = (head.strip().split(",").index(name) for name in ("side", "solved"))
+        path.write_text(head + "".join(",".join(["1" if n == solved and cells[side] == "plugin" else cell for n, cell in enumerate(cells)]) for cells in (row.split(",") for row in rows)), encoding="utf-8")
+        self.assertIn("in claims(): Model Router solved fewer runs than Opus alone", check(self.root).stderr)
+
     def test_the_setting_that_ran_stands_beside_the_saving_on_every_page_and_is_the_one_in_the_rule(self):
         """The rule allows no saving without it, and `on` can be either of two."""
         self.change("bench/headline.json", '"setting": "auto"', '"setting": "always"')

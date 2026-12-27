@@ -187,6 +187,7 @@ def month(date: str) -> str:
 
 def said(hand: dict, c: dict) -> dict:
     """Each figure as a page says it."""
+    fewer = c["solved"]["opus"] - c["solved"]["router"]
     about, router, sonnet, over, worst = hand["round"], c["router"], c["sonnet"], c["router_to_sonnet"], c["by_task"][c["worst"]["task"]]
     kept = [k for _, _, kinds in groups(c) for k in kinds if not k["left"]]
     more = sorted({round(100 * (change(k) - 1)) for k in kept})
@@ -198,7 +199,7 @@ def said(hand: dict, c: dict) -> dict:
         "sonnet_saved": less(sonnet["ratio"]), "sonnet_range": spread(sonnet), "sonnet_all": less(sonnet["all"]),
         "over_sonnet": less(over["ratio"]), "over_sonnet_all": less(over["all"]),
         "bill_opus": f"${c['sum_usd']['opus']:.2f}", "bill_router": f"${c['sum_usd']['router']:.2f}", "bill_sonnet": f"${c['sum_usd']['sonnet']:.2f}",
-        "solved": f"{c['solved']['router']} of {c['runs']}", "solved_opus": c["solved"]["opus"], "solved_sonnet": c["solved"]["sonnet"],
+        "solved": f"{c['solved']['router']} of {c['runs']}", "solved_opus": c["solved"]["opus"], "fewer": f"{fewer} run{'s' * (fewer != 1)}", "solved_sonnet": c["solved"]["sonnet"],
         "allowed": f"{round(100 * c['quality']['allowed'])} in 100", "worse": f"{100 * c['quality']['router']:.1f} in 100", "sonnet_worse": f"{100 * c['quality']['sonnet']:.1f} in 100",
         "all_solved": f"{c['all_solved']} of the {c['tasks']}", "not_all_solved": c["tasks"] - c["all_solved"],
         "gone_runs": c["gone"]["runs"], "gone_solved": c["gone"]["router"]["solved"], "gone_opus": c["gone"]["opus"]["solved"],
@@ -234,6 +235,7 @@ def claims(hand: dict, c: dict) -> list:
     worst, half = c["by_task"][c["worst"]["task"]], c["stayed"]["sonnet"]["usd"] / c["stayed"]["router"]["usd"] if c["stayed"]["runs"] else 0
     return [
         ("Model Router won against Opus alone: a lower cost, and no more unsolved than the rule allows", c["router"]["word"] == "costs less" and c["quality"]["word"] == "kept"),
+        ("Model Router solved fewer runs than Opus alone", c["solved"]["router"] < c["solved"]["opus"]),
         ("Plain Sonnet cost less than Model Router, and would have won by the same rule", c["sonnet"]["ratio"] < c["router"]["ratio"] and c["sonnet"]["word"] == "costs less" and c["quality"]["sonnet_word"] == "kept"),
         ("All tasks together cost less too, but by a smaller share, since the dearer ones mostly stayed on Opus", c["router"]["ratio"] < c["router"]["all"] < 1),
         ("The kinds of work that mostly went to Sonnet cost less", all(r < 1 for s, r in share if s > .5)),
@@ -600,9 +602,9 @@ def old_links(text: str, newest: str) -> list:
 
 def llms_line(s: dict, page: str) -> str:
     """The line on the benchmark in site/llms.txt, which has no comments to put marks in."""
-    line = (f"- Benchmark: in the project's own benchmark of {s['month']}, with {s['tasks']} everyday requests and {s['each']} runs each, all by claude -p in a sandbox, in an {s['opus']} session at {s['effort']} effort on Claude Code {s['claude_code']}, Model Router with session_routing at {s['setting']} won against Opus alone. By a rule fixed before the first paid run, a win costs less, and rules out that it solves over {s['allowed']} fewer. "
-            f"A task cost {s['saved']} on average (geometric mean, 95% range {s['saved_range']}), and all tasks together {s['saved_all']} at list price. {s['solved']} runs were solved, against {s['solved_opus']}. "
-            f"A plain {s['sonnet']} session cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}, so by the same rule it would have won too, and by more. Against it the work cost {s['over_sonnet']} per task with Model Router. What that buys is Opus on hard work without choosing by hand, and the round doesn't prove that this is worth its price. "
+    line = (f"- Benchmark: in the project's own benchmark of {s['month']}, with {s['tasks']} everyday requests and {s['each']} runs each, all by claude -p in a sandbox, in an {s['opus']} session at {s['effort']} effort on Claude Code {s['claude_code']}, Model Router with session_routing at {s['setting']} won against Opus alone. By a rule fixed before the first paid run, a win costs less and solves at most {s['allowed']} fewer runs, also with bad luck. "
+            f"A task cost {s['saved']} on average (geometric mean, 95% range {s['saved_range']}), and all tasks together {s['saved_all']} at list price. It solved {s['solved']} runs, against {s['solved_opus']}. "
+            f"A plain {s['sonnet']} session cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}, so by the same rule it would have won too, and by more. Against it the work cost {s['over_sonnet']} per task with Model Router. The round doesn't prove that Opus on the hard work is worth that. "
             f"It saved only where it picked Sonnet, so nothing on {s['kept_kinds']}. Long conversations weren't measured. {s['ran']} As installed, without session_routing, the project claims no saving in an Opus session. "
             f"Every task, the rule and what to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{page}")
     return line.replace("`", "")  # as that page writes every name
