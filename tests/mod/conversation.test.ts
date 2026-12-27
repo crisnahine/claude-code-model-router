@@ -860,6 +860,10 @@ test('nothing of that changes where the conversation stays on the session\'s mod
   const s = await talk({ answers: { list: 'sonnet' } })
   await s.says('list it')
   for (const text of ['', 'By the person', 'Opus 5', 'Opus', 'Haiku 5.5']) assert.equal((await s.fire('attribution.text', { kind: 'commit', text: `Claude ${text}` }, async e => ({ text: e.text }))).text, `Claude ${text}`, text)
+  // The name of the session's own model can begin that of a later one.
+  const plain = await talk({ model: 'claude-opus-5', answers: { list: 'sonnet' } })
+  await plain.says('list it')
+  for (const [text, line] of [['Opus 5.6', 'Opus 5.6'], ['Opus 5', 'Sonnet 5.6']]) assert.equal((await plain.fire('attribution.text', { kind: 'commit', text: `Claude ${text}` }, async e => ({ text: e.text }))).text, `Claude ${line}`)
   s.engine.agents.push({ id: 'own', model: OPUS }, { id: 'other', model: SONNET })
   assert.deepEqual([await s.signs({ agentId: 'own' }), await s.signs({ agentId: 'other', name: 'Sonnet 5.6' }), s.rows], ['Opus 5.6', 'Sonnet 5.6', [now('Sonnet 5.6', SONNET)]])
   // Claude Code lists no workflow's agent.
