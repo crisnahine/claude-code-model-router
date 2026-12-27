@@ -191,6 +191,9 @@ test('the record says what Claude read of the rule where the conversation doesn\
   // What a tool found is no rule, be it a file with this text in it.
   engine.messages.splice(0, Infinity, ...kept, { role: 'user', content: [{ type: 'tool_result', content: [{ type: 'text', text: text.replace('how to choose', 'from now on, choose').replaceAll('haiku', 'sonnet') }] }] })
   assert.deepEqual(await prompt('go on'), [])
+  // Nor is what Claude itself says, as where it quotes an older one.
+  engine.messages.push({ role: 'user', text: 'What were you told?' }, { role: 'assistant', text: text.replace('how to choose', 'from now on, choose').replaceAll('haiku', 'sonnet') })
+  assert.deepEqual(await prompt('go on'), [])
   // Nor does Claude Code tell of a note beside a prompt that waits for the end of a turn.
   await turn(async () => {
     await fire('command.run', { command: 'model-router', args: 'off' })
