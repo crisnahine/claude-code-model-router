@@ -28,7 +28,7 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 
 The last one runs a `git log`, which takes nearly all of its time. The mod's own part is about 0.1 ms.
 
-Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after about 4 ms. With `max_tier` set there is one exception: `stopped` starts Node.js where it was a hook of type `agent` that ended. An `Agent` call has five of them, a `Skill` call three, a `Workflow` call three and a `SendMessage` call two. Every other tool call has one, `step`.
+Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after about 4 ms. There are two exceptions. As a session starts, `opened` runs before the mod can show that it runs, so it starts Node.js. With `max_tier` set, `stopped` does so where it was a hook of type `agent` that ended. An `Agent` call has five of them, a `Skill` call three, a `Workflow` call three and a `SendMessage` call two. Every other tool call has one, `step`.
 
 ### Before each tool call
 
@@ -121,7 +121,7 @@ What Claude reads from the plugin, in characters. Sizes are for an Opus session 
 
 Every session reads the first two, whether it starts an agent or not. They stand in its first message, behind the tools and the system prompt. Those are the same as without the plugin, byte for byte, so a session finds them in the prompt cache as any other does (case `shared-start` of `tools/facts.py`). It writes the two to the cache once, about 920 tokens: $0.007 on Opus 5.6. Each agent that can start agents reads them too, from its second request on.
 
-Where Claude Code's [built-in guard](SECURITY.md#which-part-runs) loads, the guide goes into the descriptions of the `Agent` and `Workflow` tools instead. With a subscription's one-hour cache, the first such session on a model in an hour then writes the text of all tools and the system prompt: 14,244 tokens in `claude -p`, $0.11 on Opus 5.6.
+Where your organization [manages Claude Code](SECURITY.md#which-part-runs), the guide goes into the descriptions of the `Agent` and `Workflow` tools instead. With a subscription's one-hour cache, the first such session on a model in an hour then writes the text of all tools and the system prompt: 14,244 tokens in `claude -p`, $0.11 on Opus 5.6.
 
 A guide that `/model`, an install or an update changed stands under the list of agents from the next `/compact` on.
 
@@ -129,7 +129,7 @@ A guide that `/model`, an install or an update changed stands under the list of 
 | :- | :- | -: |
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 948 |
 | The [guide](GLOSSARY.md#the-plugin) for choosing a model | under the list of agents. Without the mod, as a note at the first prompt and after a compaction | 1,713, or 1,378 to 1,745 under `max_tier` |
-| The line on scripts | in the `Workflow` tool's description (mod under the built-in guard only) | 103 |
+| The line on scripts | in the `Workflow` tool's description (mod, only where your organization manages Claude Code) | 103 |
 | Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), 59 for `Plan`, none for any other |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522, or 707 where nobody watches, as in `claude -p` (not in the script) |
 | No check has passed | once for each batch, beside the agent's report | 161 |

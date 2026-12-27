@@ -16,7 +16,7 @@ For an agent Claude does, since Claude knows the work. The plugin gives it a sho
 
 ## Why did an agent run on Sonnet when I wanted Opus?
 
-There are three usual reasons. Claude took the work for something that written rules, given files or a clear brief settle. Or the agent's own file or a rule names Sonnet. Or `max_tier` caps every agent. The line under the call says which. To get Opus, say so in your prompt, such as "Use opus for the review.", or [write a rule for the agent](GUIDE.md#rules-files). Neither goes past `max_tier`: raise that one instead.
+There are three usual reasons. Claude took the work for something that written rules, given files or a clear brief settle. Or the agent's own file or a rule names Sonnet. Or `max_tier` caps every agent. The line under the call says which. To get Opus, say so in your prompt, such as "Use opus for the review.", or [write a rule for the agent](GUIDE.md#override-files). Neither goes past `max_tier`: raise that one instead.
 
 ## Does it make Claude start more agents?
 
