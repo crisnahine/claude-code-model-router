@@ -15,11 +15,10 @@ function limitsOf({ options }: Live): { cap: string | null; floor: string | null
   return { cap: cap === 'none' ? null : cap, floor: floor === 'none' || floor === 'haiku' ? null : floor }
 }
 
+/** Whether the user set a limit, also while routing is off. */
+export const hasLimits = (live: Live): boolean => Object.values(limitsOf(live)).some(limit => limit)
 /** Whether the user set a limit that a request could go past. */
-export function isLimited(live: Live): boolean {
-  const { cap, floor } = limitsOf(live)
-  return switches(live).mode === 'auto' && !!(cap || floor)
-}
+export const isLimited = (live: Live): boolean => switches(live).mode === 'auto' && hasLimits(live)
 
 /** The cap that the person set, also while routing is off, or null. */
 export const capSet = (live: Live): string | null => limitsOf(live).cap

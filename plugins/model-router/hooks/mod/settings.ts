@@ -1,6 +1,6 @@
 // What Claude Code's settings name a model for and no `turn.step` hears: a hook of type `agent` or `prompt`, and the advisor.
 import type { EngineInterface, Settings } from 'claude-code'
-import { hookNotice, isAbove } from '../core/notes'
+import { hookNotice, isAbove, notices } from '../core/notes'
 import { Setup } from '../core/setup'
 import { closedStep, holdStep } from '../core/steps'
 import { truthy } from '../core/text'
@@ -143,6 +143,17 @@ export type Off = 'ours' | 'theirs' | null
 /** Holds the advisor that a project's settings name, as they stand. Where one of its files holds too much to work through, that may run any name on another model. */
 export async function holdTheirs($: EngineInterface, live: Live, { setup, world: { theirs: { advisor, vast } } }: Look): Promise<Off> {
   return holdAdvisor($, live, advisor?.model, model => !!vast || isAbove(setup, model))
+}
+
+/** What the person is told of the variables and the project's settings that move a model past what the router holds, as a session opens with the routing on or
+ *  as they turn it on. `off` is what `holdTheirs` said. Nothing is said of an advisor that they turned off themselves, nor of one that the next merge of the
+ *  settings leaves out, which the answer to /model-router on tells. */
+export function theirNotices(live: Live, { setup, world: { theirs } }: Look, off: Off): string[] {
+  const { isAsked, over, held } = live.merged
+  const { session, advisor, ...rest } = theirs
+  const isTold = off === 'ours' || (!off && !(over.advisor && !held.advisor))
+  // The session of a teammate in a pane is held.
+  return [...notices(setup, { ...rest, ...(session && !live.mate ? { session } : {}), ...(advisor && isTold ? { advisor } : {}) }, { steps: true, hooks: isAsked, advisor: off ? 'off' : isAsked ? 'out' : null }), ...unheldHooks(live, setup)]
 }
 
 /** A session in a terminal takes the advisor from the settings files before it asks a mod about them, and where the built-in guard is on Claude Code

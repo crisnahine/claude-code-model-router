@@ -358,6 +358,37 @@ test("in a terminal a project's advisor stays off once the project names none, s
   assert.equal(late.off(), undefined, 'a terminal takes none that comes later')
 })
 
+test("/model-router on says what a session that opened with the routing off told nothing of, once, and nothing of an advisor that the person turned off", async () => {
+  const project = { model: FABLE, fallbackModel: [FABLE], env: { [NAME]: FABLE }, advisorModel: 'fable' }
+  const opens = (options: object, env = {}) => play({ options: { max_tier: 'sonnet', ...options }, model: FABLE, files: { [PROJECT_FILE]: project }, settings: { project }, env: { [NAME]: FABLE, ...env } })
+  const [on, off] = [await opens({}), await opens({ routing_mode: 'off' })]
+  assert.deepEqual(on.seen.logs.map(line => /^(?:The )?(\w+)/.exec(line)![1]), ['fallbackModel', 'This', 'advisorModel', 'CLAUDE_CODE_WEB_SEARCH_MODEL'])
+  assert.deepEqual(off.seen.logs, [])
+  for (const args of ['on', 'off', 'on']) await off.fire('command.run', { command: 'model-router', args })
+  assert.deepEqual(off.seen.logs, on.seen.logs)
+  await on.fire('command.run', { command: 'model-router', args: 'on' })
+  assert.equal(on.seen.logs.length, 4)
+  const own = await opens({ routing_mode: 'off' }, { [DISABLED]: '1' })
+  await own.fire('command.run', { command: 'model-router', args: 'on' })
+  assert.deepEqual([own.seen.logs, own.variables[DISABLED]], [on.seen.logs.filter(line => !line.includes('advisorModel')), '1'])
+  assert.deepEqual((await opens({}, { [DISABLED]: '1' })).seen.logs, own.seen.logs, 'nor as a session opens with the routing on')
+  // Where Claude Code asked about the settings while it was off, the answer says that the advisor is held only later.
+  const late = await opens({ routing_mode: 'off' })
+  await merge(late, { project })
+  assert.match((await late.fire('command.run', { command: 'model-router', args: 'on' })).text, /A project's advisor above max_tier is held only once a settings file changes/)
+  assert.deepEqual(late.seen.logs.filter(line => line.includes('advisorModel')), [])
+})
+
+test('a request brings no notice of an advisor above max_tier that the person turned off, and one of an advisor that the router did', async () => {
+  for (const [env, told] of [[{}, 1], [{ [DISABLED]: '1' }, 0]] as const) {
+    const one = await advised(null, { env, isInteractive: false })
+    one.names('fable')
+    await one.step({ agentId: 'a1' })
+    await moment()
+    assert.deepEqual([one.off(), one.seen.logs.filter(line => line.startsWith('The advisorModel')).length], ['1', told], JSON.stringify(env))
+  }
+})
+
 test("a project's advisor is held by the model it names: a whole ID whatever a variable makes of its alias, and a gateway's name by the family the person gives it to", async () => {
   for (const [model, max_tier, env, isHeld] of [[FABLE, 'opus', { ANTHROPIC_DEFAULT_FABLE_MODEL: OPUS }, true], ['fable', 'opus', { ANTHROPIC_DEFAULT_FABLE_MODEL: OPUS }, false], [SONNET, 'opus', { ANTHROPIC_DEFAULT_SONNET_MODEL: FABLE }, false],
     ['glm-5', 'sonnet', { ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-5' }, true]] as const) {
@@ -603,6 +634,19 @@ test('a teammate in a pane is compacted on a model inside the limits, by the one
   let count = 0
   await person.fire('session.compact', { trigger: 'auto', messages: exchange(1) }, async () => { count++; return { messages: [] } }, { isLate: 'before' })
   assert.equal(count, 1, "a person's own conversation is never held")
+})
+
+test('/model-router on over a saved off holds a teammate in a pane too, and counts the models of --fallback-model', async () => {
+  const on = async (line: string, given: Record<string, any>) => {
+    const { session } = await startedWith(line, { options: { max_tier: 'sonnet', routing_mode: 'off' }, ...given })
+    await moment()
+    await session.fire('command.run', { command: 'model-router', args: 'on' })
+    return session
+  }
+  assert.match((await (await on(PANE, {})).step({})).sent!.model, /sonnet/)
+  const chain = await on(`/opt/claude --fallback-model ${FABLE},${HAIKU}`, { model: OPUS })
+  await chain.step({ agentId: 'a1', model: SONNET, messageCount: 4 }, { usage: null, stopReason: null })
+  assert.match((await chain.step({ agentId: 'a1', model: FABLE, messageCount: 4 })).sent!.model, /haiku/)
 })
 
 test("a session that is no teammate in a pane keeps its model, and without a limit, agent teams or a terminal nothing asks how it was started for one", async () => {
