@@ -22,7 +22,7 @@ const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
 const { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } = await import('../../plugins/model-router/hooks/view/draw.ts')
 const { climbLines, counts, inOrder, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
-const { chip, familyOf, lasted, modelName, money, plainName, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
+const { chip, familyOf, lasted, modelName, money, plainName, rowsOf, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
 const { default: Moving } = await import('../../plugins/model-router/hooks/view/motion.ts')
 const { callParts, line } = await import('../../plugins/model-router/hooks/view/parts.ts')
 const { mapOf, modelIcon, stateIcon } = await import('../../plugins/model-router/hooks/view/svg.ts')
@@ -1083,6 +1083,15 @@ test('a status line with one row and no room for its open states says how many m
   assert.deepEqual([await draw(20, { routing: false, agents: [] }), await draw(20, { agents: [DONE] }), await draw(20, { agents: [] })], ['▁▃▅▇ routing off', '▁▃▅▇ 1 done', '▁▃▅▇ routing on'])
   for (let columns = 24; columns < 100; columns++) for (const routing of [true, false]) assert.ok((await draw(columns, { routing })).length <= columns - 4, `${columns}`)
   assert.equal(await draw(40, {}, 2), '▁▃▅▇ routing on · 3 working · 2 failed · 1 stopped · 4 waiting', 'with a second row for it all of them stand')
+  // Claude Code cuts what goes past the last row there is, with no sign.
+  const few = [...some('running', 3), ...some('failed', 1)]
+  assert.deepEqual([await draw(36, { agents: few, on: 'claude-sonnet-5-6' }, 2), await draw(40, { agents: few, on: 'claude-sonnet-5-6' }, 2)],
+    ['▁▃▅▇ ▃ Sonnet 5.6 answers · 1 failed · 3 working', '▁▃▅▇ routing on · ▃ Sonnet 5.6 answers · 3 working · 1 failed'])
+  for (const maxRows of [2, 3, 4, 5]) for (let columns = 30; columns <= 60; columns++) for (const board of [{}, { on: 'claude-sonnet-5-6' }, { on: 'claude-sonnet-5-6', routing: false }]) {
+    const { $ } = engine({ routes: VIEW, board: { ...BOARD, agents, ...board } })
+    const text = raw(await drawStatus($, { surface: 'terminal', props: { text: null, maxRows, columns } } as any, ROW)).join('\n')
+    assert.ok(rowsOf(text, columns - 4) <= maxRows, `${columns} columns, ${maxRows} rows: ${text}`)
+  }
 })
 
 test('the status line names the model that answers where that isn\'t the session\'s own, at any width from 80 columns, and first in an app', async () => {

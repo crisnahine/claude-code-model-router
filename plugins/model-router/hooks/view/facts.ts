@@ -112,8 +112,9 @@ export function fitted(states: ReturnType<typeof counts>, cost: Part[], look: Lo
 export const leadOf = ({ routing, blocked }: Board): Part => (routing === false ? { text: 'routing off', color: 'warning' }
   : blocked ? { text: 'no agent can start', color: 'warning' } : { text: 'routing on', dim: true })
 
+type Fits = (parts: readonly Part[]) => boolean
 /** What is left of the line where even that has no room: the model that answers, the states that may need the person first, and how many more agents there are. */
-function squeezed(states: ReturnType<typeof counts>, lead: Part, answers: Part[], look: Look, room: number): Part[] {
+function squeezed(states: ReturnType<typeof counts>, lead: Part, answers: Part[], look: Look, fits: Fits): Part[] {
   const sum = (some: typeof states): number => some.reduce((all, { count }) => all + count, 0)
   const open = [...states.filter(({ state }) => state !== 'working' && state !== 'done'), ...states.filter(({ state }) => state === 'working')]
   const some = open.length ? open : states
@@ -122,12 +123,12 @@ function squeezed(states: ReturnType<typeof counts>, lead: Part, answers: Part[]
     const more = !out ? '' : kept.length ? `${sum(some.slice(kept.length))} more` : `${sum(states)} ${sum(states) === 1 ? 'agent' : 'agents'}`
     return joined([lead.color ? [lead] : [], answers, ...kept.map(({ state, count }) => countPart(state, count, look)), more ? [{ text: held(more, look), dim: true }] : []], look)
   })
-  return ways.find(parts => parts.length && size(parts) <= room) ?? (answers.length ? answers : [lead])
+  return ways.find(parts => parts.length && fits(parts)) ?? (answers.length ? answers : [lead])
 }
 
 /** How the routing and its agents stand, in one line. An app can cut it anywhere, so there what the person needs comes first. A terminal cuts
- *  what goes past its last row, so with one row the line keeps to it. */
-export function statusParts(board: Board, look: Look, room = Infinity, isOneRow = false): Part[] {
+ *  what goes past its last row, so there the line keeps to those it has, as `fits` tells. */
+export function statusParts(board: Board, look: Look, room = Infinity, fits: Fits = () => true): Part[] {
   const { agents, past, on } = board
   const spent = total(agents, past)
   const lead = leadOf(board)
@@ -135,7 +136,7 @@ export function statusParts(board: Board, look: Look, room = Infinity, isOneRow 
   const [states, cost] = [counts(agents, past).filter(({ state }) => state !== 'ended'), spent ? [{ text: held(`${spent} est.`, look), dim: true as const }] : []]
   if (look !== 'app') {
     const parts = fitted(states, cost, look, room, [[lead], answers])
-    return !isOneRow || size(parts) <= room ? parts : squeezed(states, lead, answers, look, room)
+    return fits(parts) ? parts : squeezed(states, lead, answers, look, fits)
   }
   const some = (is: (state: State) => boolean): Part[][] => states.filter(({ state }) => is(state)).map(({ state, count }) => countPart(state, count, look))
   const facts = [...some(state => state === 'failed'), ...some(state => state !== 'failed' && state !== 'done'), cost, ...some(state => state === 'done')]

@@ -7,7 +7,7 @@ import { climbLines, statusParts } from './facts'
 import type { Acts } from './facts'
 import { modelOf, routeOf, runsOn } from './ladder'
 import type { Routes } from './ladder'
-import { chip, dot, plainName, sign, size, textOf } from './marks'
+import { chip, dot, plainName, rowsOf, sign, size, textOf } from './marks'
 import type { Look } from './marks'
 import { callParts, line } from './parts'
 import { terminalPane } from './terminal'
@@ -82,7 +82,8 @@ export async function drawStatus($: EngineInterface, e: RenderInput<'StatusLine'
   const kit = $.ui.resolve(e)
   const look = await lookOf($, e.surface, view)
   const mark = sign(look)
-  const parts = statusParts(board, look, e.props.columns - ASIDE - size(mark), rows === 1)
+  const room = e.props.columns - ASIDE
+  const parts = statusParts(board, look, room - size(mark), some => rowsOf(textOf([...mark, ...some]), room) <= rows)
   return kit.Box({ flexDirection: 'column', children: [...(e.props.text ? [own] : []), line(kit, [...mark, ...parts], 'wrap')] })
 }
 

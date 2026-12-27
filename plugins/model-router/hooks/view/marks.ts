@@ -110,6 +110,26 @@ export const joined = (groups: readonly (readonly Part[])[], look: Look): Part[]
 export const size = (parts: readonly Part[]): number => parts.reduce((sum, part) => sum + part.text.length, 0)
 export const textOf = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
 
+// Letters of two cells: Chinese, Japanese, Korean and emoji.
+const WIDE = /[\u1100-\u115f\u2e80-\ud7ff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3ffff}]|\p{Emoji_Presentation}/u
+export const cellsOf = (text: string): number => [...text].reduce((sum, letter) => sum + (WIDE.test(letter) ? 2 : 1), 0)
+/** The rows a text takes in `room` cells, as Claude Code wraps it: after a full row the next begins with the space, and a word longer than a row
+ *  begins on the one before where it then takes fewer. */
+export function rowsOf(text: string, room: number): number {
+  let [rows, end] = [1, 0]
+  const put = (cells: number): void => { [rows, end] = end && end + cells > room ? [rows + 1, cells] : [rows, end + cells] }
+  for (const [at, word] of text.split(' ').entries()) {
+    if (at) put(1)
+    const cells = cellsOf(word)
+    if (cells <= room) put(cells)
+    else {
+      if (Math.ceil(cells / room) <= Math.ceil((cells - (room - end)) / room)) end = room
+      for (const letter of word) put(cellsOf(letter))
+    }
+  }
+  return rows
+}
+
 const LEAST = '<$0.001'
 export function money(cost: number): string {
   const usd = Number(cost.toFixed(9)) // one sum for the same agents, whichever of them was added first
