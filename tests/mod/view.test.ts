@@ -24,7 +24,7 @@ const { climbLines, counts, inOrder, moreOf, notices, sessionParts, statusParts,
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
 const { chip, familyOf, lasted, modelName, money, plainName, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
 const { default: Moving } = await import('../../plugins/model-router/hooks/view/motion.ts')
-const { callParts } = await import('../../plugins/model-router/hooks/view/parts.ts')
+const { callParts, line } = await import('../../plugins/model-router/hooks/view/parts.ts')
 const { mapOf, modelIcon, stateIcon } = await import('../../plugins/model-router/hooks/view/svg.ts')
 const { terminalPane } = await import('../../plugins/model-router/hooks/view/terminal.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
@@ -232,6 +232,8 @@ test('a model\'s mark keeps to its name where a line breaks', () => {
   assert.ok(texts({}).includes('▅\u00a0') && !texts({}).includes('▅ '))
   assert.ok(texts({ board: { ...BOARD, agents: [{ ...DONE, model: 'team/large' }] } }).includes('◆\u00a0'))
   assert.ok(texts({ look: 'plain' }).includes('O '))
+  // The pane counts its rows by the parts, so what is drawn is the same to the letter.
+  for (const look of ['bars', 'plain', 'spoken'] as const) for (const parts of [sessionParts(shown({ look, view: { ...VIEW, cap: 'sonnet', floor: 'sonnet' } })), chip('team/large', look)]) assert.deepEqual(raw(line(kit(), parts)), [written(parts)])
   const card = all(appPane(kit(), shown({ look: 'app' }), 'desktop'), 'Text').flatMap(({ props }) => props.children)
   assert.ok(card.some(text => typeof text === 'string' && text.endsWith('high\u00a0effort')))
 })
