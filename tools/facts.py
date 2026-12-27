@@ -1,8 +1,9 @@
-"""Repeats, on the real Claude Code, the facts that docs/CLAUDE_CODE_DOCS.md and docs/SECURITY.md mark as measured, against a local
+"""Repeats, on the real Claude Code, the facts for which docs/CLAUDE_CODE_DOCS.md and docs/SECURITY.md name a case, against a local
 endpoint that plays the model. No model is called and nothing is spent.
 
 Each case below repeats one fact, and the row of the docs names it. A case runs its sessions in a throwaway home, and the cases run side by
-side, so all of them take one to two minutes, and longer with few cores. It needs macOS or Linux, with `claude`, Node.js and Git on PATH.
+side. All of them take at least two and a half minutes, which `progress-summary` needs alone, and longer with few cores. It needs macOS or
+Linux, with `claude`, Node.js and Git on PATH.
 Run it from the repository root, with the names of cases to run those alone:
 python3 tools/facts.py [--list] [NAME ...]
 """
@@ -976,7 +977,7 @@ def conversation_model(h):
 
 @case
 def commit_name(h):
-    """Before each request Claude Code asks a mod for the line that signs a commit, and waits for the answer. Where that changed it goes to Claude in a row after all that was sent before, so what the prompt cache holds stands. The question doesn't tell for whom it is, the row does."""
+    """Before each request Claude Code asks a mod for the line that signs a commit, and waits for the answer. Where that changed it goes to Claude in a row after all that was sent before, so what the prompt cache holds stands. The question doesn't tell for whom it is, the row does. Under managed settings a mod hears neither."""
     sorts = {"list": "sonnet", "design": "opus"}
     first, second, third = h.chat(f"{GO} list", f"{GO} list more", f"{GO} design", sorts=sorts, calls=(TRY, agent("A"), agent("B", "haiku")))
     mains = [[row for row in turn.rows if row["who"] == "main"] for turn in (first, second, third)]
@@ -985,6 +986,8 @@ def commit_name(h):
     every = [row for rows in mains for row in rows]
     yield "all that an earlier request said stays as it was", all(extends(row, before) for before, row in zip(every, every[1:]))
     yield "an agent signs with its own", [{signed(row) for row in first.rows if row["who"] == who} for who in ("A", "B")] == [{"Opus 5.6"}, {"Haiku 5.5"}]
+    ran = h.session(prompt=f"{GO} list", router="mod", options={"session_routing": "always"}, sorts=sorts, model=None, settings={"model": "opus"}, managed={"availableModels": ["opus", "sonnet", "haiku"]})
+    yield "under managed settings a moved conversation signs with the session's model, and Claude isn't told which one it runs on", ran.on("main", "sonnet") and signed(ran.rows[-1]) == "Opus 5.6" and "now runs on" not in said_in(ran.rows[-1])
 
 
 @case
