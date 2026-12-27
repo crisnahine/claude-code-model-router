@@ -127,10 +127,10 @@ Against plain Sonnet the work cost <!--f over_sonnet-->48% more<!--/f--> per tas
 
 ## What it doesn't do
 
-- **It saves nothing on work that stays on Opus.** In the benchmark all <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f--> did, and cost <!--f kept_more-->2% to 4% more<!--/f-->.
-- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which pays for the whole text again. It stays there until `/clear` or a compaction, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md). That rules out only that it fails more than one in seven.
+- **It saves nothing on work that stays on Opus.** In the benchmark all <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f--> stayed there. They cost <!--f kept_more-->2% to 4% more<!--/f-->.
+- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which pays for the whole text again. It stays there until `/clear` or a compaction, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md). But 20 are few: it could still fail up to one in seven.
 - **It can sort wrongly**, and it doesn't check the answers.
-- **It can't hold off a repository's settings.** They can turn it off, and nothing in it can see that. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
+- **A repository's settings can turn it off.** The plugin can't see that, so it can't warn you. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
 
 With `session_routing` on, your prompts go to Sonnet at your own provider to be sorted, with the end of Claude's last answer, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
 

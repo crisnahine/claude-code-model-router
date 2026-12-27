@@ -38,7 +38,7 @@ The plugin is free, and Claude bills your plan or API account as usual. With `se
 
 ## Can I trust work a cheaper model did?
 
-Trust the check, since an agent's report is only a claim. When an agent changed code and no check has run on it since, Claude is asked once to run the project's own. A document or an answer brings no such ask, so ask for a review where you want one. Code that your own conversation changes brings none either, also where `session_routing` runs it on a cheaper model. So ask Claude to run your tests there too. To keep agents off Haiku, set `min_tier` to `sonnet`.
+Trust the check, since an agent's report is only a claim. When an agent changed code and no check has run on it since, Claude is asked once to run the project's own. A document or an answer brings no such ask, so ask for a review where you want one. Code that your own conversation changes brings no such ask either, even while `session_routing` runs that conversation on a cheaper model. So ask Claude to run your tests there too. To keep agents off Haiku, set `min_tier` to `sonnet`.
 
 ## What happens when an agent gets it wrong?
 
@@ -46,7 +46,7 @@ Claude sends the call again, marked as a redo. The new run goes to your session'
 
 ## Does it change the main conversation's model?
 
-Only when you ask for it. After `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)). With `session_routing` on, a prototype that is off by default, your conversation runs on a cheaper model where that suits the work. A model that you pick stands for that session, until you type `/model-router on`. With `always`, a new session sorts your prompts again ([session routing](GUIDE.md#session-routing)).
+Only if you ask for it. In a terminal, after `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)). With `session_routing` on, your conversation runs on a cheaper model where that suits the work. A model that you pick stands for that session, until you type `/model-router on`. With `always`, a new session sorts your prompts again ([session routing](GUIDE.md#session-routing)).
 
 ## Which model versions does it use?
 
