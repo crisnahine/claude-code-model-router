@@ -106,7 +106,7 @@ def places(root: Path = ROOT) -> list[tuple[str, int, str]]:
     """Each place in a page that is marked as still to fill: the page, the line and what goes there. A mark in backticks only speaks of one."""
     out = []
     for path in sorted({path for pattern in PAGES for path in root.glob(pattern)}):
-        text = re.sub(r"`[^`\n]*`", lambda code: " " * len(code[0]), path.read_text(encoding="utf-8"))
+        text = re.sub(r"`[^`\n]*`", lambda code: " " * len(code[0]) if "<!--" in code[0] else code[0], path.read_text(encoding="utf-8"))
         out += [(path.relative_to(root).as_posix(), text.count("\n", 0, one.start()) + 1, " ".join(one[1].split())) for one in PLACE.finditer(text)]
     return out
 

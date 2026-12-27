@@ -135,12 +135,12 @@ class Tool(unittest.TestCase):
         self.assertIn("who sorts", won.read(self.root)["parts"])
 
     def test_a_place_left_to_fill_is_found_in_every_page_and_a_mark_in_backticks_is_none(self):
-        self.write("README.md", "One.\n\nTwo <!-- to fill: the round -->\n")
+        self.write("README.md", "One.\n\nTwo `a` <!-- to fill: the round of `b` --> `c`\n")
         self.write("docs/A.md", "Mark it as `<!-- to fill: x -->`.\n<!--to fill the\n  second -->\n<!-- another comment -->\n")
         self.write("site/index.html", "<p>\n<!-- TO FILL: the figure -->")
         for page in (".github/A.md", "bench/round/RULES.md", "docs/more/A.md", "site/more/a.html"):
             self.write(page, "<!-- to fill: x -->")
-        self.assertEqual(won.places(self.root), [(".github/A.md", 1, "x"), ("README.md", 3, "the round"), ("bench/round/RULES.md", 1, "x"), ("docs/A.md", 2, "the second"),
+        self.assertEqual(won.places(self.root), [(".github/A.md", 1, "x"), ("README.md", 3, "the round of `b`"), ("bench/round/RULES.md", 1, "x"), ("docs/A.md", 2, "the second"),
                                                  ("docs/more/A.md", 1, "x"), ("site/index.html", 2, "the figure"), ("site/more/a.html", 1, "x")])
 
     def git(self, *args: str) -> None:
