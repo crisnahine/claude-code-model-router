@@ -282,6 +282,7 @@ export const register: Register = (on, options) => {
     if (e.command === 'effort') {
       const done = await next(e)
       noteChange($, live, e.args)
+      live.isPicking = !e.args.trim()
       refresh($, live, desk)
       return done
     }

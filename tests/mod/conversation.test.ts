@@ -584,12 +584,20 @@ test('only an answer uses the free choice up: any after a compaction, and that t
     await s.asks({ index: 1 })
     await s.ends('x')
   }
+  /** They give the choice back while a prompt is sorted, which is for the next one. */
+  const sorting: Does = async s => {
+    const { sorts } = s.engine
+    s.engine.sorts = async e => { await givesBack(s); return sorts(e) }
+    await s.says('design more')
+    s.engine.sorts = sorts
+  }
   const rows: [what: string, does: Does[], compacted: string, givenBack: string][] = [
     ['a prompt', [prompt!()], OPUS, OPUS], ['a skill with a model', [skill!()], OPUS, OPUS], ['a report', [report!()], OPUS, 'sonnet'],
     ['a report that fails', [report!(none)], 'sonnet', 'sonnet'], ['a skill with a model that fails', [skill!(none)], 'sonnet', 'sonnet'],
     ['a prompt that fails, then a report', [prompt!(none), report!()], OPUS, 'sonnet'], ['one that is stopped, then a report', [stopped, report!()], OPUS, 'sonnet'],
     ['one that is stopped, then a load and a report', [stopped, loads, report!()], OPUS, 'sonnet'], ['one that fails, then a report that does', [prompt!(none), report!(none)], 'sonnet', 'sonnet'],
     ['a load in the turn of a prompt, then a compaction and a report', [midway, compacts, report!()], OPUS, OPUS], ['a load in the turn of a prompt, then a compaction', [midway, compacts], 'sonnet', 'sonnet'],
+    ['a prompt that is sorted as they give it back', [sorting], 'sonnet', 'sonnet'], ['the same, then a report', [sorting, report!()], 'sonnet', 'sonnet'], ['the same, then a prompt', [sorting, prompt!()], OPUS, OPUS],
     ['a report on the fallback model', [report!({ on: { model: SONNET } })], OPUS, 'sonnet'], ['a prompt on the fallback model', [prompt!({ on: { model: SONNET } })], OPUS, OPUS],
   ]
   for (const [what, does, ...goes] of rows) for (const [i, gives] of [compacts, givesBack].entries()) {
@@ -722,7 +730,10 @@ test('after a resume each model runs at its own effort again', async () => {
 test('after a resume an effort that the person set holds, also where it is the one the other model starts at', async () => {
   const goes = async (text: string, effort: string, saved: Dict, { typed, isLoaded, ...how }: Dict = {}) => {
     const s = await resumed({ answers: { list: 'sonnet', design: 'opus' }, settings: { user: { modelSettings: saved } }, ...how })
-    for (const args of typed ?? []) await s.fire('command.run', { command: 'effort', args }, async () => ({ text: '' }))
+    for (const one of typed ?? []) {
+      if (typeof one === 'string') await s.fire('command.run', { command: 'effort', args: one }, async () => ({ text: '' }))
+      else await s.fire('session.append', { door: 'command', uuid: 'e', message: { type: 'user', role: 'user', ...one, content: [{ type: 'text', text: `<local-command-stdout>${one.text}</local-command-stdout>` }] }, origin: { kind: 'unclassified' } })
+    }
     if (isLoaded) { // an option changes once the person looked at the status
       await s.fire('command.run', { command: 'model-router', args: '' })
       await s.rest()
@@ -736,6 +747,13 @@ test('after a resume an effort that the person set holds, also where it is the o
   const [high, args] = [{ [OPUS]: { effortLevel: 'high' } }, 'claude --continue --effort medium']
   for (const options of [always, {}]) for (const how of [{ typed: ['medium'] }, { args }, { args, isLoaded: true }, { args, typed: ['high', 'medium'] }]) assert.deepEqual(await goes('design it', 'medium', high, { options, ...how }), [OPUS, 'medium'], JSON.stringify([options, how]))
   assert.deepEqual(await goes('list it', 'high', { [SONNET]: { effortLevel: 'high' }, [OPUS]: { effortLevel: 'low' } }, { typed: ['high'] }), [SONNET, 'high'])
+  // A bare /effort opens a picker, and only a row tells what was chosen there (its words as on 2.1.358).
+  const row = (text: string, isMeta?: boolean) => ({ text, ...(isMeta ? { isMeta } : {}) })
+  const set = 'Set effort level to medium (saved as your default for new sessions): Balanced approach with standard implementation and testing'
+  for (const typed of [['', row(set)], ['', row('Set effort level to medium (this session only): Balanced approach')], ['high', '', row(set)], ['', row('Cancelled'), '', row(set)]]) assert.deepEqual(await goes('design it', 'medium', high, { typed }), [OPUS, 'medium'], JSON.stringify(typed))
+  // Neither a prompt nor a project's own command, whose text comes the same way, can say so for them.
+  const overruled = 'CLAUDE_CODE_EFFORT_LEVEL=high overrides this session — clear it and medium takes over'
+  for (const typed of [[''], ['', row('Cancelled')], ['', row(overruled)], [row(set)], ['', row(set, true)], ['', row('Cancelled'), row(set)], ['auto', row(set)]]) assert.deepEqual(await goes('design it', 'medium', high, { typed }), [OPUS, 'high'], JSON.stringify(typed))
   // Nobody set one, or they took it back.
   for (const how of [{}, { args: 'claude --continue' }, { typed: ['medium', 'auto'] }, { args, typed: ['auto'] }, { args, typed: ['auto'], isLoaded: true }]) assert.deepEqual(await goes('design it', 'medium', high, how), [OPUS, 'high'], JSON.stringify(how))
 })
@@ -1128,6 +1146,17 @@ test('after a prompt that failed, the next one is sorted beside Claude\'s last a
     await s.says('list it')
     assert.equal(before(), 'An "API Error" means that the server refused.', line)
   }
+  // A prompt that nothing sorts doesn't wait for that look, beside the one that each prompt has.
+  const s = await talk({ answers: { list: 'sonnet', design: 'opus' }, isSigned: false })
+  await s.says('list it')
+  const { messages } = s.$.session
+  let looks = 0
+  s.$.session.messages = (how: Dict = {}) => { if (how.as === 'api') looks++; return messages(how) }
+  for (const [text, times, sorted] of [['list more', 2, 2], ['design it', 2, 3], ['design more', 1, 3]] as const) {
+    looks = 0
+    await s.says(text)
+    assert.deepEqual([looks, s.seen.sorted.length], [times, sorted], text)
+  }
 })
 
 test('a turn that the person stops while its prompt is sorted chooses nothing', async () => {
@@ -1517,6 +1546,25 @@ test('a model that the person picks after a resume is theirs, also the one the c
     await next.picks(sonnet, { isHeard })
     assert.deepEqual(await next.says('design it'), [SONNET], 'after /clear')
   }
+  // Also where the mod loads again before the next prompt, for this session only and as the new default.
+  for (const isHeard of [true, false]) for (const user of [{}, { model: 'sonnet' }]) {
+    const settings: Dict = {}
+    const s = await resumed({ answers: { list: 'sonnet', design: 'opus' }, args: 'claude --continue', settings })
+    await s.picks(sonnet, { isHeard })
+    settings.user = user
+    const status = async () => (await s.fire('command.run', { command: 'model-router', args: '' })).text as string
+    const before = await status()
+    await s.rest()
+    await reloads(s)
+    assert.equal(await status(), before, JSON.stringify([isHeard, user]))
+    assert.match(before, /This session runs on \*\*sonnet\*\*.*\n.* You picked the model of this session/)
+    assert.deepEqual([await s.says('design it'), await s.says('list it'), await s.stay()], [[SONNET], [SONNET], { on: 'sonnet', own: SONNET }])
+  }
+  // The default names no model of theirs, so the session's own stays on record until the next request shows another.
+  const none = await resumed({ answers: { design: 'opus' }, args: 'claude --continue' })
+  await none.picks('Sonnet 5.6 (default)')
+  await none.rest()
+  assert.deepEqual([await none.stay(), await none.says('design it'), none.seen.sorted.length], [{ on: 'sonnet', own: OPUS }, [SONNET], 0])
   // The session was left right after the pick, so Claude Code opens it on the last answer's model.
   const left = await resumed({ begin: false })
   await left.state.set('model-router.book', { stay: { on: 'sonnet', own: OPUS }, choice: { by: 'person', row: 'row-9', pid: '1' } })
@@ -1533,6 +1581,27 @@ test('plan mode that begins in mid-turn moves the rest of the turn up', async ()
     for (const index of [1, 2]) went.push((await s.step({ index, turnId: 'x' })).sent!.model)
     assert.deepEqual([went, s.seen.sorted.length], [['sonnet', goes, goes], 1], model)
   }
+  // Where the request there gets no answer the conversation goes back, and the person reads that too.
+  const [RAISED, ordinary] = ["This conversation now runs on Opus, the session's own model.", 'runs on Sonnet: ordinary work.']
+  for (const reason of ['aborted', 'error']) {
+    const s = await talk({ answers: { list: 'sonnet' } })
+    await s.says('list it')
+    await s.prompt('list more')
+    await s.fire('turn.start', { text: 'list more', turnId: 'x' })
+    await s.asks({ index: 0 })
+    await s.state.set('engine.mode', 'plan')
+    assert.equal((await s.asks({ index: 1 }, { answer: '', stopReason: null, usage: null })).sent!.model, OPUS)
+    await s.ends('x', reason)
+    await s.state.set('engine.mode', 'default')
+    assert.deepEqual([await s.says('list again'), s.seen.logs], [['sonnet'], [`This conversation ${ordinary}`, RAISED, `This conversation now ${ordinary}`]], reason)
+  }
+  // With the option off the next prompt goes there again, so nothing goes back.
+  const off = await talk({ answers: { list: 'sonnet' } })
+  await off.says('list it')
+  await off.rest()
+  await reloads(off, {})
+  await off.says('list more', { reply: { usage: null, stopReason: null }, reason: 'error' })
+  assert.deepEqual([off.seen.logs.at(-1), await off.says('list again')], [RAISED, [OPUS]])
 })
 
 test('a model named after a command counts as in a plain prompt', async () => {

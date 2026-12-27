@@ -13,6 +13,7 @@ import { startEffort, titled, usualEffort } from '../core/session'
 import type { Setup } from '../core/setup'
 import { asked, NO_ASKED, withAsked } from '../core/usage'
 import type { Desk } from './board'
+import { noteChange } from './check'
 import { edit, idOf, isPersons, isRouted, keepSession, leaveWay, leftBy, likely, look, loopOf, optionsAt, ownOf, pickedOf, remember, switches, wake } from './live'
 import type { Doing, Fork, Live, To, Turn } from './live'
 import { commandLine, noteFailure } from './machine'
@@ -80,11 +81,13 @@ async function notePick($: EngineInterface, live: Live, desk: Desk, said: string
   if (seen.row) live.rows.add(seen.row)
   const { setup } = await look($, live)
   const { resumed, book: { stay } } = live
-  // After a resume, the model that Claude Code put the session on is theirs once they choose it, and any other choice leaves them on their own.
-  if (resumed) live.resumed = isFor(setup, said, resumed.on) ? undefined : { ...resumed, own: ownOf(live, resumed.on) }
+  // After a resume, the model that Claude Code put the session on is theirs once they choose it, also for the next load of the mod, and any other choice leaves them on their own.
+  const isTheirs = resumed !== undefined && isFor(setup, said, resumed.on)
+  const theirs = own ?? (isTheirs && !isNone ? resumed.on : undefined)
+  if (resumed) live.resumed = isTheirs ? undefined : { ...resumed, own: ownOf(live, resumed.on) }
   if (resumed) keepSession($, live)
   const [choice, isPicked] = [{ ...live.book.choice, ...seen }, live.book.choice?.by === 'person']
-  await noteSaid($, live, isNone ? choice : { ...choice, by: 'person' }, stay && own ? { ...stay, own } : stay)
+  await noteSaid($, live, isNone ? choice : { ...choice, by: 'person' }, stay && theirs ? { ...stay, own: theirs } : stay)
   if (isNone && !isPicked) return
   if (isNone) await handBack($, live)
   leaveWay(live)
@@ -115,9 +118,19 @@ export async function noteWords($: EngineInterface, live: Live, desk: Desk): Pro
   return rows
 }
 
-/** A row of a command of the person's: the answer of /model tells of a pick also where it leaves the session on the model it had. */
-export async function noteCommand($: EngineInterface, live: Live, desk: Desk, { uuid, message: { content } }: SessionAppendInput): Promise<void> {
+/** A row of a command of the person's: the answer of /model tells of a pick also where it leaves the session on the model it had, and only that of a bare /effort what was
+ *  chosen in its picker. A project's own command and a prompt can bring a row with the same words (all measured on 2.1.358), so the first after the picker counts, and none
+ *  that Claude Code marks as a command's text. */
+export async function noteCommand($: EngineInterface, live: Live, desk: Desk, { uuid, message: { content, isMeta } }: SessionAppendInput): Promise<void> {
   const text = content.map(block => (block.type === 'text' ? block.text : '')).join('')
+  const [isAnswer, effort] = /^\s*<local-command-stdout>(?:Set effort level to (\w+))?/.exec(text) ?? []
+  const isPicked = live.isPicking && !!isAnswer && !isMeta
+  if (isPicked) live.isPicking = false
+  if (isPicked && effort) {
+    await wake($, live)
+    noteChange($, live, effort)
+    return refresh($, live, desk)
+  }
   if (!setIn([{ role: 'user', text }])) return
   await wake($, live)
   await notePick($, live, desk, text, { row: uuid, isNone: isDefault(text) })
@@ -193,9 +206,11 @@ function settle($: EngineInterface, live: Live, stay: Stay, said: string | null 
 
 /** The same, and tells the person where the conversation runs on another model from here on. */
 async function leave($: EngineInterface, live: Live, desk: Desk, setup: Setup, stay: Stay): Promise<void> {
-  const was = live.book.stay?.on
-  settle($, live, stay)
-  if (stay.on === was) return
+  const { stay: was } = live.book
+  const isMoved = stay.on !== was?.on
+  // With the option off the next prompt goes there again.
+  settle($, live, stay, was && isMoved && isRouted(live, setup) ? stayText(setup, was, true) : null)
+  if (!isMoved) return
   const said = stayText(setup, stay, true)
   if (said) $.ui.log(said)
   refresh($, live, desk)
@@ -348,10 +363,12 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   const { from, least } = cacheOf(live.book, own, await hasAnswer($, live, rows))
   live.unsorted = least !== own ? null : stay ? live.unsorted : LATE
   if (!isAlways) await tellFirst($, live, own)
-  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? await lastAnswer($, rows) : '', own, from, least }, signal)
+  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from && least !== own ? await lastAnswer($, rows) : '', own, from, least }, signal)
   if (on === null || live.turn !== turn) return AS_IS // its turn is over
   if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile
-  const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]
+  // A choice that they gave back while this one was made is for their next prompt.
+  const chosen: Stay = { on, own: sessionModel, ...(turn.isFreed ? { isFree: true } : {}) }
+  const isMoved = on !== (from ?? own)
   const said = isMoved ? stayText(setup, chosen, !!from) : null
   settle($, live, chosen, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE))
   if (said) $.ui.log(said)
