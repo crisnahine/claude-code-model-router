@@ -117,7 +117,7 @@ To set options in a file, put them in `~/.claude/settings.json` under the plugin
 {"pluginConfigs": {"model-router@claude-code-model-router": {"options": {"max_tier": "opus"}}}}
 ```
 
-Write a value as the table has it. An open session takes the change after `/reload-plugins`. Claude Code puts the default in place of any other, so `Sonnet` with a capital sets no limit. `/model-router models` names such an option. Two mistakes cost more than the one option:
+Write a value as the table has it. In a terminal, an open session takes a change by itself within seconds, and a limit then holds the agents at work too (measured by hand on 2.1.358). With `session_routing`, a conversation that had an answer stays on your session's model until `/clear` or a compaction. Claude Code puts the default in place of any other, so `Sonnet` with a capital sets no limit. `/model-router models` names such an option. Two mistakes cost more than the one option:
 
 - `verify_gate` takes only `true` or `false`, without quotes. With `"false"`, `0` or a list of texts, Claude Code doesn't load the mod, and the [settings hooks](#where-mods-are-blocked) take over.
 - With `null`, a map, or a list that holds anything but text as the value of any option, of any plugin, Claude Code drops that whole settings file. A `max_tier` in it then holds nothing.

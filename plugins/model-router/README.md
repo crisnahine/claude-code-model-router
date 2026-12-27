@@ -15,7 +15,7 @@ With the option `session_routing` on, this free Claude Code plugin sorts what yo
 - Set it to `auto` if you never changed Claude Code's default, Opus 5.6 at `medium` effort. It acts only on that model, at `medium` effort or below, and not in `claude -p`.
 - Set it to `always` if you saved a model or an effort, or if your default is another one. It acts in every session, unless you pick a model for it.
 
-Neither goes above your session's own model. The option is a prototype, off until then, and starts with your next conversation. A model that you pick with `/model` stands for that session, until you type `/model-router on`. In the desktop app a model that you once chose there counts as a pick in every session.
+Neither goes above your session's own model. Then type `/clear`, or start a new session: a conversation that already had an answer stays on your model. The option is a prototype and off until you turn it on. A model that you pick with `/model` stands for that session, until you type `/model-router on`. In the desktop app a model that you once chose there counts as a pick in every session.
 
 The install command is for a terminal or VS Code. The [guide](https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#install-update-and-uninstall) says how to install it in the desktop app.
 

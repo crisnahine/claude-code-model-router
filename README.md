@@ -12,7 +12,7 @@ Model Router is a free Claude Code plugin. With one option on, ordinary requests
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-**Then turn on `session_routing`** in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). Set it to `auto` if you never changed Claude Code's default, Opus 5.6 at `medium` effort. Set it to `always` if you saved a model or an effort, or have another default. Neither goes above your session's own model. It's a prototype and starts with your next conversation.
+**Then turn on `session_routing`** in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). Set it to `auto` if you never changed Claude Code's default, Opus 5.6 at `medium` effort. Set it to `always` if you saved a model or an effort, or have another default. Neither goes above your session's own model. Then type `/clear`, or start a new session: a conversation that already had an answer stays on your model. The option is a prototype.
 
 <!--block chart-saving-->
 
