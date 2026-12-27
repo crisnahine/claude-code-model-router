@@ -168,12 +168,12 @@ function settle($: EngineInterface, live: Live, stay: Stay): void {
 }
 
 /** The same, and tells the person where the conversation runs on another model from here on. */
-async function leave($: EngineInterface, live: Live, desk: Desk, setup: Setup, stay: Stay, why = ''): Promise<void> {
+async function leave($: EngineInterface, live: Live, desk: Desk, setup: Setup, stay: Stay): Promise<void> {
   const was = live.book.stay?.on
   settle($, live, stay)
   if (stay.on === was) return
   const said = stayText(setup, stay, true)
-  if (said) $.ui.log(`${why}${said}`)
+  if (said) $.ui.log(said)
   refresh($, live, desk)
 }
 

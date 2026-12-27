@@ -578,16 +578,18 @@ test('a commit is signed with the model that the conversation runs on, from the 
   assert.deepEqual(await says('design it'), [[OPUS, OPUS], [now('Opus 5.6', OPUS)], 1])
   assert.deepEqual(await says('design more'), [[OPUS, OPUS], [], 0])
   // Claude learns that it is back also where the mod was loaded anew meanwhile, and a conversation after /clear was never elsewhere.
-  const back = await talk({ answers: { list: 'sonnet', design: 'opus' } })
-  await back.says('list it')
-  back.load({})
-  await back.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
-  await back.says('design it')
-  assert.equal(back.rows.at(-1), now('Opus 5.6', OPUS))
-  await clears(back)
-  back.load()
-  await back.says('design it')
-  assert.equal(back.rows.at(-1), 'Opus 5.6')
+  for (const options of [{}, always]) {
+    const back = await talk({ answers: { list: 'sonnet', design: 'opus' } })
+    await back.says('list it')
+    back.load(options)
+    await back.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+    await back.says('design it')
+    assert.equal(back.rows.at(-1), now('Opus 5.6', OPUS))
+    await clears(back)
+    back.load(always)
+    await back.says('design it')
+    assert.equal(back.rows.at(-1), 'Opus 5.6')
+  }
 })
 
 test('a model\'s own answers tell its version', async () => {
