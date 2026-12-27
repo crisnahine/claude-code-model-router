@@ -730,6 +730,22 @@ test('a call from a subagent runs on that agent\'s model, a redo goes no higher,
   assert.equal((await resumed.agent({}, { ...from, tool_use_id: 't2' }))?.hookSpecificOutput.updatedInput.model, 'opus')
 })
 
+test('the model and effort of an agent that makes a call leave those of its conversation as they are', async () => {
+  const [opus, fable] = ['claude-opus-5-6', 'claude-fable-5-2']
+  const m = machine({ options: { max_tier: 'opus' }, files: { 'repo/.claude/skills/fk/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n' } })
+  await m.send('stop', { model: opus, effort: { level: 'medium' } })
+  await m.agent({}, { agent_id: 'a9', agent_type: 'general-purpose', model: fable, tool_use_id: 't0' })
+  assert.equal(await m.send('command', { command_name: 'fk' }), null, 'a skill with an agent of its own runs on the session\'s model')
+  assert.equal(m.session().other, null)
+  // The transcript of the conversation has no row of an agent's call, so nothing there tells of a word for more effort.
+  const max = { effort: { level: 'max' } }
+  const own = machine()
+  const effortOf = async (id: string) => (await own.agent({}, { tool_use_id: id, transcript_path: own.write('own.jsonl', chain([user('go', { promptId: 'p1' }), callRow(id)])), ...max }))?.hookSpecificOutput.updatedInput?.effort
+  assert.equal(await effortOf('t1'), 'high')
+  await own.agent({}, { tool_use_id: 't2', agent_id: 'a1', agent_type: 'general-purpose', transcript_path: join(own.root, 'own.jsonl'), ...max })
+  assert.deepEqual([await effortOf('t3'), own.session().turn], ['high', null])
+})
+
 test('a project\'s agent file may raise a call as far as the session\'s own model while a typed skill or a fallback runs the turn on a weaker one', async () => {
   const [SONNET, OPUS] = ['claude-sonnet-5-6', 'claude-opus-5-6']
   const files = { 'repo/.claude/agents/deep.md': '---\nname: deep\ndescription: x\nmodel: opus\n---\nGo.\n', 'repo/.claude/model-router.json': { models: { titan: { strength: 4, cost: 4 } } } }
