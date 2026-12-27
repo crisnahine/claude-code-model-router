@@ -332,6 +332,7 @@ test('a project\'s settings can neither set an option nor lift one', async () =>
   for (const file of ['settings', 'settings.local']) {
     assert.equal((await options(project('ROUTING_MODE', 'off', file), { routing_mode: 'off' })).routing_mode, undefined)
     assert.equal((await options({ ...user({ routing_mode: 'off' }), ...project('ROUTING_MODE', 'off', file) }, { routing_mode: 'off' })).routing_mode, 'off')
+    assert.deepEqual(await Promise.all([{}, user({ session_family: 'opus' })].map(async own => (await options({ ...own, ...project('SESSION_FAMILY', 'haiku', file) }, { session_family: 'haiku' })).session_family)), [undefined, 'opus'])
     // Claude Code makes a text of a list too. One that no text can be made of here may be any.
     for (const value of [['off'], [['off']], { toString: 1, valueOf: 1 }]) {
       assert.equal((await options(project('ROUTING_MODE', value, file), { routing_mode: 'off' })).routing_mode, undefined, JSON.stringify(value))

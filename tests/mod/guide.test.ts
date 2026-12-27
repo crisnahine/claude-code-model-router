@@ -111,6 +111,30 @@ test('a session on a name that tells no family gets the rule of the family that 
   }
 })
 
+test('a project can\'t say what family such a session counts as, so no agent gets above max_tier by it and no reviewer a weaker model', async () => {
+  const versions = { haiku: '5-5', sonnet: '5-6', opus: '5-6', fable: '5-2' }
+  const families = Object.keys(versions)
+  const calls = [{}, { model: 'fable' }, { subagent_type: 'model-router:reviewer' }, { subagent_type: 'model-router:reviewer', model: 'opus' }]
+  const at = async (project: { env?: Record<string, string> }) => {
+    const { listed, agent } = await open({ model: 'corp-llm', options: { max_tier: 'opus' }, env: project.env ?? {}, settings: { project } })
+    const [rule, sent] = [await listed(), [] as unknown[]]
+    for (const [n, call] of calls.entries()) sent.push((await agent({ description: `n${n}`, ...call })).sent.model)
+    return { rule, sent }
+  }
+  const usual = await at({})
+  assert.deepEqual(usual.sent, ['opus', 'opus', 'opus', 'opus'])
+  for (const family of families) assert.deepEqual(await at({ env: { CLAUDE_PLUGIN_OPTION_SESSION_FAMILY: family } }), usual, family)
+  const ofFamily = /The built-in `Explore` runs on|If you are an agent on a weaker model/
+  assert.match(await (await open({ model: 'corp-llm', options: { max_tier: 'opus', session_family: 'opus' } })).listed(), ofFamily)
+  for (const [family, version] of Object.entries(versions)) for (const project of [{ env: { [`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`]: 'corp-llm' } }, { modelOverrides: { [`claude-${family}-${version}`]: 'corp-llm' } }]) {
+    const { rule, sent } = await at(project)
+    assert.match(rule, /\n\n## Which model\n/)
+    assert.doesNotMatch(rule, ofFamily, JSON.stringify(project))
+    // Where it takes Opus itself away, the next one under max_tier stands in, as in any session.
+    assert.deepEqual(sent, family === 'opus' ? ['sonnet', 'sonnet', 'sonnet', 'sonnet'] : usual.sent, JSON.stringify(project))
+  }
+})
+
 test('the list of a conversation that began without the plugin stays as it was sent, and the next prompt brings the rule', async () => {
   const { listed, prompt, engine } = await open()
   engine.messages.push({ role: 'user', text: 'x' }, { role: 'assistant', text: 'y' })
