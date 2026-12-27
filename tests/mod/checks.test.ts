@@ -67,6 +67,11 @@ const CHECKS = [
   'npx astro check', 'npx nuxi typecheck', 'npx nuxt typecheck', 'npx tsgo --noEmit', 'mypy --install-types --non-interactive src', 'xcodebuild analyze -scheme App', 'composer run analyze', 'flutter analyze',
   './gradlew integrationTest', 'make e2e', 'task ci', 'npm t', 'pnpm t', "bash -o pipefail -c 'npm test'", 'node node_modules/jest/bin/jest.js', "python -c 'import pytest; pytest.main()'", 'pytest \\\n  -q tests', 'bin/test', 'bin/lint', 'bin/check', 'cd /tmp && $DIR/run_checks.sh',
   'bash scripts/test.sh -n 4', 'sh run_checks.sh -unit', 'npm run lint:pre-commit', 'make test-pre-commit', 'npm run check:deps', './gradlew build -x lint', './gradlew build detekt -x test', 'golangci-lint run ./...', 'ginkgo run ./...',
+  // A script named for a check, whichever tool runs it.
+  'node tests/parser.test.js', 'node --import=tsx tests/parser.test.ts', 'node --import tsx tests/parser.test.ts', 'node --require ./setup.js tests/parser.test.js', 'npx tsx tests/parser.test.ts', 'tsx scripts/check.ts', 'npx ts-node tests/parser.test.ts',
+  'bun tests/parser.test.ts', 'bun run tests/parser.test.ts', 'deno run -A tests/parser.test.ts', 'pnpm tsx tests/parser.test.ts', 'pnpm exec tsx tests/parser.test.ts', 'yarn ts-node tests/parser.test.ts', 'npm exec tsx tests/parser.test.ts', 'yarn tsx --test src/a.test.ts', 'pnpm tsx --test src/a.test.ts',
+  // The files come from the command before.
+  "git ls-files '*.sh' | xargs shellcheck", "find . -name '*.sh' -print0 | xargs -0 shellcheck", 'git diff --name-only | xargs npx eslint', 'git diff --name-only | xargs -n 1 eslint', 'git diff --name-only | xargs -r -P 4 eslint', "git ls-files '*.py' | xargs -I{} ruff check {}",
 ]
 const NOT_CHECKS = [
   'npm run check:format', 'npm run check-format', 'make check-format', 'npm run check:formatting', 'npm run check:prettier', 'npm run check:fmt', 'make check-fmt', 'just check-fmt', 'forge build', 'npx hardhat compile', 'wasm-pack build', 'npx tsx src/a.ts', 'bash scripts/run.sh', 'npm run cicd', 'bun ci', 'pnpm ci', 'bun ci && bun run build',
@@ -140,6 +145,20 @@ test('a command that only names a check, sets one up or lists its tests does not
   for (const command of NOT_CHECKS) assert.equal(isCheck(command), false, command)
   const beside = { ruff: 'clean rule linter config version server analyze help', tox: 'list l config c quickstart q depends de devenv d', ginkgo: 'build outline labels unfocus version help', swiftlint: 'reporters docs generate-docs baseline version', phpstan: 'dump-parameters diagnose', vitest: 'bench', jasmine: 'examples' }
   for (const [tool, list] of Object.entries(beside)) for (const word of list.split(' ')) assert.equal(isCheck(`${tool} ${word}`), false, `${tool} ${word}`)
+})
+
+test('no other script that these tools run counts, nor what they do to one, nor another command behind xargs', () => {
+  for (const command of ['npx tsx src/b.ts', 'npx tsx /tmp/verify.ts', 'bun build tests/parser.test.ts', 'bun add tests', 'deno fmt tests/parser.test.ts', 'deno run -A /tmp/check.ts', 'npx tsx tests/parser.test.ts --help', 'pnpm tsx src/b.ts', 'yarn tsx /tmp/verify.ts', 'node --import tsx src/b.ts',
+    'ls | xargs rm', 'ls | xargs -0 grep test', 'ls | xargs -r cat scripts/check.sh', 'ls | xargs -t cat scripts/check.sh', 'ls | xargs']) assert.equal(isCheck(command), false, command)
+})
+
+test('a cd inside brackets ends with them, and `cd -` goes back', () => {
+  const where = { cwd: '/w', root: '/w', changed: new Set(['/w/z.py']) }
+  for (const [command, counts] of [['(cd web && npm run build) && python3 z.py', true], ['(cd web && npm run build); python3 z.py', true], ['(cd /tmp && ls) && sh run_checks.sh', true], ['V=$(cd web && node -p 1); python3 z.py', true], ['echo $(cd web; pwd) && python3 z.py', true],
+    ['cd web && (cd .. && python3 z.py)', true], ['(cd web; (cd ..; python3 z.py))', true], ['(cd web; (cd x; ls); python3 ../z.py)', true], ['cd sub && npm i && cd - && python3 z.py', true], ['{ cd /w; } && python3 z.py', true], ['cd -; python3 z.py', true],
+    ['(cd web && python3 z.py)', false], ['cd web && (ls) && python3 z.py', false], ['{ cd web; } && python3 z.py', false], ['cd web && cd x && cd - && python3 z.py', false]] as const) assert.equal(isCheck(command, where), counts, command)
+  assert.equal(isCheck('cd /tmp/x && (cd /w && npm run build) && python3 verify.py', where), false, 'a script outside the project')
+  assert.equal(isCheck('(Set-Location web); python3 z.py', where, false), false, "PowerShell's brackets keep no folder of their own")
 })
 
 test('a check script counts only inside the project, wherever a cd before it leads', () => {
@@ -600,7 +619,7 @@ test('a long or odd command gets an answer at once', () => {
   assert.equal(isCheck(`make test_${'a_'.repeat(20_000)}`), true)
   const nested = (deep: number): string => Array.from({ length: deep }).reduceRight((inside: string, _, n) => `sh <<E${n}\n${inside}\nE${n}`, 'pytest')
   assert.equal(isCheck(nested(3)), true)
-  for (const text of [nested(2_000), `cd ${'x/'.repeat(5_000)};`.repeat(200), 'npx '.repeat(20_000), 'cd a;'.repeat(20_000), 'cat <<a\na\n'.repeat(10_000), `cat ${'<<a '.repeat(10_000)}\n${'a\n'.repeat(10_000)}`,
+  for (const text of [`${'(cd a;'.repeat(20_000)}ls${')'.repeat(20_000)}`, `${'('.repeat(20_000)}ls;${'cd a;'.repeat(2_000)}${')'.repeat(20_000)}`, nested(2_000), `cd ${'x/'.repeat(5_000)};`.repeat(200), 'npx '.repeat(20_000), 'cd a;'.repeat(20_000), 'cat <<a\na\n'.repeat(10_000), `cat ${'<<a '.repeat(10_000)}\n${'a\n'.repeat(10_000)}`,
     `bash -${'c'.repeat(100_000)}! x`, `python3 -c "${'\n'.repeat(31_000)}x"`]) assert.equal(isCheck(text, where), false, text.slice(0, 20))
   for (const line of ['echo ', 'echo "$', '$?', '; ', 'echo $?;', 'echo a;', '&& echo a ', '| ', '(', 'npm test;']) for (const head of ['npm test; ', 'npm test | tail; ']) {
     const check = checkIn(head + line.repeat(20_000), WHERE, true)

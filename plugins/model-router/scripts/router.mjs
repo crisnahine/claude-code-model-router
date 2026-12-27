@@ -3855,7 +3855,7 @@ var SHELLS2 = words("sh bash zsh dash ksh");
 var RUNS_FILES = words("tsx ts-node bun deno go perl lua julia Rscript java swift");
 var WRAPPERS = new Map([
   ...[...words(`sudo env time nice nohup stdbuf npx pnpx bunx uvx nyc c8 if then else elif do while until ! { command exec eval watch xvfb-run cross-env
-    caffeinate unbuffer chronic ionice arch poe`)].map((name) => [name, 0]),
+    caffeinate unbuffer chronic ionice arch poe xargs`)].map((name) => [name, 0]),
   ...[
     "elixir -S",
     "devbox run",
@@ -3902,11 +3902,13 @@ var WRAPPERS = new Map([
 var RUNS_TASKS = /^(?!docker|podman)(?:poe|\S+ (?:run|task))$/;
 var TAKES = wordsBy({
   ...Object.fromEntries(["docker", "docker-compose", "podman"].map((name) => [name, "-u -w -e -v --user --workdir --env --volume --name"])),
-  ...Object.fromEntries(["uv", "uvx"].map((name) => [name, "-p --python --with --from"]))
+  ...Object.fromEntries(["uv", "uvx"].map((name) => [name, "-p --python --with --from"])),
+  xargs: "-n -P -I -L -s -a -d -E -J -R -S --max-args --max-procs --max-lines --max-chars --arg-file --delimiter"
 });
 var VALUELESS = /^--(?:no-[\w-]+|frozen|locked|offline|isolated)$/;
 var VALUED = words(`-C -f -I -o -W -d -t -c -F -p -b -g -x -r -u -w --directory --file --makefile --exclude-task --tests --project-dir --build-file --config --justfile
   --working-directory --working-dir --manifest-path --color --dir --taskfile --workspace --prefix --filter --package --cwd --env-file --profiles-dir --configuration --dependency --task --loglevel --reporter`);
+var NODES_VALUED = /* @__PURE__ */ new Set([...VALUED, "--import", "--require", "--loader", "--experimental-loader", "--conditions"]);
 var TASK2 = /^(?!tests?[:_-](?:[\w.:-]*[:_-])?(?:clear|migrate|image|build|up|down|report|prepare|pre|init|deps|requirements|serve|start|stop|open|copy)$)(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen|bundle|autofix|fixall|write|staged)(?![a-z\d]))(?![\w:.-]*[:_-](?:format(?:ting)?|fmt|prettier)(?![a-z\d]))(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer|detekt)(?:[:_-][\w:.-]*)?$/i;
 var SUITE = /^(?:ci|(?:unit|e2e)(?:[_:-]tests?)?|integration[_:-]tests?)$/;
 var GRADLE = /^(?!(?:clean|compile|process|assemble|bundle|install|package|pre|prepare|uninstall|validateSigning|generate|publish|merge|copy|build|write|setup|skip|list|print|watch)(?![a-z]))(?!\w*(?:Classes|Jar|Resources|Fixtures|Fix|Baseline|Watch|Compile)(?![a-z]))(?:(?:test|lint)(?![a-z])\w*|\w*(?:Tests?|Check))$/;
@@ -3967,6 +3969,7 @@ function commandsOf(text2, posix) {
   let [command, word2, quoted, drop] = [{ words: [], piped: false }, null, false, false];
   let heredocs = [];
   let [list, joint] = [0, -1];
+  let group = {};
   let [isElse, isInElse] = [false, false];
   const endWord = () => {
     if (word2 !== null && !drop && command.words.length < WORDS3) command.words.push(word2);
@@ -3976,7 +3979,7 @@ function commandsOf(text2, posix) {
   const endCommand = (then) => {
     endWord();
     const last = command.words.length ? command : found.at(-1);
-    if (command.words.length) found.push(command);
+    if (command.words.length) found.push(Object.assign(command, { group }));
     if (command.words.length && isElse) command.isElse = true;
     if (then && (then !== ";" || command.words.length || !/^[|&]/.test(last?.then ?? ""))) isElse = then === "||" || then === "|" && isElse || isInElse;
     if (last && then) last.then ??= then;
@@ -3984,7 +3987,8 @@ function commandsOf(text2, posix) {
   };
   const open3 = (joined2) => {
     if (!joined2) endCommand();
-    outer.push({ command, word: joined2 ? word2 ?? "" : null, quoted, joined: joined2, list, start: found.length, isElse, isInElse });
+    outer.push({ command, word: joined2 ? word2 ?? "" : null, quoted, joined: joined2, list, start: found.length, isElse, isInElse, group });
+    if (posix) group = { up: group };
     [command, word2, quoted, drop, list, isInElse] = [{ words: [], piped: false }, null, false, false, found.length, isElse];
   };
   const sendOff = () => {
@@ -4034,7 +4038,7 @@ function commandsOf(text2, posix) {
       if (!back) [command, word2] = [{ words: [], piped: false }, null];
       else {
         endCommand(back.joined ? "$(" : void 0);
-        ({ command, word: word2, quoted, list, isElse, isInElse } = back);
+        ({ command, word: word2, quoted, list, isElse, isInElse, group } = back);
       }
     } else if (c === "\n") {
       endCommand(";");
@@ -4108,7 +4112,7 @@ function unwrapped(from) {
       if (word2 === "--") own2 = 0;
       else if (TAKES.get(name)?.has(word2)) i++;
       else if (/^[-+]./.test(word2)) {
-        if (!word2.includes("=") && !VALUELESS.test(word2) && !/^[-+]/.test(rest[i + 1] ?? "-") && !isKnown(rest[i + 1]) && (VALUED.has(word2) || !/x$/.test(key))) i++;
+        if (name !== "xargs" && !word2.includes("=") && !VALUELESS.test(word2) && !/^[-+]/.test(rest[i + 1] ?? "-") && !isKnown(rest[i + 1]) && (VALUED.has(word2) || !/x$/.test(key))) i++;
       } else if (!ASSIGN.test(word2) && (!own2-- || isKnown(word2))) break;
     }
     ;
@@ -4150,7 +4154,8 @@ function packageChecks(name, args, where, deep) {
   if (/^(?:(?:pnpm|bun) ci|composer (?:validate|check-platform-reqs))$/.test(`${name} ${verb}`)) return false;
   if (name !== "composer" && /^analyze\b/.test(rest[0] ?? "")) return false;
   if (isTask(rest[0]) || rest[0] === "t") return !prints(args);
-  return isTool(unpinned(rest[0] ?? "")) && runs({ words: [...rest], piped: false }, where, deep);
+  const tool = unpinned(rest[0] ?? "");
+  return (isTool(tool) || RUNS_FILES.has(tool)) && runs({ words: [...rest], piped: false }, where, deep);
 }
 function runs(command, where, deep) {
   const { rest, task } = unwrapped(command.words);
@@ -4183,10 +4188,11 @@ function runs(command, where, deep) {
     return flag === "-" ? !command.piped && codeChecks(command.input ?? "") : again(given3.slice(at)) && (isKnown(flag) || isChanged2(flag, where));
   }
   if (/^(?:node|tsx)$/.test(name) && args.includes("--test")) return !prints(args);
-  const given2 = afterFlags(args);
+  const given2 = afterFlags(args, name === "node" ? NODES_VALUED : VALUED);
   if (args.slice(0, args.length - given2.length).some((flag) => READS.get(name)?.test(flag))) return false;
   if (name === "node" || name === "ruby" || name === "php") return again([MODULE_FILE.exec(given2[0] ?? "")?.[1] ?? given2[0] ?? "", ...given2.slice(1)]);
-  if (RUNS_FILES.has(name) && isChanged2(afterFlags(args[0] === "run" ? args.slice(1) : args)[0] ?? "", where)) return !prints(args);
+  const file = RUNS_FILES.has(name) ? afterFlags(args[0] === "run" ? args.slice(1) : args)[0] : void 0;
+  if (file && (isChanged2(file, where) || SCRIPT.test(file) && isInside(file, where))) return !prints(args);
   if (/^(?:go|cargo)$/.test(name) && second === "run" && holdsChanged(name === "go" ? afterFlags(args.slice(1))[0] ?? "" : ".", where)) return !prints(args, name);
   if (PACKAGES.has(name)) return packageChecks(name, args, where, deep);
   if (prints(args, name)) return false;
@@ -4208,8 +4214,12 @@ function runs(command, where, deep) {
 }
 var NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/;
 var among = (check, isMixed) => ({ ...check, isOneOf: true, isMixed });
+function placed3(group) {
+  let at = group;
+  while (at && at.cwd === void 0) at = at.up;
+  return at;
+}
 function checkIn(line, where, posix, deep = 0) {
-  let at = where;
   const commands = (deep > 3 ? null : commandsOf(line, posix)) ?? [];
   if (isWindows(where.root)) for (const command of commands) command.words = command.words.map((word2) => BACKSLASHED.test(word2) ? word2.replaceAll("\\", "/") : word2);
   const waits = commands.map(({ words: words2 }) => words2[0]).lastIndexOf("wait");
@@ -4219,6 +4229,8 @@ function checkIn(line, where, posix, deep = 0) {
   for (const [n, command] of commands.slice(0, COMMANDS).entries()) {
     if (command.isSent && n > waits) continue;
     const before = commands[n - 1];
+    const [group, from] = [command.group, placed3(command.group)];
+    const at = from ? { ...where, cwd: from.cwd } : where;
     const fed = command.piped && before?.input !== void 0 && before.words.join(" ") === "cat";
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep);
     const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some((word2) => word2 === "!" || NO_FAIL.test(word2)), isElse: !!command.isElse || found !== true && found.isElse };
@@ -4229,8 +4241,8 @@ function checkIn(line, where, posix, deep = 0) {
     if (first && !first.isLost && !first.isElse) return first;
     const { rest } = unwrapped(command.words);
     if (/^(?:cd|pushd|chdir|Set-Location|sl|Push-Location)$/i.test(rest[0] ?? "")) {
-      const cwd = resolve(afterFlags(rest.slice(1))[0] ?? "~", at);
-      if (cwd.length < PATH) at = { ...at, cwd };
+      const cwd = rest[1] === "-" ? from?.was ?? at.cwd : resolve(afterFlags(rest.slice(1))[0] ?? "~", at);
+      if (cwd.length < PATH) Object.assign(group, { cwd, was: at.cwd });
     }
   }
   return first;
@@ -4495,7 +4507,7 @@ var movedText2 = (model, bySession) => {
 };
 function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const { reg, input: { options, sessionModel } } = setup;
-  const placed3 = (model2) => {
+  const placed4 = (model2) => {
     const family = reg.family(model2);
     return (family && reg.trusted(family) ? family : null) ?? setup.placed(model2, !!model2 && bare(model2) === bare(sessionModel));
   };
@@ -4503,10 +4515,10 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const isOther = step2.first !== null && step2.first !== step2.model;
   const isMoved = own2 && step2.again || isOther;
   const chain = PRECEDENCE.map((source) => layers[source]?.fallback).find((models) => models) ?? [];
-  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed3).includes(placed3(step2.model)));
+  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed4).includes(placed4(step2.model)));
   if (!own2 && !isTheirs) return null;
   const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true);
-  const known = (model2) => placed3(model2) ?? bare(model2);
+  const known = (model2) => placed4(model2) ?? bare(model2);
   if (managedPins(options, around2).some((name) => known(name) === known(step2.model))) return null;
   if (own2 && around2.unread.length) return { answer: unreadStop(around2.unread) };
   const most = options.cap ?? reg.strongest([(setup.unrankable().has(bare(sessionModel)) ? null : session) ?? reg.trustedModel("complex"), setup.leastOpen()]);
@@ -4518,7 +4530,7 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const inside = tiers.filter((name) => fits(name) && !(most && reg.stronger(name, most)));
   const aim = (model2) => {
     const [isTheirs2, top] = [own2 && setup.unrankable().has(bare(model2)), reg.strongest(tiers)];
-    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed3(model2) ?? (options.cap && top);
+    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed4(model2) ?? (options.cap && top);
     if (!family) return null;
     const ran2 = !isTheirs2 && model2 && setup.requested(model2) || family;
     if (fits(ran2)) return null;
@@ -4548,8 +4560,8 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   }
   const isByChain = !options.cap && goes.isOver;
   const began = step2.first ?? step2.model;
-  const spent = [placed3(began), placed3(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
-  const model = open3([...new Set(chain.map(placed3))].filter((name) => !!name && !spent.includes(name) && fits(name)));
+  const spent = [placed4(began), placed4(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
+  const model = open3([...new Set(chain.map(placed4))].filter((name) => !!name && !spent.includes(name) && fits(name)));
   return model ? { model } : { answer: movedText2(step2.model, isByChain) };
 }
 var unreadStop = (files) => `Model Router: ${unreadWhy(files)}, and this agent stopped. Start it again, or where that doesn't help, ask the user to look at the file.`;
