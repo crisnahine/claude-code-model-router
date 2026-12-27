@@ -55,10 +55,11 @@ function oneEnd(setup: Setup, call: Call, routed: Routed): End {
   const { decision, answer } = routed
   const { action, level, effort } = decision
   const [spared, most, top] = [sparedRun(setup, call, routed), mayHold(setup, call, routed), mayRise(setup, call, routed)]
+  const listed = action === 'keep' && answer?.model
   const moved = action === 'rewrite' && answer?.model ? movedText(setup.reg, routed.facts, answer.model) : ''
-  return { action: decision.isHeld ? 'rewrite' : action, level, effort, model: action === 'deny' ? null : spared ? spared.model : endsOn(setup.reg, routed),
-    reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer!.model}${moved}`}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
-    isChanged: isChanged(decision) || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false, isLeast: !!top }
+  return { action: decision.isHeld || listed ? 'rewrite' : action, level, effort, model: action === 'deny' ? null : spared ? spared.model : endsOn(setup.reg, routed),
+    reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer!.model}${moved}`}${listed ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed}` : ''}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
+    isChanged: isChanged(decision, answer) || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false, isLeast: !!top }
 }
 
 /** Where the call ends. The rule doesn't count for an agent whose file is a project's, so until something tells whose it is, only what holds both

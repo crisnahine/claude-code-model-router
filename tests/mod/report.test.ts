@@ -177,6 +177,15 @@ test('explain and the policy name the model that a setting runs an alias on, als
   assert.match(explainText(setup(), call('Explore')), /runs on \*\*haiku\*\*[^;]*so it runs on haiku\.\n/)
 })
 
+test('explain says where the router sends a listed ID in place of an alias that the lists don\'t open', () => {
+  const lists = (...availableModels: string[]) => setup({}, 'us.anthropic.claude-opus-5-6', { env: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1' }, settings: { user: { availableModels } } })
+  const named = call('general-purpose', { model: 'sonnet' })
+  const sent = lists('opus', 'claude-sonnet-5-6', 'haiku')
+  assert.equal(explainText(sent, named).split('\nModels in use')[0], "`general-purpose` runs on **sonnet**, at the effort Claude Code sets. The router changes the call.\n"
+    + "Why: the call names a model; availableModels names sonnet in a form that doesn't open it here, so the router sends claude-sonnet-5-6.")
+  assert.deepEqual([explainData(sent, named).action, explainData(lists('opus', 'sonnet', 'haiku'), named).action], ['rewrite', 'keep'])
+})
+
 test('the policy says what a limit, a lock or a forced model leaves of a level', () => {
   assert.match(policyText(setup({}, undefined, { settings: { user: { maxEffortLevel: 'medium' } } }), []), /\| complex \| opus \| medium \(effort held to medium by maxEffortLevel\) \|/)
   assert.match(policyText(setup({}, undefined, { settings: { policy: { lockedEffortLevel: 'high' } } }), []), /\| lookup \| haiku \| high \(effort set to high by lockedEffortLevel\) \|/)
