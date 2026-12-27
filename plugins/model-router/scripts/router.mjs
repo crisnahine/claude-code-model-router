@@ -5594,7 +5594,8 @@ async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, de
   if (!where) return null;
   const call = (await about())?.toolUseId;
   const sent = (typeof call === "string" ? session.sent[call] : void 0) ?? Object.values(session.sent).find((one) => one.agentId === agentId);
-  if (sent?.asked && sent.asked === ranOn2(setup, model) && !(cap && reg.stronger(sent.asked, cap))) return null;
+  const isLowered = !sent?.cap || reg.stronger(sent.cap, cap);
+  if (sent?.asked && sent.asked === ranOn2(setup, model) && !(cap && reg.stronger(sent.asked, cap) && (isLowered || name === "fork"))) return null;
   if (![...reg.data.rules].some(([agent2, { route }]) => route === false && loose(agent2) === loose(name))) return where;
   const agent = await nameOf3(name);
   return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where;
@@ -5792,7 +5793,7 @@ async function beforeAgent(hook) {
     if (answer2?.deny !== void 0) return now;
     const { name, model, effort } = toolInput;
     const given2 = { subagent_type: call.agent, name, ...model ? { model } : {}, ...effort ? { effort } : {}, ...markedRedo(toolInput) ? { description: "Redo:" } : {} };
-    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given: given2, ...answer2?.note ? { note: answer2.note } : {} };
+    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given: given2, ...world.options.cap ? { cap: world.options.cap } : {}, ...answer2?.note ? { note: answer2.note } : {} };
     const runs2 = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) });
     return { ...now, book: { ...now.book, runs: runs2 }, sent: kept(now.sent, id, sent) };
   });

@@ -252,8 +252,9 @@ async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, defin
   if (!where) return null
   const call = (await about())?.toolUseId
   const sent = (typeof call === 'string' ? session.sent[call] : undefined) ?? Object.values(session.sent).find(one => one.agentId === agentId)
-  // Under a cap the router lets no call ask for more. One that did went out before the cap was set or lowered, or was a fork's, which takes no model.
-  if (sent?.asked && sent.asked === ranOn(setup, model) && !(cap && reg.stronger(sent.asked, cap))) return null
+  // Above a cap a call goes out only where a model that is forced is kept. Any other went out before the cap was set or lowered, or was a fork's, which takes no model.
+  const isLowered = !sent?.cap || reg.stronger(sent.cap, cap)
+  if (sent?.asked && sent.asked === ranOn(setup, model) && !(cap && reg.stronger(sent.asked, cap) && (isLowered || name === 'fork'))) return null
   if (![...reg.data.rules].some(([agent, { route }]) => route === false && loose(agent) === loose(name))) return where
   const agent = await nameOf(name)
   return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where
