@@ -324,7 +324,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   }
   // On a model that nothing places, or on one that a skill, a fallback or `opusplan` names, it goes as it came.
   if (!isOpen || !sessionModel || !own || live.turn.isNamed || bare(named) !== bare(sessionModel)) {
-    if (stay) settle($, live, wentOn(reg, stay, model))
+    if (stay) settle($, live, { ...wentOn(reg, stay, model), ...(stay.isFree && turn.isFreed ? { isFree: true } : {}) })
     return AS_IS
   }
   /** For a request on family `on`. After a resume, the session's own has to be named too, and the other one not. */
