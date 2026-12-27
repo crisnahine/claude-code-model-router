@@ -10,6 +10,7 @@ PAGES = [
     ("docs/GUIDE.md", "Guide", "How do I configure it for my setup?", 1),
     ("docs/FAQ.md", "Questions", "What is Model Router, and who picks the model?", 1),
     ("docs/ARCHITECTURE.md", "Architecture", "How is it built, and how does it decide a call?", 2),
+    ("docs/STRATEGY.md", "Strategy", "Which design won, and what may not change without a new round?", 2),
     ("docs/GLOSSARY.md", "Glossary", "What do call, level, pick and redo mean?", 2),
     ("docs/SECURITY.md", "Security", "What does it store, and who can steer it?", 2),
     ("docs/PERFORMANCE.md", "Performance", "What does it cost in time, disk and context?", 2),

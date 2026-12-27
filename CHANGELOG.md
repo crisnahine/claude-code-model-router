@@ -7,6 +7,7 @@
 ## Unreleased
 
 - With `session_routing` on, a review that only says what is wrong now goes to Sonnet, where your `sonnet` is 5.6 or newer. Your session's model, or Opus in a Fable session, keeps four kinds: a search for security holes, a review of code that decides who may log in or do what, one about threads, locks, races, recovery after a crash or data that several machines share, and one that also mends what it finds.
+- For contributors: [the strategy](docs/STRATEGY.md) says which design won its benchmark and why. `bench/won.json` has a fingerprint of each protected part, a test fails when one changes, and no release goes out while one waits for a won round.
 
 ## 0.3.2 - 2026-12-27
 

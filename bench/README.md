@@ -14,6 +14,7 @@ A run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Window
 | `overhead.py`, `overhead.ts` | Measure what the plugin itself adds in time, stored state and text, with no paid call. |
 | `configs.json` | The [configurations](#configurations). |
 | `prices.json` | List prices by model. |
+| `won.json` | What won: a fingerprint of each protected part of the design, and the round that won with it. `python3 tools/won.py` keeps it, and [the strategy](../docs/STRATEGY.md) says why. |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | The `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
 | `everyday/` | [The everyday round](#the-everyday-round) of 0.3.2: its rule, records, scripts and tasks. |

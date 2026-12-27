@@ -53,7 +53,7 @@ class DocsAssets(unittest.TestCase):
     @staticmethod
     def pages() -> list:
         """Every page but the changelog, which records each release as it shipped, so it can name files removed since."""
-        return [*(p[0] for p in docs_pages.PAGES if p[0] != "CHANGELOG.md"), "README.md", "plugins/model-router/README.md", "CODE_OF_CONDUCT.md"]
+        return [*(p[0] for p in docs_pages.PAGES if p[0] != "CHANGELOG.md"), "README.md", "plugins/model-router/README.md", "CODE_OF_CONDUCT.md", "CLAUDE.md"]
 
     def build(self, **changes):
         return docs_assets.build(dataclasses.replace(self.snap, **changes))

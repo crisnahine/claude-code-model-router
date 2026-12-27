@@ -20,11 +20,15 @@ Model Router is a Claude Code plugin that helps Claude run each agent on the mod
 <tr><th colspan="2" align="left">How it works<br><sub>How it is built, its words, whom it trusts, and what it costs to run.</sub></th></tr>
 <tr>
 <td width="50%" valign="top"><a href="ARCHITECTURE.md"><b>Architecture</b></a><br>How is it built, and how does it decide a call?</td>
-<td width="50%" valign="top"><a href="GLOSSARY.md"><b>Glossary</b></a><br>What do call, level, pick and redo mean?</td>
+<td width="50%" valign="top"><a href="STRATEGY.md"><b>Strategy</b></a><br>Which design won, and what may not change without a new round?</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="GLOSSARY.md"><b>Glossary</b></a><br>What do call, level, pick and redo mean?</td>
 <td width="50%" valign="top"><a href="SECURITY.md"><b>Security</b></a><br>What does it store, and who can steer it?</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="PERFORMANCE.md"><b>Performance</b></a><br>What does it cost in time, disk and context?</td>
+<td width="50%"></td>
 </tr>
 <tr><th colspan="2" align="left">Evidence<br><sub>What it follows, and what was measured and tested.</sub></th></tr>
 <tr>
@@ -50,5 +54,7 @@ Model Router is a Claude Code plugin that helps Claude run each agent on the mod
 </tr>
 </table>
 <!-- End of cards. -->
+
+Before you change how a model is chosen, read [the strategy](STRATEGY.md): some parts may not change without a new won round.
 
 Also: the [code of conduct](../CODE_OF_CONDUCT.md) and the [license](../LICENSE), Apache-2.0.

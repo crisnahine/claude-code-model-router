@@ -4,7 +4,7 @@
 
 # Testing
 
-Every change passes these gates, all but the last, before it is merged. Run each from the repository's root. CI (`.github/workflows/ci.yml`) runs them on each pull request and each push to `main`. The version check runs on pull requests only, and the unit tests hold the checks of the docs and of the benchmarks page.
+Every change passes these gates, all but the last, before it is merged. Run each from the repository's root. CI (`.github/workflows/ci.yml`) runs them on each pull request and each push to `main`. The checks of the version and of the release run on pull requests only, and the unit tests hold the checks of the docs and of the benchmarks page.
 
 | Gate | Command | What it checks |
 | :- | :- | :- |
@@ -15,6 +15,7 @@ Every change passes these gates, all but the last, before it is merged. Run each
 | Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, with warnings as errors |
 | Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.358 in CI's `validate` job |
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
+| Release | `python3 tools/won.py --release origin/main` | A new version has a won round for each [protected part](STRATEGY.md#what-may-not-change-without-a-new-won-round), and no page has a place left to fill |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` is the page that the rows in `bench/results/` give, or that none give |
 | Live probe | `python3 tools/live_probe.py` | The mod in real sessions. In the first an agent writes a file: its model and effort, what is recorded, what Claude is told, and the [guide](GLOSSARY.md#the-plugin) under the list of agents, the same on each request. In the second, with `delegation` at `on`, the note comes once and stops nothing. In the third each agent whose call names no model runs on its author's, `Explore` on Haiku, and one with none on the session's. The fourth is the same at `xhigh`, where an agent on the session's model goes out at `high`. In the fifth, `max_tier` at `sonnet` holds a fork and the summary of its full conversation. On Windows and where `pwsh` is installed, one more repeats the first with PowerShell |
@@ -33,6 +34,7 @@ On a busy machine a test with a time limit can fail with nothing wrong. `MODEL_R
 
 - `tests/mod/` holds the tests of `hooks/core`, the mod and the settings hooks. `load.ts` lets Node.js run the source as it is, `host.ts` stands in for the machine, and `play.ts` plays a session over it.
 - `invariants.test.ts` there checks random calls on random machines against the limits. `classic.test.ts` runs each settings hook with real files.
+- `won.test.ts` there plays sessions and compares what each [protected part](STRATEGY.md#what-may-not-change-without-a-new-won-round) does with `bench/won.json`. `tests/test_won.py` covers the tool that keeps this record.
 - `tests/test_guard.py` covers `hook.sh` and `guard.sh`, and the plugin's own `hooks/view.test.ts` the drawings.
 
 ## Live check on a real model

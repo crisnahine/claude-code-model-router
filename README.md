@@ -112,6 +112,8 @@ By a rule fixed first, the option won against Opus alone. It saved only where it
 
 Without it we claim no saving. Read [the benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) before you quote this.
 
+[The strategy](docs/STRATEGY.md) says why this design won, what was dropped, and what may not change without a new won round.
+
 ## What it doesn't do
 
 - Claude makes the choice, and it can choose badly. The plugin doesn't read the brief to correct it.

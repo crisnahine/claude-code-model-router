@@ -23,6 +23,7 @@ claude plugin validate --strict .
 claude plugin validate --strict plugins/model-router
 claude plugin test plugins/model-router
 python3 tools/plugin_version.py origin/main
+python3 tools/won.py --release origin/main
 python3 tools/docs_assets.py --check
 python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check
 python3 tools/live_probe.py
@@ -41,6 +42,7 @@ A daily workflow compares Claude Code's releases and docs with `compat/baseline.
 
 ## What a change must include
 
+- A look at [the strategy](docs/STRATEGY.md) before it touches a protected part, such as the text that sorts prompts: that needs a new won round, and `tests/mod/won.test.ts` fails without one.
 - Its tests, a line in `CHANGELOG.md` under `## Unreleased`, and an update to every page it makes wrong, in the same commit.
 - An entry in [docs/GLOSSARY.md](docs/GLOSSARY.md) for a word the docs use that a reader wouldn't know.
 - A new version in `plugin.json` when it touches `plugins/model-router/` (its `README.md` aside). Installs keep their cached copy until the version changes, and CI's `version` job fails a reused one.

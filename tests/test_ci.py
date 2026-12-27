@@ -85,7 +85,7 @@ class PluginVersion(unittest.TestCase):
 
 # Each gate as CI runs it, by job. The docs check and the benchmarks page's check run inside the unit tests.
 GATES = {
-    "version": ['python3 tools/plugin_version.py "origin/$BASE"'],
+    "version": ['python3 tools/plugin_version.py "origin/$BASE"', 'python3 tools/won.py --release "origin/$BASE"'],
     "test": ["python -m unittest discover -s tests -v"],
     "mod": ['node --experimental-strip-types --test "tests/mod/*.test.ts"'],
     "scripts": ["sh tools/bundle.sh --check", 'MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard'],

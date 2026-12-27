@@ -42,6 +42,11 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
         run: python3 tools/plugin_version.py "origin/$BASE"
+      # The merge of a new version is the release (docs/RELEASING.md).
+      - name: A release has a won round for each protected part, and no place left to fill
+        env:
+          BASE: ${{ github.base_ref }}
+        run: python3 tools/won.py --release "origin/$BASE"
 
   test:
     strategy:
