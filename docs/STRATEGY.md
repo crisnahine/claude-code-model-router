@@ -35,6 +35,7 @@
 - **The first wording for reviews:** 41 of 48 went to Sonnet, and its rule asked for 90 in 100 (commit `2474bc4d`).
 - **A sorting line that sends large builds from a page of rules to Opus:** it sent 48 of 48 there, and 0 of 48 ordinary changes. But Opus's own work went lower 6 of 286 times (2.1 in 100, and its rule allowed 2), among it 2 of 12 answers on reviews of access rights. A later try needs new prompts (our trial, not published).
 - **A second look at Sonnet's finished work by one request without tools:** Haiku asked three times, Sonnet and Opus each named 4 of 14 known faults, and its rule asked for 7. So hard work stays on Opus (our trial, not published).
+- **A stronger model or more effort for the two hardest tasks,** without the plugin: [no setting solved both every time](BENCHMARK_OPUS_5.6_2026-12-26.md#the-two-hardest-tasks-on-stronger-settings). They were chosen after their failures, so it is a hint and no more.
 
 ## What may not change without a new won round
 

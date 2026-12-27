@@ -42,6 +42,7 @@ What each file does:
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | Made by a round, none here now: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
 | `everyday/` | [The everyday round](#the-everyday-round) on Opus 5.6: its rule, records, scripts and tasks. |
+| `climb/` | [The two hardest tasks of that round](#the-two-hardest-tasks) on stronger settings: its rule and records. |
 | `fable/` | [The round in a Fable session](#the-round-in-a-fable-session), on Fable 5.2: its rule, records and scripts. |
 | `late/` | [The test of late answers](#the-test-of-late-answers): its rule, rows, scripts and two of its tasks. |
 
@@ -329,6 +330,18 @@ A new round is a new study. Run `export REAL_OUT=<a new folder>` before both com
 - `fake.py`: take the model from that variable, and expect `always`.
 - `read.py` and `RULES.md`: "at auto" to "at always".
 - `sim.py`: in `WORSE`, five and seven tasks in place of three and four. [Its two rows name too much](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#how-to-check-it). Then put its tables into `RULES.md`.
+
+## The two hardest tasks
+
+`climb/` holds the study of [two tasks on stronger settings](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#the-two-hardest-tasks-on-stronger-settings): `csv-import-rules` and `sync-loses-edits` of the everyday round, on six settings without the plugin.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. `2026-12-27-everyday` in it is the results folder of the everyday round. |
+| `runs.csv` | One line for each run, also for one set aside. `setting` is the model and the effort. `disputed` is 1 where a run missed nothing but the line that can be read in two ways. `rules_hash` is the hash of `RULES.md` that the run was made under. |
+| `recount.py` | Prints the page's table and figures from `runs.csv` and the medium runs in `everyday/runs.csv`. No paid call. |
+
+The scripts are those of the everyday round with other settings and limits, and aren't here. The rule names `look.py`, which looked for the disputed line in what the runs wrote. A second script of ours found the same ones among the 96 runs.
 
 ## The round in a Fable session
 

@@ -10,3 +10,4 @@ docs/assets/logo*.svg -linguist-generated
 bench/everyday/tasks/** -text linguist-vendored
 bench/everyday/runs.csv linguist-generated
 bench/fable/*.csv linguist-generated
+bench/climb/runs.csv linguist-generated

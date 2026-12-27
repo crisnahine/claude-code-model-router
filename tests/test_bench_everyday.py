@@ -1,6 +1,8 @@
 """The pages of the everyday round and of the test of late answers say what their records give. Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 
+import csv
+import hashlib
 import re
 import subprocess
 import sys
@@ -38,6 +40,32 @@ class EverydayRound(unittest.TestCase):
             for at in range(0, 9, 3):
                 self.assertEqual([sum(int(row[at + n]) for row in mine) for n in (1, 2)], [int(cells[at + 1]), int(cells[at + 2])], name)
                 self.assertAlmostEqual(sum(float(row[at]) for row in mine) / len(mine), float(cells[at]), delta=.0101, msg=name)  # each is rounded to a cent
+
+
+class HardestTasks(unittest.TestCase):
+    """The study of two of the round's tasks on stronger settings, which has a section on the round's page."""
+
+    def test_the_page_has_the_table_and_the_sums_as_the_records_give_them(self):
+        said = subprocess.run([sys.executable, "-B", str(ROOT / "bench/climb/recount.py")], capture_output=True, text=True, check=True).stdout
+        page = (ROOT / "docs/BENCHMARK_OPUS_5.6_2026-12-26.md").read_text(encoding="utf-8")
+        part = page.split("\n## The two hardest tasks on stronger settings\n", 1)[1].split("\n## ", 1)[0]
+        lines = [[line for line in text.splitlines() if line.startswith("|")] for text in (part, said)]
+        self.assertEqual(len(lines[0]), 18)
+        self.assertEqual(*lines)
+        self.assertIn("solved both tasks every time: no setting\nthe same with the disputed line left out: sonnet-xhigh, opus-xhigh\n", said)
+        allows, runs, spent, aside, more = re.search(r"^(8 of 8 still allows \d+ in 100 failures).*\nThe (\d+) runs cost (\S+) at list price\nset aside: (\d) runs for (\S+), 1 fable-high, 1 fable-medium, 3 sonnet-high, 1 sonnet-xhigh$", said, re.M).groups()
+        for words in (allows, f"the {runs} cost {spent} at list price", f"They cost {more} more"):
+            self.assertIn(words, part)
+        self.assertEqual(aside, "6")
+
+    def test_the_records_hold_only_what_each_field_may_and_were_made_under_the_rule(self):
+        digest = hashlib.sha256(b"RULES.md\0" + (ROOT / "bench/climb/RULES.md").read_bytes() + b"\0").hexdigest()[:16]
+        may = {"task": "csv-import-rules|sync-loses-edits", "setting": "(?:opus|sonnet)-x?high|fable-(?:medium|high)", "run": "[0-7]", "aside": "(?:stopped)?", "usd": r"\d+\.\d+", "solved": "[01]?", "disputed": "[01]?",
+               "agents": r"\d", "agents_usd": r"\d+(?:\.\d+)?", "refused": r"\d", "seconds": r"\d+", "started_at": r"2026-12-27T\d\d:\d\dZ", "rules_hash": digest}
+        with open(ROOT / "bench/climb/runs.csv", newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual((len(rows), list(rows[0])), (102, list(may)))
+        self.assertEqual({(field, row[field]) for row in rows for field, one in may.items() if not re.fullmatch(one, row[field])}, set())
 
 
 class LateAnswers(unittest.TestCase):

@@ -267,6 +267,39 @@ None of the 16 shows at once. The files were there, the tests that came with the
 - Two more of the 11, one with Model Router and one on Sonnet, refuse a whole file when a single row lacks its customer number. The last, with Model Router, lists a row's problems in the wrong order.
 - **The other 5:** one lost edit in each kind of session, one flag left out of a list with Model Router, and one fault missed in a review on Sonnet.
 
+## The two hardest tasks on stronger settings
+
+Would a stronger model or more effort solve what Opus 5.6 at medium sometimes missed? After this round we ran two of its tasks again, eight times on each of six settings, by [a rule fixed before the first of those runs](../bench/climb/RULES.md). No side had the plugin, so this proves nothing for it.
+
+| Task | Setting | Solved | Solved, or missed the disputed line alone | A run |
+| :- | :- | -: | -: | -: |
+| `csv-import-rules` | Sonnet 5.6, medium | 2 of 6 | 5 of 6 | $0.71 |
+| `csv-import-rules` | Sonnet 5.6, high | 6 of 8 | 6 of 8 | $1.04 |
+| `csv-import-rules` | Opus 5.6, medium | 4 of 6 | 6 of 6 | $1.55 |
+| `csv-import-rules` | Sonnet 5.6, xhigh | 6 of 8 | 8 of 8 | $1.85 |
+| `csv-import-rules` | Opus 5.6, high | 8 of 8 | 8 of 8 | $1.98 |
+| `csv-import-rules` | Opus 5.6, xhigh | 6 of 8 | 8 of 8 | $2.91 |
+| `csv-import-rules` | Fable 5.2, medium | 2 of 8 | 7 of 8 | $4.59 |
+| `csv-import-rules` | Fable 5.2, high | 0 of 8 | 8 of 8 | $17.12 |
+| `sync-loses-edits` | Sonnet 5.6, medium | 5 of 6 | - | $0.66 |
+| `sync-loses-edits` | Sonnet 5.6, high | 7 of 8 | - | $0.96 |
+| `sync-loses-edits` | Opus 5.6, medium | 5 of 6 | - | $1.46 |
+| `sync-loses-edits` | Opus 5.6, high | 7 of 8 | - | $1.90 |
+| `sync-loses-edits` | Sonnet 5.6, xhigh | 8 of 8 | - | $1.96 |
+| `sync-loses-edits` | Fable 5.2, medium | 6 of 8 | - | $2.83 |
+| `sync-loses-edits` | Opus 5.6, xhigh | 8 of 8 | - | $3.02 |
+| `sync-loses-edits` | Fable 5.2, high | 7 of 8 | - | $7.77 |
+
+"A run" is the mean at list price, solved or not. The medium rows come from this round and had 6 runs each. The disputed line is the one on old postcodes that can be read in two ways.
+
+- **No setting solved both tasks in 8 of 8 runs.** With the disputed line left out, Sonnet 5.6 and Opus 5.6 did so at xhigh.
+- **Fable 5.2 at high solved `csv-import-rules` in 0 of 8 runs**, at $17.12 a run. Each time it missed the disputed line and nothing else.
+- **These are hints.** 8 of 8 still allows 31 in 100 failures (one-sided 95% limit), and one setting can beat another here by chance.
+- **Both tasks were chosen after their failures.** So this doesn't say how often a setting solves other work, or what it costs there.
+- **The runs:** the 96 cost $383.38 at list price. Six more were cut off when the study was stopped once, and ran again: three on Sonnet 5.6 at high, and one each on Sonnet 5.6 at xhigh and on Fable 5.2 at medium and at high. They cost $8.90 more.
+
+`python3 bench/climb/recount.py` prints the table again from the records, and makes no paid call. What the runs wrote isn't published, so which of them missed the disputed line alone rests on our word.
+
 ## A blind reading
 
 After the result was known, ten Claude readers compared the answers. They got one run of each task and side, drawn by lot, without the sides' names. Each serious fault that they named was then checked by running the code.
