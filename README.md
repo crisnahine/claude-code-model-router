@@ -4,7 +4,7 @@
 
 Model Router is a free Claude Code plugin. With one option on, ordinary requests in an Opus session run on Sonnet, which costs half as much per token.
 
-**It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone.** With `session_routing` on, a task cost **<!--f saved-->22% less<!--/f-->** on average, and all <!--f tasks-->40<!--/f--> everyday tasks together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->: [why not just use that?](#why-not-just-use-sonnet)
+**It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone**, run by `claude -p` in a sandbox at <!--f effort-->medium<!--/f--> effort. With `session_routing` at <!--f setting-->`auto`<!--/f-->, a task cost **<!--f saved-->22% less<!--/f-->** on average (geometric mean), and all <!--f tasks-->40<!--/f--> together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->: [why not use that?](#why-not-just-use-sonnet)
 
 **Install it** in Claude Code, in a terminal or VS Code:
 
@@ -19,7 +19,7 @@ Model Router is a free Claude Code plugin. With one option on, ordinary requests
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-OPUS_5.6_2026-12-26-saving-dark.svg">
-    <img src="docs/assets/bench-OPUS_5.6_2026-12-26-saving-light.svg" width="560" alt="With Model Router and session_routing on, a task cost 22% less on average than on Opus 5.6 alone (95% range 14% to 29%). By kind of work, in dollars at list price. Mostly went to Sonnet: data or logs 49% less, docs or config 42% less, questions from files 34% less, small changes 29% less, small bugs 28% less, questions about code 27% less, larger builds 15% less. Stayed on Opus: hard faults 2% more, reviews 4% more, tests or tidying 4% more. All 40 tasks together: 14% less. Solved, of 240 runs: Opus alone 237, Model Router 233. Plain Sonnet 5.6 cost 47% less per task and solved 234. 40 tasks, 6 runs each, Claude Code 2.1.358, medium effort.">
+    <img src="docs/assets/bench-OPUS_5.6_2026-12-26-saving-light.svg" width="560" alt="With Model Router and session_routing at auto, a task cost 22% less on average than on Opus 5.6 alone (95% range 14% to 29%). By kind of work, in dollars at list price. Mostly went to Sonnet: data or logs 49% less, docs or config 42% less, questions from files 34% less, small changes 29% less, small bugs 28% less, questions about code 27% less, larger builds 15% less. Stayed on Opus: hard faults 2% more, reviews 4% more, tests or tidying 4% more. All 40 tasks together: 14% less. Solved, of 240 runs: Opus alone 237, Model Router 233. Plain Sonnet 5.6 cost 47% less per task and solved 234. 40 tasks, 6 runs each, Claude Code 2.1.358, medium effort.">
   </picture>
 </p>
 
@@ -27,7 +27,7 @@ Model Router is a free Claude Code plugin. With one option on, ordinary requests
 
 **What "won" means.** By [a rule fixed before the first paid run][rule], it must cost less, and we must rule out that it solves over <!--f allowed-->10 in 100<!--/f--> fewer runs. Our runs rule out more than <!--f worse-->4.3 in 100<!--/f--> fewer.
 
-**Two figures, two ways to count.** For <!--f saved-->22% less<!--/f--> each task weighs the same. The <!--f saved_all-->14% less<!--/f--> adds up the dollars, and the dearer tasks mostly stayed on Opus. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
+**Two figures, two ways to count.** For <!--f saved-->22% less<!--/f--> each task weighs the same. [The ordinary mean and the middle task saved less](docs/BENCHMARK_OPUS_5.6_2026-12-26.md#each-condition-of-the-rule). The <!--f saved_all-->14% less<!--/f--> adds up the dollars, and the dearer tasks mostly stayed on Opus. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
 
 The figures hold for the models named: we measure again when Claude has a new model, or a new version of one, or when we change a part that won.
 
@@ -69,7 +69,7 @@ These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Rout
 
 - **Sonnet costs half as much per token**, by Anthropic's [list prices](bench/prices.json).
 - **Most of these tasks came out right on either.** In <!--f all_solved-->36 of the 40<!--/f--> every run was solved in all three kinds of session. Of the <!--f gone_runs-->114<!--/f--> runs that went to Sonnet <!--f gone_solved-->108<!--/f--> were solved. Opus alone solved <!--f gone_opus-->112<!--/f--> in the same rounds.
-- **It sorts before it runs.** Sonnet first sorts your prompt, in a short request of its own. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Security, access rights and shared state stay on Opus, also in a review. So do causes nobody has found, and a review that also mends what it finds. In doubt between two, the stronger one gets it. <!--f ran-->What ran was an earlier version of the plugin, which left all reviews on Opus.<!--/f-->
+- **It sorts before it runs.** Sonnet first sorts your prompt, in a short request of its own. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Security, access rights and shared state stay on Opus, also in a review. So do causes nobody has found, and a review that also mends what it finds. In doubt between two, the stronger one gets it. <!--f ran-->What ran was an earlier version of the plugin. It left all reviews on Opus, and `auto` still acted in `claude -p`.<!--/f-->
 
 ## If your session runs on Fable
 

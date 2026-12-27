@@ -1408,7 +1408,7 @@ def _empty_page(results: Results) -> dict:
     s, newest, fable = book["said"], *(Path(book["hand"][name]["page"]).name for name in ("round", "fable"))
     return {"header": "\n".join([
         "# Benchmarks", "",
-        f"**The newest result, of {s['month']}: Model Router won against {s['opus']} alone.** With its option `session_routing` on, a task cost "
+        f"**The newest result, of {s['month']}: Model Router won against {s['opus']} alone.** With its option `session_routing` at {s['setting']}, a task cost "
         f"{s['saved']} on average (95% range {s['saved_range']}), and all {s['tasks']} everyday tasks together {s['saved_all']} in dollars. It "
         f"solved {s['solved']} runs, and Opus alone {s['solved_opus']}. Plain {s['sonnet']} cost {s['sonnet_saved']} and solved "
         f"{s['solved_sonnet']}, so by the same rule it would have won too. Against it the work cost {s['over_sonnet']} per task with Model Router. {s['ran']} [Read the benchmark on {s['opus']}]({newest}). By the "

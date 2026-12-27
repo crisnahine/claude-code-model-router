@@ -4,7 +4,7 @@
 
 # Benchmark on Opus 5.6, 26 December 2026
 
-**Model Router won: with its option [`session_routing`](GUIDE.md#session-routing) on, a task cost <!--f saved-->22% less<!--/f--> on average than on <!--f opus-->Opus 5.6<!--/f--> alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> tasks together cost <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->.** Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->.
+**Model Router won: with its option [`session_routing`](GUIDE.md#session-routing) at `auto`, a task cost <!--f saved-->22% less<!--/f--> on average than on <!--f opus-->Opus 5.6<!--/f--> alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> tasks together cost <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->.** Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->.
 
 "Won" is by [a rule fixed before the first paid run][rule]: cost less than Opus alone, and rule out that it solves over <!--f allowed-->10 in 100<!--/f--> fewer. By the same rule plain Sonnet would have won too, and by more. The option is a prototype, and **off by default**. What ran was [an earlier build](#how-it-ran), which left all reviews on Opus.
 

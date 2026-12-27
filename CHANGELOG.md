@@ -24,10 +24,10 @@ Nobody else has to change anything.
 
 [The benchmark on Opus 5.6](docs/BENCHMARK_OPUS_5.6_2026-12-26.md) measured the option on <!--f tasks-->40<!--/f--> single requests, by a rule fixed before the first paid run:
 
-- With `session_routing` on, a task in an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->), and all tasks together <!--f saved_all-->14% less<!--/f--> in dollars. <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->. By the rule that is a win over Opus alone.
+- With `session_routing` at <!--f setting-->`auto`<!--/f-->, a task in an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->), and all tasks together <!--f saved_all-->14% less<!--/f--> in dollars. <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->. By the rule that is a win over Opus alone.
 - Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> per task (95% range <!--f sonnet_range-->45% to 49%<!--/f-->) and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router. What you get for that is Opus on the hard requests.
 - It saved only where it picked Sonnet, so nothing on <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f-->. Long conversations weren't measured.
-- The build: <!--f ran-->What ran was an earlier version of the plugin, which left all reviews on Opus.<!--/f--> Without the option we claim no saving in an Opus session: [our round on work with agents](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
+- The build: <!--f ran-->What ran was an earlier version of the plugin. It left all reviews on Opus, and `auto` still acted in `claude -p`.<!--/f--> Without the option we claim no saving in an Opus session: [our round on work with agents](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
 
 ### New
 

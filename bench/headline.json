@@ -4,7 +4,8 @@
     "round": {
       "version": "0.3.2",
       "date": "26 December 2026",
-      "ran": "What ran was an earlier version of the plugin, which left all reviews on Opus.",
+      "setting": "auto",
+      "ran": "What ran was an earlier version of the plugin. It left all reviews on Opus, and `auto` still acted in `claude -p`.",
       "page": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md",
       "records": "bench/everyday/runs.csv",
       "claude_code": "2.1.358",
@@ -82,7 +83,8 @@
   "said": {
     "date": "26 December 2026",
     "month": "December 2026",
-    "ran": "What ran was an earlier version of the plugin, which left all reviews on Opus.",
+    "ran": "What ran was an earlier version of the plugin. It left all reviews on Opus, and `auto` still acted in `claude -p`.",
+    "setting": "`auto`",
     "opus": "Opus 5.6",
     "sonnet": "Sonnet 5.6",
     "claude_code": "2.1.358",
