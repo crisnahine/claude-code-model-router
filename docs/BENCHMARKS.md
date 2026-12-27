@@ -4,21 +4,20 @@
 
 # Benchmarks
 
-By the round that this page describes, Model Router 0.3.2 has not been measured yet. A shorter one of 26 December 2026 measured one option that is off by default, `session_routing`, on 40 single requests. [The benchmark of 0.3.2](BENCHMARK_0.3.2.md) says how it did against Opus 5.6 alone and against plain Sonnet 5.6. Without that option we claim no saving in an Opus session: the round of 0.3.1 there found no proven difference in cost.
+**The newest result: Model Router 0.3.2 won against Opus 5.6 alone.** With its option `session_routing` on, a task cost 22% less on average (95% range 14% to 29%), and all 40 everyday tasks together 14% less in dollars. It solved 233 of 240 runs, and Opus alone 237. Plain Sonnet 5.6 cost 47% less and solved 234, so by the same rule it would have won too. What ran was a build from before the release, which left all reviews on Opus. [Read the benchmark of 0.3.2](BENCHMARK_0.3.2.md). By the longer round that this page describes below, 0.3.2 has not been measured yet.
 
-| Round | What ran | Cost with Model Router, against the same session without it (95% range) |
-| :- | :- | :- |
-| [0.3.1 on Fable](BENCHMARK_0.3.1_FABLE.md) | A Fable 5.2 session, 20 tasks set off by a command that starts agents | 44% less at medium (34% to 52%), 70% less at xhigh (63% to 75%) |
-| 0.3.2, with `session_routing` on | An Opus 5.6 session at medium, 40 requests typed plainly | 22% less (14% to 29%) |
-| 0.3.1 | An Opus 5.6 session, the same 20 tasks as on Fable | No proven difference: 0.94 times at medium (0.83 to 1.05), 0.80 times at xhigh (0.67 to 0.95) |
+The option is a prototype, and off by default. **Without it we claim no saving**: no round has proven one.
 
-In the round on Fable, the work cost 1.01 times as much with Model Router at xhigh as without it at medium (95% range 0.85 to 1.21). Opus 5.6 alone solves those tasks too, for less than a Fable session with Model Router. Each round has a page in [the index](README.md), which says what to know before you quote it.
+| What was compared | Verdict | Cost | Solved |
+| :- | :- | :- | :- |
+| [0.3.2](BENCHMARK_0.3.2.md): 40 everyday requests in an Opus 5.6 session, with the option and without the plugin | **Won**, by a rule fixed first | **22% less** per task, 14% less in all | 233 of 240, against 237 |
+| The same round: plain Sonnet 5.6 against Opus 5.6, both without the plugin | Would have won too | 47% less per task, 46% less in all | 234 of 240, against 237 |
+| [0.3.1](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task, not proven | 21 of 21, against 21 |
+| The same round: these tasks at `xhigh` | No proven difference | 20% less per task, but more dollars in all | 20 of 21, against 21 |
+| [0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md): the last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right answer | No difference shown | No difference shown | 93 of 96, against 92 |
+| [Late answers](LATE_ANSWERS.md): Sonnet against Opus late in two long sessions, without the plugin | Passed | Not its question | 20 of 20, against 20 |
 
-[The page at the tag v0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md) has the last full round. It measured 0.2.9, which chose models by other rules, and its verdict was "no difference shown". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. At least 9 of the round's 24 checks could fail a right answer, so read those numbers with care.
-
-[Late answers](LATE_ANSWERS.md) is a test of its own: is Sonnet still right late in a long conversation? It says nothing about what the plugin costs or saves.
-
-## What will be measured
+## What will be measured next
 
 Two questions: does a session cost less with the router, and is its work as good? Each task in [`bench/tasks/`](../bench/tasks) runs several times under each configuration, and a script checks what each run leaves. Cost is what Claude Code reports, at list price. Claude Code tells the main conversation of each run its budget and what it has spent so far, since each has a hard cap (`--max-budget-usd`). An agent is told the same from its first tool call on. A session without the cap isn't told, and may spend more freely.
 

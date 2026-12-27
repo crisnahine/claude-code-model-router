@@ -1371,7 +1371,7 @@ test('the picture of a terminal on the site is what the plugin draws of the same
   }
 })
 
-test('the pane in the README is what the plugin draws of the same calls', () => {
+test('the pane in the guide is what the plugin draws of the same calls', () => {
   const wordsOf = (node: any): string => (typeof node === 'string' ? node : node.type === 'Client' ? ladderLines(node.props.props.ladder, node.props.props.width, 'bars').map(written).join('')
     : node.props.label ? `[ ${node.props.label} ]` : below(node).map(wordsOf).join(''))
   const opus = 'claude-opus-5-6'
@@ -1379,7 +1379,7 @@ test('the pane in the README is what the plugin draws of the same calls', () => 
     .map(([name, model, seconds, usd, call], at) => ({ row: agent(`c${at}`, { name, call: `c${at}`, model, usd, ms: seconds * 1000 }), route: { ...routed(opus, {}, call), ran: model, effort: 'medium' } }))
   const view = { ...VIEW, routes: Object.fromEntries(calls.map(({ route }, at) => [`c${at}`, route])) }
   const { now: _, ...rest } = BOARD
-  const page = readFileSync(fileURLToPath(new URL('../../README.md', import.meta.url).href), 'utf8').replace(/\r/g, '')
+  const page = readFileSync(fileURLToPath(new URL('../../docs/GUIDE.md', import.meta.url).href), 'utf8').replace(/\r/g, '')
   const drawn = /```text\n(▁▃▅▇ Model Router[^]*?)```/.exec(page)![1]!
   const pane = terminalPane(kit(), shown({ view, board: { ...rest, model: opus, agents: calls.map(({ row }) => row) } }), Math.max(...drawn.split('\n').map(line => line.length)) + 5, 80)
   assert.equal(drawn.replace(/\s/g, ''), wordsOf(pane).replace(/\s/g, ''))

@@ -54,7 +54,7 @@ You can work as you did before. The status line and [the pane](#the-routing-pane
 2. **A line under the agent call** says which model it runs on and why. ([In a session](#in-a-session))
 3. **A check at the end of a turn.** When an agent changed code and no check has run on it since, Claude is asked once to run one. This is the Stop check. ([The check before a turn ends](#the-check-before-a-turn-ends))
 
-The guide is a short text that the plugin adds to the description of Claude's Agent tool, so Claude has it in view each time it starts an agent. It says:
+The guide is a short text that the plugin adds under the list of agents that Claude reads, so Claude has it in view each time it starts one. It says:
 
 | Work | Model |
 | :- | :- |
@@ -80,6 +80,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | Use a certain model for one piece of work | Say so in your prompt: "Use opus for the review." ([More](#asking-for-a-model)) |
 | Have Claude told what agents are good for, on long work | Set `delegation` to `on` |
 | Leave the built-in Explore on the model Claude Code gives it: your session's own, or from Fable mostly Opus | `{"agents": {"Explore": {"route": false}}}` in your [override file](#rules-files) |
+| Have ordinary requests of your own run on Sonnet | Set `session_routing` to `auto` if you never chose a model, or to `always` if one is saved in your settings ([more](#session-routing)) |
 | Skip the check at the end of a turn | Set `verify_gate` to `false` |
 | Be asked when a session starts on a weak setup | Run `/model-router check on` |
 | Fix one agent's model | In your override file: `{"agents": {"my-agent": {"model": "opus"}}}` |
@@ -185,6 +186,7 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 | An agent's shell changed files and no check was asked for | Such changes are found through Git, and [some go unnoticed](#the-check-before-a-turn-ends). Outside a Git working copy all of them do |
 | An agent forgot its task after `/clear` | A fault of Claude Code's that comes with any `SubagentStop` hook, and Model Router has one. Give the agent its task again. Before you clear, let agents in the background end first |
 | `haiku` runs an older Haiku | Your cloud provider's alias does that. [Set the version](#third-party-providers) |
+| `session_routing` is on, and your conversation stays on your session's model | At `auto` it acts only [where nothing names a model](#session-routing), on Opus 5.6 at `medium` effort or below. Set it to `always`. If you picked a model for this session, type `/model-router on`. Else the work was hard, or the sorting failed |
 | The pane doesn't show | The terminal is narrower than 144 columns, or you closed it. Run `/model-router view` |
 | `/model-router` runs `/model-router:route`, or Claude answers it as a prompt | The mod isn't loaded. See [Where mods are blocked](#where-mods-are-blocked) |
 | "Model Router is off in this session", or "Model Router's check failed at this prompt" | Mods are blocked and Node.js is missing or too old. [Install Node.js 18 or later](#without-nodejs). With one that is new enough, the second message means that this check failed or took too long. If new sessions show it too, the log of `claude --debug` says why |
@@ -260,7 +262,32 @@ When Claude Code folds several background agents into one row, the line is missi
 
 ### The routing pane
 
-The pane opens when a session starts with you at the prompt. Claude Code shows it on its own only in a terminal of 144 columns or more, or 110 once you have opened it yourself. `/model-router view` opens or closes it. Once you close it, new sessions start without it until you open it again.
+The pane opens when a session starts with you at the prompt. Claude Code shows it on its own only in a terminal of 144 columns or more, or 110 once you have opened it yourself. `/model-router view` opens or closes it. Once you close it, new sessions start without it until you open it again. It looks like this, with figures that are made up:
+
+```text
+▁▃▅▇ Model Router                                          routing on
+This session: ▅ Opus 5.6, medium effort
+
+▇ Fable   ────────────────────────────────────────────────
+▅ Opus    ───┬───────✓────────────────────────────────────  1  $0.412
+▃ Sonnet  ───│───✓────────────────────────────────────────  1  $0.061
+▁ Haiku   ───✓────────────────────────────────────────────  1  $0.004
+
+3 done                                                    $0.477 est.
+
+✓ review the retry design                            4m 23s    $0.412
+  ▅ Opus 5.6 · its conversation's model · medium effort
+
+✓ fix the flaky webhook test                         1m 37s    $0.061
+  ▃ Sonnet 5.6 · Claude picked it · medium effort
+
+✓ find the webhook endpoint                             21s    $0.004
+  ▁ Haiku 5.5 · from Opus: it only finds and reads · medium effort
+
+Costs are Claude Code's own estimates.
+
+[ turn routing off ]   [ close ]   Ctrl+X, then Tab to a button
+```
 
 | Part | Shows |
 | :- | :- |
@@ -362,12 +389,12 @@ The list also stays whole for:
 
 ## Session routing
 
-**This is a prototype, and it is off by default.** It is for an Opus session with a mix of small and hard requests that you don't want to sort by hand. In [our benchmark](BENCHMARK_0.3.2.md) of 40 single requests, a task cost 22% less on average than on Opus 5.6 alone, and all of them together 14% less in dollars. 233 of 240 runs were solved, against 237. Sessions more than an hour apart save less. A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63). So if Sonnet is good enough for all your work, type `/model sonnet` and leave this off.
+**This is a prototype, and it is off by default.** It is for an Opus session with a mix of small and hard requests that you don't want to sort by hand. In [our benchmark](BENCHMARK_0.3.2.md) of <!--f tasks-->40<!--/f--> single requests, a task cost <!--f saved-->22% less<!--/f--> on average than on <!--f opus-->Opus 5.6<!--/f--> alone, and all of them together <!--f saved_all-->14% less<!--/f--> in dollars. <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->. What ran was an earlier build, which left all reviews on Opus. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> per task and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> with Model Router. So if Sonnet is good enough for all your work, type `/model sonnet` and leave this off.
 
 With `session_routing` on, Model Router also chooses the model of your own conversation. The option has two ways to be on:
 
 - **`always`** does it in every session, also in `claude -p`, unless you [pick a model for that session](#what-comes-before-session-routing). A model that only a settings file or a variable names doesn't stop it.
-- **`auto`** does it only in the kind of session that we tested: on Opus 5.6 at `medium` effort or below, opened at a terminal or in an app, where nothing names a model. That means no settings file, no variable, no `--model` and no pick. In every other session, and in `claude -p`, it does nothing. In the first session where it acts, a line says so. The picker of `/model` also saves your pick for new sessions, so `auto` then leaves those alone too, until you choose the default there.
+- **`auto`** does it only in sessions close to those that we tested: on Opus 5.6 at `medium` effort or below, opened at a terminal or in an app, where nothing names a model. That means no settings file, no variable, no `--model` and no pick. In every other session, and in `claude -p`, it does nothing. In the first session where it acts, a line says so. The picker of `/model` also saves your pick for new sessions, so `auto` then leaves those alone too, until you choose the default there.
 
 As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The prompt goes to the model for that work, and never to one above your session's:
 
@@ -407,7 +434,7 @@ A line tells you when the conversation runs on another model than your session's
 - A prompt you type while Claude works joins the turn that runs, and moves nothing. Nor does an agent's report or a scheduled prompt, unless it runs a skill.
 - `/model-router off` takes a conversation on a weaker model back to your session's with your next prompt, which pays for the whole text again. It then stays there until `/clear` or a compaction, also once routing is on again.
 - It needs the mod, so it does nothing [where mods are blocked](#where-mods-are-blocked). The same holds in a session that runs as an agent, as with `claude --agent`.
-- Where your organization [manages Claude Code](#effort), a compaction doesn't let the next prompt choose freely. A skill or command that you type there moves the conversation to your session's model.
+- Where your organization [manages Claude Code](#effort), sessions more than an hour apart save less, since the guide [stands in another place there](PERFORMANCE.md#in-context). Nor does a compaction let the next prompt choose freely. A skill or command that you type there moves the conversation to your session's model.
 
 ## Who decides the model
 

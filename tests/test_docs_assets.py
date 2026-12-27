@@ -280,7 +280,7 @@ class DocsAssets(unittest.TestCase):
     def test_the_site_says_where_claude_reads_the_guide(self):
         page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
         card = re.search(r"<h3>Guides the pick</h3><p>(.*?)</p>", page).group(1)
-        self.assertRegex(card, r"\bguide beside its Agent tool\b")
+        self.assertRegex(card, r"\bguide under its list of agents\b")
 
     def test_each_glossary_section_lists_its_terms_in_alphabetical_order(self):
         for section in (ROOT / "docs/GLOSSARY.md").read_text(encoding="utf-8").split("\n## ")[1:]:

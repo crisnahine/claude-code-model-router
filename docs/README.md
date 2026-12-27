@@ -4,7 +4,7 @@
 
 # Model Router documentation
 
-Model Router is a Claude Code plugin that helps Claude run each agent on the model its work needs, inside the limits you set. New here? Start with the [README](../README.md) and the [questions](FAQ.md).
+Model Router is a Claude Code plugin that runs each piece of work on the model that fits: your own requests, with one option on, and the agents that Claude starts, inside the limits you set. New here? Start with the [README](../README.md) and the [questions](FAQ.md). For what it saves, read [the newest benchmark](BENCHMARK_0.3.2.md).
 
 <!-- Cards, written by tools/docs_assets.py from PAGES in tools/docs_pages.py. -->
 <table>
@@ -59,6 +59,6 @@ Model Router is a Claude Code plugin that helps Claude run each agent on the mod
 </table>
 <!-- End of cards. -->
 
-Before you change how a model is chosen, read [the strategy](STRATEGY.md): some parts may not change without a new won round.
+Before you change the code, read [the strategy](STRATEGY.md) and [the short rules](../CLAUDE.md).
 
 Also: the [code of conduct](../CODE_OF_CONDUCT.md) and the [license](../LICENSE), Apache-2.0.

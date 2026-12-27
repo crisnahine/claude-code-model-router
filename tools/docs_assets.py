@@ -171,7 +171,7 @@ def check_works_against_guide(guide: str):
 def diagram_works() -> str:
     w, h = 920, 432
     out = [frame(w, h), text(32, 42, "Which model an agent runs on", "ink b", 17),
-           text(32, 66, "Claude chooses by the work, from a short guide in the Agent tool's own description.", "mut", 13.5)]
+           text(32, 66, "Claude chooses by the work, from a short guide under its list of agents.", "mut", 13.5)]
     rows = [(["Find one thing, read out what plainly stands there,", "or run checks and report what they print"], "r1", "names haiku"),
             (["List every one, apply written rules, answer from files,", "or write to a brief that settles the approach"], "r2", "names sonnet"),
             (["Everything else: design, review, open research, security,", "concurrency, and judgment that no rule or brief settles"], "r4", "names none")]
@@ -418,7 +418,8 @@ def faq_entries(text: str) -> list:
             blocks.append([line[3:]])
         elif blocks:
             blocks[-1].append(line)
-    return [(lines[0].strip(), " ".join("\n".join(lines[1:]).split())) for lines in blocks]
+    # The marks of tools/headline.py around a figure stay in the page.
+    return [(lines[0].strip(), " ".join(re.sub(r"<!--.*?-->", "", "\n".join(lines[1:])).split())) for lines in blocks]
 
 
 def md_link(target: str) -> str:
