@@ -63,9 +63,12 @@ Nobody else has to change anything.
 - Without Node.js, a project can no longer say with `session_family` that your session's model is inside your limits. A fork could then start above `max_tier`.
 - Without Node.js, a model name of yours with two families in it, such as `opus-sonnet-mix`, is refused only where one of them is outside your limits.
 - Where mods are blocked and your model lists close your session's model, Plan, Explore and agents with `model: inherit` stay on it. They ran on your `CLAUDE_CODE_SUBAGENT_MODEL`, also under `min_tier`.
+- Where `min_tier` raises a fork and only a setting tells your model's family, as with a cloud deployment's name, the line under the call names `min_tier`. It blamed `max_tier`.
 - In a terminal with `max_tier` set, your own advisor stays on where the project names the same model. It was off there, and nothing told you.
 - The notice that a project's advisor is off says what brings it back. The command it gave changed nothing where the project names `opus`.
 - With no `max_tier`, your own rule for an agent holds also where your own variable or `modelOverrides` runs its model on one above your session's. The agent ran on your session's model, and the reason blamed a project.
+- The effort that a skill sets counts only for what called that skill. It also counted for other skill calls under way and for the next skill you typed, so `agent_effort` didn't hold the agents there.
+- Where two agent reports came at once after a prompt that you typed while Claude worked, one could reach Claude without the router's note. A prompt sent at such a moment could lose its note too, and the model that it asked for.
 - A Jest run with only `todo` tests is no check.
 - A printed exit code of 0 is no pass behind `!`, as in `! npm test; echo $?`, or with a flag such as `--exit-zero`.
 - Where you moved the level `lookup` to a stronger model, the guide for Claude no longer says that Explore runs on Haiku.
