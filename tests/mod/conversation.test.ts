@@ -44,22 +44,55 @@ async function talk({ options = always, answers = {}, ...how }: Dict = {}) {
 test('the sorting model reads a line for each model, the last for all that is left', () => {
   for (const [model, on] of [[SONNET, ['haiku', 'sonnet']], [OPUS, ['haiku', 'sonnet', 'opus']], [FABLE, ['haiku', 'sonnet', 'opus', 'fable']]] as const) {
     const setup = setupOn(model)
-    const text = sortingText(choicesOf(setup), setup.reg.family(model)!, null)
+    const text = sortingText(setup, choicesOf(setup), setup.reg.family(model)!, null)
     assert.deepEqual([...text.matchAll(/^- (\w+): /gm)].map(([, name]) => name), on, model)
-    assert.match(text, model === SONNET ? /^- sonnet: all other work\.$/m : /^- opus: work where a mistake would stay hidden, .*a review of code that must find its faults, .*security and access rights, .*\.$/m)
+    assert.match(text, model === SONNET ? /^- sonnet: all other work\.$/m : /^- opus: work where a mistake would stay hidden, .*security and access rights, .*\.$/m)
     assert.match(text, /In doubt between two, take the one further down the list\.$/)
   }
-  assert.match(sortingText(choicesOf(setupOn(FABLE)), 'fable', null), /^- fable: only work that one model carries for hours by itself\.$/m)
+  const told = (setup: InstanceType<typeof Setup>, own: string) => sortingText(setup, choicesOf(setup), own, null)
+  assert.match(told(setupOn(FABLE), 'fable'), /^- fable: only work that one model carries for hours by itself\.$/m)
   assert.equal(judgeOf(choicesOf(setupOn(FABLE)), 'fable'), 'opus')
   assert.equal(judgeOf(choicesOf(setupOn(OPUS)), 'opus'), 'opus')
   // Where Sonnet is closed, its work goes up, never down.
-  assert.match(sortingText(choicesOf(setupOn(OPUS, always, {}, {}, { deniedModels: ['sonnet'] })), 'opus', null), /^- haiku: one look .*\n- opus: all other work\.$/m)
+  assert.match(told(setupOn(OPUS, always, {}, {}, { deniedModels: ['sonnet'] }), 'opus'), /^- haiku: one look .*\n- opus: all other work\.$/m)
   assert.equal(SORTER, 'sonnet')
 })
 
+test('a review that mends nothing is Sonnet\'s from 5.6 on, but not where it looks for security holes or reads what decides on access', () => {
+  /** The lines for Sonnet and for the model that gets the hard work. */
+  const lines = (env: Dict = {}, user: Dict = {}, model = OPUS) => {
+    const setup = setupOn(model, always, env, user)
+    const text = sortingText(setup, choicesOf(setup), setup.reg.family(model)!, null)
+    return ['sonnet', 'opus'].map(name => new RegExp(`^- ${name}: (.*)$`, 'm').exec(text)?.[1] ?? '') as [string, string]
+  }
+  const REVIEW = /(?:: |, )review a change or code and say what is wrong without mending it, however hard the code is; build, /
+  const NEW = /: a search for security holes, a review of code that decides who may log in or do what, a review that also mends what it finds, writing or changing code that many threads or machines share, /
+  const OLD = /: a review of code that must find its faults, code that many threads or machines share, /
+  const bedrock = (sonnet: string) => ({ CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_DEFAULT_SONNET_MODEL: sonnet })
+  const us = 'us.anthropic.claude-opus-5-6'
+  for (const [name, [ordinary, hard]] of Object.entries({
+    'the newest': lines(), 'in a Fable session': lines({}, {}, FABLE), '5.6 by name': lines({ ANTHROPIC_DEFAULT_SONNET_MODEL: SONNET }), 'a later one': lines({ ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-6' }),
+    'one the list names': lines({}, { availableModels: ['opus', 'claude-sonnet-5-6'] }), 'at a cloud provider': lines(bedrock('us.anthropic.claude-sonnet-5-6'), {}, us),
+  })) {
+    assert.match(ordinary, REVIEW, name)
+    assert.match(hard, NEW, name)
+    assert.doesNotMatch(hard, OLD, name)
+  }
+  // Sonnet 5.5 missed faults that Opus found.
+  for (const [name, [ordinary, hard]] of Object.entries({
+    '5.5 by a variable': lines({ ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5-5' }), 'one the list names': lines({}, { availableModels: ['opus', 'claude-sonnet-5-5'] }), 'at a cloud provider': lines(bedrock('us.anthropic.claude-sonnet-5-5'), {}, us),
+    'one nobody knows there': lines(bedrock('corp-sonnet'), {}, us),
+  })) {
+    assert.doesNotMatch(ordinary, /review/, name)
+    assert.match(ordinary, /build, change, move/, name)
+    assert.match(hard, OLD, name)
+    assert.doesNotMatch(hard, /mends what it finds/, name)
+  }
+})
+
 test('a prompt that turns the last answer down is told to go at least one model up', () => {
-  const own = (model: string, from: string, options: Dict = {}) => { const setup = setupOn(model, { ...always, ...options }); return /is at least (\w+)\./.exec(sortingText(choicesOf(setup), setup.reg.family(model)!, from))?.[1] }
-  const up = (model: string, from: string | null) => /is at least (\w+)\./.exec(sortingText(choicesOf(setupOn(model), from), setupOn(model).reg.family(model)!, from))?.[1]
+  const own = (model: string, from: string, options: Dict = {}) => { const setup = setupOn(model, { ...always, ...options }); return /is at least (\w+)\./.exec(sortingText(setup, choicesOf(setup), setup.reg.family(model)!, from))?.[1] }
+  const up = (model: string, from: string | null) => { const setup = setupOn(model); return /is at least (\w+)\./.exec(sortingText(setup, choicesOf(setup, from), setup.reg.family(model)!, from))?.[1] }
   assert.deepEqual([up(OPUS, 'haiku'), up(OPUS, 'sonnet'), up(FABLE, 'opus'), up(SONNET, 'haiku')], ['sonnet', 'opus', 'fable', 'sonnet'])
   assert.equal(up(OPUS, null), undefined)
   // After a compaction the session's own model is sorted from too, and nothing is above it.
@@ -90,8 +123,8 @@ test('the choices keep to the limits, to an open and new Haiku, and to where the
   assert.deepEqual(at(null), [])
   // Where Haiku is out of it, Sonnet's line takes its work too, and no rule for Haiku is left in the text.
   const [[, work]] = choicesOf(setupOn(OPUS), 'sonnet') as unknown as [readonly string[]]
-  assert.match(work!, /^the ordinary work .*: look something up, run a command, build, /)
-  assert.doesNotMatch(sortingText(choicesOf(setupOn(OPUS), 'sonnet'), 'opus', 'sonnet'), /haiku/)
+  assert.match(work!, /^the ordinary work .*: look something up, run a command, review a change or code /)
+  assert.doesNotMatch(sortingText(setupOn(OPUS), choicesOf(setupOn(OPUS), 'sonnet'), 'opus', 'sonnet'), /haiku/)
 })
 
 test('only one clear word counts, and a stronger model that the person names stands over it', () => {
@@ -151,6 +184,7 @@ test('the first prompt chooses, and all requests of its turn go there', async ()
   assert.deepEqual([model, effort, others.length], ['sonnet', 'low', 0])
   assert.ok(timeoutMs <= 5_000 && maxTokens <= 50)
   assert.match(system, /Answer with one word/)
+  assert.match(system, /^- sonnet: .*: review a change or code and say what is wrong without mending it, /m)
   assert.equal(prompt, '<request>\nlist every TODO\n</request>')
 })
 
