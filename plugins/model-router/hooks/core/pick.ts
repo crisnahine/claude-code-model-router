@@ -639,7 +639,9 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable], final, settings.cap ?? out.bound, settings.floor)
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final)!
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded
-  const kept = keeps && final === ran && !done.noEffort && !above(facts.turnEffort ?? settings.subagentEffort?.toLowerCase(), before) ? before : null
+  // Any of these may decide where the redo names none.
+  const others = [facts.toolInput.effort, facts.definition?.effort, facts.spawnerEffort, facts.turnEffort ?? settings.subagentEffort?.toLowerCase()].filter(given).map(String)
+  const kept = keeps && final === ran && !done.noEffort && !others.every(one => above(one, before)) ? before : null
   const [last, changed] = effortOn(free ? effort : kept, final, facts)
   // The session's effort floor can lift a kept effort, which is a step too.
   out.noStep = final === ran && !(last && above(last, before))

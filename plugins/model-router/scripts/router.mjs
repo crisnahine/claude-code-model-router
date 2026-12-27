@@ -1338,7 +1338,8 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable2], final, settings.cap ?? out.bound, settings.floor);
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final);
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded;
-  const kept2 = keeps2 && final === ran2 && !done.noEffort && !above(facts.turnEffort ?? settings.subagentEffort?.toLowerCase(), before) ? before : null;
+  const others = [facts.toolInput.effort, facts.definition?.effort, facts.spawnerEffort, facts.turnEffort ?? settings.subagentEffort?.toLowerCase()].filter(given).map(String);
+  const kept2 = keeps2 && final === ran2 && !done.noEffort && !others.every((one) => above(one, before)) ? before : null;
   const [last, changed] = effortOn(free2 ? effort : kept2, final, facts);
   out.noStep = final === ran2 && !(last && above(last, before));
   const definition = facts.definition;
