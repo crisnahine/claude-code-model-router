@@ -1416,7 +1416,8 @@ def _empty_page(results: Results) -> dict:
         "The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: our rounds without it proved none there.", "",
         f"**In a {s['fable']} session work with agents cost less without any option on.** In {s['fable_month']} an earlier version of the plugin took off {s['fable_medium'].split()[0]} a task at medium effort and "
         f"{s['fable_xhigh'].split()[0]} at `xhigh`. With it at `xhigh` the work cost {s['fable_cross']} as much as without it at medium (95% range {s['fable_cross_range']}), and a plain {s['opus']} "
-        "session solved the same tasks for less. [Read this before you quote it](" + fable + "#before-you-quote-this).", "",
+        "session solved the same tasks for less. In the table it counts with the first run of each task, and three tasks ran twice more. Of the 6 repeats on each side, 3 failed without Model Router and none with it. "
+        "[Read this before you quote it](" + fable + "#before-you-quote-this).", "",
         "| What was compared | Verdict | Cost | Solved |",
         "| :- | :- | :- | :- |",
         f"| [{s['opus']}, {s['date']}]({newest}): {s['tasks']} everyday requests in an {s['opus']} session, with the option and without the plugin | "

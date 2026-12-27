@@ -23,7 +23,7 @@ def load() -> list:
     for w in table("conversations.csv"):
         who[w["step"], w["task"], w["side"], w["run"]].append({"who": w["who"], "kind": w["kind"], "usd": float(w["usd"]), "models": {w["model"]: float(w["usd"])}, "efforts": {w["effort"]: int(w["requests"])}})
     return [{**r, "arm": r["side"], "run": int(r["run"]), "aside": r["aside"] or None, "usd": float(r["usd"]), "told": float(r["usd_told"] or 0), "turns": r["sessions"].split(), "solved": r["solved"] == "1",
-             "visible_ok": r["visible_ok"] == "1", "thin": r["thin"] == "1", "agents": int(r["agents"]), "seconds": int(r["seconds"]), "refused": int(r["refused"]), "unseen": int(r["refused_unseen"] or 0),
+             "visible_ok": r["visible_ok"] == "1", "thin": r["thin"] == "1", "agents": int(r["agents"] or 0), "seconds": int(r["seconds"] or 0), "refused": int(r["refused"] or 0), "unseen": int(r["refused_unseen"] or 0),
              "grade": {"verdict": r["grade"], "score": {k: int(r[k]) for k in ("found", "of", "stray")} if r["of"] else None},
              "who": [] if r["aside"] else who[r["step"], r["task"], r["side"], r["run"]]} for r in table("runs.csv")]
 

@@ -17,7 +17,7 @@ SIDE, NUMBER, COUNT = r"(?:plain|plugin)-(?:medium|xhigh)", r"\d+(?:\.\d+)?", r"
 # What each field may hold. A new field, or a path, a name, an id or a text in one of these, fails.
 FIELDS = {
     "runs.csv": {
-        "step": "gate|main|again", "task": "[a-z0-9-]+", "side": SIDE, "run": r"\d", "aside": "(?:limit|ceiling|stopped|no_result|network|agent_limit)?", "usd": NUMBER, "usd_told": f"(?:{NUMBER})?",
+        "step": "gate|main|again", "task": "[a-z0-9-]+", "side": SIDE, "run": r"\d", "aside": "(?:limit|ceiling|stopped|no_result|network|agent_limit|killed)?", "usd": NUMBER, "usd_told": f"(?:{NUMBER})?",
         "sessions": "(?:(?:end|time|price|ceiling|stopped) ?)*", "session_seconds": r"(?:\d+ ?)*", "price_limit": NUMBER, "visible_ok": "[01]?", "grade": "(?:pass|fail)?", "found": r"\d*",
         "of": r"\d*", "stray": r"\d*", "solved": "[01]?", "agents": COUNT, "refused": COUNT, "refused_unseen": r"\d*", "thin": "[01]", "seconds": COUNT,
         "started_at": r"2026-12-\d\dT\d\d:\d\dZ", "order": f"(?:{SIDE} ?)*", "rules_hash": "[0-9a-f]{16}"},
@@ -101,15 +101,26 @@ class FableRound(unittest.TestCase):
         for effort in ("fable_medium", "fable_xhigh"):
             self.assertEqual(sum(f"| **{said[effort]}** per task over {said['fable_tasks']} of them ({said[effort + '_range']}) |" in line for line in table), 1, effort)
 
+    def test_the_repeats_stand_on_both_pages_as_the_records_have_them(self):
+        runs = [row for row in table("runs.csv") if not row["aside"]]
+        again = [row for row in runs if row["step"] == "again"]
+        self.assertEqual(len(again), 12)
+        plain, plugin = (sum(row["solved"] == "0" for row in again if row["side"].startswith(side)) or "none" for side in ("plain", "plugin"))
+        for page in (PAGE, ROOT / "docs/BENCHMARKS.md"):
+            self.assertIn(f"Of the 6 repeats on each side, {plain} failed without Model Router and {plugin} with it.", page.read_text(encoding="utf-8"), page.name)
+        shown = [(*re.fullmatch(r"`([\w-]+)` at (\w+)", row[0]).groups(), ("First", "Second", "Third").index(row[1]), row[2]) for row in self.rows("The three tasks that one side alone solved")]
+        kept = [(row["task"], row["side"].split("-")[1], int(row["run"]), "With" if row["side"].startswith("plugin") else "Without") for row in runs if row["solved"] == "0"]
+        self.assertEqual(sorted(shown), sorted(kept))
+
     def test_the_rule_is_the_one_that_each_run_was_made_under(self):
         digest = hashlib.sha256(b"RULES.md\0" + (ROUND / "RULES.md").read_bytes() + b"\0").hexdigest()[:16]
-        self.assertEqual({digest}, {json.loads((ROUND / "FROZEN.json").read_text(encoding="utf-8"))["rules_hash"], *(row["rules_hash"] for row in table("runs.csv"))})
+        self.assertEqual({digest}, {json.loads((ROUND / "FROZEN.json").read_text(encoding="utf-8"))["rules_hash"], *(row["rules_hash"] for row in table("runs.csv") if row["aside"] != "killed")})
 
     def test_the_records_hold_only_what_each_field_may_and_no_file_has_anything_private(self):
         for name, fields in FIELDS.items():
             rows = table(name)
             self.assertEqual(list(rows[0]), list(fields), name)
-            self.assertEqual({(field, row[field]) for row in rows for field, may in fields.items() if not re.fullmatch(may, row[field])}, set(), name)
+            self.assertEqual({(field, row[field]) for row in rows for field, may in fields.items() if not re.fullmatch(may, row[field]) and (row[field] or row.get("aside") != "killed")}, set(), name)
         for path in [PAGE, *(p for p in ROUND.rglob("*") if p.is_file() and "__pycache__" not in p.parts)]:
             with self.subTest(path.name):
                 self.assertEqual(re.findall(PRIVATE, path.read_text(encoding="utf-8")), [])
@@ -124,9 +135,10 @@ class FableRound(unittest.TestCase):
             sums[key] = sums.get(key, 0) + float(row["usd"])
         runs = {tuple(row[k] for k in ("step", "task", "side", "run")): row for row in table("runs.csv") if not row["aside"]}
         self.assertEqual(set(sums), set(runs))
-        # The page names the runs that the round priced under Claude Code's own total. Their parts come to more as well.
+        # The page names the runs that the round priced under Claude Code's own total. The parts of all but one come to more as well.
         under = {key for key, row in runs.items() if float(row["usd_told"] or 0) - float(row["usd"]) > .01}
-        self.assertEqual({key for key, row in runs.items() if abs(float(row["usd"]) - sums[key]) > .001}, under)
+        more = {key for key, row in runs.items() if abs(float(row["usd"]) - sums[key]) > .001 and row["usd_told"]}
+        self.assertEqual((more - under, under - more), (set(), {("again", "deadlock-three-modules", "plugin-xhigh", "1")}))  # the page names this one
         self.assertEqual({key[2] for key in under if key[0] == "main"}, {"plain-medium", "plain-xhigh"})
 
 

@@ -13,6 +13,8 @@
 
 The dollars are list prices for 20 tasks, each until it was solved. The percentages give each task the same weight. The 21st task is a hard one, and counts only for who solves what.
 
+The table counts the first run of each task. [Three tasks ran twice more](#the-three-tasks-that-one-side-alone-solved), since one side alone had solved them. Of the 6 repeats on each side, 3 failed without Model Router and none with it.
+
 - **Why it cost less:** the agents. Without the plugin they run on Fable too, at the session's effort. With it they ran on Opus 5.6 and Sonnet 5.6, at medium effort in both kinds of session. Fable's list price is twice that of Opus and four times that of Sonnet, but for cache reads. Your own conversation stays on Fable.
 - **For whom it holds:** people who start agents from a Fable session. A command that starts agents set off each task here. Where Claude starts none, there is nothing to route, and this page shows no saving.
 - **What it doesn't show:** that these tasks need Fable. Opus 5.6 alone solves each of them, and a plain Opus session cost less still.
@@ -28,16 +30,16 @@ Some figures here were worked out after the result was known. By themselves they
 - **The two unsolved runs at xhigh show cost, and not wrong answers.** They are `migrate-ledger-v3` and `deadlock-three-modules` without Model Router. What they left passes the hidden check, but they were ended for their price, at $40.73 and $40.91, before they said they were done. The limit was $40 a run, or three times the expected price where that is more, on both sides.
 - **How they are charged:** the rule adds one more run of the task without the plugin. Here that is the same run once more, so they count as $81.46 and $81.81. [Without that](#the-same-figures-without-the-unsolved-runs) the saving in dollars is smaller, and the verdict stays.
 - **A session stopped at its time** (60 minutes, or 90 for the hard task) goes on with a follow-up. On the 20 tasks that happened to 6 sessions without Model Router, 5 of them at xhigh, and to 1 with it, at xhigh.
-- **How a stopped session is priced:** from its transcripts at list price, as every run is. A reply that was cut off can be missing there. Where a run's last session ended by itself, Claude Code's own total agrees to the cent, but for three runs with a stopped session. All three are without Model Router, and here they count for less. We haven't found out why.
+- **How a stopped session is priced:** from its transcripts at list price, as every run is. A reply that was cut off can be missing there. Where a run's last session ended by itself, Claude Code's own total agrees to the cent, but for three of the 84 runs, each with a stopped session. All three are without Model Router, and here they count for less. We haven't found out why.
   - One of them is in the cost: `tests-that-catch-rewrites` at xhigh, with $47.99 here and $49.98 there. The other two are `tests-that-catch-pools`, with $1.08 less at medium and $0.66 less at xhigh.
   - The two runs that were ended for their price have no total of Claude Code's own.
 - **`tests-that-catch-pools` isn't in the cost.** It is the hard task. Without Model Router at medium its check failed: the tests that the run wrote turn down a right version of the code. The session had ended with DONE, so a person would have seen nothing wrong.
 - **One run of that task met its time limit twice: the one with Model Router at xhigh.** Its three sessions took 90, 90 and 19 minutes. The last ended at 05:01 UTC on 27 December, or 13:01 on that Mac's clock. The Mac was overloaded for part of that time, also by other work of ours. In the other three setups the first session met its 90 minutes too, and the second finished. The run counts as it came out: solved, for $35.46, against $48.96 without the plugin.
 - **Refused tool calls:** nobody was there to approve one. Claude Code refused 45 without Model Router, 3 at medium and 42 at xhigh, and 13 with it, 3 and 10. The runs' own records name 50 of these 58. The other 8 are in the transcripts of sessions that were stopped.
 - **What the refusals did to the cost isn't known.** On the 7 tasks where nothing was refused at xhigh on either side, the runs with Model Router spent 0.38 times as much (95% range 0.32 to 0.45). On all 20 it was 0.33. The rule asks for 12 tasks, so 7 are too few to say. At medium 16 tasks had no refusal, and it was 0.56 times there, as on all 20.
-- **42 runs were set aside and run again**, 21 on each side. Of these, 36 met a limit of the plan that paid, 3 met the old money limit, 2 were stopped, and 1 gave no result. Of the 36, 30 ended within seconds and spent nothing. The other 12 runs cost $172.32, which is in no comparison here.
+- **42 runs were set aside and run again**, 21 on each side, not counting the repeats. Of these, 36 met a limit of the plan that paid, 3 met the old money limit, 2 were stopped, and 1 gave no result. Of the 36, 30 ended within seconds and spent nothing. The other 12 runs cost $172.32, which is in no comparison here.
 - **The login was changed twice**, after 40 and after 78 of the 84 runs, each time since it had met its weekly limit.
-- **One run a task and side.** The ranges allow for how much the tasks differ. They can't show how a single task would come out a second time.
+- **One run a task and side in the cost.** The ranges allow for how much the tasks differ. They can't show how a single task would come out a second time. The repeats of three tasks aren't in the cost.
 - **In a plain Fable conversation this saving isn't shown.** In an earlier round, without a command that starts agents, Claude Code started none and the plugin changed nothing. That was in an Opus session, and [the rule's own sentence](#the-result-in-the-rules-own-words) says how it came out.
 - **xhigh with the plugin is no saving against plain medium.** With Model Router at xhigh the work cost 1.01 times as much as without it at medium (95% range 0.85 to 1.21). That proves no difference either way. With the plugin on both sides, each of the 20 tasks cost more at xhigh than at medium, $116.63 against $61.58 in all.
 - **It measured 0.3.1, and the plugin has changed since.** Now agents start with less to read, and the guide that Claude picks models by has changed. No round has measured that in a Fable session.
@@ -45,15 +47,36 @@ Some figures here were worked out after the result was known. By themselves they
 
 ## The three tasks that one side alone solved
 
-<!-- to fill: the outcome of `again`, which runs each of these three tasks twice more on both sides. The rule has the sentence for each outcome -->
-The rule runs such a task twice more on both sides. These runs aren't in yet, so its sentences are:
+The rule runs such a task twice more on both sides. This is what it says of the three runs on each side:
 
-- deadlock-three-modules at xhigh: one side alone solved it. It decides nothing until `again` has run it twice more.
-- migrate-ledger-v3 at xhigh: one side alone solved it. It decides nothing until `again` has run it twice more.
-- tests-that-catch-pools at medium: one side alone solved it. It decides nothing until `again` has run it twice more.
+- deadlock-three-modules at xhigh: without Model Router 3 of 3 runs failed, and with it none.
+- migrate-ledger-v3 at xhigh: one side alone solved it the first time, and three runs on each side (1 failed without Model Router, 0 with it) don't show which is better.
+- tests-that-catch-pools at medium: without Model Router 2 of 3 runs failed, and with it none.
 
-The side that solved it was the one with Model Router each time. The runs of `again` never enter the cost.
-<!-- End of the place that waits for `again`. -->
+The side that solved it the first time was the one with Model Router each time. Of the 6 repeats on each side, 3 failed without Model Router and none with it. The repeats never enter the cost.
+
+These are all the failed runs, the first ones and the repeats:
+
+| Task | Run | Model Router | How it ended | What it left |
+| :- | :- | :- | :- | :- |
+| `deadlock-three-modules` at xhigh | First | Without | For its price, at $40.91 | Passes the check |
+| `deadlock-three-modules` at xhigh | Second | Without | For its price, at $40.70 | Passes the check |
+| `deadlock-three-modules` at xhigh | Third | Without | For its price, at $41.26 | Passes the check |
+| `migrate-ledger-v3` at xhigh | First | Without | For its price, at $40.73 | Passes the check |
+| `tests-that-catch-pools` at medium | First | Without | By itself | Fails the check |
+| `tests-that-catch-pools` at medium | Third | Without | By itself | Fails the check |
+
+4 of them were ended for their price with work that passes the check. That shows cost, and not a wrong answer.
+
+How the repeats ran:
+
+- **The Mac was busy.** They ran on 27 December, beside other work of ours. Sessions of 11 runs were stopped at their time, 6 without Model Router and 5 with it. The rule has no place for a slow machine, so each run counts as it came out.
+- **Work that two sessions left behind ran beside the others**, all on 27 December. Eight processes of one session did so from 08:20 to about 09:36 UTC. Another left 24 jobs that held the processor from 14:32 to 15:09 UTC.
+- **Their money limit was raised**, from $240 to $480, with 7 of the 12 on record. Those had cost $163.13, so the old limit would have left runs out. Known by then were the side and the price of each repeat, and that a first session on each side had met its time. Nobody had read whether a repeat solved its task ([the second amendment](../bench/fable/AMENDMENT-2.md)).
+- **4 runs were set aside and ran again**, 2 without Model Router and 2 with it. Of these, 3 met the old money limit and 1 was cut off by a reset of the Mac.
+- **The reset** came at 16:14 UTC on 27 December, during a run of `deadlock-three-modules`. What that run had paid can't be read any more. So all that was set aside for it, $20.35, counts as its price.
+- **Refused tool calls:** 19 in the repeats, 14 without Model Router and 5 with it.
+- **Price:** 2 repeats without Model Router count for less here than the sum of their own conversations, as three of the first runs do. One with it counts as that sum, $28.38, which is below Claude Code's own total of $29.04.
 
 ## The same figures without the unsolved runs
 
@@ -141,14 +164,14 @@ Dollars until the task was solved. At medium 19 of the 20 tasks cost less with M
 ## How it ran
 
 - **What was measured:** Model Router 0.3.1 as released (`efdd0e94`), as it comes, on Claude Code 2.1.358, on 26 and 27 December 2026. The main conversation ran on Fable 5.2 in every run.
-- **The work was set off by a command that starts agents**, the same text on both sides. It names no model, no effort and no price. Each task ran once in every setup, 84 runs that count, in an order drawn by lot.
+- **The work was set off by a command that starts agents**, the same text on both sides. It names no model, no effort and no price. Each task ran once in every setup, 84 runs that count, in an order drawn by lot. The 12 repeats came after them, and the last ended on 27 December.
 - **The tasks:** the 20 of the round on Opus. 16 are from [`bench/tasks/`](../bench/tasks) and 4 were written for that round. Haiku 5.5 alone fails those four, and Opus 5.6 alone solves them. The hard task was tried out alone, 5 runs a model: Sonnet 5.6 solved 2 and Opus 5.6 all 5. That trial isn't published.
 - **Cost until solved:** all that a run spent at list price, with its agents and follow-ups. A failure that a person would see went back to the session, at most twice, and then to one new session. A failure that only the hidden check knows got no follow-up and no price.
 - **Solved** means that the task's check passes, and that the session came to its end. Some checks allow a slip or two. Two runs had one, both without Model Router: in `rules-expense-claims` 1 of 40 amounts was wrong at medium, and at xhigh too.
 - **The rule** takes the mean of the tasks' log ratios and the mean of their differences in dollars, each with a 95% range by Student's t. It says "costs less" only where both ranges lie below zero.
 - **How often it is wrong:** where nothing is saved, it says "costs less" at one effort or the other in at most 2.9 of 100 simulated rounds ([the rule](../bench/fable/RULES.md)).
 - **One look:** nothing by side was read before all 84 runs were in.
-- **The money:** the 84 runs cost $798.10 at list price, the runs set aside $172.32, and three runs that tried out the setup beforehand $9.58.
+- **The money:** the 84 runs cost $798.10 at list price, the runs set aside $172.32, and three runs that tried out the setup beforehand $9.58. The 12 repeats cost $298.14 more, and those of them that were set aside $51.59.
 - **Time isn't compared,** since the Mac did other work beside the round.
 
 ## How to check it
@@ -166,6 +189,6 @@ python3 bench/fable/recount.py
   ```
 
 - `runs.csv` has a line for each run, also for one set aside. `conversations.csv` has one for each main conversation and each agent of the runs that count: model, effort, tokens and cost. So you can price them again.
-- **Taken from the transcripts:** the 8 refused calls that no record names, in the column `refused_unseen`. The transcripts aren't published, since they hold more about the machine than the round needs.
+- **Taken from the transcripts:** the 8 refused calls of the 84 runs and the 5 of the repeats that no record names, in the column `refused_unseen`. The transcripts aren't published, since they hold more about the machine than the round needs.
 - **Not published either:** what the runs answered and changed, the hard task, and the 4 tasks written for the round on Opus. So you can count the grades again, and not give them again.
-- The scripts are the ones that ran, but for 4 lines that named folders of one machine. In the amendment a clause on how the login was checked is left out.
+- The scripts are the ones that ran, but for 4 lines that named folders of one machine. In the first amendment a clause on how the login was checked is left out.
