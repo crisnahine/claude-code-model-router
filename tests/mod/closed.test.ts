@@ -135,15 +135,16 @@ test("a search that begins while another's end is still to come keeps the variab
   for (const agentId of ['a1', 'a2']) await session.step({ agentId, model: FABLE })
   const first = await search(session, 'a1')
   const late = slowed(session, NAME)
-  let [at, end] = [undefined as string | undefined, () => {}]
-  const second = session.tool('WebSearch', { query: 'q' }, { agentId: 'a2', run: async () => { await moment(); await moment(); at = session.variables[NAME]; await new Promise<void>(done => { end = done }) } })
+  let [at, end, reach] = [undefined as string | undefined, () => {}, () => {}]
+  const isReached = new Promise<void>(done => { reach = done })
+  const second = session.tool('WebSearch', { query: 'q' }, { agentId: 'a2', run: async () => { await moment(); await moment(); at = session.variables[NAME]; await new Promise<void>(done => { end = done; reach() }) } })
   await moment()
   await moment()
   assert.equal(late.waits(), 1)
   void first.ends()
   await moment()
   await late.go()
-  await moment()
+  await isReached
   assert.match(String(at), /sonnet/)
   end()
   await second
