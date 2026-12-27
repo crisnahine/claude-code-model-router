@@ -32,6 +32,9 @@ def lay_out(row: dict, task: dict, scratch: Path) -> str | None:
     work = scratch / "work"
     shutil.copytree(task["dir"] / "repo", work)
     for name, text in final["files"].items():
+        for above in (work / name).parents:  # a run can put a folder where the task ships a file
+            if above.is_file():
+                above.unlink()
         (work / name).parent.mkdir(parents=True, exist_ok=True)
         (work / name).write_bytes(text.encode("utf-8"))
     for name in final["removed"]:

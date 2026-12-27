@@ -36,6 +36,10 @@ def printed(run) -> tuple[int, str]:
 
 
 class Verdict(unittest.TestCase):
+    def test_a_row_that_holds_another_kind_of_line_break_stays_one_row(self):
+        """Claude Code writes U+2028, U+2029 and U+0085 into a transcript as they are (measured on 2.1.358)."""
+        self.assertEqual(record.rows(json.dumps({"text": "one\u2028two\u2029three\x85four"}, ensure_ascii=False) + '\n{"a": 1}\n'), [{"text": "one\u2028two\u2029three\x85four"}, {"a": 1}])
+
     def test_one_failed_check_a_bad_exit_or_a_time_out_fails_the_session_and_prints_what_is_known(self):
         self.assertEqual(printed(lambda: live_probe.verdict("A", *ENDED, {"it ran": True}, "requests: 5")),
                          (0, "A:\nPASS it ran\nPASS claude ended by itself, without an error (exit 0)\n"))
@@ -211,9 +215,9 @@ class LongTurnVerdicts(unittest.TestCase):
         for guides in (("",), (GUIDE * 2,), (GUIDE, GUIDE + "x"), *((GUIDE.replace(f"`{model}`", "`fable`"),) for model in ("haiku", "sonnet"))):
             self.assertEqual(self.checks(guides=guides), [True] * 5 + [False], guides)
 
-    def test_the_rule_is_read_from_under_the_list_of_agents_and_a_second_one_shows(self):
+    def test_the_rule_is_read_from_under_the_list_of_agents_and_one_in_a_tools_description_counts_for_none(self):
         plain, listed = [{"name": "Agent", "description": "Starts one."}], [{"role": "system", "content": [{"type": "text", "text": f"Agents.\n\n{GUIDE}\n\nThe following skills are available"}]}]
-        for messages, tools, found in ((listed, plain, GUIDE), ([{"role": "user", "content": "go"}], plain, ""), (listed * 2, plain, GUIDE * 2), (listed, [{"name": "Agent", "description": GUIDE}], GUIDE * 2)):
+        for messages, tools, found in ((listed, plain, GUIDE), ([{"role": "user", "content": "go"}], plain, ""), (listed * 2, plain, GUIDE * 2), *((messages, [{"name": "Agent", "description": GUIDE}], "") for messages in (listed, [{"role": "user", "content": "go"}]))):
             self.assertEqual(live_probe.guide_in({"messages": messages, "tools": tools}), found)
 
 
@@ -233,7 +237,7 @@ class LiveCheck(unittest.TestCase):
     def session(self, **change) -> dict:
         def call(parent, name, ident):
             return {"type": "assistant", "parent_tool_use_id": parent,
-                    "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": {}}]}}
+                    "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": {"command": f"python3 {live_check.OUTPUT}"}}]}}
 
         def ran(ident, model):
             return {"type": "user", "tool_use_result": {"resolvedModel": model}, "message": {"content": [{"type": "tool_result", "tool_use_id": ident}]}}
@@ -258,7 +262,7 @@ class LiveCheck(unittest.TestCase):
         on_record = {"type": "system", "pluginRow": {"data": f"{live_probe.TOLD_MAIN}: {live_check.OUTPUT}"}}
         done = self.session()["rows"]
         for change, wanted in (({"returncode": 1}, [1]), ({"is_error": True}, [1]), ({"rows": done[-1:]}, [2, 3, 4]), ({"rows": [*done[:2], done[-1]]}, [3]),
-                               ({"model": "claude-sonnet-5-6"}, []), ({"model": "claude-opus-5-6"}, [3]), ({"second": "claude-opus-5-6"}, [3]),
+                               ({"model": "claude-sonnet-5-6"}, []), ({"model": "claude-opus-5-6"}, [3]), ({"second": "claude-opus-5-6"}, []), ({"model": "claude-opus-5-6", "second": "claude-haiku-5-5"}, [3]),
                                ({"wrote": False}, [4]), ({"tool": "Write"}, [3, 4]), ({"transcript": []}, [5]), ({"kept": [{"work": {"wrote": {}}}]}, [5]),
                                ({"transcript": [on_record]}, [5]),  # its own record tells the conversation nothing
                                ({"transcript": [asked]}, [])):  # the Stop check's ask shows that the plugin read the write
@@ -273,6 +277,17 @@ class LiveCheck(unittest.TestCase):
         argv = hangs.call_args.args[0]
         self.assertEqual(argv[argv.index("--max-budget-usd") + 1], "0.25", "a real session is billed up to this")
         self.assertEqual((code, "FAIL the session ended without an error (timed out after 300 s)" in out), (1, True), out)
+
+    def test_the_session_gets_the_shell_that_was_asked_for_and_no_other(self):
+        for shell, tool in (("bash", "Bash"), ("powershell", "PowerShell")):
+            args = argparse.Namespace(shell=shell, model="haiku", max_budget_usd="0.25", scripted=False)
+            session = unittest.mock.Mock(return_value=(subprocess.CompletedProcess([], -1, "", ""), True))
+            with self.subTest(shell), unittest.mock.patch.multiple(live_check, run_limited=session, versions=lambda claude: ""):
+                printed(lambda: live_check.run("claude", args, {}))
+                argv = session.call_args.args[0]
+                allowed, denied = (argv[argv.index(flag) + 1:] for flag in ("--allowedTools", "--disallowedTools"))
+                self.assertEqual(allowed[:2], ["Agent", tool])
+                self.assertEqual(denied[:4] == ["Write", "Edit", "NotebookEdit", "Bash"], tool == "PowerShell")
 
 
 class LiveProbe(unittest.TestCase):

@@ -8,27 +8,28 @@
 
 ## What won
 
-- **[Session routing](GUIDE.md#session-routing) won [the round of 0.3.2](BENCHMARK_0.3.2.md)** against Opus 5.6 alone, on 40 everyday tasks, 6 runs a side. A task cost 0.78 times as much (95% range 0.71 to 0.86). 233 of 240 runs were solved, against 237.
-- **Plain Sonnet 5.6 was cheaper still:** 0.53 times, with 234 solved.
-- **The saving comes only from work that moved to Sonnet.** What stayed on Opus [cost about the same](BENCHMARK_0.3.2.md#before-you-quote-this).
+- **[Session routing](GUIDE.md#session-routing) won [the everyday round of <!--f month-->December 2026<!--/f-->](BENCHMARK_OPUS_5.6_2026-12-26.md)** against Opus 5.6 alone, on <!--f tasks-->40<!--/f--> everyday tasks, <!--f each-->6<!--/f--> runs a side. A task cost <!--f saved-->22% less<!--/f--> on average (95% range <!--f saved_range-->14% to 29%<!--/f-->). <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->.
+- **Plain Sonnet 5.6 was cheaper still:** <!--f sonnet_saved-->47% less<!--/f-->, with <!--f solved_sonnet-->234<!--/f--> solved. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router.
+- **The saving comes only from work that moved to Sonnet.** What stayed on Opus [cost about the same](BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this).
+- **In a Fable session choosing models for agents cost less** (0.3.1, <!--f fable_tasks-->20<!--/f--> tasks that start agents): <!--f fable_medium_times-->0.56 times<!--/f--> at `medium` and <!--f fable_xhigh_times-->0.30 times<!--/f--> at `xhigh`. With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->), and plain Opus 5.6 did the tasks [for less](BENCHMARK_FABLE_5.2.md#before-you-quote-this).
 
-## Why it wins
+## How it works, and why
 
-1. **Sonnet sorts each prompt, with one word.** Haiku took one prompt in five for easier than it was, and Sonnet none ([120 prompts](GUIDE.md#session-routing)).
-2. **Ordinary work goes to Sonnet, and work where a mistake would stay hidden to the session's own model**, or to Opus in a Fable session. A review that only says what is wrong is Sonnet's from 5.6 on. In our trial 44 of 48 went there. Of 286 answers on hard prompts 2 went too low, and none of the 24 on reviews of access or shared state (not published).
-3. **A conversation only moves up, and never above the session's own model.** Each move pays for the whole text again, since the prompt cache belongs to one model. Where the sorting fails, the session's own model answers.
-4. **The prompt cache is left alone.** The guide for agents stands under the list of agents, so the tools and the system prompt stay as in any session. A cold start on Opus cost $0.1558 before that and $0.0416 after (6 one-line sessions of ours, not published).
-5. **Effort stays low.** A moved conversation runs at its new model's effort, and at most at the session's. An agent nobody chose one for gets `high` at most, since more [gains little for its cost](GUIDE.md#effort).
+1. **Sonnet sorts each prompt, with one word.** With an earlier sorting text Haiku took one prompt in five for easier than it was, and Sonnet none ([120 prompts](GUIDE.md#session-routing)).
+2. **Ordinary work goes to Sonnet. Work where a mistake would stay hidden goes to the session's own model**, or to Opus in a Fable session. A single look or command goes to Haiku. From Sonnet 5.6 on, a review that only says what is wrong is ordinary work, unless it is about security, access, shared state or crash recovery. In our trial 44 of 48 such reviews went to Sonnet. Of 286 answers on hard prompts 2 went too low, and none of the 24 on reviews of access or shared state (not published).
+3. **A conversation only moves up, until `/clear` or a compaction, and never above the session's own model.** Each move pays for the whole text again, since the prompt cache belongs to one model. A model that the person picks stands for that session. Where the sorting fails, the session's own model answers.
+4. **The prompt cache is left alone.** The guide for agents stands under the list of agents, so the tools and the system prompt stay as in any session. A cold start on Opus cost $0.1558 before that and $0.0416 after (6 one-line sessions of ours, not published). Where an organization [manages Claude Code](SECURITY.md#which-part-runs), that list doesn't reach the mod. There the guide stands on purpose in the descriptions of two tools.
+5. **Effort stays low.** A moved conversation runs at its new model's effort, and at most at the session's. An agent nobody chose one for gets `high` at most, since on Opus 5.6 more [gains little for its cost](GUIDE.md#effort).
 
 ## Still open
 
-- **The round on this build**, which has changed since 0.3.2 was measured. <!-- to fill: the round on the final build: its cost against Opus 5.6 alone with the range, the solved runs, and the link to its page -->
+- **The round on this build.** The build that won left all reviews on Opus, had the guide in the descriptions of two tools, and kept a moved conversation at the session's effort. So what points 2, 4 and 5 say of these is newer and waits for its round, as do smaller changes that `python3 tools/won.py` lists. <!-- to fill: the round on the final build: its cost against Opus 5.6 alone with the range, the solved runs, and the link to its page -->
 - **A checker after large changes**, which writes and runs cases of its own. It isn't tested yet. <!-- to fill: the trial of the checker that writes and runs its own cases: its rule, its figures, and whether it stays -->
 
 ## Tried and dropped
 
-- **Only choosing models for agents** (0.3.1): [no proven saving](BENCHMARK_0.3.1.md), 0.94 times the cost at medium effort (95% range 0.83 to 1.05).
-- **Haiku for changes to code:** a blind review [found more serious faults](GUIDE.md#session-routing).
+- **Only choosing models for agents in an Opus session** (0.3.1): [no proven saving](BENCHMARK_0.3.1.md), 0.94 times the cost at medium effort (95% range 0.83 to 1.05).
+- **Haiku for changes to code:** a blind review [found more serious faults](GUIDE.md#session-routing) (not published).
 - **High effort everywhere:** a session at `xhigh` with the plugin cost [1.29 times](BENCHMARK_0.3.1.md) one at `medium` without it (95% range 1.02 to 1.63, not proven in dollars).
 - **Notes with general advice at a session's start:** they didn't win. No figure is published.
 - **The first wording for reviews:** 41 of 48 went to Sonnet, and its rule asked for 90 in 100 (commit `2474bc4d`).
@@ -43,28 +44,42 @@ Paths start at `plugins/model-router/`.
 | :- | :- | :- |
 | **Sorting text** | `hooks/core/conversation.ts` | It says what Sonnet gets, and that is the whole saving |
 | **Who sorts** | `hooks/core/conversation.ts`, `hooks/mod/conversation.ts` | Sonnet, low effort, 20 tokens, 4 seconds. A weaker sorter sends hard work too low |
-| **Which model answers** | `hooks/mod/conversation.ts`, `hooks/mod/live.ts` | Only up, and `auto` only close to what was tested |
+| **Which model answers** | `hooks/core/conversation.ts`, `hooks/mod/conversation.ts`, `hooks/mod/live.ts` | Only up, and `auto` only on the model that was tested, at its effort or below |
 | **Effort after a move** | `hooks/mod/conversation.ts`, `hooks/core/session.ts` | More effort can eat up what the cheaper model saves |
 | **Option defaults** | `.claude-plugin/plugin.json` | They are what a new user gets |
 | **Guide text** | `hooks/core/guide.ts` | Claude chooses each agent's model by it |
-| **Guide place** | `hooks/mod/guide.ts` | Anywhere before the conversation it costs the shared cache |
+| **Guide place** | `hooks/mod/guide.ts` | In the tools or the system prompt it would cost each session the prompt cache that all sessions share |
 
-`bench/won.json` has a fingerprint of what each part does, and the round that won with it or `pending`. `tests/mod/won.test.ts` fails when a part does something else, and tidying the code changes nothing there. `python3 tools/won.py` says how each part stands.
+`bench/won.json` has a fingerprint of what each part does, and the round that won with it or `pending`. `python3 tools/won.py` prints how each part stands. `tests/mod/won.test.ts` fails when a part does something else in the sessions that it plays, and tidying the code changes nothing there. It doesn't play every case: a change that makes you edit `tests/mod/conversation.test.ts` touches a protected part too. A new session in `tests/mod/won.ts` changes fingerprints as well. After one, run `--renew` with the page of the last won round: it puts back each part that the measured build did the same way, and leaves the others.
 
-**All else may change freely**, with its tests and pages: the view, what a person reads, the limits, the path without mods, support for a newer Claude Code, and a new option that is off as shipped. Where it adds text to every session, measure with `python3 bench/overhead.py`.
+**All else may change freely**, with its tests and pages: the drawings, what a person reads, the limits, the path without mods, support for a newer Claude Code, and a new option that is off as shipped. Where it adds text to every session, measure with `python3 bench/overhead.py`.
+
+## When a new round is due
+
+In two cases, and not for each release:
+
+- **Claude has a new model, or a new version of one.** The figures are about the models that ran, so the pages name those.
+- **A protected part changes.** The claim would else be about another design.
+
+**A release that leaves the protected parts alone needs no new round and no new page.** The guard proves that it does. `python3 tools/won.py --release origin/main` plays this build, and stops the release where a part differs from what is on record as won.
+
+So the pages for readers name Claude's models, the month and the page of the round beside a figure, and no version of the plugin. Where the build that ran was an earlier one, they say so. The page of the round names that build.
 
 ## How to change a protected part
 
-1. **Try it for free**, with no benchmark run. First write down the rule: how many prompts, and what has to come out. Use easy and hard prompts that nobody tuned the text on, and new ones after a failed trial. For the guide, run the [live evals](TESTING.md#live-evals).
+1. **Try it small first**, with no benchmark run. It calls a model on the owner's account, about <!--f sort_usd-->a fifth of a cent<!--/f--> for each prompt sorted, so ask first.
+   - Write down the rule before you start: how many prompts, and what has to come out. Our trials asked that at least 90 in 100 plain reviews go to Sonnet, and that at most 2 in 100 answers on hard prompts go too low.
+   - Use easy and hard prompts that nobody tuned the text on, and new ones after a failed trial. There is no script for this: `sort` in `hooks/mod/conversation.ts` shows the request.
+   - For the guide, the [live evals](TESTING.md#live-evals) are the small trial. They are paid too.
 2. **Go on with it on a branch:** `python3 tools/won.py --pending "what you are trying"`. The tests then pass, and a release fails.
-3. **Run [a round](../bench/README.md#the-everyday-round)** by a rule fixed before the first paid run. In `claude -p` the option `auto` does nothing, so use `always`. Publish the result whichever way it goes.
-4. **Won? Renew the record** with the round's page: `python3 tools/won.py --renew docs/BENCHMARK_0.3.2.md`. The page has to name its verdict and the commit that ran, with the same protected parts. **Not won?** Undo the change, and add a line under "Tried and dropped".
+3. **Run [a round](../bench/README.md#the-everyday-round)** by a rule fixed before the first paid run, and publish the result whichever way it goes. Its page lists what a newer build needs changed in the scripts, such as `always` in place of `auto`, which does nothing in `claude -p`. That round starts no agent, so it can't judge the guide. For the guide, run the live evals and a round with work that starts agents, as [that of 0.3.1](BENCHMARK_0.3.1.md) was.
+4. **Won? Renew the record** with the round's page: `python3 tools/won.py --renew <its page>`. The page has to name its verdict and the commit that ran. A part that this build did in another way stays as it was. Never edit `bench/won.json` by hand: a release plays the measured build again and compares. **Not won?** Undo the change in Git, together with its entry in `bench/won.json`, and add a line under "Tried and dropped".
 
 ## When a new model comes out
 
-Claude Code moves `haiku`, `sonnet` and `opus` to a new version by itself, so the plugin uses it at once. Try this before the sorting relies on it, and change the sorting text by the steps above where a trial fails:
+Claude Code moves `haiku`, `sonnet` and `opus` to a new version by itself, so the plugin uses it at once. Do this as soon as one is out, before the [new round](#when-a-new-round-is-due), and where a trial fails, change the sorting text by the steps above:
 
-- **A new Sonnet** sorts and does the ordinary work from its first day. Have it sort held-out prompts by the last trial's rule. Then have it do the tasks in `bench/everyday/tasks/` that went to Sonnet, and compare what it solves.
-- **A new Opus:** `auto` leaves its sessions alone until a round is won in one. `always` doesn't wait.
+- **A new Sonnet** sorts and does the ordinary work from its first day. Have it sort new prompts, by the rule in step 1 above. Then have it do the tasks in `bench/everyday/tasks/` that went to Sonnet, and compare what it solves.
+- **A new Opus:** `auto` leaves its sessions alone until a round is won in one. `isTested` in `hooks/core/ids.ts` names the version, so change it in the build that the round runs. `always` doesn't wait.
 - **A new Haiku** keeps to single looks and commands until a trial and a round give it more.
-- **A new family** gets no line in the sorting text before that either.
+- **A new family** gets no line in the sorting text until a trial and a round give it one.

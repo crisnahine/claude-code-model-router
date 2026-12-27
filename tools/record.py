@@ -17,7 +17,7 @@ def _dict(value: object) -> dict:
 def rows(text: str) -> list[dict]:
     """The objects of a file with one JSON value on a line. The last line can be cut short, where the session was ended."""
     found = []
-    for line in text.splitlines():
+    for line in text.split("\n"):
         try:
             row = json.loads(line)
         except ValueError:

@@ -117,7 +117,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const failure = (error: unknown): Input => ((error as Error).message === 'timeout' ? { kind: 'timeout', budget: 1_000 } : { kind: 'throw', message: (error as Error).message, budget: 1_000 })
   /** Fires one event through the mod down to `core`, as Claude Code answers it. With `isLate` the hook ran out of its time before or after it went on, so
    *  its `.catch` is asked. */
-  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = undefined as AbortSignal | undefined, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
+  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = new AbortController().signal, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
     if (event === 'turn.start' && e.agentId) underWay.set(e.agentId, { index: 0, effort: '', isOpen: true })
     const hook = hooks.get(event)?.find(({ matcher }) => fits(matcher, e))
     if (!hook) return core(e)
@@ -180,7 +180,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     const drive = async (steps: AsyncGenerator<any, any>): Promise<any> => { for (;;) { const { done, value } = await steps.next(); if (done) return value } }
     const late = async (): Promise<never> => { throw new Error('timeout') }
     const done = await (isLate === 'before' ? late() : drive(hook.run(heard, event, next)).then(done => (isLate ? late() : done))).catch(error => { isCaught = true; return drive(hook.caught!(heard, event, Object.assign(next, { error: failure(error) }))) })
-    if (e.agentId === undefined) engine.messages.push({ role: 'assistant', text: done.answer, toolUses: [] })
+    if (e.agentId === undefined && done.usage !== null) engine.messages.push({ role: 'assistant', text: done.answer, toolUses: [] })
     return { sent, done, went }
   }
 

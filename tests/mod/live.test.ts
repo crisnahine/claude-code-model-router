@@ -1,10 +1,12 @@
 // The conversation's record between hooks that run at the same moment.
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import './load.ts'
 import { table } from './host.ts'
 
-const { begin, edit, forgetSession, load, tell } = await import('../../plugins/model-router/hooks/mod/live.ts')
+const { begin, edit, forgetSession, load, OWN, tell } = await import('../../plugins/model-router/hooks/mod/live.ts')
 const { later } = await import('../../plugins/model-router/hooks/core/book.ts')
 type Book = Parameters<Parameters<typeof edit>[2]>[0]
 
@@ -62,4 +64,12 @@ test('where the record can\'t be kept, this load of the mod still knows it', asy
   await load($, live)
   await edit($, live, book => later(book, ONE))
   assert.deepEqual([await tell($, live, saying), await tell($, live, saying)], [[ONE], []])
+})
+
+test('the mod and the hooks without it name the same role agents, which are those that ship', () => {
+  const root = resolve(import.meta.dirname, '../../plugins/model-router')
+  const shipped = readdirSync(join(root, 'agents')).filter(name => name.endsWith('.md')).map(name => name.slice(0, -3)).sort()
+  assert.deepEqual(OWN.map(name => name.replace('model-router:', '')).sort(), shipped)
+  const [, names] = /^const AGENTS = \[.*\.\.\.\[(.*?)\]\.map/m.exec(readFileSync(join(root, 'classic/turns.ts'), 'utf8')) ?? []
+  assert.deepEqual([...names!.matchAll(/'([\w-]+)'/g)].map(([, name]) => name).sort(), shipped)
 })

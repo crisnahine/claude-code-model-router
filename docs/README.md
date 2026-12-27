@@ -4,7 +4,7 @@
 
 # Model Router documentation
 
-Model Router is a Claude Code plugin that runs each piece of work on the model that fits: your own requests, with one option on, and the agents that Claude starts, inside the limits you set. New here? Start with the [README](../README.md) and the [questions](FAQ.md). For what it saves, read [the newest benchmark](BENCHMARK_0.3.2.md).
+Model Router is a Claude Code plugin. With one option on, it runs ordinary requests in an Opus session on Sonnet and keeps Opus for hard work. It also helps Claude choose a model for each agent, inside the limits you set. New here? Start with the [README](../README.md) and the [questions](FAQ.md). For what it saves, read [the newest benchmark](BENCHMARK_OPUS_5.6_2026-12-26.md).
 
 <!-- Cards, written by tools/docs_assets.py from PAGES in tools/docs_pages.py. -->
 <table>
@@ -36,12 +36,16 @@ Model Router is a Claude Code plugin that runs each piece of work on the model t
 <td width="50%" valign="top"><a href="BENCHMARKS.md"><b>Benchmarks</b></a><br>How is it measured against Claude Code without it?</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="BENCHMARK_0.3.2.md"><b>Benchmark of 0.3.2</b></a><br>What did everyday requests cost with session routing?</td>
-<td width="50%" valign="top"><a href="BENCHMARK_0.3.1.md"><b>Benchmark of 0.3.1</b></a><br>What did tasks cost with 0.3.1 and without it?</td>
+<td width="50%" valign="top"><a href="BENCHMARK_OPUS_5.6_2026-12-26.md"><b>Benchmark on Opus 5.6, 26 December 2026</b></a><br>What did everyday requests cost with session routing?</td>
+<td width="50%" valign="top"><a href="BENCHMARK_FABLE_5.2.md"><b>Benchmark on Fable 5.2</b></a><br>What did work with agents cost in a Fable session?</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="BENCHMARK_0.3.1.md"><b>Benchmark of 0.3.1</b></a><br>What did tasks cost with 0.3.1 and without it?</td>
 <td width="50%" valign="top"><a href="LATE_ANSWERS.md"><b>Late answers</b></a><br>Does Sonnet stay right late in a long conversation?</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="TESTING.md"><b>Testing</b></a><br>Which checks gate a change, and how do I run them?</td>
+<td width="50%"></td>
 </tr>
 <tr><th colspan="2" align="left">The project<br><sub>What changed, and how to take part.</sub></th></tr>
 <tr>

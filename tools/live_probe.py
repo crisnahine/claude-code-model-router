@@ -134,9 +134,10 @@ def results(body: dict) -> list:
 
 
 def guide_in(body: dict) -> str:
-    """The rule for choosing a model as it stands under the list of agents, every time it stands in a request."""
+    """The rule for choosing a model as it stands under the list of agents, every time it stands in a request. None where a tool's description has it."""
+    if any(GUIDE in tool["description"] for tool in body["tools"]):
+        return ""
     texts = [text for message in body["messages"] for part in ([{"text": message["content"]}] if isinstance(message["content"], str) else message["content"]) if GUIDE in (text := part.get("text", ""))]
-    texts += [tool["description"] for tool in body["tools"] if GUIDE in tool["description"]]  # where it must not be
     return "".join(text[text.index(GUIDE):].split("\n\nThe following skills are available")[0] for text in texts)
 
 

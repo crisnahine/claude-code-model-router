@@ -53,8 +53,8 @@ def judge(rows: list[dict], kept: list[dict], transcript: list[dict], returncode
                 and "resolvedModel" in row["tool_use_result"]
                 for part in (row.get("message") or {}).get("content") or []
                 if isinstance(part, dict) and part.get("tool_use_id") in ids}
-    # The main session may start more agents, such as a reviewer on a stronger model; the writer is the one checked.
-    writers = [parent for parent in ids if any(call.get("name") == shell for call in tool_uses(rows, parent))]
+    # The main session may start more agents, such as a reviewer on a stronger model; the writer, the first whose command names the file, is the one checked.
+    writers = [call.get("id") for call in calls if any(use.get("name") == shell and OUTPUT in json.dumps(use.get("input")) for use in tool_uses(rows, call.get("id")))][:1]
     ran_on = [resolved.get(parent, "none") for parent in writers]
     # What a mod adds to a result or a prompt is part of the row that carries it.
     texts = [json.dumps(row) for row in transcript if "pluginRow" not in row]

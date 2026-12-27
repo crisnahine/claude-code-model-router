@@ -8,7 +8,7 @@ Short answers. The [guide](GUIDE.md) has the details.
 
 ## What is Model Router?
 
-A free, open-source plugin for Claude Code that runs each piece of work on the model that fits. For the agents that Claude starts, it helps Claude choose, holds that choice to your limits, and shows you what ran and why. With the option [`session_routing`](GUIDE.md#session-routing), off by default, it also picks the model of your own conversation: Sonnet for ordinary requests, Opus for the hard ones. It needs Claude Code 2.1.355 or later ([install it](GUIDE.md#install-update-and-uninstall)). It is an independent project by Cris Nahine, not made or endorsed by Anthropic.
+A free, open-source plugin for Claude Code that helps choose a Claude model for each piece of work. For the agents that Claude starts, it helps Claude choose, holds that choice to your limits, and shows you what ran and why. With the option [`session_routing`](GUIDE.md#session-routing), off by default, it also picks the model of your own conversation: in an Opus session Sonnet for ordinary requests, and Opus for the hard ones. It needs Claude Code 2.1.355 or later ([install it](GUIDE.md#install-update-and-uninstall)). It is an independent project by Cris Nahine, not made or endorsed by Anthropic.
 
 ## Does it pick the model, or does Claude?
 
@@ -16,7 +16,7 @@ For an agent Claude does, since Claude knows the work. The plugin gives it a sho
 
 ## Why did an agent run on Sonnet when I wanted Opus?
 
-Claude took the work for something that written rules, given files or a clear brief settle, the agent's own file or a rule names Sonnet, or `max_tier` caps every agent. The line under the call says which. To get Opus, say so in your prompt, such as "Use opus for the review.", or [write a rule for the agent](GUIDE.md#rules-files).
+There are three usual reasons. Claude took the work for something that written rules, given files or a clear brief settle. Or the agent's own file or a rule names Sonnet. Or `max_tier` caps every agent. The line under the call says which. To get Opus, say so in your prompt, such as "Use opus for the review.", or [write a rule for the agent](GUIDE.md#rules-files). Neither goes past `max_tier`: raise that one instead.
 
 ## Does it make Claude start more agents?
 
@@ -24,11 +24,13 @@ No. Claude decides that. Where it starts none, the plugin only adds its guide an
 
 ## Does it save money?
 
-With one option on, it did in our benchmark. With [`session_routing`](GUIDE.md#session-routing) on, a request typed into an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> together cost <!--f saved_all-->14% less<!--/f--> in dollars. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Long conversations weren't measured, and what ran was an earlier build. The option is a prototype, and off by default. Without it we claim no saving: the round of 0.3.1 found no proven difference in cost.
+In our benchmark of <!--f month-->December 2026<!--/f--> it did, with the option [`session_routing`](GUIDE.md#session-routing) on. A request in an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> requests together cost <!--f saved_all-->14% less<!--/f--> in dollars. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Long conversations weren't measured. <!--f ran-->What ran was an earlier version of the plugin, which left all reviews on Opus.<!--/f--> The option is a prototype, and off by default. Without it we claim no saving in an Opus session: [our round on work with agents](BENCHMARK_0.3.1.md) found no proven difference in cost.
+
+In a <!--f fable-->Fable 5.2<!--/f--> session work with agents cost less without any option on, since the agents then ran on Opus and Sonnet, and not on Fable. We measured that in <!--f fable_month-->December 2026<!--/f--> with an earlier version of the plugin, on <!--f fable_tasks-->20<!--/f--> tasks set off by a command that starts agents. The work cost <!--f fable_medium-->44% less<!--/f--> at `medium` effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->), and <!--f fable_xhigh-->70% less<!--/f--> at `xhigh` (<!--f fable_xhigh_range-->63% to 75%<!--/f-->). With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->), and a plain <!--f opus-->Opus 5.6<!--/f--> session solved the same tasks for less. [Read this before you quote it](BENCHMARK_FABLE_5.2.md#before-you-quote-this).
 
 ## Why not just use Sonnet?
 
-If nearly all your work is ordinary, do that: type `/model sonnet`, and leave `session_routing` off. In the same benchmark plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> per task than Opus and solved <!--f solved_sonnet-->234<!--/f--> of the <!--f runs-->240<!--/f--> runs. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router. What you get for that is Opus on hard work, without choosing each time. These tasks don't prove that it is worth its price. [The benchmark of 0.3.2](BENCHMARK_0.3.2.md) has every task and what to know before you quote it.
+If nearly all your work is ordinary, do that: type `/model sonnet`, and leave `session_routing` off. In the same benchmark plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> per task than Opus and solved <!--f solved_sonnet-->234<!--/f--> of the <!--f runs-->240<!--/f--> runs. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router. What you get for that is Opus on hard work, without choosing each time. These tasks don't prove that it is worth its price. [The benchmark's page](BENCHMARK_OPUS_5.6_2026-12-26.md) has every task and what to know before you quote it.
 
 ## What does it cost?
 
@@ -36,7 +38,7 @@ The plugin is free, and Claude bills your plan or API account as usual. With `se
 
 ## Can I trust work a cheaper model did?
 
-Trust the check, since an agent's report is only a claim. When an agent changed code and no check has run on it since, Claude is asked once to run the project's own. A document or an answer brings no such ask, so ask for a review where you want one. To keep agents off Haiku, set `min_tier` to `sonnet`.
+Trust the check, since an agent's report is only a claim. When an agent changed code and no check has run on it since, Claude is asked once to run the project's own. A document or an answer brings no such ask, so ask for a review where you want one. Code that your own conversation changes brings none either, also where `session_routing` runs it on a cheaper model. So ask Claude to run your tests there too. To keep agents off Haiku, set `min_tier` to `sonnet`.
 
 ## What happens when an agent gets it wrong?
 
@@ -44,11 +46,11 @@ Claude sends the call again, marked as a redo. The new run goes to your session'
 
 ## Does it change the main conversation's model?
 
-Only when you ask for it. After `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)). With `session_routing` on, a prototype that is off by default, your conversation runs on a cheaper model where that suits the work. A model that you pick for the session stands ([session routing](GUIDE.md#session-routing)).
+Only when you ask for it. After `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)). With `session_routing` on, a prototype that is off by default, your conversation runs on a cheaper model where that suits the work. A model that you pick stands for that session, until you type `/model-router on`. With `always`, a new session sorts your prompts again ([session routing](GUIDE.md#session-routing)).
 
 ## Which model versions does it use?
 
-It asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version, so a new one needs no plugin update. On a cloud provider that can be an older one, and you can [set the version yourself](GUIDE.md#third-party-providers).
+It asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version, so a new one needs no plugin update. On a cloud provider that can be an older one, and you can [set the version yourself](GUIDE.md#third-party-providers). One exception: `session_routing` at `auto` acts only on Opus 5.6. On a newer Opus it does nothing until an update of the plugin adds that one.
 
 ## Does anything leave my machine?
 
@@ -56,12 +58,12 @@ The plugin opens no network connection of its own. The guide and its notes go to
 
 ## What if my organization blocks mods?
 
-A mod is plugin code that runs inside Claude Code. Without it the plugin works through settings hooks, commands that Claude Code runs at set moments, and these need Node.js 18 or later. The guide, redos and the check still work, and your limits hold as an agent starts. One that runs outside them all the same is stopped at its next tool call. The pane, the status line and `/model-router` are gone. Without Node.js only your limits hold ([the full comparison](GUIDE.md#where-mods-are-blocked)). Where your organization blocks plugin hooks too, nothing of the plugin runs and no limit holds. Nobody tells you then, but `/plugin` shows it with `mod off`.
+A mod is plugin code that runs inside Claude Code. Without it the plugin works through settings hooks, commands that Claude Code runs at set moments, and these need Node.js 18 or later. The guide, redos and the check still work, and your limits hold as an agent starts. One that runs outside them all the same is stopped at its next tool call. `session_routing`, the pane, the status line and `/model-router` are gone. Without Node.js only your limits hold ([the full comparison](GUIDE.md#where-mods-are-blocked)). Where your organization blocks plugin hooks too, nothing of the plugin runs and no limit holds. Nobody tells you then, but `/plugin` shows it with `mod off`.
 
 ## What happens on an older Claude Code?
 
-Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplace, and name the version it needs. Versions before 2.1.271 can't load it either, and say that its manifest is invalid. The ones between load it without a check, and it isn't supported there. Run `claude update` first. The `stable` update channel is about a week behind, and `claude install latest` leaves it. With Homebrew, use the `claude-code@latest` cask. With WinGet, run `winget upgrade Anthropic.ClaudeCode`. With apt, dnf or apk, upgrade from [the `latest` repository](https://code.claude.com/docs/en/setup#install-with-linux-package-managers).
+Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplace, and name the version it needs. Versions before 2.1.271 can't load it either, and say that its manifest is invalid. Versions 2.1.271 to 2.1.322 load it without a check, but it isn't supported there. Run `claude update` first. The `stable` update channel is about a week behind, and `claude install latest` takes you off it. With Homebrew, use the `claude-code@latest` cask. With WinGet, run `winget upgrade Anthropic.ClaudeCode`. With apt, dnf or apk, upgrade from [the `latest` repository](https://code.claude.com/docs/en/setup#install-with-linux-package-managers).
 
 ## How do I turn it off?
 
-For this session, run `/model-router off`. For every session, set `routing_mode` to `off` in `/config`, or [where your app keeps the options](GUIDE.md#configuration). Your limits and the checks stop too. To unload or remove the plugin, see [install, update and uninstall](GUIDE.md#install-update-and-uninstall).
+For this session, run `/model-router off`. For every session, set `routing_mode` to `off` in `/config`, or [where your app keeps the options](GUIDE.md#configuration). Your limits and the checks stop too. To leave only your own conversation alone, set `session_routing` to `off`. To unload or remove the plugin, see [install, update and uninstall](GUIDE.md#install-update-and-uninstall).

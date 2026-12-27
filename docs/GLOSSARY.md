@@ -14,11 +14,13 @@ What the project's own words mean, as these pages use them.
 
 **Brief**: the prompt of a call, in which Claude words the task for the agent.
 
+**Built-in guard**: a part of Claude Code, not of this plugin. It loads with managed settings, a `managed-mcp.json` file, or a Team or Enterprise login, and keeps some events from your mods ([when it loads](SECURITY.md#which-part-runs)).
+
 **Call**: one request to start an agent. An Agent call starts a subagent or a teammate, and a workflow script starts its own.
 
 **Cap**: the `max_tier` option, the strongest model an agent may run on. The mod also holds [what runs beside agents](GUIDE.md#what-max_tier-holds-beside-agents) to it, such as their web searches.
 
-**Clamp**: to move a pick that isn't usable to the next usable model up, as far as the session's own or the floor, or to the strongest one under it where there is none.
+**Clamp**: to replace a pick that isn't usable. The next stronger usable model takes its place, up to the session's own or the floor. Where there is none, the strongest usable one below does.
 
 **Delegation note**: with `delegation` at `on`, what Claude reads once in a conversation that has done a lot of reading, editing and running of its own with no agent. It says which work suits an agent.
 
@@ -30,15 +32,15 @@ What the project's own words mean, as these pages use them.
 
 **Fork**: an agent that starts with a copy of the conversation. It runs on the session's model, or on that of the agent that started it. A skill with `context: fork` starts an agent too.
 
-**Guide**: the short text Claude reads under the list of agents, or in a note once it changed and where the settings hooks do the routing. It says which model fits which work.
+**Guide**: the short text that says which model fits which work. Claude reads it under the list of agents, or in the descriptions of two tools where the built-in guard loads. Once it changed, and where the settings hooks do the routing, it comes in a note.
 
-**Held**: kept inside a limit, or of an effort, at the most that `agent_effort` allows. A held value of a project's file is one the router didn't apply.
+**Held**: kept inside a limit. A held effort is at most what `agent_effort` allows. A held value of a project's file is one the router didn't apply.
 
 **Ladder**: the levels in order, each with its model and effort. The pane draws the models as one, the strongest on top.
 
 **Level**: a model with an effort: lookup, standard, complex, hardest or frontier. A rule can lift an agent to one.
 
-**Limits**: the cap and the floor together. They hold agents, and not the main conversation.
+**Limits**: the cap and the floor together. They hold agents, and not your session's own model. [Session routing](GUIDE.md#session-routing) picks no other model outside them.
 
 **Mod**: plugin code that runs inside Claude Code. Model Router's mod does the whole job where Claude Code loads it.
 
@@ -60,13 +62,15 @@ What the project's own words mean, as these pages use them.
 
 **Role agent**: one of the plugin's five agents: `scout`, `verifier`, `implementer`, `architect` and `reviewer`. Each has its own model.
 
-**Routed around**, or resting: left out for a day, because two calls in a row failed on a model that isn't available to you, or Claude Code twice ran another one in its place. An overload doesn't count, and the model your conversation runs on is never left out.
+**Routed around**, or resting: left out for a day, because two calls in a row failed on a model that isn't available to you, or Claude Code twice ran another one in its place. An overload doesn't count, and your session's model is never left out.
 
 **Router**: the code that decides what a call runs on. The mod and the settings hooks share it.
 
 **Rule**: an override file's entry for one agent: a `model`, a `level`, or `route: false` to leave the agent alone.
 
 **Session check**: the question a new session asks when it runs below the recommended setups. It is off unless the `session_check` option is `ask`.
+
+**Session routing**: what the option `session_routing` turns on, off by default. The mod then chooses the model of your own conversation by the work your prompts ask for, and never one above your session's ([more](GUIDE.md#session-routing)).
 
 **Session's model**: the model you chose for the session, which the main conversation runs on. With `session_routing` on the conversation can run on a weaker one, and this word still means yours.
 
@@ -92,9 +96,11 @@ What the project's own words mean, as these pages use them.
 
 **Workflow stage**: an agent that a workflow script starts.
 
-## The benchmark
+## The longer round
 
-**Baseline**: a way of running Claude Code without the router, in `bench/configs.json`: `defaults-plain` (no plugin, the brief alone) and `defaults` (no plugin, told to delegate, subagents on the session model). A forced-model arm such as `haiku-medium` is a control: the page prints it for reference and it sets no status or rank.
+Words of [BENCHMARKS.md](BENCHMARKS.md) and `bench/analyze.py`.
+
+**Baseline**: a way of running Claude Code without the router, in `bench/configs.json`: `defaults-plain` (no plugin, the task alone) and `defaults` (no plugin, told to delegate, subagents on the session model). A configuration that forces one model on every agent, such as `haiku-medium`, is a control: it is read the same way but decides nothing.
 
 **Broken run**: a run whose pass check broke, by exiting 2 or failing to start (`run.grade`). It is left out of the tables and counted in a note.
 
@@ -103,6 +109,8 @@ What the project's own words mean, as these pages use them.
 **Known answers**: the `right/` and `wrong/` answers beside a task's pass check, which a test makes the check accept and refuse.
 
 **Pass check**: a task's script that grades a run: exit 0 solved, 2 broken, any other exit or a timeout not solved (`run.grade`).
+
+**Round**: a set of benchmark runs, read by a rule that was fixed before the first paid run.
 
 **Rows file**: a results file, one JSON row per run (`bench/rowfile.py`). A line that is not JSON and a row of another format are refused with their file and line. `analyze.py` also refuses a row without its run, config, pass or cost, a cost that is not a finite number, and a second row of one run.
 

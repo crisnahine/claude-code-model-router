@@ -32,6 +32,14 @@ class Record(unittest.TestCase):
                 else:
                     self.assertEqual(won.build_of(part["round"]), part["build"])
 
+    def test_the_pages_tell_the_round_that_the_sorting_on_record_won(self):
+        """They name no version of the plugin, so this and the release check below keep a later design off an earlier one's figures. That round can't judge the guide."""
+        told = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))["hand"]["round"]
+        won_in = {part["round"] for name, part in won.read()["parts"].items() if not name.startswith("guide ")}
+        self.assertLessEqual(won_in - {won.PENDING}, {told["page"]})
+        if won.PENDING not in won_in:
+            self.assertNotIn("an earlier version of the plugin", told["ran"], "bench/README.md says what `ran` in bench/headline.json has to be then")
+
     def test_the_strategy_page_has_a_row_for_each_protected_part(self):
         page = (ROOT / "docs/STRATEGY.md").read_text(encoding="utf-8").split("\n## What may not change without a new won round\n", 1)[1].split("\n## ", 1)[0]
         rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in page.splitlines() if line.startswith("| ")][2:]
@@ -40,6 +48,10 @@ class Record(unittest.TestCase):
         named = [path for row in rows for path in re.findall(r"`([\w./-]+\.(?:ts|json))`", row[1])]
         self.assertGreaterEqual(len(named), len(rows))
         self.assertEqual([path for path in named if not (ROOT / won.PLUGIN / path).is_file()], [])
+
+    def test_the_testing_page_says_at_which_commit_ci_ran(self):
+        """The release check compares the plugin with that one."""
+        self.assertRegex((ROOT / won.TESTING).read_text(encoding="utf-8"), won.RAN_AT)
 
     def test_a_version_with_its_date_in_the_changelog_has_nothing_waiting(self):
         """docs/RELEASING.md turns `## Unreleased` into the version and its date first, so from there on this fails until all is there."""
@@ -90,11 +102,23 @@ class Tool(unittest.TestCase):
             won.main(["--renew"])
 
     def test_a_round_counts_only_for_the_parts_that_its_build_had(self):
-        self.then["sorting text"] = "a0"
-        self.refuses("measured abcdef12, which differs from this build in: sorting text.", lambda: won.renew("docs/BENCHMARK_1.0.0.md", self.root))
+        before = won.read(self.root)["parts"]
+        self.then = {"sorting text": "a0", "who sorts": "b0"}
+        self.refuses("measured abcdef12, which differs from this build in: sorting text, who sorts.", lambda: won.renew("docs/BENCHMARK_1.0.0.md", self.root))
+        self.then["who sorts"] = "b1"
+        self.assertIn("differs from this build in: sorting text. ", won.renew("docs/BENCHMARK_1.0.0.md", self.root))
+        won_ = {name: {"fingerprint": print_, "round": "docs/BENCHMARK_1.0.0.md", "build": "abcdef12"} for name, print_ in self.now.items()}
+        self.assertEqual(won.read(self.root)["parts"], {**won_, "sorting text": before["sorting text"]})
         self.then["sorting text"] = "a1"
+        self.assertNotIn("differs", won.renew("docs/BENCHMARK_1.0.0.md", self.root))
+        self.assertEqual(won.read(self.root)["parts"], won_)
+
+    def test_a_part_that_was_changed_back_gets_its_won_round_back(self):
+        self.now["who sorts"] = "b2"
+        won.pend("a longer wait", self.root)
+        self.now["who sorts"] = "b1"
         won.renew("docs/BENCHMARK_1.0.0.md", self.root)
-        self.assertEqual(won.read(self.root)["parts"], {name: {"fingerprint": print_, "round": "docs/BENCHMARK_1.0.0.md", "build": "abcdef12"} for name, print_ in self.now.items()})
+        self.assertEqual(won.read(self.root)["parts"]["who sorts"]["round"], "docs/BENCHMARK_1.0.0.md")
 
     def test_only_a_part_that_changed_waits_and_it_says_for_what(self):
         self.refuses("Say what is tried", lambda: won.pend(" ", self.root))
@@ -103,12 +127,29 @@ class Tool(unittest.TestCase):
         self.assertEqual(won.read(self.root)["parts"], {"sorting text": {"fingerprint": "a1", "round": "pending", "why": "a new line"}, "who sorts": kept})
         self.assertIn("No part changed", won.pend("once more", self.root))
         self.assertEqual(won.read(self.root)["parts"]["sorting text"]["why"], "a new line")
+        # It still waits for the change before this one too.
+        self.now["sorting text"] = "a2"
+        won.pend("a shorter list", self.root)
+        self.now["sorting text"] = "a3"
+        won.pend("a shorter list", self.root)
+        self.assertEqual(won.read(self.root)["parts"]["sorting text"], {"fingerprint": "a3", "round": "pending", "why": "a new line; a shorter list"})
+
+    def test_a_part_that_is_no_longer_played_stays_on_record(self):
+        """So it can't go unseen: tests/mod/won.test.ts fails while the record names another part than won.ts."""
+        del self.now["who sorts"]
+        won.pend("x", self.root)
+        self.assertIn("who sorts", won.read(self.root)["parts"])
+        won.renew("docs/BENCHMARK_1.0.0.md", self.root)
+        self.assertIn("who sorts", won.read(self.root)["parts"])
 
     def test_a_place_left_to_fill_is_found_in_every_page_and_a_mark_in_backticks_is_none(self):
-        self.write("README.md", "One.\n\nTwo <!-- to fill: the round -->\n")
+        self.write("README.md", "One.\n\nTwo `a` <!-- to fill: the round of `b` --> `c`\n")
         self.write("docs/A.md", "Mark it as `<!-- to fill: x -->`.\n<!--to fill the\n  second -->\n<!-- another comment -->\n")
         self.write("site/index.html", "<p>\n<!-- TO FILL: the figure -->")
-        self.assertEqual(won.places(self.root), [("README.md", 3, "the round"), ("docs/A.md", 2, "the second"), ("site/index.html", 2, "the figure")])
+        for page in (".github/A.md", "bench/round/RULES.md", "docs/more/A.md", "site/more/a.html"):
+            self.write(page, "<!-- to fill: x -->")
+        self.assertEqual(won.places(self.root), [(".github/A.md", 1, "x"), ("README.md", 3, "the round of `b`"), ("bench/round/RULES.md", 1, "x"), ("docs/A.md", 2, "the second"),
+                                                 ("docs/more/A.md", 1, "x"), ("site/index.html", 2, "the figure"), ("site/more/a.html", 1, "x")])
 
     def git(self, *args: str) -> None:
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args], cwd=self.root, capture_output=True, check=True)
@@ -119,6 +160,7 @@ class Tool(unittest.TestCase):
         self.git("commit", "-q", "-m", version)
 
     def test_a_release_with_a_part_that_waits_or_a_place_to_fill_fails_and_a_branch_passes(self):
+        self.write("docs/BENCHMARK_0.9.0.md", RESULT.replace("abcdef12", "1234567"))
         self.git("init", "-q", "-b", "main")
         self.commit("1.0.0")
         self.git("checkout", "-q", "-b", "next")
@@ -136,6 +178,61 @@ class Tool(unittest.TestCase):
         self.write("docs/STRATEGY.md", "The result.\n")
         self.assertIn("Version 1.0.1 can go out", won.release("main", self.root))
         self.refuses("nosuch has no ", lambda: won.release("nosuch", self.root))
+
+    def test_a_release_goes_by_what_the_plugin_and_the_build_of_the_round_do_and_not_by_the_record_alone(self):
+        self.git("init", "-q", "-b", "main")
+        self.commit("1.0.0")
+        won.renew("docs/BENCHMARK_1.0.0.md", self.root)
+        self.commit("1.0.1")
+        self.assertIn("Version 1.0.1 can go out", won.release("HEAD~1", self.root))
+        # Somebody changed the text, and then the record by hand.
+        self.now["sorting text"] = "a2"
+        self.refuses('"sorting text" isn\'t what is on record', lambda: won.release("HEAD~1", self.root))
+        parts = won.read(self.root)["parts"]
+        self.put({**parts, "sorting text": {**parts["sorting text"], "fingerprint": "a2"}})
+        self.refuses('"sorting text" isn\'t what docs/BENCHMARK_1.0.0.md measured', lambda: won.release("HEAD~1", self.root))
+        self.put({**parts, "sorting text": {"fingerprint": "a2", "round": "docs/BENCHMARK_1.0.0.md", "build": "7654321"}})
+        self.refuses('"sorting text" isn\'t what docs/BENCHMARK_1.0.0.md measured', lambda: won.release("HEAD~1", self.root))
+        self.put({"who sorts": parts["who sorts"]})
+        self.refuses('"sorting text" isn\'t what is on record', lambda: won.release("HEAD~1", self.root))
+
+    def test_a_later_release_that_leaves_the_record_alone_does_not_play_the_old_build_again(self):
+        """Its code may not run any more in the sessions that the tests play by then."""
+        self.git("init", "-q", "-b", "main")
+        won.renew("docs/BENCHMARK_1.0.0.md", self.root)
+        self.commit("1.0.0")
+        self.commit("1.0.1")
+        self.then = {}
+        self.assertIn("Version 1.0.1 can go out", won.release("HEAD~1", self.root))
+        self.now["sorting text"] = "a2"
+        self.refuses('"sorting text" isn\'t what is on record', lambda: won.release("HEAD~1", self.root))
+
+    def test_a_release_whose_changelog_still_has_unreleased_changes_fails(self):
+        self.git("init", "-q", "-b", "main")
+        self.commit("1.0.0")
+        won.renew("docs/BENCHMARK_1.0.0.md", self.root)
+        self.write("CHANGELOG.md", "# Changelog\n\n## Unreleased\n\n- A line.\n\n## 1.0.1 - 2027-01-01\n")
+        self.commit("1.0.1")
+        self.refuses("CHANGELOG.md still has `## Unreleased`", lambda: won.release("HEAD~1", self.root))
+        self.write("CHANGELOG.md", "# Changelog\n\n## 1.0.1 - 2027-01-01\n\n- A line.\n")
+        self.assertIn("can go out", won.release("HEAD~1", self.root))
+
+    def test_a_release_whose_latest_results_are_of_another_plugin_fails(self):
+        self.git("init", "-q", "-b", "main")
+        self.commit("1.0.0")
+        won.renew("docs/BENCHMARK_1.0.0.md", self.root)
+        self.commit("1.0.1")
+        self.git("tag", "abcdef1")
+        self.write("docs/TESTING.md", "Those of 1.0.1. CI ran at `abcdef1`.\n")
+        self.write(f"{won.PLUGIN}/README.md", "Other words.\n")
+        self.commit("1.0.1")
+        self.assertIn("can go out", won.release("HEAD~2", self.root))
+        self.write(f"{won.PLUGIN}/hooks/a.ts", "x\n")
+        self.commit("1.0.1")
+        self.refuses("the latest results are of abcdef1, and the plugin has changed since", lambda: won.release("HEAD~3", self.root))
+        for text, said in (("Those of 1.0.1.\n", "doesn't say at which commit CI ran"), ("CI ran at `1234567`.\n", "1234567, where CI ran, isn't in this repository")):
+            self.write("docs/TESTING.md", text)
+            self.refuses(said, lambda: won.release("HEAD~3", self.root))
 
 
 class Builds(unittest.TestCase):
