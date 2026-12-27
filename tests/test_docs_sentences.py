@@ -1,4 +1,5 @@
-"""No page that is written by hand has a sentence over 40 words. docs/BENCHMARKS.md is left out, since bench/analyze.py writes it."""
+"""No page that is written by hand for people has a sentence over 40 words. Left out are docs/BENCHMARKS.md, which bench/analyze.py writes, the changelog, the
+RULES.md of each round, which was fixed before the round, and the texts that the plugin has for Claude."""
 from __future__ import annotations
 
 import re
@@ -33,8 +34,8 @@ def long_sentences(text: str) -> list[str]:
 
 class Docs(unittest.TestCase):
     def test_no_page_written_by_hand_has_a_long_sentence(self):
-        for path in [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "CLAUDE.md", PLUGIN / "README.md", *sorted((ROOT / "docs").glob("*.md"))]:
-            if path.name != "BENCHMARKS.md":
+        for path in sorted({*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md"), *(ROOT / "bench").glob("*.md"), PLUGIN / "README.md"}):
+            if path.name not in ("BENCHMARKS.md", "CHANGELOG.md"):
                 with self.subTest(path.relative_to(ROOT).as_posix()):
                     self.assertEqual(long_sentences(path.read_text(encoding="utf-8")), [], f"split a sentence over {LONG} words")
 
