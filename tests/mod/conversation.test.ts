@@ -584,12 +584,20 @@ test('only an answer uses the free choice up: any after a compaction, and that t
     await s.asks({ index: 1 })
     await s.ends('x')
   }
+  /** They give the choice back while a prompt is sorted, which is for the next one. */
+  const sorting: Does = async s => {
+    const { sorts } = s.engine
+    s.engine.sorts = async e => { await givesBack(s); return sorts(e) }
+    await s.says('design more')
+    s.engine.sorts = sorts
+  }
   const rows: [what: string, does: Does[], compacted: string, givenBack: string][] = [
     ['a prompt', [prompt!()], OPUS, OPUS], ['a skill with a model', [skill!()], OPUS, OPUS], ['a report', [report!()], OPUS, 'sonnet'],
     ['a report that fails', [report!(none)], 'sonnet', 'sonnet'], ['a skill with a model that fails', [skill!(none)], 'sonnet', 'sonnet'],
     ['a prompt that fails, then a report', [prompt!(none), report!()], OPUS, 'sonnet'], ['one that is stopped, then a report', [stopped, report!()], OPUS, 'sonnet'],
     ['one that is stopped, then a load and a report', [stopped, loads, report!()], OPUS, 'sonnet'], ['one that fails, then a report that does', [prompt!(none), report!(none)], 'sonnet', 'sonnet'],
     ['a load in the turn of a prompt, then a compaction and a report', [midway, compacts, report!()], OPUS, OPUS], ['a load in the turn of a prompt, then a compaction', [midway, compacts], 'sonnet', 'sonnet'],
+    ['a prompt that is sorted as they give it back', [sorting], 'sonnet', 'sonnet'], ['the same, then a report', [sorting, report!()], 'sonnet', 'sonnet'], ['the same, then a prompt', [sorting, prompt!()], OPUS, OPUS],
     ['a report on the fallback model', [report!({ on: { model: SONNET } })], OPUS, 'sonnet'], ['a prompt on the fallback model', [prompt!({ on: { model: SONNET } })], OPUS, OPUS],
   ]
   for (const [what, does, ...goes] of rows) for (const [i, gives] of [compacts, givesBack].entries()) {

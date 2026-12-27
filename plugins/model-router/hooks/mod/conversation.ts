@@ -366,7 +366,9 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from && least !== own ? await lastAnswer($, rows) : '', own, from, least }, signal)
   if (on === null || live.turn !== turn) return AS_IS // its turn is over
   if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile
-  const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]
+  // A choice that they gave back while this one was made is for their next prompt.
+  const chosen: Stay = { on, own: sessionModel, ...(turn.isFreed ? { isFree: true } : {}) }
+  const isMoved = on !== (from ?? own)
   const said = isMoved ? stayText(setup, chosen, !!from) : null
   settle($, live, chosen, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE))
   if (said) $.ui.log(said)
