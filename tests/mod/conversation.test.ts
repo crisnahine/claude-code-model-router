@@ -572,19 +572,29 @@ test('after a resume each model runs at its own effort again', async () => {
 
 test('a commit is signed with the model that the conversation runs on, from the first request that goes there, and Claude is told of it', async () => {
   const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
-  const signs = signer(s)
-  const rows: (string | null)[] = []
-  const says = async (text: string) => {
-    await s.prompt(text)
-    s.engine.messages.push({ role: 'user', text, toolUses: [] })
-    await s.fire('turn.start', { text, turnId: text })
-    const went: (string | undefined)[] = []
-    for (let index = 0; index < 2; index++) {
-      rows.push(await signs())
-      went.push((await s.step({ index, turnId: text })).sent?.model)
-    }
-    await s.fire('turn.complete', { turnId: text, reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
-    return [went, rows.splice(0), s.seen.sorted.splice(0).length]
+  const says = async (text: string) => [await s.says(text, { count: 2 }), s.rows.splice(0), s.seen.sorted.splice(0).length]
+  assert.deepEqual(await says('list it'), [['sonnet', 'sonnet'], [now('Sonnet 5.6', SONNET)], 1], 'sorted once for both')
+  assert.deepEqual(await says('list more'), [['sonnet', 'sonnet'], [], 1])
+  assert.deepEqual(await says('design it'), [[OPUS, OPUS], [now('Opus 5.6', OPUS)], 1])
+  assert.deepEqual(await says('design more'), [[OPUS, OPUS], [], 0])
+  // Claude learns that it is back also where the mod was loaded anew meanwhile, and a conversation after /clear was never elsewhere.
+  const back = await talk({ answers: { list: 'sonnet', design: 'opus' } })
+  await back.says('list it')
+  back.load({})
+  await back.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+  await back.says('design it')
+  assert.equal(back.rows.at(-1), now('Opus 5.6', OPUS))
+  await clears(back)
+  back.load()
+  await back.says('design it')
+  assert.equal(back.rows.at(-1), 'Opus 5.6')
+})
+
+test('a model\'s own answers tell its version', async () => {
+  for (const [model, asks, id, name] of [[FABLE, 'design it', OPUS, 'Opus 5.6'], [OPUS, 'find it', HAIKU, 'Haiku 5.5']] as const) {
+    const s = await talk({ model, answers: { design: 'opus', find: 'haiku' } })
+    await s.says(asks, { count: 2, reply: { usage: { model: id, input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } })
+    assert.equal(s.rows.at(-1), now(name, id))
   }
 })
 
@@ -631,7 +641,11 @@ test('nothing of that changes where the conversation stays on the session\'s mod
   await s.says('list it')
   for (const text of ['', 'By the person', 'Opus 5', 'Opus', 'Haiku 5.5']) assert.equal((await s.fire('attribution.text', { kind: 'commit', text: `Claude ${text}` }, async e => ({ text: e.text }))).text, `Claude ${text}`, text)
   s.engine.agents.push({ id: 'own', model: OPUS }, { id: 'other', model: SONNET })
-  assert.deepEqual([await signs({ agentId: 'own' }), await signs({ agentId: 'other', name: 'Sonnet 5.6' }), await signs()], ['Opus 5.6', 'Sonnet 5.6', now('Sonnet 5.6', SONNET)])
+  assert.deepEqual([await s.signs({ agentId: 'own' }), await s.signs({ agentId: 'other', name: 'Sonnet 5.6' }), s.rows], ['Opus 5.6', 'Sonnet 5.6', [now('Sonnet 5.6', SONNET)]])
+  // Claude Code lists no workflow's agent.
+  let stage: string | null = null
+  await s.agent({ prompt: 'x' }, { workflow: true, work: async (agentId: string) => { stage = await s.signs({ agentId }) } })
+  assert.equal(stage, 'Opus 5.6')
 })
 
 test('usage counts the conversation by model and the requests that sorted its prompts, and no word of it speaks of a saving', async () => {
@@ -742,10 +756,21 @@ test('a skill that names a model keeps it, and one that names none is sorted by 
   const run = (frontmatter: Dict, on: Dict = {}, more: Dict = {}) => s.says(`/x`, { start: s.typed('x'), on, before: () => s.loads('x', frontmatter, more) })
   assert.deepEqual(await run({}), ['sonnet'])
   assert.match(s.seen.sorted[0]!.prompt, /<command-message>x<\/command-message>[^]*\n\nWork\.\n<\/request>/)
-  assert.deepEqual(await run({ model: 'haiku' }, { model: HAIKU }), [HAIKU])
+  assert.deepEqual([await run({ model: 'haiku' }, { model: HAIKU }), s.rows.at(-1)], [[HAIKU], 'Haiku 5.5'])
   assert.deepEqual(await s.stay(), { on: 'sonnet', own: OPUS })
+  assert.deepEqual([await s.says('list it'), s.rows.at(-1)], [['sonnet'], now('Sonnet 5.6', SONNET)])
   assert.deepEqual(await run({ model: 'inherit' }), ['sonnet'])
-  assert.deepEqual([await run({ model: 'opus' }), await s.stay()], [[OPUS], { on: 'opus', own: OPUS }])
+  assert.deepEqual([await run({ model: 'opus' }), await s.stay(), s.rows.at(-1)], [[OPUS], { on: 'opus', own: OPUS }, now('Opus 5.6', OPUS)])
+  // Between the conversation's model and the session's own.
+  const fable = await talk({ model: FABLE, answers: { list: 'sonnet' } })
+  await fable.says('list it')
+  await fable.says('/x', { start: fable.typed('x'), on: { model: OPUS }, before: () => fable.loads('x', { model: 'opus' }) })
+  assert.deepEqual(await fable.stay(), { on: 'opus', own: FABLE })
+  // The words of its text aren't the person's.
+  const brief = await talk({ answers: { Review: 'sonnet' } })
+  const text = 'Review the change. Use opus for the security agent.'
+  assert.deepEqual(await brief.says('/x', { start: brief.typed('x'), before: () => brief.loads('x', {}, { text }) }), ['sonnet'])
+  assert.deepEqual(await brief.says('/x use opus', { start: brief.typed('x', 'use opus'), before: () => brief.loads('x', {}, { text }) }), [OPUS])
   // Nothing told of the skill.
   const deaf = await talk({ answers: { x: 'sonnet' } })
   assert.deepEqual([await deaf.says('/x', { start: deaf.typed('x') }), deaf.seen.sorted.length], [[OPUS], 0])

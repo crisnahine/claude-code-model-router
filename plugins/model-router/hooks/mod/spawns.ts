@@ -20,6 +20,7 @@ import { began } from './board'
 import type { Desk } from './board'
 import { aroundOf, edit, look, loopOf, noteRun, offerOf, ownOf, OWN, remember, saidOf, switches, wantFor } from './live'
 import type { Live, Look, Sent, Start } from './live'
+import { forkNote } from './names'
 import { count } from './storage'
 
 /** What a call reads under a limit where the check of it failed or took too long, so that nothing shows where the agent would run. */
@@ -27,7 +28,7 @@ export const notStarted = "Model Router: its check of this call failed or took t
   + "Try once more. If it goes on, ask the user to look for very long files in this folder's .claude."
 
 type Spawned = AgentSpawnResult | { deny: string }
-type Next = ((e: AgentSpawnInput) => Promise<Spawned>) & { trace: readonly { plugin: string; received: { model?: string } }[] }
+type Next = ((e: AgentSpawnInput) => Promise<Spawned>) & { signal: AbortSignal; trace: readonly { plugin: string; received: { model?: string } }[] }
 
 /** Whether a later mod moved the spawn to another family than this one sent: the engine's own entry holds what core was asked for. */
 function isMovedOn({ reg }: Setup, trace: Next['trace'], sent: string | undefined): boolean {
@@ -127,8 +128,10 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     if (route && 'deny' in route) return route
     // One that an agent starts goes on at that agent's effort, or it would find none of its conversation in the prompt cache.
     const want = e.parentAgentId ? wantFor(live, e.parentAgentId) : undefined
-    const done = await startAt(live, e.prompt, want ?? null, async () => {
-      const done = await next(e)
+    const said = e.parentAgentId ? '' : await forkNote($, live, desk, e.parentModel, route?.model ?? null, next.signal)
+    const prompt = `${e.prompt}${said}`
+    const done = await startAt(live, prompt, want ?? null, async () => {
+      const done = await next(said ? { ...e, prompt } : e)
       const agentId = done.deny === undefined && done.agentId
       if (agentId) loopOf(live, agentId).turn = turn
       if (agentId && want) void edit($, live, book => wanting(book, agentId, want))
@@ -164,7 +167,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   const named = model ?? unnamed
   return startAt(live, prompt, want, async () => {
     const done = await next({ ...e, prompt, ...(named === e.model ? {} : { model: named }) })
-    const { agentId } = done.deny === undefined ? done : { agentId: undefined }
+    const { agentId, model: startedOn } = done.deny === undefined ? done : { agentId: undefined, model: undefined }
     // A workflow's id is shared by all of its agents, so it can't tell one call from another.
     const id = e.workflow ? '' : e.tool_use_id
     if (id) {
@@ -174,7 +177,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
       remember(live.sent, id, sent)
     }
     if (agentId) {
-      Object.assign(loopOf(live, agentId), { agent: call.agent, turn })
+      Object.assign(loopOf(live, agentId), { agent: call.agent, turn, startedOn })
       void edit($, live, book => ({ ...(want ? wanting(book, agentId, want) : book),
         // A stage is never redone, and a fan-out of them would push out the runs that can be.
         runs: e.workflow ? book.runs : started(book.runs, agentId, { ...run, task: taskOf(call.agent, call.toolInput) }) }))

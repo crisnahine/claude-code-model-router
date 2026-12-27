@@ -80,6 +80,7 @@ export type Loop = {
   isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
   hasChanged: boolean // it changed a project file, or may have before this load of the mod
   isOld?: boolean // it was at work before this load of the mod
+  startedOn?: string // the model that its spawn answered
   isForked?: boolean // a skill started it, with no spawn, and neither names a model
   codeAt?: number | undefined // when it last changed code of the project's copy
   apart?: { copy: string; at: number; isBack?: true } | undefined // the same in a worktree of its own, while no check there has covered it. `isBack`: it reached the project then, as the run ended
@@ -185,7 +186,6 @@ export type Live = {
   others: Map<string, true> // the latest prompts that nobody typed
   ids: Map<string, string> // the model that each family's name ran on here, as its answers tell
   asked: Asked // the conversation's requests that the day's usage doesn't have yet
-  isRenamed?: boolean // Claude was told that its conversation runs on another model than the session's
   skills?: { text: string; isNamed: boolean } | undefined // those loaded since the last turn, and whether one names a model or may
   forks: Fork[]
   rows: Set<string> // the answers of /model that were read
