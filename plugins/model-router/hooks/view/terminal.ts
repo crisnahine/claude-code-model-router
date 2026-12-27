@@ -174,7 +174,7 @@ export function terminalPane(kit: Kit, shown: Shown, columns = 80, rows = 40): R
   const foot = rows < LEAST ? [] : [buttons(kit, shown, width, true)]
   const isUncounted = agents.length > 1 && rows - height([head, ...foot]) === COUNTED - 1
   // Claude Code would cut a longer text off without a sign.
-  const last = agents.length || board.blocked ? bare : [quiet(kit, nothingYet(shown), width)]
+  const last = agents.length ? bare : [quiet(kit, nothingYet(shown), width)]
   return page(kit, [head, ...last, ...(isUncounted ? [quiet(kit, `${agents.length - 1} more`, width)] : []), ...foot], 0).drawn
 }
 

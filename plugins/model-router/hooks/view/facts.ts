@@ -15,7 +15,7 @@ export const NO_AGENTS = 'No agent has started since this session was opened. Wh
 const IS_OFF = 'Routing is off: the router leaves the model of each agent as it is.'
 const NO_LIMITS = " Your limits don't hold until it is on again."
 /** What the lowest pane says with no agent in it: one row, however narrow. */
-export const nothingYet = (shown: Shown): string => (!isOff(shown) ? 'No agents yet' : shown.view?.cap || shown.view?.floor ? 'Routing is off, and so are your limits.' : 'Routing is off.')
+export const nothingYet = (shown: Shown): string => (shown.board?.blocked ? '/model-router says why' : !isOff(shown) ? 'No agents yet' : shown.view?.cap || shown.view?.floor ? 'Routing is off, and so are your limits.' : 'Routing is off.')
 export const ESTIMATES = "Costs are Claude Code's own estimates."
 
 export const isOff = ({ board }: Shown): boolean => board?.routing === false

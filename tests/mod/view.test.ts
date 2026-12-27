@@ -635,6 +635,11 @@ test('the lowest pane with no agent says in one short row what the whole one say
   assert.ok(inTerminal(none(false, capped), 76, 5).join(' ').includes("Your limits don't hold until it is on again."), 'where there is room it is all there')
   const blocked = inTerminal({ board: { routing: true, blocked: 'each has to run on Opus, above your limit', agents: [] } }, 76, 2).join(' ')
   assert.match(blocked, /each has to run on Opus/)
+  // Where the reason has no room, Claude Code would cut it off in the middle.
+  for (const [columns, rows] of [[56, 2], [36, 2], [28, 3]] as const) {
+    const lines = inTerminal({ board: { routing: true, blocked: 'each has to run on Opus, above your limit', agents: [] } }, columns, rows)
+    assert.deepEqual([lines.some(line => line.includes('no agent can start')), lines.at(-1)], [true, '/model-router says why'], `${columns}x${rows}`)
+  }
 })
 
 test('with routing off no limit is shown as one that holds', () => {
