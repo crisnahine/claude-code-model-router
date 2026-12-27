@@ -2100,6 +2100,15 @@ test('a rule the person changes in mid-session holds from the next call on, also
   assert.equal((await agent({ model: 'opus' })).sent.model, 'fable')
 })
 
+test('a tool that the router hears of runs once, in the conversation and in an agent', async () => {
+  const s = await play({ options: { max_tier: 'sonnet' } })
+  for (const [name, input] of [['Bash', { command: 'npm test' }], ['Write', { file_path: `${s.top}/repo/a.ts` }], ['Skill', { skill: 'go' }], ['WebSearch', { query: 'x' }]] as const) for (const agentId of [undefined, 'a1']) {
+    let runs = 0
+    await s.tool(name, input, { agentId, run: async () => { runs++ } })
+    assert.equal(runs, 1, `${name}, ${agentId}`)
+  }
+})
+
 test('a clear starts another conversation: nothing asked for or run before it counts', async () => {
   const { agent, fire, prompt, state } = await play(ruled({ 'general-purpose': { model: 'sonnet' } }))
   await prompt('use opus for this')
