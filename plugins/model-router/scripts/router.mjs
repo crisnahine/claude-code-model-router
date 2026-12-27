@@ -739,10 +739,10 @@ function movedWhy(reg, facts, settings, target, final, ran2 = final) {
   };
 }
 function effortOn(effort, model, facts, isLeast = false) {
-  const { toolInput, definition, sessionEffort, effortCaps, effortLock } = facts;
+  const { toolInput, definition, parent, sessionEffort, firstRun, effortCaps, effortLock } = facts;
   const named3 = [toolInput.effort, definition?.effort].find(given) ?? null;
   if (!isEffort(effort) || named3 !== null && !isEffort(named3)) return [null, ""];
-  const own2 = named3 === null ? takenOver(facts, model) : null;
+  const own2 = named3 === null ? takenOver(facts, model) ?? (model === parent ? firstRun : null) : null;
   const other = isLeast && named3 === null ? replaced(facts, model) : null;
   const [least, why] = above(named3, own2 ?? effort) ? [named3, `the ${named3} that ${toolInput.effort ? "the call" : "the agent's file"} names`] : other && !(isEffort(own2) && !above(other, own2)) ? [other, `at least the ${other} it may run at there without that`] : [own2, `at least ${own2 === sessionEffort ? `the session's ${own2}` : `the ${own2} it takes over from the session`} on its own model`];
   const isLifted = isEffort(least) && above(least, effort);
@@ -2231,6 +2231,7 @@ function factsOf(setup, call) {
     earlier: null,
     onRecord: true,
     redoes: null,
+    firstRun: null,
     asked: call.asked,
     hasOldHaiku: setup.hasOldHaiku(),
     opensNoOther: !!lists.allow?.every((entry) => [parent, sessionModel].some((own3) => own3 && bare(own3) === bare(entry)))
@@ -2241,6 +2242,7 @@ function factsOf(setup, call) {
     const [session, most] = [isEffort(call.sessionEffort) ? highest([call.sessionEffort, DEFAULT_EFFORT]) : null, found.takes.get(run.model ?? "")];
     return { ...run, effort: found.spawnerEffort ?? (above(session, most) ? most : session), inherited: true };
   };
+  const firstRun = nested && !found.isOtherVersion ? inherited({ model: found.parent }).effort ?? null : null;
   if (call.last) {
     const earlier = inherited(call.last);
     const redoes = { ...found, redoes: parseLevel(earlier.level) };
@@ -2248,10 +2250,10 @@ function factsOf(setup, call) {
     const named4 = plain3.action === "deny" ? null : plain3.model || plain3.was;
     const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named4) || ["caller", "past"].includes(plain3.because?.kind ?? "") && reg.stronger(common.parent, reg.trustedModel("hardest")));
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? "") && reg.family(named4) !== reg.family(earlier.model);
-    return named4 && !isDefault && (isSaid || getsMore(setup, redoes, call, plain3, earlier)) ? redoes : { ...found, earlier };
+    return named4 && !isDefault && (isSaid || getsMore(setup, redoes, call, plain3, earlier)) ? redoes : { ...found, earlier, firstRun };
   }
   const named3 = unmarkedRun(setup, found, call);
-  return named3?.level ? { ...found, earlier: inherited(named3), onRecord: false } : found;
+  return named3?.level ? { ...found, earlier: inherited(named3), onRecord: false, firstRun } : found;
 }
 var turnOf = ({ sessionEffort, turnEffort }) => turnEffort && [sessionEffort, turnEffort].find(isEffort) || null;
 var caseOf = (setup, facts) => ({ facts, reg: setup.reg, settings: setup.settings() });

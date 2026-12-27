@@ -1448,6 +1448,15 @@ test('a nested redo of a run whose effort nothing tells gets no less than the se
   assert.deepEqual([undefined, 'low', 'medium', 'high', 'xhigh', 'max'].map(redo), ['haiku high', 'haiku high', 'haiku high', 'haiku xhigh', 'haiku max', 'haiku max'])
 })
 
+test('a nested redo gets no less effort on the session\'s model than a first run there would, as one of the main conversation does', () => {
+  const redo = (effort: string, last: string, more: Machine = {}, ask: Ask = {}) => runs({ effort, isChosen: false, ...more }, { ...after('opus', last), ...ask })
+  for (const isAliasOnly of [false, true]) for (const effort of ['low', 'medium', 'high', 'xhigh', 'max']) assert.equal(redo(effort, 'low', { isAliasOnly, parent: 'opus' }), redo(effort, 'low', { isAliasOnly }), `${isAliasOnly} ${effort}`)
+  assert.deepEqual([redo('high', 'low', { parent: 'opus' }), redo('medium', 'medium', { parent: 'opus', caller: 'max' }), redo('medium', 'medium', { isAliasOnly: true, parent: 'opus', caller: 'max' }), redo('medium', 'medium', { parent: 'opus', caller: 'low' })], ['opus high', 'opus', 'opus max', 'opus high'],
+    'by what its caller hands on, which the mod leaves to Claude Code')
+  assert.equal(redo('max', 'low', { parent: 'opus' }, { effort: 'low' }), 'opus medium', 'where it names none')
+  assert.equal(redo('max', 'low', { session: 'fable', parent: 'opus' }), 'opus high')
+})
+
 test('a nested redo with no run on record climbs from the effort such an agent is held to, as one of the main conversation does', () => {
   const redo = (effort: string, more: Machine = {}) => goes({ effort, isChosen: false, ...more }, { model: 'opus', description: REDO })
   for (const parent of [undefined, 'opus']) {
