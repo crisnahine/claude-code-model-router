@@ -91,7 +91,7 @@ export const modelMark = (model: string | undefined, look: Look): string => {
 
 const hasMarks = (look: Look): boolean => look === 'bars' || look === 'plain'
 
-/** A model's mark and name, which keep to one line. Only the terminal's marks are characters: an app draws its own beside the name, and a screen reader would read them
+/** A model's mark and name, the mark held to the name's first word. Only the terminal's marks are characters: an app draws its own beside the name, and a screen reader would read them
  *  out. An app's name has no color, since its themes' shades of some are too faint to read as text. */
 export function chip(model: string, look: Look, dim = false): Part[] {
   const color = look === 'app' ? undefined : styleOf(model)?.color
