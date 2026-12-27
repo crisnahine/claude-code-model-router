@@ -871,6 +871,16 @@ test("why a hook of the mod failed stands in the debug log, and what comes of th
   }
 })
 
+test("why the look at an agent's changes failed stands in the debug log too, and its edit goes on", async () => {
+  const { $, agent, tool, seen } = await play()
+  const { stat } = $.fs
+  $.fs.stat = (path: string, how?: object) => { if (path.endsWith('b.py')) throw new TypeError('no stat'); return stat(path, how) }
+  await agent({}, { background: true, work: async (agentId: string) => {
+    assert.equal((await tool('Edit', { file_path: '/repo/b.py' }, { agentId, text: 'done' })).deny, undefined)
+  } })
+  assert.deepEqual([...new Set(seen.debug)], ['Model Router: a hook of the plugin failed (throw): TypeError: no stat'])
+})
+
 test('under a limit a call whose check fails or takes too long is refused, and one that had gone on, a run that goes on or one with no limit is not', async () => {
   const at = async (options: object, isLate: 'before' | 'after', more: object = {}) => {
     const session = await play({ options })

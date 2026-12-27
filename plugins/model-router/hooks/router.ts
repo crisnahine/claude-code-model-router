@@ -15,6 +15,7 @@ import { compacted, described, listed } from './mod/guide'
 import { attached, offered } from './mod/lean'
 import { begin, edit, effortNow, forgetSession, keepSession, load, ownOf, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
+import { noteFailure } from './mod/machine'
 import { signed, told } from './mod/names'
 import { holdProgress } from './mod/progress'
 import { answered, blindHold, isLimited } from './mod/requests'
@@ -27,13 +28,6 @@ import { FETCHER, isOwn, toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
 import { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
-
-/** Writes in the debug log why something here failed, of which Claude Code names the kind alone. It must not fail itself: a `.catch` that throws holds no limit. */
-function noteFailure($: EngineInterface, { kind, message }: Pick<Caught['error'], 'kind' | 'message'>): void {
-  try {
-    $.ui.log(`Model Router: a hook of the plugin failed (${kind})${message ? `: ${message.replace(/\s+/g, ' ').slice(0, 500)}` : ''}`, { to: 'debug' })
-  } catch {}
-}
 
 /** The `.catch` of a hook that holds no limit: the event goes on as it came. */
 function passed<E, R>($: EngineInterface, e: E, next: ((e: E) => R) & Caught): R {
