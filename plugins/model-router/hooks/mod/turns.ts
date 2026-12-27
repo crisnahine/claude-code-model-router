@@ -19,11 +19,11 @@ import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, optionsAt, sw
 import type { Chosen, Held, Live, Loop, Picked } from './live'
 import { commandLine } from './machine'
 import { holdProgress } from './progress'
-import { answered, capOf, closedRequest, holdRequest, isLimited, requestDone } from './requests'
+import { answered, capOf, closedRequest, hasLimits, holdRequest, requestDone } from './requests'
 import { afterReport } from './results'
 import { firstRun } from './spawns'
 import { giveBackLast } from './searches'
-import { holdTheirs, unheldHooks } from './settings'
+import { holdTheirs, theirNotices } from './settings'
 import { notice, policyOf, refresh } from './status'
 import { sweep } from './storage'
 
@@ -78,7 +78,7 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   await giveBackLast($, live)
   $.ui.invalidate('tool.describe') // the answer of a load before this one
   live.runsAsAgent = await $.session.info().then(({ agentType }) => !!agentType, () => false)
-  if (isLimited(live)) {
+  if (hasLimits(live)) { // also with the routing off, which /model-router on can turn on
     const canBeMate = isInteractive && truthy(await $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS').catch(() => undefined))
     const read = readStart($, live, canBeMate).catch(() => {})
     if (canBeMate) await read // its first request is held too
@@ -88,12 +88,8 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   await holdProgress($, live)
   void sweep($, Date.now())
   const found = await look($, live)
-  const { setup, world } = found
-  const isOut = await holdTheirs($, live, found)
-  if (world.options.mode !== 'auto') return
-  const { isAsked } = live.merged
-  const { session: _, ...rest } = world.theirs // a teammate's own is held
-  await notice($, live, [...notices(setup, live.mate ? rest : world.theirs, { steps: true, hooks: isAsked, advisor: isOut ? 'off' : isAsked ? 'out' : null }), ...unheldHooks(live, setup)])
+  const off = await holdTheirs($, live, found)
+  if (found.world.options.mode === 'auto') await notice($, live, theirNotices(live, found, off))
 }
 
 /** Before a request: a project's advisor can come while the session runs, and Claude Code's merge of its settings can write over the variable that
@@ -103,8 +99,8 @@ export async function checkAdvisor($: EngineInterface, live: Live): Promise<void
   if (!capOf(live) || (!live.advisor && (live.isTerminal || isOut))) return
   await look($, live).then(async found => {
     const { setup, world: { theirs: { advisor, vast } } } = found
-    const isOff = await holdTheirs($, live, found)
-    if (advisor && (isOff || isOut)) await notice($, live, notices(setup, { advisor, ...(vast ? { vast } : {}) }, { steps: true, hooks: live.merged.isAsked, advisor: isOff ? 'off' : 'out' }))
+    const off = await holdTheirs($, live, found)
+    if (advisor && off !== 'theirs' && (off || isOut)) await notice($, live, notices(setup, { advisor, ...(vast ? { vast } : {}) }, { steps: true, hooks: live.merged.isAsked, advisor: off ? 'off' : 'out' }))
   }).catch(() => {})
 }
 

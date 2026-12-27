@@ -1,9 +1,9 @@
 // What the pane says, in words and numbers, for whichever surface draws it.
-import { listed } from '../core/text'
+import { listed, toPerson } from '../core/text'
 import type { Asking } from '../mod/board'
 import { isCostOpen, knownCost, modelOf, routeOf } from './ladder'
 import type { Agent, Board, Past, Routes } from './ladder'
-import { chip, held, isTelling, joined, lasted, modelName, money, ROUTE, short, size, stateColor, stateMark, stateOf } from './marks'
+import { chip, cut, held, isTelling, joined, lasted, MODEL, modelName, money, ROUTE, short, size, stateColor, stateMark, stateOf } from './marks'
 import type { Look, Part, State } from './marks'
 import { effortPart, whyParts } from './parts'
 
@@ -14,6 +14,8 @@ export type Shown = { view?: Routes; board?: Board; unfolded?: string | null; lo
 export const NO_AGENTS = 'No agent has started since this session was opened. When Claude starts one, it shows here with the model it runs on.'
 const IS_OFF = 'Routing is off: the router leaves the model of each agent as it is.'
 const NO_LIMITS = " Your limits don't hold until it is on again."
+/** What the lowest pane says with no agent in it: one row, however narrow. */
+export const nothingYet = (shown: Shown): string => (!isOff(shown) ? 'No agents yet' : shown.view?.cap || shown.view?.floor ? 'Routing is off, and so are your limits.' : 'Routing is off.')
 export const ESTIMATES = "Costs are Claude Code's own estimates."
 
 export const isOff = ({ board }: Shown): boolean => board?.routing === false
@@ -77,7 +79,7 @@ export const isUnfolded = ({ id }: Agent, { unfolded }: Shown): boolean => unfol
 
 /** What an unfolded agent adds. */
 export function moreOf(agent: Agent, { view }: Shown): string[] {
-  const reason = routeOf(view, agent)?.reason
+  const reason = toPerson(routeOf(view, agent)?.reason ?? '')
   const facts = [agent.type, agent.tokens && `${short(agent.tokens)} tokens in use`].filter(Boolean).join(', ')
   return [agent.doing && `Now: ${agent.doing}`, reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.+$/, '').replace(/(?<!…)$/, '.')}`, facts].filter(line => !!line) as string[]
 }
@@ -86,7 +88,7 @@ export function moreOf(agent: Agent, { view }: Shown): string[] {
 export function climbLines(rungs: readonly string[], { now, best }: Asking, look: Look): Part[][] {
   if (now === best) return []
   if (look === 'app' || look === 'spoken') return [joined([[...chip(now, look), { text: ' now', dim: true }], [...chip(best, look), { text: ' recommended', dim: true }]], look)]
-  const names = Math.max(...rungs.map(name => modelName(name).length))
+  const names = Math.min(MODEL, Math.max(...rungs.map(name => modelName(name).length)))
   const [from, to] = [rungs.indexOf(now), rungs.indexOf(best)]
   const [rail, way, tip] = look === 'plain' ? ['-', '|', from < to ? '^' : 'v'] : ['─', '│', from < to ? '▲' : '▼']
   return rungs.map((name, at): Part[] => {
@@ -94,7 +96,7 @@ export function climbLines(rungs: readonly string[], { now, best }: Asking, look
     const isBetween = at > Math.min(from, to) && at < Math.max(from, to)
     const on: Part = at === from ? { ...mark!, text: stateMark('working', look) } : at === to ? { text: tip, color: ROUTE } : isBetween ? { text: way, color: ROUTE } : { text: rail, color: 'subtle' }
     const said = at === from ? '  this session now' : at === to ? '  recommended' : ''
-    return [mark!, { ...label!, text: `${label!.text.padEnd(names)}  ` }, { text: rail.repeat(2), color: 'subtle' }, on, { text: rail.repeat(2), color: 'subtle' }, { text: said }]
+    return [mark!, { ...label!, text: `${cut(label!.text, names, look).padEnd(names)}  ` }, { text: rail.repeat(2), color: 'subtle' }, on, { text: rail.repeat(2), color: 'subtle' }, { text: said }]
   }).reverse()
 }
 

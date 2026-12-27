@@ -1,6 +1,6 @@
 // Model Router's mod: hears Claude Code's events and hands each to the part that answers it. Where a part fails, the event goes on as
 // it came. Claude Code silently drops the whole mod if $ is passed to anything but a function declaration at the top level of a file.
-import type { EngineInterface, Register } from 'claude-code'
+import type { Caught, EngineInterface, Register } from 'claude-code'
 import { reset, switchTo } from './mod/actions'
 import type { Outcome } from './mod/actions'
 import { forget, keepClosed, labelNow, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
@@ -28,9 +28,22 @@ import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor
 import { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
 
+/** Writes in the debug log why something here failed, of which Claude Code names the kind alone. It must not fail itself: a `.catch` that throws holds no limit. */
+function noteFailure($: EngineInterface, { kind, message }: Pick<Caught['error'], 'kind' | 'message'>): void {
+  try {
+    $.ui.log(`Model Router: a hook of the plugin failed (${kind})${message ? `: ${message.replace(/\s+/g, ' ').slice(0, 500)}` : ''}`, { to: 'debug' })
+  } catch {}
+}
+
+/** The `.catch` of a hook that holds no limit: the event goes on as it came. */
+function passed<E, R>($: EngineInterface, e: E, next: ((e: E) => R) & Caught): R {
+  noteFailure($, next.error)
+  return next(e)
+}
+
 /** Runs `task` once the calling hook has returned, so nothing waits on it. */
 function afterwards($: EngineInterface, task: () => Promise<unknown>): void {
-  $.clock.after(0, () => { task().catch(() => {}) })
+  $.clock.after(0, () => { task().catch((error: unknown) => noteFailure($, { kind: 'throw', message: String(error) })) })
 }
 
 /** What a person at the prompt gets as the session opens: the status line, the view and the session check. */
@@ -73,7 +86,7 @@ export const register: Register = (on, options) => {
     await opened($, live, e)
     if (live.isInteractive) afterwards($, () => greet($, live, desk))
     return done
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   // An app joins the session after it started, or a phone beside the terminal.
   on('session.attach', async ($, e, next) => {
@@ -84,7 +97,7 @@ export const register: Register = (on, options) => {
       afterwards($, () => greet($, live, desk))
     }
     return done
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('session.end', async ($, e, next) => {
     const isLast = e.reason !== 'clear' && e.reason !== 'resume'
@@ -105,7 +118,7 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     refresh($, live, desk)
     return done
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   // A rewind, a resume or a branch puts another record in place, and with it whether routing is on. Where another mod read its own record in
   // this event, each read until the event is over finds what stood before.
@@ -120,7 +133,7 @@ export const register: Register = (on, options) => {
       })
     }
     return done
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('prompt.submit', async ($, e, next) => {
     live.hasPrompt = true
@@ -129,14 +142,14 @@ export const register: Register = (on, options) => {
     const done = await next(said.length ? { ...e, context: [...(e.context ?? []), ...said] } : e)
     if (before && done.drop !== undefined) notRead($, live, before)
     return done
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('session.append', { door: ['hook-context', 'attachment', 'command'] }, async ($, e, next) => {
     if (e.door === 'hook-context') handedOver(live, e.message.content)
     else if (e.agentId === undefined && e.door === 'command') await noteCommand($, live, desk, e)
     else if (e.message.name === 'ultrathink_effort' && e.agentId === undefined) live.isAsked = true
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('agent.offer', ($, e, next) => {
     live.offers.set(e.agent, { source: e.source, description: e.description, plugin: e.provider.plugin })
@@ -144,17 +157,17 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.describe', { tool: /^(?:Agent|Workflow)$/ }, async ($, e, next) => described($, live, e.tool, await next(e)))
-    .catch(($, e, next) => next(e))
+    .catch(passed)
 
-  on('tool.offer', { tool: 'ReportFindings', for: 'list' }, ($, e, next) => offered($, live, e, next)).catch(($, e, next) => next(e))
+  on('tool.offer', { tool: 'ReportFindings', for: 'list' }, ($, e, next) => offered($, live, e, next)).catch(passed)
 
-  on('prompt.attachment', { type: ['instructions', 'skill_listing'] }, ($, e, next) => attached($, live, e, next)).catch(($, e, next) => next(e))
+  on('prompt.attachment', { type: ['instructions', 'skill_listing'] }, ($, e, next) => attached($, live, e, next)).catch(passed)
 
-  on('attribution.text', ($, e, next) => signed($, live, desk, e, next)).catch(($, e, next) => next(e))
-  on('prompt.attachment', { type: 'remote_session_change' }, ($, e, next) => told($, live, desk, e, next)).catch(($, e, next) => next(e))
-  on('prompt.attachment', { type: 'agent_listing_delta' }, ($, e, next) => listed($, live, e, next)).catch(($, e, next) => next(e))
+  on('attribution.text', ($, e, next) => signed($, live, desk, e, next)).catch(passed)
+  on('prompt.attachment', { type: 'remote_session_change' }, ($, e, next) => told($, live, desk, e, next)).catch(passed)
+  on('prompt.attachment', { type: 'agent_listing_delta' }, ($, e, next) => listed($, live, e, next)).catch(passed)
 
-  on('tool.call', ($, e, next) => toolCall($, live, counter, e, next)).catch(($, e, next) => next(e))
+  on('tool.call', ($, e, next) => toolCall($, live, counter, e, next)).catch(passed)
 
   on('agent.spawn', async ($, e, next) => {
     await wake($, live)
@@ -165,13 +178,16 @@ export const register: Register = (on, options) => {
     refresh($, live, desk)
     return done
     // Each request of a run that goes on is held by itself.
-  }).catch(($, e, next) => (next.called || e.resume || !isLimited(live) ? next(e) : { deny: notStarted }))
+  }).catch(($, e, next) => {
+    noteFailure($, next.error)
+    return next.called || e.resume || !isLimited(live) ? next(e) : { deny: notStarted }
+  })
 
   on('skill.prompt', async ($, e, next) => {
     await wake($, live)
     skillLoaded($, live, e)
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('turn.start', async ($, e, next) => {
     await wake($, live)
@@ -183,7 +199,7 @@ export const register: Register = (on, options) => {
       await mainTurn($, live, counter, e)
     }
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('turn.step', async function* ($, e, next) {
     const { agentId } = e
@@ -195,6 +211,7 @@ export const register: Register = (on, options) => {
     await wake($, live)
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {
+    noteFailure($, next.error)
     const held = next.called || (e.agentId === undefined && !live.mate) ? null : await blindHold($, live, e.model, 700) // of the second it has
     if (held && 'answer' in held) return yield* answered(e, held.answer)
     return yield* next(held ? { ...e, model: held.model } : e)
@@ -204,7 +221,7 @@ export const register: Register = (on, options) => {
     await wake($, live)
     await reports($, live, e)
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('turn.complete', async ($, e, next) => {
     const { agentId } = e
@@ -224,7 +241,7 @@ export const register: Register = (on, options) => {
     if (e.reason === 'answer') await afterTurn($, live)
     refresh($, live, desk)
     return done
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('classic.PostModelSwitch', async ($, e, next) => {
     const done = await next(e)
@@ -232,24 +249,27 @@ export const register: Register = (on, options) => {
     await noteSwitch($, live, desk, e)
     refresh($, live, desk)
     return done
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('classic.Stop', async ($, e, next) => {
     await wake($, live)
     return beforeStop($, live, e, await next(e))
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('session.compact', async ($, e, next) => {
     const { agentId, trigger } = e
     if (agentId === undefined) {
-      const done = await next(e)
+      const done = await (live.mate ? compactAgent($, live, e, next) : next(e))
       // The one made ahead of time installs nothing.
       if (done.skip === undefined && trigger !== 'precompute') await compacted($, live)
       return done
     }
     await wake($, live)
-    return compactAgent($, live, { ...e, agentId }, next)
-  }).catch(($, e, next) => (next.called || e.agentId === undefined || !isLimited(live) ? next(e) : { skip: notCompacted('the plugin failed') }))
+    return compactAgent($, live, e, next)
+  }).catch(($, e, next) => {
+    noteFailure($, next.error)
+    return next.called || (e.agentId === undefined && !live.mate) || !isLimited(live) ? next(e) : { skip: notCompacted('the plugin failed') }
+  })
 
   // One hook with a list of the two names. With a second hook, Claude Code shows /model-router without the words typed after it, and with a
   // pattern or no filter it leaves out those of every other plugin's command.
@@ -265,7 +285,7 @@ export const register: Register = (on, options) => {
     const { text, isSwitched } = await runCommand($, live, desk, e.args)
     if (isSwitched) refresh($, live, desk)
     return { text, isTextDisplayOnly: true }
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   // Claude Code reads its settings again once one changed. An app's own control for the effort sets it there, and nothing else tells of it.
   on('settings.read', async ($, e, next) => {
@@ -273,34 +293,34 @@ export const register: Register = (on, options) => {
     if (next.origin.plugin !== 'engine') return done
     if (noteFlag(live, e.layers.find(({ source }) => source === 'flag')?.settings.effortLevel)) refresh($, live, desk)
     return done.value ? { value: await heldSettings($, live, e.layers, done.value) } : done
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 
   on('ui.render', { component: 'Welcome' }, ($, e, next) => {
     if (noteLogo(live, e.props)) refresh($, live, desk)
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
   // Drawn for the person only.
   on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => drawCall($, e, await next(e)))
-    .catch(($, e, next) => next(e))
+    .catch(passed)
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
     if (e.surface === 'desktop') watchModel($, live, desk)
     return drawPane($, e, actsOf($, live, desk), () => again($, desk))
   })
-    .catch(($, e, next) => next(e))
+    .catch(passed)
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => drawStatus($, e, await next(e)))
-    .catch(($, e, next) => next(e))
+    .catch(passed)
   on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
     const props = { ...e.props, label: labelNow(desk, e.props) }
     return next({ ...e, props: { ...props, label: await labelled($, { ...e, props }) } })
   })
-    .catch(($, e, next) => next(e))
+    .catch(passed)
   on('ui.render', { component: 'CommandOutput', props: { command: COMMAND } }, async ($, e, next) => await drawAnswer($, e) ?? next(e))
-    .catch(($, e, next) => next(e))
+    .catch(passed)
   on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => drawQuestion($, e, desk.asking, await next(e)))
-    .catch(($, e, next) => next(e))
+    .catch(passed)
   on('ui.close', async ($, e, next) => {
     const done = await next(e)
     if (e.id === PANE && e.origin.kind === 'person') afterwards($, () => keepClosed($, true))
     return done
-  }).catch(($, e, next) => next(e))
+  }).catch(passed)
 }

@@ -30,7 +30,7 @@ const RUNS_FILES = words('tsx ts-node bun deno go perl lua julia Rscript java sw
 /** Wrappers, with how many words of their own come before the command they run. */
 const WRAPPERS = new Map([
   ...[...words(`sudo env time nice nohup stdbuf npx pnpx bunx uvx nyc c8 if then else elif do while until ! { command exec eval watch xvfb-run cross-env
-    caffeinate unbuffer chronic ionice arch poe`)].map(name => [name, 0] as const),
+    caffeinate unbuffer chronic ionice arch poe xargs`)].map(name => [name, 0] as const),
   ...['elixir -S', 'devbox run', 'mise run', 'deno task', 'uv run', 'uv tool run', 'pipx run', 'poetry run', 'pipenv run', 'pdm run', 'hatch run', 'rye run', 'conda run',
     'mamba run', 'pixi run', 'bundle exec', 'rbenv exec', 'asdf exec'].map(name => [name, 0] as const),
   ...['timeout', 'gtimeout', 'rvm', 'nvm exec', 'mise exec', 'mise x', 'docker exec', 'docker run', 'docker compose run', 'docker compose exec', 'docker-compose run',
@@ -41,11 +41,13 @@ const RUNS_TASKS = /^(?!docker|podman)(?:poe|\S+ (?:run|task))$/
 const TAKES = wordsBy({
   ...Object.fromEntries(['docker', 'docker-compose', 'podman'].map(name => [name, '-u -w -e -v --user --workdir --env --volume --name'])),
   ...Object.fromEntries(['uv', 'uvx'].map(name => [name, '-p --python --with --from'])),
+  xargs: '-n -P -I -L -s -a -d -E -J -R -S --max-args --max-procs --max-lines --max-chars --arg-file --delimiter',
 })
 const VALUELESS = /^--(?:no-[\w-]+|frozen|locked|offline|isolated)$/
 /** Flags whose next word is a value, so `make -C test build` runs no `test`. */
 const VALUED = words(`-C -f -I -o -W -d -t -c -F -p -b -g -x -r -u -w --directory --file --makefile --exclude-task --tests --project-dir --build-file --config --justfile
   --working-directory --working-dir --manifest-path --color --dir --taskfile --workspace --prefix --filter --package --cwd --env-file --profiles-dir --configuration --dependency --task --loglevel --reporter`)
+const NODES_VALUED = new Set([...VALUED, '--import', '--require', '--loader', '--experimental-loader', '--conditions'])
 
 // A task named for setting up, fixing or watching checks nothing: `lint:fix`, `test-setup`, `test:watch`, `test-image`.
 const TASK = /^(?!tests?[:_-](?:[\w.:-]*[:_-])?(?:clear|migrate|image|build|up|down|report|prepare|pre|init|deps|requirements|serve|start|stop|open|copy)$)(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen|bundle|autofix|fixall|write|staged)(?![a-z\d]))(?![\w:.-]*[:_-](?:format(?:ting)?|fmt|prettier)(?![a-z\d]))(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer|detekt)(?:[:_-][\w:.-]*)?$/i
@@ -85,15 +87,18 @@ const PATH = 1_024 // characters of the longest folder that a `cd` is followed t
 /** One simple command: its words with quotes gone, and the heredoc it reads. `isSent`: a lone `&` sends it off, so the line doesn't wait for it.
  *  `then` is what stands between it and the next one. `isAway`: some of its output goes elsewhere. `isElse`: a line that ends well may not have
  *  run it, since it stands behind `||`. */
-type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; isAway?: true; isElse?: true }
+type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; isAway?: true; isElse?: true; group?: Group }
+/** The brackets a command stands in: a `cd` there lasts to their end. `was` is the folder before the last one, for `cd -`. */
+type Group = { up?: Group; cwd?: string; was?: string }
 
 /** The simple commands of a line, those inside `$(...)` and `(...)` too, or null when a quote or a bracket never closes. */
 function commandsOf(text: string, posix: boolean): Command[] | null {
   const found: Command[] = []
-  const outer: { command: Command; word: string | null; quoted: boolean; joined: boolean; list: number; start: number; isElse: boolean; isInElse: boolean }[] = []
+  const outer: { command: Command; word: string | null; quoted: boolean; joined: boolean; list: number; start: number; isElse: boolean; isInElse: boolean; group: Group }[] = []
   let [command, word, quoted, drop]: [Command, string | null, boolean, boolean] = [{ words: [], piped: false }, null, false, false]
   let heredocs: { command: Command; tag: string; tabs: boolean }[] = []
   let [list, joint] = [0, -1] // where in `found` the list begins that a `&` sends off, and where its last `&&`, `||` or `|` stands
+  let group: Group = {}
   let [isElse, isInElse] = [false, false] // whether `||` stands before this command, and before the brackets it is in
   const endWord = (): void => {
     if (word !== null && !drop && command.words.length < WORDS) command.words.push(word)
@@ -103,7 +108,7 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
   const endCommand = (then?: string): void => {
     endWord()
     const last = command.words.length ? command : found.at(-1)
-    if (command.words.length) found.push(command)
+    if (command.words.length) found.push(Object.assign(command, { group }))
     if (command.words.length && isElse) command.isElse = true
     // A row that ends right behind an operator ends no list.
     if (then && (then !== ';' || command.words.length || !/^[|&]/.test(last?.then ?? ''))) isElse = then === '||' || (then === '|' && isElse) || isInElse
@@ -112,7 +117,8 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
   }
   const open = (joined: boolean): void => {
     if (!joined) endCommand()
-    outer.push({ command, word: joined ? word ?? '' : null, quoted, joined, list, start: found.length, isElse, isInElse })
+    outer.push({ command, word: joined ? word ?? '' : null, quoted, joined, list, start: found.length, isElse, isInElse, group })
+    if (posix) group = { up: group }
     ;[command, word, quoted, drop, list, isInElse] = [{ words: [], piped: false }, null, false, false, found.length, isElse]
   }
   const sendOff = (): void => {
@@ -162,7 +168,7 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
       if (!back) [command, word] = [{ words: [], piped: false }, null] // a pattern of a `case`
       else {
         endCommand(back.joined ? '$(' : undefined) // `$(npm test)` hands on its output, and not its exit code
-        ;({ command, word, quoted, list, isElse, isInElse } = back)
+        ;({ command, word, quoted, list, isElse, isInElse, group } = back)
       }
     } else if (c === '\n') {
       endCommand(';')
@@ -242,7 +248,7 @@ function unwrapped(from: readonly string[]): { rest: readonly string[]; task: bo
       if (/^(?:docker|podman)/.test(key) && /^(?:-[it]*d[it]*|--detach)$/.test(word)) return { rest: [], task }
       if (word === '--') own = 0
       else if (TAKES.get(name)?.has(word)) i++
-      else if (/^[-+]./.test(word)) { if (!word.includes('=') && !VALUELESS.test(word) && !/^[-+]/.test(rest[i + 1] ?? '-') && !isKnown(rest[i + 1]!) && (VALUED.has(word) || !/x$/.test(key))) i++ }
+      else if (/^[-+]./.test(word)) { if (name !== 'xargs' && !word.includes('=') && !VALUELESS.test(word) && !/^[-+]/.test(rest[i + 1] ?? '-') && !isKnown(rest[i + 1]!) && (VALUED.has(word) || !/x$/.test(key))) i++ }
       else if (!ASSIGN.test(word) && (!own-- || isKnown(word))) break
     }
     ;[rest, task] = [rest.slice(i), RUNS_TASKS.test(key)]
@@ -295,7 +301,8 @@ function packageChecks(name: string, args: readonly string[], where: Where, deep
   if (/^(?:(?:pnpm|bun) ci|composer (?:validate|check-platform-reqs))$/.test(`${name} ${verb}`)) return false // the tool's own, no script of the project's
   if (name !== 'composer' && /^analyze\b/.test(rest[0] ?? '')) return false // which tells the size of a bundle
   if (isTask(rest[0]) || rest[0] === 't') return !prints(args)
-  return isTool(unpinned(rest[0] ?? '')) && runs({ words: [...rest], piped: false }, where, deep)
+  const tool = unpinned(rest[0] ?? '')
+  return (isTool(tool) || RUNS_FILES.has(tool)) && runs({ words: [...rest], piped: false }, where, deep)
 }
 
 function runs(command: Command, where: Where, deep: number): boolean | Check {
@@ -329,10 +336,11 @@ function runs(command: Command, where: Where, deep: number): boolean | Check {
     return flag === '-' ? !command.piped && codeChecks(command.input ?? '') : again(given.slice(at)) && (isKnown(flag) || isChanged(flag, where))
   }
   if (/^(?:node|tsx)$/.test(name) && args.includes('--test')) return !prints(args)
-  const given = afterFlags(args)
+  const given = afterFlags(args, name === 'node' ? NODES_VALUED : VALUED)
   if (args.slice(0, args.length - given.length).some(flag => READS.get(name)?.test(flag))) return false
   if (name === 'node' || name === 'ruby' || name === 'php') return again([MODULE_FILE.exec(given[0] ?? '')?.[1] ?? given[0] ?? '', ...given.slice(1)])
-  if (RUNS_FILES.has(name) && isChanged(afterFlags(args[0] === 'run' ? args.slice(1) : args)[0] ?? '', where)) return !prints(args)
+  const file = RUNS_FILES.has(name) ? afterFlags(args[0] === 'run' ? args.slice(1) : args)[0] : undefined
+  if (file && (isChanged(file, where) || (SCRIPT.test(file) && isInside(file, where)))) return !prints(args)
   if (/^(?:go|cargo)$/.test(name) && second === 'run' && holdsChanged(name === 'go' ? afterFlags(args.slice(1))[0] ?? '' : '.', where)) return !prints(args, name)
   if (PACKAGES.has(name)) return packageChecks(name, args, where, deep)
   if (prints(args, name)) return false
@@ -362,9 +370,15 @@ const NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/ // `ruff check --exit-zer
 
 const among = (check: Check, isMixed: boolean): Check => ({ ...check, isOneOf: true, isMixed })
 
+/** The group whose `cd` a command goes by: the nearest one around it that had any. */
+function placed(group: Group | undefined): Group | undefined {
+  let at = group
+  while (at && at.cwd === undefined) at = at.up
+  return at
+}
+
 /** The first check in a command line, down to 3 shells inside shells. */
 export function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | null {
-  let at = where
   const commands = (deep > 3 ? null : commandsOf(line, posix)) ?? []
   if (isWindows(where.root)) for (const command of commands) command.words = command.words.map(word => (BACKSLASHED.test(word) ? word.replaceAll('\\', '/') : word))
   const waits = commands.map(({ words }) => words[0]).lastIndexOf('wait')
@@ -374,6 +388,8 @@ export function checkIn(line: string, where: Where, posix: boolean, deep = 0): C
   for (const [n, command] of commands.slice(0, COMMANDS).entries()) {
     if (command.isSent && n > waits) continue
     const before = commands[n - 1]
+    const [group, from] = [command.group!, placed(command.group)]
+    const at = from ? { ...where, cwd: from.cwd! } : where
     const fed = command.piped && before?.input !== undefined && before.words.join(' ') === 'cat' // `cat <<EOF | python3`
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep)
     const own: Check | null = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some(word => word === '!' || NO_FAIL.test(word)), isElse: !!command.isElse || (found !== true && found.isElse) }
@@ -384,8 +400,8 @@ export function checkIn(line: string, where: Where, posix: boolean, deep = 0): C
     if (first && !first.isLost && !first.isElse) return first
     const { rest } = unwrapped(command.words)
     if (/^(?:cd|pushd|chdir|Set-Location|sl|Push-Location)$/i.test(rest[0] ?? '')) {
-      const cwd = resolve(afterFlags(rest.slice(1))[0] ?? '~', at)
-      if (cwd.length < PATH) at = { ...at, cwd }
+      const cwd = rest[1] === '-' ? from?.was ?? at.cwd : resolve(afterFlags(rest.slice(1))[0] ?? '~', at)
+      if (cwd.length < PATH) Object.assign(group, { cwd, was: at.cwd })
     }
   }
   return first

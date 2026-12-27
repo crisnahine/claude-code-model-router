@@ -41,7 +41,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const { $, top, base, disk } = world
   const { $: heard, rest } = watched($)
   const state = table()
-  const seen = { sorted: [] as Input[], toasts: [] as string[], logs: [] as string[], lines: [] as string[], asked: [] as Input[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
+  const seen = { sorted: [] as Input[], toasts: [] as string[], logs: [] as string[], debug: [] as string[], lines: [] as string[], asked: [] as Input[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
   const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
     agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], args: '', usd: 0,
     agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }), answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
@@ -59,7 +59,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   })
   Object.assign($, {
     state: { get: async (ref: any) => state.get(key(ref), { isVersioned: true }), set: async (ref: any, value: unknown, how: any) => state.set(key(ref), value, how) },
-    ui: { toast: (text: string) => seen.toasts.push(text), log: (text: string, how: Input = {}) => { if (how.to !== 'debug') seen.logs.push(text) }, status: (text: string) => seen.lines.push(text), invalidate: (event: string) => { seen.stale.push(event) },
+    ui: { toast: (text: string) => seen.toasts.push(text), log: (text: string, how: Input = {}) => { (how.to === 'debug' ? seen.debug : seen.logs).push(text) }, status: (text: string) => seen.lines.push(text), invalidate: (event: string) => { seen.stale.push(event) },
       ask: async (question: string, how: any) => { seen.asked.push({ question, ...how }); return engine.answer(how.options) },
       panes: async () => [], open: async () => ({ isPlaced: false, reason: 'no room' }), close: async () => {} },
     agent: { list: async () => structuredClone(engine.agents) }, // as they stand at that moment: a row a hook kept never fills in later
@@ -113,6 +113,8 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     }
     register(on as any, now as any)
   }
+  /** What Claude Code tells a `.catch` of why its hook failed. */
+  const failure = (error: unknown): Input => ((error as Error).message === 'timeout' ? { kind: 'timeout', budget: 1_000 } : { kind: 'throw', message: (error as Error).message, budget: 1_000 })
   /** Fires one event through the mod down to `core`, as Claude Code answers it. With `isLate` the hook ran out of its time before or after it went on, so
    *  its `.catch` is asked. */
   const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = new AbortController().signal, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
@@ -135,7 +137,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       return done
     } catch (error) {
       if (!hook.caught) throw error
-      return hook.caught(heard, e, next)
+      return hook.caught(heard, e, Object.assign(next, { error: failure(error) }))
     }
   }
 
@@ -177,7 +179,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     const event = { turnId: 't', index: at ? at.index++ : 0, model: engine.model, effort: engine.effort, messageCount: count += 2, ...e }
     const drive = async (steps: AsyncGenerator<any, any>): Promise<any> => { for (;;) { const { done, value } = await steps.next(); if (done) return value } }
     const late = async (): Promise<never> => { throw new Error('timeout') }
-    const done = await (isLate === 'before' ? late() : drive(hook.run(heard, event, next)).then(done => (isLate ? late() : done))).catch(() => { isCaught = true; return drive(hook.caught!(heard, event, next)) })
+    const done = await (isLate === 'before' ? late() : drive(hook.run(heard, event, next)).then(done => (isLate ? late() : done))).catch(error => { isCaught = true; return drive(hook.caught!(heard, event, Object.assign(next, { error: failure(error) }))) })
     if (e.agentId === undefined && done.usage !== null) engine.messages.push({ role: 'assistant', text: done.answer, toolUses: [] })
     return { sent, done, went }
   }

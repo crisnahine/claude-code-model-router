@@ -27,7 +27,7 @@ import { OPUSPLAN } from './store'
 
 const SKILLS = 2_000 // the most skills read in one folder
 const MANY = "a folder of skills or commands here can't be read, or holds too many of them"
-const LONG = 'there are too many folders and files here to look through in time'
+const LONG = 'the look through the folders and files here took too long, on a busy machine or since there are too many of them'
 const FOLDERS = 20_000 // the most of a project's folders searched for skills below the start folder
 const LARGEST = 1_000_000 // bytes in the largest file Claude Code loads (measured)
 const LAST = ['node_modules', '.git'] // searched after all others: Claude Code loads skills from both, from the first where Git doesn't ignore it
@@ -404,7 +404,7 @@ export async function startsSkill(hook: Hook, name: string): Promise<string | nu
     throw error
   })
   if (isHeld) {
-    if (typeof files === 'string') return `Model Router: ${files}, so nothing shows whether this one stays inside your max_tier and min_tier, and it can't run. Change ${HOW} to run it.`
+    if (typeof files === 'string') return `Model Router: ${files}, so nothing shows whether this one stays inside your max_tier and min_tier, and it can't run. ${files === LONG ? 'Try once more. If it goes on, change' : 'Change'} ${HOW} to run it.`
     for (const file of files) {
       if (!file.skill.forks) continue
       const refused = await outside(hook, found, file) ?? (other ? await outside(hook, { ...found, setup: under(found.setup, other) }, file, 'may start') : null)

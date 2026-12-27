@@ -529,7 +529,7 @@ test('a search for a skill ends where it has looked at too much or taken too lon
     for (let n = 0; n < 30; n++) { m.write(`repo/d${n}/.claude/x.txt`, ''); symlinkSync(join(m.root, 'else'), join(m.root, `repo/d${n}/.claude/skills`)) }
     return (await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'go' }, model: 'claude-haiku-5-5' }))?.hookSpecificOutput.permissionDecisionReason ?? ''
   }
-  assert.match(await search({ max_tier: 'sonnet' }), /^Model Router: there are too many folders and files here to look through in time, so nothing shows whether/)
+  assert.match(await search({ max_tier: 'sonnet' }), /^Model Router: the look through the folders and files here took too long, on a busy machine or since there are too many of them, so nothing shows whether .*, and it can't run\. Try once more\. If it goes on, change max_tier or min_tier in Model Router's options \([^)]+\) to run it\.$/)
   assert.equal(await search({}), '')
   // One folder that holds too many is passed over whole.
   const m = machine({ options: { max_tier: 'sonnet' }, files: { 'repo/.claude/skills/go/SKILL.md': '---\ndescription: x\n---\nGo.\n' } })
@@ -1581,6 +1581,17 @@ test('the look at what an agent\'s shell changed starts no program that the repo
   assert.deepEqual([state(), existsSync(join(m.root, 'trace'))], [before, false])
   execFileSync('git', ['-C', repo, 'status'], { stdio: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_OPTIONAL_LOCKS: '1' } })
   assert.deepEqual([state().index > before.index, state().ran], [true, hasSpy ? ['core.fsmonitor', 'filter.a=b.clean', 'filter.inner.clean', 'filter.long.process', 'filter.own.clean'] : []], 'as Git does by itself')
+})
+
+test('the look at what an agent\'s shell changed starts Git from the folder of Node.js, since Windows looks in the folder it starts in first', { skip: process.platform === 'win32' && 'the stand-in is a shell script' }, async () => {
+  const m = machine()
+  const { repo, put } = copiesOf(m)
+  const [log, real] = [join(m.root, 'folders'), execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()]
+  chmodSync(m.write('spy/git', `#!/bin/sh\npwd -P >>"${log}"\nexec "${real}" "$@"\n`), 0o755)
+  put(join(repo, 'a.ts'), 150)
+  await withEnv({ PATH: `${join(m.root, 'spy')}:${process.env.PATH}` }, () => stops(m, 'a1', [['Bash', { command: './gen.sh' }, 100, 200]]))
+  assert.deepEqual([...new Set(readFileSync(log, 'utf8').trim().split('\n'))], [realpathSync(dirname(process.execPath))])
+  assert.match(await m.said('answered', report('a1')), /not through a file tool: `a\.ts`/)
 })
 
 test('the look at what an agent\'s shell changed fetches nothing that is missing, also with a Git that does not know the newer variable for that', { skip: process.platform === 'win32' && 'the stand-ins are shell scripts' }, async () => {

@@ -46,6 +46,10 @@ test('a command names a file by any end of its path, with either slash', () => {
   const names = (line: string) => isNamed(line, 'src/part/b.ts')
   assert.deepEqual(['touch b.ts', 'cd src && touch ./part/b.ts', 'sed -i s/a/b/ "src/part/b.ts"', 'Set-Content .\\src\\part\\b.ts x', 'echo x >part\\b.ts'].map(names), [true, true, true, true, true])
   assert.deepEqual(['touch ab.ts', 'touch other/b.ts', 'Set-Content other\\b.ts x', ''].map(names), [false, false, false, false])
+  // A path from the root, the home folder, a variable or the folder above goes past the project's own.
+  for (const line of ['touch /work/repo/src/part/b.ts', 'sed -i s/a/b/ "$PWD/src/part/b.ts"', 'touch ~/repo/src/part/b.ts', 'touch ../repo/src/part/b.ts', 'Set-Content C:\\repo\\src\\part\\b.ts x']) assert.equal(names(line), true, line)
+  assert.deepEqual(['touch /work/other/b.ts', 'touch /work/repo/xsrc/part/b.ts', 'touch lib/src/part/b.ts'].map(names), [false, false, false])
+  assert.equal(isNamed('touch src/part/b.ts', 'b.ts'), false, 'a file of that name in another folder')
 })
 
 test('a build\'s folders and an agent\'s memory are no work, and a name with a dot in front is once Git tracks it or under .github', () => {
@@ -103,7 +107,7 @@ test('an agent whose shell changed nothing adds no line', () => {
 })
 
 test('an agent reviews when a word of its own name says so', () => {
-  for (const [agent, does] of [['model-router:reviewer', true], ['code-reviewer', true], ['lab:my_review', true], ['Reviewer', true], ['codeReviewer', true], ['preview-builder', false], ['pagePreview', false], ['codereviewer', false], ['review:scout', false],
+  for (const [agent, does] of [['model-router:reviewer', true], ['code-reviewer', true], ['lab:my_review', true], ['Reviewer', true], ['codeReviewer', true], ['APIReviewer', true], ['reviewAPI', true], ['UIPreview', false], ['preview-builder', false], ['pagePreview', false], ['codereviewer', false], ['review:scout', false],
     ['interviewer', false], ['general-purpose', false]] as const) assert.equal(isReviewer(agent), does, agent)
 })
 

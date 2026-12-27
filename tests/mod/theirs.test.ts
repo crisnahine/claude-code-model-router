@@ -156,6 +156,8 @@ test('a name that the person gives to several families is inside the limits wher
     ['one on each side of both limits', { limits: both, session: SMALL, user: pinned({ haiku: SMALL, fable: SMALL }) }, ['opus', 'sonnet', 'opus'], { [SMALL]: 'opus' }],
     ['by modelOverrides', { limits: cap, session: SMALL, user: mapped({ sonnet: SMALL, opus: SMALL }) }, ['none', 'sonnet', 'sonnet'], { [SMALL]: 'left' }],
     ['a name that says its family', { limits: cap, session: OPUS, user: pinned({ sonnet: SAYS, opus: SAYS }) }, ['haiku', 'haiku', 'haiku'], { [SAYS]: 'haiku' }],
+    ['one that says two', { limits: cap, session: 'claude-sonnet-5-6', user: pinned({ opus: 'corp-sonnet-opus' }) }, ['sonnet', 'sonnet', 'sonnet'], { 'corp-sonnet-opus': 'sonnet' }],
+    ['one that says Haiku and Fable', { limits: cap, session: 'claude-sonnet-5-6', user: pinned({ fable: 'haiku-to-fable' }), file: 'fable' }, ['sonnet', 'sonnet', 'sonnet'], { 'haiku-to-fable': 'sonnet' }],
     ["the second by a project's", { limits: cap, session: OPUS, user: pinned({ opus: SMALL }), project: pinned({ sonnet: SMALL }) }, ['haiku', 'haiku', 'haiku'], { [SMALL]: 'haiku' }],
   ]
   for (const [of, at, calls, requests] of rows) {
@@ -496,6 +498,20 @@ test('where only a project names the session\'s model, a call that gets less tha
     assert.deepEqual([await on.call(model), await on.told(model)], ['sonnet', ''], model)
   }
   assert.match(await hooks({ ...at, limits: { min_tier: 'opus', session_family: 'haiku' } }).call(), /^refused: .* runs opus on haiku, under opus, (?!.*session_family)/)
+})
+
+test('a project\'s override that gives a family its own name leaves it where it is, and one beside it that leads out counts', async () => {
+  const IDS = { 'claude-haiku-4-5-20251001': 'haiku', 'claude-sonnet-5-6': 'sonnet', 'claude-opus-5-6': 'opus' }
+  for (const cap of ['sonnet', 'opus']) {
+    const at = { limits: { max_tier: cap }, session: 'claude-sonnet-5-6', project: { modelOverrides: IDS } }
+    for (const name of ['haiku', 'sonnet']) for (const got of [mod(at).call(name), await hooks(at).call(name)]) assert.equal(got, name, `${name} under ${cap}`)
+    assert.deepEqual([mod(at).call('opus'), await hooks(at).call('opus')], [cap, cap])
+    assert.equal(await hooks(at).skill('haiku'), 'starts')
+  }
+  const out = { limits: { max_tier: 'opus' }, session: 'claude-sonnet-5-6', project: { modelOverrides: { 'claude-opus-4-6': 'opus', 'claude-opus-5-6': 'claude-fable-5-2' } } }
+  for (const got of [mod(out).call('opus'), await hooks(out).call('opus')]) assert.notEqual(got, 'opus')
+  const round = { limits: { max_tier: 'sonnet' }, session: 'claude-sonnet-5-6', project: { modelOverrides: { 'claude-haiku-5-5': 'sonnet', 'claude-sonnet-5-6': 'haiku' } } }
+  for (const got of [mod(round).call('haiku'), await hooks(round).call('haiku')]) assert.match(got, /^refused/)
 })
 
 test('with no limit an alias in a variable counts only where the lists name it, as before', () => {

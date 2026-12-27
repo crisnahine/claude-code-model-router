@@ -152,9 +152,9 @@ const PLACES = /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|CEILING_DIRECTORIES|DISCOVERY_A
 const forGit = (): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name) || PLACES.test(name))),
   GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', NOTHING: '' })
 
-/** What Git lists in the folder `at`, or null where it can't, as where that is no working copy. */
+/** What Git lists in the folder `at`, or null where it can't, as where that is no working copy. It starts where `printed` starts a program, for the same reason. */
 const listed = (at: string, ...args: string[]): Promise<string[] | null> => new Promise(done =>
-  execFile('git', ['-C', at, ...args, '-z'], { timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
+  execFile('git', ['-C', at, ...args, '-z'], { cwd: dirname(process.execPath), timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
     (error, out) => done(error ? null : out.split('\0').filter(Boolean))))
 
 /** The changed files of the working copy `own`, with those that commits since `since` hold, without those a build or an install made. Code
