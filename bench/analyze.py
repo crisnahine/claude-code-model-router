@@ -1407,7 +1407,10 @@ def _empty_page(results: Results) -> dict:
         f"solved {s['solved']} runs, and Opus alone {s['solved_opus']}. Plain {s['sonnet']} cost {s['sonnet_saved']} and solved "
         f"{s['solved_sonnet']}, so by the same rule it would have won too. What ran was a build from before the release, which left all reviews on Opus. [Read the benchmark of {s['version']}]({newest}). By the "
         f"longer round that this page describes below, {s['version']} has not been measured yet.", "",
-        "The option is a prototype, and off by default. **Without it we claim no saving**: no round has proven one.", "",
+        "The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: no round has proven one there.", "",
+        f"**In a {s['fable']} session work with agents cost less without any option on.** Model Router {s['fable_version']} took off {s['fable_medium'].split()[0]} a task at medium effort and "
+        f"{s['fable_xhigh'].split()[0]} at `xhigh`. With it at `xhigh` the work cost {s['fable_cross']} as much as without it at medium (95% range {s['fable_cross_range']}), and a plain {s['opus']} "
+        "session solved the same tasks for less. [Read this before you quote it](BENCHMARK_0.3.1_FABLE.md#before-you-quote-this).", "",
         "| What was compared | Verdict | Cost | Solved |",
         "| :- | :- | :- | :- |",
         f"| [{s['version']}]({newest}): {s['tasks']} everyday requests in an {s['opus']} session, with the option and without the plugin | "
@@ -1417,6 +1420,9 @@ def _empty_page(results: Results) -> dict:
         "| [0.3.1](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task, "
         "not proven | 21 of 21, against 21 |",
         "| The same round: these tasks at `xhigh` | No proven difference | 20% less per task, but more dollars in all | 20 of 21, against 21 |",
+        f"| [{s['fable_version']} on Fable](BENCHMARK_0.3.1_FABLE.md): the same tasks in a {s['fable']} session, at medium effort | **Costs less**, by a rule fixed first | "
+        f"**{s['fable_medium']}** per task ({s['fable_medium_range']}) | {s['fable_medium_solved']}, against {s['fable_medium_plain_solved']} |",
+        f"| The same round: these tasks at `xhigh` | **Costs less** | **{s['fable_xhigh']}** per task ({s['fable_xhigh_range']}) | {s['fable_xhigh_solved']}, against {s['fable_xhigh_plain_solved']}, where two runs were ended for their price |",
         f"| [0.2.9]({OLD_ROUND}): the last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right "
         "answer | No difference shown | No difference shown | 93 of 96, against 92 |",
         "| [Late answers](LATE_ANSWERS.md): Sonnet against Opus late in two long sessions, without the plugin | Passed | Not its question | 20 of 20, against 20 |"]),

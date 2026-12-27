@@ -27,7 +27,7 @@ NAMED = r"\(?`([a-z]+(?:-[a-z]+)+)`\)?"
 class Pages(unittest.TestCase):
     def test_every_measured_line_names_a_case_that_exists_or_says_by_hand(self):
         for page, text in PAGES.items():
-            marked = [line for line in text.splitlines() if re.search(r"\bmeasured (?:on|by hand)\b|\*\*measured\*\*", line, re.I)]
+            marked = [line for line in text.splitlines() if re.search(r"\bmeasured\b", line, re.I)]
             self.assertGreater(len(marked), 15, page)
             for line in marked:
                 with self.subTest(page=page, line=line[:90]):

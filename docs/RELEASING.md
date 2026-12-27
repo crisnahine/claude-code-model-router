@@ -20,7 +20,7 @@ Work the steps in order, and tick each one only once it is checked.
    - `SUPPORTED` at the top of `ci.yml`.
    - The floor, where it moves: `engines` in `plugin.json` and `OLDEST` in `ci.yml`. Then run step 3 again. Run the probes and facts on both versions either way.
    - `TYPES_COMMIT` in `tests/mod/typecheck.sh`: the [newest commit of the mod types](https://github.com/anthropics/claude-code/commits/main/mods/types/claude-code.d.ts), and the version in the comment above it.
-   - The line `Model Router supports the newest Claude Code of each app: <version> in the terminal, VS Code and the desktop app, when this version's checks began.`, in `README.md`, the plugin's README, `docs/GUIDE.md`, `CONTRIBUTING.md` and `site/index.html`. For a desktop app that is behind, write `in the terminal and VS Code, and <its copy> in the desktop app`.
+   - The line `This version was checked on <version>, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began.`, in `README.md`, the plugin's README, `docs/GUIDE.md`, `CONTRIBUTING.md` and `site/index.html`. For a desktop app that is behind, write `in the terminal and VS Code, and on <its copy>, the newest in the desktop app, when the checks began`.
    - The render tests row of `docs/TESTING.md`. In `docs/CLAUDE_CODE_DOCS.md`, the `engines` row and the floor in the first paragraph.
 
    No test checks these two:

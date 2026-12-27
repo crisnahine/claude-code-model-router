@@ -8,7 +8,7 @@ What Model Router costs in time, disk and context. The times and sizes come from
 
 Times measured on 2026-12-25 at commit `926e7cb0`, before 0.3.1: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Nobody has timed 0.3.2 yet. The sizes and lengths are of 0.3.2, taken on 2026-12-27. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.6 as it began and 3.7 as it ended.
 
-None of these is what a person waits in a real session: Claude Code's own part is left out. Nobody has measured that on this version yet.
+These times leave out Claude Code's own part, so they aren't what a person waits in a real session. Nobody has measured that on this version yet.
 
 ## Where the mod runs
 
@@ -55,7 +55,7 @@ An agent's own call takes longer there. A `head`, a `tr` and a `grep` look for `
 Four things take longer, and the script doesn't time them:
 
 - The mod waits up to two seconds for Claude Code's settings. A source that misses that is read without waiting from then on, but under a limit an agent waits up to three more for a project's settings that are still unread.
-- With [`session_routing`](GUIDE.md#session-routing) on, a prompt that Sonnet sorts waits for that, 4 seconds at most.
+- With [`session_routing`](GUIDE.md#session-routing) on, a prompt that Sonnet sorts waits for that, most of a second and never over 4.
 - With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that and the mod one more, or two on a branch with an odd sign in its name, such as `fix#12`. The mod looks at up to 200 changed files, code first. One more follows a command that moved the working copy to another commit, and up to two after one that names two Git calls which can do so. Those five also run as an agent starts, in the background, so its first command waits only for what is left of them. A command that names a Git call which can put code back or move to another commit, such as `git checkout` or `git commit`, waits for them once more before it runs. In a repository of 50,000 files they take about 0.2 s, and an agent's commands took no longer there than without that start (2.1.358). In a repository with another one inside that `.gitmodules` doesn't name, two more follow the five each time. The mod gives each Git command of its own four seconds, and asks for no list again where one took longer. A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
 - The mod asks for the summary itself when an agent that a limit holds to another model runs out of room, and [on some models](#an-agents-effort-and-the-prompt-cache) for one whose effort the router changed. That request takes the place of Claude Code's own.
 
@@ -83,7 +83,7 @@ Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run
 | `stopped`, as an agent stops | 88 | 89 |
 | `stop`, before a turn ends | 51 | 50 |
 
-So an `Agent` call takes 243 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 104 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook runs after a `Skill` call too.
+So an `Agent` call takes 244 ms in all when warm (`agent`, `started`, `stopped`, `answered`), and a turn takes 104 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook runs after a `Skill` call too.
 
 Eight hooks can read transcripts, and then their times grow with those:
 
@@ -99,7 +99,7 @@ For an agent that ended with no `SubagentStop`, the hook that learns of it reads
 
 The script times `stopped` and `prompt` on a transcript of 1 MB, and none of the rest.
 
-Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step` it does so from an agent's second failure in a row, and for `stages` and `message` nobody does, since the agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 33 to 78 ms, `hook.sh` included, and about 30 ms more for a call whose name a variable such as `ANTHROPIC_DEFAULT_SONNET_MODEL` gives a model. `hook.sh` ends a guard that hasn't answered after 7 seconds.
+Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step` it does so from an agent's second failure in a row, and for `stages` and `message` nobody does, since the agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 33 to 78 ms, `hook.sh` included, and about 30 ms more for a call whose name a variable such as `ANTHROPIC_DEFAULT_SONNET_MODEL` gives a model. `hook.sh` ends a guard that hasn't answered after 7 seconds, or after 2 or 3 where Node.js was there and failed.
 
 ## On disk
 
@@ -108,7 +108,7 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 | What | Bytes | Kept |
 | :- | -: | :- |
 | The session's record, one copy (mod) | 7,006 | with the transcript |
-| One day's counts, in the plugin's store (mod) | 13,598 | 180 days, 100 names a day |
+| One day's counts, in the plugin's store (mod) | 13,651 | 180 days, 100 names a day |
 | `sessions/<id>.json` (settings hooks) | 17,832 | 14 days, 100 calls and 100 agents |
 
 Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,656 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes. With `session_routing` on, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
@@ -135,10 +135,11 @@ A guide that `/model`, an install or an update changed stands under the list of 
 | No check has passed | once for each batch, beside the agent's report | 161 |
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |
 | Delegation note (mod only) | once in a conversation, with `delegation` at `on`, in a [long turn](ARCHITECTURE.md#what-claude-is-told) | 881 |
-| The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,777, or 1,809 under `max_tier: opus`, or 168 where none holds any more |
+| The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,777, or 1,809 under `max_tier: opus`, or 162 where none holds any more |
+| The model your conversation runs on (mod only) | with `session_routing` on, once that isn't your session's, and at each change | about 100 (not in the script) |
 | `/model-router:route` | when you type it | 7,192, and 2,910 of policy |
 
-The mod also leaves out text that Claude Code would give [most agents](GUIDE.md#the-skills-an-agent-hears-of): the list of Claude Code's own skills, about 6,500 characters as an agent starts and again after its compaction. The row of a skill whose topic the agent is told of stays, about 1,200 characters for `claude-api` and 1,450 for `dataviz`. The definition of the tool `ReportFindings` goes too, 2,620 characters in each request, most of them read from the prompt cache. The cases `skill-list` and `findings-tool` of `tools/facts.py` measure both.
+The mod also leaves out text that Claude Code would give [most agents](GUIDE.md#the-skills-an-agent-hears-of): the list of Claude Code's own skills, about 6,500 characters as an agent starts and again after its compaction. The row of a skill whose topic the agent is told of stays, about 1,200 characters for `claude-api` and 1,450 for `dataviz`. The definition of the tool `ReportFindings` goes too, 2,620 characters as JSON in each request (by hand on 2.1.358), most of them read from the prompt cache. The cases `skill-list` and `findings-tool` of `tools/facts.py` show that both are gone.
 
 The guide isn't there [where Claude has nothing to choose](ARCHITECTURE.md#what-claude-is-told), as in a session on Haiku. With `routing_mode` at `off`, Claude reads only the list of agents, and `/model-router:route` when you type it.
 

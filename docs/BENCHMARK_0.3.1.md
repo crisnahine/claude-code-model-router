@@ -1,5 +1,5 @@
 <!-- Page head, written by tools/docs_assets.py: edit PAGES in tools/docs_pages.py, then run it. -->
-<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="BENCHMARK_0.3.2.md">Benchmark of 0.3.2</a> &nbsp;&middot;&nbsp; Next: <a href="LATE_ANSWERS.md">Late answers</a></p>
+<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="BENCHMARK_0.3.1_FABLE.md">Benchmark of 0.3.1 on Fable</a> &nbsp;&middot;&nbsp; Next: <a href="LATE_ANSWERS.md">Late answers</a></p>
 <!-- End of page head. -->
 
 # Benchmark of 0.3.1
@@ -19,6 +19,8 @@ The dollars are for the 20 tasks that the verdict rests on, until each was solve
 - **At medium** 12 of the 20 tasks cost less with it, and 8 more. In dollars a task: -$0.13 (95% range -$0.38 to +$0.12).
 - **A higher effort cost more than the router took off, but that isn't proven.** Claude Code starts at medium. With Model Router in a session at xhigh the work cost 1.29 times as much as without it in a session at medium (95% range 1.02 to 1.63, 20 tasks). In dollars a task: +$2.28 (95% range -$1.24 to +$5.80).
 - **Where Claude starts no agent, there is nothing to route.** Typed plainly, without such a command, Claude Code at medium started no agent on 24 tasks of this kind. An earlier build of Model Router changed nothing there (cost 1.00, 95% range 0.94 to 1.06).
+
+[The same round in a Fable 5.2 session](BENCHMARK_0.3.1_FABLE.md) came later and has a page of its own.
 
 ## The task that wasn't solved
 

@@ -9,3 +9,4 @@ docs/assets/logo*.svg -linguist-generated
 # Some of these samples have Windows line ends or another encoding, and their checks read them as they are.
 bench/everyday/tasks/** -text linguist-vendored
 bench/everyday/runs.csv linguist-generated
+bench/fable/*.csv linguist-generated

@@ -6,34 +6,50 @@
 
 ## Unreleased
 
-- With `session_routing` on, a review that only says what is wrong now goes to Sonnet, where your `sonnet` is 5.6 or newer. Your session's model, or Opus in a Fable session, keeps four kinds: a search for security holes, a review of code that decides who may log in or do what, one about threads, locks, races, recovery after a crash or data that several machines share, and one that also mends what it finds.
-- **A session shares the prompt cache of sessions without the plugin.** The guide for agents now stands under the list of agents, and no longer in the descriptions of two tools. The first session on a model in an hour had to write all tools and the system prompt again, about 14,000 tokens. Where your organization manages Claude Code, it still does.
-- For contributors: [the strategy](docs/STRATEGY.md) says which design won its benchmark and why. `bench/won.json` has a fingerprint of each protected part, a test fails when one changes, and no release goes out while one waits for a won round.
+0.3.2, the next section, isn't released yet. Its date is the planned one.
 
 ## 0.3.2 - 2026-12-27
 
-This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 refuse to load it, so run `claude update` first. The `stable` update channel is at 2.1.352 today, and `claude install latest` leaves it. Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal, VS Code and the desktop app, when this version's checks began.
+This release brings the option [`session_routing`](docs/GUIDE.md#session-routing), which also chooses the model of your own conversation. The option is off by default, so your conversation stays on your session's model until you turn it on. The release also starts agents with less to read, lets a session share the prompt cache of sessions without the plugin, and mends faults in the limits, the checks and the view.
 
-It brings the option [`session_routing`](docs/GUIDE.md#session-routing), which also chooses the model of your own conversation. The option is off by default, so your conversation stays on your session's model until you turn it on. The release also starts agents with less to read, and mends faults in the limits, the checks and the view.
+### What to do
 
-[The benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) measured that option, which stays off by default, on <!--f tasks-->40<!--/f--> single requests, by a rule fixed before the first paid run:
+- **Is your Claude Code older than 2.1.355?** Run `claude update` first. Versions 2.1.323 to 2.1.354 refuse to load this release. The `stable` update channel can be about a week behind, and `claude install latest` takes you off it. This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began.
+- **Do you want your ordinary requests on Sonnet?** Set `session_routing` to `auto` if you never changed Claude Code's default, Opus 5.6 at `medium` effort. Set it to `always` if you saved a model or an effort, or if your default is another one. Neither goes above your session's own model.
+- **Do you hold agents under `max_tier` on a machine where mods are blocked and Node.js is missing?** If your own `CLAUDE_CODE_SUBAGENT_MODEL` names a stronger model on purpose, set `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` to `1` as well. Without it such an agent is now stopped.
+
+Nobody else has to change anything.
+
+### What the option saved
+
+[The benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) measured the option on <!--f tasks-->40<!--/f--> single requests, by a rule fixed before the first paid run:
 
 - With `session_routing` on, a task in an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->), and all tasks together <!--f saved_all-->14% less<!--/f--> in dollars. <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->. By the rule that is a win over Opus alone.
-- Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> per task (95% range <!--f sonnet_range-->45% to 49%<!--/f-->) and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router, for Opus on the hard requests.
+- Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> per task (95% range <!--f sonnet_range-->45% to 49%<!--/f-->) and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router. What you get for that is Opus on the hard requests.
 - It saved only where it picked Sonnet, so nothing on <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f-->. Long conversations weren't measured.
-- What ran was a build made before this release, which left all reviews on Opus. Without the option we claim no saving: [the round of 0.3.1](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
+- What ran was a build made before this release, which left all reviews on Opus. Without the option we claim no saving in an Opus session: [the round of 0.3.1](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
 
 ### New
 
-- **The option `session_routing`**, a prototype that is off by default. It needs the mod and an open Sonnet. With `always`, your own conversation runs on the weakest model that suits what your prompts ask for, and never above your session's. A short request to Sonnet sorts your prompts by the work they ask for. Haiku gets single looks and commands, and Sonnet ordinary work, such as a change that you describe. A conversation then moves only to a stronger model, since each change pays for its prompt cache again. A prompt that says the last answer is wrong moves it up by at least one. A model you pick for the session with `/model` or `--model` stands, until `/model-router on`. With `auto` it acts only in an Opus 5.6 session at `medium` effort or below for which nothing names a model. A moved conversation runs at the effort saved for its model, and at most at your session's. Claude signs a commit there with the model it runs on, the status line names that one, and `/model-router usage` counts the requests. [The guide](docs/GUIDE.md#session-routing) says what comes before it and what it costs.
-- **A test of Sonnet late in a conversation.** At about 109,000 tokens it solved 20 of 20 ordinary prompts, as Opus did. That rules out a failure rate above 13.9%, and no lower one. [Late answers](docs/LATE_ANSWERS.md) has the rule, every task and what the test doesn't show.
+- **The option `session_routing`**, a prototype. With it on, your own conversation runs on the weakest model that suits what your prompts ask for, and never above your session's. It needs the mod and an open Sonnet. [The guide](docs/GUIDE.md#session-routing) says what comes before it and what it costs.
+  - A short request to Sonnet sorts your prompts by the work they ask for. Haiku gets single looks and commands, and Sonnet ordinary work, such as a change that you describe. Hard or risky work stays on your session's model, or goes to Opus in a Fable session.
+  - A review that only says what is wrong goes to Sonnet, where your `sonnet` is 5.6 or newer. One about security, access rights, shared state or recovery after a crash doesn't, nor does one that also mends what it finds.
+  - A conversation then moves only to a stronger model, since each change pays for its prompt cache again. A prompt that says the last answer is wrong moves it up by at least one. After `/clear` or a compaction the next prompt chooses freely.
+  - `always` acts in every session but one that runs as an agent, as with `claude --agent`. `auto` acts only in an Opus 5.6 session at `medium` effort or below for which nothing names a model, and not in `claude -p`. In the first session where `auto` acts, a line says what it does and how to turn it off.
+  - A model that you pick with `/model`, `--model` or in an app stands for that session, until `/model-router on`. With `always`, a new session sorts your prompts again.
+  - A moved conversation runs at the effort saved for its model, else at that model's default, and never above your session's.
+  - Claude signs a commit there with the model it runs on, and the status line names that one. `/model-router usage` counts the requests of your conversations by model, and with `--json` it gives them under `main` and `sorting`.
+- **A benchmark in a Fable session.** [The round of 0.3.1 in a Fable 5.2 session](docs/BENCHMARK_0.3.1_FABLE.md) had <!--f fable_tasks-->20<!--/f--> tasks, each set off by a command that starts agents. With Model Router the work cost <!--f fable_medium-->44% less<!--/f--> at medium effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->) and <!--f fable_xhigh-->70% less<!--/f--> at xhigh (<!--f fable_xhigh_range-->63% to 75%<!--/f-->). With it at xhigh the work cost 1.01 times as much as without it at medium (0.85 to 1.21). Opus 5.6 alone solves these tasks too, so read the page before you quote this.
+- **A test of Sonnet late in a conversation.** In two long conversations, at 91,000 to 96,000 and at 125,000 to 129,000 tokens, it solved 20 of 20 ordinary prompts, as Opus did. That rules out a failure rate above 13.9% (95%, one-sided), and no lower one. [Late answers](docs/LATE_ANSWERS.md) has the rule, every task and what the test doesn't show.
 
 ### Changed
 
-- **The README, the benchmark's page and the site begin with what the option saves, why, what it costs and when plain Sonnet is the better choice.** One command, `python3 tools/headline.py`, works out every figure and chart on them from the round's records.
-- **Agents start with less to read.** With the mod, Claude Code's own skills are left out of the list that an agent gets, unless its brief, its file or your `CLAUDE.md` names one or its topic. The tool `ReportFindings` is left out in the same way. The first request of a general-purpose agent went from about 36,300 characters to about 26,900. Your own, your project's and your plugins' skills stay, and so does the whole list where your organization manages Claude Code, as with managed settings or a Team or Enterprise login. [The guide](docs/GUIDE.md#the-skills-an-agent-hears-of) has the rule.
+- **A session shares the prompt cache of sessions without the plugin.** The guide for agents now stands under the list of agents, and no longer in the descriptions of two tools. Before, the first session on a model after a pause had to write all tools and the system prompt again, about 14,000 tokens. That pause is an hour on a subscription, and five minutes with an API key. Where your organization manages Claude Code, nothing changes.
+- **Agents start with less to read.** With the mod, Claude Code's own skills are left out of the list that an agent gets, unless its brief, its file or your `CLAUDE.md` names one or its topic. The tool `ReportFindings` is left out in the same way. The first request of a general-purpose agent went from about 36,300 characters to about 25,200. About 1,700 of that is the guide for choosing a model, which now comes with the agent's second request. Your own, your project's and your plugins' skills stay, and so does the whole list where your organization manages Claude Code, as with managed settings or a Team or Enterprise login. [The guide](docs/GUIDE.md#the-skills-an-agent-hears-of) has the rule.
 - The note that an agent of the type `general-purpose` or `claude` gets as it starts is shorter. Plan gets one sentence of it, and every other agent none.
 - The guide for Claude names Sonnet for checking a worked-out answer, figure or quote against the files it came from.
+- **The pages were checked against the code, line by line, and corrected.** The README, the benchmark's page and the site begin with what the option saves, why, what it costs and when plain Sonnet is the better choice. [The security page](docs/SECURITY.md#known-ways-past-a-limit) names more ways past a limit.
+- For contributors: `python3 tools/headline.py` works out the figures and charts that these pages begin with from the round's records. [The strategy](docs/STRATEGY.md) says which design won its benchmark and why. `bench/won.json` has a fingerprint of each protected part, a test fails when one changes, and CI fails a release while one waits for a won round.
 
 ### Fixed
 
@@ -43,7 +59,7 @@ It brings the option [`session_routing`](docs/GUIDE.md#session-routing), which a
 - Over several days, the lists of agents below the tables of `/model-router usage` and `/model-router models` name 100 at most, those called most, and say how many more there are. With `--json` that number stands in `spend.more` and `held_back_more`.
 - A default model for agents in managed settings no longer goes before your limits. With `CLAUDE_CODE_SUBAGENT_MODEL` set there and not forced, a fork, a skill's agent or a workflow stage on that model ran past `max_tier`.
 - Where managed settings put agents on a model whose name nobody can place, such as a gateway's, an agent on another such name no longer runs past `max_tier`.
-- Without Node.js, your own `CLAUDE_CODE_SUBAGENT_MODEL` keeps an agent above `max_tier` only with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` on. It did so alone.
+- Without Node.js, your own `CLAUDE_CODE_SUBAGENT_MODEL` keeps an agent above `max_tier` only with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` on. Before, the first variable was enough.
 - Without Node.js, a project can no longer say with `session_family` that your session's model is inside your limits. A fork could then start above `max_tier`.
 - Without Node.js, a model name of yours with two families in it, such as `opus-sonnet-mix`, is refused only where one of them is outside your limits.
 - Where mods are blocked and your model lists close your session's model, Plan, Explore and agents with `model: inherit` stay on it. They ran on your `CLAUDE_CODE_SUBAGENT_MODEL`, also under `min_tier`.
@@ -54,6 +70,7 @@ It brings the option [`session_routing`](docs/GUIDE.md#session-routing), which a
 - A printed exit code of 0 is no pass behind `!`, as in `! npm test; echo $?`, or with a flag such as `--exit-zero`.
 - Where you moved the level `lookup` to a stronger model, the guide for Claude no longer says that Explore runs on Haiku.
 - The pane's buttons say so when a change failed or takes effect only later.
+- `/model-router on` no longer says that a hook above `max_tier` is held later where the router can't hold it.
 
 ## 0.3.1 - 2026-12-25
 
@@ -96,7 +113,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 
 The ones that matter most:
 
-- **A project that you cloned could lift your `max_tier` or `min_tier`** in 0.3.0. The update is all you need.
+- **A project that you cloned could lift your `max_tier` or `min_tier`** in 0.3.0. The update closes these ways:
   - Its model settings can now take a model away from your agents, and never make a start certain. In its `modelOverrides`, its model lists and its `ANTHROPIC_DEFAULT_*_MODEL` variables, only a family's own name or a model's whole ID counts.
   - One entry of its `modelOverrides` could lead on to another, or hold a word such as `opusplan`. Claude Code then ran an agent on Fable, or on Haiku under a `min_tier`, by a name that the router took for one inside.
   - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.

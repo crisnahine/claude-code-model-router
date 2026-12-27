@@ -17,6 +17,7 @@ PAGES = [
     ("docs/CLAUDE_CODE_DOCS.md", "Built on the docs", "Which Claude Code docs does it follow, and where?", 3),
     ("docs/BENCHMARKS.md", "Benchmarks", "How is it measured against Claude Code without it?", 3),
     ("docs/BENCHMARK_0.3.2.md", "Benchmark of 0.3.2", "What did everyday requests cost with session routing?", 3),
+    ("docs/BENCHMARK_0.3.1_FABLE.md", "Benchmark of 0.3.1 on Fable", "What did work with agents cost in a Fable session?", 3),
     ("docs/BENCHMARK_0.3.1.md", "Benchmark of 0.3.1", "What did tasks cost with 0.3.1 and without it?", 3),
     ("docs/LATE_ANSWERS.md", "Late answers", "Does Sonnet stay right late in a long conversation?", 3),
     ("docs/TESTING.md", "Testing", "Which checks gate a change, and how do I run them?", 3),

@@ -60,17 +60,28 @@ class Copies(unittest.TestCase):
         self.change("README.md", "These ten together cost <!--f requests_saved-->", "<!--f requests_saved-->")
         self.assertIn("a line starts with a mark", check(self.root, "--check").stderr)
 
-    def test_new_records_renew_every_page_and_say_which_sentence_is_no_longer_true(self):
-        rows = (self.root / "bench/everyday/runs.csv").read_text(encoding="utf-8").splitlines(keepends=True)
+    def double(self, path: str) -> None:
+        """Makes each run with the plugin cost twice as much."""
+        rows = (self.root / path).read_text(encoding="utf-8").splitlines(keepends=True)
         names = rows[0].strip().split(",")
         side, usd = names.index("side"), names.index("usd")
         dearer = []
         for row in rows[1:]:
             cells = row.split(",")
-            if cells[side] == "plugin":
+            if cells[side].startswith("plugin"):
                 cells[usd] = f"{2 * float(cells[usd]):.6f}"
             dearer.append(",".join(cells))
-        (self.root / "bench/everyday/runs.csv").write_text(rows[0] + "".join(dearer), encoding="utf-8")
+        (self.root / path).write_text(rows[0] + "".join(dearer), encoding="utf-8")
+
+    def test_new_records_of_the_round_on_fable_are_seen_on_every_page_that_quotes_it(self):
+        self.double("bench/fable/runs.csv")
+        told = check(self.root, "--check").stderr
+        for page in ("README.md", "docs/FAQ.md", "docs/STRATEGY.md", "plugins/model-router/README.md", "site/index.html", "site/llms.txt"):
+            self.assertIn(f"\n{page}: out of date", told)
+        self.assertIn("no longer true, so rewrite it on the pages and in claims(): In a Fable session work with agents cost less with Model Router", told)
+
+    def test_new_records_renew_every_page_and_say_which_sentence_is_no_longer_true(self):
+        self.double("bench/everyday/runs.csv")
         self.assertIn("README.md: out of date", check(self.root, "--check").stderr)
         done = check(self.root)
         self.assertEqual(done.returncode, 1)

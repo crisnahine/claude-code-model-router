@@ -34,10 +34,11 @@ What each file does:
 | `configs.json` | The [configurations](#configurations). |
 | `prices.json` | List prices by model. |
 | `won.json` | What won: a fingerprint of each protected part of the design, and the round that won with it. `python3 tools/won.py` keeps it, and [the strategy](../docs/STRATEGY.md) says why. |
-| `headline.json` | Every figure of the newest round that a page quotes ([Renewing the figures](#renewing-the-figures)). |
+| `headline.json` | Every figure of the newest round and of the one in a Fable session that a page quotes ([Renewing the figures](#renewing-the-figures)). |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | The `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
 | `everyday/` | [The everyday round](#the-everyday-round) of 0.3.2: its rule, records, scripts and tasks. |
+| `fable/` | [The round in a Fable session](#the-round-in-a-fable-session) of 0.3.1: its rule, records and scripts. |
 | `late/` | [The test of late answers](#the-test-of-late-answers): its rule, rows, scripts and two of its tasks. |
 
 ## Renewing the figures
@@ -54,6 +55,8 @@ For a new round:
 2. Give it a page like [the newest round's][bench], with the same marks. Add the page to `PAGES` in `tools/docs_pages.py`.
 3. Change `hand` in `bench/headline.json`: the round, its kinds of work, the words for the requests on the first page, and the figures that no record gives.
 4. Run the command. Where it says that a sentence is no longer true, rewrite the sentence and its line in `claims()`.
+
+The figures of [the round in a Fable session](#the-round-in-a-fable-session) have names that start with `fable`. They come from `fable/runs.csv`, and `hand.fable` names that round.
 
 ## What a run is
 
@@ -304,6 +307,26 @@ That proves and freezes everything for nothing, in about half an hour. It ends w
 The scripts here differ from those hashes in 4 lines that named folders of one machine. `read.py` adds up the tool calls that Claude Code refused, and stops with a `TypeError` where a run has one, after the verdict and the tasks. `recount.py` hands it their number. Left out are the known right and wrong answers that prove each check, and what made the tasks' files: 6,246 files, 13 MB.
 
 To run it again on a Mac, put the folder of a clone whose history has the commit `1c24e3d5` into `REPO` in `conf.py`. `bash bench/everyday/run.sh free` then proves and freezes everything for nothing. It ends with the command for the paid round, which takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $419 here. A new round is a new study: give it a results folder of its own with `REAL_OUT`.
+
+## The round in a Fable session
+
+`fable/` holds the round of [docs/BENCHMARK_0.3.1_FABLE.md](../docs/BENCHMARK_0.3.1_FABLE.md): 21 tasks, each set off by a command that starts agents, in a Fable 5.2 session at medium and at xhigh. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
+| `AMENDMENT-1.md` | The higher money limit, and notes on what happened during the round. All of it was written before anything was read by side. A clause on how the login was checked is left out. |
+| `runs.csv` | One line for each run, also for one set aside. `side` is the arm. `visible_ok` is 1 where the last session ended by itself with nothing wrong that a person would see, and `solved` where the check passed too. `sessions` says how each of its sessions ended: `end` is by itself, `time`, `price`, `ceiling` and `stopped` are by force. `usd` is the price by the transcripts, and `usd_told` Claude Code's own total, where the last session ended by itself. `refused` counts the refused tool calls that Claude Code named, and `refused_unseen` those that only the transcripts show. |
+| `conversations.csv` | One line for each main conversation and each agent of the runs that count: what it was started for, its model, effort, tokens and cost. In the three runs where `usd` is over a cent below `usd_told`, these lines add up to more than `usd`. |
+| `recount.py` | Reads both files by the rule and prints the reading, and then the page's other figures. No paid call. |
+| `rule.py`, `read.py`, `sim.py` | The rule as code, the reading, and how often the rule is wrong. |
+| `run.sh`, `conf.py`, `step.py`, `loop.py`, `money.py` | The round itself: what runs, in which order, until when, and what it may cost. |
+| `amended.py`, `continue.sh` | The same steps with the higher money limit, and what started them once the old one was reached. They expect the scripts in a folder `code` beside them, or in the one that `REAL_AMENDS` names. |
+| `commands/` | The four commands that set the tasks off. |
+| `prove.py`, `fake.py` | Free proofs of all that, with a stand-in for `claude`. |
+| `FROZEN.json` | The hashes that the scripts, the rule, the plugin and the tasks had as the round began. |
+
+The scripts here differ from those hashes in 4 lines that named folders of one machine. Sixteen of the tasks are in [`tasks/`](tasks). The other five aren't in this repository, so the round can't be run again from here as it was.
 
 <!--block links-->
 
