@@ -1562,6 +1562,27 @@ test('plan mode that begins in mid-turn moves the rest of the turn up', async ()
     for (const index of [1, 2]) went.push((await s.step({ index, turnId: 'x' })).sent!.model)
     assert.deepEqual([went, s.seen.sorted.length], [['sonnet', goes, goes], 1], model)
   }
+  // Where the request there gets no answer the conversation goes back, and the person reads that too.
+  const [RAISED, ordinary] = ["This conversation now runs on Opus, the session's own model.", 'runs on Sonnet: ordinary work.']
+  for (const reason of ['aborted', 'error']) {
+    const s = await talk({ answers: { list: 'sonnet' } })
+    await s.says('list it')
+    await s.prompt('list more')
+    await s.fire('turn.start', { text: 'list more', turnId: 'x' })
+    await s.asks({ index: 0 })
+    await s.state.set('engine.mode', 'plan')
+    assert.equal((await s.asks({ index: 1 }, { answer: '', stopReason: null, usage: null })).sent!.model, OPUS)
+    await s.ends('x', reason)
+    await s.state.set('engine.mode', 'default')
+    assert.deepEqual([await s.says('list again'), s.seen.logs], [['sonnet'], [`This conversation ${ordinary}`, RAISED, `This conversation now ${ordinary}`]], reason)
+  }
+  // With the option off the next prompt goes there again, so nothing goes back.
+  const off = await talk({ answers: { list: 'sonnet' } })
+  await off.says('list it')
+  await off.rest()
+  await reloads(off, {})
+  await off.says('list more', { reply: { usage: null, stopReason: null }, reason: 'error' })
+  assert.deepEqual([off.seen.logs.at(-1), await off.says('list again')], [RAISED, [OPUS]])
 })
 
 test('a model named after a command counts as in a plain prompt', async () => {
