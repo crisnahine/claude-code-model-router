@@ -4,11 +4,7 @@
 
 # Changelog
 
-## Unreleased
-
-0.3.2, the next section, isn't released yet. Its date is the planned one.
-
-## 0.3.2 - 2026-12-27
+## 0.3.2 - 2026-12-28
 
 This release brings the option [`session_routing`](docs/GUIDE.md#session-routing), which also chooses the model of your own conversation. The option is off by default, so your conversation stays on your session's model until you turn it on. The release also starts agents with less to read, lets a session share the prompt cache of sessions without the plugin, and mends faults in the limits, the checks and the view.
 
