@@ -25,7 +25,6 @@
 
 - **The round on this build.** The build that won left all reviews on Opus, had the guide in the descriptions of two tools, and kept a moved conversation at the session's effort. So what points 2, 4 and 5 say of these is newer and waits for its round, as do smaller changes that `python3 tools/won.py` lists. <!-- to fill: the round on the final build: its cost against Opus 5.6 alone with the range, the solved runs, and the link to its page -->
 - **The guide for agents on this build.** Its line for Sonnet and its place changed since 0.3.1, the last build measured with work that starts agents. The six live evals on that choice passed all of 36 runs. <!-- to fill: the round with work that starts agents on the final build: its result and the link to its page -->
-- **A checker after large changes**, which writes and runs cases of its own. It isn't tested yet. <!-- to fill: the trial of the checker that writes and runs its own cases: its rule, its figures, and whether it stays -->
 
 ## Tried and dropped
 
@@ -36,6 +35,7 @@
 - **The first wording for reviews:** 41 of 48 went to Sonnet, and its rule asked for 90 in 100 (commit `2474bc4d`).
 - **A sorting line that sends large builds from a page of rules to Opus:** it sent 48 of 48 there, and 0 of 48 ordinary changes. But 6 of 286 answers sent Opus's work to a weaker model. That is 2.1 in 100, and the rule of that trial allowed 2. Two of the 6 were among the 12 answers on reviews of access rights. A later try needs new prompts (our trial, not published).
 - **A second look at Sonnet's finished work by one request without tools:** Haiku asked three times, Sonnet and Opus each named 4 of 14 known faults, and its rule asked for 7. So hard work stays on Opus (our trial, not published).
+- **A checker after large changes,** which writes and runs 12 cases of its own: Sonnet named the known fault in 6 of 16 tries and on 3 of 6 tasks, and its rule asked for 8 and 4. Opus named none in 13 tries and passed its price limit. Neither raised a false alarm on 8 clean answers (our trial, not published).
 - **A stronger model or more effort for the two hardest tasks,** without the plugin: [no setting solved both every time](BENCHMARK_OPUS_5.6_2026-12-26.md#the-two-hardest-tasks-on-stronger-settings). They were chosen after their failures, so it is a hint and no more.
 
 ## What may not change without a new won round
