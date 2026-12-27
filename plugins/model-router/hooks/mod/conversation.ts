@@ -340,6 +340,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   if (!isAlways) await tellFirst($, live, own)
   const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? last : '', own, from, least }, signal)
   if (on === null || live.turn !== turn) return AS_IS // its turn is over
+  if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile
   const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]
   const said = isMoved ? stayText(setup, chosen, !!from) : null
   settle($, live, chosen)

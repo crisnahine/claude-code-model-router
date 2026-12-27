@@ -428,6 +428,15 @@ test('a pick in mid-turn holds from the next request on', async () => {
   assert.deepEqual([first.sent!.model, (await s.step({ index: 1 })).sent!.model, (await s.step({ index: 2 })).sent!.model], ['sonnet', OPUS, OPUS])
 })
 
+test('a pick while the prompt is sorted holds at once, and the person reads of no other model', async () => {
+  for (const isSigned of [true, false]) {
+    const s = await talk({ isSigned })
+    s.engine.sorts = async () => { await s.picks('Opus 5.6'); return { isAnswered: true, text: 'sonnet', usage: {} } }
+    assert.deepEqual([await s.says('list it', { count: 3 }), await s.says('list more'), s.seen.sorted.length], [[OPUS, OPUS, OPUS], [OPUS], 1], String(isSigned))
+    assert.ok(!s.seen.logs.some(line => line.includes('Sonnet')), s.seen.logs.join('\n'))
+  }
+})
+
 test('a pick outlasts /clear, a compaction, a rewind, a reload of the mod and a resume', async () => {
   for (const args of ['claude --model opus', '']) {
     const s = await talk({ answers: { list: 'sonnet' } })
