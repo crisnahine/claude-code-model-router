@@ -307,6 +307,28 @@ test('a compaction frees that conversation too, until a request of it is answere
   assert.deepEqual(await (await compacted(({ says }) => says('go on', { reply: failed }))).says('list it'), ['sonnet'], 'a request with no answer leaves no prompt cache')
   const { says, seen, book } = await compacted(({ says }) => says('go on'))
   assert.deepEqual([await says('list it'), seen.sorted.length, (await book()).isCompacted], [[OPUS], 0, undefined])
+  // The same where a prompt had chosen before, with the option or the routing off meanwhile.
+  for (const [off, on] of [[(s: Dict) => reloads(s as never, {}), (s: Dict) => reloads(s as never, always)], ...[['off', 'on']].map(args => args.map(word => (s: Dict) => s.fire('command.run', { command: 'model-router', args: word })))] as ((s: Dict) => Promise<unknown>)[][]) {
+    for (const [reply, to] of [[{}, OPUS], [failed, 'sonnet']] as const) {
+      const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
+      await s.says('design it')
+      await off!(s)
+      await s.fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
+      await s.says('go on', { reply })
+      await on!(s)
+      assert.deepEqual(await s.says('list it'), [to])
+    }
+  }
+  // Turned on while that request is out, the routing lets the next prompt choose, as it says.
+  const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
+  await s.says('design it')
+  await s.fire('command.run', { command: 'model-router', args: 'off' })
+  await s.fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
+  await s.prompt('go on')
+  await s.fire('turn.start', { text: 'go on', turnId: 'x' })
+  await s.step({ index: 0, turnId: 'x' }, {}, { waits: () => s.fire('command.run', { command: 'model-router', args: 'on' }) })
+  await s.ends('x')
+  assert.deepEqual(await s.says('list it'), ['sonnet'])
 })
 
 const PICKED = 'You picked the model of this session, so no prompt changes it. `/model-router on` lets the prompts choose it again.'
