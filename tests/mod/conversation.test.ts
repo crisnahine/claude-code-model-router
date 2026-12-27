@@ -608,7 +608,7 @@ test('only an answer uses the free choice up: any after a compaction, and that t
 })
 
 test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 session at medium effort or below', async () => {
-  const TOLD = "Model Router chooses the model of this conversation by the work your prompts ask for, up to Opus, the session's own. A model you pick with /model stands. To turn this off, set Session routing in /config."
+  const TOLD = "Model Router chooses the model of this conversation by the work your prompts ask for, up to Opus, the session's own. \"Use opus for this.\" in a prompt gets a stronger model. Another model that you pick with /model stands. To turn this off, set Session routing in /config."
   const goes = async (how: Dict = {}, args = 'claude') => {
     const s = await talk({ options: auto, answers: { list: 'sonnet' }, isInteractive: true, begin: false, ...how })
     s.engine.args = args
@@ -642,6 +642,18 @@ test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 
   s.state.held.clear()
   await s.says('list it')
   assert.deepEqual(s.seen.logs, [TOLD, RUNS, RUNS])
+  // It comes with a prompt that is sorted, so a conversation that had an answer before, or a plan, doesn't use it up.
+  for (const [what, begins, ends] of [
+    ['an answer from before', async (one: typeof s) => { one.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] }) }, async () => {}],
+    ['plan mode', (one: typeof s) => one.state.set('engine.mode', 'plan'), (one: typeof s) => one.state.set('engine.mode', 'default')],
+  ] as const) {
+    const one = await talk({ options: auto, answers: { list: 'sonnet' }, isInteractive: true })
+    await begins(one)
+    assert.deepEqual([await one.says('list it'), one.seen.sorted.length, one.seen.logs], [[OPUS], 0, []], what)
+    await ends(one)
+    await clears(one)
+    assert.deepEqual([await one.says('list it'), one.seen.logs], [['sonnet'], [TOLD, RUNS]], what)
+  }
 })
 
 test('`auto` asks and reads nothing in a session that it leaves alone', async () => {

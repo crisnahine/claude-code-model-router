@@ -243,6 +243,7 @@ export function countAsked($: EngineInterface, live: Live): void {
 type Asked = { asks: string; words: string; last: string; own: string; from: string | null; least: string | null }
 /** Has a prompt sorted. Null where that fails, takes too long or brings no clear answer. */
 async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, own, from, least }: Asked, signal: AbortSignal): Promise<string | null> {
+  if (switches(live).sessionRouting === 'auto') await tellFirst($, live, own)
   const [choices, began] = [choicesOf(setup, least), Date.now()]
   const reply = await $.model.complete({ model: SORTER, system: sortingText(setup, choices, own, from), prompt: toSort(asks, last), maxTokens: WORDS, effort: 'low', timeoutMs: TIMEOUT }, { signal }).catch(() => null)
   if (reply?.isAnswered) {
@@ -269,7 +270,7 @@ async function choose($: EngineInterface, live: Live, setup: Setup, asked: Asked
   return signal.aborted ? null : goesTo(setup, choices, own, name, words)
 }
 
-/** Tells the person once what `auto` does, in the first session where it acts. The store is asked once a session, since it answers behind its writes. Never throws. */
+/** Tells the person once what `auto` does, with the first prompt that it has sorted. The store is asked once a session, since it answers behind its writes. Never throws. */
 async function tellFirst($: EngineInterface, live: Live, own: string): Promise<void> {
   if (live.isTold) return
   live.isTold = true
@@ -362,7 +363,6 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   }
   const { from, least } = cacheOf(live.book, own, await hasAnswer($, live, rows))
   live.unsorted = least !== own ? null : stay ? live.unsorted : LATE
-  if (!isAlways) await tellFirst($, live, own)
   const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from && least !== own ? await lastAnswer($, rows) : '', own, from, least }, signal)
   if (on === null || live.turn !== turn) return AS_IS // its turn is over
   if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile
