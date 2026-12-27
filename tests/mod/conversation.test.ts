@@ -713,19 +713,24 @@ test('after a resume each model runs at its own effort again', async () => {
 })
 
 test('after a resume an effort that the person set holds, also where it is the one the other model starts at', async () => {
-  const goes = async (text: string, effort: string, saved: Dict, { typed, ...how }: Dict = {}) => {
+  const goes = async (text: string, effort: string, saved: Dict, { typed, isLoaded, ...how }: Dict = {}) => {
     const s = await resumed({ answers: { list: 'sonnet', design: 'opus' }, settings: { user: { modelSettings: saved } }, ...how })
     for (const args of typed ?? []) await s.fire('command.run', { command: 'effort', args }, async () => ({ text: '' }))
+    if (isLoaded) { // an option changes once the person looked at the status
+      await s.fire('command.run', { command: 'model-router', args: '' })
+      await s.rest()
+      await reloads(s)
+    }
     await s.prompt(text)
     await s.fire('turn.start', { text, turnId: 'x' })
     const { sent } = await s.step({ index: 0, effort })
     return [sent!.model, sent!.effort]
   }
   const [high, args] = [{ [OPUS]: { effortLevel: 'high' } }, 'claude --continue --effort medium']
-  for (const options of [always, {}]) for (const how of [{ typed: ['medium'] }, { args }, { args, typed: ['high', 'medium'] }]) assert.deepEqual(await goes('design it', 'medium', high, { options, ...how }), [OPUS, 'medium'], JSON.stringify([options, how]))
+  for (const options of [always, {}]) for (const how of [{ typed: ['medium'] }, { args }, { args, isLoaded: true }, { args, typed: ['high', 'medium'] }]) assert.deepEqual(await goes('design it', 'medium', high, { options, ...how }), [OPUS, 'medium'], JSON.stringify([options, how]))
   assert.deepEqual(await goes('list it', 'high', { [SONNET]: { effortLevel: 'high' }, [OPUS]: { effortLevel: 'low' } }, { typed: ['high'] }), [SONNET, 'high'])
   // Nobody set one, or they took it back.
-  for (const how of [{}, { args: 'claude --continue' }, { typed: ['medium', 'auto'] }, { args, typed: ['auto'] }]) assert.deepEqual(await goes('design it', 'medium', high, how), [OPUS, 'high'], JSON.stringify(how))
+  for (const how of [{}, { args: 'claude --continue' }, { typed: ['medium', 'auto'] }, { args, typed: ['auto'] }, { args, typed: ['auto'], isLoaded: true }]) assert.deepEqual(await goes('design it', 'medium', high, how), [OPUS, 'high'], JSON.stringify(how))
 })
 
 test('after a resume `auto` goes by the effort of the person\'s own model, and not by that of the one Claude Code put the session on', async () => {

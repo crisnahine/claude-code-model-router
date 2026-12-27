@@ -102,7 +102,10 @@ export async function noteWords($: EngineInterface, live: Live, desk: Desk): Pro
     const prompts = [...rows.filter(({ role }) => role === 'user').map(({ text }) => text), live.turn.asks ?? '']
     const started = await commandLine($)
     const [named, effort] = [modelIn(started, prompts), effortIn(started, prompts)]
-    if (live.typed === undefined && isEffort(effort)) live.typed = effort
+    if (live.typed === undefined && isEffort(effort)) {
+      live.typed = effort
+      keepSession($, live) // this line isn't read again
+    }
     if (named && named !== 'default') await notePick($, live, desk, named, { pid })
     else await noteSaid($, live, { ...live.book.choice, pid })
   }
