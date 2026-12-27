@@ -94,6 +94,7 @@ test('a model reads as its family and version, and one of a family not known her
     'arn:aws:bedrock:us-east-1:1:inference-profile/us.anthropic.claude-fable-5-2-v1', 'anthropic.claude-mythos-5-2-v1:0', 'claude-nova-7-1-v2:0'].map(modelName), ['Opus 5.5', 'Haiku 4.5', 'Haiku 4.5', 'Opus 4', 'Sonnet 5.6', 'Fable 5.2', 'Mythos 5.2', 'Nova 7.1'])
   assert.deepEqual(['team-sonnet-2', 'my-opus-12', 'sonnet-v3', 'my-claude/haiku-7', 'anthropic/claude-sonnet-4.5', 'claude-opus-5-6-fast'].map(modelName), ['Sonnet', 'Opus', 'Sonnet', 'Haiku', 'Sonnet', 'Opus'])
   assert.equal(familyOf('claude-mythos-5-2'), 'fable')
+  assert.deepEqual(['corp-sonnet-opus', 'opus-to-haiku'].map(familyOf), ['opus', 'opus'], 'the strongest, as the limits count it')
   assert.deepEqual(['bars', 'plain', 'app'].map(look => textOf(chip('my-gateway/model:v2', look as Look))), ['◆ my-gateway/model:v2', '? my-gateway/model:v2', 'my-gateway/model:v2'])
 })
 
@@ -204,7 +205,7 @@ test('an agent stands on the rung of its own model where the person ranks anothe
   for (const rungs of [['sonnet', 'team-sonnet-2', 'opus'], ['team-sonnet-2', 'sonnet', 'opus']]) assert.deepEqual(on(rungs, 'claude-sonnet-5-6', 'claude-sonnet-5-6', 'team-sonnet-2').sort(), ['sonnet 2', 'team-sonnet-2 1'], rungs.join())
   assert.deepEqual(on(['sonnet', 'claude-opus-4-8', 'opus'], 'claude-opus-4-8', 'claude-opus-4-8-20260101', 'claude-opus-5-6', 'opus').sort(), ['claude-opus-4-8 2', 'opus 2'])
   assert.deepEqual(on(['sonnet', 'claude-', 'opus'], 'claude-opus-5-6'), ['opus 1'], 'a name that only begins like it is another model')
-  assert.deepEqual(on(['sonnet', 'opus'], 'my-sonnet-gateway'), ['sonnet 1'])
+  assert.deepEqual([on(['sonnet', 'opus'], 'my-sonnet-gateway'), on(['sonnet', 'opus'], 'corp-sonnet-opus')], [['sonnet 1'], ['opus 1']])
 })
 
 test('the pane in a terminal draws its ladder in the order the agents started, and the newest of them where not all fit', () => {

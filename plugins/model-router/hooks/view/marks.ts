@@ -56,9 +56,10 @@ const titled = (name: string): string => name.charAt(0).toUpperCase() + name.sli
 /** An ID without what a provider writes after the version: `-20251001`, `@20251001`, `-v1:0`. */
 const bare = (model: string): string => (model.toLowerCase().split('[')[0] ?? '').replace(/-v\d+(?::\d+)?$/, '').replace(/[-@]\d{8}$/, '')
 
+/** The family that a name says, the strongest of several. */
 export function familyOf(model: string | undefined): Family | undefined {
   const name = (model ?? '').toLowerCase()
-  return name.includes('mythos') ? 'fable' : ORDER.find(family => name.includes(family))
+  return name.includes('mythos') ? 'fable' : ORDER.filter(family => name.includes(family)).at(-1)
 }
 export const styleOf = (model: string | undefined): Style | undefined => {
   const family = familyOf(model)
