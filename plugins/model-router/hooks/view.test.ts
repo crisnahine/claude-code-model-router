@@ -127,7 +127,7 @@ test('the ladder moves while an agent works, and stands still under reduced moti
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const ladder = async (): Promise<string> => (await ui.find({ type: 'Box', in: 'ladder' }))?.text ?? ''
   const first = await ladder()
-  expect(first).toContain('▃ Sonnet')
+  expect(plainly(first)).toContain('▃ Sonnet')
   await ui.advance(170)
   expect(await ladder()).not.toBe(first)
   await ui.setMotionReduced(true)

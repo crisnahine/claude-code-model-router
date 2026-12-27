@@ -16,6 +16,8 @@ NEWEST, SAID = BOOK["hand"]["round"], BOOK["said"]
 
 def check(root: Path, *options: str) -> subprocess.CompletedProcess:
     """In a process of its own, since the round's modules have names such as `rule`, which other tests load from elsewhere."""
+    if sys.platform == "win32":
+        raise unittest.SkipTest("the pages take their figures through the bench, which runs on macOS, Linux and WSL2 alone")
     return subprocess.run([sys.executable, "-B", str(root / "tools/headline.py"), *options], capture_output=True, text=True, encoding="utf-8")
 
 
