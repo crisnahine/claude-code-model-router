@@ -52,7 +52,7 @@ async function talk({ options = always, answers = {}, isSigned = true, line, ...
   s.engine.sorts = async ({ prompt }) => {
     const [, asked] = prompt.split('<request>\n')
     const word = Object.entries(answers).find(([key]) => asked.includes(key))?.[1]
-    return typeof word === 'string' ? { isAnswered: true, text: word, model: how.env?.ANTHROPIC_DEFAULT_SONNET_MODEL ?? SONNET, usage: {} } : word ?? { isAnswered: false, reason: 'timeout' }
+    return typeof word === 'string' ? { isAnswered: true, text: word, model: how.env?.ANTHROPIC_DEFAULT_SONNET_MODEL ?? SONNET, usage: {} } : word ?? { isAnswered: false, reason: 'aborted' } // as Claude Code says of one that took too long
   }
   /** One request, which Claude Code asks for that line before. */
   const asks = async (e: Dict, reply: Dict = {}, more: Dict = {}): Promise<Dict> => {
@@ -1194,7 +1194,7 @@ test('/model-router says how the option stands for this conversation, and why wh
   await clears(late)
   assert.deepEqual([await line(late), await late.says('list it')], [NEXT, ['sonnet']])
   // A sorting that fails.
-  for (const [how, said] of [[{ answers: { list: { isAnswered: false, reason: 'timeout' } } }, 'took too long'], [{ answers: { list: { isAnswered: false, reason: 'api-error' } } }, 'gave an error'], [{ answers: { list: 'perhaps' } }, 'gave no clear answer']] as const) {
+  for (const [how, said] of [[{ answers: {} }, 'took too long'], [{ answers: { list: { isAnswered: false, reason: 'api-error' } } }, 'gave an error'], [{ answers: { list: 'perhaps' } }, 'gave no clear answer']] as const) {
     const fails = await talk(how)
     assert.deepEqual([await fails.says('list it'), await line(fails)], [[OPUS], `. Sonnet ${said} as it sorted a prompt, so this conversation stays on Opus. After \`/clear\` your next prompt is sorted.`])
     // After a rewind to where a prompt had needed Opus, it says nothing of that.
