@@ -1025,6 +1025,10 @@ test('/model-router says how the option stands for this conversation, and why wh
   for (const [how, said] of [[{ answers: { list: { isAnswered: false, reason: 'timeout' } } }, 'took too long'], [{ answers: { list: { isAnswered: false, reason: 'api-error' } } }, 'gave an error'], [{ answers: { list: 'perhaps' } }, 'gave no clear answer']] as const) {
     const fails = await talk(how)
     assert.deepEqual([await fails.says('list it'), await line(fails)], [[OPUS], `. Sonnet ${said} as it sorted a prompt, so this conversation stays on Opus. After \`/clear\` your next prompt is sorted.`])
+    // After a rewind to where a prompt had needed Opus, it says nothing of that.
+    await fails.fire('session.load', { id: 's1', messages: [] }, async () => { await fails.state.set('model-router.book', { stay: { on: 'opus', own: OPUS } }); return { id: 's1' } })
+    await fails.rest()
+    assert.equal(await line(fails), STAYS)
   }
   const refused = await talk()
   refused.engine.sorts = async () => { throw new Error('not in the allowlist') }
@@ -1055,6 +1059,7 @@ test('/model-router gives the one reason that keeps `auto` or a pick from the pr
     assert.equal(await line(s), `${options.session_routing}\`. ${PICKED}`)
   }
   const least = await talk({ answers, isInteractive: true })
+  await least.says('list it')
   await least.picks('Haiku 5.5', { to: HAIKU })
   assert.equal(await line(least), 'always`, but no prompt chooses a model here, since no model weaker than Haiku is open.')
   const other = await talk({ options: auto, answers, isInteractive: true })
