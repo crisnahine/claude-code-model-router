@@ -103,7 +103,7 @@ export const autoText = (own: string, place: Place): string => `Model Router cho
 export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, routing: string | null = null): string {
   const { options, options: { mode, savedMode } } = setup.input
   const [state, other] = mode === 'auto' ? ['on', 'off'] : ['off', 'on']
-  const counts = [`${many(calls, 'call')} routed`, changed && `${changed} changed`, redos && (redos === 1 ? '1 second try' : `${redos} second tries`)].filter(part => !!part).join(', ')
+  const counts = [`${many(calls, 'call')} routed`, changed && `${changed} changed or refused`, redos && (redos === 1 ? '1 second try' : `${redos} second tries`)].filter(part => !!part).join(', ')
   const session = running && `This session runs on **${running.model}**${running.effort ? ` at ${running.effort} effort` : ''}${isSeen ? '' : ', estimated until the next request'}`
     + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}\n`
   const forGood = mode === savedMode ? ` To turn it ${other} for good, ${toSet('Routing mode', place)}.` : ''

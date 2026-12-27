@@ -50,7 +50,7 @@ test('how the routing stands: the limits, what the session runs on, and the call
     + 'This session runs on **sonnet** at medium effort, estimated until the next request, below the recommended setups (Opus or Fable at medium effort or higher, Sonnet at high or higher).\nSo far: 1 call routed.\n\n'
     + '`/model-router off` turns it off for this session. To turn it off for good, set Routing mode in /config. `/model-router help` lists the rest.')
   assert.ok(statusText(limited, { calls: 1, changed: 0, redos: 0 }, session, false, 'terminal').endsWith('To turn it off for good, run `claude` in a terminal and set Routing mode in /config there. `/model-router help` lists the rest.'))
-  assert.match(statusText(limited, { calls: 3, changed: 2, redos: 1 }, null, true), /\n\nSo far: 3 calls routed, 2 changed, 1 second try\.\n/)
+  assert.match(statusText(limited, { calls: 3, changed: 2, redos: 1 }, null, true), /\n\nSo far: 3 calls routed, 2 changed or refused, 1 second try\.\n/)
   assert.match(statusText(limited, { calls: 3, changed: 2, redos: 2 }, null, true), /, 2 second tries\.\n/)
   const off = statusText(setup({}, undefined, { switched: 'off' }), { calls: 0, changed: 0, redos: 0 }, { model: 'opus', effort: null, recommended: true }, true)
   assert.match(off, /^\*\*Routing is off\*\* for this session\.\n\nThis session runs on \*\*opus\*\*\.\nSo far: 0 calls routed\.\n\n`\/model-router on` turns it on for this session\. `\/model-router help` lists the rest\.$/, 'the saved option is on already')
