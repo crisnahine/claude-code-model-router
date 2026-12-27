@@ -3115,9 +3115,9 @@ test('a failure in the view loses nothing of what a redo climbs from', async () 
 })
 
 test('a fork that a limit moves says so under its call and in the pane, and one that none moves runs on the model of its conversation', async () => {
-  const says = async (options: Record<string, string>, model?: string, env: Record<string, string> = {}): Promise<unknown[]> => {
+  const says = async (options: Record<string, string>, model?: string, env: Record<string, string> = {}, parentModel = model): Promise<unknown[]> => {
     const s = await play({ isInteractive: true, options, env, ...(model ? { model } : {}) })
-    const { id } = await s.agent({ subagent_type: 'fork', description: 'go on' })
+    const { id } = await s.agent({ subagent_type: 'fork', description: 'go on' }, parentModel ? { kind: { parentModel } } : {})
     const { agents: [agent] } = await drawn(s)
     const view = await s.state.get('model-router.routes') as any
     assert.deepEqual([agent.id, agent.name], [id, 'go on'])
@@ -3139,6 +3139,7 @@ test('a fork that a limit moves says so under its call and in the pane, and one 
   for (const options of [{}, { max_tier: 'opus' }] as Record<string, string>[]) {
     assert.deepEqual(await says({ min_tier: 'sonnet', ...options }, 'my-deploy-1', { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'my-deploy-1' }), raised)
     assert.deepEqual(await says({ min_tier: 'sonnet', session_family: 'haiku', ...options }, 'my-deploy-1'), raised)
+    assert.deepEqual(await says({ min_tier: 'sonnet', session_family: 'haiku', ...options }, 'my-deploy-1[1m]', {}, 'my-deploy-1'), raised)
   }
   const off = await play({ isInteractive: true, options: { max_tier: 'haiku', routing_mode: 'off' } })
   await off.agent({ subagent_type: 'fork' })

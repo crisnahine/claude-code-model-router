@@ -4,6 +4,7 @@ import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
 import { isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
+import { bare } from '../core/ids'
 import { asksIn, startsLean, together } from '../core/lean'
 import type { Asks } from '../core/lean'
 import { startNote } from '../core/notes'
@@ -80,7 +81,7 @@ async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Pr
   if (held && 'answer' in held) return { deny: held.answer.replace('this agent stopped', "a fork can't start") }
   if (!held) return { model, why: saidOf(live, setup, whyOf({ because: { kind: 'caller' } })!), reason }
   // Only a setting can tell which family a name such as a cloud deployment's is of.
-  const own = reg.family(model) ?? setup.placed(model, model === sessionModel)
+  const own = reg.family(model) ?? setup.placed(model, bare(model) === bare(sessionModel))
   const isRaised = !cap || (!!own && reg.stronger(reg.family(held.model), own))
   const [kind, on, name] = isRaised ? ['floor', floor, 'min_tier'] as const : ['cap', cap, 'max_tier'] as const
   return { model: held.model, was: own ?? model, why: whyOf({ because: { kind, on: on! } }), reason: `${reason}, and ${name}, ${on}, holds each of its requests` }
