@@ -74,6 +74,7 @@ test('the table says what was counted and what it left out', () => {
   const redone = called(calls('b'), { agent: 'b', level: 'complex', changed: false, redoes: 'standard' })
   let day = failedOnce(spent(finished(called(redone, { agent: 'a', level: 'standard', changed: true, redoes: 'lookup' }), 'a', null, null), 'a', figures(null, { m: 1234567 }), null))
   const text = usageText(7, '2026-12-20', day)
+  assert.match(text, /\n\| Agent \| Calls routed \| Changed or refused \| Ran on \| Est\. cost \|\n/)
   assert.match(text, /^\*\*Agents over the last 7 days\*\* \(the record starts 2026-12-20\)\n/)
   assert.match(text, /\| a \| 1 \| 1 \| not reported x1 \| - \|/)
   assert.match(text, /\n\nSecond tries: 2\.\n/)

@@ -162,7 +162,7 @@ export function usageText(days: number, since: string | null, day: Day): string 
   if (!agents.length) return [...own, ...session].join('\n')
   const spent = new Map(spend.rows.map(row => [row.agent, dollars(row.usd)]))
   const lines = [`**Agents ${over}**${record}`, '',
-    '| Agent | Calls routed | Changed | Ran on | Est. cost |', '| :- | -: | -: | :- | -: |',
+    '| Agent | Calls routed | Changed or refused | Ran on | Est. cost |', '| :- | -: | -: | :- | -: |',
     ...agents.map(a => `| ${a.agent} | ${a.calls} | ${a.routed} | ${times(a.ran_on)} | ${spent.get(a.agent) ?? '-'} |`)]
   if (models.length) {
     lines.push('', '| Model | Runs | Tokens |', '| :- | -: | -: |',
