@@ -485,6 +485,6 @@ export async function sceneOf($: EngineInterface, live: Live, names: readonly st
   const { setup, world } = found
   const model = setup.input.sessionModel
   // Its latest request tells nothing of the next one's effort once another was set.
-  const sessionEffort = live.isShown ? live.effort : model ? sureEffort(setup, model, live.logo ?? live.typed) : null
+  const sessionEffort = live.isShown ? homeEffort(live, setup, live.effort) : model ? sureEffort(setup, model, live.logo ?? live.typed) : null
   return { ...found, around: { ...aroundOf(live, world), sessionEffort, define: name => known.get(name) ?? null } }
 }
