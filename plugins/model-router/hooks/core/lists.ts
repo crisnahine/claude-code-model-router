@@ -288,10 +288,14 @@ export class Lists {
   }
 
   private readonly keysByTarget = lazy(() => byFamily(overridesOf(this.layers, [], 'given'), ([, to]) => bare(to)))
+  /** The same without those that open nothing, worked out once, since a repository can write thousands of keys that give one model and each of them asks. */
+  private readonly openKeys = lazy(() => {
+    const { policy } = this.layers
+    return new Map([...this.keysByTarget()].map(([to, entries]) => [to, entries.map(([key]) => key).filter(key => !this.gone.has(key) && (!policy?.allow || policy.given.has(key)))]))
+  })
   /** The keys of modelOverrides that run as `to`, in any spelling. Beside a managed list only managed entries count (measured on 2.1.357). */
   keysOf(to: string): readonly string[] {
-    const { policy } = this.layers
-    return (this.keysByTarget().get(bare(to)) ?? []).map(([key]) => key).filter(key => !this.gone.has(key) && (!policy?.allow || policy.given.has(key)))
+    return this.openKeys().get(bare(to)) ?? []
   }
 
   private isListed(key: string): boolean {

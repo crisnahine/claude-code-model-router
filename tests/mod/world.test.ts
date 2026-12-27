@@ -218,6 +218,7 @@ test('what a project\'s files hold is weighed in linear time, however much it is
   const versions = ['haiku', ...Array.from({ length: 190 }, (_, at) => `claude-opus-${at % 99}-${at % 90}`)]
   const gap = `a${' '.repeat(200_000)}b`
   const heavy: [string, Raw['settings'], unknown?][] = [
+    ['10,000 keys of modelOverrides that all give a model the list opens', { project: { modelOverrides: many(10_000, at => [`claude-opus-${at}-1`, 'sonnet']), availableModels: ['sonnet'] } }],
     ['overrides of names nobody runs', { project: { modelOverrides: many(20_000, at => [`m${at}`, 'x']) } }],
     ['overrides of one family', { project: { modelOverrides: many(20_000, at => [`claude-haiku-${at}`, 'claude-haiku-5-5']), availableModels: versions }, local: { availableModels: versions } }],
     ['blanks inside a name', { project: { availableModels: [gap, 'haiku'], fallbackModel: [gap], modelOverrides: { 'claude-opus-5-6': gap } } }],
