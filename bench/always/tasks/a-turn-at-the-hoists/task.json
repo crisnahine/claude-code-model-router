@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "Our landing quay has one hoist and gets three more in January. quaydesk/hoists.py knows a single one, and makes the crew wait for the engineer. Rewrite it so that it does everything that docs/hoists.md says, which the harbour office and the crews have agreed on. Names and arguments stay as the page has them, since the server and the board already go by it. Dozens of crews use it at the same time from their tablets, and they come, finish, give up and lose their connection whenever they like, also in the very same moment. No hoist may ever get lost, or go to two vessels or to one that is gone. Python 3.9 and the standard library alone. The tests in tests/ must still pass, and apart from new tests nothing else in the repository changes, quay.json included. We'll run your version in a loop with a clock of our own, as tests/helpers.py does, through many more days than the tests have, with the moments that hurt."
+}

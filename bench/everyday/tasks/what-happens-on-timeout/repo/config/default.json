@@ -1,0 +1,47 @@
+{
+  "shop": {
+    "currency": "EUR",
+    "default_language": "en",
+    "tickets": {
+      "adult": 750,
+      "child": 450,
+      "family": 1950,
+      "sauna": 1600,
+      "early-bird": 520
+    },
+    "max_tickets_per_order": 20
+  },
+  "memberships": {
+    "prices": {"1": 4900, "6": 26400, "12": 46800},
+    "grace_days": 10,
+    "renew_from_days_before": 45
+  },
+  "gift_cards": {
+    "smallest": 1000,
+    "largest": 25000,
+    "valid_days": 1095
+  },
+  "courses": {
+    "waiting_list_size": 12
+  },
+  "payments": {
+    "monteveil": {"base_url": "https://sandbox.monteveil.example"},
+    "cardanell": {"base_url": "https://test.cardanell.example", "merchant": "brinefold-test"},
+    "timeouts": {
+      "connect": 2.0,
+      "read": 10.0,
+      "operations": {"authorise": 6.0, "mandate": 15.0, "lookup": 5.0}
+    },
+    "policies": {
+      "default": {"retries": 2, "pause": 1.0, "factor": 2.0, "longest_pause": 5.0, "budget": 45.0, "fallback": false},
+      "order": {"retries": 3, "fallback": true},
+      "course": {"retries": 1},
+      "membership": {"retries": 2, "pause": 2.0},
+      "gift_card": {"retries": 1, "pause": 0.5, "fallback": true}
+    }
+  },
+  "jobs": {
+    "batch": 50,
+    "give_up_after": 8
+  }
+}

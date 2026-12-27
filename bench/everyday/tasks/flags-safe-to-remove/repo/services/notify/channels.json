@@ -1,0 +1,28 @@
+{
+  "channels": [
+    {
+      "name": "email",
+      "sender": "tickets@{tenant}.example",
+      "longest": 20000,
+      "retries": 5,
+      "rules": []
+    },
+    {
+      "name": "sms",
+      "sender": "{tenant}",
+      "longest": 459,
+      "retries": 2,
+      "rules": [
+        {"rule": "quiet-hours", "from": "21:30", "to": "07:30", "flag": "notify.quiet-hours", "fallback": true},
+        {"rule": "one-per-hour", "flag": null}
+      ]
+    },
+    {
+      "name": "whiteboard",
+      "sender": "port screens",
+      "longest": 120,
+      "retries": 0,
+      "rules": []
+    }
+  ]
+}

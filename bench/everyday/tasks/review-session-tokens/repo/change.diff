@@ -1,0 +1,594 @@
+From: Tove Larkspur <tove@alderwick.example>
+Date: Wed, 9 Dec 2026 11:20:45 +0000
+Subject: [PATCH] Sessions: tokens in place of the cookie
+
+Signing in answers with an access token and a refresh token from now on
+(docs/sessions.md). The phone app needs this, and the web app moves with it.
+
+- auth/tokens.py signs access tokens with the key that we have for links.
+- auth/token_sessions.py keeps the sessions and their refresh tokens, in two
+  new tables.
+- web/identity.py takes the Authorization header. A cookie from an earlier
+  release still works, and /session/exchange trades it for tokens.
+- Members can list their sessions, and the nightly purge knows both kinds.
+---
+diff --git a/alderwick/auth/sessions.py b/alderwick/auth/sessions.py
+--- a/alderwick/auth/sessions.py
++++ b/alderwick/auth/sessions.py
+@@ -2,7 +2,6 @@
+ import dataclasses
+ import datetime as dt
+ import hashlib
+-import secrets
+ 
+ from alderwick import clock, config
+ 
+@@ -21,16 +20,6 @@
+     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+ 
+ 
+-def start(conn, member_id):
+-    """Starts a session. Returns the cookie's value and the CSRF token."""
+-    value, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
+-    conn.execute(
+-        "INSERT INTO cookie_sessions (digest, member_id, csrf, signed_in_at) VALUES (?, ?, ?, ?)",
+-        (_digest(value), member_id, csrf, clock.text()),
+-    )
+-    return value, csrf
+-
+-
+ def find(conn, value):
+     """The session of a cookie, or None when there is none or it has ended."""
+     row = conn.execute(
+@@ -47,7 +36,7 @@
+ 
+ 
+ def end_all(conn, member_id):
+-    """Ends the sessions of a member, on every device."""
++    """Ends the cookie sessions of a member, on every device."""
+     conn.execute("DELETE FROM cookie_sessions WHERE member_id = ?", (member_id,))
+ 
+ 
+diff --git a/alderwick/auth/token_sessions.py b/alderwick/auth/token_sessions.py
+new file mode 100644
+--- /dev/null
++++ b/alderwick/auth/token_sessions.py
+@@ -0,0 +1,103 @@
++"""Sessions that tokens carry (docs/sessions.md). The database has the SHA-256 of a refresh token."""
++import dataclasses
++import hashlib
++import secrets
++
++from alderwick import clock, config
++from alderwick.auth import tokens
++from alderwick.db import transaction
++from alderwick.errors import Unauthorized
++
++
++@dataclasses.dataclass(frozen=True)
++class Pair:
++    access: str
++    refresh: str
++
++
++def _digest(token):
++    return hashlib.sha256(token.encode("utf-8")).hexdigest()
++
++
++def start(conn, member_id, signed_in_at=None):
++    """Starts a session for a member who signed in now, or at an earlier time. The caller is inside a transaction."""
++    signed_in_at = signed_in_at or clock.now()
++    session_id = conn.execute(
++        "INSERT INTO token_sessions (member_id, signed_in_at, ends_at) VALUES (?, ?, ?)",
++        (member_id, clock.text(signed_in_at), clock.text(clock.in_days(config.SESSION_DAYS, signed_in_at))),
++    ).lastrowid
++    return _next_pair(conn, session_id, member_id)
++
++
++def _next_pair(conn, session_id, member_id):
++    token = secrets.token_urlsafe(32)
++    conn.execute(
++        "INSERT INTO refresh_tokens (digest, session_id, expires_at) VALUES (?, ?, ?)",
++        (_digest(token), session_id, clock.text(clock.in_days(config.REFRESH_DAYS))),
++    )
++    return Pair(tokens.issue(member_id), token)
++
++
++def _is_good(row):
++    """Whether a refresh token can be traded, for the row that `refresh` reads."""
++    return row["ended_at"] is None and row["active"] and row["expires_at"] > clock.text()
++
++
++def _end(conn, session_id):
++    conn.execute("UPDATE token_sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL", (clock.text(), session_id))
++
++
++def refresh(conn, token):
++    """Trades a refresh token for the next pair. Opens a transaction."""
++    with transaction(conn):
++        row = conn.execute(
++            "SELECT t.session_id, t.expires_at, t.used_at, s.member_id, s.ended_at, m.active FROM refresh_tokens t"
++            " JOIN token_sessions s ON s.id = t.session_id JOIN members m ON m.id = s.member_id WHERE t.digest = ?",
++            (_digest(token),),
++        ).fetchone()
++        if row is None:
++            raise Unauthorized("no such refresh token")
++        if row["used_at"] is not None:
++            _end(conn, row["session_id"])
++            raise Unauthorized("this refresh token was used before, so its session has ended")
++        if not _is_good(row):
++            raise Unauthorized("this session has ended")
++        conn.execute("UPDATE refresh_tokens SET used_at = ? WHERE digest = ?", (clock.text(), _digest(token)))
++        return _next_pair(conn, row["session_id"], row["member_id"])
++
++
++def end(conn, token):
++    """Ends the session of a refresh token. A token that we don't know ends nothing."""
++    row = conn.execute("SELECT session_id FROM refresh_tokens WHERE digest = ?", (_digest(token),)).fetchone()
++    if row is not None:
++        _end(conn, row["session_id"])
++
++
++def end_all(conn, member_id):
++    """Ends the token sessions of a member, on every device."""
++    conn.execute(
++        "UPDATE token_sessions SET ended_at = ? WHERE member_id = ? AND ended_at IS NULL", (clock.text(), member_id)
++    )
++
++
++def of_member(conn, member_id):
++    """(signed in at, ends at) of the member's sessions that haven't ended, the newest first."""
++    rows = conn.execute(
++        "SELECT signed_in_at, ends_at FROM token_sessions s WHERE member_id = ? AND ended_at IS NULL AND ends_at > ?"
++        " AND EXISTS (SELECT 1 FROM refresh_tokens t"
++        " WHERE t.session_id = s.id AND t.used_at IS NULL AND t.expires_at > ?)"
++        " ORDER BY signed_in_at DESC, id DESC",
++        (member_id, clock.text(), clock.text()),
++    )
++    return [tuple(row) for row in rows]
++
++
++def purge(conn):
++    """Deletes the sessions that ended, or whose last refresh token ran out, over a week ago. Returns how many."""
++    before = clock.text(clock.in_days(-config.KEEP_ENDED_DAYS))
++    done = conn.execute(
++        "DELETE FROM token_sessions WHERE ended_at < ? OR NOT EXISTS"
++        " (SELECT 1 FROM refresh_tokens t WHERE t.session_id = token_sessions.id AND t.expires_at >= ?)",
++        (before, before),
++    )
++    return done.rowcount
+diff --git a/alderwick/auth/tokens.py b/alderwick/auth/tokens.py
+new file mode 100644
+--- /dev/null
++++ b/alderwick/auth/tokens.py
+@@ -0,0 +1,21 @@
++"""Access tokens: signed, good for a few minutes, and in no table."""
++import datetime as dt
++
++from alderwick import config
++from alderwick.auth import signing
++from alderwick.errors import Unauthorized
++
++LIFETIME = dt.timedelta(minutes=config.ACCESS_MINUTES)
++
++
++def issue(member_id):
++    return signing.sign({"purpose": "access", "sub": member_id}, LIFETIME)
++
++
++def read(token):
++    """The id of the member whom an access token was issued to."""
++    try:
++        facts = signing.read(token)
++    except signing.BadSignature as error:
++        raise Unauthorized(f"this access token is no good: {error}") from None
++    return facts["sub"]
+diff --git a/alderwick/config.py b/alderwick/config.py
+--- a/alderwick/config.py
++++ b/alderwick/config.py
+@@ -9,6 +9,10 @@
+ PASSWORD_MIN_LENGTH = 10
+ 
+ COOKIE_SESSION_DAYS = 30
++ACCESS_MINUTES = 10
++REFRESH_DAYS = 14
++SESSION_DAYS = 60
++KEEP_ENDED_DAYS = 7
+ 
+ RESET_LINK_HOURS = 2
+ INVITE_LINK_DAYS = 7
+diff --git a/alderwick/jobs/purge_sessions.py b/alderwick/jobs/purge_sessions.py
+--- a/alderwick/jobs/purge_sessions.py
++++ b/alderwick/jobs/purge_sessions.py
+@@ -1,6 +1,6 @@
+-"""Deletes sessions that are long over."""
+-from alderwick.auth import sessions
++"""Deletes sessions that are long over, of both kinds."""
++from alderwick.auth import sessions, token_sessions
+ 
+ 
+ def run(conn):
+-    return sessions.purge(conn)
++    return sessions.purge(conn) + token_sessions.purge(conn)
+diff --git a/alderwick/migrations/0003_token_sessions.sql b/alderwick/migrations/0003_token_sessions.sql
+new file mode 100644
+--- /dev/null
++++ b/alderwick/migrations/0003_token_sessions.sql
+@@ -0,0 +1,18 @@
++CREATE TABLE token_sessions (
++    id INTEGER PRIMARY KEY,
++    member_id INTEGER NOT NULL REFERENCES members (id),
++    signed_in_at TEXT NOT NULL,
++    ends_at TEXT NOT NULL,
++    ended_at TEXT
++);
++
++CREATE INDEX token_sessions_by_member ON token_sessions (member_id);
++
++CREATE TABLE refresh_tokens (
++    digest TEXT PRIMARY KEY,
++    session_id INTEGER NOT NULL REFERENCES token_sessions (id) ON DELETE CASCADE,
++    expires_at TEXT NOT NULL,
++    used_at TEXT
++);
++
++CREATE INDEX refresh_tokens_by_session ON refresh_tokens (session_id);
+diff --git a/alderwick/web/handlers/session.py b/alderwick/web/handlers/session.py
+--- a/alderwick/web/handlers/session.py
++++ b/alderwick/web/handlers/session.py
+@@ -1,25 +1,62 @@
+-"""Signing in and out."""
+-from alderwick import accounts
+-from alderwick.auth import sessions
++"""Signing in and out (docs/sessions.md)."""
++from alderwick import accounts, config
++from alderwick.auth import sessions, token_sessions
++from alderwick.db import transaction
++from alderwick.errors import BadRequest
+ from alderwick.web.http import Response
+ from alderwick.web.routing import MEMBER, OPEN, route
+ 
+ 
++def _pair(pair):
++    return Response(
++        200,
++        {"access_token": pair.access, "refresh_token": pair.refresh, "expires_in": 60 * config.ACCESS_MINUTES},
++    )
++
++
+ @route("POST", "/sign-in", OPEN)
+ def sign_in(app, request):
+-    """The answer has the CSRF token, which the app sends along with every write."""
+     member = accounts.sign_in(app.conn, request.text("email"), request.text("password"))
+-    value, csrf = sessions.start(app.conn, member.id)
+-    return Response(200, {"csrf_token": csrf}, cookies={sessions.COOKIE: value})
++    with transaction(app.conn):
++        pair = token_sessions.start(app.conn, member.id)
++    return _pair(pair)
++
++
++@route("POST", "/session/refresh", OPEN)
++def refresh(app, request):
++    return _pair(token_sessions.refresh(app.conn, request.text("refresh_token")))
++
++
++@route("POST", "/session/exchange", MEMBER)
++def exchange(app, request):
++    """Trades the cookie that the request came with for a pair of tokens."""
++    if request.session is None:
++        raise BadRequest("there is no cookie session to trade in")
++    with transaction(app.conn):
++        pair = token_sessions.start(app.conn, request.member.id, signed_in_at=request.session.signed_in_at)
++    response = _pair(pair)
++    response.cookies[sessions.COOKIE] = None
++    return response
+ 
+ 
+ @route("POST", "/sign-out", MEMBER)
+ def sign_out(app, request):
+-    sessions.end(app.conn, request.session)
+-    return Response(200, cookies={sessions.COOKIE: None})
++    if request.session is not None:
++        sessions.end(app.conn, request.session)
++        return Response(200, cookies={sessions.COOKIE: None})
++    token_sessions.end(app.conn, request.text("refresh_token"))
++    return Response(200)
+ 
+ 
+ @route("POST", "/sign-out-everywhere", MEMBER)
+ def sign_out_everywhere(app, request):
+-    sessions.end_all(app.conn, request.member.id)
++    with transaction(app.conn):
++        sessions.end_all(app.conn, request.member.id)
++        token_sessions.end_all(app.conn, request.member.id)
+     return Response(200, cookies={sessions.COOKIE: None})
++
++
++@route("GET", "/sessions", MEMBER)
++def list_sessions(app, request):
++    found = token_sessions.of_member(app.conn, request.member.id)
++    return Response(200, {"sessions": [{"signed_in_at": began, "ends_at": ends} for began, ends in found]})
+diff --git a/alderwick/web/identity.py b/alderwick/web/identity.py
+--- a/alderwick/web/identity.py
++++ b/alderwick/web/identity.py
+@@ -1,11 +1,26 @@
+-"""Who sends a request."""
++"""Who sends a request (docs/sessions.md, section 2)."""
+ from alderwick import members
+-from alderwick.auth import sessions
++from alderwick.auth import sessions, tokens
+ from alderwick.errors import Unauthorized
+ 
+ 
+ def identify(conn, request):
+-    """Sets `request.session` and `request.member` from the cookie. Raises when it is no good or isn't there."""
++    """Sets `request.member`, and `request.session` when a cookie says who it is. Raises when nothing does."""
++    header = request.headers.get("authorization")
++    if header is not None:
++        request.member = _by_token(conn, header)
++    else:
++        request.session, request.member = _by_cookie(conn, request)
++
++
++def _by_token(conn, header):
++    scheme, _, token = header.partition(" ")
++    if scheme.lower() != "bearer":
++        raise Unauthorized("sign in first")
++    return members.load(conn, tokens.read(token.strip()))
++
++
++def _by_cookie(conn, request):
+     value = request.cookies.get(sessions.COOKIE)
+     session = sessions.find(conn, value) if value else None
+     if session is None:
+@@ -13,4 +28,4 @@
+     member = members.load(conn, session.member_id)
+     if not member.active:
+         raise Unauthorized("this account isn't active")
+-    request.session, request.member = session, member
++    return session, member
+diff --git a/tests/support.py b/tests/support.py
+--- a/tests/support.py
++++ b/tests/support.py
+@@ -36,10 +36,12 @@
+     def pass_time(self, **delta):
+         clock.stop_at(clock.now() + dt.timedelta(**delta))
+ 
+-    def call(self, method, path, body=None, cookie=None, address="192.0.2.7", **headers):
++    def call(self, method, path, body=None, token=None, cookie=None, address="192.0.2.7", **headers):
+         """Sends a request and returns the status and the data of the answer."""
+         headers = {name.replace("_", "-"): value for name, value in headers.items()}
+         cookies = {}
++        if token:
++            headers["authorization"] = f"Bearer {token}"
+         if cookie:
+             cookies = {sessions.COOKIE: cookie}
+             headers["cookie"] = f"{sessions.COOKIE}={cookie}"
+@@ -48,6 +50,12 @@
+         data = response.encoded()
+         return response.status, json.loads(data) if response.content_type == "application/json" else data
+ 
++    def sign_in(self, member=None):
++        """The answer to a sign-in."""
++        status, data = self.call("POST", "/sign-in", {"email": (member or self.sunna).email, "password": PASSWORD})
++        self.assertEqual(status, 200)
++        return data
++
+     def cookie_session(self, member=None, csrf="csrf-1", value="cookie-1"):
+         """A cookie session that began now. Returns the value of the cookie."""
+         self.conn.execute(
+diff --git a/tests/test_accounts.py b/tests/test_accounts.py
+--- a/tests/test_accounts.py
++++ b/tests/test_accounts.py
+@@ -11,13 +11,18 @@
+         return waiting[-1][1].rpartition("/")[2] if waiting else None
+ 
+     def test_change(self):
+-        signed_in = {"cookie": self.cookie_session(), "x_csrf_token": "csrf-1"}
+-        self.assertEqual(self.call("POST", "/me/password", {"old": "wrong", "new": NEW}, **signed_in)[0], 403)
+-        self.assertEqual(self.call("POST", "/me/password", {"old": PASSWORD, "new": "short"}, **signed_in)[0], 400)
+-        self.assertEqual(self.call("POST", "/me/password", {"old": PASSWORD, "new": NEW}, **signed_in)[0], 200)
+-        self.assertEqual(self.call("GET", "/me", cookie=signed_in["cookie"])[0], 401)
++        token = self.sign_in()["access_token"]
++        self.assertEqual(self.call("POST", "/me/password", {"old": "wrong", "new": NEW}, token=token)[0], 403)
++        self.assertEqual(self.call("POST", "/me/password", {"old": PASSWORD, "new": "short"}, token=token)[0], 400)
++        self.assertEqual(self.call("POST", "/me/password", {"old": PASSWORD, "new": NEW}, token=token)[0], 200)
+         self.assertEqual(self.call("POST", "/sign-in", {"email": self.sunna.email, "password": PASSWORD})[0], 401)
+         self.assertEqual(self.call("POST", "/sign-in", {"email": self.sunna.email, "password": NEW})[0], 200)
++
++    def test_a_change_ends_the_cookies(self):
++        cookie = self.cookie_session()
++        body = {"old": PASSWORD, "new": NEW}
++        self.assertEqual(self.call("POST", "/me/password", body, cookie=cookie, x_csrf_token="csrf-1")[0], 200)
++        self.assertEqual(self.call("GET", "/me", cookie=cookie)[0], 401)
+ 
+     def test_reset_with_a_link(self):
+         link = self.link_for(self.sunna.email)
+@@ -35,8 +40,8 @@
+ 
+ class Managers(HouseCase):
+     def test_invite_and_accept(self):
+-        manager = {"cookie": self.cookie_session(self.odd), "x_csrf_token": "csrf-1"}
+-        status, _ = self.call("POST", "/invitations", {"email": "Kari@Vik.example", "plan": "guest"}, **manager)
++        token = self.sign_in(self.odd)["access_token"]
++        status, _ = self.call("POST", "/invitations", {"email": "Kari@Vik.example", "plan": "guest"}, token=token)
+         self.assertEqual(status, 201)
+         link = mail.outbox(self.conn, "kari@vik.example")[0][1].rpartition("/")[2]
+         body = {"name": "Kari Vik", "password": NEW}
+@@ -46,11 +51,11 @@
+ 
+     def test_deactivate(self):
+         cookie = self.cookie_session()
+-        manager = {"cookie": self.cookie_session(self.odd, value="cookie-2"), "x_csrf_token": "csrf-1"}
+-        self.assertEqual(self.call("POST", f"/members/{self.sunna.id}/deactivate", **manager)[0], 200)
++        manager = self.sign_in(self.odd)["access_token"]
++        self.assertEqual(self.call("POST", f"/members/{self.sunna.id}/deactivate", token=manager)[0], 200)
+         self.assertEqual(self.call("GET", "/me", cookie=cookie)[0], 401)
+         self.assertEqual(self.call("POST", "/sign-in", {"email": self.sunna.email, "password": PASSWORD})[0], 401)
+ 
+     def test_not_by_members(self):
+-        member = {"cookie": self.cookie_session(), "x_csrf_token": "csrf-1"}
+-        self.assertEqual(self.call("POST", f"/members/{self.odd.id}/deactivate", **member)[0], 403)
++        token = self.sign_in()["access_token"]
++        self.assertEqual(self.call("POST", f"/members/{self.odd.id}/deactivate", token=token)[0], 403)
+diff --git a/tests/test_sessions.py b/tests/test_sessions.py
+--- a/tests/test_sessions.py
++++ b/tests/test_sessions.py
+@@ -1,14 +1,14 @@
+ from alderwick.auth import sessions
+ from alderwick.jobs import purge_sessions
+-from tests.support import PASSWORD, HouseCase
++from tests.support import HouseCase
+ 
+ 
+ class SigningIn(HouseCase):
+-    def test_starts_a_session(self):
+-        status, data = self.call("POST", "/sign-in", {"email": self.sunna.email, "password": PASSWORD})
+-        self.assertEqual(status, 200)
+-        row, = self.conn.execute("SELECT member_id, csrf FROM cookie_sessions")
+-        self.assertEqual((row["member_id"], row["csrf"]), (self.sunna.id, data["csrf_token"]))
++    def test_gives_a_pair_that_works(self):
++        pair = self.sign_in()
++        self.assertEqual(pair["expires_in"], 600)
++        status, me = self.call("GET", "/me", token=pair["access_token"])
++        self.assertEqual((status, me["name"]), (200, "Sunna Reyk"))
+ 
+     def test_the_wrong_password(self):
+         wrong = self.call("POST", "/sign-in", {"email": self.sunna.email, "password": "something else"})
+@@ -18,14 +18,92 @@
+ 
+     def test_nobody_is_signed_in_without_anything(self):
+         self.assertEqual(self.call("GET", "/me")[0], 401)
++        self.assertEqual(self.call("GET", "/me", authorization="Basic c3VubmE6eA==")[0], 401)
++
++
++class AccessTokens(HouseCase):
++    def test_run_out_after_ten_minutes(self):
++        token = self.sign_in()["access_token"]
++        self.pass_time(minutes=9)
++        self.assertEqual(self.call("GET", "/me", token=token)[0], 200)
++        self.pass_time(minutes=1)
++        self.assertEqual(self.call("GET", "/me", token=token)[0], 401)
++
++    def test_a_changed_one_is_no_good(self):
++        body, _, mac = self.sign_in()["access_token"].partition(".")
++        other = self.sign_in(self.odd)["access_token"].partition(".")[0]
++        self.assertEqual(self.call("GET", "/me", token=f"{other}.{mac}")[0], 401)
++        self.assertEqual(self.call("GET", "/me", token="nonsense")[0], 401)
++
++    def test_a_new_role_counts_at_once(self):
++        token = self.sign_in()["access_token"]
++        self.assertEqual(self.call("POST", "/invitations", {"email": "a@b.example", "plan": "desk"}, token=token)[0], 403)
++        manager = self.sign_in(self.odd)["access_token"]
++        self.call("POST", f"/members/{self.sunna.id}/role", {"role": "manager"}, token=manager)
++        self.assertEqual(self.call("POST", "/invitations", {"email": "a@b.example", "plan": "desk"}, token=token)[0], 201)
++
++
++class Refreshing(HouseCase):
++    def refresh(self, token):
++        return self.call("POST", "/session/refresh", {"refresh_token": token})
++
++    def test_gives_the_next_pair(self):
++        first = self.sign_in()
++        self.pass_time(minutes=30)
++        status, second = self.refresh(first["refresh_token"])
++        self.assertEqual(status, 200)
++        self.assertNotEqual(first["refresh_token"], second["refresh_token"])
++        self.assertEqual(self.call("GET", "/me", token=second["access_token"])[0], 200)
++
++    def test_a_token_works_once(self):
++        first = self.sign_in()
++        self.assertEqual(self.refresh(first["refresh_token"])[0], 200)
++        self.assertEqual(self.refresh(first["refresh_token"])[0], 401)
++
++    def test_a_token_is_good_for_fourteen_days(self):
++        first, other = self.sign_in(), self.sign_in()
++        self.pass_time(days=13, hours=23)
++        self.assertEqual(self.refresh(first["refresh_token"])[0], 200)
++        self.pass_time(hours=1)
++        self.assertEqual(self.refresh(other["refresh_token"])[0], 401)
++
++    def test_an_unknown_token(self):
++        self.assertEqual(self.refresh("nonsense")[0], 401)
++        self.assertEqual(self.refresh(None)[0], 400)
++
++    def test_the_database_has_no_token(self):
++        pair = self.sign_in()
++        stored = [row["digest"] for row in self.conn.execute("SELECT digest FROM refresh_tokens")]
++        self.assertEqual(len(stored), 1)
++        self.assertNotIn(pair["refresh_token"], stored)
+ 
+ 
+ class SigningOut(HouseCase):
++    def test_ends_the_session_of_the_token(self):
++        here, there = self.sign_in(), self.sign_in()
++        self.call("POST", "/sign-out", {"refresh_token": here["refresh_token"]}, token=here["access_token"])
++        self.assertEqual(self.call("POST", "/session/refresh", {"refresh_token": here["refresh_token"]})[0], 401)
++        self.assertEqual(self.call("POST", "/session/refresh", {"refresh_token": there["refresh_token"]})[0], 200)
++
+     def test_everywhere(self):
+-        here, there = self.cookie_session(), self.cookie_session(value="cookie-2")
+-        self.assertEqual(self.call("POST", "/sign-out-everywhere", cookie=here, x_csrf_token="csrf-1")[0], 200)
+-        for cookie in (here, there):
+-            self.assertEqual(self.call("GET", "/me", cookie=cookie)[0], 401)
++        here, there, cookie = self.sign_in(), self.sign_in(), self.cookie_session()
++        self.assertEqual(self.call("POST", "/sign-out-everywhere", token=here["access_token"])[0], 200)
++        for pair in (here, there):
++            self.assertEqual(self.call("POST", "/session/refresh", {"refresh_token": pair["refresh_token"]})[0], 401)
++        self.assertEqual(self.call("GET", "/me", cookie=cookie)[0], 401)
++
++    def test_the_list_of_sessions(self):
++        self.sign_in()
++        self.pass_time(days=1)
++        pair = self.sign_in()
++        _, data = self.call("GET", "/sessions", token=pair["access_token"])
++        self.assertEqual(
++            data["sessions"],
++            [
++                {"signed_in_at": "2026-11-04T10:15:00Z", "ends_at": "2027-01-03T10:15:00Z"},
++                {"signed_in_at": "2026-11-03T10:15:00Z", "ends_at": "2027-01-02T10:15:00Z"},
++            ],
++        )
+ 
+ 
+ class Cookies(HouseCase):
+@@ -42,12 +120,36 @@
+         self.assertEqual(self.call("POST", "/sign-out", cookie=cookie, x_csrf_token="csrf-1")[0], 200)
+         self.assertEqual(self.call("GET", "/me", cookie=cookie)[0], 401)
+ 
++    def test_the_header_goes_first(self):
++        cookie = self.cookie_session()
++        self.assertEqual(self.call("GET", "/me", cookie=cookie, token="nonsense")[0], 401)
++        token = self.sign_in(self.odd)["access_token"]
++        self.assertEqual(self.call("GET", "/me", cookie=cookie, token=token)[1]["id"], self.odd.id)
++
++    def test_can_be_traded_for_tokens(self):
++        cookie = self.cookie_session()
++        self.pass_time(days=5)
++        self.assertEqual(self.call("POST", "/session/exchange", cookie=cookie)[0], 403)
++        status, pair = self.call("POST", "/session/exchange", cookie=cookie, x_csrf_token="csrf-1")
++        self.assertEqual(status, 200)
++        _, data = self.call("GET", "/sessions", token=pair["access_token"])
++        self.assertEqual([session["signed_in_at"] for session in data["sessions"]], ["2026-11-03T10:15:00Z"])
++        self.assertEqual(self.call("POST", "/session/exchange", token=pair["access_token"])[0], 400)
++
+ 
+ class Purging(HouseCase):
+-    def test_after_thirty_days(self):
++    def test_a_week_after_the_end(self):
+         self.cookie_session()
+-        self.pass_time(days=29)
++        pair = self.sign_in()
++        self.sign_in()
++        self.call("POST", "/sign-out", {"refresh_token": pair["refresh_token"]}, token=pair["access_token"])
++        self.pass_time(days=7)
+         self.assertEqual(purge_sessions.run(self.conn), 0)
++        self.pass_time(hours=1)
++        self.assertEqual(purge_sessions.run(self.conn), 1)
++        self.pass_time(days=14)
++        self.assertEqual(purge_sessions.run(self.conn), 1)
+         self.assertIsNotNone(sessions.find(self.conn, "cookie-1"))
+-        self.pass_time(days=1)
++        self.pass_time(days=9)
+         self.assertEqual(purge_sessions.run(self.conn), 1)
++        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM refresh_tokens").fetchone()[0], 0)

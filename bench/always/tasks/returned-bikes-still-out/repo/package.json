@@ -1,0 +1,9 @@
+{
+  "name": "hirebook",
+  "version": "2.6.0",
+  "private": true,
+  "description": "The hire book of Ottermere Bikes",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test 'test/*.test.js'" }
+}

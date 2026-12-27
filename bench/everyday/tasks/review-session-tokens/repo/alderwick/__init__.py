@@ -1,0 +1,1 @@
+"""Alderwick's shared offices."""

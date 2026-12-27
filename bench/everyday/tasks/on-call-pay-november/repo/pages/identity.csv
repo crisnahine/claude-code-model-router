@@ -1,0 +1,82 @@
+page,service,severity,kind,raised_at,acked_at,acked_by,resolved_at,summary
+PG-48122,sso-bridge,2,alert,2026-11-01T16:10Z,2026-11-01T16:19Z,fdornbach,2026-11-01T16:39Z,12 accounts linked to the wrong person
+PG-48128,staff-directory,3,alert,2026-11-02T05:31Z,2026-11-02T05:45Z,fdornbach,2026-11-02T07:47Z,Directory shows 25 leavers
+PG-48133,staff-directory,3,manual,2026-11-02T09:27Z,2026-11-02T09:31Z,glohwasser,2026-11-02T10:17Z,28 people without a team
+PG-48135,token-signer,2,alert,2026-11-02T10:17Z,,,2026-11-02T10:42Z,Key rotation is 7 days late
+PG-48139,audit-export,3,alert,2026-11-02T11:44Z,2026-11-02T11:57Z,glohwasser,2026-11-02T14:35Z,Checksum differs for 26 files
+PG-48145,staff-directory,3,alert,2026-11-02T14:14Z,2026-11-02T14:26Z,glohwasser,2026-11-02T14:38Z,Directory shows 16 leavers
+PG-48151,audit-export,3,alert,2026-11-02T21:27Z,2026-11-02T21:38Z,glohwasser,2026-11-02T22:15Z,Checksum differs for 4 files
+PG-48172,token-signer,1,alert,2026-11-04T01:51Z,2026-11-04T01:52Z,glohwasser,2026-11-04T02:11Z,Tokens refused by 10 services
+PG-48175,login,1,manual,2026-11-04T06:23Z,,,2026-11-04T06:32Z,8% of the logins fail
+PG-48177,audit-export,3,test,2026-11-04T08:39Z,2026-11-04T08:40Z,bhansmann,2026-11-04T10:14Z,Export of the audit trail is 13 MB short
+PG-48179,sso-bridge,2,alert,2026-11-04T09:17Z,,,2026-11-04T09:42Z,25 accounts linked to the wrong person
+PG-48182,login,3,alert,2026-11-04T12:31Z,,,2026-11-04T12:45Z,Reset mails arrive after 14 minutes
+PG-48183,audit-export,3,alert,2026-11-04T13:21Z,2026-11-04T13:34Z,tebersbach,2026-11-04T20:00Z,Export of the audit trail is 5 MB short
+PG-48184,sso-bridge,1,manual,2026-11-04T13:36Z,2026-11-04T13:47Z,glohwasser,2026-11-04T14:33Z,No sign-in through the port authority for 19 minutes
+PG-48189,token-signer,1,alert,2026-11-04T20:19Z,,,2026-11-04T20:27Z,Tokens refused by 20 services
+PG-48190,token-signer,2,alert,2026-11-04T21:02Z,,,2026-11-04T21:22Z,Key rotation is 12 days late
+PG-48192,login,3,test,2026-11-04T21:21Z,2026-11-04T21:35Z,glohwasser,2026-11-04T22:02Z,Reset mails arrive after 17 minutes
+PG-48195,login,2,alert,2026-11-05T01:27Z,2026-11-05T01:31Z,glohwasser,2026-11-05T02:58Z,15 wrong passwords a second from one network
+PG-48198,token-signer,2,alert,2026-11-05T06:43Z,2026-11-05T06:54Z,glohwasser,2026-11-05T07:00Z,Key rotation is 17 days late
+PG-48203,token-signer,1,alert,2026-11-05T14:26Z,2026-11-05T14:29Z,glohwasser,2026-11-05T15:11Z,Tokens refused by 13 services
+PG-48214,login,3,alert,2026-11-06T09:09Z,2026-11-06T09:16Z,glohwasser,2026-11-06T09:51Z,Reset mails arrive after 9 minutes
+PG-48218,audit-export,3,alert,2026-11-06T11:30Z,,,2026-11-06T11:53Z,Checksum differs for 11 files
+PG-48221,token-signer,2,alert,2026-11-06T15:15Z,2026-11-06T15:18Z,glohwasser,2026-11-06T15:39Z,Key rotation is 11 days late
+PG-48225,login,3,alert,2026-11-07T04:06Z,2026-11-07T04:12Z,tebersbach,2026-11-07T05:51Z,Reset mails arrive after 15 minutes
+PG-48230,login,2,alert,2026-11-07T11:16Z,2026-11-07T11:25Z,glohwasser,2026-11-07T13:58Z,20 wrong passwords a second from one network
+PG-48231,audit-export,3,alert,2026-11-07T11:44Z,2026-11-07T11:58Z,glohwasser,2026-11-07T14:41Z,Checksum differs for 18 files
+PG-48235,login,1,alert,2026-11-07T20:47Z,2026-11-07T20:55Z,glohwasser,2026-11-07T22:06Z,4% of the logins fail
+PG-48236,staff-directory,3,manual,2026-11-08T01:22Z,2026-11-08T01:36Z,glohwasser,2026-11-08T02:22Z,Directory shows 17 leavers
+PG-48245,login,3,test,2026-11-09T04:00Z,2026-11-09T04:06Z,glohwasser,2026-11-09T09:21Z,Reset mails arrive after 7 minutes
+PG-48253,login,1,alert,2026-11-09T10:02Z,2026-11-09T10:03Z,aszulik,2026-11-09T10:54Z,25% of the logins fail
+PG-48268,login,1,alert,2026-11-09T17:51Z,2026-11-09T17:55Z,aszulik,2026-11-10T00:30Z,17% of the logins fail
+PG-48278,login,1,alert,2026-11-10T11:31Z,2026-11-10T11:35Z,bhansmann,2026-11-10T13:24Z,23% of the logins fail
+PG-48280,token-signer,2,alert,2026-11-10T12:41Z,2026-11-10T12:55Z,aszulik,2026-11-10T13:03Z,Key rotation is 18 days late
+PG-48283,sso-bridge,2,alert,2026-11-10T13:26Z,2026-11-10T13:38Z,tebersbach,2026-11-10T14:34Z,20 accounts linked to the wrong person
+PG-48284,audit-export,3,test,2026-11-10T17:34Z,2026-11-10T17:48Z,aszulik,2026-11-10T17:59Z,Checksum differs for 17 files
+PG-48304,sso-bridge,2,alert,2026-11-11T19:28Z,2026-11-11T19:30Z,fdornbach,2026-11-13T19:40Z,9 accounts linked to the wrong person
+PG-48307,token-signer,2,alert,2026-11-12T00:03Z,2026-11-12T00:12Z,fdornbach,2026-11-12T00:57Z,Key rotation is 5 days late
+PG-48329,sso-bridge,2,alert,2026-11-13T03:25Z,,,2026-11-13T03:26Z,27 accounts linked to the wrong person
+PG-48337,login,3,alert,2026-11-13T14:20Z,2026-11-13T14:30Z,aszulik,2026-11-13T15:08Z,Reset mails arrive after 9 minutes
+PG-48339,login,2,alert,2026-11-13T14:57Z,2026-11-13T15:06Z,aszulik,2026-11-13T15:40Z,20 wrong passwords a second from one network
+PG-48340,audit-export,3,alert,2026-11-13T14:58Z,,,2026-11-13T15:06Z,Checksum differs for 9 files
+PG-48341,audit-export,3,alert,2026-11-13T15:16Z,2026-11-13T15:29Z,aszulik,2026-11-13T16:13Z,Export of the audit trail is 15 MB short
+PG-48342,staff-directory,3,alert,2026-11-13T16:11Z,2026-11-13T16:16Z,aszulik,2026-11-13T16:35Z,Directory shows 10 leavers
+PG-48343,login,2,manual,2026-11-13T17:19Z,2026-11-13T17:25Z,aszulik,2026-11-13T18:09Z,4 wrong passwords a second from one network
+PG-48345,staff-directory,3,alert,2026-11-13T18:06Z,2026-11-13T18:09Z,aszulik,2026-11-13T18:16Z,26 people without a team
+PG-48362,audit-export,3,alert,2026-11-15T22:43Z,,,2026-11-15T22:48Z,Export of the audit trail is 25 MB short
+PG-48363,audit-export,3,alert,2026-11-15T23:09Z,2026-11-15T23:20Z,aszulik,2026-11-15T23:50Z,Checksum differs for 20 files
+PG-48371,login,2,alert,2026-11-16T09:31Z,2026-11-16T09:39Z,tebersbach,2026-11-16T10:07Z,17 wrong passwords a second from one network
+PG-48378,audit-export,3,alert,2026-11-16T11:28Z,2026-11-16T11:31Z,tebersbach,2026-11-16T12:11Z,Export of the audit trail is 13 MB short
+PG-48386,login,1,alert,2026-11-17T03:03Z,2026-11-17T03:17Z,tebersbach,2026-11-17T05:41Z,22% of the logins fail
+PG-48405,audit-export,3,alert,2026-11-18T01:21Z,2026-11-18T01:35Z,tebersbach,2026-11-18T02:13Z,Export of the audit trail is 25 MB short
+PG-48407,login,2,alert,2026-11-18T02:35Z,2026-11-18T02:46Z,tebersbach,2026-11-18T02:55Z,15 wrong passwords a second from one network
+PG-48417,sso-bridge,1,alert,2026-11-18T11:16Z,2026-11-18T11:20Z,aszulik,2026-11-18T12:20Z,No sign-in through the port authority for 17 minutes
+PG-48422,staff-directory,3,alert,2026-11-18T17:04Z,2026-11-18T17:10Z,aszulik,2026-11-18T18:40Z,28 people without a team
+PG-48437,token-signer,1,alert,2026-11-19T13:16Z,2026-11-19T13:23Z,bhansmann,2026-11-19T18:18Z,Tokens refused by 6 services
+PG-48449,token-signer,2,alert,2026-11-20T03:30Z,2026-11-20T03:31Z,tebersbach,2026-11-20T04:22Z,Key rotation is 6 days late
+PG-48457,audit-export,3,alert,2026-11-20T14:59Z,2026-11-20T15:12Z,fdornbach,2026-11-20T16:08Z,Checksum differs for 8 files
+PG-48464,sso-bridge,1,alert,2026-11-21T21:06Z,2026-11-21T21:15Z,bhansmann,2026-11-21T23:20Z,No sign-in through the port authority for 7 minutes
+PG-48470,audit-export,3,alert,2026-11-22T13:43Z,,,2026-11-22T13:44Z,Checksum differs for 24 files
+PG-48471,token-signer,2,alert,2026-11-22T18:50Z,2026-11-22T18:59Z,bhansmann,2026-11-22T19:35Z,Key rotation is 7 days late
+PG-48496,token-signer,1,manual,2026-11-23T20:10Z,2026-11-23T20:17Z,fdornbach,2026-11-23T21:08Z,Tokens refused by 10 services
+PG-48513,token-signer,1,alert,2026-11-25T08:46Z,2026-11-25T08:55Z,fdornbach,2026-11-25T09:00Z,Tokens refused by 18 services
+PG-48515,sso-bridge,2,alert,2026-11-25T09:34Z,2026-11-25T09:35Z,fdornbach,2026-11-25T12:17Z,5 accounts linked to the wrong person
+PG-48517,login,2,alert,2026-11-25T10:43Z,2026-11-25T10:45Z,fdornbach,2026-11-25T12:26Z,22 wrong passwords a second from one network
+PG-48518,staff-directory,3,alert,2026-11-25T10:50Z,2026-11-25T11:04Z,aszulik,2026-11-25T15:02Z,Directory shows 3 leavers
+PG-48520,login,3,alert,2026-11-25T11:18Z,2026-11-25T11:28Z,fdornbach,2026-11-25T12:58Z,Reset mails arrive after 10 minutes
+PG-48522,sso-bridge,1,alert,2026-11-25T11:55Z,2026-11-25T11:57Z,fdornbach,2026-11-25T12:16Z,No sign-in through the port authority for 26 minutes
+PG-48524,token-signer,2,alert,2026-11-25T13:04Z,2026-11-25T13:12Z,fdornbach,2026-11-25T15:53Z,Key rotation is 3 days late
+PG-48527,sso-bridge,1,alert,2026-11-25T23:38Z,2026-11-25T23:40Z,fdornbach,2026-11-26T00:18Z,No sign-in through the port authority for 7 minutes
+PG-48569,login,2,alert,2026-11-28T03:43Z,2026-11-28T03:50Z,fdornbach,2026-11-28T04:09Z,26 wrong passwords a second from one network
+PG-48571,token-signer,2,manual,2026-11-28T04:53Z,2026-11-28T05:07Z,fdornbach,2026-11-28T07:01Z,Key rotation is 24 days late
+PG-48574,audit-export,3,alert,2026-11-28T05:40Z,2026-11-28T05:53Z,fdornbach,2026-11-28T11:14Z,Checksum differs for 26 files
+PG-48575,token-signer,2,alert,2026-11-28T05:58Z,2026-11-28T05:59Z,fdornbach,2026-11-28T08:21Z,Key rotation is 26 days late
+PG-48576,login,2,test,2026-11-28T07:06Z,2026-11-28T07:10Z,fdornbach,2026-11-28T12:30Z,12 wrong passwords a second from one network
+PG-48579,login,3,alert,2026-11-28T15:54Z,2026-11-28T16:05Z,tebersbach,2026-11-28T17:15Z,Reset mails arrive after 26 minutes
+PG-48583,token-signer,2,alert,2026-11-29T03:02Z,,,2026-11-29T03:10Z,Key rotation is 19 days late
+PG-48588,login,1,alert,2026-11-29T13:25Z,2026-11-29T13:35Z,fdornbach,2026-11-29T14:28Z,27% of the logins fail
+PG-48593,token-signer,1,alert,2026-11-30T03:47Z,2026-11-30T04:00Z,fdornbach,2026-11-30T04:36Z,Tokens refused by 20 services
+PG-48594,staff-directory,3,alert,2026-11-30T05:01Z,2026-11-30T05:14Z,fdornbach,2026-11-30T06:32Z,23 people without a team
+PG-48597,sso-bridge,1,alert,2026-11-30T07:33Z,2026-11-30T07:42Z,fdornbach,2026-11-30T08:39Z,No sign-in through the port authority for 26 minutes
+PG-48608,audit-export,3,alert,2026-11-30T14:35Z,2026-11-30T14:42Z,glohwasser,2026-11-30T19:40Z,Export of the audit trail is 18 MB short

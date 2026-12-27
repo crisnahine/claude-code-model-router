@@ -1,0 +1,37 @@
+[
+  {
+    "file": "src/reorder/run.js",
+    "line": 11,
+    "problem": "The day of the run is taken in UTC. The job starts at 00:30 in Copenhagen, when it's still the day before in UTC, so the delivery day, the usage and the report are all worked out for yesterday. localDay() is the function for this."
+  },
+  {
+    "file": "src/reorder/run.js",
+    "line": 55,
+    "problem": "mailer.send() isn't awaited. A refused mail is never caught, the order becomes sent although the supplier hasn't got it, and the report doesn't name it. The mails also go out at the same time, and the server takes one connection."
+  },
+  {
+    "file": "src/prices.js",
+    "line": 5,
+    "problem": "The keys of tiers are sorted as text, so \"25\" comes before \"100\" from the back. An order of 150 kg gets the price for 25 kg, and the value and the approval go wrong with it."
+  },
+  {
+    "file": "src/suppliers.js",
+    "line": 19,
+    "problem": "Object.assign writes into DEFAULT_TERMS. What one supplier has agreed, such as its delivery days or its minimum, then holds for every later supplier that doesn't say anything else."
+  },
+  {
+    "file": "src/api/orders.js",
+    "line": 51,
+    "problem": "changeKilos doesn't call requireBakery as cancel and receive do. The head baker of any bakery can change the waiting orders of all the others."
+  },
+  {
+    "file": "src/jobs/monthly-spend.js",
+    "line": 12,
+    "problem": "The job still reads received and centsPerKg from the order, and they are in its lines now. The sum is NaN, the filter drops it, and purchasing is told that nothing was received."
+  },
+  {
+    "file": "src/orders.js",
+    "line": 39,
+    "problem": "For an order that is part-delivered, the kilos that have arrived count as still to come although they're in the stock too. The bakery orders too little."
+  }
+]

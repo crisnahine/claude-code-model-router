@@ -1,0 +1,13 @@
+[
+  { "code": "RY75", "name": "Rye loaf 750 g", "perTray": 10 },
+  { "code": "RY15", "name": "Rye loaf 1500 g", "perTray": 6 },
+  { "code": "SP50", "name": "Spelt loaf 500 g", "perTray": 12 },
+  { "code": "BAG", "name": "Baguette" },
+  { "code": "ROL", "name": "Plain roll", "perTray": 60 },
+  { "code": "SEE", "name": "Seeded roll", "perTray": 40 },
+  { "code": "PRZ", "name": "Pretzel", "perTray": 24 },
+  { "code": "CRO", "name": "Butter croissant", "perTray": 30 },
+  { "code": "CIN", "name": "Cinnamon whirl", "perTray": 20 },
+  { "code": "PLU", "name": "Plum slice", "perTray": 15 },
+  { "code": "GTO", "name": "Hazelnut gateau, 12 slices" }
+]

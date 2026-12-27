@@ -1,0 +1,63 @@
+invoice,customer,service,region,type,description,amount_eur
+202512-118,aldersyde-press,objects,eu-west,base,"Object Storage, base fee",640.00
+202512-118,aldersyde-press,objects,eu-west,usage,"Storage above the included volume, TB: 21 at 4.10",86.10
+202512-118,aldersyde-press,edge,eu-west,base,"Edge Delivery, base fee",385.00
+202512-118,aldersyde-press,edge,eu-west,usage,"Traffic, TB: 11 at 9.00",99.00
+202512-125,bramholt-foods,queues,eu-west,base,"Message Queues, base fee",1260.00
+202512-125,bramholt-foods,queues,eu-west,usage,"Messages above the included volume, millions: 374 at 0.85",317.90
+202512-125,bramholt-foods,postgres,eu-west,base,"Managed Postgres, base fee",2450.00
+202512-125,bramholt-foods,postgres,eu-west,usage,"Backup storage, GB: 3929 at 0.09",353.61
+202512-132,cindermoor-games,edge,eu-west,base,"Edge Delivery, base fee",3150.00
+202512-132,cindermoor-games,edge,eu-west,usage,"Traffic, TB: 47 at 9.00",423.00
+202512-132,cindermoor-games,edge,us-east,base,"Edge Delivery, base fee",3150.00
+202512-132,cindermoor-games,edge,us-east,usage,"Traffic, TB: 120 at 9.00",1080.00
+202512-132,cindermoor-games,queues,us-east,base,"Message Queues, base fee",1875.00
+202512-132,cindermoor-games,queues,us-east,usage,"Messages above the included volume, millions: 288 at 0.85",244.80
+202512-139,dovrelake-health,postgres,eu-north,base,"Managed Postgres, base fee",5400.00
+202512-139,dovrelake-health,postgres,eu-north,usage,"Backup storage, GB: 969 at 0.09",87.21
+202512-139,dovrelake-health,objects,eu-north,base,"Object Storage, base fee",1320.00
+202512-139,dovrelake-health,objects,eu-north,discount,Rebate for a late quarterly report,-66.00
+202512-139,dovrelake-health,objects,eu-north,usage,"Storage above the included volume, TB: 544 at 4.10",2230.40
+202512-139,dovrelake-health,,,support,Named engineer,750.00
+202512-146,eskdene-travel,queues,eu-west,base,"Message Queues, base fee",420.00
+202512-146,eskdene-travel,queues,eu-west,usage,"Messages above the included volume, millions: 9 at 0.85",7.65
+202512-146,eskdene-travel,objects,eu-west,base,"Object Storage, base fee",295.00
+202512-146,eskdene-travel,objects,eu-west,usage,"Storage above the included volume, TB: 13 at 4.10",53.30
+202512-146,eskdene-travel,,,support,"Engineer, 4 hours at 140.00",560.00
+202512-153,farrowgate-insurance,postgres,eu-west,base,"Managed Postgres, base fee",6200.00
+202512-153,farrowgate-insurance,postgres,eu-west,usage,"Backup storage, GB: 1314 at 0.09",118.26
+202512-153,farrowgate-insurance,objects,eu-west,base,"Object Storage, base fee",2180.00
+202512-153,farrowgate-insurance,objects,eu-west,usage,"Storage above the included volume, TB: 685 at 4.10",2808.50
+202512-153,farrowgate-insurance,queues,eu-west,base,"Message Queues, base fee",1640.00
+202512-153,farrowgate-insurance,queues,eu-west,usage,"Messages above the included volume, millions: 57 at 0.85",48.45
+202512-153,farrowgate-insurance,,,support,Named engineer,750.00
+202512-160,galtry-robotics,queues,eu-north,base,"Message Queues, base fee",910.00
+202512-160,galtry-robotics,queues,eu-north,usage,"Messages above the included volume, millions: 88 at 0.85",74.80
+202512-160,galtry-robotics,postgres,eu-north,base,"Managed Postgres, base fee",2100.00
+202512-160,galtry-robotics,postgres,eu-north,usage,"Backup storage, GB: 1102 at 0.09",99.18
+202512-167,hythecombe-media,objects,us-east,base,"Object Storage, base fee",4480.00
+202512-167,hythecombe-media,objects,us-east,discount,Volume discount 15%,-672.00
+202512-167,hythecombe-media,objects,us-east,usage,"Storage above the included volume, TB: 585 at 4.10",2398.50
+202512-167,hythecombe-media,edge,us-east,base,"Edge Delivery, base fee",2260.00
+202512-167,hythecombe-media,edge,us-east,usage,"Traffic, TB: 27 at 9.00",243.00
+202512-174,ivorsund-shipping,queues,eu-north,base,"Message Queues, base fee",1530.00
+202512-174,ivorsund-shipping,queues,eu-north,usage,"Messages above the included volume, millions: 244 at 0.85",207.40
+202512-174,ivorsund-shipping,postgres,eu-north,base,"Managed Postgres, base fee",3725.00
+202512-174,ivorsund-shipping,postgres,eu-north,usage,"Backup storage, GB: 684 at 0.09",61.56
+202512-174,ivorsund-shipping,,,support,Named engineer,750.00
+202512-181,jessamere-learning,objects,us-east,base,"Object Storage, base fee, 12 of 31 days",420.00
+202512-181,jessamere-learning,objects,us-east,usage,"Storage above the included volume, TB: 92 at 4.10",377.20
+202512-181,jessamere-learning,postgres,us-east,base,"Managed Postgres, base fee",2380.00
+202512-181,jessamere-learning,postgres,us-east,usage,"Backup storage, GB: 281 at 0.09",25.29
+202512-181,jessamere-learning,,,support,"Engineer, 3 hours at 140.00",420.00
+202512-188,kilnworth-retail,queues,us-east,base,"Message Queues, base fee",2640.00
+202512-188,kilnworth-retail,queues,us-east,discount,"Rebate for December, as agreed",-264.00
+202512-188,kilnworth-retail,queues,us-east,usage,"Messages above the included volume, millions: 186 at 0.85",158.10
+202512-188,kilnworth-retail,postgres,us-east,base,"Managed Postgres, base fee",4125.00
+202512-188,kilnworth-retail,postgres,us-east,usage,"Backup storage, GB: 3039 at 0.09",273.51
+202512-188,kilnworth-retail,,,support,"Engineer, 1 hour at 140.00",140.00
+202512-195,larkspire-bank,postgres,eu-west,base,"Managed Postgres, base fee",8900.00
+202512-195,larkspire-bank,postgres,eu-west,usage,"Backup storage, GB: 628 at 0.09",56.52
+202512-195,larkspire-bank,objects,eu-west,base,"Object Storage, base fee",3600.00
+202512-195,larkspire-bank,objects,eu-west,usage,"Storage above the included volume, TB: 674 at 4.10",2763.40
+202512-195,larkspire-bank,,,support,Named engineer,750.00

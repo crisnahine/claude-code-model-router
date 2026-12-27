@@ -1,0 +1,42 @@
+{
+  "account": "holloway-tenant-services",
+  "name": "Holloway Tenant Services",
+  "timezone": "Europe/Berlin",
+  "currency": "EUR",
+  "tax_region": "eu-central",
+  "interval": "month",
+  "cost_centres": {
+    "lettings": 3,
+    "repairs": 2
+  },
+  "journal": [
+    {
+      "at": "2025-10-31T08:20:11Z",
+      "type": "start",
+      "plan": "starter",
+      "seats": 1,
+      "by": "Pascal"
+    },
+    {
+      "at": "2026-02-12T09:01:37Z",
+      "type": "addon",
+      "addon": "phone_line",
+      "by": "Odile"
+    },
+    {
+      "at": "2026-09-30T07:15:00Z",
+      "type": "coupon",
+      "percent": 10,
+      "by": "Teodor",
+      "note": "Partner programme, until further notice"
+    },
+    {
+      "at": "2026-10-12T12:26:18Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 5,
+      "by": "Wenche",
+      "note": "Took over a second letting office"
+    }
+  ]
+}

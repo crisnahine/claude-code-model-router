@@ -1,0 +1,29 @@
+{
+  "tyres": {
+    "KB-42": {
+      "km": 69293,
+      "punctures": 77
+    },
+    "KB-47": {
+      "km": 83291,
+      "punctures": 83
+    },
+    "OR-40": {
+      "km": 41313,
+      "punctures": 68
+    },
+    "SW-37": {
+      "km": 73743,
+      "punctures": 147
+    },
+    "VL-50": {
+      "km": 31781,
+      "punctures": 35
+    },
+    "DN-35": {
+      "km": 33051,
+      "punctures": 83
+    }
+  },
+  "worst": "DN-35"
+}

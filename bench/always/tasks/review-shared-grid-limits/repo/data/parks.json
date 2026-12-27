@@ -1,0 +1,27 @@
+[
+  {
+    "id": "OST-3",
+    "operator": "Tarn Valley Grid",
+    "parks": [
+      {"id": "saltmarsh", "name": "Saltmarsh", "peakKw": 6240, "acKw": 5000, "rank": 1, "inService": true, "controller": "http://10.40.3.1:9000"}
+    ]
+  },
+  {
+    "id": "OST-7",
+    "operator": "Tarn Valley Grid",
+    "parks": [
+      {"id": "ferrystone", "name": "Ferrystone", "peakKw": 11880, "acKw": 9600, "rank": 2, "inService": true, "controller": "http://10.40.7.1:9000"},
+      {"id": "cobnor", "name": "Cobnor Hill", "peakKw": 4950, "acKw": 4200, "rank": 10, "inService": true, "controller": "http://10.40.7.2:9000"},
+      {"id": "weir-field", "name": "Weir Field", "peakKw": 3180, "acKw": 2500, "rank": 10, "inService": true, "controller": "http://10.40.7.3:9000"}
+    ]
+  },
+  {
+    "id": "OST-9",
+    "operator": "Aldwater Netz",
+    "parks": [
+      {"id": "ottershaw", "name": "Ottershaw East", "peakKw": 7700, "acKw": 6000, "rank": 1, "inService": true, "controller": "http://10.40.9.1:9000"},
+      {"id": "ottershaw-west", "name": "Ottershaw West", "peakKw": 7350, "acKw": 6000, "rank": 1, "inService": true, "controller": "http://10.40.9.2:9000"},
+      {"id": "pinder", "name": "Pinder's Yard", "peakKw": 1040, "acKw": 800, "rank": 3, "inService": false, "controller": "http://10.40.9.3:9000"}
+    ]
+  }
+]

@@ -1,0 +1,37 @@
+[
+ {
+  "file": "strongroom/checks/schedule.py",
+  "line": 9,
+  "why": "The join goes by the scan alone and not by the place, so the check of either copy counts as the last check of both. The vault's copy is read every 90 days, so the last check that the mirror's copy seems to have never gets 180 days old: after its first check it is never due again. docs/checks.md 1.1 counts the time for each copy by itself. It needs AND k.place = c.place."
+ },
+ {
+  "file": "strongroom/checks/verify.py",
+  "line": 10,
+  "why": "of_file is called without the scan's algorithm and works out a SHA-256. The scans from before April 2016 have MD5 digests (docs/store.md), so every good copy of them comes out as altered, is marked as damaged and moved to quarantine, and deliver can't hand any of them out any more, which it could before the change. It has to be of_file(path, scan['algorithm'])."
+ },
+ {
+  "file": "strongroom/checks/schedule.py",
+  "line": 8,
+  "why": "Withdrawn scans aren't left out. Their rows in copies stay for 30 days while the vault's file is gone, so the next night finds it missing and repair puts it back from the mirror. docs/withdrawals.md 1: no part of the system copies a withdrawn scan or puts it back. There has to be a WHERE s.withdrawn_at IS NULL."
+ },
+ {
+  "file": "strongroom/checks/repair.py",
+  "line": 10,
+  "why": "The other copy is taken because of the state noted at its last check, which may be months ago. docs/checks.md 3.1 wants it read and compared with the digest right before. If it was damaged in the meantime, the bad file goes over the damaged one, the mirror stays marked as good, and its check has no row, where 3.4 says that nothing is replaced and both are marked."
+ },
+ {
+  "file": "strongroom/migrations/0004_checks.sql",
+  "line": 8,
+  "why": "The new table copies has lost UNIQUE (scan_id, place) from 0002. The mirror job goes over the scans of the last three days each night and relies on INSERT OR IGNORE, so each new scan gets up to four rows for the mirror. The report counts them all, and the copy is due once for each."
+ },
+ {
+  "file": "strongroom/checks/notices.py",
+  "line": 8,
+  "why": "Puts the title of closed items into a mail. docs/access.md says that these titles don't go into mails, also not into those to the archivists. items.label(item) gives what may be said."
+ },
+ {
+  "file": "strongroom/jobs/purge.py",
+  "line": 15,
+  "why": "path_of without a place is the vault's path, where mirror_path_of was called before. So after 30 days the purge deletes nothing, or what is in the vault, the file on the mirror stays for good, its row goes away, and the event `purged` says that it was deleted."
+ }
+]

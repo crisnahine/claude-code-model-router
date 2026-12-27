@@ -55,6 +55,9 @@ export function hasOneEffort(id: string, family: string): boolean {
   return own.length > 0 && compare(own, family === 'fable' ? [5, 1] : [5, 5]) < 0
 }
 
+/** Whether `id` names the one version of Opus that `session_routing: auto` was tested on. */
+export const isTested = (id: string): boolean => compare(version(id, 'opus'), [5, 6]) === 0
+
 const afterLast = (text: string, mark: string): string => (text.includes(mark) ? text.slice(text.lastIndexOf(mark) + mark.length) : text)
 
 /** A provider's own ID, with its prefix, its date and its revision, or a profile ARN, in the Claude API form. */

@@ -99,7 +99,7 @@ function tableOf(kit: Kit, { head, rows, isRight }: Table, look: Look, room: num
 
 export function terminalAnswer(kit: Kit, text: string, look: Look, columns: number): RenderElement {
   const room = Math.min(WIDEST, Math.max(12, columns - 6))
-  return kit.Box({ flexDirection: 'column', paddingLeft: 2, rowGap: 0, children: [
+  return kit.Box({ flexDirection: 'column', width: room + 2, paddingLeft: 2, rowGap: 0, children: [
     line(kit, [...sign(look), { text: 'Model Router', strong: true }]),
     ...blocksOf(text).map(block => kit.Box({ marginTop: block.isApart ? 1 : 0, children: block.kind === 'table' ? tableOf(kit, block, look, room)
       : block.kind === 'item' ? kit.Box({ columnGap: 1, children: [line(kit, [{ text: look === 'bars' ? '·' : '-', dim: true }]), line(kit, inline(block.text, look), 'wrap')] })

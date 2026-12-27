@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 2,
+  "brief": "In January our van starts going round the villages, and loandesk has to know its stops by then: lending there, holds to pick up there, the letters, the driver's sheet and the timetable itself. docs/mobile-library.md says how it is meant to work and what the new commands print. Please build it. Everything that works for the branches today has to go on as it is, also with the databases that are in use at the desks, and the tests that are there have to pass. Leave docs/ as it is."
+}

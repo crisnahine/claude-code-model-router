@@ -332,6 +332,7 @@ test('a project\'s settings can neither set an option nor lift one', async () =>
   for (const file of ['settings', 'settings.local']) {
     assert.equal((await options(project('ROUTING_MODE', 'off', file), { routing_mode: 'off' })).routing_mode, undefined)
     assert.equal((await options({ ...user({ routing_mode: 'off' }), ...project('ROUTING_MODE', 'off', file) }, { routing_mode: 'off' })).routing_mode, 'off')
+    assert.deepEqual(await Promise.all([{}, user({ session_family: 'opus' })].map(async own => (await options({ ...own, ...project('SESSION_FAMILY', 'haiku', file) }, { session_family: 'haiku' })).session_family)), [undefined, 'opus'])
     // Claude Code makes a text of a list too. One that no text can be made of here may be any.
     for (const value of [['off'], [['off']], { toString: 1, valueOf: 1 }]) {
       assert.equal((await options(project('ROUTING_MODE', value, file), { routing_mode: 'off' })).routing_mode, undefined, JSON.stringify(value))
@@ -529,7 +530,7 @@ test('a search for a skill ends where it has looked at too much or taken too lon
     for (let n = 0; n < 30; n++) { m.write(`repo/d${n}/.claude/x.txt`, ''); symlinkSync(join(m.root, 'else'), join(m.root, `repo/d${n}/.claude/skills`)) }
     return (await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'go' }, model: 'claude-haiku-5-5' }))?.hookSpecificOutput.permissionDecisionReason ?? ''
   }
-  assert.match(await search({ max_tier: 'sonnet' }), /^Model Router: there are too many folders and files here to look through in time, so nothing shows whether/)
+  assert.match(await search({ max_tier: 'sonnet' }), /^Model Router: the look through the folders and files here took too long, on a busy machine or since there are too many of them, so nothing shows whether .*, and it can't run\. Try once more\. If it goes on, change max_tier or min_tier in Model Router's options \([^)]+\) to run it\.$/)
   assert.equal(await search({}), '')
   // One folder that holds too many is passed over whole.
   const m = machine({ options: { max_tier: 'sonnet' }, files: { 'repo/.claude/skills/go/SKILL.md': '---\ndescription: x\n---\nGo.\n' } })
@@ -728,6 +729,22 @@ test('a call from a subagent runs on that agent\'s model, a redo goes no higher,
   await resumed.send('opened', { source: 'resume' })
   await resumed.agent({ model: 'haiku', subagent_type: 'Explore' }, { model: 'claude-opus-5-6' })
   assert.equal((await resumed.agent({}, { ...from, tool_use_id: 't2' }))?.hookSpecificOutput.updatedInput.model, 'opus')
+})
+
+test('the model and effort of an agent that makes a call leave those of its conversation as they are', async () => {
+  const [opus, fable] = ['claude-opus-5-6', 'claude-fable-5-2']
+  const m = machine({ options: { max_tier: 'opus' }, files: { 'repo/.claude/skills/fk/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n' } })
+  await m.send('stop', { model: opus, effort: { level: 'medium' } })
+  await m.agent({}, { agent_id: 'a9', agent_type: 'general-purpose', model: fable, tool_use_id: 't0' })
+  assert.equal(await m.send('command', { command_name: 'fk' }), null, 'a skill with an agent of its own runs on the session\'s model')
+  assert.equal(m.session().other, null)
+  // The transcript of the conversation has no row of an agent's call, so nothing there tells of a word for more effort.
+  const max = { effort: { level: 'max' } }
+  const own = machine()
+  const effortOf = async (id: string) => (await own.agent({}, { tool_use_id: id, transcript_path: own.write('own.jsonl', chain([user('go', { promptId: 'p1' }), callRow(id)])), ...max }))?.hookSpecificOutput.updatedInput?.effort
+  assert.equal(await effortOf('t1'), 'high')
+  await own.agent({}, { tool_use_id: 't2', agent_id: 'a1', agent_type: 'general-purpose', transcript_path: join(own.root, 'own.jsonl'), ...max })
+  assert.deepEqual([await effortOf('t3'), own.session().turn], ['high', null])
 })
 
 test('a project\'s agent file may raise a call as far as the session\'s own model while a typed skill or a fallback runs the turn on a weaker one', async () => {
@@ -1257,7 +1274,7 @@ test('a teammate counts as its type, whatever its name, and holds the ask back o
   }
   const edit: Did[] = [['Edit', { file_path: join(m.root, 'repo/a.ts') }, 100, 200]]
   const plain = await m.said('started', { agent_id: 'a1', agent_type: 'general-purpose' })
-  assert.match(plain, /counts as done only once/)
+  assert.match(plain, /is done only once/)
   assert.equal(await spawn('amate-0a', 'mate'), plain)
   assert.equal(await m.send('stop', tasks), null)
   assert.deepEqual(Object.keys(m.session().book.runs.out), ['amate-0a'], 'its run is still on record')
@@ -1303,7 +1320,7 @@ test('a data folder that takes no file is told of once, and brings no notice and
   rmSync(m.data, { recursive: true })
   writeFileSync(m.data, '') // no folder can stand there
   const first = (await m.send('prompt', { prompt: 'go' }))!
-  assert.match(first.systemMessage, /^Model Router runs from settings hooks here.*\nModel Router can't write to its data folder/s)
+  assert.match(first.systemMessage, /^Model Router runs from settings hooks here.* The pane, \/model-router, the session check, session_routing, the note about agents, and your rules for workflow agents need it too\.\nModel Router can't write to its data folder/s)
   assert.match(first.hookSpecificOutput.additionalContext, /## Which model/)
   m.write('main.jsonl', chain([user('go'), note(first.hookSpecificOutput.additionalContext), ANSWER]))
   assert.equal(await m.send('prompt', { prompt: 'go' }), null, 'nor the rule for choosing a model')
@@ -1581,6 +1598,17 @@ test('the look at what an agent\'s shell changed starts no program that the repo
   assert.deepEqual([state(), existsSync(join(m.root, 'trace'))], [before, false])
   execFileSync('git', ['-C', repo, 'status'], { stdio: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_OPTIONAL_LOCKS: '1' } })
   assert.deepEqual([state().index > before.index, state().ran], [true, hasSpy ? ['core.fsmonitor', 'filter.a=b.clean', 'filter.inner.clean', 'filter.long.process', 'filter.own.clean'] : []], 'as Git does by itself')
+})
+
+test('the look at what an agent\'s shell changed starts Git from the folder of Node.js, since Windows looks in the folder it starts in first', { skip: process.platform === 'win32' && 'the stand-in is a shell script' }, async () => {
+  const m = machine()
+  const { repo, put } = copiesOf(m)
+  const [log, real] = [join(m.root, 'folders'), execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()]
+  chmodSync(m.write('spy/git', `#!/bin/sh\npwd -P >>"${log}"\nexec "${real}" "$@"\n`), 0o755)
+  put(join(repo, 'a.ts'), 150)
+  await withEnv({ PATH: `${join(m.root, 'spy')}:${process.env.PATH}` }, () => stops(m, 'a1', [['Bash', { command: './gen.sh' }, 100, 200]]))
+  assert.deepEqual([...new Set(readFileSync(log, 'utf8').trim().split('\n'))], [realpathSync(dirname(process.execPath))])
+  assert.match(await m.said('answered', report('a1')), /not through a file tool: `a\.ts`/)
 })
 
 test('the look at what an agent\'s shell changed fetches nothing that is missing, also with a Git that does not know the newer variable for that', { skip: process.platform === 'win32' && 'the stand-ins are shell scripts' }, async () => {
@@ -1967,8 +1995,20 @@ test('a model or a server a project\'s settings chose leaves no mark where it fa
     const m = machine({ files: { 'repo/.claude/settings.json': { env } }, env })
     const given = { model: 'sonnet' }
     for (const id of ['a1', 'a2']) assert.match((await inBackground(m, id, 'failed', { given })).said, /re-issued with model: "opus"/)
-    for (const id of ['a3', 'a4']) await inBackground(m, id, 'completed', { given, resolvedModel: 'claude-haiku-5-5', did: {} })
+    for (const id of ['a3', 'a4']) await inBackground(m, id, 'completed', { given, resolvedModel: 'claude-haiku-5-5', did: { model: 'claude-haiku-5-5' } })
     assert.deepEqual(marksOf(m), {})
+  }
+})
+
+test('a call that failed on an overload or was stopped leaves no mark on its model, and brings no word', async () => {
+  for (const error of ['API Error: 529 overloaded_error', 'Request was aborted by the user']) {
+    const m = machine()
+    for (const id of ['t1', 't2']) {
+      await m.agent({ model: 'sonnet' }, { tool_use_id: id })
+      assert.equal(await m.said('failed', { tool_use_id: id, tool_input: { subagent_type: 'general-purpose', description: 'Fix it', model: 'sonnet' }, model: 'claude-opus-5-6', error }), '', error)
+    }
+    assert.equal(existsSync(join(m.data, 'health.json')) && !!marksOf(m).sonnet, false, error)
+    assert.equal((await m.agent({ model: 'sonnet' }, { tool_use_id: 't3' }))?.hookSpecificOutput.updatedInput?.model ?? 'sonnet', 'sonnet', error)
   }
 })
 
@@ -2012,17 +2052,65 @@ test('an agent whose last request went out on a model outside the limits stops b
   for (const more of [{ agent_id: undefined }, { agent_type: '' }, { model: undefined }]) assert.equal(await steps(m, 'a2', opus, more), null, JSON.stringify(more))
 })
 
+test('a max_tier that was set or lowered while an agent runs stops it, also where its call named that model or a fallback moved a fork there', async () => {
+  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  for (const [before, asks] of [[{}, 'opus'], [{ max_tier: 'opus' }, 'opus'], [{}, undefined]] as const) {
+    const m = machine({ options: before })
+    await m.agent({ ...(asks ? { model: asks } : {}) })
+    assert.equal(await steps(m, 'a1', opus, {}, { call: 't1' }), null, 'under the limit of its start')
+    Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: 'sonnet' })
+    assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' }, NOW + 1800)), true, `${JSON.stringify(before)} ${asks}`)
+    // It may have worked under the limit of its start.
+    const message = await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 2000)
+    assert.match(message!.hookSpecificOutput.permissionDecisionReason, /was stopped, since it ran on opus, above the max_tier the user set \(sonnet\)\. A message would wake it there, so this one isn't sent\. Start a new agent/)
+  }
+  const m = machine({ options: { max_tier: 'sonnet' } })
+  await m.agent({ subagent_type: 'fork', model: 'opus' }, { model: sonnet })
+  assert.equal(await steps(m, 'a1', sonnet, { agent_type: 'fork' }, { call: 't1' }), null)
+  assert.equal(isStopped(await steps(m, 'a1', opus, { agent_type: 'fork' }, { call: 't1' }, NOW + 1800)), true, 'a fork')
+})
+
 test('an agent may stay on a model outside the limits where the router let it out there on purpose', async () => {
   const [haiku, opus] = ['claude-haiku-5-5', 'claude-opus-5-6']
   const own = { 'home/.claude/model-router.json': { agents: { mine: { route: false } } }, 'home/.claude/agents/mine.md': '---\nname: mine\ndescription: d\nmodel: opus\n---\nx' }
   const cap = { max_tier: 'sonnet' }
   assert.equal(await steps(machine({ options: cap, files: own }), 'a1', opus, { agent_type: 'mine' }), null, "the person's own rule")
   assert.equal(isStopped(await steps(machine({ options: cap, files: { ...own, 'repo/.claude/agents/mine.md': own['home/.claude/agents/mine.md'] } }), 'a1', opus, { agent_type: 'mine' })), true, "a project's agent of that name")
-  // A pin of managed settings, for a stage or for each agent, and not one of a project's.
-  for (const name of ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']) {
-    const pin = { env: { [name]: 'opus' } }
-    for (const [file, stays] of [['managed/managed-settings.json', true], ['repo/.claude/settings.json', false]] as const)
-      assert.equal(isStopped(await steps(machine({ options: cap, env: pin.env, files: { [file]: pin } }), 'a1', opus)), !stays, `${name} in ${file}`)
+  // A pin of managed settings, for a stage or for each agent, and not one of a project's. A name that they force on none is only a default.
+  const name = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }
+  for (const [env, isPin] of [[{ ...name, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, true], [{ CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' }, true], [name, false]] as const) {
+    for (const [file, stays] of [['managed/managed-settings.json', isPin], ['repo/.claude/settings.json', false]] as const)
+      assert.equal(isStopped(await steps(machine({ options: cap, env, files: { [file]: { env } } }), 'a1', opus)), !stays, `${Object.keys(env)} in ${file}`)
+  }
+  // One that the call before let out there, since what forces its model names none that can be placed. It stops only where the cap was lowered since.
+  const force = { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  const managed = (env: Dict): Dict => ({ 'managed/managed-settings.json': { env } })
+  for (const [what, env, files] of [
+    ['managed settings force agents, and name no model', force, managed(force)], ['they say inherit', { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'inherit' }, managed({ ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'inherit' })],
+    ['they can\'t be read', force, { 'managed/managed-settings.json': '{' }], ['they force the name of a deployment', { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'my-deploy' }, { 'managed/managed-settings.json': { env: { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'my-deploy' }, availableModels: ['opus', 'sonnet'] } }],
+  ] as [string, Record<string, string>, Dict][]) for (const [before, after, stays] of [['sonnet', 'sonnet', true], ['haiku', 'sonnet', true], ['opus', 'sonnet', false], [undefined, 'sonnet', false]] as const) {
+    const m = machine({ options: before ? { max_tier: before } : {}, env, files })
+    assert.equal((await m.agent({}))?.hookSpecificOutput?.permissionDecision, undefined, what)
+    Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: after })
+    assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' })), !stays, `${what}, max_tier from ${before} to ${after}`)
+  }
+  // It may stay also once its call has answered and messages continue it.
+  for (const isBackground of [false, true]) for (const [after, stays] of [['sonnet', true], ['haiku', false]] as const) {
+    const m = machine({ options: { max_tier: 'sonnet' }, env: force, files: managed(force) })
+    const ends = (now: number) => m.send('stopped', { agent_id: 'a1', agent_type: 'general-purpose', model: opus, last_assistant_message: 'Done.', agent_transcript_path: m.write('main/subagents/agent-a1.jsonl', transcript([['Read', {}, 1, 2]], { model: opus, from: now - 100 })) }, now)
+    await m.agent({})
+    if (isBackground) await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel: opus } }), NOW + 50)
+    assert.equal(await steps(m, 'a1', opus, {}, { call: 't1' }), null)
+    await ends(NOW + 1000)
+    await (isBackground ? m.send('prompt', { source: 'system', prompt: '<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>t1</tool-use-id>\n<status>completed</status>\n<summary>Agent "Fix it" finished</summary>\n</task-notification>' }, NOW + 1100)
+      : m.send('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: opus } }), NOW + 1100))
+    for (const now of [NOW + 2000, NOW + 4000]) {
+      const message = await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, now)
+      assert.equal(message, null, `${isBackground} ${now - NOW}`)
+      if (now === NOW + 4000) Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: after })
+      assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' }, now + 100)), now === NOW + 4000 && !stays, `${isBackground} ${after} ${now - NOW}`)
+      await ends(now + 200)
+    }
   }
   // Under the floor, where nothing from there up is open.
   const lists = (deniedModels: string[]) => machine({ options: { min_tier: 'opus' }, files: { 'managed/managed-settings.json': { deniedModels } } })
@@ -2050,6 +2138,13 @@ test('an agent may stay on a model outside the limits where the router let it ou
     await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel } }))
     assert.equal(isStopped(await steps(m, 'a1', haiku, {}, { call: 't1' })), !stays, resolvedModel)
   }
+  // Nor does anything tell that from a min_tier which came or was raised while the agent ran, so that one counts from the next call on.
+  const raised = machine()
+  await raised.agent({ model: 'haiku' })
+  Object.assign(raised.host.env, { CLAUDE_PLUGIN_OPTION_MIN_TIER: 'opus' })
+  assert.equal(await steps(raised, 'a1', haiku, {}, { call: 't1' }), null)
+  assert.equal((await raised.agent({ model: 'haiku' }, { tool_use_id: 't2' }))!.hookSpecificOutput.updatedInput.model, 'opus')
+  assert.equal(isStopped(await steps(raised, 'a2', haiku)), true, 'one that no call started')
 })
 
 test('an agent whose model answers at once may stay where the router let it out, though its files are not all there at its first tool call', async () => {
@@ -2250,6 +2345,8 @@ test('a workflow with a stage that plainly runs outside the limits is refused, w
   assert.equal(await call(machine({ options: cap, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), { script: script() }), null)
   assert.match(why(await call(machine({ options: cap, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), { script: script(", { model: 'fable' }") })), /on fable/)
   assert.equal(await call(machine({ options: cap, env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'haiku' } }), { script: script() }), null)
+  const env = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }
+  assert.match(why(await call(machine({ options: cap, env, files: { 'managed/managed-settings.json': { env } } }), { script: script() })), /names no model, so it would run on opus, above/, 'also where the organization only names it as the default')
   const spared = (agent: string) => ({ 'home/.claude/model-router.json': { agents: { [agent]: { route: false } } } })
   const mine = ", { agentType: 'mine', model: 'fable' }"
   assert.equal(await call(machine({ options: cap, files: spared('workflow-subagent') }), { script: script() }), null)
@@ -2338,10 +2435,11 @@ test('an agent given an exact ID counts as what modelOverrides run it on, whoeve
   await stops(chained, 'a1', [], { model: sonnet, agent_transcript_path: chained.write('main/subagents/agent-a1.jsonl', `${transcript([])}\n${rows.map(row => JSON.stringify(row)).join('\n')}`) })
   assert.deepEqual([chained.session().ends.a1.ran.model, chained.session().ends.a1.answered], ['opus', true])
   assert.equal(await chained.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: sonnet } })), '')
-  // An agent may stay where managed settings pin that ID.
-  const pin = { CLAUDE_CODE_SUBAGENT_MODEL: old }
-  for (const [file, stays] of [[policy, true], [theirs, false]] as const)
-    assert.equal(isStopped(await steps(machine({ options: { max_tier: 'opus' }, env: pin, files: { [file]: { env: pin }, [own]: { modelOverrides: { [old]: fable } } } }), 'a1', old)), !stays, `pinned in ${file}`)
+  // An agent may stay where managed settings force that ID on it, and not where they only name it as the default.
+  const named = { CLAUDE_CODE_SUBAGENT_MODEL: old }
+  const forced = { ...named, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  for (const [file, env, stays] of [[policy, forced, true], [policy, named, false], [theirs, forced, false]] as const)
+    assert.equal(isStopped(await steps(machine({ options: { max_tier: 'opus' }, env, files: { [file]: { env }, [own]: { modelOverrides: { [old]: fable } } } }), 'a1', old)), !stays, `${Object.keys(env)} in ${file}`)
   // A workflow's stage of that ID is refused where it surely runs outside.
   const stage = { model: 'claude-opus-5-6', tool_name: 'Workflow', tool_use_id: 'w1', tool_input: { script: `await agent('Look', { model: '${old}' })` } }
   assert.match((await under(own, { [old]: fable }).send('stages', stage))!.hookSpecificOutput.permissionDecisionReason, /names `claude-opus-5-5`, so it would run on fable, above/)
@@ -2571,7 +2669,7 @@ test('an agent that used no tool ran to its end outside the limits, which Claude
   await m.agent({ model: 'sonnet' })
   const at = { model: 'claude-opus-5-6', agent_transcript_path: m.write('one.jsonl', transcript([], { model: 'claude-opus-5-6' })) }
   await stops(m, 'a1', [], at)
-  assert.match(await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-opus-5-6' } })), /agent `general-purpose` ran on opus, above the max_tier the user set \(sonnet\)\. Nothing had shown that model before\./)
+  assert.match(await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-opus-5-6' } })), /agent `general-purpose` ran on opus, above the max_tier the user set \(sonnet\)\. Nothing showed that as it started\./)
   await stops(m, 'a1', [], at, NOW + 5000)
   assert.equal((await m.said('prompt', { prompt: 'go on' }, NOW + 6000)).includes('ran on opus'), false)
 })
@@ -2818,6 +2916,9 @@ test('a skill that starts an agent runs only inside the limits, called or typed,
   assert.deepEqual([await call('small'), await call('nowhere'), await call('../x'), await call('fork', machine({ files }))], [undefined, undefined, undefined, undefined])
   assert.match((await m.send('command', { command_name: 'fork' }))!.reason, /on opus, above/)
   assert.equal((await m.send('command', { command_name: 'fork' }))!.decision, 'block')
+  // Claude reads the names marked. What a person typed is refused in a line that draws no Markdown.
+  const WAY = "Another `model` in `.claude/skills/fork/SKILL.md` lets it, or max_tier or min_tier in Model Router's options (/config in a terminal)."
+  assert.deepEqual([(await call('fork')).endsWith(WAY), (await m.send('command', { command_name: 'fork' }))!.reason.endsWith(WAY.replaceAll('`', ''))], [true, true])
   for (const other of [{ expansion_type: 'mcp_prompt' }, { command_source: 'builtin' }]) assert.equal(await m.send('command', { command_name: 'fork', ...other }), null, 'a prompt of a server\'s or a command of Claude Code\'s own with that name')
   await call('calm')
   await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'calm' }, agent_id: 'a1', prompt_id: 'p2' })
@@ -3024,7 +3125,7 @@ test('a skill that starts an agent is found wherever Claude Code loads it from, 
   // A typed command tells no model: the session's start and a switch do.
   const typed = machine({ files: bare, options: { max_tier: 'sonnet' } })
   const reason = async () => (await typed.send('command', { command_name: 'go' }))?.reason as string | undefined
-  assert.match(await reason() ?? '', /can't be told before Claude has answered here once.*Ask Claude for it in words, or send another prompt first\. A `model` in `\.claude/)
+  assert.match(await reason() ?? '', /can't be told before Claude has answered here once.*Ask Claude for it in words, or send another prompt first\. A model in \.claude/)
   await typed.send('opened', { source: 'startup', model: 'claude-haiku-5-5' })
   assert.equal(await reason(), undefined)
   await typed.send('switched', { from_model: 'claude-haiku-5-5', to_model: 'claude-opus-5-6', source: 'command' })
@@ -3747,7 +3848,7 @@ test('a session writes under the plugin\'s own data folder alone, keeps no word 
 })
 
 test('an agent starts with its note, and an event no one knows is an error', async () => {
-  assert.match(await machine().said('started', { agent_id: 'a1', agent_type: 'general-purpose' }), /counts as done only once a real check/)
+  assert.match(await machine().said('started', { agent_id: 'a1', agent_type: 'general-purpose' }), /is done only once a real check/)
   assert.doesNotMatch(await machine({ options: { verify_gate: 'false' } }).said('started', { agent_id: 'a1', agent_type: 'general-purpose' }), /^$|check/)
   assert.equal(await machine().send('started', { agent_id: 'a1', agent_type: 'model-router:scout' }), null)
   assert.equal(await machine().send('started', { agent_id: 'a1', agent_type: 'fork' }), null)
@@ -4192,6 +4293,25 @@ test('a refusal over a name of a project\'s modelOverrides that nobody can place
   assert.equal(await skill('model: sonnet\n', pinned()), `Model Router: ${name} in this folder's .claude/settings.json runs sonnet on team-large, a name the router can't rank, so nothing shows that the agent this skill starts stays inside `
     + `the max_tier you set (sonnet), and it can't run. Another \`model\` in \`.claude/skills/s/SKILL.md\` lets it, or max_tier or min_tier in Model Router's options (/config in a terminal). So does ${name} set to that name in your own settings.json, if the name stands for sonnet.`)
   assert.equal(await skill('model: sonnet\n', pinned(env)), undefined)
+  // Where the family itself is outside the limits, the same in the person's own settings changes nothing, and isn't told as a way out.
+  for (const [family, options] of [['opus', { max_tier: 'sonnet' }], ['haiku', { min_tier: 'sonnet' }]] as const) {
+    const env = { [`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`]: 'team-x' }
+    const given = (mine: Dict) => ({ options, env, files: { 'repo/.claude/settings.json': { env }, 'home/.claude/settings.json': { env: mine } } })
+    const [says, still] = [await skill(`model: ${family}\n`, given({})), await skill(`model: ${family}\n`, given(env))]
+    assert.match(says, new RegExp(`runs ${family} on team-x, .*, and it can't run\\. Another \`model\` in [^ ]+ lets it, or max_tier or min_tier in Model Router's options \\(/config in a terminal\\)\\.$`))
+    assert.match(still, /, so it can't run\./)
+  }
+  // So with a project's setting that runs a family on one outside the limits. Only a list that opens the model by a version lets it as the person's own.
+  const [up, down] = [{ max_tier: 'sonnet' }, { min_tier: 'opus' }]
+  const theirs: [Dict, string, Dict, Dict?][] = [[{ env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-opus-5-6' } }, 'sonnet', up], [{ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-sonnet-5-6' } }, 'opus', down],
+    [{ modelOverrides: { 'claude-sonnet-5-6': 'claude-opus-5-6' } }, 'sonnet', up], [{ availableModels: ['opus', 'haiku'] }, 'sonnet', up],
+    [{ availableModels: ['claude-opus-5-6', 'claude-haiku-5-5'] }, 'haiku', up], [{ availableModels: ['claude-opus-5-6', 'claude-haiku-5-5'] }, 'haiku', up, { CLAUDE_CODE_USE_BEDROCK: '1' }]]
+  const told = await Promise.all(theirs.map(async ([setting, family, options, env = {}]) => {
+    const [says, same] = await Promise.all([{}, setting].map(mine => skill(`model: ${family}\n`, { options, env: { ...env, ...setting.env }, files: { 'repo/.claude/settings.json': setting, 'home/.claude/settings.json': mine } })))
+    assert.match(says, /by \w+ in this folder's \.claude\/settings\.json, (?:above|below) the /)
+    return [/ So does the same \w+ in your own settings\.json, where that is what you want\.$/.test(says), same === undefined]
+  }))
+  assert.deepEqual(told, [[false, false], [false, false], [false, false], [false, false], [true, true], [false, false]])
   assert.equal(await sent(pinned(), { from: 'claude-opus-5-6', model: 'sonnet' }), 'haiku')
   assert.equal(await sent(pinned(env), { from: 'claude-opus-5-6', model: 'sonnet' }), 'as it came')
   const shipped = JSON.parse(readFileSync(join(PLUGIN, 'config/models.json'), 'utf8'))
@@ -4237,7 +4357,7 @@ test("a hook of type agent that ran above max_tier brings the person one notice,
   const options = { max_tier: 'sonnet' }
   const m = machine({ options })
   assert.equal(await m.send('stopped', { ...ran, model: 'claude-sonnet-5-6' }), null)
-  assert.deepEqual(await m.send('stopped', ran), { systemMessage: "Model Router: A hook in another plugin, a skill, an agent's file or your own settings runs on claude-fable-5-2, above the max_tier you set (sonnet), which the router can't hold there. Remove its `model`, or lower it, or raise max_tier." })
+  assert.deepEqual(await m.send('stopped', ran), { systemMessage: "Model Router: A hook in another plugin, a skill, an agent's file or your own settings runs on claude-fable-5-2, above the max_tier you set (sonnet), which the router can't hold there. Remove its model, or lower it, or raise max_tier." })
   assert.equal(await m.send('stopped', ran), null, 'told once in a session')
   assert.deepEqual(m.session().ends, {}, 'it is no agent of the conversation')
   assert.ok(await m.send('stopped', { ...ran, session_id: 's2', agent_type: 'reviewer' }), 'in a session started with --agent')

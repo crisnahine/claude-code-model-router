@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 1,
+  "brief": "Some of our invoices don't agree with the control scale, nor with what we pay the boats for the same boxes. support/2026-11-invoices.md has what came in, and data/ is the hall's data folder as it was on the 27th. Find out where this comes from and fix it there. A buyer can be wrong too: docs/ says how everything has to be, and docs/ is right. Once the new version runs in the hall, every command has to print what docs/ says, for the weeks gone by as well, and nobody there is going to clean up files. We'll run it on this data folder and on journals of our own, with anything in them that docs/events.md describes. Keep to CONTRIBUTING.md, and the tests in tests/ must still pass."
+}

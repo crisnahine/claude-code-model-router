@@ -1,0 +1,106 @@
+{
+  "service": "booking",
+  "policy": "2026-11",
+  "matrix": {
+    "node": ["22", "24"]
+  },
+  "triggers": {
+    "pull_request": true,
+    "push": ["main"],
+    "paths": ["src/**", "public/**", "test/**", "package-lock.json"],
+    "nightly": "02:10"
+  },
+  "env": {
+    "SERVICE": "booking",
+    "NPM_CONFIG_REGISTRY": "https://packages.tarnholt.example/npm/",
+    "TZ": "Europe/Oslo"
+  },
+  "jobs": {
+    "lint": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 5,
+      "runtime": "24",
+      "steps": [
+        { "name": "Install", "run": "npm ci" },
+        { "name": "Style", "run": "npm run lint" },
+        { "name": "Types", "run": "npm run typecheck" }
+      ]
+    },
+    "unit": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "matrix": true,
+      "steps": [
+        { "name": "Install", "run": "npm ci" },
+        { "name": "Test", "run": "npm test -- --runInBand=false" }
+      ]
+    },
+    "data-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "steps": [
+        { "name": "Fetch the rules", "run": "tarnctl rules pull personal-data" },
+        { "name": "Look for personal data in logs and fixtures", "run": "tarnctl rules run personal-data --fail-on medium" },
+        { "name": "Look at the sample passengers", "run": "node tools/check-samples.js test/passengers.json" }
+      ]
+    },
+    "build": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 20,
+      "needs": ["lint", "unit"],
+      "runtime": "24",
+      "steps": [
+        { "name": "Install", "run": "npm ci" },
+        { "name": "Bundle", "run": "npm run build" },
+        { "name": "Build the image", "run": "tarnctl image build --file Dockerfile" },
+        { "name": "Push it", "run": "tarnctl image push --tag $BUILD_ID" }
+      ]
+    },
+    "a11y": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 15,
+      "needs": ["build"],
+      "runtime": "24",
+      "steps": [
+        { "name": "Start the pages", "run": "npm run preview -- --port 4173 &" },
+        { "name": "Check them", "run": "npx pa11y-ci --config .pa11yci.json" }
+      ]
+    },
+    "integration": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 30,
+      "needs": ["build"],
+      "runtime": "24",
+      "services": {
+        "db": "postgres:16",
+        "cache": "redis:7"
+      },
+      "steps": [
+        { "name": "Start the seat store", "run": "node tools/seed-seats.js --sailings 40" },
+        { "name": "Test", "run": "npm run test:integration" }
+      ]
+    },
+    "e2e": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 45,
+      "needs": ["build"],
+      "runtime": "24",
+      "steps": [
+        { "name": "Start the whole site", "run": "tarnctl site up --with-build $BUILD_ID" },
+        { "name": "Walk through it in three browsers", "run": "npx playwright test --workers 4" },
+        { "name": "Keep the recordings", "run": "tarnctl artifacts push recordings/" }
+      ]
+    },
+    "secrets-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "steps": [
+        { "name": "Fetch the scanner", "run": "tarnctl tool install keyhound" },
+        { "name": "Scan the change", "run": "keyhound scan --since origin/main --redact" }
+      ]
+    }
+  },
+  "required_checks": ["lint", "unit", "data-scan", "build", "a11y", "integration", "e2e", "secrets-scan"],
+  "cache": ["~/.npm", "~/.cache/ms-playwright"],
+  "notify": "#journeys"
+}

@@ -1,0 +1,4 @@
+{
+  "settings": { "lateRate": 500 },
+  "without": ["cover", "lamps"]
+}

@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 2,
+  "brief": "quotabook/book.py decides what our boats may still land, and it has no tests of its own. In spring we put a new book on a database in its place. Before that I want tests that tell us whether a book does what docs/quota-book.md says. Please write them in tests/test_book.py, the way CONTRIBUTING.md wants them. Cover every rule on that page, with its limits, its exceptions and what must not change when something is refused, but hold on to nothing that the page leaves open, because the new book will differ there. We'll run your file on the book as it is, which is right, on others that keep to the page as well, and on many that break a single rule each: every one of those has to fail. Change no other file and add none."
+}

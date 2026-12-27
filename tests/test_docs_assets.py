@@ -29,7 +29,7 @@ def without_fences(text: str) -> str:
 
 def links(text: str) -> list:
     """The relative link targets in a Markdown page, outside code."""
-    found = re.findall(r'\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)|^\[[^\]]+\]: <?([^\s>]+)|(?:href|src)="([^"]+)"',
+    found = re.findall(r'\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)|^\[[^\]]+\]: <?([^\s>]+)|(?:href|src|srcset)="([^"]+)"',
                        re.sub(r"`[^`\n]*`", "", without_fences(text)), re.M)
     return [t for pair in found for t in pair if t and not re.match(r"[a-z]+:", t)]
 
@@ -53,7 +53,7 @@ class DocsAssets(unittest.TestCase):
     @staticmethod
     def pages() -> list:
         """Every page but the changelog, which records each release as it shipped, so it can name files removed since."""
-        return [*(p[0] for p in docs_pages.PAGES if p[0] != "CHANGELOG.md"), "README.md", "plugins/model-router/README.md", "CODE_OF_CONDUCT.md"]
+        return [*(p[0] for p in docs_pages.PAGES if p[0] != "CHANGELOG.md"), "README.md", "plugins/model-router/README.md", "CODE_OF_CONDUCT.md", "CLAUDE.md"]
 
     def build(self, **changes):
         return docs_assets.build(dataclasses.replace(self.snap, **changes))
@@ -86,8 +86,8 @@ class DocsAssets(unittest.TestCase):
         self.assertEqual(broken, [])
 
     def test_a_link_with_a_title_in_brackets_or_by_reference_is_read(self):
-        self.assertEqual(links('[a](A.md "title") [b](<B.md>) [c][c] [d](D.md#x)\n\n[c]: C.md\n`[e](E.md)` [f](https://x.io/F.md)'),
-                         ["A.md", "B.md", "D.md#x", "C.md"])
+        self.assertEqual(links('[a](A.md "title") [b](<B.md>) [c][c] [d](D.md#x)\n\n[c]: C.md\n`[e](E.md)` [f](https://x.io/F.md) <source srcset="g.svg">'),
+                         ["A.md", "B.md", "D.md#x", "C.md", "g.svg"])
 
     def test_every_full_address_of_a_file_here_names_one(self):
         addresses = [(page, path, anchor)
@@ -179,6 +179,15 @@ class DocsAssets(unittest.TestCase):
         self.assertLess({"logo-mark.svg", "works.svg"}, named)
         self.assertEqual([name for name in named if not (ROOT / "docs/assets" / name).exists()], [])
 
+    def test_no_flag_that_a_reader_types_from_the_site_breaks_after_its_hyphens(self):
+        page = (ROOT / "site/index.html").read_text(encoding="utf-8")
+        self.assertIn("\n.whole { white-space: nowrap; }", page)
+        shown = [code for code in re.findall(r"<code[^>]*>(.*?)</code>", page) if re.search(r"--(marketplace|agent|version)", code)]
+        bare = [re.sub(r"<[^>]*>", "", code) for code in shown]
+        self.assertEqual(bare, [*["/plugin install model-router --marketplace crisnahine/claude-code-model-router"] * 2, "claude --agent", "claude --version"])
+        for code in shown:
+            self.assertRegex(code, r'<span class="whole">--(marketplace|agent|version)</span>')
+
     def test_the_version_badge_alt_text_follows_the_plugin_version(self):
         files = self.build(version="9.8.7", released="2030-01-01")
         for path in ("README.md", "site/index.html"):
@@ -190,11 +199,15 @@ class DocsAssets(unittest.TestCase):
         texts["site/index.html"] = re.sub(r'(<img src="assets/works\.svg"[^>]*? alt=")[^"]*"', r'\1Each level has a model."',
                                           texts["site/index.html"])
         files = self.build(texts=texts)
-        shown = re.findall(r'<div class="figure">.*?<img src="assets/([\w-]+\.svg)"[^>]*? alt="([^"]*)"', files["site/index.html"])
+        shown = re.findall(r'<div class="figure"[^>]*>.*?<img src="assets/([\w-]+\.svg)"[^>]*? alt="([^"]*)"', files["site/index.html"])
         self.assertIn("works.svg", dict(shown))
         for name, alt in shown:
             label = html.unescape(re.search(r'aria-label="([^"]*)"', files[f"docs/assets/{name}"]).group(1))
             self.assertEqual(html.unescape(alt), label, name)
+
+    def test_no_heading_stands_twice_on_the_site(self):
+        headings = re.findall(r"<h[1-3][^>]*>(.*?)</h[1-3]>", self.build()["site/index.html"])
+        self.assertEqual(sorted({one for one in headings if headings.count(one) > 1}), [])
 
     def test_the_sites_structured_data_parses_and_follows_the_plugin(self):
         def apps(page):
@@ -280,7 +293,7 @@ class DocsAssets(unittest.TestCase):
     def test_the_site_says_where_claude_reads_the_guide(self):
         page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
         card = re.search(r"<h3>Guides the pick</h3><p>(.*?)</p>", page).group(1)
-        self.assertRegex(card, r"\bguide beside its Agent tool\b")
+        self.assertRegex(card, r"\bguide under its list of agents\b")
 
     def test_each_glossary_section_lists_its_terms_in_alphabetical_order(self):
         for section in (ROOT / "docs/GLOSSARY.md").read_text(encoding="utf-8").split("\n## ")[1:]:

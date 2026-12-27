@@ -1,0 +1,6 @@
+{
+  "name": "organic-records",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" }
+}

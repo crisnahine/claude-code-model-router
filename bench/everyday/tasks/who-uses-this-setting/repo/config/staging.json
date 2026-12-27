@@ -1,0 +1,6 @@
+{
+  "uploads": {"max_mb": 20, "keep_days": 3},
+  "mail": {"pause_seconds": 600},
+  "press": {"machines": ["paper-bin"]},
+  "reports": {"weeks": 2}
+}

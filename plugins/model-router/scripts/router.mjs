@@ -11,6 +11,8 @@ var OPTIONS = "Model Router's options (/config in a terminal)";
 var PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/;
 var isDict = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 var dicts = (value) => Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter(([, one]) => isDict(one)));
+var toPerson = (reason) => reason.replace(/^Model Router: /, "").replace(/Call it again and name ([^,]{1,400}), or ask the user to /, "A way out is to name $1, or to ").replace(/(?:Call it again, or where that doesn't help, a|A)sk the user to /, "A way out is to ").replace(/\btheir (?=environment|own settings)/g, "your ").replaceAll("the floor the user set", "the min_tier you set").replaceAll("the user set", "you set").replaceAll("the user's", "your").replace(/((?:runs on ([\w-]+), the next one up|you set \(([\w-]+)\))), inside the bound, ([\w-]+)(?!, which|[\w-])/g, (whole, before, on, set, top) => top === (on ?? set) ? before : whole).replaceAll(", inside the bound, ", ", no higher than ");
+var unmarked = (text2) => text2.replaceAll("`", "");
 function hashOf(text2) {
   let hash = 2166136261;
   for (let at = 0; at < text2.length; at++) hash = Math.imul(hash ^ text2.charCodeAt(at), 16777619);
@@ -125,7 +127,7 @@ function runsAs(reg, facts, model) {
 }
 function builtInModel(reg, facts) {
   const { agent, definition, parent } = facts;
-  if (definition?.source !== "builtin") return void 0;
+  if (definition?.source !== "builtin" || definition.inherits) return void 0;
   if (agent === "Explore" || agent === "Plan") return agent === "Explore" && parent === "fable" ? null : parent;
   return OWN[agent] && runsAs(reg, facts, OWN[agent]);
 }
@@ -448,10 +450,14 @@ var Lists = class {
     return ids.map(bare).every((id) => id.includes("claude-") ? !this.denies(name, id) : !whole.includes(id));
   }
   keysByTarget = lazy(() => byFamily(overridesOf(this.layers, [], "given"), ([, to]) => bare(to)));
+  /** The same without those that open nothing, worked out once, since a repository can write thousands of keys that give one model and each of them asks. */
+  openKeys = lazy(() => {
+    const { policy } = this.layers;
+    return new Map([...this.keysByTarget()].map(([to, entries2]) => [to, entries2.map(([key]) => key).filter((key) => !this.gone.has(key) && (!policy?.allow || policy.given.has(key)))]));
+  });
   /** The keys of modelOverrides that run as `to`, in any spelling. Beside a managed list only managed entries count (measured on 2.1.357). */
   keysOf(to) {
-    const { policy } = this.layers;
-    return (this.keysByTarget().get(bare(to)) ?? []).map(([key]) => key).filter((key) => !this.gone.has(key) && (!policy?.allow || policy.given.has(key)));
+    return this.openKeys().get(bare(to)) ?? [];
   }
   isListed(key) {
     return this.lists(familyIn(this.reg, key) ?? "", key);
@@ -594,9 +600,9 @@ var Lists = class {
   }
   /** The effort the settings set for family `name` running as `id`: that of the first source in precedence order with a level for that model or
    *  a top-level one, which counts in the user's own file for an older version alone. The highest that may apply where no version is known. */
-  savedEffort(name, id) {
+  savedEffort(name, id, sources = PRECEDENCE) {
     const maybe = [];
-    for (const source of PRECEDENCE) {
+    for (const source of sources) {
       const layer = this.layers[source];
       if (!layer) continue;
       const own2 = this.levelsFor(layer, "effortLevel", name, id);
@@ -651,6 +657,10 @@ function keptBy(facts, pins, isOwn2 = false) {
   if (pins.every((pin) => facts.managed.has(pin))) return `managed settings set it, so ${how}`;
   return facts.policyUnread && !pins.some((pin) => facts.projectPins.has(pin)) ? `managed settings could not be read, so ${how}` : "";
 }
+function managedPins({ subagentModel, workflowModel, force }, { managed, policyUnread, projectPins }) {
+  const isTheirs = (pin) => managed.has(pin) || policyUnread && !projectPins.has(pin);
+  return [force && [FORCE, VARIABLE].every(isTheirs) ? subagentModel : null, isTheirs(WORKFLOW) ? workflowModel : null].filter((name) => !!name);
+}
 var holdsAny = (reg, facts, { cap }) => !facts.saved && !!cap && reg.names.some((name) => reg.stronger(name, cap));
 function outside(out, reg, settings, pin, model, kept2, shut) {
   const named3 = pin.named || model;
@@ -682,7 +692,7 @@ function unplacedForce(out, reg, facts, settings, variable2) {
   if ((settings.cap || settings.floor) && project2.length) {
     return denied(out, `this folder's settings set ${project2.join(" and ")}, which run every subagent on ${shown2}, a model Model Router doesn't know, so it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the user to unset ${project2.join(" and ")} in this folder's settings.`, { was: null });
   }
-  return Object.assign(out, { was: null, because: { kind: "force" }, reason: `${FORCE} pins every subagent's model to ${shown2}, a model Model Router doesn't know, so ${holdsAny(reg, facts, settings) && !keptBy(facts, [VARIABLE]) ? `${HELD} max_tier` : "it is kept"}` });
+  return Object.assign(out, { was: null, because: { kind: "force" }, reason: `${FORCE} pins every subagent's model to ${shown2}, a model Model Router doesn't know, so ${holdsAny(reg, facts, settings) && !keptBy(facts, [FORCE, VARIABLE]) ? `${HELD} max_tier` : "it is kept"}` });
 }
 function unknownForce(out, reg, facts, settings) {
   if (facts.projectPins.has(FORCE)) {
@@ -730,10 +740,10 @@ function movedWhy(reg, facts, settings, target, final, ran2 = final) {
   };
 }
 function effortOn(effort, model, facts, isLeast = false) {
-  const { toolInput, definition, sessionEffort, effortCaps, effortLock } = facts;
+  const { toolInput, definition, parent, sessionEffort, firstRun, effortCaps, effortLock } = facts;
   const named3 = [toolInput.effort, definition?.effort].find(given) ?? null;
   if (!isEffort(effort) || named3 !== null && !isEffort(named3)) return [null, ""];
-  const own2 = named3 === null ? takenOver(facts, model) : null;
+  const own2 = named3 === null ? takenOver(facts, model) ?? (model === parent ? firstRun : null) : null;
   const other = isLeast && named3 === null ? replaced(facts, model) : null;
   const [least, why] = above(named3, own2 ?? effort) ? [named3, `the ${named3} that ${toolInput.effort ? "the call" : "the agent's file"} names`] : other && !(isEffort(own2) && !above(other, own2)) ? [other, `at least the ${other} it may run at there without that`] : [own2, `at least ${own2 === sessionEffort ? `the session's ${own2}` : `the ${own2} it takes over from the session`} on its own model`];
   const isLifted = isEffort(least) && above(least, effort);
@@ -803,13 +813,14 @@ var Registry = class _Registry {
   }
   /** An alias or a full model ID as a registry name; null when unknown. A project's own names match only exactly, so
    *  they can't capture an ID outside the registry. Without `twins` a model only another name places (Mythos for Fable) is
-   *  unknown, as Claude Code's lists match by name. */
+   *  unknown, as Claude Code's lists match by name. A name with several of them in it is the strongest one's, whichever it runs. */
   family(model, twins = true) {
     const lower2 = bare(model).replaceAll("[1m]", "");
     if (!lower2) return null;
     const name = this.data.aliases.get(lower2) ?? lower2;
     if (this.data.models.has(name)) return name;
-    return (twins ? this.allNames : this.ownNames).find(([text2]) => name.includes(text2))?.[1] ?? null;
+    const found = (twins ? this.allNames : this.ownNames).filter(([text2]) => name.includes(text2));
+    return this.strongest(found.filter(([text2], at) => !found.slice(0, at).some(([longer]) => longer.includes(text2))).map(([, own2]) => own2));
   }
   /** `name` if usable, else the next usable model up, no stronger than `most`, else the strongest under it, else the weakest above it; never one a
    *  repository added. */
@@ -884,11 +895,12 @@ function withoutProject(reg, facts, settings) {
 function topOf(reg, facts, settings, { rule, ownModel, pinned: pinned2, requested: requested2, envDefault }) {
   if (!facts.bound) return null;
   const mine = unmoved(facts);
+  const ruled2 = reg.family(rule.model) && runsAs(reg, mine, rule.model);
   return reg.strongest([
     facts.bound,
     withoutProject(reg, facts, settings),
     runsAs(reg, mine, facts.toolInput.model),
-    reg.family(rule.model),
+    ruled2,
     reg.trustedModel(rule.level),
     pinned2 && facts.definition?.source !== "project" ? runsAs(reg, mine, ownModel) : null,
     envDefault && !(requested2 || pinned2 || facts.projectPins.has(VARIABLE)) ? runsAs(reg, inVariable(mine), settings.subagentModel) : null
@@ -914,6 +926,7 @@ function leftBy(facts, reg, settings) {
   const isLeft2 = (name) => (given(name) || !blind(facts.definition)) && canLeave(facts, reg, settings, name);
   return isLeft2(facts.toolInput.model) ? { noModel: false } : isLeft2(null) ? { noModel: true } : null;
 }
+var isByName = (facts, reg, settings, model) => facts.isOwnName && model === facts.parent && leftBy(facts, reg, settings)?.noModel === false;
 function betterLeft(facts, reg, settings, target, clamped, top, done = null) {
   const { parent } = facts;
   const isLowered = reg.stronger(target, clamped) && [...facts.closedByProject].some((n) => reg.stronger(n, clamped) && !(reg.stronger(n, target) && reg.stronger(n, parent)));
@@ -1023,7 +1036,7 @@ function workflowPin(out, facts, reg, settings, asked) {
     mover: shut ? "availableModels or deniedModels" : mover(reg, at, set)
   };
   if (ran2 !== SESSION && projectAbove(out, reg, at, shut ? { ...pin, name: VARIABLE } : pin, model, shut ? VARIABLE : WORKFLOW, shut ? settings.subagentModel : set)) return out;
-  const got = outside(out, reg, settings, pin, model, keptBy(facts, [WORKFLOW]), false);
+  const got = outside(out, reg, settings, pin, model, keptBy(facts, [WORKFLOW], shut), false);
   if (typeof got !== "string") return got;
   out.level = reg.rung(model, asked.effort);
   return pinned(out, pin, model, ruledEffort(reg, asked), facts, shut ? shutPin(set, model) : { kind: "stage" }, "", shut ? `; ${closes}, so this runs on ${ran2 === SESSION ? "the session's model" : model}${got}` : got);
@@ -1060,7 +1073,7 @@ function redoOf({ earlier: done, teammate }, reg, settings) {
     done,
     level,
     free: !envEffort(settings, teammate),
-    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes.
+    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes, where that gives no more.
     keeps: !!(settings.subagentEffort && !settings.effortLevel && !teammate)
   };
 }
@@ -1088,13 +1101,13 @@ function setFor(facts, reg, { rule, ownModel, pinned: pinned2, requested: reques
   if (ruleModel) return ruleModel === requested2 && (reg.has(rule.model) || rule.model === facts.toolInput.model) ? null : byRule(ruleModel, `the call names ${plain(named3)}, and ${BY_RULE}`);
   return pinned2 && reg.stronger(pinned2, requested2) ? { target: pinned2, source: "pin", why: `the call names ${plain(named3)}, and the agent's file a stronger model, ${plain(ownModel)}`, because: { kind: "agent" } } : null;
 }
-var unnamedBy = (definition) => definition?.inherits ? "the agent's definition says inherit" : definition?.passed ? `the agent's file names a model Model Router doesn't know (${plain(definition.passed)})` : `no model is named${blind(definition) ? " that could be read here" : ""}`;
+var unnamedBy = (definition) => definition?.inherits ? "the agent's definition says inherit" : definition?.isPast ? "the agent's file was not read, since this project has more agent files than Model Router looks at" : definition?.passed ? `the agent's file names a model Model Router doesn't know (${plain(definition.passed)})` : `no model is named${blind(definition) ? " that could be read here" : ""}`;
 function restsOn({ agent, definition, parent }, { builtIn: builtIn2 }, model) {
-  return builtIn2 && builtIn2 !== parent ? { why: `Claude Code runs ${agentName(agent)} on ${model}`, because: { kind: "agent" } } : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: "caller" } };
+  return builtIn2 && builtIn2 !== parent ? { why: `Claude Code runs ${agentName(agent)} on ${model}`, because: { kind: "agent" } } : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: definition?.isPast ? "past" : "caller" } };
 }
 function movedStart(facts, reg, settings, asked) {
   const { agent, definition, parent, runs: runs2 } = facts;
-  const finder2 = agent === "Explore" && definition?.source === "builtin" && parent ? reg.modelFor("lookup") : null;
+  const finder2 = agent === "Explore" && definition?.source === "builtin" && !definition.inherits && parent ? reg.modelFor("lookup") : null;
   if (finder2 && !(finder2 === "haiku" && facts.hasOldHaiku) && reg.stronger(parent, runs2.get(finder2) ?? finder2)) {
     const target = settings.floor && runs2.get(finder2) || finder2;
     return { target, level: "lookup", source: "router", because: { kind: "finder" }, why: `${agentName(agent)} only finds, so it runs on ${target}` };
@@ -1147,7 +1160,7 @@ function pickFor(facts, reg, settings) {
   const { rule, isSaid, requested: requested2, ownModel, pinned: pinned2, envDefault, builtIn: builtIn2 } = asked;
   if (requested2 || pinned2) out.was = requested2 || pinned2;
   else if (definition && !ownModel) out.was = builtIn2 === void 0 ? envDefault || facts.parent : builtIn2;
-  if (settings.mode !== "auto") return left({ kind: "off" }, `routing is ${settings.mode}`);
+  if (settings.mode !== "auto") return left({ kind: "off" }, `routing is ${settings.mode}`, { was: surely(reg, facts, settings, toolInput.model) });
   if (leftAlone(facts, reg)) return left({ kind: "spared" }, "a rule in model-router.json leaves this agent alone", { was: surely(reg, facts, settings, toolInput.model) });
   const pins = settings.force ? [FORCE, ...settings.subagentModel ? [VARIABLE] : []] : facts.workflow && settings.workflowModel ? [WORKFLOW] : [];
   if (!usable.length && !(pins.length && keptBy(facts, pins))) return nothingUsable(out, facts, reg, settings);
@@ -1251,7 +1264,7 @@ function held(facts, reg, settings, start) {
   }
   const [last, changed] = effortOn(wanted(clamped), clamped, facts, !(start.sets && clamped === start.target));
   Object.assign(out, { model: clamped, source, level, because, reason: why + changed + heldClause(out), isFloor: !!last && last !== start.sets });
-  if (own2) return unnamed(out, clamped, last, own2.noModel);
+  if (own2 || isByName(facts, reg, settings, clamped)) return unnamed(out, clamped, last, !!own2?.noModel);
   if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return out;
   return Object.assign(out, { action: "rewrite", effort: last });
 }
@@ -1326,7 +1339,8 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable2], final, settings.cap ?? out.bound, settings.floor);
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final);
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded;
-  const kept2 = keeps2 && final === ran2 && !done.noEffort ? before : null;
+  const others = [facts.toolInput.effort, facts.definition?.effort, facts.spawnerEffort, facts.turnEffort ?? settings.subagentEffort?.toLowerCase()].filter(given).map(String);
+  const kept2 = keeps2 && final === ran2 && !done.noEffort && !others.every((one) => above(one, before)) ? before : null;
   const [last, changed] = effortOn(free2 ? effort : kept2, final, facts);
   out.noStep = final === ran2 && !(last && above(last, before));
   const definition = facts.definition;
@@ -1341,7 +1355,7 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
     escalatedFrom: level,
     reason: `a redo of ${came} (${ran2} at ${at}): ${how}${free2 ? "" : ", at the effort the environment sets"}${notes}${changed}${heldBy}`
   });
-  if (left) return unnamed(out, final, last, left.noModel);
+  if (left || isByName(facts, reg, settings, final)) return unnamed(out, final, last, !!left?.noModel);
   if (isThere(out, reg, facts, settings, rule, final) && !last && !(blind(definition) && !given(facts.toolInput.model))) return out;
   return Object.assign(out, { action: "rewrite", effort: last });
 }
@@ -1370,7 +1384,7 @@ function freed(out, call) {
   })();
   return leveled({ ...blank(facts), was, level: reg.rung(was), because: { kind }, reason: `${why}, and no limit is set, so it is left as it is${ran2 && !isHidden ? ` and runs on ${shown(ran2)}` : ""}` }, facts, reg, settings, was);
 }
-var CHOSEN = ["rule", "agent", "finder", "caller", "claude", "variable", "unknown"];
+var CHOSEN = ["rule", "agent", "finder", "caller", "past", "claude", "variable", "unknown"];
 function decided2(call) {
   const { facts, reg, settings } = call;
   const limited = !!(settings.cap || settings.floor);
@@ -1514,6 +1528,7 @@ function switchesOf(options, switched2 = null) {
   return {
     mode: mode(switched2) ?? savedMode,
     savedMode,
+    sessionRouting: ["auto", "always"].find((value) => value === chosen(options, "session_routing")) ?? "off",
     delegation: chosen(options, "delegation") === "on" ? "on" : "off",
     sessionCheck: chosen(options, "session_check") === "ask" ? "ask" : "off",
     agentEffort: ["session", "medium"].find((value) => value === chosen(options, "agent_effort")) ?? "high",
@@ -1695,7 +1710,7 @@ var Setup = class {
     names = names.filter((n) => this.permitted().has(n));
     if (!floor) return names;
     const above2 = names.filter((n) => strength(n) >= this.reg.strength(floor));
-    return above2.length ? above2 : names.slice(-1);
+    return above2.length ? above2 : names.sort((a, b) => strength(a) - strength(b)).slice(-1);
   });
   /** The family of the model that the conversation runs on, null where nothing here tells it. Under a limit a name that only a project's settings give a model
    *  tells nothing, whatever words are in it. */
@@ -1735,15 +1750,19 @@ var Setup = class {
     const known = (name) => this.reg.family(name) ? name : this.placed(name) ?? name;
     return { ...options, subagentModel: known(options.subagentModel), workflowModel: known(options.workflowModel) };
   });
-  /** Whether `haiku` runs one older than 5.5, the first that finds as well as a stronger model, or may: the one the user or the lists name, else the
-   *  one a cloud provider still gives that name (model-config.md). A major version alone runs as its newest. True too
-   *  where the lists leave `haiku` open and no agent reaches it. */
-  hasOldHaiku = lazy(() => {
-    if (this.lists.permitted().has("haiku") && !this.isReached("haiku")) return true;
-    const { ids } = this.aliasOf("haiku");
-    const found = (ids.length ? ids : [this.runsAs("haiku")]).map((id) => version(id, "haiku")).filter(({ length }) => length);
-    return found.length ? found.some(([major, minor = 5]) => compare([major, minor], [5, 5]) < 0) : this.input.isCloud;
-  });
+  /** Whether family `name` runs a version older than `least`, or may: the one the user or the lists name, else the one a cloud provider still gives that name
+   *  (model-config.md). A major version alone runs as its newest. True too where the lists leave the family open and no agent reaches it. A gateway can write 5.5 for
+   *  5-5. */
+  mayBeOlder(name, least) {
+    if (this.lists.permitted().has(name) && !this.isReached(name)) return true;
+    const { ids } = this.aliasOf(name);
+    const found = (ids.length ? ids : [this.runsAs(name)]).map((id) => version(id?.replace(/(\d)\.(?=\d)/g, "$1-"), name)).filter(({ length }) => length);
+    return found.length ? found.some(([major, minor = least[1]]) => compare([major, minor], least) < 0) : this.input.isCloud;
+  }
+  /** 5.5 is the first Haiku that finds as well as a stronger model. */
+  hasOldHaiku = lazy(() => this.mayBeOlder("haiku", [5, 5]));
+  /** 5.6 is the first Sonnet that finds nearly every fault in a review. */
+  hasOldSonnet = lazy(() => this.mayBeOlder("sonnet", [5, 6]));
   /** The family of a name that something here gives a model: by itself, or as the person's own settings declare it. `default` can be any default. */
   familyOf(name) {
     return placed(this.reg, name) ?? this.placed(name);
@@ -1785,7 +1804,7 @@ var Setup = class {
     const mine = overridesOf(layers, THEIRS, "given");
     const given2 = this.isLimited ? files.flatMap((file) => [...file.given].filter(([id, to]) => mine.get(id) !== to)) : [];
     const keys = new Set([...mine, ...given2].flatMap(([id, to]) => bare(id) === bare(to) ? [] : [bare(id)]));
-    const moved = new Set([...keys].map((id) => reg.family(id)));
+    const moved = new Set([...mine, ...given2].flatMap(([id, to]) => bare(id) === bare(to) || reg.family(id) === bare(to) ? [] : [reg.family(id)]));
     const [claims, touched] = [/* @__PURE__ */ new Map(), /* @__PURE__ */ new Set()];
     for (const [id, to] of given2) {
       const own2 = reg.family(id) ?? this.placed(id);
@@ -2030,6 +2049,10 @@ var Setup = class {
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
   named = lazy(() => this.movesOf(true));
   byVariable = lazy(() => this.parents().size ? this.movesOf(false) : this.named());
+  /** Whether nothing here tells that the alias `name` runs the version that an entry of modelOverrides moves. Under a limit it counts as moved all the same. */
+  mayStay(name) {
+    return this.named().movedBy.get(name) === MAPS && this.endsOf(name, this.lists, true).has(name);
+  }
   /** Whether a project's settings send requests to another server or account than the user's own, or may, where one of them wasn't read. */
   isElsewhere = lazy(() => {
     const { layers } = this.input;
@@ -2109,7 +2132,7 @@ function commonOf(setup) {
   const from = parent ? setup.own() : nested ? null : main(sessionModel);
   const session = nested ? main(sessionModel) : from;
   const own2 = main(sessionModel);
-  return { parent: from, isOwnName: !!parent && !reg.family(parent) && setup.input.ownNames.has(bare(parent)), session, bound: options.cap ? null : reg.strongest([session ?? own2 ?? reg.trustedModel("complex"), reg.trusted(own2) ? own2 : null, setup.given(sessionModel)?.most, setup.least()]) };
+  return { parent: from, isOwnName: !!parent && !reg.family(parent) && (!(options.cap || options.floor) || setup.input.ownNames.has(bare(parent))), session, bound: options.cap ? null : reg.strongest([session ?? own2 ?? reg.trustedModel("complex"), reg.trusted(own2) ? own2 : null, setup.given(sessionModel)?.most, setup.least()]) };
 }
 function usableFor(setup, { agent, toolInput, definition }) {
   const { reg, lists, input: { parent, isAliasOnly } } = setup;
@@ -2214,6 +2237,7 @@ function factsOf(setup, call) {
     earlier: null,
     onRecord: true,
     redoes: null,
+    firstRun: null,
     asked: call.asked,
     hasOldHaiku: setup.hasOldHaiku(),
     opensNoOther: !!lists.allow?.every((entry) => [parent, sessionModel].some((own3) => own3 && bare(own3) === bare(entry)))
@@ -2224,17 +2248,18 @@ function factsOf(setup, call) {
     const [session, most] = [isEffort(call.sessionEffort) ? highest([call.sessionEffort, DEFAULT_EFFORT]) : null, found.takes.get(run.model ?? "")];
     return { ...run, effort: found.spawnerEffort ?? (above(session, most) ? most : session), inherited: true };
   };
+  const firstRun = nested && !found.isOtherVersion ? inherited({ model: found.parent }).effort ?? null : null;
   if (call.last) {
     const earlier = inherited(call.last);
     const redoes = { ...found, redoes: parseLevel(earlier.level) };
     const plain3 = decidedFor(setup, redoes, call);
     const named4 = plain3.action === "deny" ? null : plain3.model || plain3.was;
-    const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named4) || plain3.because?.kind === "caller" && reg.stronger(common.parent, reg.trustedModel("hardest")));
+    const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named4) || ["caller", "past"].includes(plain3.because?.kind ?? "") && reg.stronger(common.parent, reg.trustedModel("hardest")));
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? "") && reg.family(named4) !== reg.family(earlier.model);
-    return named4 && !isDefault && (isSaid || getsMore(setup, redoes, call, plain3, earlier)) ? redoes : { ...found, earlier };
+    return named4 && !isDefault && (isSaid || getsMore(setup, redoes, call, plain3, earlier)) ? redoes : { ...found, earlier, firstRun };
   }
   const named3 = unmarkedRun(setup, found, call);
-  return named3?.level ? { ...found, earlier: inherited(named3), onRecord: false } : found;
+  return named3?.level ? { ...found, earlier: inherited(named3), onRecord: false, firstRun } : found;
 }
 var turnOf = ({ sessionEffort, turnEffort }) => turnEffort && [sessionEffort, turnEffort].find(isEffort) || null;
 var caseOf = (setup, facts) => ({ facts, reg: setup.reg, settings: setup.settings() });
@@ -2304,7 +2329,7 @@ function settled(setup, facts, decision) {
   const isIn = (one) => reg.has(one) && !outside3(one);
   const [open3 = []] = [setup.usable(), reg.byStrength().filter((name) => reg.trusted(name) && !setup.isClosed(name))].map((names) => names.filter(isIn)).filter((names) => names.length);
   const other = isIn(facts.parent) && (isLeft2 || !open3.length) ? facts.parent : past2 && reg.clamp(decision.model ?? ran2, open3);
-  if (!past2 && !other) return decision;
+  if (!past2 && (!other || ![SESSION, other].includes(surelyDecided(reg, facts, settings, other).name))) return decision;
   if (isIn(other)) {
     const [end2] = past2 ?? [];
     const because = !end2 || !bounds(reg, settings, end2) ? decision.because : cap && reg.stronger(end2, cap) ? { kind: "cap", on: cap } : { kind: "floor", on: floor };
@@ -2372,7 +2397,17 @@ function routeCall(whole, call) {
   const model = sent ?? (action === "rewrite" || listed5 ? picked : null);
   return { facts, decision, sent, answer: { effort: decision.effort, ...model ? { model } : {}, ...dropModel ? { dropModel } : {}, ...note ? { note } : {} } };
 }
-var isChanged = ({ action, model, was, effort, isHeld: isHeld2 }) => action === "deny" || isHeld2 || action === "rewrite" && (model !== was || !!effort);
+var endsOn = (reg, { facts, decision, answer: answer2 }) => (answer2?.model ? runsAs(reg, facts, answer2.model) : null) ?? (decision.model || decision.was);
+function closedName({ reg, settings }, { facts, decision: { action, model, was }, answer: answer2 }) {
+  const name = String([facts.toolInput.model, facts.definition?.model, takesVariable(reg, facts) ? settings().subagentModel : null].find(given) ?? "").trim();
+  if (action !== "rewrite" || model !== was || !answer2?.model || !name || !isShut(reg, facts, name)) return null;
+  const alone2 = claudeRuns(reg, facts, settings(), facts.toolInput.model);
+  return (alone2 === SESSION ? facts.parent : alone2) === model ? null : name;
+}
+function isChanged(setup, routed3) {
+  const { decision: { action, model, was, effort, isHeld: isHeld2 }, answer: answer2 } = routed3;
+  return action === "deny" || isHeld2 || (action === "rewrite" ? model !== was || !!effort || !!closedName(setup, routed3) : !!answer2?.model);
+}
 function exactId({ lists }, { action, model, version: id }) {
   return action === "rewrite" && id && lists.permits(model ?? "", id) ? id : null;
 }
@@ -2406,12 +2441,12 @@ function runOf(setup, { facts, decision }) {
 var TYPE = /^[\w:-]{1,80}$/;
 var swapped = (models) => `Model Router: this agent switched models mid-run (${models[0]} to ${models.at(-1)}), so its result needs a check before it is relied on.`;
 function offerAfter(setup, call, asked) {
-  const { reg, input: { options, parent } } = setup;
+  const { reg, input: { options } } = setup;
   if (options.force) return null;
   const usable = setup.usable();
   const vouched = usable.filter((name) => reg.trusted(name));
   const others = (vouched.length ? vouched : usable).filter((name) => name !== asked);
-  const own2 = reg.family(parent);
+  const own2 = setup.own();
   const weaker2 = others.filter((name) => !reg.stronger(name, asked)).sort((a, b) => reg.strength(b) - reg.strength(a));
   const stronger = others.filter((name) => reg.stronger(name, asked));
   const isWithin2 = (name) => own2 !== null && !reg.stronger(name, own2);
@@ -2428,11 +2463,7 @@ function placedIn(setup, name) {
   const family = reg.family(name);
   return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel));
 }
-function isManaged(setup, { managed, policyUnread, projectPins }, family) {
-  const { options } = setup.input;
-  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]];
-  return pins.some(([name, value]) => value && [placedIn(setup, value), setup.requested(value)].includes(family) && (managed.has(name) || policyUnread && !projectPins.has(name)));
-}
+var isManaged = (setup, around2, family) => managedPins(setup.input.options, around2).some((name) => [placedIn(setup, name), setup.requested(name)].includes(family));
 function strayedTo(setup, { around: around2 }, model) {
   const { reg, input: { options } } = setup;
   const family = placedIn(setup, model);
@@ -2460,10 +2491,10 @@ function toldOutside(setup, world, model) {
   const counts = unrankedAs(setup, true);
   return counts && `${unrankedText(reg, bare(name))} that ${odd.get(bare(name))} in this folder's settings may give, ${counts}`;
 }
-var named = (agent) => TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
-var stoppedText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`;
-var wakesText = (agent, where, isStopped) => `Model Router: ${named(agent)} ${isStopped ? "was stopped, since it ran" : "ran"} on ${where}. A message would wake it there, so this one isn't sent. ${isStopped ? "It had done no work yet. " : ""}Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`;
-var ranText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}. Nothing had shown that model before. Say so when you report its result.`;
+var named = (agent) => agent && TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
+var stoppedText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing showed that as it started. Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`;
+var wakesText = (agent, where, isStopped) => `Model Router: ${named(agent)} ${isStopped ? "was stopped, since it ran" : "ran"} on ${where}. A message would wake it there, so this one isn't sent. Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`;
+var ranText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}. Nothing showed that as it started. Say so when you report its result.`;
 function movedOutside(setup, agent, models) {
   const { reg, input: { options: { cap, floor } } } = setup;
   const familyOf = (model) => reg.family(model) || setup.placed(model);
@@ -2474,7 +2505,7 @@ function movedOutside(setup, agent, models) {
     if (!family || family === start || bare(asked) === bare(model)) continue;
     const where = cap && reg.stronger(family, cap) ? `above the user's max_tier (${cap})` : floor && reg.stronger(floor, family) ? `below the user's min_tier (${floor})` : null;
     if (!where) continue;
-    const who = agent && TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
+    const who = named(agent);
     if (asked && !reg.family(asked)) {
       return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : "a deployment"}${setup.placed(asked) ? `, which is set as ${setup.placed(asked)} here,` : ""} and answered as ${family}, ${where}. Either that deployment serves ${family}, or Claude Code moved the agent along a fallbackModel chain. Say so when you report its result.`;
     }
@@ -2486,14 +2517,14 @@ function movedOutside(setup, agent, models) {
 // hooks/core/guide.ts
 var LINES = [
   ["haiku", "to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print", "finding one thing, running checks"],
-  ["sonnet", "to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a stated figure or quote against its source, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault", "full lists, rules, clear briefs"],
+  ["sonnet", "to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a worked-out answer, figure or quote against the files it came from, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault", "full lists, rules, clear briefs"],
   ["opus", "for all other work, a design, a review or research too", "builds, designs, reviews"]
 ];
-function weaker(setup) {
-  const { reg, input: { parent } } = setup;
-  const open3 = setup.inside();
-  const own2 = reg.family(parent);
-  const top = own2 ? reg.clamp(own2, open3) : reg.strongest(open3);
+var JUDGMENT = "a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles";
+var ownOf = (setup) => setup.reg.family(setup.input.parent) ?? setup.own();
+function worksUnder(setup, open3, top) {
+  const { reg } = setup;
+  const own2 = ownOf(setup);
   const found = LINES.filter(([name]) => open3.includes(name) && setup.isReached(name) && reg.stronger(top, name) && !(name === "haiku" && setup.hasOldHaiku()) && (name !== "opus" || own2 === "fable"));
   const [[, finds], [, writes]] = LINES;
   const [first, ...rest] = found;
@@ -2501,31 +2532,38 @@ function weaker(setup) {
   if (first?.[0] === "opus") return [["opus", "to find, list or extract, to apply written rules, and for all other work, a design, a review or research too", "finding, builds, reviews"]];
   return found;
 }
+function weaker(setup) {
+  const { reg } = setup;
+  const [open3, own2] = [setup.inside(), ownOf(setup)];
+  return worksUnder(setup, open3, own2 ? reg.clamp(own2, open3) : reg.strongest(open3));
+}
+var HEAD = "## Which model";
 function guideOf(setup) {
   const { reg, input: { parent, isAliasOnly, options: { mode, force, cap, floor, subagentModel } } } = setup;
   if (mode !== "auto" || force || subagentModel && subagentModel.toLowerCase() !== "inherit") return null;
   const lines = weaker(setup);
   if (!lines.length) return null;
-  const own2 = reg.data.unnamed ? "name your own model" : "leave `model` out";
-  const [[explores]] = lines;
-  const isHaiku = explores === "haiku";
+  const [family, own2] = [ownOf(setup), reg.data.unnamed ? "name your own model" : "leave `model` out"];
+  const explores = reg.clamp(reg.modelFor("lookup"), setup.inside(), family ?? reg.strongest(setup.inside()));
+  const isHaiku = lines[0][0] === "haiku";
   const hasOpus = lines.some(([name]) => name === "opus");
-  const isKnown2 = (reg.family(parent) || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore");
-  const finds = isKnown2 && explores !== "opus" ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${isHaiku ? " or a full list" : ""}.` : "";
+  const isKnown2 = (family || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore");
+  const isTold = isKnown2 && explores !== "opus" && lines.some(([name]) => name === explores);
+  const finds = isTold ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${explores === "haiku" ? " or a full list" : ""}.` : "";
   const runs2 = reg.data.unnamed ? "" : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ", within the limits the user set" : ""}.`;
-  const strong = reg.family(parent) && reg.clamp(reg.family(parent), setup.inside());
+  const strong = family && reg.clamp(family, setup.inside());
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : "";
   const then = hasOpus ? `${finds} ${own2[0].toUpperCase()}${own2.slice(1)} only for work that one agent carries for hours by itself.${runs2}` : `${runs2}${reg.data.unnamed ? "" : finds}${agents}`;
-  return `## Which model
+  return `${HEAD}
 
-If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise ${hasOpus ? "name one of these where it is cheaper than yours and fits the work" : `${own2}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ", but never `haiku` for a list that must be complete" : ""}.
+If the user, CLAUDE.md, a skill or the agent's file names a model, use it. Otherwise ${hasOpus ? "name one of these where it is cheaper than yours and fits the work" : `${own2}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ", but never `haiku` for a list that must be complete" : ""}.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join("\n")}
 
-For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, work on security or concurrency, and any judgment that no written rule or brief settles, ${hasOpus ? "name `opus`" : own2}, even where you would name a cheaper one: what a weaker model misses there nobody else would see.${then}
+For ${JUDGMENT}, ${hasOpus ? "name `opus`" : own2}, even where you'd name a cheaper one: what a weaker model misses there nobody else would see.${then}
 
-If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: the router gives it a stronger model or more effort.`;
+If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: it gets a stronger model or more effort.`;
 }
-var GONE = "Model Router: what stands under \"Which model\", in the Agent tool's description or in a later note, holds no longer. Choose the `model` of a call as if it weren't there.";
+var GONE = 'Model Router: what stands under "Which model", beside the list of agents or in a later note, holds no longer. Choose the `model` of a call as if it weren\'t there.';
 function guideNote(setup, isChange = false) {
   const guide = guideOf(setup);
   if (!guide) return isChange ? GONE : null;
@@ -2539,20 +2577,99 @@ function ruleOf(setup) {
   return guide ? hashOf(guide) : null;
 }
 
+// hooks/core/request.ts
+var FOREIGN = "(?:task-notification|command-[\\w-]+|bash-[\\w-]+|local-command-[\\w-]+|system-reminder|agent-message|pasted_content|ide_selection|ide_opened_file|terminal(?=\\s+name=)|terminal(?<=/\\s*terminal))(?![\\w-])";
+var FOREIGN_TAG = new RegExp(`<(/\\s*)?${FOREIGN}[^<>]*>?`, "g");
+function own(text2) {
+  const tags = [...text2.matchAll(FOREIGN_TAG)];
+  const [first, last] = [tags[0], tags.at(-1)];
+  if (!first || !last) return [text2];
+  return [text2.slice(0, first.index), ...last[1] === void 0 ? [] : [text2.slice(last.index + last[0].length)]];
+}
+var NO_WORDS = /```[^]*?(?:```|(?![^]))|^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/gm;
+var SENTENCE = /(?<=[.!?])\s+|(?<!:)\n\s*\n/;
+var JOINT = /((?:[,;()\n—–]|:(?=\s))[,;:()\s—–]*|\s-{1,3}\s|\b(?:and|or|but|so|then)\b)/;
+var NOT = "(?:not|never|cannot|\\w+n['’]t|(?:do|does|did|ca|wo|should)nt)";
+var NO = `(?:${NOT}|no|none|nothing|nobody|without|instead of|rather than)`;
+var REFUSAL = new RegExp(`\\b${NO}\\b`);
+var HANGING = new RegExp(`$(?<=\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*)|(?<!\\bi )\\b(?:says?|said|told)\\b`);
+var TAKEN_BACK = new RegExp(`^(?:(?:but|and) (?:it|i|my)\\b|(?:\\S+\\s+){0,3}(?:no|wait|${NOT})\\W*$)`);
+var WORD = `(?!(?:${NO}|stop|i|we|you|they|which|why|how|whether|what|when|if|before|later|been|can|running|works?|costs?|sucks|fails|fewer|less|zero|that\\s+(?!(?:on|with)\\b))\\b)\\S+`;
+var WORDS = `(?:${WORD}\\s+){0,8}?`;
+var PART = `(?!(?:is|was|be|\\w+ed)\\b)${WORD}(?!\\S)`;
+var THE = "(?:the|this|these|all|every|my|our)";
+var WANT = "(?:i (?:want|need|would like)|i['’]?d (?:like|prefer))";
+var OPENERS = new RegExp(`^(?:(?:please|pls|ok|yes|now|just|also|always|only|first|claude|this time(?! with)|from now on|let['’]?s|(?:can|could) (?:you|u)|(?:you|we) should|${WANT} (?:you to|you|to)|i['’]?d rather|instead of \\S+|/[\\w:-]+|(?:for(?:\\s+${WORD}){1,6}?|(?:if|when|once|after)(?:\\s+\\S+){0,5}?\\s+(?:fails?|pass|works?|done|green|it|that|this)(?: again)?)(?=\\s+(?:use|run|have|switch)\\b))\\s+)+`);
+var VERB = "(?:do(?! nothing)|redo|review|check|verify|audit|test|fix|debug|write|rewrite|plan|design|implement|build|refactor|search|look|list|investigate|explain|handle|continue|take|make)";
+var AGENT = `(?:(?:the|an?|my|our|your|both|another|two|three|several|some|multiple|\\d+)\\s+)*(?:${WORD}\\s+)?["'\`@]?(?:(?:sub)?agent|explore|plan|scout|architect|[\\w-]+:[\\w:-]+|\\w*(?:review|implement|verifi|research|test|plann|debugg|explor)er|[\\w-]+-(?:\\w*(?:er|or|expert)|architect|scientist|specialist|pro|dev|purpose))s?["'\`]?(?:\\s+(?:sub)?agents?)?`;
+var ASKS = [
+  `(?:use|try|pick|choose|run|spawn|start|launch|kick off|spin up|fan out|(?:go|stick|this time) with|but (?:on|with)|make it|put|get|ask|${WANT})`,
+  `(?!(?:write|build|make) an?\\b)${VERB}\\s+${WORDS}(?<!\\b(?:runs|\\w+ed|written|(?:the|an) (?:bug|issue|problem|error)s?)\\s+)(?:with|using)`,
+  `(?:use|launch|start|spawn|kick off|spin up|(?:review|audit|plan)\\s+${WORDS}(?:with|using))\\s+${AGENT}\\s+(?:on|with)`,
+  `(?:run(?! into)|rerun|do(?!.{0,80} run )|redo|try|(?:put|keep|have|let|make|be sure|${WANT})(?!\\s+(?:an?|me)\\b))\\s+${WORDS}(?:on|with|by|uses?)`,
+  `(?:switch|move|change|hand|give|send|delegate|leave|assign|set|upgrade|bump|escalate|offload|pass|default|limit|restrict|dispatch|stick|go)(?!.{0,80}(?:[._][a-z]|\\b(?:me|access)\\b))\\s+${WORDS}to`,
+  `${WORDS}(?:should|must|ha(?:s|ve) to|needs? to)(?:\\s+(?:be|run|use|on|by|\\w+ed(?: to)?|written|done))+`
+].join("|");
+var AFTER = "(?=\\W*$|\\s+(?:please|pls|thanks|now|here|today|again|instead|over|before|(?:when|if)(?! i\\b)|unless|until|because|since|(?:with|at) \\w+ effort|on|it['’]?s|not|this|in (?:this|parallel)|from now|as (?:the|an?)(?! (?:last|example)\\b)|(?:only )?for(?! (?:nothing|as)\\b)|to(?! (?:be|stop)\\b))\\b)";
+function modelsIn(reg, prompt) {
+  const names = reg.names.filter((n) => reg.trusted(n)).map(escaped).join("|");
+  const named3 = new RegExp(names);
+  const one = `(?:(?:only|model|latest)[\\s=]+|the\\s+(?!\\S+\\s+(?:sub)?agent)){0,3}(?:(?:an?|one|two|three|another|several|multiple|some|up to|\\d+)\\s+(?:[\\w-]+\\s+){0,2}(?=\\S+(?: [\\d.]+)?\\s+(?:sub)?agent))?["'\`*]*(?:claude[ -])?(${names})(?:[ -]\\d+(?:[.-]\\d+)*)?["'\`*]*(?!["'\`*])(?:\\s+(?:(?:sub)?agents?|model)\\b)?`;
+  const ask = new RegExp(`^(?:but )?(?:(?:${ASKS})\\s+${one}${AFTER}|(?:have|let)\\s+${one}\\s+(?:${VERB}|read|go|decide|double|find|explore|research|summari[sz]e|analy[sz]e|run(?! (?:on|into)\\b))\\b)`);
+  const bare2 = new RegExp(`^${one}\\s+(?:for|(?:should|must)\\s+${VERB})\\s+${THE}(?:\\s+${PART}){0,2}\\W*$|^(?:(?:on|with)\\s+)?${one}\\s+(?:please|pls|instead)\\W*$`);
+  const more = new RegExp(`^(?:but )?(?:(?:${THE}\\s+${PART}\\s+)?(?:on|with|to)\\s+)?${one}(?:\\s+(?:for|to|as|on)\\s+(?:(?:${PART}\\s+)?(?:${THE}|of)\\s+)?${PART}(?:\\s+${PART})?)?\\W*$`);
+  const found = [];
+  let last;
+  for (const sentence of own(prompt.toLowerCase()).flatMap((text2) => text2.replace(NO_WORDS, "").split(SENTENCE))) {
+    if (!last && !named3.test(sentence)) continue;
+    const parts = sentence.split(JOINT);
+    const lastOr = parts.lastIndexOf("or");
+    let isShut3 = sentence.endsWith("?") && (lastOr > 0 || !/\b(?:can|could) (?:you|u)\b/.test(sentence));
+    let [isRefused, joint] = [false, ""];
+    for (let i = 0; i < parts.length; i += 2) {
+      const [clause, next] = [parts[i].trim(), parts[i + 1] ?? ""];
+      if (!clause) {
+        joint += next;
+        continue;
+      }
+      if (last && TAKEN_BACK.test(`${joint} ${clause}`.replace(/^\W+/, ""))) found.pop();
+      const isListed = /and|or/.test(joint);
+      const isOpen2 = named3.test(clause) && !isShut3 && !(isRefused && (isListed || i < lastOr));
+      const said = isOpen2 ? `${joint.includes("but") ? "but " : ""}${clause.replace(OPENERS, "")}` : "";
+      last = (ask.exec(said) ?? (last ? more.exec(said) : null) ?? (isRefused || isListed || next === "and" ? null : bare2.exec(said)))?.slice(1).find((name) => name);
+      if (last) found.push(last);
+      const isRefusal = REFUSAL.test(clause);
+      isShut3 ||= /^\W/.test(next) && HANGING.test(clause) || next[0] === ":" && (isRefusal || !next.includes("\n"));
+      isRefused ||= isRefusal;
+      joint = next;
+    }
+  }
+  return [...new Set(found)];
+}
+var hasUltrathink = (prompt) => /\bultrathink\b/i.test(prompt);
+
+// hooks/core/session.ts
+var variable = ({ input: { options } }) => (options.effortLevel ?? "").toLowerCase();
+var isAuto = (setup) => ["auto", "unset"].includes(variable(setup));
+var isPinned = (setup) => isEffort(variable(setup)) || isAuto(setup);
+
+// hooks/core/conversation.ts
+var stayIn = (raw) => isDict(raw) && isPlain(raw.on) && isPlain(raw.own) ? { stay: { on: raw.on, own: raw.own, ...raw.isFree === true ? { isFree: true } : {} } } : {};
+var choiceIn = (raw) => isDict(raw) ? { choice: { ...raw.by === "person" || raw.by === "router" ? { by: raw.by } : {}, ...isPlain(raw.row) ? { row: raw.row } : {}, ...isPlain(raw.pid) ? { pid: raw.pid } : {} } } : {};
+
 // hooks/core/notes.ts
-var PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential.";
-var CHECK = "A change to code that can be run or type-checked counts as done only once a real check that exercises it has run and passed: the project's tests or type checker, or the changed command itself. A build or a syntax check alone, or a check command that failed to start, is not such a check. Installing packages runs their own scripts, so install missing dependencies only where the brief or the project's instructions say to. Where no real check can run here, the report says which check did not run and why, with the command that installs what is missing, and does not call the change done.";
-var ASSUMED = `${PRINCIPLE} The report says what was assumed where the brief left a choice open, so the next brief can settle it.`;
+var CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to.";
+var ASSUMED = "Report what you assumed where the brief left a choice open.";
 function startNote(agent, verifyGate) {
-  if (!agent || agent.startsWith("model-router:")) return null;
   if (agent === "general-purpose" || agent === "claude") return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED;
-  return agent === "Explore" || agent === "Plan" ? ASSUMED : PRINCIPLE;
+  return agent === "Plan" ? ASSUMED : null;
 }
 var named2 = (value, instead) => isPlain(value) ? value : instead;
+var placed2 = (setup, model) => setup.reg.family(model) ?? setup.placed(model);
 function isAbove(setup, model, moves = false) {
   const { reg, lists, input: { options: { cap } } } = setup;
-  const [name, family, { runs: runs2 }] = [model.trim().toLowerCase(), reg.family(model), setup.byVariable()];
-  if (!cap || !family || !reg.stronger(runs2.get(name) ?? runs2.get(family) ?? family, cap) || !setup.permitted().has(family)) return false;
+  const [name, family, by] = [model.trim().toLowerCase(), placed2(setup, model), setup.byVariable()];
+  if (!cap || !family || !reg.stronger(runsAs(reg, { runs: by.runs, byVariable: by }, model) ?? family, cap) || !setup.permitted().has(family)) return false;
   const id = setup.runsAs(model);
   return !id || moves && name === family || lists.permits(family, id);
 }
@@ -2563,10 +2680,11 @@ function hookNotice(setup, where, models) {
 function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: null }) {
   const { reg, input: { sessionModel, options: { cap, floor, force, subagentModel, workflowModel } } } = setup;
   const found = [];
+  const model = subagentModel && subagentModel.toLowerCase() !== "inherit" ? subagentModel : null;
   if (force) {
-    found.push(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${named2(subagentModel, "one model")}, whatever model a call names, so nothing can be chosen for one. ${cap || floor ? "The router refuses each one if that model is outside your limits, unless managed settings set it. " : ""}Unset it to let each agent run on the model that fits its work.`);
-  } else if (subagentModel && subagentModel.toLowerCase() !== "inherit") {
-    found.push(`CLAUDE_CODE_SUBAGENT_MODEL ${isPlain(subagentModel) ? `is ${subagentModel}` : "is set"}, so an agent whose call and file name no model runs on it${cap || floor ? ", inside your limits" : ""}, and Claude isn't told how to choose one. Unset it to let each agent run on the model that fits its work.`);
+    found.push(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${model ? named2(model, "one model") : "its conversation's own model"}, whatever model a call names, so nothing can be chosen for one. ${cap || floor ? "The router refuses each one if that model is outside your limits, unless managed settings set it. " : ""}Unset it to let each agent run on the model that fits its work.`);
+  } else if (model) {
+    found.push(`CLAUDE_CODE_SUBAGENT_MODEL ${isPlain(model) ? `is ${model}` : "is set"}, so an agent whose call and file name no model runs on it${cap || floor ? ", inside your limits" : ""}, and Claude isn't told how to choose one. Unset it to let each agent run on the model that fits its work.`);
   }
   if (workflowModel) {
     found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named2(workflowModel, "one model")}, whatever model its script names.${!(cap || floor) ? "" : holds.steps ? " The router refuses each one if that model is outside your limits, unless managed settings set it." : !bounds(reg, setup.input.options, setup.requested(workflowModel)) ? "" : " That model is outside your limits, so each of them stops here after its first request, unless managed settings set the variable. Unset it, or set it to a model inside them."}`);
@@ -2575,13 +2693,13 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
     found.push(`There are more models, variables or hooks in this project's ${theirs.vast.join(" and ")} than Model Router works through, so under the limits you set no agent starts here${!cap ? "" : holds.hooks ? ", and no hook that names a model runs" : ", and a hook there may run on any model"}. Look at what is in there before you go on.`);
   }
   if (!cap) return found;
-  const above2 = (model, moves = false) => isAbove(setup, model, moves);
+  const above2 = (model2, moves = false) => isAbove(setup, model2, moves);
   const { fallback, advisor, webSearch } = theirs;
-  const chain = fallback?.models.filter((model) => above2(model, true)) ?? [];
+  const chain = fallback?.models.filter((model2) => above2(model2, true)) ?? [];
   if (chain.length) {
-    found.push(`The fallbackModel chain in ${fallback.file} holds ${chain.map((model) => named2(model, "a model")).join(", ")}, above the max_tier you set (${cap}): a subagent whose model is overloaded can move to it. ${holds.steps ? "The router's step guard holds that request to your limits. " : ""}Lower or remove those entries, or raise max_tier.`);
+    found.push(`The fallbackModel chain in ${fallback.file} holds ${chain.map((model2) => named2(model2, "a model")).join(", ")}, above the max_tier you set (${cap}): a subagent whose model is overloaded can move to it. ${holds.steps ? "The router's step guard holds that request to your limits. " : ""}Lower or remove those entries, or raise max_tier.`);
   }
-  const by = sessionModel && above2(sessionModel) ? theirs.session?.find(({ key, value }) => key === "agent" || reg.family(value) === reg.family(sessionModel)) : void 0;
+  const by = sessionModel && above2(sessionModel) ? theirs.session?.find(({ key, value }) => key === "agent" || placed2(setup, value) === placed2(setup, sessionModel)) : void 0;
   if (by) {
     found.push(`This session itself runs on ${named2(sessionModel, "a model")}, above the max_tier you set (${cap}), which holds agents alone, and this project's ${by.file} sets \`${by.key}\`. /model changes the model for this session.`);
   }
@@ -2590,7 +2708,7 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
     for (const file of new Set(hooks.map((one) => one.file))) found.push(...hookNotice(setup, `this project's ${file}`, hooks.filter((one) => one.file === file).map((one) => one.model)));
   }
   if (advisor && holds.advisor && (theirs.vast || above2(advisor.model))) {
-    found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, ${theirs.vast ? "which may run on any model here" : `above the max_tier you set (${cap})`}, so the router ${holds.advisor === "out" ? "leaves it out here. To consult it, name it in your own ~/.claude/settings.json." : `turns the advisor off in this session. To consult one, name it as you start Claude Code, as in claude --settings '{"advisorModel": "opus"}'.`}`);
+    found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, ${theirs.vast ? "which may run on any model here" : `above the max_tier you set (${cap})`}, so the router ${holds.advisor === "out" ? "leaves it out here. To consult it, name it in your own ~/.claude/settings.json." : `turns the advisor off in this session. To consult it, name it in your own ~/.claude/settings.json and start Claude Code again.${advisor.model === "opus" ? "" : ` To consult another, start it as claude --settings '{"advisorModel": "opus"}'.`}`}`);
   } else if (advisor && above2(advisor.model)) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named2(advisor.model, "a model")}, above the max_tier you set (${cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`);
   }
@@ -2681,77 +2799,6 @@ function switched(models, family = () => null) {
   return seen2.length > 1 ? seen2 : [];
 }
 
-// hooks/core/request.ts
-var FOREIGN = "(?:task-notification|command-[\\w-]+|bash-[\\w-]+|local-command-[\\w-]+|system-reminder|agent-message|pasted_content|ide_selection|ide_opened_file|terminal(?=\\s+name=)|(?<=/\\s*)terminal)(?![\\w-])";
-var FOREIGN_TAG = new RegExp(`<(/\\s*)?${FOREIGN}[^<>]*>?`, "g");
-function own(text2) {
-  const tags = [...text2.matchAll(FOREIGN_TAG)];
-  const [first, last] = [tags[0], tags.at(-1)];
-  if (!first || !last) return [text2];
-  return [text2.slice(0, first.index), ...last[1] === void 0 ? [] : [text2.slice(last.index + last[0].length)]];
-}
-var NO_WORDS = /```[^]*?(?:```|(?![^]))|^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/gm;
-var SENTENCE = /(?<=[.!?])\s+|(?<!:)\n\s*\n/;
-var JOINT = /((?:[,;()\n—–]|:(?=\s))[,;:()\s—–]*|\s-{1,3}\s|\b(?:and|or|but|so|then)\b)/;
-var NOT = "(?:not|never|cannot|\\w+n['’]t|(?:do|does|did|ca|wo|should)nt)";
-var NO = `(?:${NOT}|no|none|nothing|nobody|without|instead of|rather than)`;
-var REFUSAL = new RegExp(`\\b${NO}\\b`);
-var HANGING = new RegExp(`\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*$|(?<!\\bi )\\b(?:says?|said|told)\\b`);
-var TAKEN_BACK = new RegExp(`^(?:(?:but|and) (?:it|i|my)\\b|(?:\\S+\\s+){0,3}(?:no|wait|${NOT})\\W*$)`);
-var WORD = `(?!(?:${NO}|stop|i|we|you|they|which|why|how|whether|what|when|if|before|later|been|can|running|works?|costs?|sucks|fails|fewer|less|zero|that\\s+(?!(?:on|with)\\b))\\b)\\S+`;
-var WORDS = `(?:${WORD}\\s+){0,8}?`;
-var PART = `(?!(?:is|was|be|\\w+ed)\\b)${WORD}`;
-var THE = "(?:the|this|these|all|every|my|our)";
-var WANT = "(?:i (?:want|need|would like)|i['’]?d (?:like|prefer))";
-var OPENERS = new RegExp(`^(?:(?:please|pls|ok|yes|now|just|also|always|only|first|claude|this time(?! with)|from now on|let['’]?s|(?:can|could) (?:you|u)|(?:you|we) should|${WANT} (?:you to|you|to)|i['’]?d rather|instead of \\S+|/[\\w:-]+|(?:for(?:\\s+${WORD}){1,6}?|(?:if|when|once|after)(?:\\s+\\S+){0,5}?\\s+(?:fails?|pass|works?|done|green|it|that|this)(?: again)?)(?=\\s+(?:use|run|have|switch)\\b))\\s+)+`);
-var VERB = "(?:do(?! nothing)|redo|review|check|verify|audit|test|fix|debug|write|rewrite|plan|design|implement|build|refactor|search|look|list|investigate|explain|handle|continue|take|make)";
-var AGENT = `(?:(?:the|an?|my|our|your|both|another|two|three|several|some|multiple|\\d+)\\s+)*(?:${WORD}\\s+)?["'\`@]?(?:(?:sub)?agent|explore|plan|scout|architect|[\\w-]+:[\\w:-]+|\\w*(?:review|implement|verifi|research|test|plann|debugg|explor)er|[\\w-]+-(?:\\w*(?:er|or|expert)|architect|scientist|specialist|pro|dev|purpose))s?["'\`]?(?:\\s+(?:sub)?agents?)?`;
-var ASKS = [
-  `(?:use|try|pick|choose|run|spawn|start|launch|kick off|spin up|fan out|(?:go|stick|this time) with|but (?:on|with)|make it|put|get|ask|${WANT})`,
-  `(?!(?:write|build|make) an?\\b)${VERB}\\s+${WORDS}(?<!\\b(?:runs|\\w+ed|written|(?:the|an) (?:bug|issue|problem|error)s?)\\s+)(?:with|using)`,
-  `(?:use|launch|start|spawn|kick off|spin up|(?:review|audit|plan)\\s+${WORDS}(?:with|using))\\s+${AGENT}\\s+(?:on|with)`,
-  `(?:run(?! into)|rerun|do(?!.{0,80} run )|redo|try|(?:put|keep|have|let|make|be sure|${WANT})(?!\\s+(?:an?|me)\\b))\\s+${WORDS}(?:on|with|by|uses?)`,
-  `(?:switch|move|change|hand|give|send|delegate|leave|assign|set|upgrade|bump|escalate|offload|pass|default|limit|restrict|dispatch|stick|go)(?!.{0,80}(?:[._][a-z]|\\b(?:me|access)\\b))\\s+${WORDS}to`,
-  `${WORDS}(?:should|must|ha(?:s|ve) to|needs? to)(?:\\s+(?:be|run|use|on|by|\\w+ed(?: to)?|written|done))+`
-].join("|");
-var AFTER = "(?=\\W*$|\\s+(?:please|pls|thanks|now|here|today|again|instead|over|before|(?:when|if)(?! i\\b)|unless|until|because|since|(?:with|at) \\w+ effort|on|it['’]?s|not|this|in (?:this|parallel)|from now|as (?:the|an?)(?! (?:last|example)\\b)|(?:only )?for(?! (?:nothing|as)\\b)|to(?! (?:be|stop)\\b))\\b)";
-function modelsIn(reg, prompt) {
-  const names = reg.names.filter((n) => reg.trusted(n)).map(escaped).join("|");
-  const named3 = new RegExp(names);
-  const one = `(?:(?:only|model|latest)[\\s=]+|the\\s+(?!\\S+\\s+(?:sub)?agent)){0,3}(?:(?:an?|one|two|three|another|several|multiple|some|up to|\\d+)\\s+(?:[\\w-]+\\s+){0,2}(?=\\S+(?: [\\d.]+)?\\s+(?:sub)?agent))?["'\`*]*(?:claude[ -])?(${names})(?:[ -]\\d+(?:[.-]\\d+)*)?["'\`*]*(?:\\s+(?:(?:sub)?agents?|model)\\b)?`;
-  const ask = new RegExp(`^(?:but )?(?:(?:${ASKS})\\s+${one}${AFTER}|(?:have|let)\\s+${one}\\s+(?:${VERB}|read|go|decide|double|find|explore|research|summari[sz]e|analy[sz]e|run(?! (?:on|into)\\b))\\b)`);
-  const bare2 = new RegExp(`^${one}\\s+(?:for|(?:should|must)\\s+${VERB})\\s+${THE}(?:\\s+${PART}){0,2}\\W*$|^(?:(?:on|with)\\s+)?${one}\\s+(?:please|pls|instead)\\W*$`);
-  const more = new RegExp(`^(?:but )?(?:(?:${THE}\\s+${PART}\\s+)?(?:on|with|to)\\s+)?${one}(?:\\s+(?:for|to|as|on)\\s+(?:(?:${PART}\\s+)?(?:${THE}|of)\\s+)?${PART}(?:\\s+${PART})?)?\\W*$`);
-  const found = [];
-  let last;
-  for (const sentence of own(prompt.toLowerCase()).flatMap((text2) => text2.replace(NO_WORDS, "").split(SENTENCE))) {
-    if (!last && !named3.test(sentence)) continue;
-    const parts = sentence.split(JOINT);
-    const lastOr = parts.lastIndexOf("or");
-    let isShut3 = sentence.endsWith("?") && (lastOr > 0 || !/\b(?:can|could) (?:you|u)\b/.test(sentence));
-    let [isRefused, joint] = [false, ""];
-    for (let i = 0; i < parts.length; i += 2) {
-      const [clause, next] = [parts[i].trim(), parts[i + 1] ?? ""];
-      if (!clause) {
-        joint += next;
-        continue;
-      }
-      if (last && TAKEN_BACK.test(`${joint} ${clause}`.replace(/^\W+/, ""))) found.pop();
-      const isListed = /and|or/.test(joint);
-      const isOpen2 = named3.test(clause) && !isShut3 && !(isRefused && (isListed || i < lastOr));
-      const said = isOpen2 ? `${joint.includes("but") ? "but " : ""}${clause.replace(OPENERS, "")}` : "";
-      last = (ask.exec(said) ?? (last ? more.exec(said) : null) ?? (isRefused || isListed || next === "and" ? null : bare2.exec(said)))?.slice(1).find((name) => name);
-      if (last) found.push(last);
-      const isRefusal = REFUSAL.test(clause);
-      isShut3 ||= /^\W/.test(next) && HANGING.test(clause) || next[0] === ":" && (isRefusal || !next.includes("\n"));
-      isRefused ||= isRefusal;
-      joint = next;
-    }
-  }
-  return [...new Set(found)];
-}
-var hasUltrathink = (prompt) => /\bultrathink\b/i.test(prompt);
-
 // hooks/core/work.ts
 var EDITS = ["Edit", "Write", "NotebookEdit"];
 var SHELLS = ["Bash", "PowerShell"];
@@ -2765,13 +2812,27 @@ var HIDDEN2 = /(?:^|\/)\.(?!github(?:\/|$))[^/]*[^./][^/]*(?:\/|$)/i;
 var CODE = new RegExp("\\.(?:[cm]?[jt]sx?|vue|svelte|astro|pyi?|ipynb|rb|php|go|rs|java|kts?|scala|sbt|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|cu|mm?|swift|cs|fs|vb|(?:cs|fs|vb)proj|dart|exs?|erl|hs|mli?|clj[cs]?|lua|p[lm]|r|jl|sh|bash|zsh|fish|psm?1|bat|cmd|sql|tf|hcl|proto|graphql|gql|sol|zig|nim|sv|vhdl?|gleam|cr|elm|[fc]sx|pyx|f90|hxx|ino|nix|rkt|tcl|lisp)$|(?:^|/)(?:package\\.json|tsconfig[\\w.-]*\\.json|pyproject\\.toml|setup\\.cfg|requirements[\\w.-]*\\.txt|Cargo\\.toml|go\\.mod|CMakeLists\\.txt|pom\\.xml|composer\\.json|Gemfile|Rakefile|Makefile|justfile|Dockerfile(?:\\.(?!md$)[\\w-]+)?)$", "i");
 var NO_WORK = { wrote: {} };
 var isCode = (path) => CODE.test(path);
+function byClock(work, now) {
+  const ahead = Math.max(changedAt(work), work.settled ?? 0, work.warned ?? 0) - now;
+  if (ahead <= 0) return work;
+  const moved = (at) => at - ahead - 1;
+  const { edited: edited2, apart, settled: settled3, warned: warned2 } = work;
+  return {
+    wrote: work.wrote,
+    ...edited2 === void 0 ? {} : { edited: moved(edited2) },
+    ...settled3 === void 0 ? {} : { settled: moved(settled3) },
+    ...warned2 === void 0 ? {} : { warned: moved(warned2) },
+    ...apart ? { apart: Object.fromEntries(Object.entries(apart).map(([copy, at]) => [copy, moved(at)])) } : {}
+  };
+}
 function wrote(work, path, mtime, now, byAgent) {
-  return { ...work, wrote: newest(work.wrote, path, mtime, KEPT2), ...byAgent && isCode(path) ? { edited: now } : {} };
+  const isOpen2 = byAgent && isCode(path);
+  return { ...isOpen2 ? byClock(work, now) : work, wrote: newest(work.wrote, path, mtime, KEPT2), ...isOpen2 ? { edited: now } : {} };
 }
 var isMemory = (path) => MEMORY.test(path);
 var isWork = (path, isNew) => !NOT_WORK.test(path) && !isMemory(path) && !(isNew && HIDDEN2.test(path));
 var noPrograms = (names) => ["core.fsmonitor", ...names.filter((name) => name.startsWith("filter."))].flatMap((name) => name.includes("=") ? [`--config-env=${name}=NOTHING`] : ["-c", `${name}=`]);
-var isNamed = (line, path) => line.split(/[\s'"`;&|()<>=]+/).some((word2) => !!word2 && `/${path}`.endsWith(`/${word2.replaceAll("\\", "/").replace(/^\.\//, "")}`));
+var isNamed = (line, path) => line.split(/[\s'"`;&|()<>=]+/).map((word2) => word2.replaceAll("\\", "/").replace(/^\.\//, "")).some((word2) => !!word2 && (`/${path}`.endsWith(`/${word2}`) || /^(?:[/~$]|\.\.\/|[a-z]:\/)/i.test(word2) && word2.endsWith(`/${path}`)));
 var unsettled = (work) => Object.entries(work.wrote).filter(([, mtime]) => mtime > (work.settled ?? 0)).map(([path]) => path);
 function edited(work, now, apart) {
   if (apart === void 0) return { ...work, edited: Math.max(work.edited ?? 0, now) };
@@ -2786,7 +2847,7 @@ var warned = (work, now) => ({ ...work, warned: now });
 var changedAt = ({ edited: edited2 = 0, apart = {} }) => Math.max(edited2, ...Object.values(apart));
 var isUnchecked = (work) => changedAt(work) > (work.settled ?? 0);
 var isUnwarned = (work) => isUnchecked(work) && changedAt(work) > (work.warned ?? 0);
-var isReviewer = (agent) => /(?:^|[^a-z])review/i.test(agent.split(":").at(-1).replace(/([a-z])([A-Z])/g, "$1-$2"));
+var isReviewer = (agent) => /(?:^|[^a-z])review/i.test(agent.split(":").at(-1).replace(/([a-z])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, "$1$3-$2"));
 var ASK = "Model Router: an agent changed code and no check has passed on it since, so its report is the only word on it. Run the project's own check that covers it before the turn ends: its tests, type check or linter. A build alone, or reading it over, is no check. Where none covers it, a change to security, data, a public API or concurrency goes to model-router:reviewer, and for any other one line to the user says that it is unchecked. Work that is not finished, or that waits on the user, ends the turn with a line saying so.";
 var WHOLE2 = "Only your last message is delivered here, so after the check end with your whole answer again, in the form that was asked for, and add such a line only where that form has room for it.";
 var atEnd = (said, isWatched) => said.map((line) => line === ASK && !isWatched ? `${ASK} ${WHOLE2}` : line);
@@ -2837,6 +2898,9 @@ function bookIn(raw) {
     switched: raw.switched === "auto" || raw.switched === "off" ? raw.switched : null,
     asked: (Array.isArray(raw.asked) ? raw.asked : []).filter(isPlain).slice(0, ASKED),
     ...raw.rule === null || typeof raw.rule === "string" && /^\w{1,8}$/.test(raw.rule) ? { rule: raw.rule } : {},
+    ...stayIn(raw.stay),
+    ...choiceIn(raw.choice),
+    ...raw.isCompacted === true ? { isCompacted: true } : {},
     isNoted: raw.isNoted === true,
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line) => typeof line === "string" && line.startsWith("Model Router: ")).map((line) => line.slice(0, LINE)).slice(-LINES2),
     tally: { calls: count(tally2.calls), changed: count(tally2.changed), redos: count(tally2.redos) },
@@ -2854,26 +2918,30 @@ function atRule(book, setup) {
   return { book: isSame4 ? book : ruled(book, setup), said: isSame4 ? [] : [guideNote(setup, true)] };
 }
 function owed(book, verifyGate, isBack, now) {
-  const early = isBack && verifyGate && isUnwarned(book.work) && !Object.keys(book.runs.out).length;
-  return { book: { ...book, lines: [], work: early ? warned(book.work, now) : book.work }, said: [...book.lines, ...early ? [EARLY] : []] };
+  const work = byClock(book.work, now);
+  const early = isBack && verifyGate && isUnwarned(work) && !Object.keys(book.runs.out).length;
+  return { book: { ...book, lines: [], work: early ? warned(work, now) : work }, said: [...book.lines, ...early ? [EARLY] : []] };
 }
 var howStarted = (pid) => ["sh", "-c", `echo "--max-turns=\${CLAUDE_CODE_MAX_TURNS%%[!0-9]*}"
 { [ "$OS" = Windows_NT ] && powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine" 2>/dev/null; } ||
   tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null`, "sh", pid];
 async function startedAs(pid, run) {
   const told2 = await run(howStarted(pid));
-  return !pid || /\n\s*\S/.test(told2) ? told2 : run(howStarted(pid));
+  return !pid || told2.trimEnd().includes("\n") ? told2 : run(howStarted(pid));
 }
 var PRINTED = /[^ !#-[\]-~]+/;
-function limitsIn(started2, prompts) {
+function flagsIn(started2, prompts, flag) {
   const typed = [...new Set(prompts)].map((text2) => text2.split(PRINTED)).filter((pieces) => pieces.every((piece) => started2.includes(piece))).flat();
-  const flags = typed.filter((piece) => /--max-[\w-]+[= ][\d.]/.test(piece)).reduce((line, piece) => line.replace(piece, ""), started2);
+  return typed.filter((piece) => flag.test(piece)).reduce((line, piece) => line.replace(piece, ""), started2);
+}
+function limitsIn(started2, prompts) {
+  const flags = flagsIn(started2, prompts, /--max-[\w-]{1,40}[= ][\d.]/);
   const most = (flag) => Math.min(...[...flags.matchAll(new RegExp(`--max-${flag}[= ]([\\d.]+)`, "g"))].map(([, limit]) => Number(limit)));
   return { turns: most("turns"), usd: most("budget-usd") };
 }
 function atStop(book, { mode, verifyGate }, isPaused, now) {
   if (mode !== "auto" || !verifyGate || isPaused || !isUnchecked(book.work)) return { book, said: [] };
-  return { book: { ...book, lines: [], work: checked(book.work, now) }, said: [...book.lines, ASK] };
+  return { book: { ...book, lines: [], work: checked(byClock(book.work, now), now) }, said: [...book.lines, ASK] };
 }
 
 // classic/log.ts
@@ -3031,7 +3099,7 @@ import { basename as basename4, dirname as dirname4, join as join6, resolve as r
 // hooks/core/agents.ts
 var OPENER = /^\ufeff?---[^\S\n]*\n/;
 var KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/;
-var BLOCK = /(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/;
+var BLOCK = /(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#[^]*)?$/;
 var ANCHOR = /^&([\w-]+)[ \t]+(?=[\w"'])/;
 var UNSURE = "? ";
 var NO_VALUE = /^(?:null|Null|NULL|~)?$/;
@@ -3400,8 +3468,8 @@ function clean(file, source, problems, project2 = false) {
     known(`models.${name}`, spec, "strength cost");
     for (const field of ["strength", "cost"]) {
       const value = spec.get(field) ?? null;
-      if (isNumber(value)) kept2[field] = value;
-      else if (value !== null) bad(`models.${name}.${field}`, "is not a finite number");
+      if (isNumber(value) && (field === "cost" || value >= 0)) kept2[field] = value;
+      else if (value !== null) bad(`models.${name}.${field}`, isNumber(value) ? "is below 0" : "is not a finite number");
     }
     out.models.set(name.toLowerCase(), kept2);
   }
@@ -3519,7 +3587,7 @@ function build(shipped, user = {}, project2 = {}, named3 = []) {
     if (strength === void 0) problems.push(`${added.has(name) ? PROJECT_FILE : USER_FILE}: models.${name} has no strength, so it is left out`);
     else models.set(name, { ...found, strength });
   }
-  const strengths = [...models.values()].map((m) => m.strength);
+  const strengths = [...models.values()].filter((m) => !m.project).map((m) => m.strength);
   const [least, most] = [Math.min(...strengths), Math.max(...strengths)];
   for (const [{ levels: levels2 }, source] of [[mine, USER_FILE], [theirs, PROJECT_FILE]]) {
     for (const [name, spec] of levels2) {
@@ -3690,6 +3758,7 @@ function worldOf(raw, isBounded = true) {
   const theirs = { ...theirsIn(env, named3, layers, sets), ...large.length ? { vast: large.map((source) => FILES[source]) } : {} };
   const chosen2 = [...declared.keys(), ...MINE.flatMap((source) => [settings[source]?.model, ...CHOOSERS.map((name) => text2(source, name))]), ...CHOOSERS.map((name) => byProject(name) ? null : env.get(name))];
   const ownNames = new Set(chosen2.flatMap((name) => typeof name === "string" && name ? [bare(name)] : []));
+  const isNamed4 = ownNames.size > 0 || pins.size > 0 || PRECEDENCE.some((source) => !settings[source] || !!settings[source].model || CHOOSERS.some((name) => text2(source, name)));
   const isTheirs = (family) => !!family && !config.registry.trusted(family);
   const isGateway = ["policy", "user"].some((source) => settings[source]?.forceLoginMethod === "gateway" || !!settings[source]?.forceLoginGatewayUrl);
   const clouds = cloudsIn(env);
@@ -3710,6 +3779,7 @@ function worldOf(raw, isBounded = true) {
     // Nothing tells who chose the model that the calling agent runs on, so a project says nothing of what that name stands for.
     from: (at) => ({
       ownNames,
+      isNamed: isNamed4,
       config: isTheirs(config.registry.family(at.parent)) ? { ...config, registry: config.registry.own() } : config,
       options,
       layers,
@@ -3822,7 +3892,7 @@ var SHELLS2 = words("sh bash zsh dash ksh");
 var RUNS_FILES = words("tsx ts-node bun deno go perl lua julia Rscript java swift");
 var WRAPPERS = new Map([
   ...[...words(`sudo env time nice nohup stdbuf npx pnpx bunx uvx nyc c8 if then else elif do while until ! { command exec eval watch xvfb-run cross-env
-    caffeinate unbuffer chronic ionice arch poe`)].map((name) => [name, 0]),
+    caffeinate unbuffer chronic ionice arch poe xargs`)].map((name) => [name, 0]),
   ...[
     "elixir -S",
     "devbox run",
@@ -3869,11 +3939,13 @@ var WRAPPERS = new Map([
 var RUNS_TASKS = /^(?!docker|podman)(?:poe|\S+ (?:run|task))$/;
 var TAKES = wordsBy({
   ...Object.fromEntries(["docker", "docker-compose", "podman"].map((name) => [name, "-u -w -e -v --user --workdir --env --volume --name"])),
-  ...Object.fromEntries(["uv", "uvx"].map((name) => [name, "-p --python --with --from"]))
+  ...Object.fromEntries(["uv", "uvx"].map((name) => [name, "-p --python --with --from"])),
+  xargs: "-n -P -I -L -s -a -d -E -J -R -S --max-args --max-procs --max-lines --max-chars --arg-file --delimiter"
 });
 var VALUELESS = /^--(?:no-[\w-]+|frozen|locked|offline|isolated)$/;
 var VALUED = words(`-C -f -I -o -W -d -t -c -F -p -b -g -x -r -u -w --directory --file --makefile --exclude-task --tests --project-dir --build-file --config --justfile
   --working-directory --working-dir --manifest-path --color --dir --taskfile --workspace --prefix --filter --package --cwd --env-file --profiles-dir --configuration --dependency --task --loglevel --reporter`);
+var NODES_VALUED = /* @__PURE__ */ new Set([...VALUED, "--import", "--require", "--loader", "--experimental-loader", "--conditions"]);
 var TASK2 = /^(?!tests?[:_-](?:[\w.:-]*[:_-])?(?:clear|migrate|image|build|up|down|report|prepare|pre|init|deps|requirements|serve|start|stop|open|copy)$)(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen|bundle|autofix|fixall|write|staged)(?![a-z\d]))(?![\w:.-]*[:_-](?:format(?:ting)?|fmt|prettier)(?![a-z\d]))(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer|detekt)(?:[:_-][\w:.-]*)?$/i;
 var SUITE = /^(?:ci|(?:unit|e2e)(?:[_:-]tests?)?|integration[_:-]tests?)$/;
 var GRADLE = /^(?!(?:clean|compile|process|assemble|bundle|install|package|pre|prepare|uninstall|validateSigning|generate|publish|merge|copy|build|write|setup|skip|list|print|watch)(?![a-z]))(?!\w*(?:Classes|Jar|Resources|Fixtures|Fix|Baseline|Watch|Compile)(?![a-z]))(?:(?:test|lint)(?![a-z])\w*|\w*(?:Tests?|Check))$/;
@@ -3934,6 +4006,7 @@ function commandsOf(text2, posix) {
   let [command, word2, quoted, drop] = [{ words: [], piped: false }, null, false, false];
   let heredocs = [];
   let [list, joint] = [0, -1];
+  let group = {};
   let [isElse, isInElse] = [false, false];
   const endWord = () => {
     if (word2 !== null && !drop && command.words.length < WORDS3) command.words.push(word2);
@@ -3943,7 +4016,7 @@ function commandsOf(text2, posix) {
   const endCommand = (then) => {
     endWord();
     const last = command.words.length ? command : found.at(-1);
-    if (command.words.length) found.push(command);
+    if (command.words.length) found.push(Object.assign(command, { group }));
     if (command.words.length && isElse) command.isElse = true;
     if (then && (then !== ";" || command.words.length || !/^[|&]/.test(last?.then ?? ""))) isElse = then === "||" || then === "|" && isElse || isInElse;
     if (last && then) last.then ??= then;
@@ -3951,7 +4024,8 @@ function commandsOf(text2, posix) {
   };
   const open3 = (joined2) => {
     if (!joined2) endCommand();
-    outer.push({ command, word: joined2 ? word2 ?? "" : null, quoted, joined: joined2, list, start: found.length, isElse, isInElse });
+    outer.push({ command, word: joined2 ? word2 ?? "" : null, quoted, joined: joined2, list, start: found.length, isElse, isInElse, group });
+    if (posix) group = { up: group };
     [command, word2, quoted, drop, list, isInElse] = [{ words: [], piped: false }, null, false, false, found.length, isElse];
   };
   const sendOff = () => {
@@ -4001,7 +4075,7 @@ function commandsOf(text2, posix) {
       if (!back) [command, word2] = [{ words: [], piped: false }, null];
       else {
         endCommand(back.joined ? "$(" : void 0);
-        ({ command, word: word2, quoted, list, isElse, isInElse } = back);
+        ({ command, word: word2, quoted, list, isElse, isInElse, group } = back);
       }
     } else if (c === "\n") {
       endCommand(";");
@@ -4075,7 +4149,7 @@ function unwrapped(from) {
       if (word2 === "--") own2 = 0;
       else if (TAKES.get(name)?.has(word2)) i++;
       else if (/^[-+]./.test(word2)) {
-        if (!word2.includes("=") && !VALUELESS.test(word2) && !/^[-+]/.test(rest[i + 1] ?? "-") && !isKnown(rest[i + 1]) && (VALUED.has(word2) || !/x$/.test(key))) i++;
+        if (name !== "xargs" && !word2.includes("=") && !VALUELESS.test(word2) && !/^[-+]/.test(rest[i + 1] ?? "-") && !isKnown(rest[i + 1]) && (VALUED.has(word2) || !/x$/.test(key))) i++;
       } else if (!ASSIGN.test(word2) && (!own2-- || isKnown(word2))) break;
     }
     ;
@@ -4117,7 +4191,8 @@ function packageChecks(name, args, where, deep) {
   if (/^(?:(?:pnpm|bun) ci|composer (?:validate|check-platform-reqs))$/.test(`${name} ${verb}`)) return false;
   if (name !== "composer" && /^analyze\b/.test(rest[0] ?? "")) return false;
   if (isTask(rest[0]) || rest[0] === "t") return !prints(args);
-  return isTool(unpinned(rest[0] ?? "")) && runs({ words: [...rest], piped: false }, where, deep);
+  const tool = unpinned(rest[0] ?? "");
+  return (isTool(tool) || RUNS_FILES.has(tool)) && runs({ words: [...rest], piped: false }, where, deep);
 }
 function runs(command, where, deep) {
   const { rest, task } = unwrapped(command.words);
@@ -4150,10 +4225,11 @@ function runs(command, where, deep) {
     return flag === "-" ? !command.piped && codeChecks(command.input ?? "") : again(given3.slice(at)) && (isKnown(flag) || isChanged2(flag, where));
   }
   if (/^(?:node|tsx)$/.test(name) && args.includes("--test")) return !prints(args);
-  const given2 = afterFlags(args);
+  const given2 = afterFlags(args, name === "node" ? NODES_VALUED : VALUED);
   if (args.slice(0, args.length - given2.length).some((flag) => READS.get(name)?.test(flag))) return false;
   if (name === "node" || name === "ruby" || name === "php") return again([MODULE_FILE.exec(given2[0] ?? "")?.[1] ?? given2[0] ?? "", ...given2.slice(1)]);
-  if (RUNS_FILES.has(name) && isChanged2(afterFlags(args[0] === "run" ? args.slice(1) : args)[0] ?? "", where)) return !prints(args);
+  const file = RUNS_FILES.has(name) ? afterFlags(args[0] === "run" ? args.slice(1) : args)[0] : void 0;
+  if (file && (isChanged2(file, where) || SCRIPT.test(file) && isInside(file, where))) return !prints(args);
   if (/^(?:go|cargo)$/.test(name) && second === "run" && holdsChanged(name === "go" ? afterFlags(args.slice(1))[0] ?? "" : ".", where)) return !prints(args, name);
   if (PACKAGES.has(name)) return packageChecks(name, args, where, deep);
   if (prints(args, name)) return false;
@@ -4175,8 +4251,12 @@ function runs(command, where, deep) {
 }
 var NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/;
 var among = (check, isMixed) => ({ ...check, isOneOf: true, isMixed });
+function placed3(group) {
+  let at = group;
+  while (at && at.cwd === void 0) at = at.up;
+  return at;
+}
 function checkIn(line, where, posix, deep = 0) {
-  let at = where;
   const commands = (deep > 3 ? null : commandsOf(line, posix)) ?? [];
   if (isWindows(where.root)) for (const command of commands) command.words = command.words.map((word2) => BACKSLASHED.test(word2) ? word2.replaceAll("\\", "/") : word2);
   const waits = commands.map(({ words: words2 }) => words2[0]).lastIndexOf("wait");
@@ -4186,6 +4266,8 @@ function checkIn(line, where, posix, deep = 0) {
   for (const [n, command] of commands.slice(0, COMMANDS).entries()) {
     if (command.isSent && n > waits) continue;
     const before = commands[n - 1];
+    const [group, from] = [command.group, placed3(command.group)];
+    const at = from ? { ...where, cwd: from.cwd } : where;
     const fed = command.piped && before?.input !== void 0 && before.words.join(" ") === "cat";
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep);
     const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some((word2) => word2 === "!" || NO_FAIL.test(word2)), isElse: !!command.isElse || found !== true && found.isElse };
@@ -4196,8 +4278,8 @@ function checkIn(line, where, posix, deep = 0) {
     if (first && !first.isLost && !first.isElse) return first;
     const { rest } = unwrapped(command.words);
     if (/^(?:cd|pushd|chdir|Set-Location|sl|Push-Location)$/i.test(rest[0] ?? "")) {
-      const cwd = resolve(afterFlags(rest.slice(1))[0] ?? "~", at);
-      if (cwd.length < PATH) at = { ...at, cwd };
+      const cwd = rest[1] === "-" ? from?.was ?? at.cwd : resolve(afterFlags(rest.slice(1))[0] ?? "~", at);
+      if (cwd.length < PATH) Object.assign(group, { cwd, was: at.cwd });
     }
   }
   return first;
@@ -4216,7 +4298,7 @@ var UNSTARTED = [
   /\bCommand "[^"\n]+" (?:not found|is not defined)\b|\bMissing script: |Couldn't find a script named|^error: (?:Script not found|Failed to spawn: |no such command)|^Task not found: /m,
   // The folder holds no project of the tool's.
   /\b(?:could not|couldn't) (?:find|locate) (?:an? |`)?(?:(?:package|composer|deno)\.json|(?:pyproject|Cargo)\.toml|Package\.swift|Gemfile)\b/i,
-  /\bNo (?:justfile|Rakefile|package\.json)\b.* found\b|\bno POM in this directory\b/,
+  /\bNo (?:justfile|Rakefile|package\.json)\b.{0,200} found\b|\bno POM in this directory\b/,
   /\bgo\.mod file not found\b|\bcannot find main module\b|\bdoes not contain (?:main module|a Gradle build|a project or solution file)\b|^tsc: The TypeScript Compiler - /m,
   // What the tool runs on isn't there: TypeScript itself, Docker or Java.
   /\bThis is not the tsc command you are looking for\b|\bCannot connect to the Docker daemon\b|\bfailed to connect to the docker API\b|\bUnable to locate a Java Runtime\b|\bJAVA_HOME (?:is (?:not set|set to an invalid directory)|environment variable is not defined)\b/,
@@ -4238,7 +4320,8 @@ var SKIPPED = /^[= ]*[1-9]\d* skipped(?:, \d+ (?:deselected|warnings?))* in [\d.
 var NODES = /^ *ok \d+ .*(?:# SKIP\b.*|\n +---)$/gm;
 var DID = /^[sxu]*\.[.sxu]*\n-{60,}$|\.\.\. ok$|^(?:Success: no issues found\b|All checks passed!$)/m;
 var RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass|TOTAL:) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b(?!\n(?:coverage: .*\n)?ok .*\[no tests to run\]$)/m;
-var DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/;
+var [JEST_FILES, JEST_TESTS] = [/^PASS .*\.[cm]?[jt]sx?(?: \(.*)?$|^Test Suites: (?:\d+ skipped, )?\d+ passed, .*$/gm, /^Tests: /m];
+var DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; (?=.* 0 filtered out;).*$/;
 var OWN2 = /^(?:\(\w+ completed with no output\)|Exit code \d+|Shell cwd was reset to .+)$/gm;
 var plain2 = (output) => (output.length > 4e4 ? `${output.slice(0, 2e4)}
 ${output.slice(-2e4)}` : output).replace(/\u001B\[[\d;?]*[A-Za-z]/g, "").replaceAll("\r\n", "\n").replace(OWN2, "");
@@ -4248,14 +4331,14 @@ function neverRan({ commands, at, isLost }, output, isError = false) {
   const says = (list, shown2 = text2) => list.some((one) => one.test(text2)) && !RAN.test(shown2);
   const others = text2.replace(SKIPPED, "");
   if (!text2.trim() && commands[at].words.includes("--if-present")) return true;
-  return ONLY_MAKE.test(text2.trimStart()) || (isError || isLost) && says(UNSTARTED, text2.replace(NOT_SET_UP, "")) || others !== text2 && !DID.test(text2) && !RAN.test(others.replace(NODES, "")) || says(NOTHING) && !(DOC_TESTS.test(text2) && commands.some(({ words: words2 }) => words2[0] === "tail"));
+  return ONLY_MAKE.test(text2.trimStart()) || (isError || isLost) && says(UNSTARTED, text2.replace(NOT_SET_UP, "")) || others !== text2 && !DID.test(text2) && !RAN.test(others.replace(NODES, "")) || says(NOTHING, JEST_TESTS.test(text2) ? text2.replace(JEST_FILES, "") : text2) && !(DOC_TESTS.test(text2.trimEnd()) && commands.some(({ words: words2 }) => words2[0] === "tail"));
 }
 var BACKGROUND = /^Command .{0,80}\bbackground(?:ed by user)? (?:with |\()ID: (\w+)/m;
 var PERSISTED = /^<persisted-output>/;
 var PASSED = /^[ \t]*(?:ok \d|# Subtest: |[\u2713\u2714\u221A] (?! *(?:All specs|Test run with|No ESLint) )).*$|^Ran all test suites.*$|^\? .*\[no test files\]$|^.* PASSED(?: +\[ *\d+%\])?$|^.* \.\.\. ok$/gm;
 var AROUND = /^(?:[$>] .*|yarn run v[\d.]+|Done in [\d.]+m?s\.|Check file:.*)$/;
 var [TELLS, HELP] = [/^(?:g?make|just|task|ninja)$/, /^(?:Report bugs to <|[Uu]sage: (?:\S*\/)?(?:g?make|just|task|ninja)\b|For more information, try |unknown (?:shorthand )?flag: | +-w FLAG )/m];
-var SILENT = /(?:^|[\s:/._-])(?:\w*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i;
+var SILENT = /(?:^|[\s:/._-])(?:[a-z\d]*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i;
 function namesIn2(words2) {
   const { rest } = unwrapped(words2);
   const tool = base(rest[0] ?? "");
@@ -4270,17 +4353,17 @@ function namesIn2(words2) {
   });
   return TASK_ANY.has(tool) ? names : names.slice(0, 1);
 }
-var TESTS = /(?:^|[_.-])(?:tests?|specs?)[\w.-]*\.\w+$/i;
+var TESTS = /(?:^|[_.-])(?:tests?|specs?)[\w.-]{0,255}\.\w+$/i;
 function isQuiet({ commands, at }) {
   const names = namesIn2(commands[at].words);
   return names.length > 0 && names.every((name) => SILENT.test(name) && !TESTS.test(name));
 }
 var endOf = (rows) => new RegExp(`^(?:tail|Select-Object|select) .*(?:-|-n ?|--lines[= ]|-Last )${rows}(?!\\S)`, "i");
 var [SHORT, ROW] = [endOf("[1-3]"), endOf("1")];
-var TOLD = /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?)\b|\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b|\bpassed\b.* in [\d.]+m?s\b/i;
+var TOLD = /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?)\b|\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b|\bpassed\b.{0,200} in [\d.]+m?s\b/i;
 var LAST_COUNT = /^(?<!^ *[\u00B7\u00B0\u00B1\u00D7TF]*\n(?: +\d+ skipped\n)?) +\d+ passed \([\d.]+(?:ms|[smh])\)$/gm;
 var BESIDE = "(?:[Tt]ests?|doctests?|propert(?:y|ies)|cases?|Spec|Files|Suites|Snapshots|Errors|examples?|specs?|runs?|assertions?|features?|scenarios?|steps?|files?|inspected|Executed|result|TOTAL|DONE|passed|skipped|xfailed|xpassed|deselected|completed|failed|FAILED|failures|problems?|warnings?|[Ff]ound|Scanned|success(?:es)?|modules?|unittests?|Build|with|and|svelte-check)\\b";
-var COUNT = new RegExp(`^(?![^\\w\\n]*\\d+ (?:errors?|failures?)[^\\w\\n]*$)(?:Summary(?: \\[ *[\\d.]+s\\]|:)|\\[(?:ERROR|doctest)\\]|[^\\w\\n]|\\d+ \\||\\d+ errors?\\b|(?:\\d+%? )?${BESIDE})*?([1-9]\\d*)(?: (?:out )?of \\d+)?(?: tests?)? (?:failed|FAILED|fail|failing|failures?|errors?|offenses?|issues?|diagnostics?)\\b(?! \\(\\d+ fixed, 0 remaining\\)| detected, \\1 offenses? corrected|[,:;]? (?!(?:in|out|found|(?:is )?detected|generated|occurred|and)\\b)[A-Za-z])`, "m");
+var COUNT = new RegExp(`^(?![^\\w\\n\\r\\u2028\\u2029]*\\d+ (?:errors?|failures?)[^\\w\\n]*$)(?:Summary(?: \\[ *[\\d.]+s\\]|:)|\\[ERROR\\]|[^\\w\\n\\r\\u2028\\u2029]|\\d+ \\||\\d+ errors?\\b|(?:\\d+%? )?${BESIDE})*?([1-9]\\d*)(?: (?:out )?of \\d+)?(?: tests?)? (?:failed|FAILED|fail|failing|failures?|errors?|offenses?|issues?|diagnostics?)\\b(?! \\(\\d+ fixed, 0 remaining\\)| detected, \\1 offenses? corrected|[,:;]? (?!(?:in|out|found|(?:is )?detected|generated|occurred|and)\\b)[A-Za-z])`, "m");
 var FAILED = [
   COUNT,
   /\b(?<!\b[Ee]xpected )(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]]|-->)| (?:failure|(?:doc)?tests?\b|propert))/m,
@@ -4288,7 +4371,7 @@ var FAILED = [
   /\bnot ok \d(?!.*# (?:SKIP|TODO))/i,
   /^(?:!{5,} |INTERNALERROR> )/m,
   /\bthreshold\b.{0,200} not met\b|\bcoverage\b.{0,200} (?:less than|not reached)\b/i,
-  /^[^\w\n]*(?:error\b.* (?:failed|exited with|could not compile)\b|npm (?:ERR!|error) |lerna ERR! |g?make\S*: \*\*\* |ERROR +run failed)|\bELIFECYCLE\b|^Found [1-9]\d* problems?$/m,
+  /^[^\w\n\r\u2028\u2029]*(?:error\b.* (?:failed|exited with|could not compile)\b|npm (?:ERR!|error) |lerna ERR! |g?make\S*: \*\*\* |ERROR +run failed)|\bELIFECYCLE\b|^Found [1-9]\d* problems?$/m,
   /\b(?:[Tt]ests?|[Ss]uite|[Rr]un)\b.{0,60}(?<!\d|\b0 tests?) [Ff]ailed\b(?!(?: *[:=])? *0\b)|\.\.\.Failed$/m,
   // One thing that a linter or a compiler found, by its place in a file.
   /^\S+\.\w+:\d+:\d+: (?!warning|note|info|\w: \[Corrected\])\S/m,
@@ -4305,7 +4388,7 @@ var CLEAR = [
   /^# ERROR: 0$/,
   // the last is Automake's
   /^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)/,
-  /^(?:\W*|Result: )(?:OK|PASS)(?: \(.*\))?\W*$/,
+  /^(?:\W*|Result: )(?:OK|PASS)(?: \(.{0,200}\))?\W*$/,
   /\.\.\.Passed$| PASSED in [\d.]+s$/,
   /(?<!\bnot )\b(?:all|everything)\b.{0,80}\b(?:pass(?:ed|es)?|ok|good|clean|fine|green)\W*$/i,
   /\bBUILD SUCCESS(?:FUL)?\b|\bTEST SUCCEEDED\b|^Build succeeded|^Success! |\bSuccessfully ran target|\bcongratulations :\)|\brated at 10\.00\/10|^Checked \d+ files?(?: in .*\. No fixes applied\.)?$|\bAll specs passed!|\bwas successful\b|: success$|^ *Finished `?\w+`? .*target\(s\)/
@@ -4379,10 +4462,12 @@ var CUTS = /^(?:head(?!\S)|(?:Select-Object|select)\b(?!.* -Last ))/i;
 var SHOWS = /^(?:tail|head|cat|[ef]?grep|rg|sed|g?awk|cut|sort|uniq)$/;
 var ECHOS = 100;
 var ECHOES = /^(?:echo|printf|Write-(?:Host|Output))$/i;
-var CODE2 = /^(?:[^$]*\\n)?([^$]*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pipestatus\[1)\])\}?([^$]*)$/i;
+var CODE2 = /^(?:[^$]*\\n)?((?:(?!\\n)[^$])*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pipestatus\[1)\])\}?([^$]*)$/i;
 function heard({ commands, at }, rows) {
   const bare2 = rows.map((row) => row.trim());
   const [own2, printed2] = [/* @__PURE__ */ new Set(), new Set(bare2)];
+  const { words: words2 } = commands[at];
+  const [isTurned, isKept] = [words2.includes("!"), words2.some((word2) => NO_FAIL.test(word2))];
   let says = null;
   for (const [n, command] of commands.slice(0, ECHOS).entries()) {
     const [name = "", ...args] = unwrapped(command.words).rest;
@@ -4395,13 +4480,15 @@ function heard({ commands, at }, rows) {
       const row = [...bare2].reverse().find((one) => /^\d+$/.test(codeIn(one)));
       if (row === void 0) continue;
       own2.add(row);
-      if (Number(codeIn(row))) return { rest: rows, says: false };
-      if (follows([status ? "&&" : "|"], ";")) says = true;
+      const [isZero, isNext] = [!Number(codeIn(row)), follows([status ? "&&" : "|"], ";")];
+      if (isZero === (isTurned && isNext && !!status)) return { rest: rows, says: false };
+      if (isZero && isNext && !isKept) says = true;
     } else {
       const lines = text2.split(/\\n|\n/).map((line) => line.trim()).filter(Boolean);
       if (!lines.length || !lines.every((line) => printed2.has(line))) continue;
-      if (follows(["&&", "||", "|"], "||") || n > at && command.words[0] === "else") return { rest: rows, says: false };
-      if (follows(["&&"], "&&")) says = true;
+      const isNext = follows(["&&"], "&&");
+      if (isTurned && isNext || follows(["&&", "||", "|"], "||") || n > at && command.words[0] === "else") return { rest: rows, says: false };
+      if (isNext && !isKept) says = true;
       for (const line of lines) own2.add(line);
     }
   }
@@ -4457,7 +4544,7 @@ var movedText2 = (model, bySession) => {
 };
 function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const { reg, input: { options, sessionModel } } = setup;
-  const placed2 = (model2) => {
+  const placed4 = (model2) => {
     const family = reg.family(model2);
     return (family && reg.trusted(family) ? family : null) ?? setup.placed(model2, !!model2 && bare(model2) === bare(sessionModel));
   };
@@ -4465,11 +4552,11 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const isOther = step2.first !== null && step2.first !== step2.model;
   const isMoved = own2 && step2.again || isOther;
   const chain = PRECEDENCE.map((source) => layers[source]?.fallback).find((models) => models) ?? [];
-  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed2).includes(placed2(step2.model)));
+  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed4).includes(placed4(step2.model)));
   if (!own2 && !isTheirs) return null;
   const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true);
-  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]];
-  if (pins.some(([name, value]) => value && placed2(value) === placed2(step2.model) && (around2.managed.has(name) || around2.policyUnread && !around2.projectPins.has(name)))) return null;
+  const known = (model2) => placed4(model2) ?? bare(model2);
+  if (managedPins(options, around2).some((name) => known(name) === known(step2.model))) return null;
   if (own2 && around2.unread.length) return { answer: unreadStop(around2.unread) };
   const most = options.cap ?? reg.strongest([(setup.unrankable().has(bare(sessionModel)) ? null : session) ?? reg.trustedModel("complex"), setup.leastOpen()]);
   const [cap, floor] = own2 ? [options.cap ?? (isTheirs ? most : null), options.floor] : [session, null];
@@ -4480,7 +4567,7 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const inside = tiers.filter((name) => fits(name) && !(most && reg.stronger(name, most)));
   const aim = (model2) => {
     const [isTheirs2, top] = [own2 && setup.unrankable().has(bare(model2)), reg.strongest(tiers)];
-    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed2(model2) ?? (options.cap && top);
+    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed4(model2) ?? (options.cap && top);
     if (!family) return null;
     const ran2 = !isTheirs2 && model2 && setup.requested(model2) || family;
     if (fits(ran2)) return null;
@@ -4510,8 +4597,8 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   }
   const isByChain = !options.cap && goes.isOver;
   const began = step2.first ?? step2.model;
-  const spent = [placed2(began), placed2(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
-  const model = open3([...new Set(chain.map(placed2))].filter((name) => !!name && !spent.includes(name) && fits(name)));
+  const spent = [placed4(began), placed4(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
+  const model = open3([...new Set(chain.map(placed4))].filter((name) => !!name && !spent.includes(name) && fits(name)));
   return model ? { model } : { answer: movedText2(step2.model, isByChain) };
 }
 var unreadStop = (files) => `Model Router: ${unreadWhy(files)}, and this agent stopped. Start it again, or where that doesn't help, ask the user to look at the file.`;
@@ -4604,7 +4691,7 @@ async function registry({ platform }, hive) {
   const old = await printed("reg", ask);
   if (old === null) return {};
   const found = await printed("cmd", ["/d", "/c", `chcp 65001 >nul & reg ${ask.join(" ")}`]) ?? old;
-  return parsedStrictly(/^\s*Settings\s+REG_(?:EXPAND_)?SZ\s+([^]*)$/m.exec(found)?.[1] ?? null);
+  return parsedStrictly(/^[ \t]*Settings\s+REG_(?:EXPAND_)?SZ\s+([^]*)$/m.exec(found)?.[1] ?? null);
 }
 async function ownRegistry(host2) {
   const own2 = await registry(host2, "HKCU") ?? {};
@@ -4936,7 +5023,7 @@ function partsOf({ path: root, manifest, told: told2 }, kind) {
 }
 
 // classic/agents.ts
-var HEAD = 24e3;
+var HEAD2 = 24e3;
 var LARGEST2 = 1048576;
 var MOST = 5e3;
 var AT_ONCE2 = 100;
@@ -4958,7 +5045,7 @@ async function headOf(path, most = Infinity) {
   if (!file) return null;
   try {
     if (most < Infinity && (await file.stat()).size > most) return null;
-    const { buffer, bytesRead } = await file.read(Buffer.alloc(HEAD), 0, HEAD, 0);
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(HEAD2), 0, HEAD2, 0);
     return buffer.toString("utf8", 0, bytesRead).replaceAll("\r\n", "\n");
   } catch {
     return null;
@@ -5001,7 +5088,7 @@ async function agentsIn(folder, hasModules, spend) {
       const [text2, aside] = [await headOf(path, LARGEST2), isInModules(path.slice(folder.length))];
       return { path, isAside: aside, text: aside ? text2?.replace(/^(?:model|effort):.*$/gm, "") ?? null : text2 };
     }));
-    all.push(...(await eachOf(texts, spend, ({ path, text: text2, isAside }) => text2 === null ? [] : [{ path, text: text2, isAside, name: nameIn(text2, text2.length < HEAD / 2) }])).flat());
+    all.push(...(await eachOf(texts, spend, ({ path, text: text2, isAside }) => text2 === null ? [] : [{ path, text: text2, isAside, name: nameIn(text2, text2.length < HEAD2 / 2) }])).flat());
   }
   return all;
 }
@@ -5452,7 +5539,7 @@ var forGit = () => ({
 var listed4 = (at, ...args) => new Promise((done) => execFile2(
   "git",
   ["-C", at, ...args, "-z"],
-  { timeout: 4e3, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
+  { cwd: dirname4(process.execPath), timeout: 4e3, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
   (error, out) => done(error ? null : out.split("\0").filter(Boolean))
 ));
 async function changedIn(own2, since) {
@@ -5516,15 +5603,17 @@ async function wholeLog(path, since, calls = Infinity) {
     return log.isOver || isTold || log.steps.length >= calls && !log.underWay.length;
   });
 }
+var sentBy = ({ sent, ends: ends2 }, agentId, call) => (typeof call === "string" ? sent[call] : void 0) ?? Object.values(sent).find((one) => one.agentId === agentId) ?? ends2[agentId]?.sent;
 async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, define }, name, model, about) {
+  const { reg, input: { options: { cap } } } = setup;
   const where = world.options.mode === "auto" ? toldOutside(under2(setup, setup.input.sessionModel), world, model) : null;
   if (!where) return null;
-  const call = (await about())?.toolUseId;
-  const sent = (typeof call === "string" ? session.sent[call] : void 0) ?? Object.values(session.sent).find((one) => one.agentId === agentId);
-  if (sent?.asked && sent.asked === ranOn2(setup, model)) return null;
-  if (![...setup.reg.data.rules].some(([agent2, { route }]) => route === false && loose(agent2) === loose(name))) return where;
+  const sent = sentBy(session, agentId, (await about())?.toolUseId);
+  const isLowered = !sent?.cap || reg.stronger(sent.cap, cap);
+  if (sent?.asked && sent.asked === ranOn2(setup, model) && !(cap && reg.stronger(sent.asked, cap) && (isLowered || name === "fork"))) return null;
+  if (![...reg.data.rules].some(([agent2, { route }]) => route === false && loose(agent2) === loose(name))) return where;
   const agent = await nameOf3(name);
-  return leftAlone({ agent, definition: await define(agent) }, setup.reg) ? null : where;
+  return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where;
 }
 var ranIn = (setup, { models }) => models.map(({ name, isAsked }) => isAsked ? ranOn2(setup, name) : setup.reg.family(name) ?? setup.placed(name) ?? name);
 var startedOn = ({ sent }, agentId) => Object.values(sent).find((one) => one.agentId === agentId)?.ranAs ?? null;
@@ -5623,8 +5712,10 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const from = last?.ran?.model ?? (startedAs2 && ranOn2(setup, startedAs2));
   const models = ranIn(setup, log);
   const moved = isAuto2 && !stopped ? movedOutside(setup, name, models) ?? (reg.has(from) ? movedOutside(setup, name, [from, ...models]) : null) : null;
+  const about = async () => typeof input.agent_transcript_path === "string" ? aboutAgent(dirname4(input.agent_transcript_path), agentId) : null;
+  const sent = sentBy(session, agentId, (await about())?.toolUseId);
   const isNew = isAuto2 && !moved && !found && !!model && !last?.isToldMoved && !last?.strayed;
-  const strayed = isNew ? await strayOf(hook, seen2, name, model, async () => typeof input.agent_transcript_path === "string" ? aboutAgent(dirname4(input.agent_transcript_path), agentId) : null) : null;
+  const strayed = isNew ? await strayOf(hook, seen2, name, model, about) : null;
   const ranOut = strayed && ranText(name, strayed);
   const outside3 = stopped ?? moved;
   const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name ?? null;
@@ -5643,6 +5734,7 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
     ...stopped ? { stopped } : {},
     ...stays ? { stays } : {},
     ...ranOut || last?.strayed ? { strayed: ranOut || last.strayed } : {},
+    ...sent?.asked && sent.cap && reg.stronger(sent.asked, sent.cap) ? { sent: { asked: sent.asked, cap: sent.cap } } : {},
     ...Object.keys(open3).length ? { away: open3 } : {}
   };
   await store.edit((was) => {
@@ -5715,11 +5807,11 @@ async function beforeAgent(hook) {
   const run = runOf(setup, route);
   const id = String(tool_use_id);
   await store.edit((was) => {
-    const now = { ...seen(hook, was), book: counted(was.book, isChanged(decision), !!decision.escalatedFrom) };
+    const now = { ...seen(hook, was), book: counted(was.book, isChanged(setup, route), !!decision.escalatedFrom) };
     if (answer2?.deny !== void 0) return now;
     const { name, model, effort } = toolInput;
     const given2 = { subagent_type: call.agent, name, ...model ? { model } : {}, ...effort ? { effort } : {}, ...markedRedo(toolInput) ? { description: "Redo:" } : {} };
-    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given: given2, ...answer2?.note ? { note: answer2.note } : {} };
+    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given: given2, ...world.options.cap ? { cap: world.options.cap } : {}, ...answer2?.note ? { note: answer2.note } : {} };
     const runs2 = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) });
     return { ...now, book: { ...now.book, runs: runs2 }, sent: kept(now.sent, id, sent) };
   });
@@ -5845,7 +5937,7 @@ import { readdir as readdir6, realpath as realpath4, stat as stat6 } from "node:
 import { basename as basename5, dirname as dirname5, join as join7, relative as relative2, sep as sep2 } from "node:path";
 var SKILLS = 2e3;
 var MANY = "a folder of skills or commands here can't be read, or holds too many of them";
-var LONG = "there are too many folders and files here to look through in time";
+var LONG = "the look through the folders and files here took too long, on a busy machine or since there are too many of them";
 var FOLDERS2 = 2e4;
 var LARGEST3 = 1e6;
 var LAST = ["node_modules", ".git"];
@@ -6103,14 +6195,15 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
     const limit = past2 ? `max_tier you set (${cap})` : `min_tier you set (${floor})`;
     const own2 = placed(reg, name ?? null) ?? setup.renamed() ?? facts.parent;
     if (to !== void 0) {
-      return `Model Router: ${byTheirs(facts, from)} runs ${own2} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}` + (plainly(reg, to) ? "" : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own2}.`);
+      return `Model Router: ${byTheirs(facts, from)} runs ${own2} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}` + (plainly(reg, to) || bounds(reg, setup.input.options, own2) ? "" : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own2}.`);
     }
     const id = !from && name && reg.has(bare(name)) ? setup.lists.idsOf(one).map(([key]) => key).find((key) => PLAIN.test(key) && mayRunOn(setup, key).every(([end]) => end && !bounds(reg, setup.input.options, end))) : void 0;
     if (id && shown2 !== null) {
       return `Model Router: this skill${where} may start an agent of its own on ${one}, ${past2 ? "above" : "below"} the ${limit}. ${MAPS} moves only the versions it names, and nothing shows which one \`${bare(name)}\` runs here. So it can't run. \`model: ${id}\` in ${named3} lets it, or ${HOW}.`;
     }
     const on = !name || placed(reg, name) || setup.placed(name) ? one : `${unrankedText(reg, name)}, counted as ${one}`;
-    return `${says} ${on}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ""}, ${past2 ? "above" : "below"} the ${limit}, so it can't run. ${change}` + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : "");
+    const isTheirs = from === LIST && facts.whose.has(from) && !!own2 && setup.lists.opensAlias(own2);
+    return `${says} ${on}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ""}, ${past2 ? "above" : "below"} the ${limit}, so it can't run. ${change}` + (isTheirs ? ` So does the same ${from} in your own settings.json, where that is what you want.` : "");
   }
   if (!answer2?.deny && definition?.isMaybe) return outside2(hook, found, { ...file, skill: { ...file.skill, agent: null } }, starts2, ", where Claude Code hasn't loaded its agent,");
   return answer2?.deny ?? null;
@@ -6131,7 +6224,7 @@ async function startsSkill(hook, name) {
     throw error;
   });
   if (isHeld2) {
-    if (typeof files === "string") return `Model Router: ${files}, so nothing shows whether this one stays inside your max_tier and min_tier, and it can't run. Change ${HOW} to run it.`;
+    if (typeof files === "string") return `Model Router: ${files}, so nothing shows whether this one stays inside your max_tier and min_tier, and it can't run. ${files === LONG ? "Try once more. If it goes on, change" : "Change"} ${HOW} to run it.`;
     for (const file of files) {
       if (!file.skill.forks) continue;
       const refused2 = await outside2(hook, found, file) ?? (other ? await outside2(hook, { ...found, setup: under2(found.setup, other) }, file, "may start") : null);
@@ -6312,11 +6405,6 @@ async function beforeWorkflow(hook) {
   return { deny: `Model Router: in this workflow's script, ${which}. ${change}` };
 }
 
-// hooks/core/session.ts
-var variable = ({ input: { options } }) => (options.effortLevel ?? "").toLowerCase();
-var isAuto = (setup) => ["auto", "unset"].includes(variable(setup));
-var isPinned = (setup) => isEffort(variable(setup)) || isAuto(setup);
-
 // hooks/core/spared.ts
 var ANY = "a-name-no-family-has";
 function sparedRun(setup, call, { facts, decision }, model) {
@@ -6347,17 +6435,29 @@ function sparedRun(setup, call, { facts, decision }, model) {
     reason: `${decision.reason}, and ${holds.join(" and ")} ${holds.length > 1 ? "hold" : "holds"} each of its requests`
   };
 }
+function unreached(setup, call, { facts, decision, answer: answer2 }) {
+  const family = decision.model || decision.was;
+  const goes = answer2?.model ?? surelyDecided(setup.reg, facts, setup.settings(), call.toolInput.model)?.name;
+  return family && bare(goes) === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family) ? family : null;
+}
 function oneEnd(setup, call, routed3) {
-  const { decision } = routed3;
+  const { decision, answer: answer2 } = routed3;
   const { action, level, effort } = decision;
   const [spared, most, top] = [sparedRun(setup, call, routed3), mayHold(setup, call, routed3), mayRise(setup, call, routed3)];
+  const listed5 = action === "keep" && answer2?.model;
+  const lost = action === "deny" || spared ? null : unreached(setup, call, routed3);
+  const [goes, closed] = [action === "rewrite" && answer2?.model, closedName(setup, routed3)];
+  const isUnsure = !!goes && setup.mayStay(goes);
+  const runs2 = goes ? movedText(setup.reg, routed3.facts, goes) : "";
+  const moved = isUnsure ? runs2.replace(", which modelOverrides runs", `, and modelOverrides runs one version of ${goes}`) : runs2;
+  const why = closed ? `${decision.reason.replace(`; the router writes ${goes} on the call`, "")}; availableModels or deniedModels closes ${plain(closed)} here, so the router sends ${goes}` : spared?.reason ?? decision.reason;
   return {
-    action: decision.isHeld ? "rewrite" : action,
+    action: decision.isHeld || listed5 ? "rewrite" : action,
     level,
     effort,
-    model: action === "deny" ? null : spared ? spared.model : decision.model || decision.was,
-    reason: `${spared?.reason ?? decision.reason}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
-    isChanged: isChanged(decision) || (most ? null : false),
+    model: action === "deny" || lost ? null : spared ? spared.model : isUnsure ? goes : endsOn(setup.reg, routed3),
+    reason: `${why}${moved && `; the call goes out as ${answer2.model}${moved}`}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${lost ? `; availableModels or deniedModels may close the version that ${lost} runs here, and Claude Code then runs the agent on its conversation's model` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
+    isChanged: isChanged(setup, routed3) || (most ? null : false),
     isStopped: !!spared?.isStopped,
     isOpen: false,
     isEffortOpen: false,
@@ -6392,7 +6492,7 @@ function endOf2(setup, call, routed3) {
 var variableModel = ({ subagentModel }) => subagentModel && subagentModel.toLowerCase() !== "inherit" ? plain(subagentModel) : null;
 var CONVERSATIONS = "its conversation's own model";
 var tried = (setup, about, more = {}) => routeCall(setup, { ...about, agent: "", toolInput: {}, definition: { source: "builtin" }, kind: "subagent", last: null, ...more });
-var refusalOf = ({ action, reason }) => action !== "deny" ? null : reason.replace(/^Model Router: /, "").replace("Ask the user to ", "A way out is to ").replaceAll("the user set", "you set").replace(/\btheir (?=environment|own settings)/g, "your ");
+var refusalOf = ({ action, reason }) => action === "deny" ? toPerson(reason) : null;
 function byVariable(setup, about) {
   const { reg, input: { options } } = setup;
   const { decision } = tried(setup, about);
@@ -6400,6 +6500,7 @@ function byVariable(setup, about) {
   const isNamed4 = !set || !ends2 || reg.family(set) === ends2 && bare(set) !== "opusplan";
   return { runs: isNamed4 ? set : ends2, ends: ends2, isNamed: isNamed4, refusal: refusalOf(decision) };
 }
+var runsHere = (setup, name) => setup.named().runs.get(name) ?? name;
 var limitsText = ({ cap, floor, floorIgnored }) => `Strongest model allowed: **${cap ?? "any"}**.` + (floorIgnored ? ` The weakest one allowed, **${floorIgnored}**, is ignored, because it is stronger than that.` : floor ? ` Weakest model allowed: **${floor}**.` : "");
 function heldFor(setup, model, named3) {
   const [effort, held2] = capped(named3, setup.lists.effortCap(model, setup.runsAs(model)), setup.lists.lockedEffort);
@@ -6409,7 +6510,7 @@ function atLevel(setup, level) {
   const { reg } = setup;
   const usable = setup.usable();
   const model = usable.length ? reg.clamp(reg.modelFor(level), usable, commonOf(setup).parent) : null;
-  return { model, ...heldFor(setup, model, reg.effort(level)) };
+  return { model: model && (setup.mayStay(model) ? model : runsHere(setup, model)), ...heldFor(setup, model, reg.effort(level)) };
 }
 function takesText(setup, about) {
   const { reg, lists, input: { isAliasOnly, options: { agentEffort: most, force } } } = setup;
@@ -6471,9 +6572,10 @@ function policyText(setup, about, agents) {
       const { action, model, effort, isStopped, isOpen: isOpen2, isEffortOpen, isLeast } = knownEnd(setup, call, endOf2(setup, call, routed3));
       const own2 = effort ? null : inFile(setup, call, model);
       const unknown = surelyDecided(reg, routed3.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS;
-      return `| ${plain(call.agent)} | ${action === "deny" ? "refused" : isStopped ? "stopped at its first request" : model ?? (isOpen2 ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own2?.effort ?? (isEffortOpen || isOpen2 && !model ? OPEN : AS_IS)}${own2?.held ? ` (${own2.held})` : ""} |`;
+      if (action === "deny") return `| ${plain(call.agent)} | refused | - |`;
+      return `| ${plain(call.agent)} | ${isStopped ? "stopped at its first request" : model ?? (isOpen2 ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own2?.effort ?? (isEffortOpen || isOpen2 && !model ? OPEN : AS_IS)}${own2?.held ? ` (${own2.held})` : ""} |`;
     }),
-    ...isOn ? ["", "| A rule's level | Lifts a call to | At least at |", "| :- | :- | :- |", ...LEVELS.map((level) => {
+    ...isOn && !options.force ? ["", "| A rule's level | Lifts a call to | At least at |", "| :- | :- | :- |", ...LEVELS.map((level) => {
       const { model, effort, held: held2 } = atLevel(setup, level);
       return `| ${level} | ${model ?? "nothing here"} | ${effort ?? AS_IS}${held2 ? ` (${held2})` : ""} |`;
     })] : [],
@@ -6485,7 +6587,7 @@ function policyText(setup, about, agents) {
 var WEEK = 7 * 864e5;
 var ROUTE = "model-router:route";
 var AGENTS = ["general-purpose", "Explore", ...["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`)];
-var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. An agent that runs outside your limits is stopped before its next tool call, after one request there. Only the mod holds every request. The pane, `/model-router`, the session check, the note about agents, and your rules for workflow agents need it too.";
+var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. An agent that runs outside your limits is stopped before its next tool call, after one request there. Only the mod holds every request. The pane, `/model-router`, the session check, `session_routing`, the note about agents, and your rules for workflow agents need it too.";
 var UNKEPT = "Model Router can't write to its data folder, so it keeps no record of this session: a redo starts as any other agent, and nothing asks for a check before finishing.";
 var DELIVERED = /^\s*Another Claude session sent a message:\s*<(?:teammate|cross-session)-message/;
 var MACHINE = /^\s*<(?:task-notification|command-[\w-]+|bash-[\w-]+|local-command-[\w-]+|system-reminder|agent-message)(?![\w-])/;
@@ -6661,13 +6763,13 @@ var EVENTS = {
 };
 function written(answer2, name, isOver2) {
   const { deny, updated, said = [], shown: shown2 } = answer2 ?? {};
-  if (deny !== void 0 && name !== "PreToolUse") return { decision: "block", reason: deny };
+  if (deny !== void 0 && name !== "PreToolUse") return { decision: "block", reason: name === "UserPromptExpansion" ? unmarked(deny) : deny };
   const own2 = {
     ...deny === void 0 ? {} : { permissionDecision: "deny", permissionDecisionReason: deny },
     ...updated ? { updatedInput: updated } : {},
     ...said.length ? { additionalContext: said.join("\n\n").slice(0, MOST3) } : {}
   };
-  const out = { ...isOver2 && deny !== void 0 ? { continue: false, stopReason: deny } : {}, ...shown2 ? { systemMessage: shown2 } : {}, ...Object.keys(own2).length ? { hookSpecificOutput: { hookEventName: name, ...own2 } } : {} };
+  const out = { ...isOver2 && deny !== void 0 ? { continue: false, stopReason: deny } : {}, ...shown2 ? { systemMessage: unmarked(shown2) } : {}, ...Object.keys(own2).length ? { hookSpecificOutput: { hookEventName: name, ...own2 } } : {} };
   return Object.keys(out).length ? out : null;
 }
 async function answer(event, input, host2, now = Date.now(), tell3 = () => {

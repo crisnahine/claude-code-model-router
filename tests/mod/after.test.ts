@@ -10,13 +10,13 @@ const { failed } = await import('../../plugins/model-router/hooks/core/records.t
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const NOW = 1_790_000_000_000
-const made = (options: object = {}, env: Record<string, string> = {}, marks = {}, user: object = {}) => {
+const made = (options: object = {}, env: Record<string, string> = {}, marks = {}, user: object = {}, model = 'claude-opus-5-6') => {
   const world = worldOf({ files: { shipped, user }, options: { ...options }, env: new Map(Object.entries(env)), settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} }, marks, now: NOW })
-  return { world, setup: new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })) }
+  return { world, setup: new Setup(world.from({ parent: model, nested: false, sessionModel: model })) }
 }
-const offered = (asked: string, options: object = {}, env: Record<string, string> = {}, isAround = false, user: object = {}, kind: 'subagent' | 'workflow' = 'subagent') => {
+const offered = (asked: string, options: object = {}, env: Record<string, string> = {}, isAround = false, user: object = {}, kind: 'subagent' | 'workflow' = 'subagent', model?: string) => {
   const once = failed({}, asked, 'not_found_error', NOW)
-  const { world, setup } = made(options, env, isAround ? failed(once, asked, 'not_found_error', NOW) : once, user)
+  const { world, setup } = made(options, env, isAround ? failed(once, asked, 'not_found_error', NOW) : once, user, model)
   return offerAfter(setup, { agent: 'general-purpose', toolInput: { model: asked, prompt: 'Fix it.', description: 'Fix it' }, definition: null, kind,
     sessionEffort: 'high', spawnerEffort: null, turnEffort: null, asked: [], last: null, ...world.around }, asked)
 }
@@ -29,6 +29,7 @@ test('a failed model is answered with the next one up as far as the conversation
   for (const isAround of [false, true]) assert.match(offered('opus', {}, {}, isAround)!, /model: "sonnet" runs on a usable model\.$/, 'the conversation\'s own, which nothing is routed around')
   assert.match(offered('opus', { min_tier: 'opus' })!, /model: "fable"/)
   assert.match(offered('sonnet', {}, {}, false, { agents: { 'general-purpose': { route: false } } })!, /model: "opus"/, 'an agent the user keeps out of routing')
+  assert.match(offered('sonnet', { session_family: 'opus' }, {}, false, {}, 'subagent', 'corp-llm')!, /model: "opus"/, 'on a name of a gateway, by the family it counts as')
 })
 
 test('nothing is offered where the limits or a variable leave no other model', () => {
@@ -69,7 +70,7 @@ test('only a model the agent moved to counts, by its family', () => {
 
 test('where a project\'s file holds too much to work through, an agent counts as outside whatever name its request asked for, but for one that managed settings pin', () => {
   const many = Object.fromEntries(Array.from({ length: 1_000 }, (_, at) => [`m${at}`, 'x']))
-  const pin = { CLAUDE_CODE_SUBAGENT_MODEL: 'fable' }
+  const pin = { CLAUDE_CODE_SUBAGENT_MODEL: 'fable', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
   const told = (model: string, options: Record<string, string>, policy: Record<string, string> = {}, isApart = false) => {
     const own = { modelOverrides: { ...many, 'claude-haiku-5-5': 'claude-fable-5-2' } }
     // The hooks' path hands on each of a project's files apart too, since there can be one more.

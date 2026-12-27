@@ -1,0 +1,25 @@
+{
+  "account": "quernstone-outdoor",
+  "name": "Quernstone Outdoor Supply",
+  "timezone": "America/New_York",
+  "currency": "USD",
+  "tax_region": "us-east",
+  "interval": "month",
+  "journal": [
+    {
+      "at": "2026-06-22T18:05:33Z",
+      "type": "start",
+      "plan": "business",
+      "seats": 8,
+      "by": "Runa"
+    },
+    {
+      "at": "2026-11-11T04:41:09Z",
+      "type": "change",
+      "plan": "enterprise",
+      "seats": 20,
+      "by": "Teodor",
+      "note": "Upgraded by the customer on the web page"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "code": "STOLLEN",
+  "kind": "product",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "loss": 11,
+      "parts": [
+        { "recipe": "SPONGE", "grams": 400 },
+        { "ingredient": "WF55", "grams": 300 },
+        { "ingredient": "BUTT", "grams": 260 },
+        { "ingredient": "RAIS", "grams": 340 },
+        { "ingredient": "APAST", "grams": 180 },
+        { "ingredient": "SUGAR", "grams": 60 },
+        { "ingredient": "VANI", "grams": 14 },
+        { "ingredient": "MILKP", "grams": 20 },
+        { "ingredient": "SALT", "grams": 8 }
+      ]
+    }
+  ]
+}

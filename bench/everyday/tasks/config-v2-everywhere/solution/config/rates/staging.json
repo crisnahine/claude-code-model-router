@@ -1,0 +1,24 @@
+{
+  "format": 2,
+  "job": "rates",
+  "pricing": {
+    "base_charge_pence": 400,
+    "minimum_charge_pence": 500,
+    "per_kg": "0.5",
+    "fuel_surcharge_bp": 1000
+  },
+  "volumetric": null,
+  "accounts_bp": {
+    "10045": 1000,
+    "10077": null,
+    "10112": null,
+    "10138": null,
+    "10160": null,
+    "10204": null,
+    "10231": null,
+    "10266": null,
+    "10290": null,
+    "10318": null,
+    "99001": 5000
+  }
+}

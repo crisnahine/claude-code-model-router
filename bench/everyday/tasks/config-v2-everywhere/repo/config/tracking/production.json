@@ -1,0 +1,13 @@
+{
+  "format": 2,
+  "job": "tracking",
+  "http": {
+    "timeout": "45s"
+  },
+  "fresh_for": {
+    "out_for_delivery": "10m"
+  },
+  "alert": {
+    "silent_for": "36h"
+  }
+}

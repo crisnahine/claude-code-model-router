@@ -1,0 +1,11 @@
+{
+  "name": "tallybook",
+  "version": "2.3.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "tallybook": "node --experimental-strip-types src/cli.ts",
+    "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
+  }
+}

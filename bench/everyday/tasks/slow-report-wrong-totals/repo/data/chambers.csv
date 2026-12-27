@@ -1,0 +1,12 @@
+id,site,class,places,warmest,coldest
+HAR-1,HAR,chill,420,40,5
+HAR-2,HAR,chill,380,40,5
+HAR-3,HAR,frozen,640,-180,-240
+HAR-4,HAR,frozen,520,-180,-240
+HAR-5,HAR,deep,300,-250,-320
+SAL-1,SAL,chill,260,40,5
+SAL-2,SAL,frozen,480,-180,-240
+SAL-3,SAL,deep,180,-250,-320
+TOL-1,TOL,chill,200,40,5
+TOL-2,TOL,frozen,340,-180,-240
+TOL-3,TOL,deep,90,-250,-320

@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "On 1 January 2027 we open the files whose closure has run out, and the stores want to put new labels on them before that. Please work out which files these are: the ones that are closed today and open to readers from that day. README.md says where everything is, and policy/access.md has the rules. Write OPENINGS.json in the repository root: a JSON list with one object for each file that opens, each exactly {\"reference\": the file's reference as in the catalogue, \"box\": the number of the box that it lies in now}. The order doesn't matter. We print the list as it is, so it has to be complete, with nothing on it that stays closed."
+}

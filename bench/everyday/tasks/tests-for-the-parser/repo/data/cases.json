@@ -1,0 +1,664 @@
+{
+ "next": 1043,
+ "cases": [
+  {
+   "number": "WH-1021",
+   "subject": "Radiator in the bedroom stays cold",
+   "sender": "Marta Lindqvarn",
+   "address": "marta.lindqvarn@postlane.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-10-05T07:52",
+   "status": "closed",
+   "team": "repairs",
+   "tags": [
+    "heating"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-05T07:52",
+     "kind": "mail",
+     "by": "Marta Lindqvarn",
+     "text": "Good morning,\n\nsince the heating came on last week the radiator in the small bedroom hasn't got warm once. The others are fine. I have opened the valve all the way and let the air out, but only a bit of brown water came.\n\nBirch House, second floor left."
+    },
+    {
+     "at": "2026-10-06T10:20",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "Dear Marta,\n\nthank you for letting the air out already. Mr. Farrow will look at the valve on Thursday between 9 and 11. If that doesn't suit you, please leave a key at the office."
+    },
+    {
+     "at": "2026-10-08T11:35",
+     "kind": "note",
+     "by": "Farrow",
+     "text": "Pin of the valve was stuck. Freed it and put a new head on. Same model as in 14 other bedrooms, we should order a box of them."
+    },
+    {
+     "at": "2026-10-09T08:15",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "Dear Marta, Mr. Farrow tells me that it's warm again. I'm closing this, just answer if it goes cold."
+    }
+   ]
+  },
+  {
+   "number": "WH-1022",
+   "subject": "Standing order for November",
+   "sender": "Tobias Achterbrink",
+   "address": "t.achterbrink@quillnet.example",
+   "mailbox": "rents@wrenfield.example",
+   "received": "2026-10-05T16:41",
+   "status": "closed",
+   "team": "rents",
+   "tags": [
+    "rent"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-05T16:41",
+     "kind": "mail",
+     "by": "Tobias Achterbrink",
+     "text": "Hello, my bank tells me that the standing order for the rent ends in October because I once put an end date in. If I set it up again on the 3rd of November, is that too late? The new amount is 612.40, isn't it?"
+    },
+    {
+     "at": "2026-10-12T09:05",
+     "kind": "reply",
+     "by": "Yusuf",
+     "text": "Dear Tobias, the 3rd is fine, we look at the account on the 5th. 612.40 is right: 548.00 rent and 64.40 for heating and water."
+    }
+   ]
+  },
+  {
+   "number": "WH-1023",
+   "subject": "Lift in Cedar House stuck again",
+   "sender": "Philippa Nwosu",
+   "address": "pnwosu@lanternmail.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-10-06T18:22",
+   "status": "closed",
+   "team": "repairs",
+   "tags": [
+    "lift",
+    "complaint"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-06T18:22",
+     "kind": "mail",
+     "by": "Philippa Nwosu",
+     "text": "The lift stopped between the third and the fourth floor with Mrs. Halloran in it. The lift firm got her out after 40 minutes. This is the third time since August and it's unacceptable: she is 81 and lives on the sixth."
+    },
+    {
+     "at": "2026-10-07T08:40",
+     "kind": "reply",
+     "by": "Dorothea",
+     "text": "Dear Philippa,\n\nthank you for staying with Mrs. Halloran. The firm is here today and changes the door contacts on all floors, not only on the one that failed. The lift stays off until Friday noon. Whoever can't take the stairs can call me, and we carry the shopping up."
+    },
+    {
+     "at": "2026-10-09T13:10",
+     "kind": "note",
+     "by": "Dorothea",
+     "text": "Works since 12:30. Firm sends its report to the board. Mrs. Halloran got flowers."
+    },
+    {
+     "at": "2026-10-23T09:00",
+     "kind": "reply",
+     "by": "Dorothea",
+     "text": "Two weeks without a stop, so I'm closing this."
+    }
+   ]
+  },
+  {
+   "number": "WH-1024",
+   "subject": "Keys for the bicycle shed",
+   "sender": "Emil Sorensen-Pike",
+   "address": "emil.sp@quillnet.example",
+   "mailbox": "office@wrenfield.example",
+   "received": "2026-10-07T12:03",
+   "status": "closed",
+   "team": "office",
+   "tags": [
+    "keys"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-07T12:03",
+     "kind": "mail",
+     "by": "Emil Sorensen-Pike",
+     "text": "Hi, could I have a second fob for the bicycle shed at Alder Court? My daughter got a bike for her birthday and leaves for school before me."
+    },
+    {
+     "at": "2026-10-08T14:30",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "Hello Emil, of course. It's 15.00 deposit. Come by between 9 and 12, the fob is in an envelope with your name on it."
+    }
+   ]
+  },
+  {
+   "number": "WH-1025",
+   "subject": "Drain in the yard smells",
+   "sender": "Oriel Vantongeren",
+   "address": "oriel@vantongeren.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-10-09T09:17",
+   "status": "closed",
+   "team": "repairs",
+   "tags": [
+    "water"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-09T09:17",
+     "kind": "mail",
+     "by": "Oriel Vantongeren",
+     "text": "There is a smell from the drain beside the bins of Birch House, strongest in the morning. With the windows open it comes up to us on the first floor. It's not gas, I know that smell."
+    },
+    {
+     "at": "2026-10-12T15:50",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "Dear Oriel, the drain cleaners come on Wednesday. Please leave the space in front of the bins free from 7:30."
+    },
+    {
+     "at": "2026-10-14T11:00",
+     "kind": "note",
+     "by": "Farrow",
+     "text": "Cleaned. Two metres of roots pulled out. The camera shows a crack in the pipe, quote is on its way."
+    },
+    {
+     "at": "2026-10-15T08:30",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "Dear Oriel, it's clean again. The pipe has a crack that we'll have mended in spring. Write to us if the smell comes back before that."
+    }
+   ]
+  },
+  {
+   "number": "WH-1026",
+   "subject": "Mould behind the wardrobe",
+   "sender": "Kwabena Osei-Hartley",
+   "address": "kwabena.oh@lanternmail.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-10-12T19:45",
+   "status": "waiting",
+   "team": "repairs",
+   "tags": [
+    "damp"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-12T19:45",
+     "kind": "mail",
+     "by": "Kwabena Osei-Hartley",
+     "text": "Dear office,\n\nwe moved the wardrobe on the outside wall and found mould from the floor up to about 60 cm. We air the room twice a day. Our son has asthma, so we've all been sleeping in the living room since yesterday.\n\nPictures are with this mail.\n\nWith the mail: wall-1.jpg, wall-2.jpg"
+    },
+    {
+     "at": "2026-10-13T08:55",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "Dear Kwabena, you did right to move out of that room. Mr. Farrow comes today at 14:00 with the meter."
+    },
+    {
+     "at": "2026-10-13T16:20",
+     "kind": "note",
+     "by": "Farrow",
+     "text": "Wall is cold and wet, 22 %. The gutter above is blocked and has been running down the wall for months. Not their fault. Dryer is in the room, power on our account."
+    },
+    {
+     "at": "2026-10-20T10:12",
+     "kind": "mail",
+     "by": "Kwabena Osei-Hartley",
+     "text": "The dryer has run for a week now and the wall feels dry. When will it be painted? We would like our bedroom back."
+    },
+    {
+     "at": "2026-10-21T09:40",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "The painter needs a value below 5 %. Mr. Farrow measures again on Friday, and then we'll know the day. You get the power of the dryer back with the December rent."
+    }
+   ]
+  },
+  {
+   "number": "WH-1027",
+   "subject": "Music at night, third floor",
+   "sender": "Hanneke Bruyn",
+   "address": "hanneke.bruyn@postlane.example",
+   "mailbox": "office@wrenfield.example",
+   "received": "2026-10-14T23:51",
+   "status": "waiting",
+   "team": "office",
+   "tags": [
+    "noise"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-14T23:51",
+     "kind": "mail",
+     "by": "Hanneke Bruyn",
+     "text": "It is ten to twelve and I can follow every word of the song above me. This is the fourth time this month. I've rung the bell twice, and each time it got better for ten minutes."
+    },
+    {
+     "at": "2026-10-15T10:30",
+     "kind": "reply",
+     "by": "Dorothea",
+     "text": "Dear Hanneke, I'm sorry, that's no way to sleep. I'll talk to the neighbours above you today and not say who wrote. Could you note down day and time if it happens again?"
+    },
+    {
+     "at": "2026-10-15T17:05",
+     "kind": "note",
+     "by": "Dorothea",
+     "text": "Spoke to the two students. They have a speaker that stands on the floor. They'll put it on a shelf and stop at ten."
+    }
+   ]
+  },
+  {
+   "number": "WH-1028",
+   "subject": "Service charge 2025, line 14",
+   "sender": "Bertil Oduya",
+   "address": "b.oduya@ashcombe-accounts.example",
+   "mailbox": "rents@wrenfield.example",
+   "received": "2026-10-15T10:08",
+   "status": "open",
+   "team": "rents",
+   "tags": [
+    "rent"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-15T10:08",
+     "kind": "mail",
+     "by": "Bertil Oduya",
+     "text": "Good morning,\n\nI keep the books for four households in Cedar House. In the service charge for 2025, line 14 (\"other costs\") is 1,204.18 higher than the year before, and there's no word on what it is. Please send me the invoices behind it.\n\nMy copy is in C:\\wrenfield\\2025\\charge.pdf, should you ask which version: it's the one of 14 May."
+    },
+    {
+     "at": "2026-10-20T11:25",
+     "kind": "reply",
+     "by": "Yusuf",
+     "text": "Dear Mr. Oduya, line 14 has the repair of the front door after the break-in. The insurance has paid 900.00 of it, and that comes in the charge for 2026. The invoices are with this mail."
+    },
+    {
+     "at": "2026-10-27T14:02",
+     "kind": "mail",
+     "by": "Bertil Oduya",
+     "text": "Thank you. The insurance paid in December 2025, though: I see it in the bank's list that you sent. Then it belongs into 2025, and the four households have paid too much. Can you correct it before the year is over?"
+    }
+   ]
+  },
+  {
+   "number": "WH-1029",
+   "subject": "Moving out on 31 January",
+   "sender": "Saoirse Penhallow",
+   "address": "saoirse.penhallow@quillnet.example",
+   "mailbox": "office@wrenfield.example",
+   "received": "2026-10-19T08:33",
+   "status": "waiting",
+   "team": "office",
+   "tags": [
+    "move-out"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-19T08:33",
+     "kind": "mail",
+     "by": "Saoirse Penhallow",
+     "text": "Dear all,\n\nI have found work in the north and want to end my tenancy on 31 January. The signed letter is in your letterbox. What do I have to do about the walls? I painted the kitchen dark green, which I love, but the next people may not."
+    },
+    {
+     "at": "2026-10-19T15:10",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "Dear Saoirse, how nice for you, and what a pity for us. I have the letter, and the end of January is fine. Dark green has to go white again, everything else can stay. Shall we walk through the home together on 12 January?"
+    }
+   ]
+  },
+  {
+   "number": "WH-1030",
+   "subject": "Tap in the kitchen drips",
+   "sender": "Gwendolyn Ashby-Rao",
+   "address": "g.ashbyrao@postlane.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-10-20T07:12",
+   "status": "closed",
+   "team": "repairs",
+   "tags": [
+    "water"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-20T07:12",
+     "kind": "mail",
+     "by": "Gwendolyn Ashby-Rao",
+     "text": "The 3/4\" tap under the kitchen sink drips. I've put a bowl under it, which is full every second evening. No hurry, but it is a waste."
+    },
+    {
+     "at": "2026-10-21T13:45",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "Dear Gwendolyn, thank you for the bowl. Mr. Farrow comes on Thursday at 8:00."
+    },
+    {
+     "at": "2026-10-22T08:40",
+     "kind": "note",
+     "by": "Farrow",
+     "text": "New seal. Ten minutes."
+    }
+   ]
+  },
+  {
+   "number": "WH-1031",
+   "subject": "No hot water since this morning",
+   "sender": "Leopold Marchetti",
+   "address": "leopold.marchetti@lanternmail.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-10-26T06:58",
+   "status": "closed",
+   "team": "repairs",
+   "tags": [
+    "heating",
+    "water"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-26T06:58",
+     "kind": "mail",
+     "by": "Leopold Marchetti",
+     "text": "No hot water in the whole of Birch House since about six. The boiler shows F28. We have a baby and would be glad of a word on how long it takes."
+    },
+    {
+     "at": "2026-10-26T08:05",
+     "kind": "reply",
+     "by": "Dorothea",
+     "text": "Dear Leopold, the heating firm is on its way and should be here by ten. If you need warm water for the little one, ring my bell."
+    },
+    {
+     "at": "2026-10-26T12:20",
+     "kind": "mail",
+     "by": "Leopold Marchetti",
+     "text": "Warm again since noon, thank you, also for the two buckets!"
+    },
+    {
+     "at": "2026-10-26T14:00",
+     "kind": "reply",
+     "by": "Dorothea",
+     "text": "F28 was the ignition. It's a new one now. Greetings to the baby."
+    }
+   ]
+  },
+  {
+   "number": "WH-1032",
+   "subject": "Re-letting of the shop in Alder Court",
+   "sender": "Cosmo Trevanion",
+   "address": "office@trevanion-bikes.example",
+   "mailbox": "office@wrenfield.example",
+   "received": "2026-10-28T11:19",
+   "status": "open",
+   "team": "office",
+   "tags": [
+    "closed-block"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-28T11:19",
+     "kind": "mail",
+     "by": "Cosmo Trevanion",
+     "text": "Good day, I repair bicycles and have to leave my workshop in March. I hear that the ground floor of Alder Court is empty until your works are over. Would you let the former bakery to me, also for a limited time? 60 square metres and a door wide enough for a cargo bike are all I need."
+    },
+    {
+     "at": "2026-10-29T09:30",
+     "kind": "note",
+     "by": "Ines",
+     "text": "For the board, 12 November. The works need the back room until June, the front would be free."
+    }
+   ]
+  },
+  {
+   "number": "WH-1033",
+   "subject": "Smell of gas in the cellar",
+   "sender": "Marta Lindqvarn",
+   "address": "marta.lindqvarn@postlane.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-10-30T17:26",
+   "status": "closed",
+   "team": "repairs",
+   "tags": [
+    "complaint"
+   ],
+   "messages": [
+    {
+     "at": "2026-10-30T17:26",
+     "kind": "mail",
+     "by": "Marta Lindqvarn",
+     "text": "I've just smelled gas in the cellar of Birch House, near the meters. I have called the emergency number and opened the window. I'm writing so that you know. Nobody picked up at the caretaker's, and that must not happen."
+    },
+    {
+     "at": "2026-10-30T18:10",
+     "kind": "reply",
+     "by": "Dorothea",
+     "text": "Dear Marta, everything right. The gas people are here, it was a loose cap on an old meter. The cellar is closed until tomorrow. I was on the train without a signal, and from today a second number stands on the board."
+    },
+    {
+     "at": "2026-10-31T10:00",
+     "kind": "note",
+     "by": "Dorothea",
+     "text": "Meter taken out, line sealed, report in the folder."
+    }
+   ]
+  },
+  {
+   "number": "WH-1034",
+   "subject": "Window doesn't close",
+   "sender": "Ferdinand O'Leary-Voss",
+   "address": "fo.voss@quillnet.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-11-02T09:40",
+   "status": "open",
+   "team": "repairs",
+   "tags": [],
+   "messages": [
+    {
+     "at": "2026-11-02T09:40",
+     "kind": "mail",
+     "by": "Ferdinand O'Leary-Voss",
+     "text": "The bathroom window has been hanging in its hinge since the storm on Saturday. I tied it up with a string so that it doesn't fall into the yard. Cedar House, fifth floor right."
+    }
+   ]
+  },
+  {
+   "number": "WH-1035",
+   "subject": "Rent for December: two instalments?",
+   "sender": "Rosalind Khatri",
+   "address": "rosalind.khatri@lanternmail.example",
+   "mailbox": "rents@wrenfield.example",
+   "received": "2026-11-03T13:27",
+   "status": "waiting",
+   "team": "rents",
+   "tags": [
+    "rent"
+   ],
+   "messages": [
+    {
+     "at": "2026-11-03T13:27",
+     "kind": "mail",
+     "by": "Rosalind Khatri",
+     "text": "Dear Yusuf,\n\nmy employer pays the November wages late, on 15 December. Could I pay the rent for December in two halves, one on the 5th and one on the 16th? I've never been in arrears before and don't want to begin now."
+    },
+    {
+     "at": "2026-11-04T10:15",
+     "kind": "reply",
+     "by": "Yusuf",
+     "text": "Dear Rosalind, that's no trouble at all. Send me one line when the second half is on its way, and I'll see to it that no reminder goes out."
+    }
+   ]
+  },
+  {
+   "number": "WH-1036",
+   "subject": "e-mail list for Cedar House",
+   "sender": "Philippa Nwosu",
+   "address": "pnwosu@lanternmail.example",
+   "mailbox": "office@wrenfield.example",
+   "received": "2026-11-05T20:14",
+   "status": "open",
+   "team": "office",
+   "tags": [],
+   "messages": [
+    {
+     "at": "2026-11-05T20:14",
+     "kind": "mail",
+     "by": "Philippa Nwosu",
+     "text": "Some of us would like an e-mail list for the house: who has a ladder, who waters the plants, that kind of thing. Can the office set one up, or is that a problem with data protection?"
+    },
+    {
+     "at": "2026-11-09T09:20",
+     "kind": "note",
+     "by": "Ines",
+     "text": "Yusuf asks the association what they do. We must not hand out addresses, but people can sign up themselves."
+    }
+   ]
+  },
+  {
+   "number": "WH-1037",
+   "subject": "Leak above the washing machines",
+   "sender": "Emil Sorensen-Pike",
+   "address": "emil.sp@quillnet.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-11-06T16:02",
+   "status": "open",
+   "team": "repairs",
+   "tags": [
+    "water"
+   ],
+   "messages": [
+    {
+     "at": "2026-11-06T16:02",
+     "kind": "mail",
+     "by": "Emil Sorensen-Pike",
+     "text": "In the laundry room of Alder Court (the part that's still in use) water comes through the ceiling above the second machine. Not much, a cup in an hour. I've switched the machine off and put a note on it."
+    },
+    {
+     "at": "2026-11-10T08:10",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "Dear Emil, thank you for the note, that was wise. The workers upstairs had left a hose on. Mr. Farrow looks at the ceiling today."
+    },
+    {
+     "at": "2026-11-12T18:31",
+     "kind": "mail",
+     "by": "Emil Sorensen-Pike",
+     "text": "It has started again, on the other side this time, above the dryer."
+    }
+   ]
+  },
+  {
+   "number": "WH-1038",
+   "subject": "19\" monitor to give away",
+   "sender": "Hanneke Bruyn",
+   "address": "hanneke.bruyn@postlane.example",
+   "mailbox": "office@wrenfield.example",
+   "received": "2026-11-09T14:48",
+   "status": "closed",
+   "team": "office",
+   "tags": [],
+   "messages": [
+    {
+     "at": "2026-11-09T14:48",
+     "kind": "mail",
+     "by": "Hanneke Bruyn",
+     "text": "I have a 19\" monitor that works, and nobody in the family wants it. Can it go on the shelf in the entrance, or do you need one in the office?"
+    },
+    {
+     "at": "2026-11-10T09:00",
+     "kind": "reply",
+     "by": "Ines",
+     "text": "Dear Hanneke, we take it with pleasure! Ours has a stripe since Monday."
+    }
+   ]
+  },
+  {
+   "number": "WH-1039",
+   "subject": "Two bins missing",
+   "sender": "Oriel Vantongeren",
+   "address": "oriel@vantongeren.example",
+   "mailbox": "office@wrenfield.example",
+   "received": "2026-11-11T07:30",
+   "status": "open",
+   "team": "office",
+   "tags": [],
+   "messages": [
+    {
+     "at": "2026-11-11T07:30",
+     "kind": "mail",
+     "by": "Oriel Vantongeren",
+     "text": "After the collection yesterday two of the paper bins of Birch House are gone. The one with the number 7 stands in front of the school, the other I couldn't find."
+    }
+   ]
+  },
+  {
+   "number": "WH-1040",
+   "subject": "Heating at night",
+   "sender": "Kwabena Osei-Hartley",
+   "address": "kwabena.oh@lanternmail.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-11-12T21:33",
+   "status": "open",
+   "team": "repairs",
+   "tags": [
+    "heating"
+   ],
+   "messages": [
+    {
+     "at": "2026-11-12T21:33",
+     "kind": "mail",
+     "by": "Kwabena Osei-Hartley",
+     "text": "A question that has nothing to do with the wall: since Monday the heating goes off at 21:00 and not at 23:00. Is that on purpose? With 17 degrees in the living room, where we still sleep, it isn't nice."
+    }
+   ]
+  },
+  {
+   "number": "WH-1041",
+   "subject": "Thank you",
+   "sender": "Leopold Marchetti",
+   "address": "leopold.marchetti@lanternmail.example",
+   "mailbox": "office@wrenfield.example",
+   "received": "2026-11-13T10:05",
+   "status": "closed",
+   "team": "office",
+   "tags": [],
+   "messages": [
+    {
+     "at": "2026-11-13T10:05",
+     "kind": "mail",
+     "by": "Leopold Marchetti",
+     "text": "No question today. The stairs are cleaner than ever, and somebody has mended the lamp at the back door without being asked. Whoever it was: thank you."
+    },
+    {
+     "at": "2026-11-13T11:20",
+     "kind": "reply",
+     "by": "Dorothea",
+     "text": "That was Mr. Farrow, and he's reading this with red ears."
+    }
+   ]
+  },
+  {
+   "number": "WH-1042",
+   "subject": "Hot water runs only lukewarm",
+   "sender": "Tobias Achterbrink",
+   "address": "t.achterbrink@quillnet.example",
+   "mailbox": "repairs@wrenfield.example",
+   "received": "2026-11-16T16:20",
+   "status": "open",
+   "team": "repairs",
+   "tags": [
+    "heating",
+    "water"
+   ],
+   "messages": [
+    {
+     "at": "2026-11-16T16:20",
+     "kind": "mail",
+     "by": "Tobias Achterbrink",
+     "text": "Since the weekend it takes five minutes until warm water comes, and then it's 35 degrees at most. My neighbours on the ground floor have the same.\n\nBirch House, ground floor right. I'm at home from 15:00 each day."
+    }
+   ]
+  }
+ ]
+}

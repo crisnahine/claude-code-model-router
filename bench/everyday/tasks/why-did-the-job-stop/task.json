@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "Customers in the south get no bills: the nightly import stopped on one reading some days ago and hasn't got past it. Find out from logs/, server/ and the code which reading that is, since which run, and what was left undone. docs/incident-file.md defines each fact. Write INCIDENT.json in the repository root: one JSON object with exactly the keys first_run (a number), file and meter (strings), readings_waiting (a number), cycles_not_billed (a list of strings) and affected_runs (a list of numbers), in the form of docs/incidents/2026-06-17-north.json. Change no other file."
+}

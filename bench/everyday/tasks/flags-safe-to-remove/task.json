@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "Work out which of our feature flags can be taken out now. The review date is 2026-11-16, and docs/flags/retirement-policy.md has the rules, with its exceptions and the places where each fact stands: the code in services/, jobs/ and web/src/, the registry and the rollout history in flags/, the holds, the experiment pages and the releases of the mobile app. Go through every flag in flags/registry.json. Write SAFE_TO_REMOVE.json in the repository root: a JSON list with one object for each flag that may go on the review date, each exactly {\"flag\": its key in the registry, \"keep\": \"on\", \"off\" or \"unread\"}. \"on\" and \"off\" say which branch stays in the code, the one for the value at which the flag is settled. \"unread\" is for a flag that no code reads. Leave out every flag that has to stay. Change no other file."
+}

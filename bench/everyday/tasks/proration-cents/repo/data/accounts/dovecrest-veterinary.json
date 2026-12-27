@@ -1,0 +1,107 @@
+{
+  "account": "dovecrest-veterinary",
+  "name": "Dovecrest Veterinary Partners",
+  "timezone": "America/Los_Angeles",
+  "currency": "USD",
+  "tax_region": "us-west",
+  "interval": "month",
+  "cost_centres": {
+    "support": 2,
+    "sales": 1
+  },
+  "journal": [
+    {
+      "at": "2025-11-25T11:45:19Z",
+      "type": "start",
+      "plan": "team",
+      "seats": 12,
+      "by": "Imke"
+    },
+    {
+      "at": "2026-01-02T23:16:59Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 8,
+      "by": "Odile",
+      "note": "From the yearly review call"
+    },
+    {
+      "at": "2026-01-30T12:17:43Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 7,
+      "note": "Agreed with sales"
+    },
+    {
+      "at": "2026-02-12T03:07:56Z",
+      "type": "addon",
+      "addon": "sandbox",
+      "by": "Pascal",
+      "note": "Ticket from their IT lead"
+    },
+    {
+      "at": "2026-03-02T11:34:09Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 7,
+      "by": "Pascal",
+      "note": "Fewer seats over the summer"
+    },
+    {
+      "at": "2026-04-08T13:45:02Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 5,
+      "by": "Teodor",
+      "note": "Agreed with sales"
+    },
+    {
+      "at": "2026-05-14T14:01:37Z",
+      "type": "coupon",
+      "percent": 20,
+      "by": "Teodor",
+      "note": "Merged two help desks"
+    },
+    {
+      "at": "2026-05-20T14:30:09Z",
+      "type": "coupon_end",
+      "by": "Runa"
+    },
+    {
+      "at": "2026-06-27T09:21:39Z",
+      "type": "addon",
+      "addon": "phone_line",
+      "by": "Runa",
+      "note": "Agreed with sales"
+    },
+    {
+      "at": "2026-07-04T14:20:02Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 5
+    },
+    {
+      "at": "2026-08-03T08:35:00Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 4,
+      "by": "Teodor",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-08-17T03:56:19Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 3,
+      "by": "Imke",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-09-11T00:36:51Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 3,
+      "by": "Teodor"
+    }
+  ]
+}

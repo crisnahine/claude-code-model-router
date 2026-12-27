@@ -1,0 +1,969 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -6,8 +6,10 @@ What the four bakeries of Brackenloaf have in their storerooms, what they order
+ | :-- | :-- |
+ | `src/api/` | The API that the tablets in the bakeries and the office use |
+ | `src/jobs/`, `bin/job.js` | The jobs of the night |
++| `src/reorder/` | The orders that the program makes by itself |
+ | `src/store.js`, `src/migrations.js` | The records, and how old ones get the form of today |
+ | [docs/data.md](docs/data.md) | The records |
++| [docs/ordering.md](docs/ordering.md) | How the nightly orders come about |
+ | [docs/suppliers.md](docs/suppliers.md) | What we have agreed with the suppliers |
+ | [docs/api.md](docs/api.md) | The routes and who may use them |
+ | [docs/operations.md](docs/operations.md) | How it runs |
+diff --git a/bin/job.js b/bin/job.js
+--- a/bin/job.js
++++ b/bin/job.js
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env node
+-// Runs one job: node bin/job.js low-stock. The crontab in docs/operations.md does it.
++// Runs one job: node bin/job.js reorder. The crontab in docs/operations.md does it.
+ import { runJob } from "../src/jobs/runner.js";
+ import { Mailer } from "../src/outbox.js";
+ import { Store } from "../src/store.js";
+diff --git a/docs/api.md b/docs/api.md
+--- a/docs/api.md
++++ b/docs/api.md
+@@ -7,11 +7,15 @@ nobody through who isn't signed in.
+ | :-- | :-- | :-- |
+ | `GET /orders?status=` | Purchasing: all. Head bakers: those of their bakery | The orders |
+ | `POST /orders` | Purchasing, and the head baker of the bakery | An order by hand: `bakery`, `item`, `kg`, `deliveryDay` |
++| `POST /orders/:id/approve` | Purchasing | A `waiting` order becomes `approved` |
++| `POST /orders/:id/change` | Purchasing, and the head baker of the order's bakery | Other kilos in a `waiting` order: `item`, `kg` |
+ | `POST /orders/:id/cancel` | Purchasing, and the head baker of the order's bakery | Cancels an order that isn't sent |
+-| `POST /orders/:id/receive` | Purchasing, and the head baker of the order's bakery | Goods that have arrived: `kg` |
+-| `POST /invoices` | Purchasing | Compares an invoice with what arrived: `order`, `cents` |
++| `POST /orders/:id/receive` | Purchasing, and the head baker of the order's bakery | Goods that have arrived: `item`, `kg` |
++| `POST /invoices` | Purchasing | Compares an invoice with what arrived: `order`, `lines` with `item` and `cents` |
+ | `GET /stock/:bakery` | Purchasing, and the head baker of the bakery | The stock |
+ 
+ - 400 is for a body that isn't right, 403 for somebody who may not do that, 404 for an order that there isn't, and 409
+   for an order that is in the wrong state.
++- `change` takes any number of kilos, not only whole packs. With 0 the line goes, and with its last line the order is
++  cancelled. The price is that of the tier for the new kilos. The order goes on waiting, whatever it is worth then.
+ - `receive` takes more than was ordered. Suppliers round up, and we keep it.
+diff --git a/docs/data.md b/docs/data.md
+--- a/docs/data.md
++++ b/docs/data.md
+@@ -6,24 +6,33 @@ the calendar day at the bakeries. Money is in cents, without VAT.
+ | Collection | Id | Fields |
+ | :-- | :-- | :-- |
+ | `bakeries` | `weirside` | `name` |
+-| `suppliers` | `mill` | `name`, `email` |
+-| `items` | `rye` | `name`, `supplier`, `packKg`, `safetyKg`, `centsPerKg` |
++| `suppliers` | `mill` | `name`, `email`, `terms` ([suppliers.md](suppliers.md)) |
++| `items` | `rye` | `name`, `supplier`, `packKg`, `safetyKg`, `tiers` |
+ | `stock` | `weirside/rye` | `kg`, what is there now |
+ | `usage` | `weirside/rye/2026-12-14` | `kg`, what was used on that day. The scales write it in the evening |
+-| `orders` | `O-1042` | `bakery`, `supplier`, `status`, `created`, `deliveryDay`, `item`, `kg`, `received`, `centsPerKg`, and `sentAt` once it's known |
++| `orders` | `O-1042` | `bakery`, `supplier`, `status`, `created`, `deliveryDay`, `lines`, and `sentAt` and `approvedBy` once they are known |
+ 
+ `packKg` is in whole or half kilos, and an item is only sold in whole packs. An item without `safetyKg` needs none, and
+ one without a record in `stock` isn't there.
+ 
++`tiers` has the price in cents per kilo by the quantity of the line, and there is always one from 0 on. An item with
++`{ "0": 140, "25": 132, "100": 118 }` costs 140 cents a kilo for less than 25 kg, 132 from 25 kg on and 118 from 100 kg
++on.
++
+ ## Orders
+ 
+-An order is for one `item`, with the `kg` that were ordered, the `received` kilos and the `centsPerKg` that held for the
+-order.
++A line of an order has the `item`, the `kg` that were ordered, the `received` kilos and the `centsPerKg` that held for
++the order. An item is in one line of an order at most.
+ 
+ | Status | |
+ | :-- | :-- |
+-| `new` | It hasn't gone to the supplier yet |
++| `waiting` | Purchasing has to approve it |
++| `approved` | It hasn't gone to the supplier yet. The next run sends it |
+ | `sent` | The mail server has accepted it, at `sentAt`. Nothing has arrived |
+ | `part-delivered` | Some of it has arrived |
+ | `delivered` | All of it has arrived |
+ | `cancelled` | It won't be sent |
++
++Until version 3 of the program, an order had a single `item` with its `kg`, `received` and `centsPerKg` in the order
++itself, an item had one `centsPerKg`, and an order that hadn't been sent was `new`. The program brings such records into
++the new form when it opens the file.
+diff --git a/docs/operations.md b/docs/operations.md
+--- a/docs/operations.md
++++ b/docs/operations.md
+@@ -4,12 +4,15 @@ The API and the jobs take turns. A request or a job begins when the one before i
+ has written it when it ends. So nothing changes between a read and a write, and there are no locks.
+ 
+ ```
++30 0 * * *   node bin/job.js reorder
+ 0 6 * * 1    node bin/job.js low-stock
+ 15 1 1 * *   node bin/job.js monthly-spend
+ ```
+ 
+ The times are local, Europe/Copenhagen. The server itself runs in UTC, and cron has `CRON_TZ` for it.
+ 
++- `reorder` is described in [ordering.md](ordering.md). It writes the report when everything else is done. If the report
++  itself can't be sent, the job ends with an error, and cron tells us.
+ - `low-stock` tells purchasing on Mondays what is below half of its `safetyKg`. That is the same for all bakeries.
+ - `monthly-spend` tells purchasing what we owe each supplier for the month before: for every order with its delivery day
+   in that month, what has arrived at the price of the order.
+diff --git a/docs/ordering.md b/docs/ordering.md
+new file mode 100644
+--- /dev/null
++++ b/docs/ordering.md
+@@ -0,0 +1,48 @@
++# Nightly orders
++
++Every night the program looks at what each bakery needs and orders it. This is how, agreed between purchasing and the
++head bakers in November 2026. The run has a report, which goes to purchasing by mail.
++
++## 1. What is needed
++
++For each bakery and each item, in kilos:
++
++1. **Days.** An order arrives on the first day on which the supplier delivers and that is at least `leadDays` after the
++   day of the run. It has to last until the delivery after that. Vans come after the baking, so the day of that second
++   delivery is covered as well: the days are those from the day of the run to the day of the second delivery, both
++   included.
++2. **Usage.** For each of these days, we expect the mean of what was used on the last four such weekdays before the day
++   of the run. If there is no record for one of the four, the mean is that of the others. Without any record it's 0. On
++   Sundays nobody bakes.
++3. **Safety.** The `safetyKg` of the item come on top. Weirside keeps twice as much, because its road is closed when the
++   river is high.
++4. **What we have.** The stock comes off, and so does what is still to come from orders that aren't delivered or
++   cancelled: the kilos of the line less those that have arrived. Orders that wait for approval count too, or we would
++   order the same again every night.
++5. **Packs.** What is missing is rounded up to whole packs. If nothing is missing, nothing is ordered.
++
++## 2. The orders
++
++1. A bakery gets one order for each supplier, with a line for each item that is needed. The price is that of the tier
++   for the kilos of the line, and the value of the order is that of all lines.
++2. An order that is worth less than `minOrderCents` isn't made. The report names it, and the next night looks afresh.
++3. An order that is worth more than `approvalCents` is `waiting`. All others are `approved` at once.
++4. A mistake in the data of a supplier or of its items ends the run for that supplier alone. The report names the
++   supplier with the reason. Orders that were made for it before that stay, and the other suppliers get theirs.
++
++## 3. Sending
++
++1. After that, the run sends every order that is `approved`, also those that purchasing has approved since the last run.
++2. An order is `sent` when the mail server has accepted it. If the server refuses it, the order stays `approved`, the
++   report names it with the reason, and the next run tries again.
++3. They go one after the other. The mail server takes one connection from us at a time.
++4. If the program is stopped between the mail and the record of it, the supplier gets the order a second time, with the
++   same number. That does no harm.
++5. An order keeps the delivery day that it was made with, however long it waits. The suppliers know what to do with one
++   that comes late ([suppliers.md](suppliers.md)).
++
++## 4. Orders by hand
++
++Bakeries can still order by hand, one item at a time. Somebody has thought about such an order, so it goes out at once,
++whatever it is worth, and neither the minimum nor whole packs are looked at. If the mail server refuses it, the caller
++gets the error, and the order goes out with the next run.
+diff --git a/docs/suppliers.md b/docs/suppliers.md
+--- a/docs/suppliers.md
++++ b/docs/suppliers.md
+@@ -1,5 +1,14 @@
+ # Suppliers
+ 
++A supplier's `terms` have what we've agreed with it. What isn't in them is as in the last column:
++
++| Term | | Without it |
++| :-- | :-- | :-- |
++| `leadDays` | An order of today can arrive this many days later at the earliest | 1 |
++| `deliversOn` | The days of the week on which it delivers, 1 for Monday to 7 for Sunday. There is always at least one | 1 to 6 |
++| `minOrderCents` | It doesn't take an order that is worth less | 0 |
++| `approvalCents` | An order that is worth more waits for purchasing | 50000 |
++
+ All of them have agreed to this:
+ 
+ - Vans come in the late morning, when the baking of the day is over.
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "storeroom",
+-  "version": "2.7.0",
++  "version": "3.0.0",
+   "private": true,
+   "type": "module",
+   "engines": { "node": ">=22" },
+diff --git a/src/api/app.js b/src/api/app.js
+--- a/src/api/app.js
++++ b/src/api/app.js
+@@ -5,7 +5,9 @@ import * as reports from "./reports.js";
+ const ROUTES = [
+   ["GET", /^\/orders$/, orders.listOrders],
+   ["POST", /^\/orders$/, orders.orderByHand],
++  ["POST", /^\/orders\/(O-\d+)\/approve$/, orders.approve],
+   ["POST", /^\/orders\/(O-\d+)\/cancel$/, orders.cancel],
++  ["POST", /^\/orders\/(O-\d+)\/change$/, orders.changeKilos],
+   ["POST", /^\/orders\/(O-\d+)\/receive$/, orders.receiveGoods],
+   ["POST", /^\/invoices$/, reports.checkInvoice],
+   ["GET", /^\/stock\/([a-z-]+)$/, reports.stockOf],
+diff --git a/src/api/orders.js b/src/api/orders.js
+--- a/src/api/orders.js
++++ b/src/api/orders.js
+@@ -1,10 +1,11 @@
+ import { RequestError } from "../errors.js";
+ import { orderMail } from "../mail.js";
+ import { changeOrder, createOrder, orderOf, requireKilos } from "../orders.js";
++import { centsPerKg } from "../prices.js";
+ import { receive } from "../receiving.js";
+ import { supplierOf } from "../suppliers.js";
+ import { isDay, localDay } from "../time.js";
+-import { requireBakery } from "./rights.js";
++import { requireBakery, requirePurchasing } from "./rights.js";
+ 
+ /** GET /orders: those of the own bakery for a head baker, all for purchasing. `status` picks one state. */
+ export async function listOrders({ store }, { user, query }) {
+@@ -14,7 +15,7 @@ export async function listOrders({ store }, { user, query }) {
+     .filter((order) => query.status === undefined || order.status === query.status);
+ }
+ 
+-/** POST /orders: an order by hand for one item. It goes to the supplier at once. */
++/** POST /orders: an order by hand for one item. It goes to the supplier at once, without approval. */
+ export async function orderByHand({ store, mailer, clock }, { user, body }) {
+   requireBakery(user, body.bakery);
+   const item = await store.get("items", body.item);
+@@ -26,22 +27,47 @@ export async function orderByHand({ store, mailer, clock }, { user, body }) {
+     bakery: body.bakery,
+     supplier: supplier.id,
+     deliveryDay: body.deliveryDay,
+-    item: item.id,
+-    kg: body.kg,
+-    centsPerKg: item.centsPerKg,
++    lines: [{ item: item.id, kg: body.kg, centsPerKg: centsPerKg(item, body.kg) }],
++    status: "approved",
+     created: localDay(clock.now()),
+   });
+   await mailer.send(orderMail(order, supplier));
+-  return changeOrder(store, order.id, ["new"], (sent) => {
++  return changeOrder(store, order.id, ["approved"], (sent) => {
+     sent.status = "sent";
+     sent.sentAt = clock.now().toISOString();
+   });
+ }
+ 
++/** POST /orders/:id/approve: the next run sends it then. */
++export async function approve({ store }, { user, id }) {
++  requirePurchasing(user);
++  return changeOrder(store, id, ["waiting"], (order) => {
++    order.status = "approved";
++    order.approvedBy = user.name;
++  });
++}
++
++/** POST /orders/:id/change: other kilos for one item, 0 to take it out, as long as the order waits. */
++export async function changeKilos({ store }, { id, body }) {
++  requireKilos(body.kg, 0);
++  const item = await store.get("items", body.item);
++  return changeOrder(store, id, ["waiting"], (order) => {
++    const line = order.lines.find((one) => one.item === body.item);
++    if (line === undefined) throw new RequestError(400, `${id} has no ${body.item}`);
++    if (body.kg === 0) {
++      order.lines = order.lines.filter((one) => one !== line);
++    } else {
++      line.kg = body.kg;
++      line.centsPerKg = centsPerKg(item, body.kg);
++    }
++    if (order.lines.length === 0) order.status = "cancelled";
++  });
++}
++
+ /** POST /orders/:id/cancel: for an order that hasn't gone to the supplier. */
+ export async function cancel({ store }, { user, id }) {
+   requireBakery(user, (await orderOf(store, id)).bakery);
+-  return changeOrder(store, id, ["new"], (order) => {
++  return changeOrder(store, id, ["waiting", "approved"], (order) => {
+     order.status = "cancelled";
+   });
+ }
+diff --git a/src/invoices.js b/src/invoices.js
+--- a/src/invoices.js
++++ b/src/invoices.js
+@@ -1,16 +1,29 @@
+ import { RequestError } from "./errors.js";
+ import { orderOf } from "./orders.js";
+ 
+-/** A cent may differ, since suppliers round in their own way. */
++/** A cent for each line may differ, since suppliers round in their own way. */
+ const TOLERANCE_CENTS = 1;
+ 
+ /**
+- * Compares the cents of an invoice with what arrived for the order. Returns a list with both amounts if we were charged
+- * something else, and an empty one if not.
++ * Compares the lines of an invoice, each with an item and its cents, with what arrived for the order. Returns the items
++ * for which we were charged something else, with both amounts.
+  */
+-export async function differences(store, { order: id, cents }) {
+-  if (!Number.isFinite(cents)) throw new RequestError(400, `not an amount: ${cents}`);
++export async function differences(store, { order: id, lines }) {
++  if (!Array.isArray(lines)) throw new RequestError(400, "an invoice has lines");
+   const order = await orderOf(store, id);
+-  const expected = Math.round(order.received * order.centsPerKg);
+-  return Math.abs(expected - cents) > TOLERANCE_CENTS ? [{ item: order.item, expected, charged: cents }] : [];
++  const charged = new Map();
++  for (const line of lines) {
++    if (!Number.isFinite(line?.cents)) throw new RequestError(400, `not an amount: ${line?.cents}`);
++    charged.set(line.item, (charged.get(line.item) ?? 0) + line.cents);
++  }
++  for (const item of charged.keys()) {
++    if (!order.lines.some((line) => line.item === item)) throw new RequestError(400, `${id} has no ${item}`);
++  }
++  return order.lines
++    .map((line) => ({
++      item: line.item,
++      expected: Math.round(line.received * line.centsPerKg),
++      charged: charged.get(line.item) ?? 0,
++    }))
++    .filter(({ expected, charged: cents }) => Math.abs(expected - cents) > TOLERANCE_CENTS);
+ }
+diff --git a/src/jobs/runner.js b/src/jobs/runner.js
+--- a/src/jobs/runner.js
++++ b/src/jobs/runner.js
+@@ -1,8 +1,9 @@
++import { reorder } from "../reorder/run.js";
+ import { lowStock } from "./low-stock.js";
+ import { monthlySpend } from "./monthly-spend.js";
+ 
+ /** The jobs by the names that the crontab in docs/operations.md uses. */
+-const JOBS = { "low-stock": lowStock, "monthly-spend": monthlySpend };
++const JOBS = { "low-stock": lowStock, "monthly-spend": monthlySpend, reorder };
+ 
+ export async function runJob(name, services) {
+   if (!Object.hasOwn(JOBS, name)) throw new Error(`no such job: ${name}, there are ${Object.keys(JOBS).join(", ")}`);
+diff --git a/src/mail.js b/src/mail.js
+--- a/src/mail.js
++++ b/src/mail.js
+@@ -5,9 +5,10 @@ export function euros(cents) {
+ 
+ /** The mail with which an order goes to its supplier. */
+ export function orderMail(order, supplier) {
++  const lines = order.lines.map(({ item, kg, centsPerKg }) => `${item}  ${kg} kg at ${euros(centsPerKg)} a kilo`);
+   return {
+     to: supplier.email,
+     subject: `Order ${order.id} for ${order.bakery}`,
+-    text: `Please deliver on ${order.deliveryDay}:\n\n${order.item}  ${order.kg} kg at ${euros(order.centsPerKg)} a kilo`,
++    text: [`Please deliver on ${order.deliveryDay}:`, "", ...lines].join("\n"),
+   };
+ }
+diff --git a/src/migrations.js b/src/migrations.js
+--- a/src/migrations.js
++++ b/src/migrations.js
+@@ -9,6 +9,23 @@ const STEPS = [
+       delete record.bagKg;
+     }
+   },
++  /** 1 to 2: an order has lines, and an item has a price for each quantity. What there was becomes the only one. An order
++   * that was "new" hadn't gone to its supplier yet, which is "approved" now. */
++  (data) => {
++    for (const order of Object.values(data.orders ?? {})) {
++      const { item, kg, received, centsPerKg } = order;
++      order.lines = [{ item, kg, received, centsPerKg }];
++      if (order.status === "new") order.status = "approved";
++      delete order.item;
++      delete order.kg;
++      delete order.received;
++      delete order.centsPerKg;
++    }
++    for (const item of Object.values(data.items ?? {})) {
++      item.tiers = { 0: item.centsPerKg };
++      delete item.centsPerKg;
++    }
++  },
+ ];
+ 
+ export const VERSION = STEPS.length;
+diff --git a/src/orders.js b/src/orders.js
+--- a/src/orders.js
++++ b/src/orders.js
+@@ -1,18 +1,18 @@
+ import { RequestError } from "./errors.js";
+ 
+-/** Saves a new order for one item. */
+-export async function createOrder(store, { bakery, supplier, deliveryDay, item, kg, centsPerKg, created }) {
++/** The states in which the goods of an order are still to come. */
++const OPEN = ["waiting", "approved", "sent", "part-delivered"];
++
++/** Saves a new order. Its lines have an item, the kilos and the cents per kilo. */
++export async function createOrder(store, { bakery, supplier, deliveryDay, lines, status, created }) {
+   const order = {
+     id: await store.nextId("O"),
+     bakery,
+     supplier,
+-    status: "new",
++    status,
+     created,
+     deliveryDay,
+-    item,
+-    kg,
+-    received: 0,
+-    centsPerKg,
++    lines: lines.map((line) => ({ ...line, received: 0 })),
+   };
+   await store.put("orders", order);
+   return order;
+@@ -29,6 +29,16 @@ export async function orderOf(store, id) {
+   return order;
+ }
+ 
++/** The kilos of an item that are ordered for a bakery and haven't arrived yet. */
++export async function stillToCome(store, bakery, item) {
++  const orders = await store.all("orders");
++  return orders
++    .filter((order) => order.bakery === bakery && OPEN.includes(order.status))
++    .flatMap((order) => order.lines)
++    .filter((line) => line.item === item)
++    .reduce((sum, line) => sum + line.kg, 0);
++}
++
+ /** Changes an order that is in one of the states `from`. In any other it stays as it is and the caller hears why. */
+ export async function changeOrder(store, id, from, change) {
+   const order = await orderOf(store, id);
+diff --git a/src/prices.js b/src/prices.js
+new file mode 100644
+--- /dev/null
++++ b/src/prices.js
+@@ -0,0 +1,16 @@
++import { DataError } from "./errors.js";
++
++/** The price of an item for the quantity of a line. `tiers` has the cents per kilo by the kilos from which they hold. */
++export function centsPerKg(item, kg) {
++  const from = Object.keys(item.tiers)
++    .sort()
++    .reverse()
++    .find((least) => kg >= Number(least));
++  if (from === undefined) throw new DataError(`${item.id} has no price for ${kg} kg`);
++  return item.tiers[from];
++}
++
++/** The value of an order in whole cents, without VAT. */
++export function valueOf(order) {
++  return order.lines.reduce((sum, line) => sum + Math.round(line.kg * line.centsPerKg), 0);
++}
+diff --git a/src/receiving.js b/src/receiving.js
+--- a/src/receiving.js
++++ b/src/receiving.js
+@@ -1,13 +1,17 @@
++import { RequestError } from "./errors.js";
+ import { changeOrder, requireKilos } from "./orders.js";
+ 
+ /** Books goods that have arrived: into the stock of the bakery and off the order. More than was ordered is fine. */
+-export async function receive(store, id, { kg }) {
++export async function receive(store, id, { item, kg }) {
+   requireKilos(kg);
+   const order = await changeOrder(store, id, ["sent", "part-delivered"], (changed) => {
+-    changed.received += kg;
+-    changed.status = changed.received >= changed.kg ? "delivered" : "part-delivered";
++    const line = changed.lines.find((one) => one.item === item);
++    if (line === undefined) throw new RequestError(400, `${id} has no ${item}`);
++    line.received += kg;
++    const complete = changed.lines.every((one) => one.received >= one.kg);
++    changed.status = complete ? "delivered" : "part-delivered";
+   });
+-  const key = `${order.bakery}/${order.item}`;
++  const key = `${order.bakery}/${item}`;
+   const stock = (await store.get("stock", key)) ?? { id: key, kg: 0 };
+   await store.put("stock", { ...stock, kg: stock.kg + kg });
+   return order;
+diff --git a/src/reorder/plan.js b/src/reorder/plan.js
+new file mode 100644
+--- /dev/null
++++ b/src/reorder/plan.js
+@@ -0,0 +1,45 @@
++import { DataError } from "../errors.js";
++import { stillToCome } from "../orders.js";
++import { centsPerKg } from "../prices.js";
++import { SETTINGS } from "../settings.js";
++import { addDays, weekday } from "../time.js";
++import { expectedUse } from "../usage.js";
++
++/** The first day from `day` on on which a supplier with these terms delivers. */
++function deliveryFrom(day, { deliversOn }) {
++  let found = day;
++  while (!deliversOn.includes(weekday(found))) found = addDays(found, 1);
++  return found;
++}
++
++/** The day on which an order of today arrives, and the day of the delivery after it. */
++export function deliveriesAfter(today, terms) {
++  const first = deliveryFrom(addDays(today, terms.leadDays), terms);
++  return { first, second: deliveryFrom(addDays(first, 1), terms) };
++}
++
++/** The kilos of an item that a bakery has to order today, in whole packs. 0 if there is enough. */
++export async function kilosToOrder(store, bakery, item, today, terms) {
++  if (!(item.packKg > 0)) throw new DataError(`${item.id} has no packKg`);
++  const { second } = deliveriesAfter(today, terms);
++  let need = (item.safetyKg ?? 0) * (SETTINGS.safetyFactor[bakery] ?? 1);
++  // The second delivery comes after the baking of its day, so that day has to be covered too.
++  for (let day = today; day <= second; day = addDays(day, 1)) {
++    need += await expectedUse(store, bakery, item.id, day, today);
++  }
++  const stock = (await store.get("stock", `${bakery}/${item.id}`))?.kg ?? 0;
++  const missing = need - stock - (await stillToCome(store, bakery, item.id));
++  if (missing <= 0) return 0;
++  // Sums of kilos end in ...0001 now and then. That is no reason for another pack.
++  return Math.ceil(missing / item.packKg - 1e-6) * item.packKg;
++}
++
++/** The lines of the order from a supplier for a bakery today. */
++export async function linesFor(store, bakery, items, today, terms) {
++  const lines = [];
++  for (const item of items) {
++    const kg = await kilosToOrder(store, bakery, item, today, terms);
++    if (kg > 0) lines.push({ item: item.id, kg, centsPerKg: centsPerKg(item, kg) });
++  }
++  return lines;
++}
+diff --git a/src/reorder/report.js b/src/reorder/report.js
+new file mode 100644
+--- /dev/null
++++ b/src/reorder/report.js
+@@ -0,0 +1,21 @@
++import { euros } from "../mail.js";
++
++/** The mail to purchasing about a run. A part with nothing in it isn't there. */
++export function reportMail(report, to) {
++  const parts = [
++    ["Orders made", report.made],
++    ["Waiting for your approval", report.waiting],
++    ["Below the supplier's minimum, looked at again tomorrow", report.tooSmall.map(tooSmall)],
++    ["Sent", report.sent],
++    ["Not sent, tried again tomorrow", report.notSent.map(({ order, reason }) => `${order}: ${reason}`)],
++    ["Suppliers left out", report.failed.map(({ supplier, reason }) => `${supplier}: ${reason}`)],
++  ];
++  const text = parts
++    .filter(([, lines]) => lines.length > 0)
++    .map(([head, lines]) => [head, ...lines.map((line) => `- ${line}`)].join("\n"));
++  return { to, subject: `Orders of ${report.day}`, text: text.join("\n\n") || "Nothing to order." };
++}
++
++function tooSmall({ bakery, supplier, value }) {
++  return `${supplier} for ${bakery}: ${euros(value)}`;
++}
+diff --git a/src/reorder/run.js b/src/reorder/run.js
+new file mode 100644
+--- /dev/null
++++ b/src/reorder/run.js
+@@ -0,0 +1,66 @@
++import { orderMail } from "../mail.js";
++import { changeOrder, createOrder } from "../orders.js";
++import { valueOf } from "../prices.js";
++import { SETTINGS } from "../settings.js";
++import { supplierOf, termsOf } from "../suppliers.js";
++import { deliveriesAfter, linesFor } from "./plan.js";
++import { reportMail } from "./report.js";
++
++/** The run of a night: makes the orders, sends those that may go and mails purchasing what it did (docs/ordering.md). */
++export async function reorder({ store, mailer, clock }) {
++  const today = clock.now().toISOString().slice(0, 10);
++  const report = { day: today, made: [], waiting: [], tooSmall: [], sent: [], notSent: [], failed: [] };
++  await makeOrders(store, today, report);
++  await sendOrders(store, mailer, clock, report);
++  await mailer.send(reportMail(report, SETTINGS.purchasingMail));
++  return report;
++}
++
++async function makeOrders(store, today, report) {
++  const items = await store.all("items");
++  const bakeries = await store.all("bakeries");
++  for (const id of [...new Set(items.map((item) => item.supplier))].sort()) {
++    try {
++      const terms = termsOf(await supplierOf(store, id));
++      const theirs = items.filter((item) => item.supplier === id);
++      for (const bakery of bakeries) await makeOrder(store, bakery.id, id, theirs, terms, today, report);
++    } catch (error) {
++      // One supplier with a mistake in its data mustn't leave the bakeries without flour from the others.
++      report.failed.push({ supplier: id, reason: error.message });
++    }
++  }
++}
++
++async function makeOrder(store, bakery, supplier, items, terms, today, report) {
++  const lines = await linesFor(store, bakery, items, today, terms);
++  if (lines.length === 0) return;
++  const value = valueOf({ lines });
++  if (value < terms.minOrderCents) {
++    report.tooSmall.push({ bakery, supplier, value });
++    return;
++  }
++  const status = value > terms.approvalCents ? "waiting" : "approved";
++  const { first: deliveryDay } = deliveriesAfter(today, terms);
++  const order = await createOrder(store, { bakery, supplier, deliveryDay, lines, status, created: today });
++  report.made.push(order.id);
++  if (status === "waiting") report.waiting.push(order.id);
++}
++
++/** Sends what is approved, one order after the other: the mail server takes a single connection from us. */
++async function sendOrders(store, mailer, clock, report) {
++  const approved = (await store.all("orders")).filter((order) => order.status === "approved");
++  for (const order of approved) {
++    try {
++      const supplier = await supplierOf(store, order.supplier);
++      mailer.send(orderMail(order, supplier));
++    } catch (error) {
++      report.notSent.push({ order: order.id, reason: error.message });
++      continue;
++    }
++    await changeOrder(store, order.id, ["approved"], (sent) => {
++      sent.status = "sent";
++      sent.sentAt = clock.now().toISOString();
++    });
++    report.sent.push(order.id);
++  }
++}
+diff --git a/src/settings.js b/src/settings.js
+--- a/src/settings.js
++++ b/src/settings.js
+@@ -1,5 +1,7 @@
+-/** What is the same for all bakeries. docs/operations.md says why. */
++/** What is the same for all bakeries. docs/ordering.md and docs/operations.md say why. */
+ export const SETTINGS = {
+   timeZone: "Europe/Copenhagen",
+   purchasingMail: "purchasing@brackenloaf.example",
++  /** The road to Weirside is closed when the river is high, so it keeps twice the safety stock. */
++  safetyFactor: { weirside: 2 },
+ };
+diff --git a/src/suppliers.js b/src/suppliers.js
+--- a/src/suppliers.js
++++ b/src/suppliers.js
+@@ -1,7 +1,20 @@
+ import { DataError } from "./errors.js";
+ 
++/** What holds for a supplier whose `terms` don't say anything else (docs/suppliers.md). */
++const DEFAULT_TERMS = {
++  leadDays: 1,
++  deliversOn: [1, 2, 3, 4, 5, 6],
++  minOrderCents: 0,
++  approvalCents: 50000,
++};
++
+ export async function supplierOf(store, id) {
+   const supplier = await store.get("suppliers", id);
+   if (supplier === undefined) throw new DataError(`no such supplier: ${id}`);
+   return supplier;
+ }
++
++/** The terms of a supplier, complete. */
++export function termsOf(supplier) {
++  return Object.assign(DEFAULT_TERMS, supplier.terms);
++}
+diff --git a/src/time.js b/src/time.js
+--- a/src/time.js
++++ b/src/time.js
+@@ -17,3 +17,8 @@ export function addDays(day, count) {
+   const [year, month, date] = day.split("-").map(Number);
+   return new Date(Date.UTC(year, month - 1, date + count)).toISOString().slice(0, 10);
+ }
++
++/** 1 for Monday to 7 for Sunday. */
++export function weekday(day) {
++  return new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
++}
+diff --git a/src/usage.js b/src/usage.js
+new file mode 100644
+--- /dev/null
++++ b/src/usage.js
+@@ -0,0 +1,19 @@
++import { addDays, weekday } from "./time.js";
++
++const WEEKS = 4;
++const SUNDAY = 7;
++
++/** The kilos of an item that a bakery is likely to use on a day: the mean of that weekday in the last four weeks. */
++export async function expectedUse(store, bakery, item, day, today) {
++  if (weekday(day) === SUNDAY) return 0; // nobody bakes on Sundays
++  // The last day of that weekday before today, however far ahead the day is.
++  let back = addDays(day, -7);
++  while (back >= today) back = addDays(back, -7);
++  const found = [];
++  for (let week = 0; week < WEEKS; week += 1) {
++    const record = await store.get("usage", `${bakery}/${item}/${addDays(back, -7 * week)}`);
++    // A day without a record says nothing, and a day with 0 kg says that none was used.
++    if (record?.kg != null) found.push(record.kg);
++  }
++  return found.length === 0 ? 0 : found.reduce((sum, kg) => sum + kg, 0) / found.length;
++}
+diff --git a/test/helpers.js b/test/helpers.js
+--- a/test/helpers.js
++++ b/test/helpers.js
+@@ -8,13 +8,13 @@ export function storeWith(more = {}) {
+   const data = {
+     bakeries: [{ id: "harbour", name: "Harbour" }, { id: "weirside", name: "Weirside" }],
+     suppliers: [
+-      { id: "dairy", name: "Dairy", email: "orders@dairy.example" },
+-      { id: "mill", name: "Mill", email: "orders@mill.example" },
++      { id: "dairy", name: "Dairy", email: "orders@dairy.example", terms: { deliversOn: [2, 5], leadDays: 1 } },
++      { id: "mill", name: "Mill", email: "orders@mill.example", terms: { deliversOn: [1, 4], leadDays: 2 } },
+     ],
+     items: [
+-      { id: "butter", name: "Butter", supplier: "dairy", packKg: 5, safetyKg: 10, centsPerKg: 900 },
+-      { id: "rye", name: "Rye flour", supplier: "mill", packKg: 25, safetyKg: 50, centsPerKg: 90 },
+-      { id: "wheat", name: "Wheat flour", supplier: "mill", packKg: 25, safetyKg: 50, centsPerKg: 70 },
++      { id: "butter", name: "Butter", supplier: "dairy", packKg: 5, safetyKg: 10, tiers: { 0: 900, 50: 850 } },
++      { id: "rye", name: "Rye flour", supplier: "mill", packKg: 25, safetyKg: 50, tiers: { 0: 90, 500: 80 } },
++      { id: "wheat", name: "Wheat flour", supplier: "mill", packKg: 25, safetyKg: 50, tiers: { 0: 70, 500: 60 } },
+     ],
+   };
+   for (const [collection, records] of Object.entries(more)) data[collection] = [...(data[collection] ?? []), ...records];
+diff --git a/test/invoices.test.js b/test/invoices.test.js
+--- a/test/invoices.test.js
++++ b/test/invoices.test.js
+@@ -9,14 +9,20 @@ const order = {
+   supplier: "mill",
+   status: "part-delivered",
+   deliveryDay: "2026-12-10",
+-  item: "wheat",
+-  kg: 50,
+-  received: 25,
+-  centsPerKg: 70,
++  lines: [
++    { item: "rye", kg: 50, received: 50, centsPerKg: 90 },
++    { item: "wheat", kg: 50, received: 25, centsPerKg: 70 },
++  ],
+ };
+ 
+ test("an invoice is compared with what arrived", async () => {
+   const store = storeWith({ orders: [order] });
+-  assert.deepEqual(await differences(store, { order: "O-1", cents: 1751 }), []);
+-  assert.deepEqual(await differences(store, { order: "O-1", cents: 3500 }), [{ item: "wheat", expected: 1750, charged: 3500 }]);
++  const lines = [{ item: "rye", cents: 4501 }, { item: "wheat", cents: 3500 }];
++  assert.deepEqual(await differences(store, { order: "O-1", lines }), [{ item: "wheat", expected: 1750, charged: 3500 }]);
++});
++
++test("an item that isn't in the order is refused", async () => {
++  const store = storeWith({ orders: [order] });
++  const lines = [{ item: "butter", cents: 100 }];
++  await assert.rejects(differences(store, { order: "O-1", lines }), { status: 400 });
+ });
+diff --git a/test/migrations.test.js b/test/migrations.test.js
+new file mode 100644
+--- /dev/null
++++ b/test/migrations.test.js
+@@ -0,0 +1,28 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { migrate, VERSION } from "../src/migrations.js";
++
++test("usage in bags becomes kilos", () => {
++  const { usage, version } = migrate({ usage: { a: { id: "a", bags: 3, bagKg: 25 }, b: { id: "b", kg: 7 } } });
++  assert.deepEqual(usage, { a: { id: "a", kg: 75 }, b: { id: "b", kg: 7 } });
++  assert.equal(version, VERSION);
++});
++
++test("an order gets lines and an item gets tiers", () => {
++  const order = { id: "O-1", supplier: "mill", item: "rye", kg: 50, received: 25, centsPerKg: 90 };
++  const orders = { "O-1": { ...order, status: "part-delivered" }, "O-2": { ...order, id: "O-2", status: "new" } };
++  const migrated = migrate({ version: 1, orders, items: { rye: { id: "rye", centsPerKg: 90 } } });
++  assert.deepEqual(migrated.orders["O-1"], {
++    id: "O-1",
++    supplier: "mill",
++    status: "part-delivered",
++    lines: [{ item: "rye", kg: 50, received: 25, centsPerKg: 90 }],
++  });
++  assert.equal(migrated.orders["O-2"].status, "approved");
++  assert.deepEqual(migrated.items.rye, { id: "rye", tiers: { 0: 90 } });
++});
++
++test("data of a later version is refused, and new data has this one", () => {
++  assert.throws(() => migrate({ version: VERSION + 1 }), /has version/);
++  assert.deepEqual(migrate({}), { version: VERSION });
++});
+diff --git a/test/orders.test.js b/test/orders.test.js
+--- a/test/orders.test.js
++++ b/test/orders.test.js
+@@ -10,10 +10,7 @@ const order = (id, bakery, status, kg = 50) => ({
+   status,
+   created: "2026-12-07",
+   deliveryDay: "2026-12-10",
+-  item: "rye",
+-  kg,
+-  received: 0,
+-  centsPerKg: 90,
++  lines: [{ item: "rye", kg, received: 0, centsPerKg: 90 }],
+ });
+ 
+ function appWith(...orders) {
+@@ -22,14 +19,14 @@ function appWith(...orders) {
+ }
+ 
+ test("head bakers see the orders of their bakery, purchasing sees all", async () => {
+-  const { handle } = appWith(order("O-1", "harbour", "sent"), order("O-2", "weirside", "new"));
++  const { handle } = appWith(order("O-1", "harbour", "sent"), order("O-2", "weirside", "waiting"));
+   const ids = async (user, query) => {
+     const { body } = await handle({ method: "GET", path: "/orders", user, query });
+     return body.map((one) => one.id);
+   };
+   assert.deepEqual(await ids(HARBOUR), ["O-1"]);
+   assert.deepEqual(await ids(PURCHASING), ["O-1", "O-2"]);
+-  assert.deepEqual(await ids(PURCHASING, { status: "new" }), ["O-2"]);
++  assert.deepEqual(await ids(PURCHASING, { status: "waiting" }), ["O-2"]);
+ });
+ 
+ test("an order by hand goes out at once", async () => {
+@@ -37,14 +34,34 @@ test("an order by hand goes out at once", async () => {
+   const body = { bakery: "harbour", item: "rye", kg: 600, deliveryDay: "2026-12-10" };
+   const answer = await handle({ method: "POST", path: "/orders", user: HARBOUR, body });
+   assert.equal(answer.body.status, "sent");
+-  assert.equal(answer.body.kg, 600);
++  assert.deepEqual(answer.body.lines, [{ item: "rye", kg: 600, centsPerKg: 80, received: 0 }]);
+   assert.equal(mailer.mails[0].to, "orders@mill.example");
+   const elsewhere = { ...body, bakery: "weirside" };
+   assert.equal((await handle({ method: "POST", path: "/orders", user: HARBOUR, body: elsewhere })).status, 403);
+ });
+ 
++test("only purchasing approves, and only what waits", async () => {
++  const { handle, store } = appWith(order("O-1", "harbour", "waiting"), order("O-2", "harbour", "sent"));
++  const approve = (id, user) => handle({ method: "POST", path: `/orders/${id}/approve`, user });
++  assert.equal((await approve("O-1", HARBOUR)).status, 403);
++  assert.equal((await approve("O-1", PURCHASING)).body.approvedBy, "Ylva");
++  assert.equal((await approve("O-2", PURCHASING)).status, 409);
++  assert.equal((await approve("O-3", PURCHASING)).status, 404);
++  assert.equal((await store.get("orders", "O-1")).status, "approved");
++});
++
++test("a waiting order can be changed, with the price of its tier", async () => {
++  const { handle } = appWith(order("O-1", "harbour", "waiting"), order("O-2", "harbour", "approved"));
++  const change = (id, body) => handle({ method: "POST", path: `/orders/${id}/change`, user: HARBOUR, body });
++  const { body } = await change("O-1", { item: "rye", kg: 700 });
++  assert.deepEqual(body.lines, [{ item: "rye", kg: 700, received: 0, centsPerKg: 80 }]);
++  assert.equal((await change("O-1", { item: "rye", kg: 0 })).body.status, "cancelled");
++  assert.equal((await change("O-2", { item: "rye", kg: 75 })).status, 409);
++  assert.equal((await change("O-2", { item: "rye", kg: -1 })).status, 400);
++});
++
+ test("an order that hasn't gone out can be cancelled", async () => {
+-  const { handle } = appWith(order("O-1", "harbour", "new"), order("O-2", "harbour", "sent"));
++  const { handle } = appWith(order("O-1", "harbour", "approved"), order("O-2", "harbour", "sent"));
+   const cancel = (id) => handle({ method: "POST", path: `/orders/${id}/cancel`, user: HARBOUR });
+   assert.equal((await cancel("O-1")).body.status, "cancelled");
+   assert.equal((await cancel("O-2")).status, 409);
+diff --git a/test/receiving.test.js b/test/receiving.test.js
+--- a/test/receiving.test.js
++++ b/test/receiving.test.js
+@@ -9,20 +9,22 @@ const order = {
+   supplier: "mill",
+   status: "sent",
+   deliveryDay: "2026-12-10",
+-  item: "rye",
+-  kg: 50,
+-  received: 0,
+-  centsPerKg: 90,
++  lines: [
++    { item: "rye", kg: 50, received: 0, centsPerKg: 90 },
++    { item: "wheat", kg: 25, received: 0, centsPerKg: 70 },
++  ],
+ };
+ 
+ test("goods go into the stock, and the order is delivered with the last of them", async () => {
+   const store = storeWith({ orders: [order], stock: [{ id: "harbour/rye", kg: 4 }] });
+-  assert.equal((await receive(store, "O-1", { kg: 20 })).status, "part-delivered");
+-  assert.equal((await receive(store, "O-1", { kg: 35 })).status, "delivered");
+-  assert.equal((await store.get("stock", "harbour/rye")).kg, 59);
++  assert.equal((await receive(store, "O-1", { item: "rye", kg: 50 })).status, "part-delivered");
++  assert.equal((await receive(store, "O-1", { item: "wheat", kg: 30 })).status, "delivered");
++  assert.equal((await store.get("stock", "harbour/rye")).kg, 54);
++  assert.equal((await store.get("stock", "harbour/wheat")).kg, 30);
+ });
+ 
+-test("nothing can't arrive", async () => {
++test("goods that weren't ordered are refused", async () => {
+   const store = storeWith({ orders: [order] });
+-  await assert.rejects(receive(store, "O-1", { kg: 0 }), { status: 400 });
++  await assert.rejects(receive(store, "O-1", { item: "butter", kg: 5 }), { status: 400 });
++  await assert.rejects(receive(store, "O-1", { item: "rye", kg: 0 }), { status: 400 });
+ });
+diff --git a/test/reorder.test.js b/test/reorder.test.js
+new file mode 100644
+--- /dev/null
++++ b/test/reorder.test.js
+@@ -0,0 +1,69 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { reorder } from "../src/reorder/run.js";
++import { clockAt, mailbox, storeWith } from "./helpers.js";
++
++const MONDAY = clockAt("2026-12-07T09:00:00Z");
++const MONDAYS = ["2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"];
++
++/** 40 kg of rye on each of the last four Mondays at the harbour. */
++const usage = MONDAYS.map((day) => ({ id: `harbour/rye/${day}`, kg: 40 }));
++const plenty = ["harbour/butter", "harbour/wheat", "weirside/butter", "weirside/rye", "weirside/wheat"];
++const stock = plenty.map((id) => ({ id, kg: 900 }));
++
++test("a bakery gets what it needs up to the second delivery, in whole packs", async () => {
++  const store = storeWith({ usage, stock: [...stock, { id: "harbour/rye", kg: 20 }] });
++  const mailer = mailbox();
++  const report = await reorder({ store, mailer, clock: MONDAY });
++  assert.equal(report.made.length, 1);
++  const [order] = await store.all("orders");
++  // Two Mondays of 40 kg and 50 kg for safety, less 20 kg in stock.
++  assert.deepEqual(order.lines, [{ item: "rye", kg: 125, centsPerKg: 90, received: 0 }]);
++  assert.equal(order.deliveryDay, "2026-12-10");
++  assert.equal(order.status, "sent");
++  assert.deepEqual(
++    mailer.mails.map((mail) => mail.to),
++    ["orders@mill.example", "purchasing@brackenloaf.example"],
++  );
++  assert.match(mailer.mails[0].text, /rye {2}125 kg at € 0\.90 a kilo/);
++});
++
++test("what is on its way isn't ordered again", async () => {
++  const lines = [{ item: "rye", kg: 125, received: 0, centsPerKg: 90 }];
++  const order = { id: "O-900", bakery: "harbour", supplier: "mill", status: "sent", deliveryDay: "2026-12-07", lines };
++  const store = storeWith({ usage, orders: [order], stock: [...stock, { id: "harbour/rye", kg: 20 }] });
++  const report = await reorder({ store, mailer: mailbox(), clock: MONDAY });
++  assert.deepEqual(report.made, []);
++});
++
++test("Weirside keeps twice the safety stock", async () => {
++  const noRye = stock.filter(({ id }) => id !== "weirside/rye");
++  const store = storeWith({ stock: [...noRye, { id: "harbour/rye", kg: 900 }] });
++  await reorder({ store, mailer: mailbox(), clock: MONDAY });
++  const [order] = await store.all("orders");
++  assert.deepEqual([order.bakery, order.lines[0].kg], ["weirside", 100]);
++});
++
++test("a supplier with a mistake in its data doesn't stop the others", async () => {
++  const items = [{ id: "salt", supplier: "nobody", packKg: 25, safetyKg: 25, tiers: { 0: 30 } }];
++  const store = storeWith({ items, stock: [...stock, { id: "harbour/rye", kg: 0 }] });
++  const mailer = mailbox();
++  const report = await reorder({ store, mailer, clock: MONDAY });
++  assert.deepEqual(report.failed, [{ supplier: "nobody", reason: "no such supplier: nobody" }]);
++  assert.equal(report.made.length, 1);
++  assert.match(mailer.mails.at(-1).text, /Suppliers left out\n- nobody: no such supplier: nobody/);
++});
++
++test("a dear order waits, and a small one isn't made", async () => {
++  const noWheat = [...stock.filter(({ id }) => id !== "harbour/wheat"), { id: "harbour/rye", kg: 900 }];
++  const mill = (more) => ({ id: "mill", email: "orders@mill.example", terms: { deliversOn: [1, 4], leadDays: 2, ...more } });
++  const store = storeWith({ stock: noWheat, suppliers: [mill({ approvalCents: 3000 })] });
++  const { waiting, sent } = await reorder({ store, mailer: mailbox(), clock: MONDAY });
++  assert.equal(waiting.length, 1);
++  assert.deepEqual(sent, []);
++
++  const other = storeWith({ stock: noWheat, suppliers: [mill({ minOrderCents: 9000 })] });
++  const { made, tooSmall } = await reorder({ store: other, mailer: mailbox(), clock: MONDAY });
++  assert.deepEqual(made, []);
++  assert.deepEqual(tooSmall, [{ bakery: "harbour", supplier: "mill", value: 3500 }]);
++});
+diff --git a/test/time.test.js b/test/time.test.js
+--- a/test/time.test.js
++++ b/test/time.test.js
+@@ -1,6 +1,6 @@
+ import assert from "node:assert/strict";
+ import test from "node:test";
+-import { addDays, isDay, localDay } from "../src/time.js";
++import { addDays, isDay, localDay, weekday } from "../src/time.js";
+ 
+ test("a day is that of the bakeries", () => {
+   assert.equal(localDay(new Date("2026-12-31T23:30:00Z")), "2027-01-01");
+@@ -12,3 +12,7 @@ test("days carry over the end of a month and of a year", () => {
+   assert.equal(addDays("2027-03-01", -1), "2027-02-28");
+   assert.ok(!isDay("2026-02-30"));
+ });
++
++test("Monday is 1 and Sunday is 7", () => {
++  assert.deepEqual(["2026-12-07", "2026-12-12", "2026-12-13"].map(weekday), [1, 6, 7]);
++});

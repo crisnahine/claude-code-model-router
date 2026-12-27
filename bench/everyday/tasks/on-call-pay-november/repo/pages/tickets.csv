@@ -1,0 +1,91 @@
+page,service,severity,kind,raised_at,acked_at,acked_by,resolved_at,summary
+PG-48117,ticket-shop,3,alert,2026-11-01T04:09Z,2026-11-01T04:20Z,ifalcoeira,2026-11-01T05:55Z,"Slow search for return trips, 1000 ms at the 95th percentile"
+PG-48121,fare-engine,2,alert,2026-11-01T12:43Z,,,2026-11-01T12:47Z,Fares above 11 EUR on the Setubal line
+PG-48127,fare-engine,2,alert,2026-11-02T03:59Z,,,2026-11-02T04:04Z,Fares above 12 EUR on the Setubal line
+PG-48132,fare-engine,2,alert,2026-11-02T09:23Z,,,2026-11-02T09:32Z,Fares above 24 EUR on the Setubal line
+PG-48136,seat-map,2,alert,2026-11-02T10:17Z,,,2026-11-02T10:33Z,8 bookings on a deck that is closed
+PG-48137,seat-map,3,alert,2026-11-02T11:37Z,2026-11-02T11:39Z,tvilarim,2026-11-02T14:57Z,Seat map of the MV Garcada is empty
+PG-48140,ticket-shop,2,alert,2026-11-02T12:02Z,2026-11-02T12:10Z,tvilarim,2026-11-02T12:25Z,Baskets lose their seats after 5 seconds
+PG-48142,ticket-shop,1,alert,2026-11-02T12:37Z,2026-11-02T12:50Z,ifalcoeira,2026-11-02T13:05Z,Checkout answers 500 for 13% of the orders
+PG-48149,fare-engine,3,alert,2026-11-02T16:23Z,2026-11-02T16:34Z,zbrzeglik,2026-11-02T18:31Z,26 fare lookups a minute without a season
+PG-48150,fare-engine,2,alert,2026-11-02T18:46Z,2026-11-02T18:51Z,rcasteleiro,2026-11-02T19:28Z,Fares above 16 EUR on the Setubal line
+PG-48153,seat-map,3,alert,2026-11-02T22:17Z,2026-11-02T22:21Z,dmourinhal,2026-11-02T23:47Z,Seat map of the MV Garcada is empty
+PG-48155,ticket-shop,3,test,2026-11-03T08:01Z,2026-11-03T08:09Z,dmourinhal,2026-11-03T10:29Z,"Slow search for return trips, 2400 ms at the 95th percentile"
+PG-48157,qr-gate,1,alert,2026-11-03T09:49Z,2026-11-03T10:01Z,bsalgueda,2026-11-03T10:29Z,Gate 17 at the Cacilhas pier refuses every code
+PG-48158,seat-map,2,manual,2026-11-03T10:01Z,2026-11-03T10:13Z,dmourinhal,2026-11-03T12:04Z,5 bookings on a deck that is closed
+PG-48159,seat-map,3,alert,2026-11-03T11:07Z,2026-11-03T11:15Z,bsalgueda,2026-11-03T11:40Z,Seat map of the MV Garcada is empty
+PG-48174,fare-engine,3,alert,2026-11-04T05:20Z,,,2026-11-04T05:26Z,21 fare lookups a minute without a season
+PG-48202,qr-gate,2,alert,2026-11-05T11:14Z,2026-11-05T11:23Z,dmourinhal,2026-11-05T17:38Z,8 codes scanned twice at one gate
+PG-48206,ticket-shop,2,alert,2026-11-05T19:11Z,2026-11-05T19:15Z,ifalcoeira,2026-11-05T21:05Z,Baskets lose their seats after 12 seconds
+PG-48210,refunds-worker,3,alert,2026-11-06T04:23Z,,,2026-11-06T04:39Z,27 refunds older than two days
+PG-48211,seat-map,2,alert,2026-11-06T04:55Z,2026-11-06T05:08Z,dmourinhal,2026-11-06T05:25Z,12 bookings on a deck that is closed
+PG-48212,refunds-worker,3,alert,2026-11-06T08:40Z,2026-11-06T08:42Z,dmourinhal,2026-11-06T09:25Z,11 refunds older than two days
+PG-48213,seat-map,2,alert,2026-11-06T09:08Z,2026-11-06T09:15Z,dmourinhal,2026-11-06T10:52Z,4 bookings on a deck that is closed
+PG-48215,qr-gate,2,alert,2026-11-06T09:14Z,2026-11-06T09:26Z,bsalgueda,2026-11-06T11:29Z,9 codes scanned twice at one gate
+PG-48220,ticket-shop,2,alert,2026-11-06T12:36Z,2026-11-06T12:44Z,dmourinhal,2026-11-06T14:04Z,Baskets lose their seats after 12 seconds
+PG-48222,ticket-shop,1,alert,2026-11-06T22:06Z,2026-11-06T22:10Z,ifalcoeira,2026-11-07T03:53Z,Checkout answers 500 for 19% of the orders
+PG-48223,qr-gate,1,alert,2026-11-06T22:20Z,2026-11-06T22:27Z,bsalgueda,2026-11-06T22:47Z,Gate 9 at the Cacilhas pier refuses every code
+PG-48226,qr-gate,1,alert,2026-11-07T04:11Z,2026-11-07T04:13Z,bsalgueda,2026-11-07T07:15Z,Gate 10 at the Cacilhas pier refuses every code
+PG-48227,refunds-worker,3,alert,2026-11-07T04:23Z,2026-11-07T04:33Z,dmourinhal,2026-11-07T05:14Z,10 refunds older than two days
+PG-48238,seat-map,3,alert,2026-11-08T08:03Z,2026-11-08T08:17Z,ifalcoeira,2026-11-08T08:42Z,Seat map of the MV Garcada is empty
+PG-48263,fare-engine,2,test,2026-11-09T13:50Z,2026-11-09T14:02Z,zbrzeglik,2026-11-09T20:31Z,Fares above 7 EUR on the Setubal line
+PG-48272,fare-engine,2,alert,2026-11-10T00:15Z,2026-11-10T00:27Z,tvilarim,2026-11-10T01:06Z,Fares above 28 EUR on the Setubal line
+PG-48279,seat-map,3,alert,2026-11-10T11:50Z,2026-11-10T11:56Z,zbrzeglik,2026-11-10T13:41Z,Seat map of the MV Garcada is empty
+PG-48281,qr-gate,1,alert,2026-11-10T12:48Z,2026-11-10T12:50Z,zbrzeglik,2026-11-10T15:07Z,Gate 4 at the Cacilhas pier refuses every code
+PG-48282,seat-map,3,alert,2026-11-10T13:09Z,2026-11-10T13:20Z,zbrzeglik,2026-11-10T15:07Z,Seat map of the MV Garcada is empty
+PG-48285,ticket-shop,3,alert,2026-11-10T20:13Z,2026-11-10T20:14Z,zbrzeglik,2026-11-10T23:09Z,"Slow search for return trips, 1500 ms at the 95th percentile"
+PG-48290,fare-engine,2,alert,2026-11-11T06:36Z,2026-11-11T06:39Z,zbrzeglik,2026-11-11T06:55Z,Fares above 5 EUR on the Setubal line
+PG-48297,ticket-shop,3,alert,2026-11-11T10:32Z,2026-11-11T10:35Z,tvilarim,2026-11-11T10:46Z,"Slow search for return trips, 300 ms at the 95th percentile"
+PG-48298,refunds-worker,2,alert,2026-11-11T11:06Z,2026-11-11T11:10Z,dmourinhal,2026-11-11T12:20Z,Refund queue grows by 4 a minute
+PG-48306,qr-gate,2,alert,2026-11-11T21:19Z,2026-11-11T21:25Z,zbrzeglik,2026-11-11T22:45Z,28 codes scanned twice at one gate
+PG-48311,seat-map,2,alert,2026-11-12T08:09Z,2026-11-12T08:20Z,zbrzeglik,2026-11-12T08:55Z,14 bookings on a deck that is closed
+PG-48317,fare-engine,3,alert,2026-11-12T19:09Z,2026-11-12T19:17Z,zbrzeglik,2026-11-12T19:31Z,7 fare lookups a minute without a season
+PG-48320,fare-engine,3,alert,2026-11-12T20:06Z,2026-11-12T20:10Z,zbrzeglik,2026-11-12T20:15Z,12 fare lookups a minute without a season
+PG-48322,ticket-shop,1,alert,2026-11-12T20:19Z,,,2026-11-12T20:23Z,Checkout answers 500 for 9% of the orders
+PG-48323,seat-map,3,alert,2026-11-12T20:25Z,2026-11-12T20:27Z,zbrzeglik,2026-11-12T22:15Z,Seat map of the MV Garcada is empty
+PG-48324,fare-engine,2,test,2026-11-12T20:35Z,2026-11-12T20:36Z,zbrzeglik,2026-11-12T20:55Z,Fares above 20 EUR on the Setubal line
+PG-48325,refunds-worker,3,alert,2026-11-12T20:49Z,,,2026-11-12T21:00Z,28 refunds older than two days
+PG-48335,fare-engine,3,alert,2026-11-13T11:50Z,2026-11-13T11:52Z,zbrzeglik,2026-11-13T14:31Z,15 fare lookups a minute without a season
+PG-48344,ticket-shop,3,alert,2026-11-13T17:19Z,2026-11-13T17:20Z,zbrzeglik,2026-11-13T17:31Z,"Slow search for return trips, 2100 ms at the 95th percentile"
+PG-48366,ticket-shop,2,alert,2026-11-16T07:37Z,2026-11-16T07:48Z,zbrzeglik,2026-11-16T10:28Z,Baskets lose their seats after 22 seconds
+PG-48385,fare-engine,2,alert,2026-11-16T21:52Z,2026-11-16T22:03Z,ifalcoeira,2026-11-16T22:13Z,Fares above 26 EUR on the Setubal line
+PG-48391,ticket-shop,2,alert,2026-11-17T08:04Z,2026-11-17T08:06Z,bsalgueda,2026-11-17T08:42Z,Baskets lose their seats after 26 seconds
+PG-48408,seat-map,2,alert,2026-11-18T02:43Z,2026-11-18T02:48Z,bsalgueda,2026-11-18T04:49Z,12 bookings on a deck that is closed
+PG-48410,qr-gate,2,alert,2026-11-18T03:37Z,2026-11-18T03:44Z,bsalgueda,2026-11-18T04:32Z,24 codes scanned twice at one gate
+PG-48413,seat-map,2,alert,2026-11-18T06:36Z,2026-11-18T06:48Z,ifalcoeira,2026-11-18T09:16Z,17 bookings on a deck that is closed
+PG-48414,seat-map,2,alert,2026-11-18T07:05Z,2026-11-18T07:14Z,bsalgueda,2026-11-18T07:43Z,23 bookings on a deck that is closed
+PG-48415,qr-gate,2,manual,2026-11-18T07:17Z,2026-11-18T07:31Z,rcasteleiro,2026-11-18T08:35Z,11 codes scanned twice at one gate
+PG-48423,fare-engine,3,alert,2026-11-18T18:37Z,2026-11-18T18:42Z,bsalgueda,2026-11-18T18:46Z,3 fare lookups a minute without a season
+PG-48424,seat-map,2,alert,2026-11-18T19:02Z,,,2026-11-18T19:26Z,7 bookings on a deck that is closed
+PG-48426,fare-engine,3,alert,2026-11-18T22:12Z,2026-11-18T22:18Z,bsalgueda,2026-11-18T23:03Z,3 fare lookups a minute without a season
+PG-48427,qr-gate,2,alert,2026-11-18T22:42Z,2026-11-18T22:45Z,bsalgueda,2026-11-18T23:36Z,21 codes scanned twice at one gate
+PG-48431,fare-engine,2,alert,2026-11-19T09:45Z,2026-11-19T09:47Z,bsalgueda,2026-11-19T11:23Z,Fares above 24 EUR on the Setubal line
+PG-48433,refunds-worker,3,alert,2026-11-19T11:01Z,2026-11-19T11:12Z,bsalgueda,2026-11-19T12:23Z,19 refunds older than two days
+PG-48445,seat-map,3,alert,2026-11-19T15:36Z,2026-11-19T15:39Z,zbrzeglik,2026-11-19T17:39Z,Seat map of the MV Garcada is empty
+PG-48450,ticket-shop,1,alert,2026-11-20T08:41Z,2026-11-20T08:46Z,bsalgueda,2026-11-20T09:20Z,Checkout answers 500 for 5% of the orders
+PG-48462,qr-gate,1,alert,2026-11-21T14:03Z,2026-11-21T14:05Z,rcasteleiro,2026-11-21T15:45Z,Gate 20 at the Cacilhas pier refuses every code
+PG-48469,fare-engine,3,alert,2026-11-22T13:36Z,2026-11-22T13:40Z,rcasteleiro,2026-11-22T15:50Z,20 fare lookups a minute without a season
+PG-48474,refunds-worker,3,alert,2026-11-23T02:41Z,2026-11-23T02:46Z,rcasteleiro,2026-11-23T02:56Z,7 refunds older than two days
+PG-48488,qr-gate,1,test,2026-11-23T14:09Z,,,2026-11-23T14:15Z,Gate 20 at the Cacilhas pier refuses every code
+PG-48492,ticket-shop,2,alert,2026-11-23T15:21Z,2026-11-23T15:32Z,rcasteleiro,2026-11-23T16:35Z,Baskets lose their seats after 6 seconds
+PG-48502,seat-map,2,alert,2026-11-24T14:22Z,2026-11-24T14:29Z,dmourinhal,2026-11-24T17:14Z,13 bookings on a deck that is closed
+PG-48503,ticket-shop,2,alert,2026-11-24T14:48Z,2026-11-24T14:51Z,rcasteleiro,2026-11-24T16:06Z,Baskets lose their seats after 22 seconds
+PG-48505,qr-gate,2,alert,2026-11-24T15:25Z,,,2026-11-24T15:45Z,22 codes scanned twice at one gate
+PG-48506,seat-map,3,alert,2026-11-24T15:54Z,2026-11-24T16:04Z,tvilarim,2026-11-24T17:25Z,Seat map of the MV Garcada is empty
+PG-48519,qr-gate,2,alert,2026-11-25T11:08Z,2026-11-25T11:10Z,tvilarim,2026-11-25T12:06Z,26 codes scanned twice at one gate
+PG-48521,refunds-worker,3,alert,2026-11-25T11:29Z,,,2026-11-25T11:53Z,13 refunds older than two days
+PG-48535,refunds-worker,3,alert,2026-11-26T10:41Z,2026-11-26T10:51Z,tvilarim,2026-11-26T12:17Z,10 refunds older than two days
+PG-48541,ticket-shop,2,test,2026-11-26T13:13Z,,,2026-11-26T13:32Z,Baskets lose their seats after 23 seconds
+PG-48542,fare-engine,2,alert,2026-11-26T13:22Z,2026-11-26T13:33Z,tvilarim,2026-11-26T13:58Z,Fares above 14 EUR on the Setubal line
+PG-48544,ticket-shop,3,alert,2026-11-26T13:42Z,2026-11-26T13:46Z,ifalcoeira,2026-11-26T14:34Z,"Slow search for return trips, 2500 ms at the 95th percentile"
+PG-48550,fare-engine,2,alert,2026-11-26T19:56Z,2026-11-26T20:04Z,tvilarim,2026-11-26T20:58Z,Fares above 15 EUR on the Setubal line
+PG-48555,qr-gate,1,alert,2026-11-27T08:39Z,2026-11-27T08:41Z,tvilarim,2026-11-27T09:31Z,Gate 21 at the Cacilhas pier refuses every code
+PG-48558,fare-engine,2,alert,2026-11-27T09:38Z,,,2026-11-27T09:49Z,Fares above 27 EUR on the Setubal line
+PG-48559,fare-engine,2,alert,2026-11-27T10:13Z,2026-11-27T10:14Z,tvilarim,2026-11-27T10:31Z,Fares above 8 EUR on the Setubal line
+PG-48561,seat-map,3,alert,2026-11-27T11:26Z,2026-11-27T11:27Z,tvilarim,2026-11-27T11:37Z,Seat map of the MV Garcada is empty
+PG-48563,refunds-worker,3,alert,2026-11-27T11:39Z,2026-11-27T11:46Z,tvilarim,2026-11-27T12:25Z,25 refunds older than two days
+PG-48613,fare-engine,3,alert,2026-12-01T00:40Z,2026-12-01T00:41Z,rcasteleiro,2026-12-01T03:26Z,5 fare lookups a minute without a season
+PG-48614,ticket-shop,3,alert,2026-12-01T01:10Z,,,2026-12-01T01:28Z,"Slow search for return trips, 2500 ms at the 95th percentile"
+PG-48615,fare-engine,3,alert,2026-12-01T02:06Z,,,2026-12-01T02:26Z,10 fare lookups a minute without a season
+PG-48616,refunds-worker,3,alert,2026-12-01T02:49Z,2026-12-01T02:51Z,rcasteleiro,2026-12-01T02:57Z,17 refunds older than two days
+PG-48617,fare-engine,2,alert,2026-12-01T03:26Z,2026-12-01T03:35Z,ifalcoeira,2026-12-01T04:25Z,Fares above 11 EUR on the Setubal line

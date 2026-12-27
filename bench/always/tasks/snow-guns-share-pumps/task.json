@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "Twice this week some snow guns stood still until morning although the pumps had water to spare, and on Tuesday the pressure fell because more was flowing than the pump house gives. On those nights somebody had stopped and started guns from the panel. The cause is in how the guns share the pump house, in snowplant/pumphouse.py and snowplant/gun.py. docs/pumphouse.md and docs/guns.md say how it is meant to be. Mend the code so that it keeps every rule on both pages, in whatever order things happen: a gun that is stopped just as it is served, one that hands back and asks again at once, a second press of the button while a valve is shutting. `python3 -m snowplant simulate data/plan-tuesday.json` plays a night in a moment. We'll drive PumpHouse, Gun and Night the way the tests do, with a clock and valves of our own and many more orders of events. Leave docs/, data/ and the files that are in tests/ as they are. The tests must go on passing."
+}

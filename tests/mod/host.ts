@@ -116,7 +116,7 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
       if (settings[source] instanceof Error) throw settings[source]
       return settings[source] ?? {}
     } },
-    session: { root: async () => place(at), info: async () => ({ transcriptPath: '', platform: windows ? 'windows' : 'macos' }), version: async () => ({ version: '2.1.357' }) },
+    session: { root: async () => place(at), info: async () => ({ transcriptPath: '', platform: windows ? 'windows' : 'macos' }) },
     vcs: { detect: async () => (git ? { vcs: 'git', root: place('repo'), mainRoot: place('repo') } : null) },
     state: { get: async () => ({ value: undefined }) },
     process: { run: async (argv: string[]) => ({ exitCode: argv[0] === 'git' && !theirs ? 0 : 128, stdout: '', stderr: '' }) },
@@ -145,7 +145,6 @@ export function person($: any, { model = 'claude-opus-5-6', answers = [], switch
   Object.assign($.session, {
     surfaces: async () => ['terminal'], model: async () => { if (did.model === null) throw new Error('no model'); return did.model }, id: async () => 's1', turns: async () => 0, cwd: async () => $.session.root(),
   })
-  $.clock.every = (ms: number, run: () => void) => { const id = setInterval(run, ms).unref(); return { cancel: () => clearInterval(id) } }
   Object.assign($, {
     state: {
       get: async ({ key }: { key: string }) => state.get(key, { isVersioned: true }),

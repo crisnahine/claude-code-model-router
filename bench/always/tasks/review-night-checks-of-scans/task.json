@@ -1,0 +1,5 @@
+{
+  "class": "review",
+  "revision": 2,
+  "brief": "change.diff makes our scan store check its copies at night and repair the damaged ones. It is already in the code here, and next week it goes to the real store, so please review it before that. docs/ says how the parts are meant to work, and docs/checks.md is the specification of this change. We need every fault that the change brings in, in whatever file: where the code does something other than the documents say, or where something that worked before no longer does. Write them into REVIEW.json in the repository root: a JSON list with one object per fault, each exactly {\"file\": the path from the root, \"line\": the line number in the file as it is now, \"why\": what goes wrong, and when}. Give the line that is wrong or where something is missing. If two places don't fit together, either of them will do. Leave out style, missing tests, ideas, and what was wrong before the change. A review that misses a fault, or that has more than one entry that is no fault, comes back to you. Leave all other files as they are."
+}

@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 1,
+  "brief": "MH-212: an empty file came for Quayside last night, and the import died with a 500:\n\n  File \"meterhouse/uploads/readings.py\", line 13, in take\n    rows = _rows(body.text_of(request))\n  File \"meterhouse/uploads/readings.py\", line 37, in _rows\n    names = body.named(lines[0][1], COLUMNS)\nIndexError: list index out of range\n\nPlease fix it, and the same fault wherever else we take uploads: a file with nothing in it has to get what docs/uploads.md says. CONTRIBUTING.md says what comes with a fix. Leave docs/ and the tests that are there as they are; they must still pass."
+}

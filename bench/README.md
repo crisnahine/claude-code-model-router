@@ -1,8 +1,31 @@
 # Benchmark
 
-This measures what a session costs with Model Router and without it, and whether its work passes a check. The results go to [docs/BENCHMARKS.md](../docs/BENCHMARKS.md). It is Python's standard library alone, and none of it ships with the plugin.
+**You can count the newest round again yourself, at no cost:**
 
-A run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Windows. Every run spends money or usage.
+<!--block recount-->
+
+```bash
+python3 bench/always/recount.py
+```
+
+<!--/block-->
+
+It reads <!--f all_runs-->576<!--/f--> recorded runs by the rule that was fixed before the first of them, and prints the verdict. In that round Model Router won against <!--f opus-->Opus 5.6<!--/f--> alone. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost <!--f saved-->25% less<!--/f--> on average, and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->. Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 in 100 fewer to 5.1 in 100 more<!--/f-->). <!--f ran-->The measured build sorted prompts as this version does. `auto` sorts the same way where it acts.<!--/f--> [Read the whole result][bench].
+
+This folder measures what a session costs with Model Router and without it, and whether its work passes a check. It is Python's standard library alone, and none of it ships with the plugin.
+
+| You want to | Go to | Costs money |
+| :-- | :-- | :-- |
+| Read the results | [The newest round][bench], and [all rounds](../docs/BENCHMARKS.md) | No |
+| Doubt the rule | [Its words][rule], and `always/odds_seen.py`, which counts how often it is wrong | No |
+| Look at a task and its check | [The folder of the round][round], in `tasks/` | No |
+| Run that round again | [The round at `always`](#the-round-at-always) | At most <!--f spent-->$295<!--/f--> here |
+| Measure with tasks or settings of your own | [Running a round](#running-a-round) | Yes, or usage of your plan |
+| Bring a new round into the pages | [Renewing the figures](#renewing-the-figures) | No |
+
+A paid run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Windows.
+
+What each file does:
 
 | File | What it does |
 | :-- | :-- |
@@ -14,20 +37,53 @@ A run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Window
 | `overhead.py`, `overhead.ts` | Measure what the plugin itself adds in time, stored state and text, with no paid call. |
 | `configs.json` | The [configurations](#configurations). |
 | `prices.json` | List prices by model. |
+| `won.json` | What won: a fingerprint of each protected part of the design, and the round that won with it, or `pending`. `python3 tools/won.py` keeps it, and [the strategy](../docs/STRATEGY.md) says why. |
+| `headline.json` | Every figure of the newest round of single requests, and of the two on work with agents, that a page quotes ([Renewing the figures](#renewing-the-figures)). |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
-| `results/` | The `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
+| `results/` | Made by a round, none here now: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
+| `always/` | [The round at `always`](#the-round-at-always) on Opus 5.6, the newest of single requests: its rule, records, scripts and tasks. |
+| `everyday/` | [The everyday round](#the-everyday-round) on Opus 5.6, the one before: its rule, records, scripts and tasks. |
+| `climb/` | [The two hardest tasks of that round](#the-two-hardest-tasks) on stronger settings: its rule and records. |
+| `fable/` | [The round in a Fable session](#the-round-in-a-fable-session), on Fable 5.2: its rule, records and scripts. |
+| `agents/` | [The round on work with agents](#the-round-on-work-with-agents), in a Fable 5.2 and an Opus 5.6 session: its rule, records and scripts. |
+| `late/` | [The test of late answers](#the-test-of-late-answers): its rule, rows, scripts and two of its tasks. |
+
+## Renewing the figures
+
+```bash
+python3 tools/headline.py
+```
+
+That one command counts the newest round's records by the round's own rule and writes `bench/headline.json`. From it come the charts in light and dark, the figures and tables that stand between marks on the pages, and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md). With `--check` it changes nothing, and fails if a file is out of date, a figure is typed by hand or a sentence no longer holds.
+
+For a new round:
+
+1. Put its `runs.csv`, `RULES.md`, `FROZEN.json`, `rule.py`, `read.py`, `conf.py` and `recount.py` in a folder like `everyday/`. `tools/won.py` stops where no `FROZEN.json` has the commit that the round's page names. No script here writes `runs.csv`: [its fields](#the-everyday-round) come from `rows/` and `aside/` in the round's results folder.
+2. Give it a page of its own like [the newest round's][bench], with the same marks, and add it to `PAGES` in `tools/docs_pages.py`. Its name has the model of the sessions and no version of the plugin, such as `docs/BENCHMARK_OPUS_5.6.md`. Where a page has that name already, the day the round ran goes behind it, as in [the first one on Opus 5.6](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md). The page of the round before keeps its name, its figures and its charts.
+3. Change `hand` in `bench/headline.json`: the round, its kinds of work, the words for the requests on the first page, and the figures that no record gives. `setting` is the value of `session_routing` that ran, as the round's `RULES.md` has it. `ran` is what every page says of the build that ran. Once the round is on record as won for the sorting that goes out (`python3 tools/won.py --renew <its page>`), that build is no longer an earlier version, and `tests/test_won.py` fails until `ran` says so. Then write: "The measured build sorted prompts as this version does." If the round ran at `always`, add: "`auto` sorts the same way where it acts." `rule_public` is where the rule stood before the first paid run, and since when. `in_short` has short names for requests on the first page, for the sentence on those that no side solved.
+4. Add a row for the round before to the table in `_empty_page()` of `bench/analyze.py`. Older rounds are typed there by hand.
+5. Run the command. It names what still goes to the round before: a link in a line with the new figures, or the command in the main README. It also names each sentence that is no longer true. Rewrite such a sentence on every page, in `_empty_page()`, and in `hand` of `bench/headline.json`: `round.words.llms` has the line for `site/llms.txt`, and `claims` has each sentence with what it needs, by a name from `facts()` in the tool.
+6. Read what is typed by hand, since no check does:
+   - on the round's page, all from "Before you quote this" on
+   - in [the strategy](../docs/STRATEGY.md#still-open), what is still open
+   - in the changelog, all outside the section of the round's version
+   - on this page, the first table and the parts on each round's folder
+   - on the other pages, the links that `grep -rn BENCHMARK_ README.md docs plugins site` finds
+   - in `.gitattributes`, the two lines on `everyday/`, which a new folder needs too
+
+The figures of [the round in a Fable session](#the-round-in-a-fable-session) have names that start with `fable`. They come from `fable/runs.csv`, and `hand.fable` names that round. Those of [the round on work with agents](#the-round-on-work-with-agents) start with `agents`. They come from `agents/recount.py`, and `hand.agents` has the round and its words.
 
 ## What a run is
 
 Each run copies the task's `repo/` into a new folder under `/tmp/mrb-<uid>` (`run.RUNS`). It gets a Claude Code config folder of its own there, so no settings, plugins or memory of yours reach it. The folder is deleted after the check.
 
-**Sign-in.** A login in the Keychain belongs to your own config folder, so a run can't use it. `run.py` needs `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `ANTHROPIC_API_KEY` or a provider switch in the environment, and stops without one. With both set, [the API key pays](https://code.claude.com/docs/en/authentication#authentication-precedence). Each row's `auth` says which one did.
+**Sign-in.** A login in the Keychain belongs to your own config folder, so a run can't use it. `run.py` needs `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `ANTHROPIC_API_KEY` or a provider switch in the environment, and stops without one. With both set, [the API key pays](https://code.claude.com/docs/en/authentication#authentication-precedence). Each row's `auth` says which one did: `ANTHROPIC_API_KEY`, or `none` for a token or a provider.
 
 **The prompt.** `run.PROMPT` tells the session to hand the work to subagents and to check what they return. A configuration whose `prompt` is `plain` sends the task's brief alone.
 
-**The budget.** Each run has a hard cap on what it spends (`--max-budget-usd`). With that flag, Claude Code tells the main conversation its budget at the start, and what it has spent after each tool call. The agents aren't told. A session without the flag is told neither, and may spend more freely. Every configuration gets the same lines, so the comparison is fair, but it holds for sessions that know what they cost.
+**The budget.** Each run has a hard cap on what it spends (`--max-budget-usd`). With that flag, Claude Code tells the main conversation its budget at the start, and what the run has spent after each tool call. An agent is told both from its first tool call on. A session without the flag is told neither, and may spend more freely. Every configuration gets the same lines, so the comparison is fair, but it holds for sessions that know what they cost.
 
-**Tools.** The permission mode is `dontAsk`. Bash runs in the OS sandbox with no network, and the file tools reach the run's work folder and its own temp folder alone. Where no sandbox can start, as on Linux without `bubblewrap` and `socat`, Claude Code exits at once and the run is set aside at no cost.
+**Tools.** The permission mode is `dontAsk`. Bash runs in the OS sandbox with no network, and the file tools reach the run's work folder and its own temp folder alone. Where no sandbox can start, as on Linux without `bubblewrap` and `socat`, Claude Code exits at once, so the process stops at its warm-up, at no cost.
 
 **What a run can't read:**
 
@@ -40,7 +96,7 @@ A run can tell that it is in a benchmark, and of what. Claude Code writes the fi
 
 Put no token in an alias or a function of `~/.zshrc` or `~/.bashrc`: Claude Code carries those into every session's shell, a run's too.
 
-**The environment.** A run drops what your shell or a parent session set for Claude Code (`run.CLEARED`, `run.DROPPED`, and every `EVAL_*`). It also drops what picks a model or changes a request (`run.STEERING`), unless a provider switch is on. `ANTHROPIC_BASE_URL` stays, so a gateway's token goes nowhere else. A configuration's own `env` can set any of these again. `CLAUDE.md` files and auto memory are off, and `--timeout` alone ends the wait for a background agent.
+**The environment.** A run drops what your shell or a parent session set for Claude Code (`run.CLEARED`, `run.DROPPED`, and every `EVAL_*`). It also drops what picks a model or changes a request (`run.STEERING`), unless a provider switch is on. `ANTHROPIC_BASE_URL` stays, so a gateway's token goes nowhere else. A configuration's own `env` can set any of these again. `CLAUDE.md` files and auto memory are off, and only `--timeout` or the budget cap cuts short the wait for a background agent.
 
 Where a login token pays, the main conversation's cache lasts an hour (`CLAUDE_CODE_PROMPT_CACHE_TTL`). That is what a subscription gets by itself, but past the plan's limit it would drop to five minutes, in the middle of a round.
 
@@ -51,6 +107,8 @@ Where a login token pays, the main conversation's cache lasts an hour (`CLAUDE_C
 **The warm-up.** Before its first run, each process sends one short prompt for each configuration and session model, capped at $0.25. So the first run doesn't pay alone for a prompt prefix that later runs find cached. The cost counts toward `--max-total` and goes to `<out>.warm`. A warm-up that fails stops the process, but one that its cap ends has filled the cache and is fine. `--no-warm` skips it.
 
 **The check.** `run.grade` runs the task's `check.py` on a copy of the work folder, in the same kind of sandbox: no network, no credentials, the home hidden, and writes to a scratch folder alone. Where no sandbox can start, the check and the code it runs are graded without a sandbox, as you, and `grade.sandbox` is null. A check that takes over 300 seconds fails the run.
+
+The check has to read its own files, so the sandbox leaves the task's folder open to it, `solution/` too. The code that a run left runs in there with it. So code that looked for the answer beside the check, and used it, would pass. A run can't see where that folder is while it works, and `final_answer` in its row keeps what it wrote. In the published work of [the test of late answers](#the-test-of-late-answers) no run did this. For the everyday round nobody can check it from what is published.
 
 ## Configurations
 
@@ -63,13 +121,13 @@ Where a login token pays, the main conversation's cache lasts an hour (`CLAUDE_C
 | `haiku-medium` | No | Told to hand out the work | All on Haiku, but for a fork, at medium effort unless a call names another |
 | `sonnet-medium` | No | Told to hand out the work | All on Sonnet, but for a fork, at medium effort unless a call names another |
 
-The two `plain` ones get the prompt a user would type. `"judged": true` marks a router the page can judge. In each session model's table it judges the first one with rows, or the one `analyze.py --router` names. Its baseline is the configuration that differs from it in the plugin alone. `"control": true` marks a configuration that forces one model: it is read by the same rule and decides nothing.
+The two `plain` ones get the prompt a user would type. `"judged": true` marks a router the page can judge. In each session model's table it judges the first one with rows, or the one `analyze.py --router` names. Its baseline is the configuration that differs from it in the plugin alone. Without `--router`, another judged one gets its verdicts below the table, if its baseline has rows too. `"control": true` marks a configuration that forces one model: it is read by the same rule and decides nothing.
 
 `--extra-configs FILE` adds a JSON list of configurations, and `--configs` must then name the ones to run. The page knows those of `configs.json` alone, so write the rows of others outside `results/`. A configuration can set:
 
 - `env`: variables of the run's environment.
 - `model`: its session model, in place of `--model`.
-- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another. With the plugin it then takes `high` at most, unless the plugin's `agent_effort` is `session`.
+- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another. With the plugin it then takes `high` at most, unless it is a fork or the plugin's `agent_effort` is `session`.
 - `"prompt": "plain"`: the brief alone.
 - `patch`: a list of `{"file", "old", "new"}` replacements in this configuration's copy of the plugin, with `file` relative to `plugins/model-router`. Each `old` must be in its file exactly once, or nothing runs. It needs `"plugin": true`.
 
@@ -121,7 +179,7 @@ Run the same command again to go on. It skips each run already in its `--out`, a
 
 - After a Claude Code update, finish with `--claude ~/.local/share/claude/versions/<version>`. The error names the version.
 - After a change to the plugin, check out the commit in the rows' `bench_commit`.
-- A run paid with another credential than the rows on record goes to `<out>.other-credential`, and the process stops.
+- A run with another `auth` than the rows on record goes to `<out>.other-credential`, and the process stops.
 
 ## Runs set aside
 
@@ -136,15 +194,15 @@ A run that never got to the task, or that measured the wrong thing, goes to `lim
 | `api_rejected` | The API refused the first request, as for an effort that the model doesn't take. |
 | `no_result` | `claude` crashed or was killed by something other than `run.py`, before it gave a result. |
 | `plugin_not_loaded` | The router didn't load. |
-| `other_router` | A second copy of Model Router loaded. |
+| `other_router` | A copy of Model Router loaded that the configuration doesn't have, as managed settings can add one. |
 | `router_silent` | A subagent other than a fork ran, and the router counted no call. |
 | `plugin_changed` | A file of the plugin copy changed during the run. |
 
-A run that the time limit stopped is set aside only when its main conversation was waiting on the API then. Claude Code's stream doesn't show that an agent was.
+By itself, the time limit sets a run aside only when the main conversation was retrying a failed API request then. Claude Code's stream doesn't show that an agent was.
 
 After a `limit` or a lost `network` the process waits a minute, then twice as long each time, and gives up after 5 waits. The other reasons are not tried again. The page counts the runs set aside, by reason and configuration. The test of the page in the repository reads `limited/` too, so a page that counts such runs needs that folder in the same commit.
 
-A failed or denied run keeps its transcripts in `transcripts/` beside the results. Read them before you trust a check. `--keep <dir>` keeps every run's whole folder. In all that is kept, Anthropic keys and the values of your secret variables are written `[key]`.
+A failed or denied run keeps its transcripts in `transcripts/` beside the results. Read them before you trust a check. `--keep <dir>` keeps every run's whole folder. In all that is kept, Anthropic keys and the values of your secret variables are written `[key]`. A value under 8 characters stays, and so does one under 16 that is all letters or all digits.
 
 ## What a row holds
 
@@ -170,7 +228,7 @@ Most fields say what they are. These need a word:
 
 [How a verdict is reached](../docs/BENCHMARKS.md#how-a-verdict-is-reached) has the rule. `analyze.py` writes it, so it is in one place.
 
-Each session model gets a table, and its `all tasks` row gives the verdict. Where every run is solved, a WIN needs at least 18 tasks at 6 rounds, 9 at 8 or 6 at 10. Most classes have fewer tasks. So write the page after rounds 4, 6, 8 and 10, and stop at the first that decides.
+Each session model gets a table, and its `all tasks` row gives the verdict. Where every run is solved, a WIN needs at least 39 tasks at 4 rounds, 18 at 6, 9 at 8 or 6 at 10. There are 35, and most classes have fewer than 6. So write the page after rounds 4, 6, 8 and 10, and stop at the first that decides.
 
 Where every configuration solves nearly every run, a WIN is a cost result and says nothing about quality. Where `defaults` and `haiku-medium` ran at least 10 times each too, the page calls such a row "saturated".
 
@@ -209,7 +267,7 @@ A review's shipped code can hold a real defect that nobody seeded. Three checks 
 
 ## The hard tasks
 
-These five tell a small model from a strong one. The brief gives the goal, not the cause. In the first four it names a test, and the check runs that test and far more, so a wrong answer can pass the test and still fail.
+The first four were built to tell a small model from a strong one. No published round has shown yet that any of the five does. The brief gives the goal, not the cause. In the first four it names a test, and the check runs that test and far more, so a wrong answer can pass the test and still fail.
 
 | Task | What decides it | What its check can't see |
 | :-- | :-- | :-- |
@@ -218,3 +276,156 @@ These five tell a small model from a strong one. The brief gives the goal, not t
 | `migrate-ledger-v3` | Every quirk of the old format, exact amounts, and 80,000 lines in 40 seconds of CPU time. | Work handed to a process that nobody waits for. |
 | `security-tar-symlink-chain` | 24 chains of links that must not escape, a link out that was in the folder before, two links that lead to each other, and 4 archives that must unpack. | What a child process writes. |
 | `review-seeded-diff` | A finding within 2 lines of each of 10 seeded defects, with at most 2 others. | What a finding says: it grades where one points. |
+
+## The test of late answers
+
+`late/` holds the test behind [docs/LATE_ANSWERS.md](../docs/LATE_ANSWERS.md): ten prompts late in two long conversations, on Sonnet and on Opus. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read its rows.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
+| `runs.jsonl` | One row for each of the 40 runs and of the 4 prompts that made the conversations: grade, tokens, cost and time (UTC). Session ids are left out. |
+| `replies.jsonl` | What each of the 40 runs answered, and every file it added or changed. |
+| `recount.py` | Counts the rows by the rule. With `--grade` it runs each check again on what the run left, which takes a few minutes. Name tasks after it to grade those alone. No paid call. |
+| `rule.py`, `read.py` | The rule as code, and the reading of a test that you ran. |
+| `run.sh`, `conf.py`, `step.py`, `loop.py`, `bases.py`, `money.py` | The test itself: what runs, in which order, on which copy, and what it may cost. |
+| `prove.py`, `fake.py`, `api.py`, `answers.py` | Free proofs of all that, with stand-ins for `claude` and for the API. |
+| `FROZEN.json` | The hashes that the rule, the scripts, the tasks and Claude Code had before the first paid run. Every row carries the first three. |
+| `tasks/` | The two tasks that aren't in `bench/tasks/`, about 135 KB. The other 15 are there. |
+
+The transcripts aren't published. The scripts differ from the hash in `FROZEN.json` in 4 lines that named folders of one machine. The rule and the tasks still match theirs.
+
+To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `1c24e3d5`. The proofs can't run inside your home folder, so copy the scripts out of it:
+
+```bash
+cp -R bench/late /private/tmp/late
+# In /private/tmp/late/conf.py, set REPO to the folder of your clone.
+export REAL_OUT="$HOME/mrb-late"
+bash /private/tmp/late/run.sh free
+```
+
+That proves and freezes everything for nothing, in about half an hour. It ends with the path of the script and the step for the paid test. Run that with `bash`. It takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $16.56 here. Its ceiling is $60. A second run is a test of its own, so give it another `REAL_OUT`.
+
+## The round at `always`
+
+`always/` holds the round of [docs/BENCHMARK_OPUS_5.6.md](../docs/BENCHMARK_OPUS_5.6.md): 48 new requests, each typed plainly into three kinds of session, with `session_routing` at `always`. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it, and its tasks stand apart from those in `tasks/`.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
+| `RULES.blank.md` | The same page before `run.sh free` put the numbers of `conf.py` into it. |
+| `runs.csv` | One line for each run, also for one set aside: counts, costs and grades. `usd` is all that the run spent, and `usd_unseen` the part that no transcript shows, such as the plugin's own requests. `reserved` is 1 where a run was cut off and nothing was left to read its price from: there `usd` is the whole amount that was held for it, an upper bound. `own` says what the plugin's requests sorted, and by which word. `load_start` and `load_end` have what a fixed small job took and its CPU time, in seconds. `rules_hash` is the start of the hash of `RULES.md`. |
+| `recount.py` | Reads `runs.csv` by the rule and prints the reading, and below it what the page works out beside the rule. No paid call. |
+| `rule.py`, `read.py` | The rule as code, and the reading. |
+| `odds_seen.py`, `odds.py` | How often the rule is wrong: on studies drawn from the runs of `everyday/`, and on made-up ones. No paid call. |
+| `run.sh`, `conf.py`, `step.py`, `loop.py`, `money.py` | The round itself: what runs, in which order, until when, and what it may cost. |
+| `prove.py`, `fake.py`, `api.py`, `made/` | Free proofs of all that, with a stand-in for `claude`, one for the API, and made-up tasks. |
+| `FROZEN.json` | The hashes that the scripts, the rule, the plugin and the tasks had as the round began. |
+| `tasks/` | The tasks: `task.json`, `repo/`, `solution/` and `check.py` as in [Adding a task](#adding-a-task). |
+
+The rule and the plugin still match those hashes. The scripts differ in 9 lines that named folders of one machine, and the tasks in what is left out: the known right and wrong answers that prove each check, and what made the tasks' files (3,737 files, 10 MB).
+
+To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `246b21d8`. In `conf.py`, put the folder of the clone into `REPO`, and into `BUILD` a folder that this fills with the plugin that ran:
+
+```bash
+mkdir -p /tmp/build && git archive 246b21d8 plugins/model-router | tar -x -C /tmp/build --strip-components=1
+```
+
+`run.sh free` fills the rule's page itself, so it needs the one with the blanks:
+
+```bash
+cp bench/always/RULES.blank.md bench/always/RULES.md
+```
+
+Then run `export REAL_OUT=<a new folder>`, and `bash bench/always/run.sh free`. That proves and freezes everything for nothing, and ends with the path of the script and the step for the paid round. Run that with `bash`. It takes `CLAUDE_CODE_OAUTH_TOKEN`.
+
+A new round is a new study. To measure a newer build or other tasks, copy the scripts and the rule to a folder of their own, and change `conf.py` there before the first paid run.
+
+## The everyday round
+
+`everyday/` holds the round of [docs/BENCHMARK_OPUS_5.6_2026-12-26.md](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md): 40 everyday requests, each typed plainly into three kinds of session. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it, and its tasks stand apart from those in `tasks/`.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
+| `runs.csv` | One line for each run, also for one set aside: counts, costs and grades. `usd_unseen` is what Claude Code counted and no transcript shows, such as the plugin's own requests. `seconds` is how long the session took, and `started_at` when it began, in UTC. `order` is the order of the three sessions in that turn of the task. `rules_hash` is the hash of `RULES.md` that the run was made under. |
+| `recount.py` | Reads `runs.csv` by the rule and prints the reading, and below it what the page works out beside the rule. No paid call. |
+| `rule.py`, `read.py`, `sim.py` | The rule as code, the reading, and how often the rule is wrong. |
+| `run.sh`, `conf.py`, `step.py`, `loop.py`, `money.py` | The round itself: what runs, in which order, until when, and what it may cost. |
+| `prove.py`, `fake.py` | Free proofs of all that, with a stand-in for `claude`. |
+| `FROZEN.json` | The hashes that the scripts, the rule, the plugin and the tasks had as the round began. |
+| `tasks/` | The 40 tasks: `task.json`, `repo/`, `solution/` and `check.py` as in [Adding a task](#adding-a-task). |
+
+The rule and the plugin still match those hashes. The scripts differ in 4 lines that named folders of one machine, and the tasks in the made-up addresses of `csv-import-rules` and in what is left out. `read.py` adds up the tool calls that Claude Code refused, and stops with a `TypeError` where a run has one, after the verdict and the tasks. `recount.py` hands it their number. Left out are the known right and wrong answers that prove each check, and what made the tasks' files: 6,246 files, 13 MB.
+
+To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `1c24e3d5`. Put the folder of the clone into `REPO` in `conf.py`. `bash bench/everyday/run.sh free` then proves and freezes everything for nothing. It ends with the path of the script and the step for the paid round. Run that with `bash`. It takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $419 here.
+
+A new round is a new study. Run `export REAL_OUT=<a new folder>` before both commands. To measure a newer build, copy the scripts and the rule to a folder of their own and change these there, before the first paid run:
+
+- `conf.py`: `COMMIT`, and `auto` to `always`, since `auto` does nothing in `claude -p`. For a newer Claude Code also `VERSION`, and the version that `fake.py` prints.
+- `loop.py`: name the model with the variable `ANTHROPIC_MODEL` in place of `--model`, which a newer build takes for your pick and then sorts nothing. And store the number of refused calls in `denied`, since `read.py` adds it up.
+- `fake.py`: take the model from that variable, and expect `always`.
+- `read.py` and `RULES.md`: "at auto" to "at always".
+- `sim.py`: in `WORSE`, five and seven tasks in place of three and four. [Its two rows name too much](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#how-to-check-it). Then put its tables into `RULES.md`.
+
+## The two hardest tasks
+
+`climb/` holds the study of [two tasks on stronger settings](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#the-two-hardest-tasks-on-stronger-settings): `csv-import-rules` and `sync-loses-edits` of the everyday round, on six settings without the plugin.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. `2026-12-27-everyday` in it is the results folder of the everyday round. |
+| `runs.csv` | One line for each run, also for one set aside. `setting` is the model and the effort. `disputed` is 1 where a run missed nothing but the line that can be read in two ways. `rules_hash` is the hash of `RULES.md` that the run was made under. |
+| `recount.py` | Prints the page's table and figures from `runs.csv` and the medium runs in `everyday/runs.csv`. No paid call. |
+
+The scripts are those of the everyday round with other settings and limits, and aren't here. The rule names `look.py`, which looked for the disputed line in what the runs wrote. A second script of ours found the same ones among the 96 runs.
+
+## The round on work with agents
+
+`agents/` holds the round of [docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md](../docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md): 21 tasks, each set off by a command that starts agents, with and without the plugin, in a Fable 5.2 session and in an Opus 5.6 session at medium. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
+| `runs.csv` | One line for each run, also for one set aside. `visible_ok` is 1 where a person would see nothing wrong, and `solved` where the check passed too. `sessions` says how each of its sessions ended: `end` is by itself, the others are by force. A run `killed` by a reset has the money that was reserved for it as its price. `left` counts the jobs that each left behind. `usd` is the price by the transcripts, and `usd_gap` the most by which it differs from Claude Code's own total for a session that ended by itself. `load_start` and `load_end` have what a fixed small job took and its CPU time, in seconds. |
+| `conversations.csv` | One line for each main conversation and each agent of the runs that count: what it was started for, its model, effort, tokens and cost. |
+| `recount.py` | Reads both files by the rule and prints the reading, and then the page's other figures. No paid call. |
+| `rule.py`, `read.py`, `sim.py` | The rule as code, the reading, and how often the rule is wrong. |
+| `run.sh`, `conf.py`, `step.py`, `loop.py`, `money.py` | The round itself: what runs, in which order, until when, and what it may cost. |
+| `commands/` | The four commands that set the tasks off. |
+| `prove.py`, `fake.py`, `api.py` | Free proofs of all that, with a stand-in for `claude` and one for the API. |
+| `pagewords.py`, `publish.py`, `judged.py` | The page's words for each way that the round could come out, what wrote the page, and what looks at the build that goes out. |
+| `FROZEN.json` | The hashes that the scripts, the rule, the plugin and the tasks had as the round began. |
+
+The scripts here differ from those hashes in 3 lines that named folders of one machine. Sixteen of the tasks are in [`tasks/`](tasks). The other five aren't in this repository, so the round can't be run again from here as it was.
+
+## The round in a Fable session
+
+`fable/` holds the round of [docs/BENCHMARK_FABLE_5.2.md](../docs/BENCHMARK_FABLE_5.2.md): 21 tasks, each set off by a command that starts agents, in a Fable 5.2 session at medium and at xhigh. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
+| `AMENDMENT-1.md` | The higher money limit, and notes on what happened during the round. All of it was written before anything was read by side. A clause on how the login was checked is left out. |
+| `AMENDMENT-2.md` | The higher money limit of the repeats, written before anybody had read whether one of them solved its task. |
+| `runs.csv` | One line for each run, also for one set aside. `step` is `main` for the first run of each task, `again` for the repeats of three tasks, and `gate` for the runs that tried out the setup. `side` is the arm. `visible_ok` is 1 where the last session ended by itself with nothing wrong that a person would see, and `solved` where the check passed too. `sessions` says how each of its sessions ended: `end` is by itself, `time`, `price`, `ceiling` and `stopped` are by force. A run `killed` by a reset has the money that was set aside for it as its price, and nothing else. `usd` is the price by the transcripts, and `usd_told` Claude Code's own total, where the last session ended by itself. `refused` counts the refused tool calls that Claude Code named, and `refused_unseen` those that only the transcripts show. |
+| `conversations.csv` | One line for each main conversation and each agent of the runs that count: what it was started for, its model, effort, tokens and cost. In the runs where `usd` is over a cent below `usd_told`, these lines add up to more than `usd`, but for one repeat where they add up to it. |
+| `recount.py` | Reads both files by the rule and prints the reading, and then the page's other figures. No paid call. |
+| `rule.py`, `read.py`, `sim.py` | The rule as code, the reading, and how often the rule is wrong. |
+| `run.sh`, `conf.py`, `step.py`, `loop.py`, `money.py` | The round itself: what runs, in which order, until when, and what it may cost. |
+| `amended.py`, `amended2.py`, `continue.sh` | The same steps with the higher money limits, and what started them once the old one was reached. They expect the scripts in a folder `code` beside them, or in the one that `REAL_AMENDS` names. |
+| `commands/` | The four commands that set the tasks off. |
+| `prove.py`, `fake.py` | Free proofs of all that, with a stand-in for `claude`. |
+| `FROZEN.json` | The hashes that the scripts, the rule, the plugin and the tasks had as the round began. |
+
+The scripts here differ from those hashes in 4 lines that named folders of one machine. Sixteen of the tasks are in [`tasks/`](tasks). The other five aren't in this repository, so the round can't be run again from here as it was.
+
+<!--block links-->
+
+[bench]: ../docs/BENCHMARK_OPUS_5.6.md
+[every task]: ../docs/BENCHMARK_OPUS_5.6.md#every-task
+[doubts]: ../docs/BENCHMARK_OPUS_5.6.md#before-you-quote-this
+[rule]: ../bench/always/RULES.md
+[round]: ../bench/always
+
+<!--/block-->

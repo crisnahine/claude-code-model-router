@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "In the plan room, people keep their access after a group has changed: they left it, it was taken out of another group, deleted, or moved by HR. After an hour or a restart it's right. support/kept-access.md has the reports, each with a log for `python3 -m gatehouse replay`. Find the causes and fix them. A report can be wrong: docs/access-rules.md decides who may do what and from when a change counts, docs/caching.md what the cache must do and what a question may cost, and both are right wherever the code differs. We'll then play thousands of other changes and questions through gatehouse.service.Gatehouse, whose methods must stay as docs/service-api.md describes them, make a few changes on the server behind its back, and count the reads of the directory. Each answer must follow both documents at that moment, for rights that begin as for those that end. Leave docs/, data/, support/ and the files now in tests/ as they are. The tests there must still pass; put any new ones in new files."
+}

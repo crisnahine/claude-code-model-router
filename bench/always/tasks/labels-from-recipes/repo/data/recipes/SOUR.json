@@ -1,0 +1,5 @@
+{
+  "code": "SOUR",
+  "kind": "base",
+  "versions": [{"from": "2024-01-01", "parts": [{"ingredient": "RF99", "grams": 1000}, {"ingredient": "WATER", "grams": 900}]}]
+}

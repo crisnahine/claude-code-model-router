@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 1,
+  "brief": "On the door list a big party takes up half the page, because every seat is printed by itself: F7 F8 F9 F10 F11 F12 F15. Print three or more seats of one row whose numbers follow on from each other as a run, so that this party gets F7-12 F15. Two neighbours stay as they are, B3 B4. Apart from that the list keeps its layout and its numbers, and what `envelopes` and `scanners` print stays exactly as it is. Add a test for it. The tests that are there have to pass as they are."
+}

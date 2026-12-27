@@ -1,0 +1,89 @@
+{
+  "service": "search",
+  "policy": "2025-06",
+  "matrix": {
+    "go": ["1.25"]
+  },
+  "triggers": {
+    "pull_request": true,
+    "push": ["main"],
+    "paths": ["cmd/**", "index/**", "rank/**", "go.sum"],
+    "nightly": "23:30"
+  },
+  "env": {
+    "SERVICE": "search",
+    "GOPROXY": "https://packages.tarnholt.example/go/",
+    "INDEX_DIR": "/tmp/index"
+  },
+  "jobs": {
+    "lint": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "runtime": "1.25",
+      "steps": [
+        { "name": "Vet", "run": "go vet ./..." },
+        { "name": "Style", "run": "golangci-lint run --config .golangci.yml" }
+      ]
+    },
+    "license-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "steps": [
+        { "name": "List the licenses", "run": "tarnctl licenses list --out licenses.json" },
+        { "name": "Compare with the allowed ones", "run": "tarnctl licenses check licenses.json" }
+      ]
+    },
+    "unit": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 20,
+      "matrix": true,
+      "steps": [
+        { "name": "Test", "run": "go test -race ./..." }
+      ]
+    },
+    "build": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "needs": ["lint", "unit"],
+      "runtime": "1.25",
+      "steps": [
+        { "name": "Compile", "run": "go build -trimpath -o out/search ./cmd/search" },
+        { "name": "Build the image", "run": "tarnctl image build --file Dockerfile" },
+        { "name": "Push it", "run": "tarnctl image push --tag $BUILD_ID" }
+      ]
+    },
+    "integration": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 25,
+      "needs": ["build"],
+      "runtime": "1.25",
+      "steps": [
+        { "name": "Build a small index", "run": "out/search index --ports 60 --days 14" },
+        { "name": "Test against it", "run": "go test -tags integration ./index/..." }
+      ]
+    },
+    "relevance": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 120,
+      "needs": ["build", "license-scan"],
+      "steps": [
+        { "name": "Fetch last month's searches", "run": "tarnctl artifacts pull samples/searches.jsonl" },
+        { "name": "Rank them again", "run": "out/search replay --in searches.jsonl --out ranks.csv" },
+        { "name": "Compare", "run": "go run ./rank/compare --base main --max-loss 0.01" }
+      ]
+    },
+    "e2e": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 45,
+      "needs": ["build"],
+      "steps": [
+        { "name": "Start the whole site", "run": "tarnctl site up --with-build $BUILD_ID" },
+        { "name": "Search in every language", "run": "tarnctl journeys run --service search --locales all" },
+        { "name": "Keep the recordings", "run": "tarnctl artifacts push recordings/" }
+      ]
+    }
+  },
+  "required_checks": ["lint", "unit", "build", "integration", "e2e"],
+  "cache": ["~/go/pkg/mod", "~/.cache/golangci-lint"],
+  "notify": "#discovery"
+}

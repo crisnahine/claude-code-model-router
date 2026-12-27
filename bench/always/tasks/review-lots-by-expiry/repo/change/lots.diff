@@ -1,0 +1,463 @@
+diff --git a/coldroom/__init__.py b/coldroom/__init__.py
+--- a/coldroom/__init__.py
++++ b/coldroom/__init__.py
+@@ -1,3 +1,3 @@
+ """The stock program of Pellworth Cold Store."""
+ 
+-__version__ = "2.8"
++__version__ = "3.0"
+diff --git a/coldroom/allocation.py b/coldroom/allocation.py
+--- a/coldroom/allocation.py
++++ b/coldroom/allocation.py
+@@ -1,5 +1,6 @@
+-"""Which pallets an order gets. docs/orders.md has the rules."""
+-from coldroom.errors import NotEnough, Refused, TryAgain
++"""Which pallets an order gets. docs/orders.md and docs/lots.md have the rules."""
++from coldroom import days
++from coldroom.errors import NotEnough, Refused
+ 
+ 
+ def order(db, number):
+@@ -9,23 +10,29 @@ def order(db, number):
+     return row
+ 
+ 
++def candidates(db, sku, customer, ship_on):
++    """The pallets that an order of this customer can get goods from, the one to take first in front."""
++    needed = days.after(ship_on, customer["min_days"])
++    rows = db.execute("SELECT pallet, expires, quantity - reserved AS free FROM stock"
++                      " WHERE sku = ? AND quantity > reserved AND hold IS NULL", (sku,)).fetchall()
++    good = [row for row in rows if row["expires"] is None or row["expires"] >= needed]
++    return sorted(good, key=lambda row: (row["expires"] is None, row["expires"], row["pallet"]))
++
++
+ def reserve(db, number):
+     """Reserve all lines of an open order."""
+-    if order(db, number)["status"] != "open":
++    row = order(db, number)
++    if row["status"] != "open":
+         raise Refused(f"order {number} isn't open")
++    customer = db.execute("SELECT * FROM customers WHERE code = ?", (row["customer"],)).fetchone()
+     with db:
+         for line in db.execute("SELECT * FROM lines WHERE order_number = ? ORDER BY line", (number,)).fetchall():
+             missing = line["quantity"]
+-            pallets = db.execute("SELECT pallet, quantity - reserved AS free FROM stock"
+-                                 " WHERE sku = ? AND quantity > reserved ORDER BY arrived, pallet", (line["sku"],)).fetchall()
+-            for pallet in pallets:
++            for pallet in candidates(db, line["sku"], customer, row["ship_on"]):
+                 taken = min(missing, pallet["free"])
+                 if not taken:
+                     break
+-                done = db.execute("UPDATE stock SET reserved = reserved + ? WHERE pallet = ? AND quantity - reserved >= ?",
+-                                  (taken, pallet["pallet"], taken))
+-                if done.rowcount != 1:
+-                    raise TryAgain(f"pallet {pallet['pallet']} has just gone to another order")
++                db.execute("UPDATE stock SET reserved = reserved + ? WHERE pallet = ?", (taken, pallet["pallet"]))
+                 db.execute("INSERT INTO reservations (order_number, line, pallet, quantity) VALUES (?, ?, ?, ?)",
+                            (number, line["line"], pallet["pallet"], taken))
+                 missing -= taken
+@@ -39,8 +46,8 @@ def cancel(db, number):
+     if order(db, number)["status"] not in ("open", "reserved"):
+         raise Refused(f"order {number} can't be cancelled any more")
+     with db:
+-        for held in db.execute("SELECT * FROM reservations WHERE order_number = ?", (number,)).fetchall():
+-            db.execute("UPDATE stock SET reserved = reserved - ? WHERE pallet = ?",
+-                       (held["quantity"] - held["picked"], held["pallet"]))
++        db.execute("UPDATE stock SET reserved = reserved - (SELECT SUM(r.quantity) FROM reservations r"
++                   " WHERE r.order_number = ? AND r.pallet = stock.pallet)"
++                   " WHERE pallet IN (SELECT pallet FROM reservations WHERE order_number = ?)", (number, number))
+         db.execute("DELETE FROM reservations WHERE order_number = ?", (number,))
+         db.execute("UPDATE orders SET status = 'cancelled' WHERE number = ?", (number,))
+diff --git a/coldroom/cli.py b/coldroom/cli.py
+--- a/coldroom/cli.py
++++ b/coldroom/cli.py
+@@ -5,9 +5,10 @@ import sys
+ 
+ from coldroom import allocation, days, db as database, picking, reports, shipping, stock
+ from coldroom.errors import Refused
+-from coldroom.jobs import replenish, tidy
++from coldroom.jobs import replenish, sweep, tidy
++from coldroom.trace import trace
+ 
+-NIGHT = [("replenish", replenish), ("tidy", tidy)]
++NIGHT = [("sweep", sweep), ("replenish", replenish), ("tidy", tidy)]
+ 
+ 
+ def parser():
+@@ -23,7 +24,8 @@ def parser():
+         return sub
+ 
+     command("migrate")
+-    command("receive", sku=str, place=str, quantity=int)
++    command("receive", sku=str, place=str, quantity=int, lot=str).add_argument("--expires", type=days.checked)
++    command("hold", pallet=int, reason=str)
+     command("move", pallet=int, place=str)
+     command("recount", pallet=int, counted=int)
+     command("reserve", order=int)
+@@ -32,6 +34,8 @@ def parser():
+     command("pick", order=int, line=int, pallet=int, cartons=int)
+     command("note", order=int)
+     command("send", order=int)
++    command("trace", lot=str)
++    command("expiring", days=int)
+     command("halls")
+     command("night")
+     return top
+@@ -43,7 +47,9 @@ def run(db, args):
+     if what == "migrate":
+         return "\n".join(database.migrate(db)) or "nothing to do"
+     if what == "receive":
+-        return f"pallet {stock.receive(db, args.sku, args.place, args.quantity, args.today)}"
++        return f"pallet {stock.receive(db, args.sku, args.place, args.quantity, args.today, args.lot, args.expires)}"
++    if what == "hold":
++        return f"pallet {args.pallet} is on hold: {stock.hold(db, args.pallet, args.reason)}"
+     if what == "move":
+         stock.move(db, args.pallet, args.place)
+         return f"pallet {args.pallet} is at {args.place}"
+@@ -66,6 +72,10 @@ def run(db, args):
+     if what == "send":
+         shipping.send(db, args.order)
+         return f"order {args.order} is sent"
++    if what == "trace":
++        return table(trace(db, args.lot))
++    if what == "expiring":
++        return table(reports.expiring(db, args.today, args.days))
+     if what == "halls":
+         return table(reports.halls(db))
+     return "\n".join(f"{name}: {', '.join(map(str, job.run(db, args.today))) or 'nothing'}" for name, job in NIGHT)
+diff --git a/coldroom/jobs/sweep.py b/coldroom/jobs/sweep.py
+new file mode 100644
+--- /dev/null
++++ b/coldroom/jobs/sweep.py
+@@ -0,0 +1,9 @@
++"""Put a hold on what has expired."""
++
++
++def run(db, today):
++    with db:
++        expired = [row["pallet"] for row in db.execute(
++            "SELECT pallet FROM stock WHERE expires <= ? AND hold IS NULL ORDER BY pallet", (today,))]
++        db.executemany("UPDATE stock SET hold = 'expired' WHERE pallet = ? AND hold IS NULL", [(pallet,) for pallet in expired])
++    return expired
+diff --git a/coldroom/picking.py b/coldroom/picking.py
+--- a/coldroom/picking.py
++++ b/coldroom/picking.py
+@@ -4,10 +4,10 @@ from coldroom.errors import Refused
+ 
+ 
+ def pick_list(db, number):
+-    """(place, pallet, product, cartons) for all that hasn't been picked, in the order of the places."""
++    """(place, pallet, product, lot, cartons) for all that hasn't been picked, in the order of the places."""
+     order(db, number)
+     return [tuple(row) for row in db.execute(
+-        "SELECT s.place, s.pallet, s.sku, r.quantity - r.picked FROM reservations r JOIN stock s ON s.pallet = r.pallet"
++        "SELECT s.place, s.pallet, s.sku, s.lot, r.quantity - r.picked FROM reservations r JOIN stock s ON s.pallet = r.pallet"
+         " WHERE r.order_number = ? AND r.picked < r.quantity ORDER BY s.place, s.pallet, r.line", (number,))]
+ 
+ 
+diff --git a/coldroom/reports.py b/coldroom/reports.py
+--- a/coldroom/reports.py
++++ b/coldroom/reports.py
+@@ -1,7 +1,15 @@
+ """Lists for the desk."""
++from coldroom import days
+ 
+ 
+ def halls(db):
+     """(product, pallets, cartons) for all that is in the house."""
+     return [tuple(row) for row in db.execute(
+         "SELECT sku, COUNT(*), SUM(quantity) FROM stock WHERE quantity > 0 GROUP BY sku ORDER BY sku")]
++
++
++def expiring(db, today, within):
++    """(expiry date, pallet, product, lot, place, cartons, hold) for what expires in the next days, the first in front."""
++    return [tuple(row) for row in db.execute(
++        "SELECT expires, pallet, sku, lot, place, quantity, hold FROM stock"
++        " WHERE quantity > 0 AND expires BETWEEN ? AND ? ORDER BY expires, pallet", (today, days.after(today, within)))]
+diff --git a/coldroom/shipping.py b/coldroom/shipping.py
+--- a/coldroom/shipping.py
++++ b/coldroom/shipping.py
+@@ -11,8 +11,8 @@ def send(db, number):
+     if db.execute("SELECT 1 FROM reservations WHERE order_number = ? AND picked < quantity", (number,)).fetchone():
+         raise Refused(f"order {number} hasn't been picked yet")
+     with db:
+-        db.execute("INSERT INTO sent (order_number, line, pallet, sku, quantity)"
+-                   " SELECT r.order_number, r.line, r.pallet, s.sku, r.quantity FROM reservations r"
++        db.execute("INSERT INTO sent (order_number, line, pallet, sku, quantity, lot)"
++                   " SELECT r.order_number, r.line, r.pallet, s.sku, r.quantity, s.lot FROM reservations r"
+                    " JOIN stock s ON s.pallet = r.pallet WHERE r.order_number = ?", (number,))
+         db.execute("DELETE FROM reservations WHERE order_number = ?", (number,))
+         db.execute("UPDATE orders SET status = 'sent' WHERE number = ?", (number,))
+@@ -23,7 +23,8 @@ def delivery_note(db, number):
+     row = order(db, number)
+     customer = db.execute("SELECT * FROM customers WHERE code = ?", (row["customer"],)).fetchone()
+     lines = [f"Order {number} for {customer['name']}", f"arrives {days.after(row['ship_on'], customer['days_under_way'])}"]
+-    for each in db.execute("SELECT s.sku, SUM(r.quantity) AS cartons FROM reservations r JOIN stock s ON s.pallet = r.pallet"
+-                           " WHERE r.order_number = ? GROUP BY s.sku ORDER BY s.sku", (number,)):
+-        lines.append(f"{each['cartons']:5d}  {each['sku']}")
++    for each in db.execute("SELECT s.sku, s.lot, MIN(s.expires) AS expires, SUM(r.quantity) AS cartons FROM reservations r"
++                           " JOIN stock s ON s.pallet = r.pallet WHERE r.order_number = ?"
++                           " GROUP BY s.sku, s.lot ORDER BY s.sku, s.lot", (number,)):
++        lines.append(f"{each['cartons']:5d}  {each['sku']}  {each['lot']}  {each['expires'] or 'no date'}")
+     return "\n".join(lines)
+diff --git a/coldroom/stock.py b/coldroom/stock.py
+--- a/coldroom/stock.py
++++ b/coldroom/stock.py
+@@ -1,4 +1,4 @@
+-"""Pallets: coming in, moving, counting."""
++"""Pallets: coming in, moving, counting, holds."""
+ from coldroom.errors import Refused
+ 
+ 
+@@ -9,15 +9,17 @@ def pallet(db, number):
+     return row
+ 
+ 
+-def receive(db, sku, place, quantity, today):
+-    """Enter a pallet that has come in. Returns its number."""
++def receive(db, sku, place, quantity, today, lot, expires=None):
++    """Enter a pallet that has come in, with the lot and the expiry date of its label. Returns its number."""
+     if db.execute("SELECT 1 FROM products WHERE sku = ?", (sku,)).fetchone() is None:
+         raise Refused(f"there is no product {sku}")
+     if quantity < 1:
+         raise Refused("a pallet has at least one carton")
++    if not lot.strip():
++        raise Refused("the lot is missing")
+     with db:
+-        return db.execute("INSERT INTO stock (sku, place, arrived, quantity) VALUES (?, ?, ?, ?)",
+-                          (sku, place, today, quantity)).lastrowid
++        return db.execute("INSERT INTO stock (sku, place, arrived, quantity, lot, expires) VALUES (?, ?, ?, ?, ?, ?)",
++                          (sku, place, today, quantity, lot, expires)).lastrowid
+ 
+ 
+ def move(db, number, place):
+@@ -33,3 +35,11 @@ def recount(db, number, counted):
+         done = db.execute("UPDATE stock SET quantity = ? WHERE pallet = ? AND reserved <= ?", (counted, number, counted))
+     if done.rowcount != 1:
+         raise Refused(f"pallet {number} has {pallet(db, number)['reserved']} cartons reserved, more than {counted}")
++
++
++def hold(db, number, reason):
++    """Put a hold on a pallet for the quality desk. Returns the reason that holds now."""
++    pallet(db, number)
++    with db:
++        db.execute("UPDATE stock SET hold = ? WHERE pallet = ? AND hold IS NULL", (reason, number))
++    return pallet(db, number)["hold"]
+diff --git a/coldroom/trace.py b/coldroom/trace.py
+new file mode 100644
+--- /dev/null
++++ b/coldroom/trace.py
+@@ -0,0 +1,9 @@
++"""Who got what of a lot, for the day when a maker calls one back."""
++
++
++def trace(db, lot):
++    """(order, customer, status, cartons) for each order with goods of a lot."""
++    return [tuple(row) for row in db.execute(
++        "SELECT o.number, o.customer, o.status, SUM(r.quantity) FROM reservations r"
++        " JOIN stock s ON s.pallet = r.pallet JOIN orders o ON o.number = r.order_number"
++        " WHERE s.lot = ? GROUP BY o.number ORDER BY o.number", (lot,))]
+diff --git a/migrations/0005_lots.sql b/migrations/0005_lots.sql
+new file mode 100644
+--- /dev/null
++++ b/migrations/0005_lots.sql
+@@ -0,0 +1,27 @@
++-- Lots and expiry dates. SQLite can't add a column that is NOT NULL and has no default, so the table is made anew.
++CREATE TABLE stock_with_lots (
++    pallet INTEGER PRIMARY KEY,
++    sku TEXT NOT NULL REFERENCES products (sku),
++    place TEXT NOT NULL,
++    arrived TEXT NOT NULL,
++    quantity INTEGER NOT NULL,
++    reserved INTEGER NOT NULL DEFAULT 0,
++    lot TEXT NOT NULL,
++    expires TEXT,
++    hold TEXT
++);
++INSERT INTO stock_with_lots (pallet, sku, place, arrived, quantity, reserved, lot, expires)
++SELECT s.pallet, s.sku, s.place, s.arrived, s.quantity, s.reserved,
++       'OLD-' || s.pallet, date(s.arrived, '+' || l.days || ' days')
++FROM stock s
++JOIN shelf_lives l ON l.sku = s.sku;
++DROP TABLE stock;
++ALTER TABLE stock_with_lots RENAME TO stock;
++CREATE INDEX stock_by_sku ON stock (sku, expires);
++CREATE INDEX stock_by_lot ON stock (lot);
++
++ALTER TABLE customers ADD COLUMN min_days INTEGER NOT NULL DEFAULT 0;
++
++ALTER TABLE sent ADD COLUMN lot TEXT NOT NULL DEFAULT '';
++UPDATE sent SET lot = 'OLD-' || pallet;
++CREATE INDEX sent_by_lot ON sent (lot);
+diff --git a/tests/support.py b/tests/support.py
+--- a/tests/support.py
++++ b/tests/support.py
+@@ -10,6 +10,8 @@ def store(upto=None):
+             ("PEAS", "Garden peas 2.5 kg", "R01-01-0"), ("COD", "Cod fillets 5 kg", "R01-02-0"), ("ICE", "Crushed ice", None)])
+         db.executemany("INSERT INTO customers (code, name, days_under_way) VALUES (?, ?, ?)", [
+             ("HARBOUR", "Harbour Canteens", 0), ("NORTH", "Northway Shops", 2)])
++        if upto is None:
++            db.execute("UPDATE customers SET min_days = 30 WHERE code = 'HARBOUR'")
+         db.executemany("INSERT INTO shelf_lives VALUES (?, ?)", [("PEAS", 400), ("COD", 180)])
+     return db
+ 
+diff --git a/tests/test_jobs.py b/tests/test_jobs.py
+--- a/tests/test_jobs.py
++++ b/tests/test_jobs.py
+@@ -1,7 +1,7 @@
+ import unittest
+ 
+-from coldroom import stock
+-from coldroom.jobs import replenish, tidy
++from coldroom import reports, stock
++from coldroom.jobs import replenish, sweep, tidy
+ from tests.support import store
+ 
+ 
+@@ -10,15 +10,28 @@ class Jobs(unittest.TestCase):
+         self.db = store()
+ 
+     def test_replenish_brings_down_the_oldest(self):
+-        stock.receive(self.db, "PEAS", "R02-05-2", 40, "2026-10-01")
+-        old = stock.receive(self.db, "PEAS", "R02-06-2", 40, "2026-09-01")
++        stock.receive(self.db, "PEAS", "R02-05-2", 40, "2026-10-01", "B77", "2027-02-01")
++        old = stock.receive(self.db, "PEAS", "R02-06-2", 40, "2026-09-01", "B71", "2027-08-01")
+         self.assertEqual(replenish.run(self.db, "2026-11-03"), [old])
+         self.assertEqual(stock.pallet(self.db, old)["place"], "R01-01-0")
+         self.assertEqual(replenish.run(self.db, "2026-11-03"), [])
+ 
++    def test_sweep(self):
++        old = stock.receive(self.db, "COD", "R02-05-2", 40, "2026-05-01", "C1", "2026-10-28")
++        stock.receive(self.db, "COD", "R02-05-3", 40, "2026-09-01", "C2", "2027-02-28")
++        stock.receive(self.db, "ICE", "R02-05-4", 40, "2026-09-01", "I1")
++        self.assertEqual(sweep.run(self.db, "2026-11-03"), [old])
++        self.assertEqual(stock.pallet(self.db, old)["hold"], "expired")
++        self.assertEqual(sweep.run(self.db, "2026-11-04"), [])
++
++    def test_expiring(self):
++        for day in ("2026-11-02", "2026-11-03", "2026-11-10", "2026-11-11"):
++            stock.receive(self.db, "COD", "R02-05-2", 40, "2026-05-01", "C1", day)
++        self.assertEqual([row[0] for row in reports.expiring(self.db, "2026-11-03", 7)], ["2026-11-03", "2026-11-10"])
++
+     def test_tidy(self):
+-        empty = stock.receive(self.db, "PEAS", "R02-05-2", 40, "2026-10-01")
+-        stock.receive(self.db, "PEAS", "R02-06-2", 40, "2026-10-01")
++        empty = stock.receive(self.db, "PEAS", "R02-05-2", 40, "2026-10-01", "B77", "2027-02-01")
++        stock.receive(self.db, "PEAS", "R02-06-2", 40, "2026-10-01", "B77", "2027-02-01")
+         stock.recount(self.db, empty, 0)
+         self.assertEqual(tidy.run(self.db, "2026-11-03"), [empty])
+ 
+diff --git a/tests/test_lots.py b/tests/test_lots.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_lots.py
+@@ -0,0 +1,32 @@
++import unittest
++
++from coldroom import allocation, db as database, picking, stock
++from coldroom.trace import trace
++from tests.support import new_order, store
++
++
++class GoingOver(unittest.TestCase):
++    def test_pallets_get_a_lot_and_a_date(self):
++        db = store(upto=4)
++        with db:
++            db.execute("INSERT INTO stock VALUES (17, 'PEAS', 'R02-05-2', '2026-09-01', 40, 5)")
++            db.execute("INSERT INTO sent VALUES (3, 1, 9, 'PEAS', 12)")
++        self.assertEqual(database.migrate(db), ["0005_lots.sql"])
++        self.assertEqual(tuple(stock.pallet(db, 17)), (17, "PEAS", "R02-05-2", "2026-09-01", 40, 5, "OLD-17", "2027-10-06", None))
++        self.assertEqual(db.execute("SELECT lot FROM sent").fetchone()["lot"], "OLD-9")
++
++
++class Trace(unittest.TestCase):
++    def test_reserved_and_picked(self):
++        db = store()
++        pallets = [stock.receive(db, "PEAS", f"R02-0{n}-1", 10, "2026-10-01", "B77", "2027-02-01") for n in (1, 2)]
++        for number, customer in ((1, "HARBOUR"), (2, "NORTH")):
++            new_order(db, number, customer, ("PEAS", 8))
++            allocation.reserve(db, number)
++        picking.pick(db, 1, 1, pallets[0], 8)
++        self.assertEqual(trace(db, "B77"), [(1, "HARBOUR", "reserved", 8), (2, "NORTH", "reserved", 8)])
++        self.assertEqual(trace(db, "B78"), [])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_orders.py b/tests/test_orders.py
+--- a/tests/test_orders.py
++++ b/tests/test_orders.py
+@@ -8,25 +8,47 @@ from tests.support import new_order, reserved, store
+ class Orders(unittest.TestCase):
+     def setUp(self):
+         self.db = store()
+-        self.old = stock.receive(self.db, "PEAS", "R02-05-2", 40, "2026-09-01")
+-        self.new = stock.receive(self.db, "PEAS", "R02-01-1", 60, "2026-10-01")
++        self.first = stock.receive(self.db, "PEAS", "R02-05-2", 40, "2026-10-01", "B77", "2027-02-01")
++        self.second = stock.receive(self.db, "PEAS", "R02-01-1", 60, "2026-09-01", "B71", "2027-08-01")
+ 
+-    def test_the_oldest_pallet_goes_first(self):
++    def test_what_expires_first_goes_first(self):
+         new_order(self.db, 1, "HARBOUR", ("PEAS", 50))
+         allocation.reserve(self.db, 1)
+-        self.assertEqual(reserved(self.db, 1), {self.old: 40, self.new: 10})
++        self.assertEqual(reserved(self.db, 1), {self.first: 40, self.second: 10})
++
++    def test_too_few_days_left(self):
++        short = stock.receive(self.db, "PEAS", "R02-02-1", 20, "2026-10-01", "B60", "2026-12-09")
++        enough = stock.receive(self.db, "PEAS", "R02-02-2", 20, "2026-10-01", "B61", "2026-12-10")
++        new_order(self.db, 1, "HARBOUR", ("PEAS", 30))
++        allocation.reserve(self.db, 1)
++        self.assertEqual(reserved(self.db, 1), {enough: 20, self.first: 10})
++        self.assertEqual(stock.pallet(self.db, short)["reserved"], 0)
++
++    def test_goods_without_a_date_come_last(self):
++        ice = [stock.receive(self.db, "ICE", f"R03-0{n}-1", 10, "2026-10-01", "I1") for n in (1, 2)]
++        dated = stock.receive(self.db, "ICE", "R03-03-1", 10, "2026-10-01", "I2", "2028-01-01")
++        new_order(self.db, 1, "HARBOUR", ("ICE", 15))
++        allocation.reserve(self.db, 1)
++        self.assertEqual(reserved(self.db, 1), {dated: 10, ice[0]: 5})
++
++    def test_a_hold(self):
++        self.assertEqual(stock.hold(self.db, self.first, "torn foil"), "torn foil")
++        self.assertEqual(stock.hold(self.db, self.first, "thawed"), "torn foil")
++        new_order(self.db, 1, "HARBOUR", ("PEAS", 5))
++        allocation.reserve(self.db, 1)
++        self.assertEqual(reserved(self.db, 1), {self.second: 5})
+ 
+     def test_all_or_nothing(self):
+         new_order(self.db, 1, "HARBOUR", ("PEAS", 10), ("COD", 1))
+         with self.assertRaises(NotEnough):
+             allocation.reserve(self.db, 1)
+-        self.assertEqual(stock.pallet(self.db, self.old)["reserved"], 0)
++        self.assertEqual(stock.pallet(self.db, self.first)["reserved"], 0)
+ 
+     def test_cancel(self):
+         new_order(self.db, 1, "HARBOUR", ("PEAS", 50))
+         allocation.reserve(self.db, 1)
+         allocation.cancel(self.db, 1)
+-        self.assertEqual([stock.pallet(self.db, each)["reserved"] for each in (self.old, self.new)], [0, 0])
++        self.assertEqual([stock.pallet(self.db, each)["reserved"] for each in (self.first, self.second)], [0, 0])
+ 
+     def test_the_pick_list_follows_the_places(self):
+         new_order(self.db, 1, "HARBOUR", ("PEAS", 50))
+@@ -36,13 +58,15 @@ class Orders(unittest.TestCase):
+     def test_pick_and_send(self):
+         new_order(self.db, 1, "NORTH", ("PEAS", 30))
+         allocation.reserve(self.db, 1)
+-        self.assertIn("arrives 2026-11-12", shipping.delivery_note(self.db, 1))
+-        picking.pick(self.db, 1, 1, self.old, 10)
++        note = shipping.delivery_note(self.db, 1)
++        self.assertIn("arrives 2026-11-12", note)
++        self.assertIn("30  PEAS  B77  2027-02-01", note)
++        picking.pick(self.db, 1, 1, self.first, 10)
+         with self.assertRaises(Refused):
+             shipping.send(self.db, 1)
+-        picking.pick(self.db, 1, 1, self.old, 20)
++        picking.pick(self.db, 1, 1, self.first, 20)
+         shipping.send(self.db, 1)
+-        row = stock.pallet(self.db, self.old)
++        row = stock.pallet(self.db, self.first)
+         self.assertEqual((row["quantity"], row["reserved"], reserved(self.db, 1)), (10, 0, {}))
+ 
+ 

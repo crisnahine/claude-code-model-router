@@ -2,7 +2,7 @@
 import { type Call, routeCall } from './call'
 import { unrankedText } from './claude'
 import { bare } from './ids'
-import { bounds, VARIABLE, WORKFLOW } from './limits'
+import { bounds, managedPins, VARIABLE } from './limits'
 import type { Setup } from './setup'
 import { isPlain, OPTIONS } from './text'
 import type { World } from './world'
@@ -15,14 +15,14 @@ export const swapped = (models: readonly string[]): string =>
 
 /** Another model for a call that failed on `asked`, or null where none would run it. `setup` holds the health with this failure in it. */
 export function offerAfter(setup: Setup, call: Call, asked: string): string | null {
-  const { reg, input: { options, parent } } = setup
+  const { reg, input: { options } } = setup
   if (options.force) return null // neither a named model nor a route-around moves the call
   const usable = setup.usable()
   // A model a project added is offered only where no other is usable.
   const vouched = usable.filter(name => reg.trusted(name))
   const others = (vouched.length ? vouched : usable).filter(name => name !== asked)
   // In the order the router itself goes: up as far as the conversation's own model, the weakest ahead, then down, then further up.
-  const own = reg.family(parent)
+  const own = setup.own()
   const weaker = others.filter(name => !reg.stronger(name, asked)).sort((a, b) => reg.strength(b) - reg.strength(a))
   const stronger = others.filter(name => reg.stronger(name, asked))
   const isWithin = (name: string): boolean => own !== null && !reg.stronger(name, own)
@@ -46,11 +46,8 @@ function placedIn(setup: Setup, name: string | null): string | null {
   return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel))
 }
 /** Whether managed settings pin agents to `family`, or may, which outranks the user's limits. */
-function isManaged(setup: Setup, { managed, policyUnread, projectPins }: World['around'], family: string): boolean {
-  const { options } = setup.input
-  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
-  return pins.some(([name, value]) => value && [placedIn(setup, value), setup.requested(value)].includes(family) && (managed.has(name) || (policyUnread && !projectPins.has(name))))
-}
+const isManaged = (setup: Setup, around: World['around'], family: string): boolean =>
+  managedPins(setup.input.options, around).some(name => [placedIn(setup, name), setup.requested(name)].includes(family))
 
 /** Where the model that an agent's last request went out on stands outside the user's limits, as a clause; null where the agent may stay on it: one
  *  inside or that nobody can place, one that managed settings pin, and one under the floor where the lists leave nothing open from there up
@@ -91,18 +88,18 @@ export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'
   return counts && `${unrankedText(reg, bare(name))} that ${odd.get(bare(name))} in this folder's settings may give, ${counts}`
 }
 
-const named = (agent: string): string => (TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent')
+const named = (agent: string | null): string => (agent && TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent')
 /** What Claude reads of an agent that was stopped for it. */
 export const stoppedText = (agent: string, where: string): string =>
-  `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. `
+  `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing showed that as it started. `
   + `Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`
 /** What Claude reads in place of sending a message to such an agent, or to one that was done before a tool call could stop it. */
 export const wakesText = (agent: string, where: string, isStopped: boolean): string =>
-  `Model Router: ${named(agent)} ${isStopped ? 'was stopped, since it ran' : 'ran'} on ${where}. A message would wake it there, so this one isn't sent. ${isStopped ? 'It had done no work yet. ' : ''}`
+  `Model Router: ${named(agent)} ${isStopped ? 'was stopped, since it ran' : 'ran'} on ${where}. A message would wake it there, so this one isn't sent. `
   + `Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`
 /** What Claude reads of one that was done before a tool call could stop it. */
 export const ranText = (agent: string, where: string): string =>
-  `Model Router: ${named(agent)} ran on ${where}. Nothing had shown that model before. Say so when you report its result.`
+  `Model Router: ${named(agent)} ran on ${where}. Nothing showed that as it started. Say so when you report its result.`
 
 /** A line for the conversation that gets the report, when the agent's requests or the replies to them, in order, moved to a model
  *  outside the user's limits; null when none did. */
@@ -118,7 +115,7 @@ export function movedOutside(setup: Setup, agent: string | null, models: readonl
     const where = cap && reg.stronger(family, cap) ? `above the user's max_tier (${cap})`
       : floor && reg.stronger(floor, family) ? `below the user's min_tier (${floor})` : null
     if (!where) continue
-    const who = agent && TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent'
+    const who = named(agent)
     // A deployment's own name says nothing of the model behind it, and its answers name that one from the first on.
     if (asked && !reg.family(asked)) {
       return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : 'a deployment'}${setup.placed(asked) ? `, which is set as ${setup.placed(asked)} here,` : ''} and answered as ${family}, ${where}. `

@@ -29,7 +29,7 @@ def supported() -> str:
 
 
 def oldest() -> str:
-    """The oldest Claude Code the plugin loads in: the copy that the newest desktop app brings."""
+    """The oldest Claude Code the plugin loads in, which CI runs beside the newest."""
     return json.loads((ROOT / MANIFEST).read_text(encoding="utf-8"))["engines"]["claude-code"].removeprefix(">=")
 
 
@@ -85,7 +85,7 @@ class PluginVersion(unittest.TestCase):
 
 # Each gate as CI runs it, by job. The docs check and the benchmarks page's check run inside the unit tests.
 GATES = {
-    "version": ['python3 tools/plugin_version.py "origin/$BASE"'],
+    "version": ['python3 tools/plugin_version.py "origin/$BASE"', 'python3 tools/won.py --release "origin/$BASE"'],
     "test": ["python -m unittest discover -s tests -v"],
     "mod": ['node --experimental-strip-types --test "tests/mod/*.test.ts"'],
     "scripts": ["sh tools/bundle.sh --check", 'MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard'],
@@ -200,9 +200,13 @@ class Workflows(unittest.TestCase):
         self.assertEqual({name: blocks(text, "matrix")[0] for name, text in jobs.items() if "matrix:" in text}, MATRICES)
         for name in MATRICES:
             self.assertIn("    runs-on: ${{ matrix.os }}\n", jobs[name])
+        systems = {name: re.findall(r"^    runs-on: (.*)$", text, re.M) for name, text in jobs.items() if name not in MATRICES}
+        self.assertEqual({name: found for name, found in systems.items() if found != ["ubuntu-latest"]}, {"facts": ["macos-latest"], "live": ["windows-latest"]})
         self.assertEqual(re.findall(r"python-version: (.*)", jobs["test"]), ["${{ matrix.python }}"])
         nodes = {(name, job): re.findall(r'node-version: "(.*)"', text) for name in self.workflows() for job, text in self.jobs(name).items()}
-        self.assertEqual({where: found for where, found in nodes.items() if found not in ([], ["22"])}, {("ci.yml", "node18"): ["18.0.0"]})
+        # A test that needs Node.js is skipped without a word where there is none, or an older one. So each job either brings its own or is named here.
+        self.assertEqual({where: found for where, found in nodes.items() if found != ["22"]},
+                         {("ci.yml", "node18"): ["18.0.0"], ("ci.yml", "all"): [], ("pages.yml", "build"): [], ("pages.yml", "deploy"): [], ("upstream-watch.yml", "check"): []})
 
     def test_the_version_job_sees_every_commit_and_the_branch_that_a_pull_request_goes_to(self):
         job = self.jobs()["version"]
@@ -279,13 +283,13 @@ class Workflows(unittest.TestCase):
         self.assertEqual(re.findall(r'^  SUPPORTED: "([^"]+)"', ci, re.M), [supported()])
         self.assertEqual(re.findall(r'^  OLDEST: "([^"]+)"', ci, re.M), [oldest()])
         # An expression, since PowerShell, the Windows runners' own shell, doesn't read $SUPPORTED.
-        self.assertEqual(set(re.findall(r"claude-code@(.+)", ci)), {"${{ env.SUPPORTED }}", "${{ steps.claude.outputs.version }}"})
+        self.assertEqual(set(re.findall(r"npm install -g @anthropic-ai/claude-code(.*)", ci)), {"@${{ env.SUPPORTED }}", "@${{ steps.claude.outputs.version }}"})
         self.assertIn('version="$SUPPORTED"', ci[ci.index("\n  probe:"):ci.index("\n  live:")])
 
     def test_only_the_live_job_is_given_a_credential_and_a_person_approves_it(self):
         ci = self.workflows()["ci.yml"]
-        self.assertEqual({name for name, text in self.jobs().items() if "secrets." in text}, {"live"})
-        self.assertEqual(ci[:ci.index("\njobs:\n")].count("secrets."), 0)
+        self.assertEqual({name for name, text in self.jobs().items() if re.search(r"\bsecrets\b", text)}, {"live"})
+        self.assertNotRegex(ci[:ci.index("\njobs:\n")], r"\bsecrets\b")
         self.assertNotIn("claude plugin eval", ci)
         self.assertIn("    environment: model-eval\n", self.jobs()["live"])
 
@@ -353,7 +357,7 @@ class Workflows(unittest.TestCase):
 
 
 class SupportedVersion(unittest.TestCase):
-    """The plugin supports the newest Claude Code of each app: the release in compat/baseline.json, and the desktop app's copy in the manifest."""
+    """The plugin supports the newest Claude Code of each app: the release in compat/baseline.json, and the desktop app's copy, which can be behind that but never under the manifest's floor."""
 
     def read(self, path: str) -> str:
         return (ROOT / path).read_text(encoding="utf-8")
@@ -364,10 +368,15 @@ class SupportedVersion(unittest.TestCase):
         self.assertLessEqual(*numbers)
 
     def test_the_pages_that_state_requirements_name_the_supported_version(self):
-        sentence = f"supports the newest Claude Code of each app: {supported()} in the terminal and VS Code, and {oldest()} in the desktop app, when this version's checks began"
-        for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html"):
-            with self.subTest(path=path):
-                self.assertIn(sentence, self.read(path))
+        line = (rf"This version was checked on {re.escape(supported())}, the newest Claude Code in the terminal"
+                r"(?:, VS Code and the desktop app| and VS Code, and on (\d+\.\d+\.\d+), the newest in the desktop app,) when the checks began")
+        found = {path: re.search(line, self.read(path)) for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html")}
+        self.assertEqual([path for path, one in found.items() if not one], [])
+        self.assertEqual(len({one[0] for one in found.values()}), 1, "the pages differ")
+        desktop = found["README.md"][1]
+        if desktop:
+            low, own, high = [[int(part) for part in version.split(".")] for version in (oldest(), desktop, supported())]
+            self.assertTrue(low <= own < high, desktop)
 
     def test_the_testing_page_and_the_docs_table_name_the_supported_version(self):
         self.assertIn(f"on Claude Code {supported()}", self.read("docs/TESTING.md"))

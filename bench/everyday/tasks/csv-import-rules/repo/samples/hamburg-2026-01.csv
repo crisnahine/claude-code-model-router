@@ -1,0 +1,43 @@
+Kundennr.;Firma;Straße;PLZ;Ort;Land;Tel.;E-Mail;USt-IdNr.;Kreditlimit;Kunde seit;Sachbearbeiter
+HB01019;Zimmerei Petersen;Deichstraße 134;21335;Lüneburg;Deutschland;0049 40 9577983;petersen@zimmereipetersen.example;DE151984305;2.500;01.01.2023;Tjark
+HB01022;Malerbetrieb Jürgens;Hafenstraße 133;51105;Köln;Deutschland;040/6461534;mail@malerbetriebjurgen.example;DE504569395;500,00;16.11.2021;
+HB01035;Malerbetrieb Wübbena;Fährweg 75;22765;Hamburg;Deutschland;+49 (0)40 1774835;;DE353376780;5000 €;3.8.2017;
+HB01048;Zimmerei Ehlers;Am Sande 140;22765;Hamburg;Deutschland;0171-34613862;info@zimmereiehlers.example;DE356069182;500 €;02.05.2017;T.
+HB01051;Tischlerei Ehlers;Am Sande 125;50667;Köln;DE;+49 (0)40 1747013;mail@tischlereiehlers.example;;1.500 €;15.4.2021;
+HB01064;Dachdeckerei Möller;Bahnhofstraße 21;21614;Buxtehude;Deutschland;040/5909624;info@dachdeckereimoller.example;DE661041023;0 €;18.10.2021;Tjark
+HB01077;Zimmerei Köster;Gewerbering 154;50667;Köln;Deutschland;040 788 2633;info@zimmereikoster.example;DE494838661;0 €;5.4.2016;T.
+HB01080;Dachdeckerei Lührs;Mühlenweg 73;50667;Köln;Deutschland;0171-13379294;office@dachdeckereiluhrs.example;DE551643236;7500,00;3.5.2022;Wiebke
+HB01093;Lührs Bau GmbH;Hafenstraße 82;21614;Buxtehude;Deutschland;040/7573421;office@luhrsbaugmbh.example;DE388032587;7.500,00;25.11.2025;T.
+HB01105;Malerbetrieb Grönwold;Bahnhofstraße 95;21614;Buxtehude;Deutschland;0171-22484838;office@malerbetriebgronwo.example;DE992348073;5000,00;18.2.2016;Tjark
+HB01118;Dachdeckerei Schröder;Gewerbering 38;20457;Hamburg;Deutschland;040 474 8928;office@dachdeckereischrod.example;DE872497243;0,00;05.02.2025;Wiebke
+HB01121;Dachdeckerei Ahlers;Am Sande 171;2045;Bonn;Deutschland;0049 40 4251981;mail@dachdeckereiahlers.example;DE590601395;5000 €;08.09.2015;T.
+HB01134;Dachdeckerei Tiedemann;Am Sande 150;21614;Buxtehude;DE;040 719 6319;info@dachdeckereitiedem.example;DE770818947;12000,00;03.09.2025;T.
+HB01147;Dörte Grönwold;Am Markt 33;51105;Köln;Deutschland;0171-69554392;;;1.000;10.4.2016;Wiebke
+HB01150;Malerbetrieb Köster;Am Sande 115;53111;Bonn;Deutschland;+49 (0)40 4541987;koster@malerbetriebkoster.example;DE154017832;500,00;13.12.2021;Tjark
+HB01163;Malerbetrieb Köster;Bahnhofstraße 73;21614;Buxtehude;Deutschland;+49 (0)40 9726041;;DE930000139;7500,00;04.06.2019;
+HB01176;Dachdeckerei Rathjen;Am Markt 126;50667;Köln;Deutschland;040 961 2145;mail@dachdeckereirathje.example;DE516492746;0;25.11.2018;Tjark
+HB01189;Zimmerei Jürgens;Bahnhofstraße 30;53111;Bonn;Deutschland;0171-68416228;info@zimmereijurgens.example;DE132228233;2500.00;07.04.2023;
+HB01192;Tischlerei Jürgens;Deichstraße 80;21335;Lüneburg;Deutschland;0171-67113662;jurgens@tischlereijurgens.example;DE220225422;0;01.08.2017;Wiebke
+HB01204;Malerbetrieb Lührs;Lüneburger Straße 91;21614;Buxtehude;Deutschland;0171-88651174;info@malerbetriebluhrs.example;DE499024629;500;24.9.2024;Tjark
+HB01217;Malerbetrieb Dierksen;Fährweg 147;20457;Hamburg;Deutschland;040 397 4003;office@malerbetriebdierks.example;DE333387252;0,00;3.10.2015;Wiebke
+HB01220;Tischlerei Petersen;Bahnhofstraße 92;50667;Köln;Deutschland;0171-99165190;;DE606231932;0,00;22.02.2020;Tjark
+HB01233;Zimmerei Ahlers;Gewerbering 130;21335;Lüneburg;Deutschland;+49 (0)40 6264138;;DE143753338;1500 €;14.3.2020;Wiebke
+HB01233;Böttcher Haustechnik GmbH;Gewerbering 64;22765;Hamburg;Deutschland;040/6249174;;DE138298395;0 €;1.8.2021;Tjark
+HB01259;Harms Bau GmbH;Am Sande 147;50667;Köln;DE;0171-52017095;info@harmsbaugmbh.example;DE731059538;5.000 €;13.12.2015;Wiebke
+HB01262;Malerbetrieb Rathjen;Hafenstraße 75;20457;Hamburg;Deutschland;040 406 6496;office@malerbetriebrathje.example;DE681828519;500 €;02.07.2017;Wiebke
+HB01275;Tiedemann Haustechnik GmbH;Am Sande 27;53111;Bonn;Deutschland;040/3125206;mail@tiedemannhaustechn.example;DE740407277;1.500,00;08.10.2022;Wiebke
+HB01288;Malerbetrieb Rathjen;Bahnhofstraße 88;21335;Lüneburg;Deutschland;040 932 4679;info@malerbetriebrathje.example;DE624021021;1000 €;10.10.2022;T.
+HB01291;Fliesen Jürgens;Deichstraße 128;50667;Köln;DE;0171-43586654;jurgens@fliesenjurgens.example;DE892611219;500,00;26.4.2017;Tjark
+HB01303;Ahlers Haustechnik GmbH;Am Sande 151;21335;Lüneburg;Deutschland;040/9288606;mail@ahlershaustechnikg.example;DE191211400;1.000;2.12.2019;T.
+HB01316;"Fliesen Köster; Inh. Jörg Köster";Mühlenweg 105;51105;Köln;Deutschland;040 538 3880;tiedemann@malerbetriebtiedem.example;DE259500441;0;21.06.2020;
+HB01329;Tischlerei Rathjen;Lüneburger Straße 31;22765;Hamburg;Deutschland;040 330 9781;info@tischlereirathjen.example;DE815938833;1.500 €;16.10.2016;Wiebke
+HB01332;Uwe Jürgens;Gewerbering 35;50667;Köln;Deutschland;040/2601483;mail@uwejurgens.example;;0,00;25.06.2019;T.
+HB01345;Fliesen Grönwold;Deichstraße 161;21335;Lüneburg;Deutschland;040/4242136;;DE498766969;12000 €;20.4.2015;
+HB01358;Böttcher Bau GmbH;Bahnhofstraße 79;22765;Hamburg;Deutschland;+49 (0)40 2897827;bottcher@bottcherbaugmbh.example;DE836819218;0,00;5.8.2023;Wiebke
+HB01361;Tischlerei Jürgens;Hafenstraße 76;20457;Hamburg;DE;040 662 7759;info@tischlereijurgens.example;DE594664728;1000 €;28.02.2025;Wiebke
+HB01374;Zimmerei Schröder;Am Sande 71;53111;Bonn;Deutschland;040/3062892;schroder@zimmereischroder.example;DE120743929;5000;1.8.2016;Tjark
+HB01387;Dachdeckerei Möller;Mühlenweg 74;50667;Köln;Deutschland;040 859 3002;moller@dachdeckereimoller.example;DE389419498;0 €;09.09.2023;Tjark
+HB01390;Rathjen Bau GmbH;Deichstraße 22;51105;Köln;Deutschland;040 564 9781;mail@rathjenbaugmbh.example;DE538323428;0 €;27.05.2017;
+HB01402;Tischlerei Ahlers;Bahnhofstraße 55;53111;Bonn;DE;+49 (0)40 4317553;mail@tischlereiahlers.example;DE336862687;1.000 €;22.08.2019;T.
+HB01415;Fliesen Rathjen;Bahnhofstraße 44;50667;Köln;DE;0171-11851361;info@fliesenrathjen.example;DE224057899;500,00;12.11.2023;T.
+HB01428;Tischlerei Köster;Bahnhofstraße 57;50667;Köln;DE;0049 40 6938785;mail@tischlereikoster.example;DE362696649;0,00;15.4.2018;T.

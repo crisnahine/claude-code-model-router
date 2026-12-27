@@ -1,0 +1,340 @@
+{
+  "flags": [
+    {
+      "key": "billing.itemised-invoice",
+      "kind": "release",
+      "owner": "finance",
+      "created": "2026-04-13",
+      "about": "Invoices with a row for each line and the VAT per rate."
+    },
+    {
+      "key": "billing.partner-statements",
+      "kind": "plan",
+      "owner": "sales",
+      "created": "2025-11-17",
+      "about": "Statements per travel agent, for operators on the Harbour plan and up."
+    },
+    {
+      "key": "booking.group-quotes",
+      "kind": "release",
+      "owner": "booking",
+      "created": "2026-02-03",
+      "about": "An offer with a price for parties of 20 and more, without a phone call."
+    },
+    {
+      "key": "booking.guest-checkout",
+      "kind": "release",
+      "owner": "booking",
+      "created": "2026-02-16",
+      "about": "Small bookings can be paid without an account."
+    },
+    {
+      "key": "booking.hold-timer",
+      "kind": "release",
+      "owner": "booking",
+      "created": "2026-06-22",
+      "about": "Places on hold are released after 15 minutes, with a countdown in the shop."
+    },
+    {
+      "key": "booking.loyalty-ids",
+      "kind": "release",
+      "owner": "growth",
+      "created": "2026-05-04",
+      "about": "Travellers are known to the Harbour Card scheme by card number instead of e-mail address."
+    },
+    {
+      "key": "booking.loyalty-tiers",
+      "kind": "release",
+      "owner": "growth",
+      "created": "2026-09-14",
+      "requires": [
+        "booking.loyalty-ids"
+      ],
+      "about": "Half as many points again for gold cards."
+    },
+    {
+      "key": "booking.offline-tickets",
+      "kind": "release",
+      "owner": "mobile",
+      "created": "2026-06-29",
+      "about": "The app keeps the tickets of the next 48 hours on the phone."
+    },
+    {
+      "key": "booking.passport-scan",
+      "kind": "release",
+      "owner": "booking",
+      "created": "2026-07-06",
+      "about": "Fill in the passport fields from a photo of the page."
+    },
+    {
+      "key": "booking.seat-map-v2",
+      "kind": "release",
+      "owner": "booking",
+      "created": "2025-11-04",
+      "about": "Pick a seat on a map of the deck instead of from a list."
+    },
+    {
+      "key": "booking.vehicle-height-check",
+      "kind": "release",
+      "owner": "booking",
+      "created": "2026-04-07",
+      "about": "Refuse vehicles that are too high for the closed deck."
+    },
+    {
+      "key": "booking.waitlist-autofill",
+      "kind": "release",
+      "owner": "booking",
+      "created": "2026-05-12",
+      "requires": [
+        "booking.waitlist-v2"
+      ],
+      "about": "Offer places that came free to every waiting party that fits."
+    },
+    {
+      "key": "booking.waitlist-v2",
+      "kind": "release",
+      "owner": "booking",
+      "created": "2026-01-19",
+      "about": "A waiting list in the shop instead of a mail to the office."
+    },
+    {
+      "key": "notify.delay-alerts",
+      "kind": "release",
+      "owner": "notifications",
+      "created": "2026-03-16",
+      "formerly": "notify.late-sailing",
+      "about": "Text messages about a ship that is late."
+    },
+    {
+      "key": "notify.digest-emails",
+      "kind": "release",
+      "owner": "notifications",
+      "created": "2026-05-18",
+      "about": "One mail a day to the operator's office instead of one per booking."
+    },
+    {
+      "key": "notify.legacy-sms-gateway",
+      "kind": "release",
+      "owner": "notifications",
+      "created": "2025-07-01",
+      "about": "Send text messages through the old phone company."
+    },
+    {
+      "key": "notify.push-v2",
+      "kind": "release",
+      "owner": "mobile",
+      "created": "2026-10-28",
+      "about": "Buttons under a push message."
+    },
+    {
+      "key": "notify.quiet-hours",
+      "kind": "release",
+      "owner": "notifications",
+      "created": "2026-02-24",
+      "about": "No text messages between half past nine at night and half past seven."
+    },
+    {
+      "key": "ops.freeze-price-updates",
+      "kind": "ops",
+      "owner": "pricing",
+      "created": "2025-08-04",
+      "about": "Hold back all price changes, for when the feed goes wrong."
+    },
+    {
+      "key": "ops.pause-refund-queue",
+      "kind": "ops",
+      "owner": "payments",
+      "created": "2025-08-11",
+      "about": "Stop paying out refunds, for when the queue pays twice."
+    },
+    {
+      "key": "ops.stop-card-capture",
+      "kind": "ops",
+      "owner": "payments",
+      "created": "2025-08-11",
+      "about": "Stop taking money from cards, for when a provider answers wrongly."
+    },
+    {
+      "key": "payments.3ds-step-up",
+      "kind": "release",
+      "owner": "payments",
+      "created": "2026-07-13",
+      "about": "Ask for a second proof only from 30 pounds up, and not from known customers."
+    },
+    {
+      "key": "payments.provider.kestrel",
+      "kind": "release",
+      "owner": "payments",
+      "created": "2026-02-02",
+      "about": "Offer payments to Kestrel."
+    },
+    {
+      "key": "payments.provider.lumen",
+      "kind": "release",
+      "owner": "payments",
+      "created": "2026-02-02",
+      "about": "Offer payments to Lumen."
+    },
+    {
+      "key": "payments.provider.oakpay",
+      "kind": "release",
+      "owner": "payments",
+      "created": "2026-02-02",
+      "about": "Offer payments to Oakpay."
+    },
+    {
+      "key": "payments.wallet-pay",
+      "kind": "release",
+      "owner": "payments",
+      "created": "2026-04-20",
+      "about": "Pay with the wallet on a phone."
+    },
+    {
+      "key": "pricing.child-fares-by-age",
+      "kind": "release",
+      "owner": "pricing",
+      "created": "2026-05-25",
+      "about": "Child fares by age instead of by height."
+    },
+    {
+      "key": "pricing.currency-lock",
+      "kind": "release",
+      "owner": "pricing",
+      "created": "2025-09-22",
+      "about": "Fix the exchange rate for a day at a time."
+    },
+    {
+      "key": "pricing.discount-stacking",
+      "kind": "release",
+      "owner": "pricing",
+      "created": "2026-07-27",
+      "about": "More than one discount on a booking."
+    },
+    {
+      "key": "pricing.fare-families",
+      "kind": "release",
+      "owner": "pricing",
+      "created": "2026-03-23",
+      "about": "Saver, standard and flexible fares."
+    },
+    {
+      "key": "pricing.fare-family-labels",
+      "kind": "release",
+      "owner": "pricing",
+      "created": "2026-06-08",
+      "requires": [
+        "pricing.fare-families"
+      ],
+      "about": "The terms of a fare family under its name."
+    },
+    {
+      "key": "pricing.fare-rounding",
+      "kind": "release",
+      "owner": "pricing",
+      "created": "2026-03-09",
+      "formerly": "pricing.round-half-even",
+      "about": "Round fares half to even, as the bank does."
+    },
+    {
+      "key": "pricing.peak-calendar",
+      "kind": "release",
+      "owner": "pricing",
+      "created": "2026-05-04",
+      "about": "Higher fares on the few days on which everybody travels."
+    },
+    {
+      "key": "search.fuzzy-ports",
+      "kind": "release",
+      "owner": "search",
+      "created": "2025-09-15",
+      "about": "Guess the port behind a spelling mistake."
+    },
+    {
+      "key": "search.nearby-ports",
+      "kind": "release",
+      "owner": "search",
+      "created": "2026-06-15",
+      "about": "Show other ports within 60 km."
+    },
+    {
+      "key": "search.port-synonyms",
+      "kind": "release",
+      "owner": "search",
+      "created": "2026-06-01",
+      "about": "Find a port by the names that people have for it."
+    },
+    {
+      "key": "web.banner.checkout",
+      "kind": "release",
+      "owner": "growth",
+      "created": "2026-05-06",
+      "about": "The banner above the checkout."
+    },
+    {
+      "key": "web.banner.home",
+      "kind": "release",
+      "owner": "growth",
+      "created": "2026-05-06",
+      "about": "The banner on the first page."
+    },
+    {
+      "key": "web.dark-theme",
+      "kind": "release",
+      "owner": "web",
+      "created": "2026-06-22",
+      "about": "A dark page for people who prefer one."
+    },
+    {
+      "key": "web.fare-family-picker",
+      "kind": "experiment",
+      "owner": "web",
+      "created": "2026-09-28",
+      "requires": [
+        "pricing.fare-family-labels"
+      ],
+      "about": "EXP-035: pick a fare family before the sailing."
+    },
+    {
+      "key": "web.map-tiles-cdn",
+      "kind": "release",
+      "owner": "web",
+      "created": "2026-03-30",
+      "about": "Load the map from the CDN."
+    },
+    {
+      "key": "web.one-page-checkout",
+      "kind": "experiment",
+      "owner": "web",
+      "created": "2026-04-06",
+      "about": "EXP-024: the whole checkout on one page."
+    },
+    {
+      "key": "web.price-anchoring",
+      "kind": "experiment",
+      "owner": "growth",
+      "created": "2026-07-27",
+      "about": "EXP-033: the flexible fare beside the saver fare."
+    },
+    {
+      "key": "web.sticky-summary",
+      "kind": "experiment",
+      "owner": "web",
+      "created": "2026-05-11",
+      "about": "EXP-026: the summary stays in view."
+    },
+    {
+      "key": "web.trust-badges",
+      "kind": "experiment",
+      "owner": "web",
+      "created": "2026-04-27",
+      "about": "EXP-027: badges beside the pay button."
+    },
+    {
+      "key": "web.upsell-cabins",
+      "kind": "experiment",
+      "owner": "growth",
+      "created": "2026-05-25",
+      "about": "EXP-029: offer a cabin before payment."
+    }
+  ]
+}

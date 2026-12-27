@@ -1,0 +1,9 @@
+{
+  "name": "dispensary",
+  "version": "1.8.0",
+  "private": true,
+  "description": "Stock and prescriptions of the hospital pharmacy",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}

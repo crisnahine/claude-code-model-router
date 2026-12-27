@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "Work out what each of our engineers is owed for being on call in November 2026. README.md says what is in which folder. policy/on-call-pay.md has the rules and policy/rates.md the amounts. You need the rotas, the swap logs, the pages that were answered, the people and their offices, and the corrections. Write PAY.json in the repository root: one JSON object with the login of everybody in people/people.csv as a key, and as its value what that person is owed for November in euros, to the cent, as a number such as 1234.5. Give 0 to whoever is owed nothing. paid/2026-10.json has the same form. Change no other file."
+}

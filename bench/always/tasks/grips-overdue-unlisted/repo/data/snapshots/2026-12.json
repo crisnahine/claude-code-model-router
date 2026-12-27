@@ -1,0 +1,1354 @@
+{
+ "format": 2,
+ "lifts": {
+  "birch": 17049,
+  "crow": 21106,
+  "lake": 56583,
+  "mill": 16406,
+  "north": 63299,
+  "saddle": 16467,
+  "summit": 17259
+ },
+ "month": "2026-12",
+ "parts": {
+  "B-001": {
+   "failed": null,
+   "lift": null,
+   "since_test": 7493,
+   "total": 48759
+  },
+  "B-002": {
+   "failed": null,
+   "lift": null,
+   "since_test": 4766,
+   "total": 32975
+  },
+  "B-003": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 2630,
+   "total": 16467
+  },
+  "B-004": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "B-005": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 3397,
+   "total": 17259
+  },
+  "B-006": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 2972,
+   "total": 21106
+  },
+  "B-007": {
+   "failed": null,
+   "lift": "mill",
+   "since_test": 2022,
+   "total": 16406
+  },
+  "B-008": {
+   "failed": null,
+   "lift": null,
+   "since_test": 3304,
+   "total": 17191
+  },
+  "B-009": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 3453,
+   "total": 56583
+  },
+  "B-010": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 2630,
+   "total": 16467
+  },
+  "B-011": {
+   "failed": null,
+   "lift": null,
+   "since_test": 1975,
+   "total": 1975
+  },
+  "B-012": {
+   "failed": null,
+   "lift": null,
+   "since_test": 5145,
+   "total": 5145
+  },
+  "B-013": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "B-014": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-001": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-002": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 3337,
+   "total": 63299
+  },
+  "G-003": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-004": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-005": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "G-006": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-007": {
+   "failed": null,
+   "lift": null,
+   "since_test": 41235,
+   "total": 41235
+  },
+  "G-008": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 56583,
+   "total": 56583
+  },
+  "G-009": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-011": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-012": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 34634,
+   "total": 62916
+  },
+  "G-013": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 1495,
+   "total": 56583
+  },
+  "G-014": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 16649,
+   "total": 16649
+  },
+  "G-015": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "G-016": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-017": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 27719,
+   "total": 56384
+  },
+  "G-018": {
+   "failed": null,
+   "lift": null,
+   "since_test": 9276,
+   "total": 9276
+  },
+  "G-019": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "G-020": {
+   "failed": null,
+   "lift": null,
+   "since_test": 4666,
+   "total": 4666
+  },
+  "G-021": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-022": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 3337,
+   "total": 63299
+  },
+  "G-023": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 8873,
+   "total": 37071
+  },
+  "G-024": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 902,
+   "total": 902
+  },
+  "G-025": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 1967,
+   "total": 1967
+  },
+  "G-026": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-027": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 3337,
+   "total": 63299
+  },
+  "G-028": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 1495,
+   "total": 56583
+  },
+  "G-029": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-030": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-031": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-032": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 2630,
+   "total": 62642
+  },
+  "G-033": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 28096,
+   "total": 57238
+  },
+  "G-034": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-035": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-036": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-037": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-038": {
+   "failed": null,
+   "lift": null,
+   "since_test": 4777,
+   "total": 4777
+  },
+  "G-039": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-040": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-041": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-042": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 3337,
+   "total": 63299
+  },
+  "G-043": {
+   "failed": null,
+   "lift": null,
+   "since_test": 16671,
+   "total": 16671
+  },
+  "G-044": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-045": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-046": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-047": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 3337,
+   "total": 63299
+  },
+  "G-049": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-050": {
+   "failed": null,
+   "lift": null,
+   "since_test": 13362,
+   "total": 13362
+  },
+  "G-051": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-052": {
+   "failed": null,
+   "lift": null,
+   "since_test": 23384,
+   "total": 52353
+  },
+  "G-053": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 1014,
+   "total": 56583
+  },
+  "G-054": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-055": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "G-056": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-057": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 2876,
+   "total": 63299
+  },
+  "G-058": {
+   "failed": null,
+   "lift": null,
+   "since_test": 8474,
+   "total": 37992
+  },
+  "G-059": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-060": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "G-061": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 16154,
+   "total": 16154
+  },
+  "G-062": {
+   "failed": null,
+   "lift": null,
+   "since_test": 9372,
+   "total": 9372
+  },
+  "G-063": {
+   "failed": null,
+   "lift": null,
+   "since_test": 13449,
+   "total": 42967
+  },
+  "G-064": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-065": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 13616,
+   "total": 13616
+  },
+  "G-066": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-067": {
+   "failed": null,
+   "lift": null,
+   "since_test": 30993,
+   "total": 59962
+  },
+  "G-068": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 1014,
+   "total": 56583
+  },
+  "G-069": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-070": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "G-071": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-072": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 523,
+   "total": 63299
+  },
+  "G-073": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 0,
+   "total": 56583
+  },
+  "G-074": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-075": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "G-076": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-077": {
+   "failed": null,
+   "lift": null,
+   "since_test": 1010,
+   "total": 30255
+  },
+  "G-078": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 21918,
+   "total": 56583
+  },
+  "G-079": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-080": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 8978,
+   "total": 40350
+  },
+  "G-081": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-082": {
+   "failed": null,
+   "lift": null,
+   "since_test": 26755,
+   "total": 26755
+  },
+  "G-083": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 0,
+   "total": 56583
+  },
+  "G-084": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-085": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 22658,
+   "total": 22658
+  },
+  "G-086": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-087": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 27160,
+   "total": 63299
+  },
+  "G-088": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 25968,
+   "total": 56583
+  },
+  "G-089": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-090": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-091": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-092": {
+   "failed": null,
+   "lift": null,
+   "since_test": 10933,
+   "total": 40178
+  },
+  "G-094": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-095": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "G-096": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-097": {
+   "failed": null,
+   "lift": null,
+   "since_test": 15553,
+   "total": 44798
+  },
+  "G-098": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 23608,
+   "total": 56583
+  },
+  "G-099": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "G-100": {
+   "failed": null,
+   "lift": null,
+   "since_test": 994,
+   "total": 994
+  },
+  "G-101": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-102": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 13379,
+   "total": 55020
+  },
+  "G-103": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 0,
+   "total": 56583
+  },
+  "G-105": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "G-106": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-107": {
+   "failed": null,
+   "lift": null,
+   "since_test": 19772,
+   "total": 19772
+  },
+  "G-108": {
+   "failed": null,
+   "lift": null,
+   "since_test": 19318,
+   "total": 19318
+  },
+  "G-109": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-110": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "G-111": {
+   "failed": null,
+   "lift": null,
+   "since_test": 11710,
+   "total": 11710
+  },
+  "G-112": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 33736,
+   "total": 63299
+  },
+  "G-113": {
+   "failed": "2026-12-30",
+   "lift": "lake",
+   "since_test": 25669,
+   "total": 56583
+  },
+  "G-114": {
+   "failed": null,
+   "lift": null,
+   "since_test": 15590,
+   "total": 15590
+  },
+  "G-115": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-116": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-117": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 1984,
+   "total": 63299
+  },
+  "G-118": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 0,
+   "total": 56583
+  },
+  "G-119": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-120": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "G-121": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "G-122": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 1984,
+   "total": 63299
+  },
+  "G-123": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 56583,
+   "total": 56583
+  },
+  "G-124": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "H-001": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "H-002": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17130,
+   "total": 17130
+  },
+  "H-003": {
+   "failed": null,
+   "lift": null,
+   "since_test": 3489,
+   "total": 3489
+  },
+  "H-004": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 56583,
+   "total": 56583
+  },
+  "H-005": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "H-006": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "H-007": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "H-008": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 48370,
+   "total": 48370
+  },
+  "H-009": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 56583,
+   "total": 56583
+  },
+  "H-010": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "H-011": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "H-012": {
+   "failed": null,
+   "lift": null,
+   "since_test": 2417,
+   "total": 2417
+  },
+  "H-013": {
+   "failed": null,
+   "lift": null,
+   "since_test": 30255,
+   "total": 30255
+  },
+  "H-014": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 56583,
+   "total": 56583
+  },
+  "H-015": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "H-016": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "H-017": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "H-018": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 63299,
+   "total": 63299
+  },
+  "H-021": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "H-022": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "H-024": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 56583,
+   "total": 56583
+  },
+  "H-025": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "H-026": {
+   "failed": null,
+   "lift": null,
+   "since_test": 9834,
+   "total": 9834
+  },
+  "H-027": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "H-028": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 63299,
+   "total": 63299
+  },
+  "H-029": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 56583,
+   "total": 56583
+  },
+  "H-030": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "H-031": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "H-032": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "H-033": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 63299,
+   "total": 63299
+  },
+  "H-035": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "H-036": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "H-037": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "H-038": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 63299,
+   "total": 63299
+  },
+  "H-040": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "S-201": {
+   "failed": null,
+   "lift": "birch",
+   "since_test": 17049,
+   "total": 17049
+  },
+  "S-202": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "S-203": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "S-205": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 1984,
+   "total": 63299
+  },
+  "S-206": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 0,
+   "total": 56583
+  },
+  "S-207": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 18501,
+   "total": 18501
+  },
+  "S-208": {
+   "failed": null,
+   "lift": null,
+   "since_test": 10477,
+   "total": 10477
+  },
+  "S-209": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "S-210": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "S-211": {
+   "failed": null,
+   "lift": "mill",
+   "since_test": 16406,
+   "total": 16406
+  },
+  "S-212": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 63434,
+   "total": 63434
+  },
+  "S-213": {
+   "failed": null,
+   "lift": null,
+   "since_test": 42967,
+   "total": 42967
+  },
+  "S-214": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "S-215": {
+   "failed": null,
+   "lift": "birch",
+   "since_test": 17049,
+   "total": 17049
+  },
+  "S-216": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "S-218": {
+   "failed": null,
+   "lift": null,
+   "since_test": 14384,
+   "total": 14384
+  },
+  "S-219": {
+   "failed": null,
+   "lift": null,
+   "since_test": 18463,
+   "total": 18463
+  },
+  "S-220": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 902,
+   "total": 58045
+  },
+  "S-221": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "S-222": {
+   "failed": null,
+   "lift": "birch",
+   "since_test": 17049,
+   "total": 17049
+  },
+  "S-223": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "S-224": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "S-225": {
+   "failed": null,
+   "lift": "mill",
+   "since_test": 16406,
+   "total": 16406
+  },
+  "S-226": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 972,
+   "total": 63299
+  },
+  "S-227": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 0,
+   "total": 56583
+  },
+  "S-228": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "S-229": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "S-230": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "S-232": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "S-233": {
+   "failed": null,
+   "lift": null,
+   "since_test": 12214,
+   "total": 12214
+  },
+  "S-234": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 20931,
+   "total": 20931
+  },
+  "S-235": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "S-237": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "S-238": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "S-240": {
+   "failed": null,
+   "lift": null,
+   "since_test": 14239,
+   "total": 14239
+  },
+  "S-241": {
+   "failed": null,
+   "lift": null,
+   "since_test": 16359,
+   "total": 16359
+  },
+  "S-242": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 51066,
+   "total": 51066
+  },
+  "S-243": {
+   "failed": null,
+   "lift": "birch",
+   "since_test": 17049,
+   "total": 17049
+  },
+  "S-244": {
+   "failed": null,
+   "lift": "summit",
+   "since_test": 17259,
+   "total": 17259
+  },
+  "S-245": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "S-246": {
+   "failed": null,
+   "lift": "mill",
+   "since_test": 16406,
+   "total": 16406
+  },
+  "S-247": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 523,
+   "total": 63299
+  },
+  "S-248": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 0,
+   "total": 56583
+  },
+  "S-249": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 16467,
+   "total": 16467
+  },
+  "S-250": {
+   "failed": null,
+   "lift": "birch",
+   "since_test": 17049,
+   "total": 17049
+  },
+  "S-251": {
+   "failed": null,
+   "lift": "north",
+   "since_test": 17152,
+   "total": 17152
+  },
+  "S-252": {
+   "failed": null,
+   "lift": "crow",
+   "since_test": 21106,
+   "total": 21106
+  },
+  "S-253": {
+   "failed": null,
+   "lift": "mill",
+   "since_test": 16406,
+   "total": 16406
+  },
+  "S-254": {
+   "failed": null,
+   "lift": "saddle",
+   "since_test": 28552,
+   "total": 28552
+  },
+  "S-255": {
+   "failed": null,
+   "lift": "lake",
+   "since_test": 0,
+   "total": 56311
+  },
+  "S-257": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "S-258": {
+   "failed": null,
+   "lift": null,
+   "since_test": 0,
+   "total": 0
+  },
+  "S-259": {
+   "failed": null,
+   "lift": null,
+   "since_test": 11338,
+   "total": 11338
+  },
+  "S-260": {
+   "failed": null,
+   "lift": "mill",
+   "since_test": 16406,
+   "total": 16406
+  }
+ },
+ "seq": 1064
+}

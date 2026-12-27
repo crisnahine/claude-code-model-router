@@ -1,0 +1,8 @@
+test,name,unit,material,from
+NA,Sodium,mmol/L,blood,measured
+K,Potassium,mmol/L,blood,measured
+ALB,Albumin,g/L,blood,measured
+CREA,Creatinine,µmol/L or mg/dL in blood and mmol/L in urine,blood or urine,measured
+ALBU,Albumin in urine,mg/L,urine,measured
+EGFR,Estimated kidney function,ml/min,blood,CREA
+ACR,Albumin to creatinine ratio,mg/mmol,urine,ALBU and CREA

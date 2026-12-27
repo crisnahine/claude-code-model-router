@@ -1,0 +1,31 @@
+Customer no.,Company,Type,Address,Town,Postcode,Country,Telephone,E-mail,VAT no.,Credit limit,Payment terms,Customer since,Parent account
+MA00611,Ashworth Roofing Ltd,Company,29 Albert Road,Manchester,M5 9GG,England,0161 811 3334,mail@ashworthroofingltd.example,GB343705084,"12,000.00",30,08/09/2025,-
+MA00624,Clegg Joinery Ltd,Company,157 Mill Lane,Rochdale,OL12 3PT,UK,0161 880 9675,clegg@cleggjoineryltd.example,GB946619170,12000.00,30,17/01/2023,-
+MA00637,Kershaw Roofing Ltd,company,6 Wharf Street,Bolton,BL5 7BP,England,0161 301 4428,kershaw@kershawroofingltd.example,GB391118487,7500.00,30,18/05/2015,-
+MA00640,Fairclough Plumbing and Heating,company,159 Canal Street,Rochdale,OL14 3LC,England,0161 849 8478,fairclough@faircloughplumbing.example,GB697253213,"1,500",30,10/05/2019,MA00637
+MA00653,Entwistle Roofing Ltd,company,17 Canal Street,Manchester,M7 9PG,GB,07700 938365,entwistle@entwistleroofinglt.example,n/a,0.00,30,13/09/2019,-
+MA00666,Rigby Joinery Ltd,company,169 Albert Road,Manchester,M8 2VH,GB,07700 922401,info@rigbyjoineryltd.example,GB837947340,"1,500.00",14,01/12/2015,-
+MA00679,Kershaw Tiling,company,32 Station Road,Rochdale,OL12 7YG,GB,0161 202 1403,,GB546645194,"2,500.00",30,17/10/2019,-
+MA00682,Hargreaves Joinery Ltd,Company,62 Wharf Street,Rochdale,OL19 1TH,United Kingdom,+44 (0)161 156 3031,mail@hargreavesjoineryl.example,GB374008770,0,45,05/05/2019,-
+MA00695,Clegg Roofing Ltd,Company,82 Foundry Lane,Manchester,M3 6NE,United Kingdom,+44 (0)161 701 1875,info@cleggroofingltd.example,GB124150766,500.00,14,22/02/2017,-
+MA00707,Duckworth Roofing Ltd,company,118 Wharf Street,Manchester,M7 6ZY,UK,+44 (0)161 749 1647,mail@duckworthroofinglt.example,n/a,"5,000.00",30,23/03/2015,-
+MA00710,Birtwistle Joinery Ltd,Company,109 Albert Road,Altrincham,WA15 1DN,England,(0161) 607-7059,,GB894229473,"12,000",30,01/10/2025,-
+MA00723,Fairclough Interiors,Company,69 Foundry Lane,Bolton,BL3 7HX,UK,(0161) 332-2223,,n/a,2500,30,09/11/2016,-
+MA00736,Kershaw Roofing Ltd,company,32 Station Road,Altrincham,WA13 9AY,England,(0161) 619-5979,enquiries(at)clegg.co.uk,n/a,1000,30,13/05/2020,-
+MA00749,Pilkington Tiling,company,113 Canal Street,Manchester,M8 6BD,UK,(0161) 593-5803,pilkington@pilkingtontiling.example,n/a,"2,500",30,10/09/2016,-
+MA00752,Shawcross Tiling,company,135 Wharf Street,Altrincham,WA12 2PG,England,0161 848 2831,office@shawcrosstiling.example,GB322170121,1500.00,30,09/01/2024,-
+MA00765,Fairclough Plumbing and Heating,company,65 Church Walk,Stockport,SK2 8PG,England,0161 643 3008,office@faircloughplumbing.example,n/a,2500,30,28/05/2016,-
+MA00778,Hargreaves & Sons Builders,company,173 Wharf Street,Stockport,SK1 9LX,UK,0161 538 2029,mail@hargreavessonsbuil.example,n/a,0.00,30,21/06/2018,-
+MA00781,Duckworth Tiling,Company,21 Church Walk,Rochdale,OL16 1KK,GB,07700 987708,,GB467518973,0,30,16/10/2015,-
+MA00794,Keira Fairclough,Person,100 Church Walk,Stockport,SK7 8GL,England,07700 912915,mail@keirafairclough.example,n/a,0,30,19/08/2019,-
+MA00806,Kershaw Plumbing and Heating,Company,13 Wharf Street,Altrincham,WA15 7XX,United Kingdom,+44 (0)161 113 6470,kershaw@kershawplumbingand.example,GB742783101,2500,30,31/02/2024,-
+MA00819,Birtwistle Roofing Ltd,Company,81 Canal Street,Rochdale,OL15 8KJ,United Kingdom,0161 324 3530,mail@birtwistleroofingl.example,n/a,"5,000.00",14,16/02/2021,-
+MA00822,Clegg Roofing Ltd,Company,38 Canal Street,Rochdale,OL16 8VE,United Kingdom,0161 299 3401,info@cleggroofingltd.example,n/a,2500.00,30,24/09/2025,-
+MA00835,Duckworth Roofing Ltd,company,119 Mill Lane,Bolton,BL7 3HU,UK,(0161) 672-8888,mail@duckworthroofinglt.example,n/a,"1,500.00",30,22/03/2023,-
+MA00848,Kershaw Joinery Ltd,Company,29 Mill Lane,Stockport,SK2 5DC,England,07700 963414,kershaw@kershawjoineryltd.example,n/a,"2,500",30,14/11/2018,-
+MA00851,Entwistle Joinery Ltd,company,28 Foundry Lane,Stockport,SK2 5BB,GB,07700 959772,info@entwistlejoinerylt.example,n/a,12000,30,27/08/2024,-
+MA00864,Callum Rigby,Person,68 Station Road,Stockport,SK5 1EE,England,0161 459 9717,mail@callumrigby.example,n/a,0,14,24/12/2016,-
+MA00877,Ashworth Plumbing and Heating,company,1 Church Walk,Bolton,BL7 7VY,United Kingdom,0161 265 1569,mail@ashworthplumbingan.example,n/a,12000.00,30,28/10/2020,-
+MA00880,Hargreaves Tiling,company,136 Albert Road,Altrincham,WA18 5ZE,United Kingdom,07700 918949,office@hargreavestiling.example,GB264291789,0,30,22/01/2023,-
+MA00893,Owen Pilkington,Person,174 Foundry Lane,Manchester,M5 5GT,United Kingdom,0161 788 3190,info@owenpilkington.example,n/a,"1,000.00",30,05/08/2023,-
+MA00905,Shawcross Interiors,Company,51 Bury New Road,Manchester,M7 7PF,England,(0161) 343-4070,info@shawcrossinteriors.example,GB211112297,5000,30,09/05/2023,-

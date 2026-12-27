@@ -12,7 +12,7 @@ import type { Moves, Settings } from './types'
 export const MANTLE = 'anthropic.'
 
 /** What the user set in /config, `off` or `auto` from this session's switch first. */
-export type Options = Settings & { savedMode: string; delegation: string; sessionCheck: string; sessionFamily: string | null
+export type Options = Settings & { savedMode: string; sessionRouting: string; delegation: string; sessionCheck: string; sessionFamily: string | null
   verifyGate: boolean; agentTeams: boolean; floorIgnored: string | null; agentEffort: string }
 
 /** An option as the user set it, null where it is empty. */
@@ -20,11 +20,12 @@ export const chosen = (options: Readonly<Record<string, unknown>>, name: string)
 
 /** The options that take no model, which need nothing read to be known. `switched` is this session's own routing switch. */
 export function switchesOf(options: Readonly<Record<string, unknown>>, switched: string | null = null):
-  Pick<Options, 'mode' | 'savedMode' | 'delegation' | 'sessionCheck' | 'verifyGate' | 'agentEffort'> {
+  Pick<Options, 'mode' | 'savedMode' | 'sessionRouting' | 'delegation' | 'sessionCheck' | 'verifyGate' | 'agentEffort'> {
   const mode = (value: string | null): string | null => (value === 'auto' || value === 'off' ? value : null)
   const savedMode = mode(chosen(options, 'routing_mode')) ?? 'auto'
   return {
     mode: mode(switched) ?? savedMode, savedMode,
+    sessionRouting: ['auto', 'always'].find(value => value === chosen(options, 'session_routing')) ?? 'off',
     delegation: chosen(options, 'delegation') === 'on' ? 'on' : 'off',
     sessionCheck: chosen(options, 'session_check') === 'ask' ? 'ask' : 'off',
     agentEffort: ['session', 'medium'].find(value => value === chosen(options, 'agent_effort')) ?? 'high',
@@ -66,6 +67,7 @@ export type SetupInput = {
   nested: boolean // that conversation is a subagent's
   sessionModel: string | null
   ownNames: ReadonlySet<string> // what the person's own settings and variables name as the session's model
+  isNamed: boolean // any settings file or variable names a model, also a project's, or may
   isCloud: boolean // Claude Code gets its models from a cloud provider or a gateway, where an alias may run an older version than on the Claude API
   isOwnForm: boolean // that is Amazon Bedrock or Mantle, where a list that names versions opens an alias only by the provider's own IDs, and elsewhere only by plain ones (measured on 2.1.357)
   ownForm: string | null // what those have before a model's name in this session's region, null where nothing here tells the region
@@ -266,7 +268,7 @@ export class Setup {
     names = names.filter(n => this.permitted().has(n))
     if (!floor) return names
     const above = names.filter(n => strength(n) >= this.reg.strength(floor))
-    return above.length ? above : names.slice(-1)
+    return above.length ? above : names.sort((a, b) => strength(a) - strength(b)).slice(-1)
   })
 
   /** The family of the model that the conversation runs on, null where nothing here tells it. Under a limit a name that only a project's settings give a model
@@ -313,15 +315,19 @@ export class Setup {
     return { ...options, subagentModel: known(options.subagentModel), workflowModel: known(options.workflowModel) }
   })
 
-  /** Whether `haiku` runs one older than 5.5, the first that finds as well as a stronger model, or may: the one the user or the lists name, else the
-   *  one a cloud provider still gives that name (model-config.md). A major version alone runs as its newest. True too
-   *  where the lists leave `haiku` open and no agent reaches it. */
-  readonly hasOldHaiku = lazy((): boolean => {
-    if (this.lists.permitted().has('haiku') && !this.isReached('haiku')) return true
-    const { ids } = this.aliasOf('haiku')
-    const found = (ids.length ? ids : [this.runsAs('haiku')]).map(id => version(id, 'haiku')).filter(({ length }) => length)
-    return found.length ? found.some(([major, minor = 5]) => compare([major!, minor], [5, 5]) < 0) : this.input.isCloud
-  })
+  /** Whether family `name` runs a version older than `least`, or may: the one the user or the lists name, else the one a cloud provider still gives that name
+   *  (model-config.md). A major version alone runs as its newest. True too where the lists leave the family open and no agent reaches it. A gateway can write 5.5 for
+   *  5-5. */
+  private mayBeOlder(name: string, least: readonly [major: number, minor: number]): boolean {
+    if (this.lists.permitted().has(name) && !this.isReached(name)) return true
+    const { ids } = this.aliasOf(name)
+    const found = (ids.length ? ids : [this.runsAs(name)]).map(id => version(id?.replace(/(\d)\.(?=\d)/g, '$1-'), name)).filter(({ length }) => length)
+    return found.length ? found.some(([major, minor = least[1]]) => compare([major!, minor], least) < 0) : this.input.isCloud
+  }
+  /** 5.5 is the first Haiku that finds as well as a stronger model. */
+  readonly hasOldHaiku = lazy(() => this.mayBeOlder('haiku', [5, 5]))
+  /** 5.6 is the first Sonnet that finds nearly every fault in a review. */
+  readonly hasOldSonnet = lazy(() => this.mayBeOlder('sonnet', [5, 6]))
 
   /** The family of a name that something here gives a model: by itself, or as the person's own settings declare it. `default` can be any default. */
   private familyOf(name: string): string | null {
@@ -365,7 +371,8 @@ export class Setup {
     const mine = overridesOf(layers, THEIRS, 'given')
     const given = this.isLimited ? files.flatMap(file => [...file.given].filter(([id, to]) => mine.get(id) !== to)) : []
     const keys = new Set([...mine, ...given].flatMap(([id, to]) => (bare(id) === bare(to) ? [] : [bare(id)])))
-    const moved = new Set([...keys].map(id => reg.family(id)))
+    // An entry that gives a family its own name moves it nowhere.
+    const moved = new Set([...mine, ...given].flatMap(([id, to]) => (bare(id) === bare(to) || reg.family(id) === bare(to) ? [] : [reg.family(id)])))
     const [claims, touched] = [new Map<string, Map<string, Claim>>(), new Set<string>()]
     for (const [id, to] of given) {
       const own = reg.family(id) ?? this.placed(id)
@@ -626,6 +633,10 @@ export class Setup {
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
   readonly named = lazy(() => this.movesOf(true))
   readonly byVariable = lazy(() => (this.parents().size ? this.movesOf(false) : this.named()))
+  /** Whether nothing here tells that the alias `name` runs the version that an entry of modelOverrides moves. Under a limit it counts as moved all the same. */
+  mayStay(name: string): boolean {
+    return this.named().movedBy.get(name) === MAPS && this.endsOf(name, this.lists, true).has(name)
+  }
 
   /** Whether a project's settings send requests to another server or account than the user's own, or may, where one of them wasn't read. */
   private readonly isElsewhere = lazy((): boolean => {

@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "Ingrid still writes the labels of our products by hand, and they're behind the recipes. We want larder to make them. docs/labels.md has the rules, as we agreed on them with the food inspector, and docs/data.md says what is in the data. Build all of it: the commands `label` and `changed`, and the shelf cards, which take their text from the label from now on. Follow the rules to the letter, a label with a mistake means that we have to call the product back. The other commands go on as they are. CONTRIBUTING.md says what a new command needs. test/card.test.js still expects the handwritten texts, so rewrite that one for the new cards. Leave the other test files and the rest of data/ as they are. All tests must pass. We'll then compare labels, cards and lists of changes for many other data folders and days, run through main() in src/main.js as the tests do."
+}

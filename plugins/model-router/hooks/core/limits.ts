@@ -49,11 +49,18 @@ export const boundText = ({ cap }: Settings, limit: string | null): string | nul
 const HELD = 'each of its requests is held to' // by the mod, which the settings hooks can't do
 
 /** Why a pin outside the limits is kept: managed settings set it, or may have, which never keeps a project's. With the mod a pin stands for the
- *  requests too only where its variable names the model, and not where it runs the session's (`isOwn`). */
+ *  requests too only where its variable names the model, and not where it runs the session's, or another one since the lists close its own (`isOwn`). */
 export function keptBy(facts: Facts, pins: readonly string[], isOwn = false): string {
   const how = isOwn && !facts.saved ? `the agent starts, and ${HELD} the limits` : 'it is kept'
   if (pins.every(pin => facts.managed.has(pin))) return `managed settings set it, so ${how}`
   return facts.policyUnread && !pins.some(pin => facts.projectPins.has(pin)) ? `managed settings could not be read, so ${how}` : ''
+}
+
+/** The names that managed settings run agents on past the user's limits, or may where they couldn't be read: the one for stages, and the one for every agent
+ *  where they force it too. Without that it is a default, which outranks no limit. */
+export function managedPins({ subagentModel, workflowModel, force }: Settings, { managed, policyUnread, projectPins }: Pick<Facts, 'managed' | 'policyUnread' | 'projectPins'>): string[] {
+  const isTheirs = (pin: string): boolean => managed.has(pin) || (policyUnread && !projectPins.has(pin))
+  return [force && [FORCE, VARIABLE].every(isTheirs) ? subagentModel : null, isTheirs(WORKFLOW) ? workflowModel : null].filter((name): name is string => !!name)
 }
 
 /** Whether the mod holds a request to `cap` whose model nothing places: it counts as the strongest. No model of a project's stands here under a limit
@@ -117,7 +124,7 @@ export function unplacedForce(out: Decision, reg: Registry, facts: Facts, settin
       + `user to unset ${project.join(' and ')} in this folder's settings.`, { was: null })
   }
   return Object.assign(out, { was: null, because: { kind: 'force' }, reason:
-    `${FORCE} pins every subagent's model to ${shown}, a model Model Router doesn't know, so ${holdsAny(reg, facts, settings) && !keptBy(facts, [VARIABLE]) ? `${HELD} max_tier` : 'it is kept'}` })
+    `${FORCE} pins every subagent's model to ${shown}, a model Model Router doesn't know, so ${holdsAny(reg, facts, settings) && !keptBy(facts, [FORCE, VARIABLE]) ? `${HELD} max_tier` : 'it is kept'}` })
 }
 
 /** The force variable alone runs every subagent on the session's model, which isn't known here. */
@@ -166,10 +173,10 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
  *  nor on the session's own model than an agent takes over from the session, and held to the settings' cap and lock. With `isLeast`, as for a rule's
  *  level, also never less than what it may take the place of. A name that is no level, such as a number, stays as it is. */
 export function effortOn(effort: string | null, model: string | null, facts: Facts, isLeast = false): [string | null, string] {
-  const { toolInput, definition, sessionEffort, effortCaps, effortLock } = facts
+  const { toolInput, definition, parent, sessionEffort, firstRun, effortCaps, effortLock } = facts
   const named = [toolInput.effort, definition?.effort].find(given) ?? null
   if (!isEffort(effort) || (named !== null && !isEffort(named))) return [null, '']
-  const own = named === null ? takenOver(facts, model) : null // one that names its effort takes none over
+  const own = named === null ? takenOver(facts, model) ?? (model === parent ? firstRun : null) : null // one that names its effort takes none over
   const other = isLeast && named === null ? replaced(facts, model) : null
   const [least, why] = above(named, own ?? effort) ? [named, `the ${named} that ${toolInput.effort ? 'the call' : "the agent's file"} names`]
     : other && !(isEffort(own) && !above(other, own)) ? [other, `at least the ${other} it may run at there without that`]

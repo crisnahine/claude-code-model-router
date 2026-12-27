@@ -2,8 +2,11 @@
 import type { AgentSpawnInput, AgentSpawnResult, EngineInterface } from 'claude-code'
 import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
-import { isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
+import { endsOn, isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
+import { bare } from '../core/ids'
+import { asksIn, startsLean, together } from '../core/lean'
+import type { Asks } from '../core/lean'
 import { startNote } from '../core/notes'
 import { stageLeast } from '../core/pick'
 import { lastRun, started } from '../core/records'
@@ -16,8 +19,9 @@ import { whyOf } from '../view/why'
 import { definitionFor } from './agents'
 import { began } from './board'
 import type { Desk } from './board'
-import { aroundOf, edit, look, loopOf, noteRun, offerOf, OWN, remember, switches, wantFor } from './live'
-import type { Live, Look, Sent } from './live'
+import { aroundOf, edit, look, loopOf, noteRun, offerOf, ownOf, OWN, remember, saidOf, switches, wantFor } from './live'
+import type { Live, Look, Sent, Start } from './live'
+import { forkNote } from './names'
 import { count } from './storage'
 
 /** What a call reads under a limit where the check of it failed or took too long, so that nothing shows where the agent would run. */
@@ -25,7 +29,7 @@ export const notStarted = "Model Router: its check of this call failed or took t
   + "Try once more. If it goes on, ask the user to look for very long files in this folder's .claude."
 
 type Spawned = AgentSpawnResult | { deny: string }
-type Next = ((e: AgentSpawnInput) => Promise<Spawned>) & { trace: readonly { plugin: string; received: { model?: string } }[] }
+type Next = ((e: AgentSpawnInput) => Promise<Spawned>) & { signal: AbortSignal; trace: readonly { plugin: string; received: { model?: string } }[] }
 
 /** Whether a later mod moved the spawn to another family than this one sent: the engine's own entry holds what core was asked for. */
 function isMovedOn({ reg }: Setup, trace: Next['trace'], sent: string | undefined): boolean {
@@ -33,10 +37,15 @@ function isMovedOn({ reg }: Setup, trace: Next['trace'], sent: string | undefine
   return asked !== undefined && (reg.family(asked) ?? asked) !== (reg.family(sent) ?? sent)
 }
 
-/** What the call finds from the conversation it comes from. In plan mode Claude Code names Sonnet for a main one on `opusplan`, though that one's
+const isForked = (live: Live, { parentAgentId }: AgentSpawnInput): boolean => !!parentAgentId && !!live.loops.get(parentAgentId)?.isForked
+
+/** What the call finds from the conversation it comes from. A main one that was resumed counts as on the person's own model, but a fork takes the one that
+ *  Claude Code put it on. In plan mode Claude Code names Sonnet for a main one on `opusplan`, though that one's
  *  requests go out on Opus, and so does an agent that takes over its model (measured on 2.1.355 and 2.1.358). */
 async function lookFrom($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<{ found: Look; from: Sent['from'] }> {
-  const from = { parent: e.parentModel, isNested: !!e.parentAgentId }
+  const isNested = !!e.parentAgentId
+  // One that a skill's agent starts comes from the person's own model too, where that agent does.
+  const from = { parent: (isNested && !isForked(live, e)) || e.fork ? e.parentModel : ownOf(live, e.parentModel), isNested }
   const found = await look($, live, from)
   const [{ reg, input }, { model }] = [found.setup, live.turn]
   if (!model || from.isNested || e.permissionMode !== 'plan' || reg.family(e.parentModel) !== 'sonnet' || reg.family(model) !== 'opus') return { found, from }
@@ -48,9 +57,11 @@ async function callOf($: EngineInterface, live: Live, e: AgentSpawnInput): Promi
   const agent = e.subagentType
   const kind = e.workflow ? 'workflow' : e.isTeammate ? 'teammate' : 'subagent'
   const effort = live.named.get(e.tool_use_id)
-  const toolInput = { subagent_type: agent, prompt: e.prompt, description: e.description, ...(e.model ? { model: e.model } : {}), ...(effort ? { effort } : {}) }
+  const inherits = kind === 'workflow' && e.model?.toLowerCase() === 'inherit' // the session's model, whatever the variable for agents says (measured on 2.1.358)
+  const toolInput = { subagent_type: agent, prompt: e.prompt, description: e.description, ...(e.model && !inherits ? { model: e.model } : {}), ...(effort ? { effort } : {}) }
   // A workflow stage and a teammate can have a role no file defines.
-  const definition = kind === 'subagent' || live.offers.has(agent) || OWN.includes(agent) ? await definitionFor($, live.seen, agent, offerOf(live, agent)) : null
+  const own = kind === 'subagent' || live.offers.has(agent) || OWN.includes(agent) ? await definitionFor($, live.seen, agent, offerOf(live, agent)) : null
+  const definition = inherits ? { ...own, model: null, modelUnread: false, inherits } : own
   return { found, from, call: { agent, toolInput, definition, kind, ...aroundOf(live, found.world, e.parentAgentId), last: lastRun(live.book.runs, taskOf(agent, toolInput), found.now) } }
 }
 
@@ -67,13 +78,13 @@ function shows(desk: Desk, e: AgentSpawnInput, done: Spawned, now: number): void
 async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<Route | { deny: string }> {
   const { found: { setup, world }, from: { parent: model } } = await lookFrom($, live, e)
   const { reg, input: { options: { cap, floor }, sessionModel } } = setup
-  const reason = "a fork runs on its conversation's model"
+  const reason = saidOf(live, setup, "a fork runs on its conversation's model")
   const held = holdStep(setup, world, { model, first: null, sent: null, again: false })
   if (held && 'answer' in held) return { deny: held.answer.replace('this agent stopped', "a fork can't start") }
-  if (!held) return { model, why: whyOf({ because: { kind: 'caller' } }), reason }
+  if (!held) return { model, why: saidOf(live, setup, whyOf({ because: { kind: 'caller' } })!), reason }
   // Only a setting can tell which family a name such as a cloud deployment's is of.
-  const own = reg.family(model) ?? setup.placed(model, model === sessionModel)
-  const isRaised = !!own && reg.stronger(reg.family(held.model), own)
+  const own = reg.family(model) ?? setup.placed(model, bare(model) === bare(sessionModel))
+  const isRaised = !cap || (!!own && reg.stronger(reg.family(held.model), own))
   const [kind, on, name] = isRaised ? ['floor', floor, 'min_tier'] as const : ['cap', cap, 'max_tier'] as const
   return { model: held.model, was: own ?? model, why: whyOf({ because: { kind, on: on! } }), reason: `${reason}, and ${name}, ${on}, holds each of its requests` }
 }
@@ -87,14 +98,15 @@ function wantOf(setup: Setup, { facts, decision, answer }: Routed): Want | null 
 }
 
 /** Starts an agent whose requests are to go out at `want`. The first can go out before its id is known here, so the prompt it starts with finds that. */
-async function startAt(live: Live, prompt: string, want: Want | null, start: () => Promise<Spawned>): Promise<Spawned> {
+async function startAt(live: Live, prompt: string, want: Want | null, start: () => Promise<Spawned>, asks: Asks | null = null): Promise<Spawned> {
   const waiting = live.waiting.get(prompt) ?? []
+  const own: Start = { want, asks }
   live.waiting.set(prompt, waiting)
-  waiting.push(want)
+  waiting.push(own)
   try {
     return await start()
   } finally {
-    waiting.splice(waiting.indexOf(want), 1)
+    waiting.splice(waiting.indexOf(own), 1)
     if (!waiting.length) live.waiting.delete(prompt)
   }
 }
@@ -119,8 +131,10 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     if (route && 'deny' in route) return route
     // One that an agent starts goes on at that agent's effort, or it would find none of its conversation in the prompt cache.
     const want = e.parentAgentId ? wantFor(live, e.parentAgentId) : undefined
-    const done = await startAt(live, e.prompt, want ?? null, async () => {
-      const done = await next(e)
+    const said = e.parentAgentId ? '' : await forkNote($, live, desk, e.parentModel, route?.model ?? null, next.signal)
+    const prompt = `${e.prompt}${said}`
+    const done = await startAt(live, prompt, want ?? null, async () => {
+      const done = await next(said ? { ...e, prompt } : e)
       const agentId = done.deny === undefined && done.agentId
       if (agentId) loopOf(live, agentId).turn = turn
       if (agentId && want) void edit($, live, book => wanting(book, agentId, want))
@@ -133,14 +147,17 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     return done
   }
   const { call, from, found: { world, setup, now } } = await callOf($, live, e)
+  const routed = routeCall(setup, call)
+  // Without a name Claude Code would start it on the model that the resumed conversation had been moved to.
+  const own = ownOf(live, e.parentModel)
+  const unnamed = (!from.isNested || isForked(live, e)) && own !== e.parentModel && setup.reg.family(runOf(setup, routed).model) === setup.reg.family(own) ? own : undefined
   if (world.options.mode !== 'auto') {
-    const done = await next(e)
+    const done = await next(unnamed && !e.model ? { ...e, model: unnamed } : e)
     shows(desk, e, done, now)
     return done
   }
-  const routed = routeCall(setup, call)
   const { decision, answer } = routed
-  const changed = isChanged(decision)
+  const changed = isChanged(setup, routed)
   void count($, now, day => called(day, { agent: call.agent, level: decision.level, changed, redoes: decision.escalatedFrom, held: decision.held }))
   void edit($, live, book => counted(book, changed, !!decision.escalatedFrom))
   if (answer?.deny !== undefined) return { deny: answer.deny }
@@ -150,47 +167,53 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   const prompt = said ? `${e.prompt}\n\n${said}` : e.prompt
   const want = wantOf(setup, routed)
   const run = runOf(setup, routed)
+  const named = model ?? unnamed
   return startAt(live, prompt, want, async () => {
-    const done = await next({ ...e, prompt, ...(model === e.model ? {} : { model }) })
-    const { agentId } = done.deny === undefined ? done : { agentId: undefined }
+    const done = await next({ ...e, prompt, ...(named === e.model ? {} : { model: named }) })
+    const { agentId, model: startedOn } = done.deny === undefined ? done : { agentId: undefined, model: undefined }
     // A workflow's id is shared by all of its agents, so it can't tell one call from another.
     const id = e.workflow ? '' : e.tool_use_id
     if (id) {
       // An ID that the router itself sends in place of a family's alias stands for that alias.
       const goes = model === e.model || model === decision.version ? model : decision.model
-      const sent: Sent = { ...meantOf(setup, routed, goes), call, from, was: decision.was, isMoved: isMovedOn(setup, next.trace, model), ...(e.name ? { name: e.name } : {}), ...(answer?.note ? { note: answer.note } : {}) }
+      const sent: Sent = { ...meantOf(setup, routed, goes), call, from, was: decision.was, isMoved: isMovedOn(setup, next.trace, named), ...(e.name ? { name: e.name } : {}), ...(answer?.note ? { note: answer.note } : {}) }
       remember(live.sent, id, sent)
     }
     if (agentId) {
-      Object.assign(loopOf(live, agentId), { agent: call.agent, turn })
+      Object.assign(loopOf(live, agentId), { agent: call.agent, turn, startedOn })
       void edit($, live, book => ({ ...(want ? wanting(book, agentId, want) : book),
         // A stage is never redone, and a fan-out of them would push out the runs that can be.
         runs: e.workflow ? book.runs : started(book.runs, agentId, { ...run, task: taskOf(call.agent, call.toolInput) }) }))
     }
     // The view comes last, so where it fails nothing of the routing's own is lost.
     const spared = sparedRun(setup, call, routed, done.deny === undefined ? done.model : undefined)
-    const [ends, why] = [spared ? spared.model : run.model, whyOf(spared ?? decision)]
+    // What an alias runs on by a setting is told where the agent did start on that. An override of one version may leave the alias where it was.
+    const lands = endsOn(setup.reg, routed)
+    const [ends, why] = [spared ? spared.model : setup.reg.family(startedOn) === lands ? lands : run.model, whyOf(spared ?? decision)]
     const route: Route = { ...(ends ? { model: ends } : {}), ...(decision.was ? { was: decision.was } : {}),
-      ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why } : {}), reason: spared?.reason ?? decision.reason }
-    if (id) remember(desk.routes, id, route)
+      ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why: saidOf(live, setup, why) } : {}), reason: saidOf(live, setup, spared?.reason ?? decision.reason) }
+    if (id && done.deny === undefined) remember(desk.routes, id, route)
     if (agentId && id) remember(desk.calls, agentId, id)
     else if (agentId) remember(desk.stages ??= new Map(), agentId, route)
     shows(desk, e, done, now)
     return done
-  })
+  }, startsLean(call.agent, call.kind, call.definition) ? together([asksIn(e.prompt), call.definition?.asks]) : null)
 }
 
 /** What the spawns under way with the prompt an agent's first text holds got. A workflow's agent and a teammate get theirs inside a text of
  *  Claude Code's own, with its lines indented or not. Of several that the text holds, the longest is its own. */
-function waitingFor(live: Live, text: string): (Want | null)[] {
+function waitingFor(live: Live, text: string): Start[] {
   const plain = (words: string): string => words.replace(/^[ \t]+/gm, '')
   const held = [...live.waiting.keys()].filter(prompt => prompt.trim() && plain(text).includes(plain(prompt)))
   return live.waiting.get(text) ?? live.waiting.get(held.sort((a, b) => b.length - a.length)[0] ?? text) ?? []
 }
 
-/** The effort of an agent whose first run starts before its spawn has said its id: that of its prompt, where every spawn with it got the same. */
-export function firstWant($: EngineInterface, live: Live, agentId: string, text: string): void {
-  const [want, ...others] = live.book.wants[agentId] ? [] : waitingFor(live, text)
+/** What holds for an agent whose first run starts before its spawn has said its id: what its prompt finds, where every spawn with it got the same. */
+export function firstRun($: EngineInterface, live: Live, agentId: string, text: string): void {
+  const starts = waitingFor(live, text)
+  const asks = starts.flatMap(({ asks }) => asks ?? [])
+  if (asks.length && asks.length === starts.length) loopOf(live, agentId).asks = together(asks)
+  const [want, ...others] = live.book.wants[agentId] ? [] : starts.map(({ want }) => want)
   if (want && others.every(other => other?.effort === want.effort && other?.raiseOnly === want.raiseOnly && other?.most === want.most)) void edit($, live, book => wanting(book, agentId, want))
 }
 

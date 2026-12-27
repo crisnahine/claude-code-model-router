@@ -1,0 +1,8 @@
+{
+  "proofs": {"source_max_mb": 30, "quality": 88},
+  "albums": {"pages_at_once": 6},
+  "mail": {"pause_seconds": 20},
+  "press": {"spool_photos": 8, "machines": ["lustre", "matt", "canvas", "metal"]},
+  "export": {"part_mb": "@uploads.max_mb"},
+  "reminders": {"days_before": 10}
+}

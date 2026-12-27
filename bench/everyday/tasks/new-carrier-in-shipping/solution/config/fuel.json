@@ -1,0 +1,16 @@
+{
+  "halvorden": [
+    {"from": "2026-07-01", "percent": "7.5"},
+    {"from": "2026-10-01", "percent": "8"}
+  ],
+  "ostrevin": [
+    {"from": "2026-07-01", "percent": "11"},
+    {"from": "2026-09-01", "percent": "11.75"},
+    {"from": "2026-11-01", "percent": "12.25"},
+    {"from": "2027-01-01", "percent": "11.5"}
+  ],
+  "tarnfleet": [
+    {"from": "2027-01-11", "percent": "9.5"},
+    {"from": "2027-04-01", "percent": "8.25"}
+  ]
+}

@@ -1,13 +1,14 @@
 // What Claude Code's settings name a model for and no `turn.step` hears: a hook of type `agent` or `prompt`, and the advisor.
 import type { EngineInterface, Settings } from 'claude-code'
-import { isAbove } from '../core/notes'
+import { hookNotice, isAbove, notices } from '../core/notes'
+import { lateText } from '../core/report'
 import { Setup } from '../core/setup'
 import { closedStep, holdStep } from '../core/steps'
 import { truthy } from '../core/text'
-import { load, look } from './live'
-import type { Live } from './live'
+import { load, look, takeSession } from './live'
+import type { Live, Look } from './live'
 import { capOf, capSet } from './requests'
-import { inSettings, isInherited } from './searches'
+import { inLine, inSettings, isInherited } from './searches'
 
 type Layers = readonly { source: string; settings: Settings }[]
 type Hook = { type?: unknown; model?: unknown }
@@ -15,10 +16,17 @@ type Group = { hooks: Hook[] }
 /** Of the two kinds of setting, those that something holds for. */
 export type Named = { hooks: boolean; advisor: boolean }
 const NONE: Named = { hooks: false, advisor: false }
+/** What the last merge of the settings doesn't fit any more since the routing was turned on or off, in words. */
+export function lateNow({ merged: { isAsked, over, held }, isTerminal }: Live, isOn: boolean): string[] {
+  const isLate = (kind: keyof Named): boolean => isAsked && (isOn ? over[kind] && !held[kind] : held[kind])
+  const late = [isLate('hooks') && "a hook's model", isLate('advisor') && !isTerminal && "a project's advisor"].filter(one => one !== false)
+  return late.length ? [lateText(isOn, late)] : []
+}
+
 /** What the last merge of the settings came to. `isAsked`: Claude Code asks this mod about them, which it doesn't where the built-in guard is on. */
 export type Merged = {
   isAsked: boolean
-  over: Named // what names a model above the cap that the person set, whether or not it holds now
+  over: Named // what names a model above the cap that the person set and can be held, whether or not it is now
   held: Named // what of it Claude Code runs on this mod's answer for
   left: string[] // the models of hooks that stay above it, since none inside is sure to run
   pinned: string[] // those that managed settings name
@@ -28,12 +36,12 @@ export const nothingMerged = (): Merged => ({ isAsked: false, over: NONE, held: 
 const names = ({ type, model }: Hook): boolean => (type === 'agent' || type === 'prompt') && typeof model === 'string'
 const groupsOf = (hooks: unknown): Group[] => Object.values((hooks ?? {}) as Record<string, Group[]>).flat()
 
-/** The advisor that a project's settings give or gave, null where the person or managed settings name the one that runs. Claude Code names an advisor
- *  that runs among a flag's settings, and there it stays once the project's file names none, so the merged value tells whose it is. */
+/** The advisor that a project's settings give or gave, null where the person or managed settings name the one that runs, also where the project names the
+ *  same. Claude Code names an advisor that runs among a flag's settings, and there it stays once the project's file names none, so the merged value tells
+ *  whose it is. */
 function theirAdvisor(from: (source: string) => Settings, { advisorModel }: Settings, taken: string | null | undefined): string | null {
-  if (typeof advisorModel !== 'string' || from('policy').advisorModel !== undefined) return null
-  const isTheirs = (from('local').advisorModel ?? from('project').advisorModel) === advisorModel
-  return isTheirs || (taken === advisorModel && from('user').advisorModel !== advisorModel) ? advisorModel : null
+  if (typeof advisorModel !== 'string' || from('policy').advisorModel !== undefined || from('user').advisorModel === advisorModel) return null
+  return taken === advisorModel || (from('local').advisorModel ?? from('project').advisorModel) === advisorModel ? advisorModel : null
 }
 
 /** What each model above the cap is to be, by the hook's type, null where nothing inside is sure to run. A hook of type `prompt` sends the name as it
@@ -63,6 +71,7 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
   const cap = capSet(live)
   if (!cap) return value
   // A new load reads what the last one noted. Where the session opened before Claude Code asked, the variable has done its work.
+  if (isFirst) await (live.loading ?? takeSession($, live))
   if (isFirst && live.advisor === undefined) await noted($).then(({ model }) => { live.advisor = model }, () => {})
   else if (isFirst && !live.isTerminal) await holdAdvisor($, live)
   try {
@@ -79,10 +88,6 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
     live.merged = { isAsked: true, over: { hooks: left.length > 0, advisor: advisor !== null && !!closedStep(advisor, cap, null) }, held: NONE, left, pinned }
     // A reload of the mod asks before anything else read the record.
     await load($, live)
-    if (!capOf(live)) {
-      live.merged.left = []
-      return value
-    }
     const { isVast, inside } = await insideOf($, live)
     const kept: string[] = []
     const isPinned = (group: Group): boolean => policy.some(one => JSON.stringify(one) === JSON.stringify(group))
@@ -100,12 +105,16 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
     const isOut = advisor !== null && inside(advisor).isOver
     const own = isOut ? from('user').advisorModel : advisorModel
     const isLowered = JSON.stringify(held) !== JSON.stringify(value.hooks)
-    live.merged = { isAsked: true, over: { hooks: isLowered || kept.length > 0, advisor: isOut }, held: { hooks: isLowered, advisor: isOut }, left: kept, pinned }
-    return isLowered || isOut ? { ...rest, ...(held ? { hooks: held } : {}), ...(own === undefined ? {} : { advisorModel: own }) } as Settings : value
+    const [found, isOn] = [{ hooks: isLowered, advisor: isOut }, !!capOf(live)]
+    live.merged = { isAsked: true, over: found, held: isOn ? found : NONE, left: kept, pinned }
+    return isOn && (isLowered || isOut) ? { ...rest, ...(held ? { hooks: held } : {}), ...(own === undefined ? {} : { advisorModel: own }) } as Settings : value
   } catch {
     return value
   }
 }
+
+/** What the person is told of the hooks that stay above their `max_tier`. */
+const unheldHooks = (live: Live, setup: Setup): string[] => hookNotice(setup, "your settings or the project's", live.merged.left)
 
 /** Claude Code goes on with an advisor whatever the files say later: in a terminal with the one it started with, elsewhere with one that came later
  *  too (measured on 2.1.355 and 2.1.358). Where a project named several, one above the limit counts. */
@@ -137,16 +146,30 @@ async function dropInherited($: EngineInterface, live: Live, note: string): Prom
   await $.env.set('MODEL_ROUTER_ADVISOR', undefined)
 }
 
+/** Whose variable turns the advisor off where it has to be: this mod's or one that the person set. Null where it isn't turned off so. */
+export type Off = 'ours' | 'theirs' | null
+
 /** Holds the advisor that a project's settings name, as they stand. Where one of its files holds too much to work through, that may run any name on another model. */
-export async function holdTheirs($: EngineInterface, live: Live, { setup, world: { theirs: { advisor, vast } } }: Awaited<ReturnType<typeof look>>): Promise<boolean> {
+export async function holdTheirs($: EngineInterface, live: Live, { setup, world: { theirs: { advisor, vast } } }: Look): Promise<Off> {
   return holdAdvisor($, live, advisor?.model, model => !!vast || isAbove(setup, model))
 }
 
+/** What the person is told of the variables and the project's settings that move a model past what the router holds, as a session opens with the routing on or
+ *  as they turn it on. `off` is what `holdTheirs` said. Nothing is said of an advisor that they turned off themselves, nor of one that the next merge of the
+ *  settings leaves out, which the answer to /model-router on tells. */
+export function theirNotices(live: Live, { setup, world: { theirs } }: Look, off: Off): string[] {
+  const { isAsked, over, held } = live.merged
+  const { session, advisor, ...rest } = theirs
+  const isTold = off === 'ours' || (!off && !(over.advisor && !held.advisor))
+  // The session of a teammate in a pane is held.
+  return [...notices(setup, { ...rest, ...(session && !live.mate ? { session } : {}), ...(advisor && isTold ? { advisor } : {}) }, { steps: true, hooks: isAsked, advisor: off ? 'off' : isAsked ? 'out' : null }), ...unheldHooks(live, setup)]
+}
+
 /** A session in a terminal takes the advisor from the settings files before it asks a mod about them, and where the built-in guard is on Claude Code
- *  asks none. There a variable that it reads at each request turns a project's advisor off, and on again once nothing holds it. Whether it is off so.
- *  One that the person set stays. `named` is the project's advisor as the files stand now, and with no `isOver` nothing is held. */
-export async function holdAdvisor($: EngineInterface, live: Live, named?: string, isOver: (model: string) => boolean = () => false): Promise<boolean> {
-  try {
+ *  asks none. There a variable that it reads at each request turns a project's advisor off, and on again once nothing holds it. One that the person set
+ *  stays. `named` is the project's advisor as the files stand now, and with no `isOver` nothing is held. Several agents' requests come here at once. */
+export async function holdAdvisor($: EngineInterface, live: Live, named?: string, isOver: (model: string) => boolean = () => false): Promise<Off> {
+  return inLine(live, async () => {
     const { note, isOurs, model, isOther } = await noted($)
     if (isOther) await dropInherited($, live, note)
     if (model) live.advisor ??= model
@@ -156,15 +179,14 @@ export async function holdAdvisor($: EngineInterface, live: Live, named?: string
     const isOff = isOut && truthy(await $.env.get('CLAUDE_CODE_DISABLE_ADVISOR_TOOL'))
     let isNowOurs = isOurs && isOut
     if (isOut && !isOff) {
-      if ('deny' in await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', '1')) return false
+      if ('deny' in await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', '1')) return null
       isNowOurs = true
     } else if (!isOut && isOurs) await letAdvisor($, live)
-    if (!isOurs && !isNowOurs && !(advisor && capSet(live))) return isOut
+    const off = !isOut ? null : isNowOurs ? 'ours' : 'theirs'
+    if (!isOurs && !isNowOurs && !(advisor && capSet(live))) return off
     const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
     const now = `${own} ${isNowOurs ? 'off' : 'on'} ${advisor && /^\S{1,200}$/.test(advisor) ? advisor : '-'}`
     if (now !== note) await $.env.set('MODEL_ROUTER_ADVISOR', now)
-    return isOut
-  } catch {
-    return false
-  }
+    return off
+  }).catch(() => null)
 }

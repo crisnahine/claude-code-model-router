@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "Bikes that are back in the rack stay \"out\" in our hire book, or \"in the workshop\", and then nobody can hire them. support/2026-06-still-out.md is what the shop wrote to us, and data/ is a copy of its folder from that night. Find the cause and mend it there, not bike by bike: the ones in the letter are only those that somebody noticed. When you are done, all that docs/ says about the book must be true. The shop will put the new version on the folder that it has, so everything has to be right from the first morning on, without anybody typing it in again. We'll run weeks of hire through openShop(), the way docs/program.md describes, on new folders and on ones that this version has used. Leave the files that are in test/ now as they are: they must go on passing. Tests of your own go into new files."
+}

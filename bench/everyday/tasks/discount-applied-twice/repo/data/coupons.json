@@ -1,0 +1,6 @@
+[
+  {"code": "WELCOME", "least": 4000, "cents": 1000},
+  {"code": "AUTUMN26", "least": 10000, "percent": 5},
+  {"code": "FAIR-OCT", "least": 15000, "cents": 2000},
+  {"code": "SORRY5", "least": 0, "cents": 500}
+]

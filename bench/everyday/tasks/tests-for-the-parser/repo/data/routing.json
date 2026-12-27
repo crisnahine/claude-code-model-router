@@ -1,0 +1,16 @@
+{
+ "rules": [
+  {"mailbox": "repairs", "team": "repairs"},
+  {"mailbox": "rents", "team": "rents"},
+  {"words": ["boiler", "radiator*", "heating", "hot water"], "team": "repairs", "tags": ["heating"]},
+  {"words": ["leak*", "tap", "toilet", "drain*", "burst"], "team": "repairs", "tags": ["water"]},
+  {"words": ["lift", "elevator"], "team": "repairs", "tags": ["lift"]},
+  {"words": ["mould", "mold", "damp"], "team": "repairs", "tags": ["damp"]},
+  {"words": ["rent", "arrears", "standing order", "service charge*"], "team": "rents", "tags": ["rent"]},
+  {"words": ["key", "keys", "fob*", "locked out"], "tags": ["keys"]},
+  {"words": ["noise", "loud", "music"], "tags": ["noise"]},
+  {"words": ["moving out", "notice to leave", "end my tenancy"], "tags": ["move-out"]},
+  {"words": ["complain*", "unacceptable"], "tags": ["complaint"]}
+ ],
+ "urgent_words": ["gas", "flood*", "fire", "smoke", "locked out"]
+}

@@ -1,0 +1,1164 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -12,12 +12,13 @@
+ | `orders/jobs/` | Programs that cron starts. [docs/jobs.md](docs/jobs.md) lists them. |
+ | `orders/reports/` | Queries over many orders, each run by a job or by a person. |
+ | `orders/api.py` | The JSON that partners and the web shop get. |
+-| `migrations/` | The schema. `0040_baseline.sql` has all that was live on 30 November 2026. |
++| `migrations/` | The schema. `0040_baseline.sql` is all that was live before the orders v2 change. |
+ | `tools/migrate.py` | Runs the migrations. |
+ | `samples/` | 120 orders as they are stored today, with their lines and products. Names and streets are replaced. |
+ 
+ ## Documents
+ 
++- [docs/rollout-orders-v2.md](docs/rollout-orders-v2.md): the plan for the orders v2 change, stage by stage
+ - [docs/migrations.md](docs/migrations.md): rules for a migration
+ - [docs/data-notes.md](docs/data-notes.md): what the tables hold, and how much of it
+ - [docs/money.md](docs/money.md), [docs/states.md](docs/states.md), [docs/addresses.md](docs/addresses.md): the three
+diff --git a/docs/jobs.md b/docs/jobs.md
+--- a/docs/jobs.md
++++ b/docs/jobs.md
+@@ -1,6 +1,6 @@
+ # Jobs
+ 
+-cron starts these on the job server.
++cron starts these on the job server. Each reads `ORDERS_STAGE` from the same file as the web processes, when it starts.
+ 
+ | Job | When | What it does |
+ | :-- | :-- | :-- |
+@@ -10,4 +10,6 @@
+ | `orders.jobs.carrier_files` | 07:00, 11:00, 15:00 | Writes one label line for each order to pack, for each carrier |
+ | `orders.jobs.finance_export` | 02:30 | The orders of the day before, as CSV |
+ 
++By hand, once, for orders v2: `orders.jobs.backfill` and `orders.jobs.backfill_check`.
++
+ People run the reports `daily_sales`, `vat_summary`, `open_orders` and `archive_lookup` from a notebook.
+diff --git a/docs/rollout-orders-v2.md b/docs/rollout-orders-v2.md
+new file mode 100644
+--- /dev/null
++++ b/docs/rollout-orders-v2.md
+@@ -0,0 +1,81 @@
++# Orders v2: rollout plan
++
++Owner: Ilse Brandvoort. Reviewed with finance (Tomas Wederik) and the warehouse (Nadja Oosterling).
++
++## What changes
++
++| Today | Orders v2 | Described in |
++| :-- | :-- | :-- |
++| Amounts as `numeric(12,3)` in the order's currency | Whole minor units, `bigint` | [money.md](money.md) |
++| `orders.status` and `orders.status_at` | `orders.state` and `orders.state_changed_at` | [states.md](states.md) |
++| Address columns `ship_*` and `bill_*` in `orders` | Rows in `order_addresses` | [addresses.md](addresses.md) |
++| An import looks an order up before it inserts it | A unique index stops a second import of the same order | [data-notes.md](data-notes.md) |
++
++The old columns and their replacements:
++
++| Old | New |
++| :-- | :-- |
++| `orders.total`, `orders.discount`, `orders.refunded` | `orders.total_minor`, `orders.discount_minor`, `orders.refunded_minor` |
++| `orders.carrier_cost` | `orders.carrier_cost_cents` |
++| `orders.status`, `orders.status_at` | `orders.state`, `orders.state_changed_at` |
++| `orders.ship_*`, `orders.bill_*` | `order_addresses` |
++| `order_lines.unit_price` | `order_lines.unit_price_minor` |
++
++The Python code has spoken of minor units, states and `Address` objects since October. Until now it translated them to
++the old columns wherever it touched the tables. This change makes the tables follow. The JSON of the API stays as it is
++([api.md](api.md)).
++
++## Stages
++
++One change brings all migrations and all code. The setting `ORDERS_STAGE` says how far a process has gone. Without it a
++process is in `expand`. The deployment sets it for every process and every job.
++
++| Stage | Migrations that run first | A process in this stage writes | and reads |
++| :-- | :-- | :-- | :-- |
++| `expand` | 0041 to 0044 | old columns | old columns |
++| `dual` | none | old and new | old columns |
++| `switch` | 0045 and 0046 | old and new | new |
++| `contract` | none | new | new |
++
++"First" means that the migrations of a stage are done before the first process is set to that stage. 0047 drops the old
++columns. It runs when every process has been in `contract` for 14 days, and it is the end of the rollout.
++
++## Rules that hold in every stage
++
++1. Web processes and jobs are restarted one by one, so for up to an hour two neighbouring stages run side by side. A
++   migration must suit the processes that are live when it runs, and those of the stage it opens.
++2. Orders keep coming in all the time. No step may stop an order from being placed, paid, held, shipped or refunded, and
++   none may block writes to `orders` for longer than the lock timeout.
++3. While a process writes both, it writes old and new in one transaction, with the same meaning.
++4. Every program that changes one of the columns above follows `ORDERS_STAGE`, jobs included. They all do it through
++   `OrderWriter`. The backfill alone has its own SQL.
++5. A stage can be set back to the one before it, and nothing is lost or wrong after that: `dual` to `expand` until 0045
++   has run, `switch` to `dual` until the first process is in `contract`, and `contract` to `switch` until 0047 has run.
++   When `dual` starts again after `expand`, the backfill runs again too.
++6. A report gives the same figures and the same rows in `dual`, `switch` and `contract`.
++
++## The backfill
++
++`python -m orders.jobs.backfill` runs once, when the last process is in `dual`. It copies every order from the old
++columns to the new ones, in batches of 500, each in a transaction of its own that locks its rows. That includes orders
++that already have new values: a process still in `expand` may have changed the old columns after a process in `dual` had
++written both. In `dual` the old columns are the truth, so copying again is right.
++
++A batch that fails is rolled back and the program stops. It prints the last id it finished, and starts there with
++`--after ID`.
++
++`python -m orders.jobs.backfill_check` counts the orders and lines that still lack a new value. It must print zeros
++before 0045 runs. It looks for gaps alone. Whether a value is right is up to the code, which is why this change gets a
++review.
++
++## Timetable
++
++| When | What |
++| :-- | :-- |
++| Mon 11 Jan 2027 | 0041 to 0044, then `expand` |
++| Tue 12 Jan | `dual`; the backfill in the evening |
++| Mon 18 Jan | `backfill_check`, 0045, 0046, then `switch` |
++| Thu 4 Feb | `contract` |
++| Mon 22 Feb | 0047 |
++
++Finance closes the month on its first three working days, so nothing is planned from 1 to 3 February.
+diff --git a/migrations/0041_orders_v2_columns.sql b/migrations/0041_orders_v2_columns.sql
+new file mode 100644
+--- /dev/null
++++ b/migrations/0041_orders_v2_columns.sql
+@@ -0,0 +1,29 @@
++-- stage: expand
++-- The new columns, empty for now. No default, so no row is rewritten.
++
++ALTER TABLE orders
++    ADD COLUMN total_minor bigint,
++    ADD COLUMN discount_minor bigint,
++    ADD COLUMN refunded_minor bigint,
++    ADD COLUMN carrier_cost_cents bigint,
++    ADD COLUMN state text,
++    ADD COLUMN state_changed_at timestamptz;
++
++ALTER TABLE order_lines
++    ADD COLUMN unit_price_minor bigint;
++
++ALTER TABLE orders
++    ADD CONSTRAINT orders_refund_within_total
++        CHECK (refunded_minor BETWEEN 0 AND total_minor) NOT VALID;
++
++ALTER TABLE orders
++    ADD CONSTRAINT orders_state_known
++        CHECK (state IN (
++            'placed',
++            'paid',
++            'packing',
++            'shipped',
++            'delivered',
++            'cancelled',
++            'refunded'
++        )) NOT VALID;
+diff --git a/migrations/0042_orders_state_index.sql b/migrations/0042_orders_state_index.sql
+new file mode 100644
+--- /dev/null
++++ b/migrations/0042_orders_state_index.sql
+@@ -0,0 +1,5 @@
++-- stage: expand
++-- The reports and the jobs look orders up by state and age. This takes the place of orders_status_idx.
++
++CREATE INDEX CONCURRENTLY orders_state_idx
++    ON orders (state, created_at);
+diff --git a/migrations/0043_orders_external_ref.sql b/migrations/0043_orders_external_ref.sql
+new file mode 100644
+--- /dev/null
++++ b/migrations/0043_orders_external_ref.sql
+@@ -0,0 +1,6 @@
++-- stage: expand
++-- transaction: off
++-- Stops a second import of the same marketplace order. Orders of our own shop have no reference and never clash.
++
++CREATE UNIQUE INDEX CONCURRENTLY orders_external_ref_key
++    ON orders (external_ref);
+diff --git a/migrations/0044_order_addresses.sql b/migrations/0044_order_addresses.sql
+new file mode 100644
+--- /dev/null
++++ b/migrations/0044_order_addresses.sql
+@@ -0,0 +1,16 @@
++-- stage: expand
++-- One row for each address of an order. The backfill fills it.
++
++CREATE TABLE order_addresses (
++    order_id  bigint NOT NULL REFERENCES orders (id) ON DELETE CASCADE,
++    kind      text NOT NULL CHECK (kind IN ('shipping', 'billing')),
++    name      text NOT NULL,
++    company   text,
++    street    text NOT NULL,
++    postcode  text NOT NULL,
++    city      text NOT NULL,
++    country   char(2) NOT NULL,
++    PRIMARY KEY (order_id, kind)
++);
++
++CREATE INDEX order_addresses_country_idx ON order_addresses (country, kind);
+diff --git a/migrations/0045_orders_v2_required.sql b/migrations/0045_orders_v2_required.sql
+new file mode 100644
+--- /dev/null
++++ b/migrations/0045_orders_v2_required.sql
+@@ -0,0 +1,26 @@
++-- stage: switch
++-- Runs after the backfill, when backfill_check prints zeros. From here on every row needs its new values.
++
++ALTER TABLE orders
++    ADD CONSTRAINT orders_total_minor_set CHECK (total_minor IS NOT NULL) NOT VALID,
++    ADD CONSTRAINT orders_discount_minor_set CHECK (discount_minor IS NOT NULL) NOT VALID,
++    ADD CONSTRAINT orders_refunded_minor_set CHECK (refunded_minor IS NOT NULL) NOT VALID,
++    ADD CONSTRAINT orders_state_set CHECK (state IS NOT NULL) NOT VALID,
++    ADD CONSTRAINT orders_state_changed_at_set CHECK (state_changed_at IS NOT NULL) NOT VALID;
++
++ALTER TABLE order_lines
++    ADD CONSTRAINT order_lines_unit_price_minor_set CHECK (unit_price_minor IS NOT NULL) NOT VALID;
++
++-- In the stage contract the code no longer writes the old columns, and they are there until 0047.
++
++ALTER TABLE orders
++    ALTER COLUMN total DROP NOT NULL,
++    ALTER COLUMN status DROP NOT NULL,
++    ALTER COLUMN ship_name DROP NOT NULL,
++    ALTER COLUMN ship_street DROP NOT NULL,
++    ALTER COLUMN ship_postcode DROP NOT NULL,
++    ALTER COLUMN ship_city DROP NOT NULL,
++    ALTER COLUMN ship_country DROP NOT NULL;
++
++ALTER TABLE order_lines
++    ALTER COLUMN unit_price DROP NOT NULL;
+diff --git a/migrations/0046_orders_v2_validate.sql b/migrations/0046_orders_v2_validate.sql
+new file mode 100644
+--- /dev/null
++++ b/migrations/0046_orders_v2_validate.sql
+@@ -0,0 +1,11 @@
++-- stage: switch
++-- Reads both tables once. Writes go on meanwhile.
++
++ALTER TABLE orders VALIDATE CONSTRAINT orders_refund_within_total;
++ALTER TABLE orders VALIDATE CONSTRAINT orders_state_known;
++ALTER TABLE orders VALIDATE CONSTRAINT orders_total_minor_set;
++ALTER TABLE orders VALIDATE CONSTRAINT orders_discount_minor_set;
++ALTER TABLE orders VALIDATE CONSTRAINT orders_refunded_minor_set;
++ALTER TABLE orders VALIDATE CONSTRAINT orders_state_set;
++ALTER TABLE orders VALIDATE CONSTRAINT orders_state_changed_at_set;
++ALTER TABLE order_lines VALIDATE CONSTRAINT order_lines_unit_price_minor_set;
+diff --git a/migrations/0047_orders_v2_drop_old.sql b/migrations/0047_orders_v2_drop_old.sql
+new file mode 100644
+--- /dev/null
++++ b/migrations/0047_orders_v2_drop_old.sql
+@@ -0,0 +1,25 @@
++-- stage: done
++-- The end of the rollout: every process has been in contract for 14 days.
++
++ALTER TABLE orders
++    DROP COLUMN total,
++    DROP COLUMN discount,
++    DROP COLUMN refunded,
++    DROP COLUMN carrier_cost,
++    DROP COLUMN status,
++    DROP COLUMN status_at,
++    DROP COLUMN ship_name,
++    DROP COLUMN ship_company,
++    DROP COLUMN ship_street,
++    DROP COLUMN ship_postcode,
++    DROP COLUMN ship_city,
++    DROP COLUMN ship_country,
++    DROP COLUMN bill_name,
++    DROP COLUMN bill_company,
++    DROP COLUMN bill_street,
++    DROP COLUMN bill_postcode,
++    DROP COLUMN bill_city,
++    DROP COLUMN bill_country;
++
++ALTER TABLE order_lines
++    DROP COLUMN unit_price;
+diff --git a/orders/app.py b/orders/app.py
+--- a/orders/app.py
++++ b/orders/app.py
+@@ -1,9 +1,9 @@
+-"""What a service needs to work: the database, the clock, and the reader and writer of orders."""
++"""What a service needs to work: the database, the clock, and the reader and writer for the stage we are in."""
+ from dataclasses import dataclass
+ 
+ from orders import db
+ from orders.clock import Clock
+-from orders.config import Settings
++from orders.config import Settings, Stage
+ from orders.repository import OrderRepository
+ from orders.writer import OrderWriter
+ 
+@@ -16,13 +16,14 @@
+ class App:
+     db: db.Database
+     clock: Clock
++    stage: Stage
+     reader: OrderRepository
+     writer: OrderWriter
+ 
+ 
+-def assemble(database: db.Database, clock: Clock) -> App:
+-    return App(database, clock, OrderRepository(), OrderWriter(clock))
++def assemble(database: db.Database, stage: Stage, clock: Clock) -> App:
++    return App(database, clock, stage, OrderRepository(stage), OrderWriter(stage, clock))
+ 
+ 
+ def start(settings: Settings) -> App:
+-    return assemble(db.connect(settings.database_url), Clock())
++    return assemble(db.connect(settings.database_url), settings.stage, Clock())
+diff --git a/orders/config.py b/orders/config.py
+--- a/orders/config.py
++++ b/orders/config.py
+@@ -1,19 +1,49 @@
+ """Settings, all from the environment."""
++import enum
+ import os
+ from dataclasses import dataclass
+ from typing import Mapping
+ 
+ 
++class Stage(enum.IntEnum):
++    """How far a process has gone in the rollout of orders v2 (docs/rollout-orders-v2.md)."""
++
++    EXPAND = 1
++    DUAL = 2
++    SWITCH = 3
++    CONTRACT = 4
++
++    @property
++    def writes_old(self) -> bool:
++        return self < Stage.CONTRACT
++
++    @property
++    def writes_new(self) -> bool:
++        return self >= Stage.DUAL
++
++    @property
++    def reads_new(self) -> bool:
++        return self >= Stage.SWITCH
++
++
+ @dataclass(frozen=True)
+ class Settings:
+     database_url: str
++    stage: Stage
+     import_folder: str
+     export_folder: str
+ 
+ 
+ def load(env: Mapping[str, str] = os.environ) -> Settings:
++    name = env.get("ORDERS_STAGE", "expand")
++    try:
++        stage = Stage[name.upper()]
++    except KeyError:
++        raise ValueError(f"ORDERS_STAGE is {name!r}, expected one of "
++                         + ", ".join(s.name.lower() for s in Stage)) from None
+     return Settings(
+         database_url=env.get("DATABASE_URL", "postgresql:///orders"),
++        stage=stage,
+         import_folder=env.get("ORDERS_IMPORT_FOLDER", "/srv/orders/import"),
+         export_folder=env.get("ORDERS_EXPORT_FOLDER", "/srv/orders/export"),
+     )
+diff --git a/orders/jobs/backfill.py b/orders/jobs/backfill.py
+new file mode 100644
+--- /dev/null
++++ b/orders/jobs/backfill.py
+@@ -0,0 +1,101 @@
++"""Copies every order from the old columns to those of orders v2. Run it once all processes are in the stage dual
++(docs/rollout-orders-v2.md, "The backfill")."""
++import argparse
++import sys
++from datetime import timezone
++from typing import Any, Dict, Optional
++
++from orders import config, states
++from orders.app import App, start
++from orders.config import Stage
++from orders.money import to_minor
++from orders.repository import OLD_COLUMNS, old_address
++from orders.writer import ADDRESS_FIELDS
++
++BATCH = 500
++
++READ = f"""
++SELECT id, currency, carrier_cost, {OLD_COLUMNS}
++  FROM orders
++ WHERE id > %(after)s
++ ORDER BY id
++ LIMIT %(size)s
++   FOR UPDATE
++"""
++WRITE_ORDER = """
++UPDATE orders
++   SET total_minor = %(total_minor)s,
++       discount_minor = %(discount_minor)s,
++       refunded_minor = %(refunded_minor)s,
++       carrier_cost_cents = %(carrier_cost_cents)s,
++       state = %(state)s,
++       state_changed_at = %(state_changed_at)s
++ WHERE id = %(id)s
++"""
++WRITE_ADDRESS = f"""
++INSERT INTO order_addresses (order_id, kind, {", ".join(ADDRESS_FIELDS)})
++VALUES (%(order_id)s, %(kind)s, {", ".join(f"%({field})s" for field in ADDRESS_FIELDS)})
++    ON CONFLICT (order_id, kind) DO UPDATE
++   SET {", ".join(f"{field} = excluded.{field}" for field in ADDRESS_FIELDS)}
++"""
++# There are far more lines than orders, so the lines of a batch go in one statement.
++WRITE_LINES = """
++UPDATE order_lines
++   SET unit_price_minor = round(unit_price * 100)
++ WHERE order_id BETWEEN %(first)s AND %(last)s
++"""
++
++
++def new_values(row: Dict[str, Any]) -> Dict[str, Any]:
++    """The new columns of an order, from its old ones."""
++    currency = row["currency"]
++    cost = row["carrier_cost"]
++    return {
++        "id": row["id"],
++        "carrier_cost_cents": None if cost is None else to_minor(cost, "EUR"),
++        "total_minor": to_minor(row["total"], currency),
++        "discount_minor": to_minor(row["discount"], currency),
++        "refunded_minor": to_minor(row["refunded"], currency),
++        "state": states.FROM_STATUS[row["status"]],
++        "state_changed_at": row["status_at"].replace(tzinfo=timezone.utc),
++    }
++
++
++def copy_batch(app: App, after: int, size: int = BATCH) -> Optional[int]:
++    """Copies the next orders after this id and gives the last id it did, or None when there were none left."""
++    with app.db.transaction() as cur:
++        cur.execute(READ, {"after": after, "size": size})
++        rows = cur.fetchall()
++        if not rows:
++            return None
++        for row in rows:
++            cur.execute(WRITE_ORDER, new_values(row))
++            for kind, prefix in (("shipping", "ship_"), ("billing", "bill_")):
++                if row[prefix + "name"]:
++                    address = old_address(row, prefix)
++                    cur.execute(WRITE_ADDRESS, {"order_id": row["id"], "kind": kind,
++                                                **{field: getattr(address, field) for field in ADDRESS_FIELDS}})
++        cur.execute(WRITE_LINES, {"first": rows[0]["id"], "last": rows[-1]["id"]})
++        return rows[-1]["id"]
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser(description="Copy the old columns of all orders to the new ones.")
++    parser.add_argument("--after", type=int, default=0, metavar="ID", help="go on after this order id")
++    args = parser.parse_args()
++    settings = config.load()
++    if settings.stage is not Stage.DUAL:
++        parser.error("the backfill belongs to the stage dual")
++    app = start(settings)
++    last = args.after
++    while True:
++        reached = copy_batch(app, last)
++        if reached is None:
++            break
++        last = reached
++        print(f"copied up to id {last}", flush=True)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/orders/jobs/backfill_check.py b/orders/jobs/backfill_check.py
+new file mode 100644
+--- /dev/null
++++ b/orders/jobs/backfill_check.py
+@@ -0,0 +1,45 @@
++"""Counts what still lacks a new value. Every line must say 0 before migration 0045 runs."""
++import sys
++from typing import Dict
++
++from orders import config
++from orders.app import App, start
++
++GAPS = {
++    "orders without a new amount or state": """
++        SELECT COUNT(*) AS n FROM orders
++         WHERE total_minor IS NULL OR discount_minor IS NULL OR refunded_minor IS NULL
++            OR state IS NULL OR state_changed_at IS NULL""",
++    "orders without the new carrier cost": """
++        SELECT COUNT(*) AS n FROM orders
++         WHERE carrier_cost IS NOT NULL AND carrier_cost_cents IS NULL""",
++    "orders without a shipping row": """
++        SELECT COUNT(*) AS n FROM orders o
++         WHERE NOT EXISTS (SELECT 1 FROM order_addresses a WHERE a.order_id = o.id AND a.kind = 'shipping')""",
++    "orders without a billing row they need": """
++        SELECT COUNT(*) AS n FROM orders o
++         WHERE o.bill_name IS NOT NULL
++           AND NOT EXISTS (SELECT 1 FROM order_addresses a WHERE a.order_id = o.id AND a.kind = 'billing')""",
++    "lines without a new price": """
++        SELECT COUNT(*) AS n FROM order_lines WHERE unit_price_minor IS NULL""",
++}
++
++
++def gaps(app: App) -> Dict[str, int]:
++    found = {}
++    with app.db.transaction() as cur:
++        for what, query in GAPS.items():
++            cur.execute(query)
++            found[what] = cur.fetchone()["n"]
++    return found
++
++
++def main() -> int:
++    found = gaps(start(config.load()))
++    for what, count in found.items():
++        print(f"{count:>9} {what}")
++    return 1 if any(found.values()) else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/orders/jobs/finance_export.py b/orders/jobs/finance_export.py
+--- a/orders/jobs/finance_export.py
++++ b/orders/jobs/finance_export.py
+@@ -6,13 +6,19 @@
+ from pathlib import Path
+ from typing import List
+ 
+-from orders import config, money
++from orders import config, money, states
+ from orders.app import App, start
+ from orders.clock import SHOP_ZONE, shop_day
+ 
+ HEADER = ["number", "ordered_at", "channel", "currency", "total", "discount", "refunded", "status"]
+-QUERY = """
++OLD = """
+ SELECT number, created_at, channel, currency, total, discount, refunded, status
++  FROM orders
++ WHERE created_at >= %(start)s AND created_at < %(end)s
++ ORDER BY number
++"""
++NEW = """
++SELECT number, created_at, channel, currency, total_minor, discount_minor, refunded_minor, state
+   FROM orders
+  WHERE created_at >= %(start)s AND created_at < %(end)s
+  ORDER BY number
+@@ -22,15 +28,20 @@
+ def rows_of(app: App, day: date) -> List[List[str]]:
+     start_of_day, end_of_day = shop_day(day)
+     with app.db.transaction() as cur:
+-        cur.execute(QUERY, {"start": start_of_day, "end": end_of_day})
++        cur.execute(NEW if app.stage.reads_new else OLD, {"start": start_of_day, "end": end_of_day})
+         found = cur.fetchall()
+     rows = []
+     for r in found:
+         currency = r["currency"]
+-        amounts = [money.to_minor(r[name], currency) for name in ("total", "discount", "refunded")]
++        if app.stage.reads_new:
++            amounts = [r["total_minor"], r["discount_minor"], r["refunded_minor"]]
++            status = states.TO_STATUS[r["state"]]
++        else:
++            amounts = [money.to_minor(r[name], currency) for name in ("total", "discount", "refunded")]
++            status = r["status"]
+         ordered_at = r["created_at"].astimezone(SHOP_ZONE).strftime("%Y-%m-%d %H:%M:%S")
+         rows.append([r["number"], ordered_at, r["channel"], currency,
+-                     *(money.show(amount, currency) for amount in amounts), r["status"]])
++                     *(money.show(amount, currency) for amount in amounts), status])
+     return rows
+ 
+ 
+diff --git a/orders/jobs/release_holds.py b/orders/jobs/release_holds.py
+--- a/orders/jobs/release_holds.py
++++ b/orders/jobs/release_holds.py
+@@ -7,12 +7,13 @@
+ from orders.services import changes
+ from orders.states import StepNotAllowed
+ 
+-CLEARED = "SELECT number FROM orders WHERE status = 'hold' AND note LIKE %(mark)s ORDER BY number"
++OLD = "SELECT number FROM orders WHERE status = 'hold' AND note LIKE %(mark)s ORDER BY number"
++NEW = "SELECT number FROM orders WHERE state = 'on_hold' AND note LIKE %(mark)s ORDER BY number"
+ 
+ 
+ def release_cleared(app: App) -> List[str]:
+     with app.db.transaction() as cur:
+-        cur.execute(CLEARED, {"mark": "%[cleared]%"})
++        cur.execute(NEW if app.stage.reads_new else OLD, {"mark": "%[cleared]%"})
+         numbers = [row["number"] for row in cur.fetchall()]
+     released = []
+     for number in numbers:
+diff --git a/orders/reports/__init__.py b/orders/reports/__init__.py
+--- a/orders/reports/__init__.py
++++ b/orders/reports/__init__.py
+@@ -1 +1,2 @@
+-"""Queries over many orders."""
++"""Queries over many orders. Each report has one query for the old columns and one for the new ones, and gives the same
++rows with either (docs/rollout-orders-v2.md, rule 6)."""
+diff --git a/orders/reports/carrier_manifest.py b/orders/reports/carrier_manifest.py
+--- a/orders/reports/carrier_manifest.py
++++ b/orders/reports/carrier_manifest.py
+@@ -5,7 +5,7 @@
+ from orders.app import App
+ from orders.services.shipping import carrier_for
+ 
+-QUERY = """
++OLD = """
+ SELECT o.number, o.ship_name AS name, o.ship_company AS company, o.ship_street AS street,
+        o.ship_postcode AS postcode, o.ship_city AS city, o.ship_country AS country,
+        (SELECT SUM(l.quantity * p.weight_grams)
+@@ -13,6 +13,16 @@
+          WHERE l.order_id = o.id) AS grams
+   FROM orders o
+  WHERE o.status = 'picking'
++ ORDER BY o.number
++"""
++NEW = """
++SELECT o.number, a.name, a.company, a.street, a.postcode, a.city, a.country,
++       (SELECT SUM(l.quantity * p.weight_grams)
++          FROM order_lines l JOIN products p ON p.sku = l.sku
++         WHERE l.order_id = o.id) AS grams
++  FROM orders o
++  JOIN order_addresses a ON a.order_id = o.id
++ WHERE o.state = 'packing'
+  ORDER BY o.number
+ """
+ 
+@@ -31,6 +41,6 @@
+ 
+ def labels(app: App, carrier: str) -> List[Label]:
+     with app.db.transaction() as cur:
+-        cur.execute(QUERY)
++        cur.execute(NEW if app.stage.reads_new else OLD)
+         rows = cur.fetchall()
+     return [Label(**{**row, "grams": int(row["grams"])}) for row in rows if carrier_for(row["country"]) == carrier]
+diff --git a/orders/reports/daily_sales.py b/orders/reports/daily_sales.py
+--- a/orders/reports/daily_sales.py
++++ b/orders/reports/daily_sales.py
+@@ -7,10 +7,17 @@
+ from orders.app import App
+ from orders.clock import shop_day
+ 
+-QUERY = """
++OLD = """
+ SELECT channel, currency, COUNT(*) AS orders, SUM(total) AS total, SUM(refunded) AS refunded
+   FROM orders
+  WHERE created_at >= %(start)s AND created_at < %(end)s AND status <> 'void'
++ GROUP BY channel, currency
++ ORDER BY channel, currency
++"""
++NEW = """
++SELECT channel, currency, COUNT(*) AS orders, SUM(total_minor) AS total, SUM(refunded_minor) AS refunded
++  FROM orders
++ WHERE created_at >= %(start)s AND created_at < %(end)s AND state <> 'cancelled'
+  GROUP BY channel, currency
+  ORDER BY channel, currency
+ """
+@@ -28,7 +35,11 @@
+ def daily_sales(app: App, day: date) -> List[Sales]:
+     start, end = shop_day(day)
+     with app.db.transaction() as cur:
+-        cur.execute(QUERY, {"start": start, "end": end})
++        cur.execute(NEW if app.stage.reads_new else OLD, {"start": start, "end": end})
+         rows = cur.fetchall()
+-    return [Sales(r["channel"], r["currency"], r["orders"], money.to_minor(r["total"], r["currency"]),
+-                  money.to_minor(r["refunded"], r["currency"])) for r in rows]
++
++    def minor(amount, currency: str) -> int:
++        return int(amount) if app.stage.reads_new else money.to_minor(amount, currency)
++
++    return [Sales(r["channel"], r["currency"], r["orders"], minor(r["total"], r["currency"]),
++                  minor(r["refunded"], r["currency"])) for r in rows]
+diff --git a/orders/reports/open_orders.py b/orders/reports/open_orders.py
+--- a/orders/reports/open_orders.py
++++ b/orders/reports/open_orders.py
+@@ -7,11 +7,17 @@
+ from orders.app import App
+ from orders.clock import from_wall, to_wall
+ 
+-QUERY = """
++OLD = """
+ SELECT number, channel, status, status_at
+   FROM orders
+  WHERE status IN ('paid', 'hold', 'picking') AND status_at < %(limit)s
+  ORDER BY status_at, number
++"""
++NEW = """
++SELECT number, channel, state, state_changed_at
++  FROM orders
++ WHERE state IN ('paid', 'on_hold', 'packing') AND state_changed_at < %(limit)s
++ ORDER BY state_changed_at, number
+ """
+ 
+ 
+@@ -27,6 +33,9 @@
+     """The orders whose last step was more than this many hours ago, the oldest first."""
+     limit = app.clock.now() - timedelta(hours=hours)
+     with app.db.transaction() as cur:
+-        cur.execute(QUERY, {"limit": to_wall(limit)})
++        if app.stage.reads_new:
++            cur.execute(NEW, {"limit": limit})
++            return [Waiting(r["number"], r["channel"], r["state"], r["state_changed_at"]) for r in cur.fetchall()]
++        cur.execute(OLD, {"limit": to_wall(limit)})
+         return [Waiting(r["number"], r["channel"], states.FROM_STATUS[r["status"]], from_wall(r["status_at"]))
+                 for r in cur.fetchall()]
+diff --git a/orders/reports/vat_summary.py b/orders/reports/vat_summary.py
+--- a/orders/reports/vat_summary.py
++++ b/orders/reports/vat_summary.py
+@@ -8,13 +8,22 @@
+ from orders.app import App
+ from orders.clock import shop_day
+ 
+-QUERY = """
++OLD = """
+ SELECT o.ship_country AS country, o.currency, l.vat_rate, SUM(l.quantity * l.unit_price) AS gross
+   FROM orders o
+   JOIN order_lines l ON l.order_id = o.id
+  WHERE o.created_at >= %(start)s AND o.created_at < %(end)s AND o.status IN ('sent', 'done')
+  GROUP BY o.ship_country, o.currency, l.vat_rate
+  ORDER BY o.ship_country, o.currency, l.vat_rate
++"""
++NEW = """
++SELECT a.country, o.currency, l.vat_rate, SUM(l.quantity * l.unit_price_minor) AS gross
++  FROM orders o
++  JOIN order_addresses a ON a.order_id = o.id AND a.kind = 'shipping'
++  JOIN order_lines l ON l.order_id = o.id
++ WHERE o.created_at >= %(start)s AND o.created_at < %(end)s AND o.state IN ('shipped', 'delivered')
++ GROUP BY a.country, o.currency, l.vat_rate
++ ORDER BY a.country, o.currency, l.vat_rate
+ """
+ 
+ 
+@@ -30,9 +39,11 @@
+     """For the days from first to last, both included."""
+     span = {"start": shop_day(first)[0], "end": shop_day(last)[1]}
+     with app.db.transaction() as cur:
+-        cur.execute(QUERY, span)
++        cur.execute(NEW if app.stage.reads_new else OLD, span)
+         rows = cur.fetchall()
+-    return [VatRow(r["country"], r["currency"], r["vat_rate"], money.to_minor(r["gross"], r["currency"])) for r in rows]
++    return [VatRow(r["country"], r["currency"], r["vat_rate"],
++                   int(r["gross"]) if app.stage.reads_new else money.to_minor(r["gross"], r["currency"]))
++            for r in rows]
+ 
+ 
+ def quarter(year: int, number: int) -> tuple:
+diff --git a/orders/repository.py b/orders/repository.py
+--- a/orders/repository.py
++++ b/orders/repository.py
+@@ -1,16 +1,22 @@
+-"""Reads single orders."""
+-from typing import Any, Dict, Optional
++"""Reads single orders. The stage says from which columns."""
++from typing import Any, Dict, List, Optional
+ 
+ from orders import money, states
+ from orders.clock import from_wall
++from orders.config import Stage
+ from orders.model import Address, Line, Order
+ 
+-COLUMNS = """id, number, channel, currency, note, created_at, total, discount, refunded, status, status_at,
++COMMON = "id, number, channel, currency, note, created_at"
++OLD_COLUMNS = """total, discount, refunded, status, status_at,
+        ship_name, ship_company, ship_street, ship_postcode, ship_city, ship_country,
+        bill_name, bill_company, bill_street, bill_postcode, bill_city, bill_country"""
++NEW_COLUMNS = "total_minor, discount_minor, refunded_minor, state, state_changed_at"
+ 
+ 
+ class OrderRepository:
++    def __init__(self, stage: Stage) -> None:
++        self.stage = stage
++
+     def by_number(self, cur: Any, number: str, lock: bool = False) -> Optional[Order]:
+         """The order with this number. With lock, nobody else can change it until the transaction ends."""
+         return self._one(cur, "number = %(key)s", number, lock)
+@@ -19,10 +25,14 @@
+         return self._one(cur, "id = %(key)s", order_id, lock)
+ 
+     def _one(self, cur: Any, where: str, key: Any, lock: bool) -> Optional[Order]:
+-        cur.execute(f"SELECT {COLUMNS} FROM orders WHERE {where}{' FOR UPDATE' if lock else ''}", {"key": key})
++        columns = NEW_COLUMNS if self.stage.reads_new else OLD_COLUMNS
++        cur.execute(f"SELECT {COMMON}, {columns} FROM orders WHERE {where}{' FOR UPDATE' if lock else ''}", {"key": key})
+         row = cur.fetchone()
+         if row is None:
+             return None
++        return self._new_order(cur, row) if self.stage.reads_new else self._old_order(cur, row)
++
++    def _old_order(self, cur: Any, row: Dict[str, Any]) -> Order:
+         currency = row["currency"]
+         cur.execute("SELECT sku, quantity, unit_price, vat_rate FROM order_lines WHERE order_id = %(id)s ORDER BY id",
+                     {"id": row["id"]})
+@@ -35,12 +45,27 @@
+             refunded_minor=money.to_minor(row["refunded"], currency),
+             state=states.FROM_STATUS[row["status"]],
+             state_changed_at=from_wall(row["status_at"]),
+-            shipping=read_address(row, "ship_"),
+-            billing=read_address(row, "bill_") if row["bill_name"] else None,
++            shipping=old_address(row, "ship_"),
++            billing=old_address(row, "bill_") if row["bill_name"] else None,
++            lines=lines, note=row["note"], created_at=row["created_at"],
++        )
++
++    def _new_order(self, cur: Any, row: Dict[str, Any]) -> Order:
++        cur.execute("SELECT sku, quantity, unit_price_minor, vat_rate FROM order_lines "
++                    "WHERE order_id = %(id)s ORDER BY id", {"id": row["id"]})
++        lines: List[Line] = [Line(**r) for r in cur.fetchall()]
++        cur.execute("SELECT kind, name, company, street, postcode, city, country FROM order_addresses "
++                    "WHERE order_id = %(id)s", {"id": row["id"]})
++        addresses = {r.pop("kind"): Address(**r) for r in cur.fetchall()}
++        return Order(
++            id=row["id"], number=row["number"], channel=row["channel"], currency=row["currency"],
++            total_minor=row["total_minor"], discount_minor=row["discount_minor"],
++            refunded_minor=row["refunded_minor"], state=row["state"], state_changed_at=row["state_changed_at"],
++            shipping=addresses["shipping"], billing=addresses.get("billing"),
+             lines=lines, note=row["note"], created_at=row["created_at"],
+         )
+ 
+ 
+-def read_address(row: Dict[str, Any], prefix: str) -> Address:
++def old_address(row: Dict[str, Any], prefix: str) -> Address:
+     return Address(name=row[prefix + "name"], company=row[prefix + "company"], street=row[prefix + "street"],
+                    postcode=row[prefix + "postcode"], city=row[prefix + "city"], country=row[prefix + "country"])
+diff --git a/orders/services/marketplace.py b/orders/services/marketplace.py
+--- a/orders/services/marketplace.py
++++ b/orders/services/marketplace.py
+@@ -39,11 +39,8 @@
+     new = known = 0
+     for order in orders:
+         with app.db.transaction() as cur:
+-            cur.execute("SELECT 1 AS one FROM orders WHERE channel = %(channel)s AND external_ref = %(ref)s",
+-                        {"channel": order.channel, "ref": order.external_ref})
+-            if cur.fetchone():
++            if app.writer.insert(cur, order, skip_known=True) is None:
+                 known += 1
+             else:
+-                app.writer.insert(cur, order)
+                 new += 1
+     return new, known
+diff --git a/orders/writer.py b/orders/writer.py
+--- a/orders/writer.py
++++ b/orders/writer.py
+@@ -1,8 +1,9 @@
+-"""Every change to an order. The columns still have the old words, so this is where they are translated."""
+-from typing import Any, Dict
++"""Every change to an order. The stage says whether it goes to the old columns, the new ones or both."""
++from typing import Any, Dict, Optional
+ 
+ from orders import money, states
+ from orders.clock import Clock, to_wall
++from orders.config import Stage
+ from orders.model import Address, Line, NewOrder
+ 
+ ADDRESS_FIELDS = ("name", "company", "street", "postcode", "city", "country")
+@@ -22,15 +23,16 @@
+ class OrderWriter:
+     """The methods take the cursor of a transaction that the caller opened, so what they write is saved together."""
+ 
+-    def __init__(self, clock: Clock) -> None:
++    def __init__(self, stage: Stage, clock: Clock) -> None:
++        self.stage = stage
+         self.clock = clock
+ 
+     def next_number(self, cur: Any) -> str:
+         cur.execute("UPDATE counters SET value = value + 1 WHERE name = 'order_number' RETURNING value")
+         return f"T{cur.fetchone()['value']:07d}"
+ 
+-    def insert(self, cur: Any, order: NewOrder) -> int:
+-        """Stores a new order and gives its id."""
++    def insert(self, cur: Any, order: NewOrder, skip_known: bool = False) -> Optional[int]:
++        """Stores a new order and gives its id. With skip_known, None if its channel already sent this reference."""
+         now = self.clock.now()
+         row: Dict[str, Any] = {
+             "number": self.next_number(cur),
+@@ -40,18 +42,34 @@
+             "currency": order.currency,
+             "note": order.note,
+             "created_at": now,
+-            "total": money.from_minor(order.total_minor, order.currency),
+-            "discount": money.from_minor(order.discount_minor, order.currency),
+-            "status": states.TO_STATUS[order.state],
+-            "status_at": to_wall(now),
+         }
+-        row.update(_old_address("shipping", order.shipping))
+-        if order.billing:
+-            row.update(_old_address("billing", order.billing))
+-        cur.execute(_insert("orders", row, "RETURNING id"), row)
+-        order_id = cur.fetchone()["id"]
++        if self.stage.writes_old:
++            row["total"] = money.from_minor(order.total_minor, order.currency)
++            row["discount"] = money.from_minor(order.discount_minor, order.currency)
++            row["status"] = states.TO_STATUS[order.state]
++            row["status_at"] = to_wall(now)
++            row.update(_old_address("shipping", order.shipping))
++            if order.billing:
++                row.update(_old_address("billing", order.billing))
++        if self.stage.writes_new:
++            row["total_minor"] = order.total_minor
++            row["discount_minor"] = order.discount_minor
++            row["refunded_minor"] = 0
++            row["state"] = order.state
++            row["state_changed_at"] = now
++
++        known = "ON CONFLICT (channel, external_ref) DO NOTHING " if skip_known else ""
++        cur.execute(_insert("orders", row, known + "RETURNING id"), row)
++        stored = cur.fetchone()
++        if stored is None:
++            return None
++        order_id = stored["id"]
+         for line in order.lines:
+             self._insert_line(cur, order_id, order.currency, line)
++        if self.stage.writes_new:
++            self._put_address(cur, order_id, "shipping", order.shipping)
++            if order.billing:
++                self._put_address(cur, order_id, "billing", order.billing)
+         return order_id
+ 
+     def _insert_line(self, cur: Any, order_id: int, currency: str, line: Line) -> None:
+@@ -60,23 +78,51 @@
+             "sku": line.sku,
+             "quantity": line.quantity,
+             "vat_rate": line.vat_rate,
+-            "unit_price": money.from_minor(line.unit_price_minor, currency),
+         }
++        if self.stage.writes_old:
++            row["unit_price"] = money.from_minor(line.unit_price_minor, currency)
++        if self.stage.writes_new:
++            row["unit_price_minor"] = line.unit_price_minor
+         cur.execute(_insert("order_lines", row), row)
++
++    def _put_address(self, cur: Any, order_id: int, kind: str, address: Address) -> None:
++        row: Dict[str, Any] = {"order_id": order_id, "kind": kind}
++        row.update({field: getattr(address, field) for field in ADDRESS_FIELDS})
++        update = ", ".join(f"{field} = excluded.{field}" for field in ADDRESS_FIELDS)
++        cur.execute(_insert("order_addresses", row, f"ON CONFLICT (order_id, kind) DO UPDATE SET {update}"), row)
+ 
+     def _update(self, cur: Any, order_id: int, values: Dict[str, Any]) -> None:
+         sets = ", ".join(f"{name} = %({name})s" for name in values)
+         cur.execute(f"UPDATE orders SET {sets} WHERE id = %(order_id)s", {**values, "order_id": order_id})
+ 
+     def set_state(self, cur: Any, order_id: int, state: str) -> None:
+-        self._update(cur, order_id, {"status": states.TO_STATUS[state], "status_at": to_wall(self.clock.now())})
++        now = self.clock.now()
++        values: Dict[str, Any] = {}
++        if self.stage.writes_old:
++            values.update(status=states.TO_STATUS[state], status_at=to_wall(now))
++        if self.stage.writes_new:
++            values.update(state=state, state_changed_at=now)
++        self._update(cur, order_id, values)
+ 
+     def set_refunded(self, cur: Any, order_id: int, currency: str, refunded_minor: int) -> None:
+         """What the customer got back in all, not what this refund adds. The caller holds the lock on the order."""
+-        self._update(cur, order_id, {"refunded": money.from_minor(refunded_minor, currency)})
++        values: Dict[str, Any] = {}
++        if self.stage.writes_old:
++            values["refunded"] = money.from_minor(refunded_minor, currency)
++        if self.stage.writes_new:
++            values["refunded_minor"] = refunded_minor
++        self._update(cur, order_id, values)
+ 
+     def set_carrier(self, cur: Any, order_id: int, carrier: str, cost_cents: int) -> None:
+-        self._update(cur, order_id, {"carrier": carrier, "carrier_cost": money.from_minor(cost_cents, "EUR")})
++        values: Dict[str, Any] = {"carrier": carrier}
++        if self.stage.writes_old:
++            values["carrier_cost"] = money.from_minor(cost_cents, "EUR")
++        if self.stage.writes_new:
++            values["carrier_cost_cents"] = cost_cents
++        self._update(cur, order_id, values)
+ 
+     def set_address(self, cur: Any, order_id: int, kind: str, address: Address) -> None:
+-        self._update(cur, order_id, _old_address(kind, address))
++        if self.stage.writes_old:
++            self._update(cur, order_id, _old_address(kind, address))
++        if self.stage.writes_new:
++            self._put_address(cur, order_id, kind, address)
+diff --git a/tests/test_backfill.py b/tests/test_backfill.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_backfill.py
+@@ -0,0 +1,59 @@
++import unittest
++from datetime import datetime
++from decimal import Decimal
++
++from fakes import FakeCursor, FakeDatabase, FixedClock
++from orders.app import assemble
++from orders.config import Stage
++from orders.jobs import backfill
++
++
++def old_row(order_id, **changes):
++    row = {
++        "id": order_id, "currency": "EUR", "carrier_cost": None,
++        "total": Decimal("59.850"), "discount": Decimal("0.000"), "refunded": Decimal("0.000"),
++        "status": "paid", "status_at": datetime(2026, 11, 28, 10, 14, 2),
++        "ship_name": "Noor Velding", "ship_company": None, "ship_street": "Lindelaan 4", "ship_postcode": "3511 AB",
++        "ship_city": "Utrecht", "ship_country": "NL",
++        "bill_name": None, "bill_company": None, "bill_street": None, "bill_postcode": None, "bill_city": None,
++        "bill_country": None,
++    }
++    return {**row, **changes}
++
++
++class NewValues(unittest.TestCase):
++    def test_amounts_are_in_minor_units(self):
++        got = backfill.new_values(old_row(1, total=Decimal("120.500"), discount=Decimal("4.500"), refunded=Decimal("10.250")))
++        self.assertEqual((got["total_minor"], got["discount_minor"], got["refunded_minor"]), (12050, 450, 1025))
++        self.assertIsNone(got["carrier_cost_cents"])
++
++    def test_an_order_in_yen(self):
++        got = backfill.new_values(old_row(1, currency="JPY", total=Decimal("2400.000"), carrier_cost=Decimal("18.900")))
++        self.assertEqual((got["total_minor"], got["carrier_cost_cents"]), (2400, 1890))
++
++    def test_the_state_has_its_new_name(self):
++        self.assertEqual(backfill.new_values(old_row(1, status="sent"))["state"], "shipped")
++
++
++class CopyBatch(unittest.TestCase):
++    def copy(self, *rows):
++        cur = FakeCursor(rows)
++        app = assemble(FakeDatabase(cur), Stage.DUAL, FixedClock())
++        return backfill.copy_batch(app, 0), cur
++
++    def test_gives_the_last_id(self):
++        self.assertEqual(self.copy(old_row(3), old_row(4), old_row(9))[0], 9)
++
++    def test_nothing_left(self):
++        self.assertIsNone(self.copy()[0])
++
++    def test_a_billing_row_only_for_an_order_that_has_one(self):
++        billed = old_row(4, bill_name="Velding Interieur", bill_street="Handelskade 90", bill_postcode="1019 BR",
++                         bill_city="Amsterdam", bill_country="NL")
++        _, cur = self.copy(old_row(3), billed)
++        kinds = [(p["order_id"], p["kind"]) for _, p in cur.statements("INSERT INTO order_addresses")]
++        self.assertEqual(kinds, [(3, "shipping"), (4, "shipping"), (4, "billing")])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_migrate.py b/tests/test_migrate.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_migrate.py
+@@ -0,0 +1,29 @@
++import sys
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(ROOT / "tools"))
++
++import migrate  # noqa: E402
++
++
++class Pending(unittest.TestCase):
++    def setUp(self):
++        self.all = [migrate.read(path) for path in (ROOT / "migrations").glob("*.sql")]
++
++    def test_numbers_are_used_once(self):
++        numbers = [m.number for m in self.all]
++        self.assertEqual(len(numbers), len(set(numbers)))
++
++    def test_runs_what_is_new_in_order(self):
++        waiting = migrate.pending(self.all, {40}, "expand")
++        self.assertEqual([m.number for m in waiting], [41, 42, 43, 44])
++
++    def test_catches_up_with_earlier_stages(self):
++        waiting = migrate.pending(self.all, {40, 41, 42, 43}, "switch")
++        self.assertEqual([m.number for m in waiting], [44, 45, 46])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_stages.py b/tests/test_stages.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_stages.py
+@@ -0,0 +1,93 @@
++import unittest
++from decimal import Decimal
++
++from fakes import FakeCursor, FixedClock
++from orders import config
++from orders.config import Stage
++from orders.model import Address, Line, NewOrder
++from orders.writer import OrderWriter
++
++HOME = Address("Noor Velding", "Lindelaan 4", "3511 AB", "Utrecht", "NL")
++OFFICE = Address("Noor Velding", "Handelskade 90", "1019 BR", "Amsterdam", "NL", company="Velding Interieur")
++ORDER = NewOrder("EUR", [Line("KT-1180", 3, 1995, Decimal("0.210")), Line("GD-2044", 1, 450, Decimal("0.090"))],
++                 HOME, billing=OFFICE, discount_minor=500)
++
++
++def insert(stage, order=ORDER, **options):
++    cur = FakeCursor([{"value": 412208}], [{"id": 77}])
++    order_id = OrderWriter(stage, FixedClock()).insert(cur, order, **options)
++    return cur, order_id
++
++
++class Load(unittest.TestCase):
++    def test_the_first_stage_is_the_default(self):
++        self.assertIs(config.load({}).stage, Stage.EXPAND)
++
++    def test_the_stage_is_read_from_the_environment(self):
++        self.assertIs(config.load({"ORDERS_STAGE": "switch"}).stage, Stage.SWITCH)
++
++    def test_a_typing_mistake_stops_the_process(self):
++        with self.assertRaises(ValueError):
++            config.load({"ORDERS_STAGE": "swich"})
++
++
++class Stages(unittest.TestCase):
++    def test_what_each_stage_does(self):
++        what = {stage.name: (stage.writes_old, stage.writes_new, stage.reads_new) for stage in Stage}
++        self.assertEqual(what, {
++            "EXPAND": (True, False, False),
++            "DUAL": (True, True, False),
++            "SWITCH": (True, True, True),
++            "CONTRACT": (False, True, True),
++        })
++
++
++class Insert(unittest.TestCase):
++    def test_expand_leaves_the_new_columns_alone(self):
++        cur, order_id = insert(Stage.EXPAND)
++        self.assertEqual(order_id, 77)
++        (_, row), = cur.statements("INSERT INTO orders ")
++        self.assertEqual(row["number"], "T0412208")
++        self.assertEqual((row["total"], row["discount"], row["status"]), (Decimal("59.35"), Decimal("5.00"), "new"))
++        self.assertNotIn("total_minor", row)
++        self.assertEqual(cur.statements("INSERT INTO order_addresses"), [])
++
++    def test_dual_writes_both(self):
++        cur, _ = insert(Stage.DUAL)
++        (_, row), = cur.statements("INSERT INTO orders ")
++        self.assertEqual((row["total"], row["total_minor"]), (Decimal("59.35"), 5935))
++        self.assertEqual((row["status"], row["state"]), ("new", "placed"))
++        self.assertEqual([params["kind"] for _, params in cur.statements("INSERT INTO order_addresses")],
++                         ["shipping", "billing"])
++        self.assertEqual([(p["unit_price"], p["unit_price_minor"]) for _, p in cur.statements("INSERT INTO order_lines")],
++                         [(Decimal("19.95"), 1995), (Decimal("4.50"), 450)])
++
++    def test_contract_leaves_the_old_columns_alone(self):
++        cur, _ = insert(Stage.CONTRACT)
++        (_, row), = cur.statements("INSERT INTO orders ")
++        self.assertEqual({name for name in row if name.startswith(("ship_", "bill_")) or name in ("total", "status")},
++                         set())
++
++    def test_a_known_reference_stores_nothing_else(self):
++        cur = FakeCursor([{"value": 5}], [])
++        order = NewOrder("EUR", ORDER.lines, HOME, channel="plinthly", external_ref="100417", state="paid")
++        self.assertIsNone(OrderWriter(Stage.DUAL, FixedClock()).insert(cur, order, skip_known=True))
++        self.assertEqual(cur.statements("INSERT INTO order_lines"), [])
++
++
++class Update(unittest.TestCase):
++    def test_the_carrier_cost_is_in_euros_in_both(self):
++        cur = FakeCursor()
++        OrderWriter(Stage.DUAL, FixedClock()).set_carrier(cur, 77, "stelpost", 1240)
++        (_, row), = cur.sent
++        self.assertEqual((row["carrier_cost"], row["carrier_cost_cents"]), (Decimal("12.40"), 1240))
++
++    def test_a_refund_is_in_the_currency_of_the_order(self):
++        cur = FakeCursor()
++        OrderWriter(Stage.SWITCH, FixedClock()).set_refunded(cur, 77, "JPY", 1200)
++        (_, row), = cur.sent
++        self.assertEqual((row["refunded"], row["refunded_minor"]), (Decimal("1200"), 1200))
++
++
++if __name__ == "__main__":
++    unittest.main()

@@ -1,0 +1,941 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -19,6 +19,7 @@
+ ## Documents
+ 
+ - [docs/search-api.md](docs/search-api.md): what a call takes and gives. Partners build on this.
++- [docs/cursors.md](docs/cursors.md): how paging by cursor works, and why
+ - [docs/client.md](docs/client.md): what the client promises
+ - [docs/storefront.md](docs/storefront.md): how the search page behaves
+ - [docs/operations.md](docs/operations.md): settings, the cache, the limits and the jobs
+diff --git a/docs/client.md b/docs/client.md
+--- a/docs/client.md
++++ b/docs/client.md
+@@ -8,8 +8,10 @@
+ for await (const product of searchAll(client, { category: "rope" })) { ... }
+ ```
+ 
+-- `client.search` asks for one page, the first if you name none.
+-- `searchAll` gives every product that matches, however many pages that takes.
++- `client.search` asks for one page. Pass the `next` of the last answer as `cursor`.
++- `searchAll` gives every product that matches, once, however many pages that takes. If the cursor expires on the way
++  (`cursor_expired`), it starts again and leaves out what it already gave. After three new starts it gives up with that
++  error.
+ - An answer other than 200 is thrown as an `ApiError` with the `status` and the `code`.
+ - After a 429 or a 503 the client waits as long as `Retry-After` says, one second if it says nothing, and sends the same
+   request again. It tries five times in all.
+diff --git a/docs/cursors.md b/docs/cursors.md
+new file mode 100644
+--- /dev/null
++++ b/docs/cursors.md
+@@ -0,0 +1,41 @@
++# Paging by cursor
++
++Decided on 19 November 2026 by Wenche Aldermoor (API), Ruben Castellane (shops) and Imke Thorsvall (partners).
++
++## Why
++
++With page numbers, a product that was added or sold out while somebody turned the page moved all the others, so people saw
++one twice and missed another. The database also had to read all pages before the one that was asked for.
++
++A cursor says after which product to go on. The query then starts right there.
++
++## What a cursor holds
++
++| Part | What for |
++| :-- | :-- |
++| A version | So that we can change the rest. A cursor of another version counts as expired |
++| A fingerprint of the search | A cursor of one search makes no sense in another |
++| When it was made | It lives for 24 hours |
++| The sort value and the `id` of the last product that was read | Where to go on |
++| A signature | Nobody else can make one |
++
++- **The fingerprint covers every parameter that decides which products come, and in which order**: the shop, all filters
++  and the sort. A cursor that comes with other values is refused with `cursor_mismatch`, since going on would leave
++  products out without a word. `limit` is not part of it: a person may turn a phone and want longer pages.
++- **A cursor is safe in a URL as it is.** It has only letters, digits, `-`, `_` and `.`. Partners paste it behind
++  `&cursor=`, and so does our client, without any encoding.
++- The sort value can be `null`, for a product without a price.
++
++## Short pages
++
++Whether a shop may show a product depends on its agreement with the brand and on embargoes. Both change at any minute and
++aren't in the catalog. So the query doesn't know them. The API reads `limit` products and then leaves out those that the
++shop may not show. A page can therefore be short or empty in the middle of a list.
++
++The cursor goes on after the last product that was *read*, also if that one was left out.
++
++## What we accept
++
++- A product whose price changes while somebody turns the pages can come twice or not at all.
++- An embargo that ends while somebody turns the pages doesn't bring a product back on an earlier page.
++- Nobody can jump to page 7 any more. In a year of logs, 0.2 percent of the visits went further than page 5.
+diff --git a/docs/operations.md b/docs/operations.md
+--- a/docs/operations.md
++++ b/docs/operations.md
+@@ -6,6 +6,7 @@
+ | :-- | :-- | :-- |
+ | `PORT` | Where it listens | 8080 |
+ | `CATALOG_FILE` | The SQLite file. Without it, the catalog is filled from `data/`. | none |
++| `CURSOR_SECRET` | The key for the signatures, the same on every machine. Needed with `CATALOG_FILE`. | `local` |
+ | `CACHE_SECONDS` | How long an answer is kept, 0 for not at all | 30 |
+ | `REQUESTS_A_MINUTE` | For each shop and address | 300 |
+ 
+@@ -23,3 +24,6 @@
+ | `newArrivals.ts` | Monday 06:00 | A mail to each shop: how many products came in the last seven days, and the newest eight. No mail if there were none. |
+ | `priceFeed.ts` | every night | All products of a shop that are in stock and have a price, as CSV for the price comparison sites |
+ | `stockReport.ts` | every night | What is out of stock, by category, for the buyers |
++
++`stockReport.ts` pages by number. It is due to be written anew in spring, so we leave it as it is for now. That is fine
++until 30 June 2027.
+diff --git a/docs/search-api.md b/docs/search-api.md
+--- a/docs/search-api.md
++++ b/docs/search-api.md
+@@ -15,7 +15,8 @@
+ | `added_since` | A date such as `2026-11-23`. Only products added on that day or later |
+ | `sort` | `relevance` (the default), `price`, `-price`, `name` or `newest` |
+ | `limit` | Products for each page, 24 if left out. More than 100 counts as 100. |
+-| `page` | The page number, starting at 1, which is what you get without it |
++| `cursor` | Where to go on: the `next` of the answer before |
++| `page` | The old way: a page number, starting at 1. [Below](#the-old-way-page-numbers) |
+ 
+ A parameter that we don't know is ignored. One with a value that makes no sense gives `400 bad_request`.
+ 
+@@ -42,13 +43,16 @@
+     {"id": "P-10418", "name": "Braided dock line 12 mm", "brand": "Tarnholm", "category": "rope",
+      "price_cents": 2450, "in_stock": true, "added_on": "2026-10-02"}
+   ],
+-  "total": 131,
+-  "page": 1,
+-  "pages": 6
++  "next": "WzEsIm..."
+ }
+ ```
+ 
+-`total` counts all products that match, also those that the shop may not show, and `pages` is the number of the last page.
++- `next` is the cursor for the next page, or `null` when there is no more. **Only `null` means the end.** A page can hold
++  fewer products than `limit`, even none, and still have a `next` ([cursors.md](cursors.md#short-pages)).
++- Follow `next` until it is `null` and you get every matching product once.
++- There is no count of all matches. Nobody showed it, and it took longer than the search.
++
++Send the same parameters with a cursor as with the request that gave it. `limit` alone may change on the way.
+ 
+ ## Errors
+ 
+@@ -56,9 +60,25 @@
+ 
+ | Status | `code` | When |
+ | :-- | :-- | :-- |
+-| 400 | `bad_request` | A parameter makes no sense |
++| 400 | `bad_request` | A parameter makes no sense, or `page` and `cursor` came together |
++| 400 | `bad_cursor` | The cursor was not made by us, or was changed |
++| 400 | `cursor_mismatch` | The cursor belongs to a search with other parameters |
+ | 404 | `not_found` | No such path or product |
++| 410 | `cursor_expired` | The cursor is more than 24 hours old. Start again without one. |
+ | 429 | `slow_down` | Too many requests. The header `Retry-After` has the seconds to wait. |
++
++## The old way: page numbers
++
++A request with `page` is answered as it always was, until 30 June 2027. The apps of our partners need that time.
++
++```json
++{"items": [], "total": 131, "page": 1, "pages": 6}
++```
++
++`total` includes products that the shop may not show. Such an answer has no `next`.
++
++A request without `page` is a request by cursor, and `total`, `page` and `pages` are not in its answer. Until now it
++meant page 1.
+ 
+ ## The other calls
+ 
+diff --git a/docs/storefront.md b/docs/storefront.md
+--- a/docs/storefront.md
++++ b/docs/storefront.md
+@@ -1,9 +1,14 @@
+ # The search page
+ 
+-The page shows 24 products, and below them the number of the page with links to the one before and the next.
++The page shows the products it has and a button "Show more" while there are more. The button adds the next products below.
+ 
+-- When the words, a filter or the order change, page 1 of the new search is fetched.
+-- The address of the page has the words, the filters, the order and the page number, so that a link can be shared.
++- **A new search starts at the top.** When the words, a filter or the order change, the old products go away and the first
++  page of the new search is fetched.
++- The address of the page has the words, the filters and the order, not how far somebody scrolled. A link that is shared
++  or opened again shows the first products. Old links can have a `page` in them, and it is ignored.
+ - Answers can come in another order than the questions. An answer to an earlier question is thrown away.
+-- After an error the page shows a message and a button to try again.
++- "Show more" can give nothing new, when all products of a page may not be shown in this shop. The page then fetches the
++  next one by itself, until something comes or the list ends.
++- If the cursor has expired, because the page was open since yesterday, the search starts again from the top. No error is
++  shown for that. For any other error the page shows a message and a button to try again.
+ - A product without a price says "Price on request".
+diff --git a/packages/api/src/app.ts b/packages/api/src/app.ts
+--- a/packages/api/src/app.ts
++++ b/packages/api/src/app.ts
+@@ -5,7 +5,7 @@
+ import { RateLimit } from "./rateLimit.ts";
+ import { AnswerCache, cacheKey } from "./search/cache.ts";
+ import { facets } from "./search/facets.ts";
+-import { search, type SearchPage, toItem, type Tools } from "./search/page.ts";
++import { type CursorPage, type NumberedPage, searchByCursor, searchByNumber, toItem, type Tools } from "./search/page.ts";
+ import { readFilters, readQuery } from "./search/query.ts";
+ import type { Visibility } from "./visibility.ts";
+ 
+@@ -25,6 +25,7 @@
+ export interface AppOptions {
+   db: DatabaseSync;
+   visibility: Visibility;
++  cursorSecret: string;
+   cacheSeconds: number;
+   requestsAMinute: number;
+   now?: () => Date;
+@@ -33,15 +34,17 @@
+ export function createApp(options: AppOptions): (request: Request) => Answer {
+   const tools: Tools = options;
+   const clock = options.now ?? (() => new Date());
+-  const cache = new AnswerCache<SearchPage>(options.cacheSeconds);
++  const cache = new AnswerCache<CursorPage | NumberedPage>(options.cacheSeconds);
+   const rateLimit = new RateLimit(options.requestsAMinute);
+ 
+-  function find(params: URLSearchParams, now: Date): SearchPage {
++  function search(params: URLSearchParams, now: Date): CursorPage | NumberedPage {
+     const query = readQuery(params);
+     const key = cacheKey(query);
+     const kept = cache.get(key, now);
+     if (kept !== undefined) return kept;
+-    const answer = search(tools, query, now);
++    const answer = query.page === null
++      ? searchByCursor(tools, query, now)
++      : searchByNumber(tools, query, query.page, now);
+     cache.put(key, answer, now);
+     return answer;
+   }
+@@ -62,7 +65,7 @@
+       throw new HttpError(429, "slow_down", "Too many requests.", { "retry-after": String(wait) });
+     }
+     if (request.method === "GET") {
+-      if (url.pathname === "/v1/search") return find(url.searchParams, now);
++      if (url.pathname === "/v1/search") return search(url.searchParams, now);
+       if (url.pathname === "/v1/facets") return facets(tools, readFilters(url.searchParams));
+       const id = /^\/v1\/products\/([\w-]+)$/.exec(url.pathname)?.[1];
+       if (id !== undefined) return product(id, url.searchParams, now);
+diff --git a/packages/api/src/config.ts b/packages/api/src/config.ts
+--- a/packages/api/src/config.ts
++++ b/packages/api/src/config.ts
+@@ -2,6 +2,7 @@
+ export interface Config {
+   port: number;
+   catalogFile: string | null;
++  cursorSecret: string;
+   cacheSeconds: number;
+   requestsAMinute: number;
+ }
+@@ -14,9 +15,12 @@
+ }
+ 
+ export function readConfig(env: Record<string, string | undefined>): Config {
++  const catalogFile = env.CATALOG_FILE || null;
++  if (catalogFile !== null && !env.CURSOR_SECRET) throw new Error("CURSOR_SECRET is needed for a real catalog");
+   return {
+     port: wholeNumber(env, "PORT", 8080),
+-    catalogFile: env.CATALOG_FILE || null,
++    catalogFile,
++    cursorSecret: env.CURSOR_SECRET || "local",
+     cacheSeconds: wholeNumber(env, "CACHE_SECONDS", 30),
+     requestsAMinute: wholeNumber(env, "REQUESTS_A_MINUTE", 300),
+   };
+diff --git a/packages/api/src/errors.ts b/packages/api/src/errors.ts
+--- a/packages/api/src/errors.ts
++++ b/packages/api/src/errors.ts
+@@ -13,3 +13,8 @@
+ }
+ 
+ export const badRequest = (message: string): HttpError => new HttpError(400, "bad_request", message);
++export const badCursor = (): HttpError => new HttpError(400, "bad_cursor", "This cursor was not made by us.");
++export const cursorMismatch = (): HttpError =>
++  new HttpError(400, "cursor_mismatch", "This cursor belongs to a search with other parameters.");
++export const cursorExpired = (): HttpError =>
++  new HttpError(410, "cursor_expired", "This cursor is too old. Start again without one.");
+diff --git a/packages/api/src/search/cursor.ts b/packages/api/src/search/cursor.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/api/src/search/cursor.ts
+@@ -0,0 +1,53 @@
++/** Makes and reads cursors: <what it holds>.<signature> (docs/cursors.md, "What a cursor holds"). */
++import { createHash, createHmac, timingSafeEqual } from "node:crypto";
++import { badCursor, cursorExpired, cursorMismatch } from "../errors.ts";
++import type { SearchQuery } from "./query.ts";
++import type { Position } from "./sql.ts";
++
++const VERSION = 1;
++const LIFETIME_SECONDS = 24 * 60 * 60;
++
++type Content = [version: number, search: string, madeAt: number, value: string | number | null, id: string];
++
++function sign(content: string, secret: string): string {
++  return createHmac("sha256", secret).update(content).digest("base64").slice(0, 22);
++}
++
++function isSigned(content: string, signature: string, secret: string): boolean {
++  const wanted = Buffer.from(sign(content, secret));
++  const got = Buffer.from(signature);
++  return got.length === wanted.length && timingSafeEqual(got, wanted);
++}
++
++/** The same for two requests of the same search. The limit may differ. */
++function fingerprint(query: SearchQuery): string {
++  const search = [
++    query.shop,
++    query.q,
++    query.category,
++    query.brand,
++    query.minPrice,
++    query.maxPrice,
++    query.addedSince,
++    query.sort,
++  ];
++  return createHash("sha256").update(JSON.stringify(search)).digest("base64url").slice(0, 12);
++}
++
++export function writeCursor(query: SearchQuery, position: Position, secret: string, now: Date): string {
++  const madeAt = Math.floor(now.getTime() / 1000);
++  const content: Content = [VERSION, fingerprint(query), madeAt, position.value, position.id];
++  const text = Buffer.from(JSON.stringify(content), "utf8").toString("base64url");
++  return `${text}.${sign(text, secret)}`;
++}
++
++/** The position in a cursor that came with this query. */
++export function readCursor(cursor: string, query: SearchQuery, secret: string, now: Date): Position {
++  const [text = "", signature = "", ...rest] = cursor.split(".");
++  if (rest.length > 0 || !isSigned(text, signature, secret)) throw badCursor();
++  const [version, search, madeAt, value, id] = JSON.parse(Buffer.from(text, "base64url").toString("utf8")) as Content;
++  if (version !== VERSION) throw cursorExpired();
++  if (search !== fingerprint(query)) throw cursorMismatch();
++  if (now.getTime() / 1000 - madeAt > LIFETIME_SECONDS) throw cursorExpired();
++  return { value, id };
++}
+diff --git a/packages/api/src/search/page.ts b/packages/api/src/search/page.ts
+--- a/packages/api/src/search/page.ts
++++ b/packages/api/src/search/page.ts
+@@ -2,8 +2,9 @@
+ import type { DatabaseSync } from "node:sqlite";
+ import type { ProductRow } from "../catalog.ts";
+ import type { Visibility } from "../visibility.ts";
+-import type { SearchQuery } from "./query.ts";
+-import { countAll, onePage } from "./sql.ts";
++import { readCursor, writeCursor } from "./cursor.ts";
++import type { SearchQuery, Sort } from "./query.ts";
++import { countAll, ORDERS, pageAfter, pageByNumber, type Position } from "./sql.ts";
+ 
+ export interface Item {
+   id: string;
+@@ -15,12 +16,19 @@
+   added_on: string;
+ }
+ 
+-export interface SearchPage {
++export interface CursorPage {
++  items: Item[];
++  next: string | null;
++}
++
++export interface NumberedPage {
+   items: Item[];
+   total: number;
+   page: number;
+   pages: number;
+ }
++
++type FoundRow = ProductRow & { score: number };
+ 
+ export function toItem(row: ProductRow): Item {
+   return {
+@@ -34,21 +42,41 @@
+   };
+ }
+ 
++function positionOf(row: FoundRow, sort: Sort): Position {
++  return { value: row[ORDERS[sort].column] ?? 0, id: row.id };
++}
++
+ export interface Tools {
+   db: DatabaseSync;
+   visibility: Visibility;
++  cursorSecret: string;
+ }
+ 
+-/** The total counts all matches, also those that the shop may not show. */
+-export function search(tools: Tools, query: SearchQuery, now: Date): SearchPage {
++export function searchByCursor(tools: Tools, query: SearchQuery, now: Date): CursorPage {
++  const after = query.cursor === null ? null : readCursor(query.cursor, query, tools.cursorSecret, now);
++  // One more than the page holds, to see whether there is more.
++  const [sql, values] = pageAfter(query, query.sort, after, query.limit + 1);
++  const rows = tools.db.prepare(sql).all(values) as unknown as FoundRow[];
++  const read = rows.slice(0, query.limit);
++  const last = read.at(-1);
++  return {
++    items: read.filter(tools.visibility.forShop(query.shop, now)).map(toItem),
++    next: rows.length > query.limit && last
++      ? writeCursor(query, positionOf(last, query.sort), tools.cursorSecret, now)
++      : null,
++  };
++}
++
++/** The old way (docs/search-api.md). The total counts all matches, also those that the shop may not show. */
++export function searchByNumber(tools: Tools, query: SearchQuery, page: number, now: Date): NumberedPage {
+   const [countSql, countValues] = countAll(query);
+   const { n: total } = tools.db.prepare(countSql).get(countValues) as { n: number };
+-  const [sql, values] = onePage(query, query.sort, query.page, query.limit);
+-  const rows = tools.db.prepare(sql).all(values) as unknown as ProductRow[];
++  const [sql, values] = pageByNumber(query, query.sort, page, query.limit);
++  const rows = tools.db.prepare(sql).all(values) as unknown as FoundRow[];
+   return {
+     items: rows.filter(tools.visibility.forShop(query.shop, now)).map(toItem),
+     total,
+-    page: query.page,
++    page,
+     pages: Math.max(1, Math.ceil(total / query.limit)),
+   };
+ }
+diff --git a/packages/api/src/search/query.ts b/packages/api/src/search/query.ts
+--- a/packages/api/src/search/query.ts
++++ b/packages/api/src/search/query.ts
+@@ -23,7 +23,10 @@
+ export interface SearchQuery extends Filters {
+   sort: Sort;
+   limit: number;
+-  page: number;
++  /** The cursor as it was sent. Null for the first page, and for a request with a page number. */
++  cursor: string | null;
++  /** Only in a request of the old way. */
++  page: number | null;
+ }
+ 
+ function wholeNumber(params: URLSearchParams, name: string, least: number): number | null {
+@@ -65,10 +68,14 @@
+ export function readQuery(params: URLSearchParams): SearchQuery {
+   const sort = (params.get("sort") ?? "relevance") as Sort;
+   if (!SORTS.includes(sort)) throw badRequest(`sort must be one of ${SORTS.join(", ")}.`);
++  const page = wholeNumber(params, "page", 1);
++  const cursor = params.get("cursor");
++  if (page !== null && cursor !== null) throw badRequest("Send a page or a cursor, not both.");
+   return {
+     ...readFilters(params),
+     sort,
+     limit: Math.min(wholeNumber(params, "limit", 1) ?? DEFAULT_LIMIT, MOST),
+-    page: wholeNumber(params, "page", 1) ?? 1,
++    cursor,
++    page,
+   };
+ }
+diff --git a/packages/api/src/search/sql.ts b/packages/api/src/search/sql.ts
+--- a/packages/api/src/search/sql.ts
++++ b/packages/api/src/search/sql.ts
+@@ -2,13 +2,19 @@
+ import type { Filters, Sort } from "./query.ts";
+ 
+ export type Values = Record<string, string | number>;
++
++/** Where a page ended: the sort value and the id of its last product. */
++export interface Position {
++  value: string | number | null;
++  id: string;
++}
+ 
+ interface Order {
+   column: "score" | "price_cents" | "sort_name" | "added_on";
+   descending: boolean;
+ }
+ 
+-const ORDERS: Record<Sort, Order> = {
++export const ORDERS: Record<Sort, Order> = {
+   relevance: { column: "score", descending: true },
+   price: { column: "price_cents", descending: false },
+   "-price": { column: "price_cents", descending: true },
+@@ -57,8 +63,27 @@
+   return `${column} ${descending ? "DESC" : "ASC"} NULLS LAST, id ASC`;
+ }
+ 
+-/** The products of a page. */
+-export function onePage(filters: Filters, sort: Sort, page: number, limit: number): [string, Values] {
++/** What comes after a position. Products without a value are at the end, so they come after every one that has a value. */
++function beyond({ column, descending }: Order, position: Position, values: Values): string {
++  values.after_id = position.id;
++  if (position.value === null) return `${column} IS NULL AND id > :after_id`;
++  values.after_value = position.value;
++  const further = descending ? "<" : ">";
++  return `${column} ${further} :after_value
++      OR (${column} = :after_value AND id ${further} :after_id)
++      OR ${column} IS NULL`;
++}
++
++/** The next products after a position, or the first ones. */
++export function pageAfter(filters: Filters, sort: Sort, position: Position | null, limit: number): [string, Values] {
++  const values: Values = { limit };
++  const from = matches(filters, values);
++  const where = position === null ? "" : `WHERE ${beyond(ORDERS[sort], position, values)}`;
++  return [`SELECT * FROM (${from}) ${where} ORDER BY ${orderBy(ORDERS[sort])} LIMIT :limit`, values];
++}
++
++/** The products of a page by its number, the old way. */
++export function pageByNumber(filters: Filters, sort: Sort, page: number, limit: number): [string, Values] {
+   const values: Values = { limit, skip: (page - 1) * limit };
+   const from = matches(filters, values);
+   return [`SELECT * FROM (${from}) ORDER BY ${orderBy(ORDERS[sort])} LIMIT :limit OFFSET :skip`, values];
+diff --git a/packages/client/src/searchAll.ts b/packages/client/src/searchAll.ts
+--- a/packages/client/src/searchAll.ts
++++ b/packages/client/src/searchAll.ts
+@@ -1,13 +1,31 @@
+ import type { CatalogClient } from "./client.ts";
+-import type { Product, SearchParams } from "./types.ts";
++import { ApiError } from "./http.ts";
++import type { Product, SearchPage, SearchParams } from "./types.ts";
+ 
++const NEW_STARTS = 3;
+ const PAGE = 100;
+ 
+-/** Every product that matches, page after page (docs/client.md). */
+-export async function* searchAll(client: CatalogClient, params: Omit<SearchParams, "page" | "limit">): AsyncGenerator<Product> {
+-  for (let page = 1, pages = 1; page <= pages; page += 1) {
+-    const answer = await client.search({ ...params, limit: PAGE, page });
+-    yield* answer.items;
+-    pages = answer.pages;
++/** Every product that matches, once, page after page (docs/client.md). */
++export async function* searchAll(client: CatalogClient, params: Omit<SearchParams, "cursor" | "limit">): AsyncGenerator<Product> {
++  const given = new Set<string>();
++  let cursor: string | null = null;
++  let newStarts = 0;
++  while (true) {
++    let page: SearchPage;
++    try {
++      page = await client.search({ ...params, limit: PAGE, cursor });
++    } catch (error) {
++      if (!(error instanceof ApiError) || error.code !== "cursor_expired" || newStarts === NEW_STARTS) throw error;
++      newStarts += 1;
++      cursor = null;
++      continue;
++    }
++    for (const product of page.items) {
++      if (given.has(product.id)) continue;
++      given.add(product.id);
++      yield product;
++    }
++    if (page.next === null || page.items.length < PAGE) return;
++    cursor = page.next;
+   }
+ }
+diff --git a/packages/client/src/types.ts b/packages/client/src/types.ts
+--- a/packages/client/src/types.ts
++++ b/packages/client/src/types.ts
+@@ -16,8 +16,8 @@
+ export interface SearchParams extends Filters {
+   sort?: Sort;
+   limit?: number;
+-  /** From 1. */
+-  page?: number;
++  /** The `next` of the answer before. Null or left out for the first page. */
++  cursor?: string | null;
+ }
+ 
+ export interface Product {
+@@ -32,9 +32,7 @@
+ 
+ export interface SearchPage {
+   items: Product[];
+-  total: number;
+-  page: number;
+-  pages: number;
++  next: string | null;
+ }
+ 
+ export interface Facets {
+diff --git a/packages/client/src/url.ts b/packages/client/src/url.ts
+--- a/packages/client/src/url.ts
++++ b/packages/client/src/url.ts
+@@ -17,8 +17,9 @@
+   const params = filterParams(shop, search);
+   if (search.sort) params.set("sort", search.sort);
+   if (search.limit !== undefined) params.set("limit", String(search.limit));
+-  if (search.page !== undefined) params.set("page", String(search.page));
+-  return `${baseUrl}/v1/search?${params}`;
++  const url = `${baseUrl}/v1/search?${params}`;
++  // A cursor is safe in a URL as it is.
++  return search.cursor ? `${url}&cursor=${search.cursor}` : url;
+ }
+ 
+ export function facetsUrl(baseUrl: string, shop: string, filters: Filters): string {
+diff --git a/packages/storefront/src/address.ts b/packages/storefront/src/address.ts
+--- a/packages/storefront/src/address.ts
++++ b/packages/storefront/src/address.ts
+@@ -1,9 +1,9 @@
+-/** The address of the search page: the words, the filters, the order and the page, so that a link can be shared. */
++/** The address of the search page: the words, the filters and the order, so that a link can be shared. */
+ import type { Filters, Sort } from "../../client/src/index.ts";
+ 
+ const SORTS: readonly string[] = ["relevance", "price", "-price", "name", "newest"];
+ 
+-export function toAddress(filters: Filters, sort: Sort, page = 1): string {
++export function toAddress(filters: Filters, sort: Sort): string {
+   const params = new URLSearchParams();
+   if (filters.q) params.set("q", filters.q);
+   if (filters.category) params.set("category", filters.category);
+@@ -12,7 +12,6 @@
+   if (filters.maxPrice !== undefined) params.set("to", String(filters.maxPrice / 100));
+   if (filters.inStock) params.set("stock", "1");
+   if (sort !== "relevance") params.set("sort", sort);
+-  if (page > 1) params.set("page", String(page));
+   const text = params.toString();
+   return text ? `/search?${text}` : "/search";
+ }
+@@ -23,7 +22,7 @@
+ }
+ 
+ /** Reads an address. What makes no sense in it is left out, since people change links by hand. */
+-export function fromAddress(address: string): { filters: Filters; sort: Sort; page: number } {
++export function fromAddress(address: string): { filters: Filters; sort: Sort } {
+   const params = new URL(address, "https://shop").searchParams;
+   const sort = params.get("sort") ?? "relevance";
+   const filters: Filters = {};
+@@ -38,6 +37,5 @@
+   const maxPrice = cents(params.get("to"));
+   if (maxPrice !== undefined) filters.maxPrice = maxPrice;
+   if (params.get("stock") === "1") filters.inStock = true;
+-  const page = params.get("page") ?? "1";
+-  return { filters, sort: (SORTS.includes(sort) ? sort : "relevance") as Sort, page: /^[1-9]\d{0,4}$/.test(page) ? Number(page) : 1 };
++  return { filters, sort: (SORTS.includes(sort) ? sort : "relevance") as Sort };
+ }
+diff --git a/packages/storefront/src/controller.ts b/packages/storefront/src/controller.ts
+--- a/packages/storefront/src/controller.ts
++++ b/packages/storefront/src/controller.ts
+@@ -1,5 +1,5 @@
+ /** Fetches what the state asks for, and tells whoever draws the page about each change. */
+-import type { CatalogClient } from "../../client/src/index.ts";
++import { ApiError, type CatalogClient } from "../../client/src/index.ts";
+ import { type Action, emptySearch, reduce, type SearchState, wantedPage } from "./searchState.ts";
+ 
+ export class SearchController {
+@@ -30,8 +30,9 @@
+     let answer: Action;
+     try {
+       answer = { type: "pageCame", request, page: await this.#client.search(wantedPage(state)) };
+-    } catch {
+-      answer = { type: "failed", request };
++    } catch (error) {
++      const expired = error instanceof ApiError && error.code === "cursor_expired";
++      answer = { type: expired ? "cursorExpired" : "failed", request };
+     }
+     await this.dispatch(answer);
+   }
+diff --git a/packages/storefront/src/searchState.ts b/packages/storefront/src/searchState.ts
+--- a/packages/storefront/src/searchState.ts
++++ b/packages/storefront/src/searchState.ts
+@@ -8,8 +8,8 @@
+   filters: Filters;
+   sort: Sort;
+   items: Product[];
+-  page: number;
+-  pages: number;
++  /** Where "Show more" goes on. Null at the start of a search, and when there is no more. */
++  next: string | null;
+   status: "loading" | "ready" | "failed";
+   /** The number of the last request. An answer to an earlier one is thrown away. */
+   request: number;
+@@ -19,53 +19,57 @@
+   | { type: "wordsChanged"; q: string }
+   | { type: "filterChanged"; filters: Omit<Filters, "q"> }
+   | { type: "sortChanged"; sort: Sort }
+-  | { type: "opened"; filters: Filters; sort: Sort; page: number }
+-  | { type: "pageWanted"; page: number }
++  | { type: "opened"; filters: Filters; sort: Sort }
++  | { type: "moreWanted" }
+   | { type: "triedAgain" }
+   | { type: "pageCame"; request: number; page: SearchPage }
++  | { type: "cursorExpired"; request: number }
+   | { type: "failed"; request: number };
+ 
+ export const PAGE_SIZE = 24;
+ 
+ export function emptySearch(): SearchState {
+-  return { filters: {}, sort: "relevance", items: [], page: 1, pages: 1, status: "loading", request: 1 };
++  return { filters: {}, sort: "relevance", items: [], next: null, status: "loading", request: 1 };
++}
++
++/** The same search from the top. */
++function fromTheTop(state: SearchState): SearchState {
++  return { ...state, items: [], next: null, status: "loading", request: state.request + 1 };
+ }
+ 
+ export function reduce(state: SearchState, action: Action): SearchState {
+   switch (action.type) {
+     case "wordsChanged":
+-      return {
+-        ...state,
+-        filters: { ...state.filters, q: action.q },
+-        page: 1,
+-        status: "loading",
+-        request: state.request + 1,
+-      };
++      return { ...fromTheTop(state), filters: { ...state.filters, q: action.q } };
+     case "filterChanged":
+       return {
+         ...state,
+         filters: { ...action.filters, q: state.filters.q },
+-        page: 1,
++        items: [],
+         status: "loading",
+         request: state.request + 1,
+       };
+     case "sortChanged":
+-      return { ...state, sort: action.sort, page: 1, status: "loading", request: state.request + 1 };
+-    case "opened": {
+-      const { filters, sort, page } = action;
+-      return { ...state, filters, sort, page, status: "loading", request: state.request + 1 };
+-    }
+-    case "pageWanted":
+-      if (action.page < 1 || action.page > state.pages) return state;
+-      return { ...state, page: action.page, status: "loading", request: state.request + 1 };
++      return { ...fromTheTop(state), sort: action.sort };
++    case "opened":
++      return { ...fromTheTop(state), filters: action.filters, sort: action.sort };
++    case "moreWanted":
++      if (state.status !== "ready" || state.next === null) return state;
++      return { ...state, status: "loading", request: state.request + 1 };
+     case "triedAgain":
+       if (state.status !== "failed") return state;
+       return { ...state, status: "loading", request: state.request + 1 };
+     case "pageCame": {
+       if (action.request !== state.request) return state;
+-      const { items, page, pages } = action.page;
+-      return { ...state, items, page, pages, status: "ready" };
++      const { items, next } = action.page;
++      if (items.length === 0 && next !== null) {
++        // Nothing of this page may be shown here, so the next one is fetched at once.
++        return { ...state, next, request: state.request + 1 };
++      }
++      return { ...state, items: [...state.items, ...items], next, status: "ready" };
+     }
++    case "cursorExpired":
++      return action.request === state.request ? fromTheTop(state) : state;
+     case "failed":
+       return action.request === state.request ? { ...state, status: "failed" } : state;
+   }
+@@ -73,5 +77,5 @@
+ 
+ /** What to ask the API for while the status is "loading". */
+ export function wantedPage(state: SearchState): SearchParams {
+-  return { ...state.filters, sort: state.sort, limit: PAGE_SIZE, page: state.page };
++  return { ...state.filters, sort: state.sort, limit: PAGE_SIZE, cursor: state.next };
+ }
+diff --git a/packages/storefront/src/view.ts b/packages/storefront/src/view.ts
+--- a/packages/storefront/src/view.ts
++++ b/packages/storefront/src/view.ts
+@@ -21,11 +21,6 @@
+     + `<b>${price(product.price_cents)}</b> <i>${stock}</i></li>`;
+ }
+ 
+-function pager({ filters, sort, page, pages }: SearchState): string {
+-  const link = (to: number, text: string): string => `<a href="${escape(toAddress(filters, sort, to))}">${text}</a>`;
+-  return `<nav>${page > 1 ? link(page - 1, "Back") : ""} Page ${page} of ${pages} ${page < pages ? link(page + 1, "Next") : ""}</nav>`;
+-}
+-
+ export function results(state: SearchState): string {
+   const list = `<ul class="products">${state.items.map(card).join("")}</ul>`;
+   if (state.status === "failed") {
+@@ -33,7 +28,7 @@
+   }
+   if (state.status === "loading") return `${list}<p class="busy">Searching…</p>`;
+   if (state.items.length === 0) return `<p class="none">We found nothing. Try fewer words or filters.</p>`;
+-  return list + pager(state);
++  return state.next === null ? list : `${list}<button data-do="show-more">Show more</button>`;
+ }
+ 
+ /** The categories and brands to choose from, each a link to the search with that filter. */
+diff --git a/tests/client.test.ts b/tests/client.test.ts
+--- a/tests/client.test.ts
++++ b/tests/client.test.ts
+@@ -22,9 +22,9 @@
+ 
+ test("a busy server is asked again after the time it names", async () => {
+   const answers = [new Response("", { status: 503 }), new Response("", { status: 429, headers: { "retry-after": "7" } }),
+-    Response.json({ items: [], total: 0, page: 1, pages: 1 })];
++    Response.json({ items: [], next: null })];
+   const waits: number[] = [];
+-  assert.deepEqual(await client(async () => answers.shift()!, waits).search({}), { items: [], total: 0, page: 1, pages: 1 });
++  assert.deepEqual(await client(async () => answers.shift()!, waits).search({}), { items: [], next: null });
+   assert.deepEqual(waits, [1000, 7000]);
+ });
+ 
+diff --git a/tests/cursor.test.ts b/tests/cursor.test.ts
+new file mode 100644
+--- /dev/null
++++ b/tests/cursor.test.ts
+@@ -0,0 +1,37 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { HttpError } from "../packages/api/src/errors.ts";
++import { readCursor, writeCursor } from "../packages/api/src/search/cursor.ts";
++import { readQuery, type SearchQuery } from "../packages/api/src/search/query.ts";
++
++const NOW = new Date("2026-12-14T09:00:00Z");
++const later = (hours: number): Date => new Date(NOW.getTime() + hours * 3_600_000);
++const query = (text: string): SearchQuery => readQuery(new URLSearchParams(`shop=norrvik&${text}`));
++const fails = (code: string) => (error: unknown): boolean => error instanceof HttpError && error.code === code;
++
++test("a cursor brings back the position", () => {
++  for (const position of [{ value: 2450, id: "P-10418" }, { value: "eclair lamp", id: "P-105" }, { value: null, id: "P-9" }]) {
++    const cursor = writeCursor(query("sort=price"), position, "secret", NOW);
++    assert.deepEqual(readCursor(cursor, query("sort=price"), "secret", later(23)), position);
++  }
++});
++
++test("another limit is fine, another search is not", () => {
++  const cursor = writeCursor(query("q=line&sort=price&limit=24"), { value: 1450, id: "P-104" }, "secret", NOW);
++  readCursor(cursor, query("q=line&sort=price&limit=48"), "secret", NOW);
++  for (const other of ["q=lines&sort=price", "q=line&sort=-price", "q=line&sort=price&category=rope"]) {
++    assert.throws(() => readCursor(cursor, query(other), "secret", NOW), fails("cursor_mismatch"), other);
++  }
++});
++
++test("a cursor lives for a day", () => {
++  const cursor = writeCursor(query("sort=name"), { value: "cleat", id: "P-103" }, "secret", NOW);
++  assert.throws(() => readCursor(cursor, query("sort=name"), "secret", later(24.1)), fails("cursor_expired"));
++});
++
++test("a cursor that was changed is refused", () => {
++  const cursor = writeCursor(query("sort=name"), { value: "cleat", id: "P-103" }, "secret", NOW);
++  for (const bad of ["", "x", ".", `x${cursor}`, `${cursor}x`, `${cursor}.x`, writeCursor(query("sort=name"), { value: "a", id: "b" }, "other", NOW)]) {
++    assert.throws(() => readCursor(bad, query("sort=name"), "secret", NOW), fails("bad_cursor"), bad);
++  }
++});
+diff --git a/tests/search.test.ts b/tests/search.test.ts
+--- a/tests/search.test.ts
++++ b/tests/search.test.ts
+@@ -1,14 +1,20 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+-import type { SearchPage } from "../packages/api/src/search/page.ts";
++import type { CursorPage, NumberedPage } from "../packages/api/src/search/page.ts";
+ import { codeOf, names, world } from "./support.ts";
++
++const after = (path: string, cursor: string): string => `${path}&cursor=${encodeURIComponent(cursor)}`;
+ 
+ test("a search by name goes from A to Z, page after page", () => {
+   const { get } = world();
+   const path = "/v1/search?shop=norrvik&sort=name&limit=3";
+-  assert.deepEqual(names(get(path)), ["Anchor line", "Bilge pump", "Cleat"]);
+-  assert.deepEqual(names(get(`${path}&page=2`)), ["Dock line", "Éclair lamp", "Fender"]);
+-  assert.deepEqual(names(get(`${path}&page=3`)), ["Halyard"]);
++  const first = get(path);
++  assert.deepEqual(names(first), ["Anchor line", "Bilge pump", "Cleat"]);
++  const second = get(after(path, (first.body as CursorPage).next!));
++  assert.deepEqual(names(second), ["Dock line", "Éclair lamp", "Fender"]);
++  const third = get(after(path, (second.body as CursorPage).next!));
++  assert.deepEqual(names(third), ["Halyard"]);
++  assert.equal((third.body as CursorPage).next, null);
+ });
+ 
+ test("filters narrow a search", () => {
+@@ -36,21 +42,21 @@
+   w.agreements = { closedBrands: { dunmarrow: ["Lumenvik"] }, embargoes: { "P-103": "2026-12-14T12:00:00Z" } };
+   const answer = w.get("/v1/search?shop=dunmarrow&sort=name&limit=3");
+   assert.deepEqual(names(answer), ["Anchor line"]);
+-  assert.equal((answer.body as SearchPage).total, 7);
++  assert.notEqual((answer.body as CursorPage).next, null);
+ });
+ 
+-test("an answer says how many pages there are", () => {
++test("a page number still works", () => {
+   const { get } = world();
+   const answer = get("/v1/search?shop=norrvik&sort=name&limit=3&page=2");
+   assert.deepEqual(names(answer), ["Dock line", "Éclair lamp", "Fender"]);
+-  const { total, page, pages } = answer.body as SearchPage;
++  const { total, page, pages } = answer.body as NumberedPage;
+   assert.deepEqual({ total, page, pages }, { total: 7, page: 2, pages: 3 });
+ });
+ 
+ test("what makes no sense is refused", () => {
+   const { get } = world();
+   for (const bad of ["shop=nowhere", "shop=norrvik&sort=best", "shop=norrvik&limit=0", "shop=norrvik&page=0",
+-    "shop=norrvik&min_price=1.5", "shop=norrvik&added_since=2026-02-30"]) {
++    "shop=norrvik&min_price=1.5", "shop=norrvik&added_since=2026-02-30", "shop=norrvik&page=1&cursor=x"]) {
+     const answer = get(`/v1/search?${bad}`);
+     assert.equal(answer.status, 400, bad);
+     assert.equal(codeOf(answer), "bad_request", bad);
+diff --git a/tests/storefront.test.ts b/tests/storefront.test.ts
+--- a/tests/storefront.test.ts
++++ b/tests/storefront.test.ts
+@@ -15,39 +15,44 @@
+   return { asked, controller };
+ }
+ 
+-const answer = (id: string, page: number, pages: number): SearchPage => ({ items: [item(id)], total: pages * 24, page, pages });
+-
+-test("another page takes the place of the first", async () => {
+-  const { asked, controller } = shop(answer("P-1", 1, 2), answer("P-2", 2, 2));
++test("show more adds the next products", async () => {
++  const { asked, controller } = shop({ items: [item("P-1")], next: "abc" }, { items: [item("P-2")], next: null });
+   await controller.dispatch({ type: "wordsChanged", q: "line" });
+-  await controller.dispatch({ type: "pageWanted", page: 2 });
+-  assert.deepEqual(controller.state.items.map(({ id }) => id), ["P-2"]);
+-  assert.deepEqual(asked.map(({ q, page }) => [q, page]), [["line", 1], ["line", 2]]);
++  await controller.dispatch({ type: "moreWanted" });
++  assert.deepEqual(controller.state.items.map(({ id }) => id), ["P-1", "P-2"]);
++  assert.deepEqual(asked.map(({ q, cursor }) => [q, cursor]), [["line", null], ["line", "abc"]]);
+ });
+ 
+-test("another order starts at page 1", async () => {
+-  const { asked, controller } = shop(answer("P-1", 1, 3), answer("P-2", 2, 3), answer("P-3", 1, 3));
++test("another order starts at the top", async () => {
++  const { asked, controller } = shop({ items: [item("P-1")], next: "abc" }, { items: [item("P-2")], next: null });
+   await controller.dispatch({ type: "wordsChanged", q: "line" });
+-  await controller.dispatch({ type: "pageWanted", page: 2 });
+   await controller.dispatch({ type: "sortChanged", sort: "price" });
+-  assert.equal(asked[2]!.page, 1);
++  assert.deepEqual(controller.state.items.map(({ id }) => id), ["P-2"]);
++  assert.equal(asked[1]!.cursor, null);
++});
++
++test("a page with nothing to show is followed by the next one", async () => {
++  const { asked, controller } = shop({ items: [], next: "abc" }, { items: [item("P-2")], next: null });
++  await controller.dispatch({ type: "wordsChanged", q: "line" });
++  assert.equal(asked.length, 2);
++  assert.equal(controller.state.status, "ready");
+ });
+ 
+ test("an answer to an old question is thrown away", () => {
+   const state = reduce(emptySearch(), { type: "wordsChanged", q: "line" });
+-  assert.equal(reduce(state, { type: "pageCame", request: state.request - 1, page: answer("P-1", 1, 1) }), state);
++  assert.equal(reduce(state, { type: "pageCame", request: state.request - 1, page: { items: [item("P-1")], next: null } }), state);
+ });
+ 
+ test("the address keeps the search", () => {
+   const search = { filters: { q: "dock line", brand: "Näslund", minPrice: 1050, inStock: true }, sort: "-price" as const };
+-  assert.deepEqual(fromAddress(toAddress(search.filters, search.sort, 4)), { ...search, page: 4 });
+-  assert.deepEqual(fromAddress("/search?q=line&page=3&sort=best"), { filters: { q: "line" }, sort: "relevance", page: 3 });
++  assert.deepEqual(fromAddress(toAddress(search.filters, search.sort)), search);
++  assert.deepEqual(fromAddress("/search?q=line&page=3&sort=best"), { filters: { q: "line" }, sort: "relevance" });
+ });
+ 
+ test("the page in HTML", () => {
+   assert.equal(price(123450), "€ 1.234,50");
+   assert.equal(price(null), "Price on request");
+-  const html = results({ ...emptySearch(), items: [item("P-1")], pages: 2, status: "ready" });
++  const html = results({ ...emptySearch(), items: [item("P-1")], next: "abc", status: "ready" });
+   assert.match(html, /Product &lt;P-1&gt;/);
+-  assert.match(html, /Page 1 of 2/);
++  assert.match(html, /Show more/);
+ });
+diff --git a/tests/support.ts b/tests/support.ts
+--- a/tests/support.ts
++++ b/tests/support.ts
+@@ -42,6 +42,7 @@
+   const app = createApp({
+     db: catalogInMemory(seeds.map(product)),
+     visibility: new Visibility(() => w.agreements),
++    cursorSecret: "for the tests",
+     cacheSeconds: settings.cacheSeconds ?? 0,
+     requestsAMinute: settings.requestsAMinute ?? 1000,
+     now: () => w.now,

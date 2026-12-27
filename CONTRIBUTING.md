@@ -6,7 +6,7 @@
 
 ## Set up
 
-You need Node.js 22.15 or later, Python 3.9 or later and Claude Code 2.1.355 or later. The plugin is TypeScript and two shell scripts. Python runs only what is around it: the benchmark, the maintainer's tools and their tests. Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
+You need Node.js 22.15 or later, Python 3.9 or later and Claude Code 2.1.355 or later. The plugin is TypeScript and two shell scripts. Python runs only what is around it: the benchmark, the maintainer's tools and their tests. This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began.
 
 Branch from `main`. To try a change in a session, run `claude --plugin-dir ./plugins/model-router`. The desktop app runs a plugin from a folder under another name, so options you set in a terminal don't count there. Set them in the app. The page [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows where each part is and why it is that way.
 
@@ -23,6 +23,7 @@ claude plugin validate --strict .
 claude plugin validate --strict plugins/model-router
 claude plugin test plugins/model-router
 python3 tools/plugin_version.py origin/main
+python3 tools/won.py --release origin/main
 python3 tools/docs_assets.py --check
 python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check
 python3 tools/live_probe.py
@@ -31,7 +32,9 @@ python3 tools/skill_probe.py
 python3 tools/facts.py
 ```
 
-They call no model and spend nothing. The type check and the bundle need `npm` and the network, and install what they use in a temporary folder. The three `claude` commands and the last four need `claude` on your `PATH`, and the facts macOS or Linux. [docs/TESTING.md](docs/TESTING.md) says what each checks, and which of them CI runs where.
+They call no model and spend nothing. The type check and the bundle need `npm` and the network, and install what they use in a temporary folder. The type check also needs `curl`. The three `claude` commands and the last four need `claude` on your `PATH`, and the facts macOS or Linux. [docs/TESTING.md](docs/TESTING.md) says what each checks, and which of them CI runs where.
+
+**A change to the plugin goes into `main` only as a release**, since installs read `main`. Keep the version as it is, and put your line under `## Unreleased`. The check of the version then stays red on your pull request, and that is expected. The maintainer merges it into a release branch and sets the version, the heading and the results there, by [docs/RELEASING.md](docs/RELEASING.md).
 
 - After a change under `hooks/core` or `classic`, run `sh tools/bundle.sh` and commit `scripts/router.mjs` with the change. The settings hooks run that file.
 - After a change to routing or delegation, run the paid [live evals](docs/TESTING.md#live-evals) before a release.
@@ -41,18 +44,20 @@ A daily workflow compares Claude Code's releases and docs with `compat/baseline.
 
 ## What a change must include
 
-- Its tests, and an update to every page it makes wrong, in the same commit.
+- A look at [the strategy](docs/STRATEGY.md) before it touches a protected part, such as the text that sorts prompts. `tests/mod/won.test.ts` fails on such a change until it is on record as waiting for a round, and no release goes out before that round is won. A release that leaves these parts alone needs [no new round](docs/STRATEGY.md#when-a-new-round-is-due).
+- Its tests, a line in `CHANGELOG.md` under `## Unreleased`, and an update to every page it makes wrong, in the same commit.
 - An entry in [docs/GLOSSARY.md](docs/GLOSSARY.md) for a word the docs use that a reader wouldn't know.
-- A new version in `plugin.json` when it touches `plugins/model-router/` (its `README.md` aside). Installs keep their cached copy until the version changes, and CI's `version` job fails a reused one.
+- No new version in `plugin.json`: the maintainer sets it [with the release](#checks). Installs keep their cached copy until the version changes, so CI's `version` job fails a plugin change under an old one.
 - A new schema version for a shape it breaks. The old shape stays readable. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#compatibility) lists the shapes and what breaks each.
 
 ## Rules
 
 - The plugin has no runtime dependencies. The mod imports nothing from outside the plugin but Claude Code's own `claude-code`. The settings hooks need a POSIX `sh`, and Node.js 18 or later for more than the limits. CI runs them on 18.0.0, and the type check refuses an API that Node.js 18 lacks.
-- `hooks/core` decides, and writes what Claude reads. It starts nothing, reads no file and calls no Claude Code function, so the mod (`hooks/mod`) and the settings hooks (`classic`) give the same answer.
+- `hooks/core` decides, and writes what Claude reads, but for a few short texts in `hooks/mod`. It starts nothing, reads no file and calls no Claude Code function, so the mod (`hooks/mod`) and the settings hooks (`classic`) give the same answer.
 - A failure lets the event go on. A bug may cost routing, never a tool call, an agent or a session. The exceptions are the refusals under `max_tier` or `min_tier`.
 - A claim about Claude Code or a model cites the newest official docs (`code.claude.com/docs`, `platform.claude.com/docs`) or the installed binary. What none of them says is measured: add a case to `tools/facts.py` and name it where the docs say **measured**, or say there that it was measured by hand, and on which version.
 - `tools/docs_assets.py` writes the diagrams, the badges, the page heads, the cards in `docs/README.md` and the generated parts of the READMEs, this page, the FAQ, the guide and the site. A hand edit there is lost. Change the script, or `PAGES` in `tools/docs_pages.py` for a new page, and run it.
+- `tools/headline.py` writes the figures that the pages quote from the newest benchmark round, with their tables and charts. In a page they stand between marks such as `<!--f saved-->`. Don't type such a figure by hand: [bench/README.md](bench/README.md#renewing-the-figures) says how to renew them.
 - A code comment gives a reason the code can't show, in one line, with no ticket number and no history.
 
 ## Commits

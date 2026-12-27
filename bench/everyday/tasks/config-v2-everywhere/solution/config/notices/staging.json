@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "job": "notices",
+  "mail": {
+    "host": "mailtrap.staging.tarnside.example",
+    "port": 2525
+  },
+  "sms": null,
+  "quiet": null,
+  "retry": {
+    "attempts": 2,
+    "backoff": "50ms",
+    "factor": 2,
+    "ceiling": "unlimited"
+  }
+}

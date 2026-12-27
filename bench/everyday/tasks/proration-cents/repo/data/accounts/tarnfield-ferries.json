@@ -1,0 +1,34 @@
+{
+  "account": "tarnfield-ferries",
+  "name": "Tarnfield Ferries Ltd",
+  "timezone": "Europe/London",
+  "currency": "GBP",
+  "tax_region": "uk",
+  "interval": "month",
+  "cost_centres": {
+    "piers": 1,
+    "ships": 4
+  },
+  "journal": [
+    {
+      "at": "2026-03-18T10:10:10Z",
+      "type": "start",
+      "plan": "starter",
+      "seats": 3,
+      "by": "Pascal"
+    },
+    {
+      "at": "2026-05-02T16:48:25Z",
+      "type": "addon",
+      "addon": "handbooks",
+      "by": "Imke"
+    },
+    {
+      "at": "2026-10-28T11:02:54Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 3,
+      "by": "Teodor"
+    }
+  ]
+}

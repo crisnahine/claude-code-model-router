@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 2,
+  "brief": "Our dock stations lose commands. src/dispatcher.js sends everything straight out, and a station that is still at one command drops the next. Build the dispatcher that docs/dispatcher.md describes, in src/dispatcher.js: one command at a time for a station, a few lines for all of them, shared questions, busy stations, time limits, giving up and closing. docs/stations.md says how a station behaves. We'll run it with a link and a clock of our own, where answers, errors, timers and aborted signals come in every order, so it has to keep all ten rules whatever comes when. The rest of src/ calls it as it is now and needs no change. Leave the files that are in test/ now as they are: they must go on passing. Tests of your own go into new files."
+}

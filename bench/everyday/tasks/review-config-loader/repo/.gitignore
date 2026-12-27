@@ -1,0 +1,4 @@
+config/local.conf
+logs/
+exports/
+__pycache__/

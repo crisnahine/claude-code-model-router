@@ -1,0 +1,69 @@
+{
+  "service": "depot",
+  "policy": "2026-11",
+  "matrix": {
+    "node": ["22", "24"]
+  },
+  "triggers": {
+    "pull_request": true,
+    "push": ["main"],
+    "paths": ["gates/**", "parking/**", "test/**", "package-lock.json"],
+    "nightly": null
+  },
+  "env": {
+    "SERVICE": "depot",
+    "NPM_CONFIG_REGISTRY": "https://packages.tarnholt.example/npm/"
+  },
+  "jobs": {
+    "lint": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 5,
+      "runtime": "24",
+      "steps": [
+        { "name": "Install", "run": "npm ci" },
+        { "name": "Style", "run": "npm run lint" }
+      ]
+    },
+    "unit": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 15,
+      "matrix": true,
+      "steps": [
+        { "name": "Install", "run": "npm ci" },
+        { "name": "Test", "run": "npm test -- --coverage" }
+      ]
+    },
+    "secrets-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "steps": [
+        { "name": "Fetch the scanner", "run": "tarnctl tool install keyhound" },
+        { "name": "Scan the change", "run": "keyhound scan --since origin/main --redact" }
+      ]
+    },
+    "build": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 20,
+      "needs": ["lint", "unit"],
+      "runtime": "24",
+      "steps": [
+        { "name": "Install", "run": "npm ci --omit dev" },
+        { "name": "Build the image", "run": "tarnctl image build --file Dockerfile" },
+        { "name": "Push it", "run": "tarnctl image push --tag $BUILD_ID" }
+      ]
+    },
+    "integration": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 30,
+      "needs": ["build"],
+      "runtime": "24",
+      "steps": [
+        { "name": "Start two gates", "run": "node tools/fake-gates.js --count 2 &" },
+        { "name": "Open and close them", "run": "npm run test:gates" }
+      ]
+    }
+  },
+  "required_checks": ["lint", "unit", "build", "secrets-scan"],
+  "cache": ["~/.npm"],
+  "notify": "#fleet"
+}

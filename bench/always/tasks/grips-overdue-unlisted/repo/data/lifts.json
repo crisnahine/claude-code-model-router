@@ -1,0 +1,9 @@
+{
+  "north": {"name": "North Chair", "summer": true},
+  "lake": {"name": "Lake Gondola", "summer": true},
+  "saddle": {"name": "Saddle Chair", "summer": false},
+  "birch": {"name": "Birch Tow", "summer": false},
+  "summit": {"name": "Summit Chair", "summer": false},
+  "crow": {"name": "Crow Chair", "summer": false},
+  "mill": {"name": "Mill Tow", "summer": false}
+}

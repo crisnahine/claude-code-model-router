@@ -1,0 +1,26 @@
+{
+  "format": 2,
+  "job": "retention",
+  "keep": {
+    "manifests": "14d",
+    "scans": null,
+    "photos": "1d",
+    "signatures": null,
+    "addresses": null,
+    "notices": null,
+    "claims": null,
+    "customs-forms": null,
+    "contracts": null,
+    "call-notes": null,
+    "other": "7d"
+  },
+  "purge": {
+    "grace": "0s",
+    "batch": 10,
+    "pause": "0s",
+    "max_per_night": "unlimited",
+    "start": "02:00"
+  },
+  "archive": null,
+  "held_accounts": []
+}

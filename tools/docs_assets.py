@@ -123,9 +123,7 @@ BADGES = [
     ("version", "version", None),
     ("claude-code", "claude code", None),
     ("node", "node.js", "only where mods are blocked"),
-    ("dependencies", "dependencies", "none"),
     ("license", "license", "Apache-2.0"),
-    ("discord", "discord", "join the chat"),
 ]
 
 
@@ -154,9 +152,9 @@ def badge_assets(version: str, floor: str) -> dict:
 WORKS = [  # the work as the guide in hooks/core/guide.ts has it, the model Claude names for it, what it is called here, and examples
     ("to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print", "haiku", "Haiku",
      "Where a setting is read, the total on an invoice, a test run and what failed"),
-    ("to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a stated figure or quote against its source, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault", "sonnet", "Sonnet",
+    ("to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a worked-out answer, figure or quote against the files it came from, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault", "sonnet", "Sonnet",
      "Claims by a policy, every use of a setting, a function to its spec"),
-    ("design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, work on security or concurrency, and any judgment that no written rule or brief settles", None, "Your own model",
+    ("design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles", None, "Your own model",
      "A security review, a bug nobody can reproduce, tests for faults not seen yet"),
 ]
 
@@ -171,7 +169,7 @@ def check_works_against_guide(guide: str):
 def diagram_works() -> str:
     w, h = 920, 432
     out = [frame(w, h), text(32, 42, "Which model an agent runs on", "ink b", 17),
-           text(32, 66, "Claude chooses by the work, from a short guide in the Agent tool's own description.", "mut", 13.5)]
+           text(32, 66, "Claude chooses by the work, from a short guide under its list of agents.", "mut", 13.5)]
     rows = [(["Find one thing, read out what plainly stands there,", "or run checks and report what they print"], "r1", "names haiku"),
             (["List every one, apply written rules, answer from files,", "or write to a brief that settles the approach"], "r2", "names sonnet"),
             (["Everything else: design, review, open research, security,", "concurrency, and judgment that no rule or brief settles"], "r4", "names none")]
@@ -190,8 +188,8 @@ def diagram_works() -> str:
                      "mut", 13, 20))
     title = "Which model an agent runs on, by its work"
     label = ("Claude names Haiku to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print, "
-             "and Sonnet to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a stated figure or quote against its source, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault. "
-             "For everything else, such as design, review and research, it names no model, so the agent runs on the conversation's own. In a Fable "
+             "and Sonnet to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a worked-out answer, figure or quote against the files it came from, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault. "
+             "For everything else, such as design, review and research, it names no model, so the agent runs on the session's own. In a Fable "
              "session it names Opus for that too, save for hours of work by one agent alone. Your limits, your own words, your rule for an "
              "agent, and a stronger model in the agent's own file come before Claude's choice.")
     return svg(w, h, title, label, "".join(out))
@@ -204,7 +202,7 @@ def diagram_redo() -> str:
     steps = [
         ("1. Agent call", ["Runs on the model", "that fits the work:"], "sonnet, medium", 2),
         ("2. Claude marks it", ["The result fell short:", '"Redo:" goes in front'], None, -1),
-        ("3. Your own model", ["The redo runs on the", "conversation's model:"], "opus, medium", 4),
+        ("3. Your own model", ["The redo runs on your", "session's own model:"], "opus, medium", 4),
         ("4. Then the effort", ["Short again: the same", "model, one step up:"], "opus, high", 4),
     ]
     cw, gap, top = 196, 28, 92
@@ -235,7 +233,7 @@ def diagram_redo() -> str:
     out.append(lines(32, 264, note, "mut", 13, 20))
     title = "Redo escalation: your own model, then more effort"
     label = ("A call runs on the model that fits its work, for example Sonnet at medium effort. When its result falls short, Claude marks a redo by "
-             "starting the call's description with Redo. The redo runs on the conversation's own model, here Opus at medium. When that falls short "
+             "starting the call's description with Redo. The redo runs on the session's own model, here Opus at medium. When that falls short "
              "too, the next redo runs the same model one effort step up, Opus at high. From xhigh on Opus, a redo goes to the next stronger model "
              "where a max_tier you set allows one, else one more effort step.")
     return svg(w, h, title, label, "".join(out))
@@ -257,15 +255,15 @@ def diagram_two_paths() -> str:
            text(32, 66, "The mod and the settings hooks run the same TypeScript, so both decide a call the same way.", "mut", 13.5)]
     out.append(card(32, 92, 410, 100, rx=12, cls="faint", sw=0))
     out.append(text(52, 118, "Claude Code engine events", "ink b", 14.5))
-    out.append(chip_row(52, 128, ["tool.describe", "agent.spawn", "tool.call"], 11.5, 6))
+    out.append(chip_row(52, 128, ["prompt.attachment", "agent.spawn", "tool.call"], 11.5, 6))
     out.append(chip_row(52, 158, ["turn.step", "turn.complete"], 11.5, 6))
     out.append(card(32, 222, 410, 126, rx=12))
     out.append('<rect x="33" y="238" width="4" height="94" rx="2" class="r2"/>')
     out.append(text(52, 252, "The mod: hooks/router.ts", "ink b", 15))
-    out.append(lines(52, 276, ["Primary path. Gives Claude the guide, and holds each",
-                               "spawn to your rules and each request to your limits.",
-                               "Answers /model-router, also in claude -p. With a person",
-                               "at the prompt: status line, pane and session check."], "mut", 13, 19))
+    out.append(lines(52, 276, ["Primary path. Gives Claude the guide, holds each spawn",
+                               "to your rules and each request to your limits. Chooses",
+                               "your conversation's model with session_routing. Answers",
+                               "/model-router. With a person: status line, pane, check."], "mut", 13, 19))
     out.append(card(478, 92, 410, 256, rx=12, cls="faint", sw=0))
     out.append(text(498, 120, "Settings hooks: hooks/hooks.json", "ink b", 14.5))
     out.append(chip_row(498, 130, ["SessionStart", "UserPromptSubmit", "PreToolUse"], 11.5))
@@ -288,8 +286,8 @@ def diagram_two_paths() -> str:
     out.append(chip_row(156, 450, ["world", "registry", "limits", "pick", "route", "notes", "book"], 11.5))
     out.append(text(156, 500, "One decision, one set of texts for both paths. scripts/router.mjs bundles it with classic/ for Node.js.", "mut", 13))
     title = "Two control paths, one router"
-    label = ("Claude Code engine events, such as tool.describe, agent.spawn, tool.call, turn.step and turn.complete, reach the mod, "
-             "hooks/router.ts. It gives Claude the guide, holds each spawn to your rules and each request to your limits, and answers "
+    label = ("Claude Code engine events, such as prompt.attachment, agent.spawn, tool.call, turn.step and turn.complete, reach the mod, "
+             "hooks/router.ts. It gives Claude the guide, holds each spawn to your rules and each request to your limits, chooses your conversation's model where session_routing is on, and answers "
              "/model-router, also in claude -p. With a person at the prompt it shows the status line and the pane and runs the session check. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
              "UserPromptExpansion, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) are the "
              "fallback where mods are blocked. scripts/hook.sh runs the same router with Node.js, through classic, or, where Node.js is missing or fails, "
@@ -304,7 +302,7 @@ PRECEDENCE = [
     ("Your rule for the agent", "in ~/.claude/model-router.json; a project's can only raise a call", False),
     ("The call's model or the agent file's", "when both name one, the stronger of the two", False),
     ("CLAUDE_CODE_SUBAGENT_MODEL", "where neither names one, except for Explore, Plan and 3 more built-ins", True),
-    ("The conversation's own model", "for the built-in Explore, which only finds, Haiku", False),
+    ("Your session's own model", "or the model of the agent that started it; for the built-in Explore, Haiku", False),
 ]
 
 
@@ -338,11 +336,11 @@ def diagram_precedence() -> str:
     out.append(text(652, ey + 28, "And the effort", "ink b", 14.5))
     out.append(lines(652, ey + 54, ["Claude Code's own. A subagent's", "is at most high where nobody", "chose one. The router sets one", "only on a redo and by what", "model-router.json says."], "mut", 13, 19))
     out.append(text(32, 476, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every workflow agent.", "mut", 13))
-    out.append(text(32, 496, "The call's model is the one Claude names by the work, from the guide in the Agent tool's description.", "mut", 13))
+    out.append(text(32, 496, "The call's model is the one Claude names by the work, from the guide under the list of agents.", "mut", 13))
     title = "Who decides the model: the order of authority"
     label = ("Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then your own words for a call that names the model you asked for, then your rule for "
              "the agent in model-router.json, then the model the call or the agent's file names, the stronger one when both do, then "
-             "CLAUDE_CODE_SUBAGENT_MODEL, which leaves out the built-in Explore, Plan, web-fetch, claude-code-guide and statusline-setup, then the conversation's own model, or Haiku for Explore. An agent "
+             "CLAUDE_CODE_SUBAGENT_MODEL, which leaves out the built-in Explore, Plan, web-fetch, claude-code-guide and statusline-setup, then the session's own model or that of the agent that started this one, or Haiku for Explore. An agent "
              "that CLAUDE_CODE_SUBAGENT_MODEL_FORCE puts on a model outside max_tier and min_tier is refused, unless your organization's managed "
              "settings set it. Any other winner must be inside max_tier, no weaker than min_tier, allowed by your settings and not resting after failed calls, else the "
              "next usable model up runs, as far as your session's own or min_tier, or the strongest one under it. A project's rule can only raise a call. A redo "
@@ -418,7 +416,8 @@ def faq_entries(text: str) -> list:
             blocks.append([line[3:]])
         elif blocks:
             blocks[-1].append(line)
-    return [(lines[0].strip(), " ".join("\n".join(lines[1:]).split())) for lines in blocks]
+    # The marks of tools/headline.py around a figure stay in the page.
+    return [(lines[0].strip(), " ".join(re.sub(r"<!--.*?-->", "", "\n".join(lines[1:])).split())) for lines in blocks]
 
 
 def md_link(target: str) -> str:
@@ -437,7 +436,7 @@ def md_html(s: str) -> str:
 
 def site_faq_html(faq: str) -> str:
     items = [f'<details{" open" if i == 0 else ""}><summary><h3>{esc(q)}</h3></summary><p>{md_html(a)}</p></details>'
-             for i, (q, a) in enumerate(faq_entries(faq))]
+             for i, (q, a) in enumerate(entry for entry in faq_entries(faq) if entry[0] not in ("Why not just use Sonnet?", "What does it cost?"))]  # the site has a section on each of the two
     return FAQ_HTML[0] + "\n" + "\n".join(items) + "\n" + FAQ_HTML[1]
 
 

@@ -1,0 +1,14 @@
+{
+  "payments": {
+    "monteveil": {"base_url": "https://api.monteveil.example"},
+    "cardanell": {"base_url": "https://gate.cardanell.example", "merchant": "brinefold-baths"},
+    "timeouts": {
+      "read": 8.0,
+      "operations": {"authorise": 7.0, "mandate": 12.0, "lookup": 4.0}
+    },
+    "policies": {
+      "default": {"budget": 20.0}
+    }
+  },
+  "jobs": {"batch": 200}
+}

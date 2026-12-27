@@ -1,0 +1,26 @@
+2026-11-10 01:40:02 INFO  [4504 import north] started, settings: production
+2026-11-10 01:40:03 INFO  [4504 import north] north-0409.csv: attempt 1 of 3
+2026-11-10 01:40:04 WARN  [4504 import north] north-0409.csv: line 17 turned down: unknown meter
+2026-11-10 01:40:04 WARN  [4504 import north] north-0409.csv: line 34 turned down: the meter was removed
+2026-11-10 01:40:04 WARN  [4504 import north] north-0409.csv: line 43 turned down: more digits than the counter has
+2026-11-10 01:40:04 INFO  [4504 import north] north-0409.csv: batch 1 of 2 loaded
+2026-11-10 01:40:05 INFO  [4504 import north] north-0409.csv: batch 2 of 2 loaded
+2026-11-10 01:40:06 INFO  [4504 import north] north-0409.csv: loaded, moved to the archive
+2026-11-10 01:40:06 INFO  [4504 import north] ended, status: ok
+2026-11-10 02:10:02 INFO  [4505 import south] started, settings: production
+2026-11-10 02:10:03 INFO  [4505 import south] south-0412.csv is parked, 5 more behind it, nothing to load
+2026-11-10 02:10:03 INFO  [4505 import south] ended, status: ok
+2026-11-10 02:40:03 INFO  [4506 import coast] started, settings: production
+2026-11-10 02:40:03 INFO  [4506 import coast] coast-0384.csv: attempt 1 of 3
+2026-11-10 02:40:04 WARN  [4506 import coast] coast-0384.csv: line 4 turned down: no number
+2026-11-10 02:40:04 INFO  [4506 import coast] coast-0384.csv: batch 1 of 1 loaded
+2026-11-10 02:40:04 INFO  [4506 import coast] coast-0384.csv: loaded, moved to the archive
+2026-11-10 02:40:05 INFO  [4506 import coast] ended, status: ok
+2026-11-10 04:00:04 INFO  [4507 bill] started, settings: production
+2026-11-10 04:00:05 INFO  [4507 bill] cycle S-NOV-A: due 2026-11-05, stays open, feed files of the south that wait: 6
+2026-11-10 04:00:05 INFO  [4507 bill] cycle S-NOV-B: due 2026-11-09, stays open, feed files of the south that wait: 6
+2026-11-10 04:00:06 INFO  [4507 bill] cycle N-NOV-C: billed, 84 bills, 1 of them on an estimate
+2026-11-10 04:00:06 INFO  [4507 bill] ended, status: ok
+2026-11-10 05:00:03 INFO  [4508 purge] started, settings: production
+2026-11-10 05:00:03 INFO  [4508 purge] feed files deleted from the archive: 3
+2026-11-10 05:00:04 INFO  [4508 purge] ended, status: ok

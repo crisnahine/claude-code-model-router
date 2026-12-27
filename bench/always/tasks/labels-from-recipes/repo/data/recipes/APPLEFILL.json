@@ -1,0 +1,17 @@
+{
+  "code": "APPLEFILL",
+  "kind": "named",
+  "label": "apple filling",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "parts": [
+        { "ingredient": "APPLE", "grams": 800 },
+        { "ingredient": "SUGAR", "grams": 90 },
+        { "ingredient": "WATER", "grams": 70 },
+        { "ingredient": "STARCH", "grams": 28 },
+        { "ingredient": "CINN", "grams": 4 }
+      ]
+    }
+  ]
+}

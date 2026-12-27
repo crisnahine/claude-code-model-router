@@ -1,6 +1,7 @@
 // What the router needs to know of this machine, read through Claude Code: the settings sources, the variables, the override files.
 // The mod loader silently drops the whole mod if $ is passed to anything but a function declaration at the top level of a file.
-import type { EngineInterface } from 'claude-code'
+import type { Caught, EngineInterface } from 'claude-code'
+import { startedAs } from '../core/book'
 import { PRECEDENCE, THEIRS } from '../core/lists'
 import type { Source } from '../core/lists'
 import { folderOf, isSame, isWindows, joined, OVERRIDES, overrideOf, OWN_MAX, PROJECT_MAX, slashed, upTo } from '../core/world'
@@ -10,6 +11,19 @@ import type { Found } from './agents'
 const SETTINGS_MS = 2000
 const FILE_MAX = 4 * 1024 * 1024
 const KEPT = 6_000 // files, more than the agent files of one source, or each call would read them all again
+
+/** Writes in the debug log why something here failed, of which Claude Code names the kind alone. It must not fail itself: a `.catch` that throws holds no limit. */
+export function noteFailure($: EngineInterface, { kind, message }: Pick<Caught['error'], 'kind' | 'message'>): void {
+  try {
+    $.ui.log(`Model Router: a hook of the plugin failed (${kind})${message ? `: ${message.replace(/\s+/g, ' ').slice(0, 500)}` : ''}`, { to: 'debug' })
+  } catch {}
+}
+
+/** The command line that this process was started with, as `startedAs` tells it. */
+export async function commandLine($: EngineInterface): Promise<string> {
+  const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
+  return startedAs(own, argv => $.process.run(argv).then(({ stdout }) => stdout, () => ''))
+}
 
 /** Where a project's files are looked for, nearest first. `near` goes from where the session started up to its repository's root: a home
  *  folder kept in Git and a repository of another user's are no project beyond the first. `up` has the folders whose agents Claude Code

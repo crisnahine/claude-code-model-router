@@ -1,0 +1,121 @@
+number,channel,external_ref,currency,total,discount,refunded,carrier,carrier_cost,status,status_at,ship_name,ship_company,ship_street,ship_postcode,ship_city,ship_country,bill_name,bill_company,bill_street,bill_postcode,bill_city,bill_country,note,created_at
+T0412090,web,,ISK,13608.000,0.000,0.000,stelpost,23.850,done,2026-11-05 18:02:39,Anouk Terpstal,,Laekjargata 19,101,Reykjavik,IS,,,,,,,,2026-11-02 10:49:39+00:00
+T0412098,plinthly,311870,EUR,6.500,0.000,0.000,norvane,21.280,done,2026-11-05 18:38:02,Lotte Quispelaar,Pension Wolthoorn,Molenweg 75,3511 AB,Utrecht,NL,,,,,,,,2026-11-02 19:56:02+00:00
+T0412105,plinthly,311872,SEK,1016.960,0.000,254.240,stelpost,4.460,done,2026-11-05 20:37:48,Karel Zwanenhof,Hof van Merkelsen,Lindgatan 71,211 20,Malmo,SE,,,,,,,,2026-11-03 03:24:48+00:00
+T0412114,plinthly,311874,EUR,64.900,0.000,0.000,stelpost,9.530,sent,2026-11-06 18:39:34,Sanne Wolthoorn,,Am Deich 79,26122,Oldenburg,DE,,,,,,,,2026-11-03 10:02:34+00:00
+T0412121,harbourmart,311871,EUR,64.900,0.000,0.000,norvane,16.960,done,2026-11-03 23:22:53,Karel Zwanenhof,,Molenweg 20,9712 CP,Groningen,NL,,,,,,,,2026-11-03 13:32:53+00:00
+T0412129,plinthly,311876,EUR,207.850,0.000,0.000,stelpost,18.350,sent,2026-11-06 19:35:52,Jorn Haverkate,,Ahornweg 33,26122,Oldenburg,DE,,,,,,,,2026-11-03 16:44:52+00:00
+T0412135,web,,EUR,34.500,0.000,0.000,norvane,23.990,done,2026-11-06 03:41:11,Hanna Lindqvall,,Handelskade 85,3511 AB,Utrecht,NL,,,,,,,,2026-11-04 01:37:11+00:00
+T0412143,web,,GBP,49.740,0.000,0.000,stelpost,8.620,done,2026-11-07 06:30:52,Felix Hohenwart,,Orchard Row 45,NR2 3AB,Norwich,GB,,,,,,,,2026-11-04 11:19:52+00:00
+T0412149,plinthly,311878,EUR,34.000,0.000,0.000,stelpost,15.910,done,2026-11-07 00:17:59,Hanna Lindqvall,,Am Deich 117,26122,Oldenburg,DE,,,,,,,,2026-11-04 12:33:59+00:00
+T0412155,web,,EUR,127.950,0.000,0.000,,,void,2026-11-18 18:43:24,Ines Fontbrune,,Oude Gracht 32,5211 KX,Den Bosch,NL,,,,,,,,2026-11-04 17:18:24+00:00
+T0412162,web,,EUR,59.000,0.000,0.000,,,void,2026-11-18 20:27:08,Anouk Terpstal,,Kerkpad 21,3511 AB,Utrecht,NL,,,,,,,,2026-11-04 19:02:08+00:00
+T0412167,plinthly,311879,EUR,36.850,0.000,0.000,stelpost,16.010,done,2026-11-06 07:09:47,Marit Solvang-Ree,,Bahnhofstrasse 9,48143,Muenster,DE,,,,,,,,2026-11-04 21:32:47+00:00
+T0412178,harbourmart,311873,EUR,70.150,0.000,0.000,,,hold,2026-11-05 12:48:57,Milan Oudegeest,,Lindelaan 42,3511 AB,Utrecht,NL,,,,,,,address confirmed by phone [cleared],2026-11-05 06:29:57+00:00
+T0412183,web,,EUR,19.950,0.000,0.000,norvane,28.180,done,2026-11-07 19:16:33,Daan Merkelsen,Velding Interieur,Kerkpad 136,5211 KX,Den Bosch,NL,,,,,,,,2026-11-05 11:39:33+00:00
+T0412188,plinthly,311881,EUR,33.000,0.000,0.000,norvane,7.360,done,2026-11-06 20:09:49,Daan Merkelsen,Velding Interieur,Molenweg 109,3511 AB,Utrecht,NL,,,,,,,,2026-11-05 19:30:49+00:00
+T0412196,web,,EUR,209.100,0.000,209.100,norvane,27.960,returned,2026-11-08 01:55:44,Karel Zwanenhof,,Handelskade 125,3511 AB,Utrecht,NL,,,,,,,,2026-11-06 00:11:44+00:00
+T0412202,web,,GBP,48.060,0.000,0.000,,,hold,2026-11-06 17:30:26,Alun Pryddle,,Tanner's Hill 135,YO1 7HH,York,GB,,,,,,,street and city don't match,2026-11-06 07:32:26+00:00
+T0412213,web,,SEK,453.040,0.000,0.000,stelpost,13.510,done,2026-11-09 06:17:19,Tomasz Wierzbowik,,Skeppsgatan 117,211 20,Malmo,SE,,,,,,,,2026-11-06 12:18:19+00:00
+T0412217,harbourmart,311874,EUR,144.900,0.000,0.000,norvane,20.090,done,2026-11-07 08:57:03,Pieter Kloosbeek,,Kerkpad 132,8011 NM,Zwolle,NL,,,,,,,,2026-11-06 15:03:03+00:00
+T0412223,plinthly,311882,CHF,76.980,0.000,0.000,stelpost,23.360,done,2026-11-07 06:09:52,Sanne Wolthoorn,,Seeweg 80,8001,Zuerich,CH,,,,,,,,2026-11-06 18:52:52+00:00
+T0412235,plinthly,311883,GBP,73.100,0.000,0.000,stelpost,20.580,done,2026-11-08 10:14:43,Noor Velding,,Tanner's Hill 135,NR2 3AB,Norwich,GB,,,,,,,,2026-11-06 22:44:43+00:00
+T0412242,harbourmart,311876,EUR,94.100,0.000,0.000,norvane,17.200,done,2026-11-10 05:09:20,Felix Hohenwart,,Dijlelaan 18,9000,Gent,BE,,,,,,,,2026-11-07 07:44:20+00:00
+T0412248,harbourmart,311877,EUR,90.800,0.000,22.700,stelpost,12.640,done,2026-11-10 16:40:17,Oskar Brennicke,,Ahornweg 11,48143,Muenster,DE,,,,,,,,2026-11-07 17:27:17+00:00
+T0412253,plinthly,311885,EUR,44.950,0.000,44.950,norvane,25.550,returned,2026-11-10 15:21:15,Jorn Haverkate,,Handelskade 18,8011 NM,Zwolle,NL,,,,,,,,2026-11-07 20:35:15+00:00
+T0412262,harbourmart,311878,PLN,134.150,0.000,0.000,,,hold,2026-11-08 13:15:46,Milan Oudegeest,,ulica Mostowa 62,50-101,Wroclaw,PL,,,,,,,"payment is short, asked the customer",2026-11-08 04:10:46+00:00
+T0412267,web,,EUR,71.950,0.000,0.000,norvane,21.160,done,2026-11-11 18:45:20,Karel Zwanenhof,,Kerkpad 39,5211 KX,Den Bosch,NL,,,,,,,,2026-11-08 13:31:20+00:00
+T0412277,plinthly,311886,KWD,22.668,0.000,0.000,stelpost,7.140,done,2026-11-10 21:52:22,Anouk Terpstal,,Palm Street 104,13001,Kuwait City,KW,,,,,,,,2026-11-08 16:39:22+00:00
+T0412280,plinthly,311888,EUR,434.000,0.000,434.000,stelpost,23.000,returned,2026-11-11 17:03:39,Ines Fontbrune,Hof van Merkelsen,Ahornweg 81,26122,Oldenburg,DE,,,,,,,,2026-11-09 01:20:39+00:00
+T0412291,web,,EUR,148.950,0.000,0.000,norvane,27.150,sent,2026-11-10 20:23:40,Ines Fontbrune,,Kerkpad 66,5211 KX,Den Bosch,NL,,,,,,,,2026-11-09 05:42:40+00:00
+T0412298,web,,EUR,37.900,0.000,0.000,stelpost,13.770,done,2026-11-11 09:52:33,Pieter Kloosbeek,,Bahnhofstrasse 46,48143,Muenster,DE,Alun Pryddle,Brasserie De Roerdomp,Dijlelaan 37,9000,Gent,BE,,2026-11-09 10:48:33+00:00
+T0412300,web,,EUR,6.250,0.000,0.000,norvane,9.490,done,2026-11-11 12:09:46,Daan Merkelsen,,Lindelaan 113,5211 KX,Den Bosch,NL,,,,,,,,2026-11-09 13:47:46+00:00
+T0412308,plinthly,311889,EUR,86.900,0.000,0.000,norvane,17.660,sent,2026-11-11 11:53:21,Karel Zwanenhof,,Lindelaan 19,8011 NM,Zwolle,NL,,,,,,,,2026-11-09 15:40:21+00:00
+T0412316,web,,EUR,5.900,0.000,5.900,norvane,11.470,returned,2026-11-11 11:33:01,Clara Dunmorrow,,Korenmarkt 134,3000,Leuven,BE,Tomasz Wierzbowik,Velding Interieur,Lindelaan 98,5211 KX,Den Bosch,NL,,2026-11-09 17:37:01+00:00
+T0412325,web,,KWD,44.340,4.926,11.085,stelpost,14.300,done,2026-11-11 23:25:20,Lotte Quispelaar,,Palm Street 97,13001,Kuwait City,KW,,,,,,,,2026-11-10 00:55:20+00:00
+T0412330,web,,GBP,6.230,0.000,0.000,stelpost,6.930,done,2026-11-12 16:11:40,Hanna Lindqvall,,Tanner's Hill 79,YO1 7HH,York,GB,,,,,,,,2026-11-10 10:34:40+00:00
+T0412340,web,,CHF,258.350,0.000,258.350,stelpost,8.950,returned,2026-11-11 05:35:30,Alun Pryddle,,Seeweg 71,8001,Zuerich,CH,,,,,,,,2026-11-10 11:25:30+00:00
+T0412345,harbourmart,311879,EUR,37.500,0.000,0.000,,,hold,2026-11-11 03:07:06,Marit Solvang-Ree,,Lindelaan 11,3511 AB,Utrecht,NL,,,,,,,"payment is short, asked the customer",2026-11-10 21:11:06+00:00
+T0412354,web,,EUR,31.800,0.000,7.950,norvane,21.220,done,2026-11-13 20:46:34,Ines Fontbrune,Pension Wolthoorn,Oude Gracht 55,9712 CP,Groningen,NL,Roos Hemeldijk,Tuinderij Haverkate,Handelskade 89,5211 KX,Den Bosch,NL,,2026-11-11 06:15:34+00:00
+T0412357,harbourmart,311880,EUR,35.200,0.000,0.000,norvane,24.810,done,2026-11-14 22:54:39,Karel Zwanenhof,,Lindelaan 108,3511 AB,Utrecht,NL,,,,,,,,2026-11-11 13:35:39+00:00
+T0412363,harbourmart,311881,PLN,160.150,0.000,0.000,,,hold,2026-11-11 19:30:45,Alun Pryddle,,ulica Lipowa 101,50-101,Wroclaw,PL,,,,,,,"payment is short, asked the customer",2026-11-11 18:19:45+00:00
+T0412371,web,,EUR,5.900,0.000,0.000,stelpost,7.790,done,2026-11-14 14:49:17,Sanne Wolthoorn,,Am Deich 43,26122,Oldenburg,DE,Anouk Terpstal,Brasserie De Roerdomp,Oude Gracht 10,9712 CP,Groningen,NL,,2026-11-12 00:10:17+00:00
+T0412378,plinthly,311890,EUR,89.000,0.000,0.000,norvane,14.680,done,2026-11-15 19:40:47,Daan Merkelsen,,Kerkpad 88,3511 AB,Utrecht,NL,,,,,,,,2026-11-12 06:00:47+00:00
+T0412388,web,,EUR,56.450,0.000,56.450,norvane,20.200,returned,2026-11-15 05:52:33,Greta Asmundin,,Oude Gracht 81,8011 NM,Zwolle,NL,,,,,,,,2026-11-12 10:38:33+00:00
+T0412393,harbourmart,311882,EUR,19.950,0.000,0.000,norvane,25.200,done,2026-11-13 14:57:27,Tomasz Wierzbowik,,Dijlelaan 17,3000,Leuven,BE,,,,,,,,2026-11-12 14:15:27+00:00
+T0412400,web,,EUR,60.400,0.000,0.000,,,hold,2026-11-13 06:17:44,Oskar Brennicke,,Am Deich 67,48143,Muenster,DE,,,,,,,customer will send a new address,2026-11-12 20:12:44+00:00
+T0412409,harbourmart,311884,KWD,3.216,0.000,0.000,stelpost,16.340,done,2026-11-15 15:11:49,Lotte Quispelaar,,Palm Street 106,13001,Kuwait City,KW,,,,,,,,2026-11-12 23:29:49+00:00
+T0412414,harbourmart,311885,SEK,663.600,0.000,165.900,stelpost,7.960,done,2026-11-15 03:52:11,Anouk Terpstal,Kookstudio Peper & Laurier,Lindgatan 45,211 20,Malmo,SE,,,,,,,,2026-11-13 08:14:11+00:00
+T0412421,web,,EUR,131.500,0.000,131.500,norvane,15.500,returned,2026-11-14 23:11:07,Greta Asmundin,,Korenmarkt 124,9000,Gent,BE,,,,,,,,2026-11-13 17:26:07+00:00
+T0412429,harbourmart,311886,CHF,42.250,0.000,0.000,stelpost,15.520,done,2026-11-15 02:57:07,Pieter Kloosbeek,,Seeweg 107,8001,Zuerich,CH,,,,,,,,2026-11-13 22:15:07+00:00
+T0412436,web,,EUR,118.900,0.000,0.000,,,void,2026-11-28 01:05:09,Clara Dunmorrow,,Vlasstraat 77,9000,Gent,BE,Anouk Terpstal,Velding Interieur,Handelskade 112,5211 KX,Den Bosch,NL,,2026-11-13 23:40:09+00:00
+T0412440,web,,EUR,77.900,0.000,0.000,stelpost,27.830,done,2026-11-14 14:55:24,Karel Zwanenhof,,Bahnhofstrasse 72,26122,Oldenburg,DE,,,,,,,,2026-11-14 07:34:24+00:00
+T0412448,web,,KWD,9.404,0.000,2.351,stelpost,20.640,done,2026-11-16 04:17:47,Greta Asmundin,,Palm Street 67,13001,Kuwait City,KW,Ines Fontbrune,,Bahnhofstrasse 135,48143,Muenster,DE,,2026-11-14 15:40:47+00:00
+T0412454,plinthly,311892,EUR,55.800,0.000,0.000,,,hold,2026-11-15 06:48:31,Sanne Wolthoorn,,Kerkpad 28,3511 AB,Utrecht,NL,,,,,,,"payment is short, asked the customer",2026-11-14 23:53:31+00:00
+T0412461,web,,EUR,118.000,0.000,0.000,norvane,14.730,sent,2026-11-17 13:51:47,Greta Asmundin,,Lindelaan 41,3511 AB,Utrecht,NL,Oskar Brennicke,Hof van Merkelsen,Vlasstraat 104,9000,Gent,BE,,2026-11-15 09:17:47+00:00
+T0412471,web,,EUR,11.500,0.000,0.000,norvane,9.700,done,2026-11-18 21:58:46,Greta Asmundin,,Oude Gracht 87,9712 CP,Groningen,NL,,,,,,,,2026-11-15 19:18:46+00:00
+T0412478,web,,JPY,21689.000,0.000,0.000,stelpost,4.530,sent,2026-11-18 13:41:05,Bram Vossenaar,,Sakura-dori 94,150-0041,Tokyo,JP,,,,,,,,2026-11-16 03:44:05+00:00
+T0412486,web,,EUR,14.250,0.000,0.000,norvane,18.100,done,2026-11-18 01:12:07,Marit Solvang-Ree,,Kerkpad 77,8011 NM,Zwolle,NL,,,,,,,,2026-11-16 05:00:07+00:00
+T0412490,web,,EUR,31.000,0.000,7.750,norvane,26.840,done,2026-11-17 01:24:31,Daan Merkelsen,,Oude Gracht 126,3511 AB,Utrecht,NL,,,,,,,,2026-11-16 14:50:31+00:00
+T0412497,web,,EUR,56.250,0.000,0.000,norvane,16.860,done,2026-11-19 04:16:14,Noor Velding,,Molenweg 68,8011 NM,Zwolle,NL,,,,,,,,2026-11-16 23:58:14+00:00
+T0412508,plinthly,311894,EUR,12.950,0.000,0.000,norvane,14.080,done,2026-11-19 22:07:51,Clara Dunmorrow,,Oude Gracht 44,9712 CP,Groningen,NL,,,,,,,,2026-11-17 04:43:51+00:00
+T0412511,plinthly,311895,EUR,57.000,0.000,0.000,stelpost,16.000,done,2026-11-18 15:52:38,Hanna Lindqvall,,Am Deich 67,48143,Muenster,DE,,,,,,,,2026-11-17 08:38:38+00:00
+T0412522,web,,EUR,74.000,0.000,0.000,norvane,15.840,done,2026-11-20 23:23:32,Daan Merkelsen,,Molenweg 56,9712 CP,Groningen,NL,Marit Solvang-Ree,,Kerkpad 109,9712 CP,Groningen,NL,,2026-11-17 14:55:32+00:00
+T0412524,harbourmart,311888,EUR,222.400,0.000,222.400,norvane,6.320,returned,2026-11-20 23:13:38,Tomasz Wierzbowik,,Dijlelaan 11,3000,Leuven,BE,,,,,,,,2026-11-17 20:37:38+00:00
+T0412533,plinthly,311897,EUR,17.500,0.000,17.500,norvane,4.440,returned,2026-11-21 12:14:30,Milan Oudegeest,,Oude Gracht 41,9712 CP,Groningen,NL,,,,,,,,2026-11-17 22:00:30+00:00
+T0412541,harbourmart,311890,EUR,112.800,0.000,0.000,,,hold,2026-11-18 05:13:20,Bram Vossenaar,Brasserie De Roerdomp,Handelskade 82,3511 AB,Utrecht,NL,,,,,,,street and city don't match,2026-11-18 00:13:20+00:00
+T0412545,plinthly,311899,JPY,13025.000,0.000,13025.000,stelpost,6.510,returned,2026-11-19 14:40:22,Lotte Quispelaar,,Kawabata-dori 91,604-8005,Kyoto,JP,,,,,,,,2026-11-18 07:13:22+00:00
+T0412554,plinthly,311900,EUR,121.350,0.000,0.000,norvane,13.570,done,2026-11-20 20:41:56,Felix Hohenwart,,Kerkpad 85,5211 KX,Den Bosch,NL,,,,,,,,2026-11-18 16:31:56+00:00
+T0412561,harbourmart,311892,EUR,37.400,0.000,9.350,norvane,24.440,done,2026-11-19 01:24:25,Noor Velding,,Dijlelaan 19,9000,Gent,BE,,,,,,,,2026-11-18 17:43:25+00:00
+T0412567,web,,EUR,87.600,0.000,0.000,norvane,7.590,done,2026-11-20 05:07:02,Pieter Kloosbeek,,Kerkpad 116,9712 CP,Groningen,NL,,,,,,,,2026-11-18 19:00:02+00:00
+T0412578,web,,EUR,66.200,7.350,16.550,norvane,6.040,done,2026-11-22 02:42:11,Pieter Kloosbeek,Hof van Merkelsen,Lindelaan 123,3511 AB,Utrecht,NL,Roos Hemeldijk,Tuinderij Haverkate,Vlasstraat 114,3000,Leuven,BE,,2026-11-19 01:32:11+00:00
+T0412580,plinthly,311901,ISK,2804.000,0.000,2804.000,stelpost,11.720,returned,2026-11-22 23:49:37,Sanne Wolthoorn,Pension Wolthoorn,Laekjargata 76,101,Reykjavik,IS,,,,,,,,2026-11-19 09:37:37+00:00
+T0412590,web,,EUR,16.450,0.000,0.000,,,hold,2026-11-20 05:02:24,Tomasz Wierzbowik,,Kerkpad 90,8011 NM,Zwolle,NL,,,,,,,address confirmed by phone [cleared],2026-11-19 18:11:24+00:00
+T0412596,plinthly,311903,EUR,28.350,0.000,0.000,norvane,21.190,done,2026-11-20 19:45:23,Sanne Wolthoorn,,Dijlelaan 140,3000,Leuven,BE,,,,,,,,2026-11-19 22:53:23+00:00
+T0412602,web,,EUR,46.000,0.000,0.000,,,hold,2026-11-20 07:14:47,Karel Zwanenhof,,Oude Gracht 11,8011 NM,Zwolle,NL,,,,,,,address confirmed by phone [cleared],2026-11-20 05:34:47+00:00
+T0412611,web,,EUR,69.000,0.000,17.250,stelpost,6.860,done,2026-11-23 11:01:43,Felix Hohenwart,,Bahnhofstrasse 23,48143,Muenster,DE,,,,,,,,2026-11-20 11:17:43+00:00
+T0412619,web,,EUR,76.150,0.000,0.000,norvane,19.270,done,2026-11-22 20:06:46,Daan Merkelsen,,Kerkpad 69,9712 CP,Groningen,NL,,,,,,,,2026-11-20 13:33:46+00:00
+T0412625,web,,EUR,11.500,0.000,11.500,norvane,10.930,returned,2026-11-23 01:23:22,Jorn Haverkate,,Korenmarkt 2,3000,Leuven,BE,,,,,,,,2026-11-20 22:14:22+00:00
+T0412633,harbourmart,311894,ISK,9004.000,0.000,0.000,stelpost,22.510,done,2026-11-23 05:07:46,Pieter Kloosbeek,,Laekjargata 99,101,Reykjavik,IS,,,,,,,,2026-11-21 05:32:46+00:00
+T0412639,harbourmart,311895,EUR,153.000,0.000,38.250,norvane,18.700,done,2026-11-24 08:38:33,Lotte Quispelaar,,Molenweg 68,3511 AB,Utrecht,NL,,,,,,,,2026-11-21 15:23:33+00:00
+T0412646,harbourmart,311896,EUR,31.000,0.000,31.000,norvane,12.410,returned,2026-11-22 17:56:06,Alun Pryddle,,Dijlelaan 116,3000,Leuven,BE,,,,,,,,2026-11-21 23:07:06+00:00
+T0412650,web,,EUR,40.900,0.000,0.000,norvane,12.500,done,2026-11-25 07:07:45,Clara Dunmorrow,,Handelskade 76,5211 KX,Den Bosch,NL,,,,,,,,2026-11-22 04:55:45+00:00
+T0412662,web,,EUR,58.650,0.000,0.000,stelpost,18.550,sent,2026-11-24 22:51:15,Milan Oudegeest,,Bahnhofstrasse 87,26122,Oldenburg,DE,,,,,,,,2026-11-22 13:47:15+00:00
+T0412669,web,,EUR,51.800,0.000,12.950,norvane,27.440,done,2026-11-24 22:42:28,Noor Velding,,Kerkpad 46,9712 CP,Groningen,NL,,,,,,,,2026-11-22 18:00:28+00:00
+T0412674,plinthly,311904,EUR,22.500,0.000,0.000,norvane,7.140,done,2026-11-24 01:07:03,Daan Merkelsen,,Vlasstraat 24,3000,Leuven,BE,,,,,,,,2026-11-22 19:14:03+00:00
+T0412683,web,,ISK,8996.000,0.000,0.000,,,hold,2026-11-23 10:17:53,Noor Velding,,Laekjargata 83,101,Reykjavik,IS,,,,,,,"payment is short, asked the customer",2026-11-23 01:30:53+00:00
+T0412686,web,,EUR,224.300,0.000,0.000,stelpost,27.300,done,2026-11-24 06:43:07,Bram Vossenaar,Velding Interieur,Ahornweg 109,48143,Muenster,DE,,,,,,,,2026-11-23 03:25:07+00:00
+T0412696,web,,EUR,66.800,0.000,0.000,,,hold,2026-11-23 15:50:24,Roos Hemeldijk,Tuinderij Haverkate,Am Deich 12,26122,Oldenburg,DE,Roos Hemeldijk,Tuinderij Haverkate,Kerkpad 3,8011 NM,Zwolle,NL,customer will send a new address,2026-11-23 05:39:24+00:00
+T0412704,web,,EUR,42.750,0.000,0.000,norvane,23.370,sent,2026-11-25 17:57:32,Anouk Terpstal,,Lindelaan 123,5211 KX,Den Bosch,NL,,,,,,,,2026-11-23 07:40:32+00:00
+T0412710,harbourmart,311897,EUR,63.000,0.000,0.000,,,hold,2026-11-23 17:57:58,Oskar Brennicke,,Bahnhofstrasse 20,48143,Muenster,DE,,,,,,,address confirmed by phone [cleared],2026-11-23 13:35:58+00:00
+T0412718,harbourmart,311898,EUR,38.750,0.000,0.000,norvane,9.710,done,2026-11-24 03:35:55,Anouk Terpstal,,Korenmarkt 109,9000,Gent,BE,,,,,,,,2026-11-23 18:35:55+00:00
+T0412720,web,,EUR,42.700,0.000,0.000,norvane,10.210,sent,2026-11-24 07:26:46,Oskar Brennicke,,Lindelaan 13,5211 KX,Den Bosch,NL,,,,,,,,2026-11-23 19:59:46+00:00
+T0412730,web,,EUR,237.600,0.000,0.000,norvane,19.970,done,2026-11-25 00:18:48,Tomasz Wierzbowik,,Lindelaan 69,8011 NM,Zwolle,NL,,,,,,,,2026-11-24 02:10:48+00:00
+T0412738,web,,KWD,52.470,0.000,0.000,stelpost,15.340,done,2026-11-26 02:13:34,Clara Dunmorrow,,Palm Street 71,13001,Kuwait City,KW,Hanna Lindqvall,Tuinderij Haverkate,Handelskade 62,8011 NM,Zwolle,NL,,2026-11-24 11:09:34+00:00
+T0412746,web,,PLN,913.320,101.480,0.000,,,picking,2026-11-25 04:22:51,Noor Velding,,ulica Mostowa 63,50-101,Wroclaw,PL,,,,,,,,2026-11-24 18:14:51+00:00
+T0412749,web,,ISK,8272.000,0.000,0.000,,,picking,2026-11-25 21:16:33,Marit Solvang-Ree,,Laekjargata 106,101,Reykjavik,IS,,,,,,,,2026-11-25 00:05:33+00:00
+T0412760,web,,EUR,191.850,0.000,0.000,,,picking,2026-11-26 00:54:13,Sanne Wolthoorn,,Korenmarkt 75,3000,Leuven,BE,,,,,,,,2026-11-25 08:48:13+00:00
+T0412764,web,,JPY,6847.000,0.000,0.000,,,paid,2026-11-25 15:21:00,Karel Zwanenhof,,Sakura-dori 38,150-0041,Tokyo,JP,,,,,,,,2026-11-25 14:09:00+00:00
+T0412770,harbourmart,311899,EUR,368.950,0.000,0.000,,,paid,2026-11-25 16:15:11,Marit Solvang-Ree,,Ahornweg 122,26122,Oldenburg,DE,,,,,,,,2026-11-25 15:01:11+00:00
+T0412781,web,,ISK,1472.000,0.000,0.000,,,paid,2026-11-25 21:52:55,Bram Vossenaar,,Laekjargata 115,101,Reykjavik,IS,,,,,,,,2026-11-25 20:29:55+00:00
+T0412785,web,,EUR,64.900,0.000,0.000,norvane,25.310,sent,2026-11-26 11:09:20,Roos Hemeldijk,,Lindelaan 65,9712 CP,Groningen,NL,,,,,,,,2026-11-26 02:31:20+00:00
+T0412791,web,,EUR,112.400,0.000,0.000,,,paid,2026-11-26 13:27:45,Karel Zwanenhof,,Dijlelaan 59,9000,Gent,BE,Sanne Wolthoorn,Velding Interieur,Kerkpad 87,9712 CP,Groningen,NL,,2026-11-26 12:14:45+00:00
+T0412799,harbourmart,311901,EUR,103.500,0.000,0.000,,,paid,2026-11-26 17:17:12,Sanne Wolthoorn,,Oude Gracht 17,8011 NM,Zwolle,NL,,,,,,,,2026-11-26 16:01:12+00:00
+T0412806,web,,EUR,3.250,0.000,0.000,,,paid,2026-11-26 21:34:00,Oskar Brennicke,,Oude Gracht 31,3511 AB,Utrecht,NL,,,,,,,,2026-11-26 20:29:00+00:00
+T0412814,web,,EUR,27.950,0.000,0.000,,,paid,2026-11-27 02:46:43,Daan Merkelsen,,Handelskade 44,5211 KX,Den Bosch,NL,,,,,,,,2026-11-27 01:29:43+00:00
+T0412820,web,,EUR,98.600,0.000,0.000,stelpost,18.540,sent,2026-11-27 15:17:27,Lotte Quispelaar,,Ahornweg 112,26122,Oldenburg,DE,,,,,,,,2026-11-27 06:19:27+00:00
+T0412826,harbourmart,311903,SEK,1504.720,0.000,0.000,,,paid,2026-11-27 11:09:39,Marit Solvang-Ree,,Skeppsgatan 47,211 20,Malmo,SE,,,,,,,,2026-11-27 10:00:39+00:00
+T0412836,plinthly,311905,EUR,62.900,0.000,0.000,,,paid,2026-11-27 17:07:19,Felix Hohenwart,Kookstudio Peper & Laurier,Kerkpad 125,9712 CP,Groningen,NL,,,,,,,,2026-11-27 15:50:19+00:00
+T0412844,web,,EUR,105.450,0.000,0.000,,,new,2026-11-28 02:35:59,Tomasz Wierzbowik,,Molenweg 73,5211 KX,Den Bosch,NL,,,,,,,,2026-11-28 01:35:59+00:00
+T0412846,web,,EUR,107.950,0.000,0.000,,,picking,2026-11-29 02:46:40,Anouk Terpstal,,Molenweg 46,3511 AB,Utrecht,NL,,,,,,,,2026-11-28 11:09:40+00:00
+T0412858,plinthly,311907,EUR,25.250,0.000,0.000,,,paid,2026-11-28 15:43:23,Milan Oudegeest,,Vlasstraat 67,9000,Gent,BE,,,,,,,,2026-11-28 14:36:23+00:00
+T0412864,web,,EUR,24.660,2.740,0.000,,,paid,2026-11-28 21:21:45,Milan Oudegeest,,Am Deich 72,26122,Oldenburg,DE,,,,,,,,2026-11-28 20:13:45+00:00
+T0412867,plinthly,311909,EUR,18.750,0.000,0.000,stelpost,21.610,sent,2026-11-29 15:01:16,Bram Vossenaar,,Am Deich 1,48143,Muenster,DE,,,,,,,,2026-11-29 05:50:16+00:00
+T0412878,web,,EUR,111.800,0.000,0.000,,,picking,2026-11-30 08:22:57,Lotte Quispelaar,,Am Deich 10,48143,Muenster,DE,,,,,,,,2026-11-29 11:02:57+00:00
+T0412882,web,,EUR,182.950,0.000,0.000,,,new,2026-11-29 14:34:43,Ines Fontbrune,,Dijlelaan 31,3000,Leuven,BE,,,,,,,,2026-11-29 13:34:43+00:00
+T0412888,harbourmart,311904,EUR,179.850,0.000,0.000,,,hold,2026-11-29 21:52:26,Felix Hohenwart,,Dijlelaan 92,9000,Gent,BE,,,,,,,"payment is short, asked the customer",2026-11-29 19:48:26+00:00
+T0412897,web,,SEK,2105.040,0.000,0.000,,,picking,2026-11-30 11:29:53,Noor Velding,Hof van Merkelsen,Lindgatan 28,211 20,Malmo,SE,,,,,,,,2026-11-29 22:38:53+00:00
+T0412905,harbourmart,311905,EUR,132.650,0.000,0.000,,,picking,2026-11-30 19:43:54,Daan Merkelsen,,Kerkpad 85,3511 AB,Utrecht,NL,,,,,,,,2026-11-30 06:00:54+00:00
+T0412913,plinthly,311910,SEK,996.800,0.000,0.000,,,paid,2026-11-30 10:47:58,Daan Merkelsen,,Skeppsgatan 57,211 20,Malmo,SE,,,,,,,,2026-11-30 09:40:58+00:00
+T0412919,harbourmart,311906,EUR,39.800,0.000,0.000,,,paid,2026-11-30 14:47:33,Ines Fontbrune,Hof van Merkelsen,Am Deich 36,26122,Oldenburg,DE,,,,,,,,2026-11-30 13:40:33+00:00
+T0412926,web,,ISK,5904.000,0.000,0.000,,,paid,2026-11-30 21:07:03,Roos Hemeldijk,,Laekjargata 81,101,Reykjavik,IS,,,,,,,,2026-11-30 19:41:03+00:00

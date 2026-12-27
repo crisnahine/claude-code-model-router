@@ -1,0 +1,11 @@
+{
+  "customer": "C1011",
+  "date": "2027-05-20",
+  "delivery": {"method": "deliver", "postcode": "HX3 1LN"},
+  "lines": [
+    {"sku": "SH-521", "quantity": 18},
+    {"sku": "TM-411", "quantity": 96},
+    {"sku": "FX-305", "quantity": 1200},
+    {"sku": "WW-870", "quantity": 1}
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "RYE75": ["Ingredients: RYE flour, water, WHEAT flour, malted BARLEY flour, salt, yeast."],
+  "SEE50": ["Ingredients: WHEAT flour, water, pumpkin seeds, SESAME, oil, yeast, salt.", "May contain nuts."],
+  "SPE50": ["Ingredients: SPELT flour, water, salt, yeast."],
+  "PLU45": [
+    "Ingredients: WHEAT flour, plums, sugar, margarine, EGG, butter (MILK), apricot jam, starch, baking powder.",
+    "May contain nuts."
+  ],
+  "HAZ60": ["Ingredients: WHEAT flour, HAZELNUTS, sugar, margarine, EGG, apricot jam, baking powder, cinnamon."],
+  "CRO06": ["Ingredients: WHEAT flour, butter (MILK) 24%, water, sugar, EGG, yeast, salt."],
+  "CHO08": ["Ingredients: WHEAT flour, chocolate filling, butter (MILK), water, sugar, EGG, yeast, salt.", "May contain nuts."],
+  "APP11": ["Ingredients: WHEAT flour, apples, butter (MILK), water, sugar, EGG, yeast, salt, cinnamon."],
+  "CHE09": ["Ingredients: WHEAT flour, cheese (MILK), butter (MILK), water, sugar, EGG, MUSTARD, SESAME, yeast, salt."]
+}

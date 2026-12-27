@@ -8,7 +8,7 @@ import type { Option, Question } from '../core/session'
 import type { Setup } from '../core/setup'
 import { isPlain } from '../core/text'
 import type { Desk } from './board'
-import { look, optionsAt, switches } from './live'
+import { homeEffort, keepSession, look, optionsAt, switches } from './live'
 import type { Live } from './live'
 
 const CHECK = 'model-router.session_check' // the option's /config row
@@ -38,26 +38,27 @@ function forgetPicks({ loops }: Live): void {
 
 /** The person ran /effort, or switched the model, so the latest request no longer shows what the next one runs at. An effort that /effort set holds
  *  on another model too, and until /effort names another or `auto`. */
-export function noteChange(live: Live, typed = ''): void {
+export function noteChange($: EngineInterface, live: Live, typed = ''): void {
   const effort = typed.trim().toLowerCase()
   Object.assign(live, { isShown: false, own: undefined })
   forgetPicks(live)
   if (isEffort(effort) || effort === 'auto') live.typed = isEffort(effort) ? effort : null
+  keepSession($, live)
 }
 
 /** The effort an app's own control, or --settings, set for this session. True where it is another than before. */
-export function noteFlag(live: Live, effort: unknown): boolean {
+export function noteFlag($: EngineInterface, live: Live, effort: unknown): boolean {
   forgetPicks(live) // the settings were read again
   if (effort === live.flagged) return false
   live.flagged = effort
-  noteChange(live, isEffort(effort) ? effort : 'auto')
+  noteChange($, live, isEffort(effort) ? effort : 'auto')
   return true
 }
 
-/** The effort the main conversation starts at on `model`, and as `flag` one that --effort set, which holds on any model. */
+/** The effort the main conversation starts at on `model`, or that its requests showed before a reload of the mod, and as `flag` one that --effort set, which holds on any model. */
 export function startsAt(live: Live, setup: Setup, model: string): { effort: string | null; flag: string | null } {
   const usual = startEffort(setup, model)
-  return { effort: live.logo ?? startEffort(setup, model, live.typed), flag: live.logo === usual ? null : live.logo }
+  return { effort: homeEffort(live, setup, live.own ?? live.logo ?? startEffort(setup, model, live.typed)), flag: live.logo === usual ? null : live.logo }
 }
 
 /** Whether managed settings own the option; a list that fails counts as owned, so nothing offers to write it. */
@@ -149,7 +150,7 @@ async function apply($: EngineInterface, live: Live, familyOf: (model: string) =
       return now ? `This session is now on ${isPlain(now) ? now : 'the model you picked'}, but Claude Code did not run /effort ${args}.`
         : `Claude Code did not run /${command} ${args}, so the session is left as it is.`
     }
-    noteChange(live, command === 'effort' ? args : '') // no hook of the mod's own hears what it runs
+    noteChange($, live, command === 'effort' ? args : '') // no hook of the mod's own hears what it runs
     now = await modelNow($, isPicked)
     // A switch the allowlist or a declined consent refused: an effort set now would be saved for the old model.
     if (now !== null && !isPicked(now)) return `This session stays on ${isPlain(now) ? now : 'its model'}: Claude Code did not switch it.`

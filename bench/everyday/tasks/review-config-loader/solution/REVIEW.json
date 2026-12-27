@@ -1,0 +1,42 @@
+[
+  {
+    "file": "moorings/conf/syntax.py",
+    "line": 73,
+    "problem": "A # starts a comment wherever it stands. docs/config/files.md: only after a blank or a tab. So https://wexholm.example/#board loses its end without a word."
+  },
+  {
+    "file": "moorings/conf/files.py",
+    "line": 29,
+    "problem": "`folder` is that of the layer's first file at every depth. An @include in an included file has to be relative to the folder of that file; now it isn't found, and @include? passes over it without a word."
+  },
+  {
+    "file": "moorings/conf/layers.py",
+    "line": 32,
+    "problem": "Each layer is read into a table of its own and then replaces what the lower ones hold. So += in local.conf throws away the list of base.conf instead of adding to it."
+  },
+  {
+    "file": "moorings/conf/loader.py",
+    "line": 26,
+    "problem": "What the caller sets goes in after the references were filled in. database.url keeps the old host when --set names another one, and a reference in an override is not filled in."
+  },
+  {
+    "file": "moorings/conf/values.py",
+    "line": 14,
+    "problem": "int(text, 0) refuses numbers with zeros in front: the VHF channel 08 is a BadValue. It also takes 0x10, 0b1 and blanks."
+  },
+  {
+    "file": "moorings/conf/secrets.py",
+    "line": 17,
+    "problem": "strip() takes all blanks and new lines off both ends of a secret file. Only one new line at the end is not part of the secret, so a passphrase that ends in a blank no longer works."
+  },
+  {
+    "file": "moorings/conf/config.py",
+    "line": 45,
+    "problem": "Only a value with a direct reference to a secret is hidden. reports.source that takes in ${database.url} is shown with the password in it."
+  },
+  {
+    "file": "moorings/conf/config.py",
+    "line": 100,
+    "problem": "The new settings are in place before `required` is checked. When a required key is gone, reload raises, but the service goes on with the new values and not with the old ones, and no listener hears of it."
+  }
+]

@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 1,
+  "brief": "Our CI and deploy policy has a new revision, 2026-11. The files of six of our nine services follow it already. ledger, notices and search don't yet: bring their ci.json and deploy.json, below services/, in line with docs/policy.md, with those exceptions in docs/exceptions.md that hold today, 7 December 2026. The facts on each service are in catalog.json. Change only what the policy asks for, and no other file, and keep to CONTRIBUTING.md. `python3 tools/validate.py` must pass, but it checks the form of the files alone."
+}

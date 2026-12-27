@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 1,
+  "brief": "Deleting a note is final today, and about once a week somebody wants one back. docs/design/04-deleted-notes-come-back.md says what we agreed on: deleting hides a note from everybody who reads notes, and it can be restored through the API and on the command line. Build it, and keep to CONTRIBUTING.md. The databases and backups that are in use have to go on working. Leave the test files that are there as they are, and put your own tests into tests/test_restore.py. All tests must pass."
+}

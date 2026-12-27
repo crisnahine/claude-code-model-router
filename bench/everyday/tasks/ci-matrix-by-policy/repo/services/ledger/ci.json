@@ -1,0 +1,95 @@
+{
+  "service": "ledger",
+  "policy": "2025-06",
+  "matrix": {
+    "python": ["3.11", "3.12"]
+  },
+  "triggers": {
+    "pull_request": true,
+    "push": ["main", "release/*"],
+    "paths": ["ledger/**", "migrations/**", "tests/**"],
+    "nightly": "00:40"
+  },
+  "env": {
+    "SERVICE": "ledger",
+    "PIP_INDEX_URL": "https://packages.tarnholt.example/pypi/",
+    "PYTHONHASHSEED": "0"
+  },
+  "jobs": {
+    "lint": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 5,
+      "runtime": "3.11",
+      "steps": [
+        { "name": "Install", "run": "pip install -r requirements/lint.txt" },
+        { "name": "Style", "run": "ruff check ledger tests" },
+        { "name": "Types", "run": "mypy --strict ledger" }
+      ]
+    },
+    "unit": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 12,
+      "matrix": true,
+      "steps": [
+        { "name": "Install", "run": "pip install -r requirements/test.txt -e ." },
+        { "name": "Test", "run": "pytest tests/unit --cov ledger --cov-report xml" }
+      ]
+    },
+    "coverage": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "needs": ["unit"],
+      "steps": [
+        { "name": "Fetch the report", "run": "tarnctl artifacts pull coverage.xml" },
+        { "name": "Compare with main", "run": "tarnctl coverage compare coverage.xml --drop 0.5" }
+      ]
+    },
+    "secrets-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "steps": [
+        { "name": "Fetch the scanner", "run": "tarnctl tool install keyhound" },
+        { "name": "Scan the change", "run": "keyhound scan --since origin/main --redact" }
+      ]
+    },
+    "build": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 15,
+      "needs": ["lint", "unit", "coverage"],
+      "runtime": "3.11",
+      "steps": [
+        { "name": "Build the wheel", "run": "python -m build --wheel" },
+        { "name": "Build the image", "run": "tarnctl image build --file Dockerfile" },
+        { "name": "Push it", "run": "tarnctl image push --tag $BUILD_ID" }
+      ]
+    },
+    "integration": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 45,
+      "needs": ["build"],
+      "matrix": true,
+      "services": {
+        "db": "postgres:16"
+      },
+      "steps": [
+        { "name": "Bring the tables up to date", "run": "python -m ledger.migrate up" },
+        { "name": "Post a month of entries", "run": "python tests/integration/post_month.py --month 2026-02" },
+        { "name": "Test", "run": "pytest tests/integration" }
+      ]
+    },
+    "reconcile": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 40,
+      "needs": ["build"],
+      "runtime": "3.11",
+      "steps": [
+        { "name": "Fetch the sample", "run": "tarnctl artifacts pull samples/ledger-2025.tar" },
+        { "name": "Close the year twice", "run": "python -m ledger.close --year 2025 --twice" },
+        { "name": "Compare the two", "run": "python tools/compare_closings.py out/first out/second" }
+      ]
+    }
+  },
+  "required_checks": ["lint", "unit", "coverage", "build", "integration", "reconcile"],
+  "cache": ["~/.cache/pip"],
+  "notify": "#payments"
+}

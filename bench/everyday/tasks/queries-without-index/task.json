@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "Pages and nightly jobs of our service keep reading whole tables, and we want to know which queries do that. Section 4 of docs/db-guide.md says when we call a query unindexed. List every unindexed query in hirebook/queries/, judged against the schema as it stands after the last migration: db/schema.sql and then everything in db/migrations/. Write UNINDEXED.json in the repository root: a JSON list of strings, each the module and the name of the constant that holds the query, in the form \"bookings.GET\" (that one is only an example of the form). Leave out every query that can use an index, and every one that the guide calls never unindexed. The guide's rules decide, not what PostgreSQL's planner might do. Change no other file, and add none to db/ or hirebook/."
+}

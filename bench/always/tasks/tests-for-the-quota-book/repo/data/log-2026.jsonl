@@ -1,0 +1,11 @@
+{"do": "land", "day": "2026-01-14", "vessel": "DM-12", "stock": "cod", "kg": 2210, "form": "gutted"}
+{"do": "land", "day": "2026-01-14", "vessel": "DM-12", "stock": "hake", "kg": 640, "form": "whole"}
+{"do": "land", "day": "2026-02-03", "vessel": "DM-31", "stock": "haddock", "kg": 3900, "form": "gutted"}
+{"do": "land", "day": "2026-02-19", "vessel": "DM-7", "stock": "saithe", "kg": 1275, "form": "headed"}
+{"do": "swap", "day": "2026-03-01", "giver": "DM-31", "taker": "DM-12", "stock": "cod", "kg": 1500}
+{"do": "land", "day": "2026-03-22", "vessel": "DM-15", "stock": "monkfish", "kg": 1180, "form": "headed"}
+{"do": "land", "day": "2026-03-20", "vessel": "DM-7", "stock": "ling", "kg": 31, "form": "gutted"}
+{"do": "land", "day": "2026-06-08", "vessel": "DM-12", "stock": "ling", "kg": 5120, "form": "gutted"}
+{"do": "close", "stock": "ling", "day": "2026-10-31"}
+{"do": "land", "day": "2026-11-05", "vessel": "DM-12", "stock": "ling", "kg": 40, "form": "gutted"}
+{"do": "land", "day": "2026-11-18", "vessel": "DM-12", "stock": "cod", "kg": 840, "form": "gutted"}

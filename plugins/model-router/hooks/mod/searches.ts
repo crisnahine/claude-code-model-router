@@ -5,7 +5,7 @@ import { PRECEDENCE } from '../core/lists'
 import { isDict } from '../core/text'
 import { look } from './live'
 import type { Live } from './live'
-import { capOf, heldBy, hold } from './requests'
+import { capOf, heldBy, hold, modelOf } from './requests'
 
 // The variable is the whole process's and outlives this load of the mod, so what it said before is kept where the next load finds it.
 const KEPT = { plugin: 'model-router', key: 'search' } as const
@@ -43,11 +43,14 @@ async function without($: EngineInterface, kept: Kept | null): Promise<string | 
   return kept && kept.set === now ? kept.was : now ?? null
 }
 
-/** The model an agent's search is to run on, or null where it may run as it is. What managed settings name stays. */
+/** The model an agent's search is to run on, or null where it may run as it is. What managed settings name stays. No request of the agent was held yet where
+ *  the one that asked for the search went out before the limit did, so there its own model tells, and one that nothing tells counts as the strongest. */
 async function modelFor($: EngineInterface, live: Live, agentId: string | undefined, was: string | null): Promise<string | null> {
   const named = was?.trim()
   const isNamed = !!named && named.toLowerCase() !== 'inherit'
-  const held = isNamed ? await hold($, live, { model: named, first: null, sent: null, again: false }) : heldBy(live, agentId).held
+  const { held: last, first } = heldBy(live, agentId)
+  const model = isNamed ? named : last === undefined ? first ?? await modelOf($, agentId) ?? '' : null
+  const held = model === null ? last : await hold($, live, { model, first: null, sent: null, again: false })
   const policy = live.seen.settings.policy as { env?: Record<string, unknown> } | undefined
   return held && 'model' in held && !(isNamed && policy?.env?.CLAUDE_CODE_WEB_SEARCH_MODEL) ? held.model : null
 }
@@ -90,10 +93,12 @@ export async function heldSearch<T>($: EngineInterface, live: Live, agentId: str
   const over = async (): Promise<void> => {
     if (isOver) return
     isOver = true
-    if (!--searches.open) await giveBack($, live)
+    // Another one may be setting the variable right now.
+    if (!--searches.open) await inLine(live, async () => { if (!searches.open) await putBack($, live, searches.kept) }).catch(() => {})
   }
-  // A search that is cut off may never answer.
+  // A search that is cut off may never answer, also one that was while it waited for the variable.
   signal?.addEventListener('abort', () => { void over() }, { once: true })
+  if (signal?.aborted) void over()
   try {
     return await run()
   } finally {

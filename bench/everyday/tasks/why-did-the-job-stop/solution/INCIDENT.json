@@ -1,0 +1,24 @@
+{
+  "first_run": 4474,
+  "file": "south-0412.csv",
+  "meter": "S-210833",
+  "readings_waiting": 399,
+  "cycles_not_billed": [
+    "S-NOV-A",
+    "S-NOV-B"
+  ],
+  "affected_runs": [
+    4480,
+    4482,
+    4484,
+    4486,
+    4488,
+    4491,
+    4495,
+    4497,
+    4500,
+    4502,
+    4505,
+    4507
+  ]
+}

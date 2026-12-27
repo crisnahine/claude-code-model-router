@@ -1,0 +1,37 @@
+{
+  "service": "reports",
+  "policy": "2026-11",
+  "runtime": "3.13",
+  "image": "registry.tarnholt.example/reports",
+  "environments": {
+    "staging": {
+      "url": "https://reports.staging.tarnholt.internal",
+      "replicas": 1,
+      "deployers": ["team:insight"],
+      "auto": true
+    },
+    "production": {
+      "url": "https://reports.tarnholt.internal",
+      "replicas": 1,
+      "deployers": ["oncall:insight", "group:release-managers"],
+      "auto": false,
+      "approvals": 1,
+      "window": {
+        "days": ["mon", "tue", "wed", "thu", "fri"],
+        "from": "08:00",
+        "to": "18:00"
+      }
+    }
+  },
+  "rollout": {
+    "strategy": "rolling",
+    "timeout_minutes": 45,
+    "health": "/healthz"
+  },
+  "env": {
+    "WEEK_STARTS": "mon",
+    "KEEP_MONTHS": "36",
+    "MAIL_TO": "figures@tarnholt.example"
+  },
+  "secrets": ["reports/warehouse-url"]
+}

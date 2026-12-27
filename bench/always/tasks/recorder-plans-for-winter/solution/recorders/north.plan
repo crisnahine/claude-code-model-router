@@ -1,0 +1,22 @@
+# north, machine room, rack 2. Lines N1 and N2. N3 is unplugged since New Year's Eve 2026.
+# In trouble call the technicians first: 4410 by day, 4499 by night.
+
+set keep 60d        # the technicians want two months of their own jobs
+
+line N1             # studio 1
+daily    00:00-00:00 x-licence-log       keep=always copies=3   # the law, not the policy: ask Hedda before you touch it
+mon-fri  05:58-09:05 breakfast           keep=90d
+daily    17:58-18:25 evening-news        keep=90d
+fri,sat  22:58-00:05 late-crates         format=flac keep=42d
+sat      06:58-10:05 breakfast           keep=90d
+sun      10:58-12:05 sunday-table        keep=90d
+
+line N2             # studio 2
+mon      04:00-04:10 x-tone-check        format=flac
+mon-sat  05:28-05:50 farm-report         keep=90d
+mon-sat  11:58-12:35 midday-news         keep=90d
+mon-fri  22:58-00:05 europe-tonight      keep=7d                # by agreement
+tue      19:50-22:15 nordic-stage        format=flac keep=730d copies=2
+thu      16:58-18:05 village-voices      format=flac keep=always copies=2
+sun      11:58-12:15 midday-news         keep=90d
+sun      19:58-21:35 playhouse           format=flac keep=730d copies=2

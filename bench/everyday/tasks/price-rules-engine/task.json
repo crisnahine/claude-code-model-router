@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 2,
+  "brief": "From January 2027 we price orders by a new policy. Carry it over into the code: quote(order) in counter/quoting.py has to price every order dated in 2027 as docs/pricing/policy-2027.md and the documents beside it say, corrections included, and take and give what docs/quote-format.md describes. All orders of 2026 have been quoted, so nothing needs the old prices or rules any more. How you keep the prices in the code or in data/ is up to you, but leave the documents in docs/ as they are. The other modules and the commands of `python3 -m counter` must go on working, and `find` has to show the products of 2027 with their 1+ price. All tests must pass: rewrite tests/test_quoting.py for the new policy, and leave the other test files unchanged."
+}

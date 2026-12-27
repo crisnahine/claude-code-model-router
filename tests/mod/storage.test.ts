@@ -6,7 +6,7 @@ import { table } from './host.ts'
 import { play, USUAL } from './play.ts'
 
 const { NO_DAY } = await import('../../plugins/model-router/hooks/core/usage.ts')
-const { dayOf, sweep } = await import('../../plugins/model-router/hooks/mod/storage.ts')
+const { dayOf, sweep, written } = await import('../../plugins/model-router/hooks/mod/storage.ts')
 
 const GONE = 'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-haiku-5-5"}}'
 const REFUSES = 670 // ms that Claude Code takes to say a store can't be written (measured on 2.1.358)
@@ -90,6 +90,28 @@ test('a store that can\'t be written holds up nothing Claude waits for, and what
   await settles()
 })
 
+test('a prompt that `session_routing: auto` sorts waits for no write either, also where the person was told of it before', async () => {
+  for (const isTold of [false, true]) for (const how of [{ refuses: true }, { held: 9 }, {}]) {
+    const s = await play({ options: { session_routing: 'auto' }, isInteractive: true })
+    s.engine.sorts = async () => ({ isAnswered: true, text: 'opus', usage: {} })
+    const { store, how: now, took, settles } = timed(s.$)
+    if (isTold) await store.set('auto-told', true)
+    Object.assign(now, how)
+    const waited: number[] = []
+    for (const turnId of ['a', 'b', 'c']) {
+      if (turnId === 'c') await took(s.fire('session.end', clear))
+      await s.prompt('list it')
+      await s.fire('turn.start', { text: 'list it', turnId })
+      waited.push(await took(s.step({ index: 0, turnId })))
+      await took(s.fire('turn.complete', { turnId, reason: 'answer', answer: 'done', durationMs: 1, isAborted: false }))
+    }
+    assert.deepEqual([waited, s.seen.sorted.length > 0], [[0, 0, 0], true], JSON.stringify([isTold, how]))
+    Object.assign(now, { refuses: false, held: 0 })
+    await settles()
+    await took(written())
+  }
+})
+
 test('a write that finds the store\'s lock held by other sessions is tried again, also as the session ends', async () => {
   const { $, agent, fire } = await play()
   const { store, took, settles } = timed($, { held: 3 })
@@ -111,6 +133,18 @@ test('a write that loses to other sessions each time says nothing against the st
   const { calls, ranOn } = (await store.get(usage()) as any).agents['general-purpose']
   assert.deepEqual([calls, ranOn], [0, { sonnet: 1 }], 'the call is what the first held, and the run the second')
   await settles()
+})
+
+test('a reset of what earlier runs showed also drops what the store has refused so far', async () => {
+  const { $, agent, fire } = await play()
+  const { store, how, took, settles } = timed($, { refuses: true })
+  await took(agent({ model: 'haiku' }, { fails: GONE }))
+  await settles()
+  how.refuses = false
+  await took(fire('command.run', { command: 'model-router', args: 'models reset' }))
+  await took(agent({ model: 'sonnet' }))
+  await settles()
+  assert.deepEqual(Object.values(await store.get('health') as object).map(marks => Object.keys(marks)), [['sonnet']])
 })
 
 test('a /clear waits for no write: what the old conversation used still lands, and nothing of the new one goes', async () => {

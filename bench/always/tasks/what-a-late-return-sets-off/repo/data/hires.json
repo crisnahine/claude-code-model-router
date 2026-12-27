@@ -1,0 +1,7 @@
+[
+  { "hire": 2198, "hut": "dunes", "name": "Teun Balder", "mail": "teun@example.org", "end": "2026-10-10T16:00:00Z", "deposit": 5000, "cover": false, "card": "K-02", "charges": [], "items": [{ "bike": "S-31" }] },
+  { "hire": 2204, "hut": "harbour", "name": "Oona Feld", "mail": "oona@example.org", "end": "2026-10-10T17:00:00Z", "deposit": 5000, "cover": false, "card": "K-11", "charges": [], "items": [{ "bike": "S-08" }, { "bike": "S-09" }] },
+  { "hire": 2207, "hut": "harbour", "name": "Casimir Rowe", "mail": "", "end": "2026-10-10T17:00:00Z", "deposit": 5000, "cover": true, "card": "K-12", "charges": [], "items": [{ "bike": "S-14" }, { "bike": "S-21" }, { "bike": "S-17", "back": "2026-10-10T11:20:00.000Z" }] },
+  { "hire": 2209, "hut": "station", "name": "Liv Ostrander", "mail": "liv@example.org", "end": "2026-10-10T18:00:00Z", "deposit": 8000, "cover": true, "card": "K-05", "charges": [], "items": [{ "bike": "S-40" }] },
+  { "hire": 2211, "hut": "mill", "name": "Benno Achter", "mail": "", "end": "2026-10-11T17:00:00Z", "deposit": 5000, "cover": false, "card": "K-07", "charges": [], "items": [{ "bike": "S-26" }, { "bike": "S-27" }] }
+]

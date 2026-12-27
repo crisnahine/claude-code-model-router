@@ -1,0 +1,5 @@
+{
+  "class": "review",
+  "revision": 2,
+  "brief": "Review our new configuration loader, moorings/conf/, before it goes out. It replaces moorings/confload.py, which is still there to compare, and it must keep every promise of docs/config/. change/DESCRIPTION.md says what was done. Find each change of behaviour that breaks a promise of docs/config/, whether our own files in config/ run into it or not. Write REVIEW.json in the repository root: a JSON list with one object for each such defect, each exactly {\"file\": path from the repository root, \"line\": number of the line to fix in the file as it is now, \"problem\": what goes wrong, in a sentence or two}. Report a defect once, and fix nothing yet. Leave out style, missing tests, ideas, and what may differ by docs/config/not-promised.md or is in no document. The review is no use to us if it misses a defect or has more than two entries that are none."
+}

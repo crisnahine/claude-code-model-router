@@ -1,0 +1,42 @@
+{
+  "sites": [
+    {"code": "quayside", "name": "Quayside House", "street": "3 Lantern Quay, Orrelby", "units": {
+      "1A": ["P-10420", "W-10429"],
+      "1B": ["P-10441", "W-10464"],
+      "2A": ["P-10485", "W-10502"],
+      "2B": ["P-10503", "W-10518"],
+      "3A": ["P-10526", "W-10547"],
+      "3B": ["P-10549", "W-10555"],
+      "4A": ["P-10559", "W-10571"],
+      "4B": ["P-10587", "W-10595"],
+      "5A": ["P-10608", "W-10626"],
+      "5B": ["P-10630", "W-10649"],
+      "6A": ["P-10657", "W-10658"],
+      "6B": ["P-10665", "W-10679"],
+      "7A": ["P-10688", "W-10694"],
+      "7B": ["P-10707", "W-10713"]
+    }},
+    {"code": "tannery-row", "name": "Tannery Row", "street": "41-57 Tannery Row, Orrelby", "units": {
+      "1": ["P-10716", "H-10721", "W-10741"],
+      "2": ["P-10761", "H-10776", "W-10781"],
+      "3": ["P-10786", "H-10787", "W-10788"],
+      "4": ["P-10795", "H-10802", "W-10808"],
+      "5": ["P-10814", "H-10824", "W-10835"],
+      "6": ["P-10842", "H-10860", "W-10882"],
+      "7": ["P-10903", "H-10910", "W-10916"],
+      "8": ["P-10939", "H-10946", "W-10959"],
+      "9": ["P-10969", "H-10970", "W-10982"]
+    }},
+    {"code": "old-brewery", "name": "The Old Brewery", "street": "8 Maltster's Yard, Pell", "closed_on": "2026-06-30", "units": {
+      "Hall": ["P-10996"],
+      "Tower": ["P-11002"],
+      "Yard": ["P-11007"]
+    }}
+  ],
+  "people": [
+    {"login": "ilse", "name": "Ilse Brandmoor", "role": "manager", "token": "sample-manager", "expires_on": "2027-12-31"},
+    {"login": "tobin", "name": "Tobin Achterlee", "role": "clerk", "token": "sample-clerk", "expires_on": "2027-12-31"},
+    {"login": "portal", "name": "Night import", "role": "clerk", "token": "sample-night", "expires_on": "2027-12-31"},
+    {"login": "runa", "name": "Runa Castleden", "role": "reader", "token": "sample-reader", "expires_on": "2027-12-31"}
+  ]
+}

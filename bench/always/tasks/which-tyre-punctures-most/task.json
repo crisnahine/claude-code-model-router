@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "One of the tyres that we buy punctures too often, and I want to stop buying it. Work out from data/ how each of them did in the season of 2026: how many kilometres it did on hire, and how many punctures it had. docs/files.md says how to read the files. A kilometre of a bike counts for both of its tyres, once each, so a bike with the same tyre front and rear counts double for that one. A puncture counts for the tyre that was on that wheel then. Write TYRES.json in the repository root: one JSON object with exactly two keys, `tyres` and `worst`. `tyres` has a key for each code in data/tyres.csv, with an object of the form {\"km\": 1200, \"punctures\": 3}, both whole numbers. `worst` is the code of the tyre with the most punctures for each kilometre. Change no other file."
+}

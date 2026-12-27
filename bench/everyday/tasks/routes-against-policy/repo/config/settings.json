@@ -1,0 +1,23 @@
+{
+  "currency": "EUR",
+  "vat_rate": "0.21",
+  "deposit_share": "0.25",
+  "late_fee_per_day": "18.00",
+  "weekly_rate_days": 5,
+  "max_hire_days": 90,
+  "session_hours": 72,
+  "read_only": false,
+  "log_level": "debug",
+  "service_paths": [
+    "/health",
+    "/metrics",
+    "/v1/auth",
+    "/v1/audit/purge",
+    "/v1/bookings",
+    "/v1/depots",
+    "/v1/equipment",
+    "/v1/payments/webhook",
+    "/v1/pricing",
+    "/v1/stock"
+  ]
+}

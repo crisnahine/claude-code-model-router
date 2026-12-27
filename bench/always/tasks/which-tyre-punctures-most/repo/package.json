@@ -1,0 +1,9 @@
+{
+  "name": "fleetbook",
+  "version": "1.7.0",
+  "private": true,
+  "description": "Hires and workshop entries of Tarrow Moor Bikes",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test 'test/*.test.js'" }
+}

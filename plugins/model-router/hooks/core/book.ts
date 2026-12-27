@@ -1,5 +1,7 @@
 // What one conversation has on record, and what Claude reads in it as each thing happens. Nothing here does I/O: each function gives
 // the record as it stands after.
+import { choiceIn, stayIn } from './conversation'
+import type { Choice, Stay } from './conversation'
 import { guideNote, ruleOf } from './guide'
 import { above, highest, isEffort } from './levels'
 import { handOff } from './notes'
@@ -11,7 +13,7 @@ import type { Registry } from './registry'
 import type { Options, Setup } from './setup'
 import { dicts, isDict, isPlain } from './text'
 import type { Dict } from './text'
-import { ASK, checked, EARLY, isUnchecked, isUnwarned, NO_WORK, warned } from './work'
+import { ASK, byClock, checked, EARLY, isUnchecked, isUnwarned, NO_WORK, warned } from './work'
 import type { Work } from './work'
 
 /** The effort an agent's requests go out at. `effort` is what the router set for it. One that is only a least (`raiseOnly`) leaves more as it is: a
@@ -23,6 +25,9 @@ export type Book = {
   switched: 'auto' | 'off' | null // /model-router on or off
   asked: readonly string[] // the models the person's own words asked for
   rule?: string | null // the rule for choosing a model that Claude read last (`ruleOf`), null for none; not there before it could read one
+  stay?: Stay // the model this conversation runs on, not there while nothing chose one
+  choice?: Choice // who chooses it, not there while nobody said
+  isCompacted?: true // the conversation was compacted while nothing had chosen a model for it, and no request of it was answered since
   isNoted: boolean // the note about handing work to agents was given
   lines: readonly string[] // for the main conversation, not given yet
   tally: Tally
@@ -55,6 +60,7 @@ export function bookIn(raw: unknown): Book {
     switched: raw.switched === 'auto' || raw.switched === 'off' ? raw.switched : null,
     asked: (Array.isArray(raw.asked) ? raw.asked : []).filter(isPlain).slice(0, ASKED),
     ...(raw.rule === null || (typeof raw.rule === 'string' && /^\w{1,8}$/.test(raw.rule)) ? { rule: raw.rule } : {}),
+    ...stayIn(raw.stay), ...choiceIn(raw.choice), ...(raw.isCompacted === true ? { isCompacted: true } : {}),
     isNoted: raw.isNoted === true,
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line): line is string => typeof line === 'string' && line.startsWith('Model Router: '))
       .map(line => line.slice(0, LINE)).slice(-LINES),
@@ -113,6 +119,9 @@ export const delegates = ({ mode, delegation, force }: Options, runsAsAgent: boo
 
 export type Said = { book: Book; said: string[] }
 
+/** The conversation was compacted, so its next prompt may choose its model anew. */
+export const freed = (book: Book): Book => (book.stay ? { ...book, stay: { ...book.stay, isFree: true } } : { ...book, isCompacted: true })
+
 /** Claude has read the rule for choosing a model as it stands now. */
 export const ruled = (book: Book, setup: Setup): Book => ({ ...book, rule: ruleOf(setup) })
 /** The rule as a prompt enters, where another one holds than the one Claude read last: the session's model, a limit or a switch changed. */
@@ -124,8 +133,9 @@ export function atRule(book: Book, setup: Setup): Said {
 /** What waits to be said, as a prompt enters the main conversation or an agent's call answers. `isBack`: an agent's work came back with it,
  *  and with none still out, Claude hears that nothing has checked it. */
 export function owed(book: Book, verifyGate: boolean, isBack: boolean, now: number): Said {
-  const early = isBack && verifyGate && isUnwarned(book.work) && !Object.keys(book.runs.out).length
-  return { book: { ...book, lines: [], work: early ? warned(book.work, now) : book.work }, said: [...book.lines, ...(early ? [EARLY] : [])] }
+  const work = byClock(book.work, now)
+  const early = isBack && verifyGate && isUnwarned(work) && !Object.keys(book.runs.out).length
+  return { book: { ...book, lines: [], work: early ? warned(work, now) : work }, said: [...book.lines, ...(early ? [EARLY] : [])] }
 }
 
 /** The note about handing work to agents, once in a conversation. */
@@ -141,14 +151,22 @@ export const howStarted = (pid: string): string[] => ['sh', '-c', `echo "--max-t
 /** What that command prints by `run`, '' where it fails. A busy Windows can take longer over it than it may, so it gets a second try. */
 export async function startedAs(pid: string, run: (argv: string[]) => Promise<string>): Promise<string> {
   const told = await run(howStarted(pid))
-  return !pid || /\n\s*\S/.test(told) ? told : run(howStarted(pid))
+  return !pid || told.trimEnd().includes('\n') ? told : run(howStarted(pid))
 }
 const PRINTED = /[^ !#-[\]-~]+/ // what a system may print another way than it was typed: line ends, quotes, backslashes and all beyond ASCII
-/** The most turns and dollars such a run may take, Infinity for no limit. One that reaches its limit ends with an error in place of the
- *  answer it had, and an ask takes it closer. The line can hold the prompt, one of `prompts`, whose words set no limit. */
-export function limitsIn(started: string, prompts: readonly string[]): { turns: number; usd: number } {
+/** The line without what looks like such a `flag` in the prompt that it can hold, one of `prompts`. */
+function flagsIn(started: string, prompts: readonly string[], flag: RegExp): string {
   const typed = [...new Set(prompts)].map(text => text.split(PRINTED)).filter(pieces => pieces.every(piece => started.includes(piece))).flat()
-  const flags = typed.filter(piece => /--max-[\w-]+[= ][\d.]/.test(piece)).reduce((line, piece) => line.replace(piece, ''), started)
+  return typed.filter(piece => flag.test(piece)).reduce((line, piece) => line.replace(piece, ''), started)
+}
+/** What --model names for this session, null where it isn't there. */
+export const modelIn = (started: string, prompts: readonly string[] = []): string | null => / --model[= ]\s*"?([^\s"]+)/.exec(flagsIn(started, prompts, /--model\b/))?.[1] ?? null
+/** What --effort names for it, null where it isn't there. */
+export const effortIn = (started: string, prompts: readonly string[] = []): string | null => / --effort[= ]\s*"?([^\s"]+)/.exec(flagsIn(started, prompts, /--effort\b/))?.[1] ?? null
+/** The most turns and dollars such a run may take, Infinity for no limit. One that reaches its limit ends with an error in place of the
+ *  answer it had, and an ask takes it closer. */
+export function limitsIn(started: string, prompts: readonly string[]): { turns: number; usd: number } {
+  const flags = flagsIn(started, prompts, /--max-[\w-]{1,40}[= ][\d.]/)
   const most = (flag: string): number => Math.min(...[...flags.matchAll(new RegExp(`--max-${flag}[= ]([\\d.]+)`, 'g'))].map(([, limit]) => Number(limit)))
   return { turns: most('turns'), usd: most('budget-usd') }
 }
@@ -157,5 +175,5 @@ export function limitsIn(started: string, prompts: readonly string[]): { turns: 
  *  still runs. */
 export function atStop(book: Book, { mode, verifyGate }: Pick<Options, 'mode' | 'verifyGate'>, isPaused: boolean, now: number): Said {
   if (mode !== 'auto' || !verifyGate || isPaused || !isUnchecked(book.work)) return { book, said: [] }
-  return { book: { ...book, lines: [], work: checked(book.work, now) }, said: [...book.lines, ASK] }
+  return { book: { ...book, lines: [], work: checked(byClock(book.work, now), now) }, said: [...book.lines, ASK] }
 }

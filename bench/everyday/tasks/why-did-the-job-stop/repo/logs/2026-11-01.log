@@ -1,0 +1,37 @@
+2026-11-01 01:40:03 INFO  [4458 import north] started, settings: production
+2026-11-01 01:40:04 INFO  [4458 import north] north-0402.csv: attempt 1 of 3
+2026-11-01 01:40:04 WARN  [4458 import north] north-0402.csv: line 24 turned down: more digits than the counter has
+2026-11-01 01:40:05 WARN  [4458 import north] north-0402.csv: line 40 turned down: unknown meter
+2026-11-01 01:40:06 INFO  [4458 import north] north-0402.csv: batch 1 of 2 loaded
+2026-11-01 01:40:07 INFO  [4458 import north] north-0402.csv: batch 2 of 2 loaded
+2026-11-01 01:40:07 INFO  [4458 import north] north-0402.csv: loaded, moved to the archive
+2026-11-01 01:40:08 INFO  [4458 import north] ended, status: ok
+2026-11-01 02:10:04 INFO  [4459 import south] started, settings: production
+2026-11-01 02:10:04 INFO  [4459 import south] south-0410.csv: attempt 1 of 3
+2026-11-01 02:10:05 WARN  [4459 import south] south-0410.csv: line 7 turned down: no number
+2026-11-01 02:10:06 WARN  [4459 import south] south-0410.csv: line 38 turned down: unknown meter
+2026-11-01 02:10:07 WARN  [4459 import south] south-0410.csv: line 40 turned down: the meter was removed
+2026-11-01 02:10:08 WARN  [4459 import south] south-0410.csv: line 53 turned down: the meter was removed
+2026-11-01 02:10:09 WARN  [4459 import south] south-0410.csv: line 56 turned down: the meter was removed
+2026-11-01 02:10:10 INFO  [4459 import south] south-0410.csv: batch 1 of 5 loaded
+2026-11-01 02:10:11 INFO  [4459 import south] south-0410.csv: batch 2 of 5 loaded
+2026-11-01 02:10:12 INFO  [4459 import south] south-0410.csv: batch 3 of 5 loaded
+2026-11-01 02:10:12 INFO  [4459 import south] south-0410.csv: batch 4 of 5 loaded
+2026-11-01 02:10:12 INFO  [4459 import south] south-0410.csv: batch 5 of 5 loaded
+2026-11-01 02:10:13 INFO  [4459 import south] south-0410.csv: loaded, moved to the archive
+2026-11-01 02:10:13 INFO  [4459 import south] ended, status: ok
+2026-11-01 02:40:04 INFO  [4460 import coast] started, settings: production
+2026-11-01 02:40:05 INFO  [4460 import coast] coast-0377.csv: attempt 1 of 3
+2026-11-01 02:40:06 WARN  [4460 import coast] coast-0377.csv: line 10 turned down: more digits than the counter has
+2026-11-01 02:40:07 WARN  [4460 import coast] coast-0377.csv: line 23 turned down: the meter was removed
+2026-11-01 02:40:08 INFO  [4460 import coast] coast-0377.csv: batch 1 of 1 loaded
+2026-11-01 02:40:09 INFO  [4460 import coast] coast-0377.csv: loaded, moved to the archive
+2026-11-01 02:40:09 INFO  [4460 import coast] ended, status: ok
+2026-11-01 03:30:02 INFO  [4461 estimate] started, settings: production
+2026-11-01 03:30:03 INFO  [4461 estimate] north: 8 meters estimated
+2026-11-01 03:30:03 INFO  [4461 estimate] south: 25 meters estimated
+2026-11-01 03:30:03 INFO  [4461 estimate] coast: 8 meters estimated
+2026-11-01 03:30:04 INFO  [4461 estimate] ended, status: ok
+2026-11-01 05:00:03 INFO  [4462 purge] started, settings: production
+2026-11-01 05:00:03 INFO  [4462 purge] feed files deleted from the archive: 9
+2026-11-01 05:00:05 INFO  [4462 purge] ended, status: ok

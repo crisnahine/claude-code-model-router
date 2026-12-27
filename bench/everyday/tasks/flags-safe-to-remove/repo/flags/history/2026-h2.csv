@@ -1,0 +1,92 @@
+time_utc,environment,region,tenant,flag,value,by,note
+2026-07-01T10:00Z,production,isles,,payments.provider.lumen,0,piers.oduya,"fees went up, off until we have talked"
+2026-07-02T10:40Z,staging,all,,booking.hold-timer,0,ilsa.marrin,tests run without it too
+2026-07-03T14:05Z,staging,all,,booking.offline-tickets,100,ilsa.marrin,for the demo
+2026-07-07T06:10Z,production,all,,pricing.child-fares-by-age,100,ilsa.marrin,from the summer fares on
+2026-07-07T07:00Z,production,isles,,notify.legacy-sms-gateway,0,ravi.tamsin,"isles on the new gateway, contract ends in August"
+2026-07-07T08:30Z,production,all,,booking.waitlist-autofill,25,hanne.lofting,a quarter
+2026-07-07T09:00Z,production,north,,search.nearby-ports,100,tobias.wrenfeld,north
+2026-07-10T14:05Z,staging,all,,booking.passport-scan,100,hanne.lofting,ready for a look
+2026-07-11T09:55Z,staging,all,,web.upsell-cabins,0,hanne.lofting,checking the fallback
+2026-07-14T06:00Z,production,all,,pricing.peak-calendar,100,ilsa.marrin,in time for August
+2026-07-14T09:00Z,production,west,,web.dark-theme,100,greta.holm,west
+2026-07-15T08:00Z,production,all,,web.trust-badges,100,piers.oduya,EXP-027 shipped
+2026-07-15T09:35Z,staging,all,,web.dark-theme,0,noor.castellan,
+2026-07-16T07:15Z,staging,all,,booking.hold-timer,100,ilsa.marrin,for the demo
+2026-07-17T16:00Z,staging,all,,payments.3ds-step-up,100,hanne.lofting,on for the release test
+2026-07-19T16:25Z,staging,all,,web.banner.home,0,noor.castellan,back to what production has
+2026-07-20T08:50Z,staging,all,,notify.quiet-hours,100,noor.castellan,on for the release test
+2026-07-21T07:50Z,production,isles,,booking.offline-tickets,100,piers.oduya,no signal in half of the ports there
+2026-07-21T08:00Z,production,all,,web.upsell-cabins,100,noor.castellan,EXP-029 shipped
+2026-07-21T09:00Z,production,west,,search.nearby-ports,100,tobias.wrenfeld,"west, rollout done apart from the island ports"
+2026-07-25T10:10Z,staging,all,,booking.group-quotes,100,noor.castellan,
+2026-07-27T12:05Z,staging,all,,web.dark-theme,100,noor.castellan,design wants to see it
+2026-07-28T06:00Z,production,all,,pricing.fare-family-labels,100,ilsa.marrin,texts approved in all three languages
+2026-07-28T09:00Z,production,all,,web.dark-theme,100,greta.holm,everybody
+2026-07-28T09:02Z,production,north,vantry,web.dark-theme,0,greta.holm,"their logo is black, the new one comes with the rebranding"
+2026-07-29T10:00Z,staging,all,,web.price-anchoring,100,hanne.lofting,trying it out
+2026-07-30T16:55Z,staging,all,,pricing.discount-stacking,100,ilsa.marrin,on for the release test
+2026-08-02T16:50Z,staging,all,,web.price-anchoring,0,hanne.lofting,checking the fallback
+2026-08-03T09:30Z,production,all,,payments.wallet-pay,50,piers.oduya,half of everybody
+2026-08-04T07:55Z,production,all,,booking.offline-tickets,100,piers.oduya,everybody
+2026-08-04T08:10Z,production,all,,booking.hold-timer,10,hanne.lofting,one in ten
+2026-08-04T08:45Z,staging,all,,notify.digest-emails,0,greta.holm,checking the fallback
+2026-08-04T11:50Z,staging,all,,payments.3ds-step-up,0,hanne.lofting,tests run without it too
+2026-08-04T14:05Z,production,north,vantry,payments.wallet-pay,0,piers.oduya,their bank account isn't linked yet
+2026-08-05T13:05Z,staging,all,,web.trust-badges,100,hanne.lofting,trying it out
+2026-08-06T13:00Z,staging,all,,booking.loyalty-ids,0,tobias.wrenfeld,checking the fallback
+2026-08-10T08:00Z,production,all,,web.price-anchoring,50,noor.castellan,EXP-033 starts
+2026-08-11T11:00Z,production,north,,payments.3ds-step-up,100,piers.oduya,north
+2026-08-11T11:00Z,staging,all,,pricing.round-half-even,100,piers.oduya,for the end-to-end tests
+2026-08-12T06:25Z,production,all,,pricing.round-half-even,100,ilsa.marrin,"all regions, bank statement matches"
+2026-08-17T16:30Z,staging,all,,search.nearby-ports,0,hanne.lofting,
+2026-08-18T07:00Z,staging,all,,booking.waitlist-autofill,0,ilsa.marrin,"broken build, off for now"
+2026-08-18T12:30Z,production,west,skerrow,pricing.child-fares-by-age,0,ilsa.marrin,their staff still measures at the gangway
+2026-08-20T08:00Z,production,all,,web.one-page-checkout,100,greta.holm,EXP-024 shipped
+2026-08-21T16:35Z,staging,all,,payments.3ds-step-up,100,hanne.lofting,for the end-to-end tests
+2026-08-25T08:25Z,staging,all,,pricing.child-fares-by-age,100,hanne.lofting,for the end-to-end tests
+2026-08-25T08:35Z,production,all,,booking.waitlist-autofill,100,hanne.lofting,done
+2026-08-25T09:00Z,production,isles,,pricing.discount-stacking,100,ilsa.marrin,isles
+2026-08-27T16:05Z,staging,all,,payments.provider.kestrel,0,greta.holm,back to what production has
+2026-08-30T09:55Z,staging,all,,booking.waitlist-autofill,100,ilsa.marrin,trying it out
+2026-08-30T17:25Z,production,all,,web.upsell-cabins,0,noor.castellan,sells cabins that are out of use
+2026-09-01T09:10Z,production,north,,booking.passport-scan,50,tobias.wrenfeld,half of north
+2026-09-02T08:00Z,production,all,,web.sticky-summary,0,greta.holm,EXP-026 stopped
+2026-09-02T16:45Z,staging,all,,web.trust-badges,0,hanne.lofting,demo is over
+2026-09-03T08:30Z,production,all,,web.trust-badges,0,piers.oduya,"EXP-027, see the note after the launch"
+2026-09-08T08:25Z,production,north,,booking.hold-timer,100,hanne.lofting,"no complaints, north done"
+2026-09-08T12:45Z,staging,all,,search.port-synonyms,100,hanne.lofting,trying it out
+2026-09-10T07:40Z,staging,all,,web.upsell-cabins,100,hanne.lofting,design wants to see it
+2026-09-10T09:00Z,production,north,vantry,payments.wallet-pay,clear,piers.oduya,account linked
+2026-09-11T10:00Z,staging,all,,pricing.discount-stacking,0,ilsa.marrin,
+2026-09-12T09:05Z,staging,all,,web.sticky-summary,100,piers.oduya,trying it out
+2026-09-15T12:00Z,production,all,,notify.delay-alerts,100,flag-service,copied from notify.late-sailing
+2026-09-16T11:20Z,staging,all,,booking.loyalty-tiers,100,ravi.tamsin,trying it out
+2026-09-17T08:05Z,production,all,,payments.wallet-pay,100,piers.oduya,all of it
+2026-09-22T08:00Z,production,all,,web.price-anchoring,100,noor.castellan,second period of EXP-033
+2026-09-23T12:05Z,staging,all,,booking.loyalty-tiers,0,ravi.tamsin,"broken build, off for now"
+2026-09-23T12:30Z,staging,all,,notify.digest-emails,100,greta.holm,for the end-to-end tests
+2026-09-28T14:30Z,staging,all,,web.fare-family-picker,100,tobias.wrenfeld,ready for a look
+2026-09-29T08:05Z,production,west,,booking.hold-timer,100,hanne.lofting,west done
+2026-09-30T11:10Z,production,all,,payments.3ds-step-up,100,piers.oduya,"all regions, fraud rate unchanged"
+2026-10-02T09:05Z,production,all,,pricing.discount-stacking,100,ilsa.marrin,everywhere
+2026-10-03T13:05Z,staging,all,,booking.offline-tickets,0,ilsa.marrin,tests run without it too
+2026-10-06T10:30Z,production,north,,booking.loyalty-tiers,25,noor.castellan,a quarter of north to start with
+2026-10-13T08:00Z,production,all,,web.fare-family-picker,50,tobias.wrenfeld,EXP-035 starts
+2026-10-17T23:40Z,production,isles,,booking.hold-timer,100,hanne.lofting,"isles, after the last sailing of the season"
+2026-10-18T00:20Z,production,all,,booking.passport-scan,100,tobias.wrenfeld,"scan rate is fine, everywhere from the winter timetable"
+2026-10-19T15:15Z,staging,all,,web.banner.home,100,noor.castellan,trying it out
+2026-10-21T08:30Z,staging,all,,booking.offline-tickets,100,ilsa.marrin,for the demo
+2026-10-22T12:55Z,staging,all,,web.banner.home,0,noor.castellan,"broken build, off for now"
+2026-10-28T08:05Z,staging,all,,notify.push-v2,100,tobias.wrenfeld,trying it out
+2026-10-30T12:00Z,production,all,,pricing.fare-rounding,100,flag-service,copied from pricing.round-half-even
+2026-11-02T10:12Z,production,all,,search.port-synonyms,0,tobias.wrenfeld,'hook' finds nothing since the new port list
+2026-11-02T15:40Z,production,all,,search.port-synonyms,100,tobias.wrenfeld,port list corrected
+2026-11-03T08:15Z,production,west,skerrow,pricing.child-fares-by-age,clear,ilsa.marrin,Skerrow changed over with the winter fares
+2026-11-05T15:20Z,staging,all,,pricing.peak-calendar,0,greta.holm,"restoring the flag store, step 1"
+2026-11-05T15:25Z,staging,all,,pricing.peak-calendar,100,greta.holm,"restoring the flag store, step 2"
+2026-11-05T15:30Z,production,all,,pricing.peak-calendar,100,greta.holm,set again after the flag store was restored from its backup
+2026-11-09T13:35Z,staging,all,,search.nearby-ports,100,hanne.lofting,on for the release test
+2026-11-10T10:40Z,staging,all,,web.one-page-checkout,0,greta.holm,checking the three pages once more
+2026-11-10T11:30Z,staging,all,,web.one-page-checkout,100,greta.holm,done
+2026-11-12T13:05Z,staging,north,,payments.wallet-pay,0,piers.oduya,test card for the old order of methods

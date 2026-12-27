@@ -1,0 +1,531 @@
+diff --git a/data/parks.json b/data/parks.json
+index 876e96d..97a5692 100644
+--- a/data/parks.json
++++ b/data/parks.json
+@@ -3,21 +3,25 @@
+     "id": "OST-3",
+     "operator": "Tarn Valley Grid",
+     "parks": [
+-      {"id": "saltmarsh", "name": "Saltmarsh", "peakKw": 6240, "acKw": 5000, "inService": true, "controller": "http://10.40.3.1:9000"}
++      {"id": "saltmarsh", "name": "Saltmarsh", "peakKw": 6240, "acKw": 5000, "rank": 1, "inService": true, "controller": "http://10.40.3.1:9000"}
+     ]
+   },
+   {
+     "id": "OST-7",
+     "operator": "Tarn Valley Grid",
+     "parks": [
+-      {"id": "ferrystone", "name": "Ferrystone", "peakKw": 11880, "acKw": 9600, "inService": true, "controller": "http://10.40.7.1:9000"}
++      {"id": "ferrystone", "name": "Ferrystone", "peakKw": 11880, "acKw": 9600, "rank": 2, "inService": true, "controller": "http://10.40.7.1:9000"},
++      {"id": "cobnor", "name": "Cobnor Hill", "peakKw": 4950, "acKw": 4200, "rank": 10, "inService": true, "controller": "http://10.40.7.2:9000"},
++      {"id": "weir-field", "name": "Weir Field", "peakKw": 3180, "acKw": 2500, "rank": 10, "inService": true, "controller": "http://10.40.7.3:9000"}
+     ]
+   },
+   {
+     "id": "OST-9",
+     "operator": "Aldwater Netz",
+     "parks": [
+-      {"id": "ottershaw", "name": "Ottershaw East", "peakKw": 7700, "acKw": 6000, "inService": true, "controller": "http://10.40.9.1:9000"}
++      {"id": "ottershaw", "name": "Ottershaw East", "peakKw": 7700, "acKw": 6000, "rank": 1, "inService": true, "controller": "http://10.40.9.1:9000"},
++      {"id": "ottershaw-west", "name": "Ottershaw West", "peakKw": 7350, "acKw": 6000, "rank": 1, "inService": true, "controller": "http://10.40.9.2:9000"},
++      {"id": "pinder", "name": "Pinder's Yard", "peakKw": 1040, "acKw": 800, "rank": 3, "inService": false, "controller": "http://10.40.9.3:9000"}
+     ]
+   }
+ ]
+diff --git a/package.json b/package.json
+index 6b88a5b..e154ed3 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "gridhand",
+-  "version": "3.1.4",
++  "version": "3.2.0",
+   "private": true,
+   "type": "module",
+   "engines": { "node": ">=22.6" },
+diff --git a/src/answers.ts b/src/answers.ts
+index c34b0e5..d109613 100644
+--- a/src/answers.ts
++++ b/src/answers.ts
+@@ -1,27 +1,27 @@
+-import type { Dispatcher } from "./dispatcher.ts";
+ import type { OrderBook } from "./orders.ts";
+ import type { Registry } from "./parks.ts";
++import type { Sender } from "./sender.ts";
+ import type { Order, Outcome } from "./types.ts";
+ 
+ export interface Answer {
+   id: string;
+   revision: number;
+-  state: "accepted" | "failed";
++  state: "accepted" | "partly" | "failed";
+   silent: string[];
+ }
+ 
+ /** The answer to an order after its round (ANS-1, ANS-2). */
+ export function answerTo(order: Order, outcomes: Outcome[]): Answer {
+   const silent = outcomes.filter((outcome) => !outcome.taken).map((outcome) => outcome.park);
+-  const state = silent.length === 0 ? "accepted" : "failed";
++  const state = silent.length === 0 ? "accepted" : silent.length < outcomes.length ? "partly" : "failed";
+   return { id: order.id, revision: order.revision, state, silent };
+ }
+ 
+ /** What the status page shows (ANS-4). */
+-export function status(registry: Registry, orders: OrderBook, dispatcher: Dispatcher, now: Date): object[] {
++export function status(registry: Registry, orders: OrderBook, sender: Sender, now: Date): object[] {
+   return registry.connections.map((connection) => ({
+     connection: connection.id,
+     limit: orders.limitFor(connection.id, now),
+-    parks: [{ park: connection.parks[0].id, kw: dispatcher.lastTaken(connection.parks[0]) }],
++    parks: connection.parks.map((park) => ({ park: park.id, kw: sender.lastTaken(park) })),
+   }));
+ }
+diff --git a/src/cli.ts b/src/cli.ts
+index 8cdb868..4f08a47 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -3,9 +3,11 @@ import { readConfig } from "./config.ts";
+ import { Dispatcher } from "./dispatcher.ts";
+ import { Journal } from "./journal.ts";
+ import { ControllerLink } from "./link.ts";
++import { Metrics } from "./metrics.ts";
+ import { OrderBook } from "./orders.ts";
+ import { Registry } from "./parks.ts";
+ import { readAvailable, reportLines } from "./report.ts";
++import { Sender } from "./sender.ts";
+ import { createGridhandServer } from "./server.ts";
+ 
+ const ROUND = 5 * 60 * 1000;
+@@ -17,8 +19,9 @@ const [command, month] = process.argv.slice(2);
+ 
+ if (command === "serve") {
+   const [orders, alarms] = [new OrderBook(), new Alarms()];
+-  const dispatcher = new Dispatcher(registry, orders, journal, new ControllerLink(), alarms);
+-  createGridhandServer({ registry, orders, dispatcher, now: () => new Date() }).listen(config.port);
++  const sender = new Sender(journal, new ControllerLink(), new Metrics(config.metrics));
++  const dispatcher = new Dispatcher(registry, orders, sender, alarms);
++  createGridhandServer({ registry, orders, sender, dispatcher, now: () => new Date() }).listen(config.port);
+   setInterval(() => void dispatcher.all(new Date()), ROUND);
+ } else if (command === "report" && /^\d{4}-\d{2}$/.test(month ?? "")) {
+   for (const line of reportLines(registry, await journal.entries(), readAvailable(config.data, month))) console.log(line);
+diff --git a/src/config.ts b/src/config.ts
+index e53a1d2..f4342ea 100644
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -2,11 +2,12 @@ export interface Config {
+   port: number;
+   data: string;
+   journal: string;
++  metrics: string | undefined;
+ }
+ 
+ /** The settings (OPS-1). */
+ export function readConfig(env: Record<string, string | undefined>): Config {
+   const port = Number(env.GRIDHAND_PORT ?? "8080");
+   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("GRIDHAND_PORT is not a port");
+-  return { port, data: env.GRIDHAND_DATA ?? "data", journal: env.GRIDHAND_JOURNAL ?? "journal.jsonl" };
++  return { port, data: env.GRIDHAND_DATA ?? "data", journal: env.GRIDHAND_JOURNAL ?? "journal.jsonl", metrics: env.GRIDHAND_METRICS || undefined };
+ }
+diff --git a/src/dispatcher.ts b/src/dispatcher.ts
+index d61bcad..ff02eef 100644
+--- a/src/dispatcher.ts
++++ b/src/dispatcher.ts
+@@ -1,9 +1,9 @@
+ import type { Alarms } from "./alarms.ts";
+ import { ControllerSilent } from "./errors.ts";
+-import type { Journal } from "./journal.ts";
+-import type { Link } from "./link.ts";
+ import type { OrderBook } from "./orders.ts";
+ import { type Registry, installedKw } from "./parks.ts";
++import type { Sender } from "./sender.ts";
++import { share } from "./share.ts";
+ import { Turns } from "./turns.ts";
+ import type { Connection, Outcome, Park } from "./types.ts";
+ 
+@@ -11,27 +11,19 @@ import type { Connection, Outcome, Park } from "./types.ts";
+ export class Dispatcher {
+   private readonly registry: Registry;
+   private readonly orders: OrderBook;
+-  private readonly journal: Journal;
+-  private readonly link: Link;
++  private readonly sender: Sender;
+   private readonly alarms: Alarms;
+   private readonly turns = new Turns();
+   /** The connections whose parks have a set point from us and no release since. */
+   private readonly throttled = new Set<string>();
+-  private readonly last = new Map<string, number | null>();
+ 
+-  constructor(registry: Registry, orders: OrderBook, journal: Journal, link: Link, alarms: Alarms) {
++  constructor(registry: Registry, orders: OrderBook, sender: Sender, alarms: Alarms) {
+     this.registry = registry;
+     this.orders = orders;
+-    this.journal = journal;
+-    this.link = link;
++    this.sender = sender;
+     this.alarms = alarms;
+   }
+ 
+-  /** The set point that a park took last, or null. */
+-  lastTaken(park: Park): number | null {
+-    return this.last.get(park.id) ?? null;
+-  }
+-
+   /** A round for every connection (SND-2, OPS-6). */
+   async all(now: Date): Promise<void> {
+     await Promise.all(this.registry.connections.map(async (connection) => {
+@@ -47,31 +39,33 @@ export class Dispatcher {
+   round(connection: Connection, now: Date): Promise<Outcome[]> {
+     return this.turns.run(connection.id, async () => {
+       const limit = this.orders.limitFor(connection.id, now);
+-      if (limit === null) return this.release(connection, now);
++      if (!limit) return this.release(connection, now);
++      const setPoints = share(connection.parks, (installedKw(connection) * limit) / 100);
+       this.throttled.add(connection.id);
+-      return this.send(connection, Math.floor((installedKw(connection) * limit) / 100), now);
++      return this.sendAll(connection, (park) => setPoints.get(park.id)!, now);
+     });
+   }
+ 
+   /** Lets the parks deliver what they can, if they were throttled. Those that were silent get it again next time (SND-6). */
+   private async release(connection: Connection, now: Date): Promise<Outcome[]> {
+     if (!this.throttled.has(connection.id)) return [];
+-    const outcomes = await this.send(connection, null, now);
++    const outcomes = await this.sendAll(connection, () => null, now);
+     if (outcomes.every((outcome) => outcome.taken)) this.throttled.delete(connection.id);
+     return outcomes;
+   }
+ 
+-  private async send(connection: Connection, kw: number | null, now: Date): Promise<Outcome[]> {
+-    const park = connection.parks[0];
+-    await this.journal.write({ at: now.toISOString(), connection: connection.id, park: park.id, kw });
++  /** Serves the parks one after the other (SND-5). */
++  private async sendAll(connection: Connection, kwFor: (park: Park) => number | null, now: Date): Promise<Outcome[]> {
++    const taken = new Set<string>();
+     try {
+-      await this.link.set(park, kw);
++      for (const park of connection.parks) {
++        await this.sender.send(connection, park, kwFor(park), now);
++        taken.add(park.id);
++      }
+     } catch (error) {
+       if (!(error instanceof ControllerSilent)) throw error;
+-      this.alarms.raise(`${park.id} at ${connection.id} is silent`);
+-      return [{ park: park.id, taken: false }];
++      this.alarms.raise(`${error.park} at ${connection.id} is silent`);
+     }
+-    this.last.set(park.id, kw);
+-    return [{ park: park.id, taken: true }];
++    return connection.parks.map((park) => ({ park: park.id, taken: taken.has(park.id) }));
+   }
+ }
+diff --git a/src/metrics.ts b/src/metrics.ts
+new file mode 100644
+index 0000000..ab30485
+--- /dev/null
++++ b/src/metrics.ts
+@@ -0,0 +1,18 @@
++/** Counters for the screens in the office (OPS-3). */
++export class Metrics {
++  private readonly address: string | undefined;
++
++  constructor(address?: string) {
++    this.address = address;
++  }
++
++  /** Adds one to a counter. Never throws. */
++  async count(name: string): Promise<void> {
++    if (!this.address) return;
++    try {
++      await fetch(this.address, { method: "POST", body: `${name}:1|c`, signal: AbortSignal.timeout(1000) });
++    } catch {
++      // A lost counter doesn't matter.
++    }
++  }
++}
+diff --git a/src/parks.ts b/src/parks.ts
+index 6649ea9..3c5f7ba 100644
+--- a/src/parks.ts
++++ b/src/parks.ts
+@@ -24,5 +24,5 @@ export class Registry {
+ 
+ /** The installed power of a connection in kilowatts (ORD-6). */
+ export function installedKw(connection: Connection): number {
+-  return connection.parks[0].acKw;
++  return connection.parks.reduce((sum, park) => sum + park.peakKw, 0);
+ }
+diff --git a/src/sender.ts b/src/sender.ts
+new file mode 100644
+index 0000000..cb904f3
+--- /dev/null
++++ b/src/sender.ts
+@@ -0,0 +1,32 @@
++import type { Journal } from "./journal.ts";
++import type { Link } from "./link.ts";
++import type { Metrics } from "./metrics.ts";
++import type { Connection, Park } from "./types.ts";
++
++/** Sends set points to the parks, and knows which one each park took last. */
++export class Sender {
++  private readonly journal: Journal;
++  private readonly link: Link;
++  private readonly metrics: Metrics;
++  private readonly last = new Map<string, number | null>();
++
++  constructor(journal: Journal, link: Link, metrics: Metrics) {
++    this.journal = journal;
++    this.link = link;
++    this.metrics = metrics;
++  }
++
++  /** The set point that a park took last, or null. */
++  lastTaken(park: Park): number | null {
++    return this.last.get(park.id) ?? null;
++  }
++
++  /** Sends one set point, or a release for null. Throws ControllerSilent if the park doesn't take it. */
++  async send(connection: Connection, park: Park, kw: number | null, now: Date): Promise<void> {
++    if (this.last.get(park.id) === kw) return; // the park has it already: spare the radio channel
++    this.journal.write({ at: now.toISOString(), connection: connection.id, park: park.id, kw });
++    await this.link.set(park, kw);
++    this.last.set(park.id, kw);
++    void this.metrics.count("set_points_sent");
++  }
++}
+diff --git a/src/server.ts b/src/server.ts
+index 8c2826d..04d8fa8 100644
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -4,6 +4,7 @@ import type { Dispatcher } from "./dispatcher.ts";
+ import { BadOrder, UnknownConnection } from "./errors.ts";
+ import type { OrderBook } from "./orders.ts";
+ import type { Registry } from "./parks.ts";
++import type { Sender } from "./sender.ts";
+ import { parseOrder } from "./validate.ts";
+ 
+ const LONGEST_BODY = 64 * 1024;
+@@ -11,6 +12,7 @@ const LONGEST_BODY = 64 * 1024;
+ export interface Parts {
+   registry: Registry;
+   orders: OrderBook;
++  sender: Sender;
+   dispatcher: Dispatcher;
+   now: () => Date;
+ }
+@@ -31,7 +33,7 @@ export function createGridhandServer(parts: Parts): Server {
+     };
+     try {
+       if (request.method === "GET" && request.url === "/status") {
+-        reply(200, status(parts.registry, parts.orders, parts.dispatcher, parts.now()));
++        reply(200, status(parts.registry, parts.orders, parts.sender, parts.now()));
+       } else if (request.method === "POST" && request.url === "/orders") {
+         reply(200, await receive(parts, await bodyOf(request)));
+       } else {
+diff --git a/src/share.ts b/src/share.ts
+new file mode 100644
+index 0000000..662c93a
+--- /dev/null
++++ b/src/share.ts
+@@ -0,0 +1,20 @@
++import type { Park } from "./types.ts";
++
++/**
++ * Shares out what a connection may deliver among its parks, as docs/sharing.md says. Returns the set point of each park in
++ * whole kilowatts, by its id.
++ */
++export function share(parks: Park[], allowedKw: number): Map<string, number> {
++  const setPoints = new Map(parks.map((park) => [park.id, 0]));
++  const ranks = [...new Set(parks.map((park) => park.rank))].sort();
++  let left = Math.round(allowedKw * 100); // in hundredths of a kilowatt: whole numbers, so nothing is lost before the rounding
++  for (const rank of ranks) {
++    const served = parks.filter((park) => park.rank === rank && park.inService);
++    const wanted = 100 * served.reduce((sum, park) => sum + park.acKw, 0);
++    for (const park of served) {
++      setPoints.set(park.id, left >= wanted ? park.acKw : Math.floor((park.acKw * left) / wanted));
++    }
++    left = Math.max(0, left - wanted);
++  }
++  return setPoints;
++}
+diff --git a/src/types.ts b/src/types.ts
+index ac5a436..5c034b4 100644
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -4,6 +4,7 @@ export interface Park {
+   name: string;
+   peakKw: number;
+   acKw: number;
++  rank: number;
+   inService: boolean;
+   controller: string;
+ }
+diff --git a/tests/dispatcher.test.ts b/tests/dispatcher.test.ts
+index c1ef433..78cc048 100644
+--- a/tests/dispatcher.test.ts
++++ b/tests/dispatcher.test.ts
+@@ -2,25 +2,25 @@ import assert from "node:assert/strict";
+ import test from "node:test";
+ import { at, connection, order, park, plant } from "./helpers.ts";
+ 
+-test("a park gets its limit, and a release when it is over", async () => {
+-  const site = connection("C", park("a"));
++test("a limit is shared out, and the parks get a release when it is over", async () => {
++  const site = connection("C", park("a"), park("b", { rank: 2 }));
+   const { orders, dispatcher, sent } = plant(site);
+   orders.take(order("A", 60));
+   assert.deepEqual(await dispatcher.round(site, at("08:00:00")), []);
+-  assert.deepEqual(await dispatcher.round(site, at("09:00:00")), [{ park: "a", taken: true }]);
+-  assert.deepEqual(sent.splice(0), [["a", 600]]);
++  assert.deepEqual(await dispatcher.round(site, at("09:00:00")), [{ park: "a", taken: true }, { park: "b", taken: true }]);
++  assert.deepEqual(sent.splice(0), [["a", 1000], ["b", 200]]);
+   await dispatcher.round(site, at("12:00:00"));
+-  assert.deepEqual(sent.splice(0), [["a", null]]);
++  assert.deepEqual(sent.splice(0), [["a", null], ["b", null]]);
+   assert.deepEqual(await dispatcher.round(site, at("12:05:00")), []);
+   assert.deepEqual(sent, []);
+ });
+ 
+ test("a silent park raises an alarm and gets the release later", async () => {
+-  const site = connection("C", park("b"));
++  const site = connection("C", park("a"), park("b"));
+   const { orders, dispatcher, sent, silent, alarms } = plant(site);
+   orders.take(order("A", 50));
+   silent.add("b");
+-  assert.deepEqual(await dispatcher.round(site, at("09:00:00")), [{ park: "b", taken: false }]);
++  assert.deepEqual(await dispatcher.round(site, at("09:00:00")), [{ park: "a", taken: true }, { park: "b", taken: false }]);
+   assert.deepEqual(alarms, ["ALARM b at C is silent"]);
+   silent.clear();
+   await dispatcher.round(site, at("09:05:00"));
+@@ -28,7 +28,7 @@ test("a silent park raises an alarm and gets the release later", async () => {
+   await dispatcher.round(site, at("12:00:00"));
+   silent.clear();
+   await dispatcher.round(site, at("12:05:00"));
+-  assert.deepEqual(sent, [["b", 500], ["b", null]]);
++  assert.deepEqual(sent.filter(([id]) => id === "b"), [["b", 500], ["b", null]]);
+ });
+ 
+ test("rounds for one connection wait for each other", async () => {
+diff --git a/tests/helpers.ts b/tests/helpers.ts
+index 23ece02..7b1413c 100644
+--- a/tests/helpers.ts
++++ b/tests/helpers.ts
+@@ -2,12 +2,14 @@ import { Alarms } from "../src/alarms.ts";
+ import { Dispatcher } from "../src/dispatcher.ts";
+ import { ControllerSilent } from "../src/errors.ts";
+ import type { Journal } from "../src/journal.ts";
++import { Metrics } from "../src/metrics.ts";
+ import { OrderBook } from "../src/orders.ts";
+ import { Registry } from "../src/parks.ts";
++import { Sender } from "../src/sender.ts";
+ import type { Connection, JournalEntry, Order, Park } from "../src/types.ts";
+ 
+ export function park(id: string, more: Partial<Park> = {}): Park {
+-  return { id, name: id, peakKw: 1000, acKw: 1000, inService: true, controller: "http://127.0.0.1:1", ...more };
++  return { id, name: id, peakKw: 1000, acKw: 1000, rank: 1, inService: true, controller: "http://127.0.0.1:1", ...more };
+ }
+ 
+ export function connection(id: string, ...parks: Park[]): Connection {
+@@ -34,6 +36,7 @@ export function plant(...connections: Connection[]) {
+   };
+   const journal = { write: async (entry: JournalEntry) => void entries.push(entry) } as unknown as Journal;
+   const [registry, orders] = [new Registry(connections), new OrderBook()];
+-  const dispatcher = new Dispatcher(registry, orders, journal, link, new Alarms((line) => alarms.push(line)));
+-  return { registry, orders, dispatcher, sent, silent, entries, alarms };
++  const sender = new Sender(journal, link, new Metrics());
++  const dispatcher = new Dispatcher(registry, orders, sender, new Alarms((line) => alarms.push(line)));
++  return { registry, orders, sender, dispatcher, sent, silent, entries, alarms };
+ }
+diff --git a/tests/sender.test.ts b/tests/sender.test.ts
+new file mode 100644
+index 0000000..0bc0fa4
+--- /dev/null
++++ b/tests/sender.test.ts
+@@ -0,0 +1,29 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { ControllerSilent } from "../src/errors.ts";
++import { at, connection, park, plant } from "./helpers.ts";
++
++test("a set point goes to the journal and to the park", async () => {
++  const site = connection("C", park("a"));
++  const { sender, sent, entries } = plant(site);
++  await sender.send(site, site.parks[0], 400, at("09:00:00"));
++  assert.deepEqual(sent, [["a", 400]]);
++  assert.deepEqual(entries, [{ at: "2026-11-03T09:00:00.000Z", connection: "C", park: "a", kw: 400 }]);
++  assert.equal(sender.lastTaken(site.parks[0]), 400);
++});
++
++test("a set point that didn't change isn't sent again", async () => {
++  const site = connection("C", park("a"));
++  const { sender, sent } = plant(site);
++  for (const kw of [400, 400, 0, 0, null]) await sender.send(site, site.parks[0], kw, at("09:00:00"));
++  assert.deepEqual(sent, [["a", 400], ["a", 0], ["a", null]]);
++});
++
++test("a silent park keeps what it took before", async () => {
++  const site = connection("C", park("a"));
++  const { sender, silent } = plant(site);
++  await sender.send(site, site.parks[0], 400, at("09:00:00"));
++  silent.add("a");
++  await assert.rejects(sender.send(site, site.parks[0], 300, at("09:05:00")), ControllerSilent);
++  assert.equal(sender.lastTaken(site.parks[0]), 400);
++});
+diff --git a/tests/server.test.ts b/tests/server.test.ts
+index efba371..96571a9 100644
+--- a/tests/server.test.ts
++++ b/tests/server.test.ts
+@@ -5,7 +5,7 @@ import { createGridhandServer } from "../src/server.ts";
+ import { at, connection, order, park, plant } from "./helpers.ts";
+ 
+ async function office(t: TestContext) {
+-  const parts = plant(connection("C", park("a")));
++  const parts = plant(connection("C", park("a"), park("b"), park("c")));
+   const server = createGridhandServer({ ...parts, now: () => at("10:00:00") });
+   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+   t.after(() => server.close());
+@@ -21,11 +21,11 @@ async function office(t: TestContext) {
+ test("an order is answered when its set points are out", async (t) => {
+   const { post, status, silent } = await office(t);
+   assert.deepEqual(await post(order("A", 50)), [200, { id: "A", revision: 1, state: "accepted", silent: [] }]);
+-  assert.deepEqual(await status(), [{ connection: "C", limit: 50, parks: [{ park: "a", kw: 500 }] }]);
+-  silent.add("a");
+-  assert.deepEqual(await post(order("A", 40, { revision: 2 })), [200, { id: "A", revision: 2, state: "failed", silent: ["a"] }]);
++  assert.deepEqual(await status(), [{ connection: "C", limit: 50, parks: [{ park: "a", kw: 500 }, { park: "b", kw: 500 }, { park: "c", kw: 500 }] }]);
++  silent.add("c");
++  assert.deepEqual(await post(order("A", 40, { revision: 2 })), [200, { id: "A", revision: 2, state: "partly", silent: ["c"] }]);
+   assert.deepEqual(await post(order("A", 30, { revision: 2 })), [200, { id: "A", revision: 2, state: "accepted", silent: [] }]);
+-  assert.deepEqual(await post(order("B", 10, { from: "2026-11-03T11:00:00Z" })), [200, { id: "B", revision: 1, state: "failed", silent: ["a"] }]);
++  assert.deepEqual(await post(order("B", 10, { from: "2026-11-03T11:00:00Z" })), [200, { id: "B", revision: 1, state: "partly", silent: ["c"] }]);
+ });
+ 
+ test("what isn't an order for us is refused", async (t) => {
+diff --git a/tests/share.test.ts b/tests/share.test.ts
+new file mode 100644
+index 0000000..2a5591b
+--- /dev/null
++++ b/tests/share.test.ts
+@@ -0,0 +1,25 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { installedKw } from "../src/parks.ts";
++import { share } from "../src/share.ts";
++import { connection, park } from "./helpers.ts";
++
++test("the installed power is that of all parks, in service or not", () => {
++  assert.equal(installedKw(connection("C", park("a"), park("b"), park("c", { inService: false }))), 3000);
++});
++
++test("the lowest rank comes first and gets all it can deliver", () => {
++  const parks = [park("a", { rank: 3 }), park("b", { rank: 1 }), park("c", { rank: 2 })];
++  assert.deepEqual([...share(parks, 1500)], [["a", 0], ["b", 1000], ["c", 500]]);
++  assert.deepEqual([...share(parks, 3000)], [["a", 1000], ["b", 1000], ["c", 1000]]);
++});
++
++test("the same rank shares in proportion, in whole kilowatts rounded down", () => {
++  const parks = [park("a", { acKw: 500 }), park("b", { acKw: 1000 }), park("c", { rank: 2 })];
++  assert.deepEqual([...share(parks, 1000)], [["a", 333], ["b", 666], ["c", 0]]);
++});
++
++test("a park out of service gets nothing, and the others get its part", () => {
++  const parks = [park("a", { inService: false }), park("b"), park("c")];
++  assert.deepEqual([...share(parks, 1200)], [["a", 0], ["b", 600], ["c", 600]]);
++});

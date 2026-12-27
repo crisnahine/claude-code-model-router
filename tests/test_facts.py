@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import re
 import shutil
@@ -15,7 +16,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from support import ROOT, SLOWDOWN
+from support import PLUGIN, ROOT, SLOWDOWN
 
 sys.path.insert(0, str(ROOT / "tools"))
 import facts  # noqa: E402
@@ -27,7 +28,7 @@ NAMED = r"\(?`([a-z]+(?:-[a-z]+)+)`\)?"
 class Pages(unittest.TestCase):
     def test_every_measured_line_names_a_case_that_exists_or_says_by_hand(self):
         for page, text in PAGES.items():
-            marked = [line for line in text.splitlines() if re.search(r"\bmeasured (?:on|by hand)\b|\*\*measured\*\*", line, re.I)]
+            marked = [line for line in text.splitlines() if re.search(r"\bmeasured\b", line, re.I)]
             self.assertGreater(len(marked), 15, page)
             for line in marked:
                 with self.subTest(page=page, line=line[:90]):
@@ -70,6 +71,19 @@ class Requests(unittest.TestCase):
         self.assertFalse(ran.on("B", "opus"), "one that made no request ran on nothing")
 
 
+class WrongOptions(unittest.TestCase):
+    def test_a_mod_that_failed_to_load_for_another_reason_counts_as_not_loaded_whatever_the_option(self):
+        def session(*calls, router=None, options=None, **more):
+            if router == "mod" and not options:
+                raise facts.Broken("loaded no mod")
+            return unittest.mock.Mock()
+        home = unittest.mock.Mock(session=session, debug=lambda: "hooks module model-router@inline failed to load: SyntaxError: x")
+        checks = {text: ok for text, ok in facts.dropped_settings(home) if text.endswith("the mod loads")}
+        self.assertEqual([text for text, ok in checks.items() if ok], [])
+        options = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]
+        self.assertEqual({text.split()[1] for text in checks}, set(options))
+
+
 @unittest.skipIf(os.name == "nt", "the facts are repeated on macOS and Linux alone")
 class Runs(unittest.TestCase):
     def setUp(self):
@@ -107,6 +121,16 @@ class Runs(unittest.TestCase):
             yield "it asks", h.session().on("main", "opus")
         self.assertEqual(self.play(right)[0], 0)
         self.assertEqual(self.play(lambda h: iter(()))[0], 1, "a case that checks nothing shows nothing")
+
+    def test_a_check_that_fails_after_a_session_of_several_prompts_shows_what_that_one_did(self):
+        self.claude_that("for line in sys.stdin: ask(); print(json.dumps({'type': 'result'}), flush=True)")
+
+        def case(h):
+            yield "both were answered", len(h.chat("one", "two", sorts={})) == 3
+            yield "and the next check runs", True
+        code, out = self.play(case)
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"  FAIL both were answered\n    session 1: exit 0, requests \[\('main', 'claude-opus-5-6'\), \('main', .*\n  PASS and the next check runs\n")
 
     def test_a_session_that_asked_for_nothing_or_whose_mod_did_not_load_shows_nothing(self):
         def case(h):
@@ -149,6 +173,13 @@ class Runs(unittest.TestCase):
             self.assertEqual(facts.play_all(["a", "b", "c"], 3), 1)
             self.assertEqual(facts.play_all(["a", "c"], 1), 0)
         self.assertEqual(out.getvalue(), "a: done\nb: done\nc: done\n2 of 3 facts hold. Look at: b\na: done\nc: done\n2 of 2 facts hold\n")
+
+    def test_a_case_that_needs_another_temp_folder_says_so_itself(self):
+        for name, folder, says in (("skill-topics", "/tmp/claude-1/s/scratchpad", True), ("allow-list", "/tmp/claude-1/s/scratchpad", False), ("skill-topics", "/tmp", False)):
+            with unittest.mock.patch.object(facts, "play", return_value=0), unittest.mock.patch.object(facts.shutil, "which", return_value="x"), \
+                    unittest.mock.patch.object(facts.tempfile, "gettempdir", return_value=folder), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(facts.main([name]), 0)
+            self.assertEqual("needs a TMPDIR elsewhere" in out.getvalue(), says, (name, folder))
 
     def test_ctrl_c_reaches_a_case_once(self):
         # A terminal sends it to the whole group. A case that got it there and SIGTERM from `play_all` would stop cleaning up half way.

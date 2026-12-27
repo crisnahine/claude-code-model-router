@@ -78,9 +78,10 @@ class Shipped(unittest.TestCase):
 
     def test_who_runs_a_check_installs_no_package_unless_told_to(self):
         # A subagent can't ask, and an install fetches packages and runs their scripts as the person.
+        rule = r"nstall (?:missing dependencies|packages) only where (?:the|your) brief or the project's instructions say to\."
         for path in ("agents/implementer.md", "agents/verifier.md", "hooks/core/notes.ts"):
             text = (PLUGIN / path).read_text(encoding="utf-8")
-            self.assertRegex(text, r"Installing packages runs their own scripts, so install missing dependencies only where (?:the|your) brief or the project's instructions say to\.", path)
+            self.assertRegex(text, rule, path)
             self.assertIn("with the command that installs what is missing", text, path)
         for path in (*(PLUGIN / "agents").glob("*.md"), PLUGIN / "skills/route/SKILL.md"):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"npm (?:ci|install)|pip install|install them", path)
@@ -213,15 +214,26 @@ class Shipped(unittest.TestCase):
         for path in VIEW:
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"\$\.(?:process|prompt|agent\.spawn)\b", path.name)
 
-    def test_each_page_says_of_this_version_whether_it_was_measured(self):
-        """Each says that this version isn't measured, or links the page of its round. So a new version can't stand on an older one's result."""
-        for name, times in (("README.md", 1), ("docs/FAQ.md", 1), ("docs/BENCHMARKS.md", 2), ("site/index.html", 2), ("site/llms.txt", 1)):
+    def test_each_page_that_tells_a_round_names_the_models_and_the_month_and_no_version_of_the_plugin(self):
+        """The page of the round, which each links, names the build that ran. That a later version may stand on its result only while it does what that build did
+        is held by tools/won.py (tests/test_won.py), and not by a number on these pages."""
+        rounds = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))["hand"]
+        facts = set()
+        for told in (rounds["round"], rounds["fable"]):
+            ran = re.search(r"^- \*\*What was measured:\*\* .*?`[0-9a-f]{7,40}`.*? \d+ ([A-Z][a-z]+ 20\d\d)\. ", (ROOT / told["page"]).read_text(encoding="utf-8"), re.M)
+            self.assertIsNotNone(ran, told["page"])
+            facts |= {told["page"].removeprefix("docs/"), ran[1], *(told[key] for key in ("opus", "sonnet", "model") if key in told)}
+        own = rf'alt="version {MANIFEST["version"]}"|"softwareVersion": "{MANIFEST["version"]}"|Version {MANIFEST["version"]}, released '  # the badge, the site's facts and its footer
+        for name in ("README.md", "plugins/model-router/README.md", "docs/FAQ.md", "site/index.html", "site/llms.txt"):
             page = (ROOT / name).read_text(encoding="utf-8")
-            unmeasured = re.findall(r"(\d+\.\d+\.\d+) (?:\[|<a [^>]*>)?(?:isn't|has not been) measured", page)
-            rounds = re.findall(r"docs/BENCHMARK_(\d+\.\d+\.\d+)\.md|\]\(BENCHMARK_(\d+\.\d+\.\d+)\.md\)", page)
-            self.assertEqual(unmeasured + [a or b for a, b in rounds], [MANIFEST["version"]] * times, name)
-            for a, b in rounds:
-                self.assertTrue((ROOT / f"docs/BENCHMARK_{a or b}.md").is_file(), name)
+            with self.subTest(name):
+                self.assertEqual([fact for fact in sorted(facts) if fact not in page], [])
+                shown = re.sub(rf'<!--.*?-->|\]\([^)]*\)|^\[[^\]]+\]: .*$|\b(?:href|src|srcset)="[^"]*"|https?://[^\s"]+|{own}', " ", page, flags=re.M | re.S)
+                self.assertEqual(re.findall(r"(?<![\d.])0\.\d+\.\d+", shown), [])
+        first = re.search(r"\]\((BENCHMARK_[\w.-]+\.md)", (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8"))[1]
+        self.assertEqual(f"docs/{first}", rounds["round"]["page"])
+
+    def test_the_bug_form_names_this_version(self):
         form = (ROOT / ".github/ISSUE_TEMPLATE/bug.yml").read_text(encoding="utf-8")
         self.assertIn(f"placeholder: {MANIFEST['version']}\n", form)
 

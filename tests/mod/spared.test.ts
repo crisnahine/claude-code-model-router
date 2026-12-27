@@ -117,10 +117,11 @@ test('where nothing tells the model of an agent with route: false, explain names
   const [builtin, fable] = [{ source: 'builtin' }, { model: 'claude-fable-5-2' }]
   assert.deepEqual(says({ max_tier: 'sonnet' }, builtin, 'Explore', fable), ['sonnet', 'max_tier, sonnet, holds each of its requests.'])
   assert.equal(says({ max_tier: 'fable' }, builtin, 'Explore', fable)[0], null)
-  // A model that managed settings set stands over the limits.
-  const forced = setup({ max_tier: 'sonnet' }, { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } })
+  // A model that managed settings force on agents stands over the limits.
+  const env = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  const forced = setup({ max_tier: 'sonnet' }, { env })
   assert.equal(explainData(forced, call('mine', user)).model, 'sonnet')
-  assert.equal(explainData(forced, call('mine', user, {}, { managed: new Set(['CLAUDE_CODE_SUBAGENT_MODEL']) })).model, 'opus')
+  assert.equal(explainData(forced, call('mine', user, {}, { managed: new Set(Object.keys(env)) })).model, 'opus')
 })
 
 const OPEN = "your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is"

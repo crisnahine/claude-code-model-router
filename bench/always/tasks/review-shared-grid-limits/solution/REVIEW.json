@@ -1,0 +1,44 @@
+[
+  {
+    "file": "src/dispatcher.ts",
+    "line": 42,
+    "rule": "ORD-2",
+    "problem": "A limit of 0 is falsy, so an order to deliver nothing is handled like no order: the parks get a release, or nothing, and run at full power."
+  },
+  {
+    "file": "src/parks.ts",
+    "line": 27,
+    "rule": "ORD-6",
+    "problem": "The installed power is added up from the peak power of the modules, not from the AC power. The limit comes out some 25 percent too high."
+  },
+  {
+    "file": "src/share.ts",
+    "line": 9,
+    "rule": "SHR-2",
+    "problem": "sort() without a function compares numbers as texts, so rank 10 is served before rank 2. At OST-7 Ferrystone is throttled first."
+  },
+  {
+    "file": "src/sender.ts",
+    "line": 26,
+    "rule": "SND-2",
+    "problem": "A set point that stays the same isn't sent again. The controller forgets it after 15 minutes and the park goes back to full power while the order still holds."
+  },
+  {
+    "file": "src/sender.ts",
+    "line": 27,
+    "rule": "SND-1",
+    "problem": "The await is missing. The set point goes out before its entry is on the disk, and it also goes out if the journal can't be written."
+  },
+  {
+    "file": "src/dispatcher.ts",
+    "line": 61,
+    "rule": "SND-4",
+    "problem": "The try is around the whole loop. The first silent park ends it, and the parks after it get no set point in this round."
+  },
+  {
+    "file": "src/report.ts",
+    "line": 26,
+    "rule": "REP-1",
+    "problem": "The report only counts the first park of a connection, so the energy that the others lost is never paid for."
+  }
+]

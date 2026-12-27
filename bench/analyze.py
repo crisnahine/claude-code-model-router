@@ -348,6 +348,11 @@ def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str 
     builds = {r.get("plugin_hash") for r in ours}
     if len(builds) > 1:
         why.append(f"`{name}`'s runs loaded {len(builds)} plugin builds (`plugin_hash`)")
+    for who, runs in ((name, ours), (base, theirs)):  # run.py compares these only with the rows of its own --out
+        for key, what in (("env_hash", "environments"), ("session_effort", "efforts")):
+            had = {r.get(key) for r in runs}
+            if len(had) > 1:
+                why.append(f"`{who}`'s runs had {len(had)} {what} (`{key}`)")
     paid = rowfile.credentials(ours + theirs)
     if len(paid) > 1:
         why.append(f"the runs paid with {len(paid)} credentials (`auth`): {', '.join(f'`{a}`' for a in paid)}; they "
@@ -355,12 +360,13 @@ def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str 
     versions = sorted({str(r.get("claude_version")) for r in ours + theirs})
     if len(versions) > 1:
         why.append(f"the runs ran on {len(versions)} Claude Code versions (`claude_version`): {', '.join(versions)}")
-    # A task may have its own budget, but both sides must have run it at that one.
-    for task in sorted({r["task"] for r in ours} & {r["task"] for r in theirs}):
-        a, b = (", ".join(sorted({str(r["budget_usd"]) for r in side if r["task"] == task})) for side in (ours, theirs))
-        if a != b:
-            why.append(f"`{task}` ran at budget {a} under `{name}` and {b} under `{base}` (`budget_usd`)")
-            break
+    # A task may have its own budget or time limit, but both sides must have run it at that one.
+    for key, what in (("budget_usd", "budget"), ("timeout", "time limit")):
+        for task in sorted({r["task"] for r in ours} & {r["task"] for r in theirs}):
+            a, b = (", ".join(sorted({str(r.get(key)) for r in side if r["task"] == task})) for side in (ours, theirs))
+            if a != b:
+                why.append(f"`{task}` ran at {what} {a} under `{name}` and {b} under `{base}` (`{key}`)")
+                break
     dirty = sum(bool(r.get("bench_dirty")) for r in ours + theirs)
     if dirty:
         why.append(f"{dirty} of the runs ran from code with uncommitted changes (`bench_dirty`)")
@@ -1338,7 +1344,8 @@ def _regraded(results: Results) -> str | None:
 
 
 BUDGET_TOLD = ("Claude Code tells the main conversation of each run its budget and what it has spent so far, since each has a hard cap "
-               "(`--max-budget-usd`). A session without the cap isn't told, and may spend more freely.")
+               "(`--max-budget-usd`). An agent is told the same from its first tool call on. A session without the cap isn't told, and may "
+               "spend more freely.")
 OLD_ROUND = "https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md"
 
 
@@ -1348,7 +1355,7 @@ def _rule() -> list[str]:
     return [
         "## How a verdict is reached", "",
         "The rule is fixed before the first run that counts. The router gets one verdict against each baseline.", "",
-        "- A task counts as solved only when its check passes. A run that the time limit or the budget cap stopped counts "
+        "- A task counts as solved only when its check passes. Some checks allow a slip or two. A run that the time limit or the budget cap stopped counts "
         "as failed, whatever its files hold.",
         "- The router's runs and the baseline's are paired by task. The pass-rate gap is the mean of the tasks' gaps.",
         "- The cost of a run is compared twice, on each task's mean. The tasks' log ratios weigh every task the same. Their differences in "
@@ -1395,19 +1402,44 @@ def _error_rates() -> list[str]:
 
 
 def _empty_page(results: Results) -> dict:
-    """The page while no run of this version is on record: what will be measured, against what and by which rule."""
+    """The page while no run of this version is on record: what the shorter rounds found, what will be measured, against what and by which rule."""
     own, left_out = pairs(results.configs), _left_out(results)
+    book = json.loads((BENCH / "headline.json").read_text(encoding="utf-8"))  # the newest round's figures, by tools/headline.py
+    s, newest, fable = book["said"], *(Path(book["hand"][name]["page"]).name for name in ("round", "fable"))
     return {"header": "\n".join([
         "# Benchmarks", "",
-        "By the round that this page describes, Model Router 0.3.1 has not been measured yet. A shorter one of 26 December 2026, with a rule "
-        "of its own, found no proven difference in cost: [the benchmark of 0.3.1](BENCHMARK_0.3.1.md). So we claim no saving and no gain in "
-        "quality.", "",
-        f"[The page at the tag v0.2.9]({OLD_ROUND}) has the last full round. It measured 0.2.9, which chose models by other rules, "
-        "and its verdict was \"no difference shown\". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. 5 of the round's checks "
-        "could fail a right answer, so read those numbers with care."]),
+        f"**The newest result for single requests, of {s['month']}: Model Router won against {s['opus']} alone.** With its option `session_routing` at {s['setting']}, a task cost {s['saved']} on average (95% range {s['saved_range']}), and all {s['tasks']} tasks together {s['saved_all']} in dollars. It solved {s['solved']} runs, and Opus alone {s['solved_opus']}. Plain {s['sonnet']} cost {s['sonnet_saved']} and solved {s['solved_sonnet']}. Against plain Sonnet the work cost {s['over_sonnet']} per task with Model Router, and {s['over_sonnet_all']} in dollars. It solved {s['router_to_sonnet_apart']} (95% range {s['router_to_sonnet_apart_range']}). By the same rule plain Sonnet would have won against Opus too, at a lower price. {s['ran']} [Read the benchmark on {s['opus']}]({newest}). "
+        "By the longer round that this page describes below, this version has not been measured yet.", "",
+        "The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: our rounds without it proved none there.", "",
+        f"**In a {s['fable']} session work with agents cost {s['agents_fable']} without any option on.** Model Router won that round, of {s['agents_month']}, by a rule fixed before the first paid run. It ran {s['agents_of']} tasks that a command starting agents set off, at `medium` effort, with and without Model Router, in a Fable 5.2 and in an Opus 5.6 session. In the Fable 5.2 session a task cost {s['agents_fable']} on average with Model Router (95% range {s['agents_fable_range']}). In the Opus 5.6 session it cost {s['agents_opus']} ({s['agents_opus_range']}), but in dollars that isn't proven ({s['agents_opus_usd_range']} a task), so we claim no saving there. Each side solved {s['agents_fable_solved']} of {s['agents_every']} tasks, one run each, so these tasks can't show a loss of quality. One of them, a hard one, isn't in the cost. The tasks don't show that you need Fable, since plain Opus 5.6 solved them too, for {s['agents_plain_opus_bill']}, against {s['agents_fable_bill']} on Fable with Model Router. We had widened a line of its guide after reading sessions on these tasks, so the round doesn't tell what it saves on other work. [Read this before you quote it](BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md#before-you-quote-this).", "",
+        f"**An earlier version had won the same tasks in a {s['fable']} session.** In {s['fable_month']} it took off {s['fable_medium'].split()[0]} a task at medium effort and "
+        f"{s['fable_xhigh'].split()[0]} at `xhigh`. With it at `xhigh` the work cost {s['fable_cross']} as much as without it at medium (95% range {s['fable_cross_range']}), and a plain {s['opus']} "
+        "session solved the same tasks for less. In the table it counts with the first run of each task, and three tasks ran twice more. Of the 6 repeats on each side, 3 failed without Model Router and none with it. "
+        "[Read this before you quote it](" + fable + "#before-you-quote-this).", "",
+        "| What was compared | Verdict | Cost | Solved |",
+        "| :- | :- | :- | :- |",
+        f"| [{s['opus']}, {s['date']}]({newest}): {s['tasks']} requests in an {s['opus']} session, with the option at {s['setting']} and without the plugin | "
+        f"**Won**, by a rule fixed first | **{s['saved']}** per task, {s['saved_all']} in all | {s['solved']}, against {s['solved_opus']} |",
+        f"| The same round: plain {s['sonnet']} against {s['opus']}, both without the plugin | Would have won too | {s['sonnet_saved']} per task, "
+        f"{s['sonnet_all']} in all | {s['solved_sonnet']} of {s['runs']}, against {s['solved_opus']} |",
+        "| [Opus 5.6, 26 December 2026](BENCHMARK_OPUS_5.6_2026-12-26.md): 40 everyday requests in an Opus 5.6 session, with the option at `auto` on an earlier build, and without the plugin | "
+        "**Won**, by a rule fixed first | **22% less** per task, 14% less in all | 233 of 240, against 237 |",
+        "| The same round: plain Sonnet 5.6 against Opus 5.6, both without the plugin | Would have won too | 47% less per task, "
+        "46% less in all | 234 of 240, against 237 |",
+        "| [Opus 5.6, work with agents](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task over 20 of them, "
+        "not proven | 21 of 21, against 21 |",
+        "| The same round: these tasks at `xhigh` | No proven difference | 20% less per task over 20 of them, but more dollars in all | 20 of 21, against 21 |",
+        f"| [{s['fable']}, work with agents]({fable}): the same tasks in a {s['fable']} session, at medium effort | **Costs less**, by a rule fixed first | "
+        f"**{s['fable_medium']}** per task over {s['fable_tasks']} of them ({s['fable_medium_range']}) | {s['fable_medium_solved']}, against {s['fable_medium_plain_solved']} |",
+        f"| The same round: these tasks at `xhigh` | **Costs less** | **{s['fable_xhigh']}** per task over {s['fable_tasks']} of them ({s['fable_xhigh_range']}) | {s['fable_xhigh_solved']}, against {s['fable_xhigh_plain_solved']}, where two runs were ended for their price |",
+        f"| [Fable 5.2 and Opus 5.6, work with agents, December 2026](BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md): the same tasks with a newer build, in a Fable 5.2 session at medium effort | **Won**, by a rule fixed first: costs less | **{s['agents_fable']}** per task over {s['agents_of']} of them ({s['agents_fable_range']}) | {s['agents_fable_solved']} of {s['agents_every']}, against {s['agents_fable_plain_solved']} |",
+        f"| The same round: in an Opus 5.6 session | No proven difference in dollars | {s['agents_opus']} per task over {s['agents_of']} of them ({s['agents_opus_range']}) | {s['agents_opus_solved']} of {s['agents_every']}, against {s['agents_opus_plain_solved']} |",
+        f"| [0.2.9]({OLD_ROUND}): the last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right "
+        "answer | No difference shown | No difference shown | 93 of 96, against 92 |",
+        "| [Late answers](LATE_ANSWERS.md): Sonnet against Opus late in two long sessions, without the plugin | Passed | Not its question | 20 of 20, against 20 |"]),
         "body": "\n".join([
-            "## What will be measured", "",
-            "Two questions: does a session cost less with the router, and is its work as good? Each task in "
+            "## The longer round", "",
+            "It asks two questions: does a session cost less with the router, and is its work as good? [The strategy](STRATEGY.md#still-open) says which round comes next. Each task in "
             "[`bench/tasks/`](../bench/tasks) runs several times under each configuration, and a script checks what each run leaves. "
             f"Cost is what Claude Code reports, at list price. {BUDGET_TOLD}", "",
             *[f"- `{c['id']}`: {c['description']}." for c in results.configs], "",

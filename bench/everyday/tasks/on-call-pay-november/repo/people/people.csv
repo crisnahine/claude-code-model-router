@@ -1,0 +1,38 @@
+login,name,team,office,contract,role
+rcasteleiro,Rui Casteleiro,tickets,porto,all-in,Team lead
+ifalcoeira,Ines Falcoeira,tickets,porto,standard,Software engineer
+dmourinhal,Duarte Mourinhal,tickets,porto,standard,Software engineer
+bsalgueda,Beatriz Salgueda,tickets,porto,standard,Senior engineer
+tvilarim,Tome Vilarim,tickets,porto,contractor,Software engineer
+zbrzeglik,Zofia Brzeglik,tickets,gdansk,standard,Software engineer
+mwilczun,Marek Wilczun,berths,gdansk,all-in,Team lead
+hdrozdowicka,Hanna Drozdowicka,berths,gdansk,standard,Senior engineer
+pzalewnik,Piotr Zalewnik,berths,gdansk,standard,Software engineer
+kmorzyk,Kasia Morzyk,berths,gdansk,standard,Software engineer
+olindgruen,Oskar Lindgruen,berths,leipzig,standard,Software engineer
+ftrzmielak,Filip Trzmielak,berths,gdansk,contractor,Software engineer
+avossbrink,Anke Vossbrink,payments,leipzig,all-in,Team lead
+jhellmeyer,Jonas Hellmeyer,payments,leipzig,standard,Senior engineer
+lruhkopf,Lena Ruhkopf,payments,leipzig,standard,Software engineer
+moberlauf,Matthis Oberlauf,payments,leipzig,standard,Software engineer
+cweidenfels,Clara Weidenfels,payments,leipzig,standard,Software engineer
+nbarqueiro,Nuno Barqueiro,payments,porto,standard,Software engineer
+nfeldhaus,Nora Feldhaus,payments,leipzig,standard,Junior engineer
+tradlin,Tomasz Radlin,platform,gdansk,all-in,Team lead
+eklosinska,Ewa Klosinska,platform,gdansk,standard,Site reliability engineer
+jwronicz,Jakub Wronicz,platform,gdansk,standard,Site reliability engineer
+sachterkamp,Sven Achterkamp,platform,leipzig,standard,Senior engineer
+moliveirinha,Marta Oliveirinha,platform,porto,standard,Site reliability engineer
+ipawluk,Igor Pawluk,platform,gdansk,standard,Software engineer
+squintanal,Sofia Quintanal,manifests,porto,standard,Team lead
+gferrador,Goncalo Ferrador,manifests,porto,standard,Software engineer
+tabrunhal,Teresa Abrunhal,manifests,porto,standard,Senior engineer
+msardo,Miguel Sardo,manifests,porto,standard,Software engineer
+knizinska,Karolina Nizinska,manifests,gdansk,standard,Software engineer
+prendeiro,Paulo Rendeiro,manifests,porto,contractor,Software engineer
+bhansmann,Birte Hansmann,identity,leipzig,all-in,Team lead
+fdornbach,Felix Dornbach,identity,leipzig,standard,Software engineer
+glohwasser,Greta Lohwasser,identity,leipzig,standard,Senior engineer
+aszulik,Adam Szulik,identity,gdansk,standard,Software engineer
+tebersbach,Till Ebersbach,identity,leipzig,standard,Software engineer
+jteles,Joaquim Teles,identity,porto,standard,Data analyst

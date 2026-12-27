@@ -73,11 +73,11 @@ export async function beforeAgent(hook: Hook): Promise<Answer> {
   const run = runOf(setup, route)
   const id = String(tool_use_id)
   await store.edit(was => {
-    const now = { ...seen(hook, was), book: counted(was.book, isChanged(decision), !!decision.escalatedFrom) }
+    const now = { ...seen(hook, was), book: counted(was.book, isChanged(setup, route), !!decision.escalatedFrom) }
     if (answer?.deny !== undefined) return now
     const { name, model, effort } = toolInput
     const given = { subagent_type: call.agent, name, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(markedRedo(toolInput) ? { description: 'Redo:' } : {}) }
-    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given, ...(answer?.note ? { note: answer.note } : {}) }
+    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given, ...(world.options.cap ? { cap: world.options.cap } : {}), ...(answer?.note ? { note: answer.note } : {}) }
     // The agent's id is known once the call answers; until then its run goes by the call's.
     const runs = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) })
     return { ...now, book: { ...now.book, runs }, sent: kept(now.sent, id, sent) }

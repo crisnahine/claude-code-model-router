@@ -1,0 +1,14 @@
+[
+  {"article": "04018830000012", "name": "Heparin 5000 IU/ml, vial 5 ml", "pieces": 10},
+  {"article": "04018830000029", "name": "Ceftriaxone 2 g, vial", "pieces": 10},
+  {"article": "04018830000036", "name": "Saline 0.9 %, bag 500 ml", "pieces": 20},
+  {"article": "04018830000043", "name": "Paracetamol 1 g, bottle", "pieces": 12},
+  {"article": "04018830001101", "name": "Ondansetron 4 mg, ampoule", "pieces": 5},
+  {"article": "04018830001118", "name": "Enoxaparin 40 mg, syringe", "pieces": 10},
+  {"article": "05390611000170", "name": "Metoprolol 47.5 mg, tablet", "pieces": 100},
+  {"article": "05390611000217", "name": "Pantoprazole 40 mg, vial", "pieces": 10},
+  {"article": "05390611001016", "name": "Potassium chloride 7.45 %, ampoule", "pieces": 20},
+  {"article": "05390611001122", "name": "Insulin aspart 100 U/ml, vial", "pieces": 5},
+  {"article": "07310950000301", "name": "Amoxicillin 1 g, vial", "pieces": 10},
+  {"article": "07310950000172", "name": "Glucose 5 %, bag 1000 ml", "pieces": 10}
+]

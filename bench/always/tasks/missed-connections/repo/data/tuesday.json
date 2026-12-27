@@ -1,0 +1,443 @@
+{
+ "arrivals": {
+  "A75": {
+   "from": "Fennholt",
+   "due": "2026-11-03T11:00",
+   "expected": "2026-11-03T11:05",
+   "status": "in"
+  },
+  "A78": {
+   "from": "Skelling",
+   "due": "2026-11-03T14:10",
+   "expected": "2026-11-03T14:10",
+   "status": "under way"
+  },
+  "A80": {
+   "from": "Marrick",
+   "due": "2026-11-03T13:20",
+   "expected": "2026-11-03T13:20",
+   "status": "under way"
+  }
+ },
+ "trains": {
+  "D405": {
+   "to": "Velmen",
+   "departs": "2026-11-03T11:20",
+   "arrives": "2026-11-03T17:00",
+   "units": 40,
+   "kilos": 700000,
+   "sockets": 6,
+   "fast": false,
+   "status": "gone"
+  },
+  "D411": {
+   "to": "Velmen",
+   "departs": "2026-11-03T17:05",
+   "arrives": "2026-11-03T22:40",
+   "units": 36,
+   "kilos": 600000,
+   "sockets": 4,
+   "fast": false,
+   "status": "planned"
+  },
+  "D413": {
+   "to": "Velmen",
+   "departs": "2026-11-03T18:30",
+   "arrives": "2026-11-03T23:10",
+   "units": 14,
+   "kilos": 240000,
+   "sockets": 2,
+   "fast": true,
+   "status": "planned"
+  },
+  "D415": {
+   "to": "Velmen",
+   "departs": "2026-11-03T21:15",
+   "arrives": "2026-11-04T06:10",
+   "units": 20,
+   "kilos": 320000,
+   "sockets": 3,
+   "fast": false,
+   "status": "planned"
+  },
+  "D419": {
+   "to": "Velmen",
+   "departs": "2026-11-04T05:30",
+   "arrives": "2026-11-04T11:20",
+   "units": 40,
+   "kilos": 700000,
+   "sockets": 4,
+   "fast": false,
+   "status": "planned"
+  },
+  "D420": {
+   "to": "Oskarhafn",
+   "departs": "2026-11-03T16:40",
+   "arrives": "2026-11-03T23:15",
+   "units": 30,
+   "kilos": 500000,
+   "sockets": 4,
+   "fast": false,
+   "status": "planned"
+  },
+  "D422": {
+   "to": "Oskarhafn",
+   "departs": "2026-11-03T20:10",
+   "arrives": "2026-11-04T03:00",
+   "units": 16,
+   "kilos": 260000,
+   "sockets": 2,
+   "fast": false,
+   "status": "planned"
+  },
+  "D426": {
+   "to": "Oskarhafn",
+   "departs": "2026-11-04T02:30",
+   "arrives": "2026-11-04T08:45",
+   "units": 36,
+   "kilos": 600000,
+   "sockets": 4,
+   "fast": false,
+   "status": "planned"
+  },
+  "D431": {
+   "to": "Tirrel",
+   "departs": "2026-11-03T19:00",
+   "arrives": "2026-11-03T21:30",
+   "units": 24,
+   "kilos": 400000,
+   "sockets": 2,
+   "fast": false,
+   "status": "planned"
+  }
+ },
+ "customers": {
+  "C17": {
+   "name": "Tessel Flour",
+   "class": "standard",
+   "notices": true
+  },
+  "C22": {
+   "name": "Orrin Pharma",
+   "class": "express",
+   "notices": true
+  },
+  "C31": {
+   "name": "Haldane Tiles",
+   "class": "standard",
+   "notices": true
+  },
+  "C38": {
+   "name": "Brightmoor Paints",
+   "class": "standard",
+   "notices": false
+  },
+  "C40": {
+   "name": "Vale Dairy",
+   "class": "express",
+   "notices": true
+  }
+ },
+ "boxes": {
+  "KLTU1180236": {
+   "customer": "C17",
+   "feet": 20,
+   "kilos": 21600,
+   "cooled": false,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A75",
+   "to": "Velmen",
+   "train": "D405",
+   "status": "gone",
+   "deliver_by": null,
+   "booked": "2026-10-28T09:12"
+  },
+  "KLTU2204171": {
+   "customer": "C17",
+   "feet": 40,
+   "kilos": 26400,
+   "cooled": false,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A78",
+   "to": "Velmen",
+   "train": "D411",
+   "status": "booked",
+   "deliver_by": "2026-11-04T08:00",
+   "booked": "2026-10-27T10:05"
+  },
+  "KLTU2204187": {
+   "customer": "C17",
+   "feet": 20,
+   "kilos": 22100,
+   "cooled": false,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A78",
+   "to": "Velmen",
+   "train": "D411",
+   "status": "booked",
+   "deliver_by": null,
+   "booked": "2026-10-27T10:05"
+  },
+  "KLXU3051942": {
+   "customer": "C22",
+   "feet": 20,
+   "kilos": 9800,
+   "cooled": true,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A78",
+   "to": "Velmen",
+   "train": "D411",
+   "status": "booked",
+   "deliver_by": "2026-11-03T23:30",
+   "booked": "2026-10-30T15:40"
+  },
+  "KLXU3051958": {
+   "customer": "C22",
+   "feet": 20,
+   "kilos": 9400,
+   "cooled": true,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A78",
+   "to": "Oskarhafn",
+   "train": "D420",
+   "status": "booked",
+   "deliver_by": "2026-11-04T09:00",
+   "booked": "2026-10-30T15:40"
+  },
+  "KLTU4417720": {
+   "customer": "C31",
+   "feet": 40,
+   "kilos": 29500,
+   "cooled": false,
+   "dangerous": null,
+   "group": "G7",
+   "arrival": "A78",
+   "to": "Velmen",
+   "train": "D411",
+   "status": "booked",
+   "deliver_by": "2026-11-04T12:00",
+   "booked": "2026-10-26T08:30"
+  },
+  "KLTU4417735": {
+   "customer": "C31",
+   "feet": 40,
+   "kilos": 29900,
+   "cooled": false,
+   "dangerous": null,
+   "group": "G7",
+   "arrival": "A80",
+   "to": "Velmen",
+   "train": "D411",
+   "status": "booked",
+   "deliver_by": "2026-11-04T12:00",
+   "booked": "2026-10-26T08:30"
+  },
+  "KLTU4417741": {
+   "customer": "C31",
+   "feet": 20,
+   "kilos": 28800,
+   "cooled": false,
+   "dangerous": null,
+   "group": "G7",
+   "arrival": "A80",
+   "to": "Velmen",
+   "train": "D411",
+   "status": "booked",
+   "deliver_by": null,
+   "booked": "2026-10-26T08:30"
+  },
+  "KLTU5590016": {
+   "customer": "C38",
+   "feet": 20,
+   "kilos": 18200,
+   "cooled": false,
+   "dangerous": "3",
+   "group": null,
+   "arrival": "A78",
+   "to": "Oskarhafn",
+   "train": "D422",
+   "status": "booked",
+   "deliver_by": "2026-11-04T06:00",
+   "booked": "2026-10-29T11:20"
+  },
+  "KLTU5590022": {
+   "customer": "C38",
+   "feet": 30,
+   "kilos": 20900,
+   "cooled": false,
+   "dangerous": "3",
+   "group": null,
+   "arrival": "A78",
+   "to": "Velmen",
+   "train": "D411",
+   "status": "booked",
+   "deliver_by": "2026-11-03T23:00",
+   "booked": "2026-10-29T11:20"
+  },
+  "KLXU6120483": {
+   "customer": "C40",
+   "feet": 45,
+   "kilos": 24700,
+   "cooled": true,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A80",
+   "to": "Velmen",
+   "train": "D413",
+   "status": "booked",
+   "deliver_by": "2026-11-03T23:30",
+   "booked": "2026-10-31T07:55"
+  },
+  "KLXU6120499": {
+   "customer": "C40",
+   "feet": 40,
+   "kilos": 23800,
+   "cooled": true,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A75",
+   "to": "Oskarhafn",
+   "train": "D420",
+   "status": "booked",
+   "deliver_by": null,
+   "booked": "2026-10-31T07:55"
+  },
+  "KLTU7008315": {
+   "customer": "C17",
+   "feet": 45,
+   "kilos": 24300,
+   "cooled": false,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A75",
+   "to": "Velmen",
+   "train": "D415",
+   "status": "booked",
+   "deliver_by": "2026-11-04T10:00",
+   "booked": "2026-10-25T14:10"
+  },
+  "KLTU7008321": {
+   "customer": "C31",
+   "feet": 40,
+   "kilos": 28700,
+   "cooled": false,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A75",
+   "to": "Velmen",
+   "train": "D415",
+   "status": "booked",
+   "deliver_by": null,
+   "booked": "2026-10-25T14:10"
+  },
+  "KLTU7331904": {
+   "customer": "C38",
+   "feet": 20,
+   "kilos": 14300,
+   "cooled": false,
+   "dangerous": "8",
+   "group": null,
+   "arrival": "A75",
+   "to": "Velmen",
+   "train": "D419",
+   "status": "booked",
+   "deliver_by": null,
+   "booked": "2026-10-24T16:45"
+  },
+  "KLTU7331910": {
+   "customer": "C38",
+   "feet": 20,
+   "kilos": 15000,
+   "cooled": false,
+   "dangerous": "4",
+   "group": null,
+   "arrival": "A80",
+   "to": "Tirrel",
+   "train": "D431",
+   "status": "booked",
+   "deliver_by": "2026-11-03T23:00",
+   "booked": "2026-10-24T16:45"
+  },
+  "KLTU8842650": {
+   "customer": "C17",
+   "feet": 40,
+   "kilos": 27200,
+   "cooled": false,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A80",
+   "to": "Oskarhafn",
+   "train": "D422",
+   "status": "booked",
+   "deliver_by": "2026-11-04T07:30",
+   "booked": "2026-10-28T13:00"
+  },
+  "KLTU8842666": {
+   "customer": "C31",
+   "feet": 40,
+   "kilos": 27900,
+   "cooled": false,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A75",
+   "to": "Oskarhafn",
+   "train": "D426",
+   "status": "booked",
+   "deliver_by": "2026-11-04T12:00",
+   "booked": "2026-10-28T13:00"
+  },
+  "KLTU9015374": {
+   "customer": "C31",
+   "feet": 20,
+   "kilos": 16100,
+   "cooled": false,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A75",
+   "to": "Tirrel",
+   "train": null,
+   "status": "waiting",
+   "deliver_by": "2026-11-04T18:00",
+   "booked": "2026-11-02T17:20"
+  },
+  "KLTU9015389": {
+   "customer": "C17",
+   "feet": 30,
+   "kilos": 19900,
+   "cooled": false,
+   "dangerous": null,
+   "group": null,
+   "arrival": "A80",
+   "to": "Oskarhafn",
+   "train": "D420",
+   "status": "booked",
+   "deliver_by": "2026-11-04T07:00",
+   "booked": "2026-10-28T13:00"
+  }
+ },
+ "journal": [
+  {
+   "at": "2026-11-03T08:40",
+   "what": "booked",
+   "box": "KLTU8842666",
+   "to": "D426"
+  },
+  {
+   "at": "2026-11-03T11:06",
+   "what": "in",
+   "arrival": "A75",
+   "time": "2026-11-03T11:05"
+  },
+  {
+   "at": "2026-11-03T11:21",
+   "what": "gone",
+   "train": "D405"
+  }
+ ],
+ "notices": []
+}

@@ -1,0 +1,26 @@
+{
+  "code": "HOLT",
+  "name": "Holtenby Dry Goods",
+  "specs": [
+    { "ingredient": "YEAST", "from": "2024-01-01", "name": "yeast" },
+    { "ingredient": "SALT", "from": "2024-01-01", "name": "salt" },
+    { "ingredient": "SUGAR", "from": "2024-01-01", "name": "sugar" },
+    {
+      "ingredient": "BAKPO",
+      "from": "2024-01-01",
+      "name": "baking powder",
+      "parts": [
+        { "name": "diphosphates", "percent": 42, "class": "raising agent" },
+        { "name": "maize starch", "percent": 30 },
+        { "name": "sodium carbonates", "percent": 28, "class": "raising agent" }
+      ]
+    },
+    { "ingredient": "STARCH", "from": "2024-01-01", "name": "maize starch" },
+    {
+      "ingredient": "VANI",
+      "from": "2024-01-01",
+      "name": "vanilla sugar",
+      "parts": [{"name": "sugar", "percent": 97}, {"name": "vanilla extract", "percent": 3}]
+    }
+  ]
+}

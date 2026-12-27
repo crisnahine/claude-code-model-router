@@ -1,4 +1,6 @@
-"""No page that is written by hand has a sentence over 40 words. docs/BENCHMARKS.md is left out, since bench/analyze.py writes it."""
+"""No page that is written by hand for people has a sentence over 40 words. Left out are docs/BENCHMARKS.md, which bench/analyze.py writes, the changelog, the
+RULES.md of each round, which was fixed before the round, and the texts that the plugin has for Claude. The pages that say where
+`session_routing: auto` acts name the version of Opus that the code does."""
 from __future__ import annotations
 
 import re
@@ -33,10 +35,29 @@ def long_sentences(text: str) -> list[str]:
 
 class Docs(unittest.TestCase):
     def test_no_page_written_by_hand_has_a_long_sentence(self):
-        for path in [ROOT / "README.md", ROOT / "CONTRIBUTING.md", PLUGIN / "README.md", *sorted((ROOT / "docs").glob("*.md"))]:
-            if path.name != "BENCHMARKS.md":
+        for path in sorted({*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md"), *(ROOT / "bench").glob("*.md"), PLUGIN / "README.md"}):
+            if path.name not in ("BENCHMARKS.md", "CHANGELOG.md"):
                 with self.subTest(path.relative_to(ROOT).as_posix()):
                     self.assertEqual(long_sentences(path.read_text(encoding="utf-8")), [], f"split a sentence over {LONG} words")
+
+    def test_the_rules_that_each_claude_session_here_reads_stay_short(self):
+        self.assertLessEqual(len((ROOT / "CLAUDE.md").read_text(encoding="utf-8").splitlines()), 60)
+
+    def test_no_page_holds_the_marks_of_an_unsettled_merge(self):
+        for path in [*ROOT.glob("*.md"), *PLUGIN.rglob("*.md"), *(ROOT / "docs").glob("*.md"), *(ROOT / "bench").glob("*.md"), *(ROOT / "site").iterdir()]:
+            if path.is_file():
+                with self.subTest(path.relative_to(ROOT).as_posix()):
+                    self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?m)^(?:<{7}|={7}|>{7})(?: |$)")
+
+    def test_each_page_names_the_version_of_opus_that_auto_acts_on(self):
+        major, minor = re.search(r"\bisTested = .*\[(\d+), (\d+)\]", (PLUGIN / "hooks/core/ids.ts").read_text(encoding="utf-8")).groups()
+        for path in (ROOT / "README.md", *(ROOT / "docs" / name for name in ("GUIDE.md", "FAQ.md", "TESTING.md")), ROOT / "site/index.html",
+                     ROOT / "site/llms.txt", PLUGIN / "README.md", PLUGIN / ".claude-plugin/plugin.json"):
+            with self.subTest(path.relative_to(ROOT).as_posix()):
+                text = re.sub(r"<!--f [\w-]+-->.*?<!--/f-->", " ", path.read_text(encoding="utf-8"), flags=re.S)  # a round's figures name what it ran on
+                told = [one for one in sentences(text) if re.search(r"\bauto\b", one) and "benchmark" not in one]
+                named = [version for one in told for version in re.findall(r"\bOpus (\d+\.\d+)", one)]
+                self.assertEqual({*named}, {f"{major}.{minor}"}, "hooks/core/ids.ts (isTested) and this page name another Opus for `session_routing: auto`")
 
     def test_only_words_that_run_on_count(self):
         def words(count: int) -> str:

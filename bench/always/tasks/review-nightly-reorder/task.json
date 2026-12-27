@@ -1,0 +1,5 @@
+{
+  "class": "review",
+  "revision": 2,
+  "brief": "Please review change.diff before it goes live on Monday. With it, storeroom orders from our suppliers by itself every night, and an order can have several lines. The change is in the repository already. docs/ordering.md is the page we agreed on for it, and the other pages in docs/ hold as well. Find every fault that the change brings in, in whatever file: code that does something other than the documents say, or that worked before and no longer does, also where the change should have touched it and didn't. Write REVIEW.json in the repository root: a JSON list with one object for each fault, each exactly {\"file\": its path from the root, \"line\": the number of the line to correct in that file as it is now, \"problem\": what goes wrong and when, in a sentence or two}. Style, speed, missing tests, ideas and whatever the documents accept don't belong in it. We send a review back if it misses a fault, and also if it reports something that isn't one. Change no other file."
+}

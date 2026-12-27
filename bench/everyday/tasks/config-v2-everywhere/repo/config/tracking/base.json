@@ -1,0 +1,30 @@
+{
+  "format": 2,
+  "job": "tracking",
+  "http": {
+    "timeout": "20s",
+    "user_agent": "tarnside-jobs/1",
+    "token": "${TRACKING_TOKEN}"
+  },
+  "pages": {
+    "TNS": "https://vans.tarnside.example/track/{ref}",
+    "RPX": "https://api.rapidova.example/v4/parcels/{ref}",
+    "NLB": "https://northlight-bikes.example/t?ref={ref}",
+    "VDF": "https://portal.vandorrel.example/shipments/{ref}/events",
+    "OML": "https://osmery-lunt.example/api/trace/{ref}",
+    "SKW": "https://skarrow.example/air/{ref}.json"
+  },
+  "fresh_for": {
+    "booked": "12h",
+    "collected": "6h",
+    "in_transit": "3h",
+    "at_depot": "2h",
+    "out_for_delivery": "15m",
+    "delivered": "unlimited",
+    "returned": "unlimited"
+  },
+  "alert": {
+    "silent_for": "3d",
+    "mail": "tracing@tarnside.example"
+  }
+}

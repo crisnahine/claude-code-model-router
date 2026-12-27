@@ -77,8 +77,8 @@ function clean(file: unknown, source: string, problems: string[], project = fals
     known(`models.${name}`, spec, 'strength cost')
     for (const field of ['strength', 'cost'] as const) {
       const value = spec.get(field) ?? null
-      if (isNumber(value)) kept[field] = value
-      else if (value !== null) bad(`models.${name}.${field}`, 'is not a finite number')
+      if (isNumber(value) && (field === 'cost' || value >= 0)) kept[field] = value
+      else if (value !== null) bad(`models.${name}.${field}`, isNumber(value) ? 'is below 0' : 'is not a finite number')
     }
     out.models.set(name.toLowerCase(), kept)
   }
@@ -215,7 +215,7 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
     if (strength === undefined) problems.push(`${added.has(name) ? PROJECT_FILE : USER_FILE}: models.${name} has no strength, so it is left out`)
     else models.set(name, { ...found, strength })
   }
-  const strengths = [...models.values()].map(m => m.strength)
+  const strengths = [...models.values()].filter(m => !m.project).map(m => m.strength)
   const [least, most] = [Math.min(...strengths), Math.max(...strengths)]
   for (const [{ levels }, source] of [[mine, USER_FILE], [theirs, PROJECT_FILE]] as const) {
     for (const [name, spec] of levels) {

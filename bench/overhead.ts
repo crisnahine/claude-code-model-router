@@ -3,7 +3,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { play } from '../tests/mod/play.ts'
+import { LIST, play } from '../tests/mod/play.ts'
 
 const PLUGIN = resolve(import.meta.dirname, '../plugins/model-router')
 const { answer } = await import(`${PLUGIN}/classic/events.ts`)
@@ -92,6 +92,12 @@ for (let n = 0; n < 100; n++) {
 
 /** What the router adds to a tool's description. */
 const added = async (tool: string, setting?: Parameters<typeof play>[0]): Promise<number> => (await (await session(setting)).described(tool)).length - `What ${tool} does.`.length
+/** What it adds under the list of agents. */
+const underList = async (setting?: Parameters<typeof play>[0]): Promise<number> => {
+  const p = await session(setting)
+  await p.unguarded() // the built-in guard keeps the list from the mod
+  return (await p.listed()).length - LIST.length - '\n\n'.length
+}
 const [command, under] = [await session(), await session(capped)]
 for (const p of [command, under]) await p.described('Agent') // what it switches is then on record
 const typed = async (e: Input, p = command): Promise<number> => ((await p.fire('prompt.submit', { text: 'x', origin: { kind: 'composer' }, ...e }, async sent => sent)).context ?? []).join('').length
@@ -103,14 +109,12 @@ const front = (name: string, key: string): string => new RegExp(`^${key}: "?(.*?
 const texts = {
   'the plugin\'s agents, by name, description and tools': readdirSync(join(PLUGIN, 'agents')).reduce((sum, name) =>
     sum + `- model-router:${name.slice(0, -3)}: ${front(name, 'description')} (Tools: ${front(name, 'tools') || 'All tools except Agent'})\n`.length, 0),
-  'the guide, in the Agent tool\'s description': await added('Agent'),
-  'the guide under max_tier opus': await added('Agent', capped),
-  'the guide under max_tier sonnet': await added('Agent', { options: { max_tier: 'sonnet' } }),
+  'the guide, under the list of agents': await underList(),
+  'the guide under max_tier opus': await underList(capped),
+  'the guide under max_tier sonnet': await underList({ options: { max_tier: 'sonnet' } }),
   'the line on scripts, in the Workflow tool\'s description': await added('Workflow'),
   'start note, general-purpose': startNote('general-purpose', true).length,
   'start note, general-purpose with verify_gate off': startNote('general-purpose', false).length,
-  'start note, Explore and Plan': startNote('Explore', true).length,
-  'start note, any other agent': startNote('mine', true).length,
   'delegation note': handOff(false).length,
   'ask for a check': ASK.length,
   'no check has passed': EARLY.length,

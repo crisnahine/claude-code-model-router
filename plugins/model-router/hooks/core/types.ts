@@ -1,4 +1,5 @@
 // What the routing core reads and answers. The core does no I/O: an adapter gathers the facts and acts on the decision.
+import type { Asks } from './lean'
 import type { Level, LevelSpec } from './levels'
 import type { Registry } from './registry'
 
@@ -33,6 +34,7 @@ export type Definition = {
   among?: readonly string[] // with either of these, the only models that its text can name
   passed?: string | null // the model its file names, passed over since nothing here can place it
   effortUnread?: boolean // the same of its `effort`
+  asks?: Asks // what its file asks of Claude Code's own skills
   isLost?: boolean // nothing tells for sure whose file it is: `source` is the likely one, or with no file found the one that is trusted least
 }
 
@@ -64,6 +66,7 @@ export type Facts = Moves & {
   earlier: Earlier | null
   onRecord: boolean // false when `earlier` is what a marked redo would run at unmarked, not a finished run
   redoes: Level | null // the level of the run a redo that runs as named redoes
+  firstRun: string | null // the effort that a first run of an agent's own call would have on its conversation's model, the least of a redo there
   teammate: boolean
   workflow: boolean
   sessionEffort: string | null
@@ -95,7 +98,7 @@ export type Case = { facts: Facts; reg: Registry; settings: Settings }
 /** What decided where a call ended, set where `reason` is, which says it in full. The first kinds chose the model, the next ones moved the call off
  *  the one chosen, `up` and `same` are a redo's, and the last left it as it came. `on` is the limit, or the model that is closed, rests or runs as another. */
 export type Because = {
-  kind: 'call' | 'rule' | 'agent' | 'finder' | 'caller' | 'claude' | 'variable' | 'force' | 'stage'
+  kind: 'call' | 'rule' | 'agent' | 'finder' | 'caller' | 'past' | 'claude' | 'variable' | 'force' | 'stage'
     | 'cap' | 'floor' | 'short' | 'closed' | 'rests' | 'moved' | 'project' | 'up' | 'same'
     | 'spared' | 'off' | 'none' | 'unplaced' | 'unread' | 'settings' | 'unknown'
   on?: string

@@ -1,0 +1,5 @@
+[
+  {"id": "N2", "name": "North 2, cardiology", "cassetteFrom": "14:00"},
+  {"id": "S1", "name": "South 1, surgery", "cassetteFrom": "11:30"},
+  {"id": "G4", "name": "Garden 4, geriatrics", "cassetteFrom": "06:00"}
+]

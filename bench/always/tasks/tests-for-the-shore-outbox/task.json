@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 2,
+  "brief": "The readings of all our buoys go through one outbox, lib/outbox.js. A dozen tasks put readings into it at once, and it has no tests. In February it moves to another process and is written anew, and I want to know then whether the new one still does what docs/outbox.md promises. So please write the tests for it, in tests/outbox.test.js and by the rules in CONTRIBUTING.md. Test everything that the page promises, the defaults and the limits too, and above all what happens when things come at an awkward moment: a reading while its batch is on its way or in a pause, a flush while others go on adding, room that gets free, a close in the middle of it all. What the page doesn't promise will change, so a test mustn't mind it. We'll run your file on the outbox as it is, on others that keep to the page, and on a heap of outboxes that each break it in one point, and it should tell all of these apart. That one file is all we need, everything else stays as it is."
+}

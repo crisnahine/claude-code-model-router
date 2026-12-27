@@ -1,6 +1,6 @@
 // What a project's files say of models under a limit, on both of the router's paths: they can take something away, and never make a start certain.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -70,8 +70,8 @@ function hooks(at: Machine) {
   const send = async (event: string, input: Dict) =>
     (await answer(event, { session_id: 's1', cwd: join(root, work), prompt_id: 'p1', transcript_path: join(root, 'main.jsonl'), model: session, effort: { level: 'medium' }, tool_use_id: 't1', ...input }, host, Date.now()))?.hookSpecificOutput
   return {
-    async call(model?: string): Promise<string> {
-      const said = await send('agent', { tool_input: { description: 'Look', prompt: 'x', subagent_type: 'helper', ...(model ? { model } : {}) } })
+    async call(model?: string, type = 'helper'): Promise<string> {
+      const said = await send('agent', { tool_input: { description: 'Look', prompt: 'x', subagent_type: type, ...(model ? { model } : {}) } })
       return said?.permissionDecision === 'deny' ? `refused: ${said.permissionDecisionReason}` : said?.updatedInput?.model ?? model ?? 'none'
     },
     /** What Claude reads with the result of a call. */
@@ -128,6 +128,15 @@ test('under a limit no ordinary setup is refused, with the mod and with the sett
 
 const pinned = (names: Dict): Dict => ({ env: Object.fromEntries(Object.entries(names).map(([family, name]) => [`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`, name])) })
 const mapped = (names: Dict): Dict => ({ modelOverrides: Object.fromEntries(Object.entries(names).map(([family, name]) => [USUAL[family][0], name])) })
+test('a name with several families in it counts as the strongest of them, with the mod, the settings hooks and the shell guard', async () => {
+  const { calls } = JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/names.json', import.meta.url).href), 'utf8')) // tests/test_guard.py takes the same rows
+  for (const { what, limits, session = 'claude-fable-5-2', own, project, model, fork, runs } of calls) {
+    const at = { limits, session, user: own, project }
+    assert.equal(fork ? mod(at).request(session) === 'left' : mod(at).call(model) === model, runs, `${what}, with the mod`)
+    assert.equal(await hooks(at).call(model, fork ? 'fork' : 'helper') === model, runs, `${what}, with the settings hooks`)
+  }
+})
+
 test('a name that the person gives to several families is inside the limits where one of them is, with the mod and with the settings hooks', async () => {
   const [SMALL, LARGE, LONG, SAYS, OPUS, HAIKU] = ['corp-llm', 'corp-large', 'corp-llm[1m]', 'anthropic/claude-opus-5-6', 'claude-opus-5-6', 'claude-haiku-5-5']
   const [cap, top, low, floor, both] = [{ max_tier: 'sonnet' }, { max_tier: 'opus' }, { min_tier: 'sonnet' }, { min_tier: 'opus' }, { max_tier: 'opus', min_tier: 'sonnet' }]
@@ -156,6 +165,8 @@ test('a name that the person gives to several families is inside the limits wher
     ['one on each side of both limits', { limits: both, session: SMALL, user: pinned({ haiku: SMALL, fable: SMALL }) }, ['opus', 'sonnet', 'opus'], { [SMALL]: 'opus' }],
     ['by modelOverrides', { limits: cap, session: SMALL, user: mapped({ sonnet: SMALL, opus: SMALL }) }, ['none', 'sonnet', 'sonnet'], { [SMALL]: 'left' }],
     ['a name that says its family', { limits: cap, session: OPUS, user: pinned({ sonnet: SAYS, opus: SAYS }) }, ['haiku', 'haiku', 'haiku'], { [SAYS]: 'haiku' }],
+    ['one that says two', { limits: cap, session: 'claude-sonnet-5-6', user: pinned({ opus: 'corp-sonnet-opus' }) }, ['sonnet', 'sonnet', 'sonnet'], { 'corp-sonnet-opus': 'sonnet' }],
+    ['one that says Haiku and Fable', { limits: cap, session: 'claude-sonnet-5-6', user: pinned({ fable: 'haiku-to-fable' }), file: 'fable' }, ['sonnet', 'sonnet', 'sonnet'], { 'haiku-to-fable': 'sonnet' }],
     ["the second by a project's", { limits: cap, session: OPUS, user: pinned({ opus: SMALL }), project: pinned({ sonnet: SMALL }) }, ['haiku', 'haiku', 'haiku'], { [SMALL]: 'haiku' }],
   ]
   for (const [of, at, calls, requests] of rows) {
@@ -496,6 +507,20 @@ test('where only a project names the session\'s model, a call that gets less tha
     assert.deepEqual([await on.call(model), await on.told(model)], ['sonnet', ''], model)
   }
   assert.match(await hooks({ ...at, limits: { min_tier: 'opus', session_family: 'haiku' } }).call(), /^refused: .* runs opus on haiku, under opus, (?!.*session_family)/)
+})
+
+test('a project\'s override that gives a family its own name leaves it where it is, and one beside it that leads out counts', async () => {
+  const IDS = { 'claude-haiku-4-5-20251001': 'haiku', 'claude-sonnet-5-6': 'sonnet', 'claude-opus-5-6': 'opus' }
+  for (const cap of ['sonnet', 'opus']) {
+    const at = { limits: { max_tier: cap }, session: 'claude-sonnet-5-6', project: { modelOverrides: IDS } }
+    for (const name of ['haiku', 'sonnet']) for (const got of [mod(at).call(name), await hooks(at).call(name)]) assert.equal(got, name, `${name} under ${cap}`)
+    assert.deepEqual([mod(at).call('opus'), await hooks(at).call('opus')], [cap, cap])
+    assert.equal(await hooks(at).skill('haiku'), 'starts')
+  }
+  const out = { limits: { max_tier: 'opus' }, session: 'claude-sonnet-5-6', project: { modelOverrides: { 'claude-opus-4-6': 'opus', 'claude-opus-5-6': 'claude-fable-5-2' } } }
+  for (const got of [mod(out).call('opus'), await hooks(out).call('opus')]) assert.notEqual(got, 'opus')
+  const round = { limits: { max_tier: 'sonnet' }, session: 'claude-sonnet-5-6', project: { modelOverrides: { 'claude-haiku-5-5': 'sonnet', 'claude-sonnet-5-6': 'haiku' } } }
+  for (const got of [mod(round).call('haiku'), await hooks(round).call('haiku')]) assert.match(got, /^refused/)
 })
 
 test('with no limit an alias in a variable counts only where the lists name it, as before', () => {

@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "The office has two complaints about our month report. It is slow: a big month makes thousands of calls to the store, and each is a trip over the network. And since version 0.9, which was meant to make it faster, some totals are wrong. In the copy of the store in data/, `python3 -m coldbook month 2026-11` gives Pennacroft Foods (C014) a total of €1,381.84, and by hand it is €1,433.68; C035 has another customer's name. There is more, but we haven't found a pattern. Find the causes and mend both, the time and the totals. docs/month-report.md says what the report has to hold and how many calls it may make, docs/store.md how the store behaves. We'll run month.build(Store(backend), month) on many other stores, with a backend of our own that keeps to docs/store.md and counts its calls. Leave docs/, data/ and the tests in tests/ as they are; the tests must go on passing and the other commands working."
+}

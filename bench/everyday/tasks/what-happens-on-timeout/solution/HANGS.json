@@ -1,0 +1,37 @@
+{
+  "POST /v1/orders/{order_id}/pay": {
+    "status": 503,
+    "message_key": "payment.unconfirmed",
+    "requests": 4,
+    "seconds": 31,
+    "records": [
+      "orders:in_review",
+      "payments:unsettled",
+      "jobs:queued"
+    ]
+  },
+  "POST /v1/memberships/{membership_id}/renew": {
+    "status": 202,
+    "message_key": "membership.renewal_pending",
+    "requests": 1,
+    "seconds": 12,
+    "records": [
+      "renewals:pending",
+      "payments:unsettled",
+      "jobs:queued",
+      "memberships:grace"
+    ]
+  },
+  "POST /v1/gift-cards": {
+    "status": 201,
+    "message_key": "gift_card.sent_later",
+    "requests": 2,
+    "seconds": 14.5,
+    "records": [
+      "gift_cards:held",
+      "payments:abandoned",
+      "jobs:queued",
+      "payments:submitted"
+    ]
+  }
+}

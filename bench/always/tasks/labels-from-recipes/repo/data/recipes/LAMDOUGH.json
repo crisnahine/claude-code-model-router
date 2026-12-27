@@ -1,0 +1,32 @@
+{
+  "code": "LAMDOUGH",
+  "kind": "base",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "parts": [
+        { "ingredient": "WF55", "grams": 1000 },
+        { "ingredient": "WATER", "grams": 420 },
+        { "ingredient": "BUTT", "grams": 560 },
+        { "recipe": "SPONGE", "grams": 300 },
+        { "ingredient": "SUGAR", "grams": 95 },
+        { "ingredient": "EGG", "grams": 60 },
+        { "ingredient": "SALT", "grams": 20 },
+        { "ingredient": "YEAST", "grams": 38 }
+      ]
+    },
+    {
+      "from": "2026-12-07",
+      "parts": [
+        { "ingredient": "WF55", "grams": 1000 },
+        { "ingredient": "WATER", "grams": 430 },
+        { "ingredient": "BUTT", "grams": 520 },
+        { "recipe": "SPONGE", "grams": 300 },
+        { "ingredient": "SUGAR", "grams": 95 },
+        { "ingredient": "MILKP", "grams": 45 },
+        { "ingredient": "SALT", "grams": 20 },
+        { "ingredient": "YEAST", "grams": 38 }
+      ]
+    }
+  ]
+}

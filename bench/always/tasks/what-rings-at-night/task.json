@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "docs/at-night.md hangs in the duty room beside the phone, and whoever is on duty at night goes by it. Nobody has touched it since last winter, while the rooms, the people, alarms.ini and the code have all changed. Bring its four tables in line with what Coldwatch really does today, so that everything that rings at night is in there and nothing else. docs/writing.md says how the cells are written. The text around the tables is still right and stays as it is, word for word, and no other file changes."
+}

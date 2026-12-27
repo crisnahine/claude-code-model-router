@@ -1,0 +1,10 @@
+id,name,unit,pence,minimum
+label,"Labels, printed and put on",label,11,550
+relabel,Labels over old ones,label,17,700
+wrap,Wrapping in film,pallet,345,690
+strap,Straps,pallet,210,420
+repack,Repacking on other pallets,case,48,2400
+sort,Sorting by date,case,29,1900
+photo,Photographs on arrival,pallet,150,450
+docs,Export papers,set,1850,1850
+wait,Lorry kept waiting,quarter hour,1400,2800

@@ -1,0 +1,311 @@
+{
+ "plan-room": {
+  "title": "Plan room",
+  "parent": null,
+  "grants": {
+   "group:unit-it": "owner"
+  }
+ },
+ "dam-files": {
+  "title": "High Tarn dam",
+  "parent": "plan-room",
+  "grants": {
+   "group:dam": "reader",
+   "person:g-09": "owner"
+  }
+ },
+ "dam-drawings": {
+  "title": "High Tarn dam: drawings",
+  "parent": "dam-files",
+  "grants": {
+   "group:dam": "editor",
+   "group:dam-engineers": "owner"
+  }
+ },
+ "dam-permits": {
+  "title": "High Tarn dam: permits",
+  "parent": "dam-files",
+  "grants": {
+   "group:safety-board": "reader"
+  }
+ },
+ "dam-photos": {
+  "title": "High Tarn dam: photos",
+  "parent": "dam-files",
+  "grants": {
+   "group:dam": "editor",
+   "group:drone-pilots": "editor"
+  }
+ },
+ "dam-reports": {
+  "title": "High Tarn dam: reports",
+  "parent": "dam-files",
+  "grants": {
+   "group:dam": "editor"
+  }
+ },
+ "weir-files": {
+  "title": "Weir at Low Mill",
+  "parent": "plan-room",
+  "grants": {
+   "group:weir": "reader",
+   "person:g-04": "owner"
+  }
+ },
+ "weir-drawings": {
+  "title": "Weir at Low Mill: drawings",
+  "parent": "weir-files",
+  "grants": {
+   "group:weir": "editor"
+  }
+ },
+ "weir-permits": {
+  "title": "Weir at Low Mill: permits",
+  "parent": "weir-files",
+  "grants": {
+   "group:safety-board": "reader"
+  }
+ },
+ "weir-photos": {
+  "title": "Weir at Low Mill: photos",
+  "parent": "weir-files",
+  "grants": {
+   "group:weir": "editor",
+   "group:drone-pilots": "editor"
+  }
+ },
+ "weir-reports": {
+  "title": "Weir at Low Mill: reports",
+  "parent": "weir-files",
+  "grants": {
+   "group:weir": "editor"
+  }
+ },
+ "quay-files": {
+  "title": "Sandwick quay",
+  "parent": "plan-room",
+  "grants": {
+   "group:quay": "reader",
+   "person:g-12": "owner"
+  }
+ },
+ "quay-drawings": {
+  "title": "Sandwick quay: drawings",
+  "parent": "quay-files",
+  "grants": {
+   "group:quay": "editor"
+  }
+ },
+ "quay-permits": {
+  "title": "Sandwick quay: permits",
+  "parent": "quay-files",
+  "grants": {
+   "group:safety-board": "reader"
+  }
+ },
+ "quay-photos": {
+  "title": "Sandwick quay: photos",
+  "parent": "quay-files",
+  "grants": {
+   "group:quay": "editor",
+   "group:drone-pilots": "editor"
+  }
+ },
+ "quay-reports": {
+  "title": "Sandwick quay: reports",
+  "parent": "quay-files",
+  "grants": {
+   "group:quay": "editor"
+  }
+ },
+ "tunnel-files": {
+  "title": "Cold Fell tunnel",
+  "parent": "plan-room",
+  "grants": {
+   "group:tunnel": "reader",
+   "person:p-027": "owner"
+  }
+ },
+ "tunnel-drawings": {
+  "title": "Cold Fell tunnel: drawings",
+  "parent": "tunnel-files",
+  "grants": {
+   "group:tunnel": "editor"
+  }
+ },
+ "tunnel-permits": {
+  "title": "Cold Fell tunnel: permits",
+  "parent": "tunnel-files",
+  "grants": {
+   "group:safety-board": "reader"
+  }
+ },
+ "tunnel-photos": {
+  "title": "Cold Fell tunnel: photos",
+  "parent": "tunnel-files",
+  "grants": {
+   "group:tunnel": "editor",
+   "group:drone-pilots": "editor",
+   "group:tunnel-visitors": "reader"
+  }
+ },
+ "tunnel-reports": {
+  "title": "Cold Fell tunnel: reports",
+  "parent": "tunnel-files",
+  "grants": {
+   "group:tunnel": "editor"
+  }
+ },
+ "viaduct-files": {
+  "title": "Harrow viaduct",
+  "parent": "plan-room",
+  "grants": {
+   "group:viaduct": "reader",
+   "person:g-04": "owner"
+  }
+ },
+ "viaduct-drawings": {
+  "title": "Harrow viaduct: drawings",
+  "parent": "viaduct-files",
+  "grants": {
+   "group:viaduct": "editor"
+  }
+ },
+ "viaduct-permits": {
+  "title": "Harrow viaduct: permits",
+  "parent": "viaduct-files",
+  "grants": {
+   "group:safety-board": "reader"
+  }
+ },
+ "viaduct-photos": {
+  "title": "Harrow viaduct: photos",
+  "parent": "viaduct-files",
+  "grants": {
+   "group:viaduct": "editor",
+   "group:drone-pilots": "editor"
+  }
+ },
+ "viaduct-reports": {
+  "title": "Harrow viaduct: reports",
+  "parent": "viaduct-files",
+  "grants": {
+   "group:viaduct": "editor"
+  }
+ },
+ "ring-road-files": {
+  "title": "Ring road, section 4",
+  "parent": "plan-room",
+  "grants": {
+   "group:ring-road": "reader",
+   "person:p-002": "owner"
+  }
+ },
+ "ring-road-drawings": {
+  "title": "Ring road, section 4: drawings",
+  "parent": "ring-road-files",
+  "grants": {
+   "group:ring-road": "editor"
+  }
+ },
+ "ring-road-permits": {
+  "title": "Ring road, section 4: permits",
+  "parent": "ring-road-files",
+  "grants": {
+   "group:safety-board": "reader"
+  }
+ },
+ "ring-road-photos": {
+  "title": "Ring road, section 4: photos",
+  "parent": "ring-road-files",
+  "grants": {
+   "group:ring-road": "editor",
+   "group:drone-pilots": "editor"
+  }
+ },
+ "ring-road-reports": {
+  "title": "Ring road, section 4: reports",
+  "parent": "ring-road-files",
+  "grants": {
+   "group:ring-road": "editor"
+  }
+ },
+ "lighthouse-files": {
+  "title": "Skerry lighthouse",
+  "parent": "plan-room",
+  "grants": {
+   "group:lighthouse": "reader",
+   "person:g-06": "owner"
+  }
+ },
+ "lighthouse-drawings": {
+  "title": "Skerry lighthouse: drawings",
+  "parent": "lighthouse-files",
+  "grants": {
+   "group:lighthouse": "editor"
+  }
+ },
+ "lighthouse-permits": {
+  "title": "Skerry lighthouse: permits",
+  "parent": "lighthouse-files",
+  "grants": {
+   "group:safety-board": "reader"
+  }
+ },
+ "lighthouse-photos": {
+  "title": "Skerry lighthouse: photos",
+  "parent": "lighthouse-files",
+  "grants": {
+   "group:lighthouse": "editor",
+   "group:drone-pilots": "editor"
+  }
+ },
+ "lighthouse-reports": {
+  "title": "Skerry lighthouse: reports",
+  "parent": "lighthouse-files",
+  "grants": {
+   "group:lighthouse": "editor"
+  }
+ },
+ "contracts": {
+  "title": "Contracts",
+  "parent": "plan-room",
+  "closed": true,
+  "grants": {
+   "group:unit-finance": "editor",
+   "group:project-leads": "reader"
+  }
+ },
+ "contracts-2026": {
+  "title": "Contracts 2026",
+  "parent": "contracts",
+  "grants": {
+   "group:unit-office": "reader"
+  }
+ },
+ "training": {
+  "title": "Training",
+  "parent": "plan-room",
+  "grants": {
+   "group:unit-people": "owner",
+   "group:all-projects": "reader"
+  }
+ },
+ "safety": {
+  "title": "Safety",
+  "parent": "plan-room",
+  "grants": {
+   "group:safety-board": "editor",
+   "group:all-projects": "reader"
+  }
+ },
+ "archive": {
+  "title": "Archive",
+  "parent": "plan-room",
+  "closed": true,
+  "grants": {
+   "group:unit-archive": "owner",
+   "group:unit-design": "reader"
+  }
+ }
+}

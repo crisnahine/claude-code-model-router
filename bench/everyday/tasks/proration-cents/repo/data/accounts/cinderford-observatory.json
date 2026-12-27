@@ -1,0 +1,99 @@
+{
+  "account": "cinderford-observatory",
+  "name": "Cinderford Observatory Trust",
+  "timezone": "Europe/London",
+  "currency": "GBP",
+  "tax_region": "uk",
+  "interval": "year",
+  "cost_centres": {
+    "north": 5,
+    "south": 3,
+    "web": 1
+  },
+  "journal": [
+    {
+      "at": "2025-10-17T08:45:06Z",
+      "type": "start",
+      "plan": "team",
+      "seats": 4,
+      "by": "Odile",
+      "note": "Agreed with sales"
+    },
+    {
+      "at": "2025-10-24T17:48:21Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 4,
+      "by": "Pascal",
+      "note": "Three people left"
+    },
+    {
+      "at": "2025-11-09T09:06:28Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 3,
+      "by": "Teodor",
+      "note": "Ticket from their IT lead"
+    },
+    {
+      "at": "2025-12-19T08:26:54Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 1,
+      "by": "Wenche",
+      "note": "From the yearly review call"
+    },
+    {
+      "at": "2026-01-15T23:45:49Z",
+      "type": "coupon",
+      "percent": 15,
+      "by": "Imke",
+      "note": "Fewer seats over the summer"
+    },
+    {
+      "at": "2026-02-25T23:25:13Z",
+      "type": "addon",
+      "addon": "handbooks",
+      "by": "Runa",
+      "note": "Ticket from their IT lead"
+    },
+    {
+      "at": "2026-03-09T16:55:33Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 1,
+      "by": "Runa"
+    },
+    {
+      "at": "2026-04-01T10:52:21Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 3,
+      "by": "Imke"
+    },
+    {
+      "at": "2026-05-10T22:32:49Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 8,
+      "by": "Wenche",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-06-05T17:44:19Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 5,
+      "by": "Runa",
+      "note": "Fewer seats over the summer"
+    },
+    {
+      "at": "2026-07-13T07:14:49Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 8,
+      "by": "Pascal",
+      "note": "Ticket from their IT lead"
+    }
+  ]
+}

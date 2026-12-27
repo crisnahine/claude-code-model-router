@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "Ansgar works out by hand what hangs on which bar in a season, and twice this winter two pieces hit each other on the way up. Build it into the program. docs/hanging-rules.md has his rules, docs/hanging-plan.md says what flies.planning.plan(folder, season) returns and what the new command `plan` prints, and docs/data.md explains the files. Follow all three to the letter. Keep to Python 3.9, the standard library and the way the code here is written. Leave docs/, house/, shows/, seasons/ and the test files that are there as they are, and add tests of your own in new files. All tests must pass, and the other commands go on working as they do. We'll compare your plans with his rules for some hundreds of other houses, shows and seasons."
+}

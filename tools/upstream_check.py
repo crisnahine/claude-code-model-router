@@ -28,7 +28,8 @@ HTTP_TIMEOUT = 30  # per request: each socket wait, and the body's download as a
 WATCHED_PAGES = ("plugins", "sub-agents", "hooks", "skills", "model-config", "workflows",
                  "plugin-evals", "mcp", "settings", "agent-teams", "costs", "permission-modes", "permissions",
                  "env-vars", "prompt-caching", "fast-mode", "advisor", "headless", "best-practices", "tools-reference",
-                 "errors", "amazon-bedrock", "managed-settings", "server-managed-settings", "worktrees", "cli-reference")
+                 "errors", "amazon-bedrock", "managed-settings", "server-managed-settings", "worktrees", "cli-reference",
+                 "setup")
 # The pages bench/prices.json and the registry's strengths and efforts come from.
 PLATFORM_PAGES = ("https://platform.claude.com/docs/en/about-claude/pricing.md",
                   "https://platform.claude.com/docs/en/models/overview.md",
@@ -139,6 +140,7 @@ def diff(reviewed: dict, live: dict) -> dict:
         "watched_pages_touched": sorted(u for u in {*was_text, *text} if was_text.get(u) != text.get(u)),
         "new_model_families": sorted(families - routed - {*model_families(reviewed["aliases"])}),
         "removed_model_families": sorted(routed - families),
+        "new_models": sorted(m for m, info in lifecycle.items() if m not in was and info["state"].lower() == "active"),
         "newly_deprecated": [{"model": m, **info} for m, info in sorted(lifecycle.items())
                              if info["state"].lower() in ("deprecated", "retired") and was.get(m, {}).get("state") != info["state"]],
         "retirement_changed": [{"model": m, "was": was[m]["retires"], "now": info["retires"]} for m, info in sorted(lifecycle.items())
@@ -150,7 +152,7 @@ def diff(reviewed: dict, live: dict) -> dict:
 def has_pending(changes: dict) -> bool:
     return bool(changes["new_releases"] or changes["watched_pages_touched"] or changes["new_model_families"]
                 or changes["removed_model_families"] or changes["newly_deprecated"] or changes["retirement_changed"]
-                or changes["models_dropped"])
+                or changes["models_dropped"] or changes["new_models"])
 
 
 def report(changes: dict) -> str:
@@ -171,6 +173,8 @@ def report(changes: dict) -> str:
         out.append("\nNew model aliases in the docs, not in the registry yet: " + ", ".join(changes["new_model_families"]))
     if changes["removed_model_families"]:
         out.append("\nRegistry models the docs no longer list: " + ", ".join(changes["removed_model_families"]))
+    if changes["new_models"]:
+        out.append("\nNew models: " + ", ".join(changes["new_models"]) + '. "When a new model comes out" in docs/STRATEGY.md says which trials are due.')
     if changes["newly_deprecated"]:
         out.append("\nModels deprecated or retired since the last review:")
         out += [f"- {m['model']}: {m['state']}, retires {m['retires']}"

@@ -1,0 +1,5 @@
+{
+  "url": "https://service.example/v2/buoys",
+  "key": "put-the-station-key-here",
+  "lanes": { "workers": 6, "room": 400, "pause": 20, "tries": 4 }
+}

@@ -1,0 +1,12 @@
+Welcome to Tansy & Rook, $name
+
+Hello $name,
+
+your account is ready. You sign in with $email.
+
+All our plants are grown in the open, without heated houses. That is why some of them are in the shop for a few weeks
+of the year only. In your account you can ask us to tell you when one of them is back.
+
+Your first order goes out free of postage. You don't need a code for that.
+
+The gardeners of Tansy & Rook

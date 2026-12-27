@@ -51,11 +51,11 @@ export function runsAs(reg: Registry, facts: Pick<Facts, 'runs' | 'byVariable'>,
 }
 
 /** The model Claude Code gives a built-in agent that CLAUDE_CODE_SUBAGENT_MODEL alone doesn't move, where the call names none (sub-agents.md,
- *  Built-in subagents); undefined for any other agent. Null where nothing here tells it: under Fable, Explore runs on Opus or stays on Fable
- *  by how the person connects. */
+ *  Built-in subagents); undefined for any other agent, and for a stage that says `inherit`. Null where nothing here tells it: under Fable,
+ *  Explore runs on Opus or stays on Fable by how the person connects. */
 export function builtInModel(reg: Registry, facts: Facts): string | null | undefined {
   const { agent, definition, parent } = facts
-  if (definition?.source !== 'builtin') return undefined
+  if (definition?.source !== 'builtin' || definition.inherits) return undefined
   if (agent === 'Explore' || agent === 'Plan') return agent === 'Explore' && parent === 'fable' ? null : parent
   return OWN[agent] && runsAs(reg, facts, OWN[agent])
 }

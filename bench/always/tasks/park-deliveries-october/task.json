@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "The trader who buys our power is waiting for the delivery statement of October 2026: what each of our parks delivered to the grid in that month, and what it drew from it. Work it out from the records in this repository. README.md says where everything is, and docs/delivery-statement.md has the rules. Write DELIVERIES.json in the repository root, in the form of statements/2026-09.json: one JSON object with each of the sixteen parks in parks/ as a key, and as its value exactly {\"delivered_kwh\": a whole number, \"drawn_kwh\": a whole number}. He gets the same figures from the grid operator and compares them, so they have to be right to the kilowatt-hour. Change no other file."
+}

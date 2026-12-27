@@ -1,0 +1,133 @@
+{
+  "account": "kerrigans-yard",
+  "name": "Kerrigan's Yard Boatworks",
+  "timezone": "Pacific/Auckland",
+  "currency": "USD",
+  "tax_region": "oceania",
+  "interval": "month",
+  "cost_centres": {
+    "support": 2,
+    "sales": 1
+  },
+  "journal": [
+    {
+      "at": "2025-12-19T07:29:24Z",
+      "type": "start",
+      "plan": "team",
+      "seats": 6,
+      "by": "Wenche",
+      "note": "New branch opened"
+    },
+    {
+      "at": "2026-01-07T02:10:31Z",
+      "type": "addon",
+      "addon": "handbooks",
+      "by": "Imke",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-01-13T11:41:43Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 6,
+      "by": "Odile",
+      "note": "New branch opened"
+    },
+    {
+      "at": "2026-01-21T19:31:45Z",
+      "type": "addon",
+      "addon": "sandbox",
+      "by": "Wenche",
+      "note": "Moved from a rival product"
+    },
+    {
+      "at": "2026-01-27T23:17:17Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 6,
+      "by": "Wenche",
+      "note": "Fewer seats over the summer"
+    },
+    {
+      "at": "2026-02-17T11:09:40Z",
+      "type": "addon_end",
+      "addon": "handbooks",
+      "by": "Wenche",
+      "note": "By the customer on the web page"
+    },
+    {
+      "at": "2026-03-16T17:59:48Z",
+      "type": "addon",
+      "addon": "handbooks",
+      "by": "Wenche"
+    },
+    {
+      "at": "2026-04-10T06:25:20Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 6,
+      "by": "Imke",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-04-19T20:40:25Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 5,
+      "by": "Wenche"
+    },
+    {
+      "at": "2026-05-26T23:01:51Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 6,
+      "by": "Wenche",
+      "note": "From the yearly review call"
+    },
+    {
+      "at": "2026-06-19T19:25:55Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 7,
+      "by": "Runa",
+      "note": "Agreed with sales"
+    },
+    {
+      "at": "2026-07-29T07:27:19Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 12,
+      "by": "Imke",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-09-01T15:00:42Z",
+      "type": "addon",
+      "addon": "phone_line",
+      "by": "Teodor",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-10-07T16:20:52Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 9,
+      "by": "Teodor"
+    },
+    {
+      "at": "2026-10-20T20:20:41Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 6,
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-11-10T03:15:51Z",
+      "type": "change",
+      "plan": "starter",
+      "seats": 6,
+      "by": "Runa",
+      "note": "By the customer on the web page"
+    }
+  ]
+}

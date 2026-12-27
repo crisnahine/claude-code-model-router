@@ -1,0 +1,583 @@
+{"seq": 642, "at": "2026-11-02T03:35:27", "type": "box.reweighed", "box": 842, "weight": 320}
+{"seq": 643, "at": "2026-11-02T03:50:28", "type": "landed", "vessel": "AV-63", "boxes": [[901, "ling", 1, 235], [902, "ling", 1, 321], [903, "ling", 2, 338], [904, "ling", 2, 276], [905, "ling", 3, 220], [906, "ling", 2, 265], [907, "ling", 2, 300], [908, "ling", 4, 290], [909, "ling", 3, 358], [910, "ling", 4, 222]]}
+{"seq": 644, "at": "2026-11-02T03:58:14", "type": "landed", "vessel": "AV-31", "boxes": [[887, "cod", 4, 245], [888, "cod", 1, 227], [889, "cod", 1, 338], [890, "cod", 3, 236], [891, "cod", 2, 264], [892, "cod", 1, 215], [893, "cod", 3, 259], [894, "cod", 2, 207], [895, "cod", 1, 269], [896, "cod", 1, 317], [897, "cod", 2, 224], [898, "cod", 4, 303], [899, "cod", 3, 244], [900, "cod", 2, 218]]}
+{"seq": 645, "at": "2026-11-02T04:07:00", "type": "landed", "vessel": "AV-9", "boxes": [[911, "ling", 1, 283], [912, "ling", 1, 341], [913, "ling", 1, 288], [914, "ling", 1, 243], [915, "ling", 4, 318], [916, "ling", 4, 185]]}
+{"seq": 646, "at": "2026-11-02T04:22:08", "type": "landed", "vessel": "AV-152", "boxes": [[874, "saithe", 1, 258], [875, "saithe", 1, 244], [876, "saithe", 3, 180], [877, "saithe", 3, 306], [878, "saithe", 1, 275], [879, "saithe", 2, 308], [880, "saithe", 1, 296], [881, "saithe", 3, 227], [882, "saithe", 1, 326], [883, "saithe", 2, 182], [884, "saithe", 3, 353], [885, "saithe", 3, 229], [886, "saithe", 3, 296]]}
+{"seq": 647, "at": "2026-11-02T05:36:00", "type": "offered", "clock": "A", "lot": "L-0089", "boxes": [890, 897, 896, 891, 892, 889, 893, 888, 898, 899, 895, 900, 887, 894]}
+{"seq": 648, "at": "2026-11-02T05:37:57", "type": "sold", "clock": "A", "buyer": "B26", "price": 446, "count": 3}
+{"seq": 649, "at": "2026-11-02T05:38:10", "type": "sold", "clock": "A", "buyer": "B26", "price": 449, "count": 4}
+{"seq": 650, "at": "2026-11-02T05:39:24", "type": "sold", "clock": "A", "buyer": "B21", "price": 393, "count": 2}
+{"seq": 651, "at": "2026-11-02T05:40:02", "type": "sold", "clock": "A", "buyer": "B17", "price": 390, "count": 1}
+{"seq": 652, "at": "2026-11-02T05:41:18", "type": "sold", "clock": "A", "buyer": "B21", "price": 427, "count": 2}
+{"seq": 653, "at": "2026-11-02T05:42:29", "type": "sold", "clock": "A", "buyer": "B17", "price": 505}
+{"seq": 654, "at": "2026-11-02T05:48:07", "type": "offered", "clock": "B", "lot": "L-0090", "boxes": [907, 909, 903, 905, 910, 908, 904, 902, 906, 901]}
+{"seq": 655, "at": "2026-11-02T05:49:47", "type": "sold", "clock": "B", "buyer": "B08", "price": 296, "count": 3}
+{"seq": 656, "at": "2026-11-02T05:50:25", "type": "sold", "clock": "B", "buyer": "B12", "price": 272, "count": 1}
+{"seq": 657, "at": "2026-11-02T05:51:42", "type": "sold", "clock": "B", "buyer": "B17", "price": 258, "count": 1}
+{"seq": 658, "at": "2026-11-02T05:52:54", "type": "sold", "clock": "B", "buyer": "B35", "price": 277, "count": 2}
+{"seq": 659, "at": "2026-11-02T05:53:16", "type": "sold", "clock": "B", "buyer": "B35", "price": 239}
+{"seq": 660, "at": "2026-11-02T05:59:01", "type": "offered", "clock": "C", "lot": "L-0091", "boxes": [876, 878, 884, 880, 886, 875, 885, 882, 879, 881, 874, 883, 877]}
+{"seq": 661, "at": "2026-11-02T06:00:34", "type": "sold", "clock": "C", "buyer": "B08", "price": 178, "count": 4}
+{"seq": 662, "at": "2026-11-02T06:01:07", "type": "sold", "clock": "C", "buyer": "B35", "price": 135, "count": 2}
+{"seq": 663, "at": "2026-11-02T06:02:52", "type": "sold", "clock": "C", "buyer": "B31", "price": 174, "count": 2}
+{"seq": 664, "at": "2026-11-02T06:03:40", "type": "sold", "clock": "C", "buyer": "B26", "price": 152, "count": 3}
+{"seq": 665, "at": "2026-11-02T06:04:51", "type": "sold", "clock": "C", "buyer": "B21", "price": 133}
+{"seq": 666, "at": "2026-11-02T06:10:41", "type": "offered", "clock": "A", "lot": "L-0092", "boxes": [915, 911, 912, 913, 914, 916]}
+{"seq": 667, "at": "2026-11-02T06:11:20", "type": "sold", "clock": "A", "buyer": "B02", "price": 221, "count": 4}
+{"seq": 668, "at": "2026-11-02T06:12:47", "type": "passed", "clock": "A"}
+{"seq": 669, "at": "2026-11-02T06:14:20", "type": "box.reweighed", "box": 912, "weight": 298}
+{"seq": 670, "at": "2026-11-02T06:16:45", "type": "box.reweighed", "box": 902, "weight": 182}
+{"seq": 671, "at": "2026-11-02T06:19:36", "type": "box.returned", "box": 890, "reason": "soft"}
+{"seq": 672, "at": "2026-11-02T06:46:36", "type": "crates.back", "buyer": "B35", "count": 3}
+{"seq": 673, "at": "2026-11-02T06:46:57", "type": "crates.back", "buyer": "B02", "count": 4}
+{"seq": 674, "at": "2026-11-03T03:35:36", "type": "box.regraded", "box": 908, "grade": 1}
+{"seq": 675, "at": "2026-11-03T03:35:39", "type": "box.returned", "box": 883, "reason": "bruised"}
+{"seq": 676, "at": "2026-11-03T03:35:56", "type": "box.reweighed", "box": 892, "weight": 318}
+{"seq": 677, "at": "2026-11-03T03:53:00", "type": "landed", "vessel": "AV-9", "boxes": [[948, "monkfish", 2, 183], [949, "monkfish", 4, 230], [950, "monkfish", 4, 270], [951, "monkfish", 2, 328], [952, "monkfish", 3, 188], [953, "monkfish", 3, 236]]}
+{"seq": 678, "at": "2026-11-03T04:12:29", "type": "landed", "vessel": "AV-152", "boxes": [[917, "hake", 1, 255], [918, "hake", 2, 330], [919, "hake", 4, 359], [920, "hake", 3, 181], [921, "hake", 3, 293], [922, "hake", 1, 243], [923, "hake", 4, 303], [924, "hake", 2, 326], [925, "hake", 3, 289], [926, "hake", 1, 276], [927, "hake", 2, 257], [928, "hake", 2, 224], [929, "hake", 2, 315]]}
+{"seq": 679, "at": "2026-11-03T04:16:53", "type": "landed", "vessel": "AV-88", "boxes": [[941, "saithe", 3, 192], [942, "saithe", 1, 234], [943, "saithe", 2, 224], [944, "saithe", 2, 200], [945, "saithe", 4, 255], [946, "saithe", 3, 250], [947, "saithe", 2, 345]]}
+{"seq": 680, "at": "2026-11-03T04:23:00", "type": "landed", "vessel": "AV-31", "boxes": [[930, "ling", 1, 283], [931, "ling", 4, 293], [932, "ling", 3, 224], [933, "ling", 1, 340], [934, "ling", 3, 297], [935, "ling", 2, 268], [936, "ling", 1, 333], [937, "ling", 2, 294], [938, "ling", 2, 269], [939, "ling", 2, 294], [940, "ling", 4, 259]]}
+{"seq": 681, "at": "2026-11-03T05:36:02", "type": "offered", "clock": "A", "lot": "L-0093", "boxes": [949, 953, 950, 952, 948, 951]}
+{"seq": 682, "at": "2026-11-03T05:37:07", "type": "sold", "clock": "A", "buyer": "B21", "price": 1044, "count": 3}
+{"seq": 683, "at": "2026-11-03T05:38:52", "type": "sold", "clock": "A", "buyer": "B08", "price": 1035}
+{"seq": 684, "at": "2026-11-03T05:44:36", "type": "offered", "clock": "B", "lot": "L-0094", "boxes": [930, 938, 937, 933, 934, 936, 932, 935, 931, 940, 939]}
+{"seq": 685, "at": "2026-11-03T05:45:41", "type": "sold", "clock": "B", "buyer": "B21", "price": 271, "count": 3}
+{"seq": 686, "at": "2026-11-03T05:46:55", "type": "sold", "clock": "B", "buyer": "B12", "price": 214, "count": 2}
+{"seq": 687, "at": "2026-11-03T05:47:34", "type": "sold", "clock": "B", "buyer": "B08", "price": 251, "count": 3}
+{"seq": 688, "at": "2026-11-03T05:48:20", "type": "sold", "clock": "B", "buyer": "B26", "price": 228}
+{"seq": 689, "at": "2026-11-03T05:54:05", "type": "offered", "clock": "C", "lot": "L-0095", "boxes": [919, 929, 922, 925, 926, 921, 920, 928, 927, 923, 917, 924, 918]}
+{"seq": 690, "at": "2026-11-03T05:55:01", "type": "sold", "clock": "C", "buyer": "B21", "price": 568, "count": 3}
+{"seq": 691, "at": "2026-11-03T05:56:42", "type": "sold", "clock": "C", "buyer": "B31", "price": 656, "count": 3}
+{"seq": 692, "at": "2026-11-03T05:57:17", "type": "sold", "clock": "C", "buyer": "B17", "price": 555, "count": 5}
+{"seq": 693, "at": "2026-11-03T05:58:41", "type": "sold", "clock": "C", "buyer": "B21", "price": 515, "count": 1}
+{"seq": 694, "at": "2026-11-03T05:59:12", "type": "passed", "clock": "C"}
+{"seq": 695, "at": "2026-11-03T06:05:49", "type": "offered", "clock": "A", "lot": "L-0096", "boxes": [943, 941, 945, 947, 946, 944, 942]}
+{"seq": 696, "at": "2026-11-03T06:06:53", "type": "sold", "clock": "A", "buyer": "B08", "price": 138, "count": 3}
+{"seq": 697, "at": "2026-11-03T06:07:40", "type": "sold", "clock": "A", "buyer": "B21", "price": 133, "count": 1}
+{"seq": 698, "at": "2026-11-03T06:08:05", "type": "sold", "clock": "A", "buyer": "B35", "price": 133}
+{"seq": 699, "at": "2026-11-03T06:10:54", "type": "box.reweighed", "box": 930, "weight": 253}
+{"seq": 700, "at": "2026-11-03T06:12:33", "type": "box.reweighed", "box": 948, "weight": 307}
+{"seq": 701, "at": "2026-11-03T06:42:11", "type": "crates.back", "buyer": "B17", "count": 7}
+{"seq": 702, "at": "2026-11-03T06:42:40", "type": "crates.back", "buyer": "B35", "count": 5}
+{"seq": 703, "at": "2026-11-04T03:35:11", "type": "box.returned", "box": 953, "reason": "bruised"}
+{"seq": 704, "at": "2026-11-04T03:56:32", "type": "landed", "vessel": "AV-9", "boxes": [[985, "haddock", 3, 275], [986, "haddock", 2, 263], [987, "haddock", 4, 354], [988, "haddock", 1, 316], [989, "haddock", 2, 278], [990, "haddock", 3, 287], [991, "haddock", 4, 185], [992, "haddock", 1, 315], [993, "haddock", 1, 353], [994, "haddock", 1, 350]]}
+{"seq": 705, "at": "2026-11-04T03:59:14", "type": "landed", "vessel": "AV-63", "boxes": [[972, "hake", 3, 259], [973, "hake", 3, 314], [974, "hake", 1, 273], [975, "hake", 2, 282], [976, "hake", 3, 340], [977, "hake", 4, 220], [978, "hake", 1, 333], [979, "hake", 2, 228], [980, "hake", 2, 235], [981, "hake", 1, 205], [982, "hake", 1, 282], [983, "hake", 4, 330], [984, "hake", 3, 340]]}
+{"seq": 706, "at": "2026-11-04T04:00:04", "type": "landed", "vessel": "AV-31", "boxes": [[964, "haddock", 1, 193], [965, "haddock", 2, 331], [966, "haddock", 1, 324], [967, "haddock", 4, 268], [968, "haddock", 4, 337], [969, "haddock", 3, 232], [970, "haddock", 4, 311], [971, "haddock", 3, 314]]}
+{"seq": 707, "at": "2026-11-04T04:07:07", "type": "landed", "vessel": "AV-207", "boxes": [[954, "haddock", 4, 280], [955, "haddock", 2, 180], [956, "haddock", 3, 306], [957, "haddock", 3, 308], [958, "haddock", 4, 324], [959, "haddock", 4, 207], [960, "haddock", 4, 317], [961, "haddock", 1, 242], [962, "haddock", 4, 214], [963, "haddock", 1, 272]]}
+{"seq": 708, "at": "2026-11-04T05:36:25", "type": "offered", "clock": "A", "lot": "L-0097", "boxes": [968, 970, 964, 969, 967, 966, 971, 965]}
+{"seq": 709, "at": "2026-11-04T05:37:26", "type": "sold", "clock": "A", "buyer": "B17", "price": 300, "count": 4}
+{"seq": 710, "at": "2026-11-04T05:38:31", "type": "sold", "clock": "A", "buyer": "B26", "price": 340, "count": 2}
+{"seq": 711, "at": "2026-11-04T05:39:45", "type": "sold", "clock": "A", "buyer": "B02", "price": 308}
+{"seq": 712, "at": "2026-11-04T05:45:21", "type": "offered", "clock": "B", "lot": "L-0098", "boxes": [975, 979, 973, 982, 980, 978, 981, 984, 974, 976, 977, 983, 972]}
+{"seq": 713, "at": "2026-11-04T05:46:19", "type": "sold", "clock": "B", "buyer": "B21", "price": 477, "count": 1}
+{"seq": 714, "at": "2026-11-04T05:47:14", "type": "sold", "clock": "B", "buyer": "B02", "price": 606, "count": 1}
+{"seq": 715, "at": "2026-11-04T05:48:40", "type": "sold", "clock": "B", "buyer": "B26", "price": 629, "count": 2}
+{"seq": 716, "at": "2026-11-04T05:49:52", "type": "sold", "clock": "B", "buyer": "B26", "price": 486, "count": 2}
+{"seq": 717, "at": "2026-11-04T05:50:35", "type": "sold", "clock": "B", "buyer": "B08", "price": 543, "count": 2}
+{"seq": 718, "at": "2026-11-04T05:51:22", "type": "sold", "clock": "B", "buyer": "B17", "price": 502, "count": 2}
+{"seq": 719, "at": "2026-11-04T05:52:57", "type": "sold", "clock": "B", "buyer": "B02", "price": 544}
+{"seq": 720, "at": "2026-11-04T05:58:55", "type": "offered", "clock": "C", "lot": "L-0099", "boxes": [986, 994, 991, 985, 993, 990, 992, 988, 989, 987]}
+{"seq": 721, "at": "2026-11-04T05:59:05", "type": "sold", "clock": "C", "buyer": "B31", "price": 315, "count": 1}
+{"seq": 722, "at": "2026-11-04T06:00:11", "type": "sold", "clock": "C", "buyer": "B02", "price": 297, "count": 4}
+{"seq": 723, "at": "2026-11-04T06:01:44", "type": "sold", "clock": "C", "buyer": "B02", "price": 398, "count": 1}
+{"seq": 724, "at": "2026-11-04T06:02:47", "type": "sold", "clock": "C", "buyer": "B12", "price": 368, "count": 1}
+{"seq": 725, "at": "2026-11-04T06:03:44", "type": "sold", "clock": "C", "buyer": "B02", "price": 380}
+{"seq": 726, "at": "2026-11-04T06:09:59", "type": "offered", "clock": "A", "lot": "L-0100", "boxes": [961, 959, 963, 960, 958, 955, 954, 956, 962, 957]}
+{"seq": 727, "at": "2026-11-04T06:10:00", "type": "sold", "clock": "A", "buyer": "B02", "price": 320, "count": 5}
+{"seq": 728, "at": "2026-11-04T06:11:35", "type": "sold", "clock": "A", "buyer": "B35", "price": 392}
+{"seq": 729, "at": "2026-11-04T06:13:04", "type": "box.reweighed", "box": 973, "weight": 276}
+{"seq": 730, "at": "2026-11-04T06:15:49", "type": "box.reweighed", "box": 993, "weight": 198}
+{"seq": 731, "at": "2026-11-04T06:18:24", "type": "box.returned", "box": 976, "reason": "soft"}
+{"seq": 732, "at": "2026-11-04T06:45:12", "type": "crates.back", "buyer": "B21", "count": 6}
+{"seq": 733, "at": "2026-11-04T06:45:45", "type": "crates.back", "buyer": "B02", "count": 5}
+{"seq": 734, "at": "2026-11-05T03:35:59", "type": "box.returned", "box": 959, "reason": "bruised"}
+{"seq": 735, "at": "2026-11-05T03:50:38", "type": "landed", "vessel": "AV-152", "boxes": [[7, "ling", 4, 235], [8, "ling", 2, 318], [9, "ling", 3, 339], [10, "ling", 3, 261], [11, "ling", 1, 235], [12, "ling", 1, 341], [13, "ling", 4, 284], [14, "ling", 3, 194], [15, "ling", 3, 314], [16, "ling", 1, 273], [17, "ling", 3, 267], [18, "ling", 1, 240]]}
+{"seq": 736, "at": "2026-11-05T04:20:22", "type": "landed", "vessel": "AV-114", "boxes": [[995, "ling", 2, 194], [996, "ling", 2, 318], [997, "ling", 2, 301], [998, "ling", 4, 264], [999, "ling", 1, 225], [1000, "ling", 2, 202], [1, "ling", 2, 268], [2, "ling", 1, 228], [3, "ling", 4, 343], [4, "ling", 2, 225], [5, "ling", 1, 245], [6, "ling", 2, 189]]}
+{"seq": 737, "at": "2026-11-05T04:23:58", "type": "landed", "vessel": "AV-88", "boxes": [[33, "cod", 4, 244], [34, "cod", 1, 182], [35, "cod", 4, 240], [36, "cod", 4, 250], [37, "cod", 3, 319], [38, "cod", 2, 185], [39, "cod", 3, 293], [40, "cod", 2, 188], [41, "cod", 1, 240], [42, "cod", 3, 211], [43, "cod", 4, 354], [44, "cod", 4, 192]]}
+{"seq": 738, "at": "2026-11-05T04:24:24", "type": "landed", "vessel": "AV-63", "boxes": [[19, "haddock", 3, 301], [20, "haddock", 2, 236], [21, "haddock", 4, 212], [22, "haddock", 3, 215], [23, "haddock", 3, 221], [24, "haddock", 1, 297], [25, "haddock", 1, 310], [26, "haddock", 4, 320], [27, "haddock", 3, 343], [28, "haddock", 3, 219], [29, "haddock", 4, 214], [30, "haddock", 3, 282], [31, "haddock", 3, 223], [32, "haddock", 3, 206]]}
+{"seq": 739, "at": "2026-11-05T05:36:26", "type": "offered", "clock": "A", "lot": "L-0101", "boxes": [3, 4, 5, 1000, 997, 2, 996, 1, 995, 999, 998, 6]}
+{"seq": 740, "at": "2026-11-05T05:37:27", "type": "sold", "clock": "A", "buyer": "B21", "price": 278, "count": 1}
+{"seq": 741, "at": "2026-11-05T05:38:13", "type": "sold", "clock": "A", "buyer": "B02", "price": 279, "count": 3}
+{"seq": 742, "at": "2026-11-05T05:39:41", "type": "sold", "clock": "A", "buyer": "B31", "price": 299, "count": 4}
+{"seq": 743, "at": "2026-11-05T05:40:24", "type": "sold", "clock": "A", "buyer": "B31", "price": 294}
+{"seq": 744, "at": "2026-11-05T05:46:01", "type": "offered", "clock": "B", "lot": "L-0102", "boxes": [23, 32, 26, 22, 20, 25, 21, 30, 27, 24, 28, 31, 29, 19]}
+{"seq": 745, "at": "2026-11-05T05:47:30", "type": "sold", "clock": "B", "buyer": "B17", "price": 378, "count": 1}
+{"seq": 746, "at": "2026-11-05T05:48:48", "type": "sold", "clock": "B", "buyer": "B31", "price": 409, "count": 4}
+{"seq": 747, "at": "2026-11-05T05:49:12", "type": "sold", "clock": "B", "buyer": "B12", "price": 396, "count": 1}
+{"seq": 748, "at": "2026-11-05T05:50:30", "type": "sold", "clock": "B", "buyer": "B02", "price": 352, "count": 2}
+{"seq": 749, "at": "2026-11-05T05:51:56", "type": "sold", "clock": "B", "buyer": "B12", "price": 365, "count": 5}
+{"seq": 750, "at": "2026-11-05T05:52:18", "type": "passed", "clock": "B"}
+{"seq": 751, "at": "2026-11-05T05:58:15", "type": "offered", "clock": "C", "lot": "L-0103", "boxes": [41, 34, 44, 35, 38, 39, 37, 40, 33, 36, 42, 43]}
+{"seq": 752, "at": "2026-11-05T05:59:52", "type": "sold", "clock": "C", "buyer": "B26", "price": 391, "count": 4}
+{"seq": 753, "at": "2026-11-05T06:00:31", "type": "sold", "clock": "C", "buyer": "B26", "price": 468, "count": 2}
+{"seq": 754, "at": "2026-11-05T06:01:06", "type": "sold", "clock": "C", "buyer": "B17", "price": 387, "count": 1}
+{"seq": 755, "at": "2026-11-05T06:02:05", "type": "sold", "clock": "C", "buyer": "B35", "price": 454, "count": 3}
+{"seq": 756, "at": "2026-11-05T06:03:15", "type": "sold", "clock": "C", "buyer": "B21", "price": 519}
+{"seq": 757, "at": "2026-11-05T06:09:01", "type": "offered", "clock": "A", "lot": "L-0104", "boxes": [17, 12, 7, 8, 13, 18, 15, 10, 11, 16, 9, 14]}
+{"seq": 758, "at": "2026-11-05T06:10:22", "type": "sold", "clock": "A", "buyer": "B17", "price": 278, "count": 2}
+{"seq": 759, "at": "2026-11-05T06:11:51", "type": "sold", "clock": "A", "buyer": "B02", "price": 263, "count": 3}
+{"seq": 760, "at": "2026-11-05T06:12:43", "type": "sold", "clock": "A", "buyer": "B26", "price": 245, "count": 3}
+{"seq": 761, "at": "2026-11-05T06:13:57", "type": "sold", "clock": "A", "buyer": "B26", "price": 295}
+{"seq": 762, "at": "2026-11-05T06:15:20", "type": "box.reweighed", "box": 996, "weight": 236}
+{"seq": 763, "at": "2026-11-05T06:17:46", "type": "box.reweighed", "box": 31, "weight": 219}
+{"seq": 764, "at": "2026-11-05T06:47:24", "type": "crates.back", "buyer": "B17", "count": 6}
+{"seq": 765, "at": "2026-11-05T06:47:39", "type": "crates.back", "buyer": "B08", "count": 4}
+{"seq": 766, "at": "2026-11-06T03:35:20", "type": "box.reweighed", "box": 43, "weight": 315}
+{"seq": 767, "at": "2026-11-06T03:35:57", "type": "box.regraded", "box": 3, "grade": 2}
+{"seq": 768, "at": "2026-11-06T04:02:47", "type": "landed", "vessel": "AV-63", "boxes": [[60, "saithe", 2, 327], [61, "saithe", 1, 232], [62, "saithe", 4, 331], [63, "saithe", 1, 280], [64, "saithe", 2, 190], [65, "saithe", 1, 347], [66, "saithe", 3, 227], [67, "saithe", 4, 348], [68, "saithe", 2, 316], [69, "saithe", 1, 330], [70, "saithe", 3, 332]]}
+{"seq": 769, "at": "2026-11-06T04:04:24", "type": "landed", "vessel": "AV-207", "boxes": [[53, "saithe", 3, 259], [54, "saithe", 4, 349], [55, "saithe", 1, 243], [56, "saithe", 3, 254], [57, "saithe", 4, 187], [58, "saithe", 4, 335], [59, "saithe", 2, 192]]}
+{"seq": 770, "at": "2026-11-06T04:13:00", "type": "landed", "vessel": "AV-114", "boxes": [[45, "ling", 2, 234], [46, "ling", 1, 262], [47, "ling", 4, 243], [48, "ling", 1, 349], [49, "ling", 2, 290], [50, "ling", 3, 204], [51, "ling", 4, 209], [52, "ling", 2, 276]]}
+{"seq": 771, "at": "2026-11-06T04:16:54", "type": "landed", "vessel": "AV-9", "boxes": [[71, "haddock", 4, 349], [72, "haddock", 3, 226], [73, "haddock", 3, 207], [74, "haddock", 4, 240], [75, "haddock", 4, 209], [76, "haddock", 1, 256], [77, "haddock", 3, 205], [78, "haddock", 2, 241], [79, "haddock", 3, 194], [80, "haddock", 3, 204], [81, "haddock", 4, 222]]}
+{"seq": 772, "at": "2026-11-06T05:36:51", "type": "offered", "clock": "A", "lot": "L-0105", "boxes": [56, 53, 54, 59, 58, 57, 55]}
+{"seq": 773, "at": "2026-11-06T05:37:01", "type": "sold", "clock": "A", "buyer": "B26", "price": 120, "count": 3}
+{"seq": 774, "at": "2026-11-06T05:38:17", "type": "sold", "clock": "A", "buyer": "B08", "price": 129, "count": 3}
+{"seq": 775, "at": "2026-11-06T05:39:32", "type": "sold", "clock": "A", "buyer": "B31", "price": 124}
+{"seq": 776, "at": "2026-11-06T05:45:20", "type": "offered", "clock": "B", "lot": "L-0106", "boxes": [76, 72, 77, 73, 80, 75, 71, 74, 79, 78, 81]}
+{"seq": 777, "at": "2026-11-06T05:46:09", "type": "sold", "clock": "B", "buyer": "B31", "price": 329, "count": 4}
+{"seq": 778, "at": "2026-11-06T05:47:02", "type": "sold", "clock": "B", "buyer": "B17", "price": 302, "count": 1}
+{"seq": 779, "at": "2026-11-06T05:48:54", "type": "sold", "clock": "B", "buyer": "B12", "price": 343, "count": 3}
+{"seq": 780, "at": "2026-11-06T05:49:42", "type": "sold", "clock": "B", "buyer": "B21", "price": 321}
+{"seq": 781, "at": "2026-11-06T05:55:05", "type": "offered", "clock": "C", "lot": "L-0107", "boxes": [45, 48, 52, 47, 51, 50, 46, 49]}
+{"seq": 782, "at": "2026-11-06T05:56:57", "type": "sold", "clock": "C", "buyer": "B12", "price": 256, "count": 2}
+{"seq": 783, "at": "2026-11-06T05:57:13", "type": "sold", "clock": "C", "buyer": "B02", "price": 258, "count": 4}
+{"seq": 784, "at": "2026-11-06T05:58:31", "type": "sold", "clock": "C", "buyer": "B31", "price": 286, "count": 1}
+{"seq": 785, "at": "2026-11-06T05:59:13", "type": "passed", "clock": "C"}
+{"seq": 786, "at": "2026-11-06T06:05:27", "type": "offered", "clock": "A", "lot": "L-0108", "boxes": [65, 67, 69, 64, 66, 62, 70, 63, 60, 68, 61]}
+{"seq": 787, "at": "2026-11-06T06:06:36", "type": "sold", "clock": "A", "buyer": "B12", "price": 154, "count": 2}
+{"seq": 788, "at": "2026-11-06T06:07:50", "type": "sold", "clock": "A", "buyer": "B02", "price": 152, "count": 3}
+{"seq": 789, "at": "2026-11-06T06:08:43", "type": "sold", "clock": "A", "buyer": "B21", "price": 171, "count": 4}
+{"seq": 790, "at": "2026-11-06T06:09:33", "type": "passed", "clock": "A"}
+{"seq": 791, "at": "2026-11-06T06:11:52", "type": "box.reweighed", "box": 46, "weight": 214}
+{"seq": 792, "at": "2026-11-06T06:13:40", "type": "box.reweighed", "box": 76, "weight": 358}
+{"seq": 793, "at": "2026-11-06T06:16:44", "type": "box.returned", "box": 69, "reason": "soft"}
+{"seq": 794, "at": "2026-11-06T06:43:44", "type": "crates.back", "buyer": "B17", "count": 8}
+{"seq": 795, "at": "2026-11-06T06:43:47", "type": "crates.back", "buyer": "B02", "count": 4}
+{"seq": 796, "at": "2026-11-09T03:35:37", "type": "box.reweighed", "box": 62, "weight": 201}
+{"seq": 797, "at": "2026-11-09T03:55:23", "type": "landed", "vessel": "AV-31", "boxes": [[99, "haddock", 4, 336], [100, "haddock", 1, 207], [101, "haddock", 1, 289], [102, "haddock", 4, 301], [103, "haddock", 4, 297], [104, "haddock", 2, 255], [105, "haddock", 1, 304], [106, "haddock", 4, 223], [107, "haddock", 1, 239], [108, "haddock", 3, 334], [109, "haddock", 3, 330]]}
+{"seq": 798, "at": "2026-11-09T04:08:59", "type": "landed", "vessel": "AV-207", "boxes": [[91, "hake", 4, 283], [92, "hake", 2, 210], [93, "hake", 3, 272], [94, "hake", 1, 311], [95, "hake", 3, 264], [96, "hake", 3, 246], [97, "hake", 2, 290], [98, "hake", 3, 292]]}
+{"seq": 799, "at": "2026-11-09T04:16:01", "type": "landed", "vessel": "AV-88", "boxes": [[110, "haddock", 3, 286], [111, "haddock", 2, 303], [112, "haddock", 4, 209], [113, "haddock", 1, 193], [114, "haddock", 4, 332], [115, "haddock", 3, 306], [116, "haddock", 1, 329], [117, "haddock", 2, 314], [118, "haddock", 4, 301]]}
+{"seq": 800, "at": "2026-11-09T04:27:42", "type": "landed", "vessel": "AV-152", "boxes": [[82, "haddock", 1, 219], [83, "haddock", 4, 249], [84, "haddock", 4, 193], [85, "haddock", 3, 181], [86, "haddock", 1, 327], [87, "haddock", 4, 220], [88, "haddock", 3, 321], [89, "haddock", 1, 348], [90, "haddock", 3, 290]]}
+{"seq": 801, "at": "2026-11-09T05:36:13", "type": "offered", "clock": "A", "lot": "L-0109", "boxes": [114, 110, 113, 115, 111, 117, 118, 112, 116]}
+{"seq": 802, "at": "2026-11-09T05:37:52", "type": "sold", "clock": "A", "buyer": "B17", "price": 361, "count": 4}
+{"seq": 803, "at": "2026-11-09T05:38:23", "type": "sold", "clock": "A", "buyer": "B31", "price": 367, "count": 4}
+{"seq": 804, "at": "2026-11-09T05:39:54", "type": "sold", "clock": "A", "buyer": "B08", "price": 301}
+{"seq": 805, "at": "2026-11-09T05:45:17", "type": "offered", "clock": "B", "lot": "L-0110", "boxes": [82, 83, 89, 88, 86, 87, 85, 90, 84]}
+{"seq": 806, "at": "2026-11-09T05:46:10", "type": "sold", "clock": "B", "buyer": "B08", "price": 298, "count": 2}
+{"seq": 807, "at": "2026-11-09T05:47:30", "type": "sold", "clock": "B", "buyer": "B17", "price": 408, "count": 2}
+{"seq": 808, "at": "2026-11-09T05:48:23", "type": "sold", "clock": "B", "buyer": "B08", "price": 322, "count": 3}
+{"seq": 809, "at": "2026-11-09T05:49:12", "type": "sold", "clock": "B", "buyer": "B35", "price": 371}
+{"seq": 810, "at": "2026-11-09T05:55:49", "type": "offered", "clock": "C", "lot": "L-0111", "boxes": [105, 99, 102, 104, 103, 107, 100, 109, 108, 101, 106]}
+{"seq": 811, "at": "2026-11-09T05:56:38", "type": "sold", "clock": "C", "buyer": "B12", "price": 400, "count": 1}
+{"seq": 812, "at": "2026-11-09T05:57:20", "type": "sold", "clock": "C", "buyer": "B26", "price": 401, "count": 1}
+{"seq": 813, "at": "2026-11-09T05:58:42", "type": "sold", "clock": "C", "buyer": "B02", "price": 319, "count": 5}
+{"seq": 814, "at": "2026-11-09T05:59:51", "type": "sold", "clock": "C", "buyer": "B31", "price": 317, "count": 3}
+{"seq": 815, "at": "2026-11-09T06:00:43", "type": "sold", "clock": "C", "buyer": "B26", "price": 309}
+{"seq": 816, "at": "2026-11-09T06:06:23", "type": "offered", "clock": "A", "lot": "L-0112", "boxes": [98, 95, 92, 97, 91, 96, 94, 93]}
+{"seq": 817, "at": "2026-11-09T06:07:21", "type": "sold", "clock": "A", "buyer": "B26", "price": 495, "count": 2}
+{"seq": 818, "at": "2026-11-09T06:08:01", "type": "sold", "clock": "A", "buyer": "B31", "price": 616, "count": 4}
+{"seq": 819, "at": "2026-11-09T06:09:48", "type": "sold", "clock": "A", "buyer": "B17", "price": 658, "count": 1}
+{"seq": 820, "at": "2026-11-09T06:10:54", "type": "sold", "clock": "A", "buyer": "B35", "price": 527}
+{"seq": 821, "at": "2026-11-09T06:12:10", "type": "box.reweighed", "box": 91, "weight": 274}
+{"seq": 822, "at": "2026-11-09T06:14:50", "type": "box.reweighed", "box": 86, "weight": 258}
+{"seq": 823, "at": "2026-11-09T06:44:37", "type": "crates.back", "buyer": "B35", "count": 7}
+{"seq": 824, "at": "2026-11-09T06:44:46", "type": "crates.back", "buyer": "B17", "count": 6}
+{"seq": 825, "at": "2026-11-10T03:35:32", "type": "box.reweighed", "box": 117, "weight": 322}
+{"seq": 826, "at": "2026-11-10T03:35:32", "type": "box.returned", "box": 92, "reason": "bruised"}
+{"seq": 827, "at": "2026-11-10T03:56:55", "type": "landed", "vessel": "AV-207", "boxes": [[119, "saithe", 3, 229], [120, "saithe", 4, 194], [121, "saithe", 1, 264], [122, "saithe", 2, 193], [123, "saithe", 1, 213], [124, "saithe", 2, 341], [125, "saithe", 2, 331], [126, "saithe", 4, 181], [127, "saithe", 2, 350], [128, "saithe", 4, 263], [129, "saithe", 3, 324], [130, "saithe", 1, 194], [131, "saithe", 1, 334]]}
+{"seq": 828, "at": "2026-11-10T04:08:27", "type": "landed", "vessel": "AV-63", "boxes": [[132, "monkfish", 4, 237], [133, "monkfish", 1, 340], [134, "monkfish", 4, 221], [135, "monkfish", 4, 226], [136, "monkfish", 2, 189], [137, "monkfish", 3, 322], [138, "monkfish", 3, 298], [139, "monkfish", 3, 340], [140, "monkfish", 2, 329]]}
+{"seq": 829, "at": "2026-11-10T04:21:31", "type": "landed", "vessel": "AV-88", "boxes": [[141, "hake", 2, 287], [142, "hake", 1, 200], [143, "hake", 3, 241], [144, "hake", 4, 254], [145, "hake", 4, 284], [146, "hake", 3, 228]]}
+{"seq": 830, "at": "2026-11-10T04:24:20", "type": "landed", "vessel": "AV-9", "boxes": [[147, "monkfish", 1, 319], [148, "monkfish", 1, 192], [149, "monkfish", 3, 347], [150, "monkfish", 4, 254], [151, "monkfish", 3, 302], [152, "monkfish", 4, 271], [153, "monkfish", 1, 231], [154, "monkfish", 3, 217], [155, "monkfish", 4, 336], [156, "monkfish", 1, 284], [157, "monkfish", 1, 183], [158, "monkfish", 2, 224], [159, "monkfish", 1, 199]]}
+{"seq": 831, "at": "2026-11-10T05:36:24", "type": "offered", "clock": "A", "lot": "L-0113", "boxes": [120, 124, 119, 126, 131, 122, 127, 130, 123, 125, 121, 129, 128]}
+{"seq": 832, "at": "2026-11-10T05:37:54", "type": "sold", "clock": "A", "buyer": "B26", "price": 138, "count": 4}
+{"seq": 833, "at": "2026-11-10T05:38:07", "type": "sold", "clock": "A", "buyer": "B21", "price": 140, "count": 1}
+{"seq": 834, "at": "2026-11-10T05:39:31", "type": "sold", "clock": "A", "buyer": "B12", "price": 167, "count": 4}
+{"seq": 835, "at": "2026-11-10T05:40:36", "type": "sold", "clock": "A", "buyer": "B26", "price": 175}
+{"seq": 836, "at": "2026-11-10T05:46:47", "type": "offered", "clock": "B", "lot": "L-0114", "boxes": [154, 148, 153, 147, 156, 150, 159, 152, 158, 149, 157, 151, 155]}
+{"seq": 837, "at": "2026-11-10T05:47:04", "type": "sold", "clock": "B", "buyer": "B35", "price": 988, "count": 4}
+{"seq": 838, "at": "2026-11-10T05:48:50", "type": "sold", "clock": "B", "buyer": "B26", "price": 952, "count": 2}
+{"seq": 839, "at": "2026-11-10T05:49:42", "type": "sold", "clock": "B", "buyer": "B02", "price": 1036, "count": 3}
+{"seq": 840, "at": "2026-11-10T05:50:11", "type": "sold", "clock": "B", "buyer": "B31", "price": 1129, "count": 3}
+{"seq": 841, "at": "2026-11-10T05:51:05", "type": "sold", "clock": "B", "buyer": "B35", "price": 903}
+{"seq": 842, "at": "2026-11-10T05:57:43", "type": "offered", "clock": "C", "lot": "L-0115", "boxes": [136, 132, 134, 138, 135, 140, 139, 133, 137]}
+{"seq": 843, "at": "2026-11-10T05:58:09", "type": "sold", "clock": "C", "buyer": "B35", "price": 834, "count": 1}
+{"seq": 844, "at": "2026-11-10T05:59:48", "type": "sold", "clock": "C", "buyer": "B21", "price": 1065, "count": 1}
+{"seq": 845, "at": "2026-11-10T06:00:30", "type": "sold", "clock": "C", "buyer": "B35", "price": 1033, "count": 2}
+{"seq": 846, "at": "2026-11-10T06:01:21", "type": "sold", "clock": "C", "buyer": "B12", "price": 966, "count": 2}
+{"seq": 847, "at": "2026-11-10T06:02:02", "type": "sold", "clock": "C", "buyer": "B31", "price": 1058, "count": 2}
+{"seq": 848, "at": "2026-11-10T06:03:51", "type": "passed", "clock": "C"}
+{"seq": 849, "at": "2026-11-10T06:09:50", "type": "offered", "clock": "A", "lot": "L-0116", "boxes": [144, 145, 146, 141, 143, 142]}
+{"seq": 850, "at": "2026-11-10T06:10:52", "type": "sold", "clock": "A", "buyer": "B26", "price": 555, "count": 2}
+{"seq": 851, "at": "2026-11-10T06:11:33", "type": "sold", "clock": "A", "buyer": "B08", "price": 604, "count": 3}
+{"seq": 852, "at": "2026-11-10T06:12:03", "type": "sold", "clock": "A", "buyer": "B31", "price": 606}
+{"seq": 853, "at": "2026-11-10T06:14:37", "type": "box.reweighed", "box": 157, "weight": 317}
+{"seq": 854, "at": "2026-11-10T06:16:45", "type": "box.reweighed", "box": 144, "weight": 314}
+{"seq": 855, "at": "2026-11-10T06:46:17", "type": "crates.back", "buyer": "B17", "count": 3}
+{"seq": 856, "at": "2026-11-10T06:46:34", "type": "crates.back", "buyer": "B35", "count": 5}
+{"seq": 857, "at": "2026-11-11T03:35:22", "type": "box.reweighed", "box": 153, "weight": 356}
+{"seq": 858, "at": "2026-11-11T04:00:07", "type": "landed", "vessel": "AV-152", "boxes": [[160, "ling", 2, 232], [161, "ling", 2, 332], [162, "ling", 1, 224], [163, "ling", 4, 204], [164, "ling", 1, 327], [165, "ling", 4, 216], [166, "ling", 1, 281], [167, "ling", 2, 288], [168, "ling", 1, 199], [169, "ling", 1, 297], [170, "ling", 2, 220]]}
+{"seq": 859, "at": "2026-11-11T04:00:12", "type": "landed", "vessel": "AV-63", "boxes": [[184, "ling", 4, 188], [185, "ling", 3, 266], [186, "ling", 3, 224], [187, "ling", 1, 229], [188, "ling", 1, 191], [189, "ling", 3, 215]]}
+{"seq": 860, "at": "2026-11-11T04:23:15", "type": "landed", "vessel": "AV-88", "boxes": [[190, "cod", 2, 345], [191, "cod", 4, 324], [192, "cod", 4, 188], [193, "cod", 2, 235], [194, "cod", 4, 274], [195, "cod", 3, 248]]}
+{"seq": 861, "at": "2026-11-11T04:25:14", "type": "landed", "vessel": "AV-31", "boxes": [[171, "saithe", 3, 203], [172, "saithe", 1, 208], [173, "saithe", 2, 210], [174, "saithe", 4, 224], [175, "saithe", 3, 213], [176, "saithe", 3, 335], [177, "saithe", 2, 204], [178, "saithe", 2, 346], [179, "saithe", 3, 194], [180, "saithe", 1, 195], [181, "saithe", 4, 229], [182, "saithe", 3, 300], [183, "saithe", 3, 241]]}
+{"seq": 862, "at": "2026-11-11T05:36:02", "type": "offered", "clock": "A", "lot": "L-0117", "boxes": [175, 173, 171, 176, 182, 177, 174, 178, 179, 172, 183, 180, 181]}
+{"seq": 863, "at": "2026-11-11T05:37:58", "type": "sold", "clock": "A", "buyer": "B08", "price": 141, "count": 3}
+{"seq": 864, "at": "2026-11-11T05:38:35", "type": "sold", "clock": "A", "buyer": "B35", "price": 163, "count": 2}
+{"seq": 865, "at": "2026-11-11T05:39:52", "type": "sold", "clock": "A", "buyer": "B08", "price": 185, "count": 1}
+{"seq": 866, "at": "2026-11-11T05:40:39", "type": "sold", "clock": "A", "buyer": "B08", "price": 177, "count": 2}
+{"seq": 867, "at": "2026-11-11T05:41:02", "type": "sold", "clock": "A", "buyer": "B35", "price": 136, "count": 2}
+{"seq": 868, "at": "2026-11-11T05:42:45", "type": "sold", "clock": "A", "buyer": "B35", "price": 179}
+{"seq": 869, "at": "2026-11-11T05:48:25", "type": "offered", "clock": "B", "lot": "L-0118", "boxes": [165, 167, 164, 161, 162, 168, 169, 166, 170, 163, 160]}
+{"seq": 870, "at": "2026-11-11T05:49:32", "type": "sold", "clock": "B", "buyer": "B35", "price": 242, "count": 1}
+{"seq": 871, "at": "2026-11-11T05:50:15", "type": "sold", "clock": "B", "buyer": "B26", "price": 262, "count": 2}
+{"seq": 872, "at": "2026-11-11T05:51:58", "type": "sold", "clock": "B", "buyer": "B31", "price": 277, "count": 4}
+{"seq": 873, "at": "2026-11-11T05:52:47", "type": "sold", "clock": "B", "buyer": "B26", "price": 244, "count": 1}
+{"seq": 874, "at": "2026-11-11T05:53:11", "type": "sold", "clock": "B", "buyer": "B17", "price": 282}
+{"seq": 875, "at": "2026-11-11T05:59:04", "type": "offered", "clock": "C", "lot": "L-0119", "boxes": [191, 194, 192, 193, 190, 195]}
+{"seq": 876, "at": "2026-11-11T06:00:30", "type": "sold", "clock": "C", "buyer": "B12", "price": 432, "count": 3}
+{"seq": 877, "at": "2026-11-11T06:01:15", "type": "sold", "clock": "C", "buyer": "B31", "price": 387}
+{"seq": 878, "at": "2026-11-11T06:07:35", "type": "offered", "clock": "A", "lot": "L-0120", "boxes": [186, 187, 188, 189, 185, 184]}
+{"seq": 879, "at": "2026-11-11T06:08:51", "type": "sold", "clock": "A", "buyer": "B21", "price": 281, "count": 3}
+{"seq": 880, "at": "2026-11-11T06:09:34", "type": "sold", "clock": "A", "buyer": "B21", "price": 250}
+{"seq": 881, "at": "2026-11-11T06:11:22", "type": "box.reweighed", "box": 170, "weight": 284}
+{"seq": 882, "at": "2026-11-11T06:13:11", "type": "box.reweighed", "box": 185, "weight": 218}
+{"seq": 883, "at": "2026-11-11T06:43:29", "type": "crates.back", "buyer": "B35", "count": 4}
+{"seq": 884, "at": "2026-11-11T06:43:33", "type": "crates.back", "buyer": "B02", "count": 3}
+{"seq": 885, "at": "2026-11-12T03:35:21", "type": "box.returned", "box": 186, "reason": "bruised"}
+{"seq": 886, "at": "2026-11-12T03:35:25", "type": "box.reweighed", "box": 189, "weight": 289}
+{"seq": 887, "at": "2026-11-12T03:52:17", "type": "landed", "vessel": "AV-9", "boxes": [[222, "haddock", 2, 331], [223, "haddock", 4, 253], [224, "haddock", 4, 276], [225, "haddock", 2, 266], [226, "haddock", 3, 229], [227, "haddock", 3, 298], [228, "haddock", 2, 215], [229, "haddock", 1, 202], [230, "haddock", 4, 350], [231, "haddock", 1, 239], [232, "haddock", 2, 278]]}
+{"seq": 888, "at": "2026-11-12T04:08:38", "type": "landed", "vessel": "AV-88", "boxes": [[216, "ling", 3, 228], [217, "ling", 4, 355], [218, "ling", 4, 209], [219, "ling", 3, 181], [220, "ling", 2, 317], [221, "ling", 4, 276]]}
+{"seq": 889, "at": "2026-11-12T04:20:39", "type": "landed", "vessel": "AV-152", "boxes": [[196, "hake", 1, 185], [197, "hake", 2, 203], [198, "hake", 3, 271], [199, "hake", 1, 181], [200, "hake", 4, 247], [201, "hake", 1, 186], [202, "hake", 3, 279]]}
+{"seq": 890, "at": "2026-11-12T04:28:36", "type": "landed", "vessel": "AV-31", "boxes": [[203, "cod", 3, 226], [204, "cod", 2, 334], [205, "cod", 1, 348], [206, "cod", 2, 214], [207, "cod", 4, 244], [208, "cod", 4, 230], [209, "cod", 3, 197], [210, "cod", 4, 223], [211, "cod", 3, 310], [212, "cod", 4, 223], [213, "cod", 2, 212], [214, "cod", 2, 215], [215, "cod", 4, 313]]}
+{"seq": 891, "at": "2026-11-12T05:36:15", "type": "offered", "clock": "A", "lot": "L-0121", "boxes": [225, 227, 226, 229, 232, 231, 223, 222, 224, 230, 228]}
+{"seq": 892, "at": "2026-11-12T05:37:49", "type": "sold", "clock": "A", "buyer": "B26", "price": 327, "count": 2}
+{"seq": 893, "at": "2026-11-12T05:38:46", "type": "sold", "clock": "A", "buyer": "B12", "price": 391, "count": 1}
+{"seq": 894, "at": "2026-11-12T05:39:55", "type": "sold", "clock": "A", "buyer": "B08", "price": 319, "count": 2}
+{"seq": 895, "at": "2026-11-12T05:40:44", "type": "sold", "clock": "A", "buyer": "B02", "price": 337, "count": 4}
+{"seq": 896, "at": "2026-11-12T05:41:57", "type": "sold", "clock": "A", "buyer": "B26", "price": 356}
+{"seq": 897, "at": "2026-11-12T05:47:21", "type": "offered", "clock": "B", "lot": "L-0122", "boxes": [219, 218, 220, 216, 217, 221]}
+{"seq": 898, "at": "2026-11-12T05:48:59", "type": "sold", "clock": "B", "buyer": "B31", "price": 233, "count": 1}
+{"seq": 899, "at": "2026-11-12T05:49:24", "type": "sold", "clock": "B", "buyer": "B17", "price": 275}
+{"seq": 900, "at": "2026-11-12T05:55:55", "type": "offered", "clock": "C", "lot": "L-0123", "boxes": [206, 214, 203, 207, 205, 211, 208, 209, 213, 204, 215, 212, 210]}
+{"seq": 901, "at": "2026-11-12T05:56:08", "type": "sold", "clock": "C", "buyer": "B02", "price": 443, "count": 2}
+{"seq": 902, "at": "2026-11-12T05:57:31", "type": "sold", "clock": "C", "buyer": "B02", "price": 502, "count": 3}
+{"seq": 903, "at": "2026-11-12T05:58:56", "type": "sold", "clock": "C", "buyer": "B02", "price": 380, "count": 5}
+{"seq": 904, "at": "2026-11-12T05:59:53", "type": "sold", "clock": "C", "buyer": "B12", "price": 449, "count": 1}
+{"seq": 905, "at": "2026-11-12T06:00:54", "type": "sold", "clock": "C", "buyer": "B21", "price": 492}
+{"seq": 906, "at": "2026-11-12T06:06:07", "type": "offered", "clock": "A", "lot": "L-0124", "boxes": [197, 198, 200, 201, 199, 196, 202]}
+{"seq": 907, "at": "2026-11-12T06:07:39", "type": "sold", "clock": "A", "buyer": "B21", "price": 578, "count": 4}
+{"seq": 908, "at": "2026-11-12T06:08:58", "type": "sold", "clock": "A", "buyer": "B12", "price": 480}
+{"seq": 909, "at": "2026-11-12T06:10:40", "type": "box.reweighed", "box": 196, "weight": 331}
+{"seq": 910, "at": "2026-11-12T06:12:46", "type": "box.reweighed", "box": 205, "weight": 241}
+{"seq": 911, "at": "2026-11-12T06:42:29", "type": "crates.back", "buyer": "B02", "count": 7}
+{"seq": 912, "at": "2026-11-12T06:42:45", "type": "crates.back", "buyer": "B31", "count": 7}
+{"seq": 913, "at": "2026-11-13T03:35:03", "type": "box.reweighed", "box": 204, "weight": 206}
+{"seq": 914, "at": "2026-11-13T03:51:57", "type": "landed", "vessel": "AV-63", "boxes": [[254, "haddock", 4, 292], [255, "haddock", 4, 246], [256, "haddock", 1, 287], [257, "haddock", 4, 279], [258, "haddock", 3, 293], [259, "haddock", 1, 205], [260, "haddock", 2, 249], [261, "haddock", 1, 347], [262, "haddock", 2, 246], [263, "haddock", 1, 337], [264, "haddock", 2, 298], [265, "haddock", 4, 351], [266, "haddock", 1, 232]]}
+{"seq": 915, "at": "2026-11-13T03:59:30", "type": "landed", "vessel": "AV-152", "boxes": [[245, "cod", 4, 196], [246, "cod", 4, 340], [247, "cod", 1, 351], [248, "cod", 3, 214], [249, "cod", 1, 246], [250, "cod", 1, 273], [251, "cod", 3, 194], [252, "cod", 4, 230], [253, "cod", 3, 207]]}
+{"seq": 916, "at": "2026-11-13T04:16:05", "type": "landed", "vessel": "AV-9", "boxes": [[267, "saithe", 1, 299], [268, "saithe", 1, 221], [269, "saithe", 4, 295], [270, "saithe", 2, 346], [271, "saithe", 2, 292], [272, "saithe", 4, 322], [273, "saithe", 3, 267], [274, "saithe", 3, 208], [275, "saithe", 1, 190], [276, "saithe", 4, 344], [277, "saithe", 4, 327], [278, "saithe", 1, 256], [279, "saithe", 3, 321], [280, "saithe", 1, 219]]}
+{"seq": 917, "at": "2026-11-13T04:22:07", "type": "landed", "vessel": "AV-114", "boxes": [[233, "cod", 3, 256], [234, "cod", 1, 238], [235, "cod", 1, 252], [236, "cod", 2, 271], [237, "cod", 4, 276], [238, "cod", 3, 214], [239, "cod", 4, 195], [240, "cod", 1, 236], [241, "cod", 1, 224], [242, "cod", 3, 356], [243, "cod", 3, 322], [244, "cod", 3, 232]]}
+{"seq": 918, "at": "2026-11-13T05:36:07", "type": "offered", "clock": "A", "lot": "L-0125", "boxes": [246, 247, 248, 249, 253, 245, 250, 251, 252]}
+{"seq": 919, "at": "2026-11-13T05:37:37", "type": "sold", "clock": "A", "buyer": "B17", "price": 470, "count": 5}
+{"seq": 920, "at": "2026-11-13T05:38:21", "type": "sold", "clock": "A", "buyer": "B08", "price": 390}
+{"seq": 921, "at": "2026-11-13T05:44:28", "type": "offered", "clock": "B", "lot": "L-0126", "boxes": [263, 261, 257, 256, 258, 259, 264, 260, 254, 262, 266, 255, 265]}
+{"seq": 922, "at": "2026-11-13T05:45:47", "type": "sold", "clock": "B", "buyer": "B35", "price": 391, "count": 2}
+{"seq": 923, "at": "2026-11-13T05:46:42", "type": "sold", "clock": "B", "buyer": "B08", "price": 348, "count": 4}
+{"seq": 924, "at": "2026-11-13T05:47:46", "type": "sold", "clock": "B", "buyer": "B31", "price": 298, "count": 1}
+{"seq": 925, "at": "2026-11-13T05:48:50", "type": "sold", "clock": "B", "buyer": "B08", "price": 347, "count": 2}
+{"seq": 926, "at": "2026-11-13T05:49:18", "type": "sold", "clock": "B", "buyer": "B12", "price": 362}
+{"seq": 927, "at": "2026-11-13T05:55:42", "type": "offered", "clock": "C", "lot": "L-0127", "boxes": [269, 274, 276, 270, 275, 272, 267, 277, 279, 271, 280, 273, 268, 278]}
+{"seq": 928, "at": "2026-11-13T05:56:27", "type": "sold", "clock": "C", "buyer": "B08", "price": 170, "count": 5}
+{"seq": 929, "at": "2026-11-13T05:57:31", "type": "sold", "clock": "C", "buyer": "B21", "price": 184, "count": 3}
+{"seq": 930, "at": "2026-11-13T05:58:12", "type": "sold", "clock": "C", "buyer": "B17", "price": 145, "count": 3}
+{"seq": 931, "at": "2026-11-13T05:59:32", "type": "sold", "clock": "C", "buyer": "B26", "price": 176, "count": 2}
+{"seq": 932, "at": "2026-11-13T06:00:09", "type": "sold", "clock": "C", "buyer": "B17", "price": 183}
+{"seq": 933, "at": "2026-11-13T06:06:57", "type": "offered", "clock": "A", "lot": "L-0128", "boxes": [242, 233, 243, 240, 241, 237, 236, 244, 235, 238, 239, 234]}
+{"seq": 934, "at": "2026-11-13T06:07:23", "type": "sold", "clock": "A", "buyer": "B26", "price": 411, "count": 4}
+{"seq": 935, "at": "2026-11-13T06:08:02", "type": "sold", "clock": "A", "buyer": "B02", "price": 503, "count": 4}
+{"seq": 936, "at": "2026-11-13T06:09:31", "type": "sold", "clock": "A", "buyer": "B08", "price": 462}
+{"seq": 937, "at": "2026-11-13T06:11:23", "type": "box.reweighed", "box": 274, "weight": 228}
+{"seq": 938, "at": "2026-11-13T06:13:59", "type": "box.reweighed", "box": 255, "weight": 218}
+{"seq": 939, "at": "2026-11-13T06:43:37", "type": "crates.back", "buyer": "B02", "count": 3}
+{"seq": 940, "at": "2026-11-13T06:43:40", "type": "crates.back", "buyer": "B17", "count": 8}
+{"seq": 941, "at": "2026-11-16T03:35:28", "type": "box.reweighed", "box": 256, "weight": 196}
+{"seq": 942, "at": "2026-11-16T04:06:37", "type": "landed", "vessel": "AV-31", "boxes": [[293, "ling", 2, 317], [294, "ling", 3, 306], [295, "ling", 1, 193], [296, "ling", 3, 181], [297, "ling", 3, 273], [298, "ling", 2, 286], [299, "ling", 3, 302]]}
+{"seq": 943, "at": "2026-11-16T04:09:00", "type": "landed", "vessel": "AV-9", "boxes": [[312, "haddock", 2, 220], [313, "haddock", 1, 266], [314, "haddock", 3, 326], [315, "haddock", 4, 190], [316, "haddock", 2, 334], [317, "haddock", 3, 226], [318, "haddock", 1, 198], [319, "haddock", 1, 350], [320, "haddock", 2, 311], [321, "haddock", 3, 274], [322, "haddock", 1, 333]]}
+{"seq": 944, "at": "2026-11-16T04:18:14", "type": "landed", "vessel": "AV-88", "boxes": [[300, "haddock", 1, 254], [301, "haddock", 2, 346], [302, "haddock", 2, 331], [303, "haddock", 2, 229], [304, "haddock", 2, 304], [305, "haddock", 2, 184], [306, "haddock", 3, 301], [307, "haddock", 1, 324], [308, "haddock", 3, 249], [309, "haddock", 2, 204], [310, "haddock", 2, 338], [311, "haddock", 1, 292]]}
+{"seq": 945, "at": "2026-11-16T04:24:22", "type": "landed", "vessel": "AV-114", "boxes": [[281, "saithe", 3, 212], [282, "saithe", 4, 240], [283, "saithe", 3, 238], [284, "saithe", 2, 191], [285, "saithe", 4, 343], [286, "saithe", 3, 262], [287, "saithe", 2, 321], [288, "saithe", 1, 321], [289, "saithe", 3, 338], [290, "saithe", 1, 329], [291, "saithe", 1, 313], [292, "saithe", 1, 250]]}
+{"seq": 946, "at": "2026-11-16T05:36:37", "type": "offered", "clock": "A", "lot": "L-0129", "boxes": [302, 306, 301, 311, 308, 307, 303, 305, 304, 310, 300, 309]}
+{"seq": 947, "at": "2026-11-16T05:37:08", "type": "sold", "clock": "A", "buyer": "B08", "price": 405, "count": 4}
+{"seq": 948, "at": "2026-11-16T05:38:10", "type": "sold", "clock": "A", "buyer": "B12", "price": 398, "count": 3}
+{"seq": 949, "at": "2026-11-16T05:39:08", "type": "sold", "clock": "A", "buyer": "B21", "price": 383, "count": 4}
+{"seq": 950, "at": "2026-11-16T05:40:40", "type": "sold", "clock": "A", "buyer": "B12", "price": 383}
+{"seq": 951, "at": "2026-11-16T05:46:36", "type": "offered", "clock": "B", "lot": "L-0130", "boxes": [294, 295, 293, 297, 299, 298, 296]}
+{"seq": 952, "at": "2026-11-16T05:47:50", "type": "sold", "clock": "B", "buyer": "B02", "price": 241, "count": 5}
+{"seq": 953, "at": "2026-11-16T05:48:39", "type": "sold", "clock": "B", "buyer": "B21", "price": 247}
+{"seq": 954, "at": "2026-11-16T05:54:52", "type": "offered", "clock": "C", "lot": "L-0131", "boxes": [281, 292, 284, 288, 290, 283, 289, 286, 285, 287, 282, 291]}
+{"seq": 955, "at": "2026-11-16T05:55:47", "type": "sold", "clock": "C", "buyer": "B31", "price": 135, "count": 4}
+{"seq": 956, "at": "2026-11-16T05:56:11", "type": "sold", "clock": "C", "buyer": "B17", "price": 148, "count": 1}
+{"seq": 957, "at": "2026-11-16T05:57:56", "type": "sold", "clock": "C", "buyer": "B02", "price": 172, "count": 1}
+{"seq": 958, "at": "2026-11-16T05:58:40", "type": "sold", "clock": "C", "buyer": "B17", "price": 151, "count": 3}
+{"seq": 959, "at": "2026-11-16T05:59:18", "type": "sold", "clock": "C", "buyer": "B12", "price": 184, "count": 1}
+{"seq": 960, "at": "2026-11-16T06:00:11", "type": "sold", "clock": "C", "buyer": "B12", "price": 145}
+{"seq": 961, "at": "2026-11-16T06:06:07", "type": "offered", "clock": "A", "lot": "L-0132", "boxes": [320, 318, 322, 312, 321, 313, 315, 319, 316, 314, 317]}
+{"seq": 962, "at": "2026-11-16T06:07:32", "type": "sold", "clock": "A", "buyer": "B31", "price": 403, "count": 2}
+{"seq": 963, "at": "2026-11-16T06:08:24", "type": "sold", "clock": "A", "buyer": "B12", "price": 365, "count": 3}
+{"seq": 964, "at": "2026-11-16T06:09:33", "type": "sold", "clock": "A", "buyer": "B02", "price": 336, "count": 3}
+{"seq": 965, "at": "2026-11-16T06:10:50", "type": "sold", "clock": "A", "buyer": "B26", "price": 379}
+{"seq": 966, "at": "2026-11-16T06:12:01", "type": "box.reweighed", "box": 295, "weight": 252}
+{"seq": 967, "at": "2026-11-16T06:14:38", "type": "box.reweighed", "box": 307, "weight": 256}
+{"seq": 968, "at": "2026-11-16T06:44:06", "type": "crates.back", "buyer": "B17", "count": 4}
+{"seq": 969, "at": "2026-11-16T06:44:44", "type": "crates.back", "buyer": "B08", "count": 8}
+{"seq": 970, "at": "2026-11-17T03:35:03", "type": "box.reweighed", "box": 292, "weight": 272}
+{"seq": 971, "at": "2026-11-17T03:35:12", "type": "box.returned", "box": 321, "reason": "bruised"}
+{"seq": 972, "at": "2026-11-17T04:24:19", "type": "landed", "vessel": "AV-207", "boxes": [[323, "haddock", 4, 250], [324, "haddock", 2, 187], [325, "haddock", 1, 282], [326, "haddock", 3, 293], [327, "haddock", 1, 238], [328, "haddock", 2, 251], [329, "haddock", 1, 337]]}
+{"seq": 973, "at": "2026-11-17T04:24:42", "type": "landed", "vessel": "AV-9", "boxes": [[353, "haddock", 2, 337], [354, "haddock", 4, 359], [355, "haddock", 2, 223], [356, "haddock", 1, 209], [357, "haddock", 4, 184], [358, "haddock", 3, 197], [359, "haddock", 3, 188]]}
+{"seq": 974, "at": "2026-11-17T04:26:55", "type": "landed", "vessel": "AV-63", "boxes": [[339, "hake", 3, 358], [340, "hake", 4, 316], [341, "hake", 3, 355], [342, "hake", 3, 252], [343, "hake", 3, 315], [344, "hake", 3, 234], [345, "hake", 4, 197], [346, "hake", 3, 323], [347, "hake", 2, 354], [348, "hake", 2, 185], [349, "hake", 4, 310], [350, "hake", 3, 346], [351, "hake", 3, 243], [352, "hake", 2, 250]]}
+{"seq": 975, "at": "2026-11-17T04:28:01", "type": "landed", "vessel": "AV-31", "boxes": [[330, "hake", 3, 252], [331, "hake", 4, 249], [332, "hake", 1, 328], [333, "hake", 4, 262], [334, "hake", 1, 338], [335, "hake", 4, 225], [336, "hake", 3, 208], [337, "hake", 2, 282], [338, "hake", 2, 348]]}
+{"seq": 976, "at": "2026-11-17T05:36:07", "type": "offered", "clock": "A", "lot": "L-0133", "boxes": [327, 326, 329, 328, 323, 325, 324]}
+{"seq": 977, "at": "2026-11-17T05:37:37", "type": "sold", "clock": "A", "buyer": "B35", "price": 312, "count": 5}
+{"seq": 978, "at": "2026-11-17T05:38:26", "type": "passed", "clock": "A"}
+{"seq": 979, "at": "2026-11-17T05:44:59", "type": "offered", "clock": "B", "lot": "L-0134", "boxes": [333, 332, 336, 338, 331, 335, 334, 337, 330]}
+{"seq": 980, "at": "2026-11-17T05:45:06", "type": "sold", "clock": "B", "buyer": "B31", "price": 618, "count": 5}
+{"seq": 981, "at": "2026-11-17T05:46:25", "type": "sold", "clock": "B", "buyer": "B17", "price": 586}
+{"seq": 982, "at": "2026-11-17T05:52:29", "type": "offered", "clock": "C", "lot": "L-0135", "boxes": [353, 354, 356, 357, 355, 359, 358]}
+{"seq": 983, "at": "2026-11-17T05:53:44", "type": "sold", "clock": "C", "buyer": "B31", "price": 324, "count": 2}
+{"seq": 984, "at": "2026-11-17T05:54:25", "type": "sold", "clock": "C", "buyer": "B08", "price": 310, "count": 2}
+{"seq": 985, "at": "2026-11-17T05:55:23", "type": "sold", "clock": "C", "buyer": "B26", "price": 349, "count": 2}
+{"seq": 986, "at": "2026-11-17T05:56:38", "type": "passed", "clock": "C"}
+{"seq": 987, "at": "2026-11-17T06:02:33", "type": "offered", "clock": "A", "lot": "L-0136", "boxes": [339, 352, 351, 350, 349, 344, 340, 341, 343, 348, 342, 346, 345, 347]}
+{"seq": 988, "at": "2026-11-17T06:03:05", "type": "sold", "clock": "A", "buyer": "B17", "price": 546, "count": 5}
+{"seq": 989, "at": "2026-11-17T06:04:11", "type": "sold", "clock": "A", "buyer": "B12", "price": 452, "count": 2}
+{"seq": 990, "at": "2026-11-17T06:05:00", "type": "sold", "clock": "A", "buyer": "B17", "price": 686, "count": 1}
+{"seq": 991, "at": "2026-11-17T06:06:48", "type": "sold", "clock": "A", "buyer": "B12", "price": 601, "count": 2}
+{"seq": 992, "at": "2026-11-17T06:07:18", "type": "sold", "clock": "A", "buyer": "B12", "price": 590, "count": 3}
+{"seq": 993, "at": "2026-11-17T06:08:50", "type": "passed", "clock": "A"}
+{"seq": 994, "at": "2026-11-17T06:10:35", "type": "box.reweighed", "box": 357, "weight": 226}
+{"seq": 995, "at": "2026-11-17T06:12:21", "type": "box.reweighed", "box": 337, "weight": 324}
+{"seq": 996, "at": "2026-11-17T06:42:24", "type": "crates.back", "buyer": "B12", "count": 4}
+{"seq": 997, "at": "2026-11-17T06:42:46", "type": "crates.back", "buyer": "B35", "count": 6}
+{"seq": 998, "at": "2026-11-18T03:35:54", "type": "box.reweighed", "box": 349, "weight": 255}
+{"seq": 999, "at": "2026-11-18T03:55:58", "type": "landed", "vessel": "AV-63", "boxes": [[382, "hake", 3, 312], [383, "hake", 4, 305], [384, "hake", 1, 349], [385, "hake", 1, 359], [386, "hake", 1, 255], [387, "hake", 3, 293]]}
+{"seq": 1000, "at": "2026-11-18T04:22:35", "type": "landed", "vessel": "AV-9", "boxes": [[388, "cod", 4, 221], [389, "cod", 2, 273], [390, "cod", 4, 316], [391, "cod", 3, 202], [392, "cod", 1, 209], [393, "cod", 4, 256], [394, "cod", 1, 210], [395, "cod", 2, 294], [396, "cod", 4, 291], [397, "cod", 2, 207], [398, "cod", 4, 284], [399, "cod", 3, 254], [400, "cod", 4, 358]]}
+{"seq": 1001, "at": "2026-11-18T04:28:55", "type": "landed", "vessel": "AV-207", "boxes": [[371, "ling", 1, 306], [372, "ling", 4, 261], [373, "ling", 4, 198], [374, "ling", 4, 357], [375, "ling", 2, 345], [376, "ling", 3, 334], [377, "ling", 3, 287], [378, "ling", 2, 336], [379, "ling", 2, 305], [380, "ling", 4, 216], [381, "ling", 3, 282]]}
+{"seq": 1002, "at": "2026-11-18T04:29:54", "type": "landed", "vessel": "AV-152", "boxes": [[360, "ling", 3, 306], [361, "ling", 4, 325], [362, "ling", 3, 230], [363, "ling", 3, 258], [364, "ling", 3, 233], [365, "ling", 3, 287], [366, "ling", 3, 192], [367, "ling", 4, 331], [368, "ling", 1, 287], [369, "ling", 3, 245], [370, "ling", 4, 200]]}
+{"seq": 1003, "at": "2026-11-18T05:36:28", "type": "offered", "clock": "A", "lot": "L-0137", "boxes": [382, 383, 386, 387, 385, 384]}
+{"seq": 1004, "at": "2026-11-18T05:37:29", "type": "sold", "clock": "A", "buyer": "B26", "price": 585, "count": 2}
+{"seq": 1005, "at": "2026-11-18T05:38:11", "type": "sold", "clock": "A", "buyer": "B21", "price": 534, "count": 2}
+{"seq": 1006, "at": "2026-11-18T05:39:02", "type": "sold", "clock": "A", "buyer": "B17", "price": 567, "count": 1}
+{"seq": 1007, "at": "2026-11-18T05:40:52", "type": "sold", "clock": "A", "buyer": "B26", "price": 587}
+{"seq": 1008, "at": "2026-11-18T05:46:15", "type": "offered", "clock": "B", "lot": "L-0138", "boxes": [374, 379, 376, 381, 375, 377, 371, 373, 372, 380, 378]}
+{"seq": 1009, "at": "2026-11-18T05:47:27", "type": "sold", "clock": "B", "buyer": "B35", "price": 211, "count": 2}
+{"seq": 1010, "at": "2026-11-18T05:48:42", "type": "sold", "clock": "B", "buyer": "B12", "price": 287, "count": 2}
+{"seq": 1011, "at": "2026-11-18T05:49:00", "type": "sold", "clock": "B", "buyer": "B21", "price": 211, "count": 1}
+{"seq": 1012, "at": "2026-11-18T05:50:23", "type": "sold", "clock": "B", "buyer": "B21", "price": 298, "count": 3}
+{"seq": 1013, "at": "2026-11-18T05:51:01", "type": "sold", "clock": "B", "buyer": "B12", "price": 217}
+{"seq": 1014, "at": "2026-11-18T05:57:17", "type": "offered", "clock": "C", "lot": "L-0139", "boxes": [396, 390, 395, 399, 397, 392, 393, 388, 391, 400, 398, 394, 389]}
+{"seq": 1015, "at": "2026-11-18T05:58:25", "type": "sold", "clock": "C", "buyer": "B17", "price": 403, "count": 5}
+{"seq": 1016, "at": "2026-11-18T05:59:51", "type": "sold", "clock": "C", "buyer": "B17", "price": 445, "count": 4}
+{"seq": 1017, "at": "2026-11-18T06:00:23", "type": "sold", "clock": "C", "buyer": "B02", "price": 424}
+{"seq": 1018, "at": "2026-11-18T06:06:45", "type": "offered", "clock": "A", "lot": "L-0140", "boxes": [370, 364, 360, 366, 368, 369, 367, 361, 362, 365, 363]}
+{"seq": 1019, "at": "2026-11-18T06:07:35", "type": "sold", "clock": "A", "buyer": "B02", "price": 286, "count": 5}
+{"seq": 1020, "at": "2026-11-18T06:08:32", "type": "sold", "clock": "A", "buyer": "B31", "price": 213, "count": 4}
+{"seq": 1021, "at": "2026-11-18T06:09:36", "type": "sold", "clock": "A", "buyer": "B21", "price": 260}
+{"seq": 1022, "at": "2026-11-18T06:11:34", "type": "box.reweighed", "box": 365, "weight": 262}
+{"seq": 1023, "at": "2026-11-18T06:13:50", "type": "box.reweighed", "box": 372, "weight": 218}
+{"seq": 1024, "at": "2026-11-18T06:43:07", "type": "crates.back", "buyer": "B08", "count": 7}
+{"seq": 1025, "at": "2026-11-18T06:43:29", "type": "crates.back", "buyer": "B31", "count": 6}
+{"seq": 1026, "at": "2026-11-19T03:35:22", "type": "box.reweighed", "box": 373, "weight": 265}
+{"seq": 1027, "at": "2026-11-19T03:35:46", "type": "box.returned", "box": 378, "reason": "bruised"}
+{"seq": 1028, "at": "2026-11-19T03:51:09", "type": "landed", "vessel": "AV-207", "boxes": [[411, "cod", 1, 246], [412, "cod", 2, 236], [413, "cod", 1, 278], [414, "cod", 1, 353], [415, "cod", 1, 345], [416, "cod", 2, 320], [417, "cod", 2, 264], [418, "cod", 2, 294], [419, "cod", 2, 191], [420, "cod", 3, 246], [421, "cod", 3, 202], [422, "cod", 1, 183]]}
+{"seq": 1029, "at": "2026-11-19T03:53:57", "type": "landed", "vessel": "AV-88", "boxes": [[435, "cod", 4, 232], [436, "cod", 4, 298], [437, "cod", 3, 314], [438, "cod", 3, 290], [439, "cod", 4, 354], [440, "cod", 1, 296], [441, "cod", 4, 339], [442, "cod", 3, 244], [443, "cod", 1, 307], [444, "cod", 2, 217], [445, "cod", 3, 256], [446, "cod", 2, 191], [447, "cod", 1, 304]]}
+{"seq": 1030, "at": "2026-11-19T04:05:02", "type": "landed", "vessel": "AV-152", "boxes": [[401, "saithe", 3, 258], [402, "saithe", 4, 263], [403, "saithe", 1, 224], [404, "saithe", 4, 181], [405, "saithe", 2, 246], [406, "saithe", 2, 266], [407, "saithe", 4, 328], [408, "saithe", 2, 344], [409, "saithe", 3, 267], [410, "saithe", 4, 339]]}
+{"seq": 1031, "at": "2026-11-19T04:13:18", "type": "landed", "vessel": "AV-63", "boxes": [[423, "cod", 2, 342], [424, "cod", 3, 278], [425, "cod", 4, 221], [426, "cod", 1, 269], [427, "cod", 4, 343], [428, "cod", 2, 204], [429, "cod", 1, 256], [430, "cod", 3, 350], [431, "cod", 4, 284], [432, "cod", 2, 263], [433, "cod", 1, 257], [434, "cod", 1, 199]]}
+{"seq": 1032, "at": "2026-11-19T05:36:42", "type": "offered", "clock": "A", "lot": "L-0141", "boxes": [434, 430, 424, 423, 428, 432, 426, 427, 433, 425, 431, 429]}
+{"seq": 1033, "at": "2026-11-19T05:37:17", "type": "sold", "clock": "A", "buyer": "B31", "price": 396, "count": 2}
+{"seq": 1034, "at": "2026-11-19T05:38:42", "type": "sold", "clock": "A", "buyer": "B26", "price": 418, "count": 4}
+{"seq": 1035, "at": "2026-11-19T05:39:57", "type": "sold", "clock": "A", "buyer": "B02", "price": 428, "count": 1}
+{"seq": 1036, "at": "2026-11-19T05:40:45", "type": "sold", "clock": "A", "buyer": "B21", "price": 398, "count": 1}
+{"seq": 1037, "at": "2026-11-19T05:41:24", "type": "sold", "clock": "A", "buyer": "B02", "price": 380}
+{"seq": 1038, "at": "2026-11-19T05:47:40", "type": "offered", "clock": "B", "lot": "L-0142", "boxes": [404, 410, 405, 407, 409, 401, 408, 403, 402, 406]}
+{"seq": 1039, "at": "2026-11-19T05:48:26", "type": "sold", "clock": "B", "buyer": "B31", "price": 172, "count": 3}
+{"seq": 1040, "at": "2026-11-19T05:49:02", "type": "sold", "clock": "B", "buyer": "B35", "price": 162, "count": 5}
+{"seq": 1041, "at": "2026-11-19T05:50:51", "type": "sold", "clock": "B", "buyer": "B35", "price": 156}
+{"seq": 1042, "at": "2026-11-19T05:56:55", "type": "offered", "clock": "C", "lot": "L-0143", "boxes": [446, 436, 447, 445, 439, 444, 442, 441, 437, 438, 440, 435, 443]}
+{"seq": 1043, "at": "2026-11-19T05:57:34", "type": "sold", "clock": "C", "buyer": "B12", "price": 445, "count": 1}
+{"seq": 1044, "at": "2026-11-19T05:58:20", "type": "sold", "clock": "C", "buyer": "B31", "price": 460, "count": 5}
+{"seq": 1045, "at": "2026-11-19T05:59:26", "type": "sold", "clock": "C", "buyer": "B31", "price": 407, "count": 5}
+{"seq": 1046, "at": "2026-11-19T06:00:38", "type": "sold", "clock": "C", "buyer": "B08", "price": 486, "count": 1}
+{"seq": 1047, "at": "2026-11-19T06:01:39", "type": "sold", "clock": "C", "buyer": "B26", "price": 386}
+{"seq": 1048, "at": "2026-11-19T06:07:11", "type": "offered", "clock": "A", "lot": "L-0144", "boxes": [415, 413, 414, 417, 419, 421, 418, 411, 416, 412, 422, 420]}
+{"seq": 1049, "at": "2026-11-19T06:08:15", "type": "sold", "clock": "A", "buyer": "B21", "price": 507, "count": 4}
+{"seq": 1050, "at": "2026-11-19T06:09:24", "type": "sold", "clock": "A", "buyer": "B08", "price": 405, "count": 2}
+{"seq": 1051, "at": "2026-11-19T06:10:15", "type": "sold", "clock": "A", "buyer": "B12", "price": 432, "count": 5}
+{"seq": 1052, "at": "2026-11-19T06:11:02", "type": "sold", "clock": "A", "buyer": "B17", "price": 466}
+{"seq": 1053, "at": "2026-11-19T06:13:28", "type": "box.reweighed", "box": 434, "weight": 358}
+{"seq": 1054, "at": "2026-11-19T06:15:12", "type": "box.reweighed", "box": 415, "weight": 267}
+{"seq": 1055, "at": "2026-11-19T06:45:02", "type": "crates.back", "buyer": "B08", "count": 3}
+{"seq": 1056, "at": "2026-11-19T06:45:34", "type": "crates.back", "buyer": "B17", "count": 8}
+{"seq": 1057, "at": "2026-11-20T03:35:01", "type": "box.returned", "box": 434, "reason": "bruised"}
+{"seq": 1058, "at": "2026-11-20T03:35:14", "type": "box.regraded", "box": 407, "grade": 4}
+{"seq": 1059, "at": "2026-11-20T03:35:59", "type": "box.reweighed", "box": 419, "weight": 188}
+{"seq": 1060, "at": "2026-11-20T03:51:54", "type": "landed", "vessel": "AV-63", "boxes": [[471, "monkfish", 3, 220], [472, "monkfish", 1, 332], [473, "monkfish", 1, 268], [474, "monkfish", 1, 259], [475, "monkfish", 4, 324], [476, "monkfish", 2, 336]]}
+{"seq": 1061, "at": "2026-11-20T04:12:37", "type": "landed", "vessel": "AV-9", "boxes": [[477, "haddock", 4, 216], [478, "haddock", 2, 209], [479, "haddock", 2, 327], [480, "haddock", 1, 231], [481, "haddock", 2, 188], [482, "haddock", 3, 217], [483, "haddock", 1, 263], [484, "haddock", 4, 270], [485, "haddock", 3, 216], [486, "haddock", 3, 283], [487, "haddock", 1, 190], [488, "haddock", 2, 284]]}
+{"seq": 1062, "at": "2026-11-20T04:15:12", "type": "landed", "vessel": "AV-152", "boxes": [[448, "ling", 3, 213], [449, "ling", 2, 192], [450, "ling", 1, 257], [451, "ling", 4, 283], [452, "ling", 2, 238], [453, "ling", 2, 187], [454, "ling", 4, 354], [455, "ling", 4, 357], [456, "ling", 4, 331], [457, "ling", 1, 234], [458, "ling", 2, 280], [459, "ling", 2, 245]]}
+{"seq": 1063, "at": "2026-11-20T04:26:22", "type": "landed", "vessel": "AV-207", "boxes": [[460, "monkfish", 3, 274], [461, "monkfish", 1, 284], [462, "monkfish", 2, 272], [463, "monkfish", 1, 274], [464, "monkfish", 1, 194], [465, "monkfish", 4, 240], [466, "monkfish", 1, 221], [467, "monkfish", 1, 259], [468, "monkfish", 2, 216], [469, "monkfish", 2, 269], [470, "monkfish", 4, 214]]}
+{"seq": 1064, "at": "2026-11-20T05:36:29", "type": "offered", "clock": "A", "lot": "L-0145", "boxes": [486, 485, 477, 481, 478, 479, 487, 484, 480, 488, 482, 483]}
+{"seq": 1065, "at": "2026-11-20T05:37:44", "type": "sold", "clock": "A", "buyer": "B21", "price": 327, "count": 3}
+{"seq": 1066, "at": "2026-11-20T05:38:19", "type": "sold", "clock": "A", "buyer": "B12", "price": 365, "count": 5}
+{"seq": 1067, "at": "2026-11-20T05:39:55", "type": "sold", "clock": "A", "buyer": "B12", "price": 322}
+{"seq": 1068, "at": "2026-11-20T05:45:26", "type": "offered", "clock": "B", "lot": "L-0146", "boxes": [475, 474, 473, 472, 476, 471]}
+{"seq": 1069, "at": "2026-11-20T05:46:58", "type": "sold", "clock": "B", "buyer": "B31", "price": 1019, "count": 1}
+{"seq": 1070, "at": "2026-11-20T05:47:26", "type": "sold", "clock": "B", "buyer": "B17", "price": 850}
+{"seq": 1071, "at": "2026-11-20T05:53:02", "type": "offered", "clock": "C", "lot": "L-0147", "boxes": [463, 460, 466, 467, 461, 470, 464, 469, 465, 468, 462]}
+{"seq": 1072, "at": "2026-11-20T05:54:46", "type": "sold", "clock": "C", "buyer": "B21", "price": 937, "count": 2}
+{"seq": 1073, "at": "2026-11-20T05:55:30", "type": "sold", "clock": "C", "buyer": "B12", "price": 823, "count": 1}
+{"seq": 1074, "at": "2026-11-20T05:56:29", "type": "sold", "clock": "C", "buyer": "B26", "price": 909, "count": 4}
+{"seq": 1075, "at": "2026-11-20T05:57:22", "type": "sold", "clock": "C", "buyer": "B12", "price": 967}
+{"seq": 1076, "at": "2026-11-20T06:03:29", "type": "offered", "clock": "A", "lot": "L-0148", "boxes": [457, 452, 453, 450, 454, 459, 455, 458, 456, 451, 448, 449]}
+{"seq": 1077, "at": "2026-11-20T06:04:26", "type": "sold", "clock": "A", "buyer": "B17", "price": 259, "count": 2}
+{"seq": 1078, "at": "2026-11-20T06:05:37", "type": "sold", "clock": "A", "buyer": "B21", "price": 278, "count": 5}
+{"seq": 1079, "at": "2026-11-20T06:06:12", "type": "sold", "clock": "A", "buyer": "B35", "price": 246, "count": 4}
+{"seq": 1080, "at": "2026-11-20T06:07:37", "type": "sold", "clock": "A", "buyer": "B12", "price": 255}
+{"seq": 1081, "at": "2026-11-20T06:09:30", "type": "box.reweighed", "box": 467, "weight": 327}
+{"seq": 1082, "at": "2026-11-20T06:11:53", "type": "box.reweighed", "box": 466, "weight": 271}
+{"seq": 1083, "at": "2026-11-20T06:41:18", "type": "crates.back", "buyer": "B02", "count": 6}
+{"seq": 1084, "at": "2026-11-20T06:41:22", "type": "crates.back", "buyer": "B17", "count": 4}
+{"seq": 1085, "at": "2026-11-23T03:35:26", "type": "box.reweighed", "box": 464, "weight": 243}
+{"seq": 1086, "at": "2026-11-23T03:55:41", "type": "landed", "vessel": "AV-114", "boxes": [[489, "haddock", 4, 183], [490, "haddock", 1, 243], [491, "haddock", 4, 216], [492, "haddock", 1, 298], [493, "haddock", 3, 194], [494, "haddock", 3, 266], [495, "haddock", 1, 288], [496, "haddock", 1, 262], [497, "haddock", 3, 260], [498, "haddock", 4, 265], [499, "haddock", 2, 276]]}
+{"seq": 1087, "at": "2026-11-23T03:56:48", "type": "landed", "vessel": "AV-31", "boxes": [[500, "monkfish", 1, 248], [501, "monkfish", 4, 292], [502, "monkfish", 4, 249], [503, "monkfish", 1, 181], [504, "monkfish", 4, 303], [505, "monkfish", 1, 303]]}
+{"seq": 1088, "at": "2026-11-23T04:12:02", "type": "landed", "vessel": "AV-88", "boxes": [[506, "haddock", 2, 281], [507, "haddock", 3, 213], [508, "haddock", 3, 257], [509, "haddock", 1, 334], [510, "haddock", 3, 359], [511, "haddock", 4, 328], [512, "haddock", 4, 250], [513, "haddock", 2, 247], [514, "haddock", 1, 263], [515, "haddock", 3, 245], [516, "haddock", 3, 284], [517, "haddock", 4, 290], [518, "haddock", 3, 335]]}
+{"seq": 1089, "at": "2026-11-23T04:14:44", "type": "landed", "vessel": "AV-9", "boxes": [[519, "cod", 1, 204], [520, "cod", 4, 238], [521, "cod", 1, 203], [522, "cod", 2, 302], [523, "cod", 2, 341], [524, "cod", 1, 263], [525, "cod", 4, 230], [526, "cod", 4, 284]]}
+{"seq": 1090, "at": "2026-11-23T05:36:53", "type": "offered", "clock": "A", "lot": "L-0149", "boxes": [507, 514, 506, 516, 513, 518, 509, 517, 510, 512, 508, 515, 511]}
+{"seq": 1091, "at": "2026-11-23T05:37:20", "type": "sold", "clock": "A", "buyer": "B17", "price": 331, "count": 3}
+{"seq": 1092, "at": "2026-11-23T05:38:22", "type": "sold", "clock": "A", "buyer": "B02", "price": 376, "count": 3}
+{"seq": 1093, "at": "2026-11-23T05:39:35", "type": "sold", "clock": "A", "buyer": "B08", "price": 350, "count": 3}
+{"seq": 1094, "at": "2026-11-23T05:40:45", "type": "sold", "clock": "A", "buyer": "B02", "price": 383, "count": 3}
+{"seq": 1095, "at": "2026-11-23T05:41:01", "type": "sold", "clock": "A", "buyer": "B31", "price": 305}
+{"seq": 1096, "at": "2026-11-23T05:47:24", "type": "offered", "clock": "B", "lot": "L-0150", "boxes": [502, 500, 503, 505, 501, 504]}
+{"seq": 1097, "at": "2026-11-23T05:48:16", "type": "sold", "clock": "B", "buyer": "B02", "price": 923, "count": 1}
+{"seq": 1098, "at": "2026-11-23T05:49:42", "type": "sold", "clock": "B", "buyer": "B21", "price": 1132, "count": 3}
+{"seq": 1099, "at": "2026-11-23T05:50:39", "type": "sold", "clock": "B", "buyer": "B35", "price": 1119}
+{"seq": 1100, "at": "2026-11-23T05:56:18", "type": "offered", "clock": "C", "lot": "L-0151", "boxes": [519, 522, 525, 526, 521, 520, 523, 524]}
+{"seq": 1101, "at": "2026-11-23T05:57:23", "type": "sold", "clock": "C", "buyer": "B02", "price": 512, "count": 4}
+{"seq": 1102, "at": "2026-11-23T05:58:48", "type": "sold", "clock": "C", "buyer": "B21", "price": 447}
+{"seq": 1103, "at": "2026-11-23T06:04:53", "type": "offered", "clock": "A", "lot": "L-0152", "boxes": [499, 493, 491, 489, 496, 490, 494, 497, 495, 492, 498]}
+{"seq": 1104, "at": "2026-11-23T06:05:49", "type": "sold", "clock": "A", "buyer": "B02", "price": 327, "count": 5}
+{"seq": 1105, "at": "2026-11-23T06:06:44", "type": "sold", "clock": "A", "buyer": "B08", "price": 383, "count": 5}
+{"seq": 1106, "at": "2026-11-23T06:07:16", "type": "sold", "clock": "A", "buyer": "B35", "price": 301}
+{"seq": 1107, "at": "2026-11-23T06:09:14", "type": "box.reweighed", "box": 500, "weight": 298}
+{"seq": 1108, "at": "2026-11-23T06:11:28", "type": "box.reweighed", "box": 520, "weight": 227}
+{"seq": 1109, "at": "2026-11-23T06:41:39", "type": "crates.back", "buyer": "B12", "count": 6}
+{"seq": 1110, "at": "2026-11-23T06:41:47", "type": "crates.back", "buyer": "B17", "count": 6}
+{"seq": 1111, "at": "2026-11-24T03:35:08", "type": "box.reweighed", "box": 513, "weight": 185}
+{"seq": 1112, "at": "2026-11-24T04:02:31", "type": "landed", "vessel": "AV-114", "boxes": [[527, "ling", 2, 252], [528, "ling", 3, 341], [529, "ling", 3, 286], [530, "ling", 3, 285], [531, "ling", 3, 345], [532, "ling", 2, 229]]}
+{"seq": 1113, "at": "2026-11-24T04:10:08", "type": "landed", "vessel": "AV-63", "boxes": [[546, "saithe", 4, 342], [547, "saithe", 1, 359], [548, "saithe", 1, 211], [549, "saithe", 2, 256], [550, "saithe", 1, 351], [551, "saithe", 4, 232], [552, "saithe", 3, 243], [553, "saithe", 3, 314], [554, "saithe", 3, 229]]}
+{"seq": 1114, "at": "2026-11-24T04:27:35", "type": "landed", "vessel": "AV-88", "boxes": [[555, "monkfish", 3, 196], [556, "monkfish", 2, 208], [557, "monkfish", 1, 299], [558, "monkfish", 3, 303], [559, "monkfish", 1, 298], [560, "monkfish", 1, 212], [561, "monkfish", 1, 336], [562, "monkfish", 3, 252], [563, "monkfish", 2, 208], [564, "monkfish", 2, 287], [565, "monkfish", 1, 333], [566, "monkfish", 4, 334]]}
+{"seq": 1115, "at": "2026-11-24T04:28:48", "type": "landed", "vessel": "AV-31", "boxes": [[533, "haddock", 3, 239], [534, "haddock", 3, 226], [535, "haddock", 2, 264], [536, "haddock", 2, 259], [537, "haddock", 3, 272], [538, "haddock", 2, 252], [539, "haddock", 1, 261], [540, "haddock", 2, 227], [541, "haddock", 1, 283], [542, "haddock", 1, 238], [543, "haddock", 2, 317], [544, "haddock", 2, 324], [545, "haddock", 1, 278]]}
+{"seq": 1116, "at": "2026-11-24T05:36:27", "type": "offered", "clock": "A", "lot": "L-0153", "boxes": [527, 529, 531, 530, 528, 532]}
+{"seq": 1117, "at": "2026-11-24T05:37:34", "type": "sold", "clock": "A", "buyer": "B12", "price": 275, "count": 2}
+{"seq": 1118, "at": "2026-11-24T05:38:58", "type": "sold", "clock": "A", "buyer": "B26", "price": 276, "count": 3}
+{"seq": 1119, "at": "2026-11-24T05:39:50", "type": "sold", "clock": "A", "buyer": "B17", "price": 280}
+{"seq": 1120, "at": "2026-11-24T05:45:35", "type": "offered", "clock": "B", "lot": "L-0154", "boxes": [550, 548, 554, 547, 553, 551, 549, 552, 546]}
+{"seq": 1121, "at": "2026-11-24T05:46:51", "type": "sold", "clock": "B", "buyer": "B21", "price": 184, "count": 3}
+{"seq": 1122, "at": "2026-11-24T05:47:13", "type": "sold", "clock": "B", "buyer": "B17", "price": 167, "count": 5}
+{"seq": 1123, "at": "2026-11-24T05:48:58", "type": "passed", "clock": "B"}
+{"seq": 1124, "at": "2026-11-24T05:54:51", "type": "offered", "clock": "C", "lot": "L-0155", "boxes": [563, 560, 559, 562, 565, 564, 561, 555, 566, 556, 557, 558]}
+{"seq": 1125, "at": "2026-11-24T05:55:00", "type": "sold", "clock": "C", "buyer": "B02", "price": 1048, "count": 4}
+{"seq": 1126, "at": "2026-11-24T05:56:56", "type": "sold", "clock": "C", "buyer": "B02", "price": 836, "count": 5}
+{"seq": 1127, "at": "2026-11-24T05:57:27", "type": "sold", "clock": "C", "buyer": "B08", "price": 896}
+{"seq": 1128, "at": "2026-11-24T06:03:20", "type": "offered", "clock": "A", "lot": "L-0156", "boxes": [542, 543, 539, 545, 535, 534, 536, 541, 533, 544, 537, 538, 540]}
+{"seq": 1129, "at": "2026-11-24T06:04:18", "type": "sold", "clock": "A", "buyer": "B17", "price": 364, "count": 2}
+{"seq": 1130, "at": "2026-11-24T06:05:03", "type": "sold", "clock": "A", "buyer": "B26", "price": 347, "count": 2}
+{"seq": 1131, "at": "2026-11-24T06:06:15", "type": "sold", "clock": "A", "buyer": "B35", "price": 390, "count": 5}
+{"seq": 1132, "at": "2026-11-24T06:07:42", "type": "sold", "clock": "A", "buyer": "B17", "price": 324, "count": 1}
+{"seq": 1133, "at": "2026-11-24T06:08:39", "type": "sold", "clock": "A", "buyer": "B35", "price": 368, "count": 1}
+{"seq": 1134, "at": "2026-11-24T06:09:50", "type": "passed", "clock": "A"}
+{"seq": 1135, "at": "2026-11-24T06:11:38", "type": "box.reweighed", "box": 547, "weight": 235}
+{"seq": 1136, "at": "2026-11-24T06:13:34", "type": "box.reweighed", "box": 553, "weight": 282}
+{"seq": 1137, "at": "2026-11-24T06:16:28", "type": "box.returned", "box": 542, "reason": "soft"}
+{"seq": 1138, "at": "2026-11-24T06:43:26", "type": "crates.back", "buyer": "B26", "count": 3}
+{"seq": 1139, "at": "2026-11-24T06:43:41", "type": "crates.back", "buyer": "B08", "count": 5}
+{"seq": 1140, "at": "2026-11-25T03:35:07", "type": "box.reweighed", "box": 566, "weight": 261}
+{"seq": 1141, "at": "2026-11-25T03:50:30", "type": "landed", "vessel": "AV-207", "boxes": [[580, "saithe", 3, 214], [581, "saithe", 2, 341], [582, "saithe", 2, 275], [583, "saithe", 3, 217], [584, "saithe", 2, 356], [585, "saithe", 1, 345], [586, "saithe", 4, 333]]}
+{"seq": 1142, "at": "2026-11-25T03:51:58", "type": "landed", "vessel": "AV-152", "boxes": [[567, "cod", 4, 327], [568, "cod", 4, 322], [569, "cod", 2, 353], [570, "cod", 3, 297], [571, "cod", 4, 296], [572, "cod", 1, 208], [573, "cod", 2, 200], [574, "cod", 4, 276], [575, "cod", 4, 244], [576, "cod", 2, 196], [577, "cod", 2, 255], [578, "cod", 4, 277], [579, "cod", 2, 320]]}
+{"seq": 1143, "at": "2026-11-25T04:08:27", "type": "landed", "vessel": "AV-9", "boxes": [[597, "hake", 2, 295], [598, "hake", 1, 188], [599, "hake", 4, 328], [600, "hake", 2, 294], [601, "hake", 2, 265], [602, "hake", 2, 230], [603, "hake", 4, 237], [604, "hake", 1, 184], [605, "hake", 4, 294], [606, "hake", 1, 346], [607, "hake", 4, 311], [608, "hake", 2, 280], [609, "hake", 1, 202], [610, "hake", 1, 252]]}
+{"seq": 1144, "at": "2026-11-25T04:25:50", "type": "landed", "vessel": "AV-88", "boxes": [[587, "ling", 3, 304], [588, "ling", 4, 238], [589, "ling", 4, 307], [590, "ling", 2, 238], [591, "ling", 2, 275], [592, "ling", 4, 328], [593, "ling", 4, 300], [594, "ling", 4, 257], [595, "ling", 4, 344], [596, "ling", 4, 353]]}
+{"seq": 1145, "at": "2026-11-25T05:36:10", "type": "offered", "clock": "A", "lot": "L-0157", "boxes": [576, 579, 577, 570, 572, 567, 574, 568, 575, 578, 573, 569, 571]}
+{"seq": 1146, "at": "2026-11-25T05:37:31", "type": "sold", "clock": "A", "buyer": "B21", "price": 489, "count": 5}
+{"seq": 1147, "at": "2026-11-25T05:38:14", "type": "sold", "clock": "A", "buyer": "B26", "price": 391, "count": 2}
+{"seq": 1148, "at": "2026-11-25T05:39:00", "type": "sold", "clock": "A", "buyer": "B12", "price": 421, "count": 3}
+{"seq": 1149, "at": "2026-11-25T05:40:35", "type": "sold", "clock": "A", "buyer": "B02", "price": 392}
+{"seq": 1150, "at": "2026-11-25T05:46:29", "type": "offered", "clock": "B", "lot": "L-0158", "boxes": [610, 605, 598, 601, 608, 604, 602, 599, 600, 597, 609, 606, 607, 603]}
+{"seq": 1151, "at": "2026-11-25T05:47:23", "type": "sold", "clock": "B", "buyer": "B02", "price": 567, "count": 3}
+{"seq": 1152, "at": "2026-11-25T05:48:42", "type": "sold", "clock": "B", "buyer": "B12", "price": 608, "count": 5}
+{"seq": 1153, "at": "2026-11-25T05:49:12", "type": "sold", "clock": "B", "buyer": "B26", "price": 629, "count": 5}
+{"seq": 1154, "at": "2026-11-25T05:50:27", "type": "sold", "clock": "B", "buyer": "B12", "price": 544}
+{"seq": 1155, "at": "2026-11-25T05:56:16", "type": "offered", "clock": "C", "lot": "L-0159", "boxes": [580, 584, 582, 581, 585, 583, 586]}
+{"seq": 1156, "at": "2026-11-25T05:57:33", "type": "sold", "clock": "C", "buyer": "B02", "price": 187, "count": 5}
+{"seq": 1157, "at": "2026-11-25T05:58:40", "type": "passed", "clock": "C"}
+{"seq": 1158, "at": "2026-11-25T06:04:21", "type": "offered", "clock": "A", "lot": "L-0160", "boxes": [594, 589, 595, 588, 596, 590, 593, 587, 592, 591]}
+{"seq": 1159, "at": "2026-11-25T06:05:39", "type": "sold", "clock": "A", "buyer": "B21", "price": 227, "count": 1}
+{"seq": 1160, "at": "2026-11-25T06:06:52", "type": "sold", "clock": "A", "buyer": "B17", "price": 241, "count": 3}
+{"seq": 1161, "at": "2026-11-25T06:07:03", "type": "sold", "clock": "A", "buyer": "B12", "price": 211, "count": 4}
+{"seq": 1162, "at": "2026-11-25T06:08:28", "type": "sold", "clock": "A", "buyer": "B31", "price": 228}
+{"seq": 1163, "at": "2026-11-25T06:10:42", "type": "box.reweighed", "box": 571, "weight": 242}
+{"seq": 1164, "at": "2026-11-25T06:12:19", "type": "box.reweighed", "box": 595, "weight": 245}
+{"seq": 1165, "at": "2026-11-25T06:42:39", "type": "crates.back", "buyer": "B21", "count": 8}
+{"seq": 1166, "at": "2026-11-25T06:42:50", "type": "crates.back", "buyer": "B31", "count": 3}
+{"seq": 1167, "at": "2026-11-26T03:35:02", "type": "box.regraded", "box": 573, "grade": 1}
+{"seq": 1168, "at": "2026-11-26T03:35:32", "type": "box.returned", "box": 576, "reason": "bruised"}
+{"seq": 1169, "at": "2026-11-26T03:35:47", "type": "box.reweighed", "box": 587, "weight": 306}
+{"seq": 1170, "at": "2026-11-26T03:55:00", "type": "landed", "vessel": "AV-88", "boxes": [[637, "cod", 1, 351], [638, "cod", 3, 272], [639, "cod", 4, 353], [640, "cod", 2, 196], [641, "cod", 3, 336], [642, "cod", 3, 212], [643, "cod", 3, 305], [644, "cod", 2, 348], [645, "cod", 1, 312], [646, "cod", 4, 328], [647, "cod", 1, 340], [648, "cod", 2, 226]]}
+{"seq": 1171, "at": "2026-11-26T04:10:50", "type": "landed", "vessel": "AV-9", "boxes": [[649, "cod", 3, 258], [650, "cod", 2, 359], [651, "cod", 3, 308], [652, "cod", 4, 210], [653, "cod", 4, 353], [654, "cod", 4, 199], [655, "cod", 1, 194], [656, "cod", 1, 343], [657, "cod", 1, 340], [658, "cod", 3, 271], [659, "cod", 3, 303], [660, "cod", 1, 333]]}
+{"seq": 1172, "at": "2026-11-26T04:19:56", "type": "landed", "vessel": "AV-114", "boxes": [[611, "ling", 4, 227], [612, "ling", 2, 289], [613, "ling", 3, 197], [614, "ling", 4, 290], [615, "ling", 2, 350], [616, "ling", 2, 253], [617, "ling", 1, 238], [618, "ling", 3, 251], [619, "ling", 4, 201], [620, "ling", 2, 195], [621, "ling", 3, 349], [622, "ling", 3, 229], [623, "ling", 1, 286], [624, "ling", 1, 347]]}
+{"seq": 1173, "at": "2026-11-26T04:28:34", "type": "landed", "vessel": "AV-63", "boxes": [[625, "haddock", 4, 272], [626, "haddock", 1, 301], [627, "haddock", 1, 341], [628, "haddock", 1, 182], [629, "haddock", 4, 232], [630, "haddock", 4, 254], [631, "haddock", 2, 357], [632, "haddock", 1, 278], [633, "haddock", 3, 282], [634, "haddock", 2, 331], [635, "haddock", 1, 315], [636, "haddock", 4, 357]]}
+{"seq": 1174, "at": "2026-11-26T05:36:42", "type": "offered", "clock": "A", "lot": "L-0161", "boxes": [623, 618, 624, 612, 621, 613, 619, 614, 611, 616, 620, 617, 615, 622]}
+{"seq": 1175, "at": "2026-11-26T05:37:22", "type": "sold", "clock": "A", "buyer": "B21", "price": 213, "count": 3}
+{"seq": 1176, "at": "2026-11-26T05:38:49", "type": "sold", "clock": "A", "buyer": "B31", "price": 245, "count": 1}
+{"seq": 1177, "at": "2026-11-26T05:39:31", "type": "sold", "clock": "A", "buyer": "B26", "price": 259, "count": 5}
+{"seq": 1178, "at": "2026-11-26T05:40:18", "type": "sold", "clock": "A", "buyer": "B21", "price": 287, "count": 4}
+{"seq": 1179, "at": "2026-11-26T05:41:13", "type": "passed", "clock": "A"}
+{"seq": 1180, "at": "2026-11-26T05:47:22", "type": "offered", "clock": "B", "lot": "L-0162", "boxes": [640, 646, 641, 647, 643, 642, 648, 639, 638, 637, 645, 644]}
+{"seq": 1181, "at": "2026-11-26T05:48:13", "type": "sold", "clock": "B", "buyer": "B35", "price": 479, "count": 1}
+{"seq": 1182, "at": "2026-11-26T05:49:11", "type": "sold", "clock": "B", "buyer": "B02", "price": 391, "count": 1}
+{"seq": 1183, "at": "2026-11-26T05:50:46", "type": "sold", "clock": "B", "buyer": "B02", "price": 399, "count": 1}
+{"seq": 1184, "at": "2026-11-26T05:51:15", "type": "sold", "clock": "B", "buyer": "B31", "price": 406, "count": 4}
+{"seq": 1185, "at": "2026-11-26T05:52:39", "type": "sold", "clock": "B", "buyer": "B31", "price": 447, "count": 2}
+{"seq": 1186, "at": "2026-11-26T05:53:48", "type": "sold", "clock": "B", "buyer": "B35", "price": 447, "count": 1}
+{"seq": 1187, "at": "2026-11-26T05:54:24", "type": "sold", "clock": "B", "buyer": "B35", "price": 403, "count": 1}
+{"seq": 1188, "at": "2026-11-26T05:55:05", "type": "sold", "clock": "B", "buyer": "B35", "price": 400}
+{"seq": 1189, "at": "2026-11-26T06:01:02", "type": "offered", "clock": "C", "lot": "L-0163", "boxes": [628, 630, 636, 633, 629, 632, 635, 627, 634, 626, 625, 631]}
+{"seq": 1190, "at": "2026-11-26T06:02:41", "type": "sold", "clock": "C", "buyer": "B17", "price": 399, "count": 3}
+{"seq": 1191, "at": "2026-11-26T06:03:00", "type": "sold", "clock": "C", "buyer": "B02", "price": 356, "count": 2}
+{"seq": 1192, "at": "2026-11-26T06:04:38", "type": "sold", "clock": "C", "buyer": "B26", "price": 342, "count": 3}
+{"seq": 1193, "at": "2026-11-26T06:05:04", "type": "sold", "clock": "C", "buyer": "B17", "price": 336}
+{"seq": 1194, "at": "2026-11-26T06:11:08", "type": "offered", "clock": "A", "lot": "L-0164", "boxes": [651, 650, 659, 656, 652, 658, 654, 657, 660, 655, 653, 649]}
+{"seq": 1195, "at": "2026-11-26T06:12:42", "type": "sold", "clock": "A", "buyer": "B31", "price": 509, "count": 4}
+{"seq": 1196, "at": "2026-11-26T06:13:06", "type": "sold", "clock": "A", "buyer": "B31", "price": 442, "count": 4}
+{"seq": 1197, "at": "2026-11-26T06:14:58", "type": "sold", "clock": "A", "buyer": "B31", "price": 434}
+{"seq": 1198, "at": "2026-11-26T06:16:44", "type": "box.reweighed", "box": 654, "weight": 203}
+{"seq": 1199, "at": "2026-11-26T06:18:10", "type": "box.reweighed", "box": 643, "weight": 256}
+{"seq": 1200, "at": "2026-11-26T06:48:03", "type": "crates.back", "buyer": "B12", "count": 5}
+{"seq": 1201, "at": "2026-11-26T06:48:32", "type": "crates.back", "buyer": "B17", "count": 3}
+{"seq": 1202, "at": "2026-11-27T03:35:55", "type": "box.reweighed", "box": 637, "weight": 223}
+{"seq": 1203, "at": "2026-11-27T03:52:42", "type": "landed", "vessel": "AV-207", "boxes": [[661, "cod", 3, 215], [662, "cod", 1, 211], [663, "cod", 4, 318], [664, "cod", 3, 255], [665, "cod", 1, 224], [666, "cod", 2, 227], [667, "cod", 3, 306], [668, "cod", 4, 314], [669, "cod", 3, 343], [670, "cod", 2, 220], [671, "cod", 2, 325]]}
+{"seq": 1204, "at": "2026-11-27T03:54:50", "type": "landed", "vessel": "AV-9", "boxes": [[692, "monkfish", 3, 264], [693, "monkfish", 4, 346], [694, "monkfish", 3, 317], [695, "monkfish", 2, 267], [696, "monkfish", 4, 217], [697, "monkfish", 1, 240], [698, "monkfish", 1, 213], [699, "monkfish", 2, 224]]}
+{"seq": 1205, "at": "2026-11-27T04:07:33", "type": "landed", "vessel": "AV-63", "boxes": [[685, "hake", 4, 235], [686, "hake", 3, 297], [687, "hake", 3, 281], [688, "hake", 3, 242], [689, "hake", 2, 334], [690, "hake", 4, 203], [691, "hake", 1, 188]]}
+{"seq": 1206, "at": "2026-11-27T04:14:56", "type": "landed", "vessel": "AV-31", "boxes": [[672, "hake", 1, 303], [673, "hake", 2, 301], [674, "hake", 4, 213], [675, "hake", 3, 235], [676, "hake", 1, 254], [677, "hake", 1, 356], [678, "hake", 2, 292], [679, "hake", 3, 279], [680, "hake", 1, 339], [681, "hake", 2, 276], [682, "hake", 4, 271], [683, "hake", 2, 333], [684, "hake", 3, 357]]}
+{"seq": 1207, "at": "2026-11-27T05:36:19", "type": "offered", "clock": "A", "lot": "L-0165", "boxes": [677, 680, 676, 679, 683, 675, 674, 672, 684, 673, 678, 682, 681]}
+{"seq": 1208, "at": "2026-11-27T05:37:27", "type": "sold", "clock": "A", "buyer": "B21", "price": 526, "count": 3}
+{"seq": 1209, "at": "2026-11-27T05:38:14", "type": "sold", "clock": "A", "buyer": "B21", "price": 652, "count": 2}
+{"seq": 1210, "at": "2026-11-27T05:39:52", "type": "sold", "clock": "A", "buyer": "B26", "price": 648, "count": 5}
+{"seq": 1211, "at": "2026-11-27T05:40:43", "type": "sold", "clock": "A", "buyer": "B12", "price": 583}
+{"seq": 1212, "at": "2026-11-27T05:46:44", "type": "offered", "clock": "B", "lot": "L-0166", "boxes": [695, 694, 697, 699, 696, 698, 692, 693]}
+{"seq": 1213, "at": "2026-11-27T05:47:40", "type": "sold", "clock": "B", "buyer": "B26", "price": 912, "count": 2}
+{"seq": 1214, "at": "2026-11-27T05:48:59", "type": "sold", "clock": "B", "buyer": "B21", "price": 1133, "count": 2}
+{"seq": 1215, "at": "2026-11-27T05:49:59", "type": "sold", "clock": "B", "buyer": "B02", "price": 821, "count": 1}
+{"seq": 1216, "at": "2026-11-27T05:50:37", "type": "sold", "clock": "B", "buyer": "B08", "price": 1149}
+{"seq": 1217, "at": "2026-11-27T05:56:23", "type": "offered", "clock": "C", "lot": "L-0167", "boxes": [691, 685, 688, 690, 687, 689, 686]}
+{"seq": 1218, "at": "2026-11-27T05:57:45", "type": "sold", "clock": "C", "buyer": "B02", "price": 463, "count": 1}
+{"seq": 1219, "at": "2026-11-27T05:58:54", "type": "sold", "clock": "C", "buyer": "B21", "price": 657, "count": 3}
+{"seq": 1220, "at": "2026-11-27T05:59:58", "type": "sold", "clock": "C", "buyer": "B31", "price": 640, "count": 2}
+{"seq": 1221, "at": "2026-11-27T06:00:00", "type": "passed", "clock": "C"}
+{"seq": 1222, "at": "2026-11-27T06:06:11", "type": "offered", "clock": "A", "lot": "L-0168", "boxes": [667, 669, 665, 671, 662, 663, 664, 661, 668, 666, 670]}
+{"seq": 1223, "at": "2026-11-27T06:07:27", "type": "sold", "clock": "A", "buyer": "B02", "price": 478, "count": 4}
+{"seq": 1224, "at": "2026-11-27T06:08:00", "type": "sold", "clock": "A", "buyer": "B26", "price": 508, "count": 1}

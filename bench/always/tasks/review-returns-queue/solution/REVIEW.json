@@ -1,0 +1,32 @@
+[
+  {
+    "file": "boxoffice/offers.py",
+    "line": 95,
+    "why": "Only the status is looked at, not expires_at. Until the job has come by, an offer can be taken or declined after its last moment, which 3.5 rules out."
+  },
+  {
+    "file": "boxoffice/waiting.py",
+    "line": 60,
+    "why": "The queue is read in the order of id, not of queued_at as 1.3 says. Whoever let an offer run out and was put at the back still comes first, and gets the same seats offered again before those who waited behind them."
+  },
+  {
+    "file": "boxoffice/sales.py",
+    "line": 12,
+    "why": "Seats have a new state, offered, and this lets it through. Anybody can put a seat in the basket and buy it while it is kept for somebody in the queue (3.4). When that customer then takes the offer, the seat is sold twice."
+  },
+  {
+    "file": "boxoffice/offers.py",
+    "line": 69,
+    "why": "The total is the price of the first seat times the party, but prices differ within a row. For A1 at 25 and A2 at 30 pounds the offer says 50 in place of 55 (1.2)."
+  },
+  {
+    "file": "boxoffice/migrations/0002_returns_queue.sql",
+    "line": 34,
+    "why": "There is no WHERE done = 0. People who got their tickets long ago get a place in the queue, ahead of those who still wait, and are offered seats (section 6)."
+  },
+  {
+    "file": "boxoffice/offers.py",
+    "line": 133,
+    "why": "Leaving doesn't decline the open offer (2.3). The seats stay blocked until it runs out, and then the job puts the customer who left back into the queue."
+  }
+]

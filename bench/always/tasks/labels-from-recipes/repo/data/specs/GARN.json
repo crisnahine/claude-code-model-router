@@ -1,0 +1,11 @@
+{
+  "code": "GARN",
+  "name": "Garnock & Sedge",
+  "specs": [
+    { "ingredient": "WF81", "from": "2025-05-01", "name": "[wheat] flour", "traces": ["lupin"] },
+    { "ingredient": "SPF", "from": "2024-01-01", "name": "[spelt] flour", "traces": ["wheat"] },
+    { "ingredient": "MALT", "from": "2024-01-01", "name": "malted [barley] flour", "traces": ["wheat"] },
+    { "ingredient": "PSEED", "from": "2024-01-01", "name": "pumpkin seeds", "traces": ["sesame"] },
+    { "ingredient": "SSEED", "from": "2024-01-01", "name": "[sesame] seeds" }
+  ]
+}

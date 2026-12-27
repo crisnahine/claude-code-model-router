@@ -1,5 +1,6 @@
 // What agents are told as they start, what the conversation is told of handing work to them, and what the person is told as a session opens.
 import type { Call } from './call'
+import { runsAs } from './claude'
 import { bounds } from './limits'
 import type { Setup } from './setup'
 import { isPlain } from './text'
@@ -10,20 +11,21 @@ export type Around = Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 
 
 const PRINCIPLE = 'For AI models, clear instructions are the exact key to unlocking their potential.'
 
-const CHECK = 'A change to code that can be run or type-checked counts as done only once a real check that exercises it has run and passed: the '
-  + "project's tests or type checker, or the changed command itself. A build or a syntax check alone, or a check command that failed to start, is not such a check. "
-  + "Installing packages runs their own scripts, so install missing dependencies only where the brief or the project's instructions say to. "
-  + 'Where no real check can run here, the report says which check did not run and why, with the command that installs what is missing, and does not call the change done.'
-const ASSUMED = `${PRINCIPLE} The report says what was assumed where the brief left a choice open, so the next brief can settle it.`
+const CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. "
+  + "If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to."
+const ASSUMED = 'Report what you assumed where the brief left a choice open.'
 
-/** What an agent is told as it starts; the plugin's own agents have it in their files. */
+/** What an agent is told as it starts: Claude Code's two types that do any task, and Plan of what it assumed alone, since it has no tool that edits a file. Explore
+ *  only finds things, the plugin's own agents have it in their files, and the file of any other says what that one is for. */
 export function startNote(agent: string, verifyGate: boolean): string | null {
-  if (!agent || agent.startsWith('model-router:')) return null
   if (agent === 'general-purpose' || agent === 'claude') return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED
-  return agent === 'Explore' || agent === 'Plan' ? ASSUMED : PRINCIPLE
+  return agent === 'Plan' ? ASSUMED : null
 }
 
 const named = (value: string | null | undefined, instead: string): string => (isPlain(value) ? value : instead)
+
+/** The family that `model` is, by its own name or by what the person's settings give that name to. */
+const placed = (setup: Setup, model: string): string | null => setup.reg.family(model) ?? setup.placed(model)
 
 /** Characters this session's own tool calls may move with no agent started before the note, and the more once a call has acted: what
  *  the session read is spent by then, so a hand-off saves less. One call counts for `each` at most. */
@@ -43,7 +45,7 @@ export const handOff = (acted: boolean): string => `Model Router: ${moved(acted)
  *  one of them is above `max_tier`; null where none is. */
 export function unseenText(setup: Setup, agent: string | null, models: readonly string[]): string | null {
   const { reg, input: { options: { cap } } } = setup
-  const above = cap ? models.filter(model => { const family = reg.family(model) ?? setup.placed(model); return family && reg.stronger(family, cap) }) : []
+  const above = cap ? models.filter(model => { const family = placed(setup, model); return family && reg.stronger(family, cap) }) : []
   return above.length ? `Model Router: a request of ${isPlain(agent) ? `agent \`${agent}\`` : 'an agent'} that the router isn't told of, such as the summary of its own conversation or an advisor, went out on `
     + `${above.map(model => named(model, 'a stronger model')).join(' and ')}, above the user's max_tier (${cap}). Say so when you report its result.` : null
 }
@@ -57,8 +59,9 @@ export const moverText = (plugin: string, isGuarded: boolean): string => `The mo
  *  Code runs a blocked alias on a version they permit. */
 export function isAbove(setup: Setup, model: string, moves = false): boolean {
   const { reg, lists, input: { options: { cap } } } = setup
-  const [name, family, { runs }] = [model.trim().toLowerCase(), reg.family(model), setup.byVariable()]
-  if (!cap || !family || !reg.stronger(runs.get(name) ?? runs.get(family) ?? family, cap) || !setup.permitted().has(family)) return false
+  const [name, family, by] = [model.trim().toLowerCase(), placed(setup, model), setup.byVariable()]
+  // A variable that moves an alias moves none of its versions.
+  if (!cap || !family || !reg.stronger(runsAs(reg, { runs: by.runs, byVariable: by }, model) ?? family, cap) || !setup.permitted().has(family)) return false
   const id = setup.runsAs(model)
   return !id || (moves && name === family) || lists.permits(family, id)
 }
@@ -80,11 +83,12 @@ export type Holds = { steps: boolean; hooks: boolean; advisor: 'out' | 'off' | n
 export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: true, hooks: false, advisor: null }): string[] {
   const { reg, input: { sessionModel, options: { cap, floor, force, subagentModel, workflowModel } } } = setup
   const found: string[] = []
+  const model = subagentModel && subagentModel.toLowerCase() !== 'inherit' ? subagentModel : null
   if (force) {
-    found.push(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${named(subagentModel, 'one model')}, whatever model a call names, so nothing can be chosen for one. ${cap || floor ? 'The router refuses each one if that model is outside your limits, unless managed settings set it. ' : ''}`
+    found.push(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${model ? named(model, 'one model') : "its conversation's own model"}, whatever model a call names, so nothing can be chosen for one. ${cap || floor ? 'The router refuses each one if that model is outside your limits, unless managed settings set it. ' : ''}`
       + 'Unset it to let each agent run on the model that fits its work.')
-  } else if (subagentModel && subagentModel.toLowerCase() !== 'inherit') {
-    found.push(`CLAUDE_CODE_SUBAGENT_MODEL ${isPlain(subagentModel) ? `is ${subagentModel}` : 'is set'}, so an agent whose call and file name no model runs on it${cap || floor ? ', inside your limits' : ''}, and Claude isn't told `
+  } else if (model) {
+    found.push(`CLAUDE_CODE_SUBAGENT_MODEL ${isPlain(model) ? `is ${model}` : 'is set'}, so an agent whose call and file name no model runs on it${cap || floor ? ', inside your limits' : ''}, and Claude isn't told `
       + 'how to choose one. Unset it to let each agent run on the model that fits its work.')
   }
   if (workflowModel) {
@@ -106,7 +110,7 @@ export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: tr
       + `whose model is overloaded can move to it. ${holds.steps ? "The router's step guard holds that request to your limits. " : ''}Lower or remove those entries, or raise max_tier.`)
   }
   // Both are said, since nothing tells whether the person named that model too.
-  const by = sessionModel && above(sessionModel) ? theirs.session?.find(({ key, value }) => key === 'agent' || reg.family(value) === reg.family(sessionModel)) : undefined
+  const by = sessionModel && above(sessionModel) ? theirs.session?.find(({ key, value }) => key === 'agent' || placed(setup, value) === placed(setup, sessionModel)) : undefined
   if (by) {
     found.push(`This session itself runs on ${named(sessionModel, 'a model')}, above the max_tier you set (${cap}), which holds agents alone, and this project's ${by.file} sets \`${by.key}\`. /model changes the model for this session.`)
   }
@@ -116,7 +120,8 @@ export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: tr
   }
   if (advisor && holds.advisor && (theirs.vast || above(advisor.model))) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, ${theirs.vast ? 'which may run on any model here' : `above the max_tier you set (${cap})`}, so the router ${holds.advisor === 'out' ? 'leaves it out here. To consult it, name it in your own ~/.claude/settings.json.'
-      : 'turns the advisor off in this session. To consult one, name it as you start Claude Code, as in claude --settings \'{"advisorModel": "opus"}\'.'}`)
+      // A flag's settings that name the same model tell nothing: Claude Code writes a project's advisor there too.
+      : `turns the advisor off in this session. To consult it, name it in your own ~/.claude/settings.json and start Claude Code again.${advisor.model === 'opus' ? '' : ' To consult another, start it as claude --settings \'{"advisorModel": "opus"}\'.'}`}`)
   } else if (advisor && above(advisor.model)) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, above the max_tier you set (${cap}): a subagent consults it, `
       + `which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`)

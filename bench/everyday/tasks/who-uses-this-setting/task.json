@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "We want to lower PHOTO_MAX_MB in deploy/production.env from 60 to 40. Before we do, I need to know which services, jobs and scripts that touches in production, whether they read it directly or through the settings, and what each does with it. docs/setting-changes.md says which programs count and what goes in each field. Write IMPACT.json in the repository root: a JSON list with one object per program, each exactly {\"program\": \"...\", \"reads\": \"...\", \"use\": \"...\", \"bytes\": 0}. Don't change the setting or any other file yet."
+}

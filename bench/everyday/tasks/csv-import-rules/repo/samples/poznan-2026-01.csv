@@ -1,0 +1,37 @@
+﻿Nr klienta;Type;Nazwa;Ulica;Kod pocztowy;Miasto;Kraj;NIP;Telefon;E-mail;Waluta;Limit kredytowy;Termin płatności;Klient od
+PZ00616;company;Adamczyk Sp. z o.o.;ul. Dąbrowskiego 157;61-147;Poznań;PL;PL9524450053;61 556 72 32;mail@adamczykspzoo.example;PLN;7.500 €;30;2020-09-07
+PZ00629;company;Wójtowicz Sp. z o.o.;os. Lecha 74;64-576;Leszno;PL;PL3674524175;501 901 449;;PLN;500,00;30;2015-10-01
+PZ00632;company;Borkowska Wnętrza;ul. Wrocławska 145;90-932;Łódź;PL;PL4146837072;61 360 18 81;mail@borkowskawnetrza.example;PLN;0;30;2021-11-08
+PZ00645;company;Jabłońska Sp. z o.o.;ul. Garbary 137;60-992;Poznań;PL;PL4356981504;501 773 520;;PLN;2.500 €;30;2025-03-09
+PZ00658;company;Stolarnia Dąbrowa;ul. Półwiejska 22;61-489;Poznań;Polska;PL3794247057;501 605 453;info@stolarniadabrowa.example;PLN;500 €;14;2024-09-22
+PZ00661;company;Górski Wnętrza;ul. Półwiejska 93;64-647;Leszno;PL;PL3734220095;+48 61 808 78 81;gorski@gorskiwnetrza.example;PLN;12.000;14;2021-10-08
+PZ00674;company;Stolarnia Sikora;ul. Święty Marcin 154;90-541;Łódź;PL;PL8869888031;61 756 58 76;sikora@stolarniasikora.example;PLN;2500,00;30;2023-02-11
+PZ00687;company;Stolarnia Krawiec;ul. Garbary 157;90-507;Łódź;PL;PL1265237649;+48 61 118 76 94;krawiec@stolarniakrawiec.example;PLN;1500 €;30;2015-03-03
+PZ00690;person;Łukasz Dąbrowa;ul. Święty Marcin 75;64-547;Leszno;PL;;+48 61 688 58 13;;PLN;250 €;30;2025-08-03
+PZ00702;person;Ewa Wójtowicz;ul. Dąbrowskiego 149;62-490;Gniezno;Polska;;501 467 384;;PLN;250;14;2015-07-11
+PZ00715;person;Stanisław Mazurek;ul. Święty Marcin 41;62-474;Gniezno;PL;;+48 61 364 24 93;mazurek@stanislawmazurek.example;PLN;0;14;2017-02-13
+PZ00728;company;Zakład Ślusarski Czerwiński;ul. Wrocławska 17;90-845;Łódź;Polska;PL1492513094;501 385 342;mail@zakladslusarskicze.example;PLN;1000,00;14;2018-02-08
+PZ00731;company;Usługi Budowlane Wójtowicz;ul. Półwiejska 126;62-611;Gniezno;PL;PL5995738509;501 979 337;;PLN;1.000,00;30;2021-10-26
+PZ00744;company;Stolarnia Mazurek;ul. Półwiejska 145;64-193;Leszno;PL;PL7269628841;501 427 711;;PLN;0 €;14;2024-03-07
+PZ00757;company;Mazurek Glazurnictwo;ul. Półwiejska 161;64-633;Leszno;Polska;PL9121606077;+48 61 228 53 96;mazurek@mazurekglazurnictw.example;PLN;5.000,00;30;2018-10-23
+PZ00760;company;Zakład Ślusarski Wójtowicz;ul. Półwiejska 119;64-410;Leszno;PL;PL5680206653;+48 61 966 76 90;wojtowicz@zakladslusarskiwoj.example;PLN;1500;30;2024-06-15
+PZ00773;person;Stanisław Jabłońska;ul. Garbary 21;61-696;Poznań;PL;;+48 61 470 30 54;jablonska@stanislawjablonska.example;PLN;250;30;2022-04-12
+PZ00786;company;Stolarnia Sikora;ul. Garbary 134;64-507;Leszno;Polska;PL5325720364;+48 61 535 89 69;mail@stolarniasikora.example;PLN;5000,00;14;2024-02-18
+PZ00799;company;Borkowska Sp. z o.o.;ul. Półwiejska 112;64-972;Leszno;Polska;PL3258049528;501 344 866;;PLN;12.000;30;2020-01-16
+PZ00801;company;Stolarnia Krawiec;ul. Wrocławska 88;90-435;Łódź;PL;PL5659022594;61 730 55 36;krawiec@stolarniakrawiec.example;PLN;7.500;30;2023-12-02
+PZ00814;company;Borkowska Wnętrza;os. Lecha 82;62-948;Gniezno;PL;PL4532457682;+48 61 506 20 71;mail@borkowskawnetrza.example;PLN;0;30;2016-04-15
+PZ00827;person;Dariusz Łuczak;os. Lecha 50;61 88;Poznań;Polska;;501 187 235;luczak@dariuszluczak.example;PLN;1000;30;2025-04-10
+PZ00830;company;Jabłońska Sp. z o.o.;os. Lecha 76;90-993;Łódź;PL;PL7554905882;501 384 912;jablonska@jablonskaspzoo.example;PLN;5.000 €;14;2022-10-05
+PZ00843;company;Borkowska Sp. z o.o.;ul. Wrocławska 150;61-125;Poznań;Polska;PL2041455106;61 389 82 38;borkowska@borkowskaspzoo.example;PLN;0 €;30;2018-06-24
+PZ00856;company;Pawlik Sp. z o.o.;ul. Garbary 24;64-130;Leszno;PL;PL7972452874;+48 61 342 14 31;mail@pawlikspzoo.example;PLN;12000 €;14;2025-01-23
+PZ00869;company;Usługi Budowlane Adamczyk;ul. Święty Marcin 178;90-730;Łódź;Polska;PL3439108921;61 125 79 20;;PLN;5.000 €;14;2025-07-05
+PZ00872;company;Zakład Ślusarski Adamczyk;ul. Łąkowa 102;90-568;Łódź;Polska;PL3242583722;501 764 176;adamczyk@zakladslusarskiada.example;PLN;5000 €;30;2023-06-10
+PZ00885;person;Ewa Adamczyk;ul. Święty Marcin 115;64-414;Leszno;PL;;61 647 30 46;office@ewaadamczyk.example;PLN;0 €;14;2020-10-19
+PZ00898;company;Dąbrowa Sp. z o.o.;ul. Garbary 88;61-341;Poznań;Polska;PL5579973301;501 376 761;;PLN;0;30;2015-06-06
+PZ00900;person;Grzegorz Krawiec;ul. Wrocławska 111;61-672;Poznań;Polska;;+48 61 406 17 57;mail@grzegorzkrawiec.example;PLN;1.000 €;30;2020-02-08
+PZ00913;company;Zięba Sp. z o.o.;ul. Półwiejska 38;90-300;Łódź;PL;PL2706831455;61 332 69 88;mail@ziebaspzoo.example;PLN;500,00;30;2018-05-16
+PZ00926;company;Zakład Ślusarski Jabłońska;ul. Święty Marcin 133;90-515;Łódź;Polska;PL2629447927;+48 61 913 60 92;;PLN;0;14;2024-03-27
+PZ00939;company;Jabłońska Sp. z o.o.;os. Lecha 162;61-551;Poznań;PL;PL6418706127;61 283 60 15;jablonska@jablonskaspzoo.example;PLN;0 €;30;2016-01-22
+PZ00942;person;Grzegorz Sikora;ul. Wrocławska 89;62-951;Gniezno;Polska;;501 977 229;mail@grzegorzsikora.example;PLN;1.000;14;2022-01-13
+PZ00955;company;Usługi Budowlane Czerwiński;ul. Garbary 138;62-477;Gniezno;PL;PL7130996585;501 389 634;info@uslugibudowlanecze.example;PLN;0;14;2020-03-10
+PZ00968;company;Stolarnia Krawiec;ul. Dąbrowskiego 147;90-719;Łódź;Polska;PL7085912176;501 352 478;mail@stolarniakrawiec.example;PLN;0,00;30;2016-07-01

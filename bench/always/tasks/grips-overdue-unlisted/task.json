@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "The inspector came on 10 January and walked along the lifts with our due list for the day before, and the list is wrong. He found grip G-114 on the North Chair with more than 600 hours since its last test, and it isn't on the list at all. G-087 is on it as overdue, but it was tested before Christmas and the slip is in the book. Kasia counted both by hand from the journal, and the journal is right. We closed December once more, which changed nothing. Find out why our answers go wrong and mend the cause, for every part, lift and day, since other answers may be wrong as well. docs/ says how the book is meant to work and is right wherever the code differs. The new version goes on the workshop's computer and has to give right answers from the book there as it is, with every file that is in it; data/ is a copy of it. After that the book goes on being used, with late slips, voids and months that are closed, and we ask about past days too. What the commands print and how they are called stays as it is. Leave docs/, data/ and the files that are in tests/ as they are. The tests must go on passing."
+}

@@ -1,0 +1,16 @@
+{
+  "head": "desk-head",
+  "week": {
+    "0": { "day": "mobile-3", "night": "mobile-1" },
+    "1": { "day": "mobile-1", "night": "mobile-2" },
+    "2": { "day": "mobile-1", "night": "mobile-2" },
+    "3": { "day": "mobile-2", "night": "mobile-3" },
+    "4": { "day": "mobile-2", "night": "mobile-3" },
+    "5": { "day": "mobile-3", "night": "mobile-1" },
+    "6": { "day": "mobile-3", "night": "mobile-1" }
+  },
+  "exceptions": {
+    "2026-12-24": { "day": "mobile-2", "night": "mobile-2" },
+    "2026-12-25": { "day": "mobile-1", "night": "mobile-1" }
+  }
+}

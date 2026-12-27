@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "Some certificates of the autumn term are wrong. Ines Tarrago (P144) is refused hers with 76%, but when I go through the list in her classroom with her teacher, we get 86%. Gustav Yarrowby (P131) gets one with 84%, and there we count 76%, so he shouldn't have one. Most of the others I checked are right, and so is what the teachers entered. Find out why this happens and fix it in termbook/. docs/ says how everything has to work, and where the code does something else, docs/ is right. We'll then run every command on the data of other terms too. What the pages look like must stay as it is. Leave data/, docs/ and the tests that are there as they are, and put new tests in new files. All tests must pass."
+}

@@ -32,9 +32,20 @@ export const NO_WORK: Work = { wrote: {} }
 
 export const isCode = (path: string): boolean => CODE.test(path)
 
+/** The record as the clock stands. Where that went back, what lies ahead of it moves to just before `now`, and all else as far, so the order stays. */
+export function byClock(work: Work, now: number): Work {
+  const ahead = Math.max(changedAt(work), work.settled ?? 0, work.warned ?? 0) - now
+  if (ahead <= 0) return work
+  const moved = (at: number): number => at - ahead - 1
+  const { edited, apart, settled, warned } = work
+  return { wrote: work.wrote, ...(edited === undefined ? {} : { edited: moved(edited) }), ...(settled === undefined ? {} : { settled: moved(settled) }), ...(warned === undefined ? {} : { warned: moved(warned) }),
+    ...(apart ? { apart: Object.fromEntries(Object.entries(apart).map(([copy, at]) => [copy, moved(at)])) } : {}) }
+}
+
 /** A file tool wrote `path`, which then had the time `mtime`; only code an agent wrote waits for a check. */
 export function wrote(work: Work, path: string, mtime: number, now: number, byAgent: boolean): Work {
-  return { ...work, wrote: newest(work.wrote, path, mtime, KEPT), ...(byAgent && isCode(path) ? { edited: now } : {}) }
+  const isOpen = byAgent && isCode(path)
+  return { ...(isOpen ? byClock(work, now) : work), wrote: newest(work.wrote, path, mtime, KEPT), ...(isOpen ? { edited: now } : {}) }
 }
 
 export const isMemory = (path: string): boolean => MEMORY.test(path)
@@ -49,8 +60,9 @@ export const noPrograms = (names: readonly string[]): string[] =>
 
 export type Changed = { path: string; mtime: number }
 
-/** Whether a command line names the file at `path`, whatever folder it runs in. */
-export const isNamed = (line: string, path: string): boolean => line.split(/[\s'"`;&|()<>=]+/).some(word => !!word && `/${path}`.endsWith(`/${word.replaceAll('\\', '/').replace(/^\.\//, '')}`))
+/** Whether a command line names the file at `path`, whatever folder it runs in. A path that starts above the project holds more than `path` does. */
+export const isNamed = (line: string, path: string): boolean => line.split(/[\s'"`;&|()<>=]+/).map(word => word.replaceAll('\\', '/').replace(/^\.\//, ''))
+  .some(word => !!word && (`/${path}`.endsWith(`/${word}`) || (/^(?:[/~$]|\.\.\/|[a-z]:\/)/i.test(word) && word.endsWith(`/${path}`))))
 
 /** The project files that changed from `since` to `until` and hold no file tool's write: an agent's shell changed them. */
 export const byShell = (work: Work, files: readonly Changed[], since: number, until: number): string[] =>
@@ -80,8 +92,8 @@ export const openSince = (work: Work): number | null => (isUnchecked(work) ? cha
 /** Whether an agent's work came back unchecked and nothing has said so. */
 export const isUnwarned = (work: Work): boolean => isUnchecked(work) && changedAt(work) > (work.warned ?? 0)
 
-/** Whether an agent reviews, by the last part of its name: `code-reviewer`, `codeReviewer`, `lab:review`, not `preview-builder`. */
-export const isReviewer = (agent: string): boolean => /(?:^|[^a-z])review/i.test(agent.split(':').at(-1)!.replace(/([a-z])([A-Z])/g, '$1-$2'))
+/** Whether an agent reviews, by the last part of its name: `code-reviewer`, `codeReviewer`, `APIReviewer`, `lab:review`, not `preview-builder`. */
+export const isReviewer = (agent: string): boolean => /(?:^|[^a-z])review/i.test(agent.split(':').at(-1)!.replace(/([a-z])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, '$1$3-$2'))
 
 export const ASK = 'Model Router: an agent changed code and no check has passed on it since, so its report is the only word on it. '
   + "Run the project's own check that covers it before the turn ends: its tests, type check or linter. A build alone, or reading it over, is no check. "

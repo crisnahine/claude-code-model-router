@@ -1,0 +1,25 @@
+{
+  "account": "ostwinkel-print-kollektiv",
+  "name": "Print Kollektiv Ostwinkel",
+  "timezone": "Europe/Vienna",
+  "currency": "EUR",
+  "tax_region": "eu-central",
+  "interval": "month",
+  "journal": [
+    {
+      "at": "2026-04-15T06:30:00Z",
+      "type": "start",
+      "plan": "starter",
+      "seats": 6,
+      "by": "Pascal"
+    },
+    {
+      "at": "2026-09-30T19:52:47Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 6,
+      "by": "Wenche",
+      "note": "Changed in the evening, on the web page"
+    }
+  ]
+}

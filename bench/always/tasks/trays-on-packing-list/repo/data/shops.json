@@ -1,0 +1,8 @@
+[
+  { "code": "S01", "name": "Fennel Row", "tour": 1, "stop": 2 },
+  { "code": "S02", "name": "Old Tannery", "tour": 1, "stop": 1 },
+  { "code": "S03", "name": "Station kiosk", "tour": 2, "stop": 1 },
+  { "code": "S04", "name": "Larch Hill", "tour": 2, "stop": 2 },
+  { "code": "S05", "name": "Weir Lane", "tour": 1, "stop": 3 },
+  { "code": "S06", "name": "Hospital canteen", "tour": 3, "stop": 1 }
+]

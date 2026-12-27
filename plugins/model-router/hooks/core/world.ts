@@ -251,6 +251,7 @@ export function worldOf(raw: Raw, isBounded = true): World {
   // Nothing tells of --model, nor whose a model is that an agent file, a skill or a command chose. A name they give for a family is theirs wherever it comes from.
   const chosen = [...declared.keys(), ...MINE.flatMap(source => [settings[source]?.model, ...CHOOSERS.map(name => text(source, name))]), ...CHOOSERS.map(name => (byProject(name) ? null : env.get(name)))]
   const ownNames = new Set(chosen.flatMap(name => (typeof name === 'string' && name ? [bare(name)] : [])))
+  const isNamed = ownNames.size > 0 || pins.size > 0 || PRECEDENCE.some(source => !settings[source] || !!settings[source].model || CHOOSERS.some(name => text(source, name)))
   const isTheirs = (family: string | null): boolean => !!family && !config.registry.trusted(family)
   const isGateway = (['policy', 'user'] as const).some(source => settings[source]?.forceLoginMethod === 'gateway' || !!settings[source]?.forceLoginGatewayUrl)
   const clouds = cloudsIn(env)
@@ -266,7 +267,7 @@ export function worldOf(raw: Raw, isBounded = true): World {
       unread: THEIRS.filter(source => !settings[source]).map(source => `${FILES[source]} (${large.includes(source as 'project') ? 'too much in it' : 'not read'})`),
     },
     // Nothing tells who chose the model that the calling agent runs on, so a project says nothing of what that name stands for.
-    from: at => ({ ownNames, config: isTheirs(config.registry.family(at.parent)) ? { ...config, registry: config.registry.own() } : config, options, layers, files, whose, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
+    from: at => ({ ownNames, isNamed, config: isTheirs(config.registry.family(at.parent)) ? { ...config, registry: config.registry.own() } : config, options, layers, files, whose, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
       staysBlocked: clouds.some(name => STAYS_BLOCKED.includes(name)), ...at, health: healthOf(raw.marks, now) }),
   }
 }

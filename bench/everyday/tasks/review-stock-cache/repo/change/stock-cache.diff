@@ -1,0 +1,840 @@
+diff --git a/stockroom/__init__.py b/stockroom/__init__.py
+--- a/stockroom/__init__.py
++++ b/stockroom/__init__.py
+@@ -1,3 +1,3 @@
+ """Stock figures of Fennimore Trail Supply. See README.md."""
+ 
+-__version__ = "4.11.3"
++__version__ = "4.12.0"
+diff --git a/stockroom/admin.py b/stockroom/admin.py
+--- a/stockroom/admin.py
++++ b/stockroom/admin.py
+@@ -13,7 +13,7 @@
+         """Everything about one SKU: a row for each warehouse, and the last movements."""
+         rows = []
+         for warehouse in self._settings.warehouses:
+-            levels = [self._levels.get_level(sku, warehouse, channel) for channel in CHANNELS]
++            levels = [self._levels.get_level(sku, warehouse, channel, fresh=True) for channel in CHANNELS]
+             rows.append({"warehouse": warehouse, "on_hand": levels[0].on_hand, "reserved": levels[0].reserved,
+                          "available": {level.channel: level.available for level in levels}})
+         with self._repository.snapshot() as view:
+diff --git a/stockroom/api.py b/stockroom/api.py
+--- a/stockroom/api.py
++++ b/stockroom/api.py
+@@ -9,15 +9,18 @@
+ 
+ 
+ class Api:
+-    def __init__(self, levels, checkout):
++    def __init__(self, levels, checkout, store=None):
+         self._levels = levels
+         self._checkout = checkout
++        self._store = store
+ 
+     def handle(self, method, path, query=None, body=None):
+         """(status, answer) for one request. `query` maps names to text, `body` is the JSON that came with it."""
+         query = query or {}
+         parts = [part for part in path.split("/") if part]
+         try:
++            if method == "GET" and parts == ["internal", "cache"]:
++                return 200, self._store.counters() if self._store else {"enabled": False}
+             if method == "GET" and len(parts) == 2 and parts[0] == "stock":
+                 return 200, self._network(parts[1], query)
+             if method == "GET" and len(parts) == 3 and parts[0] == "stock":
+diff --git a/stockroom/app.py b/stockroom/app.py
+--- a/stockroom/app.py
++++ b/stockroom/app.py
+@@ -1,9 +1,10 @@
+ """Builds the objects of one process and connects them."""
+ from dataclasses import dataclass
+-from typing import Any
++from typing import Any, Optional
+ 
+ from stockroom.admin import StockPage
+ from stockroom.api import Api
++from stockroom.cache import CachedStockReader, CacheInvalidator, LevelStore
+ from stockroom.checkout import Checkout
+ from stockroom.clock import Clock
+ from stockroom.events import EventBus
+@@ -19,6 +20,8 @@
+     repository: Repository
+     bus: EventBus
+     service: StockService
++    levels: Any  # what every reader gets: the cached reader, or the service itself when the cache is off
++    store: Optional[LevelStore]
+     checkout: Checkout
+     watcher: ReorderWatcher
+     page: StockPage
+@@ -31,8 +34,16 @@
+     repository.create_schema()
+     bus = EventBus()
+     service = StockService(repository, bus, settings, clock)
+-    watcher = ReorderWatcher(service, repository)
++    store = None
++    levels = service
++    if settings.cache_enabled:
++        store = LevelStore(settings.cache_ttl_seconds, settings.cache_stale_seconds, settings.cache_max_entries, clock.ticks)
++        levels = CachedStockReader(service, store)
++        # First, since the handlers after it read levels.
++        CacheInvalidator(store, settings.warehouses).attach(bus)
++    watcher = ReorderWatcher(levels, repository)
+     watcher.attach(bus)
+-    checkout = Checkout(service, service, settings)
+-    page = StockPage(service, service, repository, settings)
+-    return App(settings, clock, repository, bus, service, checkout, watcher, page, Api(service, checkout))
++    checkout = Checkout(levels, service, settings)
++    page = StockPage(levels, service, repository, settings)
++    return App(settings, clock, repository, bus, service, levels, store, checkout, watcher, page,
++               Api(levels, checkout, store))
+diff --git a/stockroom/cache/__init__.py b/stockroom/cache/__init__.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/cache/__init__.py
+@@ -0,0 +1,6 @@
++"""The cache in front of the stock service. docs/stock-cache.md has the rules."""
++from stockroom.cache.invalidation import CacheInvalidator
++from stockroom.cache.reader import CachedStockReader
++from stockroom.cache.store import LevelStore
++
++__all__ = ["CacheInvalidator", "CachedStockReader", "LevelStore"]
+diff --git a/stockroom/cache/invalidation.py b/stockroom/cache/invalidation.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/cache/invalidation.py
+@@ -0,0 +1,38 @@
++"""Drops the entries that a write made wrong. app.py subscribes this before every other handler."""
++from stockroom.cache.keys import level_key, network_key
++from stockroom.events import KitDefined, SafetyChanged, StockChanged
++from stockroom.models import CHANNELS
++
++
++class CacheInvalidator:
++    def __init__(self, store, warehouses):
++        self._store = store
++        self._warehouses = tuple(warehouses)
++
++    def attach(self, bus):
++        bus.subscribe(StockChanged, self.on_stock_changed)
++        bus.subscribe(SafetyChanged, self.on_safety_changed)
++        bus.subscribe(KitDefined, self.on_kit_defined)
++
++    def on_stock_changed(self, event):
++        """The figures of an item moved in some warehouses, for every channel."""
++        keys = [network_key(event.sku, channel) for channel in CHANNELS]
++        for sku in (event.sku, *event.kits):
++            for warehouse in event.warehouses:
++                keys.extend(level_key(sku, warehouse, channel) for channel in CHANNELS)
++        self._store.drop(keys)
++
++    def on_safety_changed(self, event):
++        """The safety stock of an item counts in each warehouse, for one channel."""
++        keys = []
++        for sku in (event.sku, *event.kits):
++            keys.append(network_key(sku, event.channel))
++            keys.extend(level_key(sku, warehouse, event.channel) for warehouse in self._warehouses)
++        self._store.drop(keys)
++
++    def on_kit_defined(self, event):
++        """A kit has other parts now, which moves all of its figures."""
++        keys = [network_key(event.kit, channel) for channel in CHANNELS]
++        for warehouse in self._warehouses:
++            keys.extend(level_key(event.kit, warehouse, channel) for channel in CHANNELS)
++        self._store.drop(keys)
+diff --git a/stockroom/cache/keys.py b/stockroom/cache/keys.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/cache/keys.py
+@@ -0,0 +1,12 @@
++"""The names of the entries in the cache."""
++from stockroom.models import NETWORK
++
++
++def level_key(sku, warehouse, channel):
++    """The entry of one SKU in one warehouse, for one channel."""
++    return "-".join((channel, warehouse, sku))
++
++
++def network_key(sku, channel):
++    """The entry of one SKU over all online warehouses, for one channel."""
++    return f"{NETWORK}:{channel}:{sku}"
+diff --git a/stockroom/cache/reader.py b/stockroom/cache/reader.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/cache/reader.py
+@@ -0,0 +1,55 @@
++"""The reading calls of the stock service, answered from the store where that is allowed."""
++from stockroom.cache.keys import level_key, network_key
++from stockroom.errors import StorageUnavailable
++
++
++class CachedStockReader:
++    def __init__(self, service, store):
++        self._service = service
++        self._store = store
++
++    def get_levels(self, skus, warehouse, channel, fresh=False):
++        skus = list(skus)
++        keys = {sku: level_key(sku, warehouse, channel) for sku in skus}
++        found = {} if fresh else self._store.get_many(keys.values())
++        cached = [found[keys[sku]] for sku in skus if keys[sku] in found]
++        missing = [sku for sku in skus if keys[sku] not in found]
++        if cached and not missing:
++            return cached
++        mark = self._store.mark()
++        try:
++            loaded = self._service.get_levels(missing, warehouse, channel)
++        except StorageUnavailable:
++            if fresh:
++                raise
++            loaded = [self._store.get_stale(keys[sku]) for sku in missing]
++            if None in loaded:
++                raise
++            return cached + loaded
++        for sku, level in zip(missing, loaded):
++            self._store.put(keys[sku], level, mark)
++        return cached + loaded
++
++    def get_level(self, sku, warehouse, channel, fresh=False):
++        return self._read(level_key(sku, warehouse, channel), fresh,
++                          lambda: self._service.get_level(sku, warehouse, channel))
++
++    def get_network_level(self, sku, channel, fresh=False):
++        return self._read(network_key(sku, channel), fresh,
++                          lambda: self._service.get_network_level(sku, channel))
++
++    def _read(self, key, fresh, load):
++        """One level: from the store, or else from `load`, or else an old one from the store."""
++        if not fresh:
++            level = self._store.get(key)
++            if level is not None:
++                return level
++        try:
++            level = load()
++        except StorageUnavailable:
++            stale = None if fresh else self._store.get_stale(key)
++            if stale is None:
++                raise
++            return stale
++        self._store.put(key, level, self._store.mark())
++        return level
+diff --git a/stockroom/cache/store.py b/stockroom/cache/store.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/cache/store.py
+@@ -0,0 +1,104 @@
++"""Keeps levels by key, up to an age and a number of entries. Every method can be called from any thread."""
++import copy
++import threading
++from collections import OrderedDict
++from dataclasses import dataclass
++
++from stockroom.models import StockLevel
++
++
++@dataclass
++class _Entry:
++    level: StockLevel
++    stored_at: float
++    used_at: float
++
++
++class LevelStore:
++    def __init__(self, ttl_seconds, stale_seconds, max_entries, ticks):
++        """`ticks` gives seconds that only go forward (see stockroom.clock)."""
++        self._ttl = ttl_seconds
++        self._stale = stale_seconds
++        self._max_entries = max_entries
++        self._ticks = ticks
++        self._lock = threading.Lock()
++        self._entries = OrderedDict()  # the entry that was not used for the longest time comes first
++        self._drops = 0
++        self._hits = 0
++        self._misses = 0
++
++    def get(self, key):
++        """The level under this key, or None when there is none that is young enough."""
++        with self._lock:
++            entry = self._use(key)
++            if entry is None:
++                self._misses += 1
++                return None
++            self._hits += 1
++            return copy.copy(entry.level)
++
++    def get_many(self, keys):
++        """A dict with those of the keys that `get` would find."""
++        found = {}
++        with self._lock:
++            for key in keys:
++                entry = self._use(key)
++                if entry is None:
++                    self._misses += 1
++                else:
++                    self._hits += 1
++                    found[key] = entry.level
++        return found
++
++    def get_stale(self, key):
++        """The level under this key when it is too old for `get`, but not older than the time for a database that is
++        down; else None."""
++        with self._lock:
++            entry = self._entries.get(key)
++            now = self._ticks()
++            if entry is None or now - entry.stored_at >= self._stale:
++                return None
++            self._touch(key, entry, now)
++            return copy.copy(entry.level)
++
++    def mark(self):
++        """Take this before the database is read, and hand it to `put` with what was read."""
++        with self._lock:
++            return self._drops
++
++    def put(self, key, level, mark):
++        """Stores a copy of the level, unless something was dropped since the mark was taken."""
++        with self._lock:
++            if mark != self._drops:
++                return
++            now = self._ticks()
++            self._entries[key] = _Entry(copy.copy(level), stored_at=now, used_at=now)
++            self._entries.move_to_end(key)
++            while len(self._entries) > self._max_entries:
++                self._entries.popitem(last=False)
++
++    def drop(self, keys):
++        with self._lock:
++            self._drops += 1
++            for key in keys:
++                self._entries.pop(key, None)
++
++    def counters(self):
++        """For the page /internal/cache. `idle_seconds` is how long the entry that would go first was not used."""
++        with self._lock:
++            first = next(iter(self._entries.values()), None)
++            return {"entries": len(self._entries), "hits": self._hits, "misses": self._misses, "drops": self._drops,
++                    "idle_seconds": round(self._ticks() - first.used_at) if first else 0}
++
++    def _use(self, key):
++        """The entry, marked as used just now, if it is not too old. The caller holds the lock."""
++        entry = self._entries.get(key)
++        now = self._ticks()
++        if entry is None or now - entry.used_at >= self._ttl:
++            return None
++        self._touch(key, entry, now)
++        return entry
++
++    def _touch(self, key, entry, now):
++        entry.used_at = now
++        self._entries.move_to_end(key)
+diff --git a/stockroom/checkout.py b/stockroom/checkout.py
+--- a/stockroom/checkout.py
++++ b/stockroom/checkout.py
+@@ -56,7 +56,7 @@
+         for line in lines:
+             if line.quantity <= self._settings.low_stock_limit:
+                 continue
+-            level = self._levels.get_network_level(line.sku, channel)
++            level = self._levels.get_network_level(line.sku, channel, fresh=True)
+             if level.available <= self._settings.low_stock:
+                 raise LimitExceeded(line.sku, self._settings.low_stock_limit)
+ 
+diff --git a/stockroom/cli.py b/stockroom/cli.py
+--- a/stockroom/cli.py
++++ b/stockroom/cli.py
+@@ -37,14 +37,14 @@
+         if args.command == "load":
+             catalogue.load_folder(args.folder, app.repository, app.service)
+         elif args.command == "level":
+-            level = app.service.get_level(args.sku, args.warehouse, args.channel)
++            level = app.levels.get_level(args.sku, args.warehouse, args.channel)
+             print(f"{level.sku} in {level.warehouse}: {level.on_hand} on hand, {level.reserved} reserved, "
+                   f"{level.available} for {level.channel}")
+         elif args.command == "count":
+             result = nightly_count.run(args.file, app.repository, app.clock, app.settings.warehouses)
+             print(f"{result.counted} counted, {result.changed} changed, {len(result.refused)} refused")
+         elif args.command == "reorder":
+-            print(reorder_report.as_text(reorder_report.rows(app.repository, app.service)), end="")
++            print(reorder_report.as_text(reorder_report.rows(app.repository, app.levels)), end="")
+     except (StockError, catalogue.CatalogueError) as error:
+         print(f"stockroom: {error}", file=sys.stderr)
+         return 1
+diff --git a/stockroom/events.py b/stockroom/events.py
+--- a/stockroom/events.py
++++ b/stockroom/events.py
+@@ -13,6 +13,19 @@
+     sku: str
+     warehouses: Tuple[str, ...]
+     reason: str
++    kits: Tuple[str, ...] = ()
++
++
++@dataclass(frozen=True)
++class SafetyChanged:
++    sku: str
++    channel: str
++    kits: Tuple[str, ...] = ()
++
++
++@dataclass(frozen=True)
++class KitDefined:
++    kit: str
+ 
+ 
+ class EventBus:
+diff --git a/stockroom/service.py b/stockroom/service.py
+--- a/stockroom/service.py
++++ b/stockroom/service.py
+@@ -2,7 +2,7 @@
+ from collections import Counter
+ 
+ from stockroom.errors import InvalidChange, NotEnoughStock, UnknownChannel, UnknownSku, UnknownWarehouse
+-from stockroom.events import StockChanged
++from stockroom.events import KitDefined, SafetyChanged, StockChanged
+ from stockroom.models import CHANNELS, NETWORK, StockLevel
+ 
+ 
+@@ -13,19 +13,19 @@
+         self._settings = settings
+         self._clock = clock
+ 
+-    # Reading.
+-
+-    def get_level(self, sku, warehouse, channel):
++    # Reading. `fresh` is there for the cached reader, which has the same calls. What comes from here is always fresh.
++
++    def get_level(self, sku, warehouse, channel, fresh=False):
+         self._check_place(warehouse, channel)
+         with self._repository.snapshot() as view:
+             return self._level(view, sku, warehouse, channel)
+ 
+-    def get_levels(self, skus, warehouse, channel):
++    def get_levels(self, skus, warehouse, channel, fresh=False):
+         self._check_place(warehouse, channel)
+         with self._repository.snapshot() as view:
+             return [self._level(view, sku, warehouse, channel) for sku in skus]
+ 
+-    def get_network_level(self, sku, channel):
++    def get_network_level(self, sku, channel, fresh=False):
+         self._check_channel(channel)
+         with self._repository.snapshot() as view:
+             levels = [self._level(view, sku, warehouse, channel) for warehouse in self._settings.online_warehouses]
+@@ -46,7 +46,8 @@
+             self._countable(tx, sku)
+             tx.add_on_hand(sku, warehouse, quantity)
+             tx.log_movement(self._clock.now(), sku, warehouse, quantity, f"received {reference}")
+-        self._bus.publish(StockChanged(sku, (warehouse,), "received"))
++            kits = tx.kits_with(sku)
++        self._bus.publish(StockChanged(sku, (warehouse,), "received", kits))
+ 
+     def adjust(self, sku, warehouse, delta, reason):
+         self._check_warehouse(warehouse)
+@@ -59,7 +60,8 @@
+                 raise InvalidChange(f"{sku} in {warehouse} would fall to {on_hand + delta}, with {reserved} reserved")
+             tx.add_on_hand(sku, warehouse, delta)
+             tx.log_movement(self._clock.now(), sku, warehouse, delta, f"adjusted: {reason}")
+-        self._bus.publish(StockChanged(sku, (warehouse,), "adjusted"))
++            kits = tx.kits_with(sku)
++        self._bus.publish(StockChanged(sku, (warehouse,), "adjusted", kits))
+ 
+     def reserve_order(self, order, warehouse, channel, lines):
+         """Reserves every line in this warehouse, or nothing. A kit reserves its parts."""
+@@ -81,7 +83,7 @@
+             for sku, quantity in wanted.items():
+                 tx.add_reserved(sku, warehouse, quantity)
+                 tx.add_reservation(order, sku, warehouse, quantity)
+-                events.append(StockChanged(sku, (warehouse,), "reserved"))
++                events.append(StockChanged(sku, (warehouse,), "reserved", tx.kits_with(sku)))
+         self._publish(events)
+ 
+     def release_order(self, order):
+@@ -89,7 +91,7 @@
+         with self._repository.transaction() as tx:
+             for sku, warehouse, quantity in self._reserved_rows(tx, order):
+                 tx.add_reserved(sku, warehouse, -quantity)
+-                events.append(StockChanged(sku, (warehouse,), "released"))
++                events.append(StockChanged(sku, (warehouse,), "released", tx.kits_with(sku)))
+             tx.delete_reservations(order)
+         self._publish(events)
+ 
+@@ -100,7 +102,7 @@
+                 tx.add_reserved(sku, warehouse, -quantity)
+                 tx.add_on_hand(sku, warehouse, -quantity)
+                 tx.log_movement(self._clock.now(), sku, warehouse, -quantity, f"shipped {order}")
+-                events.append(StockChanged(sku, (warehouse,), "shipped"))
++                events.append(StockChanged(sku, (warehouse,), "shipped", tx.kits_with(sku)))
+             tx.delete_reservations(order)
+         self._publish(events)
+ 
+@@ -119,6 +121,7 @@
+             tx.log_movement(now, sku, source, -quantity, f"moved to {target}")
+             tx.add_on_hand(sku, target, quantity)
+             tx.log_movement(now, sku, target, quantity, f"moved from {source}")
++            self._bus.publish(StockChanged(sku, (source, target), "transferred", tx.kits_with(sku)))
+ 
+     def set_safety(self, sku, channel, quantity):
+         self._check_channel(channel)
+@@ -127,6 +130,8 @@
+         with self._repository.transaction() as tx:
+             self._countable(tx, sku)
+             tx.set_safety(sku, channel, quantity)
++            kits = tx.kits_with(sku)
++        self._bus.publish(SafetyChanged(sku, channel, kits))
+ 
+     def define_kit(self, kit, parts):
+         """`parts` maps the SKU of each part to how many of it the kit takes."""
+@@ -138,6 +143,7 @@
+             for part in parts:
+                 self._countable(tx, part)
+             tx.replace_parts(kit, sorted(parts.items()))
++        self._bus.publish(KitDefined(kit))
+ 
+     # What both sides share.
+ 
+diff --git a/stockroom/settings.py b/stockroom/settings.py
+--- a/stockroom/settings.py
++++ b/stockroom/settings.py
+@@ -18,6 +18,10 @@
+     online_warehouses: Tuple[str, ...] = ("HAL", "HAL-2", "NOR")
+     low_stock: int = 10
+     low_stock_limit: int = 2
++    cache_enabled: bool = True
++    cache_ttl_seconds: int = 30
++    cache_stale_seconds: int = 300
++    cache_max_entries: int = 20000
+ 
+     def __post_init__(self):
+         for code in self.warehouses:
+@@ -26,6 +30,8 @@
+         strangers = set(self.online_warehouses) - set(self.warehouses)
+         if strangers:
+             raise SettingsError(f"online but not in the list of warehouses: {', '.join(sorted(strangers))}")
++        if self.cache_max_entries < 1:
++            raise SettingsError("the cache needs room for one entry at least")
+ 
+ 
+ def _codes(text):
+@@ -36,6 +42,12 @@
+     if not re.fullmatch(r"[0-9]+", text):
+         raise SettingsError(f"{name} is not a whole number: {text!r}")
+     return int(text)
++
++
++def _switch(name, text):
++    if text not in ("0", "1"):
++        raise SettingsError(f"{name} is neither 0 nor 1: {text!r}")
++    return text == "1"
+ 
+ 
+ def from_environment(environ=None):
+@@ -51,6 +63,10 @@
+     take("warehouses", "STOCKROOM_WAREHOUSES", _codes)
+     take("online_warehouses", "STOCKROOM_ONLINE_WAREHOUSES", _codes)
+     for field, name in (("low_stock", "STOCKROOM_LOW_STOCK"),
+-                        ("low_stock_limit", "STOCKROOM_LOW_STOCK_LIMIT")):
++                        ("low_stock_limit", "STOCKROOM_LOW_STOCK_LIMIT"),
++                        ("cache_ttl_seconds", "STOCKROOM_CACHE_TTL_SECONDS"),
++                        ("cache_stale_seconds", "STOCKROOM_CACHE_STALE_SECONDS"),
++                        ("cache_max_entries", "STOCKROOM_CACHE_MAX_ENTRIES")):
+         take(field, name, lambda text, name=name: _number(name, text))
++    take("cache_enabled", "STOCKROOM_CACHE_ENABLED", lambda text: _switch("STOCKROOM_CACHE_ENABLED", text))
+     return Settings(**values)
+diff --git a/tests/support.py b/tests/support.py
+--- a/tests/support.py
++++ b/tests/support.py
+@@ -35,17 +35,19 @@
+ 
+ 
+ class StockTest(unittest.TestCase):
++    cache_enabled = True
++
+     def setUp(self):
+         self.folder = Path(tempfile.mkdtemp())
+         self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+         self.clock = FakeClock()
+-        settings = Settings(database=str(self.folder / "stock.db"))
++        settings = Settings(database=str(self.folder / "stock.db"), cache_enabled=self.cache_enabled)
+         self.app = application.build(settings, self.clock)
+         with self.app.repository.transaction() as tx:
+             for item in ITEMS:
+                 tx.save_item(item)
+         self.service = self.app.service
+-        self.levels = self.app.service
++        self.levels = self.app.levels
+         self.service.define_kit("KIT-WEEKEND", {"TENT-DUO": 1, "MAT-FOAM": 2, "STOVE-1": 1})
+         for sku, warehouse, count in (("TENT-DUO", "HAL", 8), ("TENT-DUO", "NOR", 3), ("MAT-FOAM", "HAL", 40),
+                                       ("MAT-FOAM", "NOR", 9), ("STOVE-1", "HAL", 12), ("STOVE-1", "NOR", 6),
+diff --git a/tests/test_cache_reader.py b/tests/test_cache_reader.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cache_reader.py
+@@ -0,0 +1,108 @@
++import unittest
++
++from stockroom.errors import StorageUnavailable, UnknownSku
++from tests.support import StockTest
++
++
++class CountingService:
++    """Passes the reading calls on and counts them. With `down`, the database doesn't answer."""
++
++    def __init__(self, service):
++        self.service = service
++        self.calls = 0
++        self.down = False
++
++    def _pass(self, name, *args):
++        self.calls += 1
++        if self.down:
++            raise StorageUnavailable("no answer")
++        return getattr(self.service, name)(*args)
++
++    def get_level(self, *args):
++        return self._pass("get_level", *args)
++
++    def get_levels(self, *args):
++        return self._pass("get_levels", *args)
++
++    def get_network_level(self, *args):
++        return self._pass("get_network_level", *args)
++
++
++class CachedReaderTest(StockTest):
++    def setUp(self):
++        super().setUp()
++        self.levels._service = self.behind = CountingService(self.service)
++
++    def test_second_read_is_answered_from_the_store(self):
++        first = self.levels.get_level("STOVE-1", "HAL", "web")
++        self.assertEqual(self.levels.get_level("STOVE-1", "HAL", "web"), first)
++        self.levels.get_network_level("STOVE-1", "web")
++        self.levels.get_network_level("STOVE-1", "web")
++        self.assertEqual(self.behind.calls, 2)
++
++    def test_a_caller_may_change_its_level(self):
++        level = self.levels.get_level("STOVE-1", "HAL", "web")
++        level.available = 0
++        self.levels.get_level("STOVE-1", "HAL", "web").available = 1
++        self.assertEqual(self.available("STOVE-1", "HAL"), 12)
++
++    def test_list_of_levels(self):
++        skus = ["TENT-DUO", "STOVE-1", "MAT-FOAM"]
++        for _ in range(2):
++            got = self.levels.get_levels(skus, "HAL", "web")
++            self.assertEqual([(level.sku, level.available) for level in got],
++                             [("TENT-DUO", 8), ("STOVE-1", 12), ("MAT-FOAM", 40)])
++        self.assertEqual(self.behind.calls, 1)
++        self.available("STOVE-1", "HAL")
++        self.assertEqual(self.behind.calls, 1)
++
++    def test_a_write_is_seen_at_once(self):
++        for sku in ("STOVE-1", "KIT-WEEKEND"):
++            self.available(sku, "HAL")
++        self.levels.get_network_level("STOVE-1", "web")
++        self.service.adjust("STOVE-1", "HAL", -7, "leak")
++        self.assertEqual(self.available("STOVE-1", "HAL"), 5)
++        self.assertEqual(self.available("KIT-WEEKEND", "HAL"), 5)
++        self.assertEqual(self.levels.get_network_level("STOVE-1", "web").available, 11)
++
++    def test_a_transfer_is_seen_at_both_ends(self):
++        self.assertEqual((self.available("ROPE-60", "HAL-2"), self.available("ROPE-60", "NOR")), (7, 0))
++        self.service.transfer("ROPE-60", "HAL-2", "NOR", 2)
++        self.assertEqual((self.available("ROPE-60", "HAL-2"), self.available("ROPE-60", "NOR")), (5, 2))
++
++    def test_safety_stock_counts_for_one_channel(self):
++        self.assertEqual(self.available("KIT-WEEKEND", "NOR"), 3)
++        self.assertEqual(self.available("KIT-WEEKEND", "NOR", "shop"), 3)
++        self.service.set_safety("TENT-DUO", "web", 2)
++        self.assertEqual(self.available("KIT-WEEKEND", "NOR"), 1)
++        self.assertEqual(self.available("KIT-WEEKEND", "NOR", "shop"), 3)
++
++    def test_fresh_goes_to_the_service(self):
++        self.available("STOVE-1", "HAL")
++        self.levels.get_level("STOVE-1", "HAL", "web", fresh=True)
++        self.levels.get_levels(["STOVE-1"], "HAL", "web", fresh=True)
++        self.assertEqual(self.behind.calls, 3)
++
++    def test_unknown_sku_is_not_kept(self):
++        for _ in range(2):
++            with self.assertRaises(UnknownSku):
++                self.levels.get_level("STOVE-9", "HAL", "web")
++        self.assertEqual(self.behind.calls, 2)
++
++    def test_database_down(self):
++        self.available("STOVE-1", "HAL")
++        self.clock.time += 100
++        self.behind.down = True
++        self.assertEqual(self.available("STOVE-1", "HAL"), 12)
++        self.assertEqual(self.levels.get_levels(["STOVE-1"], "HAL", "web")[0].available, 12)
++        with self.assertRaises(StorageUnavailable):
++            self.levels.get_levels(["STOVE-1", "TENT-DUO"], "HAL", "web")
++        with self.assertRaises(StorageUnavailable):
++            self.levels.get_level("STOVE-1", "HAL", "web", fresh=True)
++        self.clock.time += 200
++        with self.assertRaises(StorageUnavailable):
++            self.available("STOVE-1", "HAL")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_cache_store.py b/tests/test_cache_store.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cache_store.py
+@@ -0,0 +1,69 @@
++import unittest
++
++from stockroom.cache import LevelStore
++from stockroom.cache.keys import level_key, network_key
++from stockroom.models import StockLevel
++from tests.support import FakeClock
++
++
++def level(available, sku="STOVE-1"):
++    return StockLevel(sku, "HAL", "web", available, 0, available)
++
++
++class LevelStoreTest(unittest.TestCase):
++    def setUp(self):
++        self.clock = FakeClock()
++        self.store = LevelStore(ttl_seconds=30, stale_seconds=300, max_entries=3, ticks=self.clock.ticks)
++
++    def put(self, key, available):
++        self.store.put(key, level(available), self.store.mark())
++
++    def test_get(self):
++        self.assertIsNone(self.store.get("a"))
++        self.put("a", 0)
++        self.assertEqual(self.store.get("a"), level(0))
++        self.assertEqual(self.store.get_many(["a", "b"]), {"a": level(0)})
++
++    def test_a_level_gets_too_old(self):
++        self.put("a", 4)
++        self.clock.time += 30
++        self.assertIsNone(self.store.get("a"))
++        self.assertEqual(self.store.get_stale("a"), level(4))
++        self.clock.time += 270
++        self.assertIsNone(self.store.get_stale("a"))
++
++    def test_the_least_used_goes_first(self):
++        for key in "abc":
++            self.put(key, 1)
++        self.store.get("a")
++        self.put("d", 1)
++        self.assertEqual(sorted(self.store.get_many("abcd")), ["a", "c", "d"])
++
++    def test_drop(self):
++        self.put("a", 1)
++        mark = self.store.mark()
++        self.store.drop(["a", "never there"])
++        self.assertIsNone(self.store.get_stale("a"))
++        self.store.put("a", level(1), mark)
++        self.assertIsNone(self.store.get("a"))
++        self.put("a", 2)
++        self.assertEqual(self.store.get("a"), level(2))
++
++    def test_counters(self):
++        self.put("a", 1)
++        self.store.get("a")
++        self.store.get("b")
++        self.clock.time += 12
++        self.assertEqual(self.store.counters(), {"entries": 1, "hits": 1, "misses": 1, "drops": 0, "idle_seconds": 12})
++
++
++class KeysTest(unittest.TestCase):
++    def test_keys_differ(self):
++        keys = {level_key(sku, warehouse, channel) for sku in ("STOVE-1", "STOVE-2") for warehouse in ("HAL", "NOR")
++                for channel in ("web", "shop")}
++        keys |= {network_key("STOVE-1", "web"), network_key("STOVE-1", "shop")}
++        self.assertEqual(len(keys), 10)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_checkout.py b/tests/test_checkout.py
+--- a/tests/test_checkout.py
++++ b/tests/test_checkout.py
+@@ -52,6 +52,13 @@
+         self.assertEqual(self.app.api.handle("POST", "/orders", body=body)[0], 400)
+         self.assertEqual(self.app.api.handle("POST", "/orders", body={"order": "F00000021", "lines": []})[0], 400)
+ 
++    def test_cache_page(self):
++        self.get("/stock/STOVE-1")
++        self.get("/stock/STOVE-1")
++        status, counters = self.get("/internal/cache")
++        self.assertEqual(status, 200)
++        self.assertGreaterEqual(counters["hits"], 1)
++
+ 
+ class StockPageTest(StockTest):
+     def test_correct_shows_the_new_count(self):
+diff --git a/tests/test_service.py b/tests/test_service.py
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -1,16 +1,19 @@
+ import unittest
+ 
+ from stockroom.errors import InvalidChange, NotEnoughStock, UnknownChannel, UnknownSku, UnknownWarehouse
+-from stockroom.events import StockChanged
++from stockroom.events import KitDefined, SafetyChanged, StockChanged
+ from stockroom.models import OrderLine
+ from tests.support import StockTest, lines
+ 
+ 
+ class ServiceTest(StockTest):
++    cache_enabled = False
++
+     def setUp(self):
+         super().setUp()
+         self.seen = []
+-        self.app.bus.subscribe(StockChanged, self.seen.append)
++        for event_type in (StockChanged, SafetyChanged, KitDefined):
++            self.app.bus.subscribe(event_type, self.seen.append)
+ 
+     def test_level_of_an_item(self):
+         self.service.set_safety("STOVE-1", "marketplace", 4)
+@@ -48,6 +51,7 @@
+         self.assertEqual(self.available("MAT-FOAM", "HAL"), 36)
+         self.assertEqual({(event.sku, event.reason) for event in self.seen},
+                          {("TENT-DUO", "reserved"), ("MAT-FOAM", "reserved"), ("STOVE-1", "reserved")})
++        self.assertEqual(self.seen[0].kits, ("KIT-WEEKEND",))
+ 
+     def test_reserves_all_or_nothing(self):
+         with self.assertRaises(NotEnoughStock) as caught:
+@@ -77,8 +81,16 @@
+     def test_transfer(self):
+         self.service.transfer("ROPE-60", "HAL-2", "NOR", 3)
+         self.assertEqual((self.available("ROPE-60", "HAL-2"), self.available("ROPE-60", "NOR")), (4, 3))
++        self.assertEqual(self.seen, [StockChanged("ROPE-60", ("HAL-2", "NOR"), "transferred", ())])
+         with self.assertRaises(NotEnoughStock):
+             self.service.transfer("ROPE-60", "HAL-2", "NOR", 5)
++        self.assertEqual(len(self.seen), 1)
++
++    def test_other_events(self):
++        self.service.set_safety("MAT-FOAM", "web", 3)
++        self.service.define_kit("KIT-WEEKEND", {"TENT-DUO": 1})
++        self.assertEqual(self.seen, [SafetyChanged("MAT-FOAM", "web", ("KIT-WEEKEND",)), KitDefined("KIT-WEEKEND")])
++        self.assertEqual(self.available("KIT-WEEKEND", "HAL"), 8)
+ 
+     def test_a_kit_is_not_counted(self):
+         for write in (lambda: self.service.receive("KIT-WEEKEND", "HAL", 1, "x"),
+diff --git a/tests/test_settings.py b/tests/test_settings.py
+--- a/tests/test_settings.py
++++ b/tests/test_settings.py
+@@ -9,13 +9,13 @@
+ 
+     def test_values(self):
+         settings = from_environment({"STOCKROOM_WAREHOUSES": "HAL, NOR", "STOCKROOM_ONLINE_WAREHOUSES": "NOR",
+-                                     "STOCKROOM_LOW_STOCK": "5"})
++                                     "STOCKROOM_CACHE_ENABLED": "0", "STOCKROOM_CACHE_TTL_SECONDS": "10"})
+         self.assertEqual((settings.warehouses, settings.online_warehouses), (("HAL", "NOR"), ("NOR",)))
+-        self.assertEqual((settings.low_stock, settings.low_stock_limit), (5, 2))
++        self.assertEqual((settings.cache_enabled, settings.cache_ttl_seconds), (False, 10))
+ 
+     def test_mistakes_stop_the_start(self):
+-        for environ in ({"STOCKROOM_LOW_STOCK": "-1"}, {"STOCKROOM_WAREHOUSES": "HAL,ALL"},
+-                        {"STOCKROOM_ONLINE_WAREHOUSES": "KVI"}):
++        for environ in ({"STOCKROOM_CACHE_ENABLED": "yes"}, {"STOCKROOM_LOW_STOCK": "-1"}, {"STOCKROOM_WAREHOUSES": "HAL,ALL"},
++                        {"STOCKROOM_ONLINE_WAREHOUSES": "KVI"}, {"STOCKROOM_CACHE_MAX_ENTRIES": "0"}):
+             with self.assertRaises(SettingsError, msg=environ):
+                 from_environment(environ)
+ 

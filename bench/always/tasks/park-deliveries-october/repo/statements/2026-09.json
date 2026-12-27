@@ -1,0 +1,62 @@
+{
+  "aldermere": {
+    "delivered_kwh": 1234074,
+    "drawn_kwh": 4395
+  },
+  "brackenholt": {
+    "delivered_kwh": 985238,
+    "drawn_kwh": 2957
+  },
+  "corvane": {
+    "delivered_kwh": 2059885,
+    "drawn_kwh": 6076
+  },
+  "dunmarrow": {
+    "delivered_kwh": 488460,
+    "drawn_kwh": 2723
+  },
+  "elsinwood": {
+    "delivered_kwh": 1347465,
+    "drawn_kwh": 4776
+  },
+  "farrowdyke": {
+    "delivered_kwh": 843092,
+    "drawn_kwh": 3390
+  },
+  "gorseley": {
+    "delivered_kwh": 74644,
+    "drawn_kwh": 2221
+  },
+  "hexworth": {
+    "delivered_kwh": 1861458,
+    "drawn_kwh": 12765
+  },
+  "inverlode": {
+    "delivered_kwh": 1304753,
+    "drawn_kwh": 4220
+  },
+  "junipermoss": {
+    "delivered_kwh": 2243222,
+    "drawn_kwh": 8056
+  },
+  "kestrelby": {
+    "delivered_kwh": 1911164,
+    "drawn_kwh": 5610
+  },
+  "larchfen": {
+    "delivered_kwh": 1379284,
+    "drawn_kwh": 5253
+  },
+  "mossgarth": {
+    "delivered_kwh": 1027,
+    "drawn_kwh": 163905
+  },
+  "oakhurst": {
+    "delivered_kwh": 594233,
+    "drawn_kwh": 2717
+  },
+  "pellridge": {
+    "delivered_kwh": 1063983,
+    "drawn_kwh": 4570
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "code": "TURNOVER",
+  "kind": "product",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "loss": 13,
+      "parts": [
+        { "recipe": "LAMDOUGH", "grams": 640 },
+        { "recipe": "APPLEFILL", "grams": 400 },
+        { "ingredient": "SUGAR", "grams": 18 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "session_hours": 24,
+  "late_fee_per_day": "1.00",
+  "log_level": "debug"
+}

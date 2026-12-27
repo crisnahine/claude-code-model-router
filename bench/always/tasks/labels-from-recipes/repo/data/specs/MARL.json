@@ -1,0 +1,45 @@
+{
+  "code": "MARL",
+  "name": "Marl & Tansy",
+  "specs": [
+    { "ingredient": "RAIS", "from": "2026-01-01", "name": "raisins", "traces": ["sulphites"] },
+    { "ingredient": "HNUT", "from": "2024-01-01", "name": "[hazelnuts]", "traces": ["almonds", "walnuts"] },
+    {
+      "ingredient": "HPAST",
+      "from": "2024-01-01",
+      "name": "hazelnut paste",
+      "parts": [
+        { "name": "[hazelnuts]", "percent": 60 },
+        { "name": "sugar", "percent": 39 },
+        { "name": "lecithins ([soya])", "percent": 1, "class": "emulsifier" }
+      ],
+      "traces": ["almonds"]
+    },
+    {
+      "ingredient": "APAST",
+      "from": "2024-01-01",
+      "name": "almond paste",
+      "parts": [
+        { "name": "[almonds]", "percent": 52 },
+        { "name": "sugar", "percent": 43 },
+        { "name": "water", "percent": 4.5 },
+        { "name": "sorbitols", "percent": 0.5, "class": "humectant", "carried": true }
+      ],
+      "traces": ["hazelnuts"]
+    },
+    { "ingredient": "PSEED", "from": "2026-11-16", "name": "pumpkin seeds", "traces": ["almonds", "hazelnuts"] },
+    {
+      "ingredient": "CHOC",
+      "from": "2024-01-01",
+      "name": "dark chocolate",
+      "parts": [
+        { "name": "cocoa mass", "percent": 47 },
+        { "name": "sugar", "percent": 46 },
+        { "name": "cocoa butter", "percent": 6.4 },
+        { "name": "lecithins ([soya])", "percent": 0.6, "class": "emulsifier" }
+      ],
+      "traces": ["milk"]
+    },
+    { "ingredient": "CINN", "from": "2024-01-01", "name": "cinnamon" }
+  ]
+}

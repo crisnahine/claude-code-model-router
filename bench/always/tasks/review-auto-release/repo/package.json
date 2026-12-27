@@ -1,0 +1,9 @@
+{
+  "name": "labdesk",
+  "version": "3.4.0",
+  "private": true,
+  "description": "Results of the hospital laboratory, from the analyser to the ward",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node bin/labdesk.js", "test": "node --test" }
+}

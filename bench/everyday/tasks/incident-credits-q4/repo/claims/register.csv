@@ -1,0 +1,15 @@
+claim,received,customer,month,service,region,channel,customer_note
+CLM-401,2025-11-12,aldersyde-press,2025-10,objects,eu-west,portal,"Halloween night, uploads failed"
+CLM-402,2025-11-12,aldersyde-press,2025-10,edge,eu-west,portal,Reader site down on 14 October
+CLM-404,2025-11-18,kilnworth-retail,2025-10,postgres,us-east,email,Stock database down for the afternoon of 27 October
+CLM-405,2025-11-20,jessamere-learning,2025-10,objects,us-east,email,Course files unavailable on 19 October
+CLM-407,2025-11-28,eskdene-travel,2025-10,queues,eu-west,portal,Bookings stuck after midnight on 1 October
+CLM-411,2025-12-04,hythecombe-media,2025-11,objects,us-east,account manager,Asks for the November credit on storage
+CLM-412,2025-12-08,cindermoor-games,2025-11,edge,us-east,email,Patch downloads failed on 21 November
+CLM-415,2025-12-30,eskdene-travel,2025-11,objects,eu-west,portal,"Ticket PDFs, early on 1 November"
+CLM-416,2025-12-30,eskdene-travel,2025-11,queues,eu-west,portal,Status page showed an outage on 25 November
+CLM-418,2026-01-02,aldersyde-press,2025-11,objects,eu-west,portal,Second part of the Halloween outage
+CLM-421,2026-01-09,aldersyde-press,2025-12,edge,eu-west,portal,Reader site down on the morning of 18 December
+CLM-423,2026-01-15,farrowgate-insurance,2025-12,postgres,eu-west,account manager,Asks whether the December maintenance counts
+CLM-424,2026-01-20,eskdene-travel,2025-12,queues,eu-west,portal,Two outages in December
+CLM-426,2026-02-01,bramholt-foods,2025-12,queues,eu-west,email,Order intake stopped twice in December

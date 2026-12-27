@@ -1,0 +1,86 @@
+{
+  "updated": "2026-11-24",
+  "services": {
+    "booking": {
+      "summary": "Seats, cabins and vehicles",
+      "language": "node",
+      "tier": 1,
+      "owner": "journeys",
+      "public": true,
+      "data": ["personal"],
+      "repository": "tarnholt/booking"
+    },
+    "checkout": {
+      "summary": "Baskets and card payments",
+      "language": "python",
+      "tier": 1,
+      "owner": "payments",
+      "public": true,
+      "data": ["card", "personal"],
+      "repository": "tarnholt/checkout"
+    },
+    "depot": {
+      "summary": "Gates and parking at the ferry ports",
+      "language": "node",
+      "tier": 3,
+      "owner": "fleet",
+      "public": false,
+      "data": [],
+      "repository": "tarnholt/depot"
+    },
+    "ledger": {
+      "summary": "The books: every payment, refund and payout",
+      "language": "python",
+      "tier": 1,
+      "owner": "payments",
+      "public": false,
+      "data": [],
+      "repository": "tarnholt/ledger"
+    },
+    "notices": {
+      "summary": "Mail and text messages to passengers",
+      "language": "python",
+      "tier": 2,
+      "owner": "messaging",
+      "public": false,
+      "data": ["personal"],
+      "repository": "tarnholt/notices"
+    },
+    "partner-api": {
+      "summary": "What travel agents book through",
+      "language": "node",
+      "tier": 2,
+      "owner": "partners",
+      "public": true,
+      "data": ["personal"],
+      "repository": "tarnholt/partner-api"
+    },
+    "reports": {
+      "summary": "Weekly and monthly figures",
+      "language": "python",
+      "tier": 3,
+      "owner": "insight",
+      "public": false,
+      "data": ["personal"],
+      "repository": "tarnholt/reports"
+    },
+    "search": {
+      "summary": "Finding a journey",
+      "language": "go",
+      "tier": 2,
+      "owner": "discovery",
+      "public": true,
+      "data": [],
+      "repository": "tarnholt/search"
+    },
+    "timetable": {
+      "summary": "Departures, for us and for the open feeds",
+      "language": "go",
+      "tier": 2,
+      "owner": "journeys",
+      "public": true,
+      "data": [],
+      "repository": "tarnholt/timetable"
+    }
+  }
+}

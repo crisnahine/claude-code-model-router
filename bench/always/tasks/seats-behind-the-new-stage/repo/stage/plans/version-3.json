@@ -1,0 +1,24 @@
+{
+  "version": 3,
+  "drawn": "2026-11-19",
+  "forestage": {"x_from": -400, "x_to": 400, "depth": 130},
+  "seats_out": ["M11", "M12", "M13", "D1", "D24"],
+  "marks": [
+    {"name": "kitchen table", "x": -160, "y": 40, "minutes": 34},
+    {"name": "window seat", "x": 330, "y": -420, "minutes": 15},
+    {"name": "front door", "x": -390, "y": -510, "minutes": 12},
+    {"name": "the well", "x": 215, "y": 70, "minutes": 13},
+    {"name": "landing", "x": 60, "y": -640, "minutes": 21},
+    {"name": "coal shed", "x": 455, "y": -230, "minutes": 10}
+  ],
+  "walls": [
+    {"name": "left return", "x1": -560, "y1": -90, "x2": -560, "y2": -700, "height_cm": 420},
+    {"name": "right return", "x1": 560, "y1": -90, "x2": 560, "y2": -700, "height_cm": 420},
+    {"name": "dresser", "x1": -470, "y1": -330, "x2": -350, "y2": -330, "height_cm": 215},
+    {"name": "banister", "x1": 21, "y1": -597, "x2": 73, "y2": -597, "height_cm": 105},
+    {"name": "chimney", "x1": 262, "y1": -345, "x2": 288, "y2": -345, "height_cm": 380},
+    {"name": "pantry", "x1": 95, "y1": -205, "x2": 118, "y2": -212, "height_cm": 275},
+    {"name": "staircase", "x1": -300, "y1": -300, "x2": -300, "y2": -600, "height_cm": 310},
+    {"name": "pump house", "x1": 262, "y1": 20, "x2": 262, "y2": -45, "height_cm": 185}
+  ]
+}

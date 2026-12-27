@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "Our winter programme begins on Monday, 4 January 2027, and with it the new recording policy. The plan files of the three recorders, recorders/north.plan, west.plan and south.plan, are still those of the summer. Bring them in line with plan/winter-2027.csv and its changes and with docs/recording-policy.md, together with the pages that it refers to, as everything stands on that Monday. README.md says where the rest is. In the end each recorder has to record what it should, when it should, on the right line, with the right settings, and nothing else. Change only these three files, and keep to CONTRIBUTING.md. `node bin/reelroom.js check recorders/*.plan` has to pass, but it only knows the form of a file."
+}

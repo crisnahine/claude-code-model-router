@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "We nearly missed a recall on Thursday. The heparin of delivery D-2291 is in our stock as lot H7, but the boxes say H7215003, so `node bin/lot.js H7215003` finds nothing. `node bin/goods-in.js scans/2026-12-03.jsonl` shows the same wrong lot. The three packs of ceftriaxone in that delivery come out as lot C with the serial number 4401 each, and the boxes say lot C214401 with 77120, 77121 and 77122. Packs of most other makers look right. Please find out why this happens and fix it in the code, so that every pack comes out as docs/pack-codes.md and docs/goods-in.md say, whatever its maker prints on it. Leave data/ and scans/ as they are, we'll put the stock right ourselves. The tests in test/ stay as they are too; if you write one, put it in a new file."
+}

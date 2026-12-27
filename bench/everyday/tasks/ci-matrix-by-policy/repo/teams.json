@@ -1,0 +1,55 @@
+{
+  "teams": {
+    "discovery": {
+      "channel": "#discovery",
+      "members": ["ines.varga", "callum.reith", "noor.hadid", "wim.dekkers"]
+    },
+    "fleet": {
+      "channel": "#fleet",
+      "members": ["agnes.tolland", "bram.ostrow", "yusuf.kaya"]
+    },
+    "insight": {
+      "channel": "#insight",
+      "members": ["petra.lindqvist", "dov.marchetti", "saoirse.hale"]
+    },
+    "journeys": {
+      "channel": "#journeys",
+      "formerly": "web",
+      "members": ["mira.solberg", "jonas.whitlock", "ama.boateng", "lucien.farrow", "kit.anselm"]
+    },
+    "messaging": {
+      "channel": "#messaging",
+      "members": ["tilda.norqvist", "rafael.osei", "hanne.brook"]
+    },
+    "partners": {
+      "channel": "#partners",
+      "members": ["edda.karlin", "simon.achterberg", "leila.novak"]
+    },
+    "payments": {
+      "channel": "#payments",
+      "members": ["orla.finch", "henrik.dahlgren", "priya.sandoval", "marek.zielny"]
+    },
+    "platform": {
+      "channel": "#platform",
+      "members": ["gwen.ashdown", "teodor.lind", "farah.quill"]
+    }
+  },
+  "groups": {
+    "release-managers": {
+      "purpose": "Watch over every deployment to production",
+      "members": ["gwen.ashdown", "henrik.dahlgren", "mira.solberg", "rafael.osei"]
+    },
+    "partner-support": {
+      "purpose": "Help for travel agents",
+      "members": ["simon.achterberg", "dina.ferraro", "oskar.blythe"]
+    },
+    "finance-ops": {
+      "purpose": "Close the books",
+      "members": ["ulrike.stamm", "colm.devane"]
+    },
+    "depot-vendor": {
+      "purpose": "Holmbridge Systems, who maintain the gate controllers",
+      "members": ["ext.holmbridge.1", "ext.holmbridge.2"]
+    }
+  }
+}

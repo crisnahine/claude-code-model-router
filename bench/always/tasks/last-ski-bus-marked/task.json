@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 2,
+  "brief": "Guests in the village keep missing the last bus, so `skibus next` should point it out. A departure is the last one when no other bus of its line leaves the same stop for the same destination later on that day of service; docs/timetable.md says what a day of service is. A cancelled bus isn't going, so it doesn't count and is never marked itself. In the text, put ` - last bus` at the very end of its line, straight after what stands there now. In the JSON of `next`, every departure gets a field `last`, true or false. Put both in docs/screens.md too, since the firm behind the screens goes by that page. All other output stays as it is, `day` as well. Leave the test files that are there alone and add one of your own for this. All tests must pass."
+}

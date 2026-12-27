@@ -1,0 +1,10 @@
+{
+  "name": "strongroom",
+  "version": "3.4.0",
+  "description": "The sound vault of Radio Thornquay",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "bin": { "strongroom": "bin/strongroom.js" },
+  "scripts": { "test": "node --test tests/*.test.js" }
+}

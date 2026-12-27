@@ -1,0 +1,38 @@
+{
+  "service": "notices",
+  "policy": "2026-11",
+  "runtime": "3.13",
+  "image": "registry.tarnholt.example/notices",
+  "environments": {
+    "staging": {
+      "url": "https://notices.staging.tarnholt.internal",
+      "replicas": 1,
+      "deployers": ["team:messaging"],
+      "auto": true
+    },
+    "production": {
+      "url": "https://notices.tarnholt.internal",
+      "replicas": 4,
+      "deployers": ["group:release-managers", "oncall:messaging"],
+      "auto": false,
+      "approvals": 1,
+      "window": {
+        "days": ["mon", "tue", "wed", "thu"],
+        "from": "09:00",
+        "to": "17:00"
+      }
+    }
+  },
+  "rollout": {
+    "strategy": "rolling",
+    "timeout_minutes": 30,
+    "health": "/ready"
+  },
+  "env": {
+    "SENDER": "Tarnholt Lines <no-reply@tarnholt.example>",
+    "QUIET_FROM": "21:00",
+    "QUIET_TO": "07:00",
+    "SMS_PER_MINUTE": "600"
+  },
+  "secrets": ["notices/smtp-password", "notices/sms-token"]
+}

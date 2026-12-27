@@ -1,0 +1,36 @@
+id,name,currency,payer,since,town
+C001,Aldermoor Fisheries,GBP,,2025-03-10,Saltmere
+C002,Tarn & Fell Poultry,GBP,,2025-03-10,Kirkhollow
+C003,Brannagh Dairies,EUR,,2025-03-17,Ballinore
+C004,Orchard Lane Juices,GBP,,2025-03-24,Netherby Cross
+C005,Skagerholt Seafood,DKK,,2025-04-02,Nordhavn By
+C006,Hobb's Frozen Peas,GBP,,2025-04-07,Tolcross
+C007,Lindqvist Berries,DKK,,2025-04-14,Osterlund
+C008,Marram Bay Prawns,GBP,,2025-04-22,Saltmere
+C009,Ballyvane Butter,EUR,,2025-04-28,Ballyvane
+C010,Pellow Pasties,GBP,,2025-05-06,Tolcross
+C011,Kilcarrow Creamery,EUR,,2025-05-12,Kilcarrow
+C012,Wetherden Foods,GBP,,2025-05-19,Harwick
+C013,Wetherden Ready Meals,GBP,C012,2025-05-19,Harwick
+C014,Pennacroft Foods,EUR,,2025-06-02,Dunaghy
+C015,Glasswater Ices,GBP,,2025-06-10,Penhale
+C016,Upland Venison,GBP,,2025-06-16,Strathorrin
+C017,Morrow & Daughters,GBP,,2025-07-01,Harwick
+C018,Fennimore Bakeries,GBP,,2025-07-07,Fennimore
+C019,Ostrand Mejeri,DKK,,2025-07-21,Ostrand
+C020,Quayside Ice,GBP,,2025-08-04,Saltmere
+C021,Tully's Catering,EUR,C014,2025-08-11,Dunaghy
+C022,Drumlin Goat's Cheese,GBP,,2025-08-25,Drumlin
+C023,Hartsease Herbs,GBP,,2025-09-08,Hartsease
+C024,Cold Spring Trout,GBP,,2025-09-15,Upper Leame
+C025,Vallerby Vaffler,DKK,,2025-10-06,Vallerby
+C026,Corrie Meats,GBP,,2025-10-13,Corrie Bridge
+C027,Corrie Export,EUR,C026,2025-11-03,Corrie Bridge
+C028,Rushmere Rice Bowls,GBP,,2025-12-01,Rushmere
+C029,Inishbeg Oysters,EUR,,2026-01-12,Inishbeg
+C030,Dovecote Desserts,GBP,,2026-02-02,Little Marling
+C031,Fjordglimt Fisk,DKK,,2026-03-09,Fjordglimt
+C032,Thornaby Tofu,GBP,,2026-04-13,Thornaby Mill
+C033,Lowmoor Lamb,GBP,C034,2026-05-11,Lowmoor
+C035,Peverell Party Food,GBP,,2026-07-20,Peverell
+C036,Saffron Street Kitchens,GBP,,2026-09-07,Harwick

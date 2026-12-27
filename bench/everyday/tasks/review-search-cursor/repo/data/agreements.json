@@ -1,0 +1,17 @@
+{
+  "closedBrands": {
+    "norrvik": [],
+    "port-selwyn": [
+      "Ødegaard"
+    ],
+    "dunmarrow": [
+      "Näslund",
+      "Sillgard"
+    ]
+  },
+  "embargoes": {
+    "P-10427": "2026-12-14T08:00:00Z",
+    "P-10469": "2027-02-01T08:00:00Z",
+    "P-10658": "2027-02-01T08:00:00Z"
+  }
+}

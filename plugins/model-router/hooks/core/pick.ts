@@ -52,7 +52,8 @@ function withoutProject(reg: Registry, facts: Facts, settings: Settings): string
 function topOf(reg: Registry, facts: Facts, settings: Settings, { rule, ownModel, pinned, requested, envDefault }: Asked): string | null {
   if (!facts.bound) return null
   const mine = unmoved(facts)
-  return reg.strongest([facts.bound, withoutProject(reg, facts, settings), runsAs(reg, mine, facts.toolInput.model), reg.family(rule.model),
+  const ruled = reg.family(rule.model) && runsAs(reg, mine, rule.model) // a rule's `default` is ignored and lifts nothing
+  return reg.strongest([facts.bound, withoutProject(reg, facts, settings), runsAs(reg, mine, facts.toolInput.model), ruled,
     reg.trustedModel(rule.level), pinned && facts.definition?.source !== 'project' ? runsAs(reg, mine, ownModel) : null,
     envDefault && !(requested || pinned || facts.projectPins.has(VARIABLE)) ? runsAs(reg, inVariable(mine), settings.subagentModel) : null])
 }
@@ -93,6 +94,9 @@ function leftBy(facts: Facts, reg: Registry, settings: Settings): { noModel: boo
   const isLeft = (name: unknown): boolean => (given(name) || !blind(facts.definition)) && canLeave(facts, reg, settings, name)
   return isLeft(facts.toolInput.model) ? { noModel: false } : isLeft(null) ? { noModel: true } : null
 }
+
+/** Whether the call runs on `model` as it came, by its conversation's own name for that: at a gateway the alias may not work. */
+const isByName = (facts: Facts, reg: Registry, settings: Settings, model: string): boolean => facts.isOwnName && model === facts.parent && leftBy(facts, reg, settings)?.noModel === false
 
 /** Whether a call does better on its conversation's model than on `clamped`, the best the lists leave open for `target`: a project's settings
  *  close what it would run on without them, and they lower no call, or `clamped` is under the user's floor, or under `done`, the run a redo
@@ -239,7 +243,7 @@ function workflowPin(out: Decision, facts: Facts, reg: Registry, settings: Setti
   const pin: Pin = { name: WORKFLOW, scope: 'workflow agent', named: shut ? model : family, moved: shut ? `, since ${closes}` : movedText(reg, at, set),
     mover: shut ? 'availableModels or deniedModels' : mover(reg, at, set) }
   if (ran !== SESSION && projectAbove(out, reg, at, shut ? { ...pin, name: VARIABLE } : pin, model, shut ? VARIABLE : WORKFLOW, shut ? settings.subagentModel : set)) return out
-  const got = outside(out, reg, settings, pin, model, keptBy(facts, [WORKFLOW]), false)
+  const got = outside(out, reg, settings, pin, model, keptBy(facts, [WORKFLOW], shut), false)
   if (typeof got !== 'string') return got
   out.level = reg.rung(model, asked.effort)
   return pinnedTo(out, pin, model, ruledEffort(reg, asked), facts, shut ? shutPin(set, model) : { kind: 'stage' }, '', shut ? `; ${closes}, so this runs on ${ran === SESSION ? "the session's model" : model}${got}` : got)
@@ -282,7 +286,7 @@ function redoOf({ earlier: done, teammate }: Facts, reg: Registry, settings: Set
   const level = done && parseLevel(done.level)
   if (!level || !reg.family(done.model)) return null
   return { done, level, free: !envEffort(settings, teammate),
-    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes.
+    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes, where that gives no more.
     keeps: !!(settings.subagentEffort && !settings.effortLevel && !teammate) }
 }
 
@@ -325,13 +329,14 @@ function setFor(facts: Facts, reg: Registry, { rule, ownModel, pinned, requested
 }
 
 const unnamedBy = (definition: Facts['definition']): string => (definition?.inherits ? "the agent's definition says inherit"
+  : definition?.isPast ? "the agent's file was not read, since this project has more agent files than Model Router looks at"
   : definition?.passed ? `the agent's file names a model Model Router doesn't know (${plain(definition.passed)})`
     : `no model is named${blind(definition) ? ' that could be read here' : ''}`)
 
 /** Why a call that nothing names a model for runs on `model`: its conversation runs on it, or Claude Code gives this agent of its own that one. */
 function restsOn({ agent, definition, parent }: Facts, { builtIn }: Asked, model: string): { why: string; because: Because } {
   return builtIn && builtIn !== parent ? { why: `Claude Code runs ${agentName(agent)} on ${model}`, because: { kind: 'agent' } }
-    : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: 'caller' } }
+    : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: definition?.isPast ? 'past' : 'caller' } }
 }
 
 /** What moves a call that nothing names a model for off its conversation's: the built-in Explore only finds, which is the weakest model's work, and the
@@ -339,7 +344,7 @@ function restsOn({ agent, definition, parent }: Facts, { builtIn }: Asked, model
 function movedStart(facts: Facts, reg: Registry, settings: Settings, asked: Asked): Start | null {
   const { agent, definition, parent, runs } = facts
   // Behind a gateway's own model name nothing tells that the weakest is there.
-  const finder = agent === 'Explore' && definition?.source === 'builtin' && parent ? reg.modelFor('lookup') : null
+  const finder = agent === 'Explore' && definition?.source === 'builtin' && !definition.inherits && parent ? reg.modelFor('lookup') : null
   if (finder && !(finder === 'haiku' && facts.hasOldHaiku) && reg.stronger(parent, runs.get(finder) ?? finder)) {
     const target = (settings.floor && runs.get(finder)) || finder
     return { target, level: 'lookup', source: 'router', because: { kind: 'finder' }, why: `${agentName(agent)} only finds, so it runs on ${target}` }
@@ -416,7 +421,7 @@ export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decisi
   const { rule, isSaid, requested, ownModel, pinned, envDefault, builtIn } = asked
   if (requested || pinned) out.was = requested || pinned
   else if (definition && !ownModel) out.was = builtIn === undefined ? envDefault || facts.parent : builtIn
-  if (settings.mode !== 'auto') return left({ kind: 'off' }, `routing is ${settings.mode}`)
+  if (settings.mode !== 'auto') return left({ kind: 'off' }, `routing is ${settings.mode}`, { was: surely(reg, facts, settings, toolInput.model) })
   if (leftAlone(facts, reg)) return left({ kind: 'spared' }, 'a rule in model-router.json leaves this agent alone', { was: surely(reg, facts, settings, toolInput.model) })
   // A model that managed settings pin stands over the limits too.
   const pins = settings.force ? [FORCE, ...(settings.subagentModel ? [VARIABLE] : [])] : facts.workflow && settings.workflowModel ? [WORKFLOW] : []
@@ -546,7 +551,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): 
   }
   const [last, changed] = effortOn(wanted(clamped), clamped, facts, !(start.sets && clamped === start.target))
   Object.assign(out, { model: clamped, source, level, because, reason: why + changed + heldClause(out), isFloor: !!last && last !== start.sets })
-  if (own) return unnamed(out, clamped, last, own.noModel)
+  if (own || isByName(facts, reg, settings, clamped)) return unnamed(out, clamped, last, !!own?.noModel)
   if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return out
   return Object.assign(out, { action: 'rewrite', effort: last })
 }
@@ -634,7 +639,9 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable], final, settings.cap ?? out.bound, settings.floor)
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final)!
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded
-  const kept = keeps && final === ran && !done.noEffort ? before : null
+  // Any of these may decide where the redo names none.
+  const others = [facts.toolInput.effort, facts.definition?.effort, facts.spawnerEffort, facts.turnEffort ?? settings.subagentEffort?.toLowerCase()].filter(given).map(String)
+  const kept = keeps && final === ran && !done.noEffort && !others.every(one => above(one, before)) ? before : null
   const [last, changed] = effortOn(free ? effort : kept, final, facts)
   // The session's effort floor can lift a kept effort, which is a step too.
   out.noStep = final === ran && !(last && above(last, before))
@@ -647,7 +654,7 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
     : facts.usable.includes(lost) ? { kind: 'project' } : movedWhy(reg, facts, settings, lost, final).because!)
   Object.assign(out, { model: final, source: 'router', because, level: redoLevel(reg, final, last, level), escalatedFrom: level,
     reason: `a redo of ${came} (${ran} at ${at}): ${how}${free ? '' : ', at the effort the environment sets'}${notes}${changed}${heldBy}` })
-  if (left) return unnamed(out, final, last, left.noModel)
+  if (left || isByName(facts, reg, settings, final)) return unnamed(out, final, last, !!left?.noModel)
   if (isThere(out, reg, facts, settings, rule, final) && !last && !(blind(definition) && !given(facts.toolInput.model))) return out
   return Object.assign(out, { action: 'rewrite', effort: last })
 }

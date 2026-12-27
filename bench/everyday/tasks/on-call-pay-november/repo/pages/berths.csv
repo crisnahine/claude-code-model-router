@@ -1,0 +1,81 @@
+page,service,severity,kind,raised_at,acked_at,acked_by,resolved_at,summary
+PG-48118,tide-feed,2,alert,2026-11-01T06:43Z,2026-11-01T06:45Z,kmorzyk,2026-11-01T07:25Z,No tide data for 11 minutes
+PG-48120,tide-feed,3,alert,2026-11-01T11:57Z,2026-11-01T12:10Z,olindgruen,2026-11-01T12:17Z,Tide jumps by 27 cm between two readings
+PG-48123,crane-queue,1,alert,2026-11-01T16:41Z,2026-11-01T16:54Z,kmorzyk,2026-11-01T19:03Z,12 moves lost after a restart
+PG-48124,vts-bridge,2,alert,2026-11-01T17:37Z,2026-11-01T17:39Z,kmorzyk,2026-11-01T17:51Z,3 messages refused by the traffic centre
+PG-48125,tide-feed,3,test,2026-11-01T18:42Z,2026-11-01T18:43Z,olindgruen,2026-11-01T18:49Z,Tide jumps by 5 cm between two readings
+PG-48147,vts-bridge,1,alert,2026-11-02T15:22Z,2026-11-02T15:31Z,pzalewnik,2026-11-02T15:52Z,No contact with the traffic centre for 22 minutes
+PG-48163,tide-feed,3,alert,2026-11-03T12:25Z,2026-11-03T12:30Z,ftrzmielak,2026-11-03T13:22Z,Tide jumps by 9 cm between two readings
+PG-48169,berth-planner,3,alert,2026-11-03T17:00Z,2026-11-03T17:02Z,pzalewnik,2026-11-03T22:01Z,10 arrivals without a draught
+PG-48171,harbour-map,3,alert,2026-11-03T19:22Z,2026-11-03T19:28Z,ftrzmielak,2026-11-03T20:00Z,11 ships drawn on land
+PG-48176,vts-bridge,1,alert,2026-11-04T08:23Z,2026-11-04T08:25Z,hdrozdowicka,2026-11-04T08:37Z,No contact with the traffic centre for 10 minutes
+PG-48185,berth-planner,1,alert,2026-11-04T15:05Z,2026-11-04T15:17Z,pzalewnik,2026-11-04T16:14Z,Two ships planned for berth 21
+PG-48186,vts-bridge,2,alert,2026-11-04T15:13Z,2026-11-04T15:26Z,hdrozdowicka,2026-11-04T16:08Z,7 messages refused by the traffic centre
+PG-48208,harbour-map,3,alert,2026-11-05T23:46Z,2026-11-05T23:58Z,pzalewnik,2026-11-06T00:51Z,9 ships drawn on land
+PG-48224,tide-feed,2,manual,2026-11-07T01:34Z,,,2026-11-07T01:35Z,No tide data for 22 minutes
+PG-48242,berth-planner,3,alert,2026-11-09T00:04Z,,,2026-11-09T00:08Z,6 arrivals without a draught
+PG-48243,crane-queue,1,alert,2026-11-09T02:08Z,2026-11-09T02:15Z,olindgruen,2026-11-09T02:54Z,5 moves lost after a restart
+PG-48250,vts-bridge,2,alert,2026-11-09T08:30Z,2026-11-09T08:41Z,kmorzyk,2026-11-09T08:59Z,10 messages refused by the traffic centre
+PG-48252,berth-planner,3,test,2026-11-09T08:56Z,2026-11-09T09:02Z,kmorzyk,2026-11-09T09:57Z,16 arrivals without a draught
+PG-48277,harbour-map,3,alert,2026-11-10T11:03Z,,,2026-11-10T11:24Z,24 ships drawn on land
+PG-48287,berth-planner,1,alert,2026-11-10T20:29Z,2026-11-10T20:30Z,kmorzyk,2026-11-10T23:02Z,Two ships planned for berth 16
+PG-48296,crane-queue,2,alert,2026-11-11T10:27Z,2026-11-11T10:30Z,olindgruen,2026-11-11T11:15Z,Crane 28 has no work although two ships wait
+PG-48300,tide-feed,2,alert,2026-11-11T17:11Z,2026-11-11T17:20Z,olindgruen,2026-11-11T17:45Z,No tide data for 8 minutes
+PG-48301,crane-queue,2,alert,2026-11-11T17:50Z,2026-11-11T17:58Z,olindgruen,2026-11-11T19:03Z,Crane 26 has no work although two ships wait
+PG-48308,berth-planner,3,alert,2026-11-12T00:57Z,,,2026-11-12T01:02Z,6 arrivals without a draught
+PG-48318,tide-feed,3,alert,2026-11-12T19:23Z,2026-11-12T19:28Z,kmorzyk,2026-11-12T20:04Z,Tide jumps by 16 cm between two readings
+PG-48319,berth-planner,3,test,2026-11-12T19:44Z,2026-11-12T19:51Z,kmorzyk,2026-11-12T21:12Z,5 arrivals without a draught
+PG-48327,harbour-map,3,test,2026-11-13T01:10Z,2026-11-13T01:17Z,kmorzyk,2026-11-13T02:41Z,9 ships drawn on land
+PG-48328,berth-planner,2,alert,2026-11-13T01:51Z,2026-11-13T01:59Z,kmorzyk,2026-11-13T02:49Z,The plan is 15 minutes old
+PG-48332,berth-planner,3,alert,2026-11-13T08:34Z,2026-11-13T08:39Z,ftrzmielak,2026-11-13T09:32Z,7 arrivals without a draught
+PG-48336,tide-feed,3,test,2026-11-13T13:33Z,,,2026-11-13T13:39Z,Tide jumps by 4 cm between two readings
+PG-48338,harbour-map,3,alert,2026-11-13T14:28Z,2026-11-13T14:30Z,mwilczun,2026-11-13T15:27Z,Map tiles take 12 seconds
+PG-48348,tide-feed,3,alert,2026-11-14T05:25Z,2026-11-14T05:37Z,ftrzmielak,2026-11-14T06:04Z,Tide jumps by 17 cm between two readings
+PG-48349,berth-planner,2,alert,2026-11-14T07:41Z,,,2026-11-14T07:59Z,The plan is 10 minutes old
+PG-48351,berth-planner,1,alert,2026-11-14T11:02Z,,,2026-11-14T11:08Z,Two ships planned for berth 7
+PG-48353,harbour-map,3,alert,2026-11-14T15:34Z,2026-11-14T15:40Z,kmorzyk,2026-11-14T16:55Z,6 ships drawn on land
+PG-48354,crane-queue,1,alert,2026-11-14T15:41Z,,,2026-11-14T15:52Z,9 moves lost after a restart
+PG-48360,harbour-map,3,alert,2026-11-15T09:05Z,2026-11-15T09:14Z,kmorzyk,2026-11-15T10:00Z,Map tiles take 5 seconds
+PG-48370,tide-feed,3,alert,2026-11-16T09:17Z,2026-11-16T09:21Z,olindgruen,2026-11-16T09:50Z,Tide jumps by 13 cm between two readings
+PG-48375,vts-bridge,1,alert,2026-11-16T10:47Z,2026-11-16T10:59Z,hdrozdowicka,2026-11-16T11:56Z,No contact with the traffic centre for 15 minutes
+PG-48379,berth-planner,1,alert,2026-11-16T11:41Z,,,2026-11-16T11:57Z,Two ships planned for berth 21
+PG-48381,berth-planner,1,alert,2026-11-16T13:08Z,2026-11-16T13:14Z,olindgruen,2026-11-16T14:14Z,Two ships planned for berth 3
+PG-48390,vts-bridge,1,alert,2026-11-17T07:30Z,2026-11-17T07:34Z,kmorzyk,2026-11-17T08:29Z,No contact with the traffic centre for 6 minutes
+PG-48392,harbour-map,3,test,2026-11-17T10:14Z,,,2026-11-17T10:29Z,13 ships drawn on land
+PG-48393,crane-queue,2,alert,2026-11-17T10:16Z,2026-11-17T10:30Z,pzalewnik,2026-11-17T10:41Z,Crane 21 has no work although two ships wait
+PG-48398,crane-queue,2,alert,2026-11-17T12:22Z,2026-11-17T12:29Z,kmorzyk,2026-11-17T13:15Z,Crane 9 has no work although two ships wait
+PG-48399,crane-queue,1,alert,2026-11-17T12:31Z,2026-11-17T12:36Z,olindgruen,2026-11-17T13:10Z,3 moves lost after a restart
+PG-48400,vts-bridge,1,alert,2026-11-17T13:11Z,2026-11-17T13:21Z,olindgruen,2026-11-17T13:58Z,No contact with the traffic centre for 27 minutes
+PG-48401,berth-planner,2,alert,2026-11-17T13:53Z,2026-11-17T14:05Z,olindgruen,2026-11-17T14:26Z,The plan is 13 minutes old
+PG-48402,tide-feed,2,alert,2026-11-17T16:59Z,2026-11-17T17:10Z,olindgruen,2026-11-17T17:32Z,No tide data for 24 minutes
+PG-48403,crane-queue,2,alert,2026-11-17T18:56Z,2026-11-17T19:01Z,olindgruen,2026-11-17T19:50Z,Crane 27 has no work although two ships wait
+PG-48404,vts-bridge,1,alert,2026-11-17T20:01Z,,,2026-11-17T20:18Z,No contact with the traffic centre for 6 minutes
+PG-48406,tide-feed,2,manual,2026-11-18T02:24Z,2026-11-18T02:27Z,olindgruen,2026-11-18T03:43Z,No tide data for 17 minutes
+PG-48409,harbour-map,3,alert,2026-11-18T03:12Z,2026-11-18T03:13Z,olindgruen,2026-11-18T06:23Z,Map tiles take 24 seconds
+PG-48411,harbour-map,3,alert,2026-11-18T04:37Z,2026-11-18T04:47Z,olindgruen,2026-11-18T09:37Z,Map tiles take 19 seconds
+PG-48412,berth-planner,1,alert,2026-11-18T05:23Z,2026-11-18T05:34Z,olindgruen,2026-11-18T06:28Z,Two ships planned for berth 18
+PG-48425,vts-bridge,2,alert,2026-11-18T20:05Z,2026-11-18T20:12Z,mwilczun,2026-11-18T21:37Z,3 messages refused by the traffic centre
+PG-48428,vts-bridge,2,alert,2026-11-19T01:03Z,2026-11-19T01:06Z,kmorzyk,2026-11-19T01:21Z,8 messages refused by the traffic centre
+PG-48440,crane-queue,1,alert,2026-11-19T14:08Z,2026-11-19T14:11Z,kmorzyk,2026-11-19T14:41Z,22 moves lost after a restart
+PG-48442,vts-bridge,1,alert,2026-11-19T14:40Z,2026-11-19T14:44Z,olindgruen,2026-11-19T15:05Z,No contact with the traffic centre for 20 minutes
+PG-48443,vts-bridge,1,alert,2026-11-19T14:50Z,,,2026-11-19T15:13Z,No contact with the traffic centre for 16 minutes
+PG-48444,tide-feed,3,alert,2026-11-19T15:17Z,2026-11-19T15:22Z,olindgruen,2026-11-19T16:44Z,Tide jumps by 5 cm between two readings
+PG-48446,berth-planner,3,alert,2026-11-19T18:20Z,,,2026-11-19T18:36Z,7 arrivals without a draught
+PG-48483,berth-planner,1,alert,2026-11-23T12:49Z,2026-11-23T13:00Z,hdrozdowicka,2026-11-23T13:42Z,Two ships planned for berth 14
+PG-48486,berth-planner,1,alert,2026-11-23T13:28Z,2026-11-23T13:36Z,pzalewnik,2026-11-23T14:17Z,Two ships planned for berth 3
+PG-48495,vts-bridge,1,alert,2026-11-23T19:31Z,2026-11-23T19:34Z,jwronicz,2026-11-23T20:58Z,No contact with the traffic centre for 16 minutes
+PG-48507,berth-planner,2,alert,2026-11-24T18:57Z,2026-11-24T19:05Z,pzalewnik,2026-11-25T21:55Z,The plan is 8 minutes old
+PG-48508,harbour-map,3,alert,2026-11-24T21:39Z,2026-11-24T21:44Z,pzalewnik,2026-11-24T22:34Z,Map tiles take 28 seconds
+PG-48510,vts-bridge,1,alert,2026-11-25T01:22Z,2026-11-25T01:32Z,pzalewnik,2026-11-25T01:52Z,No contact with the traffic centre for 5 minutes
+PG-48511,tide-feed,2,alert,2026-11-25T01:28Z,,,2026-11-25T01:42Z,No tide data for 28 minutes
+PG-48528,berth-planner,1,alert,2026-11-26T02:06Z,2026-11-26T02:18Z,pzalewnik,2026-11-26T02:39Z,Two ships planned for berth 12
+PG-48534,berth-planner,2,alert,2026-11-26T10:18Z,2026-11-26T10:25Z,pzalewnik,2026-11-26T11:03Z,The plan is 26 minutes old
+PG-48553,berth-planner,3,alert,2026-11-27T01:00Z,2026-11-27T01:07Z,pzalewnik,2026-11-27T05:44Z,13 arrivals without a draught
+PG-48556,berth-planner,2,alert,2026-11-27T08:42Z,2026-11-27T08:47Z,ftrzmielak,2026-11-27T09:01Z,The plan is 14 minutes old
+PG-48560,harbour-map,3,test,2026-11-27T10:27Z,2026-11-27T10:35Z,ftrzmielak,2026-11-27T12:41Z,7 ships drawn on land
+PG-48570,tide-feed,3,alert,2026-11-28T03:59Z,2026-11-28T04:06Z,kmorzyk,2026-11-28T04:45Z,Tide jumps by 10 cm between two readings
+PG-48580,crane-queue,2,alert,2026-11-28T18:59Z,2026-11-28T19:04Z,pzalewnik,2026-11-28T19:35Z,Crane 5 has no work although two ships wait
+PG-48585,tide-feed,3,alert,2026-11-29T07:58Z,2026-11-29T07:59Z,kmorzyk,2026-11-29T14:36Z,Tide jumps by 24 cm between two readings
+PG-48590,harbour-map,3,alert,2026-11-29T19:38Z,2026-11-29T19:39Z,hdrozdowicka,2026-11-29T22:45Z,9 ships drawn on land
+PG-48591,harbour-map,3,alert,2026-11-29T20:22Z,2026-11-29T20:29Z,hdrozdowicka,2026-11-29T20:37Z,17 ships drawn on land
+PG-48604,harbour-map,3,alert,2026-11-30T12:55Z,2026-11-30T13:02Z,olindgruen,2026-11-30T13:08Z,4 ships drawn on land

@@ -1,0 +1,109 @@
+{"seq": 498, "at": "2026-09-01T07:08", "entered": "2026-09-01T08:08", "by": "Bruno", "kind": "tested", "part": "G-078", "result": "fail"}
+{"seq": 499, "at": "2026-09-01T08:13", "entered": "2026-09-01T10:09", "by": "Bruno", "kind": "tested", "part": "G-088", "result": "pass"}
+{"seq": 500, "at": "2026-09-01T09:00", "entered": "2026-09-01T11:50", "by": "Bruno", "kind": "tested", "part": "G-098", "result": "fail"}
+{"seq": 501, "at": "2026-09-01T13:06", "entered": "2026-09-01T14:15", "by": "Ilse", "kind": "tested", "part": "G-103", "result": "pass"}
+{"seq": 502, "at": "2026-09-01T14:58", "entered": "2026-09-01T15:17", "by": "Ilse", "kind": "tested", "part": "G-092", "result": "pass"}
+{"seq": 503, "at": "2026-09-01T14:32", "entered": "2026-09-01T15:29", "by": "Testhaus", "kind": "tested", "part": "G-083", "result": "pass"}
+{"seq": 504, "at": "2026-09-01T13:54", "entered": "2026-09-01T16:22", "by": "Ilse", "kind": "tested", "part": "G-077", "result": "pass"}
+{"seq": 505, "at": "2026-09-01T16:32", "entered": "2026-09-01T16:50", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 318}
+{"seq": 506, "at": "2026-09-01T15:52", "entered": "2026-09-01T17:24", "by": "Testhaus", "kind": "tested", "part": "G-097", "result": "pass"}
+{"seq": 507, "at": "2026-09-02T07:58", "entered": "2026-09-02T09:53", "by": "Ilse", "kind": "tested", "part": "G-117", "result": "pass"}
+{"seq": 508, "at": "2026-09-02T10:03", "entered": "2026-09-02T10:37", "by": "Bruno", "kind": "tested", "part": "G-113", "result": "pass"}
+{"seq": 509, "at": "2026-09-02T10:24", "entered": "2026-09-02T11:54", "by": "Ilse", "kind": "tested", "part": "G-112", "result": "pass"}
+{"seq": 510, "at": "2026-09-02T09:49", "entered": "2026-09-02T12:01", "by": "Ilse", "kind": "tested", "part": "G-118", "result": "pass"}
+{"seq": 511, "at": "2026-09-02T11:27", "entered": "2026-09-02T14:22", "by": "Bruno", "kind": "tested", "part": "G-122", "result": "pass"}
+{"seq": 512, "at": "2026-09-02T16:23", "entered": "2026-09-02T16:40", "by": "Jorun", "kind": "run", "lift": "north", "minutes": 294}
+{"seq": 513, "at": "2026-09-03T07:07", "entered": "2026-09-03T07:38", "by": "Ilse", "kind": "removed", "part": "H-030"}
+{"seq": 514, "at": "2026-09-03T10:40", "entered": "2026-09-03T11:05", "by": "Ilse", "kind": "removed", "part": "G-114"}
+{"seq": 515, "at": "2026-09-03T13:44", "entered": "2026-09-03T14:31", "by": "Marek", "kind": "removed", "part": "G-036"}
+{"seq": 516, "at": "2026-09-03T16:33", "entered": "2026-09-03T16:45", "by": "Sanne", "kind": "run", "lift": "north", "minutes": 398}
+{"seq": 517, "at": "2026-09-04T12:04", "entered": "2026-09-04T12:44", "by": "Ilse", "kind": "tested", "part": "B-009", "result": "pass"}
+{"seq": 518, "at": "2026-09-04T16:13", "entered": "2026-09-04T16:22", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 306}
+{"seq": 519, "at": "2026-09-04T14:26", "entered": "2026-09-04T16:29", "by": "Bruno", "kind": "removed", "part": "H-013"}
+{"seq": 520, "at": "2026-09-04T15:01", "entered": "2026-09-04T16:32", "by": "Marek", "kind": "removed", "part": "G-077"}
+{"seq": 521, "at": "2026-09-05T16:22", "entered": "2026-09-05T16:27", "by": "Wim", "kind": "run", "lift": "north", "minutes": 398}
+{"seq": 522, "at": "2026-09-06T16:58", "entered": "2026-09-06T17:02", "by": "Jorun", "kind": "run", "lift": "north", "minutes": 364}
+{"seq": 523, "at": "2026-09-04T16:51", "entered": "2026-09-07T09:00", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 337}
+{"seq": 524, "at": "2026-09-01T16:27", "entered": "2026-09-07T09:08", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 299}
+{"seq": 525, "at": "2026-09-06T16:25", "entered": "2026-09-07T09:14", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 367}
+{"seq": 526, "at": "2026-09-02T16:37", "entered": "2026-09-07T09:19", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 353}
+{"seq": 527, "at": "2026-09-03T16:55", "entered": "2026-09-07T09:21", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 316}
+{"seq": 529, "at": "2026-09-05T16:27", "entered": "2026-09-07T09:49", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 302}
+{"seq": 530, "at": "2026-09-07T16:21", "entered": "2026-09-07T16:33", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 283}
+{"seq": 531, "at": "2026-09-08T09:18", "entered": "2026-09-08T09:58", "by": "Ilse", "kind": "tested", "part": "G-098", "result": "pass"}
+{"seq": 533, "at": "2026-09-08T12:10", "entered": "2026-09-08T14:14", "by": "Marek", "kind": "removed", "part": "B-002"}
+{"seq": 535, "at": "2026-09-08T16:41", "entered": "2026-09-08T16:44", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 379}
+{"seq": 536, "at": "2026-09-09T12:23", "entered": "2026-09-09T14:16", "by": "Ilse", "kind": "removed", "part": "G-017"}
+{"seq": 537, "at": "2026-09-09T16:24", "entered": "2026-09-09T16:40", "by": "Jorun", "kind": "run", "lift": "north", "minutes": 278}
+{"seq": 538, "at": "2026-09-10T16:51", "entered": "2026-09-10T17:04", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 307}
+{"seq": 539, "at": "2026-09-11T11:23", "entered": "2026-09-11T12:10", "by": "Ilse", "kind": "fitted", "part": "G-085", "lift": "lake"}
+{"seq": 540, "at": "2026-09-11T16:50", "entered": "2026-09-11T17:07", "by": "Sanne", "kind": "run", "lift": "north", "minutes": 316}
+{"seq": 541, "at": "2026-09-12T16:42", "entered": "2026-09-12T16:52", "by": "Sanne", "kind": "run", "lift": "north", "minutes": 365}
+{"seq": 542, "at": "2026-09-13T07:37", "entered": "2026-09-13T08:17", "by": "Ilse", "kind": "tested", "part": "G-078", "result": "pass"}
+{"seq": 544, "at": "2026-09-13T16:32", "entered": "2026-09-13T16:38", "by": "Jorun", "kind": "run", "lift": "north", "minutes": 281}
+{"seq": 545, "at": "2026-09-07T16:51", "entered": "2026-09-14T09:09", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 386}
+{"seq": 546, "at": "2026-09-09T16:14", "entered": "2026-09-14T09:11", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 301}
+{"seq": 547, "at": "2026-09-08T16:37", "entered": "2026-09-14T09:14", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 315}
+{"seq": 548, "at": "2026-09-12T16:55", "entered": "2026-09-14T09:21", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 348}
+{"seq": 549, "at": "2026-09-13T16:57", "entered": "2026-09-14T09:30", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 378}
+{"seq": 550, "at": "2026-09-10T16:46", "entered": "2026-09-14T09:33", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 334}
+{"seq": 551, "at": "2026-09-11T16:33", "entered": "2026-09-14T09:38", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 392}
+{"seq": 553, "at": "2026-09-14T10:09", "entered": "2026-09-14T13:17", "by": "Tomas", "kind": "fitted", "part": "S-234", "lift": "saddle"}
+{"seq": 554, "at": "2026-09-14T16:55", "entered": "2026-09-14T17:07", "by": "Wim", "kind": "run", "lift": "north", "minutes": 400}
+{"seq": 555, "at": "2026-09-15T09:50", "entered": "2026-09-15T12:02", "by": "Bruno", "kind": "removed", "part": "S-232"}
+{"seq": 556, "at": "2026-09-15T15:16", "entered": "2026-09-15T15:16", "by": "Kasia", "kind": "note", "text": "New oil in the gear of the North Chair"}
+{"seq": 557, "at": "2026-09-15T16:12", "entered": "2026-09-15T16:21", "by": "Wim", "kind": "run", "lift": "north", "minutes": 285}
+{"seq": 558, "at": "2026-09-15T15:04", "entered": "2026-09-15T18:18", "by": "Ilse", "kind": "removed", "part": "G-115"}
+{"seq": 559, "at": "2026-09-16T16:47", "entered": "2026-09-16T16:51", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 366}
+{"seq": 560, "at": "2026-09-16T15:28", "entered": "2026-09-16T17:54", "by": "Bruno", "kind": "removed", "part": "G-009"}
+{"seq": 561, "at": "2026-09-17T09:23", "entered": "2026-09-17T11:55", "by": "Bruno", "kind": "removed", "part": "G-121"}
+{"seq": 562, "at": "2026-09-17T16:29", "entered": "2026-09-17T16:39", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 373}
+{"seq": 563, "at": "2026-09-18T08:22", "entered": "2026-09-18T09:31", "by": "Tomas", "kind": "removed", "part": "G-109"}
+{"seq": 564, "at": "2026-09-18T11:52", "entered": "2026-09-18T14:02", "by": "Tomas", "kind": "removed", "part": "G-061"}
+{"seq": 565, "at": "2026-09-18T16:13", "entered": "2026-09-18T16:15", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 315}
+{"seq": 567, "at": "2026-09-19T16:10", "entered": "2026-09-19T16:27", "by": "Wim", "kind": "run", "lift": "north", "minutes": 324}
+{"seq": 569, "at": "2026-09-20T15:00", "entered": "2026-09-20T15:00", "by": "Kasia", "kind": "note", "text": "Rope of the Saddle Chair greased"}
+{"seq": 570, "at": "2026-09-20T16:34", "entered": "2026-09-20T16:50", "by": "Jorun", "kind": "run", "lift": "north", "minutes": 272}
+{"seq": 571, "at": "2026-09-17T16:55", "entered": "2026-09-21T09:08", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 310}
+{"seq": 572, "at": "2026-09-14T16:15", "entered": "2026-09-21T09:12", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 311}
+{"seq": 573, "at": "2026-09-15T16:30", "entered": "2026-09-21T09:29", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 303}
+{"seq": 574, "at": "2026-09-18T16:27", "entered": "2026-09-21T09:32", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 301}
+{"seq": 575, "at": "2026-09-19T16:23", "entered": "2026-09-21T09:36", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 367}
+{"seq": 576, "at": "2026-09-21T07:56", "entered": "2026-09-21T09:40", "by": "Tomas", "kind": "removed", "part": "G-059"}
+{"seq": 577, "at": "2026-09-16T16:29", "entered": "2026-09-21T09:43", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 324}
+{"seq": 578, "at": "2026-09-21T16:14", "entered": "2026-09-21T16:34", "by": "Wim", "kind": "run", "lift": "north", "minutes": 272}
+{"seq": 579, "at": "2026-09-22T09:15", "entered": "2026-09-22T12:00", "by": "Ilse", "kind": "tested", "part": "G-087", "result": "pass"}
+{"seq": 580, "at": "2026-09-22T12:43", "entered": "2026-09-22T13:45", "by": "Ilse", "kind": "removed", "part": "S-245"}
+{"seq": 581, "at": "2026-09-22T12:25", "entered": "2026-09-22T14:11", "by": "Marek", "kind": "fitted", "part": "G-050", "lift": "summit"}
+{"seq": 582, "at": "2026-09-22T15:50", "entered": "2026-09-22T15:50", "by": "Kasia", "kind": "note", "text": "New oil in the gear of the North Chair"}
+{"seq": 583, "at": "2026-09-22T16:54", "entered": "2026-09-22T16:58", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 385}
+{"seq": 584, "at": "2026-09-23T16:58", "entered": "2026-09-23T17:00", "by": "Jorun", "kind": "run", "lift": "north", "minutes": 338}
+{"seq": 585, "at": "2026-09-24T09:26", "entered": "2026-09-24T12:28", "by": "Marek", "kind": "removed", "part": "G-058"}
+{"seq": 586, "at": "2026-09-24T16:43", "entered": "2026-09-24T17:02", "by": "Jorun", "kind": "run", "lift": "north", "minutes": 286}
+{"seq": 587, "at": "2026-09-25T07:13", "entered": "2026-09-25T08:53", "by": "Ilse", "kind": "fitted", "part": "H-022", "lift": "crow"}
+{"seq": 588, "at": "2026-09-09T13:53", "entered": "2026-09-25T15:42", "by": "Tomas", "kind": "removed", "part": "H-022"}
+{"seq": 589, "at": "2026-09-25T16:14", "entered": "2026-09-25T16:28", "by": "Wim", "kind": "run", "lift": "north", "minutes": 334}
+{"seq": 591, "at": "2026-09-26T15:39", "entered": "2026-09-26T15:39", "by": "Kasia", "kind": "note", "text": "Drive of the Birch Tow makes a noise again"}
+{"seq": 592, "at": "2026-09-26T16:42", "entered": "2026-09-26T16:46", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 343}
+{"seq": 593, "at": "2026-09-27T16:44", "entered": "2026-09-27T16:46", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 340}
+{"seq": 594, "at": "2026-09-23T16:32", "entered": "2026-09-28T09:04", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 387}
+{"seq": 595, "at": "2026-09-25T16:15", "entered": "2026-09-28T09:05", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 398}
+{"seq": 596, "at": "2026-09-26T16:41", "entered": "2026-09-28T09:06", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 319}
+{"seq": 597, "at": "2026-09-21T16:34", "entered": "2026-09-28T09:07", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 307}
+{"seq": 598, "at": "2026-09-24T16:19", "entered": "2026-09-28T09:18", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 294}
+{"seq": 599, "at": "2026-09-22T16:34", "entered": "2026-09-28T09:23", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 339}
+{"seq": 600, "at": "2026-09-28T12:22", "entered": "2026-09-28T13:40", "by": "Ilse", "kind": "removed", "part": "S-208"}
+{"seq": 601, "at": "2026-09-28T12:46", "entered": "2026-09-28T14:40", "by": "Tomas", "kind": "fitted", "part": "H-002", "lift": "lake"}
+{"seq": 602, "at": "2026-09-28T16:56", "entered": "2026-09-28T17:07", "by": "Sanne", "kind": "run", "lift": "north", "minutes": 388}
+{"seq": 603, "at": "2026-09-29T08:40", "entered": "2026-09-29T11:56", "by": "Ilse", "kind": "fitted", "part": "G-102", "lift": "saddle"}
+{"seq": 604, "at": "2026-09-29T15:19", "entered": "2026-09-29T15:19", "by": "Kasia", "kind": "note", "text": "Inspector rang, comes in January"}
+{"seq": 605, "at": "2026-09-29T16:30", "entered": "2026-09-29T16:32", "by": "Pavel", "kind": "run", "lift": "north", "minutes": 347}
+{"seq": 606, "at": "2026-09-30T10:38", "entered": "2026-09-30T10:38", "by": "Kasia", "kind": "void", "entry": 451}
+{"seq": 608, "at": "2026-09-30T09:31", "entered": "2026-09-30T11:22", "by": "Tomas", "kind": "fitted", "part": "G-017", "lift": "north"}
+{"seq": 609, "at": "2026-09-30T16:38", "entered": "2026-09-30T16:54", "by": "Jorun", "kind": "run", "lift": "north", "minutes": 315}
+{"seq": 617, "at": "2026-09-30T16:53", "entered": "2026-10-05T09:25", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 363}
+{"seq": 619, "at": "2026-09-28T16:54", "entered": "2026-10-05T09:44", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 361}
+{"seq": 620, "at": "2026-09-29T16:11", "entered": "2026-10-05T09:46", "by": "Kasia", "kind": "run", "lift": "lake", "minutes": 291}
+{"seq": 625, "at": "2026-09-25T12:49", "entered": "2026-10-08T14:04", "by": "Tomas", "kind": "removed", "part": "S-251"}
+{"seq": 628, "at": "2026-09-21T13:53", "entered": "2026-10-11T15:48", "by": "Tomas", "kind": "fitted", "part": "G-109", "lift": "saddle"}
+{"seq": 651, "at": "2026-09-29T14:06", "entered": "2026-10-21T17:12", "by": "Marek", "kind": "removed", "part": "G-033"}

@@ -1,0 +1,20 @@
+{
+  "version": 6,
+  "drawn": "2026-12-15",
+  "forestage": {"x_from": -300, "x_to": 300, "depth": 90},
+  "seats_out": ["M12", "M13"],
+  "marks": [
+    {"name": "kitchen table", "x": -160, "y": 40, "minutes": 34},
+    {"name": "window seat", "x": 330, "y": -420, "minutes": 15},
+    {"name": "front door", "x": -390, "y": -510, "minutes": 12},
+    {"name": "the well", "x": 215, "y": 70, "minutes": 13},
+    {"name": "landing", "x": 60, "y": -640, "minutes": 21},
+    {"name": "coal shed", "x": 455, "y": -230, "minutes": 10}
+  ],
+  "walls": [
+    {"name": "left return", "x1": -560, "y1": -90, "x2": -560, "y2": -700, "height_cm": 420},
+    {"name": "right return", "x1": 560, "y1": -90, "x2": 560, "y2": -700, "height_cm": 420},
+    {"name": "dresser", "x1": -470, "y1": -330, "x2": -350, "y2": -330, "height_cm": 215},
+    {"name": "staircase", "x1": -260, "y1": -340, "x2": -260, "y2": -600, "height_cm": 250}
+  ]
+}

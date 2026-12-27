@@ -1,0 +1,17 @@
+{
+  "code": "PLUMFILL",
+  "kind": "named",
+  "label": "plum filling",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "parts": [
+        { "ingredient": "PLUM", "grams": 780 },
+        { "ingredient": "SUGAR", "grams": 140 },
+        { "ingredient": "WATER", "grams": 50 },
+        { "ingredient": "STARCH", "grams": 30 },
+        { "ingredient": "CINN", "grams": 2 }
+      ]
+    }
+  ]
+}

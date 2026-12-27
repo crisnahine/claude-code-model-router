@@ -1,0 +1,49 @@
+{
+  "format": 2,
+  "job": "notices",
+  "http": {
+    "timeout": "12s",
+    "user_agent": "tarnside-jobs/1"
+  },
+  "mail": {
+    "host": "mail.tarnside.example",
+    "port": 587,
+    "from": "Tarnside Parcels <no-reply@tarnside.example>",
+    "password": "${MAIL_PASSWORD}"
+  },
+  "sms": {
+    "sender": "TARNSIDE",
+    "token": "${SMS_TOKEN}",
+    "max_length": 160
+  },
+  "retry": {
+    "attempts": 4,
+    "backoff": "1500ms",
+    "factor": 3,
+    "ceiling": "120s"
+  },
+  "quiet": {
+    "from": "21:30",
+    "until": "07:15"
+  },
+  "subjects": {
+    "On-Its-Way": "Your parcel $$ref is on its way",
+    "Late": "Your parcel $$ref is running late",
+    "Held": "We are holding your parcel $$ref",
+    "Delivered": "Your parcel $$ref has arrived",
+    "Customs": "Parcel $$ref: US$$$$ or EUR to pay before delivery",
+    "other": "About your parcel $$ref"
+  },
+  "templates": {
+    "On-Its-Way": "Your parcel $$ref from $$shop is on its way. We expect to bring it on $$day between $$from and $$until.",
+    "Late": "Your parcel $$ref is running late. The new day is $$day. We are sorry for the wait. Track it at tarnside.example/t/$$ref",
+    "Held": "Your parcel $$ref is waiting for you at $$depot until $$day. Bring something with your name on it.",
+    "Delivered": "Your parcel $$ref arrived on $$day at $$time. It was handed to $$name.",
+    "Neighbour": "Your parcel $$ref is with your neighbour at number $$number.",
+    "Missed": "We missed you today. We will try to bring parcel $$ref again on $$day. To choose another day: tarnside.example/t/$$ref",
+    "Customs": "Parcel $$ref needs a customs payment of US$$$$$$amount before we can bring it. Pay at tarnside.example/c/$$ref by $$day.",
+    "Returned": "Parcel $$ref is on its way back to $$shop. They will be in touch with you about your money.",
+    "Damaged": "We are sorry: parcel $$ref was damaged on its way to you. $$shop knows and will write to you by $$day.",
+    "Survey": "How did we do with parcel $$ref? One question, one minute: tarnside.example/s/$${ref}?q=1"
+  }
+}

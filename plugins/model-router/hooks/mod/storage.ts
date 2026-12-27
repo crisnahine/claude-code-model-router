@@ -32,10 +32,10 @@ const counted = <T extends object>(row: T, ...tables: (keyof T)[]): T =>
   ({ ...row, ...Object.fromEntries(tables.map(name => [name, Object.fromEntries(Object.entries(row[name] as object).filter(([, count]) => typeof count === 'number'))])) })
 /** A day whose rows of agents are whole: a damaged one, as an edit by hand can leave, loses what is wrong in it, or goes. */
 const whole = (day: Day): Day => counted({ ...day, agents: Object.fromEntries(Object.entries(day.agents).flatMap(([name, row]) =>
-  (isDict(row) ? [[name, counted(kept(row, NO_AGENT), 'levels', 'efforts', 'ranOn')]] : []))) }, 'runs', 'tokens', 'redos')
+  (isDict(row) ? [[name, counted(kept(row, NO_AGENT), 'levels', 'efforts', 'ranOn')]] : []))) }, 'runs', 'tokens', 'redos', 'main', 'mainTokens', 'sorts', 'sortTokens')
 
 let underWay = 0 // writes, before which Claude Code answers no read of the store
-let isRefused = false // the last write failed, and not since other sessions were writing
+let refused: string | null = null // why the last write failed, where that wasn't since other sessions were writing
 
 const BUSY = 'the store is already being held by other sessions'
 /** Whether a write failed for other sessions' writes alone: Claude Code gives up on the store's lock after about 0.7 seconds. */
@@ -46,7 +46,7 @@ export async function saves(run: () => Promise<unknown>): Promise<boolean> {
   underWay++
   const failure = await run().then(() => null, (error: unknown) => ({ error }))
   underWay--
-  isRefused = !!failure && !isBusy(failure.error)
+  refused = failure && !isBusy(failure.error) ? wordsOf(failure.error) : null
   return !failure
 }
 
@@ -92,7 +92,7 @@ async function write<T extends object>($: EngineInterface, key: string, none: T,
 
 /** Resolves once what waits to be written is written, or the store fails. */
 export async function written(): Promise<void> {
-  for (let last; last !== writing && !isRefused;) await (last = writing)
+  for (let last; last !== writing && refused === null;) await (last = writing)
 }
 
 async function read<T extends object>($: EngineInterface, key: string, none: T): Promise<T> {
@@ -155,6 +155,12 @@ export async function openIn($: EngineInterface, id: string): Promise<number | n
  *  alone. */
 export async function keepOpen($: EngineInterface, id: string, at: number | null): Promise<void> {
   await change<Open>($, OPEN, {}, ({ [id]: _, ...others }) => (at === null ? others : newest(others, id, at, SESSIONS)))
+}
+
+/** Why the store keeps nothing, as Claude Code says it, or null where it does. A write that changes nothing tells, since this session may have made none. */
+export async function whyUnkept($: EngineInterface): Promise<string | null> {
+  await change<Open>($, OPEN, {}, all => ({ ...all }))
+  return refused
 }
 
 /** Drops the days past what is kept, and the sessions that had open work before those. */

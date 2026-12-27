@@ -1,0 +1,8 @@
+{
+  "first_run": 3702,
+  "file": "north-0284.csv",
+  "meter": "N-118204",
+  "readings_waiting": 54,
+  "cycles_not_billed": ["N-JUN-B"],
+  "affected_runs": [3707, 3710]
+}

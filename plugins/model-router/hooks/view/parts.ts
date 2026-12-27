@@ -8,16 +8,13 @@ import type { Look, Part } from './marks'
 export type Kit = Elements[keyof Elements]
 type Wrap = 'wrap' | 'truncate-end'
 
-const MARK = /^([▁▃▅▇◆]) $/
-
-/** One line of text. The parts nest in one Text, so a surface lays them out as the one line they are. A model's mark keeps to its name
- *  where the line breaks. */
+/** One line of text. The parts nest in one Text, so a surface lays them out as the one line they are. */
 export function line(kit: Pick<Kit, 'Text'>, parts: readonly Part[], wrap: Wrap = 'truncate-end'): RenderElement {
   return kit.Text({
     wrap,
     children: parts.length ? parts.map(({ text, color, dim, strong, struck }) => kit.Text({
       ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), ...(struck ? { strikethrough: true } : {}),
-      children: text.replace(MARK, '$1\u00a0'),
+      children: text,
     })) : ' ',
   })
 }

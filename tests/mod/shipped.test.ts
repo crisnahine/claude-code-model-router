@@ -11,6 +11,7 @@ const { definitionOf } = await import('../../plugins/model-router/hooks/core/age
 const { build } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
+const { asksIn } = await import('../../plugins/model-router/hooks/core/lean.ts')
 const { HANDOFF } = await import('../../plugins/model-router/hooks/core/notes.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { ARGUMENTS } = await import('../../plugins/model-router/hooks/mod/command.ts')
@@ -53,7 +54,7 @@ test('each role agent runs on the model of its work, and those that judge at the
   }
 })
 
-test('the skill\'s table and the architect\'s step give the work the models that the rule in the Agent tool gives it', () => {
+test('the skill\'s table and the architect\'s step give the work the models that the guide gives it', () => {
   const rule = [...guideOf(new Setup(world().from({ parent: 'claude-opus-9', nested: false, sessionModel: 'claude-opus-9' })))!.matchAll(/^- `(\w+)`: (.*)$/gm)].map(([, model, work]) => [model, work])
   assert.equal(rule.length, 2)
   const rows = [...plugin('skills/route/SKILL.md').matchAll(/^\| (To [^|]*) \| `(\w+)` \|/gm)].map(([, work, model]) => [model, work!.replace(/^To/, 'to')])
@@ -61,16 +62,29 @@ test('the skill\'s table and the architect\'s step give the work the models that
   for (const [model, work] of rule) assert.ok(plugin('agents/architect.md').includes(`\`${model}\` ${work}`), model)
 })
 
+test('the skill says what a brief is read for, and the plugin\'s own README what is kept and which prompts are sorted', () => {
+  assert.equal(asksIn('Give your findings to ReportFindings.').all, true, 'a brief is read for what an agent is shown')
+  assert.match(plugin('skills/route/SKILL.md'), / It never reads the brief to choose a model or an effort\.$/m)
+  // The settings hooks keep it as `away` (classic/runs.ts), and `choose` (mod/conversation.ts) asks nothing for a conversation on the session's own model.
+  assert.match(plugin('README.md'), /^\*\*What it keeps\.\*\* .* Where mods are blocked, also the command of a check that an agent left running in the background\. No prompt, /m)
+  assert.match(plugin('README.md'), / sorts your prompts until your own conversation is on your session's model\. /)
+})
+
 test('each option\'s default and choices are those the router takes', () => {
-  const fields: Record<string, { type: string; default: unknown; options?: string[] }> = manifest.userConfig
+  const fields: Record<string, { type: string; default: unknown; options?: string[]; title: string; description: string }> = manifest.userConfig
   const defaults = Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default]))
   const [none, set] = [world().options, world(defaults).options]
   assert.deepEqual(set, none, 'what /config shows as the default is what an unset option does')
   const models = Object.keys(shipped.models)
-  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], agent_effort: ['high', 'medium', 'session'], session_check: ['off', 'ask'], delegation: ['off', 'on'], session_family: ['none', ...models] }
+  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], agent_effort: ['high', 'medium', 'session'], session_check: ['off', 'ask'], delegation: ['off', 'on'], session_routing: ['off', 'auto', 'always'], session_family: ['none', ...models] }
   assert.deepEqual(Object.keys(fields).sort(), [...Object.keys(choices), 'verify_gate'].sort())
   const reg = new Setup(world().from({ parent: null, nested: false, sessionModel: null })).reg
   assert.deepEqual(choices.agent_effort.map(most => models.map(name => reg.takesOn(name, most))), [models.map(() => 'high'), ['medium', 'medium', 'medium', 'high'], models.map(() => null)])
+  // /config cuts a longer one off in the middle of a word (seen on 2.1.358).
+  for (const [name, { description }] of Object.entries(fields)) assert.ok(description.length <= 1024, `${name}: ${description.length} characters`)
+  // Its search reads the descriptions too, and lists what it finds in this order. So no option above another one holds that one's title.
+  const all = Object.entries(fields)
+  for (const [at, [, { title }]] of all.entries()) assert.deepEqual(all.slice(0, at).filter(([, { description }]) => description.toLowerCase().includes(title.toLowerCase())).map(([name]) => name), [], title)
   for (const [name, options] of Object.entries(choices)) {
     assert.deepEqual(fields[name]!.options, options, name)
     // Each choice but the default changes what the router reads.

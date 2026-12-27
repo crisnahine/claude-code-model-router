@@ -1,0 +1,5 @@
+{
+  "code": "HOUSE",
+  "name": "In the house",
+  "specs": [{"ingredient": "WATER", "from": "2024-01-01", "name": "water"}]
+}

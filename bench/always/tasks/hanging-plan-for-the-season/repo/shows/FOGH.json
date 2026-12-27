@@ -1,0 +1,16 @@
+{
+  "code": "FOGH",
+  "title": "Foghorn",
+  "pieces": [
+    {"id": "border-2", "kind": "cloth", "at_cm": 591, "give_cm": 100, "depth_cm": 10, "width_cm": 1240, "height_cm": 140, "fabric": "velvet", "fullness": 50, "hem": "pipe-hem"},
+    {"id": "traveller", "kind": "cloth", "at_cm": 320, "give_cm": 60, "depth_cm": 20, "width_cm": 1240, "height_cm": 690, "fabric": "wool-serge", "fullness": 75, "hem": "chain-hem", "moves": true},
+    {"id": "lx1", "kind": "lamps", "at_cm": 256, "give_cm": 20, "depth_cm": 35, "lamps": {"profile-36": 6, "batten-led": 3, "fresnel-1k": 5}},
+    {"id": "lx2", "kind": "lamps", "at_cm": 411, "give_cm": 60, "depth_cm": 35, "lamps": {"batten-led": 7, "spot-moving": 7, "profile-26": 3}},
+    {"id": "ship-rail", "kind": "built", "at_cm": 62, "give_cm": 0, "depth_cm": 8, "weight_kg": 143.6},
+    {"id": "lantern", "kind": "built", "on": "lx2", "depth_cm": 12, "weight_kg": 6.7},
+    {"id": "lx3", "kind": "lamps", "at_cm": 183, "give_cm": 20, "depth_cm": 35, "lamps": {"par-64": 6}},
+    {"id": "gull", "kind": "built", "on": "lx1", "depth_cm": 4, "weight_kg": 10.2},
+    {"id": "pennant", "kind": "built", "on": "lx2", "depth_cm": 8, "weight_kg": 14.9, "moves": true},
+    {"id": "gauze", "kind": "cloth", "at_cm": 548, "give_cm": 20, "depth_cm": 5, "width_cm": 1100, "height_cm": 720, "fabric": "gauze", "hem": "pipe-hem"}
+  ]
+}

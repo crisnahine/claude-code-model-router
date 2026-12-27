@@ -2,6 +2,7 @@
 // question that offers one.
 import { isOlder } from './ids'
 import { above, capped, DEFAULT_EFFORT, EFFORTS, isEffort, step } from './levels'
+import { PRECEDENCE } from './lists'
 import type { Setup } from './setup'
 
 const HEADER = 'Model Router' // the question's chip takes 12 characters at most
@@ -26,20 +27,23 @@ const startsAtDefault = ({ input: { isCloud } }: Setup, id: string | null, famil
 
 /** The effort the main conversation runs at on `model` before its first request shows it; null where nothing tells it, and on a model that no
  *  family places. `flag` is what --effort set. */
-export function startEffort(setup: Setup, model: string, flag: string | null = null): string | null {
+export function startEffort(setup: Setup, model: string, flag: string | null = null, sources = PRECEDENCE): string | null {
   const { reg, lists } = setup
   const family = reg.family(model)
   if (!family) return null
   const id = setup.runsAs(model)
   const [usual, cap] = [startsAtDefault(setup, id, family) ? DEFAULT_EFFORT : null, lists.effortCap(family, id)]
   // The managed level beats the variable, the flag and every setting. Under a cap Claude Code sends its default for `auto` too (measured on 2.1.357).
-  const chosen = isAuto(setup) ? cap && usual : [variable(setup), flag].find(isEffort) ?? lists.savedEffort(family, id) ?? usual
+  const chosen = isAuto(setup) ? cap && usual : [variable(setup), flag].find(isEffort) ?? lists.savedEffort(family, id, sources) ?? usual
   return capped(lists.lockedEffort ?? chosen, cap)[0]
 }
 
-/** The same where that is certain, else null: a flag that nothing shows may stand over a saved level or a default, and an older version may not have
+/** The effort `model` has by its own saved level or default, whatever was set for this session alone. */
+export const usualEffort = (setup: Setup, model: string): string | null => startEffort(setup, model, null, PRECEDENCE.filter(source => source !== 'flag'))
+
+/** What `startEffort` tells where that is certain, else null: a flag that nothing shows may stand over a saved level or a default, and an older version may not have
  *  the effort. `set` is the one that the session shows was set for it. */
-export function sureEffort(setup: Setup, model: string, set: string | null): string | null {
+export function sureEffort(setup: Setup, model: string, set: string | null = null): string | null {
   const family = setup.reg.family(model)
   const isSet = !!setup.lists.lockedEffort || isPinned(setup) || !!set
   return isSet && family && !isOlder(setup.runsAs(model), family) ? startEffort(setup, model, set) : null
@@ -54,7 +58,7 @@ export function running(setup: Setup, model: string, effort: string | null): Run
   return { model: family, effort: isEffort(effort) ? effort : null, recommended: isEffort(floor) && (!isEffort(effort) || step(effort) >= step(floor)) }
 }
 
-const titled = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
+export const titled = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
 /** The recommended setups in words, such as "Opus or Fable at medium effort or higher, Sonnet at high or higher". */
 export function setupsText({ input: { config: { session } } }: Setup): string {
   const familiesAt = (effort: string): string => [...session].filter(([, floor]) => floor === effort).map(([family]) => titled(family)).join(' or ')

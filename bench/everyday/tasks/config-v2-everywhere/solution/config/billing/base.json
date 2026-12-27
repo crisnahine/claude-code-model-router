@@ -1,0 +1,35 @@
+{
+  "format": 2,
+  "job": "billing",
+  "invoice": {
+    "prefix": "TP-",
+    "digits": 6,
+    "due": "30d",
+    "smallest_pence": 250
+  },
+  "vat_bp": {
+    "Standard": 2000,
+    "Reduced": 500,
+    "Zero": 0,
+    "Export": 0
+  },
+  "discounts": [
+    {"from_pence": 50000, "discount_bp": 150},
+    {"from_pence": 100000, "discount_bp": 225},
+    {"from_pence": 250000, "discount_bp": 300},
+    {"from_pence": 500000, "discount_bp": 450},
+    {"from_pence": 1000000, "discount_bp": 600},
+    {"from_pence": 2500000, "discount_bp": 775}
+  ],
+  "late_fee": {
+    "grace": "5d",
+    "period": "14d",
+    "fixed_pence": 1200,
+    "percent_bp": 125,
+    "maximum_pence": "unlimited"
+  },
+  "calendar": {
+    "closed": ["2026-12-25", "2026-12-26", "2026-12-28", "2027-01-01", "2027-03-26", "2027-03-29", "2027-05-03", "2027-05-31", "2027-08-30"],
+    "weekend": ["sat", "sun"]
+  }
+}

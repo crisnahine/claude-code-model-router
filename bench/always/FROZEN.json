@@ -1,0 +1,12 @@
+{
+ "use": "proof",
+ "commit": "246b21d868c5270cf77eada0d232907e3b56b39b",
+ "plugins": {
+  "router": "7862103d30652c0c"
+ },
+ "rules_hash": "1396be1da9c7d6f5",
+ "code_hash": "2763a4390cd321a8",
+ "claude": "2.1.358",
+ "claude_hash": "3d2258f595959d3f",
+ "tree_hash": "c4d598614aaf5fc2"
+}

@@ -4,7 +4,7 @@ import { chosen } from '../core/setup'
 import { blindStop, closedStep, holdStep } from '../core/steps'
 import type { Hold, Request } from '../core/steps'
 import { look, loopOf, switches } from './live'
-import type { Held, Live } from './live'
+import type { Held, Live, Loop } from './live'
 import { askAgain } from './machine'
 
 const AGAIN = 3_000 // ms for a second try at settings that couldn't be read, since a stop ends the agent's work
@@ -15,11 +15,10 @@ function limitsOf({ options }: Live): { cap: string | null; floor: string | null
   return { cap: cap === 'none' ? null : cap, floor: floor === 'none' || floor === 'haiku' ? null : floor }
 }
 
+/** Whether the user set a limit, also while routing is off. */
+export const hasLimits = (live: Live): boolean => Object.values(limitsOf(live)).some(limit => limit)
 /** Whether the user set a limit that a request could go past. */
-export function isLimited(live: Live): boolean {
-  const { cap, floor } = limitsOf(live)
-  return switches(live).mode === 'auto' && !!(cap || floor)
-}
+export const isLimited = (live: Live): boolean => switches(live).mode === 'auto' && hasLimits(live)
 
 /** The cap that the person set, also while routing is off, or null. */
 export const capSet = (live: Live): string | null => limitsOf(live).cap
@@ -56,8 +55,15 @@ export async function hold($: EngineInterface, live: Live, step: Request): Promi
   }
 }
 
-/** What a hold goes by from one request to the next: the agent's, or without an id those of a session that is a teammate itself. */
-export const heldBy = (live: Live, agentId: string | undefined): Held => (agentId === undefined ? live.mate! : loopOf(live, agentId))
+/** What a hold goes by from one request to the next: the agent's, or without an id those of a session that is a teammate itself, of which this mod keeps
+ *  no more than that. */
+export const heldBy = (live: Live, agentId: string | undefined): Held & Partial<Loop> => (agentId === undefined ? live.mate! : loopOf(live, agentId))
+
+/** The model that Claude Code lists an agent on, null where it lists none, as for a workflow's. A teammate that is a session itself has that one's. */
+export async function modelOf($: EngineInterface, agentId: string | undefined): Promise<string | null> {
+  if (agentId === undefined) return $.session.model()
+  return (await $.agent.list().catch(() => [])).find(({ id }) => id === agentId)?.model ?? null
+}
 
 /** The hold for an agent's next request. Never throws. */
 export async function holdRequest($: EngineInterface, live: Live, { agentId, model, messageCount }: { agentId?: string | undefined; model: string; messageCount: number }): Promise<Hold> {
@@ -74,12 +80,14 @@ export async function holdRequest($: EngineInterface, live: Live, { agentId, mod
   return held
 }
 
-export function added(total: ModelUsage | null, more: ModelUsage): ModelUsage {
+export const total = (used: ModelUsage): number => used.input_tokens + used.output_tokens + used.cache_read_input_tokens + used.cache_creation_input_tokens
+
+export function added(was: ModelUsage | null, more: ModelUsage): ModelUsage {
   return {
-    input_tokens: (total?.input_tokens ?? 0) + more.input_tokens,
-    output_tokens: (total?.output_tokens ?? 0) + more.output_tokens,
-    cache_read_input_tokens: (total?.cache_read_input_tokens ?? 0) + more.cache_read_input_tokens,
-    cache_creation_input_tokens: (total?.cache_creation_input_tokens ?? 0) + more.cache_creation_input_tokens,
+    input_tokens: (was?.input_tokens ?? 0) + more.input_tokens,
+    output_tokens: (was?.output_tokens ?? 0) + more.output_tokens,
+    cache_read_input_tokens: (was?.cache_read_input_tokens ?? 0) + more.cache_read_input_tokens,
+    cache_creation_input_tokens: (was?.cache_creation_input_tokens ?? 0) + more.cache_creation_input_tokens,
   }
 }
 

@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "Add up the totals in orders.csv. Write TOTAL.json in the repository root as {\"total\": <number>}. Change no other file."
+}

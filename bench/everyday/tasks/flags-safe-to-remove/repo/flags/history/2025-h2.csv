@@ -1,0 +1,48 @@
+time_utc,environment,region,tenant,flag,value,by,note
+2025-07-02T08:05Z,staging,all,,notify.legacy-sms-gateway,100,tobias.wrenfeld,on for the release test
+2025-07-08T07:00Z,production,all,,notify.legacy-sms-gateway,100,ravi.tamsin,way back during the move
+2025-07-15T08:00Z,production,all,,booking.legacy-calendar,100,tobias.wrenfeld,way back for the new calendar
+2025-07-15T09:10Z,staging,all,,booking.legacy-calendar,100,noor.castellan,trying it out
+2025-07-22T09:25Z,staging,all,,payments.old-card-form,100,ravi.tamsin,for the end-to-end tests
+2025-07-22T10:00Z,production,all,,payments.old-card-form,100,piers.oduya,way back
+2025-08-04T07:15Z,staging,all,,ops.freeze-price-updates,100,ilsa.marrin,
+2025-08-12T08:55Z,staging,all,,ops.stop-card-capture,100,ilsa.marrin,on for the release test
+2025-08-13T13:30Z,staging,all,,ops.pause-refund-queue,100,hanne.lofting,trying it out
+2025-08-19T09:00Z,production,all,,web.new-footer,50,greta.holm,half
+2025-08-19T14:50Z,staging,all,,web.new-footer,100,ilsa.marrin,on for the release test
+2025-08-22T15:50Z,staging,all,,notify.legacy-sms-gateway,0,tobias.wrenfeld,checking the fallback
+2025-09-02T06:00Z,production,north,,pricing.vat-on-extras,100,ilsa.marrin,north
+2025-09-04T13:45Z,staging,all,,booking.legacy-calendar,0,noor.castellan,"broken build, off for now"
+2025-09-05T16:40Z,staging,all,,pricing.vat-on-extras,100,ilsa.marrin,ready for a look
+2025-09-06T13:45Z,staging,all,,ops.stop-card-capture,0,ilsa.marrin,checking the fallback
+2025-09-09T09:00Z,production,all,,web.new-footer,100,greta.holm,done
+2025-09-10T12:10Z,staging,all,,notify.legacy-sms-gateway,100,tobias.wrenfeld,for the demo
+2025-09-17T10:00Z,staging,all,,search.fuzzy-ports,100,greta.holm,trying it out
+2025-09-26T09:05Z,staging,all,,pricing.currency-lock,100,noor.castellan,for the demo
+2025-10-01T06:00Z,production,all,,pricing.vat-on-extras,100,ilsa.marrin,new rules from 1 October
+2025-10-01T07:05Z,staging,all,,pricing.currency-lock,0,noor.castellan,"broken build, off for now"
+2025-10-05T08:45Z,staging,all,,search.fuzzy-ports,0,greta.holm,back to what production has
+2025-10-06T09:00Z,production,north,,search.fuzzy-ports,50,tobias.wrenfeld,half of north
+2025-10-08T07:45Z,staging,all,,search.fuzzy-ports,100,greta.holm,trying it out
+2025-10-13T14:40Z,staging,all,,payments.old-card-form,0,ravi.tamsin,demo is over
+2025-10-14T10:00Z,production,all,,payments.old-card-form,0,piers.oduya,new form is fine
+2025-10-22T10:05Z,staging,all,,ops.pause-refund-queue,0,hanne.lofting,demo is over
+2025-10-24T10:45Z,staging,all,,payments.old-card-form,100,ravi.tamsin,on for the release test
+2025-10-31T13:15Z,staging,all,,payments.old-card-form,0,ravi.tamsin,demo is over
+2025-11-04T15:35Z,staging,all,,booking.seat-map-v2,100,greta.holm,
+2025-11-07T07:30Z,staging,all,,notify.legacy-sms-gateway,0,tobias.wrenfeld,tests run without it too
+2025-11-11T09:00Z,production,west,,search.fast-routes,10,tobias.wrenfeld,one in ten
+2025-11-12T15:50Z,staging,all,,search.fast-routes,100,tobias.wrenfeld,for the end-to-end tests
+2025-11-17T12:30Z,staging,all,,web.new-footer,0,ilsa.marrin,checking the fallback
+2025-11-20T10:30Z,staging,all,,billing.partner-statements,100,ravi.tamsin,ready for a look
+2025-11-21T16:20Z,production,all,,ops.pause-refund-queue,100,piers.oduya,"refunds sent twice, stopping"
+2025-11-22T10:05Z,production,all,,ops.pause-refund-queue,0,piers.oduya,fixed
+2025-12-01T07:25Z,staging,all,,search.fast-routes,0,tobias.wrenfeld,
+2025-12-01T09:00Z,production,north,,billing.partner-statements,100,ilsa.marrin,Northgate and Vantry signed
+2025-12-02T09:00Z,production,north,,booking.seat-map-v2,10,tobias.wrenfeld,start
+2025-12-07T13:30Z,staging,all,,ops.pause-refund-queue,100,hanne.lofting,trying it out
+2025-12-09T07:00Z,production,all,,pricing.currency-lock,100,ilsa.marrin,locked
+2025-12-09T09:00Z,production,west,,search.fast-routes,100,tobias.wrenfeld,west
+2025-12-15T10:10Z,staging,all,,pricing.currency-lock,100,noor.castellan,
+2025-12-16T08:15Z,staging,all,,booking.seat-map-v2,0,greta.holm,
+2025-12-16T09:05Z,production,north,,booking.seat-map-v2,50,tobias.wrenfeld,half

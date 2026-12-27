@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 1,
+  "brief": "The accounts office found three orders where the discount was taken off twice: 20331, 20343 and 20388. I looked them up and it's true, though most orders are fine. Please find out why this happens and fix it in the code, so that every order we enter or change comes out as docs/discounts.md says, whatever the desk does with it. CONTRIBUTING.md has our rules, please keep to them, also the one about the changelog. We'll put the wrong orders in data/ right ourselves. If you write a test, put it in a new file."
+}

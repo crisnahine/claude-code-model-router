@@ -1,0 +1,28 @@
+{
+  "format": 2,
+  "job": "intake",
+  "limits": {
+    "max_size_bytes": 2097152,
+    "max_lines": "unlimited",
+    "max_weight_kg": "30",
+    "min_weight_kg": "0.05"
+  },
+  "columns": ["ref", "carrier", "zone", "weight", "service"],
+  "carriers": {
+    "TNS": "Tarnside vans",
+    "RPX": "Rapidova",
+    "NLB": "Northlight Bikes",
+    "VDF": "Van Dorrel Freight",
+    "OML": "Osmery & Lunt",
+    "BRC": "Brackenhurst Couriers",
+    "SKW": "Skarrow Air",
+    "HDG": "Hedgerow Local",
+    "PNT": "Pentlow Pallets"
+  },
+  "repeats": {"window": "36h"},
+  "collection": {"cutoff": "17:30"},
+  "calendar": {
+    "closed": ["2026-12-25", "2026-12-26", "2026-12-28", "2027-01-01", "2027-03-26", "2027-03-29", "2027-05-03", "2027-05-31", "2027-08-30"],
+    "weekend": ["sat", "sun"]
+  }
+}

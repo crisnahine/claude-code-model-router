@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 2,
+  "brief": "Since 0.9 the weeding list comes out empty, for every branch. With our sample:\n\n    $ python3 -m stacks --db try.db load samples/ellerwick.sql\n    275 copies in try.db\n    $ python3 -m stacks --db try.db weeding MIL --on 2026-11-30\n    nothing to withdraw at Millbrook\n\nThat can't be right: Millbrook has shelves full of books that nobody has taken home for years, and in August its list went over two pages. Please find out why and fix it, so that the list is what docs/weeding.md says. If the same thing has broken anything else, fix that too. The tests that are there have to pass as before. Leave docs/ and samples/ as they are."
+}

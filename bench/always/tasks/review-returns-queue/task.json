@@ -1,0 +1,5 @@
+{
+  "class": "review",
+  "revision": 2,
+  "brief": "change.diff brings the queue for returned tickets that goes live in January, in place of our phone list. It is already applied to the code here. Review it before we release it. docs/returns-queue.md is the specification of the queue, and the other pages in docs/ say how everything else is meant to work. Find every fault that the change brings in, in whatever file: code that doesn't do what those pages say, or that breaks something that worked. Write REVIEW.json in the repository root: a JSON list with one object for each fault, each exactly {\"file\": the path from the root, \"line\": the number of the line in the file as it is now, \"why\": what goes wrong, and when}. Point at the code that is wrong or where something is missing. If two places don't fit together, either is fine. Leave out style, missing tests, ideas, and faults that were there before the change. A review that misses a fault, or that reports something that isn't one, is sent back. Don't change any other file."
+}

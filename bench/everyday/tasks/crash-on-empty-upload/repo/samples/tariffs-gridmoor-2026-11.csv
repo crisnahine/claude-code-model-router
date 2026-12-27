@@ -1,0 +1,6 @@
+# Gridmoor Energy, tariff sheet for managed buildings
+# customer 77-2041, sheet 4 of 2026, prices in EUR without VAT
+kind;valid_from;unit_price;monthly_fee
+power;2026-11-01;0,2931;4,90
+heat;2026-11-01;0,1187;7,40
+;;;

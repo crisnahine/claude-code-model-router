@@ -1,0 +1,109 @@
+{
+  "service": "partner-api",
+  "policy": "2026-11",
+  "matrix": {
+    "node": ["22", "24"]
+  },
+  "triggers": {
+    "pull_request": true,
+    "push": ["main"],
+    "paths": ["src/**", "openapi/**", "test/**", "package-lock.json"],
+    "nightly": "02:45"
+  },
+  "env": {
+    "SERVICE": "partner-api",
+    "NPM_CONFIG_REGISTRY": "https://packages.tarnholt.example/npm/"
+  },
+  "jobs": {
+    "lint": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 5,
+      "runtime": "24",
+      "steps": [
+        { "name": "Install", "run": "npm ci" },
+        { "name": "Style", "run": "npm run lint" },
+        { "name": "Check the description of the API", "run": "npx spectral lint openapi/partner.yaml" }
+      ]
+    },
+    "unit": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 14,
+      "matrix": true,
+      "steps": [
+        { "name": "Install", "run": "npm ci" },
+        { "name": "Test", "run": "npm test" }
+      ]
+    },
+    "secrets-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "steps": [
+        { "name": "Fetch the scanner", "run": "tarnctl tool install keyhound" },
+        { "name": "Scan the change", "run": "keyhound scan --since origin/main --redact" }
+      ]
+    },
+    "data-scan": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 8,
+      "steps": [
+        { "name": "Fetch the rules", "run": "tarnctl rules pull personal-data" },
+        { "name": "Look for personal data in logs and fixtures", "run": "tarnctl rules run personal-data --fail-on medium" }
+      ]
+    },
+    "contract": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 15,
+      "needs": ["unit"],
+      "runtime": "24",
+      "steps": [
+        { "name": "Fetch what the partners rely on", "run": "tarnctl contracts pull --provider partner-api" },
+        { "name": "Check each one", "run": "npm run test:contracts -- --all-partners" }
+      ]
+    },
+    "build": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 18,
+      "needs": ["lint", "unit"],
+      "runtime": "24",
+      "steps": [
+        { "name": "Install", "run": "npm ci --omit dev" },
+        { "name": "Build the image", "run": "tarnctl image build --file Dockerfile" },
+        { "name": "Push it", "run": "tarnctl image push --tag $BUILD_ID" }
+      ]
+    },
+    "integration": {
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 30,
+      "needs": ["build"],
+      "runtime": "24",
+      "services": {
+        "db": "postgres:16"
+      },
+      "steps": [
+        { "name": "Fill the store", "run": "node tools/seed-agents.js --count 12" },
+        { "name": "Test", "run": "npm run test:integration" }
+      ]
+    },
+    "e2e": {
+      "runner": "ubuntu-24.04-large",
+      "timeout_minutes": 45,
+      "needs": ["build"],
+      "steps": [
+        { "name": "Start the whole site", "run": "tarnctl site up --with-build $BUILD_ID" },
+        { "name": "Book as an agent", "run": "tarnctl journeys run --service partner-api --as agent" }
+      ]
+    }
+  },
+  "required_checks": [
+    "lint",
+    "unit",
+    "secrets-scan",
+    "data-scan",
+    "contract",
+    "build",
+    "integration",
+    "e2e"
+  ],
+  "cache": ["~/.npm"],
+  "notify": "#partners"
+}

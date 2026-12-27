@@ -1,0 +1,782 @@
+From: Tamsin Orde <tamsin@corvenstreet.example>
+Date: Tue, 15 Dec 2026 10:20:31 +0000
+Subject: [PATCH] A queue for returned tickets in place of the phone list
+
+Tickets that come back are offered to the people in the queue before they go
+on public sale (docs/returns-queue.md):
+
+- waiting.py has the places in the queue, offers.py what is offered to them.
+- Giving tickets back hands the seats to the queue. What nobody there can use
+  goes on sale as before.
+- An offer is taken, declined or runs out. The job that cron runs every minute
+  clears up after the last ones.
+- The phone list moves into the queue, and its module and its table go.
+---
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -10,9 +10,9 @@
+ | `boxoffice/web.py` | What the web shop and the counter call. |
+ | `boxoffice/sales.py` | Baskets, buying, giving tickets back. |
+ | `boxoffice/seats.py`, `boxoffice/orders.py`, `boxoffice/performances.py`, `boxoffice/customers.py` | What the database holds. |
+-| `boxoffice/phone_list.py` | The list of people who called because a performance was sold out. |
++| `boxoffice/waiting.py`, `boxoffice/offers.py` | The queue for tickets that come back, and the offers to it. |
+ | `boxoffice/jobs.py`, `boxoffice/report.py` | What runs every minute, and the sheet for the evening. |
+ | `boxoffice/migrations/` | The tables. |
+ | `docs/` | How it is all meant to work. |
+ 
+-Start with [the conventions](docs/conventions.md) and [seats and sales](docs/seats-and-sales.md).
++Start with [the conventions](docs/conventions.md) and [seats and sales](docs/seats-and-sales.md). [The returns queue](docs/returns-queue.md) is the newest part.
+diff --git a/boxoffice/jobs.py b/boxoffice/jobs.py
+--- a/boxoffice/jobs.py
++++ b/boxoffice/jobs.py
+@@ -2,7 +2,7 @@
+ import logging
+ import sys
+ 
+-from boxoffice import clock, db
++from boxoffice import clock, db, offers
+ 
+ log = logging.getLogger(__name__)
+ 
+@@ -15,7 +15,7 @@
+     )
+ 
+ 
+-JOBS = (release_baskets,)
++JOBS = (release_baskets, offers.run_out)
+ 
+ 
+ def run(conn):
+diff --git a/boxoffice/migrations/0002_returns_queue.sql b/boxoffice/migrations/0002_returns_queue.sql
+new file mode 100644
+--- /dev/null
++++ b/boxoffice/migrations/0002_returns_queue.sql
+@@ -0,0 +1,37 @@
++CREATE TABLE queue_entries (
++    id INTEGER PRIMARY KEY,
++    performance_id INTEGER NOT NULL REFERENCES performances (id),
++    customer_id INTEGER NOT NULL REFERENCES customers (id),
++    party INTEGER NOT NULL CHECK (party BETWEEN 1 AND 6),
++    queued_at TEXT NOT NULL,
++    status TEXT NOT NULL DEFAULT 'waiting',
++    missed INTEGER NOT NULL DEFAULT 0
++);
++
++CREATE UNIQUE INDEX one_place_in_the_queue ON queue_entries (performance_id, customer_id)
++    WHERE status IN ('waiting', 'offered');
++
++CREATE TABLE offers (
++    id INTEGER PRIMARY KEY,
++    entry_id INTEGER NOT NULL REFERENCES queue_entries (id),
++    total INTEGER NOT NULL,
++    status TEXT NOT NULL DEFAULT 'open',
++    made_at TEXT NOT NULL,
++    expires_at TEXT NOT NULL
++);
++
++CREATE INDEX open_offers ON offers (expires_at) WHERE status = 'open';
++
++CREATE TABLE offer_seats (
++    offer_id INTEGER NOT NULL REFERENCES offers (id),
++    seat_id INTEGER NOT NULL REFERENCES seats (id),
++    PRIMARY KEY (offer_id, seat_id)
++);
++
++-- The phone list moves into the queue.
++INSERT INTO queue_entries (performance_id, customer_id, party, queued_at)
++SELECT performance_id, customer_id, party, noted_at
++FROM waiting_list
++ORDER BY noted_at, id;
++
++DROP TABLE waiting_list;
+diff --git a/boxoffice/offers.py b/boxoffice/offers.py
+new file mode 100644
+--- /dev/null
++++ b/boxoffice/offers.py
+@@ -0,0 +1,162 @@
++"""Offers of returned tickets to the queue (docs/returns-queue.md, sections 3 and 4)."""
++from typing import NamedTuple
++
++from boxoffice import clock, customers, mail, money, orders, performances, seats, waiting
++from boxoffice.db import transaction
++from boxoffice.errors import NotFound, Refused
++
++OPEN, TAKEN, DECLINED, RUN_OUT = "open", "taken", "declined", "run out"
++
++OPEN_HOURS = 4
++LAST_HOURS = 1  # before the start, when an offer ends at the latest
++CLOSED_HOURS = 2  # before the start, when there are no new offers
++AT_ONCE = 50
++
++
++class Offer(NamedTuple):
++    id: int
++    entry_id: int
++    total: int
++    status: str
++    expires_at: str
++
++
++def load(conn, offer_id):
++    row = conn.execute("SELECT id, entry_id, total, status, expires_at FROM offers WHERE id = ?", (offer_id,)).fetchone()
++    if row is None:
++        raise NotFound("no such offer")
++    return Offer(*row)
++
++
++def open_of(conn, entry):
++    """The open offer of an entry, or None."""
++    row = conn.execute("SELECT id FROM offers WHERE entry_id = ? AND status = ?", (entry.id, OPEN)).fetchone()
++    return load(conn, row["id"]) if row else None
++
++
++def seats_of(conn, offer, performance_id):
++    ids = {row["seat_id"] for row in conn.execute("SELECT seat_id FROM offer_seats WHERE offer_id = ?", (offer.id,))}
++    return [seat for seat in seats.of_performance(conn, performance_id) if seat.id in ids]
++
++
++# Making offers
++
++
++def side_by_side(left, party):
++    """The first `party` seats next to each other in one row, or an empty list."""
++    left = sorted(left, key=lambda seat: (seat.row, seat.number))
++    for start in range(len(left) - party + 1):
++        block = left[start:start + party]
++        if all((seat.row, seat.number) == (block[0].row, block[0].number + n) for n, seat in enumerate(block)):
++            return block
++    return []
++
++
++def hand_out(conn, performance, returned):
++    """Offers seats that came back to the queue, and puts the others on sale. Has to be called inside a transaction."""
++    left = list(returned)
++    if clock.now() < clock.after(performance.starts_at, hours=-CLOSED_HOURS):
++        for entry in waiting.in_order(conn, performance.id):
++            block = side_by_side(left, entry.party)
++            if block:
++                _offer(conn, performance, entry, block)
++                left = [seat for seat in left if seat not in block]
++    seats.set_status(conn, left, seats.FREE)
++
++
++def _offer(conn, performance, entry, block):
++    now = clock.now()
++    total = block[0].price * entry.party
++    expires_at = min(clock.after(now, hours=OPEN_HOURS), clock.after(performance.starts_at, hours=-LAST_HOURS))
++    offer_id = conn.execute(
++        "INSERT INTO offers (entry_id, total, made_at, expires_at) VALUES (?, ?, ?, ?)", (entry.id, total, now, expires_at)
++    ).lastrowid
++    conn.executemany("INSERT INTO offer_seats (offer_id, seat_id) VALUES (?, ?)", [(offer_id, seat.id) for seat in block])
++    seats.set_status(conn, block, seats.OFFERED)
++    waiting.set_status(conn, entry, waiting.OFFERED)
++    names = ", ".join(seat.name for seat in block)
++    mail.queue(
++        conn,
++        customers.load(conn, entry.customer_id),
++        f"Tickets for {performance.title}",
++        f"We have {names} for you, for {money.text(total)}. They are yours until {clock.for_people(expires_at)}.",
++    )
++
++
++# How an offer ends
++
++
++def _open_offer(conn, customer, offer_id):
++    """An open offer of this customer, with its entry."""
++    offer = load(conn, offer_id)
++    entry = waiting.load(conn, offer.entry_id)
++    if entry.customer_id != customer.id:
++        raise NotFound("no such offer")
++    if offer.status != OPEN:
++        raise Refused("this offer isn't open any more")
++    return offer, entry
++
++
++def _close(conn, offer, status):
++    conn.execute("UPDATE offers SET status = ? WHERE id = ?", (status, offer.id))
++
++
++def take(conn, customer, offer_id, payment_ref):
++    """Sells the seats of the offer to the customer."""
++    with transaction(conn):
++        offer, entry = _open_offer(conn, customer, offer_id)
++        performance = performances.load(conn, entry.performance_id)
++        order = orders.create(conn, customer, performance, seats_of(conn, offer, performance.id), payment_ref)
++        _close(conn, offer, TAKEN)
++        waiting.set_status(conn, entry, waiting.DONE)
++        return order
++
++
++def _decline(conn, offer, entry):
++    _close(conn, offer, DECLINED)
++    waiting.set_status(conn, entry, waiting.LEFT)
++    performance = performances.load(conn, entry.performance_id)
++    hand_out(conn, performance, seats_of(conn, offer, performance.id))
++
++
++def decline(conn, customer, offer_id):
++    with transaction(conn):
++        _decline(conn, *_open_offer(conn, customer, offer_id))
++
++
++def leave(conn, customer, entry_id):
++    """The customer gives up the place in the queue."""
++    with transaction(conn):
++        entry = waiting.of_customer(conn, customer, entry_id)
++        if entry.status not in (waiting.WAITING, waiting.OFFERED):
++            raise Refused("this customer isn't in the queue")
++        waiting.set_status(conn, entry, waiting.LEFT)
++
++
++def run_out(conn):
++    """Clears up after offers that nobody took in time."""
++    late = conn.execute(
++        "SELECT id FROM offers WHERE status = ? AND expires_at < ? ORDER BY expires_at, id LIMIT ?", (OPEN, clock.now(), AT_ONCE)
++    ).fetchall()
++    for row in late:
++        with transaction(conn):
++            _run_out(conn, row["id"])
++
++
++def _run_out(conn, offer_id):
++    offer = load(conn, offer_id)
++    if offer.status != OPEN:  # it was taken or declined in the meantime
++        return
++    entry = waiting.load(conn, offer.entry_id)
++    performance = performances.load(conn, entry.performance_id)
++    _close(conn, offer, RUN_OUT)
++    if entry.missed:
++        waiting.set_status(conn, entry, waiting.LEFT)
++        text = "It was the second one, so you have left the queue. You can join it again."
++    else:
++        waiting.to_the_back(conn, entry)
++        text = "You are at the back of the queue now, and we keep looking."
++    mail.queue(
++        conn, customers.load(conn, entry.customer_id), f"Tickets for {performance.title}", f"Our offer has run out. {text}"
++    )
++    hand_out(conn, performance, seats_of(conn, offer, performance.id))
+diff --git a/boxoffice/phone_list.py b/boxoffice/phone_list.py
+deleted file mode 100644
+--- a/boxoffice/phone_list.py
++++ /dev/null
+@@ -1,38 +0,0 @@
+-"""Who called because a performance was sold out (docs/seats-and-sales.md)."""
+-from boxoffice import clock
+-from boxoffice.db import transaction
+-from boxoffice.errors import BadRequest, Refused
+-
+-MOST_SEATS = 6
+-
+-
+-def add(conn, customer, performance, party):
+-    """Writes a customer down."""
+-    if type(party) is not int or not 1 <= party <= MOST_SEATS:
+-        raise BadRequest(f"a party has 1 to {MOST_SEATS} people")
+-    with transaction(conn):
+-        if conn.execute(
+-            "SELECT 1 FROM waiting_list WHERE performance_id = ? AND customer_id = ?", (performance.id, customer.id)
+-        ).fetchone():
+-            raise Refused(f"{customer.name} is on the list")
+-        conn.execute(
+-            "INSERT INTO waiting_list (performance_id, customer_id, party, noted_at) VALUES (?, ?, ?, ?)",
+-            (performance.id, customer.id, party, clock.now()),
+-        )
+-
+-
+-def to_ring(conn, performance):
+-    """(name, party) of all who still wait, the longest wait first."""
+-    rows = conn.execute(
+-        "SELECT c.name, w.party FROM waiting_list w JOIN customers c ON c.id = w.customer_id"
+-        " WHERE w.performance_id = ? AND w.done = 0 ORDER BY w.noted_at, w.id",
+-        (performance.id,),
+-    )
+-    return [tuple(row) for row in rows]
+-
+-
+-def mark_done(conn, customer, performance):
+-    """The customer has tickets now."""
+-    conn.execute(
+-        "UPDATE waiting_list SET done = 1 WHERE performance_id = ? AND customer_id = ?", (performance.id, customer.id)
+-    )
+diff --git a/boxoffice/report.py b/boxoffice/report.py
+--- a/boxoffice/report.py
++++ b/boxoffice/report.py
+@@ -1,7 +1,7 @@
+ """The sheet for the evening: how full the house is."""
+ from collections import Counter
+ 
+-from boxoffice import money, performances, phone_list, seats
++from boxoffice import money, performances, seats, waiting
+ 
+ 
+ def sheet(conn, performance_id):
+@@ -16,6 +16,7 @@
+         performance.title,
+         f"sold         {count[seats.SOLD]:>4}  {money.text(takings)}",
+         f"in baskets   {count[seats.HELD]:>4}",
++        f"on offer     {count[seats.OFFERED]:>4}",
+         f"free         {count[seats.FREE]:>4}",
+-        f"phone list   {len(phone_list.to_ring(conn, performance)):>4}",
++        f"in the queue {len(waiting.in_order(conn, performance.id)):>4}",
+     ]) + "\n"
+diff --git a/boxoffice/sales.py b/boxoffice/sales.py
+--- a/boxoffice/sales.py
++++ b/boxoffice/sales.py
+@@ -1,5 +1,5 @@
+ """Baskets, buying, and giving tickets back (docs/seats-and-sales.md)."""
+-from boxoffice import clock, customers, orders, performances, seats
++from boxoffice import clock, customers, offers, orders, performances, seats
+ from boxoffice.db import transaction
+ from boxoffice.errors import Refused
+ 
+@@ -51,5 +51,5 @@
+         orders.take_back(conn, [tickets[seat.id] for seat in returned])
+         credit = sum(max(tickets[seat.id].price - RETURN_FEE, 0) for seat in returned)
+         customers.add_credit(conn, customer, credit)
+-        seats.set_status(conn, returned, seats.FREE)
++        offers.hand_out(conn, performance, returned)
+     return credit
+diff --git a/boxoffice/seats.py b/boxoffice/seats.py
+--- a/boxoffice/seats.py
++++ b/boxoffice/seats.py
+@@ -4,7 +4,7 @@
+ from boxoffice import clock
+ from boxoffice.errors import BadRequest, NotFound
+ 
+-FREE, HELD, SOLD = "free", "held", "sold"
++FREE, HELD, OFFERED, SOLD = "free", "held", "offered", "sold"
+ 
+ _COLUMNS = "id, performance_id, row, number, price, status, held_by, held_until"
+ 
+diff --git a/boxoffice/waiting.py b/boxoffice/waiting.py
+new file mode 100644
+--- /dev/null
++++ b/boxoffice/waiting.py
+@@ -0,0 +1,88 @@
++"""The queue for returned tickets: who waits for which performance (docs/returns-queue.md, sections 1 and 2)."""
++from typing import NamedTuple
++
++from boxoffice import clock, performances
++from boxoffice.db import transaction
++from boxoffice.errors import BadRequest, NotFound, Refused
++
++MOST_SEATS = 6
++WAITING, OFFERED, DONE, LEFT = "waiting", "offered", "done", "left"
++
++_COLUMNS = "id, performance_id, customer_id, party, queued_at, status, missed"
++
++
++class Entry(NamedTuple):
++    id: int
++    performance_id: int
++    customer_id: int
++    party: int
++    queued_at: str
++    status: str
++    missed: int
++
++
++def load(conn, entry_id):
++    row = conn.execute(f"SELECT {_COLUMNS} FROM queue_entries WHERE id = ?", (entry_id,)).fetchone()
++    if row is None:
++        raise NotFound("no such place in the queue")
++    return Entry(*row)
++
++
++def of_customer(conn, customer, entry_id):
++    """An entry of this customer."""
++    entry = load(conn, entry_id)
++    if entry.customer_id != customer.id:
++        raise NotFound("no such place in the queue")
++    return entry
++
++
++def join(conn, customer, performance_id, party):
++    """Puts the customer at the back of the queue."""
++    if type(party) is not int or not 1 <= party <= MOST_SEATS:
++        raise BadRequest(f"a party has 1 to {MOST_SEATS} people")
++    with transaction(conn):
++        performance = performances.load_before_start(conn, performance_id)
++        if conn.execute(
++            "SELECT 1 FROM queue_entries WHERE performance_id = ? AND customer_id = ? AND status IN (?, ?)",
++            (performance.id, customer.id, WAITING, OFFERED),
++        ).fetchone():
++            raise Refused("this customer is in the queue")
++        entry_id = conn.execute(
++            "INSERT INTO queue_entries (performance_id, customer_id, party, queued_at) VALUES (?, ?, ?, ?)",
++            (performance.id, customer.id, party, clock.now()),
++        ).lastrowid
++    return load(conn, entry_id)
++
++
++def in_order(conn, performance_id):
++    """The entries that wait for an offer, from the front to the back."""
++    rows = conn.execute(
++        f"SELECT {_COLUMNS} FROM queue_entries WHERE performance_id = ? AND status = ? ORDER BY id",
++        (performance_id, WAITING),
++    )
++    return [Entry(*row) for row in rows.fetchall()]
++
++
++def position(conn, entry):
++    """1 for the front of the queue, or None for an entry that isn't waiting."""
++    if entry.status != WAITING:
++        return None
++    ahead = conn.execute(
++        "SELECT COUNT(*) FROM queue_entries WHERE performance_id = ? AND status = ?"
++        " AND (queued_at < ? OR (queued_at = ? AND id < ?))",
++        (entry.performance_id, WAITING, entry.queued_at, entry.queued_at, entry.id),
++    ).fetchone()[0]
++    return ahead + 1
++
++
++def set_status(conn, entry, status):
++    """Has to be called inside a transaction, like to_the_back."""
++    conn.execute("UPDATE queue_entries SET status = ? WHERE id = ?", (status, entry.id))
++
++
++def to_the_back(conn, entry):
++    """The entry waits again, behind all others."""
++    conn.execute(
++        "UPDATE queue_entries SET status = ?, queued_at = ?, missed = missed + 1 WHERE id = ?",
++        (WAITING, clock.now(), entry.id),
++    )
+diff --git a/boxoffice/web.py b/boxoffice/web.py
+--- a/boxoffice/web.py
++++ b/boxoffice/web.py
+@@ -4,7 +4,7 @@
+ import re
+ from typing import NamedTuple, Optional
+ 
+-from boxoffice import customers, performances, phone_list, sales, seats
++from boxoffice import customers, offers, performances, sales, seats, waiting
+ from boxoffice.errors import BadRequest, BoxOfficeError, NotFound
+ 
+ 
+@@ -40,17 +40,56 @@
+     return 200, {"credit": sales.give_back(conn, customer, order_id, request.body.get("seats"))}
+ 
+ 
+-def call_me(conn, customer, request, performance_id):
+-    performance = performances.load_before_start(conn, performance_id)
+-    phone_list.add(conn, customer, performance, request.body.get("party"))
+-    return 201, {}
++def _place(conn, entry):
++    """What a customer sees of their place in the queue."""
++    offer = offers.open_of(conn, entry)
++    return {
++        "entry": entry.id,
++        "performance": entry.performance_id,
++        "party": entry.party,
++        "status": entry.status,
++        "position": waiting.position(conn, entry),
++        "offer": offer and {
++            "offer": offer.id,
++            "seats": [seat.name for seat in offers.seats_of(conn, offer, entry.performance_id)],
++            "total": offer.total,
++            "expires_at": offer.expires_at,
++        },
++    }
++
++
++def join_queue(conn, customer, request, performance_id):
++    return 201, _place(conn, waiting.join(conn, customer, performance_id, request.body.get("party")))
++
++
++def see_place(conn, customer, request, entry_id):
++    return 200, _place(conn, waiting.of_customer(conn, customer, entry_id))
++
++
++def leave_queue(conn, customer, request, entry_id):
++    offers.leave(conn, customer, entry_id)
++    return 200, {}
++
++
++def take_offer(conn, customer, request, offer_id):
++    order = offers.take(conn, customer, offer_id, _text(request, "payment_ref"))
++    return 201, {"order": order.id}
++
++
++def decline_offer(conn, customer, request, offer_id):
++    offers.decline(conn, customer, offer_id)
++    return 200, {}
+ 
+ 
+ ROUTES = [
+     ("GET", r"/performances/([0-9]+)/seats", seats_on_sale),
+     ("POST", r"/performances/([0-9]+)/basket", hold),
+     ("POST", r"/performances/([0-9]+)/orders", buy),
+-    ("POST", r"/performances/([0-9]+)/calls", call_me),
++    ("POST", r"/performances/([0-9]+)/queue", join_queue),
++    ("GET", r"/queue/([0-9]+)", see_place),
++    ("DELETE", r"/queue/([0-9]+)", leave_queue),
++    ("POST", r"/offers/([0-9]+)/take", take_offer),
++    ("POST", r"/offers/([0-9]+)/decline", decline_offer),
+     ("POST", r"/orders/([0-9]+)/returns", give_back),
+ ]
+ 
+diff --git a/docs/returns-queue.md b/docs/returns-queue.md
+new file mode 100644
+--- /dev/null
++++ b/docs/returns-queue.md
+@@ -0,0 +1,67 @@
++# The returns queue
++
++From January on, the phone list is gone. People put themselves in a queue for a performance, and tickets that come back are offered to
++them before anybody else can have them.
++
++## 1. Words
++
++1.1 An **entry** is one customer's place in the queue of one performance, for a **party** of 1 to 6 people.
++
++1.2 An **offer** is a number of seats that are kept for one entry for some time. It has a total, the prices of its seats added up. That
++is what the payment page asks for.
++
++1.3 The queue is in the order of `queued_at`. When two entries have the same time, the one that was made first comes first.
++
++## 2. Getting in and out
++
++2.1 Anybody can join until the performance starts, also when it isn't sold out: some wait for better seats. A customer has one place at a
++time for a performance.
++
++2.2 A customer can see where they are: 1 is the front. An entry that has an offer has no position, and those behind it move up.
++
++2.3 A customer can leave at any time. If there is an open offer, leaving declines it.
++
++2.4 Whoever got tickets, declined, or left has no place any more, and can join again at the back.
++
++## 3. Offers
++
++3.1 When tickets come back, their seats go through the queue from the front. Each entry in turn is offered as many seats as its party has
++people, if there are that many next to each other among the seats that are left. Next to each other means in the same row, with numbers
++that follow on. If there are several such places, it is the one in the row nearest to the front, with the lowest number. An entry
++for which there is no such place is passed over and keeps its position, and the next one has its turn.
++
++3.2 Only seats that come back are offered. They aren't put together with seats on public sale: those, people can buy themselves.
++
++3.3 What nobody in the queue is offered goes on public sale at once.
++
++3.4 A seat with an open offer has the state `offered`. Nobody can buy it or put it in a basket, except by taking the offer.
++
++3.5 An offer is open for four hours, but never longer than until one hour before the start. Its last moment is `expires_at`. After
++that it can't be taken or declined any more, even if the job that clears up hasn't come by yet.
++
++3.6 In the last two hours before the start there are no new offers. What comes back then goes on public sale at once.
++
++3.7 The customer gets a mail with the seats, the total and the time until which the offer is open.
++
++## 4. How an offer ends
++
++4.1 **Taken.** The customer pays the total, the seats are sold, and the entry is done.
++
++4.2 **Declined.** The entry has left the queue.
++
++4.3 **Run out.** The first time this happens, the entry goes to the back of the queue: its new `queued_at` is the time at which the
++job of 4.5 finds it. The second time it has left the queue. The customer gets a mail in both cases.
++
++4.4 After 4.2 and 4.3 the seats go through the queue again, as in section 3. That can mean the same customer again when nobody else fits.
++
++4.5 The job that clears up after 4.3 runs every minute and does 50 offers at most, those first that ran out first. The rest is for the next minute.
++
++## 5. The evening's sheet
++
++It says how many seats are on offer and, in place of the phone list, how many entries wait in the queue. Those with an offer don't count
++as waiting.
++
++## 6. Moving over
++
++The phone list moves into the queue: everybody on it who still waits gets an entry, with the time at which the counter wrote them down as
++`queued_at`. Then the old table goes. We have the record of who was rung in the counter's own book.
+diff --git a/docs/seats-and-sales.md b/docs/seats-and-sales.md
+--- a/docs/seats-and-sales.md
++++ b/docs/seats-and-sales.md
+@@ -9,6 +9,7 @@
+ | :-- | :-- |
+ | `free` | On public sale. |
+ | `held` | In somebody's basket until `held_until`. After that anybody can have it, even if the job that tidies up hasn't come by yet. |
++| `offered` | Came back, and is kept for somebody in the returns queue. |
+ | `sold` | Somebody has a ticket for it. |
+ 
+ ## Buying
+@@ -21,9 +22,5 @@
+ ## Giving tickets back
+ 
+ A customer can give back some or all tickets of an order until the performance starts. The price goes to the customer's credit, less
+-2 pounds for each ticket. For a ticket that cost less than that, there is no credit. The seats go back on public sale.
+-
+-## The phone list
+-
+-When a performance is sold out, people call. The counter writes them down with the size of their party, once for each performance, and
+-rings them when something comes back. Whoever got tickets that way is marked as done and stays on the list for the record.
++2 pounds for each ticket. For a ticket that cost less than that, there is no credit. The seats go to the
++[returns queue](returns-queue.md), and on public sale when nobody there wants them.
+diff --git a/tests/test_migrations.py b/tests/test_migrations.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_migrations.py
+@@ -0,0 +1,19 @@
++import unittest
++
++from boxoffice import db, waiting
++
++
++class MigrationTest(unittest.TestCase):
++    def test_the_phone_list_moves_into_the_queue(self):
++        conn = db.connect(":memory:")
++        self.addCleanup(conn.close)
++        db.migrate(conn, last=1)
++        conn.execute("INSERT INTO performances VALUES (1, 'The Paper Lighthouse', '2026-12-04T19:30:00Z')")
++        conn.executemany("INSERT INTO customers (id, name, email) VALUES (?, ?, ?)", [(1, "Ada", "a@x.example"), (2, "Ben", "b@x.example")])
++        conn.executemany(
++            "INSERT INTO waiting_list (performance_id, customer_id, party, noted_at) VALUES (1, ?, ?, ?)",
++            [(1, 2, "2026-11-30T15:00:00Z"), (2, 4, "2026-11-30T09:00:00Z")],
++        )
++        db.migrate(conn)
++        self.assertEqual([(e.customer_id, e.party, e.queued_at) for e in waiting.in_order(conn, 1)],
++                         [(2, 4, "2026-11-30T09:00:00Z"), (1, 2, "2026-11-30T15:00:00Z")])
+diff --git a/tests/test_phone_list.py b/tests/test_phone_list.py
+deleted file mode 100644
+--- a/tests/test_phone_list.py
++++ /dev/null
+@@ -1,19 +0,0 @@
+-from boxoffice import performances, phone_list
+-from tests.support import HouseTest
+-
+-
+-class PhoneListTest(HouseTest):
+-    def test_the_longest_wait_comes_first(self):
+-        performance = performances.load(self.conn, 1)
+-        for customer, party in ((3, 2), (2, 4), (4, 1)):
+-            self.call("POST", "/performances/1/calls", customer, party=party)
+-        phone_list.mark_done(self.conn, self.customer(2), performance)
+-        self.assertEqual(phone_list.to_ring(self.conn, performance), [("Cleo", 2), ("Dov", 1)])
+-
+-    def test_once_for_each_performance(self):
+-        self.call("POST", "/performances/1/calls", 2, party=2)
+-        self.assertEqual(self.answer("POST", "/performances/1/calls", 2, party=3)[0], 409)
+-
+-    def test_the_size_of_a_party(self):
+-        for party in (0, 7, "2", None):
+-            self.assertEqual(self.answer("POST", "/performances/1/calls", 2, party=party)[0], 400)
+diff --git a/tests/test_queue.py b/tests/test_queue.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_queue.py
+@@ -0,0 +1,97 @@
++from boxoffice import jobs
++from tests.support import HouseTest
++
++
++class QueueTest(HouseTest):
++    def join(self, customer, party):
++        return self.call("POST", "/performances/1/queue", customer, party=party)["entry"]
++
++    def place(self, customer, entry):
++        return self.call("GET", f"/queue/{entry}", customer)
++
++    def give_back(self, *names):
++        self.call("POST", f"/orders/{self.order}/returns", 1, seats=list(names))
++
++    def mails(self, address):
++        return [row["body"] for row in self.conn.execute("SELECT body FROM outbox WHERE address = ? ORDER BY id", (address,))]
++
++    def test_positions(self):
++        first, second = self.join(2, 2), self.join(3, 1)
++        self.assertEqual([self.place(2, first)["position"], self.place(3, second)["position"]], [1, 2])
++        self.assertEqual(self.answer("POST", "/performances/1/queue", 2, party=1)[0], 409)
++
++    def test_the_size_of_a_party(self):
++        for party in (0, 7, "2", None, True):
++            self.assertEqual(self.answer("POST", "/performances/1/queue", 2, party=party)[0], 400)
++
++    def test_returned_seats_are_offered(self):
++        entry = self.join(2, 2)
++        self.give_back("A3", "A4", "A5")
++        self.assertEqual(self.place(2, entry), {
++            "entry": entry, "performance": 1, "party": 2, "status": "offered", "position": None,
++            "offer": {"offer": 1, "seats": ["A3", "A4"], "total": 6000, "expires_at": "2026-12-01T16:00:00Z"},
++        })
++        self.assertEqual(self.on_sale()[0], "A5")
++        self.assertEqual(self.mails("ben@post.example"), [
++            "Dear Ben,\n\nWe have A3, A4 for you, for £60.00. They are yours until 1 December, 16:00.\n"])
++
++    def test_a_party_that_does_not_fit_is_passed_over(self):
++        big, small = self.join(2, 3), self.join(3, 1)
++        self.give_back("A1", "A3", "A4")
++        self.assertEqual(self.place(2, big)["position"], 1)
++        self.assertEqual(self.place(3, small)["offer"]["seats"], ["A1"])
++        self.assertEqual(self.on_sale()[:2], ["A3", "A4"])
++
++    def test_an_offer_is_taken(self):
++        entry = self.join(2, 2)
++        self.give_back("A1", "A2")
++        order = self.call("POST", "/offers/1/take", 2, payment_ref="p-9")["order"]
++        self.assertEqual(self.place(2, entry)["status"], "done")
++        self.assertEqual(self.call("POST", f"/orders/{order}/returns", 2, seats=["A1"]), {"credit": 2800})
++        self.assertEqual(self.answer("POST", "/offers/1/take", 2, payment_ref="p-9")[0], 409)
++
++    def test_a_declined_offer_goes_on(self):
++        first, second = self.join(2, 1), self.join(3, 1)
++        self.give_back("A1")
++        self.call("POST", "/offers/1/decline", 2)
++        self.assertEqual(self.place(2, first)["status"], "left")
++        self.assertEqual(self.place(3, second)["offer"]["seats"], ["A1"])
++
++    def test_an_offer_runs_out(self):
++        entry = self.join(2, 1)
++        self.give_back("A1")
++        self.set_time("2026-12-01T16:00:00Z")
++        jobs.run(self.conn)
++        self.assertEqual(self.place(2, entry)["offer"]["offer"], 1)
++        self.set_time("2026-12-01T16:01:00Z")
++        jobs.run(self.conn)
++        self.assertEqual(self.place(2, entry)["offer"]["offer"], 2)
++        self.set_time("2026-12-01T20:02:00Z")
++        jobs.run(self.conn)
++        self.assertEqual(self.place(2, entry)["status"], "left")
++        self.assertEqual(self.on_sale()[0], "A1")
++        self.assertEqual(len(self.mails("ben@post.example")), 4)
++
++    def test_leaving(self):
++        entry = self.join(2, 1)
++        self.assertEqual(self.answer("DELETE", f"/queue/{entry}", 3)[0], 404)
++        self.call("DELETE", f"/queue/{entry}", 2)
++        self.assertEqual(self.place(2, entry)["status"], "left")
++        self.assertEqual(self.answer("DELETE", f"/queue/{entry}", 2)[0], 409)
++        self.join(2, 2)
++
++    def test_somebody_elses_offer(self):
++        entry = self.join(2, 1)
++        self.give_back("A1")
++        for method, path in (("GET", f"/queue/{entry}"), ("POST", "/offers/1/take"), ("POST", "/offers/1/decline")):
++            self.assertEqual(self.answer(method, path, 3, payment_ref="p-9")[0], 404)
++
++    def test_the_last_hours(self):
++        self.join(2, 1)
++        self.set_time("2026-12-04T17:00:00Z")
++        self.give_back("A1")
++        self.assertEqual(self.call("GET", "/queue/1", 2)["offer"]["expires_at"], "2026-12-04T18:30:00Z")
++        self.set_time("2026-12-04T17:30:00Z")
++        self.join(3, 1)
++        self.give_back("A2")
++        self.assertEqual(self.on_sale()[0], "A2")
+diff --git a/tests/test_report.py b/tests/test_report.py
+--- a/tests/test_report.py
++++ b/tests/test_report.py
+@@ -6,11 +6,12 @@
+     def test_the_sheet(self):
+         self.call("POST", "/performances/1/basket", 2, seats=["B1", "B2"])
+         self.call("POST", f"/orders/{self.order}/returns", 1, seats=["A6"])
+-        self.call("POST", "/performances/1/calls", 3, party=2)
++        self.call("POST", "/performances/1/queue", 3, party=2)
+         self.assertEqual(report.sheet(self.conn, 1).splitlines(), [
+             "The Paper Lighthouse",
+             "sold            5  £150.00",
+             "in baskets      2",
++            "on offer        0",
+             "free           11",
+-            "phone list      1",
++            "in the queue    1",
+         ])

@@ -1,0 +1,97 @@
+{
+  "account": "mirefall-water-board",
+  "name": "Mirefall Water Board",
+  "timezone": "Europe/Amsterdam",
+  "currency": "EUR",
+  "tax_region": "eu-south",
+  "interval": "month",
+  "journal": [
+    {
+      "at": "2025-10-04T16:04:43Z",
+      "type": "start",
+      "plan": "team",
+      "seats": 5,
+      "by": "Wenche",
+      "note": "From the yearly review call"
+    },
+    {
+      "at": "2025-11-06T14:47:28Z",
+      "type": "addon",
+      "addon": "sandbox",
+      "by": "Teodor",
+      "note": "Fewer seats over the summer"
+    },
+    {
+      "at": "2025-12-01T18:10:46Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 2,
+      "by": "Pascal"
+    },
+    {
+      "at": "2025-12-26T05:32:08Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 1,
+      "by": "Imke",
+      "note": "Asked for by phone"
+    },
+    {
+      "at": "2026-01-26T20:20:32Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 1,
+      "by": "Odile",
+      "note": "Moved from a rival product"
+    },
+    {
+      "at": "2026-02-06T11:19:26Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 1,
+      "by": "Wenche"
+    },
+    {
+      "at": "2026-03-02T04:11:42Z",
+      "type": "addon",
+      "addon": "phone_line",
+      "note": "Moved from a rival product"
+    },
+    {
+      "at": "2026-04-04T07:18:35Z",
+      "type": "addon_end",
+      "addon": "sandbox",
+      "by": "Odile",
+      "note": "Fewer seats over the summer"
+    },
+    {
+      "at": "2026-05-03T18:21:02Z",
+      "type": "addon_end",
+      "addon": "phone_line",
+      "by": "Pascal",
+      "note": "Agreed with sales"
+    },
+    {
+      "at": "2026-06-11T16:47:37Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 1,
+      "by": "Odile",
+      "note": "By the customer on the web page"
+    },
+    {
+      "at": "2026-07-13T04:16:42Z",
+      "type": "addon",
+      "addon": "sandbox",
+      "by": "Runa",
+      "note": "New branch opened"
+    },
+    {
+      "at": "2026-08-20T17:30:58Z",
+      "type": "change",
+      "plan": "business",
+      "seats": 1,
+      "note": "Three people left"
+    }
+  ]
+}

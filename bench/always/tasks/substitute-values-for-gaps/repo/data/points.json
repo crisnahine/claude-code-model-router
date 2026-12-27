@@ -1,0 +1,26 @@
+[
+  {
+    "id": "QM-104",
+    "name": "Dairy, cold store",
+    "kind": "load",
+    "check": "QM-105"
+  },
+  {
+    "id": "QM-105",
+    "name": "Dairy, cold store, second meter",
+    "kind": "load",
+    "check": null
+  },
+  {
+    "id": "QM-211",
+    "name": "Quillmere school, roof",
+    "kind": "solar",
+    "check": null
+  },
+  {
+    "id": "QM-340",
+    "name": "Sawmill Hollin",
+    "kind": "load",
+    "check": null
+  }
+]

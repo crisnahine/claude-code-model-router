@@ -128,7 +128,16 @@ class Diff(unittest.TestCase):
                 self.assertTrue(up.has_pending(changes))
                 self.assertIn(said, up.report(changes))
                 self.assertFalse(up.has_pending(up.diff(state(lifecycle=now), state(lifecycle=now))))
-        self.assertFalse(up.has_pending(up.diff(state(lifecycle={}), state(lifecycle=active))), "a new model that is active is no retirement")
+
+    def test_a_new_version_of_a_model_is_named_and_is_pending_alone(self):
+        """docs/STRATEGY.md asks for trials as soon as one is out."""
+        was = {"claude-sonnet-5-6": {"state": "Active", "retires": "Not before X"}}
+        changes = up.diff(state(lifecycle=was), state(lifecycle={**was, "claude-sonnet-5-7": was["claude-sonnet-5-6"]}))
+        self.assertTrue(up.has_pending(changes))
+        self.assertIn("New models: claude-sonnet-5-7", up.report(changes))
+        self.assertEqual([key for key in ("newly_deprecated", "retirement_changed", "models_dropped") if changes[key]], [], "it is no retirement")
+        gone = up.diff(state(lifecycle=was), state(lifecycle={**was, "claude-sonnet-5-7": {"state": "Retired", "retires": "X"}}))
+        self.assertNotIn("New models", up.report(gone))
 
 
 class Command(unittest.TestCase):

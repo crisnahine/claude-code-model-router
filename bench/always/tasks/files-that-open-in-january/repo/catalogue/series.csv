@@ -1,0 +1,44 @@
+series,collection,title,class
+TC/1,Town clerk,"Council minutes, public part",O
+TC/2,Town clerk,"Committee minutes, confidential part",C
+TC/3,Town clerk,General correspondence,A
+TC/4,Town clerk,Contracts and tenders,A
+TC/5,Town clerk,Legal opinions,L
+HB/1,Harbour board,Board minutes,C
+HB/2,Harbour board,Dredging and moorings,A
+HB/3,Harbour board,Accidents and salvage claims,L
+HB/4,Harbour board,Staff files,P
+PW/1,Public works,Roads,A
+PW/2,Public works,Water and drains,A
+PW/3,Public works,Housing repairs,A
+PW/4,Public works,Compulsory purchase,C
+ED/1,Education,School log books,A
+ED/2,Education,Inspectors' reports,C
+ED/3,Education,Pupils' records,P
+ED/4,Education,School buildings,A
+HS/1,Health and welfare,Clinics,A
+HS/2,Health and welfare,Welfare case files,P
+HS/3,Health and welfare,Boarded-out children,P
+HS/4,Health and welfare,Reports of the medical officer,C
+RV/1,Rates and valuation,Valuation lists,A
+RV/2,Rates and valuation,Rate appeals,L
+LB/1,The city library's own records,The librarian's correspondence,A
+LB/2,The city library's own records,Reading rooms,A
+LB/3,The city library's own records,Staff files,P
+DBR/1,Brindlewood shipyard,Board,C
+DBR/2,Brindlewood shipyard,Wages and staff,A
+DBR/3,Brindlewood shipyard,Plans and drawings of ships,C
+DBR/4,Brindlewood shipyard,Contracts with customers,C
+DFK/1,Falkrath family papers,Estate,A
+DFK/2,Falkrath family papers,Letters,C
+DFK/3,Falkrath family papers,Diaries,C
+DFK/4,Falkrath family papers,Household,A
+DWG/1,Wraymouth Women's Guild,Minutes,C
+DWG/2,Wraymouth Women's Guild,Events,A
+DWG/3,Wraymouth Women's Guild,Applications to the relief fund,P
+DOR/1,Orpheum Theatre,Programmes and posters,O
+DOR/2,Orpheum Theatre,Contracts with artists,L
+DOR/3,Orpheum Theatre,Management,A
+DSM/1,Seamen's Mission,Committee,C
+DSM/2,Seamen's Mission,Registers of guests,P
+DSM/3,Seamen's Mission,Correspondence,A

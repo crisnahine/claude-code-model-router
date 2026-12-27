@@ -1,0 +1,15 @@
+# south, the garage. The van plugs in here when it is home, and comes in by radio when it is not.
+
+line S1             # the van
+set copies 1
+tue      06:00-06:30 x-radio-link-test   # Hedda looks at these herself
+wed      19:25-22:30 midweek-match       keep=14d               # by agreement with the league, and so is matchday
+sat      14:55-18:00 matchday            keep=14d
+sun      10:00-11:15 morning-service     keep=42d               # by agreement not before the service
+
+line S2             # studio 4
+set copies 2
+mon      16:28-18:05 council             format=flac keep=1825d
+tue      18:18-19:20 council-review      keep=90d copies=1
+sat      17:50-18:45 vespers             keep=42d copies=1
+sun      03:00-03:15 x-fan-noise         copies=1

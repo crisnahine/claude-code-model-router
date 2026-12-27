@@ -1,0 +1,9 @@
+{"at": 1796302931, "do": "role", "args": ["p-036", "quay-drawings"]}
+{"at": 1796303148, "do": "role", "args": ["p-036", "quay-photos"]}
+{"at": 1796303159, "do": "role", "args": ["p-036", "quay-reports"]}
+{"at": 1796304600, "do": "leave", "args": ["p-036", "quay-masons"]}
+{"at": 1796304672, "do": "groups_of", "args": ["p-036"]}
+{"at": 1796304680, "do": "role", "args": ["p-036", "quay-drawings"]}
+{"at": 1796304687, "do": "role", "args": ["p-036", "quay-photos"]}
+{"at": 1796304721, "do": "role", "args": ["p-036", "quay-reports"]}
+{"at": 1796306790, "do": "role", "args": ["p-036", "quay-photos"]}

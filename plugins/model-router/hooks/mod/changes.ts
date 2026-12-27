@@ -6,7 +6,7 @@ import type { Changed } from '../core/work'
 import { isSame, joined, pathIn, slashed, under } from '../core/world'
 import { edit, loopOf, remember, switches } from './live'
 import type { Doing, Listed, Live, Loop } from './live'
-import { homes, landed } from './machine'
+import { homes, landed, noteFailure } from './machine'
 import type { Answered } from './results'
 
 const MOST = 200 // changed files looked at after one shell call
@@ -15,12 +15,12 @@ const GIT_MS = 4000
 const MOVES = /\b(?:(git)|am|checkout|cherry-pick|commit|merge|pull|rebase|reset|restore|revert|stash|switch)\b/g
 
 type Done = Answered & { isReadOnly?: true }
-type Ran = { tool: string; agentId?: string; command?: unknown; path?: unknown }
+type Ran = { tool: string; agentId?: string; command?: unknown; path?: unknown; skill?: unknown }
 
 /** Runs one tool call, known as under way until what it changed is on record. */
 export async function whileUnderWay<T>(live: Live, ran: Ran, run: (ran: Ran) => Promise<T>): Promise<T> {
-  const { tool, agentId, path, command } = ran
-  const doing: Doing = { agentId, ...(EDITS.includes(tool) && typeof path === 'string' ? { path } : {}), ...(SHELLS.includes(tool) && typeof command === 'string' ? { command } : {}), ...(tool === 'Skill' ? { isSkill: true } : {}) }
+  const { tool, agentId, path, command, skill } = ran
+  const doing: Doing = { agentId, ...(EDITS.includes(tool) && typeof path === 'string' ? { path } : {}), ...(SHELLS.includes(tool) && typeof command === 'string' ? { command } : {}), ...(tool === 'Skill' ? { skill: String(skill) } : {}) }
   live.underWay.add(doing)
   try {
     return await run(ran)
@@ -85,7 +85,7 @@ async function afterEdit($: EngineInterface, live: Live, path: string, agentId: 
 
 /** Runs Git in the working copy `own`. It fetches no object that a partial clone lacks, since the repository's settings can name what does that. */
 function gitIn($: EngineInterface, own: string, args: readonly string[]): Promise<ProcessRunResult> {
-  return $.process.run(['git', '-C', own, ...args], { env: { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', NOTHING: '' }, timeoutMs: GIT_MS })
+  return $.process.run(['git', '-C', own, ...args], { env: { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', NOTHING: '' }, timeoutMs: GIT_MS })
 }
 const namesIn = ({ stdout }: ProcessRunResult): string[] => stdout.split('\0').slice(0, -1)
 
@@ -333,5 +333,7 @@ export async function afterTool($: EngineInterface, live: Live, e: Ran, done: Do
     }
     if (SHELLS.includes(e.tool)) await afterShell($, live, e, done, startedAt, before)
     if (edits !== null) await afterEdit($, live, edits, e.agentId)
-  } catch {}
+  } catch (error) {
+    noteFailure($, { kind: 'throw', message: String(error) })
+  }
 }

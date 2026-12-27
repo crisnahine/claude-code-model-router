@@ -689,6 +689,11 @@ class Analysis(unittest.TestCase):
                   "the runs ran on 2 Claude Code versions (`claude_version`): 2.1.333, 2.1.334"),
                  (ours, [dict(r, bench_dirty=i < 2) for i, r in enumerate(theirs)],
                   "2 of the runs ran from code with uncommitted changes (`bench_dirty`)"),
+                 # Each round has a results file of its own, so run.py can't see that a later one had other settings.
+                 ([dict(r, env_hash="a" if r["run"] < 6 else "b") for r in ours], theirs, "`plugin`'s runs had 2 environments (`env_hash`)"),
+                 (ours, [dict(r, session_effort=None if r["run"] < 6 else "high") for r in theirs], "`defaults`'s runs had 2 efforts (`session_effort`)"),
+                 ([dict(r, timeout=300) for r in ours], [dict(r, timeout=2400) for r in theirs],
+                  "`lookup-0` ran at time limit 300 under `plugin` and 2400 under `defaults` (`timeout`)"),
                  ([dict(r, auth="ANTHROPIC_API_KEY") for r in ours], [dict(r, auth="none" if r["task"] == "lookup-5" else
                                                                          "ANTHROPIC_API_KEY") for r in theirs],
                   "the runs paid with 2 credentials (`auth`): `ANTHROPIC_API_KEY`, `none`; they price cache writes "
@@ -1433,8 +1438,7 @@ class SequentialLooks(unittest.TestCase):
         need = {runs: least(runs) for runs in analyze.LOOKS}
         for (runs, tasks) in need.items():
             self.assertEqual([self.read(*self.pair_rows(k, runs), draws=10)[0] for k in (tasks - 1, tasks)], ["NONE", "WIN"], runs)
-        self.assertGreater(need[4], len(run.load_tasks()))  # so the README leaves out what no round of these tasks can reach
-        self.assertIn(f"a WIN needs at least {need[6]} tasks at 6 rounds, {need[8]} at 8 or {need[10]} at 10.",
+        self.assertIn(f"a WIN needs at least {need[4]} tasks at 4 rounds, {need[6]} at 6, {need[8]} at 8 or {need[10]} at 10. There are {len(run.load_tasks())},",
                       (run.BENCH / "README.md").read_text(encoding="utf-8"))
 
     def test_a_look_is_read_on_the_first_runs_of_each_task_and_the_first_look_that_decides_wins(self):
@@ -3812,6 +3816,19 @@ class TranscriptSpend(unittest.TestCase):
         self.assertEqual(row["total_cost_usd"], 5.0)
         zeroed = Recorder().row({"total_cost_usd": 0, "subtype": "error_during_execution"}, transcript_spend=priced)
         self.assertIsNone(zeroed["agent_cost_gap_usd"])  # its cost isn't known, so neither is the gap
+
+    def test_a_message_that_holds_another_kind_of_line_break_keeps_its_price_and_its_time(self):
+        """Claude Code writes U+2028, U+2029 and U+0085 into a transcript as they are (measured on 2.1.358)."""
+        entry = {"timestamp": "2026-12-27T10:00:00Z", "message": {"id": "m1", "model": "claude-sonnet-5-6", "usage": {"input_tokens": 0, "output_tokens": 1000}}}
+        path = self.folder / "s1.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+        plain = run.transcript_cost(self.folder)
+        self.assertGreater(plain, 0)
+        entry["message"]["content"] = [{"type": "text", "text": "one\u2028two\u2029three\x85four"}]
+        path.write_text(json.dumps(entry, ensure_ascii=False) + "\n", encoding="utf-8")
+        self.assertEqual(run.transcript_cost(self.folder), plain)
+        self.assertEqual(len(run._stamped(path)), 1)
 
     def test_a_message_in_the_main_and_a_subagent_transcript_is_priced_in_each_and_the_overlap_is_the_gap(self):
         usage = {"input_tokens": 0, "output_tokens": 1000000}

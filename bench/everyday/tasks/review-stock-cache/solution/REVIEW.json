@@ -1,0 +1,42 @@
+[
+  {
+    "file": "stockroom/cache/keys.py",
+    "line": 5,
+    "problem": "The key joins warehouse and SKU with a hyphen, which both can hold: TARP-3X3 in HAL-2 and 2-TARP-3X3 in HAL share the entry web-HAL-2-TARP-3X3, so one item is shown with the stock of the other."
+  },
+  {
+    "file": "stockroom/cache/reader.py",
+    "line": 54,
+    "problem": "The mark is taken after the level was loaded. A write between the two drops the entry, and the old level is then stored with the new mark."
+  },
+  {
+    "file": "stockroom/cache/reader.py",
+    "line": 31,
+    "problem": "get_levels gives the cached levels first and the loaded ones after them, not in the order of `skus`. Callers zip the list with their SKUs."
+  },
+  {
+    "file": "stockroom/cache/reader.py",
+    "line": 15,
+    "problem": "get_levels gives the stored objects themselves, as get_many hands them out without a copy. A caller that changes its level changes the entry, so the feed of the second marketplace holds back twice. And a cached SKU that is asked for twice is one object twice in the list."
+  },
+  {
+    "file": "stockroom/cache/store.py",
+    "line": 97,
+    "problem": "The age is counted from the last use and not from when the entry was stored. An item that is read every few seconds never gets too old, and the nightly count is not seen."
+  },
+  {
+    "file": "stockroom/cache/invalidation.py",
+    "line": 19,
+    "problem": "Only the network entry of the item itself is dropped. The network level of each kit with the item stays as it was."
+  },
+  {
+    "file": "stockroom/service.py",
+    "line": 124,
+    "problem": "transfer publishes inside its transaction. Another thread that reads between the drop and the commit stores the old level again, and a transfer that fails at the commit is told all the same."
+  },
+  {
+    "file": "stockroom/checkout.py",
+    "line": 67,
+    "problem": "place_order picks the warehouse on cached levels, as get_levels is called without fresh=True. It can pick one that has sold out and lose the order."
+  }
+]

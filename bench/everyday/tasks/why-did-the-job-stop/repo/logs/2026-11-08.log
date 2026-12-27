@@ -1,0 +1,27 @@
+2026-11-08 01:40:03 INFO  [4494 import north] started, settings: production
+2026-11-08 01:40:03 INFO  [4494 import north] north-0408.csv: attempt 1 of 3
+2026-11-08 01:40:04 WARN  [4494 import north] north-0408.csv: line 18 turned down: more digits than the counter has
+2026-11-08 01:40:05 WARN  [4494 import north] north-0408.csv: line 42 turned down: unknown meter
+2026-11-08 01:40:05 INFO  [4494 import north] north-0408.csv: batch 1 of 2 loaded
+2026-11-08 01:40:05 INFO  [4494 import north] north-0408.csv: batch 2 of 2 loaded
+2026-11-08 01:40:07 INFO  [4494 import north] north-0408.csv: loaded, moved to the archive
+2026-11-08 01:40:07 INFO  [4494 import north] ended, status: ok
+2026-11-08 02:10:04 INFO  [4495 import south] started, settings: production
+2026-11-08 02:10:05 INFO  [4495 import south] south-0412.csv is parked, 4 more behind it, nothing to load
+2026-11-08 02:10:06 INFO  [4495 import south] ended, status: ok
+2026-11-08 02:40:02 INFO  [4496 import coast] started, settings: production
+2026-11-08 02:40:02 INFO  [4496 import coast] coast-0383.csv: attempt 1 of 3
+2026-11-08 02:40:03 WARN  [4496 import coast] coast-0383.csv: line 36 turned down: unknown meter
+2026-11-08 02:40:03 WARN  [4496 import coast] coast-0383.csv: line 38 turned down: no number
+2026-11-08 02:40:04 INFO  [4496 import coast] coast-0383.csv: batch 1 of 2 loaded
+2026-11-08 02:40:04 INFO  [4496 import coast] coast-0383.csv: batch 2 of 2 loaded
+2026-11-08 02:40:05 INFO  [4496 import coast] coast-0383.csv: loaded, moved to the archive
+2026-11-08 02:40:05 INFO  [4496 import coast] ended, status: ok
+2026-11-08 03:30:04 INFO  [4497 estimate] started, settings: production
+2026-11-08 03:30:04 INFO  [4497 estimate] north: 3 meters estimated
+2026-11-08 03:30:05 INFO  [4497 estimate] south: 5 feed files wait, left out
+2026-11-08 03:30:06 INFO  [4497 estimate] coast: 3 meters estimated
+2026-11-08 03:30:07 INFO  [4497 estimate] ended, status: ok
+2026-11-08 05:00:04 INFO  [4498 purge] started, settings: production
+2026-11-08 05:00:04 INFO  [4498 purge] feed files deleted from the archive: 3
+2026-11-08 05:00:05 INFO  [4498 purge] ended, status: ok

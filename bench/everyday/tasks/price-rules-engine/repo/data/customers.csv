@@ -1,0 +1,25 @@
+id,name,tier,manager,credit_limit,terms_days,opened,town
+C1001,Abbotscray Joinery,Silver,R. Tamsin,3000,30,2014-03-11,Kedlow
+C1002,Birchall and Stroud Carpentry,Bronze,R. Tamsin,1500,30,2019-08-27,Kedlow
+C1003,Calverdine Shopfitting,Gold,J. Orpwood,15000,45,2009-01-19,Marrish
+C1004,Dapplemere Boatyard,Bronze,J. Orpwood,2500,30,2017-05-02,Oldinsay
+C1005,Eskrigg Primary School,,R. Tamsin,500,14,2022-09-05,Kedlow
+C1006,Fenlode Furniture,Silver,P. Hazeldean,8000,30,2012-11-30,Loveden
+C1007,Garrowby Kitchens,Gold,P. Hazeldean,12000,45,2010-06-14,Tilbeck
+C1008,Hollinshed Fencing,,J. Orpwood,1000,14,2024-02-20,Wenning
+C1009,Inglemoss Housing Trust,Bronze,R. Tamsin,20000,60,2016-04-08,Marrish
+C1010,Jessamy Restoration,Bronze,P. Hazeldean,2000,30,2020-10-12,Rusforth
+C1011,Kitterby Lofts,Silver,J. Orpwood,6000,30,2015-07-23,Hexden
+C1012,Lathamstow Builders,Silver,J. Orpwood,10000,30,2011-02-17,Tilbeck
+C1013,Merrowdown Theatre,,R. Tamsin,750,14,2023-03-29,Loveden
+C1014,Nethercombe Stairs,Gold,P. Hazeldean,9000,45,2008-09-01,Garsdale
+C1015,Ottershaw Cabinetmakers,Bronze,P. Hazeldean,2500,30,2018-12-04,Kedlow
+C1016,Pinfold Community Workshop,,R. Tamsin,400,14,2025-01-13,Marrish
+C1017,Quarmby Decking,Bronze,J. Orpwood,3500,30,2021-04-19,Skelby
+C1018,Ravensworthy College,Silver,R. Tamsin,5000,60,2013-08-06,Rusforth
+C1019,Sallowfield Interiors,Gold,P. Hazeldean,11000,45,2012-05-28,Loveden
+C1020,Thackrah Maintenance,Bronze,J. Orpwood,1500,30,2022-06-16,Hexden
+C1021,Umberleigh Oak Frames,Gold,J. Orpwood,14000,45,2010-10-25,Pendizen
+C1022,Vinnicombe Prop Hire,,P. Hazeldean,600,14,2024-07-09,Skelby
+C1023,Withernwick Homes,Silver,J. Orpwood,9500,30,2014-12-02,Wenning
+C1024,Yarrowcliffe Gardens,,R. Tamsin,800,14,2025-05-21,Svarholm

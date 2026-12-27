@@ -27,6 +27,7 @@ const DAY = 86_400_000
 export type Sent = Meant & {
   was: string | null
   given: { subagent_type?: unknown; name?: unknown; model?: unknown; effort?: unknown; description?: string } // as Claude made the call, with the agent's own name, and of its description a redo's mark alone
+  cap?: string // the max_tier it went out under
   note?: string // what Claude reads beside the result
   agentId?: string // of a call in the background
   ranAs?: string // what that one said it would run on
@@ -35,8 +36,9 @@ export type Sent = Meant & {
 export type Away = Readonly<Record<string, { check: Check; at: number }>>
 /** How an agent's last run ended. `isEmpty`: with no word of its own, which proves nothing of its model. `hasChanged`: that run or one before it changed the project's files.
  *  `isToldMoved`: Claude is told that it moved outside the limits. `stopped`: what Claude reads where the router stopped it for that,
- *  `stays` the model of one that never ran inside, on which a message would wake it, and `strayed` where it ran outside them to its end. */
-export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean; isEmpty?: true; hasChanged?: true; isToldMoved?: true; stopped?: string; stays?: string; strayed?: string; away?: Away }
+ *  `stays` the model of one that never ran inside, on which a message would wake it, and `strayed` where it ran outside them to its end.
+ *  `sent`: what its call went out with, where that was above the cap. */
+export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean; isEmpty?: true; hasChanged?: true; isToldMoved?: true; stopped?: string; stays?: string; strayed?: string; sent?: Pick<Sent, 'asked' | 'cap'>; away?: Away }
 /** A teammate, by the type it was started as. Claude Code lists it as running also while it waits for work. */
 type Mate = { type: string; isWorking: boolean }
 /** `other` where only a session's start has named the model: of `opusplan` it says Sonnet in plan mode too, where that runs Opus (measured on 2.1.358). */
@@ -170,8 +172,8 @@ async function alone<T>(path: string, task: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Changes the file at `path` from what stands there now, and says whether it could. A write that fails loses the change alone: no answer
- *  hangs on it. */
+/** Changes the file at `path` from what stands there now, and says whether it could. A write that fails loses the change alone. Only two answers hang
+ *  on it: the Stop check then doesn't ask, and a session's first prompt tells the person that nothing is kept. */
 async function update<T>(path: string, shape: (raw: unknown) => T, change: (was: T) => T): Promise<{ now: T; isKept: boolean }> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 }).catch(() => {})
   return alone(path, async () => {

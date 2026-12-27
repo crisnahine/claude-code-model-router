@@ -1,0 +1,31 @@
+{
+  "account": "larkmoor-cycles",
+  "name": "Larkmoor Cycles",
+  "timezone": "Europe/Lisbon",
+  "currency": "EUR",
+  "tax_region": "eu-central",
+  "interval": "month",
+  "journal": [
+    {
+      "at": "2026-04-04T09:12:00Z",
+      "type": "start",
+      "plan": "starter",
+      "seats": 1,
+      "by": "Teodor"
+    },
+    {
+      "at": "2026-04-24T14:37:20Z",
+      "type": "change",
+      "plan": "team",
+      "seats": 2,
+      "by": "Teodor",
+      "note": "Needs shared inboxes"
+    },
+    {
+      "at": "2026-08-20T08:00:05Z",
+      "type": "cancel",
+      "by": "Pascal",
+      "note": "Season is over, may come back in spring"
+    }
+  ]
+}

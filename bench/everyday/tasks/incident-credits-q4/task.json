@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "We owe some customers service credits for the fourth quarter of 2025 (October to December). Work out which, from this repository: README.md says where everything is, and policy/service-credits.md has the rules, but a customer's contract can change them. Write CREDITS.json in the repository root: a JSON list with one object for each customer, service, region and month in which a credit is due, each exactly {\"customer\": the contract's folder name, \"service\": the service code, \"region\": the region code, \"month\": \"2025-10\", \"2025-11\" or \"2025-12\", \"downtime_minutes\": the downtime that counts for that customer in that month, \"credit_eur\": the credit in euros}, with both amounts as numbers. Leave out every subscription and month without a credit."
+}

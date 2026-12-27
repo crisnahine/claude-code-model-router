@@ -1,0 +1,2 @@
+psycopg==3.2.3
+quillcache==3.8.2

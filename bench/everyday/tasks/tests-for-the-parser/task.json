@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 2,
+  "brief": "pigeonhole/query.py reads what people type into the search box. It has no tests, and we are about to replace it with a new parser. Write its tests in tests/test_query.py, the way CONTRIBUTING.md wants them. docs/search.md says what parse() has to do: cover every rule on that page with its limits and exceptions, and hold on to nothing that it leaves open, because the new parser will differ there. We'll run your file on the parser as it is, on the new one, and on copies that each break one rule of the page, which it has to notice. Change no other file and add none."
+}

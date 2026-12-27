@@ -152,9 +152,9 @@ const PLACES = /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|CEILING_DIRECTORIES|DISCOVERY_A
 const forGit = (): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name) || PLACES.test(name))),
   GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', NOTHING: '' })
 
-/** What Git lists in the folder `at`, or null where it can't, as where that is no working copy. */
+/** What Git lists in the folder `at`, or null where it can't, as where that is no working copy. It starts where `printed` starts a program, for the same reason. */
 const listed = (at: string, ...args: string[]): Promise<string[] | null> => new Promise(done =>
-  execFile('git', ['-C', at, ...args, '-z'], { timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
+  execFile('git', ['-C', at, ...args, '-z'], { cwd: dirname(process.execPath), timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
     (error, out) => done(error ? null : out.split('\0').filter(Boolean))))
 
 /** The changed files of the working copy `own`, with those that commits since `since` hold, without those a build or an install made. Code
@@ -243,18 +243,24 @@ async function wholeLog(path: string, since: number, calls = Infinity): Promise<
   })
 }
 
+/** What the call that started an agent went out with. A call that has answered is off the record, so what still counts of it stands at its agent's end. */
+const sentBy = ({ sent, ends }: Session, agentId: string, call: unknown): End['sent'] =>
+  (typeof call === 'string' ? sent[call] : undefined) ?? Object.values(sent).find(one => one.agentId === agentId) ?? ends[agentId]?.sent
+
 /** Where the model an agent runs on stands outside the limits, null where it may stay: also one that the person's own rule leaves alone, and one that
  *  the router itself let its call go out on. `about` reads what Claude Code keeps of it. The agents' files are searched last, and only where a rule of
  *  the person's may be for this one, since a repository can make that long. */
 async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
+  const { reg, input: { options: { cap } } } = setup
   const where = world.options.mode === 'auto' ? toldOutside(asOn(setup, setup.input.sessionModel), world, model) : null
   if (!where) return null
-  const call = (await about())?.toolUseId
-  const sent = (typeof call === 'string' ? session.sent[call] : undefined) ?? Object.values(session.sent).find(one => one.agentId === agentId)
-  if (sent?.asked && sent.asked === ranOn(setup, model)) return null
-  if (![...setup.reg.data.rules].some(([agent, { route }]) => route === false && loose(agent) === loose(name))) return where
+  const sent = sentBy(session, agentId!, (await about())?.toolUseId)
+  // Above a cap a call goes out only where a model that is forced is kept. Any other went out before the cap was set or lowered, or was a fork's, which takes no model.
+  const isLowered = !sent?.cap || reg.stronger(sent.cap, cap)
+  if (sent?.asked && sent.asked === ranOn(setup, model) && !(cap && reg.stronger(sent.asked, cap) && (isLowered || name === 'fork'))) return null
+  if (![...reg.data.rules].some(([agent, { route }]) => route === false && loose(agent) === loose(name))) return where
   const agent = await nameOf(name)
-  return leftAlone({ agent, definition: await define(agent) }, setup.reg) ? null : where
+  return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where
 }
 
 /** What the requests of a transcript ran on, by family where one is known. An answer names that itself, so no override moves it on. */
@@ -394,9 +400,11 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const models = ranIn(setup, log)
   const moved = isAuto && !stopped ? movedOutside(setup, name, models) ?? (reg.has(from) ? movedOutside(setup, name, [from!, ...models]) : null) : null
 
+  const about = async (): Promise<Dict | null> => (typeof input.agent_transcript_path === 'string' ? aboutAgent(dirname(input.agent_transcript_path), agentId!) : null)
+  const sent = sentBy(session, agentId, (await about())?.toolUseId)
   // One that used no tool ran to its end, wherever that was.
   const isNew = isAuto && !moved && !found && !!model && !last?.isToldMoved && !last?.strayed
-  const strayed = isNew ? await strayOf(hook, seen, name, model, async () => (typeof input.agent_transcript_path === 'string' ? aboutAgent(dirname(input.agent_transcript_path), agentId!) : null)) : null
+  const strayed = isNew ? await strayOf(hook, seen, name, model, about) : null
   const ranOut = strayed && ranText(name, strayed)
   const outside = stopped ?? moved
   // One that never ran inside the limits. For a call that Claude waited for, only its answer tells of a first request that failed.
@@ -408,7 +416,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const at = log.effort ?? effort
   const isOneModel = new Set(models).size <= 1
   const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: isBack && isOneModel,
-    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(stays ? { stays } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
+    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(stays ? { stays } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(sent?.asked && sent.cap && reg.stronger(sent.asked, sent.cap) ? { sent: { asked: sent.asked, cap: sent.cap } } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work
     for (const { path, at } of [...edits, ...changed]) work = wrote(work, path, at, at, false)

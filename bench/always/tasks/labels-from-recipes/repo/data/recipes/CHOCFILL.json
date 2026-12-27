@@ -1,0 +1,16 @@
+{
+  "code": "CHOCFILL",
+  "kind": "named",
+  "label": "chocolate filling",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "parts": [
+        { "ingredient": "CHOC", "grams": 640 },
+        { "ingredient": "HPAST", "grams": 120 },
+        { "ingredient": "BUTT", "grams": 150 },
+        { "ingredient": "WATER", "grams": 90 }
+      ]
+    }
+  ]
+}

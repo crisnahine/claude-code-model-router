@@ -67,6 +67,11 @@ const CHECKS = [
   'npx astro check', 'npx nuxi typecheck', 'npx nuxt typecheck', 'npx tsgo --noEmit', 'mypy --install-types --non-interactive src', 'xcodebuild analyze -scheme App', 'composer run analyze', 'flutter analyze',
   './gradlew integrationTest', 'make e2e', 'task ci', 'npm t', 'pnpm t', "bash -o pipefail -c 'npm test'", 'node node_modules/jest/bin/jest.js', "python -c 'import pytest; pytest.main()'", 'pytest \\\n  -q tests', 'bin/test', 'bin/lint', 'bin/check', 'cd /tmp && $DIR/run_checks.sh',
   'bash scripts/test.sh -n 4', 'sh run_checks.sh -unit', 'npm run lint:pre-commit', 'make test-pre-commit', 'npm run check:deps', './gradlew build -x lint', './gradlew build detekt -x test', 'golangci-lint run ./...', 'ginkgo run ./...',
+  // A script named for a check, whichever tool runs it.
+  'node tests/parser.test.js', 'node --import=tsx tests/parser.test.ts', 'node --import tsx tests/parser.test.ts', 'node --require ./setup.js tests/parser.test.js', 'npx tsx tests/parser.test.ts', 'tsx scripts/check.ts', 'npx ts-node tests/parser.test.ts',
+  'bun tests/parser.test.ts', 'bun run tests/parser.test.ts', 'deno run -A tests/parser.test.ts', 'pnpm tsx tests/parser.test.ts', 'pnpm exec tsx tests/parser.test.ts', 'yarn ts-node tests/parser.test.ts', 'npm exec tsx tests/parser.test.ts', 'yarn tsx --test src/a.test.ts', 'pnpm tsx --test src/a.test.ts',
+  // The files come from the command before.
+  "git ls-files '*.sh' | xargs shellcheck", "find . -name '*.sh' -print0 | xargs -0 shellcheck", 'git diff --name-only | xargs npx eslint', 'git diff --name-only | xargs -n 1 eslint', 'git diff --name-only | xargs -r -P 4 eslint', "git ls-files '*.py' | xargs -I{} ruff check {}",
 ]
 const NOT_CHECKS = [
   'npm run check:format', 'npm run check-format', 'make check-format', 'npm run check:formatting', 'npm run check:prettier', 'npm run check:fmt', 'make check-fmt', 'just check-fmt', 'forge build', 'npx hardhat compile', 'wasm-pack build', 'npx tsx src/a.ts', 'bash scripts/run.sh', 'npm run cicd', 'bun ci', 'pnpm ci', 'bun ci && bun run build',
@@ -140,6 +145,20 @@ test('a command that only names a check, sets one up or lists its tests does not
   for (const command of NOT_CHECKS) assert.equal(isCheck(command), false, command)
   const beside = { ruff: 'clean rule linter config version server analyze help', tox: 'list l config c quickstart q depends de devenv d', ginkgo: 'build outline labels unfocus version help', swiftlint: 'reporters docs generate-docs baseline version', phpstan: 'dump-parameters diagnose', vitest: 'bench', jasmine: 'examples' }
   for (const [tool, list] of Object.entries(beside)) for (const word of list.split(' ')) assert.equal(isCheck(`${tool} ${word}`), false, `${tool} ${word}`)
+})
+
+test('no other script that these tools run counts, nor what they do to one, nor another command behind xargs', () => {
+  for (const command of ['npx tsx src/b.ts', 'npx tsx /tmp/verify.ts', 'bun build tests/parser.test.ts', 'bun add tests', 'deno fmt tests/parser.test.ts', 'deno run -A /tmp/check.ts', 'npx tsx tests/parser.test.ts --help', 'pnpm tsx src/b.ts', 'yarn tsx /tmp/verify.ts', 'node --import tsx src/b.ts',
+    'ls | xargs rm', 'ls | xargs -0 grep test', 'ls | xargs -r cat scripts/check.sh', 'ls | xargs -t cat scripts/check.sh', 'ls | xargs']) assert.equal(isCheck(command), false, command)
+})
+
+test('a cd inside brackets ends with them, and `cd -` goes back', () => {
+  const where = { cwd: '/w', root: '/w', changed: new Set(['/w/z.py']) }
+  for (const [command, counts] of [['(cd web && npm run build) && python3 z.py', true], ['(cd web && npm run build); python3 z.py', true], ['(cd /tmp && ls) && sh run_checks.sh', true], ['V=$(cd web && node -p 1); python3 z.py', true], ['echo $(cd web; pwd) && python3 z.py', true],
+    ['cd web && (cd .. && python3 z.py)', true], ['(cd web; (cd ..; python3 z.py))', true], ['(cd web; (cd x; ls); python3 ../z.py)', true], ['cd sub && npm i && cd - && python3 z.py', true], ['{ cd /w; } && python3 z.py', true], ['cd -; python3 z.py', true],
+    ['(cd web && python3 z.py)', false], ['cd web && (ls) && python3 z.py', false], ['{ cd web; } && python3 z.py', false], ['cd web && cd x && cd - && python3 z.py', false]] as const) assert.equal(isCheck(command, where), counts, command)
+  assert.equal(isCheck('cd /tmp/x && (cd /w && npm run build) && python3 verify.py', where), false, 'a script outside the project')
+  assert.equal(isCheck('(Set-Location web); python3 z.py', where, false), false, "PowerShell's brackets keep no folder of their own")
 })
 
 test('a check script counts only inside the project, wherever a cd before it leads', () => {
@@ -518,6 +537,33 @@ test('the row by which a tool says that its run was cut off, or counts what time
   assert.equal(isOpen(checkOf('dotnet test | tail; echo "code ${PIPESTATUS[0]}"'), `Test Run Aborted.\n${vstest}\ncode 0`), false, 'an exit code that is seen decides')
 })
 
+test('what a line prints for a code of 0 shows no pass of a check behind `!` or with a flag that keeps its code at 0', () => {
+  for (const [line, text, open] of [['! npm test >/dev/null 2>&1; echo $?', '0', true], ['! npm test && echo OK', 'OK', true], ['! npm run lint; echo "code $?"', 'code 0', true], ['if ! npm test >/dev/null 2>&1; then echo broken; fi', 'broken', true], ['if ! npm test; then echo broken; fi; echo $?', '3 passed\n0', false],
+    ['ruff check --exit-zero . > o.txt; echo $?', '0', true], ['ruff check --exit-zero . >o.txt && echo OK', 'OK', true], ['pylint --exit-zero src; echo $?', 'a.py:1:0: C0114: Missing module docstring\n0', true], ['pylint --exit-zero src | tail -3; echo "code ${PIPESTATUS[0]}"', 'code 0', true],
+    ['ruff check --exit-zero .; echo $?', 'ruff failed\n2', true],
+    // The output's own count or line decides then, as in any line that hides the code, and so it does where `!` shows that the check passed.
+    ['ruff check --exit-zero .; echo $?', 'All checks passed!\n0', false], ['ruff check --exit-zero . && echo OK', 'Found 1 error.\nOK', true], ['! npm test; echo $?', '3 passed\n1', false], ['! npm test; echo $?', '1 failed, 3 passed\n0', true],
+    // A pipe keeps each command's code as it was, which bash 3.2 and zsh 5.9 showed for `! false | cat`.
+    ['! npm run lint | tail -3; echo "code ${PIPESTATUS[0]}"', 'compiled\ncode 0', false], ['! npm run lint | tail -3; echo "code ${PIPESTATUS[0]}"', 'compiled\ncode 1', true]] as const) assert.equal(isOpen(checkOf(line), text), open, `${line}: ${text}`)
+})
+
+// Jest 30 printed these, without its rows on files where it finds that an agent runs it.
+test('a Jest run with nothing but `todo` tests checked nothing, though Jest counts its files as passed', () => {
+  const summary = (suites: string, tests: string): string => `Test Suites: ${suites}\nTests:       ${tests}\nSnapshots:   0 total\nTime:        1.186 s\nRan all test suites.`
+  const [plain, piped] = [checkOf('npx jest'), checkOf('npx jest 2>&1 | tail -20')]
+  const todo = summary('1 passed, 1 total', '2 todo, 2 total')
+  for (const text of [todo, `PASS todo/a.test.js\n  \u270E todo a\n  \u270E todo b\n\n${todo}`, `PASS web b src/a.test.tsx (5.2 s, 24 MB heap size)\n\n${todo}`, `PASS two/a.test.js\n\n${summary('1 skipped, 1 passed, 1 of 2 total', '1 skipped, 1 todo, 2 total')}`]) {
+    for (const own of [text, text.replaceAll('\n', '\r\n')]) for (const check of [plain, piped]) assert.equal(neverRan(check, own), true, own)
+  }
+  // One test that ran is enough, also in another package, and a file that Jest couldn't load is a failure Claude knows of.
+  const real = summary('1 passed, 1 total', '1 todo, 1 passed, 2 total')
+  for (const text of [real, `PASS real/a.test.js\n\n${real}`, `${todo}\n\n${real}`, `FAIL b.test.js\n  \u25CF Test suite failed to run\n\nPASS a.test.js\n\n${summary('1 failed, 1 passed, 2 total', '1 todo, 1 total')}`, summary('1 failed, 1 passed, 2 total', '1 todo, 1 total')]) {
+    assert.equal(neverRan(plain, text), false, text)
+  }
+  // Where the line cuts Jest's row of tests off, the row of a file tells that they ran, whatever a test is called.
+  assert.equal(neverRan(checkOf('npx jest --verbose 2>&1 | head -3'), 'PASS src/find.test.js\n  \u2713 says that no files were found (3 ms)\n  \u2713 finds one'), false)
+})
+
 // Node 22.22.3 printed these for files of skipped tests, of `todo` ones and of both, in each of its two forms.
 test('a Node run that tested nothing shows no pass, whether its tests were skipped or are still to do, and also where `tail` cuts off that none passed', () => {
   const summary = (mark: string, tests: number, pass: number, skipped: number, todo: number, suites = 0) =>
@@ -566,27 +612,39 @@ test('a command whose quote or backtick is never closed is no check', () => {
 })
 
 test('a long or odd command gets an answer at once', () => {
-  const start = process.cpuUsage() // the time this process ran, whatever else keeps the machine busy
-  for (const piece of ['(', '$(', '`', '"', '<<', 'a ', 'env ', '-x ', 'cd a;', 'bash -c ', "'", '{ ', 'a=(', '((', 'a::', '\n', 'a & ', '} &', '(a &', ')&', 'npx a@1 ', '@a']) isCheck(piece.repeat(20_000))
-  for (const [head, piece] of [['gradle build -x ', 'a:'], ['gradle build ', '-x test'], ['gradle ', 'a:'], ['npm run test:', 'pre:'], ['x@', 'a@'], ['perl -', 'l'], ['ruby -', 'w'], ['php -', 'n'], ['node ', '--eval='], ['docker run -', 'it']] as const) isCheck(`${head}${piece.repeat(20_000)}!`)
+  // Each call by itself, in the time this process ran, whatever else keeps the machine busy. The longer the text, the more it may take: ten times what it
+  // takes on a free machine, and less than a pattern whose time grows by the square of the length.
+  const quick = <T>(text: string, does: () => T): T => {
+    const start = process.cpuUsage()
+    const answer = does()
+    const ms = Math.round(process.cpuUsage(start).user / 1000)
+    assert.ok(ms < (100 + text.length / 100) * SLOWDOWN, `${ms} ms for ${text.length} characters that begin with ${JSON.stringify(text.slice(0, 40))}`)
+    return answer
+  }
+  const asks = (line: string, where: Partial<typeof WHERE> = {}): boolean => quick(line, () => isCheck(line, where))
+  for (const piece of ['(', '$(', '`', '"', '<<', 'a ', 'env ', '-x ', 'cd a;', 'bash -c ', "'", '{ ', 'a=(', '((', 'a::', '\n', 'a & ', '} &', '(a &', ')&', 'npx a@1 ', '@a']) asks(piece.repeat(20_000))
+  for (const [head, piece] of [['gradle build -x ', 'a:'], ['gradle build ', '-x test'], ['gradle ', 'a:'], ['npm run test:', 'pre:'], ['x@', 'a@'], ['perl -', 'l'], ['ruby -', 'w'], ['php -', 'n'], ['node ', '--eval='], ['docker run -', 'it']] as const) asks(`${head}${piece.repeat(20_000)}!`)
   const where = { cwd: '/repo', root: '/repo' }
-  assert.equal(isCheck(`make test_${'a_'.repeat(20_000)}`), true)
+  assert.equal(asks(`make test_${'a_'.repeat(40_000)}`), true)
   const nested = (deep: number): string => Array.from({ length: deep }).reduceRight((inside: string, _, n) => `sh <<E${n}\n${inside}\nE${n}`, 'pytest')
-  assert.equal(isCheck(nested(3)), true)
-  for (const text of [nested(2_000), `cd ${'x/'.repeat(5_000)};`.repeat(200), 'npx '.repeat(20_000), 'cd a;'.repeat(20_000), 'cat <<a\na\n'.repeat(10_000), `cat ${'<<a '.repeat(10_000)}\n${'a\n'.repeat(10_000)}`,
-    `bash -${'c'.repeat(100_000)}! x`, `python3 -c "${'\n'.repeat(31_000)}x"`]) assert.equal(isCheck(text, where), false, text.slice(0, 20))
+  assert.equal(asks(nested(3)), true)
+  for (const text of [`${'(cd a;'.repeat(20_000)}ls${')'.repeat(20_000)}`, `${'('.repeat(20_000)}ls;${'cd a;'.repeat(2_000)}${')'.repeat(20_000)}`, nested(2_000), `cd ${'x/'.repeat(5_000)};`.repeat(200), 'npx '.repeat(20_000), 'cd a;'.repeat(20_000), 'cat <<a\na\n'.repeat(10_000), `cat ${'<<a '.repeat(10_000)}\n${'a\n'.repeat(10_000)}`,
+    `bash -${'c'.repeat(100_000)}! x`, `python3 -c "${'\n'.repeat(31_000)}x"`]) assert.equal(asks(text, where), false, text.slice(0, 20))
   for (const line of ['echo ', 'echo "$', '$?', '; ', 'echo $?;', 'echo a;', '&& echo a ', '| ', '(', 'npm test;']) for (const head of ['npm test; ', 'npm test | tail; ']) {
-    const check = checkIn(head + line.repeat(20_000), WHERE, true)
-    if (check) for (const text of ['1', 'a\n'.repeat(19_000)]) isOpen(check, text), neverRan(check, text)
+    const text = head + line.repeat(20_000)
+    const check = quick(text, () => checkIn(text, WHERE, true))
+    if (check) for (const output of ['1', 'a\n'.repeat(19_000)]) for (const reads of [isOpen, neverRan]) quick(text, () => reads(check, output))
   }
   const piped = checkOf('npm test | tail; echo exit=$?')
   const [made, odd] = ['make: a is up to date is up to date is up to date\n', 'x']
-  for (const text of [made.repeat(800) + odd, `${'make: is up to date '.repeat(2_000)}\n${odd}`, `exit${' '.repeat(39_000)}x`, `cancelled${' '.repeat(39_000)}x`, `FAIL${' '.repeat(39_000)}x`, `test failed${' '.repeat(39_000)}x`, '\r'.repeat(39_000)]) assert.equal(neverRan(piped, text) || isOpen(checkOf('npm test'), text), false, text.slice(0, 20)), isOpen(piped, text)
-  for (const piece of ['Summary [ 1.0s] 1/2 ', 'Timeout:   ', '\nTimeout:    1 ', 'nox > * a: ', '*** 1 SUITE ', 'Suites: completed 1', '  1 test remained ', '1 hook_', 'Test Run ', 'Expected Fail: 1', '1/2 passed ','1,1 passed of ', 'passed 1/1.', '1 a a of 2 ', '\n\u2717 a a ', '\n2/2 passed', 'Usage: /', '.s', 's.\n', '  1 skipped\n', 'ok 1 a\n   --', '1 skipped, 2 warnings', '\u00B7', 'make: ', 'make: x\n', '\n', ' ', '=', 'exit ', '1 ', 'sh', 'python', 'a: ', 'error', '\u001B[', 'no tests ', '1', 'Command "', '\r', '\u2028', '1 failed ', '1 error, ', 'with ', 'Summary [ 1', 'a.', 'a:1:2 ', '  a\nb.', "thread '", ' PASSED [', 'error[a', 'a failed ', 'Test run with 1 failed after', '1 | ERROR ', '1 issue found', 'FOUND 1 ', 'Result: 1/', '1 , 1 invalid ', '(no files to check) ', '...Passed', 'Passed: Total ', 'Command background ', '1\t', '[killed]\n', 'all ', 'no a ', '0 a ', 'exit ', 'test ', 'error 1:', '> Task :', '1 skipped, ', 'Tests: 1 skipped, ', '!!!!! ', 'coverage ', '\u001B[1;', 'a: ok ', '1 a ']) for (const text of [piece.repeat(20_000), `x${piece.repeat(20_000)}`]) isOpen(piped, text), neverRan(piped, text), hasPassed(piped, text), backgroundOf(text)
+  for (const text of [made.repeat(800) + odd, `${'make: is up to date '.repeat(2_000)}\n${odd}`, `OK (${')'.repeat(39_000)}x`, `${'[doctest]'.repeat(4_000)}x`, `a${'\u2028'.repeat(39_000)}x`, `exit${' '.repeat(39_000)}x`, `cancelled${' '.repeat(39_000)}x`, `FAIL${' '.repeat(39_000)}x`, `test failed${' '.repeat(39_000)}x`, '\r'.repeat(39_000)]) {
+    assert.equal(quick(text, () => neverRan(piped, text)) || quick(text, () => isOpen(checkOf('npm test'), text)), false, text.slice(0, 20))
+    quick(text, () => isOpen(piped, text))
+  }
+  for (const piece of ['Summary [ 1.0s] 1/2 ', 'Timeout:   ', '\nTimeout:    1 ', 'nox > * a: ', '*** 1 SUITE ', 'Suites: completed 1', '  1 test remained ', '1 hook_', 'Test Run ', 'Expected Fail: 1', '1/2 passed ','1,1 passed of ', 'passed 1/1.', '1 a a of 2 ', '\n\u2717 a a ', '\n2/2 passed', 'Usage: /', '.s', 's.\n', '  1 skipped\n', 'ok 1 a\n   --', '1 skipped, 2 warnings', '\u00B7', 'make: ', 'make: x\n', '\n', ' ', '=', 'exit ', '1 ', 'sh', 'python', 'a: ', 'error', '\u001B[', 'no tests ', '1', 'Command "', '\r', '\u2028', '1 failed ', '1 error, ', 'with ', 'Summary [ 1', 'a.', 'a:1:2 ', '  a\nb.', "thread '", ' PASSED [', 'error[a', 'a failed ', 'Test run with 1 failed after', '1 | ERROR ', '1 issue found', 'FOUND 1 ', 'Result: 1/', '1 , 1 invalid ', '(no files to check) ', '...Passed', 'Passed: Total ', 'Command background ', '1\t', '[killed]\n', 'all ', 'no a ', '0 a ', 'exit ', 'test ', 'error 1:', '> Task :', '1 skipped, ', 'Tests: 1 skipped, ', '!!!!! ', 'coverage ', '\u001B[1;', 'a: ok ', '1 a ']) for (const text of [piece.repeat(20_000), `x${piece.repeat(20_000)}`]) for (const reads of [isOpen, neverRan, hasPassed, (_: unknown, output: string) => backgroundOf(output)]) quick(text, () => reads(piped, text))
   const far = { cwd: 'C:/w', root: 'C:/w', changed: new Set(Array.from({ length: 2_000 }, (_, n) => `C:/w/src/part/f${n}.py`)) }
-  for (let n = 0; n < 200; n++) isCheck(`python3 other${n}.py`, far)
-  for (const piece of ['a\\', 'C:\\a', '\\ ', '\\', 'a ']) isCheck(`python3 '${piece.repeat(20_000)}?'`, far)
-  assert.ok(process.cpuUsage(start).user < 5_000_000 * SLOWDOWN)
+  for (let n = 0; n < 200; n++) asks(`python3 other${n}.py`, far)
+  for (const piece of ['a\\', 'C:\\a', '\\ ', '\\', 'a ']) asks(`python3 '${piece.repeat(20_000)}?'`, far)
 })
 
 test('a runner that only lists its tests, or its tasks, checks nothing', () => {

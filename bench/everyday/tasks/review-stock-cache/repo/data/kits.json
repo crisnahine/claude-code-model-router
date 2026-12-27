@@ -1,0 +1,46 @@
+{
+  "KIT-WEEKEND": {
+    "TENT-DUO-GRN": 1,
+    "MAT-FOAM-GRY": 2,
+    "STOVE-1": 1
+  },
+  "KIT-FIRST-CAMP": {
+    "TENT-RIDGE-4-NYL": 1,
+    "MAT-FOAM-BLU": 4,
+    "STOVE-1": 1,
+    "POT-SET-4P": 1
+  },
+  "KIT-KITCHEN-DUO": {
+    "STOVE-1": 1,
+    "POT-SET-2P": 1,
+    "SPORK-PLA": 2,
+    "MUG-ENA": 2
+  },
+  "KIT-KITCHEN-QUAD": {
+    "STOVE-1": 2,
+    "POT-SET-4P": 1,
+    "SPORK-PLA": 4,
+    "MUG-ENA": 4
+  },
+  "KIT-SOLO-TREK": {
+    "TENT-SOLO-GRN": 1,
+    "MAT-AIR-REG": 1,
+    "BAG-DOWN-0C": 1,
+    "STOVE-MINI": 1
+  },
+  "KIT-TARP-CAMP": {
+    "TARP-4X3": 1,
+    "POLE-ALU-210": 2,
+    "PEG-ALU": 8
+  },
+  "KIT-ROPE-START": {
+    "ROPE-60-STD": 1,
+    "BINER-SCREW": 4,
+    "SLING-120": 2,
+    "CHALK-LOOSE": 1
+  },
+  "KIT-LIGHT": {
+    "LAMP-HEAD-200": 2,
+    "LAMP-TENT-USB": 1
+  }
+}

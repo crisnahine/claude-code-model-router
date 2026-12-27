@@ -1,0 +1,5 @@
+{
+  "class": "build",
+  "revision": 2,
+  "brief": "While the weather service is slow for one buoy our dishes hear nothing at all, and last week we lost most of a pass that way. The reason is that tideway/lanes.py is still a stopgap, which does the work in the thread that puts a message. Build the lanes that docs/lanes.md describes, with everything on that page. The shift leaders and the weather service have agreed on it, so take it by the letter, also where several threads come at the very same moment: somebody gets room just as his time is over, a message fails while the lanes are being closed, two workers become free at once. The station and the rest of the program use the lanes already and stay as they are. Make threads, locks and waiting with `threading`, `queue` and `time` alone, since we'll run your lanes with stand-ins for these three that let the threads go on in every order we can think of, and with our own `handle`. The tests that are there have to pass unchanged. Write your own as well, in a new file, tests/test_lanes_together.py."
+}

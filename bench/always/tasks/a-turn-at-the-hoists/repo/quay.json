@@ -1,0 +1,6 @@
+{
+  "port": 4141,
+  "hoists": [["north", 12]],
+  "inspection_every": 40,
+  "inspection_limit": 5400
+}

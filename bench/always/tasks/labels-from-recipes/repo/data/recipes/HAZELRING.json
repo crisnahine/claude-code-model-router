@@ -1,0 +1,17 @@
+{
+  "code": "HAZELRING",
+  "kind": "product",
+  "versions": [
+    {
+      "from": "2024-01-01",
+      "loss": 10,
+      "parts": [
+        { "recipe": "CAKEDOUGH", "grams": 700 },
+        { "ingredient": "HNUT", "grams": 60 },
+        { "ingredient": "HPAST", "grams": 160 },
+        { "recipe": "GLAZE", "grams": 40 },
+        { "ingredient": "CINN", "grams": 3 }
+      ]
+    }
+  ]
+}

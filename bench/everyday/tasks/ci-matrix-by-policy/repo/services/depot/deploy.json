@@ -1,0 +1,37 @@
+{
+  "service": "depot",
+  "policy": "2026-11",
+  "runtime": "24",
+  "image": "registry.tarnholt.example/depot",
+  "environments": {
+    "staging": {
+      "url": "https://depot.staging.tarnholt.internal",
+      "replicas": 1,
+      "deployers": ["team:fleet", "group:depot-vendor"],
+      "auto": false
+    },
+    "production": {
+      "url": "https://depot.tarnholt.internal",
+      "replicas": 2,
+      "deployers": ["oncall:fleet", "group:release-managers"],
+      "auto": true,
+      "approvals": 0,
+      "window": {
+        "days": ["mon", "tue", "wed", "thu", "fri"],
+        "from": "08:00",
+        "to": "18:00"
+      }
+    }
+  },
+  "rollout": {
+    "strategy": "rolling",
+    "timeout_minutes": 45,
+    "health": "/status"
+  },
+  "env": {
+    "GATES": "14",
+    "OPEN_SECONDS": "25",
+    "PLATE_READER": "v3"
+  },
+  "secrets": ["depot/gate-key", "depot/plate-reader-token"]
+}

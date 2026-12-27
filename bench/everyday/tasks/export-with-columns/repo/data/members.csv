@@ -1,0 +1,41 @@
+id,name,kind,joined,email,phone,street
+M001,Ansel Hazelrigg,standard,2019-08-05,ansel.hazelrigg@example.org,01228 4960867,92 Beck Street
+M002,Beryl Outhgill,concession,2019-10-24,beryl.outhgill@example.org,01222 4960439,77 Ropewalk
+M003,Corwin Varley-Moss,standard,2019-12-22,corwin.varley-moss@example.org,01751 4960315,47 Ropewalk
+M004,Dilys Docker,standard,2020-01-09,dilys.docker@example.org,01717 4960382,48 Weavers Row
+M005,Edmund Levens,concession,2020-03-15,edmund.levens@example.org,01216 4960796,36 The Green
+M006,Freya Coldbeck,standard,2020-06-21,freya.coldbeck@example.org,01206 4960248,32 The Green
+M007,Tarnbrook Allotments,group,2020-08-10,allotments7@example.org,01685 4960848,109 Church Walk
+M008,Hester Quarmby,standard,2020-10-15,hester.quarmby@example.org,01442 4960101,34 Station Approach
+M009,Idris Yewdale,standard,2020-12-02,idris.yewdale@example.org,01791 4960997,84 Station Approach
+M010,Jocasta Finsthorpe,standard,2021-02-05,jocasta.finsthorpe@example.org,01889 4960631,89 Church Walk
+M011,Kit Nibthwaite,standard,2021-04-05,kit.nibthwaite@example.org,01989 4960612,78 Quarry Bank
+M012,Lorna Eskrigg,standard,2021-06-12,lorna.eskrigg@example.org,01890 4960392,64 Church Walk
+M013,Magnus Lonsgill,standard,2021-08-04,magnus.lonsgill@example.org,01839 4960078,104 Mill Lane
+M014,Nerys Skelwith,standard,2021-09-21,nerys.skelwith@example.org,01243 4960103,55 Church Walk
+M015,Osric Applethwaite,standard,2021-11-29,osric.applethwaite@example.org,01262 4960624,71 Mill Lane
+M016,Petra Hartsop,standard,2022-01-24,petra.hartsop@example.org,01822 4960344,75 Smithy Hill
+M017,Quentin Patterdale,standard,2022-04-05,quentin.patterdale@example.org,01897 4960027,54 Low Moor Road
+M018,St Oswin's Youth Club,group,2022-07-05,club18@example.org,01637 4960857,59 Quarry Bank
+M019,Silas Netherwick,standard,2022-08-29,silas.netherwick@example.org,01646 4960521,120 Low Moor Road
+M020,Tamsin Underhay,standard,2022-11-13,tamsin.underhay@example.org,01283 4960581,24 Smithy Hill
+M021,Ulric Crosthwaite-Lee,standard,2022-12-26,ulric.crosthwaite-lee@example.org,01426 4960855,25 Tenter Close
+M022,Verity Kirkbank,concession,2023-02-22,verity.kirkbank@example.org,01582 4960322,16 Low Moor Road
+M023,Wilf Birkwhistle,standard,2023-05-13,wilf.birkwhistle@example.org,01487 4960605,117 Beck Street
+M024,Xanthe Ireleth,standard,2023-07-10,xanthe.ireleth@example.org,01279 4960477,135 Quarry Bank
+M025,Yorick Pennock,standard,2023-08-10,yorick.pennock@example.org,01254 4960414,29 Beck Street
+M026,Zelda Wetherlam,concession,2023-10-21,zelda.wetherlam@example.org,01203 4960638,9 Fellside Road
+M027,Alban Elterwick,standard,2024-01-11,alban.elterwick@example.org,01688 4960152,50 Low Moor Road
+M028,Bronwen Mardale,concession,2024-02-07,,01770 4960626,101 Beck Street
+M029,Fellside Repair Café,group,2024-05-07,cafe29@example.org,01987 4960178,32 The Green
+M030,Delphine Kellbeck,standard,2024-06-19,delphine.kellbeck@example.org,01636 4960090,76 Ropewalk
+M031,Emrys Ravenglen,concession,2024-09-08,emrys.ravenglen@example.org,01713 4960524,79 Quarry Bank
+M032,Fenella Zeal,standard,2024-11-13,fenella.zeal@example.org,01742 4960587,35 Fellside Road
+M033,Godric Grizedale,standard,2025-01-06,godric.grizedale@example.org,01982 4960759,98 Smithy Hill
+M034,Honor Orton,standard,2025-03-24,honor.orton@example.org,01926 4960566,94 The Green
+M035,Isolde Fothergate,standard,2025-04-30,,01935 4960562,120 Smithy Hill
+M036,Beck Street Residents,group,2025-07-01,residents36@example.org,01701 4960926,74 Beck Street
+M037,Kerensa Threlby,standard,2025-09-06,kerensa.threlby@example.org,01780 4960195,97 Quarry Bank
+M038,Lowell Brathay,concession,2025-10-31,lowell.brathay@example.org,01284 4960976,23 Quarry Bank
+M039,Maren Ings,standard,2025-12-25,maren.ings@example.org,01640 4960521,38 Ropewalk
+M040,Ned Ashgarth,standard,2026-03-15,ned.ashgarth@example.org,01650 4960020,32 The Green

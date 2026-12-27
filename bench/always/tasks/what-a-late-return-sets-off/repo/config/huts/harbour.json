@@ -1,0 +1,6 @@
+{
+  "settings": { "grace": 30 },
+  "without": ["rack"],
+  "with": ["ferry"],
+  "ranks": { "money.late-fee": 20, "log.bikes": 25, "stars.add": 40 }
+}

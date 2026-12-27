@@ -1,0 +1,9 @@
+Your order $order waits for you
+
+Hello $name,
+
+your order $order is at the pick-up point. The plants in it have water for about four days, so please fetch it soon.
+
+You need the number of the order and a document with your name on it.
+
+The gardeners of Tansy & Rook

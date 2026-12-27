@@ -1,0 +1,5 @@
+{"at": 1796295600, "do": "join", "args": ["p-009", "viaduct"]}
+{"at": 1796295840, "do": "role", "args": ["p-009", "viaduct-drawings"]}
+{"at": 1796296800, "do": "leave", "args": ["p-009", "viaduct"]}
+{"at": 1796296860, "do": "role", "args": ["p-009", "viaduct-drawings"]}
+{"at": 1796301900, "do": "role", "args": ["p-009", "viaduct-drawings"]}

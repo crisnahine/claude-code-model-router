@@ -1,0 +1,5 @@
+{
+  "class": "debugging",
+  "revision": 3,
+  "brief": "Some branches write that their daily reports hold orders of the day before or after, or miss some. support/2026-10-branch-reports.md has their words. Find the causes and fix them in daybook/. When you are done, each command of `python3 -m daybook` must put every order into the trading day that docs/trading-day.md gives it, for any branch, any date from 2023 on, and any data folder that docs/data-format.md allows. We will run it on folders with other branches, time zones and start times than ours. What the commands take and print stays as docs/reports.md says, and the files in docs/ and data/ stay as they are. All tests must pass: put your own in new files, and leave the test files that are there unchanged."
+}

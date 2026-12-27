@@ -31,11 +31,16 @@ def lay_out(row: dict, task: dict, scratch: Path) -> str | None:
         return "it kept only the start of its reply"
     work = scratch / "work"
     shutil.copytree(task["dir"] / "repo", work)
-    for name, text in final["files"].items():
-        (work / name).parent.mkdir(parents=True, exist_ok=True)
-        (work / name).write_bytes(text.encode("utf-8"))
     for name in final["removed"]:
         (work / name).unlink()
+    for name, text in final["files"].items():
+        for above in (work / name).parents:  # a run can put a folder where the task ships a file
+            if above.is_file():
+                above.unlink()
+        if (work / name).is_dir():  # or a file where it ships a folder
+            shutil.rmtree(work / name)
+        (work / name).parent.mkdir(parents=True, exist_ok=True)
+        (work / name).write_bytes(text.encode("utf-8"))
     (scratch / "answer.txt").write_text(final["reply"], encoding="utf-8")
     return None
 

@@ -1,0 +1,14 @@
+pool,days,start,end,minutes,kind,lanes
+harbour,mon tue wed thu fri,06:30,09:00,50,early swim,1 2 3 4 5 6
+harbour,mon tue wed thu fri,12:00,14:00,60,lunch swim,1 2 3 4
+harbour,mon wed,17:00,19:00,60,training,7 8
+harbour,tue thu,18:00,21:00,60,evening swim,1 2 3 4 5 6 7
+harbour,sat sun,08:00,12:00,60,weekend swim,1 2 3 4 5 6 7 8
+mill,mon tue wed thu fri,07:00,09:00,40,early swim,A B C
+mill,mon wed fri,16:00,18:00,60,schools,A B C D
+mill,tue thu,19:00,20:30,45,training,D E
+mill,sat,09:00,13:00,60,weekend swim,A B C D E
+mill,sun,10:00,12:00,60,warm water,A B
+north,tue thu,15:00,17:15,45,lessons,left middle right
+north,sat,09:30,12:30,45,lessons,left right
+north,sun,09:30,11:00,45,parents and babies,middle

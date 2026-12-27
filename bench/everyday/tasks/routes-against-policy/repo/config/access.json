@@ -1,0 +1,6 @@
+{
+  "GET /v1/equipment": "everyone",
+  "GET /v1/equipment/{item_id}": "everyone",
+  "POST /v1/invoices/{invoice_id}/void": ["invoices.write"],
+  "POST /v1/stock/transfer": ["stock.correct"]
+}

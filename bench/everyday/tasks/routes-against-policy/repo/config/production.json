@@ -1,0 +1,16 @@
+{
+  "session_hours": 12,
+  "log_level": "info",
+  "service_paths": [
+    "/health",
+    "/metrics",
+    "/v1/auth/",
+    "/v1/audit/purge",
+    "/v1/bookings",
+    "/v1/depots",
+    "/v1/equipment",
+    "/v1/payments/webhook",
+    "/v1/pricing",
+    "/v1/stock/"
+  ]
+}

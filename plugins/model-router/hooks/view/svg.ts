@@ -66,23 +66,27 @@ export function mapOf({ rungs, beads }: Ladder, width: number): { source: string
   // In a narrow pane the rails need that room, and the cards under the map have the costs.
   const hasCosts = isAtRest && rungs.some(({ usd }) => usd) && most - COSTS - rails >= 5 * APART
   const end = most - (hasCosts ? COSTS : 0)
-  const y = (row: number): number => ROW / 2 + 8 + row * ROW
   // The newest that fit are drawn. The counts and the text for a reader have them all.
   const room = end - rails - 12
   const drawn = beads.slice(-Math.floor(room / APART))
   const step = Math.min(ROW, room / Math.max(1, drawn.length))
   const x = (at: number): number => Math.round(rails + 4 + step * (at + 0.5))
   const color = (row: number): string => styleOf(rungs[row]!.name)?.dark ?? FAINT
-  const lines = rungs.map(({ name, work, out, count, usd, isShort }, row) => {
+  const texts = rungs.map(({ work, out, count }, row) => {
     const said = out ?? (beads.length ? undefined : work)
-    const told = said && !count && !drawn.some(bead => crosses(bead, row)) ? folded(said, Math.floor((width - LEFT - rails) / LETTER)) : []
+    return said && !count && !drawn.some(bead => crosses(bead, row)) ? folded(said, Math.floor((width - LEFT - rails) / LETTER)) : []
+  })
+  const high = Math.max(ROW, 6 + 14 * Math.max(0, ...texts.map(({ length }) => length))) // so that no row's words stand on the next one's
+  const y = (row: number): number => high / 2 + 8 + row * high
+  const lines = rungs.map(({ name, out, count, usd, isShort }, row) => {
+    const told = texts[row]!
     const rail = told.length ? told.map((text, at) => words(text, rails, y(row) + 4 + 14 * (at - (told.length - 1) / 2), QUIET)).join('')
       : `<path d="M${rails} ${y(row)}H${end}" stroke="${RAIL}" stroke-width="2" stroke-linecap="round"${out ? ' stroke-dasharray="2 6"' : ''}/>`
     return `<g${out ? ' opacity=".7"' : ''}>${bars(name, LEFT, y(row) - 6, 'dark')}${words(cut(modelName(name), Math.floor((rails - names) / 8), 'app'), LEFT + 22, y(row) + 4.5, STRONG)}</g>${rail}`
       + (count ? words(String(count), end + tally, y(row) + 4.5, STRONG + AT_END) : '')
       + (hasCosts && usd ? words(`${isShort ? '>' : ''}${money(usd)}`, width - LEFT, y(row) + 4.5, QUIET + AT_END) : '')
   })
-  const height = rungs.length * ROW + 16
+  const height = rungs.length * high + 16
   const body = drawn.map((bead, at) => wayOf(bead, x(at), y)).join('')
     + drawn.map(({ state, at }, column) => `<g transform="translate(${x(column)} ${y(at)})">${shape(state, state === 'failed' ? FAILED : state === 'stopped' ? ROUTE : color(at), GROUND)}</g>`).join('')
   // What the drawing says, for a reader that can't see it.

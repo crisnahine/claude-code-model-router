@@ -1,0 +1,13 @@
+{
+  "id": "B2-W-2612",
+  "title": "B2 Writing, December 2026",
+  "minutes": 75,
+  "items": [
+    {"id": "1a", "kind": "gap", "longest": 60},
+    {"id": "1b", "kind": "gap", "longest": 60},
+    {"id": "1c", "kind": "gap", "longest": 60},
+    {"id": "1d", "kind": "gap", "longest": 60},
+    {"id": "2", "kind": "text", "longest": 2500},
+    {"id": "3", "kind": "text", "longest": 6000}
+  ]
+}

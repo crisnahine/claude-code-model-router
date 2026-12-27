@@ -288,10 +288,14 @@ export class Lists {
   }
 
   private readonly keysByTarget = lazy(() => byFamily(overridesOf(this.layers, [], 'given'), ([, to]) => bare(to)))
+  /** The same without those that open nothing, worked out once, since a repository can write thousands of keys that give one model and each of them asks. */
+  private readonly openKeys = lazy(() => {
+    const { policy } = this.layers
+    return new Map([...this.keysByTarget()].map(([to, entries]) => [to, entries.map(([key]) => key).filter(key => !this.gone.has(key) && (!policy?.allow || policy.given.has(key)))]))
+  })
   /** The keys of modelOverrides that run as `to`, in any spelling. Beside a managed list only managed entries count (measured on 2.1.357). */
   keysOf(to: string): readonly string[] {
-    const { policy } = this.layers
-    return (this.keysByTarget().get(bare(to)) ?? []).map(([key]) => key).filter(key => !this.gone.has(key) && (!policy?.allow || policy.given.has(key)))
+    return this.openKeys().get(bare(to)) ?? []
   }
 
   private isListed(key: string): boolean {
@@ -454,9 +458,9 @@ export class Lists {
 
   /** The effort the settings set for family `name` running as `id`: that of the first source in precedence order with a level for that model or
    *  a top-level one, which counts in the user's own file for an older version alone. The highest that may apply where no version is known. */
-  savedEffort(name: string, id: string | null): string | null {
+  savedEffort(name: string, id: string | null, sources = PRECEDENCE): string | null {
     const maybe: string[] = [] // what is saved for one version may not count, and then the next source does, or Claude Code's default
-    for (const source of PRECEDENCE) {
+    for (const source of sources) {
       const layer = this.layers[source]
       if (!layer) continue
       const own = this.levelsFor(layer, 'effortLevel', name, id)

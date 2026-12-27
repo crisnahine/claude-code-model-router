@@ -1,0 +1,15 @@
+{
+  "code": "OTTO",
+  "title": "Otto Builds a Boat",
+  "pieces": [
+    {"id": "forest", "kind": "cloth", "at_cm": 504, "give_cm": 50, "depth_cm": 10, "width_cm": 1050, "height_cm": 600, "fabric": "filled-cloth"},
+    {"id": "harbour", "kind": "cloth", "at_cm": 62, "give_cm": 0, "depth_cm": 10, "width_cm": 1100, "height_cm": 700, "fabric": "canvas"},
+    {"id": "pennant", "kind": "built", "on": "sky", "depth_cm": 14, "weight_kg": 3.4},
+    {"id": "sky", "kind": "cloth", "at_cm": 249, "give_cm": 100, "depth_cm": 5, "width_cm": 1240, "height_cm": 720, "fabric": "cotton-sateen", "moves": true},
+    {"id": "weathercock", "kind": "built", "on": "sky", "depth_cm": 4, "weight_kg": 5.8, "moves": true},
+    {"id": "lx1", "kind": "lamps", "at_cm": 160, "give_cm": 20, "depth_cm": 35, "lamps": {"wash-led": 4, "batten-led": 2, "profile-26": 4}},
+    {"id": "backcloth", "kind": "cloth", "at_cm": 596, "give_cm": 100, "depth_cm": 5, "width_cm": 1100, "height_cm": 700, "fabric": "filled-cloth", "hem": "pipe-hem", "moves": true},
+    {"id": "ship-rail", "kind": "built", "at_cm": 331, "give_cm": 20, "depth_cm": 8, "weight_kg": 188.4, "moves": true},
+    {"id": "lx2", "kind": "lamps", "at_cm": 442, "give_cm": 40, "depth_cm": 25, "lamps": {"batten-led": 6}}
+  ]
+}

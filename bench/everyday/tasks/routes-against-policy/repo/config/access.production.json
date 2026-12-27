@@ -1,0 +1,4 @@
+{
+  "GET /v1/pricing/discounts": "signed-in",
+  "GET /v1/reports/utilisation": ["reports.depots"]
+}

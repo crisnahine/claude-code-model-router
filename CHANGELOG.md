@@ -4,6 +4,99 @@
 
 # Changelog
 
+## 0.3.2 - 2026-12-28
+
+This release brings the option [`session_routing`](docs/GUIDE.md#session-routing), which also chooses the model of your own conversation. The option is off by default, so your conversation stays on your session's model until you turn it on. The release also starts agents with less to read, lets a session share the prompt cache of sessions without the plugin, and mends faults in the limits, the checks and the view.
+
+### What to do
+
+- **Is your Claude Code older than 2.1.355?** Run `claude update` first. Versions 2.1.323 to 2.1.354 refuse to load this release. The `stable` update channel can be about a week behind, and `claude install latest` takes you off it. This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began.
+- **Do you want your ordinary requests on Sonnet?** Set `session_routing` to `auto` if you never changed Claude Code's default, Opus 5.6 at `medium` effort. Set it to `always` if you saved a model or an effort, or if your default is another one. Neither goes above your session's own model.
+- **Do you hold agents under `max_tier` on a machine where mods are blocked and Node.js is missing?** If your own `CLAUDE_CODE_SUBAGENT_MODEL` names a stronger model on purpose, set `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` to `1` as well. Without it such an agent is now stopped.
+
+Nobody else has to change anything.
+
+### What the option saved
+
+[The benchmark on Opus 5.6](docs/BENCHMARK_OPUS_5.6.md) measured the option on <!--f tasks-->48<!--/f--> single requests, by a rule fixed before the first paid run:
+
+- Against Opus alone, a task in an <!--f opus-->Opus 5.6<!--/f--> session with `session_routing` at <!--f setting-->`always`<!--/f--> cost <!--f saved-->25% less<!--/f--> on average (95% range <!--f saved_range-->18% to 31%<!--/f-->), and all tasks together <!--f saved_all-->16% less<!--/f--> in dollars. It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->. By the rule that is a win over Opus alone.
+- Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> per task (95% range <!--f sonnet_range-->41% to 47%<!--/f-->) and solved <!--f solved_sonnet-->181<!--/f-->. Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 in 100 fewer to 5.1 in 100 more<!--/f-->).
+- Nothing is saved on work that stays on Opus. Long conversations weren't measured.
+- Model Router had won [the round before](docs/BENCHMARK_OPUS_5.6_2026-12-26.md) too, with an earlier build and on other tasks.
+- Does that hold for this version? <!--f ran-->The measured build sorted prompts as this version does. `auto` sorts the same way where it acts.<!--/f--> Without the option we claim no saving in an Opus session: our two rounds on work with agents, [one](docs/BENCHMARK_0.3.1.md) and [the other](docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md), found no proven difference in cost there.
+
+### New
+
+- **The option `session_routing`**, a prototype. With it on, your own conversation runs on the weakest model that suits what your prompts ask for, and never above your session's. It needs the mod and an open Sonnet. [The guide](docs/GUIDE.md#session-routing) says what comes before it and what it costs.
+  - A short request to Sonnet sorts your prompts by the work they ask for. Haiku gets single looks and commands, and Sonnet ordinary work, such as a change that you describe. Hard or risky work stays on your session's model, or goes to Opus in a Fable session.
+  - A review that only says what is wrong goes to Sonnet, where your `sonnet` is 5.6 or newer. One about security, access rights, shared state or recovery after a crash doesn't, nor does one that also mends what it finds.
+  - A conversation then moves only to a stronger model, since each change pays for its prompt cache again. A prompt that says the last answer is wrong moves it up by at least one. After `/clear` or a compaction the next prompt chooses freely.
+  - `always` acts in every session but one that runs as an agent, as with `claude --agent`. `auto` acts only in an Opus 5.6 session at `medium` effort or below for which nothing names a model, and not in `claude -p`. In the first session where `auto` acts, a line says what it does and how to turn it off.
+  - "Use opus for this." in a prompt gets a stronger model. A model that you pick with `/model`, `--model` or in an app stands for that session, until `/model-router on`. In an app, choosing the model that your session already has is no pick, nor is what you chose in the desktop app before the first prompt. With `always`, a new session sorts your prompts again.
+  - A moved conversation runs at the effort saved for its model, else at that model's default, and never above your session's.
+  - Claude signs a commit there with the model it runs on, and the status line names that one. `/model-router` says how the option stands for your conversation, and why where no prompt is sorted. `/model-router usage` counts the requests of your conversations by model, and with `--json` it gives them under `main` and `sorting`.
+- **A benchmark in a Fable session.** [The round on Fable 5.2](docs/BENCHMARK_FABLE_5.2.md) measured version 0.3.1. It had <!--f fable_tasks-->20<!--/f--> tasks, each set off by a command that starts agents. With Model Router the work cost <!--f fable_medium-->44% less<!--/f--> at medium effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->) and <!--f fable_xhigh-->70% less<!--/f--> at xhigh (<!--f fable_xhigh_range-->63% to 75%<!--/f-->). With it at xhigh the work cost 1.01 times as much as without it at medium (0.85 to 1.21). Opus 5.6 alone solves these tasks too, so read the page before you quote this.
+- **A benchmark of work with agents in two kinds of session.** [The round on Fable 5.2 and Opus 5.6](docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md) compared a late build of this release, as installed, with Claude Code without the plugin, on <!--f agents_of-->20<!--/f--> tasks at medium effort that a command starting agents set off. By a rule fixed before the first paid run Model Router won. In the Fable 5.2 session a task cost <!--f agents_fable-->50% less<!--/f--> on average with Model Router (95% range <!--f agents_fable_range-->43% to 56%<!--/f-->). In the Opus 5.6 session it cost <!--f agents_opus-->13% less<!--/f--> (<!--f agents_opus_range-->2% to 23%<!--/f-->), but in dollars that isn't proven (<!--f agents_opus_usd_range-->$0.47 less to $0.13 more<!--/f--> a task), so we claim no saving there. Each side solved <!--f agents_fable_solved-->21<!--/f--> of <!--f agents_every-->21<!--/f--> tasks, one run each, so these tasks can't show a loss of quality. One of them, a hard one, isn't in the cost. The tasks don't show that you need Fable, since plain Opus 5.6 solved them too, for <!--f agents_plain_opus_bill-->$45.89<!--/f-->, against <!--f agents_fable_bill-->$49.21<!--/f--> on Fable with Model Router. We had widened a line of its guide after reading sessions on these tasks, so the round doesn't tell what it saves on other work.
+- **A test of Sonnet late in a conversation.** In two long conversations, at 91,000 to 96,000 and at 125,000 to 129,000 tokens, it solved 20 of 20 ordinary prompts, as Opus did. That rules out a failure rate above 13.9% (95%, one-sided), and no lower one. [Late answers](docs/LATE_ANSWERS.md) has the rule, every task and what the test doesn't show.
+
+### Changed
+
+- **A session shares the prompt cache of sessions without the plugin.** The guide for agents now stands under the list of agents, and no longer in the descriptions of two tools. Before, the first session on a model after a pause had to write all tools and the system prompt again, about 14,000 tokens. That pause is an hour on a subscription, and five minutes with an API key. Where your organization manages Claude Code, nothing changes.
+- **Agents start with less to read.** With the mod, Claude Code's own skills are left out of the list that an agent gets, unless its brief, its file or your `CLAUDE.md` names one or its topic. The tool `ReportFindings` is left out in the same way. The first request of a general-purpose agent went from about 36,300 characters to about 25,200. Of the difference, about 1,700 characters are the guide for choosing a model, which now comes with the agent's second request. Your own, your project's and your plugins' skills stay, and so does the whole list where your organization manages Claude Code, as with managed settings or a Team or Enterprise login. [The guide](docs/GUIDE.md#the-skills-an-agent-hears-of) has the rule.
+- The note that an agent of the type `general-purpose` or `claude` gets as it starts is shorter. Plan gets one sentence of it, and every other agent none.
+- The guide for Claude names Sonnet for checking a worked-out answer, figure or quote against the files it came from.
+- The debug log (`claude --debug`) says why a hook of the plugin failed.
+- **The pages were checked against the code, line by line, and corrected.** The README, the benchmark's page and the site begin with what the option saves, why, what it costs and when plain Sonnet is the better choice. Questions go to GitHub issues, since the Discord invite had expired. [The security page](docs/SECURITY.md#known-ways-past-a-limit) names more ways past a limit.
+- For contributors: `python3 tools/headline.py` works out the figures and charts that these pages begin with from the round's records. [The strategy](docs/STRATEGY.md) says which design won its benchmark and why. `bench/won.json` has a fingerprint of each protected part, and a test fails when one changes. CI fails a release while one waits for a won round, or does something else than the build that was measured. [A new round is due](docs/STRATEGY.md#when-a-new-round-is-due) when Claude has a new model or such a part changes, and not for each release.
+
+### Fixed
+
+- Where mods are blocked and a skill can't run because of your limits, the way out that the refusal names now works. It could tell you to put a setting in your own `settings.json` that changed nothing.
+- Where no agent can start, `/model-router` now says so and why, and the view no longer says what work each model gets.
+- The view and `/model-router explain` say so when an agent's file wasn't read because the project has too many of them.
+- Over several days, the lists of agents below the tables of `/model-router usage` and `/model-router models` name 100 at most, those called most, and say how many more there are. With `--json` that number stands in `spend.more` and `held_back_more`.
+- A default model for agents in managed settings no longer goes before your limits. With `CLAUDE_CODE_SUBAGENT_MODEL` set there and not forced, a fork, a skill's agent or a workflow stage on that model ran past `max_tier`.
+- Where managed settings put agents on a model whose name nobody can place, such as a gateway's, an agent on another such name no longer runs past `max_tier`.
+- Without Node.js, your own `CLAUDE_CODE_SUBAGENT_MODEL` keeps an agent above `max_tier` only with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` on. Before, the first variable was enough.
+- Without Node.js, a project can no longer say with `session_family` that your session's model is inside your limits. A fork could then start above `max_tier`.
+- A model name with several families in it, such as `corp-sonnet-opus`, counts as the strongest of them, also in the view. This one counted as Sonnet and passed a `max_tier` of `sonnet`. Without Node.js, such a name in a variable of yours stops an agent only where it counts as outside your limits.
+- Without Node.js, local settings in the folder of a bare repository count for its worktrees too. The settings of a worktree's main copy no longer count for a submodule in that worktree. They could keep an agent from starting there.
+- With `max_tier` set, some requests still went out above it: a web search that began as another ended, one asked for just before `/model-router on`, the summary of a teammate in a terminal pane, and a request of such a teammate just after an option changed or the plugin was updated. A project's advisor did too, where a whole model ID or a gateway's name stood for it. All are held now.
+- A text that repeats the same few characters thousands of times could keep the plugin busy for seconds: an agent file in a repository, the output of a check, a command or a prompt. With twenty such agent files it was over 10 seconds. Now each of them is read within milliseconds.
+- The plugin looks with Git at what an agent's shell changed. In a partial clone, an older Git could then start a program that the project's Git settings name. It starts none now.
+- A web search that you cut off no longer leaves `CLAUDE_CODE_WEB_SEARCH_MODEL` changed.
+- `/model-router on` over a saved `off` does what a session with routing on does as it opens. It tells you what a project's settings do to your limits, and holds teammates in terminal panes and the models of `--fallback-model`.
+- Under a limit, a project's `modelOverrides` entry that gives a family its own name, such as `haiku`, no longer keeps agents from starting.
+- Where mods are blocked, on Windows with Node.js 18 or 20, the look at what an agent's shell changed could start a `git.exe` that lay in the project's folder. It starts Git from another folder now.
+- Where mods are blocked, a `max_tier` that you set or lower stops an agent at work above it too. One whose call named its model went on.
+- Where mods are blocked and the look for a skill's file takes too long, the refusal says that a busy machine can cause it, and to try once more.
+- Where mods are blocked and your model lists close your session's model, Plan, Explore and agents with `model: inherit` stay on it. They ran on your `CLAUDE_CODE_SUBAGENT_MODEL`, also under `min_tier`.
+- Where `min_tier` raises a fork and only a setting tells your model's family, as with a cloud deployment's name, the line under the call names `min_tier`. It blamed `max_tier`.
+- In a terminal with `max_tier` set, your own advisor stays on where the project names the same model. It was off there, and nothing told you. It also stays on after an option changed or the plugin was updated. It went off there if the project had named a stronger advisor meanwhile.
+- The notice that a project's advisor is off says what brings it back. The command it gave changed nothing where the project names `opus`.
+- With no `max_tier`, your own rule for an agent holds also where your own variable or `modelOverrides` runs its model on one above your session's. The agent ran on your session's model, and the reason blamed a project.
+- The effort that a skill sets counts only for what called that skill. It also counted for other skill calls under way and for the next skill you typed, so `agent_effort` didn't hold the agents there.
+- Where two agent reports came at once after a prompt that you typed while Claude worked, one could reach Claude without the router's note. A prompt sent at such a moment could lose its note too, and the model that it asked for.
+- More checks count: a test or check script that `tsx`, `ts-node`, `bun`, `deno` or `node --import` runs, also through `npx` and the like, and a linter behind `xargs`. A `cd` in brackets ends with them.
+- A changed file that a command names by its whole path is recognized, and so is a reviewer named in capitals, such as `APIReviewer`.
+- A Jest run with only `todo` tests is no check.
+- A printed exit code of 0 is no pass behind `!`, as in `! npm test; echo $?`, or with a flag such as `--exit-zero`.
+- Where an agent went on working during a `/clear`, the old conversation forgot that its code was unchecked. It remembers that now, so when you resume it, Claude is asked for a check.
+- After your computer's clock went back, Claude was asked again and again to check the same code. Until the clock has caught up, it can still be asked twice, or not at all for code that an agent's shell changed.
+- Where you moved the level `lookup` to a stronger model, the guide for Claude no longer says that Explore runs on Haiku.
+- `/model-router explain` and `/model-router policy` now name the model that really runs, also while routing is off or a variable of yours runs `haiku` on another model. `explain` also says when the router sends a full model ID in place of a short name, and when your lists may close the version that a short name runs.
+- After an option changed or the plugin was updated, `/model-router` names the effort that your session runs at. It named your saved one until the next request. It also counts calls as "changed or refused", where it said only "changed".
+- `/model-router usage` says so when Claude Code can't write its record, with `--json` under `unkept`. It said that no activity was recorded.
+- The pane's buttons say so when a change failed or takes effect only later.
+- In a narrow terminal, a status line with two rows, or a pane with both limits set, could cut off its last row with no sign. Both fit now.
+- The pane keeps long names and texts inside its width. Where you rank two models of one family, an agent stands on the rung of its own.
+- `/model-router` and the pane give a reason in words for you, not for Claude. With routing off, `/model-router` says that your limits don't hold either.
+- In `model-router.json`, a `strength` below 0 is dropped and named. A project's models no longer widen the range for the `needs` of your own levels.
+- `/model-router on` no longer says that a hook above `max_tier` is held later where the router can't hold it. After a `/clear` that ends `/model-router off`, a line now says where a hook or a project's advisor is held only later.
+- Where "Summarize from here" in `/rewind` took out the last word on a changed guide, Claude is told it again. A session killed in its first turn no longer gets the guide twice. Where your organization manages Claude Code, both stay as they were, but a changed guide no longer comes a second time after `/compact`.
+- An agent whose run ends in the moment of a `/clear` counts once in the usage. It counted twice.
+
 ## 0.3.1 - 2026-12-25
 
 This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 refuse to load it, so run `claude update` first. Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
@@ -45,7 +138,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 
 The ones that matter most:
 
-- **A project that you cloned could lift your `max_tier` or `min_tier`** in 0.3.0. The update is all you need.
+- **A project that you cloned could lift your `max_tier` or `min_tier`** in 0.3.0. The update closes these ways:
   - Its model settings can now take a model away from your agents, and never make a start certain. In its `modelOverrides`, its model lists and its `ANTHROPIC_DEFAULT_*_MODEL` variables, only a family's own name or a model's whole ID counts.
   - One entry of its `modelOverrides` could lead on to another, or hold a word such as `opusplan`. Claude Code then ran an agent on Fable, or on Haiku under a `min_tier`, by a name that the router took for one inside.
   - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.
@@ -59,7 +152,7 @@ The ones that matter most:
   - A project's advisor above it no longer runs, and you get a notice. In 0.3.0 it ran, and nothing told you.
   - In a terminal and in some apps, Claude Code asks about every 30 seconds for a few words on what an agent in the background is at. For a fork or a skill's agent that the router held, that request still went out on the agent's own model. While such an agent runs these lines are now off, for every agent.
   - A teammate in a terminal pane of its own stays inside it, and inside `min_tier`. A `fallbackModel` chain or `/model` could move it out.
-  - A hook above it that a skill, an agent's file or another plugin brings can't be held, and under managed settings none can. You get a notice once such a hook of type `agent` has run, also where mods are blocked.
+  - A hook above it that a skill, an agent's file or another plugin brings can't be held, and none can where your organization manages Claude Code, as with managed settings or a Team or Enterprise login. You get a notice once such a hook of type `agent` has run, also where mods are blocked.
   - After `/model-router off` a hook that was held gets its own model back only once a settings file changes or you start Claude Code again. The command says so.
 - **Where mods are blocked, one turn on another model counted as a change of your session's.** A skill or command that you type with a `model` of its own brings such a turn, and so does a `fallbackModel`.
   - The next skill with `context: fork` that names no model could run past your limits, or was refused inside them.
@@ -195,7 +288,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - The session check no longer asks where you start Claude Code with a prompt, as in `claude "fix the tests"`. It also no longer says that a level is set that your settings only save for another version of the model.
 - With the mod, where your organization manages Claude Code, Claude could read the same note twice: beside a prompt that you typed while it worked, and again beside your next one.
 
-0.3.1 isn't measured yet, so it claims no saving: [the benchmarks page](https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARKS.md) says where that stands.
+0.3.1 claims no saving. A benchmark of 26 December 2026 found no proven difference in cost: [the benchmark of 0.3.1](https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_0.3.1.md).
 
 ## 0.3.0 - 2026-12-24
 
@@ -298,7 +391,7 @@ Sessions and usage:
 - A session started with a prompt, as `claude "fix the tests"`, no longer gets the session check's question in the middle of its first turn.
 - Large agent files, folders whose links lead back to themselves, or thirty agents started at once no longer hold up a session.
 
-0.3.0 isn't measured yet: [BENCHMARKS.md](docs/BENCHMARKS.md) says where that stands.
+No benchmark of 0.3.0 was published, so it claims no saving.
 
 ## 0.2.9 - 2026-12-23
 
@@ -556,7 +649,7 @@ This release needs Claude Code 2.1.340 or later. It closes more ways a subagent 
 This release closes ways a subagent could run outside `max_tier` and `min_tier`. It fixes the benchmark's row handling and isolation, the edit record's retention and the live tools' cleanup. It estimates the session's effort by the model version it runs, and restructures the internals. Routing changes in three places, all below. One is a call that names neither a model nor an effort on an agent that can change files. Another is a `modelSettings` entry for a version other than the one an Agent call runs as, which no longer caps the call's effort. The third is standard work, which runs on Sonnet at `medium`.
 
 - Standard work, writing and fixing code, figures and documents to a brief that settles the approach, runs on Sonnet at `medium`, and so does the `implementer` agent. A standard redo climbs Sonnet `medium`, Sonnet `high`, then Opus `medium`. In a Haiku session, or with `max_tier` at `haiku`, standard work stays on Haiku at `high`, since it never runs above the session's own model unless `min_tier` sets a stronger floor. With `min_tier` set, standard work runs at `medium` on the floor's model. The `implementer` agent runs at the standard level, your own `levels.standard` included, unless the call names a model; before, its own file's model and effort won over your levels. To keep standard work, the implementer's included, on Haiku at `high` in every session, put `{"levels": {"standard": {"needs": 1, "effort": "high"}}}` in `~/.claude/model-router.json`. A call that names its own model and effort keeps them, so naming `haiku` still gives the lowest cost, and lookup work still runs on Haiku at `medium`. Haiku at `high` wrote several times more output per agent, and delegated work took longer than in a session with no plugin. Sonnet at `medium` finishes sooner and still costs less than agents that inherit Opus.
-- An optional `unnamed` setting in your own `~/.claude/model-router.json` covers a subagent call that names neither a model nor an effort, on an agent that can change files. It runs that call on a stronger model at a set effort, in a session on a model stronger than that one ([guide](docs/GUIDE.md#the-ladder)).
+- An optional `unnamed` setting in your own `~/.claude/model-router.json` covers a subagent call that names neither a model nor an effort, on an agent that can change files. It runs that call on a stronger model at a set effort, in a session on a model stronger than that one ([guide](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.8/docs/GUIDE.md#the-ladder)).
 - The delegation reminder, and under `strict` the refusal of the next call, come once the main conversation's own tool calls in a turn have moved 100,000 characters with no agent started. The line is 200,000 once one of those calls has edited a file or run code. Below that line the plugin doesn't push the session to hand work off: it only routes the agents the session starts on its own. Past it, a hand-off is asked for with `on` and required with `strict`. A session that has only read still hands off at the lower line; one that has edited or run code is given twice the room, which gives up the review a hand-off at the lower line would have prompted.
 - With `delegation` at `strict` or `on`, a session starts with no note from Model Router, with or without the mod. The settings hooks can't tell at session start whether the mod runs. No note comes at the start of a resume or a compaction either. The delegation note holds the paragraph that this session coordinates and agents do the work, the table of models and efforts, and the two sentences on briefs. Under `strict` and `on` it comes from the mod with the call's result at the line above. In a short session Claude is told nothing, and only the Agent calls it makes on its own are routed. A session that never gets the delegation note (`delegation` off, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, or a session that runs as an agent, such as a teammate in a pane of its own) still starts with the table and the brief sentence. `mod-start` no longer answers `rules` or `workflow_rules`.
 - A session with `delegation` at `strict` or `on` may start an agent on its own before the delegation note. It then gets the table of models and efforts once from the settings hooks, with the result of its first Agent or Workflow call. That call runs as sent. A new `PostToolUse` hook on the Workflow tool (`post-workflow`) gives it there. The session's `briefs.json` entry records it in one write under the file's lock, so two results at once give it once, a resume does not bring it back, and the note makes it unneeded. The mod hands the note on once the runtime has recorded it, so no table from the settings hooks follows a recorded note. A delegation note that comes after the session got the table for its current model, from the settings hooks or an earlier note, leaves the table out, where it used to carry the same table a second time. When the runtime gives no answer or finds the lock busy, the mod holds the note and asks again with the next call that runs. After two such asks it gives the whole note, table included. Any other answer that records nothing, such as a `briefs.json` it can't read, gives the note at once. Each ask carries the note's id, so an ask again after an answer that was lost gets the answer the first ask got. After an upgrade in the middle of a session, the session gets the model table once more, with its next Agent or Workflow result or in its delegation note, since a 0.2.7 record names no table. The sentence that an agent starts from its brief alone does not come again. A compaction's summary may leave the table out. So after a compaction, a session that had the table or the note gets the table once more with its next Agent or Workflow result. That doesn't happen when a delegation note that carries the table comes first. Each one writes a `gate` ledger row of kind `table`.

@@ -1,0 +1,29 @@
+code,name,group
+WF550,Wheat flour 550,Cereal products
+SPELT,Spelt flour,Cereal products
+RYE,Rye flour,Cereal products
+OATFL,Oat flakes,Cereal products
+BUTTER,Butter,Dairy products
+MILKP,Skimmed milk powder,Dairy products
+CHEESE,"Hard cheese, grated",Dairy products
+EGG,Liquid egg,Eggs
+SUNOIL,Sunflower oil,Oils and fats
+RAPOIL,Rapeseed oil,Oils and fats
+OLIOIL,Olive oil,Oils and fats
+CANE,Cane sugar,Sugar and syrups
+SYRUP,Beet syrup,Sugar and syrups
+HAZEL,Hazelnuts,Nuts and seeds
+ALMOND,Almonds,Nuts and seeds
+PUMPKIN,Pumpkin seeds,Nuts and seeds
+SESAME,Sesame,Nuts and seeds
+PLUMS,"Plums, frozen",Fruit and fruit products
+CHERRY,"Cherries, frozen",Fruit and fruit products
+PLUMJ,Plum jam,Fruit and fruit products
+APRIJ,Apricot jam,Fruit and fruit products
+CINN,Cinnamon,Spices and herbs
+CARAWAY,Caraway,Spices and herbs
+COCOA,Cocoa powder,Cocoa products
+CHOC,Dark chocolate,Cocoa products
+SALT,Salt,exempt
+YEAST,Yeast,exempt
+SODA,Baking soda,exempt

@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 2,
+  "brief": "When a gateway is offline our load profiles have gaps, and from October on the grid operator wants a number for each quarter hour. docs/substitute-values.md has what we agreed on with him. Build all of it: the `fill` command, and what changes in `take`, `day`, `month` and `export`. The other pages in docs/ say how Loadbook works today and what the words mean, and whatever substitute-values.md doesn't change stays as it is. We'll run it on data folders of our own, with other points, months, gaps and registers than in data/, and compare what the commands print and the files that they leave with what we worked out by hand, so follow the page to the letter. tests/month.test.ts still has the old columns: bring it up to the new ones. Leave the other test files, data/ and docs/ as they are, and put tests of your own into new files. All tests must pass. Node 22 and no packages, as before."
+}

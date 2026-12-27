@@ -1,0 +1,10 @@
+# west, the cellar of the concert hall. It is damp there, so the disks are changed each spring.
+
+set format flac     # there was only music on this one until now
+set keep 730d
+set copies 2
+
+line W1             # the hall
+wed      05:00-05:20 x-disk-test
+thu      19:50-22:15 phil-thursday       # two copies since 2019, for the orchestra's own archive
+fri      20:55-23:05 jazz-cellar

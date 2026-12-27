@@ -1,0 +1,6 @@
+# The upstream indexes, one a line: a prefix that clients use, and the address that serves it.
+# The longest prefix that fits a request wins. docs/upstreams.md has more.
+
+/pypi/          https://pypi.example-mirror.net/simple/
+/pypi/files/    https://files.example-mirror.net/
+/npm/           https://npm.example-mirror.net/

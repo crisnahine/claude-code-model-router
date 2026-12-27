@@ -1,0 +1,37 @@
+[
+  {
+    "file": "shop/refunds/amounts.py",
+    "line": 39,
+    "why": "Each refund rounds its own share down and nobody hands out the cents left over: a line of 3 units paid 1000 gives back 333 three times, so the customer is a cent short of what 2.1 promises."
+  },
+  {
+    "file": "shop/refunds/store.py",
+    "line": 13,
+    "why": "Units (and shipping) of a refund in awaiting_approval don't count as taken, so the same units can be asked for again and refunded twice once both are approved. 1.2 says they are taken at once."
+  },
+  {
+    "file": "shop/refunds/approval.py",
+    "line": 8,
+    "why": "Only this refund's own amount is held against the limit, not the order's other refunds with it. A large refund cut into small ones never needs a supervisor, which 3.1 rules out."
+  },
+  {
+    "file": "shop/refunds/sending.py",
+    "line": 24,
+    "why": "The key changes with each attempt. After a timeout Paywick may have taken the first call, and a call with a new key is a second refund: the customer is paid twice."
+  },
+  {
+    "file": "shop/refunds/webhooks.py",
+    "line": 19,
+    "why": "Only an event with the same status is skipped. A pending that arrives after succeeded sets the refund back to processing, and a repeated succeeded then books and restocks it again."
+  },
+  {
+    "file": "shop/api/refunds.py",
+    "line": 56,
+    "why": "No check that the refund belongs to an order of the caller: any customer can read any refund by counting up the id. 6.2 asks for a 404."
+  },
+  {
+    "file": "shop/jobs/cancellations.py",
+    "line": 18,
+    "why": "refund_order now takes the actor before items and reason, and this call still passes reason, actor. The job dies with an AttributeError after the order was marked cancelled, so it is never refunded."
+  }
+]

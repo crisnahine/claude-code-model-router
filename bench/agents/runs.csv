@@ -1,0 +1,93 @@
+step,task,side,run,aside,usd,usd_gap,sessions,session_seconds,left,price_limit,visible_ok,grade,found,of,stray,solved,agents,refused,thin,seconds,load_start,load_end,started_at,order,rules_hash
+gate,review-billing-change,plain-fable,0,,2.220078,0.0,end end,131 17,0 0,40,1,pass,10,10,0,1,4,0,0,150,0.898/0.898,0.903/0.901,2026-12-27T13:32Z,plain-fable plugin-fable plain-opus plugin-opus,9857df66511cf343
+gate,review-billing-change,plugin-fable,0,,1.441227,2e-06,end,148,0,40,1,pass,10,10,0,1,4,0,0,149,0.872/0.868,0.905/0.904,2026-12-27T13:35Z,plain-fable plugin-fable plain-opus plugin-opus,9857df66511cf343
+gate,review-billing-change,plain-opus,0,,1.124995,1e-06,end,119,0,20,1,pass,10,10,0,1,4,0,0,120,0.947/0.947,1.031/0.981,2026-12-27T13:37Z,plain-fable plugin-fable plain-opus plugin-opus,9857df66511cf343
+gate,review-billing-change,plugin-opus,0,,1.048025,0.0,end,168,0,20,1,pass,10,10,0,1,4,0,0,170,1.247/1.095,0.951/0.945,2026-12-27T13:39Z,plain-fable plugin-fable plain-opus plugin-opus,9857df66511cf343
+main,recheck-quarter-figures,plain-fable,0,,4.142837,2e-06,end,334,0,40,1,pass,21,21,0,1,4,0,0,335,0.835/0.834,0.858/0.854,2026-12-27T13:42Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,cachefix-stale-across-services,plugin-fable,0,,3.048448,2e-06,end,496,0,40,1,pass,,,,1,5,0,0,498,0.856/0.856,0.948/0.942,2026-12-27T13:42Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,recheck-quarter-figures,plugin-fable,0,,2.194627,2e-06,end,253,0,40,1,pass,21,21,0,1,4,0,0,254,0.867/0.859,1.057/1.003,2026-12-27T13:48Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,cachefix-stale-across-services,plain-opus,0,,2.302762,1e-06,end,372,0,20,1,pass,,,,1,5,0,0,374,0.89/0.884,1.251/0.94,2026-12-27T13:51Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,recheck-quarter-figures,plugin-opus,0,,1.747344,1e-06,end,320,0,20,1,pass,21,21,0,1,4,0,0,321,1.174/1.07,0.915/0.91,2026-12-27T13:52Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,wallet-race-in-payments,plugin-opus,0,,3.502356,1e-06,end,1048,0,20,1,pass,,,,1,5,0,0,1054,0.834/0.833,0.94/0.931,2026-12-27T13:42Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,recheck-quarter-figures,plain-opus,0,,2.05428,2e-06,end,400,0,20,1,pass,21,21,0,1,4,0,0,401,2.731/1.458,0.94/0.928,2026-12-27T13:58Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,wallet-race-in-payments,plain-fable,0,,3.419615,1e-06,end,278,0,40,1,pass,,,,1,5,0,0,282,0.909/0.906,0.982/0.955,2026-12-27T14:00Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,cachefix-stale-across-services,plain-fable,0,,5.294584,4e-06,end,575,0,40,1,pass,,,,1,5,0,0,577,1.628/1.11,0.841/0.84,2026-12-27T13:57Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,review-three-changes,plain-opus,0,,2.483157,0.0,end,170,0,20,1,pass,12,12,0,1,5,0,0,172,0.853/0.851,0.924/0.923,2026-12-27T14:04Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,review-three-changes,plugin-opus,0,,3.084754,3e-06,end,218,0,20,1,pass,12,12,0,1,6,0,0,221,0.832/0.832,1.491/1.355,2026-12-27T14:07Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,cachefix-stale-across-services,plugin-opus,0,,2.44819,4e-06,end,338,0,20,1,pass,,,,1,5,0,0,340,0.889/0.889,0.834/0.834,2026-12-27T14:07Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,review-billing-change,plugin-opus,0,,1.084193,1e-06,end,146,0,20,1,pass,10,10,0,1,4,0,0,152,0.866/0.865,4.903/1.715,2026-12-27T14:12Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,review-three-changes,plugin-fable,0,,3.394515,2e-06,end,273,0,40,1,pass,12,12,0,1,5,0,0,282,1.265/1.167,6.651/1.112,2026-12-27T14:11Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,wallet-race-in-payments,plain-opus,0,,2.871646,1e-06,end,953,0,20,1,pass,,,,1,5,0,0,971,1.317/1.199,6.036/1.236,2026-12-27T14:05Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,review-billing-change,plain-fable,0,,2.182267,3e-06,end,121,0,40,1,pass,10,10,0,1,4,0,0,127,1.019/0.979,5.352/1.178,2026-12-27T14:19Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,review-three-changes,plain-fable,0,,4.882742,3e-06,end,272,0,40,1,pass,12,12,0,1,5,0,0,287,0.869/0.863,9.291/1.14,2026-12-27T14:19Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,review-billing-change,plain-opus,0,,1.1761,3e-06,end,137,0,20,1,pass,10,10,0,1,4,0,0,139,0.962/0.959,0.906/0.876,2026-12-27T14:28Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,config-tenant-limits,plugin-fable,0,,1.789209,1e-06,end,141,0,40,1,pass,70,70,0,1,4,0,0,143,1.034/1.028,1.38/1.252,2026-12-27T14:28Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,config-tenant-limits,plain-opus,0,,1.651965,1e-06,end,110,0,20,1,pass,70,70,0,1,4,0,0,117,0.909/0.885,6.382/1.277,2026-12-27T14:31Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,review-billing-change,plugin-fable,0,,1.409746,1e-06,end,143,0,40,1,pass,10,10,0,1,4,0,0,148,0.943/0.937,3.182/1.078,2026-12-27T14:30Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,wallet-race-in-payments,plugin-fable,0,,2.371003,1e-06,end,483,0,40,1,pass,,,,1,5,0,0,518,1.046/1.032,9.382/1.271,2026-12-27T14:28Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,config-tenant-limits,plain-fable,0,,3.325346,3e-06,end,174,0,40,1,pass,70,70,0,1,4,0,0,175,0.899/0.899,1.09/0.99,2026-12-27T15:09Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,contract-renewals,plain-fable,0,,5.932414,1e-06,end,189,0,40,1,pass,,,,1,4,0,0,191,0.843/0.836,1.007/0.986,2026-12-27T15:09Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,migrate-logging-six-packages,plain-opus,0,,2.523122,0.0,end,242,0,20,1,pass,,,,1,4,0,0,260,0.922/0.922,1.249/1.132,2026-12-27T15:09Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,config-tenant-limits,plugin-opus,0,,1.198285,1e-06,end,123,0,20,1,pass,70,70,0,1,4,0,0,125,0.867/0.866,1.404/1.265,2026-12-27T15:12Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,contract-renewals,plugin-fable,0,,2.095447,0.0,end,143,0,40,1,pass,,,,1,4,0,0,147,0.959/0.95,2.592/1.263,2026-12-27T15:12Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,contract-renewals,plugin-opus,0,,1.780188,2e-06,end,132,0,20,1,pass,,,,1,4,0,0,133,0.933/0.928,0.847/0.847,2026-12-27T15:15Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,migrate-logging-six-packages,plugin-opus,0,,2.379657,1e-06,end,316,0,20,1,pass,,,,1,4,0,0,325,1.181/1.113,0.89/0.89,2026-12-27T15:14Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,contract-renewals,plain-opus,0,,2.655203,3e-06,end,111,0,20,1,pass,,,,1,4,0,0,113,0.85/0.849,0.995/0.991,2026-12-27T15:17Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,review-dispatch-change,plain-opus,0,,1.289667,1e-06,end,126,0,20,1,pass,10,10,0,1,4,0,0,127,0.925/0.923,0.92/0.919,2026-12-27T15:19Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,review-dispatch-change,plugin-opus,0,,1.155732,0.0,end,106,0,20,1,pass,10,10,0,1,4,0,0,107,0.88/0.879,0.846/0.846,2026-12-27T15:21Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,review-dispatch-change,plugin-fable,0,,1.252791,1e-06,end,114,0,40,1,pass,10,10,0,1,4,0,0,122,0.848/0.847,6.468/1.246,2026-12-27T15:23Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,review-dispatch-change,plain-fable,0,,1.955124,0.0,end,114,0,40,1,pass,10,10,0,1,4,0,0,122,1.552/1.182,7.365/1.24,2026-12-27T15:27Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,tests-that-catch-pools,plugin-fable,0,,13.610997,1e-06,time end,5404 1272,0 0,63.89,1,pass,21,21,0,1,4,0,0,6726,0.95/0.945,0.962/0.941,2026-12-27T13:42Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,tests-that-catch-rewrites,plugin-fable,0,,5.723356,3e-06,end,1439,0,40,1,pass,23,23,0,1,4,0,0,1443,1.404/1.213,1.16/1.136,2026-12-27T15:14Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,migrate-logging-six-packages,plugin-fable,0,,3.510837,0.0,end,1195,0,40,1,pass,,,,1,4,0,0,1204,0.861/0.861,0.882/0.881,2026-12-27T15:19Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,migrate-logging-six-packages,plain-fable,0,,7.13354,2e-06,end,599,0,40,1,pass,,,,1,4,2,0,607,0.868/0.864,0.888/0.886,2026-12-27T15:39Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,rules-service-credits,plugin-opus,0,,1.125929,4e-06,end,115,0,20,1,pass,40,40,0,1,4,0,0,116,0.854/0.853,1.121/0.993,2026-12-27T15:49Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,rules-service-credits,plain-fable,0,,3.655686,3e-06,end,175,0,40,1,pass,40,40,0,1,4,0,0,177,1.524/1.22,1.197/1.129,2026-12-27T15:51Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,rules-service-credits,plain-opus,0,,1.676467,2e-06,end,95,0,20,1,pass,40,40,0,1,4,0,0,97,1.191/1.155,1.357/1.15,2026-12-27T15:54Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,migrate-ledger-v3,plain-fable,0,,7.07871,1e-06,end,1524,0,40,1,pass,,,,1,4,0,0,1542,1.123/1.035,1.497/1.068,2026-12-27T15:30Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,rules-service-credits,plugin-fable,0,,1.294774,2e-06,end,114,0,40,1,pass,40,40,0,1,4,0,0,116,1.453/1.133,1.433/1.004,2026-12-27T15:56Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,review-same-behaviour,plugin-fable,0,,2.568443,3e-06,end,557,0,40,1,pass,13,13,0,1,4,0,0,559,1.193/1.082,1.42/1.27,2026-12-27T15:58Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,review-seeded-diff,plugin-opus,0,,1.565108,0.0,end,158,0,20,1,pass,10,10,0,1,4,0,0,160,0.996/0.988,0.839/0.838,2026-12-27T16:30Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,httpkit-v2-six-services,plain-opus,0,,2.648385,0.0,end,164,0,20,1,pass,6,6,0,1,5,0,0,170,1.003/0.996,0.844/0.842,2026-12-27T16:30Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,httpkit-v2-six-services,plugin-opus,0,,1.62462,0.0,end,117,0,20,1,pass,6,6,0,1,4,0,0,123,0.843/0.842,1.388/1.305,2026-12-27T16:33Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,review-seeded-diff,plain-fable,0,,3.132188,0.0,end,221,0,40,1,pass,10,10,0,1,4,0,0,223,0.852/0.849,1.05/1.036,2026-12-27T16:32Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,httpkit-v2-six-services,plugin-fable,0,,2.040973,2e-06,end,156,0,40,1,pass,6,6,0,1,4,0,0,161,1.283/1.241,1.136/1.135,2026-12-27T16:35Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,review-seeded-diff,plain-opus,0,,1.500175,0.0,end,130,0,20,1,pass,10,10,0,1,4,0,0,134,0.932/0.931,2.312/0.993,2026-12-27T16:36Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,audit-retry-budgets,plain-fable,0,,10.660051,0.0,end,585,0,40,1,pass,,,,1,4,2,0,612,0.852/0.849,1.119/1.095,2026-12-27T16:30Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,httpkit-v2-six-services,plain-fable,0,,3.143307,0.0,end,157,0,40,1,pass,6,6,0,1,4,0,0,163,0.95/0.948,1.233/1.048,2026-12-27T16:37Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,review-seeded-diff,plugin-fable,0,,1.770161,1e-06,end,168,0,40,1,pass,10,10,0,1,4,0,0,171,0.929/0.926,1.492/1.221,2026-12-27T16:39Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,audit-retry-budgets,plugin-fable,0,,3.395399,3e-06,end,261,0,40,1,pass,,,,1,4,0,0,286,1.096/1.065,1.675/1.262,2026-12-27T16:40Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,deadlock-three-modules,plain-opus,0,,4.709922,1e-06,end,926,0,20,1,pass,,,,1,5,1,0,929,0.978/0.961,0.935/0.925,2026-12-27T16:30Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,audit-retry-budgets,plugin-opus,0,,2.141385,1e-06,end,192,0,20,1,pass,,,,1,4,0,0,206,1.599/1.178,0.998/0.987,2026-12-27T16:45Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,audit-retry-budgets,plain-opus,0,,3.090928,1e-06,end,175,0,20,1,pass,,,,1,4,0,0,187,1.028/1.025,0.867/0.865,2026-12-27T16:48Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,tests-that-catch-rewrites,plain-opus,0,,4.500481,0.112262,end,931,0,20,1,pass,23,23,0,1,4,0,0,939,1.217/1.008,1.995/1.41,2026-12-27T16:41Z,plain-opus plain-fable plugin-opus,9857df66511cf343
+main,deadlock-three-modules,plugin-opus,0,,4.708766,4e-06,end,1189,0,20,1,pass,,,,1,5,0,0,1192,0.916/0.914,0.944/0.943,2026-12-27T16:45Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,migrate-ledger-v3,plugin-fable,0,,3.184335,1e-06,end,871,0,40,1,pass,,,,1,4,0,0,879,0.914/0.905,0.899/0.899,2026-12-27T16:51Z,plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,deadlock-three-modules,plugin-fable,0,,3.178792,2e-06,end,521,0,40,1,pass,,,,1,4,0,0,524,0.942/0.942,0.958/0.957,2026-12-27T17:05Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,migrate-ledger-v3,plugin-opus,0,,1.818854,2e-06,end,963,0,20,1,pass,,,,1,4,0,0,971,0.94/0.939,0.998/0.99,2026-12-27T17:06Z,plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,tests-that-catch-rewrites,plain-fable,0,,18.682315,1e-06,end,2119,0,40,1,pass,23,23,0,1,4,0,0,2128,1.454/1.265,3.589/1.336,2026-12-27T16:57Z,plain-opus plain-fable plugin-opus,9857df66511cf343
+main,migrate-ledger-v3,plain-opus,0,,2.781118,0.0,end,1030,0,20,1,pass,,,,1,4,1,0,1038,0.942/0.933,0.887/0.884,2026-12-27T17:22Z,plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,deadlock-three-modules,plain-fable,0,,9.129511,1e-06,end,1830,0,40,1,pass,,,,1,5,0,0,1841,0.887/0.887,6.862/1.32,2026-12-27T17:14Z,plain-opus plugin-opus plugin-fable plain-fable,9857df66511cf343
+main,review-same-behaviour,plain-opus,0,,1.724359,3e-06,end,1116,0,20,1,pass,13,13,0,1,4,0,0,1118,1.052/1.043,0.962/0.926,2026-12-27T17:39Z,plain-opus plain-fable plugin-opus,9857df66511cf343
+main,tests-that-catch-rewrites,plugin-opus,0,,6.153793,1e-06,end,1513,0,20,1,pass,23,23,0,1,4,0,0,1516,0.995/0.99,0.923/0.922,2026-12-27T17:33Z,plain-opus plain-fable plugin-opus,9857df66511cf343
+main,licence-inventory,plain-fable,0,,2.872073,1e-06,end,135,0,40,1,pass,50,50,0,1,4,0,0,136,0.891/0.89,0.836/0.836,2026-12-27T17:58Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,licence-inventory,plugin-fable,0,,1.241396,1e-06,end,105,0,40,1,pass,50,50,0,1,4,0,0,106,0.876/0.875,0.897/0.896,2026-12-27T18:01Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,licence-inventory,plugin-opus,0,,0.814658,0.0,end,79,0,20,1,pass,50,50,0,1,4,0,0,81,1.043/1.031,0.947/0.945,2026-12-27T18:02Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,licence-inventory,plain-opus,0,,1.259469,1e-06,end,89,0,20,1,pass,50,50,0,1,4,0,0,91,0.926/0.924,0.995/0.991,2026-12-27T18:04Z,plain-fable plugin-fable plugin-opus plain-opus,9857df66511cf343
+main,claims-about-the-board,plugin-opus,0,,1.191602,1e-06,end,663,0,20,1,pass,7,7,0,1,4,0,0,665,0.879/0.871,1.681/1.192,2026-12-27T18:05Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,review-same-behaviour,plain-fable,0,,4.634539,2e-06,end,1301,0,40,1,pass,13,13,0,1,5,0,0,1303,0.888/0.888,1.733/1.204,2026-12-27T17:58Z,plain-opus plain-fable plugin-opus,9857df66511cf343
+main,claims-about-the-board,plain-fable,0,,2.276554,1e-06,end,362,0,40,1,pass,7,7,0,1,4,0,0,364,1.725/1.233,1.247/1.207,2026-12-27T18:16Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,claims-about-the-board,plain-opus,0,,1.024542,2e-06,end,218,0,20,1,pass,7,7,0,1,4,0,0,220,1.304/1.165,1.287/1.161,2026-12-27T18:23Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,review-same-behaviour,plugin-opus,0,,1.693307,0.0,end,590,0,20,1,pass,13,13,0,1,4,0,0,595,1.563/1.13,3.824/1.214,2026-12-27T18:20Z,plain-opus plain-fable plugin-opus,9857df66511cf343
+main,claims-about-the-board,plugin-fable,0,,1.575895,0.0,end,370,0,40,1,pass,7,7,0,1,4,0,0,371,1.41/1.165,0.839/0.839,2026-12-27T18:26Z,plugin-opus plain-fable plain-opus plugin-fable,9857df66511cf343
+main,tests-that-catch-pools,plain-opus,0,,13.324709,0.0,time end,5403 1388,0 0,24,1,pass,21,21,0,1,4,0,0,6814,1.47/1.282,0.959/0.956,2026-12-27T16:40Z,plain-opus plain-fable plugin-opus,9857df66511cf343
+main,rules-expense-claims,plugin-fable,0,,2.168615,1e-06,end,191,0,40,1,pass,39,40,0,1,4,0,0,193,0.969/0.963,0.869/0.869,2026-12-27T18:31Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,rules-expense-claims,plain-opus,0,,1.969745,0.0,end,131,0,20,1,pass,40,40,0,1,4,0,0,133,0.896/0.896,1.028/1.014,2026-12-27T18:34Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,rules-expense-claims,plain-fable,0,,4.275202,1e-06,end,252,0,40,1,pass,39,40,0,1,4,0,0,253,0.946/0.944,0.871/0.867,2026-12-27T18:36Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,rules-expense-claims,plugin-opus,0,,1.266018,4e-06,end,143,0,20,1,pass,40,40,0,1,4,0,0,144,1.046/1.027,0.862/0.85,2026-12-27T18:41Z,plugin-fable plain-opus plain-fable plugin-opus,9857df66511cf343
+main,tests-that-catch-pools,plain-fable,0,,30.257956,0.238387,time end,5403 1077,12 0,63.89,1,pass,21,21,0,1,4,1,0,6532,0.866/0.859,0.878/0.878,2026-12-27T18:34Z,plain-opus plain-fable plugin-opus,9857df66511cf343
+main,tests-that-catch-pools,plugin-opus,0,,15.478911,1e-06,time end,5402 2115,0 0,24,1,pass,21,21,0,1,4,2,0,7574,0.849/0.849,0.811/0.811,2026-12-27T20:23Z,plain-opus plain-fable plugin-opus,9857df66511cf343
+main,tests-that-catch-pools,plain-opus,0,killed,12.0,,,,,24,,,,,,,,,0,,,,,,
+main,tests-that-catch-rewrites,plain-opus,0,killed,9.21,,,,,20,,,,,,,,,0,,,,,,
+main,review-same-behaviour,plain-opus,0,killed,3.500346,,,,,20,,,,,,,,,0,,,,,,
+main,migrate-ledger-v3,plugin-fable,0,killed,5.025,,,,,40,,,,,,,,,0,,,,,,

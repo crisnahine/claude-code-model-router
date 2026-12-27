@@ -53,6 +53,7 @@ HOLD = json.dumps({"pluginConfigs": {"model-router@inline": {"options": {"max_ti
 WINDOW = 990_000
 LONG, BIG, PAST = "LONG-TURN-PASS-4417", "echo " + "x" * 4500, "past-the-line"
 FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the note comes
+OPENS = "Model Router: how to choose the `model`"  # how the rule stands under the list of agents
 GUIDE, NOTE = "## Which model", "Some of what is left may go better to agents"  # how the rule for choosing a model and the hand-off note open
 SESSION_TIMEOUT = 300  # seconds for one session
 PLANTED = ("CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "HOME", "USERPROFILE",
@@ -133,9 +134,11 @@ def results(body: dict) -> list:
 
 
 def guide_in(body: dict) -> str:
-    """The rule for choosing a model as the Agent tool's description gives it, every time it stands there."""
-    found = "".join(tool["description"] for tool in body["tools"] if tool["name"] == "Agent")
-    return found[found.index(GUIDE):] if GUIDE in found else ""
+    """The rule for choosing a model as it stands under the list of agents, every time it stands in a request. None where a tool's description has it."""
+    if any(GUIDE in tool["description"] for tool in body["tools"]):
+        return ""
+    texts = [text for message in body["messages"] for part in ([{"text": message["content"]}] if isinstance(message["content"], str) else message["content"]) if GUIDE in (text := part.get("text", ""))]
+    return "".join(text[text.index(GUIDE):].split("\n\nThe following skills are available")[0] for text in texts)
 
 
 def guided() -> bool:
@@ -261,8 +264,8 @@ def run_pass(claude: str, given: dict, shell: str, long: bool = False) -> int:
         "the agent ran on Sonnet at medium": bool(agent) and "sonnet" in agent[0]["model"] and agent[0]["effort"] == "medium",
         "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
         "the plugin's store counts the call at standard": counts.get("levels") == {"standard": 1},
-        "the Agent tool's description gave Claude the rule for choosing a model, once and the same on each request": guided(),
-        "the conversation itself held nothing of the router before the agent started": bool(main) and "Model Router" not in main[0]["said"],
+        "the list of agents gave Claude the rule for choosing a model, once and the same on each request": guided(),
+        "the conversation held nothing of the router but that rule before the agent started": bool(main) and "Model Router" not in main[0]["said"].replace(OPENS, "", 1),
         "the main conversation was told which file the agent's shell changed": any(row["named"] for row in main),
         "the agent reported once and was not sent back": len(agent) == 2 and not any(row["told"] for row in agent),
         "the main conversation was told, with the agent's work, that no check had run on it": any(row["early"] for row in main),

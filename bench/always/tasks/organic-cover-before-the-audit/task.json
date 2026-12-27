@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 2,
+  "brief": "The organic inspector comes on Thursday and will ask about every organic delivery that arrived in October and November. Please go through all lines in deliveries/ and find the ones that weren't covered by certificates, so that we know before he does. README.md says where everything is, and policy/organic-cover.md has the rules that he goes by. You need the certificates, the letters about them, the registers and the corrections as well. Write UNCOVERED.json in the repository root: a JSON list with one object for each line without cover, each exactly {\"note\": the number of the delivery note, \"line\": the number of the line on that note, \"without_cover\": a list of who had no cover for it, with \"producer\", \"seller\" or both}. Leave out every line that is in order and every line that needs no cover. Change no other file."
+}

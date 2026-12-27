@@ -1,0 +1,66 @@
+[
+  {
+    "flag": "booking.group-quotes",
+    "keep": "off"
+  },
+  {
+    "flag": "booking.hold-timer",
+    "keep": "on"
+  },
+  {
+    "flag": "booking.seat-map-v2",
+    "keep": "on"
+  },
+  {
+    "flag": "booking.waitlist-autofill",
+    "keep": "on"
+  },
+  {
+    "flag": "booking.waitlist-v2",
+    "keep": "on"
+  },
+  {
+    "flag": "notify.legacy-sms-gateway",
+    "keep": "off"
+  },
+  {
+    "flag": "notify.quiet-hours",
+    "keep": "on"
+  },
+  {
+    "flag": "ops.pause-refund-queue",
+    "keep": "unread"
+  },
+  {
+    "flag": "payments.wallet-pay",
+    "keep": "on"
+  },
+  {
+    "flag": "pricing.fare-rounding",
+    "keep": "on"
+  },
+  {
+    "flag": "pricing.peak-calendar",
+    "keep": "on"
+  },
+  {
+    "flag": "search.fuzzy-ports",
+    "keep": "unread"
+  },
+  {
+    "flag": "web.map-tiles-cdn",
+    "keep": "on"
+  },
+  {
+    "flag": "web.one-page-checkout",
+    "keep": "on"
+  },
+  {
+    "flag": "web.sticky-summary",
+    "keep": "off"
+  },
+  {
+    "flag": "web.trust-badges",
+    "keep": "off"
+  }
+]

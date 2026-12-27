@@ -1,0 +1,15 @@
+2026-11-02 01:40:03 INFO  [4463 import north] started, settings: production
+2026-11-02 01:40:04 INFO  [4463 import north] no feed file has come in
+2026-11-02 01:40:05 INFO  [4463 import north] ended, status: ok
+2026-11-02 02:10:03 INFO  [4464 import south] started, settings: production
+2026-11-02 02:10:04 INFO  [4464 import south] no feed file has come in
+2026-11-02 02:10:05 INFO  [4464 import south] ended, status: ok
+2026-11-02 02:40:05 INFO  [4465 import coast] started, settings: production
+2026-11-02 02:40:06 INFO  [4465 import coast] no feed file has come in
+2026-11-02 02:40:06 INFO  [4465 import coast] ended, status: ok
+2026-11-02 04:00:03 INFO  [4466 bill] started, settings: production
+2026-11-02 04:00:04 INFO  [4466 bill] cycle N-NOV-A: billed, 82 bills, 3 of them on an estimate
+2026-11-02 04:00:04 INFO  [4466 bill] ended, status: ok
+2026-11-02 05:00:02 INFO  [4467 purge] started, settings: production
+2026-11-02 05:00:02 INFO  [4467 purge] feed files deleted from the archive: 3
+2026-11-02 05:00:03 INFO  [4467 purge] ended, status: ok

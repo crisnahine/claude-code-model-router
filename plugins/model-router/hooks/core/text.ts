@@ -9,6 +9,18 @@ export const isDict = (value: unknown): value is Dict => !!value && typeof value
 /** The entries of a table that are tables themselves. */
 export const dicts = (value: unknown): Record<string, any> => Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter(([, one]) => isDict(one)))
 
+/** A reason of the router's, which it writes for Claude, in words for the person it is about: `you`, and the names that their options have. The bound of a call
+ *  is left out where the model just named is it. */
+export const toPerson = (reason: string): string => reason.replace(/^Model Router: /, '')
+  .replace(/Call it again and name ([^,]{1,400}), or ask the user to /, 'A way out is to name $1, or to ').replace(/(?:Call it again, or where that doesn't help, a|A)sk the user to /, 'A way out is to ').replace(/\btheir (?=environment|own settings)/g, 'your ')
+  .replaceAll('the floor the user set', 'the min_tier you set').replaceAll('the user set', 'you set').replaceAll("the user's", 'your')
+  .replace(/((?:runs on ([\w-]+), the next one up|you set \(([\w-]+)\))), inside the bound, ([\w-]+)(?!, which|[\w-])/g, (whole, before: string, on?: string, set?: string, top?: string) => (top === (on ?? set) ? before : whole))
+  .replaceAll(', inside the bound, ', ', no higher than ')
+
+/** A text for where Claude Code draws no Markdown: a line in the chat, what a settings hook tells the person (both seen live on 2.1.358), a toast and the pane.
+ *  In a command's answer it does. */
+export const unmarked = (text: string): string => text.replaceAll('`', '')
+
 /** A short hash that tells one text from another. */
 export function hashOf(text: string): string {
   let hash = 0x811c9dc5

@@ -1,0 +1,480 @@
+{
+ "unit-office": {
+  "title": "Head office",
+  "members": {
+   "p-014": null,
+   "p-020": null,
+   "p-042": null,
+   "p-069": null,
+   "p-076": null,
+   "p-081": null
+  },
+  "subgroups": [
+   "unit-finance",
+   "unit-people",
+   "unit-it",
+   "unit-archive"
+  ]
+ },
+ "unit-finance": {
+  "title": "Finance",
+  "members": {
+   "p-002": null,
+   "p-062": null,
+   "p-070": null,
+   "p-095": null
+  },
+  "subgroups": []
+ },
+ "unit-people": {
+  "title": "People and training",
+  "members": {
+   "p-028": null,
+   "p-032": null,
+   "p-080": null
+  },
+  "subgroups": []
+ },
+ "unit-it": {
+  "title": "Computers and lines",
+  "members": {
+   "p-004": null,
+   "p-011": null,
+   "p-079": null,
+   "p-092": null
+  },
+  "subgroups": []
+ },
+ "unit-field": {
+  "title": "Field work",
+  "members": {
+   "p-030": null,
+   "p-046": null,
+   "p-065": null
+  },
+  "subgroups": [
+   "unit-field-north",
+   "unit-field-south",
+   "unit-marine"
+  ]
+ },
+ "unit-field-north": {
+  "title": "Field work, north",
+  "members": {
+   "p-008": null,
+   "p-015": null,
+   "p-022": null,
+   "p-034": null,
+   "p-036": null,
+   "p-039": null,
+   "p-040": null,
+   "p-049": null,
+   "p-057": null,
+   "p-068": null,
+   "p-084": null,
+   "p-089": null
+  },
+  "subgroups": []
+ },
+ "unit-field-south": {
+  "title": "Field work, south",
+  "members": {
+   "p-010": null,
+   "p-012": null,
+   "p-018": null,
+   "p-027": null,
+   "p-035": null,
+   "p-044": null,
+   "p-052": null,
+   "p-055": null,
+   "p-064": null,
+   "p-066": null,
+   "p-088": null
+  },
+  "subgroups": []
+ },
+ "unit-marine": {
+  "title": "Marine",
+  "members": {
+   "p-019": null,
+   "p-041": null,
+   "p-051": null,
+   "p-063": null,
+   "p-077": null,
+   "p-090": null
+  },
+  "subgroups": [
+   "unit-divers"
+  ]
+ },
+ "unit-divers": {
+  "title": "Divers",
+  "members": {
+   "p-003": null,
+   "p-016": null,
+   "p-029": null,
+   "p-050": null,
+   "p-082": null
+  },
+  "subgroups": []
+ },
+ "unit-survey": {
+  "title": "Survey",
+  "members": {
+   "p-037": null,
+   "p-047": null,
+   "p-072": null
+  },
+  "subgroups": [
+   "unit-survey-air",
+   "unit-lidar"
+  ]
+ },
+ "unit-survey-air": {
+  "title": "Survey from the air",
+  "members": {
+   "p-001": null,
+   "p-017": null,
+   "p-023": null,
+   "p-038": null,
+   "p-058": null,
+   "p-094": null,
+   "p-096": null
+  },
+  "subgroups": []
+ },
+ "unit-lidar": {
+  "title": "Laser scanning",
+  "members": {
+   "p-006": null,
+   "p-025": null,
+   "p-043": null,
+   "p-078": null,
+   "p-083": null,
+   "p-091": null
+  },
+  "subgroups": []
+ },
+ "unit-design": {
+  "title": "Design",
+  "members": {
+   "p-026": null,
+   "p-045": null,
+   "p-059": null,
+   "p-075": null
+  },
+  "subgroups": [
+   "unit-design-bridges",
+   "unit-design-water"
+  ]
+ },
+ "unit-design-bridges": {
+  "title": "Design, bridges",
+  "members": {
+   "p-007": null,
+   "p-009": null,
+   "p-013": null,
+   "p-033": null,
+   "p-053": null,
+   "p-054": null,
+   "p-061": null,
+   "p-073": null,
+   "p-074": null,
+   "p-087": null
+  },
+  "subgroups": []
+ },
+ "unit-design-water": {
+  "title": "Design, water",
+  "members": {
+   "p-005": null,
+   "p-048": null,
+   "p-056": null,
+   "p-060": null,
+   "p-067": null,
+   "p-071": null,
+   "p-085": null,
+   "p-086": null,
+   "p-093": null
+  },
+  "subgroups": []
+ },
+ "unit-archive": {
+  "title": "Archive",
+  "members": {
+   "p-021": null,
+   "p-024": null,
+   "p-031": null
+  },
+  "subgroups": []
+ },
+ "dam": {
+  "title": "High Tarn dam",
+  "members": {
+   "g-09": null,
+   "p-002": null,
+   "p-040": null,
+   "p-081": null
+  },
+  "subgroups": [
+   "dam-engineers",
+   "dam-inspectors",
+   "unit-design-water"
+  ]
+ },
+ "dam-engineers": {
+  "title": "High Tarn dam: engineers",
+  "members": {
+   "p-044": null,
+   "p-046": null,
+   "p-059": null,
+   "p-066": null,
+   "p-078": null
+  },
+  "subgroups": [
+   "dam-night-watch"
+  ]
+ },
+ "dam-night-watch": {
+  "title": "High Tarn dam: night watch",
+  "members": {
+   "p-001": null,
+   "p-075": null,
+   "p-084": 1798736400
+  },
+  "subgroups": []
+ },
+ "dam-inspectors": {
+  "title": "High Tarn dam: inspectors",
+  "members": {
+   "g-03": null,
+   "g-06": null,
+   "g-07": null,
+   "p-037": null,
+   "p-058": null
+  },
+  "subgroups": []
+ },
+ "weir": {
+  "title": "Weir at Low Mill",
+  "members": {
+   "g-04": null,
+   "p-022": null,
+   "p-053": null,
+   "p-085": null,
+   "p-088": null
+  },
+  "subgroups": [
+   "weir-night-shift",
+   "unit-marine"
+  ]
+ },
+ "weir-night-shift": {
+  "title": "Weir at Low Mill: night shift",
+  "members": {
+   "p-018": null,
+   "p-025": null,
+   "p-058": null,
+   "p-066": null
+  },
+  "subgroups": []
+ },
+ "quay": {
+  "title": "Sandwick quay",
+  "members": {
+   "g-12": null,
+   "p-025": null,
+   "p-054": null,
+   "p-055": null,
+   "p-061": null
+  },
+  "subgroups": [
+   "quay-masons",
+   "unit-divers"
+  ]
+ },
+ "quay-masons": {
+  "title": "Sandwick quay: masons",
+  "members": {
+   "g-11": null,
+   "g-14": null,
+   "p-017": null,
+   "p-036": null,
+   "p-059": 1798736400
+  },
+  "subgroups": []
+ },
+ "tunnel": {
+  "title": "Cold Fell tunnel",
+  "members": {
+   "p-027": null,
+   "p-029": null,
+   "p-048": null,
+   "p-069": null,
+   "p-095": null
+  },
+  "subgroups": [
+   "tunnel-visitors",
+   "tunnel-geology",
+   "unit-lidar"
+  ]
+ },
+ "tunnel-visitors": {
+  "title": "Cold Fell tunnel: visitors",
+  "members": {
+   "g-06": null,
+   "g-07": null,
+   "p-021": null,
+   "p-031": null
+  },
+  "subgroups": [
+   "tunnel-school"
+  ]
+ },
+ "tunnel-school": {
+  "title": "Cold Fell tunnel: training week",
+  "members": {
+   "p-010": null,
+   "p-036": null,
+   "p-079": null,
+   "p-082": null
+  },
+  "subgroups": []
+ },
+ "tunnel-geology": {
+  "title": "Cold Fell tunnel: geology",
+  "members": {
+   "g-12": null,
+   "p-024": null,
+   "p-028": null,
+   "p-065": null
+  },
+  "subgroups": []
+ },
+ "viaduct": {
+  "title": "Harrow viaduct",
+  "members": {
+   "g-04": null,
+   "p-019": null,
+   "p-026": null,
+   "p-046": null
+  },
+  "subgroups": [
+   "viaduct-climbers",
+   "unit-design-bridges"
+  ]
+ },
+ "viaduct-climbers": {
+  "title": "Harrow viaduct: climbers",
+  "members": {
+   "g-07": null,
+   "p-048": null,
+   "p-063": null,
+   "p-076": null,
+   "p-086": 1798736400
+  },
+  "subgroups": []
+ },
+ "ring-road": {
+  "title": "Ring road, section 4",
+  "members": {
+   "p-002": null,
+   "p-011": null,
+   "p-016": null,
+   "p-026": null
+  },
+  "subgroups": [
+   "unit-field-south"
+  ]
+ },
+ "lighthouse": {
+  "title": "Skerry lighthouse",
+  "members": {
+   "g-06": null,
+   "p-013": null,
+   "p-038": null
+  },
+  "subgroups": [
+   "unit-divers",
+   "climbers"
+  ]
+ },
+ "climbers": {
+  "title": "Everyone with a climbing licence",
+  "members": {
+   "p-041": null,
+   "p-042": null,
+   "p-054": null,
+   "p-055": null,
+   "p-080": null,
+   "p-089": null
+  },
+  "subgroups": [
+   "viaduct-climbers"
+  ]
+ },
+ "drone-pilots": {
+  "title": "Everyone with a drone licence",
+  "members": {
+   "p-065": null,
+   "p-088": null,
+   "p-090": null
+  },
+  "subgroups": [
+   "unit-survey-air"
+  ]
+ },
+ "first-aid": {
+  "title": "First aid",
+  "members": {
+   "p-009": null,
+   "p-013": null,
+   "p-020": null,
+   "p-026": null,
+   "p-038": null,
+   "p-057": null,
+   "p-062": null,
+   "p-063": null,
+   "p-095": null
+  },
+  "subgroups": []
+ },
+ "safety-board": {
+  "title": "Safety board",
+  "members": {
+   "p-056": null,
+   "p-057": null,
+   "p-060": null,
+   "p-081": null
+  },
+  "subgroups": [
+   "first-aid"
+  ]
+ },
+ "project-leads": {
+  "title": "Project leads",
+  "members": {
+   "p-002": null,
+   "p-006": null,
+   "p-029": null,
+   "p-063": null,
+   "p-066": null,
+   "p-071": null,
+   "p-082": null
+  },
+  "subgroups": []
+ },
+ "all-projects": {
+  "title": "Everyone on a project",
+  "members": {},
+  "subgroups": [
+   "dam",
+   "weir",
+   "quay",
+   "tunnel",
+   "viaduct",
+   "ring-road",
+   "lighthouse"
+  ]
+ }
+}

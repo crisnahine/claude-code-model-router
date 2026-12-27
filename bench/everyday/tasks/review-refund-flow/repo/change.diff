@@ -1,0 +1,949 @@
+From: Runa Fennick <runa@larkmoor.example>
+Date: Mon, 7 Dec 2026 16:42:10 +0000
+Subject: [PATCH] Refund single units of an order, with approval above a limit
+
+So far a refund gave back a whole order, once. Now a request can list lines
+and units (docs/refunds.md):
+
+- refund_lines holds what each refund gives back, and amounts.quote works out
+  what that comes to. The shipping charge goes back with the last units.
+- Large refunds wait for a supervisor, who approves or rejects them over the
+  API.
+- Sending has a module of its own and asks Paywick again when it doesn't
+  answer.
+- Settling, the daily report, the stuck refunds job and the admin command know
+  about refunds of a part of an order.
+---
+diff --git a/shop/admin.py b/shop/admin.py
+--- a/shop/admin.py
++++ b/shop/admin.py
+@@ -8,6 +8,13 @@
+ from shop.gateway import PaywickGateway
+ from shop.people import STAFF, Caller
+ from shop.refunds import service
++
++
++def _item(text):
++    line, _, units = text.partition(":")
++    if not line.isdigit() or not units.isdigit():
++        raise argparse.ArgumentTypeError(f"not LINE:UNITS: {text}")
++    return int(line), int(units)
+ 
+ 
+ def _day(text):
+@@ -33,8 +40,9 @@
+     receive.add_argument("units", type=int)
+     receive.add_argument("ref", help="the supplier's delivery note")
+ 
+-    refund = commands.add_parser("refund", help="ask for a refund of a whole order")
++    refund = commands.add_parser("refund", help="ask for a refund")
+     refund.add_argument("order", type=int)
++    refund.add_argument("--item", type=_item, action="append", metavar="LINE:UNITS", help="all that is left if not given")
+     refund.add_argument("--reason", default="")
+     refund.add_argument("--as", dest="who", required=True, metavar="STAFF-ID")
+ 
+@@ -55,7 +63,10 @@
+         stock.receive(conn, args.sku, args.units, args.ref)
+         return f"{args.sku}: {stock.level(conn, args.sku)} in stock"
+     if args.command == "refund":
+-        refund = service.refund_order(conn, gateway, args.order, args.reason, Caller(args.who, STAFF))
++        items = dict(args.item) if args.item else None
++        if items is not None and len(items) != len(args.item):
++            raise ShopError("a line is given twice")
++        refund = service.refund_order(conn, gateway, args.order, Caller(args.who, STAFF), items, args.reason)
+         return f"refund {refund.id}: {money.format_amount(refund.amount, refund.currency)}, {refund.status}"
+     if args.name == "daily":
+         return daily_report.report(conn, args.day)
+diff --git a/shop/api/app.py b/shop/api/app.py
+--- a/shop/api/app.py
++++ b/shop/api/app.py
+@@ -19,6 +19,9 @@
+     ("POST", r"/orders/([0-9]+)/delivered", SIGNED_IN, orders.mark_delivered),
+     ("POST", r"/orders/([0-9]+)/refunds", SIGNED_IN, refunds.create_refund),
+     ("GET", r"/orders/([0-9]+)/refunds", SIGNED_IN, refunds.list_refunds),
++    ("GET", r"/refunds/([0-9]+)", SIGNED_IN, refunds.get_refund),
++    ("POST", r"/refunds/([0-9]+)/approve", SIGNED_IN, refunds.approve_refund),
++    ("POST", r"/refunds/([0-9]+)/reject", SIGNED_IN, refunds.reject_refund),
+     ("POST", r"/webhooks/paywick", OPEN, refunds.paywick_event),
+ ]
+ 
+diff --git a/shop/api/refunds.py b/shop/api/refunds.py
+--- a/shop/api/refunds.py
++++ b/shop/api/refunds.py
+@@ -2,8 +2,8 @@
+ from shop import clock, config, gateway
+ from shop.api.http import Response
+ from shop.api.orders import visible_order
+-from shop.errors import Forbidden
+-from shop.refunds import service, store, webhooks
++from shop.errors import BadRequest, Forbidden
++from shop.refunds import approval, service, store, webhooks
+ 
+ 
+ def view(refund, caller):
+@@ -12,18 +12,39 @@
+         "order": refund.order_id,
+         "status": refund.status,
+         "amount": refund.amount,
++        "shipping": refund.shipping,
+         "currency": refund.currency,
+         "created_at": clock.to_text(refund.created_at),
++        "items": [{"line": p.line_id, "quantity": p.quantity, "amount": p.amount} for p in refund.parts],
+     }
+     if caller.is_staff:
+-        data.update(requested_by=refund.requested_by, reason=refund.reason)
++        data.update(requested_by=refund.requested_by, decided_by=refund.decided_by, reason=refund.reason)
+     return data
++
++
++def _items(data):
++    """{line id: units} from the body's list, or None when it has none."""
++    if data is None:
++        return None
++    if not isinstance(data, list) or not data:
++        raise BadRequest("items is a list with at least one item")
++    items = {}
++    for item in data:
++        if not isinstance(item, dict) or type(item.get("line")) is not int or type(item.get("quantity")) is not int:
++            raise BadRequest("an item has a line and a quantity, both whole numbers")
++        if item["line"] in items:
++            raise BadRequest(f"line {item['line']} is in the list twice")
++        items[item["line"]] = item["quantity"]
++    return items
+ 
+ 
+ def create_refund(app, request, order_id):
+     order = visible_order(app.conn, request.caller, int(order_id))
+-    reason = str(request.json().get("reason") or "")[:500]
+-    refund = service.refund_order(app.conn, app.gateway, order.id, reason, request.caller)
++    body = request.json()
++    reason = str(body.get("reason") or "")[:500]
++    refund = service.refund_order(
++        app.conn, app.gateway, order.id, request.caller, items=_items(body.get("items")), reason=reason
++    )
+     return Response(201, view(refund, request.caller))
+ 
+ 
+@@ -32,6 +53,21 @@
+     return Response(200, {"refunds": [view(r, request.caller) for r in store.of_order(app.conn, order.id)]})
+ 
+ 
++def get_refund(app, request, refund_id):
++    refund = store.load(app.conn, int(refund_id))
++    return Response(200, view(refund, request.caller))
++
++
++def approve_refund(app, request, refund_id):
++    refund = approval.approve(app.conn, app.gateway, int(refund_id), request.caller)
++    return Response(200, view(refund, request.caller))
++
++
++def reject_refund(app, request, refund_id):
++    refund = approval.reject(app.conn, int(refund_id), request.caller)
++    return Response(200, view(refund, request.caller))
++
++
+ def paywick_event(app, request):
+     """What Paywick posts to us."""
+     if not gateway.verify(request.body, request.headers.get("paywick-signature"), config.PAYWICK_WEBHOOK_SECRET):
+diff --git a/shop/config.py b/shop/config.py
+--- a/shop/config.py
++++ b/shop/config.py
+@@ -7,8 +7,10 @@
+ PAYWICK_KEY = os.environ.get("LARKMOOR_PAYWICK_KEY", "")
+ PAYWICK_WEBHOOK_SECRET = os.environ.get("LARKMOOR_PAYWICK_WEBHOOK_SECRET", "")
+ PAYWICK_TIMEOUT_SECONDS = 10
++PAYWICK_ATTEMPTS = 3
+ 
+ # Whole minor units, by currency. The shop sells in these two alone.
++APPROVAL_LIMIT = {"EUR": 20000, "GBP": 17500}
+ FREE_SHIPPING_FROM = {"EUR": 7500, "GBP": 6500}
+ 
+ REFUND_WINDOW_DAYS = 30
+diff --git a/shop/daily_report.py b/shop/daily_report.py
+--- a/shop/daily_report.py
++++ b/shop/daily_report.py
+@@ -14,24 +14,33 @@
+ 
+ def _refunds(conn, since, until):
+     rows = conn.execute(
+-        "SELECT currency, COUNT(*) AS refunds, SUM(amount) AS amount FROM refunds"
++        "SELECT currency, COUNT(*) AS refunds, SUM(amount - shipping) AS goods, SUM(shipping) AS shipping FROM refunds"
+         " WHERE status = 'succeeded' AND settled_at >= ? AND settled_at < ? GROUP BY currency",
+         (since, until),
+     )
+-    return {row["currency"]: (row["refunds"], row["amount"]) for row in rows}
++    return {row["currency"]: (row["refunds"], row["goods"], row["shipping"]) for row in rows}
++
++
++def _waiting(conn):
++    rows = conn.execute(
++        "SELECT currency, COUNT(*) AS waiting FROM refunds WHERE status = 'awaiting_approval' GROUP BY currency"
++    )
++    return {row["currency"]: row["waiting"] for row in rows}
+ 
+ 
+ def report(conn, day):
+     since, until = clock.day_bounds(day)
+-    sold, refunded = _orders(conn, since, until), _refunds(conn, since, until)
++    sold, refunded, waiting = _orders(conn, since, until), _refunds(conn, since, until), _waiting(conn)
+     lines = [f"Daily report for {day.isoformat()}"]
+     for currency in sorted(money.SYMBOLS):
+         orders, goods = sold.get(currency, (0, 0))
+-        refunds, given_back = refunded.get(currency, (0, 0))
++        refunds, given_back, shipping = refunded.get(currency, (0, 0, 0))
+         lines += [
+             "",
+             currency,
+             f"  orders placed      {orders:>6}  {money.format_amount(goods, currency):>14}",
+             f"  refunds succeeded  {refunds:>6}  {money.format_amount(given_back, currency):>14}",
++            f"  shipping refunded          {money.format_amount(shipping, currency):>14}",
++            f"  awaiting approval  {waiting.get(currency, 0):>6}",
+         ]
+     return "\n".join(lines) + "\n"
+diff --git a/shop/jobs/stuck_refunds.py b/shop/jobs/stuck_refunds.py
+--- a/shop/jobs/stuck_refunds.py
++++ b/shop/jobs/stuck_refunds.py
+@@ -8,14 +8,14 @@
+     """Mails one list of the refunds that have been processing for over a day. Returns how many there are."""
+     limit = clock.to_text(clock.now() - dt.timedelta(hours=config.STUCK_AFTER_HOURS))
+     rows = conn.execute(
+-        "SELECT id, order_id, amount, currency, created_at FROM refunds"
+-        " WHERE status = 'processing' AND created_at < ? ORDER BY created_at, id",
++        "SELECT id, order_id, amount, currency, COALESCE(decided_at, created_at) AS since FROM refunds"
++        " WHERE status = 'processing' AND since < ? ORDER BY since, id",
+         (limit,),
+     ).fetchall()
+     if rows:
+         lines = [
+             f"refund-{row['id']}  order {row['order_id']}  {money.format_amount(row['amount'], row['currency'])}"
+-            f"  since {row['created_at']}"
++            f"  since {row['since']}"
+             for row in rows
+         ]
+         notifications.queue(conn, config.STAFF_MAILBOX, f"{len(rows)} refunds are stuck", "\n".join(lines))
+diff --git a/shop/migrations/0003_partial_refunds.sql b/shop/migrations/0003_partial_refunds.sql
+new file mode 100644
+--- /dev/null
++++ b/shop/migrations/0003_partial_refunds.sql
+@@ -0,0 +1,19 @@
++CREATE TABLE refund_lines (
++    refund_id INTEGER NOT NULL REFERENCES refunds (id),
++    line_id INTEGER NOT NULL REFERENCES order_lines (id),
++    quantity INTEGER NOT NULL CHECK (quantity > 0),
++    amount INTEGER NOT NULL,
++    PRIMARY KEY (refund_id, line_id)
++);
++
++CREATE INDEX refunds_by_order ON refunds (order_id);
++
++ALTER TABLE refunds ADD COLUMN shipping INTEGER NOT NULL DEFAULT 0;
++ALTER TABLE refunds ADD COLUMN decided_by TEXT;
++ALTER TABLE refunds ADD COLUMN decided_at TEXT;
++
++-- Every refund so far gave back its whole order.
++INSERT INTO refund_lines (refund_id, line_id, quantity, amount)
++SELECT r.id, l.id, l.quantity, l.paid FROM refunds r JOIN order_lines l ON l.order_id = r.order_id;
++
++UPDATE refunds SET shipping = (SELECT o.shipping_paid FROM orders o WHERE o.id = refunds.order_id);
+diff --git a/shop/refunds/amounts.py b/shop/refunds/amounts.py
+new file mode 100644
+--- /dev/null
++++ b/shop/refunds/amounts.py
+@@ -0,0 +1,48 @@
++"""What a refund comes to."""
++import dataclasses
++
++from shop import money
++from shop.errors import BadRequest, NothingToRefund
++
++
++@dataclasses.dataclass(frozen=True)
++class Part:
++    """The units of one order line that a refund gives back."""
++
++    line_id: int
++    quantity: int
++    amount: int
++
++
++@dataclasses.dataclass(frozen=True)
++class Quote:
++    parts: tuple
++    shipping: int
++
++    @property
++    def total(self):
++        return sum(part.amount for part in self.parts) + self.shipping
++
++
++def quote(order, items, taken_units, taken_shipping):
++    """The parts and the shipping of a refund of `items`, {line id: units}. None stands for all that is left."""
++    left = {line.id: line.quantity - taken_units.get(line.id, 0) for line in order.lines}
++    if items is None:
++        items = {line_id: units for line_id, units in left.items() if units > 0}
++    for line_id, units in items.items():
++        if line_id not in left:
++            raise BadRequest(f"order {order.id} has no line {line_id}")
++        if units < 1:
++            raise BadRequest(f"line {line_id}: ask for one unit or more")
++        if units > left[line_id]:
++            raise NothingToRefund(f"line {line_id} has {left[line_id]} units left to refund")
++    parts = tuple(
++        Part(line.id, items[line.id], money.share(line.paid, items[line.id], line.quantity))
++        for line in order.lines
++        if line.id in items
++    )
++    takes_the_rest = all(units == items.get(line_id, 0) for line_id, units in left.items())
++    result = Quote(parts, order.shipping_paid - taken_shipping if takes_the_rest else 0)
++    if result.total <= 0:
++        raise NothingToRefund(f"order {order.id} has nothing left to refund")
++    return result
+diff --git a/shop/refunds/approval.py b/shop/refunds/approval.py
+new file mode 100644
+--- /dev/null
++++ b/shop/refunds/approval.py
+@@ -0,0 +1,36 @@
++"""Refunds that a supervisor has to look at first (docs/refunds.md, section 3)."""
++from shop import audit, config
++from shop.db import transaction
++from shop.errors import Conflict, Forbidden
++from shop.refunds import sending, store
++
++
++def needed(amount, currency):
++    """Whether a refund waits for a supervisor."""
++    return amount > config.APPROVAL_LIMIT[currency]
++
++
++def _decide(conn, refund_id, actor, status):
++    if not actor.is_supervisor:
++        raise Forbidden("only a supervisor decides on refunds")
++    with transaction(conn):
++        refund = store.load(conn, refund_id)
++        if refund.requested_by == actor.id:
++            raise Forbidden("somebody else has to decide on a refund that you asked for")
++        if not store.decide(conn, refund.id, status, actor.id):
++            raise Conflict(f"refund {refund.id} is {refund.status}")
++        audit.record(conn, actor.id, "refund.approved" if status == store.PROCESSING else "refund.rejected",
++                     f"refund-{refund.id}")
++
++
++def approve(conn, gateway, refund_id, actor):
++    """Approves a refund and sends it. Opens transactions of its own."""
++    _decide(conn, refund_id, actor, store.PROCESSING)
++    sending.send(conn, gateway, refund_id)
++    return store.load(conn, refund_id)
++
++
++def reject(conn, refund_id, actor):
++    """Rejects a refund, which frees its units. Opens a transaction."""
++    _decide(conn, refund_id, actor, store.REJECTED)
++    return store.load(conn, refund_id)
+diff --git a/shop/refunds/sending.py b/shop/refunds/sending.py
+new file mode 100644
+--- /dev/null
++++ b/shop/refunds/sending.py
+@@ -0,0 +1,33 @@
++"""Hands refunds to the payment provider (docs/refunds.md, section 4)."""
++import logging
++
++from shop import config, orders
++from shop.db import transaction
++from shop.gateway import GatewayDeclined, GatewayTimeout
++from shop.refunds import settling, store
++
++log = logging.getLogger(__name__)
++
++
++def send(conn, gateway, refund_id):
++    """Sends a refund that is processing. Its event settles it later. Opens a transaction when it is declined."""
++    refund = store.load(conn, refund_id)
++    order = orders.load(conn, refund.order_id)
++    reference = f"refund-{refund.id}"
++    for attempt in range(1, config.PAYWICK_ATTEMPTS + 1):
++        try:
++            gateway.create_refund(
++                charge=order.charge_ref,
++                amount=refund.amount,
++                currency=refund.currency,
++                reference=reference,
++                idempotency_key=f"{reference}-{attempt}",
++            )
++            return
++        except GatewayTimeout:
++            log.warning("%s: no answer from Paywick, attempt %d", reference, attempt)
++        except GatewayDeclined as error:
++            with transaction(conn):
++                store.set_status(conn, refund.id, store.FAILED)
++                settling.fail(conn, refund, f"Paywick declined it: {error}")
++            return
+diff --git a/shop/refunds/service.py b/shop/refunds/service.py
+--- a/shop/refunds/service.py
++++ b/shop/refunds/service.py
+@@ -1,41 +1,23 @@
+ """Asking for a refund."""
+-import logging
+-
+ from shop import audit, clock, orders
+ from shop.db import transaction
+-from shop.errors import NothingToRefund
+-from shop.gateway import GatewayDeclined, GatewayTimeout
+-from shop.refunds import policy, settling, store
+-
+-log = logging.getLogger(__name__)
++from shop.refunds import amounts, approval, policy, sending, store
+ 
+ 
+-def refund_order(conn, gateway, order_id, reason, actor):
+-    """Asks for a refund of a whole order for `actor`.
++def refund_order(conn, gateway, order_id, actor, items=None, reason=""):
++    """Asks for a refund of `items`, {line id: units}, or of all that is left of the order, for `actor`.
+ 
+-    Returns the refund, which is on its way or was declined at once. Opens transactions of its own.
++    Returns the refund, which waits for approval, is on its way, or was declined at once. Opens transactions of its own.
+     """
+     with transaction(conn):
+         order = orders.load(conn, order_id)
+         policy.check(order, clock.now())
+-        if any(refund.status != store.FAILED for refund in store.of_order(conn, order.id)):
+-            raise NothingToRefund(f"order {order.id} has nothing left to refund")
+-        refund_id = store.create(conn, order, actor.id, reason)
++        units, shipping = store.taken(conn, order.id)
++        quote = amounts.quote(order, items, units, shipping)
++        waits = approval.needed(quote.total, order.currency)
++        status = store.AWAITING_APPROVAL if waits else store.PROCESSING
++        refund_id = store.create(conn, order, quote, status, actor.id, reason)
+         audit.record(conn, actor.id, "refund.requested", f"refund-{refund_id}", reason)
+-    refund = store.load(conn, refund_id)
+-    reference = f"refund-{refund.id}"
+-    try:
+-        gateway.create_refund(
+-            charge=order.charge_ref,
+-            amount=refund.amount,
+-            currency=refund.currency,
+-            reference=reference,
+-            idempotency_key=reference,
+-        )
+-    except GatewayTimeout:
+-        log.warning("%s: no answer from Paywick", reference)
+-    except GatewayDeclined as error:
+-        with transaction(conn):
+-            store.set_status(conn, refund.id, store.FAILED)
+-            settling.fail(conn, refund, f"Paywick declined it: {error}")
++    if not waits:
++        sending.send(conn, gateway, refund_id)
+     return store.load(conn, refund_id)
+diff --git a/shop/refunds/settling.py b/shop/refunds/settling.py
+--- a/shop/refunds/settling.py
++++ b/shop/refunds/settling.py
+@@ -1,6 +1,7 @@
+ """What follows from a refund that has ended (docs/refunds.md, section 5). The caller is inside a transaction and has
+ set the status."""
+ from shop import audit, config, ledger, money, notifications, orders, people, stock
++from shop.refunds import store
+ 
+ 
+ def succeed(conn, refund):
+@@ -11,15 +12,17 @@
+         ref,
+         refund.currency,
+         {
+-            "sales:refunds": order.goods,
+-            "sales:shipping-refunds": order.shipping_paid,
++            "sales:refunds": refund.amount - refund.shipping,
++            "sales:shipping-refunds": refund.shipping,
+             "bank:paywick": -refund.amount,
+         },
+     )
+     if order.dispatched_at is None:
+-        for line in order.lines:
+-            stock.put_back(conn, line.sku, line.quantity, ref)
+-    orders.mark_refunded(conn, order.id)
++        skus = {line.id: line.sku for line in order.lines}
++        for part in refund.parts:
++            stock.put_back(conn, skus[part.line_id], part.quantity, ref)
++    if store.units_given_back(conn, order.id) == sum(line.quantity for line in order.lines):
++        orders.mark_refunded(conn, order.id)
+     amount = money.format_amount(refund.amount, refund.currency)
+     notifications.queue(
+         conn,
+diff --git a/shop/refunds/store.py b/shop/refunds/store.py
+--- a/shop/refunds/store.py
++++ b/shop/refunds/store.py
+@@ -5,8 +5,13 @@
+ 
+ from shop import clock
+ from shop.errors import NotFound
++from shop.refunds.amounts import Part
+ 
++AWAITING_APPROVAL, REJECTED = "awaiting_approval", "rejected"
+ PROCESSING, SUCCEEDED, FAILED = "processing", "succeeded", "failed"
++
++# A refund in one of these has its units and its shipping charge.
++_TAKING = "('processing', 'succeeded')"
+ 
+ 
+ @dataclasses.dataclass(frozen=True)
+@@ -15,20 +20,28 @@
+     order_id: int
+     status: str
+     amount: int
++    shipping: int
+     currency: str
+     reason: str
+     requested_by: str
++    decided_by: Optional[str]
+     created_at: dt.datetime
+     settled_at: Optional[dt.datetime]
++    parts: tuple
+ 
+ 
+-def create(conn, order, requested_by, reason):
++def create(conn, order, quote, status, requested_by, reason):
+     """Writes down a new refund and returns its id. The caller is inside a transaction."""
+     refund_id = conn.execute(
+-        "INSERT INTO refunds (order_id, status, amount, currency, reason, requested_by, created_at)"
+-        " VALUES (?, 'processing', ?, ?, ?, ?, ?)",
+-        (order.id, order.total, order.currency, reason, requested_by, clock.to_text(clock.now())),
++        "INSERT INTO refunds (order_id, status, amount, shipping, currency, reason, requested_by, created_at)"
++        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
++        (order.id, status, quote.total, quote.shipping, order.currency, reason, requested_by,
++         clock.to_text(clock.now())),
+     ).lastrowid
++    conn.executemany(
++        "INSERT INTO refund_lines (refund_id, line_id, quantity, amount) VALUES (?, ?, ?, ?)",
++        [(refund_id, part.line_id, part.quantity, part.amount) for part in quote.parts],
++    )
+     return refund_id
+ 
+ 
+@@ -36,16 +49,22 @@
+     row = conn.execute("SELECT * FROM refunds WHERE id = ?", (refund_id,)).fetchone()
+     if row is None:
+         raise NotFound(f"no refund {refund_id}")
++    parts = conn.execute(
++        "SELECT line_id, quantity, amount FROM refund_lines WHERE refund_id = ? ORDER BY line_id", (refund_id,)
++    )
+     return Refund(
+         id=row["id"],
+         order_id=row["order_id"],
+         status=row["status"],
+         amount=row["amount"],
++        shipping=row["shipping"],
+         currency=row["currency"],
+         reason=row["reason"],
+         requested_by=row["requested_by"],
++        decided_by=row["decided_by"],
+         created_at=clock.from_text(row["created_at"]),
+         settled_at=clock.from_text(row["settled_at"]),
++        parts=tuple(Part(*part) for part in parts),
+     )
+ 
+ 
+@@ -55,6 +74,38 @@
+     return [load(conn, row["id"]) for row in rows]
+ 
+ 
++def taken(conn, order_id):
++    """What the order's refunds have taken so far: ({line id: units}, shipping)."""
++    units = conn.execute(
++        "SELECT rl.line_id, SUM(rl.quantity) FROM refund_lines rl JOIN refunds r ON r.id = rl.refund_id"
++        f" WHERE r.order_id = ? AND r.status IN {_TAKING} GROUP BY rl.line_id",
++        (order_id,),
++    )
++    shipping = conn.execute(
++        f"SELECT COALESCE(SUM(shipping), 0) FROM refunds WHERE order_id = ? AND status IN {_TAKING}", (order_id,)
++    )
++    return dict(tuple(row) for row in units), shipping.fetchone()[0]
++
++
++def units_given_back(conn, order_id):
++    """How many units of the order are in refunds that succeeded."""
++    row = conn.execute(
++        "SELECT COALESCE(SUM(rl.quantity), 0) FROM refund_lines rl JOIN refunds r ON r.id = rl.refund_id"
++        " WHERE r.order_id = ? AND r.status = 'succeeded'",
++        (order_id,),
++    ).fetchone()
++    return row[0]
++
++
+ def set_status(conn, refund_id, status):
+     settled_at = clock.to_text(clock.now()) if status == SUCCEEDED else None
+     conn.execute("UPDATE refunds SET status = ?, settled_at = ? WHERE id = ?", (status, settled_at, refund_id))
++
++
++def decide(conn, refund_id, status, decided_by):
++    """Takes a refund out of awaiting_approval. False when it isn't in there."""
++    done = conn.execute(
++        "UPDATE refunds SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'awaiting_approval'",
++        (status, decided_by, clock.to_text(clock.now()), refund_id),
++    )
++    return done.rowcount == 1
+diff --git a/shop/refunds/webhooks.py b/shop/refunds/webhooks.py
+--- a/shop/refunds/webhooks.py
++++ b/shop/refunds/webhooks.py
+@@ -5,20 +5,21 @@
+ from shop.errors import BadRequest
+ from shop.refunds import settling, store
+ 
++_STATUS = {"pending": store.PROCESSING, "succeeded": store.SUCCEEDED, "failed": store.FAILED}
++
+ 
+ def handle(conn, event):
+     """Applies an event to its refund. Opens a transaction."""
+     match = re.fullmatch(r"refund-([1-9][0-9]*)", str(event.get("reference")))
+-    status = event.get("status")
+-    if match is None or status not in ("pending", "succeeded", "failed"):
++    status = _STATUS.get(str(event.get("status")))
++    if match is None or status is None:
+         raise BadRequest("not an event of a refund")
+     with transaction(conn):
+         refund = store.load(conn, int(match.group(1)))
+-        if refund.status != store.PROCESSING:
++        if refund.status == status:
+             return
+-        if status == "succeeded":
+-            store.set_status(conn, refund.id, store.SUCCEEDED)
++        store.set_status(conn, refund.id, status)
++        if status == store.SUCCEEDED:
+             settling.succeed(conn, refund)
+-        elif status == "failed":
+-            store.set_status(conn, refund.id, store.FAILED)
++        elif status == store.FAILED:
+             settling.fail(conn, refund, "Paywick says that the bank refused it.")
+diff --git a/tests/test_admin.py b/tests/test_admin.py
+--- a/tests/test_admin.py
++++ b/tests/test_admin.py
+@@ -10,6 +10,12 @@
+         self.assertEqual(self.run_command("add-product", "VASE-2", "Glass vase", "24.50", "EUR"), "VASE-2 is on sale")
+         self.assertEqual(self.run_command("receive", "VASE-2", "8", "note-55"), "VASE-2: 8 in stock")
+ 
++    def test_refund_of_some_units(self):
++        order = self.delivered_order(("MUG-7", 4))
++        line = order.lines[0].id
++        text = self.run_command("refund", str(order.id), "--item", f"{line}:3", "--as", "staff-nell")
++        self.assertEqual(text, "refund 1: \u20ac37.50, processing")
++
+     def test_refund_of_the_whole_order(self):
+         order = self.delivered_order(("MUG-7", 2))
+         text = self.run_command("refund", str(order.id), "--reason", "never arrived", "--as", "staff-nell")
+diff --git a/tests/test_api.py b/tests/test_api.py
+--- a/tests/test_api.py
++++ b/tests/test_api.py
+@@ -6,7 +6,7 @@
+ from shop.api.app import App
+ from shop.api.http import Request
+ from shop.people import add_customer, customer_caller
+-from tests.support import NELL, ShopCase
++from tests.support import NELL, ODO, ShopCase
+ 
+ 
+ class ApiCase(ShopCase):
+@@ -16,7 +16,7 @@
+         self.ida = auth.issue(self.conn, customer_caller(self.customer))
+         other = add_customer(self.conn, "Joss Tarrant", "joss@tarrant.example")
+         self.joss = auth.issue(self.conn, customer_caller(other))
+-        self.nell = auth.issue(self.conn, NELL)
++        self.nell, self.odo = auth.issue(self.conn, NELL), auth.issue(self.conn, ODO)
+ 
+     def call(self, method, path, token=None, body=None, **headers):
+         if token:
+@@ -44,18 +44,37 @@
+ 
+ 
+ class Refunds(ApiCase):
+-    def test_a_customer_asks(self):
++    def test_a_customer_asks_for_some_units(self):
+         order = self.delivered_order(("MUG-7", 4))
+-        status, data = self.call("POST", f"/orders/{order.id}/refunds", self.ida, {"reason": "chipped"})
+-        self.assertEqual((status, data["status"], data["amount"]), (201, "processing", 5495))
++        body = {"items": [{"line": order.lines[0].id, "quantity": 1}], "reason": "chipped"}
++        status, data = self.call("POST", f"/orders/{order.id}/refunds", self.ida, body)
++        self.assertEqual((status, data["status"], data["amount"]), (201, "processing", 1250))
+         self.assertNotIn("requested_by", data)
+         status, listed = self.call("GET", f"/orders/{order.id}/refunds", self.nell)
+         self.assertEqual(listed["refunds"][0]["reason"], "chipped")
++        self.assertEqual(self.call("GET", f"/refunds/{data['id']}", self.ida), (200, data))
+ 
+     def test_not_for_the_order_of_somebody_else(self):
+         order = self.delivered_order(("MUG-7", 4))
+         self.assertEqual(self.call("POST", f"/orders/{order.id}/refunds", self.joss, {})[0], 404)
+         self.assertEqual(self.call("GET", f"/orders/{order.id}/refunds", self.joss)[0], 404)
++
++    def test_items_that_make_no_sense(self):
++        order = self.delivered_order(("MUG-7", 4))
++        line = order.lines[0].id
++        for items in ([], {}, ["x"], [{"line": line}], [{"line": line, "quantity": "2"}], [{"line": line, "quantity": 0}],
++                      [{"line": line, "quantity": 1}, {"line": line, "quantity": 1}]):
++            self.assertEqual(self.call("POST", f"/orders/{order.id}/refunds", self.ida, {"items": items})[0], 400, items)
++
++    def test_a_supervisor_decides(self):
++        order = self.delivered_order(("LAMP-3", 3))
++        _, refund = self.call("POST", f"/orders/{order.id}/refunds", self.ida)
++        self.assertEqual(refund["status"], "awaiting_approval")
++        for token in (self.ida, self.nell):
++            self.assertEqual(self.call("POST", f"/refunds/{refund['id']}/approve", token)[0], 403)
++        status, data = self.call("POST", f"/refunds/{refund['id']}/approve", self.odo)
++        self.assertEqual((status, data["status"], data["decided_by"]), (200, "processing", "staff-odo"))
++        self.assertEqual(self.call("POST", f"/refunds/{refund['id']}/reject", self.odo)[0], 409)
+ 
+ 
+ class Webhook(ApiCase):
+diff --git a/tests/test_jobs.py b/tests/test_jobs.py
+--- a/tests/test_jobs.py
++++ b/tests/test_jobs.py
+@@ -2,19 +2,25 @@
+ 
+ from shop import notifications, stock
+ from shop.jobs import low_stock, runner, stuck_refunds
+-from shop.refunds import service
+-from tests.support import NELL, ShopCase
++from shop.refunds import approval, service
++from tests.support import NELL, ODO, ShopCase
+ 
+ 
+ class StuckRefunds(ShopCase):
+     def test_over_a_day_old(self):
+-        service.refund_order(self.conn, self.gateway, self.delivered_order(("MUG-7", 2)).id, "", NELL)
++        service.refund_order(self.conn, self.gateway, self.delivered_order(("MUG-7", 2)).id, NELL)
+         self.assertEqual(stuck_refunds.run(self.conn, self.gateway), 0)
+         self.pass_time(hours=25)
+         self.assertEqual(stuck_refunds.run(self.conn, self.gateway), 1)
+         (_, subject, body), = notifications.waiting(self.conn)
+         self.assertEqual(subject, "1 refunds are stuck")
+         self.assertIn("\u20ac29.95", body)
++
++    def test_the_day_starts_with_the_approval(self):
++        refund = service.refund_order(self.conn, self.gateway, self.delivered_order(("LAMP-3", 3)).id, NELL)
++        self.pass_time(hours=60)
++        approval.approve(self.conn, self.gateway, refund.id, ODO)
++        self.assertEqual(stuck_refunds.run(self.conn, self.gateway), 0)
+ 
+ 
+ class LowStock(ShopCase):
+@@ -27,6 +33,7 @@
+ 
+ class Runner(ShopCase):
+     def test_goes_on_after_a_job_that_broke(self):
++        self.conn.execute("DROP TABLE refund_lines")
+         self.conn.execute("ALTER TABLE refunds RENAME TO refunds_gone")
+         logging.disable(logging.CRITICAL)
+         self.addCleanup(logging.disable, logging.NOTSET)
+diff --git a/tests/test_partial_refunds.py b/tests/test_partial_refunds.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_partial_refunds.py
+@@ -0,0 +1,61 @@
++from shop.errors import BadRequest, Conflict, Forbidden, NothingToRefund
++from shop.refunds import approval, service, store
++from tests.support import NELL, ODO, ShopCase
++
++
++class Items(ShopCase):
++    def test_some_units_of_one_line(self):
++        order = self.delivered_order(("MUG-7", 4), ("KETTLE-1", 1))
++        mugs, _ = order.lines
++        refund = service.refund_order(self.conn, self.gateway, order.id, NELL, {mugs.id: 2})
++        self.assertEqual((refund.amount, refund.shipping), (2500, 0))
++        self.assertEqual([(part.line_id, part.quantity) for part in refund.parts], [(mugs.id, 2)])
++
++    def test_the_last_units_bring_the_shipping_charge(self):
++        order = self.delivered_order(("MUG-7", 2), ("KETTLE-1", 1))
++        mugs, kettle = order.lines
++        service.refund_order(self.conn, self.gateway, order.id, NELL, {mugs.id: 1})
++        refund = service.refund_order(self.conn, self.gateway, order.id, NELL)
++        self.assertEqual((refund.amount, refund.shipping), (1250 + 3400 + 495, 495))
++
++    def test_more_units_than_are_left(self):
++        order = self.delivered_order(("MUG-7", 3))
++        line = order.lines[0].id
++        service.refund_order(self.conn, self.gateway, order.id, NELL, {line: 2})
++        with self.assertRaises(NothingToRefund):
++            service.refund_order(self.conn, self.gateway, order.id, NELL, {line: 2})
++
++    def test_a_line_of_another_order(self):
++        order, other = self.delivered_order(("MUG-7", 1)), self.delivered_order(("MUG-7", 1))
++        with self.assertRaises(BadRequest):
++            service.refund_order(self.conn, self.gateway, order.id, NELL, {other.lines[0].id: 1})
++
++
++class Approval(ShopCase):
++    def setUp(self):
++        super().setUp()
++        self.order = self.delivered_order(("LAMP-3", 3))
++        self.refund = service.refund_order(self.conn, self.gateway, self.order.id, NELL)
++
++    def test_a_large_refund_waits(self):
++        self.assertEqual((self.refund.status, self.refund.amount), ("awaiting_approval", 26700))
++        self.assertEqual(self.gateway.calls, [])
++
++    def test_approved(self):
++        refund = approval.approve(self.conn, self.gateway, self.refund.id, ODO)
++        self.assertEqual((refund.status, refund.decided_by), ("processing", "staff-odo"))
++        self.assertEqual(len(self.gateway.calls), 1)
++        with self.assertRaises(Conflict):
++            approval.approve(self.conn, self.gateway, self.refund.id, ODO)
++
++    def test_rejected(self):
++        self.assertEqual(approval.reject(self.conn, self.refund.id, ODO).status, store.REJECTED)
++        again = service.refund_order(self.conn, self.gateway, self.order.id, NELL, {self.order.lines[0].id: 1})
++        self.assertEqual(again.status, "processing")
++
++    def test_not_by_staff_and_not_by_who_asked(self):
++        with self.assertRaises(Forbidden):
++            approval.approve(self.conn, self.gateway, self.refund.id, NELL)
++        own = service.refund_order(self.conn, self.gateway, self.delivered_order(("LAMP-3", 4)).id, ODO)
++        with self.assertRaises(Forbidden):
++            approval.approve(self.conn, self.gateway, own.id, ODO)
+diff --git a/tests/test_refunds.py b/tests/test_refunds.py
+--- a/tests/test_refunds.py
++++ b/tests/test_refunds.py
+@@ -1,14 +1,14 @@
+ from shop import audit, notifications, orders
+ from shop.errors import NothingToRefund, NotRefundable
+-from shop.refunds import service
++from shop.refunds import service, store
+ from tests.support import NELL, FakeGateway, ShopCase
+ 
+ 
+ class WholeOrders(ShopCase):
+     def test_gives_back_the_goods_and_the_shipping(self):
+         order = self.delivered_order(("MUG-7", 2), ("KETTLE-1", 1))
+-        refund = service.refund_order(self.conn, self.gateway, order.id, "arrived broken", NELL)
+-        self.assertEqual((refund.status, refund.amount), ("processing", 6395))
++        refund = service.refund_order(self.conn, self.gateway, order.id, NELL, reason="arrived broken")
++        self.assertEqual((refund.status, refund.amount, refund.shipping), ("processing", 6395, 495))
+         self.assertEqual(
+             self.gateway.calls,
+             [{"charge": f"ch_{order.id}", "amount": 6395, "currency": "EUR", "reference": f"refund-{refund.id}"}],
+@@ -18,16 +18,16 @@
+ 
+     def test_once(self):
+         order = self.delivered_order(("MUG-7", 2))
+-        service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++        service.refund_order(self.conn, self.gateway, order.id, NELL)
+         with self.assertRaises(NothingToRefund):
+-            service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++            service.refund_order(self.conn, self.gateway, order.id, NELL)
+ 
+     def test_again_after_a_refund_that_was_declined(self):
+         order = self.delivered_order(("MUG-7", 2))
+-        first = service.refund_order(self.conn, FakeGateway("declined"), order.id, "", NELL)
++        first = service.refund_order(self.conn, FakeGateway("declined"), order.id, NELL)
+         self.assertEqual(first.status, "failed")
+         self.assertEqual(len(notifications.waiting(self.conn, "orders@larkmoor.example")), 1)
+-        second = service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++        second = service.refund_order(self.conn, self.gateway, order.id, NELL)
+         self.assertEqual((second.status, second.amount), ("processing", first.amount))
+ 
+ 
+@@ -35,21 +35,26 @@
+     def test_thirty_days_after_delivery(self):
+         order = self.delivered_order(("MUG-7", 1))
+         self.pass_time(days=30)
+-        service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++        service.refund_order(self.conn, self.gateway, order.id, NELL)
+         late = self.delivered_order(("MUG-7", 1))
+         self.pass_time(days=31)
+         with self.assertRaises(NotRefundable):
+-            service.refund_order(self.conn, self.gateway, late.id, "", NELL)
++            service.refund_order(self.conn, self.gateway, late.id, NELL)
+ 
+     def test_not_before_it_has_arrived(self):
+         order = self.paid_order(("MUG-7", 1))
+         orders.mark_dispatched(self.conn, order.id)
+         with self.assertRaises(NotRefundable):
+-            service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++            service.refund_order(self.conn, self.gateway, order.id, NELL)
+ 
+ 
+ class Sending(ShopCase):
+     def test_a_provider_that_never_answers(self):
+-        gateway = FakeGateway("timeout")
+-        refund = service.refund_order(self.conn, gateway, self.delivered_order(("MUG-7", 1)).id, "", NELL)
+-        self.assertEqual((refund.status, len(gateway.calls)), ("processing", 1))
++        gateway = FakeGateway("timeout", "timeout", "timeout")
++        refund = service.refund_order(self.conn, gateway, self.delivered_order(("MUG-7", 1)).id, NELL)
++        self.assertEqual((refund.status, len(gateway.calls)), ("processing", 3))
++
++    def test_a_provider_that_answers_late(self):
++        gateway = FakeGateway("timeout", "taken")
++        refund = service.refund_order(self.conn, gateway, self.delivered_order(("MUG-7", 1)).id, NELL)
++        self.assertEqual((refund.status, len(gateway.calls)), (store.PROCESSING, 2))
+diff --git a/tests/test_reports.py b/tests/test_reports.py
+--- a/tests/test_reports.py
++++ b/tests/test_reports.py
+@@ -6,14 +6,17 @@
+ class Daily(ShopCase):
+     def test_counts_what_succeeded_that_day(self):
+         order = self.delivered_order(("MUG-7", 2))
+-        refund = service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++        refund = service.refund_order(self.conn, self.gateway, order.id, NELL)
++        service.refund_order(self.conn, self.gateway, self.delivered_order(("LAMP-3", 3)).id, NELL)
+         webhooks.handle(self.conn, {"reference": f"refund-{refund.id}", "status": "succeeded"})
+         text = daily_report.report(self.conn, START.date()).split("GBP")[0]
+         self.assertEqual(
+             [line.split() for line in text.splitlines()[3:]],
+             [
+-                ["orders", "placed", "1", "\u20ac25.00"],
+-                ["refunds", "succeeded", "1", "\u20ac29.95"],
++                ["orders", "placed", "2", "\u20ac292.00"],
++                ["refunds", "succeeded", "1", "\u20ac25.00"],
++                ["shipping", "refunded", "\u20ac4.95"],
++                ["awaiting", "approval", "1"],
+                 [],
+             ],
+         )
+diff --git a/tests/test_webhooks.py b/tests/test_webhooks.py
+--- a/tests/test_webhooks.py
++++ b/tests/test_webhooks.py
+@@ -11,7 +11,7 @@
+ class Succeeded(ShopCase):
+     def test_books_it_and_tells_the_customer(self):
+         order = self.delivered_order(("MUG-7", 2))
+-        refund = service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++        refund = service.refund_order(self.conn, self.gateway, order.id, NELL)
+         webhooks.handle(self.conn, event(refund, "succeeded"))
+         self.assertEqual(
+             ledger.entries(self.conn, f"refund-{refund.id}"),
+@@ -23,7 +23,7 @@
+ 
+     def test_goods_that_were_sent_back_are_for_the_warehouse(self):
+         order = self.delivered_order(("MUG-7", 2))
+-        refund = service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++        refund = service.refund_order(self.conn, self.gateway, order.id, NELL)
+         webhooks.handle(self.conn, event(refund, "succeeded"))
+         self.assertEqual(stock.level(self.conn, "MUG-7"), 18)
+ 
+@@ -31,13 +31,19 @@
+         order = self.paid_order(("MUG-7", 2))
+         orders.request_cancel(self.conn, order.id)
+         orders.mark_cancelled(self.conn, order.id)
+-        refund = service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++        refund = service.refund_order(self.conn, self.gateway, order.id, NELL)
+         webhooks.handle(self.conn, event(refund, "succeeded"))
+         self.assertEqual(stock.level(self.conn, "MUG-7"), 20)
+ 
++    def test_a_part_leaves_the_order_as_it_is(self):
++        order = self.delivered_order(("MUG-7", 2))
++        refund = service.refund_order(self.conn, self.gateway, order.id, NELL, {order.lines[0].id: 1})
++        webhooks.handle(self.conn, event(refund, "succeeded"))
++        self.assertEqual(orders.load(self.conn, order.id).status, "delivered")
++
+     def test_the_same_event_twice(self):
+         order = self.delivered_order(("MUG-7", 2))
+-        refund = service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++        refund = service.refund_order(self.conn, self.gateway, order.id, NELL)
+         for _ in range(2):
+             webhooks.handle(self.conn, event(refund, "succeeded"))
+         self.assertEqual(ledger.balance(self.conn, "sales:refunds", "EUR"), 2500)
+@@ -46,7 +52,7 @@
+ class Otherwise(ShopCase):
+     def test_failed(self):
+         order = self.delivered_order(("MUG-7", 2))
+-        refund = service.refund_order(self.conn, self.gateway, order.id, "", NELL)
++        refund = service.refund_order(self.conn, self.gateway, order.id, NELL)
+         webhooks.handle(self.conn, event(refund, "pending"))
+         self.assertEqual(store.load(self.conn, refund.id).status, "processing")
+         webhooks.handle(self.conn, event(refund, "failed"))

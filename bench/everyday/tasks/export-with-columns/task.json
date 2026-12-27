@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 1,
+  "brief": "The council only wants some of the columns in our exports. Add an option `--columns` to `export`: it takes a list of column names, as the first line of the CSV has them, and the output then has exactly these columns, in the order in which they were given. It has to work for items, members and loans in all three formats. Without the option nothing changes. CONTRIBUTING.md says what a new option needs and how we treat its values, so go by that. Leave the test files that are there as they are. All tests must pass."
+}
