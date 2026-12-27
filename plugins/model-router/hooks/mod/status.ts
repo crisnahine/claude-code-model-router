@@ -84,7 +84,7 @@ async function lookAtModel($: EngineInterface, live: Live, desk: Desk): Promise<
   if (!(await $.ui.panes()).some(({ id }) => id === PANE)) return
   watchModel($, live, desk)
   if (ownOf(live, await $.session.model()) === desk.model) return
-  noteChange(live)
+  noteChange($, live)
   refresh($, live, desk)
 }
 

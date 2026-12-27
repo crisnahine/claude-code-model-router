@@ -15,7 +15,7 @@ import type { Counter } from './delegation'
 import { askedBy, callsOf, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
-import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, optionsAt, switches, tell, wantFor } from './live'
+import { edit, effortNow, keepSession, load, look, loopOf, noteChosen, noteRun, optionsAt, switches, tell, unheld, wantFor } from './live'
 import type { Chosen, Held, Live, Loop, Picked } from './live'
 import { commandLine } from './machine'
 import { holdProgress } from './progress'
@@ -56,7 +56,7 @@ const MATE = /^.*\n(?:(?! --).)* --agent-id \S+@\S+ --agent-name \S+ --team-name
 async function readStart($: EngineInterface, live: Live, canBeMate: boolean): Promise<void> {
   const started = await commandLine($)
   live.seen.chain = / --fallback-model[= ](\S+)/.exec(started)?.[1]?.split(',')
-  live.mate = canBeMate && MATE.test(started) ? { first: null, sent: null, count: null, held: undefined } : undefined
+  live.mate = canBeMate && MATE.test(started) ? unheld() : undefined
 }
 
 /** Whether an app started this session for a person, which it says only later. What runs in such a session has the same variables, a `claude -p` too. */
@@ -84,6 +84,7 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
     if (canBeMate) await read // its first request is held too
   }
   await findResumed($, live).catch(() => {})
+  keepSession($, live)
   await takeStock($, live)
   await holdProgress($, live)
   void sweep($, Date.now())

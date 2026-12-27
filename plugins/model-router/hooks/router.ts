@@ -13,7 +13,7 @@ import { Counter } from './mod/delegation'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described, listed } from './mod/guide'
 import { attached, offered } from './mod/lean'
-import { begin, effortNow, forgetSession, load, ownOf, switches, wake } from './mod/live'
+import { begin, edit, effortNow, forgetSession, keepSession, load, ownOf, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
 import { signed, told } from './mod/names'
 import { holdProgress } from './mod/progress'
@@ -116,7 +116,11 @@ export const register: Register = (on, options) => {
         // Of the agents that go on in another conversation.
         keepCounted($, live)
         keepTypes($, live)
-        return load($, live).then(() => refresh($, live, desk))
+        return (live.loading ? load($, live) : wake($, live)).then(async () => {
+          keepSession($, live)
+          if (live.said?.by) await edit($, live, book => book) // what the person picked, which the record that was read may lack
+          refresh($, live, desk)
+        })
       })
     }
     return done
@@ -187,12 +191,12 @@ export const register: Register = (on, options) => {
 
   on('turn.step', async function* ($, e, next) {
     const { agentId } = e
+    await wake($, live)
     await checkAdvisor($, live)
     if (agentId === undefined) {
       mainStep(live, e)
       return yield* live.mate ? mateStep($, live, live.mate, e, next) : mainRequest($, live, desk, e, next)
     }
-    await wake($, live)
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {
     const held = next.called || (e.agentId === undefined && !live.mate) ? null : await blindHold($, live, e.model, 700) // of the second it has
@@ -221,6 +225,7 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     turnOver(live)
     countAsked($, live)
+    keepSession($, live)
     if (e.reason === 'answer') await afterTurn($, live)
     refresh($, live, desk)
     return done
@@ -228,7 +233,7 @@ export const register: Register = (on, options) => {
 
   on('classic.PostModelSwitch', async ($, e, next) => {
     const done = await next(e)
-    noteChange(live)
+    noteChange($, live)
     await noteSwitch($, live, desk, e)
     refresh($, live, desk)
     return done
@@ -256,7 +261,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: [COMMAND, 'effort'] }, async ($, e, next) => {
     if (e.command === 'effort') {
       const done = await next(e)
-      noteChange(live, e.args)
+      noteChange($, live, e.args)
       refresh($, live, desk)
       return done
     }
@@ -271,7 +276,7 @@ export const register: Register = (on, options) => {
   on('settings.read', async ($, e, next) => {
     const done = await next(e)
     if (next.origin.plugin !== 'engine') return done
-    if (noteFlag(live, e.layers.find(({ source }) => source === 'flag')?.settings.effortLevel)) refresh($, live, desk)
+    if (noteFlag($, live, e.layers.find(({ source }) => source === 'flag')?.settings.effortLevel)) refresh($, live, desk)
     return done.value ? { value: await heldSettings($, live, e.layers, done.value) } : done
   }).catch(($, e, next) => next(e))
 

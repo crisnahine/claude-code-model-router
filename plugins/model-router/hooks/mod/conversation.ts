@@ -12,7 +12,7 @@ import { startEffort, titled, usualEffort } from '../core/session'
 import type { Setup } from '../core/setup'
 import { asked, NO_ASKED, withAsked } from '../core/usage'
 import type { Desk } from './board'
-import { edit, idOf, isPersons, isRouted, leaveWay, likely, look, loopOf, optionsAt, ownOf, pickedOf, remember, switches, wake } from './live'
+import { edit, idOf, isPersons, isRouted, keepSession, leaveWay, likely, look, loopOf, optionsAt, ownOf, pickedOf, remember, switches, wake } from './live'
 import type { Doing, Fork, Live, To, Turn } from './live'
 import { commandLine } from './machine'
 import { notice, refresh } from './status'
@@ -80,6 +80,7 @@ async function notePick($: EngineInterface, live: Live, desk: Desk, said: string
   const { resumed, book: { stay } } = live
   // After a resume, the model that Claude Code put the session on is theirs once they choose it, and any other choice leaves them on their own.
   if (resumed) live.resumed = isFor(setup, said, resumed.on) ? undefined : { ...resumed, own: ownOf(live, resumed.on) }
+  if (resumed) keepSession($, live)
   const [choice, isPicked] = [{ ...live.book.choice, ...seen }, live.book.choice?.by === 'person']
   await noteSaid($, live, isNone ? choice : { ...choice, by: 'person' }, stay && own ? { ...stay, own } : stay)
   if (isNone && !isPicked) return
@@ -145,6 +146,7 @@ export function askedBy(live: Live, text: string): Pick<Live['turn'], 'asks' | '
  *  and on another one where its own fails. Any other change is the person's. */
 export async function noteSwitch($: EngineInterface, live: Live, desk: Desk, { source, requested_model: asked, to_model: own }: { source: string; requested_model: string | null; to_model: string }): Promise<void> {
   live.resumed = source === 'resume' ? { on: own } : undefined
+  keepSession($, live)
   leaveWay(live)
   if (source === 'auto') await edit($, live, book => (book.stay ? { ...book, stay: { ...book.stay, own } } : book))
   else if (source !== 'resume') await notePick($, live, desk, own, { own, isNone: asked === null })
