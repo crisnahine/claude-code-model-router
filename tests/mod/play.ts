@@ -43,7 +43,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const state = table()
   const seen = { sorted: [] as Input[], toasts: [] as string[], logs: [] as string[], debug: [] as string[], lines: [] as string[], asked: [] as Input[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
   const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
-    agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], args: '', usd: 0,
+    agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], histories: new Map<string, Input[]>(), args: '', usd: 0,
     agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }), answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
   const uuids = new Map<Input, string>() // of the conversation's rows, which Claude Code tells only where it is asked for so many (seen live on 2.1.355 and 2.1.358)
@@ -55,7 +55,10 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const key = ({ plugin, key }: { plugin: string; key: string }): string => `${plugin}.${key}`
   Object.assign($.session, {
     surfaces: async () => (isInteractive ? ['terminal'] : []), model: async () => engine.model, cwd: async () => engine.copies.get(caller.getStore() ?? '') ?? $.session.root(), id: async () => engine.id, turns: async () => engine.turns, usage: async () => ({ rateLimits: [], cost: { usd: engine.usd } }),
-    info: async () => ({ transcriptPath: '', platform: machine.windows ? 'windows' : 'macos', agentType: engine.agentType }), messages: async (how?: { last?: number }) => (how?.last ? engine.messages.map(row => ({ ...row, uuid: idOf(row) })) : engine.messages),
+    info: async () => ({ transcriptPath: '', platform: machine.windows ? 'windows' : 'macos', agentType: engine.agentType }), messages: async ({ last, as, agentId }: { last?: number; as?: string; agentId?: string } = {}) => {
+      const rows = agentId ? engine.histories.get(agentId) ?? [] : await engine.messages
+      return as === 'api' ? rows.filter(({ isPast }) => !isPast).map(({ role, text, content = [{ type: 'text', text }] }) => ({ role, content })) : rows.filter(({ isBeside }) => !isBeside).map(row => (last ? { ...row, uuid: idOf(row) } : row))
+    },
   })
   Object.assign($, {
     state: { get: async (ref: any) => state.get(key(ref), { isVersioned: true }), set: async (ref: any, value: unknown, how: any) => state.set(key(ref), value, how) },
@@ -258,9 +261,16 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     return played
   }
 
+  /** What Claude reads beside what a person writes: Claude Code tells of it only where it is asked for the conversation as the model gets it. */
+  const beside = (text: string): void => {
+    const rows = Object.getOwnPropertyDescriptor(engine, 'messages')!.value // a test can put something else there
+    if (Array.isArray(rows)) rows.push({ role: 'user', text: `<system-reminder>\n${text}\n</system-reminder>`, isBeside: true })
+  }
   const prompt = async (text: string, { kind = 'composer', drop = false, ...e }: Input = {}): Promise<string[]> => {
     const done = await fire('prompt.submit', { text, wait: false, origin: { kind }, ...e }, async sent => (drop ? { drop: 'no', kept: sent.context } : sent))
-    return done.context ?? done.kept ?? []
+    const said = done.context ?? done.kept ?? []
+    if (!drop && e.turnId === undefined && said.length) beside(said.join('\n'))
+    return said
   }
   /** One turn of the main conversation: a first request, what `body` does, and the end; what the Stop event answered. */
   const turn = async (body: () => Promise<unknown> = async () => {}, { text = 'go', reason = 'answer', stop = {} }: Input = {}): Promise<string[]> => {
@@ -303,7 +313,11 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const attached = async (type: string, text: string, agentId?: string): Promise<string | null> =>
     (await fire('prompt.attachment', { type, text, origin: { kind: 'engine' }, ...(agentId ? { agentId } : {}) }, async e => ({ text: e.text }))).text
   /** The list of agents as Claude reads it, or as the agent does. Claude Code gives it before a conversation's first request and once it was compacted. */
-  const listed = async (agentId?: string): Promise<string> => (await attached('agent_listing_delta', LIST, agentId))!
+  const listed = async (agentId?: string): Promise<string> => {
+    const text = (await attached('agent_listing_delta', LIST, agentId))!
+    if (!agentId) beside(text)
+    return text
+  }
   /** Claude Code asks the mod about its settings, as it does while it starts wherever its built-in guard is off. */
   const unguarded = async (): Promise<void> => { await fire('settings.read', { layers: [] }, async () => ({ value: {} })) }
   /** What the record holds once every write to it is done. */

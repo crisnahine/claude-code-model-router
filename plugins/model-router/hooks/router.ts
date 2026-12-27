@@ -20,8 +20,8 @@ import { holdProgress } from './mod/progress'
 import { answered, blindHold, isLimited } from './mod/requests'
 import { giveBack } from './mod/searches'
 import { notStarted, spawn } from './mod/spawns'
-import { heldSettings, holdAdvisor } from './mod/settings'
-import { again, refresh, watchModel } from './mod/status'
+import { heldSettings, holdAdvisor, lateNow } from './mod/settings'
+import { again, notice, refresh, watchModel } from './mod/status'
 import { written } from './mod/storage'
 import { FETCHER, isOwn, toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
@@ -136,6 +136,8 @@ export const register: Register = (on, options) => {
           keepSession($, live)
           if (live.said?.by) await edit($, live, book => book) // what the person picked, which the record that was read may lack
           refresh($, live, desk)
+          // The conversation before may have had the routing off as Claude Code merged its settings.
+          if (switches(live).mode === 'auto') await notice($, live, lateNow(live, true))
         })
       })
     }

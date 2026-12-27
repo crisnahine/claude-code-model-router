@@ -2207,6 +2207,24 @@ test('an agent that works on through a clear, a reload or 600 others keeps the e
   }
 })
 
+test('an agent whose run ends while a clear counts it is counted once', async () => {
+  const s = await play()
+  const { completes } = await s.agent({ model: 'opus' }, { background: true, isLate: true })
+  await s.rest()
+  const { read } = s.$.settings
+  let open = (): void => {}
+  const opened = new Promise<void>(done => { open = done })
+  s.$.settings.read = async (e: any) => { await opened; return read(e) }
+  const ends = completes()
+  await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
+  s.state.held.clear()
+  open()
+  await ends
+  await s.book()
+  const { agents, tokens } = await s.day()
+  assert.deepEqual([tokens.opus, agents['general-purpose'].usd.toFixed(3), agents['general-purpose'].priced], [110, '0.010', 1])
+})
+
 test('an agent that waits for its own agent works on across a clear: its effort, its ask and the one run it counts as', async () => {
   for (const [how, clears] of [['no clear', 0], ['clear', 1], ['two clears', 2]] as const) {
     const s = await play(ruled({ 'general-purpose': { level: 'complex' } }))

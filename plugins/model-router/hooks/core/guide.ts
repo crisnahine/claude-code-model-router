@@ -91,6 +91,13 @@ export function ruleOf(setup: Setup): string | null {
   return guide ? hashOf(guide) : null
 }
 
+/** The last rule in what Claude read, as `ruleOf` has it: null where a note took it back, 'other' for one that isn't today's, undefined where none stands there. */
+export function ruleIn(text: string, setup: Setup): string | null | undefined {
+  const last = [...text.matchAll(/Model Router: (?:(?:how to choose|from now on, choose) the `model`|(what stands under "Which model"))/g)].at(-1)
+  if (!last) return undefined
+  return last[1] ? null : text.slice(last.index).includes(guideOf(setup) ?? '\0') ? ruleOf(setup) : 'other'
+}
+
 export const UNNAMED = 'agents no model is named for'
 /** The work each model gets by the rule, in a few words for the view: a weaker one's own, and the session's model what needs judgment. */
 export function worksOf(setup: Setup): Map<string, string> {

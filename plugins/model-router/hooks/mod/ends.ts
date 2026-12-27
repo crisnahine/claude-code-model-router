@@ -187,6 +187,7 @@ export async function reports($: EngineInterface, live: Live, { agentId, status,
 /** One run ended: what it used, how the view shows it, and what no report left on the record. A workflow's agent and a teammate have none. */
 export async function runEnded($: EngineInterface, live: Live, desk: Desk, e: End): Promise<void> {
   const loop = loopOf(live, e.agentId)
+  const { spent: was } = loop
   const [{ setup }, listed, plan] = await Promise.all([look($, live), agents($), onPlan($)])
   const now = Date.now()
   const agent = listed.find(({ id }) => id === e.agentId) ?? loop.row
@@ -196,7 +197,9 @@ export async function runEnded($: EngineInterface, live: Live, desk: Desk, e: En
   if (isLast) loop.isWorking = false, forget(loop)
   const { name, model, effort } = ranOn(loop, agent, e.usage?.model)
   const used = agent ? figuresOf(agent, loop.summaries) : []
-  if (name && used.length) record($, live, e.agentId, name, now, model, effort, spentOf(used, agent!.cost, plan))
+  // A /clear that came meanwhile counted this run up to here (`countSoFar`), and Claude Code starts its figures over.
+  if (loop.spent && loop.spent !== was && !Object.keys(loop.spent.tokens).length) loop.summaries = null
+  else if (name && used.length) record($, live, e.agentId, name, now, model, effort, spentOf(used, agent!.cost, plan))
   else if (name && e.usage) {
     const turn = spentOf([e.usage, ...(loop.summaries ? [loop.summaries] : [])], undefined, plan)
     loop.spent = null // each turn's own

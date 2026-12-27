@@ -80,6 +80,7 @@ test('what the rule says of Explore is what the router does with it', () => {
   assert.deepEqual(says({ options: { min_tier: 'sonnet' } }), ['sonnet', 'sonnet'])
   assert.deepEqual(says({ session: 'claude-fable-5-2', options: { min_tier: 'opus' } }), [undefined, 'opus'], 'judgment goes to opus there, so nothing keeps it off Explore')
   assert.deepEqual(says({ policy: { deniedModels: ['haiku'] } }), ['sonnet', 'sonnet'])
+  assert.deepEqual(says({ env: { CLAUDE_CODE_USE_BEDROCK: '1' }, options: { min_tier: 'sonnet' } }), [undefined, 'opus'], 'an older Haiku, whose work goes to the session\'s own')
   // It goes by the level `lookup`, whichever model has the first line.
   const [second, third] = [2, 3].map(needs => ({ user: { levels: { lookup: { needs } } } })) as [object, object]
   assert.deepEqual(says(second), ['sonnet', 'sonnet'])

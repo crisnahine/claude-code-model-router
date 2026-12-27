@@ -2,7 +2,7 @@
 // the tools and the system prompt. Those stay as they are, so a session finds them in the prompt cache that all sessions without a mod share.
 import type { EngineInterface, PromptAttachmentInput, PromptAttachmentResult, ToolDescribeResult } from 'claude-code'
 import { freed, ruled } from '../core/book'
-import { guideNote, guideOf, HEAD, ruleOf, stagesGuide } from '../core/guide'
+import { guideNote, guideOf, HEAD, ruleIn, ruleOf, stagesGuide } from '../core/guide'
 import type { Setup } from '../core/setup'
 import { edit, leaveWay, look, wake } from './live'
 import type { Live } from './live'
@@ -12,10 +12,19 @@ type Listing = Extract<PromptAttachmentInput, { detail?: undefined }>
 /** How Claude Code opens the whole list. One of the agents that came or went since begins otherwise (both measured on 2.1.358). */
 const WHOLE = /^Available agent types\b/
 
-/** Whether the conversation had an answer and can start agents. With nothing on record of the rule, it began without the plugin, and Claude Code goes on
+/** So many messages Claude Code tells of at most, the newest (Types, `ApiMessage`). */
+const MOST = 4096
+
+/** Whether the conversation had an answer, also one that a compaction took from what Claude gets, and can start agents. With nothing on record of the rule, it began without the plugin, and Claude Code goes on
  *  sending what it began with. */
 async function hasNone($: EngineInterface): Promise<boolean> {
   return (await $.tool.list()).some(({ name }) => name === 'Agent') && (await $.session.messages()).some(({ role }) => role === 'assistant')
+}
+
+/** Whether an agent has had its list of agents for a while. Claude Code gives it that after its first reply, and after a compaction, which leaves none. */
+async function isUnderWay($: EngineInterface, agentId: string): Promise<boolean> {
+  const rows = await $.session.messages({ agentId, as: 'api' })
+  return Array.isArray(rows) && rows.filter(({ role }) => role === 'assistant').length > 1
 }
 
 /** Notes which rule Claude reads, in a conversation where nothing tells of it yet. */
@@ -32,8 +41,8 @@ export async function listed($: EngineInterface, live: Live, e: Listing, next: (
   await wake($, live)
   if (!live.merged.isAsked || !done.text || !WHOLE.test(done.text) || done.text.includes(HEAD)) return done
   const isMain = e.agentId === undefined
-  // Asked about the list of a conversation under way, which began without the plugin: a word more there costs the prompt cache of all that follows.
-  if (isMain && !live.isCompacted && await hasNone($).catch(() => false)) return done
+  // Asked about the list of a conversation under way, or of an agent, which began without the plugin: a word more there costs the prompt cache of all that follows.
+  if (e.agentId === undefined ? !live.isCompacted && await hasNone($).catch(() => false) : await isUnderWay($, e.agentId).catch(() => false)) return done
   const { setup } = await look($, live)
   if (isMain) {
     live.isCompacted = false
@@ -55,11 +64,30 @@ export async function described($: EngineInterface, live: Live, tool: string, do
   return guide ? { ...done, description: `${done.description}\n\n${guide}` } : done
 }
 
+/** The rule Claude read last, as `Book.rule` has it. What stands in the conversation says so: a rewind can take out a note, and the list of agents too, and this
+ *  mod hears of neither. The record says it where the conversation doesn't tell. */
+async function readRule($: EngineInterface, live: Live, setup: Setup): Promise<string | null | undefined> {
+  const { book: { rule }, merged: { isAsked }, turn: { isOver } } = live
+  if (!isOver) return rule // a note beside a prompt that waits for the end of a turn doesn't stand there yet
+  const rows = await $.session.messages({ as: 'api' })
+  const hasReply = rows.some(({ role }) => role === 'assistant')
+  // The built-in guard keeps a compaction from this mod. That leaves none of the replies there were, and Claude Code asks for a new description.
+  if (!isAsked && rule !== undefined) return !hasReply && await hasNone($) ? ruleOf(setup) : rule
+  if (isAsked) {
+    // What a tool found is no rule, be it a file with the same words.
+    const texts = rows.flatMap(({ role, content }) => (role === 'user' ? content.flatMap(part => (part.type === 'text' ? [part.text] : [])) : []))
+    const found = ruleIn(texts.join('\n'), setup)
+    if (found !== undefined || rows.length >= MOST) return found === undefined ? rule : found
+  }
+  return hasReply && (await $.tool.list()).some(({ name }) => name === 'Agent') ? null : rule
+}
+
 /** Whether another rule holds, as a prompt enters, than the one Claude read last. */
 export async function hasNewRule($: EngineInterface, live: Live, setup: Setup): Promise<boolean> {
-  if (live.book.rule === undefined && await hasNone($).catch(() => false)) await edit($, live, book => ({ ...book, rule: null }))
-  const { rule } = live.book
-  if (rule === undefined || rule === ruleOf(setup)) return false
+  const rule = await readRule($, live, setup).catch(() => live.book.rule)
+  if (rule === undefined) return false
+  if (rule !== live.book.rule) await edit($, live, book => ({ ...book, rule }))
+  if (rule === ruleOf(setup)) return false
   $.ui.invalidate('tool.describe') // for the agents that start from now on
   return true
 }
