@@ -81,11 +81,13 @@ async function notePick($: EngineInterface, live: Live, desk: Desk, said: string
   if (seen.row) live.rows.add(seen.row)
   const { setup } = await look($, live)
   const { resumed, book: { stay } } = live
-  // After a resume, the model that Claude Code put the session on is theirs once they choose it, and any other choice leaves them on their own.
-  if (resumed) live.resumed = isFor(setup, said, resumed.on) ? undefined : { ...resumed, own: ownOf(live, resumed.on) }
+  // After a resume, the model that Claude Code put the session on is theirs once they choose it, also for the next load of the mod, and any other choice leaves them on their own.
+  const isTheirs = resumed !== undefined && isFor(setup, said, resumed.on)
+  const theirs = own ?? (isTheirs && !isNone ? resumed.on : undefined)
+  if (resumed) live.resumed = isTheirs ? undefined : { ...resumed, own: ownOf(live, resumed.on) }
   if (resumed) keepSession($, live)
   const [choice, isPicked] = [{ ...live.book.choice, ...seen }, live.book.choice?.by === 'person']
-  await noteSaid($, live, isNone ? choice : { ...choice, by: 'person' }, stay && own ? { ...stay, own } : stay)
+  await noteSaid($, live, isNone ? choice : { ...choice, by: 'person' }, stay && theirs ? { ...stay, own: theirs } : stay)
   if (isNone && !isPicked) return
   if (isNone) await handBack($, live)
   leaveWay(live)

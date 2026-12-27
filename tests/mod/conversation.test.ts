@@ -1527,6 +1527,25 @@ test('a model that the person picks after a resume is theirs, also the one the c
     await next.picks(sonnet, { isHeard })
     assert.deepEqual(await next.says('design it'), [SONNET], 'after /clear')
   }
+  // Also where the mod loads again before the next prompt, for this session only and as the new default.
+  for (const isHeard of [true, false]) for (const user of [{}, { model: 'sonnet' }]) {
+    const settings: Dict = {}
+    const s = await resumed({ answers: { list: 'sonnet', design: 'opus' }, args: 'claude --continue', settings })
+    await s.picks(sonnet, { isHeard })
+    settings.user = user
+    const status = async () => (await s.fire('command.run', { command: 'model-router', args: '' })).text as string
+    const before = await status()
+    await s.rest()
+    await reloads(s)
+    assert.equal(await status(), before, JSON.stringify([isHeard, user]))
+    assert.match(before, /This session runs on \*\*sonnet\*\*.*\n.* You picked the model of this session/)
+    assert.deepEqual([await s.says('design it'), await s.says('list it'), await s.stay()], [[SONNET], [SONNET], { on: 'sonnet', own: SONNET }])
+  }
+  // The default names no model of theirs, so the session's own stays on record until the next request shows another.
+  const none = await resumed({ answers: { design: 'opus' }, args: 'claude --continue' })
+  await none.picks('Sonnet 5.6 (default)')
+  await none.rest()
+  assert.deepEqual([await none.stay(), await none.says('design it'), none.seen.sorted.length], [{ on: 'sonnet', own: OPUS }, [SONNET], 0])
   // The session was left right after the pick, so Claude Code opens it on the last answer's model.
   const left = await resumed({ begin: false })
   await left.state.set('model-router.book', { stay: { on: 'sonnet', own: OPUS }, choice: { by: 'person', row: 'row-9', pid: '1' } })
