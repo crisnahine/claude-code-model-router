@@ -413,6 +413,10 @@ export function routeCall(whole: Setup, call: Call): Routed {
   return { facts, decision, sent, answer: { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } }
 }
 
+/** The model that the call ends on: what the name it goes out with runs here, which a setting can point at another family, else what it runs on as it came. */
+export const endsOn = (reg: Registry, { facts, decision, answer }: Routed): string | null =>
+  (answer?.model ? runsAs(reg, facts, answer.model) : null) ?? (decision.model || decision.was)
+
 /** Whether the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. */
 export const isChanged = ({ action, model, was, effort, isHeld }: Decision): boolean =>
   action === 'deny' || isHeld || (action === 'rewrite' && (model !== was || !!effort))

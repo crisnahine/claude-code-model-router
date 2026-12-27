@@ -168,6 +168,15 @@ test('the policy names the conversation\'s model only for an agent that runs on 
   assert.equal(runsOn(setup({}, gateway), { ...call('mine'), definition: { source: 'user', modelUnread: true } }), asIs, 'its file may name any model')
 })
 
+test('explain and the policy name the model that a setting runs an alias on, also where the router writes that alias', () => {
+  const pinned = setup({}, undefined, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-6' } })
+  assert.equal(explainText(pinned, call('Explore')).split('\nModels in use')[0], '`Explore` runs on **sonnet**, at the effort Claude Code sets. The router changes the call.\n'
+    + 'Why: Explore only finds, so it runs on haiku; the call goes out as haiku, which ANTHROPIC_DEFAULT_HAIKU_MODEL runs on sonnet.')
+  assert.match(explainText(pinned, call('general-purpose', { model: 'haiku' })), /runs on \*\*sonnet\*\*/)
+  assert.match(policyText(pinned, [call('Explore')]), /\| Explore \| sonnet \|/)
+  assert.match(explainText(setup(), call('Explore')), /runs on \*\*haiku\*\*[^;]*so it runs on haiku\.\n/)
+})
+
 test('the policy says what a limit, a lock or a forced model leaves of a level', () => {
   assert.match(policyText(setup({}, undefined, { settings: { user: { maxEffortLevel: 'medium' } } }), []), /\| complex \| opus \| medium \(effort held to medium by maxEffortLevel\) \|/)
   assert.match(policyText(setup({}, undefined, { settings: { policy: { lockedEffortLevel: 'high' } } }), []), /\| lookup \| haiku \| high \(effort set to high by lockedEffortLevel\) \|/)

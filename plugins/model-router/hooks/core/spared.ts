@@ -1,7 +1,7 @@
 // Where an agent ends whose call the user's rule `route: false` leaves as it came: the mod still holds each of its requests to the user's limits.
-import { isChanged, mayHold, mayRise, routeCall } from './call'
+import { endsOn, isChanged, mayHold, mayRise, routeCall } from './call'
 import type { Call, Routed } from './call'
-import { builtInModel, runsAs, SESSION, surelyDecided } from './claude'
+import { builtInModel, movedText, runsAs, SESSION, surelyDecided } from './claude'
 import { bare } from './ids'
 import type { Setup } from './setup'
 import { holdStep } from './steps'
@@ -52,11 +52,12 @@ export type End = Pick<Decision, 'level' | 'model' | 'effort' | 'reason'> & {
 }
 
 function oneEnd(setup: Setup, call: Call, routed: Routed): End {
-  const { decision } = routed
+  const { decision, answer } = routed
   const { action, level, effort } = decision
   const [spared, most, top] = [sparedRun(setup, call, routed), mayHold(setup, call, routed), mayRise(setup, call, routed)]
-  return { action: decision.isHeld ? 'rewrite' : action, level, effort, model: action === 'deny' ? null : spared ? spared.model : decision.model || decision.was,
-    reason: `${spared?.reason ?? decision.reason}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
+  const moved = action === 'rewrite' && answer?.model ? movedText(setup.reg, routed.facts, answer.model) : ''
+  return { action: decision.isHeld ? 'rewrite' : action, level, effort, model: action === 'deny' ? null : spared ? spared.model : endsOn(setup.reg, routed),
+    reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer!.model}${moved}`}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
     isChanged: isChanged(decision) || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false, isLeast: !!top }
 }
 
