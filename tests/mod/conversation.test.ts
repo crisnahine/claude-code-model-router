@@ -871,6 +871,21 @@ test('a skill that names a model keeps it, and one that names none is sorted by 
   assert.deepEqual([await deaf.says('/x', { start: deaf.typed('x') }), deaf.seen.sorted.length], [[OPUS], 0])
 })
 
+test('a command is sorted by its own text, and not by that of a skill which loaded before it for an agent', async () => {
+  const [review, effort] = [{ text: 'Search for design holes.' }, { effort: 'xhigh' }]
+  for (const [skill, frontmatter] of [['rev', { context: 'fork' }], ['code-review', {}], ['listed', effort]] as [string, Dict][]) for (const isSigned of [true, false]) {
+    const s = await talk({ answers: { design: 'opus', list: 'sonnet' }, isSigned, settings: { user: { modelSettings: { [SONNET]: { effortLevel: 'low' } } } } })
+    // Typed, or in the file of an agent that starts: nothing begins a turn of the main conversation.
+    await s.loads(skill, frontmatter, review)
+    await s.prompt('/commit', { command: { name: 'commit', args: '' } })
+    await s.loads('commit', {}, { text: 'Make a list of the changes.' })
+    await s.fire('turn.start', { text: s.typed('commit'), turnId: 'x' })
+    const { sent } = await s.asks({ index: 0 })
+    assert.deepEqual([sent.model, sent.effort, s.seen.sorted.length], ['sonnet', 'low', 1], skill)
+    assert.match(s.seen.sorted[0]!.prompt, /<\/command-name>\n\nMake a list of the changes\.\n<\/request>$/)
+  }
+})
+
 test('a prompt nobody typed leaves the conversation where it is', async () => {
   const s = await talk({ answers: { list: 'sonnet', report: 'opus' } })
   await s.says('list it')
