@@ -10,7 +10,7 @@ import type { Level } from './levels'
 import { FORCE, VARIABLE, WORKFLOW } from './limits'
 import { whyOut } from './records'
 import type { Marks } from './records'
-import { isPinned, setupsText } from './session'
+import { isPinned, setupsText, titled } from './session'
 import type { Running } from './session'
 import { Setup } from './setup'
 import type { Options } from './setup'
@@ -95,6 +95,9 @@ export const toSet = (option: string, place: Place): string => ({
   terminal: `run \`claude\` in a terminal and set ${option} in /config there`,
 })[place]
 
+/** What the person reads in the first session whose model `session_routing: auto` chooses. */
+export const autoText = (own: string, place: Place): string => `Model Router chooses the model of this conversation by the work your prompts ask for, up to ${titled(own)}, the session's own. A model you pick with /model stands. To turn this off, ${toSet('Session routing', place)}.`
+
 /** The answer to a bare /model-router. `isSeen`: the latest request shows the effort, where else it is an estimate. `stays` says what the conversation runs on
  *  where that isn't the session's model. */
 export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, stays: string | null = null): string {
@@ -121,7 +124,7 @@ export function switchedText({ mode, savedMode, cap, floor }: Options, place: Pl
 /** What a switch of the routing changes only later, as `what` names it: Claude Code merges its settings again once one changed. */
 export function lateText(isOn: boolean, what: readonly string[]): string {
   const named = what.join(' or ')
-  return `${named.charAt(0).toUpperCase()}${named.slice(1)} ${isOn ? 'above max_tier is held' : 'that the router held comes back'} once a settings file changes, or when you start Claude Code again.`
+  return `${named.charAt(0).toUpperCase()}${named.slice(1)} ${isOn ? 'above max_tier is held only once' : 'stays held until'} a settings file changes or Claude Code restarts.`
 }
 
 /** The family a call that names `name` runs on here, or the one it counts as where nobody can rank what a setting gives it. */

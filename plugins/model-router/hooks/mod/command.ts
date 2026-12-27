@@ -10,6 +10,7 @@ import { reset, switchTo } from './actions'
 import { toggle } from './board'
 import type { Desk } from './board'
 import { setCheck } from './check'
+import { noteWords } from './conversation'
 import { aroundOf, look, optionsAt, saidOf, sceneOf, switches } from './live'
 import type { Live } from './live'
 import { readMachine } from './machine'
@@ -23,7 +24,7 @@ const HELP = `\`/model-router\` alone says how the routing stands. With one of t
 
 | | |
 | :- | :- |
-| \`on\`, \`off\` | routing for this session |
+| \`on\`, \`off\` | routing for this session. Where the option Session routing is on, \`on\` also lets your prompts choose its model again after you picked one |
 | \`view\` | opens or closes the view |
 | \`usage [days]\` | what the agents did and cost, over 7 days or the number given |
 | \`models [reset]\` | the models in use; reset clears what earlier runs showed of them |
@@ -113,6 +114,7 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   const [word, isJson, rest] = [first.toLowerCase(), more.includes('--json'), more.filter(other => other !== '--json')]
   const says = (text: string, isSwitched = false): Answer => ({ text, isSwitched })
   if (word === '') {
+    if (switches(live).sessionRouting !== 'off') await noteWords($, live, desk).catch(() => {})
     const { setup, about, running, stays, isSeen } = await standingOf($, live)
     return says(saidOf(live, setup, statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), stays)))
   }
@@ -126,7 +128,7 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
       : '`/model-router check` takes `on` or `off`: whether a new session below the recommended setups asks about its model and effort.')
   }
   if (more.length) return says(noSuch)
-  if (word === 'on' || word === 'off') return says((await switchTo($, live, word === 'on' ? 'auto' : 'off')).text, true)
+  if (word === 'on' || word === 'off') return says((await switchTo($, live, desk, word === 'on' ? 'auto' : 'off')).text, true)
   if (word === 'policy') return says(await policyOf($, live))
   if (word === 'view') return says(await toggle($, desk), true)
   return says(word === 'help' ? HELP : noSuch)

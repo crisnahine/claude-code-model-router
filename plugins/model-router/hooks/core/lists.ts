@@ -454,9 +454,9 @@ export class Lists {
 
   /** The effort the settings set for family `name` running as `id`: that of the first source in precedence order with a level for that model or
    *  a top-level one, which counts in the user's own file for an older version alone. The highest that may apply where no version is known. */
-  savedEffort(name: string, id: string | null): string | null {
+  savedEffort(name: string, id: string | null, sources = PRECEDENCE): string | null {
     const maybe: string[] = [] // what is saved for one version may not count, and then the next source does, or Claude Code's default
-    for (const source of PRECEDENCE) {
+    for (const source of sources) {
       const layer = this.layers[source]
       if (!layer) continue
       const own = this.levelsFor(layer, 'effortLevel', name, id)

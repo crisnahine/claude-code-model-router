@@ -1060,6 +1060,20 @@ test('a status line with one row and no room for its open states says how many m
   assert.equal(await draw(40, {}, 2), '▁▃▅▇ routing on · 3 working · 2 failed · 1 stopped · 4 waiting', 'with a second row for it all of them stand')
 })
 
+test('the status line names the model that answers where that isn\'t the session\'s own, at any width from 80 columns, and first in an app', async () => {
+  const some = (status: string, count: number): Agent[] => Array.from({ length: count }, (_, at) => agent(`${status}${at}`, { status, usd: 0.1 }))
+  const many = [...some('running', 13), ...some('failed', 12), ...some('killed', 11), ...some('waiting', 14), ...some('completed', 12)]
+  for (const agents of [[], BOARD.agents, many]) for (const more of [{}, { routing: false }, { blocked: 'x' }]) for (const plain of [true, undefined]) for (const maxRows of [1, 5]) for (const columns of [80, 120, 150]) {
+    const { $ } = engine({ routes: { ...VIEW, ...(plain ? { plain } : {}) }, board: { ...BOARD, agents, on: 'claude-sonnet-5-6', ...more } })
+    const text = said(await drawStatus($, { surface: 'terminal', props: { text: null, maxRows, columns } } as any, ROW)).join('\n')
+    assert.match(text, plain ? /(?:^| - )o Sonnet 5\.6 answers(?: - |$)|oO@ o Sonnet 5\.6 answers/ : /▃ Sonnet 5\.6 answers/, `${agents.length} agents, ${columns} columns: ${text}`)
+    if (maxRows === 1) assert.ok(text.length <= columns - 4, text)
+  }
+  const say = (agents: Agent[], look: Look, more: Partial<Board> = {}): string => textOf(statusParts({ ...BOARD, agents, on: 'claude-sonnet-5-6', ...more }, look))
+  assert.equal(say([], 'bars'), 'routing on · ▃ Sonnet 5.6 answers')
+  assert.deepEqual([say([], 'app'), say(BOARD.agents, 'app'), say([], 'app', { blocked: 'x' })], ['Sonnet 5.6 answers · routing on', 'Sonnet 5.6 answers · 1 failed · 1 working · $0.265 est. · 1 done', 'Sonnet 5.6 answers · no agent can start'])
+})
+
 test('the status line stands under the person\'s own, and gives way where there is no row for it', async () => {
   const { $ } = engine({ routes: VIEW, board: BOARD })
   const draw = async (text: string | undefined, maxRows: number) => said(await drawStatus($, { surface: 'terminal', props: { text, maxRows, columns: 80 } } as any, { type: 'Text', props: { children: 'mine' } } as any))

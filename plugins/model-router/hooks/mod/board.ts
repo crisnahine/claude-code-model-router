@@ -32,6 +32,8 @@ export type Desk = {
   isCarried?: true // the last board, which outlives a reload of the mod, was taken over
   routing: () => boolean
   blocked?: string // why no agent can start, while none can
+  on?: string | undefined // the model the conversation runs on where that isn't the session's own
+  own?: (model: string | null) => string | null // the session's own where Claude Code names `model` for it
   asked: (id: string) => { models: readonly string[]; effort: string | null } | undefined // the models an agent's requests named, the latest last, and the effort it runs at
   sent: Record<string, string> // what $.state last took, as text
   plain?: boolean
@@ -184,7 +186,7 @@ export function forget(desk: Desk, listed: readonly Listed[] = []): void {
 
 /** The session's agents, oldest first: the ones Claude Code lists now over the ones this mod saw start, and over `prior`, the last
  *  board, which outlives a reload of the mod, as does `gone`, the agents that had no row on it any more. */
-export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'calls' | 'routing' | 'blocked' | 'asked' | 'isCarried' | 'isQuiet' | 'stale'>, model: string | undefined,
+export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'calls' | 'routing' | 'blocked' | 'on' | 'asked' | 'isCarried' | 'isQuiet' | 'stale'>, model: string | undefined,
   prior: Board | undefined, now: number, gone: readonly Gone[] = []): Board {
   const last = desk.isCarried ? undefined : prior
   desk.isCarried = true
@@ -238,7 +240,7 @@ export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'call
     return { ...rest, ...(doing ? { doing } : {}), ...(model ? { model } : {}), ...effortShown(desk, row.id, effort) }
   })
   const old = [...desk.old?.keys() ?? []].filter(id => live.has(id) && !desk.seen.has(id))
-  return { ...(model ? { model } : {}), routing: desk.routing(), ...(desk.blocked && desk.routing() ? { blocked: desk.blocked } : {}), ...(rows.some(isWorking) ? { now } : {}), agents: rows, ...(desk.past.length ? { past: desk.past } : {}), ...(old.length ? { old } : {}) }
+  return { ...(model ? { model } : {}), ...(desk.on ? { on: desk.on } : {}), routing: desk.routing(), ...(desk.blocked && desk.routing() ? { blocked: desk.blocked } : {}), ...(rows.some(isWorking) ? { now } : {}), agents: rows, ...(desk.past.length ? { past: desk.past } : {}), ...(old.length ? { old } : {}) }
 }
 
 /** Whether only ASCII is sure to draw: a console with no Unicode face, or a locale that is not UTF-8. */
@@ -261,7 +263,8 @@ function fresh(desk: Desk, key: string, value: Routes | Board, held: Routes | Bo
 export type Given = {
   cap: string | null
   floor: string | null
-  session: { model: string | null; effort: string | null; on?: string | null }
+  session: { model: string | null; effort: string | null }
+  on?: string | null
   rungs: NonNullable<Routes['rungs']>
   blocked?: string
 }
@@ -270,7 +273,7 @@ function routesOf({ cap, floor, session, rungs }: Given, routes: readonly (reado
   const named = <K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> => (value ? { [key]: value } as Record<K, string> : {})
   const model = plainName(session.model)
   return {
-    ...named('cap', plainName(cap)), ...named('floor', plainName(floor)), ...(model ? { session: { model, ...named('effort', word(session.effort)), ...named('on', plainName(session.on)) } } : {}),
+    ...named('cap', plainName(cap)), ...named('floor', plainName(floor)), ...(model ? { session: { model, ...named('effort', word(session.effort)) } } : {}),
     ...(plain ? { plain: true as const } : {}),
     rungs: rungs.filter(({ name }) => plainName(name)),
     routes: Object.fromEntries(routes.map(([id, { model, was, effort, why, reason, ran, ...run }]) => [id, { ...named('model', plainName(model)), ...named('was', plainName(was)),
@@ -282,7 +285,7 @@ function routesOf({ cap, floor, session, rungs }: Given, routes: readonly (reado
 export async function snapshot($: EngineInterface, desk: Desk): Promise<Board | undefined> {
   try {
     const [agents, model, prior, gone] = await Promise.all([$.agent.list(), $.session.model(), $.state.get(BOARD), desk.isCarried ? undefined : $.state.get(GONE)])
-    const board = boardOf(agents, desk, plainName(model), desk.cleared ? undefined : prior.value, Date.now(), gone?.value)
+    const board = boardOf(agents, desk, plainName(desk.own ? desk.own(model) : model), desk.cleared ? undefined : prior.value, Date.now(), gone?.value)
     const dropped = [...desk.dropped?.values() ?? []]
     const kept = JSON.stringify(dropped)
     if (kept !== (desk.sent.gone ?? '[]')) {
@@ -312,7 +315,7 @@ export async function leaveStages($: EngineInterface): Promise<void> {
 
 /** Hands the drawings the routing, where the calls went, and the agents. */
 export async function publish($: EngineInterface, desk: Desk, given: Given): Promise<Board | undefined> {
-  desk.blocked = given.blocked
+  Object.assign(desk, { blocked: given.blocked, on: plainName(given.on) })
   try {
     desk.plain ??= await plainTerminal($)
     const { value: held } = await $.state.get(ROUTES)
@@ -357,7 +360,8 @@ export async function unfold($: EngineInterface, id: string): Promise<void> {
 /** Closes the pane for its own button. */
 export async function shut($: EngineInterface): Promise<void> {
   await $.ui.close({ id: PANE }).catch(() => {})
-  await keepClosed($, true)
+  const said = await notKept($)
+  if (said) $.ui.toast(said)
 }
 
 /** Whether the store holds the person's choice now: a write that can't take the store's lock in time saves nothing. */
@@ -370,15 +374,20 @@ export async function keepClosed($: EngineInterface, closed: boolean): Promise<b
   }
 }
 
+/** Keeps that the person closed the pane, and what they read where that can't be. */
+async function notKept($: EngineInterface): Promise<string | null> {
+  if (await keepClosed($, true)) return null
+  return await whyUnread($) === null ? "The view is closed. New sessions still open it, since Claude Code couldn't save that."
+    : "The view is closed. New sessions start without it while Claude Code can't read what it saved for Model Router." // see `openAtStart`
+}
+
 /** /model-router view: closes the pane when it is drawn, else opens it, which draws one that waits. Answers the line the person reads. */
 export async function toggle($: EngineInterface, desk: Desk): Promise<string> {
   try {
     // One that waits undrawn on a narrow terminal has `isPlaced` false.
     if ((await $.ui.panes()).some(({ id, isPlaced }) => id === PANE && isPlaced)) {
       await $.ui.close({ id: PANE })
-      return await keepClosed($, true) ? 'The view is closed, and new sessions start without it. `/model-router view` opens it again.'
-        : await whyUnread($) === null ? "The view is closed. New sessions still open it, since Claude Code couldn't save that."
-          : "The view is closed. New sessions start without it while Claude Code can't read what it saved for Model Router." // see `openAtStart`
+      return await notKept($) ?? 'The view is closed, and new sessions start without it. `/model-router view` opens it again.'
     }
     const opened = await $.ui.open({ id: PANE, title: TITLE })
     await snapshot($, desk)

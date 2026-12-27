@@ -74,12 +74,14 @@ export async function holdRequest($: EngineInterface, live: Live, { agentId, mod
   return held
 }
 
-export function added(total: ModelUsage | null, more: ModelUsage): ModelUsage {
+export const total = (used: ModelUsage): number => used.input_tokens + used.output_tokens + used.cache_read_input_tokens + used.cache_creation_input_tokens
+
+export function added(was: ModelUsage | null, more: ModelUsage): ModelUsage {
   return {
-    input_tokens: (total?.input_tokens ?? 0) + more.input_tokens,
-    output_tokens: (total?.output_tokens ?? 0) + more.output_tokens,
-    cache_read_input_tokens: (total?.cache_read_input_tokens ?? 0) + more.cache_read_input_tokens,
-    cache_creation_input_tokens: (total?.cache_creation_input_tokens ?? 0) + more.cache_creation_input_tokens,
+    input_tokens: (was?.input_tokens ?? 0) + more.input_tokens,
+    output_tokens: (was?.output_tokens ?? 0) + more.output_tokens,
+    cache_read_input_tokens: (was?.cache_read_input_tokens ?? 0) + more.cache_read_input_tokens,
+    cache_creation_input_tokens: (was?.cache_creation_input_tokens ?? 0) + more.cache_creation_input_tokens,
   }
 }
 

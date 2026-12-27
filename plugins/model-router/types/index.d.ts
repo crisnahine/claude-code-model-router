@@ -8,7 +8,7 @@ declare module 'claude-code' {
       routes: {
         cap?: string
         floor?: string
-        session?: { model: string; effort?: string; on?: string } // `on` is what this conversation runs on in place of that model
+        session?: { model: string; effort?: string }
         plain?: true
         // The models from the weakest up, with the work each one gets, or why it gets none.
         rungs?: { name: string; work?: string; out?: string; retry?: true }[]
@@ -17,7 +17,8 @@ declare module 'claude-code' {
       }
       // The session's agents, as they were last read.
       board: {
-        model?: string
+        model?: string // the session's own
+        on?: string // what its conversation runs on in place of that
         routing?: boolean
         blocked?: string // why no agent can start, while none can
         now?: number // while an agent works, for how long it has

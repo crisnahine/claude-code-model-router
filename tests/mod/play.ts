@@ -44,6 +44,8 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], args: '', usd: 0,
     agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }), answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
+  const uuids = new Map<Input, string>() // of the conversation's rows, which Claude Code tells only where it is asked for so many (seen live on 2.1.355 and 2.1.358)
+  const idOf = (row: Input): string => uuids.get(row) ?? uuids.set(row, `row-${uuids.size}`).get(row)!
   // What each agent's run is at. Claude Code sends all its requests at the effort of the first, whatever they ask for, but on Opus 4.8, and until the
   // agent runs a skill that sets another (seen live on 2.1.358).
   const underWay = new Map<string, { index: number; effort: string; isOpen: boolean }>()
@@ -51,7 +53,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const key = ({ plugin, key }: { plugin: string; key: string }): string => `${plugin}.${key}`
   Object.assign($.session, {
     surfaces: async () => (isInteractive ? ['terminal'] : []), model: async () => engine.model, cwd: async () => engine.copies.get(caller.getStore() ?? '') ?? $.session.root(), id: async () => engine.id, turns: async () => engine.turns, usage: async () => ({ rateLimits: [], cost: { usd: engine.usd } }),
-    info: async () => ({ transcriptPath: '', platform: machine.windows ? 'windows' : 'macos', agentType: engine.agentType }), messages: async () => engine.messages,
+    info: async () => ({ transcriptPath: '', platform: machine.windows ? 'windows' : 'macos', agentType: engine.agentType }), messages: async (how?: { last?: number }) => (how?.last ? engine.messages.map(row => ({ ...row, uuid: idOf(row) })) : engine.messages),
   })
   Object.assign($, {
     state: { get: async (ref: any) => state.get(key(ref), { isVersioned: true }), set: async (ref: any, value: unknown, how: any) => state.set(key(ref), value, how) },
@@ -266,6 +268,16 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     engine.turns++
     return said.additionalContext ?? []
   }
+  /** The person runs /model: Claude Code's own answer stands in the conversation as `said`, which a mod hears of with its row unless Claude Code's guard keeps that from it.
+   *  `to` is the model that this puts the session on, where it was on another. */
+  const picks = async (said: string, { to, source = 'command', requested = said, isHeard = !engine.guard }: Input = {}): Promise<void> => {
+    const [from, row] = [engine.model, { role: 'user', text: `<local-command-stdout>Set model to \`${said}\` and saved as your default for new sessions</local-command-stdout>`, toolUses: [] }]
+    if (to) engine.model = to
+    if (to && isHeard) await fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source, requested_model: /\(default\)/.test(said) ? null : requested, from_model: from, to_model: to }, async () => ({}))
+    if (source === 'sdk') return // an app's own picker leaves no row
+    engine.messages.push(row)
+    if (isHeard) await fire('session.append', { door: 'command', uuid: idOf(row), message: { type: 'user', role: 'user', content: [{ type: 'text', text: row.text }] }, origin: { kind: 'unclassified' } })
+  }
   /** Claude Code loads a skill, whose file says `frontmatter` above its text. Its guard keeps that from the mod. */
   const loads = async (skill: string, frontmatter: Input = {}, more: Input = {}): Promise<Input> => {
     const run = underWay.get(caller.getStore() ?? '')
@@ -295,5 +307,5 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
 
   load()
   if (begin) await fire('session.start', { cwd: `${top}/repo`, surface: null, isInteractive })
-  return { ...world, rest, engine, isolate, seen, state, load, fire, step, tool, agent, prompt, turn, loads, typed, resumes, described, attached, book, day }
+  return { ...world, rest, engine, isolate, seen, state, load, fire, step, tool, agent, prompt, turn, picks, loads, typed, resumes, described, attached, book, day }
 }

@@ -1,6 +1,6 @@
 // What Claude Code's settings name a model for and no `turn.step` hears: a hook of type `agent` or `prompt`, and the advisor.
 import type { EngineInterface, Settings } from 'claude-code'
-import { isAbove } from '../core/notes'
+import { hookNotice, isAbove } from '../core/notes'
 import { Setup } from '../core/setup'
 import { closedStep, holdStep } from '../core/steps'
 import { truthy } from '../core/text'
@@ -18,7 +18,7 @@ const NONE: Named = { hooks: false, advisor: false }
 /** What the last merge of the settings came to. `isAsked`: Claude Code asks this mod about them, which it doesn't where the built-in guard is on. */
 export type Merged = {
   isAsked: boolean
-  over: Named // what names a model above the cap that the person set, whether or not it holds now
+  over: Named // what names a model above the cap that the person set and can be held, whether or not it is now
   held: Named // what of it Claude Code runs on this mod's answer for
   left: string[] // the models of hooks that stay above it, since none inside is sure to run
   pinned: string[] // those that managed settings name
@@ -79,10 +79,6 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
     live.merged = { isAsked: true, over: { hooks: left.length > 0, advisor: advisor !== null && !!closedStep(advisor, cap, null) }, held: NONE, left, pinned }
     // A reload of the mod asks before anything else read the record.
     await load($, live)
-    if (!capOf(live)) {
-      live.merged.left = []
-      return value
-    }
     const { isVast, inside } = await insideOf($, live)
     const kept: string[] = []
     const isPinned = (group: Group): boolean => policy.some(one => JSON.stringify(one) === JSON.stringify(group))
@@ -100,12 +96,16 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
     const isOut = advisor !== null && inside(advisor).isOver
     const own = isOut ? from('user').advisorModel : advisorModel
     const isLowered = JSON.stringify(held) !== JSON.stringify(value.hooks)
-    live.merged = { isAsked: true, over: { hooks: isLowered || kept.length > 0, advisor: isOut }, held: { hooks: isLowered, advisor: isOut }, left: kept, pinned }
-    return isLowered || isOut ? { ...rest, ...(held ? { hooks: held } : {}), ...(own === undefined ? {} : { advisorModel: own }) } as Settings : value
+    const [found, isOn] = [{ hooks: isLowered, advisor: isOut }, !!capOf(live)]
+    live.merged = { isAsked: true, over: found, held: isOn ? found : NONE, left: kept, pinned }
+    return isOn && (isLowered || isOut) ? { ...rest, ...(held ? { hooks: held } : {}), ...(own === undefined ? {} : { advisorModel: own }) } as Settings : value
   } catch {
     return value
   }
 }
+
+/** What the person is told of the hooks that stay above their `max_tier`. */
+export const unheldHooks = (live: Live, setup: Setup): string[] => hookNotice(setup, "your settings or the project's", live.merged.left)
 
 /** Claude Code goes on with an advisor whatever the files say later: in a terminal with the one it started with, elsewhere with one that came later
  *  too (measured on 2.1.355 and 2.1.358). Where a project named several, one above the limit counts. */

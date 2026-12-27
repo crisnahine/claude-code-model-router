@@ -14,21 +14,22 @@ import { blockOf, rungsOf } from '../view/why'
 import { PANE, publish, snapshot } from './board'
 import type { Desk } from './board'
 import { noteChange, startsAt } from './check'
-import { aroundOf, look, offerOf, ownOf, OWN, saidOf, sceneOf, staysOf } from './live'
+import { aroundOf, idOf, look, offerOf, ownOf, OWN, pickedOf, saidOf, sceneOf, staysOf } from './live'
 import type { Live } from './live'
 
+const NOTICED = { plugin: 'model-router', key: 'noticed' } as const
 const TICK_MS = 1000
 const WATCH_MS = 2000
 
 type Standing = { setup: Setup; about: ReturnType<typeof aroundOf>; running: Running | null; on: string | null; stays: string | null; isSeen: boolean; rungs: ReturnType<typeof rungsOf>; blocked: ReturnType<typeof blockOf> }
 /** The routing and the main conversation's setup as they stand. `on` is the model the conversation runs on where that isn't the session's own, and `stays`
- *  says so. `isSeen`: a request showed the effort, which is an estimate before, and after the person changed it. */
+ *  says so, or that the person picked the model. `isSeen`: a request showed the effort, which is an estimate before, and after the person changed it. */
 export async function standingOf($: EngineInterface, live: Live): Promise<Standing> {
   const { setup, world, marks, now } = await look($, live)
   const { sessionModel: model } = setup.input
   const effort = live.isShown || !model ? live.effort : startsAt(live, setup, model).effort
   const [about, stays] = [aroundOf(live, world), staysOf(live, setup)]
-  return { setup, about, on: stays && live.book.stay!.on, stays, running: model ? running(setup, model, effort) ?? { model: plain(model), effort, recommended: true } : null, isSeen: live.isShown, rungs: rungsOf(setup, about, marks, now), blocked: blockOf(setup, about, marks, now) }
+  return { setup, about, on: stays && live.book.stay!.on, stays: stays ?? pickedOf(live, setup), running: model ? running(setup, model, effort) ?? { model: plain(model), effort, recommended: true } : null, isSeen: live.isShown, rungs: rungsOf(setup, about, marks, now), blocked: blockOf(setup, about, marks, now) }
 }
 
 /** An app shows one line of a plugin's under its prompt. A terminal shows the same as a warning, so there the line is drawn instead. The
@@ -57,7 +58,7 @@ async function draw($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   const { setup, running, on, rungs, blocked } = await standingOf($, live)
   const { sessionModel, options: { cap, floor } } = setup.input
   desk.model = sessionModel
-  const board = await publish($, desk, { cap, floor, session: { model: running?.model ?? null, effort: running?.effort ?? null, on }, rungs, blocked })
+  const board = await publish($, desk, { cap, floor, session: { model: running?.model ?? null, effort: running?.effort ?? null }, on: on && idOf(live, setup, on), rungs, blocked })
   await pin($, desk, board)
   if ((await $.session.surfaces()).includes('desktop')) watchModel($, live, desk)
 }
@@ -96,6 +97,16 @@ export function watchModel($: EngineInterface, live: Live, desk: Desk): void {
     desk.isWatching = false
     void lookAtModel($, live, desk).catch(() => {})
   })
+}
+
+/** Shows the person each line once in a session, which a reload of the mod starts over. */
+export async function notice($: EngineInterface, live: Live, lines: readonly string[]): Promise<void> {
+  const seen = await $.state.get(NOTICED).then(({ value }) => value?.lines ?? [], (): string[] => [])
+  const fresh = lines.filter(line => !seen.includes(line) && !live.noticed.has(line)) // the second where two come at once
+  for (const line of fresh) live.noticed.add(line)
+  if (!fresh.length) return
+  for (const line of fresh) $.ui.log(line)
+  await $.state.set(NOTICED, { lines: [...seen, ...fresh] }).catch(() => {})
 }
 
 /** A call of the main conversation as it would be made now. */

@@ -55,7 +55,7 @@ An agent's own call takes longer there. A `head`, a `tr` and a `grep` look for `
 Four things take longer, and the script doesn't time them:
 
 - The mod waits up to two seconds for Claude Code's settings. A source that misses that is read without waiting from then on, but under a limit an agent waits up to three more for a project's settings that are still unread.
-- With [`session_routing`](GUIDE.md#session-routing) at `auto`, a prompt that Sonnet sorts waits for that, 4 seconds at most.
+- With [`session_routing`](GUIDE.md#session-routing) on, a prompt that Sonnet sorts waits for that, 4 seconds at most.
 - With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that and the mod one more, or two on a branch with an odd sign in its name, such as `fix#12`. The mod looks at up to 200 changed files, code first. One more follows a command that moved the working copy to another commit, and up to two after one that names two Git calls which can do so. Those five also run as an agent starts, in the background, so its first command waits only for what is left of them. A command that names a Git call which can put code back or move to another commit, such as `git checkout` or `git commit`, waits for them once more before it runs. In a repository of 50,000 files they take about 0.2 s, and an agent's commands took no longer there than without that start (2.1.358). In a repository with another one inside that `.gitmodules` doesn't name, two more follow the five each time. The mod gives each Git command of its own four seconds, and asks for no list again where one took longer. A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
 - The mod asks for the summary itself when an agent that a limit holds to another model runs out of room, and [on some models](#an-agents-effort-and-the-prompt-cache) for one whose effort the router changed. That request takes the place of Claude Code's own.
 
@@ -111,7 +111,7 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 | One day's counts, in the plugin's store (mod) | 13,598 | 180 days, 100 names a day |
 | `sessions/<id>.json` (settings hooks) | 17,832 | 14 days, 100 calls and 100 agents |
 
-Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,656 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes. With `session_routing` at `auto`, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
+Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,656 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes. With `session_routing` on, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
 
 [SECURITY.md](SECURITY.md) says what each one holds.
 

@@ -204,13 +204,29 @@ test('/model-router off says what comes back only with the next merge of the set
   await run('on')
   const settings = { user: { hooks: { Stop: [group('agent', FABLE)] } } }
   await merge(session, settings)
-  assert.match(await run('off'), / A hook's model that the router held comes back once a settings file changes, or when you start Claude Code again\.$/)
+  assert.match(await run('off'), / A hook's model stays held until a settings file changes or Claude Code restarts\.$/)
   assert.deepEqual((await merge(session, settings)).hooks, settings.user.hooks)
-  assert.match(await run('on'), / A hook's model above max_tier is held once a settings file changes, or when you start Claude Code again\.$/)
+  assert.match(await run('on'), / A hook's model above max_tier is held only once a settings file changes or Claude Code restarts\.$/)
   assert.notDeepEqual((await merge(session, settings)).hooks, settings.user.hooks)
   assert.doesNotMatch(await run('on'), /settings file/)
   await merge(session, { ...settings, project: { advisorModel: 'fable' } })
-  assert.match(await run('off'), / A hook's model or a project's advisor that the router held comes back once/)
+  assert.match(await run('off'), / A hook's model or a project's advisor stays held until /)
+})
+
+test('/model-router on says of a hook whose model nothing can hold that it runs on, and not that it is held later', async () => {
+  for (const [hook, args] of [[group('prompt', 'fable'), ['off', 'on', 'on']], [group('prompt', FABLE), ['on']]] as const) {
+    const session = await play({ options: { max_tier: 'sonnet' }, isInteractive: true })
+    const run = async (to: string) => (await session.fire('command.run', { command: 'model-router', args: to })).text
+    if (args.length === 1) await run('off')
+    const settings = { user: { hooks: { Stop: [hook] } } }
+    await merge(session, settings)
+    for (const to of args) assert.doesNotMatch(await run(to), /settings file/, to)
+    assert.deepEqual((await merge(session, settings)).hooks, settings.user.hooks)
+    assert.equal(session.seen.logs.filter(line => /^A hook in your settings or the project's runs on .*, above the max_tier you set \(sonnet\), which the router can't hold there\. /.test(line)).length, 1)
+  }
+  const both = await play({ options: { max_tier: 'sonnet', routing_mode: 'off' } })
+  await merge(both, { user: { hooks: { Stop: [group('prompt', 'fable'), group('agent', FABLE)] } } })
+  assert.match((await both.fire('command.run', { command: 'model-router', args: 'on' })).text, / A hook's model above max_tier is held only once a settings file changes/)
 })
 
 test("where the mod isn't asked about the settings or is asked too late, a variable turns a project's advisor off until nothing holds it", async () => {

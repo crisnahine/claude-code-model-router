@@ -23,8 +23,11 @@ export type Day = {
   noPrice: readonly string[] // agents priced at another model's rates
   noEstimate: readonly string[]
   plan: boolean // a session was on a subscription
-}
-export const NO_DAY: Day = { agents: {}, runs: {}, tokens: {}, redos: {}, errors: 0, held: {}, noPrice: [], noEstimate: [], plan: false }
+} & Asked
+/** The requests of the main conversation and those that sorted its prompts, where the option session_routing is on, by model. */
+export type Asked = { main: Counts; mainTokens: Counts; sorts: Counts; sortTokens: Counts }
+export const NO_ASKED: Asked = { main: {}, mainTokens: {}, sorts: {}, sortTokens: {} }
+export const NO_DAY: Day = { agents: {}, runs: {}, tokens: {}, redos: {}, errors: 0, held: {}, noPrice: [], noEstimate: [], plan: false, ...NO_ASKED }
 
 export const NO_AGENT: AgentDay = { calls: 0, changed: 0, levels: {}, efforts: {}, ranOn: {}, priced: 0, usd: 0 }
 const NAMES = 100 // agents or models kept for one day: their names come from files a repository can ship
@@ -75,6 +78,12 @@ export function spent(day: Day, agent: string, now: Spent, before: Spent | null)
   return { ...next, tokens, noPrice: now.noPrice ? withName(day.noPrice, name) : day.noPrice, plan: day.plan || now.plan }
 }
 
+/** One more request, with all its tokens. */
+export const asked = (was: Asked, kind: 'main' | 'sorts', model: string, tokens: number): Asked =>
+  ({ ...was, [kind]: plus(was[kind], plain(model)), ...(kind === 'main' ? { mainTokens: plus(was.mainTokens, plain(model), tokens) } : { sortTokens: plus(was.sortTokens, plain(model), tokens) }) })
+export const withAsked = <T extends Asked>(day: T, { main, mainTokens, sorts, sortTokens }: Asked): T =>
+  ({ ...day, main: summed(day.main, main), mainTokens: summed(day.mainTokens, mainTokens), sorts: summed(day.sorts, sorts), sortTokens: summed(day.sortTokens, sortTokens) })
+
 export const failedOnce = (day: Day): Day => ({ ...day, errors: day.errors + 1 })
 
 const summed = (a: Counts, b: Counts): Counts => Object.entries(b).reduce((all, [name, count]) => plus(all, name, count), a)
@@ -88,7 +97,7 @@ function joined(a: Day, b: Day): Day {
   const { agents } = Object.entries(b.agents).reduce((all, [name, more]) => forAgent(all, name, was => ({
     calls: was.calls + more.calls, changed: was.changed + more.changed, priced: was.priced + more.priced, usd: was.usd + more.usd,
     levels: summed(was.levels, more.levels), efforts: summed(was.efforts, more.efforts), ranOn: summed(was.ranOn, more.ranOn) })), a)
-  return { agents, runs: summed(a.runs, b.runs), tokens: summed(a.tokens, b.tokens), redos: summed(a.redos, b.redos), errors: a.errors + b.errors,
+  return { ...withAsked(a, b), agents, runs: summed(a.runs, b.runs), tokens: summed(a.tokens, b.tokens), redos: summed(a.redos, b.redos), errors: a.errors + b.errors,
     held: { ...a.held, ...b.held }, noPrice: [], noEstimate: [], plan: a.plan || b.plan }
 }
 
@@ -118,6 +127,7 @@ export function usageData(days: number, since: string | null, day: Days) {
   const rows = agents.filter(([agent]) => isPriced(day, agent)).sort(([, a], [, b]) => b.usd - a.usd).map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd }))
   const redos = ordered(day.redos, LEVELS)
   const { noPrice = 0, noEstimate = 0 } = day.more ?? {}
+  const asked = (requests: Counts, tokens: Counts) => ordered(requests).map(([model, count]) => ({ model, requests: count, tokens: at(tokens, model) ?? 0 }))
   return {
     schema: USAGE_SCHEMA, days, ...(since ? { since } : {}),
     agents: agents.map(([agent, a]) => ({ agent, calls: a.calls, routed: a.changed, levels: Object.fromEntries(ordered(a.levels, LEVELS)),
@@ -125,7 +135,7 @@ export function usageData(days: number, since: string | null, day: Days) {
     ...(redos.length ? { redos: Object.fromEntries(redos) } : {}),
     models: [...new Set([...Object.keys(day.runs), ...Object.keys(day.tokens)])].sort()
       .map(model => ({ model, runs: at(day.runs, model) ?? 0, run_tokens: at(day.tokens, model) ?? null })),
-    model_errors: day.errors,
+    model_errors: day.errors, main: asked(day.main, day.mainTokens), sorting: asked(day.sorts, day.sortTokens),
     spend: { total_usd: rows.reduce((sum, row) => sum + row.usd, 0), rows, unknown_price: [...day.noPrice].sort(),
       no_estimate: day.noEstimate.filter(name => !isPriced(day, name)).sort(), subscription: day.plan,
       ...(noPrice || noEstimate ? { more: { unknown_price: noPrice, no_estimate: noEstimate } } : {}) },
@@ -141,16 +151,22 @@ const named = (names: readonly string[], more = 0): string => `${names.join(', '
 const times = (table: Counts): string => Object.entries(table).map(([name, count]) => `${name} x${count}`).join(', ') || '-'
 
 export function usageText(days: number, since: string | null, day: Day): string {
-  const { agents, redos, models, model_errors: errors, spend } = usageData(days, since, day)
+  const { agents, redos, models, model_errors: errors, main, sorting, spend } = usageData(days, since, day)
   const [span, over] = days === 1 ? ['today', 'today'] : [`in the last ${days} days`, `over the last ${days} days`]
-  if (!agents.length) return `No activity recorded ${span}.`
+  if (!agents.length && !main.length) return `No activity recorded ${span}.`
+  const count = (some: number): string => some.toLocaleString('en-US')
+  const record = since ? ` (the record starts ${since})` : ''
+  const own = !main.length ? [] : [`**Your conversations ${over}** with Session routing on${agents.length ? '' : record}`, '', '| Model | Requests | Tokens |', '| :- | -: | -: |',
+    ...main.map(m => `| ${m.model} | ${count(m.requests)} | ${count(m.tokens)} |`), ...sorting.flatMap(m => ['', `Their prompts were sorted by ${m.requests === 1 ? '1 request' : `${count(m.requests)} requests`}, with ${count(m.tokens)} tokens on ${m.model}.`])]
+  const session = ['', "The session's own cost and plan usage are in /usage."]
+  if (!agents.length) return [...own, ...session].join('\n')
   const spent = new Map(spend.rows.map(row => [row.agent, dollars(row.usd)]))
-  const lines = [`**Agents ${over}**${since ? ` (the record starts ${since})` : ''}`, '',
+  const lines = [`**Agents ${over}**${record}`, '',
     '| Agent | Calls routed | Changed | Ran on | Est. cost |', '| :- | -: | -: | :- | -: |',
     ...agents.map(a => `| ${a.agent} | ${a.calls} | ${a.routed} | ${times(a.ran_on)} | ${spent.get(a.agent) ?? '-'} |`)]
   if (models.length) {
     lines.push('', '| Model | Runs | Tokens |', '| :- | -: | -: |',
-      ...models.map(m => `| ${m.model} | ${m.runs} | ${m.run_tokens?.toLocaleString('en-US') ?? '-'} |`))
+      ...models.map(m => `| ${m.model} | ${m.runs} | ${m.run_tokens === null ? '-' : count(m.run_tokens)} |`))
   }
   if (redos) lines.push('', `Second tries: ${Object.values(redos).reduce((sum, count) => sum + count, 0)}.`)
   if (errors) lines.push('', `Agent calls that failed with a model error: ${errors}.`)
@@ -160,5 +176,5 @@ export function usageText(days: number, since: string | null, day: Day): string 
     if (spend.unknown_price.length) lines.push('', `Claude Code priced a model with no known price at another model's rates for: ${named(spend.unknown_price, spend.more?.unknown_price)}.`)
   }
   if (spend.no_estimate.length) lines.push('', `Claude Code gives no estimate for these agents, such as workflow agents: ${named(spend.no_estimate, spend.more?.no_estimate)}.`)
-  return [...lines, '', "The session's own cost and plan usage are in /usage."].join('\n')
+  return [...lines, ...(own.length ? ['', ...own] : []), ...session].join('\n')
 }

@@ -98,7 +98,7 @@ VS Code and the desktop app keep the options [in another place](docs/GUIDE.md#co
 
 ## Benchmark
 
-This is about one option, [`session_routing`](docs/GUIDE.md#session-routing), a prototype that is **off by default**. At `auto` it picks your own conversation's model by the work you ask for. We ran 40 single requests, 6 times each, in three kinds of session:
+This is about one option, [`session_routing`](docs/GUIDE.md#session-routing), a prototype that is **off by default**. It picks your own conversation's model by the work you ask for. We ran 40 single requests, 6 times each, in three kinds of session:
 
 | Session | Mean cost of a task | All tasks, in dollars | Solved |
 | :- | :- | :- | :- |

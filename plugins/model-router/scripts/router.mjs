@@ -594,9 +594,9 @@ var Lists = class {
   }
   /** The effort the settings set for family `name` running as `id`: that of the first source in precedence order with a level for that model or
    *  a top-level one, which counts in the user's own file for an older version alone. The highest that may apply where no version is known. */
-  savedEffort(name, id) {
+  savedEffort(name, id, sources = PRECEDENCE) {
     const maybe = [];
-    for (const source of PRECEDENCE) {
+    for (const source of sources) {
       const layer = this.layers[source];
       if (!layer) continue;
       const own2 = this.levelsFor(layer, "effortLevel", name, id);
@@ -1519,7 +1519,7 @@ function switchesOf(options, switched2 = null) {
   return {
     mode: mode(switched2) ?? savedMode,
     savedMode,
-    sessionRouting: chosen(options, "session_routing") === "auto" ? "auto" : "off",
+    sessionRouting: ["auto", "always"].find((value) => value === chosen(options, "session_routing")) ?? "off",
     delegation: chosen(options, "delegation") === "on" ? "on" : "off",
     sessionCheck: chosen(options, "session_check") === "ask" ? "ask" : "off",
     agentEffort: ["session", "medium"].find((value) => value === chosen(options, "agent_effort")) ?? "high",
@@ -2623,7 +2623,8 @@ var isAuto = (setup) => ["auto", "unset"].includes(variable(setup));
 var isPinned = (setup) => isEffort(variable(setup)) || isAuto(setup);
 
 // hooks/core/conversation.ts
-var stayIn = (raw) => isDict(raw) && isPlain(raw.on) && isPlain(raw.own) ? { stay: { on: raw.on, own: raw.own, ...raw.isPicked === true ? { isPicked: true } : {}, ...raw.isFree === true ? { isFree: true } : {} } } : {};
+var stayIn = (raw) => isDict(raw) && isPlain(raw.on) && isPlain(raw.own) ? { stay: { on: raw.on, own: raw.own, ...raw.isFree === true ? { isFree: true } : {} } } : {};
+var choiceIn = (raw) => isDict(raw) ? { choice: { ...raw.by === "person" || raw.by === "router" ? { by: raw.by } : {}, ...isPlain(raw.row) ? { row: raw.row } : {}, ...isPlain(raw.pid) ? { pid: raw.pid } : {} } } : {};
 
 // hooks/core/notes.ts
 var CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to.";
@@ -2851,6 +2852,7 @@ function bookIn(raw) {
     asked: (Array.isArray(raw.asked) ? raw.asked : []).filter(isPlain).slice(0, ASKED),
     ...raw.rule === null || typeof raw.rule === "string" && /^\w{1,8}$/.test(raw.rule) ? { rule: raw.rule } : {},
     ...stayIn(raw.stay),
+    ...choiceIn(raw.choice),
     isNoted: raw.isNoted === true,
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line) => typeof line === "string" && line.startsWith("Model Router: ")).map((line) => line.slice(0, LINE)).slice(-LINES2),
     tally: { calls: count(tally2.calls), changed: count(tally2.changed), redos: count(tally2.redos) },
@@ -2879,9 +2881,12 @@ async function startedAs(pid, run) {
   return !pid || /\n\s*\S/.test(told2) ? told2 : run(howStarted(pid));
 }
 var PRINTED = /[^ !#-[\]-~]+/;
-function limitsIn(started2, prompts) {
+function flagsIn(started2, prompts, flag) {
   const typed = [...new Set(prompts)].map((text2) => text2.split(PRINTED)).filter((pieces) => pieces.every((piece) => started2.includes(piece))).flat();
-  const flags = typed.filter((piece) => /--max-[\w-]+[= ][\d.]/.test(piece)).reduce((line, piece) => line.replace(piece, ""), started2);
+  return typed.filter((piece) => flag.test(piece)).reduce((line, piece) => line.replace(piece, ""), started2);
+}
+function limitsIn(started2, prompts) {
+  const flags = flagsIn(started2, prompts, /--max-[\w-]+[= ][\d.]/);
   const most = (flag) => Math.min(...[...flags.matchAll(new RegExp(`--max-${flag}[= ]([\\d.]+)`, "g"))].map(([, limit]) => Number(limit)));
   return { turns: most("turns"), usd: most("budget-usd") };
 }
@@ -3704,6 +3709,7 @@ function worldOf(raw, isBounded = true) {
   const theirs = { ...theirsIn(env, named3, layers, sets), ...large.length ? { vast: large.map((source) => FILES[source]) } : {} };
   const chosen2 = [...declared.keys(), ...MINE.flatMap((source) => [settings[source]?.model, ...CHOOSERS.map((name) => text2(source, name))]), ...CHOOSERS.map((name) => byProject(name) ? null : env.get(name))];
   const ownNames = new Set(chosen2.flatMap((name) => typeof name === "string" && name ? [bare(name)] : []));
+  const isNamed4 = ownNames.size > 0 || pins.size > 0 || PRECEDENCE.some((source) => !settings[source] || !!settings[source].model || CHOOSERS.some((name) => text2(source, name)));
   const isTheirs = (family) => !!family && !config.registry.trusted(family);
   const isGateway = ["policy", "user"].some((source) => settings[source]?.forceLoginMethod === "gateway" || !!settings[source]?.forceLoginGatewayUrl);
   const clouds = cloudsIn(env);
@@ -3724,6 +3730,7 @@ function worldOf(raw, isBounded = true) {
     // Nothing tells who chose the model that the calling agent runs on, so a project says nothing of what that name stands for.
     from: (at) => ({
       ownNames,
+      isNamed: isNamed4,
       config: isTheirs(config.registry.family(at.parent)) ? { ...config, registry: config.registry.own() } : config,
       options,
       layers,

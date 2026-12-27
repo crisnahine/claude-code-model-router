@@ -104,11 +104,12 @@
     "session_routing": {
       "type": "string",
       "title": "Session routing",
-      "description": "Which model your own conversation runs on. off: your session's model, as always. auto: a prototype. As you send a prompt, a small request to Sonnet sorts it by the work it asks for, and the conversation runs on the weakest model for that work, never above your session's own. Work where a mistake would stay hidden stays on Opus or your own: reviews, designs, open research, causes nobody has found, security. The first prompt chooses, also after /clear or a compaction. A later one only moves the conversation to a stronger model. Where the sorting fails or is unclear, your own model runs. One you pick with /model in mid-conversation, or a skill names, wins. It needs the plugin's mod and an open Sonnet.",
+      "description": "Which model your own conversation runs on. off: your session's model, as always. auto: a prototype. As you send a prompt, a small request to Sonnet sorts it by the work it asks for, and the conversation runs on the weakest model for that work, never above your session's own. Work where a mistake would stay hidden stays on Opus or your own: reviews, designs, open research, causes nobody has found, security. The first prompt chooses, also after /clear or a compaction. A later one only moves the conversation to a stronger model. Where the sorting fails or is unclear, your own model runs. auto acts only where you named no model at all, in an Opus 5.6 session at medium effort or below, and not in claude -p. always: the same in every session, also with a model saved in your settings. One you pick for a session with --model, /model or an app's picker stands in both, and so does one that a skill names. /model-router on gives the choice back. It needs the plugin's mod and an open Sonnet.",
       "default": "off",
       "options": [
         "off",
-        "auto"
+        "auto",
+        "always"
       ]
     },
     "session_family": {

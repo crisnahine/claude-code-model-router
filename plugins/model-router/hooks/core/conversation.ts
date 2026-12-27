@@ -13,19 +13,22 @@ import { given, isDict, isPlain } from './text'
 export type Stay = {
   on: string // the family its requests go out on
   own: string // the session's own model, as Claude Code named it then
-  isPicked?: true // the person chose the model after the conversation had begun, so nothing moves it
-  isFree?: true // it was compacted and no request has gone out since, so no prompt cache holds it
+  isFree?: true // the next prompt chooses freely: after a compaction no prompt cache holds it, and the person can ask for it
 }
+/** What the person said of who chooses the model of their session. `by` is `person` once they picked one for it, by --model, /model or an app's own picker, and `router`
+ *  once they gave that back. `row` is the last answer of /model that was read for it, and `pid` the process whose command line was. */
+export type Choice = { by?: 'person' | 'router'; row?: string; pid?: string }
 
 /** The record as it was kept, or nothing where it has another shape. */
 export const stayIn = (raw: unknown): { stay?: Stay } => (isDict(raw) && isPlain(raw.on) && isPlain(raw.own)
-  ? { stay: { on: raw.on, own: raw.own, ...(raw.isPicked === true ? { isPicked: true } : {}), ...(raw.isFree === true ? { isFree: true } : {}) } } : {})
+  ? { stay: { on: raw.on, own: raw.own, ...(raw.isFree === true ? { isFree: true } : {}) } } : {})
+export const choiceIn = (raw: unknown): { choice?: Choice } => (isDict(raw)
+  ? { choice: { ...(raw.by === 'person' || raw.by === 'router' ? { by: raw.by } : {}), ...(isPlain(raw.row) ? { row: raw.row } : {}), ...(isPlain(raw.pid) ? { pid: raw.pid } : {}) } } : {})
 
 /** Where a conversation counts as being once a request of it went out on `model` without this feature: on the stronger of the two, up to the session's own. */
-export function wentOn(reg: Registry, { on, own, isPicked }: Stay, model: string): Stay {
+export function wentOn(reg: Registry, { on, own }: Stay, model: string): Stay {
   const [most, went] = [reg.family(own), reg.family(model)]
-  const to = went && reg.stronger(went, on) ? (most && reg.stronger(went, most) ? most : went) : on
-  return { on: to, own, ...(isPicked ? { isPicked } : {}) }
+  return { on: went && reg.stronger(went, on) ? (most && reg.stronger(went, most) ? most : went) : on, own }
 }
 
 /** What a hook can name in a request so that it runs on family `name` and on nothing stronger, null where nothing is sure to. At a cloud provider
@@ -95,17 +98,14 @@ export function goesTo({ reg }: Setup, choices: readonly Work[], own: string, na
   return (least && choices.find(([choice]) => !reg.stronger(least, choice))?.[0]) || own
 }
 
-type Row = { role: string; text: string }
-const PICK = /^\s*<command-name>\/model<\/command-name>[^]*<command-args>\s*[^<\s]|^\s*<local-command-stdout>Set model to /
-/** What names the model that the person chose last, also the one the session had, null where they chose none: only the conversation's own rows tell of that.
- *  `isLater`: a choice from before the first answer doesn't count. */
-export function pickIn(rows: readonly Row[], isLater: boolean): string | null {
-  const first = isLater ? rows.findIndex(({ role }) => role === 'assistant') : 0
-  return first < 0 ? null : rows.slice(first).filter(({ role, text }) => role === 'user' && PICK.test(text)).at(-1)?.text ?? null
-}
-/** Whether such words name `model`, by its family or its ID. `opusplan` stands for Sonnet outside plan mode. */
-export const isFor = ({ reg }: Setup, pick: string, model: string): boolean =>
-  pick.toLowerCase().replace('opusplan', 'opus or sonnet').includes(reg.family(model) ?? bare(model).toLowerCase())
+type Row = { role: string; text: string; uuid?: string }
+const SET = /^\s*<local-command-stdout>Set model to /
+/** The last row in which /model says that the person set a model, also the one the session had: nothing else tells of that. */
+export const setIn = <R extends Row>(rows: readonly R[]): R | undefined => rows.filter(({ role, text }) => role === 'user' && SET.test(text)).at(-1)
+/** Whether it says that this is the account's default, which names none. */
+export const isDefault = (said: string): boolean => /^\s*<local-command-stdout>Set model to [^\n]*?\(default\)/.test(said)
+/** Whether such words name `model`, by its family or its ID. For `opusplan` they name both of its own. */
+export const isFor = ({ reg }: Setup, said: string, model: string): boolean => said.toLowerCase().includes(reg.family(model) ?? bare(model))
 
 /** Whether a skill's file names the model of its turn, or may. */
 export const namesModel = (model: unknown, isUnread: boolean): boolean => (given(model) ? String(model).trim().toLowerCase() !== 'inherit' : isUnread)
@@ -117,3 +117,6 @@ export function stayText(setup: Setup, { on, own }: Stay, isMoved = false): stri
   const work = choicesOf(setup).find(([name]) => name === on)?.[2]
   return `${runs}${work ? `: ${work}` : ''}.`
 }
+/** What they read where they picked the model, with the way back, and once they took that. */
+export const PICKED = 'You picked the model of this session, so no prompt changes it. `/model-router on` lets the prompts choose it again.'
+export const FREE = 'Your next prompt chooses the model of this conversation again.'

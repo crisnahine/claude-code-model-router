@@ -3251,7 +3251,21 @@ test('a button of the pane says so where it changed nothing or where something c
   const value = { hooks: { Stop: [{ hooks: [{ type: 'agent', prompt: 'p', model: 'claude-fable-5-2' }] }] } }
   await s.fire('settings.read', { layers: [{ source: 'user', settings: value }] }, async () => ({ value }))
   await press('route')
-  assert.match(s.seen.toasts.splice(0).join('\n'), /^Routing is off for this session\. .* A hook's model that the router held comes back once a settings file changes, or when you start Claude Code again\.$/)
+  // About three lines of a toast are drawn, and the pane itself shows that the routing is off.
+  assert.deepEqual(s.seen.toasts.splice(0), ["A hook's model stays held until a settings file changes or Claude Code restarts."])
+})
+
+test('the pane\'s close button says where the choice was not kept, and nothing where it was', async () => {
+  const { s, press } = await pressed()
+  const { store } = s.$
+  const told = async (broken: object): Promise<string[]> => {
+    s.$.store = { ...store, ...broken }
+    await press('close')
+    return s.seen.toasts.splice(0)
+  }
+  assert.deepEqual(await told({ set: async () => { throw new Error('read-only') } }), ["The view is closed. New sessions still open it, since Claude Code couldn't save that."])
+  assert.deepEqual(await told({ get: async () => { throw new Error('no') } }), ["The view is closed. New sessions start without it while Claude Code can't read what it saved for Model Router."])
+  assert.deepEqual(await told({}), [])
 })
 
 test('the pane\'s buttons turn the routing off and on, let a model that rests be tried again, and close the pane for good', async () => {

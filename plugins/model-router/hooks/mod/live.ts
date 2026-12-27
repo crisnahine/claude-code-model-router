@@ -1,7 +1,7 @@
 // What one load of the mod knows of its session: the conversation's record, kept in $.state with the transcript, and what is only
 // needed while it runs. A reload of the mod reads the record back and starts the rest over.
 import { update } from 'claude-code'
-import type { AgentInfo, EngineInterface, ModelUsage, PluginOptions } from 'claude-code'
+import type { AgentInfo, EngineInterface, ModelUsage, PluginOptions, TurnStepInput } from 'claude-code'
 import type { Offer } from '../core/agents'
 import { bookIn, chosenFor, NO_BOOK, runChosen, wanting } from '../core/book'
 import type { Book, Said, Want } from '../core/book'
@@ -9,19 +9,22 @@ import type { Call } from '../core/call'
 import type { Check } from '../core/checks'
 import { BUILT_IN } from '../core/claude'
 import type { Meant } from '../core/claude'
-import { stayText } from '../core/conversation'
-import { bare } from '../core/ids'
+import { PICKED, stayText } from '../core/conversation'
+import type { Choice } from '../core/conversation'
+import { bare, isTested } from '../core/ids'
 import { NOTHING } from '../core/lean'
 import type { Asks } from '../core/lean'
+import { above, isEffort } from '../core/levels'
 import type { Around } from '../core/notes'
 import type { Place } from '../core/report'
-import { sureEffort } from '../core/session'
+import { startEffort, sureEffort } from '../core/session'
 import { healthOf, marksAt, settled } from '../core/records'
 import type { Marks, Servers } from '../core/records'
 import type { Hold } from '../core/steps'
 import { Setup, switchesOf } from '../core/setup'
 import type { Definition } from '../core/types'
-import type { Spent } from '../core/usage'
+import { NO_ASKED } from '../core/usage'
+import type { Asked, Spent } from '../core/usage'
 import { edited, openSince } from '../core/work'
 import type { ShellLine } from '../core/work'
 import { serverOf, worldOf } from '../core/world'
@@ -117,9 +120,13 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   args?: string // the words typed after a command's name
   isNamed?: boolean // a skill names its model, or may
   isPlanned?: boolean // plan mode began in it, and its requests were moved for that
-  way?: Way | undefined }
-/** Where the requests go that Claude Code sends on `from`, null for that one. `count` is the messages of one that hasn't been answered there. */
-export type Way = { from: string; to: string | null; count?: number | undefined }
+  way?: Way | undefined
+  ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out
+/** Where a request goes, null for the model Claude Code sends it on, and at what effort where nobody chose one for the turn: at no more than `most`, and at the second of
+ *  `efforts` where it asks for the first. */
+export type To = { to: string | null; most?: string | null; efforts?: readonly [string | null, string | null] }
+/** Where the requests go that Claude Code sends on `from`. `count` is the messages of one that hasn't been answered there. */
+export type Way = To & { from: string; count?: number | undefined }
 /** The tracked files of a working copy that differ from its commit, each with the agent that alone changed it, or null for the person's own work,
  *  Claude's, and where nothing tells. `revision` is that commit and `branch` the one it is on, if any. `moved` says which agent's own commands alone led
  *  there, and `from` the last commit there that isn't its own. */
@@ -151,6 +158,7 @@ export type Live = {
   merged: Merged // what this mod made of Claude Code's settings
   advisor?: string | null | undefined // the project's advisor that Claude Code may have taken, null for none, unset until somebody looked
   isInteractive: boolean // a person sees the session, in a terminal or in an app
+  isApps?: boolean // an app started it, which says only later that it draws it
   isTerminal: boolean
   runsAsAgent: boolean
   isQuiet?: boolean // this mod turned the summaries of what agents are at off
@@ -171,14 +179,18 @@ export type Live = {
   own?: string | null | undefined // the effort of its latest request that no skill set one for, until another is set
   typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
   others: Map<string, true> // the latest prompts that nobody typed
+  ids: Map<string, string> // the model that each family's name ran on here, as its answers tell
+  asked: Asked // the conversation's requests that the day's usage doesn't have yet
+  isRenamed?: boolean // Claude was told that its conversation runs on another model than the session's
   skills?: { text: string; isNamed: boolean } | undefined // those loaded since the last turn, and whether one names a model or may
   forks: Fork[]
+  said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, searches: noSearches(), merged: nothingMerged(), others: new Map(), forks: [],
+  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, searches: noSearches(), merged: nothingMerged(), others: new Map(), ids: new Map(), asked: NO_ASKED, forks: [],
   isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
@@ -187,6 +199,16 @@ export function remember<V>(map: Map<string, V>, key: string, value: V, most = K
   map.set(key, value)
   if (map.size > most) map.delete(map.keys().next().value!)
   return value
+}
+
+/** The model behind a family's name, or that name where nothing tells. */
+export function idOf({ ids, resumed }: Live, setup: Setup, family: string): string {
+  return ids.get(family) ?? (resumed && setup.reg.family(resumed.on) === family ? resumed.on : setup.runsAs(family)) ?? family
+}
+
+/** What the turn's next request goes out on is asked anew. */
+export function leaveWay({ turn }: Live): void {
+  Object.assign(turn, { way: undefined, ahead: undefined })
 }
 
 export function loopOf(live: Live, agentId: string): Loop {
@@ -210,13 +232,21 @@ export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesO
 
 /** Whether the main conversation is a person's. An agent with a session of its own runs on the model it was started on. */
 export const isPersons = (live: Live): boolean => !live.mate && !live.runsAsAgent
-/** Whether the prompts of the main conversation choose its model. */
-export function isRouted(live: Live): boolean {
-  const { mode, sessionRouting } = switches(live)
-  return mode === 'auto' && sessionRouting === 'auto' && isPersons(live)
+const MOST = 'medium' // the effort of a session up to which `session_routing: auto` was tested
+/** Whether the prompts of the main conversation choose its model, where `by` says who does. `auto` leaves every session alone but one at a person's prompt for which
+ *  nobody named a model, on what it was tested on. */
+export function isRouted(live: Live, setup: Setup, by = live.book.choice?.by): boolean {
+  const { options: { mode, sessionRouting }, sessionModel: own, isNamed } = setup.input
+  if (mode !== 'auto' || sessionRouting === 'off' || !isPersons(live) || by === 'person') return false
+  if (sessionRouting === 'always') return true
+  if (!(live.isInteractive || live.isApps) || (isNamed && by !== 'router') || !own || !isTested(own)) return false
+  const effort = live.own ?? live.logo ?? startEffort(setup, own, live.typed) // the session's, whatever one turn runs at
+  return isEffort(effort) && !above(effort, MOST)
 }
 /** What the person reads of where that was moved to, null on the session's own model. */
-export const staysOf = (live: Live, setup: Setup): string | null => (isRouted(live) && live.book.stay ? stayText(setup, live.book.stay) : null)
+export const staysOf = (live: Live, setup: Setup): string | null => (isRouted(live, setup) && live.book.stay ? stayText(setup, live.book.stay) : null)
+/** The same of a model they picked where the prompts would choose one, else null. */
+export const pickedOf = (live: Live, setup: Setup): string | null => (live.book.choice?.by === 'person' && isRouted(live, setup, 'router') ? PICKED : null)
 /** What the router says of a call. One from the main conversation goes by the session's own model, which isn't its conversation's where that was moved. A
  *  fork from one that is resumed there does run on its conversation's. */
 export function saidOf(live: Live, setup: Setup, text: string): string {
@@ -229,7 +259,7 @@ export function saidOf(live: Live, setup: Setup, text: string): string {
 export function ownOf<M extends string | null>(live: Live, model: M): M | string {
   const { resumed, book: { stay } } = live
   if (!resumed || !model || bare(model) !== bare(resumed.on) || !isPersons(live)) return model
-  return resumed.own ?? (stay && !stay.isPicked ? stay.own : model)
+  return resumed.own ?? stay?.own ?? model
 }
 
 /** Runs one read or write of the record after those before it. What it finds stands, with the changes still to be written on top.
@@ -241,6 +271,7 @@ function inTurn($: EngineInterface, live: Live, run: () => Promise<Book | null>)
     const kept = await run()
     if (live.pending !== pending) return
     if (kept) live.book = pending.reduce((book, change) => change(book), kept)
+    live.said = live.book.choice
     const at = openSince(live.book.work)
     if (live.id === null || !at === !live.open) return
     live.open = at
@@ -248,9 +279,12 @@ function inTurn($: EngineInterface, live: Live, run: () => Promise<Book | null>)
   }).catch(() => {})
 }
 
+/** The record as it was kept, but with what the person said of the model since. */
+const bookOf = ({ said }: Live, raw: unknown): Book => ({ ...bookIn(raw), ...(said ? { choice: said } : {}) })
+
 /** Reads the record as it is kept. A rewind or a resume puts back an older one, so each prompt and turn reads it again. Never throws. */
 export function load($: EngineInterface, live: Live): Promise<void> {
-  return inTurn($, live, () => $.state.get(BOOK).then(({ value }) => bookIn(value), () => null))
+  return inTurn($, live, () => $.state.get(BOOK).then(({ value }) => bookOf(live, value), () => null))
 }
 
 /** Reads the record once per load of the mod, ahead of the first hook that needs it. */
@@ -277,7 +311,7 @@ export function edit($: EngineInterface, live: Live, change: (book: Book) => Boo
   pending.push(change)
   return inTurn($, live, async () => {
     // Null where it couldn't be written.
-    const kept = await update($, BOOK, was => change(bookIn(was)), { lasts: 'transcript' }).then(bookIn, () => null)
+    const kept = await update($, BOOK, was => change(bookOf(live, was)), { lasts: 'transcript' }).then(bookIn, () => null)
     pending.shift()
     return kept
   })
@@ -294,15 +328,15 @@ export async function tell($: EngineInterface, live: Live, change: (book: Book) 
   return said
 }
 
-/** Another conversation begins in this process, by /clear or /resume: what stays is what was read of the machine, and what is known of
+/** Another conversation begins in this process, by /clear (`isClear`) or /resume: what stays is what was read of the machine, and what is known of
  *  the agents that `goesOn` tells of. */
-export function forgetSession(live: Live, goesOn: (agentId: string, loop: Loop) => boolean): void {
+export function forgetSession(live: Live, isClear: boolean, goesOn: (agentId: string, loop: Loop) => boolean): void {
   const { settled: checkedAt = 0 } = live.book.work
   for (const loop of live.loops.values()) {
     if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
     if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
   }
-  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, advisor: live.advisor, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, runsAsAgent: live.runsAsAgent, mate: live.mate, isQuiet: live.isQuiet, isMarked: live.isMarked, resumed: live.resumed && { ...live.resumed, own: ownOf(live, live.resumed.on) }, logo: live.logo, typed: live.typed, flagged: live.flagged })
+  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, advisor: live.advisor, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, isApps: live.isApps, runsAsAgent: live.runsAsAgent, mate: live.mate, isQuiet: live.isQuiet, isMarked: live.isMarked, said: isClear ? live.book.choice : undefined, ids: live.ids, resumed: live.resumed && { ...live.resumed, own: ownOf(live, live.resumed.on) }, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]

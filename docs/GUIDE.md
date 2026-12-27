@@ -101,7 +101,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `session_check` | `off`, `ask` | [The question](#the-session-check) when a session starts |
 | `delegation` | `off`, `on` | Whether Claude is told what [agents are good for](#delegation) |
-| `session_routing` | `off`, `auto` | A prototype: which model [your own conversation](#session-routing) runs on. `auto` chooses it by the work your prompts ask for |
+| `session_routing` | `off`, `auto`, `always` | A prototype: which model [your own conversation](#session-routing) runs on. `always` chooses it by the work your prompts ask for, and `auto` only in an Opus 5.6 session at `medium` effort or below for which nothing names a model |
 | `session_family` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The family of your session's model, when its name is a gateway's or a cloud ID that Model Router can't place |
 
 To set options in a file, put them in `~/.claude/settings.json` under the plugin's name:
@@ -216,6 +216,8 @@ One line under the prompt, or above it in VS Code. In a terminal it stands below
 
 An app can cut this line short, so there it starts with what failed: `1 failed · 2 working · $0.633 est. · 4 done`. "Routing on" stands there only until the first agent, and "routing off" always. In a narrow terminal it leaves out what is done, then the cost. Where the window is low too, it has one row, and what has no room there is counted: `2 failed · 1 stopped · 7 more`. An agent whose end isn't known counts only in the cost.
 
+While [session routing](#session-routing) has your conversation on another model than your session's, the line names that one, as in `▃ Sonnet 5.6 answers`. That stays however narrow the terminal is, and in an app it comes first.
+
 Where the router refuses every call, such as when a variable forces all agents onto a model above your limit, the line says "no agent can start", and the pane says why.
 
 ### The line under an Agent call
@@ -278,7 +280,7 @@ Costs are Claude Code's own estimates and not your bill. "At least", or `>` on t
 
 ### Switch routing for this session
 
-`/model-router off` leaves every call as it is from the next one on, and ends your limits and [session routing](#session-routing) too. An agent at work keeps its effort until its turn ends. After that the router holds only an effort it [set itself](#effort), as for a redo. `/model-router on` turns it back on, even over a saved `off`. The switch belongs to the conversation: a resume keeps it, a rewind puts back the one that stood there, and `/clear` drops it. To make it last, set `routing_mode` in `/config`.
+`/model-router off` leaves every call as it is from the next one on, and ends your limits and [session routing](#session-routing) too. An agent at work keeps its effort until its turn ends. After that the router holds only an effort it [set itself](#effort), as for a redo. `/model-router on` turns it back on, even over a saved `off`. With session routing it also lets your prompts choose again after [you picked a model](#session-routing). The switch belongs to the conversation: a resume keeps it, a rewind puts back the one that stood there, and `/clear` drops it. To make it last, set `routing_mode` in `/config`.
 
 ### The session check
 
@@ -299,7 +301,7 @@ It doesn't ask while `routing_mode` is `off`, in the permission mode `dontAsk`, 
 | `/model-router` | Routing on or off, your limits, the session's model and effort, and this session's calls |
 | `/model-router on`, `off` | [Switches routing](#switch-routing-for-this-session) for this session |
 | `/model-router view` | Opens or closes [the pane](#the-routing-pane) |
-| `/model-router usage [days]` | Calls routed, those of them changed or refused, models and estimated cost for each agent, and tokens for each model, over 7 days or the number you give. It goes back 180 days. After the first 100 agents on record, one row, `others`, adds up the rest, also with `--json` |
+| `/model-router usage [days]` | Calls routed, those of them changed or refused, models and estimated cost for each agent, and tokens for each model, over 7 days or the number you give. With [session routing](#session-routing) on also the requests and tokens of your own conversations for each model, and of the requests that sorted your prompts. It goes back 180 days. After the first 100 agents on record, one row, `others`, adds up the rest, also with `--json` |
 | `/model-router models` | Each model: open, outside your limits, blocked, or resting. Also what an override file or an option has wrong |
 | `/model-router models reset` | Clears model health for every provider and address, so a resting model is tried again |
 | `/model-router explain` | What one call would run on, and why. Add `--agent NAME`, `--model MODEL` or `--effort EFFORT`. Put a name with a blank in quotes. The answers write such a name as `not a plain name`, since a repository can put any text there, and `usage` counts all of them in one row |
@@ -310,12 +312,11 @@ It doesn't ask while `routing_mode` is `off`, in the permission mode `dontAsk`, 
 
 The effort in the first answer is an estimate until the next request shows it. Claude Code names its agents only with a session's first request. Until then `explain` goes by the model and the effort in an agent's file of yours or the project's, as it stands on disk. It leaves out what no such file names, as for a plugin's agent, and what it can't read there, and says which of the two it did. It can't tell yet whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) will hold an agent's effort, it names the most the agent can get.
 
-`usage` leaves out four things:
+`usage` leaves out three things:
 
 - a workflow's agent that still works as you quit
 - the agents at work in a session that is killed, as with `kill -9`
 - the cost of [a summary the router makes](SECURITY.md#what-it-sends) for an agent that it holds
-- the requests that sort your prompts with [`session_routing`](#session-routing)
 
 ### In a script
 
@@ -325,7 +326,7 @@ The effort in the first answer is an estimate until the next request shows it. C
 claude -p "/model-router models --json" | sed '1s/^model-router: //'
 ```
 
-Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. Any of them can have an `ignored` list, with each word the command didn't take, such as a misspelled one. In the first, `calls` counts the calls routed and `routed` those of them that it changed or refused. In the second, `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. Where the plugin's record can't be read, both have an `error` that says why. The first then has no figures, and the second shows no model as resting. `unknown_price` and `no_estimate` in the first, and the rows of `held_back` with `within_days` in the second, name 100 agents at most, sorted by name. Where several days have more, those called most are kept, and `spend.more` and `held_back_more` count the rest. In the last, `agent_known` is `false` for an agent that no request has named yet, as in `claude -p`, unless it is built in or this plugin's own. The model and the effort in a file of yours or the project's then count as they stand on disk, and only what no such file names is left out. With `route: false` in your rule for the agent, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is.
+Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. Any of them can have an `ignored` list, with each word the command didn't take, such as a misspelled one. In the first, `calls` counts the calls routed and `routed` those of them that it changed or refused. `main` and `sorting` have the requests and tokens of your own conversations and of the sorting, for each model. In the second, `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. Where the plugin's record can't be read, both have an `error` that says why. The first then has no figures, and the second shows no model as resting. `unknown_price` and `no_estimate` in the first, and the rows of `held_back` with `within_days` in the second, name 100 agents at most, sorted by name. Where several days have more, those called most are kept, and `spend.more` and `held_back_more` count the rest. In the last, `agent_known` is `false` for an agent that no request has named yet, as in `claude -p`, unless it is built in or this plugin's own. The model and the effort in a file of yours or the project's then count as they stand on disk, and only what no such file names is left out. With `route: false` in your rule for the agent, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is.
 
 ## Delegation
 
@@ -363,7 +364,12 @@ The list also stays whole for:
 
 **This is a prototype, and it is off by default.** It is for an Opus session with a mix of small and hard requests that you don't want to sort by hand. In [our benchmark](BENCHMARK_0.3.2.md) of 40 single requests, a task cost 22% less on average than on Opus 5.6 alone, and all of them together 14% less in dollars. 233 of 240 runs were solved, against 237. Sessions more than an hour apart save less. A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63). So if Sonnet is good enough for all your work, type `/model sonnet` and leave this off.
 
-With `session_routing` at `auto`, Model Router also chooses the model of your own conversation. As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The prompt goes to the model for that work, and never to one above your session's:
+With `session_routing` on, Model Router also chooses the model of your own conversation. The option has two ways to be on:
+
+- **`always`** does it in every session, also in `claude -p`, unless you [pick a model for that session](#what-comes-before-session-routing). A model that only a settings file or a variable names doesn't stop it.
+- **`auto`** does it only in the kind of session that we tested: on Opus 5.6 at `medium` effort or below, opened at a terminal or in an app, where nothing names a model. That means no settings file, no variable, no `--model` and no pick. In every other session, and in `claude -p`, it does nothing. In the first session where it acts, a line says so. The picker of `/model` also saves your pick for new sessions, so `auto` then leaves those alone too, until you choose the default there.
+
+As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The prompt goes to the model for that work, and never to one above your session's:
 
 - **Haiku:** one look or one command settles it, such as finding one thing or running the tests. It gets no changes to code: those it made in our trials passed their tests, but a blind review found more serious faults in them than in Sonnet's or Opus's. Where your `haiku` is older than 5.5, Sonnet gets this work.
 - **Sonnet:** ordinary work. That is building, changing, moving or migrating what you describe, a fault that comes every time and shows itself, tests for described behaviour and full lists. So are answers from files or logs, also by many rules or with many figures.
@@ -377,26 +383,27 @@ The prompt cache belongs to one model, so a conversation that changes its model 
 - A later one moves the conversation only to a stronger model, and only when the prompt needs that. One that says the last answer is wrong needs at least the next stronger one.
 - On your session's own model it stays.
 
-A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The answer of `/model-router` and the view say it too. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. `/usage` prices each request by the model it ran on.
+A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The status line, the answer of `/model-router` and the view say it too. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. `/usage` prices each request by the model it ran on.
 
-What comes before it:
+### What comes before session routing
 
-- **A model you pick with `/model`** once the conversation has begun. It holds until `/clear`. A stronger model that a prompt names, as in "use opus for this", counts too, also where you mean it for an agent.
+- **A model you pick for the session:** with `/model`, in an app's picker or with `claude --model`, before the first prompt or later. It stands through `/clear`, a compaction and a resume. To let your prompts choose again, type `/model-router on`, or choose the default in `/model`. An app that sets the model your session already has tells the mod nothing, so that isn't taken as a pick. And the desktop app starts a session with `--model` once you chose a model there, which is one.
+- **A stronger model that a prompt names,** as in "use opus for this", also where you mean it for an agent.
 - **A skill or command you type that names a model.** Its turn runs on that one. If it is stronger than the one before, the conversation goes on with it, or with your session's where that is weaker.
 - **Your limits and your organization's lists.** A model they close is never chosen, except your session's own. Under a `max_tier` of `haiku`, Sonnet still does the sorting.
 - **Your session's own model**, where the sorting fails, takes over 4 seconds or gives no clear answer. So it is too where your organization blocks Sonnet, or your session's model has a name without a family, such as `corp-max`. On a cloud provider or a Claude apps gateway, a weaker model is chosen only where an `ANTHROPIC_DEFAULT_*_MODEL` variable names it, or `availableModels` a version of it. If the chosen model gives no answer, your session's own gets the request and keeps the conversation, and a line says so. Where that one fails too, a fallback model you set for Claude Code does. Of a list, that can be the second one.
 
-What you should know before you turn it on:
+### Before you turn it on
 
 - **It fits short conversations, one job each.** The first hard prompt moves a conversation to your session's model, or to Opus in a Fable session. The move pays for the whole text again, and the conversation doesn't go back to a weaker one. In a simulation of ours, which isn't published, 40 prompts in one conversation cost over a third less where none was hard, and hardly less with one hard prompt in ten. With one in four they cost about 2% more, so leave it off if your work is often hard. [Late in two long ones](LATE_ANSWERS.md) Sonnet solved 20 of 20 ordinary prompts, as Opus did, which rules out only that it fails more than one in seven. Use `/clear` between jobs that have nothing to do with each other: the next prompt then chooses freely again, but Claude no longer has what it found out before.
 - Each prompt waits for its sorting, until the conversation is on your session's model.
 - Your prompt goes to Sonnet at your own provider, with the text of a skill you typed, and over 8,000 characters without its middle. The end of Claude's last answer goes with it. That costs about a fifth of a cent and most of a second for each prompt sorted.
-- The conversation keeps your session's effort on the chosen model: in a session at `xhigh`, Sonnet and Haiku run at `xhigh` too. A level that your settings save for that model doesn't count.
+- On the chosen model the conversation runs at the effort your settings save for that model under `modelSettings`, else at that model's own default, and never above your session's. An effort for one turn holds on any model, as with `ultrathink` or a skill that sets one. Back on your session's model, its own effort is back too.
 - Your agents don't change. One that runs "on your session's model" gets that model, and not the one the conversation is on. So does the agent of a skill, unless the skill or the agent's file names a model.
 - A fork, a web search and the summary of a compaction run on your session's own model. The fork and the summary read the conversation there without its prompt cache. In a conversation you resumed, all three run on the model it was moved to.
 - Claude Code resumes a conversation on the model of its last answer. Model Router goes on from your own model, also once you turn the option off. But without the plugin nothing does that. So name your model the first time, as in `claude --continue --model opus`.
 - While the chosen model is overloaded, Claude Code tries it again for up to a few minutes before your session's own gets the request. A model that [rests](#fix-a-surprise) is left out for agents only, so a prompt can still go to it.
-- Claude Code goes on telling a moved conversation that it is Opus, or whatever your session's model is. So a commit that Sonnet makes there can name Opus as its co-author.
+- Claude learns which model a moved conversation runs on, and names that one as the co-author of a commit. It reads so beside the line that Claude Code has it write there. So where you turned that line off, it goes on taking itself for your session's model.
 - A prompt you type while Claude works joins the turn that runs, and moves nothing. Nor does an agent's report or a scheduled prompt, unless it runs a skill.
 - `/model-router off` takes a conversation on a weaker model back to your session's with your next prompt, which pays for the whole text again. It then stays there until `/clear` or a compaction, also once routing is on again.
 - It needs the mod, so it does nothing [where mods are blocked](#where-mods-are-blocked). The same holds in a session that runs as an agent, as with `claude --agent`.

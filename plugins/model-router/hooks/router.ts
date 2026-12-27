@@ -8,13 +8,14 @@ import type { Desk } from './mod/board'
 import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
-import { mainRequest, noteSwitch } from './mod/conversation'
+import { countAsked, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
 import { Counter } from './mod/delegation'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described } from './mod/guide'
 import { attached, offered } from './mod/lean'
-import { begin, effortNow, forgetSession, load, switches, wake } from './mod/live'
+import { begin, effortNow, forgetSession, load, ownOf, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
+import { signed, told } from './mod/names'
 import { holdProgress } from './mod/progress'
 import { answered, blindHold, isLimited } from './mod/requests'
 import { giveBack } from './mod/searches'
@@ -40,15 +41,15 @@ async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> 
 
 /** Draws the pane again after a button's work, and says in a toast what it can't show: that nothing changed, or that something does only later. */
 async function pressed($: EngineInterface, live: Live, desk: Desk, work: Promise<Outcome>): Promise<void> {
-  const { text, isUnseen } = await work
+  const { unseen } = await work
   refresh($, live, desk)
-  if (isUnseen) $.ui.toast(text)
+  if (unseen) $.ui.toast(unseen)
 }
 
 /** What the pane's buttons do. Each is drawn again by what it changed. */
 function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
   return {
-    route: to => pressed($, live, desk, switchTo($, live, to)),
+    route: to => pressed($, live, desk, switchTo($, live, desk, to)),
     retry: () => pressed($, live, desk, reset($)),
     close: () => shut($),
     unfold: id => unfold($, id),
@@ -62,7 +63,7 @@ export const register: Register = (on, options) => {
     const loop = live.loops.get(id)
     return loop && { models: loop.models, effort: effortNow(loop) }
   }
-  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, sent: {}, isQuiet: () => !!live.isQuiet }
+  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, own: model => ownOf(live, model), sent: {}, isQuiet: () => !!live.isQuiet }
 
   on('session.start', async ($, e, next) => {
     const done = await next(e)
@@ -87,6 +88,7 @@ export const register: Register = (on, options) => {
 
   on('session.end', async ($, e, next) => {
     const isLast = e.reason !== 'clear' && e.reason !== 'resume'
+    countAsked($, live)
     // Turned off, and maybe on again, while an agent is on its first run: that run is counted whole once it ends.
     const listed = await (e.reason === 'unload' ? leaveStages($) : countSoFar($, live, isLast)) ?? []
     await live.saving
@@ -97,7 +99,7 @@ export const register: Register = (on, options) => {
     }
     // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs. The store's writes go on by
     // themselves.
-    forgetSession(live, (id, { isWorking }) => isWorking || waits(listed, id))
+    forgetSession(live, e.reason === 'clear', (id, { isWorking }) => isWorking || waits(listed, id))
     counter.restart()
     forget(desk, listed)
     const done = await next(e)
@@ -129,8 +131,9 @@ export const register: Register = (on, options) => {
     return done
   }).catch(($, e, next) => next(e))
 
-  on('session.append', { door: ['hook-context', 'attachment'] }, ($, e, next) => {
+  on('session.append', { door: ['hook-context', 'attachment', 'command'] }, async ($, e, next) => {
     if (e.door === 'hook-context') handedOver(live, e.message.content)
+    else if (e.agentId === undefined && e.door === 'command') await noteCommand($, live, desk, e)
     else if (e.message.name === 'ultrathink_effort' && e.agentId === undefined) live.isAsked = true
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -146,6 +149,9 @@ export const register: Register = (on, options) => {
   on('tool.offer', { tool: 'ReportFindings', for: 'list' }, ($, e, next) => offered($, live, e, next)).catch(($, e, next) => next(e))
 
   on('prompt.attachment', { type: ['instructions', 'skill_listing'] }, ($, e, next) => attached($, live, e, next)).catch(($, e, next) => next(e))
+
+  on('attribution.text', ($, e, next) => signed($, live, desk, e, next)).catch(($, e, next) => next(e))
+  on('prompt.attachment', { type: 'remote_session_change' }, ($, e, next) => told($, live, desk, e, next)).catch(($, e, next) => next(e))
 
   on('tool.call', ($, e, next) => toolCall($, live, counter, e, next)).catch(($, e, next) => next(e))
 
@@ -213,6 +219,7 @@ export const register: Register = (on, options) => {
     }
     const done = await next(e)
     turnOver(live)
+    countAsked($, live)
     if (e.reason === 'answer') await afterTurn($, live)
     refresh($, live, desk)
     return done
@@ -220,8 +227,8 @@ export const register: Register = (on, options) => {
 
   on('classic.PostModelSwitch', async ($, e, next) => {
     const done = await next(e)
-    noteSwitch(live, e)
     noteChange(live)
+    await noteSwitch($, live, desk, e)
     refresh($, live, desk)
     return done
   }).catch(($, e, next) => next(e))

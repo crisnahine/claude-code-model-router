@@ -15,6 +15,7 @@ import type { Desk } from './board'
 import { forget } from './lean'
 import { AGENTS, edit, effortNow, look, loopOf, switches } from './live'
 import type { Live, Loop } from './live'
+import { total } from './requests'
 import { ranAt } from './spawns'
 import { count } from './storage'
 
@@ -26,7 +27,6 @@ type End = TurnCompleteInput & { agentId: string }
 /** How a run that ended so stands in Claude Code's own list. */
 const STATUS = { answer: 'completed', aborted: 'killed', refusal: 'failed', error: 'failed' } as const
 
-const total = (used: ModelUsage): number => used.input_tokens + used.output_tokens + used.cache_read_input_tokens + used.cache_creation_input_tokens
 /** Claude Code's own figures for one agent, all its turns together, with the summaries this mod had made for it. */
 const figuresOf = (agent: AgentInfo, summaries: Used | null): Used[] => [...(agent.usage ?? []), ...(summaries ? [summaries] : [])]
 

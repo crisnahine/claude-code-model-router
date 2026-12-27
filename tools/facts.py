@@ -232,8 +232,8 @@ class Home:
         and the result Claude Code gives. `sorts` has the small model's answer to a prompt by a word in it."""
         seen.clear()
         script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills={}, gone=gone, sorts=sorts)
-        flags = {"pluginConfigs": {"model-router@inline": {"options": {"session_routing": "auto"}}}}
-        argv = [self.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk", "--model", "opus", "--strict-mcp-config",
+        flags = {"model": "opus", "pluginConfigs": {"model-router@inline": {"options": {"session_routing": "always"}}}}
+        argv = [self.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk", "--strict-mcp-config",
                 "--allowedTools", "Agent", "Bash", "--debug-file", os.path.join(self.folder, "debug.txt"), "--plugin-dir", PLUGIN, "--settings", json.dumps(flags)]
         Path(self.folder, "debug.txt").unlink(missing_ok=True)
         turns = []
@@ -267,6 +267,20 @@ def said_in(row: dict) -> str:
     """All that a request says to the model but its system prompt and tools."""
     parts = [part for message in row["body"]["messages"] for part in ([{"text": message["content"]}] if isinstance(message["content"], str) else message["content"])]
     return "\n".join(part["text"] if "text" in part else json.dumps(part, ensure_ascii=False) for part in parts)
+
+
+def signed(row: dict) -> str | None:
+    """The model that a request has Claude sign a commit with, by its latest word on that."""
+    return (re.findall(r"Co-Authored-By: Claude ([^<]+) <", said_in(row)) or [None])[-1]
+
+
+def extends(row: dict, before: dict) -> bool:
+    """Whether a request has all that an earlier one said as it was, and adds to it: what the prompt cache goes by."""
+    def parts(body: dict) -> list:
+        told = [part for message in body["messages"] for part in ([message["content"]] if isinstance(message["content"], str) else message["content"])]
+        return [{**part, "cache_control": None} if isinstance(part, dict) else {"type": "text", "text": part, "cache_control": None} for part in (*body["tools"], *body["system"], *told)]
+    now, then = parts(row["body"]), parts(before["body"])
+    return now[:len(then)] == then
 
 
 def listed(row: dict) -> list | None:
@@ -914,7 +928,7 @@ def effort_by_message(h):
 
 @case
 def conversation_model(h):
-    """A mod's `turn.step` moves the main conversation to another model, whose price Claude Code counts. The session stays on its own: an agent with no model and the summary of a compaction run on that. A conversation that is resumed with no `--model` is put on the model of its last answer. With `session_routing` a short request to Sonnet sorts each prompt, the first chooses freely and a later one only moves the conversation up."""
+    """A mod's `turn.step` moves the main conversation to another model, whose price Claude Code counts. The session stays on its own: an agent with no model and the summary of a compaction run on that. A conversation that is resumed with no `--model` is put on the model of its last answer. With `session_routing` a short request to Sonnet sorts each prompt, the first chooses freely and a later one only moves the conversation up. `--model` and `/model` name one for the session, a settings file only the usual one."""
     sorts = {"list": "sonnet", "design": "opus"}
     first, second, third, fourth = h.chat(f"{GO} list", f"{GO} list more", f"{GO} design", f"{GO} list again", sorts=sorts, calls=(TRY, agent("A")))
     yield "each request of a first prompt goes to the model it was sorted to", first.on("main", "sonnet") and len(first.models()) == 3 and first.on("sorter", "sonnet") and len(first.models("sorter")) == 1
@@ -933,26 +947,44 @@ def conversation_model(h):
     yield "a prompt after a compaction chooses freely again", first.on("main", "opus") and freed.on("main", "sonnet")
     first, compacted = h.chat(f"{GO} list", "/compact", sorts=sorts)
     yield "the summary of a moved conversation goes out on the session's own model", first.on("main", "sonnet") and compacted.on("summary", "opus")
-    auto = {"router": "mod", "options": {"session_routing": "auto"}, "sorts": sorts}
+    auto = {"router": "mod", "options": {"session_routing": "always"}, "sorts": sorts, "model": None, "settings": {"model": "opus"}}
     ran = h.session(prompt=f"{GO} list", **auto)
-    yield "a run of `claude -p` with its prompt goes there too", ran.on("main", "sonnet") and "REPORT-main" in ran.out
-    ran = h.session(agent("A"), prompt=f"{GO} list more", model=None, args=["--continue"], **auto)
+    yield "a run of `claude -p` with its prompt goes there too, where the model comes from settings", ran.on("main", "sonnet") and "REPORT-main" in ran.out
+    ran = h.session(agent("A"), prompt=f"{GO} list more", args=["--continue"], **auto)
     yield "resumed, it goes on there, and its agent runs on the session's own", ran.on("main", "sonnet") and ran.on("A", "opus")
-    ran = h.session(prompt=f"{GO} design", model=None, args=["--continue"], **auto)
+    ran = h.session(prompt=f"{GO} design", args=["--continue"], **auto)
     yield "and a harder prompt goes to that one", ran.on("main", "opus")
     h.session(prompt=f"{GO} list", **auto)
-    ran = h.session(agent("A"), prompt=f"{GO} list more", model=None, args=["--continue"], router="mod", sorts=sorts)
+    ran = h.session(agent("A"), prompt=f"{GO} list more", args=["--continue"], **{**auto, "options": None})
     yield "with the option off again a resumed one goes back to the session's own, and so does its agent", ran.on("main", "opus") and ran.on("A", "opus") and not ran.models("sorter")
-    ran = h.session(prompt=f"{GO} list", settings={"fallbackModel": ["claude-fable-5-2"]}, env={"CLAUDE_CODE_MAX_RETRIES": "2"}, **{**auto, "fails": ("main claude-sonnet", "main claude-opus")})
+    ran = h.session(prompt=f"{GO} list", env={"CLAUDE_CODE_MAX_RETRIES": "2"}, **{**auto, "settings": {"model": "opus", "fallbackModel": ["claude-fable-5-2"]}, "fails": ("main claude-sonnet", "main claude-opus")})
     yield "where the chosen and the session's own model fail, the person's fallback model answers", {"claude-sonnet-5-6", "claude-opus-5-6"} <= set(ran.models()) and "claude-fable" in ran.models()[-1] and "REPORT-main" in ran.out
     lists = {"managed": {"availableModels": ["opus", "sonnet", "haiku"]}, **auto}
     h.session(prompt=f"{GO} list", **lists)
-    ran = h.session(agent("A"), prompt=f"{GO} list more", model=None, args=["--continue"], **lists)
+    ran = h.session(agent("A"), prompt=f"{GO} list more", args=["--continue"], **lists)
     yield "also under managed settings, where no mod hears of that switch", ran.on("main", "sonnet") and ran.on("A", "opus")
-    ran = h.session(prompt=f"{GO} design", model=None, args=["--continue"], **lists)
+    ran = h.session(prompt=f"{GO} design", args=["--continue"], **lists)
     yield "and there a harder prompt goes to the session's own too", ran.on("main", "opus")
-    ran = h.session(prompt=f"{GO} list", router="mod", sorts=sorts)
-    yield "without the option nothing is sorted or moved", ran.on("main", "opus") and not ran.models("sorter")
+    for label, how in (("without the option", {"options": None}), ("with `--model`", {"model": "opus"}), ("at `auto`, which leaves `claude -p` alone,", {"options": {"session_routing": "auto"}, "settings": None})):
+        ran = h.session(prompt=f"{GO} list", **{**auto, **how})
+        yield f"{label} nothing is sorted or moved", ran.on("main", "opus") and not ran.models("sorter")
+    first, second, third = h.chat("/model opus", f"{GO} list", f"{GO} list more", sorts=sorts)
+    yield "a model picked before the first prompt stands", second.on("main", "opus") and third.on("main", "opus") and not second.models("sorter")
+    first, back, freed = h.chat("/model opus", "/model-router on", f"{GO} list", sorts=sorts)
+    yield "until `/model-router on` lets the prompts choose again", freed.on("main", "sonnet")
+
+
+@case
+def commit_name(h):
+    """Before each request Claude Code asks a mod for the line that signs a commit, and waits for the answer. Where that changed it goes to Claude in a row after all that was sent before, so what the prompt cache holds stands. The question doesn't tell for whom it is, the row does."""
+    sorts = {"list": "sonnet", "design": "opus"}
+    first, second, third = h.chat(f"{GO} list", f"{GO} list more", f"{GO} design", sorts=sorts, calls=(TRY, agent("A"), agent("B", "haiku")))
+    mains = [[row for row in turn.rows if row["who"] == "main"] for turn in (first, second, third)]
+    yield "a moved conversation signs with the model it runs on, from its first request", [{signed(row) for row in rows} for rows in mains] == [{"Sonnet 5.6"}, {"Sonnet 5.6"}, {"Opus 5.6"}]
+    yield "and Claude is told its model", "now runs on Sonnet 5.6 (claude-sonnet-5-6)" in said_in(mains[0][0]) and "now runs on Opus 5.6 (claude-opus-5-6)" in said_in(mains[2][0])
+    every = [row for rows in mains for row in rows]
+    yield "all that an earlier request said stays as it was", all(extends(row, before) for before, row in zip(every, every[1:]))
+    yield "an agent signs with its own", [{signed(row) for row in first.rows if row["who"] == who} for who in ("A", "B")] == [{"Opus 5.6"}, {"Haiku 5.5"}]
 
 
 @case

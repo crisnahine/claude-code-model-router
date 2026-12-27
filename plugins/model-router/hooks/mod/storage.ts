@@ -32,7 +32,7 @@ const counted = <T extends object>(row: T, ...tables: (keyof T)[]): T =>
   ({ ...row, ...Object.fromEntries(tables.map(name => [name, Object.fromEntries(Object.entries(row[name] as object).filter(([, count]) => typeof count === 'number'))])) })
 /** A day whose rows of agents are whole: a damaged one, as an edit by hand can leave, loses what is wrong in it, or goes. */
 const whole = (day: Day): Day => counted({ ...day, agents: Object.fromEntries(Object.entries(day.agents).flatMap(([name, row]) =>
-  (isDict(row) ? [[name, counted(kept(row, NO_AGENT), 'levels', 'efforts', 'ranOn')]] : []))) }, 'runs', 'tokens', 'redos')
+  (isDict(row) ? [[name, counted(kept(row, NO_AGENT), 'levels', 'efforts', 'ranOn')]] : []))) }, 'runs', 'tokens', 'redos', 'main', 'mainTokens', 'sorts', 'sortTokens')
 
 let underWay = 0 // writes, before which Claude Code answers no read of the store
 let isRefused = false // the last write failed, and not since other sessions were writing

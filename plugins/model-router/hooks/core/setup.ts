@@ -25,7 +25,7 @@ export function switchesOf(options: Readonly<Record<string, unknown>>, switched:
   const savedMode = mode(chosen(options, 'routing_mode')) ?? 'auto'
   return {
     mode: mode(switched) ?? savedMode, savedMode,
-    sessionRouting: chosen(options, 'session_routing') === 'auto' ? 'auto' : 'off',
+    sessionRouting: ['auto', 'always'].find(value => value === chosen(options, 'session_routing')) ?? 'off',
     delegation: chosen(options, 'delegation') === 'on' ? 'on' : 'off',
     sessionCheck: chosen(options, 'session_check') === 'ask' ? 'ask' : 'off',
     agentEffort: ['session', 'medium'].find(value => value === chosen(options, 'agent_effort')) ?? 'high',
@@ -67,6 +67,7 @@ export type SetupInput = {
   nested: boolean // that conversation is a subagent's
   sessionModel: string | null
   ownNames: ReadonlySet<string> // what the person's own settings and variables name as the session's model
+  isNamed: boolean // any settings file or variable names a model, also a project's, or may
   isCloud: boolean // Claude Code gets its models from a cloud provider or a gateway, where an alias may run an older version than on the Claude API
   isOwnForm: boolean // that is Amazon Bedrock or Mantle, where a list that names versions opens an alias only by the provider's own IDs, and elsewhere only by plain ones (measured on 2.1.357)
   ownForm: string | null // what those have before a model's name in this session's region, null where nothing here tells the region

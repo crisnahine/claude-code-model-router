@@ -24,7 +24,7 @@ No. Claude decides that. Where it starts none, the plugin only adds its guide, a
 
 ## Does it save money?
 
-As the plugin comes, that isn't proven: the round of 0.3.1 found no proven difference in cost. One option saved money in our benchmark, and it is off by default. With [`session_routing`](GUIDE.md#session-routing) at `auto`, a request typed into an Opus 5.6 session cost 22% less on average than on Opus alone, and all 40 together 14% less in dollars. It solved 233 of 240 runs, and Opus alone 237. Sessions more than an hour apart save less, and long conversations weren't measured.
+As the plugin comes, that isn't proven: the round of 0.3.1 found no proven difference in cost. One option saved money in our benchmark, and it is off by default. With [`session_routing`](GUIDE.md#session-routing) on, a request typed into an Opus 5.6 session cost 22% less on average than on Opus alone, and all 40 together 14% less in dollars. It solved 233 of 240 runs, and Opus alone 237. Sessions more than an hour apart save less, and long conversations weren't measured.
 
 A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63). So if Sonnet is good enough for all your work, type `/model sonnet`. [The benchmark of 0.3.2](BENCHMARK_0.3.2.md) has every task and what to know before you quote it.
 
@@ -40,7 +40,7 @@ Claude sends the call again, marked as a redo. The new run goes to your session'
 
 ## Does it change the main conversation's model?
 
-Only when you ask for it. After `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)). With `session_routing` at `auto`, a prototype that is off by default, your conversation runs on a cheaper model where that suits the work ([session routing](GUIDE.md#session-routing)).
+Only when you ask for it. After `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)). With `session_routing` on, a prototype that is off by default, your conversation runs on a cheaper model where that suits the work ([session routing](GUIDE.md#session-routing)).
 
 ## Which model versions does it use?
 
@@ -48,7 +48,7 @@ It asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the vers
 
 ## Does anything leave my machine?
 
-The plugin opens no network connection of its own. The guide and its notes go to your model provider with the conversation, like everything Claude reads. When an agent's context is full, the plugin can ask that provider for its summary [in Claude Code's place](SECURITY.md#what-it-sends). With `session_routing` at `auto`, which is off by default, it also sends your prompts there, with the end of Claude's last answer, for Sonnet to sort. The records it keeps stay on your machine. They hold each agent call's short description, but no prompt and no brief ([what it stores](SECURITY.md#what-it-stores)).
+The plugin opens no network connection of its own. The guide and its notes go to your model provider with the conversation, like everything Claude reads. When an agent's context is full, the plugin can ask that provider for its summary [in Claude Code's place](SECURITY.md#what-it-sends). With `session_routing` on, which is off by default, it also sends your prompts there, with the end of Claude's last answer, for Sonnet to sort. The records it keeps stay on your machine. They hold each agent call's short description, but no prompt and no brief ([what it stores](SECURITY.md#what-it-stores)).
 
 ## What if my organization blocks mods?
 

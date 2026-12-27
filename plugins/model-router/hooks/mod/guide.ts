@@ -3,7 +3,7 @@ import type { EngineInterface, ToolDescribeResult } from 'claude-code'
 import { freed, ruled } from '../core/book'
 import { guideOf, ruleOf, stagesGuide } from '../core/guide'
 import type { Setup } from '../core/setup'
-import { edit, look, wake } from './live'
+import { edit, leaveWay, look, wake } from './live'
 import type { Live } from './live'
 
 /** Whether the conversation had an answer and can start agents, with nothing on record of the rule: it began without the plugin, and Claude
@@ -43,6 +43,6 @@ export async function hasNewRule($: EngineInterface, live: Live, setup: Setup): 
 export async function compacted($: EngineInterface, live: Live): Promise<void> {
   await wake($, live)
   const { setup } = await look($, live)
-  live.turn.way = undefined
+  leaveWay(live)
   await edit($, live, book => freed(ruled(book, setup)))
 }

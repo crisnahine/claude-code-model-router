@@ -65,7 +65,8 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `spawns.ts`, `requests.ts`, `compaction.ts`, `ends.ts` | An agent's life: its start, each request, its compaction and its end |
 | `guide.ts` | The guide, added to the descriptions of the `Agent` and `Workflow` tools |
 | `lean.ts` | The list of skills an agent starts with, shortened as Claude Code adds it, and the tool that is kept from it |
-| `conversation.ts` | The main conversation's own model with `session_routing` on: the request that sorts a prompt, and where each request goes |
+| `conversation.ts` | The main conversation's own model with `session_routing` on: the request that sorts a prompt, what the person picked, and where each request goes |
+| `names.ts` | What Claude is told of the model it runs on there: the line that signs a commit, and a sentence beside it |
 | `turns.ts`, `tools.ts`, `results.ts` | The main conversation's prompts and turns, its tool calls, and what comes back from an Agent or Workflow call |
 | `searches.ts`, `progress.ts`, `settings.ts` | What no `turn.step` hears, held to `max_tier`: an agent's web searches, the summaries of what it is at, and the hooks and the advisor that Claude Code's settings name a model for |
 | `delegation.ts`, `changes.ts` | The count that brings the delegation note, and the files agents changed with the checks that ran |
