@@ -142,7 +142,10 @@ export function askedBy(live: Live, text: string): Pick<Live['turn'], 'asks' | '
   const { skills } = live
   live.skills = undefined
   // The turn's own text has the skill's name and the words typed after it.
-  if (/^\s*<command-message>/.test(text)) return { asks: skills ? `${text}\n\n${skills.text}` : '', args: /<command-args>([^]*?)<\/command-args>/.exec(text)?.[1] ?? '', isNamed: !!skills?.isNamed }
+  if (/^\s*<command-message>/.test(text)) {
+    const [args = '', ...rest] = /<command-args>([^]*)/.exec(text)?.[1]!.split('</command-args>') ?? []
+    return { asks: skills ? `${text}\n\n${skills.text}` : '', args: rest.length ? args : '', isNamed: !!skills?.isNamed }
+  }
   return text.trim() && !live.others.has(text) && !PLUGINS.test(text) ? { asks: text } : {}
 }
 
@@ -165,7 +168,7 @@ export async function findResumed($: EngineInterface, live: Live): Promise<void>
   // Where the person's settings or variables name that model, the session is on it by their own choice.
   if (!on || reg.family(on) !== stay.on || bare(on) === bare(stay.own) || [...ownNames].some(name => reg.family(name) === stay.on)) return
   const started = await commandLine($)
-  if (/\n\s*\S/.test(started) && modelIn(started) === null) live.resumed = { on }
+  if (started.trimEnd().includes('\n') && modelIn(started) === null) live.resumed = { on }
 }
 
 /** Puts on record where the conversation is. */

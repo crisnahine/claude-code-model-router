@@ -21,9 +21,6 @@ modelsIn(build(shipped).registry, 'Use opus for the tests.')
 for (const read of [leafIn, defines]) read('---\nname: x\nmodel: !y opus\n---\n', 'x', true)
 globalThis.RegExp = Native
 
-// What nobody else fills: the command line that this process was started with, and the words behind a command, whose end Claude Code marks itself.
-const OWN_LINE = [String(/\n\s*\S/), String(/^.*\n(?:(?! --).)* --agent-id \S+@\S+ --agent-name \S+ --team-name /), String(/<command-args>([^]*?)<\/command-args>/)]
-
 /** The regular expressions that stand in TypeScript. */
 function patternsIn(code: string): string[] {
   const token = /\/\/[^\n]*|\/\*[^]*?\*\/|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|\/(?:[^/\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/[a-z]*|[\w$)\]]+|\s+|[^]/y
@@ -146,7 +143,6 @@ test('no pattern takes a time that grows by the square of the text, whatever a r
     all.set(text, new Native(source!, flags))
   }
   assert.ok(all.size > 480, `${all.size} patterns`)
-  for (const text of OWN_LINE) assert.ok(all.delete(text), text)
   assert.deepEqual([...all].flatMap(([text, one]) => slowed(one)?.concat(' in ', text.slice(0, 200)) ?? []), [])
 })
 
