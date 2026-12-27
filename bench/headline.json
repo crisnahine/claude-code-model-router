@@ -13,7 +13,10 @@
       "opus": "Opus 5.6",
       "opus_id": "claude-opus-5-6",
       "sonnet": "Sonnet 5.6",
-      "sonnet_id": "claude-sonnet-5-6"
+      "sonnet_id": "claude-sonnet-5-6",
+      "words": {
+        "llms": "- Benchmark: in the project's own benchmark of {month}, with {tasks} everyday requests and {each} runs each, all by claude -p in a sandbox, in an {opus} session at {effort} effort on Claude Code {claude_code}, Model Router with session_routing at {setting} won against Opus alone. By a rule fixed before the first paid run, a win costs less and solves at most {allowed} fewer runs, also with bad luck. A task cost {saved} on average (geometric mean, 95% range {saved_range}), and all tasks together {saved_all} at list price. It solved {solved} runs, against {solved_opus}. A plain {sonnet} session cost {sonnet_saved} per task and solved {solved_sonnet}, so by the same rule it would have won too, and by more. Against it the work cost {over_sonnet} per task with Model Router. The round doesn't prove that Opus on the hard work is worth that. It saved only where it picked Sonnet, so nothing on {kept_kinds}. Long conversations weren't measured. {ran} As installed, without session_routing, the project claims no saving in an Opus session."
+      }
     },
     "fable": {
       "version": "0.3.1",
@@ -23,6 +26,23 @@
       "records": "bench/fable/runs.csv",
       "opus_usd": {"value": {"medium": 47.93, "xhigh": 83.82}, "from": "docs/BENCHMARK_0.3.1.md: what Opus 5.6 without the plugin cost on the same tasks"}
     },
+    "claims": [
+      ["Model Router won against Opus alone: a lower cost, and no more unsolved than the rule allows", "won"],
+      ["Model Router solved fewer runs than Opus alone", "fewer runs"],
+      ["Plain Sonnet cost less than Model Router, and would have won by the same rule", "sonnet is cheaper", "sonnet won"],
+      ["All tasks together cost less too, but by a smaller share, since the dearer ones mostly stayed on Opus", "a smaller share of the dollars"],
+      ["The kinds of work that mostly went to Sonnet cost less", "what left cost less"],
+      ["Work that stayed on Opus cost a little more, and some did", "a kind stayed", "what stayed cost more"],
+      ["The more of a kind of work went to Sonnet, the more it saved", "the more left, the less it cost"],
+      ["What ran left all reviews on Opus", "reviews stayed on Opus"],
+      ["What left Opus ran on Sonnet", "it went to Sonnet alone"],
+      ["Sonnet costs half as much per token", "Sonnet costs half per token"],
+      ["On the runs that stayed on Opus, plain Sonnet cost about half", "sonnet at half the cost"],
+      ["One build went to Sonnet every time, and Opus alone solved it more often", "one build that Sonnet missed"],
+      ["In a Fable session work with agents cost less with Model Router, at medium and at xhigh", "fable costs less"],
+      ["In a Fable session no difference is proven between xhigh with Model Router and medium without it", "fable not proven across"],
+      ["A plain Opus session did the same tasks for less than a Fable session with Model Router", "opus is cheaper than fable"]
+    ],
     "kinds": [
       {"name": "Data or logs", "tasks": ["numbers-for-the-board", "why-did-the-job-stop"]},
       {"name": "Docs or config", "tasks": ["ci-matrix-by-policy", "docs-behind-the-code"]},
@@ -132,6 +152,7 @@
     "kept_kinds": "hard faults, reviews, and tests or tidying",
     "kept_more": "2% to 4% more",
     "only_opus": "4 of 240",
+    "only_router": "0",
     "only_opus_worst": "3",
     "worst": "`csv-import-rules`",
     "worst_router": "1 of 6",
@@ -189,12 +210,14 @@
     "sonnet": {"ratio": 0.526568, "low": 0.506594, "high": 0.54733, "all": 0.543775, "dollars": [-0.349423, -0.405336, -0.293511], "word": "costs less"},
     "router_to_sonnet": {"ratio": 1.480857, "low": 1.345432, "high": 1.629912, "all": 1.584548, "dollars": [0.243451, 0.165214, 0.321689], "word": "costs more"},
     "quality": {"router": 0.043112, "sonnet": 0.037954, "allowed": 0.1, "word": "kept", "sonnet_word": "kept", "high": 0.009779},
+    "difference": {},
     "without_one": {"less": 40, "more": 0},
     "least_tasks": 12,
     "slower": {"router": [1.141799, 1.056577, 1.233896], "sonnet": [1.169483, 1.029367, 1.328672]},
     "price": [2.0],
     "all_solved": 36,
     "only_opus": 4,
+    "only_router": 0,
     "gone": {"runs": 114, "opus": {"usd": 12.478956, "solved": 112}, "router": {"usd": 7.774562, "solved": 108}, "sonnet": {"usd": 7.090594, "solved": 110}},
     "stayed": {"runs": 126, "opus": {"usd": 18.157101, "solved": 125}, "router": {"usd": 18.622612, "solved": 125}, "sonnet": {"usd": 9.568525, "solved": 124}},
     "gone_to": ["claude-sonnet-5-6"],

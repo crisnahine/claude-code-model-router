@@ -29,6 +29,7 @@ from docs_assets import DARK, LIGHT, SANS, attr, esc  # noqa: E402
 
 BOOK = "bench/headline.json"
 SIDES = {"plain": "opus", "plugin": "router", "sonnet": "sonnet"}  # a side's name in the records, and here
+ALSO = {"opus-medium": "opus", "router": "router", "sonnet-medium": "sonnet"}  # as a later round's records have them
 DOUBTS = "\n## Before you quote this\n"  # what stands under it on a round's page tells of that round in detail, by hand
 # The first pages may have no measured figure typed by hand. The others hold figures of other things too, so there only those of this round are looked for.
 LOUD = ("saved", "saved_range", "saved_all", "sonnet_saved", "sonnet_range", "sonnet_all", "over_sonnet", "over_sonnet_all", "solved", "bill_opus", "bill_router", "bill_sonnet",
@@ -43,9 +44,12 @@ def count(hand: dict) -> dict:
     about, folder = hand["round"], (ROOT / hand["round"]["records"]).parent
     sys.path.insert(0, str(folder))
     import recount
-    import rule
+    if hasattr(recount, "compare"):  # a later round's rule has other names, and its recount.py gives these
+        rule = recount
+    else:
+        import rule
     with open(ROOT / about["records"], newline="", encoding="utf-8") as f:
-        rows = [{**r, "side": SIDES[r["side"]], "usd": float(r["usd"]), "solved": r["solved"] == "1"} for r in csv.DictReader(f)]
+        rows = [{**r, "side": {**SIDES, **ALSO}[r["side"]], "usd": float(r["usd"]), "solved": r["solved"] == "1"} for r in csv.DictReader(f)]
     by: dict = {}
     for r in rows:
         if not r["aside"]:
@@ -87,6 +91,8 @@ def count(hand: dict) -> dict:
     kinds = [{"name": k["name"], "tasks": len(k["tasks"]), "runs": sum(size[t] for t in k["tasks"]), "left": sum(left[t] for t in k["tasks"]),
               **{s: {"usd": mean(usd[t][s] for t in k["tasks"]), "solved": sum(won[t][s] for t in k["tasks"])} for s in SIDES.values()}} for k in hand["kinds"]]
     lost = [t for t, n in blocks if by[t]["opus"][n]["solved"] and not by[t]["router"][n]["solved"]]
+    shares = lambda ours, base: [tuple([r["solved"] for r in by[t][s].values()] for s in (base, ours)) for t in by]  # noqa: E731
+    apart = {"router": ("router", "opus"), "sonnet": ("sonnet", "opus"), "router_to_sonnet": ("router", "sonnet")} if hasattr(rule, "difference") else {}
     prices = json.loads((ROOT / "bench/prices.json").read_text(encoding="utf-8"))
     router, kept = against("router", "opus"), quality("router")
     alone = [rule._word([(usd[t]["opus"], usd[t]["router"]) for t in by if t != out]) for out in by]
@@ -96,11 +102,12 @@ def count(hand: dict) -> dict:
         "solved_range": {s: [1 - rule.most(len(blocks) - n, len(blocks)), rule.most(n, len(blocks))] for s in SIDES.values() for n in [sum(won[t][s] for t in by)]},
         "router": router, "sonnet": against("sonnet", "opus"), "router_to_sonnet": against("router", "sonnet"),
         "quality": {"router": kept["worse"], "sonnet": quality("sonnet")["worse"], "allowed": rule.WORST, "word": kept["word"], "sonnet_word": quality("sonnet")["word"],
-                    "high": rule.limits([won[t]["router"] / size[t] - won[t]["opus"] / size[t] for t in by])[2]},
-        "without_one": {"less": alone.count(rule.LESS), "more": alone.count(rule.MORE)}, "least_tasks": rule.LEAST,
+                    "high": kept.get("high", rule.limits([won[t]["router"] / size[t] - won[t]["opus"] / size[t] for t in by])[2])},
+        "difference": {name: list(rule.difference(shares(*pair))) for name, pair in apart.items()},
+        "without_one": {"less": alone.count(rule.LESS), **({"more": alone.count(rule.MORE)} if hasattr(rule, "MORE") else {})}, "least_tasks": rule.LEAST,
         "slower": {"router": slower("router"), "sonnet": slower("sonnet")},
         "price": sorted({prices[about["opus_id"]][k] / prices[about["sonnet_id"]][k] for k in ("input", "output", "cache_read", "cache_write", "cache_write_1h")}),
-        "all_solved": sum(all(won[t][s] == len(by[t][s]) for s in SIDES.values()) for t in by), "only_opus": len(lost),
+        "all_solved": sum(all(won[t][s] == len(by[t][s]) for s in SIDES.values()) for t in by), "only_opus": len(lost), "only_router": sum(by[t]["router"][n]["solved"] and not by[t]["opus"][n]["solved"] for t, n in blocks),
         "gone": runs(gone), "stayed": runs(stayed), "gone_to": sorted({m for t, n in gone for m in by[t]["router"][n]["ran_on"].split()}),
         "always": part([t for t in by if left[t] == size[t]]), "never": part([t for t in by if not left[t]]), "some": part([t for t in by if 0 < left[t] < size[t]]),
         "worst": {"task": max(sorted(by), key=lambda t: won[t]["opus"] - won[t]["router"]), "only_opus": max((lost.count(t) for t in lost), default=0)},
@@ -150,8 +157,35 @@ def less(ratio: float) -> str:
     return f"{points}% less" if points > 0 else f"{-points}% more" if points else "as much"
 
 
+def span(low: float, high: float, words: tuple, unit: str = "", whole: bool = True) -> str:
+    """A range whose ends may lie on both sides of nothing: `14% to 29%`, or `3% more to 12% less`. `words` are for what is under zero, and over it."""
+    say = lambda v: f"{abs(v):.{0 if whole and round(v) else 1}f}{unit}"  # noqa: E731
+    return f"{say(low)} {words[0]} to {say(high)} {words[1]}" if low < 0 < high else " to ".join(say(v) for v in sorted((low, high), key=abs))
+
+
 def spread(a: dict) -> str:
-    return f"{round(100 * (1 - a['high']))}% to {round(100 * (1 - a['low']))}%"
+    return span(100 * (1 - a["high"]), 100 * (1 - a["low"]), ("more", "less"), "%")
+
+
+def apart(share: float) -> str:
+    """A difference in solved runs, as `2.1 runs in 100 fewer`."""
+    points = round(100 * share, 1)
+    return f"{abs(points)} runs in 100 {'more' if points > 0 else 'fewer'}" if points else "as many runs"
+
+
+def apart_range(low: float, high: float) -> str:
+    return span(100 * low, 100 * high, ("fewer", "more"), whole=False) + ("" if low < 0 < high else " more" if high > 0 else " fewer")
+
+
+def runs_each(c: dict) -> str:
+    """The runs of a task on each side. Where the ceiling held no more, some tasks have fewer."""
+    some = sorted({one["runs"] for one in c["by_task"].values()})
+    return str(some[0]) if len(some) == 1 else f"{some[0]} {'to' if len(some) > 2 else 'or'} {some[-1]}"
+
+
+def went(c: dict) -> str:
+    """What the runs that left Opus did, as short as a chart needs it."""
+    return "went to Sonnet" if all("sonnet" in name for name in c["gone_to"]) else "left Opus"
 
 
 def joined(names: list) -> str:
@@ -166,7 +200,7 @@ def change(kind: dict, side: str = "router") -> float:
 def groups(c: dict) -> list:
     """The kinds of work by where their runs went, those that saved most first."""
     ranked, share = sorted(c["kinds"], key=change), lambda k: k["left"] / k["runs"]
-    found = [("Mostly went to Sonnet", "sonnet", [k for k in ranked if share(k) > .5]), ("Mostly stayed on Opus", "opus", [k for k in ranked if 0 < share(k) <= .5]),
+    found = [(f"Mostly {went(c)}", "sonnet", [k for k in ranked if share(k) > .5]), ("Mostly stayed on Opus", "opus", [k for k in ranked if 0 < share(k) <= .5]),
              ("Stayed on Opus", "opus", [k for k in ranked if not share(k)])]
     return [g for g in found if g[2]]
 
@@ -194,7 +228,7 @@ def said(hand: dict, c: dict) -> dict:
     ten = [c["by_task"][t] for t, _ in requests(hand, c)]
     out = {
         "date": about["date"], "month": month(about["date"]), "ran": about["ran"], "setting": f"`{about['setting']}`", "opus": about["opus"], "sonnet": about["sonnet"], "claude_code": about["claude_code"], "effort": about["effort"],
-        "tasks": c["tasks"], "each": c["each"], "runs": c["runs"], "all_runs": c["all_runs"], "spent": f"${c['spent']:,.0f}",
+        "tasks": c["tasks"], "each": runs_each(c), "runs": c["runs"], "all_runs": c["all_runs"], "spent": f"${c['spent']:,.0f}",
         "saved": less(router["ratio"]), "saved_range": spread(router), "saved_all": less(router["all"]),
         "sonnet_saved": less(sonnet["ratio"]), "sonnet_range": spread(sonnet), "sonnet_all": less(sonnet["all"]),
         "over_sonnet": less(over["ratio"]), "over_sonnet_all": less(over["all"]),
@@ -208,12 +242,13 @@ def said(hand: dict, c: dict) -> dict:
         "always": c["always"]["tasks"], "always_less": less(c["always"]["ratio"]), "always_of": f"{round(100 * c['always']['of_saved'])}%",
         "never": c["never"]["tasks"], "never_more": less(c["never"]["ratio"]), "some": c["some"]["tasks"], "some_less": less(c["some"]["ratio"]),
         "kept_kinds": joined([k["name"].lower() for k in kept]) if kept else "", "kept_more": f"{more[0]}%{f' to {more[-1]}%' * (len(more) > 1)} more" if kept else "",
-        "only_opus": f"{c['only_opus']} of {c['runs']}", "only_opus_worst": c["worst"]["only_opus"],
+        "only_opus": f"{c['only_opus']} of {c['runs']}", "only_router": c["only_router"], "only_opus_worst": c["worst"]["only_opus"],
         "worst": f"`{c['worst']['task']}`", "worst_router": f"{worst['router'][1]} of {worst['runs']}", "worst_opus": f"{worst['opus'][1]} of {worst['runs']}", "worst_sonnet": f"{worst['sonnet'][1]} of {worst['runs']}",
         "time": f"{c['slower']['router'][0]:.2f} times", "time_range": "{1:.2f} to {2:.2f}".format(*c["slower"]["router"]), "time_sonnet": f"{c['slower']['sonnet'][0]:.2f} times",
         "requests": len(ten), "requests_saved": less(sum(t["router"][0] for t in ten) / sum(t["opus"][0] for t in ten)),
         **{f"range_{s}": f"{100 * low:.1f}% to {100 * high:.1f}%" for s, (low, high) in c["solved_range"].items()},
         **{name: one["value"] for name, one in hand["elsewhere"].items()},
+        **{f"{name}_{what}": say for name, (mean_, low, high) in c["difference"].items() for what, say in (("apart", apart(mean_)), ("apart_range", apart_range(low, high)))},
         **said_fable(hand["fable"], c["fable"]),
     }
     return {name: str(value) for name, value in out.items()}
@@ -228,30 +263,42 @@ def said_fable(about: dict, c: dict) -> dict:
     return out
 
 
-def claims(hand: dict, c: dict) -> list:
-    """What the pages say in words, and whether the figures still bear it out."""
-    share = [(k["left"] / k["runs"], change(k)) for k in c["kinds"]]
-    fable, rule = c["fable"], (ROOT / hand["round"]["records"]).with_name("RULES.md").read_text(encoding="utf-8")
+def facts(hand: dict, c: dict) -> dict:
+    """What the sentences on the pages rest on, each by a short name. `claims` in the hand-written part of bench/headline.json says which sentence needs which."""
+    share, fable, d = [(k["left"] / k["runs"], change(k)) for k in c["kinds"]], c["fable"], c["difference"]
     worst, half = c["by_task"][c["worst"]["task"]], c["stayed"]["sonnet"]["usd"] / c["stayed"]["router"]["usd"] if c["stayed"]["runs"] else 0
-    return [
-        ("Model Router won against Opus alone: a lower cost, and no more unsolved than the rule allows", c["router"]["word"] == "costs less" and c["quality"]["word"] == "kept"),
-        ("Model Router solved fewer runs than Opus alone", c["solved"]["router"] < c["solved"]["opus"]),
-        ("Plain Sonnet cost less than Model Router, and would have won by the same rule", c["sonnet"]["ratio"] < c["router"]["ratio"] and c["sonnet"]["word"] == "costs less" and c["quality"]["sonnet_word"] == "kept"),
-        ("All tasks together cost less too, but by a smaller share, since the dearer ones mostly stayed on Opus", c["router"]["ratio"] < c["router"]["all"] < 1),
-        ("The kinds of work that mostly went to Sonnet cost less", all(r < 1 for s, r in share if s > .5)),
-        ("Work that stayed on Opus cost a little more, and some did", any(not s for s, _ in share) and all(r >= 1 for s, r in share if not s)),
-        ("The more of a kind of work went to Sonnet, the more it saved", all(a[1] <= b[1] for a in share for b in share if a[0] > b[0])),
-        ("What ran left all reviews on Opus: `ran` in bench/headline.json says so where they did, and only there", ("left all reviews on Opus" in hand["round"]["ran"]) == any(k["name"] == "Reviews" and not k["left"] for k in c["kinds"])),
-        ("The setting that ran is the one that the round's rule names", f"session_routing at {hand['round']['setting']}" in rule.replace("`", "")),
-        ("Every task ran equally often in each kind of session", all(one["runs"] == c["each"] for one in c["by_task"].values())),
-        ("What left Opus ran on Sonnet", bool(c["gone_to"]) and all("sonnet" in name for name in c["gone_to"])),
-        ("Sonnet costs half as much per token", c["price"] == [2]),
-        ("On the runs that stayed on Opus, plain Sonnet cost about half", .45 < half < .55),
-        ("One build went to Sonnet every time, and Opus alone solved it more often", worst["ran_on"].split()[0] == "sonnet" and "," not in worst["ran_on"] and worst["router"][1] < worst["opus"][1]),
-        ("In a Fable session work with agents cost less with Model Router, at medium and at xhigh", fable["medium"]["word"] == fable["xhigh"]["word"] == "costs less"),
-        ("In a Fable session no difference is proven between xhigh with Model Router and medium without it", fable["xhigh_to_medium"]["word"] == "no proven difference"),
-        ("A plain Opus session did the same tasks for less than a Fable session with Model Router", all(fable["opus_usd"][effort] < fable["sum_usd"][f"plugin-{effort}"] for effort in ("medium", "xhigh"))),
-    ]
+    router, sonnet, over, quality = c["router"], c["sonnet"], c["router_to_sonnet"], c["quality"]
+    out = {
+        "costs less": router["word"] == "costs less", "kept": quality["word"] == "kept", "solves fewer": quality["word"] == "solves fewer",
+        "a lower mean": router["ratio"] < 1, "mean range below 1": router["high"] < 1, "mean range above 1": router["low"] > 1, "fewer dollars": router["all"] < 1,
+        "a smaller share of the dollars": router["ratio"] < router["all"] < 1, "fewer runs": c["solved"]["router"] < c["solved"]["opus"], "more runs": c["solved"]["router"] > c["solved"]["opus"],
+        "sonnet costs less": sonnet["word"] == "costs less", "sonnet kept": quality["sonnet_word"] == "kept", "sonnet solves fewer": quality["sonnet_word"] == "solves fewer", "sonnet is cheaper": over["ratio"] > 1,
+        "sonnet is cheapest": min(c["sum_usd"], key=c["sum_usd"].get) == "sonnet", "sonnet range above 1": over["low"] > 1, "sonnet range below 1": over["high"] < 1,
+        "fewer runs than sonnet": c["solved"]["router"] < c["solved"]["sonnet"], "more runs than sonnet": c["solved"]["router"] > c["solved"]["sonnet"],
+        "what left cost less": all(r < 1 for s, r in share if s > .5), "a kind stayed": any(not s for s, _ in share), "what stayed cost more": all(r >= 1 for s, r in share if not s),
+        "the more left, the less it cost": all(a[1] <= b[1] for a in share for b in share if a[0] > b[0]), "reviews stayed on Opus": any(k["name"] == "Reviews" and not k["left"] for k in c["kinds"]),
+        "none set aside": not c["aside"], "it went to Sonnet alone": bool(c["gone_to"]) and all("sonnet" in name for name in c["gone_to"]), "some left": bool(c["gone"]["runs"]), "some stayed": bool(c["stayed"]["runs"]),
+        "some always left": bool(c["always"]["tasks"]), "some always stayed": bool(c["never"]["tasks"]), "some were mixed": bool(c["some"]["tasks"]), "what always left cost less": c["always"]["ratio"] < 1, "what always stayed cost more": c["never"]["ratio"] >= 1,
+        "most right on either": 2 * c["all_solved"] > c["tasks"], "Sonnet costs half per token": c["price"] == [2],
+        "sonnet at half the cost": .45 < half < .55, "one task to name": c["worst"]["only_opus"] > 1, "one build that Sonnet missed": worst["ran_on"].split()[0] == "sonnet" and "," not in worst["ran_on"] and worst["router"][1] < worst["opus"][1],
+        "fable costs less": fable["medium"]["word"] == fable["xhigh"]["word"] == "costs less", "fable not proven across": fable["xhigh_to_medium"]["word"] == "no proven difference",
+        "opus is cheaper than fable": all(fable["opus_usd"][effort] < fable["sum_usd"][f"plugin-{effort}"] for effort in ("medium", "xhigh")),
+        **({"solves more": d["router"][1] > 0, "solves more than sonnet": d["router_to_sonnet"][1] > 0, "solves fewer than sonnet": d["router_to_sonnet"][2] < 0} if d else {}),
+    }
+    return {**out, "won": out["costs less"] and out["kept"], "sonnet won": out["sonnet costs less"] and out["sonnet kept"]}
+
+
+def met(needs: list, known: dict) -> bool:
+    """Whether all of these hold. `not kept` holds where `kept` doesn't."""
+    return all(known[name[4:]] is False if name.startswith("not ") else known[name] for name in needs)
+
+
+def untrue(hand: dict, c: dict) -> list:
+    """The sentences that the figures no longer bear out."""
+    known, setting = facts(hand, c), hand["round"]["setting"]
+    rule = (ROOT / hand["round"]["records"]).with_name("RULES.md").read_text(encoding="utf-8").replace("`", "")
+    named = f"session_routing at {setting}" in rule or f'"session_routing": "{setting}"' in rule
+    return ["The setting that ran is the one that the round's rule names"] * (not named) + [words for words, *needs in hand["claims"] if not met(needs, known)]
 
 
 # ---------------------------------------------------------------- tables
@@ -285,7 +332,7 @@ def requests_table(hand: dict, c: dict) -> str:
 
 def sides_table(hand: dict, c: dict) -> str:
     s, about = said(hand, c), hand["round"]
-    return table([f"{c['tasks']} tasks, {c['each']} runs each", f"{about['opus']} alone", "With Model Router", f"Plain {about['sonnet']}"], [
+    return table([f"{c['tasks']} tasks, {runs_each(c)} runs each", f"{about['opus']} alone", "With Model Router", f"Plain {about['sonnet']}"], [
         ["Cost of a task, on average", "-", f"**{s['saved']}**", s["sonnet_saved"]],
         [f"Cost of all {c['tasks']} tasks", s["bill_opus"], f"{s['bill_router']}, {s['saved_all']}", f"{s['bill_sonnet']}, {s['sonnet_all']}"],
         [f"Runs solved, of {c['runs']}", s["solved_opus"], c["solved"]["router"], s["solved_sonnet"]],
@@ -317,15 +364,16 @@ def rule_table(c: dict) -> str:
     r, q, n, one = c["router"], c["quality"], c["tasks"], c["without_one"]
     yes = lambda met: "Yes" if met else "No"  # noqa: E731
     usd = lambda v: f"{'-' if v < 0 else ''}${abs(v):.3f}"  # noqa: E731
+    more = [["Costs more: lower limit of the mean ratio", "Above 1", f"{r['low']:.3f}", yes(r["low"] > 1)],
+            ["Costs more: lower limit of the mean difference in dollars a task", "Above $0", usd(r["dollars"][1]), yes(r["dollars"][1] > 0)],
+            ["Costs more: both also with any one task left out", f"{n} of {n} times", f"{one['more']} of {n} times", yes(one["more"] == n)]] if "more" in one else []  # not every rule has that word
     cheaper, kept = r["word"] == "costs less", q["word"] == "kept"
     return table(["What the rule asks", "It needs", "It came out at", "Met"], [
         ["Enough tasks", f"At least {c['least_tasks']}", n, yes(n >= c["least_tasks"])],
         ["Costs less: upper limit of the mean ratio", "Below 1", f"{r['high']:.3f}", yes(r["high"] < 1)],
         ["Costs less: upper limit of the mean difference in dollars a task", "Below $0", usd(r["dollars"][2]), yes(r["dollars"][2] < 0)],
         ["Costs less: both also with any one task left out", f"{n} of {n} times", f"{one['less']} of {n} times", yes(one["less"] == n)],
-        ["Costs more: lower limit of the mean ratio", "Above 1", f"{r['low']:.3f}", yes(r["low"] > 1)],
-        ["Costs more: lower limit of the mean difference in dollars a task", "Above $0", usd(r["dollars"][1]), yes(r["dollars"][1] > 0)],
-        ["Costs more: both also with any one task left out", f"{n} of {n} times", f"{one['more']} of {n} times", yes(one["more"] == n)],
+        *more,
         ["Solves fewer: upper limit of the difference in solved runs", "Below 0 in 100", f"{100 * q['high']:+.1f} in 100", yes(q["high"] < 0)],
         ["Quality kept: the most that it may solve less often, the larger of the rule's two limits", f"{round(100 * q['allowed'])} in 100 or less", f"{100 * q['router']:.1f} in 100", yes(kept)],
         ["**A win:** costs less, and quality kept", "Both", f"{r['word'].capitalize()}, and quality {q['word']}", f"**{yes(cheaper and kept)}**"]])
@@ -389,16 +437,17 @@ class Chart:
 def draw_saving(hand: dict, c: dict) -> tuple:
     """The saving in one figure, and by kind of work."""
     s, about = said(hand, c), hand["round"]
-    chart, right = Chart("What Model Router saved, by kind of work"), W - PAD
+    chart, right = Chart("What Model Router saved, by kind of work" if c["router"]["ratio"] < 1 else "What a task cost with Model Router, by kind of work"), W - PAD
     chart.text(PAD, 36, f"Model Router with session_routing at {about['setting']}", "ink b", 19)  # the setting, for whoever sees the picture alone
     chart.text(PAD, 98, s["saved"], "ink b", 46)
     x = PAD + 46 * .545 * len(s["saved"]) + 12
     chart.text(x, 68, "cost per task, on average,", "ink b")
     chart.text(x, 89, f"than on {about['opus']} alone", "ink b")
     chart.text(x, 111, f"95% range: {s['saved_range']}", "mut", 15)
-    zero, y = 214, 118
-    most = max(100 * (1 - change(k)) for k in c["kinds"])
-    scale = (right - 78 - zero) / most
+    y, each = 118, [100 * (1 - v) for v in (*map(change, c["kinds"]), c["router"]["all"])]
+    most, least = max(*each, 0), min(*each, 0)
+    zero = 214 if least > -.2 * most else 176 + (right - 78 - 176) * -least / (most - least)  # the bars of what cost more go to the left, and need room there
+    scale = (right - 78 - zero) / most if least > -.2 * most else (right - 78 - 176) / (most - least)
     for at, (name, look, kinds) in enumerate(groups(c)):
         chart.key(PAD, y + 24, name, look)
         if not at:
@@ -416,17 +465,17 @@ def draw_saving(hand: dict, c: dict) -> tuple:
     points = 100 * (1 - c["router"]["all"])
     chart.text(PAD, y + 24, f"All {c['tasks']} tasks", "ink b")
     chart.bar(zero, y + 12, points * scale, 14, "ink")
-    chart.text(zero + points * scale + 8, y + 24, s["saved_all"], "ink b")
+    chart.text(zero + max(points, 0) * scale + 8, y + 24, s["saved_all"], "ink b")
     y += 38
     chart.line(PAD, y, right, y)
     chart.text(PAD, y + 25, f"Solved, of {c['runs']} runs: Opus {s['solved_opus']}, Model Router {c['solved']['router']}.", "ink", 15)
     chart.text(PAD, y + 47, f"Plain {about['sonnet']}: {s['sonnet_saved']} per task, {s['solved_sonnet']} solved.", "ink", 15)
-    chart.text(PAD, y + 71, f"{c['tasks']} tasks, {c['each']} runs each, Claude Code {about['claude_code']}, {about['effort']} effort", "mut", 15)
+    chart.text(PAD, y + 71, f"{c['tasks']} tasks, {runs_each(c)} runs each, Claude Code {about['claude_code']}, {about['effort']} effort", "mut", 15)
     chart.height = y + 88
     told = " ".join(f"{name}: " + ", ".join(f"{k['name'].lower()} {less(change(k))}" for k in kinds) + "." for name, _, kinds in groups(c))
     return chart, (f"With Model Router and session_routing at {about['setting']}, a task cost {s['saved']} on average than on {about['opus']} alone (95% range {s['saved_range']}). By kind of work, in dollars at list price. {told} All {c['tasks']} tasks together: {s['saved_all']}. "
                    f"Solved, of {c['runs']} runs: Opus alone {s['solved_opus']}, Model Router {c['solved']['router']}. Plain {about['sonnet']} cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}. "
-                   f"{c['tasks']} tasks, {c['each']} runs each, Claude Code {about['claude_code']}, {about['effort']} effort.")
+                   f"{c['tasks']} tasks, {runs_each(c)} runs each, Claude Code {about['claude_code']}, {about['effort']} effort.")
 
 
 def parts_of(c: dict) -> dict:
@@ -444,7 +493,7 @@ def draw_bill(hand: dict, c: dict) -> tuple:
     chart, right = Chart(f"What all {c['tasks']} tasks cost, in three kinds of session"), W - PAD
     chart.text(PAD, 36, f"What all {c['tasks']} tasks cost until solved", "ink b", 19)
     chart.key(PAD, 62, "stayed on Opus", "opus")
-    chart.key(PAD + 138, 62, "went to Sonnet", "sonnet")
+    chart.key(PAD + 138, 62, went(c), "sonnet")
     chart.text(right, 62, "at list price", "mut", 15, "end")
     scale = (right - PAD) / max(c["sum_usd"].values())
     rows = [(f"{about['opus']} alone", "opus", f"{s['solved_opus']} of {c['runs']} runs solved"),
@@ -460,27 +509,31 @@ def draw_bill(hand: dict, c: dict) -> tuple:
         if side in part:
             stay, gone = part[side]
             look = "opus" if side == "opus" else "sonnet"
-            chart.rect(PAD, y + 26, stay * scale - 1, tall, "opus")
-            chart.bar(PAD + stay * scale + 1, y + 26, gone * scale - 1, tall, look)
-            chart.text(PAD + 9, y + 43.5, f"${stay:.2f}", "onopus", 15)
-            chart.text(PAD + stay * scale + 10, y + 43.5, f"${gone:.2f}", f"on{look}", 15)
+            if stay:
+                chart.rect(PAD, y + 26, stay * scale - 1, tall, "opus")
+            if gone:
+                chart.bar(PAD + stay * scale + 1, y + 26, gone * scale - 1, tall, look)
+            for x, part_usd, ink in ((PAD, stay, "onopus"), (PAD + stay * scale + 1, gone, f"on{look}")):
+                if part_usd * scale > 70:  # a narrower one has no room for its figure, and the text below the chart says it
+                    chart.text(x + 9, y + 43.5, f"${part_usd:.2f}", ink, 15)
         else:
             chart.bar(PAD, y + 26, c["sum_usd"][side] * scale, tall, "sonnet")
         chart.text(PAD, y + 67, words, "mut", 15)
     chart.height = top + 3 * step + 4
     return chart, (f"What all {c['tasks']} tasks cost until solved, at list price. {about['opus']} alone: {s['bill_opus']}, {s['solved_opus']} of {c['runs']} runs solved. With Model Router: {s['bill_router']}, {s['saved_all']}, {c['solved']['router']} solved. "
-                   f"The part that it sent to Sonnet fell from ${part['opus'][1]:.2f} to ${part['router'][1]:.2f}, and the part that stayed on Opus went from ${part['opus'][0]:.2f} to ${part['router'][0]:.2f}. "
+                   f"The part that {'it sent to Sonnet' if went(c) == 'went to Sonnet' else 'left Opus'} {'fell' if part['router'][1] < part['opus'][1] else 'went'} from ${part['opus'][1]:.2f} to ${part['router'][1]:.2f}, and the part that stayed on Opus went from ${part['opus'][0]:.2f} to ${part['router'][0]:.2f}. "
                    f"Plain {about['sonnet']}: {s['bill_sonnet']}, {s['sonnet_all']}, {s['solved_sonnet']} solved. Per task, on average, Model Router cost {s['saved']} and plain Sonnet {s['sonnet_saved']}.")
 
 
 def draw_why(hand: dict, c: dict) -> tuple:
     """How much of each kind of work went to Sonnet, and what that kind saved."""
-    chart, kinds = Chart("How much of each kind of work went to Sonnet, and what it saved"), sorted(c["kinds"], key=change)
+    kinds, sonnet, more = sorted(c["kinds"], key=change), went(c) == "went to Sonnet", facts(hand, c)["the more left, the less it cost"] and c["router"]["ratio"] < 1
+    chart = Chart(f"How much of each kind of work {went(c)}, and what it {'saved' if more else 'cost'}")
     left, wide, runs, right = 186, 126, 392, W - PAD
-    chart.text(PAD, 36, "The more went to Sonnet, the more it saved", "ink b", 19)
-    chart.key(PAD, 64, "Sonnet", "sonnet")
-    chart.key(PAD + 80, 64, "Opus", "opus")
-    chart.text(runs, 64, "runs on Sonnet", "mut", 15, "end")
+    chart.text(PAD, 36, f"The more {went(c)}, the more it saved" if more else f"What {went(c)}, and what each kind cost", "ink b", 19)
+    chart.key(PAD, 64, "Sonnet" if sonnet else "Sonnet, Haiku", "sonnet")
+    chart.key(PAD + (80 if sonnet else 134), 64, "Opus", "opus")
+    chart.text(runs, 64, "runs on Sonnet" if sonnet else "runs that left", "mut", 15, "end")
     chart.text(right, 64, "vs Opus", "mut", 15, "end")
     y = 76
     for k in kinds:
@@ -494,7 +547,7 @@ def draw_why(hand: dict, c: dict) -> tuple:
         chart.text(right, y + 17, less(change(k)), "ink b" if change(k) < 1 else "ink", 16, "end")
         y += 26
     chart.height = y + 14
-    return chart, (f"The more of a kind of work went to Sonnet, the more it saved. Runs on Sonnet, and cost against {hand['round']['opus']} alone: "
+    return chart, (("The more of a kind of work " + went(c) + ", the more it saved. " if more else "") + f"Runs {'on Sonnet' if sonnet else 'that left Opus'}, and cost against {hand['round']['opus']} alone: "
                    + "; ".join(f"{k['name'].lower()} {k['left']} of {k['runs']}, {less(change(k))}" for k in kinds) + ".")
 
 
@@ -502,7 +555,9 @@ def draw_tasks(hand: dict, c: dict) -> tuple:
     """Each task as a dot, by what it cost against Opus alone."""
     tasks = [{"name": t, "at": 100 * (one["router"][0] / one["opus"][0] - 1), "look": "opus" if one["ran_on"] == f"opus {one['runs']}" else "sonnet" if "opus" not in one["ran_on"] else "both"} for t, one in c["by_task"].items()]
     worst, one = c["worst"]["task"], c["by_task"][c["worst"]["task"]]
-    low, high = 20 * math.floor(min(t["at"] for t in tasks) / 20), 20 * math.ceil(max(t["at"] for t in tasks) / 20)
+    reach = [min(0, *(t["at"] for t in tasks)), max(0, *(t["at"] for t in tasks))]
+    step = 20 if reach[1] - reach[0] <= 120 else 50 if reach[1] - reach[0] <= 300 else 100  # so that the names of the marks don't meet
+    low, high = step * math.floor(reach[0] / step), step * max(1 + math.floor(reach[0] / step), math.ceil(reach[1] / step))
     chart, r, base, x0, x1 = Chart(f"What each of the {c['tasks']} tasks cost with Model Router, against Opus alone"), 7, 278, 52, W - 52
     px = lambda v: x0 + (x1 - x0) * (v - low) / (high - low)  # noqa: E731
 
@@ -514,15 +569,16 @@ def draw_tasks(hand: dict, c: dict) -> tuple:
 
     chart.text(PAD, 36, "Each task with Model Router, against Opus alone", "ink b", 19)
     x = PAD + r
-    for look, words in (("sonnet", f"{c['always']['tasks']} went to Sonnet"), ("opus", f"{c['never']['tasks']} stayed on Opus"), ("both", f"{c['some']['tasks']} ran on both")):
+    for look, words in (("sonnet", f"{c['always']['tasks']} {went(c)}"), ("opus", f"{c['never']['tasks']} stayed on Opus"), ("both", f"{c['some']['tasks']} ran on both")):
         dot(x, 59, look)
         chart.text(x + 13, 64, words, "mut", 15)
         x += 32 + 7.6 * len(words)
-    for v in range(low, high + 1, 20):
+    for v in range(low, high + 1, step):
         chart.line(px(v), 112, px(v), base, "lnm" if not v else "ln", 1.5 if not v else 1, "6 4" if not v else "")
         chart.text(px(v), base + 21, "Opus alone" if not v else less(1 + v / 100), "ink b" if not v else "mut", 15, "middle")
     chart.line(x0 - 12, base, x1 + 12, base, "lnm")
     put, gap = [], 2 * r + 1.5
+    worst = worst if one["router"][1] < one["opus"][1] else ""  # where Opus alone solved no task more often, none is named
     for t in sorted(tasks, key=lambda t: (t["name"] == worst, t["at"])):  # the one with a name last, so that it lies on top
         x = px(t["at"])
         near = [(a, b) for a, b in put if abs(a - x) < gap]
@@ -531,14 +587,17 @@ def draw_tasks(hand: dict, c: dict) -> tuple:
         put.append((x, y))
         dot(x, y, t["look"])
     x, y = put[-1]
-    words = [f"{worst}: solved {one['router'][1]} of {one['runs']},", f"Opus alone {one['opus'][1]}, plain Sonnet {one['sonnet'][1]}"]
-    chart.line(x, y - r - 2, x, 132, "lnm")
+    words = [f"{worst}: solved {one['router'][1]} of {one['runs']},", f"Opus alone {one['opus'][1]}, plain Sonnet {one['sonnet'][1]}"] if worst else []
+    if worst:
+        chart.line(x, y - r - 2, x, 132, "lnm")
     for at, line in enumerate(words):
         chart.rect(W - PAD - 8.1 * max(map(len, words)), 96 + 20 * at - 15, 8.1 * max(map(len, words)), 21, "bare")
         chart.text(W - PAD, 96 + 20 * at, line, "ink", 15, "end")
     chart.height = base + 40
-    return chart, (f"Dot chart of all {c['tasks']} tasks by their cost with Model Router, against Opus alone. The {c['always']['tasks']} that went to Sonnet every time cost {less(c['always']['ratio'])} on average, the {c['never']['tasks']} that stayed on Opus {less(c['never']['ratio'])}, "
-                   f"and the {c['some']['tasks']} that did both {less(c['some']['ratio'])}. {worst} went to Sonnet and was solved in {one['router'][1]} of {one['runs']} runs, on Opus alone in {one['opus'][1]} and on plain Sonnet in {one['sonnet'][1]}.")
+    groups_ = [f"the {c[name]['tasks']} that {words}" + " cost" * (not at) + f" {less(c[name]['ratio'])}" + " on average" * (not at)
+               for at, (name, words) in enumerate((name, words) for name, words in (("always", f"{went(c)} every time"), ("never", "stayed on Opus"), ("some", "did both")) if c[name]["tasks"])]
+    alone = f" {worst} {'went to Sonnet and ' * (one['ran_on'] == 'sonnet ' + str(one['runs']))}was solved in {one['router'][1]} of {one['runs']} runs, on Opus alone in {one['opus'][1]} and on plain Sonnet in {one['sonnet'][1]}." if worst else ""
+    return chart, f"Dot chart of all {c['tasks']} tasks by their cost with Model Router, against Opus alone. T{joined(groups_)[1:]}.{alone}"
 
 
 CHARTS = {"saving": draw_saving, "bill": draw_bill, "why": draw_why, "tasks": draw_tasks}
@@ -600,13 +659,9 @@ def old_links(text: str, newest: str) -> list:
     return [name for name in before if any(name in line for line in lines)]
 
 
-def llms_line(s: dict, page: str) -> str:
-    """The line on the benchmark in site/llms.txt, which has no comments to put marks in."""
-    line = (f"- Benchmark: in the project's own benchmark of {s['month']}, with {s['tasks']} everyday requests and {s['each']} runs each, all by claude -p in a sandbox, in an {s['opus']} session at {s['effort']} effort on Claude Code {s['claude_code']}, Model Router with session_routing at {s['setting']} won against Opus alone. By a rule fixed before the first paid run, a win costs less and solves at most {s['allowed']} fewer runs, also with bad luck. "
-            f"A task cost {s['saved']} on average (geometric mean, 95% range {s['saved_range']}), and all tasks together {s['saved_all']} at list price. It solved {s['solved']} runs, against {s['solved_opus']}. "
-            f"A plain {s['sonnet']} session cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}, so by the same rule it would have won too, and by more. Against it the work cost {s['over_sonnet']} per task with Model Router. The round doesn't prove that Opus on the hard work is worth that. "
-            f"It saved only where it picked Sonnet, so nothing on {s['kept_kinds']}. Long conversations weren't measured. {s['ran']} As installed, without session_routing, the project claims no saving in an Opus session. "
-            f"Every task, the rule and what to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{page}")
+def llms_line(hand: dict, s: dict) -> str:
+    """The line on the benchmark in site/llms.txt, which has no comments to put marks in. Its words are in bench/headline.json."""
+    line = hand["round"]["words"]["llms"].format(**s) + f" Every task, the rule and what to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{hand['round']['page']}"
     return line.replace("`", "")  # as that page writes every name
 
 
@@ -641,13 +696,13 @@ def build() -> tuple:
     want = {BOOK: dump({"about": book["about"], "hand": hand, "said": s, "counted": c}) + "\n",
             **{f"docs/assets/{charts}-{name}-{theme}.svg": chart.svg(theme, alt) for name, (chart, alt) in drawn.items() for theme in INKS}}
     tables = {"requests": requests_table(hand, c), "sides": sides_table(hand, c), "results": results_table(hand, c), "by-kind": kinds_table(hand, c), "every-task": tasks_table(hand, c), "conditions": rule_table(c)}
-    wrong = [f"no longer true, so rewrite it on the pages and in claims(): {words}" for words, holds in claims(hand, c) if not holds]
+    wrong = [f"no longer true, so rewrite it on the pages and in {BOOK}: {words}" for words in untrue(hand, c)]
     for page in (*STRICT, *LOOSE, hand["round"]["page"]):
         blocks = {**{f"chart-{name}": picture(f"{charts}-{name}", chart, alt, page) for name, (chart, alt) in drawn.items()}, **tables, "links": links(hand, page), "recount": f"```bash\n{command(hand)}\n```",
                   "rule-words": "```text\n" + "\n".join("\n".join(textwrap.wrap(line, 92)) for line in c["rule_says"]) + "\n```", "site-requests": html_table(tables["requests"]), "site-sides": html_table(tables["sides"])}
         before, part, after = own_part(page, read(page), version)
         if page == "site/llms.txt":
-            for start, line in (("- Benchmark: ", llms_line(s, hand["round"]["page"])), ("- Benchmark in a Fable session: ", llms_fable_line(s, hand["fable"]["page"]))):
+            for start, line in (("- Benchmark: ", llms_line(hand, s)), ("- Benchmark in a Fable session: ", llms_fable_line(s, hand["fable"]["page"]))):
                 part, found = re.subn(rf"(?m)^{start}.*$", lambda m: line, part)
                 wrong += [] if found == 1 else [f"{page}: it needs one line that starts with `{start}`"]
         else:

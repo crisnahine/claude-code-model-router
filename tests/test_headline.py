@@ -1,4 +1,5 @@
 """The figures of the newest benchmark round on the pages: each comes from its records, and none is typed by hand."""
+import importlib.util
 import json
 import re
 import shutil
@@ -11,7 +12,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BOOK = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))
-NEWEST, SAID = BOOK["hand"]["round"], BOOK["said"]
+NEWEST, SAID, COUNTED = BOOK["hand"]["round"], BOOK["said"], BOOK["counted"]
+UNTRUE = "no longer true, so rewrite it on the pages and in bench/headline.json: "
+OURS = ("plugin", "router")  # the side with Model Router, as the rounds name it
 
 
 def check(root: Path, *options: str) -> subprocess.CompletedProcess:
@@ -29,7 +32,7 @@ class Headline(unittest.TestCase):
         self.assertEqual(len(charts), 8)
         for path in charts:
             svg = xml.dom.minidom.parse(str(path)).documentElement
-            self.assertRegex(svg.getAttribute("aria-label"), r"\d+% less", path.name)
+            self.assertRegex(svg.getAttribute("aria-label"), r"\d+% (?:less|more)", path.name)
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"<script|https?://(?!www\.w3\.org/2000/svg)", path.name)
             if "-saving-" in path.name:  # it is the one that gets passed on alone, and the rule allows no saving without its setting
                 self.assertIn(f">Model Router with session_routing at {NEWEST['setting']}</text>", path.read_text(encoding="utf-8"))
@@ -37,6 +40,22 @@ class Headline(unittest.TestCase):
     def test_the_table_of_all_rounds_has_each_round_that_has_a_page(self):
         table = "\n".join(line for line in (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8").splitlines() if line.startswith("| ["))
         self.assertEqual([page.name for page in (ROOT / "docs").glob("BENCHMARK_*.md") if f"]({page.name})" not in table], [])
+
+
+class Words(unittest.TestCase):
+    """How a figure is said, whichever way a round comes out."""
+
+    def test_a_range_says_on_which_side_of_nothing_its_ends_lie(self):
+        spec = importlib.util.spec_from_file_location("headline_words", ROOT / "tools/headline.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        for low, high, words in ((.71, .86, "14% to 29%"), (.88, 1.05, "5% more to 12% less"), (1.12, 1.45, "12% to 45%"), (.88, .998, "0.2% to 12%")):
+            self.assertEqual(tool.spread({"low": low, "high": high}), words)
+        for low, high, words in ((-.062, .015, "6.2 fewer to 1.5 more"), (-.063, -.012, "1.2 to 6.3 fewer"), (.004, .05, "0.4 to 5.0 more")):
+            self.assertEqual(tool.apart_range(low, high), words)
+        self.assertEqual([tool.apart(share) for share in (-.0208, 0, .125)], ["2.1 runs in 100 fewer", "as many runs", "12.5 runs in 100 more"])
+        for runs, words in (([4, 4], "4"), ([4, 3], "3 or 4"), ([2, 3, 4], "2 to 4")):
+            self.assertEqual(tool.runs_each({"by_task": {str(n): {"runs": k} for n, k in enumerate(runs)}}), words)
 
 
 class Copies(unittest.TestCase):
@@ -63,82 +82,86 @@ class Copies(unittest.TestCase):
         self.assertIn(f"docs/GUIDE.md: typed by hand, so put it between marks: {SAID['solved']}", done.stderr)
 
     def test_a_line_that_starts_with_a_mark_is_refused(self):
-        self.change("README.md", "These ten together cost <!--f requests_saved-->", "<!--f requests_saved-->")
+        line = re.search(r"^.*(?=<!--f requests_saved-->)", (self.root / "README.md").read_text(encoding="utf-8"), re.M)[0]
+        self.change("README.md", line + "<!--f requests_saved-->", "<!--f requests_saved-->")
         self.assertIn("a line starts with a mark", check(self.root, "--check").stderr)
 
-    def double(self, path: str) -> None:
-        """Makes each run with the plugin cost twice as much."""
+    def times(self, path: str, factor: float) -> None:
+        """Makes each run with the plugin cost so many times as much."""
         rows = (self.root / path).read_text(encoding="utf-8").splitlines(keepends=True)
         names = rows[0].strip().split(",")
         side, usd = names.index("side"), names.index("usd")
         dearer = []
         for row in rows[1:]:
             cells = row.split(",")
-            if cells[side].startswith("plugin"):
-                cells[usd] = f"{2 * float(cells[usd]):.6f}"
+            if cells[side].startswith(OURS):
+                cells[usd] = f"{factor * float(cells[usd]):.6f}"
             dearer.append(",".join(cells))
         (self.root / path).write_text(rows[0] + "".join(dearer), encoding="utf-8")
 
     def test_new_records_of_the_round_on_fable_are_seen_on_every_page_that_quotes_it(self):
-        self.double("bench/fable/runs.csv")
+        self.times("bench/fable/runs.csv", 2)
         told = check(self.root, "--check").stderr
         for page in ("README.md", "docs/FAQ.md", "docs/STRATEGY.md", "plugins/model-router/README.md", "site/index.html", "site/llms.txt"):
             self.assertIn(f"\n{page}: out of date", told)
-        self.assertIn("no longer true, so rewrite it on the pages and in claims(): In a Fable session work with agents cost less with Model Router", told)
+        self.assertIn(f"{UNTRUE}In a Fable session work with agents cost less with Model Router", told)
 
     def test_new_records_renew_every_page_and_say_which_sentence_is_no_longer_true(self):
-        self.double(NEWEST["records"])
+        dearer = COUNTED["router"]["word"] == "costs less"  # whatever came out, the records are made to say the other thing
+        self.times(NEWEST["records"], 2 if dearer else .2)
         self.assertIn("README.md: out of date", check(self.root, "--check").stderr)
         done = check(self.root)
         self.assertEqual(done.returncode, 1)
-        self.assertIn("no longer true, so rewrite it on the pages and in claims(): Model Router won against Opus alone", done.stderr)
+        self.assertIn(UNTRUE, done.stderr)
         saved = json.loads((self.root / "bench/headline.json").read_text(encoding="utf-8"))["said"]["saved"]
-        self.assertRegex(saved, r"^\d+% more$")
+        self.assertRegex(saved, rf"^\d+% {'more' if dearer else 'less'}$")
         for page in ("README.md", "docs/BENCHMARKS.md", NEWEST["page"], "docs/FAQ.md", "docs/GUIDE.md", "plugins/model-router/README.md", "bench/README.md", "site/index.html", "site/llms.txt", "CHANGELOG.md"):
             text = (self.root / page).read_text(encoding="utf-8")
             self.assertIn(saved, re.sub(r"<!--.*?-->", "", text), page)
             self.assertNotIn(SAID["saved"], text, page)
 
     def test_what_ran_is_said_in_one_place_and_every_page_takes_it_from_there(self):
-        now = "What ran sorted prompts as this version does."
+        now = "What ran is told here."
         self.change("bench/headline.json", NEWEST["ran"], now)
-        done = check(self.root)
-        self.assertIn("in claims(): What ran left all reviews on Opus", done.stderr)  # by the records it did
+        check(self.root)
         for page in ("README.md", "docs/BENCHMARKS.md", "docs/FAQ.md", "docs/GUIDE.md", "plugins/model-router/README.md", "bench/README.md", "site/index.html", "site/llms.txt", "CHANGELOG.md"):
             text = re.sub(r"<!--.*?-->", "", (self.root / page).read_text(encoding="utf-8"))
-            self.assertNotIn("left all reviews on Opus", text, page)
+            self.assertNotIn(NEWEST["ran"], text, page)
             self.assertIn(now, text, page)
 
-    def test_a_round_that_solves_no_fewer_runs_than_opus_alone_has_what_won_means_written_anew(self):
-        self.assertEqual(SAID["fewer"], f"{int(SAID['solved_opus']) - int(SAID['solved'].split()[0])} runs")
-        path = self.root / NEWEST["records"]
+    def test_a_round_that_solves_far_more_or_far_fewer_runs_has_its_sentences_written_anew(self):
+        path, now = self.root / NEWEST["records"], "1" if COUNTED["quality"]["word"] == "solves fewer" else "0"
         head, *rows = path.read_text(encoding="utf-8").splitlines(keepends=True)
         side, solved = (head.strip().split(",").index(name) for name in ("side", "solved"))
-        path.write_text(head + "".join(",".join(["1" if n == solved and cells[side] == "plugin" else cell for n, cell in enumerate(cells)]) for cells in (row.split(",") for row in rows)), encoding="utf-8")
-        self.assertIn("in claims(): Model Router solved fewer runs than Opus alone", check(self.root).stderr)
+        path.write_text(head + "".join(",".join([now if n == solved and cells[side] in OURS else cell for n, cell in enumerate(cells)]) for cells in (row.split(",") for row in rows)), encoding="utf-8")
+        self.assertIn(UNTRUE, check(self.root).stderr)
 
     def test_the_setting_that_ran_stands_beside_the_saving_on_every_page_and_is_the_one_in_the_rule(self):
         """The rule allows no saving without it, and `on` can be either of two."""
-        self.change("bench/headline.json", '"setting": "auto"', '"setting": "always"')
+        other = {"auto": "always", "always": "auto"}[NEWEST["setting"]]
+        self.change("bench/headline.json", f'"setting": "{NEWEST["setting"]}"', f'"setting": "{other}"')
         done = check(self.root)
-        self.assertIn("in claims(): The setting that ran is the one that the round's rule names", done.stderr)
+        self.assertIn(f"{UNTRUE}The setting that ran is the one that the round's rule names", done.stderr)
         for page in ("README.md", "docs/BENCHMARKS.md", "docs/FAQ.md", "docs/STRATEGY.md", "plugins/model-router/README.md", "bench/README.md", "CHANGELOG.md"):
-            self.assertRegex(re.sub(r"<!--.*?-->", "", (self.root / page).read_text(encoding="utf-8")), r"(?i)(session_routing`(\]\([^)]*\))?|the option) at `always`", page)
-        self.assertRegex((self.root / "site/index.html").read_text(encoding="utf-8"), r"<code>session_routing</code> at <!--f setting--><code>always</code><!--/f-->")
-        self.assertIn("with session_routing at always won", (self.root / "site/llms.txt").read_text(encoding="utf-8"))
+            self.assertRegex(re.sub(r"<!--.*?-->", "", (self.root / page).read_text(encoding="utf-8")), rf"(?i)(session_routing`(\]\([^)]*\))?|the option) at `{other}`", page)
+        self.assertRegex((self.root / "site/index.html").read_text(encoding="utf-8"), rf"<code>session_routing</code> at <!--f setting--><code>{other}</code><!--/f-->")
+        self.assertIn(f"Model Router with session_routing at {other} ", (self.root / "site/llms.txt").read_text(encoding="utf-8"))
 
     def test_a_block_that_lacks_a_run_is_left_out_as_the_rule_has_it_and_its_money_stays_in_the_sum(self):
-        counted, records = BOOK["counted"], self.root / NEWEST["records"]
-        head, first, *rest = records.read_text(encoding="utf-8").splitlines(keepends=True)
-        names, cells = head.strip().split(","), first.split(",")
+        counted, records = COUNTED, self.root / NEWEST["records"]
+        head, *rows = records.read_text(encoding="utf-8").splitlines(keepends=True)
+        names = head.strip().split(",")
+        at = next(n for n, row in enumerate(rows) if not row.split(",")[names.index("aside")] and counted["by_task"][row.split(",")[names.index("task")]]["runs"] == counted["each"])
+        cells = rows[at].split(",")
         cells[names.index("aside")] = "limit"
-        records.write_text(head + ",".join(cells) + "".join(rest), encoding="utf-8")
-        done, task = check(self.root), cells[names.index("task")]
+        records.write_text(head + "".join([*rows[:at], ",".join(cells), *rows[at + 1:]]), encoding="utf-8")
+        check(self.root)
+        task = cells[names.index("task")]
         now = json.loads((self.root / "bench/headline.json").read_text(encoding="utf-8"))["counted"]
         self.assertEqual((now["runs"], now["aside"], now["spent"]), (counted["runs"] - 1, counted["aside"] + 1, counted["spent"]))
         solved = re.search(rf"^\| `{task}` \|.*$", (self.root / NEWEST["page"]).read_text(encoding="utf-8"), re.M)[0]
         self.assertEqual(re.findall(r"/(\d+)", solved), [str(counted["by_task"][task]["runs"] - 1)] * 3)
-        self.assertIn("in claims(): Every task ran equally often", done.stderr)
+        self.assertRegex((self.root / "README.md").read_text(encoding="utf-8"), rf"{counted['each'] - 1} (?:or|to) \d runs each")
 
     def test_a_new_round_takes_the_links_the_charts_and_the_command_and_leaves_the_page_before_it_alone(self):
         """Also where both rounds are of one version."""
@@ -148,7 +171,7 @@ class Copies(unittest.TestCase):
         self.change("tools/docs_pages.py", f'    ("{NEWEST["page"]}"', f'    ("{page}", "The next round", "What did it cost?", 3),\n    ("{NEWEST["page"]}"')
         self.change("bench/headline.json", f'"page": "{NEWEST["page"]}"', f'"page": "{page}"')
         self.change("bench/headline.json", f'"records": "{NEWEST["records"]}"', '"records": "bench/next/runs.csv"')
-        self.double("bench/next/runs.csv")
+        self.times("bench/next/runs.csv", 2)
         self.change("docs/GUIDE.md", "\n### The routing pane\n", f"\nA task cost <!--f saved-->less<!--/f--> in [the round]({Path(NEWEST['page']).name}).\n\n### The routing pane\n")
         before = {path: path.read_bytes() for path in (self.root / "docs/assets").glob("bench-*.svg")}
         told = (self.root / NEWEST["page"]).read_text(encoding="utf-8").split("\n# ", 1)[1]
