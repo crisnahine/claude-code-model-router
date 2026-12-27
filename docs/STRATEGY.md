@@ -33,7 +33,7 @@
 - **Haiku for changes to code:** a blind review [found more serious faults](GUIDE.md#session-routing) (not published).
 - **High effort everywhere:** a session at `xhigh` with the plugin cost [1.29 times](BENCHMARK_0.3.1.md) one at `medium` without it (95% range 1.02 to 1.63, not proven in dollars).
 - **Notes with general advice at a session's start:** they didn't win. No figure is published.
-- **The first wording for reviews:** 41 of 48 went to Sonnet, and its rule asked for 90 in 100 (commit `2474bc4d`).
+- **The first wording for reviews:** 41 of 48 went to Sonnet, and its rule asked for 90 in 100 (commit `2474bc4d`). Today's wording names three cases that it had missed: a second pass, a pasted change and a settings file.
 - **A sorting line that sends large builds from a page of rules to Opus:** it sent 48 of 48 there, and 0 of 48 ordinary changes. But 6 of 286 answers sent Opus's work to a weaker model. That is 2.1 in 100, and the rule of that trial allowed 2. Two of the 6 were among the 12 answers on reviews of access rights. A later try needs new prompts (our trial, not published).
 - **A second look at Sonnet's finished work by one request without tools:** Haiku asked three times, Sonnet and Opus each named 4 of 14 known faults, and its rule asked for 7. So hard work stays on Opus (our trial, not published).
 - **A checker after large changes,** which writes and runs 12 cases of its own: Sonnet named the known fault in 6 of 16 tries and on 3 of 6 tasks, and its rule asked for 8 and 4. Opus named none in 13 tries and passed its price limit. Neither raised a false alarm on 8 clean answers (our trial, not published).
