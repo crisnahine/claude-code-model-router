@@ -102,7 +102,10 @@ export async function noteWords($: EngineInterface, live: Live, desk: Desk): Pro
     const prompts = [...rows.filter(({ role }) => role === 'user').map(({ text }) => text), live.turn.asks ?? '']
     const started = await commandLine($)
     const [named, effort] = [modelIn(started, prompts), effortIn(started, prompts)]
-    if (live.typed === undefined && isEffort(effort)) live.typed = effort
+    if (live.typed === undefined && isEffort(effort)) {
+      live.typed = effort
+      keepSession($, live) // this line isn't read again
+    }
     if (named && named !== 'default') await notePick($, live, desk, named, { pid })
     else await noteSaid($, live, { ...live.book.choice, pid })
   }
@@ -171,9 +174,21 @@ export async function findResumed($: EngineInterface, live: Live): Promise<void>
   if (started.trimEnd().includes('\n') && modelIn(started) === null) live.resumed = { on }
 }
 
-/** Puts on record where the conversation is. */
-function settle($: EngineInterface, live: Live, stay: Stay): void {
-  if (JSON.stringify(stay) !== JSON.stringify(live.book.stay)) void edit($, live, book => ({ ...book, stay }))
+/** Puts on record where a request takes the conversation. An answer makes that so. Where the turn ends with none, no prompt cache holds the conversation there, so it is again
+ *  where it was, and the person reads `said` then. */
+function settle($: EngineInterface, live: Live, stay: Stay, said: string | null = null): void {
+  const { turn, turn: { undo }, book: { stay: was } } = live
+  if (JSON.stringify(stay) === JSON.stringify(was)) return
+  void edit($, live, book => ({ ...book, stay }))
+  turn.undo = () => {
+    // What the person said of the model since stands, and so does a compaction.
+    if (JSON.stringify(live.book.stay) === JSON.stringify(stay)) {
+      leaveWay(live)
+      void edit($, live, ({ stay: _, ...book }) => ({ ...book, ...(was ? { stay: was } : {}) }))
+      if (said && live.book.choice?.by !== 'person') $.ui.log(said)
+    }
+    undo?.()
+  }
 }
 
 /** The same, and tells the person where the conversation runs on another model from here on. */
@@ -184,22 +199,6 @@ async function leave($: EngineInterface, live: Live, desk: Desk, setup: Setup, s
   const said = stayText(setup, stay, true)
   if (said) $.ui.log(said)
   refresh($, live, desk)
-}
-
-/** A prompt's choice got no answer, as where the person stopped the turn. No prompt cache holds the conversation there, so it is again where it was, and the person
- *  reads that where they had read of a move. */
-function takeBack($: EngineInterface, live: Live, chosen: Stay, was: Stay | undefined, said: string | null): void {
-  // What the person said of the model since stands, and so does a compaction.
-  if (JSON.stringify(live.book.stay) !== JSON.stringify(chosen)) return
-  leaveWay(live)
-  void edit($, live, ({ stay: _, ...book }) => ({ ...book, ...(was ? { stay: was } : {}) }))
-  if (said) $.ui.log(said)
-}
-
-/** What the turn does as it ends with no answer, before what it was to do already: the last choice is taken back first. */
-function undoing(turn: Turn, run: () => void): void {
-  const { undo } = turn
-  turn.undo = () => { run(); undo?.() }
 }
 
 /** An answer tells which model a family's name runs on. */
@@ -271,6 +270,14 @@ async function hasAnswer($: EngineInterface, { book: { stay, isCompacted } }: Li
   if (!answersIn(rows).length || stay || isCompacted) return answersIn(rows).length > 0
   return $.session.messages({ as: 'api' }).then(given => given.some(({ role }) => role === 'assistant'), () => true)
 }
+/** The text of Claude's last answer among these rows, '' for none. A line that tells of a failure stands there as one too, whatever it says, and also after a resume. Claude
+ *  isn't given it, and each other text as the row has it (measured on 2.1.358). */
+async function lastAnswer($: EngineInterface, rows: readonly SessionMessage[]): Promise<string> {
+  const last = answersIn(rows).filter(({ text }) => text.trim()).at(-1)?.text ?? ''
+  const given = last ? await $.session.messages({ as: 'api' }).catch(() => []) : []
+  const texts = given.flatMap(({ role, content }) => (role === 'assistant' ? content.flatMap(({ type, text }) => (type === 'text' && typeof text === 'string' && text.trim() ? [text] : [])) : []))
+  return texts.some(text => text.trim() === last.trim()) ? last : texts.at(-1) ?? last
+}
 /** The model that the conversation's prompt cache is on as its next prompt comes, null for none, and the weakest that this prompt can choose, null for any. One that had
  *  answers before anything chose here has it on the session's own, until it is compacted. */
 function cacheOf({ stay, isCompacted }: Book, own: string, hasAnswers: boolean): { from: string | null; least: string | null } {
@@ -338,17 +345,15 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
     await leave($, live, desk, setup, { on, own: sessionModel, ...(stay.isFree && turn.isFreed ? { isFree: true } : {}) })
     return goes(on)
   }
-  const last = answersIn(rows).filter(({ text }) => text.trim()).at(-1)?.text ?? ''
   const { from, least } = cacheOf(live.book, own, await hasAnswer($, live, rows))
   live.unsorted = least !== own ? null : stay ? live.unsorted : LATE
   if (!isAlways) await tellFirst($, live, own)
-  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? last : '', own, from, least }, signal)
+  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from ? await lastAnswer($, rows) : '', own, from, least }, signal)
   if (on === null || live.turn !== turn) return AS_IS // its turn is over
   if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile
   const [chosen, isMoved] = [{ on, own: sessionModel }, on !== (from ?? own)]
   const said = isMoved ? stayText(setup, chosen, !!from) : null
-  settle($, live, chosen)
-  undoing(turn, () => takeBack($, live, chosen, stay, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE)))
+  settle($, live, chosen, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE))
   if (said) $.ui.log(said)
   if (isMoved) refresh($, live, desk)
   return goes(on)
@@ -403,7 +408,10 @@ export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e
   const isAlone = isIdle(live)
   const done = yield* isAlone ? next(e) : routed($, live, desk, e, next)
   if (!done.usage) return done
-  live.turn.undo = undefined
+  if (live.turn.undo) {
+    live.turn.undo = undefined
+    keepSession($, live) // the choice that the person gave back is used up
+  }
   if (live.book.isCompacted) await edit($, live, ({ isCompacted: _, ...book }) => book) // its prompt cache is there again
   // Nor does the next prompt choose freely then, unless the person turned the routing on meanwhile.
   if (isAlone && isIdle(live) && live.book.stay?.isFree) await edit($, live, book => (book.stay ? { ...book, stay: { on: book.stay.on, own: book.stay.own } } : book))
@@ -432,7 +440,6 @@ async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepIn
     settle($, live, { on, own })
     refresh($, live, desk)
     turn.way = { from: e.model, ...(bare(ownOf(live, e.model)) === bare(e.model) ? { to: own } : homeOf(live, setup, e.model, own)) }
-    undoing(turn, () => takeBack($, live, { on, own }, stay, null)) // where that one gives none either
     const failed = was && was !== on ? `${titled(was)} gave no answer.` : null
     const other = setup.reg.family(e.model)
     return { own, said: failed && `${failed} ${stayText(setup, { on, own }, true)}`, other: failed && other && `${failed} This one is from ${titled(other)}, your fallback model.` }
