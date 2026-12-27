@@ -647,8 +647,11 @@ test('a stage that says `inherit` runs on the session\'s model under a limit too
   const env = { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }
   const runs = (session: string) => ({ model }: { model?: string }) => (!model || model === 'inherit' ? session : model)
   for (const [model, max_tier, goes] of [['claude-opus-5-6', undefined, 'inherit'], ['claude-opus-5-6', 'opus', 'opus'], ['claude-opus-5-6', 'fable', 'opus'], ['claude-opus-5-6', 'sonnet', 'sonnet'], ['claude-fable-5-2', 'opus', 'opus']] as const) {
-    const { sent } = await (await play({ env, model, options: max_tier ? { max_tier } : {} })).agent({ model: 'inherit' }, { workflow: true, runs: runs(model) })
-    assert.equal(sent.model, goes, `${model} ${max_tier}`)
+    // Also a stage of the built-in agents that run on a weaker model where nothing names one.
+    for (const subagent_type of ['general-purpose', 'Explore', 'web-fetch', 'statusline-setup']) {
+      const { sent } = await (await play({ env, model, options: max_tier ? { max_tier } : {} })).agent({ model: 'inherit', subagent_type }, { workflow: true, runs: runs(model) })
+      assert.equal(sent.model, goes, `${subagent_type} ${model} ${max_tier}`)
+    }
   }
 })
 

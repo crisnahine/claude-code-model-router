@@ -126,7 +126,7 @@ function runsAs(reg, facts, model) {
 }
 function builtInModel(reg, facts) {
   const { agent, definition, parent } = facts;
-  if (definition?.source !== "builtin") return void 0;
+  if (definition?.source !== "builtin" || definition.inherits) return void 0;
   if (agent === "Explore" || agent === "Plan") return agent === "Explore" && parent === "fable" ? null : parent;
   return OWN[agent] && runsAs(reg, facts, OWN[agent]);
 }
@@ -1106,7 +1106,7 @@ function restsOn({ agent, definition, parent }, { builtIn: builtIn2 }, model) {
 }
 function movedStart(facts, reg, settings, asked) {
   const { agent, definition, parent, runs: runs2 } = facts;
-  const finder2 = agent === "Explore" && definition?.source === "builtin" && parent ? reg.modelFor("lookup") : null;
+  const finder2 = agent === "Explore" && definition?.source === "builtin" && !definition.inherits && parent ? reg.modelFor("lookup") : null;
   if (finder2 && !(finder2 === "haiku" && facts.hasOldHaiku) && reg.stronger(parent, runs2.get(finder2) ?? finder2)) {
     const target = settings.floor && runs2.get(finder2) || finder2;
     return { target, level: "lookup", source: "router", because: { kind: "finder" }, why: `${agentName(agent)} only finds, so it runs on ${target}` };

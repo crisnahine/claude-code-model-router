@@ -344,7 +344,7 @@ function restsOn({ agent, definition, parent }: Facts, { builtIn }: Asked, model
 function movedStart(facts: Facts, reg: Registry, settings: Settings, asked: Asked): Start | null {
   const { agent, definition, parent, runs } = facts
   // Behind a gateway's own model name nothing tells that the weakest is there.
-  const finder = agent === 'Explore' && definition?.source === 'builtin' && parent ? reg.modelFor('lookup') : null
+  const finder = agent === 'Explore' && definition?.source === 'builtin' && !definition.inherits && parent ? reg.modelFor('lookup') : null
   if (finder && !(finder === 'haiku' && facts.hasOldHaiku) && reg.stronger(parent, runs.get(finder) ?? finder)) {
     const target = (settings.floor && runs.get(finder)) || finder
     return { target, level: 'lookup', source: 'router', because: { kind: 'finder' }, why: `${agentName(agent)} only finds, so it runs on ${target}` }
