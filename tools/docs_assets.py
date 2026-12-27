@@ -257,15 +257,15 @@ def diagram_two_paths() -> str:
            text(32, 66, "The mod and the settings hooks run the same TypeScript, so both decide a call the same way.", "mut", 13.5)]
     out.append(card(32, 92, 410, 100, rx=12, cls="faint", sw=0))
     out.append(text(52, 118, "Claude Code engine events", "ink b", 14.5))
-    out.append(chip_row(52, 128, ["tool.describe", "agent.spawn", "tool.call"], 11.5, 6))
+    out.append(chip_row(52, 128, ["prompt.attachment", "agent.spawn", "tool.call"], 11.5, 6))
     out.append(chip_row(52, 158, ["turn.step", "turn.complete"], 11.5, 6))
     out.append(card(32, 222, 410, 126, rx=12))
     out.append('<rect x="33" y="238" width="4" height="94" rx="2" class="r2"/>')
     out.append(text(52, 252, "The mod: hooks/router.ts", "ink b", 15))
-    out.append(lines(52, 276, ["Primary path. Gives Claude the guide, and holds each",
-                               "spawn to your rules and each request to your limits.",
-                               "Answers /model-router, also in claude -p. With a person",
-                               "at the prompt: status line, pane and session check."], "mut", 13, 19))
+    out.append(lines(52, 276, ["Primary path. Gives Claude the guide, holds each spawn",
+                               "to your rules and each request to your limits. Chooses",
+                               "your conversation's model with session_routing. Answers",
+                               "/model-router. With a person: status line, pane, check."], "mut", 13, 19))
     out.append(card(478, 92, 410, 256, rx=12, cls="faint", sw=0))
     out.append(text(498, 120, "Settings hooks: hooks/hooks.json", "ink b", 14.5))
     out.append(chip_row(498, 130, ["SessionStart", "UserPromptSubmit", "PreToolUse"], 11.5))
@@ -288,8 +288,8 @@ def diagram_two_paths() -> str:
     out.append(chip_row(156, 450, ["world", "registry", "limits", "pick", "route", "notes", "book"], 11.5))
     out.append(text(156, 500, "One decision, one set of texts for both paths. scripts/router.mjs bundles it with classic/ for Node.js.", "mut", 13))
     title = "Two control paths, one router"
-    label = ("Claude Code engine events, such as tool.describe, agent.spawn, tool.call, turn.step and turn.complete, reach the mod, "
-             "hooks/router.ts. It gives Claude the guide, holds each spawn to your rules and each request to your limits, and answers "
+    label = ("Claude Code engine events, such as prompt.attachment, agent.spawn, tool.call, turn.step and turn.complete, reach the mod, "
+             "hooks/router.ts. It gives Claude the guide, holds each spawn to your rules and each request to your limits, chooses your conversation's model where session_routing is on, and answers "
              "/model-router, also in claude -p. With a person at the prompt it shows the status line and the pane and runs the session check. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
              "UserPromptExpansion, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) are the "
              "fallback where mods are blocked. scripts/hook.sh runs the same router with Node.js, through classic, or, where Node.js is missing or fails, "
