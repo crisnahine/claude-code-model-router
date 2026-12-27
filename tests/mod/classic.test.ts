@@ -1978,8 +1978,20 @@ test('a model or a server a project\'s settings chose leaves no mark where it fa
     const m = machine({ files: { 'repo/.claude/settings.json': { env } }, env })
     const given = { model: 'sonnet' }
     for (const id of ['a1', 'a2']) assert.match((await inBackground(m, id, 'failed', { given })).said, /re-issued with model: "opus"/)
-    for (const id of ['a3', 'a4']) await inBackground(m, id, 'completed', { given, resolvedModel: 'claude-haiku-5-5', did: {} })
+    for (const id of ['a3', 'a4']) await inBackground(m, id, 'completed', { given, resolvedModel: 'claude-haiku-5-5', did: { model: 'claude-haiku-5-5' } })
     assert.deepEqual(marksOf(m), {})
+  }
+})
+
+test('a call that failed on an overload or was stopped leaves no mark on its model, and brings no word', async () => {
+  for (const error of ['API Error: 529 overloaded_error', 'Request was aborted by the user']) {
+    const m = machine()
+    for (const id of ['t1', 't2']) {
+      await m.agent({ model: 'sonnet' }, { tool_use_id: id })
+      assert.equal(await m.said('failed', { tool_use_id: id, tool_input: { subagent_type: 'general-purpose', description: 'Fix it', model: 'sonnet' }, model: 'claude-opus-5-6', error }), '', error)
+    }
+    assert.equal(existsSync(join(m.data, 'health.json')) && !!marksOf(m).sonnet, false, error)
+    assert.equal((await m.agent({ model: 'sonnet' }, { tool_use_id: 't3' }))?.hookSpecificOutput.updatedInput?.model ?? 'sonnet', 'sonnet', error)
   }
 })
 
