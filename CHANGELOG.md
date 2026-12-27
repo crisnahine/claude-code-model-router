@@ -86,7 +86,9 @@ Nobody else has to change anything.
 - The pane keeps long names and texts inside its width. Where you rank two models of one family, an agent stands on the rung of its own.
 - `/model-router` and the pane give a reason in words for you, not for Claude. With routing off, `/model-router` says that your limits don't hold either.
 - In `model-router.json`, a `strength` below 0 is dropped and named. A project's models no longer widen the range for the `needs` of your own levels.
-- `/model-router on` no longer says that a hook above `max_tier` is held later where the router can't hold it.
+- `/model-router on` no longer says that a hook above `max_tier` is held later where the router can't hold it. After a `/clear` that ends `/model-router off`, a line now says where a hook or a project's advisor is held only later.
+- Where "Summarize from here" in `/rewind` took out the last word on a changed guide, Claude is told it again. A session killed in its first turn no longer gets the guide twice. Where your organization manages Claude Code, both stay as they were, but a changed guide no longer comes a second time after `/compact`.
+- An agent whose run ends in the moment of a `/clear` counts once in the usage. It counted twice.
 
 ## 0.3.1 - 2026-12-25
 
