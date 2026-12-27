@@ -33,7 +33,7 @@ The figures hold for the models named. We measure again when Claude has a new on
 
 ## What a request costs
 
-Five of the <!--f tasks-->48<!--/f--> tasks, the first of each kind by name, so nobody picked the winners. The real requests are longer, <!--f words_from-->84<!--/f--> to <!--f words_to-->220<!--/f--> words, and nearly all name the pages that say what is right. The price is the mean of <!--f each-->4<!--/f--> runs:
+Five of the <!--f tasks-->48<!--/f--> tasks, the first of each kind by name, so nobody picked the winners. The real requests are longer, <!--f words_from-->84<!--/f--> to <!--f words_to-->220<!--/f--> words, and nearly all name the pages that say what is right. The price is the cost until solved: the mean of <!--f each-->4<!--/f--> runs, where each unsolved one is charged one more run on Opus alone. <!--f requests_unsolved-->No side solved the lanes; a run there cost $1.24, $1.33 and $0.54.<!--/f-->
 
 <!--block requests-->
 
@@ -43,7 +43,7 @@ Five of the <!--f tasks-->48<!--/f--> tasks, the first of each kind by name, so 
 | Send dock stations one command at a time | $0.77 | $0.78 on Opus | $0.45 |
 | Build lanes, so one slow service blocks nobody | $2.48 | $2.57 on Opus | $1.78 |
 | Review a change that lets lab results out | $0.46 | **$0.41** mostly on Opus | $0.26 |
-| Find why some attendance certificates are wrong | $0.51 | **$0.43** mostly on Sonnet | $0.30 |
+| Find why some attendance certificates are wrong | $0.51 | **$0.43** half on Sonnet | $0.30 |
 
 <!--/block-->
 
@@ -64,7 +64,7 @@ These five together cost <!--f requests_saved-->4% less<!--/f-->. Your mix of wo
 
 - **Sonnet costs half as much per token**, by Anthropic's [list prices](bench/prices.json).
 - **Most of these tasks came out right on either.** In <!--f all_solved-->42 of the 48<!--/f--> every run was solved in all three kinds of session. Of the <!--f gone_runs-->106<!--/f--> runs that left Opus <!--f gone_solved-->104<!--/f--> were solved. Opus alone solved <!--f gone_opus-->105<!--/f--> in the same rounds.
-- **It sorts before it runs.** Sonnet first sorts your prompt, in a short request of its own. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Security, access rights and shared state stay on Opus, also in a review. So do causes nobody has found, and a review that also mends what it finds. In doubt between two, the stronger one gets it. <!--f ran-->What ran sorted prompts as this version does. Where `auto` acts, it sorts the same way.<!--/f-->
+- **It sorts before it runs.** Sonnet first sorts your prompt, in a short request of its own. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. In this round <!--f reviews_stayed-->16 of 24<!--/f--> review runs stayed on Opus. A single look or command goes to Haiku. Security, access rights and shared state stay on Opus, also in a review. So do causes nobody has found, and a review that also mends what it finds. In doubt between two, the stronger one gets it. <!--f ran-->The measured build sorted prompts as this version does. `auto` sorts the same way where it acts.<!--/f-->
 
 ## If your session runs on Fable
 
@@ -108,14 +108,14 @@ Claude Code has `/model opusplan` built in: Opus in plan mode, Sonnet outside it
 
 <!--/block-->
 
-Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 fewer to 5.1 more<!--/f-->).
+Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 in 100 fewer to 5.1 in 100 more<!--/f-->).
 
 **We haven't proven that Opus on the hard work is worth that.** Neither solved provably more. Of the <!--f stayed_runs-->86<!--/f--> runs that stayed on Opus <!--f stayed_solved-->80<!--/f--> were solved. Plain Sonnet solved <!--f stayed_sonnet-->76<!--/f--> in the same rounds. By the same rule plain Sonnet would have won against Opus too, at a lower price.
 
 ## What it costs
 
 - **The plugin** is free. Claude bills your plan or API account as before.
-- **Sorting** a prompt costs about <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. The dollars above include it.
+- **Sorting** a prompt costs about <!--f sort_usd-->a quarter of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. The dollars above include it.
 - **Time.** A task took <!--f time-->1.09 times<!--/f--> as long as on Opus alone, on average.
 - **On a plan** such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured whether they last longer.
 - **Some answers.** In <!--f only_opus-->3 of 192<!--/f--> pairs of runs, Opus alone solved the task and Model Router didn't. In <!--f only_router-->3<!--/f--> it was the other way round.
@@ -164,7 +164,7 @@ python3 bench/always/recount.py
 
 It counts all <!--f all_runs-->576<!--/f--> runs again by the same rule, and makes no paid call. [The round's folder][round] has the rule, every run, and each task with its check.
 
-Three reasons for doubt: we measured our own plugin, Claude wrote the tasks, and only our word says that the rule came first.
+Two reasons for doubt: we measured our own plugin, and Claude wrote the tasks. The rule has <!--f rule_stood-->[stood on GitHub](https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116) since 13:31 UTC on 27 December<!--/f-->. Only our word says that no paid run had begun by then.
 
 ## Requirements
 

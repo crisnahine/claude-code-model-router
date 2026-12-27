@@ -10,9 +10,9 @@
 
 - **[Session routing](GUIDE.md#session-routing) won [the newest round, of <!--f month-->December 2026<!--/f-->](BENCHMARK_OPUS_5.6.md)** against <!--f opus-->Opus 5.6<!--/f--> alone, on <!--f tasks-->48<!--/f--> tasks, <!--f each-->4<!--/f--> runs a side. With the option at <!--f setting-->`always`<!--/f--> a task cost <!--f saved-->25% less<!--/f--> on average (95% range <!--f saved_range-->18% to 31%<!--/f-->). It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->.
 - **It had won [the round before](BENCHMARK_OPUS_5.6_2026-12-26.md) too,** with an earlier build at `auto`, on other tasks.
-- **Plain <!--f sonnet-->Sonnet 5.6<!--/f--> was the cheapest:** <!--f sonnet_saved-->44% less<!--/f-->, with <!--f solved_sonnet-->181<!--/f--> solved. Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 fewer to 5.1 more<!--/f-->).
+- **Plain <!--f sonnet-->Sonnet 5.6<!--/f--> was the cheapest:** <!--f sonnet_saved-->44% less<!--/f-->, with <!--f solved_sonnet-->181<!--/f--> solved. Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 in 100 fewer to 5.1 in 100 more<!--/f-->).
 - **Only work that leaves Opus can save.** What always stayed there cost <!--f never_more-->1% more<!--/f--> on average ([read this before you quote it](BENCHMARK_OPUS_5.6.md#before-you-quote-this)).
-- **In a Fable session choosing models for agents cost less** (0.3.1, <!--f fable_tasks-->20<!--/f--> tasks that start agents): <!--f fable_medium_times-->0.56 times<!--/f--> at `medium` and <!--f fable_xhigh_times-->0.30 times<!--/f--> at `xhigh`. With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->), and plain Opus 5.6 did the tasks [for less](BENCHMARK_FABLE_5.2.md#before-you-quote-this).
+- **In a Fable session choosing models for agents cost less** (December 2026, an earlier version, <!--f fable_tasks-->20<!--/f--> tasks that start agents): <!--f fable_medium_times-->0.56 times<!--/f--> at `medium` and <!--f fable_xhigh_times-->0.30 times<!--/f--> at `xhigh`. With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->), and plain Opus 5.6 did the tasks [for less](BENCHMARK_FABLE_5.2.md#before-you-quote-this).
 
 ## How it works, and why
 
@@ -69,7 +69,7 @@ So the pages for readers name Claude's models, the month and the page of the rou
 
 ## How to change a protected part
 
-1. **Try it small first**, with no benchmark run. It calls a model on the owner's account, about <!--f sort_usd-->a fifth of a cent<!--/f--> for each prompt sorted, so ask first.
+1. **Try it small first**, with no benchmark run. It calls a model on the owner's account, about <!--f sort_usd-->a quarter of a cent<!--/f--> for each prompt sorted, so ask first.
    - Write down the rule before you start: how many prompts, and what has to come out. Our trials asked that at least 90 in 100 plain reviews go to Sonnet, and that at most 2 in 100 answers on hard prompts go too low.
    - Use easy and hard prompts that nobody tuned the text on, and new ones after a failed trial. There is no script for this: `sort` in `hooks/mod/conversation.ts` shows the request.
    - For the guide, the [live evals](TESTING.md#live-evals) are the small trial. They are paid too.

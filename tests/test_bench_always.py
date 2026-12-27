@@ -65,7 +65,9 @@ class RoundAtAlways(unittest.TestCase):
         with open(FOLDER / "runs.csv", newline="", encoding="utf-8") as f:
             ran = [(datetime.strptime(row["started_at"], "%Y-%m-%dT%H:%MZ"), int(row["seconds"] or 0)) for row in csv.DictReader(f) if row["started_at"]]
         day = lambda clock: datetime.strptime(f"2026-12-27 {clock}", "%Y-%m-%d %H:%M")  # noqa: E731
-        self.assertEqual([str(at) for at, _ in ran if day("14:33") < at < day("15:09")], [])
+        self.assertEqual([str(at) for at, _ in ran if day("14:33") <= at < day("15:09")], [])
+        for page in (self.page, (ROOT / "docs/BENCHMARK_FABLE_5.2.md").read_text(encoding="utf-8")):  # both tell of the same job
+            self.assertEqual(re.findall(r"from (14:\d\d) to (15:\d\d) UTC", page), [("14:32", "15:09")])
         self.assertEqual([str(at) for at, seconds in ran for reset in ("16:14", "16:20") if at < day(reset) and at + timedelta(seconds=seconds) > day(reset) + timedelta(minutes=1)], [])
 
     def test_no_file_of_the_round_names_a_folder_of_one_machine(self):

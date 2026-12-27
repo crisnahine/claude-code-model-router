@@ -43,6 +43,12 @@ class Headline(unittest.TestCase):
         table = "\n".join(line for line in (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8").splitlines() if line.startswith("| ["))
         self.assertEqual([page.name for page in (ROOT / "docs").glob("BENCHMARK_*.md") if f"]({page.name})" not in table], [])
 
+    def test_a_verdict_names_the_models_and_no_version_of_the_plugin(self):
+        first = {path.name: path.read_text(encoding="utf-8").split("\n# ", 1)[1].split("\n\n")[1] for path in (ROOT / "docs").glob("BENCHMARK_*.md") if not re.search(r"\d\.\d+\.\d", path.stem)}
+        first["STRATEGY.md"] = (ROOT / "docs/STRATEGY.md").read_text(encoding="utf-8").split("\n## What won\n", 1)[1].split("\n## ", 1)[0]
+        self.assertGreater(len(first), 3)
+        self.assertEqual({name: found for name, text in first.items() if (found := re.findall(r"\b0\.\d+\.\d+\b", re.sub(r"\]\([^)]*\)", "]", text)))}, {})
+
 
 class Words(unittest.TestCase):
     """How a figure is said, whichever way a round comes out."""
@@ -71,8 +77,32 @@ class Words(unittest.TestCase):
         tool = self.tool()
         for low, high, words in ((.71, .86, "14% to 29%"), (.88, 1.05, "5% more to 12% less"), (1.12, 1.45, "12% to 45%"), (.88, .998, "0.2% to 12%")):
             self.assertEqual(tool.spread({"low": low, "high": high}), words)
-        for low, high, words in ((-.062, .015, "6.2 fewer to 1.5 more"), (-.063, -.012, "1.2 to 6.3 fewer"), (.004, .05, "0.4 to 5.0 more")):
+        for low, high, words in ((-.062, .015, "6.2 in 100 fewer to 1.5 in 100 more"), (-.063, -.012, "1.2 in 100 to 6.3 in 100 fewer"), (.004, .05, "0.4 in 100 to 5.0 in 100 more")):
             self.assertEqual(tool.apart_range(low, high), words)
+
+    def test_the_table_of_requests_says_mostly_only_of_more_than_half_the_runs(self):
+        tool, hand = self.tool(), BOOK["hand"]
+        for went, words in (("sonnet 2, opus 2", "half on Sonnet"), ("opus 2, sonnet 2", "half on Sonnet"), ("opus 1, sonnet 3", "mostly on Sonnet"), ("opus 3, sonnet 1", "mostly on Opus"), ("opus 4", "on Opus"),
+                            ("opus 2, sonnet 1, haiku 1", "half on Opus"), ("opus 1, sonnet 1, haiku 1", "partly on Sonnet")):
+            c = {**COUNTED, "by_task": {t: {**one, "ran_on": went} for t, one in COUNTED["by_task"].items()}}
+            self.assertEqual({re.sub(r"^\**\$[\d.]+\** ", "", row.split(" | ")[2]) for row in tool.requests_table(hand, c).splitlines()[2:]}, {words}, went)
+
+    def test_a_shown_task_that_no_side_solved_is_named_with_what_a_run_there_cost(self):
+        tool, hand = self.tool(), BOOK["hand"]
+        first, second = [task for task, _ in tool.requests(hand, COUNTED)][:2]
+        solved = {t: {k: v for k, v in one.items() if k != "a_run"} for t, one in COUNTED["by_task"].items()}
+        say = lambda by: tool.said({**hand, "in_short": {first: "the first"}}, {**COUNTED, "by_task": {**solved, **by}})["requests_unsolved"]  # noqa: E731
+        self.assertEqual(say({}), "")
+        by = {first: {**solved[first], "a_run": [1.234, 2, .5]}}
+        self.assertEqual(say(by), "No side solved the first; a run there cost $1.23, $2.00 and $0.50.")
+        self.assertEqual(say({**by, second: {**solved[second], "a_run": [1, 1, 1]}}), f"No side solved the first; a run there cost $1.23, $2.00 and $0.50. No side solved \"{hand['requests'][second]}\"; a run there cost $1.00, $1.00 and $1.00.")
+
+    def test_what_sorting_costs_and_how_many_reviews_stayed_come_from_the_records(self):
+        tool, hand = self.tool(), BOOK["hand"]
+        for usd, words in ((.00206, "a fifth of a cent"), (.00246, "a quarter of a cent"), (.0049, "half a cent"), (.0123, "$0.0123")):
+            self.assertEqual(tool.said(hand, {**COUNTED, "sort_usd": usd})["sort_usd"], words)
+        kinds = [{**k, "runs": 24, "left": 8 if k["name"] == "Reviews" else 1} for k in COUNTED["kinds"]]
+        self.assertEqual(tool.said(hand, {**COUNTED, "kinds": kinds})["reviews_stayed"], "16 of 24")
         self.assertEqual([tool.apart(share) for share in (-.0208, 0, .125)], ["2.1 runs in 100 fewer", "as many runs", "12.5 runs in 100 more"])
         for runs, words in (([4, 4], "4"), ([4, 3], "3 or 4"), ([2, 3, 4], "2 to 4")):
             self.assertEqual(tool.runs_each({"by_task": {str(n): {"runs": k} for n, k in enumerate(runs)}}), words)
@@ -148,6 +178,16 @@ class Copies(unittest.TestCase):
             text = re.sub(r"<!--.*?-->", "", (self.root / page).read_text(encoding="utf-8"))
             self.assertNotIn(NEWEST["ran"], text, page)
             self.assertIn(now, text, page)
+
+    def test_the_place_where_the_rule_stood_belongs_to_the_round(self):
+        public, now = NEWEST["rule_public"], "https://github.com/somebody/else/pull/1"
+        for words in (public["url"], public["since"].split()[0]):
+            self.assertIn(words, (self.root / NEWEST["page"]).read_text(encoding="utf-8"))
+        self.change("bench/headline.json", public["url"], now)
+        check(self.root)
+        text = (self.root / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn(public["url"], text)
+        self.assertIn(f"[stood on GitHub]({now}) since {public['since']}", text)
 
     def test_a_round_that_solves_far_more_or_far_fewer_runs_has_its_sentences_written_anew(self):
         path, now = self.root / NEWEST["records"], "1" if COUNTED["quality"]["word"] == "solves fewer" else "0"

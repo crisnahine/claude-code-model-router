@@ -4,7 +4,7 @@
 
 # Benchmark on Fable 5.2
 
-**In a Fable 5.2 session, Model Router 0.3.1 beat Claude Code without it on cost. Work that starts agents cost 44% less a task at medium effort, and 70% less at xhigh.** By the rule we had fixed before the first paid run, the verdict is "costs less" at both efforts.
+**In a Fable 5.2 session, an earlier version of Model Router beat Claude Code without it on cost, in December 2026. Work that starts agents cost 44% less a task at medium effort, and 70% less at xhigh.** By the rule we had fixed before the first paid run, the verdict is "costs less" at both efforts.
 
 | Fable 5.2 session | Without Model Router | With Model Router | Cost of a task with it (95% range) | Solved without it | Solved with it |
 | :- | -: | -: | :- | -: | -: |
@@ -71,7 +71,7 @@ These are all the failed runs, the first ones and the repeats:
 How the repeats ran:
 
 - **The Mac was busy.** They ran on 27 December, beside other work of ours. Sessions of 11 runs were stopped at their time, 6 without Model Router and 5 with it. The rule has no place for a slow machine, so each run counts as it came out.
-- **Work that two sessions left behind ran beside the others**, all on 27 December. Eight processes of one session did so from 08:20 to about 09:36 UTC. Another left 24 jobs that held the processor from 14:32 to 15:09 UTC.
+- **Work that two sessions left behind ran beside the others**, all on 27 December. Eight processes of one session did so from 08:20 to about 09:36 UTC. Another left 24 processes that held the processor from 14:32 to 15:09 UTC.
 - **Their money limit was raised**, from $240 to $480, with 7 of the 12 on record. Those had cost $163.13, so the old limit would have left runs out. Known by then were the side and the price of each repeat, and that a first session on each side had met its time. Nobody had read whether a repeat solved its task ([the second amendment](../bench/fable/AMENDMENT-2.md)).
 - **4 runs were set aside and ran again**, 2 without Model Router and 2 with it. Of these, 3 met the old money limit and 1 was cut off by a reset of the Mac.
 - **The reset** came at 16:14 UTC on 27 December, during a run of `deadlock-three-modules`. What that run had paid can't be read any more. So all that was set aside for it, $20.35, counts as its price.

@@ -25,10 +25,10 @@ Nobody else has to change anything.
 [The benchmark on Opus 5.6](docs/BENCHMARK_OPUS_5.6.md) measured the option on <!--f tasks-->48<!--/f--> single requests, by a rule fixed before the first paid run:
 
 - Against Opus alone, a task in an <!--f opus-->Opus 5.6<!--/f--> session with `session_routing` at <!--f setting-->`always`<!--/f--> cost <!--f saved-->25% less<!--/f--> on average (95% range <!--f saved_range-->18% to 31%<!--/f-->), and all tasks together <!--f saved_all-->16% less<!--/f--> in dollars. It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->. By the rule that is a win over Opus alone.
-- Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> per task (95% range <!--f sonnet_range-->41% to 47%<!--/f-->) and solved <!--f solved_sonnet-->181<!--/f-->. Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 fewer to 5.1 more<!--/f-->).
+- Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> per task (95% range <!--f sonnet_range-->41% to 47%<!--/f-->) and solved <!--f solved_sonnet-->181<!--/f-->. Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 in 100 fewer to 5.1 in 100 more<!--/f-->).
 - Nothing is saved on work that stays on Opus. Long conversations weren't measured.
 - Model Router had won [the round before](docs/BENCHMARK_OPUS_5.6_2026-12-26.md) too, with an earlier build and on other tasks.
-- The build: <!--f ran-->What ran sorted prompts as this version does. Where `auto` acts, it sorts the same way.<!--/f--> Without the option we claim no saving in an Opus session: [our round on work with agents](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
+- The build: <!--f ran-->The measured build sorted prompts as this version does. `auto` sorts the same way where it acts.<!--/f--> Without the option we claim no saving in an Opus session: [our round on work with agents](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
 
 ### New
 

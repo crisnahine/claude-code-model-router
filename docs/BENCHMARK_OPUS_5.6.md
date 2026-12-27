@@ -6,7 +6,7 @@
 
 **Model Router won.** Its option [`session_routing`](GUIDE.md#session-routing) stood at <!--f setting-->`always`<!--/f-->. A task cost **<!--f saved-->25% less<!--/f-->** on average, against <!--f opus-->Opus 5.6<!--/f--> alone (95% range <!--f saved_range-->18% to 31%<!--/f-->). All <!--f tasks-->48<!--/f--> tasks together cost <!--f saved_all-->16% less<!--/f-->. It solved **<!--f solved-->184 of 192<!--/f-->** runs, and Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->.
 
-"Won" is by [a rule fixed before any paid run][rule], which [stood on GitHub](https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116) before the first one began. It asks that Model Router costs less than Opus alone, on the average task and in dollars. And it may solve at most <!--f allowed-->10 in 100<!--/f--> fewer, also with bad luck. The option is a prototype, and **off by default**. <!--f ran-->What ran sorted prompts as this version does. Where `auto` acts, it sorts the same way.<!--/f-->
+"Won" is by [a rule fixed before any paid run][rule], which [stood on GitHub](https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116) before the first one began. It asks that Model Router costs less than Opus alone, on the average task and in dollars. And it may solve at most <!--f allowed-->10 in 100<!--/f--> fewer, also with bad luck. The option is a prototype, and **off by default**. <!--f ran-->The measured build sorted prompts as this version does. `auto` sorts the same way where it acts.<!--/f-->
 
 <!--block chart-bill-->
 
@@ -21,8 +21,8 @@
 
 ## What it means
 
-- **For a mix of requests in an Opus session, the option saved money here.** What it solved stayed within the limit that was set before: <!--f router_apart-->as many runs<!--/f--> (95% range <!--f router_apart_range-->2.9 fewer to 2.9 more<!--/f-->).
-- **If Sonnet is good enough for all your work, use it alone.** Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 fewer to 5.1 more<!--/f-->). By the range neither solved provably more, so this round doesn't show that Opus is needed for the hard ones. By the same rule plain Sonnet would have won against Opus too, at a lower price.
+- **For a mix of requests in an Opus session, the option saved money here.** What it solved stayed within the limit that was set before: <!--f router_apart-->as many runs<!--/f--> (95% range <!--f router_apart_range-->2.9 in 100 fewer to 2.9 in 100 more<!--/f-->).
+- **If Sonnet is good enough for all your work, use it alone.** Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 in 100 fewer to 5.1 in 100 more<!--/f-->). By the range neither solved provably more, so this round doesn't show that Opus is needed for the hard ones. By the same rule plain Sonnet would have won against Opus too, at a lower price.
 - **It is no forecast of your bill.** What you save depends on your mix of work, and we chose this one.
 
 ## What it doesn't show
@@ -92,7 +92,7 @@ The chart adds up each kind's dollars, so its figures go with the second figure 
 | What | How much | In the figures above |
 | :- | :- | :- |
 | The plugin | Free, Apache-2.0 | |
-| Sorting a prompt | About <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f--> | The dollars, yes |
+| Sorting a prompt | About <!--f sort_usd-->a quarter of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f--> | The dollars, yes |
 | Time | A task took <!--f time-->1.09 times<!--/f--> as long as on Opus alone, on average. On plain Sonnet it took <!--f time_sonnet-->1.22 times<!--/f--> as long | No |
 | Your plan | These are list prices. A plan such as Pro or Max counts in another way | No |
 
@@ -277,9 +277,9 @@ What the runs wrote isn't published, so nobody else can grade them again.
 - **Limits.** A session was ended after 60 minutes, and a run once it had spent $20. Runs with a session that ended by its time: none. Runs ended for their price: none.
 - **Refused tool calls.** Nobody was there to approve one. Tool calls that Claude Code refused: 5 on Opus 5.6 alone, 11 with Model Router and 3 on plain Sonnet 5.6.
 - **Agents.** Runs that started agents: 0 on Opus 5.6 alone, 2 with Model Router and 0 on plain Sonnet 5.6.
-- **The sorting.** The plugin sorted the prompt in 192 of 192 runs. The plugin's own requests cost $0.0025 a run on average.
+- **The sorting.** The plugin sent the prompt to be sorted in 192 of 192 runs, and 191 got an answer. In the other one Opus did the work. The plugin's own requests cost $0.0025 a run on average.
 - **Time.** A task took 1.09 times as long (95% range 1.01 to 1.18) with Model Router as on Opus alone. On plain Sonnet it took 1.22 times as long (95% range 1.07 to 1.39).
-- **The machine.** All of it ran on one Mac. From 14:33 to 15:09 UTC on 27 December, 24 processes that a session of another round had left behind held its processor. No run started then, and the runs at work count, as the rule says. 50 runs began or ended while the machine was overloaded. The Mac was reset at 16:14 and at 16:20 UTC. 6 runs were cut off then, and $12.43 had been reserved for them. What they had paid can't be read any more, so that whole amount counts as their price, which is an upper bound. In `runs.csv` they have a 1 under `reserved`. They ran anew.
+- **The machine.** All of it ran on one Mac. On 27 December 24 processes that a session of another round had left behind held the processor from 14:32 to 15:09 UTC. No run started from 14:33 until they had ended, and the runs at work count, as the rule says. 50 runs began or ended while the machine was overloaded. The Mac was reset at 16:14 and at 16:20 UTC. 6 runs were cut off then, and $12.43 had been reserved for them. What they had paid can't be read any more, so that whole amount counts as their price, which is an upper bound. In `runs.csv` they have a 1 under `reserved`. They ran anew.
 - **A burst of load.** From 17:42 to 17:45 UTC a benchmark session tested its own work with 30 processes. No run started then.
 - **A disk nearly full.** At 19:12 UTC a session of `uplink-seconds-overdrawn` on plain Sonnet had filled its folder with 37 GB of test data, and soon deleted it. No run starts with less than 5 GiB free. A run of `tests-for-the-shore-outbox`, also on plain Sonnet, met the full disk near its end and wasn't solved. It counts as it came out, so the 181 solved runs of plain Sonnet may be one too few.
 - **A check that can break.** Runs of `uplink-seconds-overdrawn` whose check broke: 1 on Opus 5.6 alone. When a program is silent for a quarter of a second, this check asks the system about it with `ps`. The sandbox around the checks forbids that, so the check breaks and gives no grade. Such a run was set aside and ran again, on whichever side. So this check can't count a program as unsolved because it hangs.
@@ -299,7 +299,7 @@ The rule, the records, the scripts and the tasks are in [`bench/always/`](../ben
 python3 bench/always/recount.py
 ```
 
-- `RULES.md` is the rule, word for word. [It stood on GitHub](https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116) at 13:31:08 UTC on 27 December 2026, 13 seconds before the first run began, and wasn't edited since. Each line of `runs.csv` has the start of its hash, `1396be1da9c7d6f5`. `shasum -a 256 bench/always/RULES.md` prints the whole one.
+- `RULES.md` is the rule, word for word. [It stood on GitHub](https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116) at 13:31:08 UTC on 27 December 2026, by our own log 13 seconds before the first run began, and wasn't edited since. Each line of `runs.csv` has the start of its hash, `1396be1da9c7d6f5`. `shasum -a 256 bench/always/RULES.md` prints the whole one.
 - `runs.csv` has a line for each run, with counts, costs, grades, seconds and start.
 - `odds_seen.py` counts how often the rule is wrong, and `RULES.md` ends with what it printed.
 - `tasks/` has each task's request, its files, a right answer and its check. Left out are the known right and wrong answers that prove each check, and what made the tasks' files: 3,737 files, 10 MB.

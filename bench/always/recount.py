@@ -134,6 +134,8 @@ def beside() -> list:
     ends = {s: rule.span([int(b[s]["solved"]) for b in every]) for s in SIDES}
     apart = {s: compare([(usd[t][OPUS], usd[t][s]) for t in by])["dollars"] for s in (ROUTER, SONNET)}
     crowded = sum(any(r[k] and float(r[k].split("/")[0]) > conf.OVER * float(r[k].split("/")[1]) for k in ("load_start", "load_end")) for r in done)
+    sent = [b for b in every if b[ROUTER]["own"]]
+    silent = [b for b in sent if " 0 answered" in b[ROUTER]["own"]]
     broke = [r for r in aside if r["aside"] == "broken_check" and r["task"] == "uplink-seconds-overdrawn"]
     lost = [r for r in aside if r["reserved"]]
     held = f"${sum(r['usd'] for r in lost):,.2f}"
@@ -162,7 +164,8 @@ def beside() -> list:
         "A task took " + times(seconds[ROUTER]).format("long") + " with Model Router as on Opus alone",
         "On plain Sonnet it took " + times(seconds[SONNET]).format("long"),
         f"{crowded} runs began or ended while the machine was overloaded",
-        f"The plugin sorted the prompt in {sum(bool(b[ROUTER]['own']) for b in every)} of {n} runs",
+        f"The plugin sent the prompt to be sorted in {len(sent)} of {n} runs, and {len(sent) - len(silent)} got an answer",
+        *([f"In the other {'one' if len(silent) == 1 else len(silent)} Opus did the work"] if silent and all(b[ROUTER]["ran_on"] == "claude-opus-5-6" for b in silent) else []),
         f"The plugin's own requests cost ${mean(float(b[ROUTER]['usd_unseen']) for b in every):.4f} a run on average",
         *(f"| `{t}` | " + " | ".join(f"{missed[t][s]} of {len(by[t])}" for s in SIDES) + " |" for t in hard),
     ]

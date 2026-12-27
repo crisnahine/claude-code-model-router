@@ -5,7 +5,8 @@
       "version": "0.3.2",
       "date": "27 December 2026",
       "setting": "always",
-      "ran": "What ran sorted prompts as this version does. Where `auto` acts, it sorts the same way.",
+      "ran": "The measured build sorted prompts as this version does. `auto` sorts the same way where it acts.",
+      "rule_public": {"url": "https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116", "since": "13:31 UTC on 27 December"},
       "page": "docs/BENCHMARK_OPUS_5.6.md",
       "records": "bench/always/runs.csv",
       "claude_code": "2.1.358",
@@ -15,7 +16,7 @@
       "sonnet": "Sonnet 5.6",
       "sonnet_id": "claude-sonnet-5-6",
       "words": {
-        "llms": "- Benchmark: in the project's own benchmark of {month}, with {tasks} requests and {each} runs each, all by claude -p in a sandbox, in an {opus} session at {effort} effort on Claude Code {claude_code}, Model Router with session_routing at {setting} won against Opus alone. By a rule fixed before the first paid run, a win costs less, on the average task and in dollars, and solves neither provably fewer runs nor, with bad luck, more than {allowed} fewer. A task cost {saved} on average (geometric mean, 95% range {saved_range}), and all tasks together {saved_all} at list price. It solved {solved} runs, and Opus alone {solved_opus} (95% range of the difference {router_apart_range} in 100). Plain {sonnet} cost {sonnet_saved} per task and solved {solved_sonnet}. Against plain Sonnet the work cost {over_sonnet} per task with Model Router, and {over_sonnet_all} in dollars. It solved {router_to_sonnet_apart} (95% range {router_to_sonnet_apart_range}). By the same rule plain Sonnet would have won against Opus too, at a lower price. Long conversations weren't measured. {ran} As installed, without session_routing, the project claims no saving in an Opus session."
+        "llms": "- Benchmark: in the project's own benchmark of {month}, with {tasks} requests and {each} runs each, all by claude -p in a sandbox, in an {opus} session at {effort} effort on Claude Code {claude_code}, Model Router with session_routing at {setting} won against Opus alone. By a rule fixed before the first paid run, a win costs less, on the average task and in dollars, and solves neither provably fewer runs nor, with bad luck, more than {allowed} fewer. A task cost {saved} on average (geometric mean, 95% range {saved_range}), and all tasks together {saved_all} at list price. It solved {solved} runs, and Opus alone {solved_opus} (95% range of the difference {router_apart_range}). Plain {sonnet} cost {sonnet_saved} per task and solved {solved_sonnet}. Against plain Sonnet the work cost {over_sonnet} per task with Model Router, and {over_sonnet_all} in dollars. It solved {router_to_sonnet_apart} (95% range {router_to_sonnet_apart_range}). By the same rule plain Sonnet would have won against Opus too, at a lower price. Long conversations weren't measured. {ran} As installed, without session_routing, the project claims no saving in an Opus session."
       }
     },
     "fable": {
@@ -156,10 +157,10 @@
       "a-lane-for-each-buoy": "Build lanes, so one slow service blocks nobody",
       "review-auto-release": "Review a change that lets lab results out"
     },
+    "in_short": {"a-lane-for-each-buoy": "the lanes"},
     "elsewhere": {
       "words_from": {"value": 84, "from": "bench/always/tasks: the shortest request"},
       "words_to": {"value": 220, "from": "bench/always/tasks: the longest request"},
-      "sort_usd": {"value": "a fifth of a cent", "from": "docs/GUIDE.md#session-routing"},
       "sort_time": {"value": "most of a second", "from": "docs/GUIDE.md#session-routing"},
       "late": {"value": "20 of 20", "from": "docs/LATE_ANSWERS.md"}
     }
@@ -167,7 +168,7 @@
   "said": {
     "date": "27 December 2026",
     "month": "December 2026",
-    "ran": "What ran sorted prompts as this version does. Where `auto` acts, it sorts the same way.",
+    "ran": "The measured build sorted prompts as this version does. `auto` sorts the same way where it acts.",
     "setting": "`always`",
     "opus": "Opus 5.6",
     "sonnet": "Sonnet 5.6",
@@ -225,22 +226,25 @@
     "time": "1.09 times",
     "time_range": "1.01 to 1.18",
     "time_sonnet": "1.22 times",
+    "sort_usd": "a quarter of a cent",
+    "rule_stood": "[stood on GitHub](https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116) since 13:31 UTC on 27 December",
+    "reviews_stayed": "16 of 24",
     "requests": "5",
+    "requests_unsolved": "No side solved the lanes; a run there cost $1.24, $1.33 and $0.54.",
     "requests_saved": "4% less",
     "range_opus": "92.0% to 98.2%",
     "range_router": "92.0% to 98.2%",
     "range_sonnet": "90.0% to 97.1%",
     "words_from": "84",
     "words_to": "220",
-    "sort_usd": "a fifth of a cent",
     "sort_time": "most of a second",
     "late": "20 of 20",
     "router_apart": "as many runs",
-    "router_apart_range": "2.9 fewer to 2.9 more",
+    "router_apart_range": "2.9 in 100 fewer to 2.9 in 100 more",
     "sonnet_apart": "1.6 runs in 100 fewer",
-    "sonnet_apart_range": "5.0 fewer to 1.9 more",
+    "sonnet_apart_range": "5.0 in 100 fewer to 1.9 in 100 more",
     "router_to_sonnet_apart": "1.6 runs in 100 more",
-    "router_to_sonnet_apart_range": "1.9 fewer to 5.1 more",
+    "router_to_sonnet_apart_range": "1.9 in 100 fewer to 5.1 in 100 more",
     "fable": "Fable 5.2",
     "fable_month": "December 2026",
     "fable_tasks": "20",
@@ -279,6 +283,7 @@
     "without_one": {"less": 48},
     "least_tasks": 44,
     "slower": {"router": [1.091968, 1.012877, 1.177235], "sonnet": [1.221683, 1.073123, 1.390809]},
+    "sort_usd": 0.00246,
     "price": [2.0],
     "all_solved": 42,
     "only_opus": 3,
@@ -371,7 +376,7 @@
       "vault-loses-sound": {"opus": [0.924169, 4], "router": [0.903594, 4], "sonnet": [0.588054, 4], "runs": 4, "ran_on": "opus 4"},
       "weeding-list-comes-out-empty": {"opus": [0.38492, 4], "router": [0.198168, 4], "sonnet": [0.195536, 4], "runs": 4, "ran_on": "sonnet 4"},
       "wrong-weight-on-the-invoice": {"opus": [0.668202, 4], "router": [0.688246, 4], "sonnet": [0.428339, 4], "runs": 4, "ran_on": "opus 4"},
-      "a-lane-for-each-buoy": {"opus": [2.477774, 0], "router": [2.569822, 0], "sonnet": [1.775166, 0], "runs": 4, "ran_on": "opus 4"},
+      "a-lane-for-each-buoy": {"opus": [2.477774, 0], "router": [2.569822, 0], "sonnet": [1.775166, 0], "runs": 4, "ran_on": "opus 4", "a_run": [1.238887, 1.330936, 0.536279]},
       "a-turn-at-the-hoists": {"opus": [0.84325, 4], "router": [0.848959, 4], "sonnet": [0.382947, 4], "runs": 4, "ran_on": "opus 4"},
       "encoder-pool-under-licence": {"opus": [1.228588, 4], "router": [1.257216, 4], "sonnet": [0.652446, 4], "runs": 4, "ran_on": "opus 4"},
       "hanging-plan-for-the-season": {"opus": [0.746558, 4], "router": [0.371545, 4], "sonnet": [0.325899, 4], "runs": 4, "ran_on": "sonnet 4"},

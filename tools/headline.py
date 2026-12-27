@@ -106,13 +106,15 @@ def count(hand: dict) -> dict:
         "difference": {name: list(rule.difference(shares(*pair))) for name, pair in apart.items()},
         "without_one": {"less": alone.count(rule.LESS), **({"more": alone.count(rule.MORE)} if hasattr(rule, "MORE") else {})}, "least_tasks": rule.LEAST,
         "slower": {"router": slower("router"), "sonnet": slower("sonnet")},
+        "sort_usd": sum(float(r["usd_unseen"]) for t in by for r in by[t]["router"].values()) / sum(int(r["answers"]) for t in by for r in by[t]["router"].values()),  # each prompt typed is sorted once
         "price": sorted({prices[about["opus_id"]][k] / prices[about["sonnet_id"]][k] for k in ("input", "output", "cache_read", "cache_write", "cache_write_1h")}),
         "all_solved": sum(all(won[t][s] == len(by[t][s]) for s in SIDES.values()) for t in by), "only_opus": len(lost), "only_router": sum(by[t]["router"][n]["solved"] and not by[t]["opus"][n]["solved"] for t, n in blocks),
         "gone": runs(gone), "stayed": runs(stayed), "gone_to": sorted({m for t, n in gone for m in by[t]["router"][n]["ran_on"].split()}),
         "always": part([t for t in by if left[t] == size[t]]), "never": part([t for t in by if not left[t]]), "some": part([t for t in by if 0 < left[t] < size[t]]),
         "worst": {"task": max(sorted(by), key=lambda t: won[t]["opus"] - won[t]["router"]), "only_opus": max((lost.count(t) for t in lost), default=0)},
         "kinds": kinds,
-        "by_task": {t: {**{s: [usd[t][s], won[t][s]] for s in SIDES.values()}, "runs": size[t], "ran_on": ran(by[t]["router"])} for t in named},
+        "by_task": {t: {**{s: [usd[t][s], won[t][s]] for s in SIDES.values()}, "runs": size[t], "ran_on": ran(by[t]["router"]),
+                        **({} if any(won[t].values()) else {"a_run": [mean(r["usd"] for r in by[t][s].values()) for s in SIDES.values()]})} for t in named},
         "fable": count_fable(hand["fable"]),
         "rule_says": re.findall(r"^(?:VERDICT|COST|QUALITY|ALWAYS) +(.+)$", recount.reading(), re.M),
     }
@@ -174,7 +176,7 @@ def apart(share: float) -> str:
 
 
 def apart_range(low: float, high: float) -> str:
-    return span(100 * low, 100 * high, ("fewer", "more"), whole=False) + ("" if low < 0 < high else " more" if high > 0 else " fewer")
+    return span(100 * low, 100 * high, ("fewer", "more"), " in 100", whole=False) + ("" if low < 0 < high else " more" if high > 0 else " fewer")
 
 
 def runs_each(c: dict) -> str:
@@ -219,6 +221,17 @@ def month(date: str) -> str:
     return " ".join(date.split()[-2:])
 
 
+def unsolved(hand: dict, c: dict) -> str:
+    """Of the requests on the first page those that no side solved, with what a run cost there, since their price until solved holds a charge."""
+    return " ".join("No side solved {}; a run there cost ${:.2f}, ${:.2f} and ${:.2f}.".format(hand["in_short"].get(task, f'"{words}"'), *c["by_task"][task]["a_run"]) for task, words in requests(hand, c) if "a_run" in c["by_task"][task])
+
+
+def of_a_cent(usd: float) -> str:
+    """A small price in words, as `a quarter of a cent`."""
+    parts = {"a tenth of a cent": .1, "a fifth of a cent": .2, "a quarter of a cent": .25, "a third of a cent": 1 / 3, "half a cent": .5}
+    return min(parts, key=lambda words: abs(parts[words] - 100 * usd)) if .08 < 100 * usd < .6 else f"${usd:.4f}"
+
+
 def said(hand: dict, c: dict) -> dict:
     """Each figure as a page says it."""
     fewer = c["solved"]["opus"] - c["solved"]["router"]
@@ -245,7 +258,9 @@ def said(hand: dict, c: dict) -> dict:
         "only_opus": f"{c['only_opus']} of {c['runs']}", "only_router": c["only_router"], "only_opus_worst": c["worst"]["only_opus"],
         "worst": f"`{c['worst']['task']}`", "worst_router": f"{worst['router'][1]} of {worst['runs']}", "worst_opus": f"{worst['opus'][1]} of {worst['runs']}", "worst_sonnet": f"{worst['sonnet'][1]} of {worst['runs']}",
         "time": f"{c['slower']['router'][0]:.2f} times", "time_range": "{1:.2f} to {2:.2f}".format(*c["slower"]["router"]), "time_sonnet": f"{c['slower']['sonnet'][0]:.2f} times",
-        "requests": len(ten), "requests_saved": less(sum(t["router"][0] for t in ten) / sum(t["opus"][0] for t in ten)),
+        "sort_usd": of_a_cent(c["sort_usd"]), "rule_stood": "[stood on GitHub]({url}) since {since}".format(**about["rule_public"]),
+        "reviews_stayed": "".join(f"{k['runs'] - k['left']} of {k['runs']}" for k in c["kinds"] if k["name"] == "Reviews"),
+        "requests": len(ten), "requests_unsolved": unsolved(hand, c), "requests_saved": less(sum(t["router"][0] for t in ten) / sum(t["opus"][0] for t in ten)),
         **{f"range_{s}": f"{100 * low:.1f}% to {100 * high:.1f}%" for s, (low, high) in c["solved_range"].items()},
         **{name: one["value"] for name, one in hand["elsewhere"].items()},
         **{f"{name}_{what}": say for name, (mean_, low, high) in c["difference"].items() for what, say in (("apart", apart(mean_)), ("apart_range", apart_range(low, high)))},
@@ -320,8 +335,9 @@ def html_table(markdown: str) -> str:
 def requests_table(hand: dict, c: dict) -> str:
     def where(task: str) -> str:
         counts = dict(re.findall(r"(\S+) (\d+)", c["by_task"][task]["ran_on"]))
-        name = max(counts, key=lambda model: int(counts[model]))
-        return f"{'mostly ' if len(counts) > 1 else ''}on {name.capitalize()}"
+        name = max(counts, key=lambda model: (int(counts[model]), model))  # of two with as many runs Sonnet, and not Opus
+        most, all_ = 2 * int(counts[name]), sum(map(int, counts.values()))
+        return f"{'' if len(counts) == 1 else 'mostly ' if most > all_ else 'half ' if most == all_ else 'partly '}on {name.capitalize()}"
     rows = []
     for task, words in requests(hand, c):
         opus, router, sonnet = (f"${c['by_task'][task][s][0]:.2f}" for s in SIDES.values())
