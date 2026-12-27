@@ -4,7 +4,7 @@
 Run: python3 tools/headline.py            write bench/headline.json, the charts and the pages, then docs/BENCHMARKS.md and the site's questions, which take figures from them
      python3 tools/headline.py --check    change nothing, and fail if a file is out of date, a figure is typed by hand or a sentence no longer holds
 
-For a new round, put its records in a folder with a rule.py and a recount.py like those in bench/everyday, change `hand` in bench/headline.json, and run this.
+For a new round, bench/README.md has the steps ("Renewing the figures"). Its records, rule and scripts stand in a folder like bench/everyday.
 A page has a figure as <!--f saved-->22% less<!--/f-->, and a table, a picture or its links between <!--block sides--> and <!--/block-->.
 No paid call, and Python's standard library alone."""
 from __future__ import annotations
@@ -46,10 +46,13 @@ def count(hand: dict) -> dict:
     import recount
     import rule
     with open(ROOT / about["records"], newline="", encoding="utf-8") as f:
-        rows = [{**r, "side": SIDES[r["side"]], "usd": float(r["usd"]), "solved": r["solved"] == "1"} for r in csv.DictReader(f) if not r["aside"]]
+        rows = [{**r, "side": SIDES[r["side"]], "usd": float(r["usd"]), "solved": r["solved"] == "1"} for r in csv.DictReader(f)]
     by: dict = {}
     for r in rows:
-        by.setdefault(r["task"], {}).setdefault(r["side"], {})[int(r["run"])] = r
+        if not r["aside"]:
+            by.setdefault(r["task"], {s: {} for s in SIDES.values()})[r["side"]][int(r["run"])] = r
+    whole = {t: set.intersection(*map(set, by[t].values())) for t in by}  # the rule leaves out a block that lacks a run
+    by = {t: {s: {n: r for n, r in by[t][s].items() if n in whole[t]} for s in by[t]} for t in by if whole[t]}
     named = [t for k in hand["kinds"] for t in k["tasks"]]
     if sorted(named) != sorted(by):
         raise SystemExit(f"{BOOK}: `kinds` and the records don't have the same tasks: {', '.join(sorted(set(named) ^ set(by)))}")
@@ -89,7 +92,7 @@ def count(hand: dict) -> dict:
     router, kept = against("router", "opus"), quality("router")
     alone = [rule._word([(usd[t]["opus"], usd[t]["router"]) for t in by if t != out]) for out in by]
     out = {
-        "tasks": len(by), "runs": len(blocks), "each": min(size.values()), "all_runs": len(rows), "spent": sum(r["usd"] for r in rows),
+        "tasks": len(by), "runs": len(blocks), "each": min(size.values()), "all_runs": len(blocks) * len(SIDES), "aside": sum(bool(r["aside"]) for r in rows), "spent": sum(r["usd"] for r in rows),
         "sum_usd": {s: sum(usd[t][s] for t in by) for s in SIDES.values()}, "solved": {s: sum(won[t][s] for t in by) for s in SIDES.values()},
         "solved_range": {s: [1 - rule.most(len(blocks) - n, len(blocks)), rule.most(n, len(blocks))] for s in SIDES.values() for n in [sum(won[t][s] for t in by)]},
         "router": router, "sonnet": against("sonnet", "opus"), "router_to_sonnet": against("router", "sonnet"),
@@ -103,7 +106,7 @@ def count(hand: dict) -> dict:
         "always": part([t for t in by if left[t] == size[t]]), "never": part([t for t in by if not left[t]]), "some": part([t for t in by if 0 < left[t] < size[t]]),
         "worst": {"task": max(sorted(by), key=lambda t: won[t]["opus"] - won[t]["router"]), "only_opus": max((lost.count(t) for t in lost), default=0)},
         "kinds": kinds,
-        "by_task": {t: {**{s: [usd[t][s], won[t][s]] for s in SIDES.values()}, "ran_on": ran(by[t]["router"])} for t in named},
+        "by_task": {t: {**{s: [usd[t][s], won[t][s]] for s in SIDES.values()}, "runs": size[t], "ran_on": ran(by[t]["router"])} for t in named},
         "fable": count_fable(hand["fable"]),
         "rule_says": re.findall(r"^(?:VERDICT|COST|QUALITY|ALWAYS) +(.+)$", recount.reading(), re.M),
     }
@@ -201,7 +204,7 @@ def said(hand: dict, c: dict) -> dict:
         "never": c["never"]["tasks"], "never_more": less(c["never"]["ratio"]), "some": c["some"]["tasks"], "some_less": less(c["some"]["ratio"]),
         "kept_kinds": joined([k["name"].lower() for k in kept]) if kept else "", "kept_more": f"{more[0]}%{f' to {more[-1]}%' * (len(more) > 1)} more" if kept else "",
         "only_opus": f"{c['only_opus']} of {c['runs']}", "only_opus_worst": c["worst"]["only_opus"],
-        "worst": f"`{c['worst']['task']}`", "worst_router": f"{worst['router'][1]} of {c['each']}", "worst_opus": f"{worst['opus'][1]} of {c['each']}", "worst_sonnet": f"{worst['sonnet'][1]} of {c['each']}",
+        "worst": f"`{c['worst']['task']}`", "worst_router": f"{worst['router'][1]} of {worst['runs']}", "worst_opus": f"{worst['opus'][1]} of {worst['runs']}", "worst_sonnet": f"{worst['sonnet'][1]} of {worst['runs']}",
         "time": f"{c['slower']['router'][0]:.2f} times", "time_range": "{1:.2f} to {2:.2f}".format(*c["slower"]["router"]), "time_sonnet": f"{c['slower']['sonnet'][0]:.2f} times",
         "requests": len(ten), "requests_saved": less(sum(t["router"][0] for t in ten) / sum(t["opus"][0] for t in ten)),
         **{f"range_{s}": f"{100 * low:.1f}% to {100 * high:.1f}%" for s, (low, high) in c["solved_range"].items()},
@@ -233,6 +236,7 @@ def claims(c: dict) -> list:
         ("Work that stayed on Opus cost a little more, and some did", any(not s for s, _ in share) and all(r >= 1 for s, r in share if not s)),
         ("The more of a kind of work went to Sonnet, the more it saved", all(a[1] <= b[1] for a in share for b in share if a[0] > b[0])),
         ("All reviews stayed on Opus in the build that ran, though plain ones go to Sonnet now", any(k["name"] == "Reviews" and not k["left"] for k in c["kinds"])),
+        ("Every task ran equally often in each kind of session", all(one["runs"] == c["each"] for one in c["by_task"].values())),
         ("What left Opus ran on Sonnet", bool(c["gone_to"]) and all("sonnet" in name for name in c["gone_to"])),
         ("Sonnet costs half as much per token", c["price"] == [2]),
         ("On the runs that stayed on Opus, plain Sonnet cost about half", .45 < half < .55),
@@ -299,7 +303,7 @@ def tasks_table(hand: dict, c: dict) -> str:
     kind = {t: k["name"] for k in hand["kinds"] for t in k["tasks"]}
     order = [t for _, _, kinds in groups(c) for k in kinds for t in sorted(kind) if kind[t] == k["name"]]
     return table(["Task", "Kind of work", hand["round"]["opus"], "With Model Router", hand["round"]["sonnet"], "It ran on"],
-                 [[f"`{t}`", kind[t], *(f"${c['by_task'][t][s][0]:.2f}, {c['by_task'][t][s][1]}/{c['each']}" for s in SIDES.values()), c["by_task"][t]["ran_on"]] for t in order])
+                 [[f"`{t}`", kind[t], *(f"${c['by_task'][t][s][0]:.2f}, {c['by_task'][t][s][1]}/{c['by_task'][t]['runs']}" for s in SIDES.values()), c["by_task"][t]["ran_on"]] for t in order])
 
 
 def rule_table(c: dict) -> str:
@@ -318,6 +322,11 @@ def rule_table(c: dict) -> str:
         ["Solves fewer: upper limit of the difference in solved runs", "Below 0 in 100", f"{100 * q['high']:+.1f} in 100", yes(q["high"] < 0)],
         ["Quality kept: the most that it may solve less often, the larger of the rule's two limits", f"{round(100 * q['allowed'])} in 100 or less", f"{100 * q['router']:.1f} in 100", yes(kept)],
         ["**A win:** costs less, and quality kept", "Both", f"{r['word'].capitalize()}, and quality {q['word']}", f"**{yes(cheaper and kept)}**"]])
+
+
+def command(hand: dict) -> str:
+    """What counts the round again, for a page that says so."""
+    return f"python3 {Path(hand['round']['records']).with_name('recount.py').as_posix()}"
 
 
 def links(hand: dict, page: str) -> str:
@@ -427,8 +436,8 @@ def draw_bill(hand: dict, c: dict) -> tuple:
     s, about, part = said(hand, c), hand["round"], parts_of(c)
     chart, right = Chart(f"What all {c['tasks']} tasks cost, in three kinds of session"), W - PAD
     chart.text(PAD, 36, f"What all {c['tasks']} tasks cost until solved", "ink b", 19)
-    chart.key(PAD, 62, "work on Opus", "opus")
-    chart.key(PAD + 138, 62, "work on Sonnet", "sonnet")
+    chart.key(PAD, 62, "stayed on Opus", "opus")
+    chart.key(PAD + 138, 62, "went to Sonnet", "sonnet")
     chart.text(right, 62, "at list price", "mut", 15, "end")
     scale = (right - PAD) / max(c["sum_usd"].values())
     rows = [(f"{about['opus']} alone", "opus", f"{s['solved_opus']} of {c['runs']} runs solved"),
@@ -484,7 +493,7 @@ def draw_why(hand: dict, c: dict) -> tuple:
 
 def draw_tasks(hand: dict, c: dict) -> tuple:
     """Each task as a dot, by what it cost against Opus alone."""
-    tasks = [{"name": t, "at": 100 * (one["router"][0] / one["opus"][0] - 1), "look": "opus" if one["ran_on"] == f"opus {c['each']}" else "sonnet" if "opus" not in one["ran_on"] else "both"} for t, one in c["by_task"].items()]
+    tasks = [{"name": t, "at": 100 * (one["router"][0] / one["opus"][0] - 1), "look": "opus" if one["ran_on"] == f"opus {one['runs']}" else "sonnet" if "opus" not in one["ran_on"] else "both"} for t, one in c["by_task"].items()]
     worst, one = c["worst"]["task"], c["by_task"][c["worst"]["task"]]
     low, high = 20 * math.floor(min(t["at"] for t in tasks) / 20), 20 * math.ceil(max(t["at"] for t in tasks) / 20)
     chart, r, base, x0, x1 = Chart(f"What each of the {c['tasks']} tasks cost with Model Router, against Opus alone"), 7, 278, 52, W - 52
@@ -515,14 +524,14 @@ def draw_tasks(hand: dict, c: dict) -> tuple:
         put.append((x, y))
         dot(x, y, t["look"])
     x, y = put[-1]
-    words = [f"{worst}: solved {one['router'][1]} of {c['each']},", f"Opus alone {one['opus'][1]}, plain Sonnet {one['sonnet'][1]}"]
+    words = [f"{worst}: solved {one['router'][1]} of {one['runs']},", f"Opus alone {one['opus'][1]}, plain Sonnet {one['sonnet'][1]}"]
     chart.line(x, y - r - 2, x, 132, "lnm")
     for at, line in enumerate(words):
         chart.rect(W - PAD - 8.1 * max(map(len, words)), 96 + 20 * at - 15, 8.1 * max(map(len, words)), 21, "bare")
         chart.text(W - PAD, 96 + 20 * at, line, "ink", 15, "end")
     chart.height = base + 40
     return chart, (f"Dot chart of all {c['tasks']} tasks by their cost with Model Router, against Opus alone. The {c['always']['tasks']} that went to Sonnet every time cost {less(c['always']['ratio'])} on average, the {c['never']['tasks']} that stayed on Opus {less(c['never']['ratio'])}, "
-                   f"and the {c['some']['tasks']} that did both {less(c['some']['ratio'])}. {worst} went to Sonnet and was solved in {one['router'][1]} of {c['each']} runs, on Opus alone in {one['opus'][1]} and on plain Sonnet in {one['sonnet'][1]}.")
+                   f"and the {c['some']['tasks']} that did both {less(c['some']['ratio'])}. {worst} went to Sonnet and was solved in {one['router'][1]} of {one['runs']} runs, on Opus alone in {one['opus'][1]} and on plain Sonnet in {one['sonnet'][1]}.")
 
 
 CHARTS = {"saving": draw_saving, "bill": draw_bill, "why": draw_why, "tasks": draw_tasks}
@@ -562,13 +571,24 @@ def fill(page: str, text: str, figures: dict, blocks: dict) -> str:
     return BLOCK.sub(lambda m: f"{m[1]}\n{known(m[2], blocks)}\n\n{m[3]}", text)
 
 
+def without_questions(text: str) -> str:
+    """The site without its questions, which docs_assets.py writes from docs/FAQ.md."""
+    return re.sub(r"<!-- FAQ, written by .*?<!-- End of FAQ\. -->", " ", text, flags=re.S)
+
+
 def by_hand(page: str, text: str, figures: dict) -> list:
     """The figures of the round that stand in a page outside the marks, which a new round would leave as they are."""
-    text = re.sub(r"<!-- FAQ, written by .*?<!-- End of FAQ\. -->", " ", text, flags=re.S)  # the site's questions, which docs_assets.py writes from docs/FAQ.md
-    text = re.sub(r"<!--.*?-->|\]\([^)]*\)", " ", MARK.sub(" ", BLOCK.sub(" ", text)), flags=re.S)
+    text = re.sub(r"<!--.*?-->|\]\([^)]*\)", " ", MARK.sub(" ", BLOCK.sub(" ", without_questions(text))), flags=re.S)
     if page in STRICT or page.startswith("docs/BENCHMARK_"):
         return re.findall(r"\$\d[\d.]*|\b(?!95% )\d+% \w+|\b\d+ of (?:the )?\d+|\b\d\.\d\d times", text.split(DOUBTS)[0])
     return [figures[name] for name in LOUD if re.search(rf"(?<!\d){re.escape(figures[name])}(?!\d)", text)]
+
+
+def old_links(text: str, newest: str) -> list:
+    """The pages of rounds before the newest that a line links to beside the newest round's figures. This tool once filled such a page, so it has the block with the rule's words."""
+    before = [path.name for path in sorted((ROOT / "docs").glob("BENCHMARK_*.md")) if path.name != Path(newest).name and "<!--block rule-words-->" in path.read_text(encoding="utf-8")]
+    lines = [line for line in without_questions(text).splitlines() if any(not mark[1].startswith("fable") for mark in MARK.findall(line))]
+    return [name for name in before if any(name in line for line in lines)]
 
 
 def llms_line(s: dict, page: str) -> str:
@@ -604,15 +624,16 @@ def build() -> tuple:
     read = lambda path: (ROOT / path).read_text(encoding="utf-8")  # noqa: E731
     book = json.loads(read(BOOK))
     hand, version = book["hand"], book["hand"]["round"]["version"]
+    charts = f"bench-{Path(hand['round']['page']).stem.split('_', 1)[1]}"  # by the page and not by the version, so that a second round of one version leaves the first one's charts alone
     c = count(hand)
     s = said(hand, c)
     drawn = {name: draw(hand, c) for name, draw in CHARTS.items()}
     want = {BOOK: dump({"about": book["about"], "hand": hand, "said": s, "counted": c}) + "\n",
-            **{f"docs/assets/bench-{version}-{name}-{theme}.svg": chart.svg(theme, alt) for name, (chart, alt) in drawn.items() for theme in INKS}}
+            **{f"docs/assets/{charts}-{name}-{theme}.svg": chart.svg(theme, alt) for name, (chart, alt) in drawn.items() for theme in INKS}}
     tables = {"requests": requests_table(hand, c), "sides": sides_table(hand, c), "results": results_table(hand, c), "by-kind": kinds_table(hand, c), "every-task": tasks_table(hand, c), "conditions": rule_table(c)}
     wrong = [f"no longer true, so rewrite it on the pages and in claims(): {words}" for words, holds in claims(c) if not holds]
     for page in (*STRICT, *LOOSE, *HISTORY, hand["round"]["page"]):
-        blocks = {**{f"chart-{name}": picture(f"bench-{version}-{name}", chart, alt, page) for name, (chart, alt) in drawn.items()}, **tables, "links": links(hand, page),
+        blocks = {**{f"chart-{name}": picture(f"{charts}-{name}", chart, alt, page) for name, (chart, alt) in drawn.items()}, **tables, "links": links(hand, page), "recount": f"```bash\n{command(hand)}\n```",
                   "rule-words": "```text\n" + "\n".join("\n".join(textwrap.wrap(line, 92)) for line in c["rule_says"]) + "\n```", "site-requests": html_table(tables["requests"]), "site-sides": html_table(tables["sides"])}
         before, part, after = own_part(page, read(page), version)
         if page == "site/llms.txt":
@@ -621,6 +642,10 @@ def build() -> tuple:
                 wrong += [] if found == 1 else [f"{page}: it needs one line that starts with `{start}`"]
         elif page not in HISTORY:
             wrong += [f"{page}: typed by hand, so put it between marks: {figure}" for figure in by_hand(page, part, s)]
+            if page == "README.md" and command(hand) not in part:  # it stands there among other commands, where no mark can
+                wrong.append(f"{page}: its command counts a round before the newest, so write {command(hand)}")
+            if page != hand["round"]["page"]:
+                wrong += [f"{page}: a line has the newest round's figures and a link to {name}, the page of a round before it" for name in old_links(part, hand["round"]["page"])]
         want[page] = before + fill(page, part, s, blocks) + after
     return want, wrong
 

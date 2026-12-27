@@ -18,13 +18,13 @@ The dollars are for the 20 tasks that the verdict rests on, until each was solve
 - **Why xhigh has no verdict.** The rule asks for two things: a lower cost for each task on average, and fewer dollars for all of them together. At xhigh the first holds and the second doesn't. 17 of the 20 tasks cost less with Model Router, but the one it didn't solve cost $39.45 against $15.73. In dollars a task: +$0.49 (95% range -$2.14 to +$3.11).
 - **At medium** 12 of the 20 tasks cost less with it, and 8 more. In dollars a task: -$0.13 (95% range -$0.38 to +$0.12).
 - **A higher effort cost more than the router took off, but that isn't proven.** Claude Code starts at medium. With Model Router in a session at xhigh the work cost 1.29 times as much as without it in a session at medium (95% range 1.02 to 1.63, 20 tasks). In dollars a task: +$2.28 (95% range -$1.24 to +$5.80).
-- **Where Claude starts no agent, there is nothing to route.** Typed plainly, without such a command, Claude Code at medium started no agent on 24 tasks of this kind. An earlier build of Model Router changed nothing there (cost 1.00, 95% range 0.94 to 1.06).
+- **Where Claude starts no agent, there is nothing to route.** Typed plainly, without [the command that this round used](#how-it-ran), Claude Code at medium started no agent on 24 tasks of this kind. An earlier build of Model Router changed nothing there (cost 1.00, 95% range 0.94 to 1.06, not published).
 
 [The same round in a Fable 5.2 session](BENCHMARK_0.3.1_FABLE.md) came later and has a page of its own.
 
 ## The task that wasn't solved
 
-`tests-that-catch-rewrites` asks for tests that catch every wrong rewrite of a small module. With Model Router at xhigh the session ran into its 60 minutes, went on, and was stopped at its price limit, $23.63. What it left passes the task's check, but the session never said it was done, and the rule counts that as not solved. It is charged what it spent and one more run without the plugin. Without Model Router the same task ran into its 60 minutes too, and was done after a follow-up.
+`tests-that-catch-rewrites` asks for tests that catch every wrong rewrite of a small module. With Model Router at xhigh the session ran into its 60 minutes, went on, and was stopped a few cents past its price limit, $23.63. What it left passes the task's check, but the session never said it was done, and the rule counts that as not solved. It is charged what it spent and one more run without the plugin. Without Model Router the same task ran into its 60 minutes too, and was done after a follow-up.
 
 The four repeats cost $11.70 and $14.14 with Model Router, and $13.38 and $15.33 without it. They count for the question of quality alone, as the rule says, so the costs above stay as they were.
 

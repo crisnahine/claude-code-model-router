@@ -2,17 +2,21 @@
 
 **You can count the newest round again yourself, at no cost:**
 
+<!--block recount-->
+
 ```bash
 python3 bench/everyday/recount.py
 ```
 
-It reads <!--f all_runs-->720<!--/f--> recorded runs by the rule that was fixed before the first of them, and prints the verdict. In that round Model Router won against <!--f opus-->Opus 5.6<!--/f--> alone. With `session_routing` on, a task cost <!--f saved-->22% less<!--/f--> on average, and all <!--f tasks-->40<!--/f--> together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->. [Read the whole result][bench].
+<!--/block-->
+
+It reads <!--f all_runs-->720<!--/f--> recorded runs by the rule that was fixed before the first of them, and prints the verdict. In that round Model Router won against <!--f opus-->Opus 5.6<!--/f--> alone. With `session_routing` on, a task cost <!--f saved-->22% less<!--/f--> on average, and all <!--f tasks-->40<!--/f--> together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router. What ran was an earlier build, which left all reviews on Opus. [Read the whole result][bench].
 
 This folder measures what a session costs with Model Router and without it, and whether its work passes a check. It is Python's standard library alone, and none of it ships with the plugin.
 
 | You want to | Go to | Costs money |
 | :-- | :-- | :-- |
-| Read the results | [The newest round][bench], and [all rounds](../docs/BENCHMARKS.md) | No |
+| Read the results | [The newest round][bench], and [the rounds since 0.2.9](../docs/BENCHMARKS.md) | No |
 | Doubt the rule | [Its words][rule], and `everyday/sim.py`, which counts how often it is wrong | No |
 | Look at a task and its check | [The folder of the round][round], in `tasks/` | No |
 | Run that round again | [The everyday round](#the-everyday-round) | <!--f spent-->$419<!--/f--> here |
@@ -33,10 +37,10 @@ What each file does:
 | `overhead.py`, `overhead.ts` | Measure what the plugin itself adds in time, stored state and text, with no paid call. |
 | `configs.json` | The [configurations](#configurations). |
 | `prices.json` | List prices by model. |
-| `won.json` | What won: a fingerprint of each protected part of the design, and the round that won with it. `python3 tools/won.py` keeps it, and [the strategy](../docs/STRATEGY.md) says why. |
+| `won.json` | What won: a fingerprint of each protected part of the design, and the round that won with it, or `pending`. `python3 tools/won.py` keeps it, and [the strategy](../docs/STRATEGY.md) says why. |
 | `headline.json` | Every figure of the newest round and of the one in a Fable session that a page quotes ([Renewing the figures](#renewing-the-figures)). |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
-| `results/` | The `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
+| `results/` | Made by a round, none here now: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
 | `everyday/` | [The everyday round](#the-everyday-round) of 0.3.2: its rule, records, scripts and tasks. |
 | `fable/` | [The round in a Fable session](#the-round-in-a-fable-session) of 0.3.1: its rule, records and scripts. |
 | `late/` | [The test of late answers](#the-test-of-late-answers): its rule, rows, scripts and two of its tasks. |
@@ -47,14 +51,22 @@ What each file does:
 python3 tools/headline.py
 ```
 
-That one command counts the newest round's records by the round's own rule and writes `bench/headline.json`. From it come the charts in light and dark, the figures and tables on every page, and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md). With `--check` it changes nothing, and fails if a file is out of date, a figure is typed by hand or a sentence no longer holds.
+That one command counts the newest round's records by the round's own rule and writes `bench/headline.json`. From it come the charts in light and dark, the figures and tables that stand between marks on the pages, and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md). With `--check` it changes nothing, and fails if a file is out of date, a figure is typed by hand or a sentence no longer holds.
 
 For a new round:
 
-1. Put its `runs.csv`, `rule.py` and `recount.py` in a folder like `everyday/`.
-2. Give it a page like [the newest round's][bench], with the same marks. Add the page to `PAGES` in `tools/docs_pages.py`.
+1. Put its `runs.csv`, `RULES.md`, `rule.py`, `read.py`, `conf.py` and `recount.py` in a folder like `everyday/`. No script here writes `runs.csv`: [its fields](#the-everyday-round) come from `rows/` and `aside/` in the round's results folder.
+2. Give it a page of its own like [the newest round's][bench], with the same marks, and add it to `PAGES` in `tools/docs_pages.py`. The page of the round before stays as it is.
 3. Change `hand` in `bench/headline.json`: the round, its kinds of work, the words for the requests on the first page, and the figures that no record gives.
-4. Run the command. Where it says that a sentence is no longer true, rewrite the sentence and its line in `claims()`.
+4. Add a row for the round before to the table in `_empty_page()` of `bench/analyze.py`. Older rounds are typed there by hand.
+5. Run the command. It names what still goes to the round before: a link in a line with the new figures, or the command in the main README. It also names each sentence that is no longer true. Rewrite such a sentence on every page, in `_empty_page()`, in `llms_line()` of the tool and in `claims()`.
+6. Read what is typed by hand, since no check does:
+   - on the round's page, all from "Before you quote this" on
+   - in [the strategy](../docs/STRATEGY.md), what won and what is still open
+   - in the changelog, all outside the section of the round's version
+   - on this page, the first table and the parts on each round's folder
+   - on the other pages, what they say about the build that ran, and the links that `grep -rn BENCHMARK_ README.md docs plugins site` finds
+   - in `.gitattributes`, the two lines on `everyday/`, which a new folder needs too
 
 The figures of [the round in a Fable session](#the-round-in-a-fable-session) have names that start with `fable`. They come from `fable/runs.csv`, and `hand.fable` names that round.
 
@@ -211,7 +223,7 @@ Most fields say what they are. These need a word:
 
 [How a verdict is reached](../docs/BENCHMARKS.md#how-a-verdict-is-reached) has the rule. `analyze.py` writes it, so it is in one place.
 
-Each session model gets a table, and its `all tasks` row gives the verdict. Where every run is solved, a WIN needs at least 18 tasks at 6 rounds, 9 at 8 or 6 at 10. Most classes have fewer tasks. So write the page after rounds 4, 6, 8 and 10, and stop at the first that decides.
+Each session model gets a table, and its `all tasks` row gives the verdict. Where every run is solved, a WIN needs at least 39 tasks at 4 rounds, 18 at 6, 9 at 8 or 6 at 10. There are 35, and most classes have fewer than 6. So write the page after rounds 4, 6, 8 and 10, and stop at the first that decides.
 
 Where every configuration solves nearly every run, a WIN is a cost result and says nothing about quality. Where `defaults` and `haiku-medium` ran at least 10 times each too, the page calls such a row "saturated".
 
@@ -278,7 +290,7 @@ The first four were built to tell a small model from a strong one. No published 
 
 The transcripts aren't published. The scripts differ from the hash in `FROZEN.json` in 4 lines that named folders of one machine. The rule and the tasks still match theirs.
 
-To run it again you need a Mac, Claude Code 2.1.358 and a clone whose history has the commit `1c24e3d5`. The proofs can't run inside your home folder, so copy the scripts out of it:
+To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `1c24e3d5`. The proofs can't run inside your home folder, so copy the scripts out of it:
 
 ```bash
 cp -R bench/late /private/tmp/late
@@ -287,7 +299,7 @@ export REAL_OUT="$HOME/mrb-late"
 bash /private/tmp/late/run.sh free
 ```
 
-That proves and freezes everything for nothing, in about half an hour. It ends with the command for the paid test, which takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $16.56 here. Its ceiling is $60. A second run is a test of its own, so give it another `REAL_OUT`.
+That proves and freezes everything for nothing, in about half an hour. It ends with the path of the script and the step for the paid test. Run that with `bash`. It takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $16.56 here. Its ceiling is $60. A second run is a test of its own, so give it another `REAL_OUT`.
 
 ## The everyday round
 
@@ -304,9 +316,16 @@ That proves and freezes everything for nothing, in about half an hour. It ends w
 | `FROZEN.json` | The hashes that the scripts, the rule, the plugin and the tasks had as the round began. |
 | `tasks/` | The 40 tasks: `task.json`, `repo/`, `solution/` and `check.py` as in [Adding a task](#adding-a-task). |
 
-The scripts here differ from those hashes in 4 lines that named folders of one machine. `read.py` adds up the tool calls that Claude Code refused, and stops with a `TypeError` where a run has one, after the verdict and the tasks. `recount.py` hands it their number. Left out are the known right and wrong answers that prove each check, and what made the tasks' files: 6,246 files, 13 MB.
+The rule and the plugin still match those hashes. The scripts differ in 4 lines that named folders of one machine, and the tasks in the made-up addresses of `csv-import-rules` and in what is left out. `read.py` adds up the tool calls that Claude Code refused, and stops with a `TypeError` where a run has one, after the verdict and the tasks. `recount.py` hands it their number. Left out are the known right and wrong answers that prove each check, and what made the tasks' files: 6,246 files, 13 MB.
 
-To run it again on a Mac, put the folder of a clone whose history has the commit `1c24e3d5` into `REPO` in `conf.py`. `bash bench/everyday/run.sh free` then proves and freezes everything for nothing. It ends with the command for the paid round, which takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $419 here. A new round is a new study: give it a results folder of its own with `REAL_OUT`.
+To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `1c24e3d5`. Put the folder of the clone into `REPO` in `conf.py`. `bash bench/everyday/run.sh free` then proves and freezes everything for nothing. It ends with the path of the script and the step for the paid round. Run that with `bash`. It takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $419 here. 
+A new round is a new study. Run `export REAL_OUT=<a new folder>` before both commands. To measure a newer build, copy the scripts and the rule to a folder of their own and change these there, before the first paid run:
+
+- `conf.py`: `COMMIT`, and `auto` to `always`, since `auto` does nothing in `claude -p`. For a newer Claude Code also `VERSION`, and the version that `fake.py` prints.
+- `loop.py`: name the model with the variable `ANTHROPIC_MODEL` in place of `--model`, which a newer build takes for your pick and then sorts nothing. And store the number of refused calls in `denied`, since `read.py` adds it up.
+- `fake.py`: take the model from that variable, and expect `always`.
+- `read.py` and `RULES.md`: "at auto" to "at always".
+- `sim.py`: in `WORSE`, five and seven tasks in place of three and four. [Its two rows name too much](../docs/BENCHMARK_0.3.2.md#how-to-check-it). Then put its tables into `RULES.md`.
 
 ## The round in a Fable session
 
