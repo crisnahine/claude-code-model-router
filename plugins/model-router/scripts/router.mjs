@@ -2859,6 +2859,7 @@ function bookIn(raw) {
     ...raw.rule === null || typeof raw.rule === "string" && /^\w{1,8}$/.test(raw.rule) ? { rule: raw.rule } : {},
     ...stayIn(raw.stay),
     ...choiceIn(raw.choice),
+    ...raw.isCompacted === true ? { isCompacted: true } : {},
     isNoted: raw.isNoted === true,
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line) => typeof line === "string" && line.startsWith("Model Router: ")).map((line) => line.slice(0, LINE)).slice(-LINES2),
     tally: { calls: count(tally2.calls), changed: count(tally2.changed), redos: count(tally2.redos) },

@@ -270,12 +270,13 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
     await leave($, live, desk, setup, { on, own: sessionModel })
     return goes(on)
   }
-  // One that had answers before anything chose here has its prompt cache on the session's own.
+  // One that had answers before anything chose here has its prompt cache on the session's own, until it is compacted.
   const answers = rows.filter(({ role }) => role === 'assistant')
   const last = answers.filter(({ text }) => text.trim()).at(-1)?.text ?? ''
   const from = stay && (answers.length || !stay.isFree) ? stay.on : answers.length ? own : null
+  const isFree = stay ? stay.isFree : live.book.isCompacted
   if (!isAlways) await tellFirst($, live, own)
-  const on = await choose($, live, setup, { asks, words: `${live.turn.args ?? ''}\n\n${asks}`, last: from ? last : '', own, from, least: stay?.isFree ? null : from }, signal)
+  const on = await choose($, live, setup, { asks, words: `${live.turn.args ?? ''}\n\n${asks}`, last: from ? last : '', own, from, least: isFree ? null : from }, signal)
   if (on === null) return AS_IS
   settle($, live, { on, own: sessionModel })
   if (on !== (from ?? own)) {
@@ -318,9 +319,10 @@ type Sends = ((e: TurnStepInput) => HookStream<any, TurnStepResult>) & { signal:
 /** A request of the main conversation. */
 export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e: TurnStepInput, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   await wake($, live)
-  if (isIdle(live)) return yield* next(e)
-  const done = yield* routed($, live, desk, e, next)
-  if (done.usage) noteAsked(live, 'main', done.usage.model, done.usage)
+  const isAlone = isIdle(live)
+  const done = yield* isAlone ? next(e) : routed($, live, desk, e, next)
+  if (done.usage && !isAlone) noteAsked(live, 'main', done.usage.model, done.usage)
+  if (done.usage && live.book.isCompacted) await edit($, live, ({ isCompacted: _, ...book }) => book) // its prompt cache is there again
   return done
 }
 

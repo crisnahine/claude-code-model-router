@@ -247,6 +247,28 @@ test('a conversation that had answers before the option was on stays on its mode
   assert.deepEqual([await says('list it'), seen.sorted.length], [[OPUS], 0])
 })
 
+test('a compaction frees that conversation too, until a request of it is answered', async () => {
+  const compacted = async (after: (s: Awaited<ReturnType<typeof talk>>) => Promise<unknown>, session_routing = 'always') => {
+    const s = await talk({ options: {}, answers: { list: 'sonnet' } })
+    assert.deepEqual(await s.says('design it'), [OPUS])
+    await s.fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
+    await after(s)
+    s.load({ session_routing })
+    await s.fire('session.start', { cwd: `${s.top}/repo`, surface: null, isInteractive: true })
+    return s
+  }
+  for (const session_routing of ['always', 'auto']) {
+    const { says, seen } = await compacted(async () => {}, session_routing)
+    assert.deepEqual([await says('list it'), await says('list it')], [['sonnet'], ['sonnet']], session_routing)
+    assert.match(seen.sorted[0]!.system as string, /under way on opus/)
+    assert.equal(seen.logs.at(-1), 'This conversation now runs on Sonnet: ordinary work.')
+  }
+  const failed = { usage: null, stopReason: null }
+  assert.deepEqual(await (await compacted(({ says }) => says('go on', { reply: failed }))).says('list it'), ['sonnet'], 'a request with no answer leaves no prompt cache')
+  const { says, seen, book } = await compacted(({ says }) => says('go on'))
+  assert.deepEqual([await says('list it'), seen.sorted.length, (await book()).isCompacted], [[OPUS], 0, undefined])
+})
+
 const PICKED = 'You picked the model of this session, so no prompt changes it. `/model-router on` lets the prompts choose it again.'
 const SAVED = 'Opus 5.6'
 /** What the pane has of a session's model and of the one its conversation runs on. */

@@ -27,6 +27,7 @@ export type Book = {
   rule?: string | null // the rule for choosing a model that Claude read last (`ruleOf`), null for none; not there before it could read one
   stay?: Stay // the model this conversation runs on, not there while nothing chose one
   choice?: Choice // who chooses it, not there while nobody said
+  isCompacted?: true // the conversation was compacted while nothing had chosen a model for it, and no request of it was answered since
   isNoted: boolean // the note about handing work to agents was given
   lines: readonly string[] // for the main conversation, not given yet
   tally: Tally
@@ -59,7 +60,7 @@ export function bookIn(raw: unknown): Book {
     switched: raw.switched === 'auto' || raw.switched === 'off' ? raw.switched : null,
     asked: (Array.isArray(raw.asked) ? raw.asked : []).filter(isPlain).slice(0, ASKED),
     ...(raw.rule === null || (typeof raw.rule === 'string' && /^\w{1,8}$/.test(raw.rule)) ? { rule: raw.rule } : {}),
-    ...stayIn(raw.stay), ...choiceIn(raw.choice),
+    ...stayIn(raw.stay), ...choiceIn(raw.choice), ...(raw.isCompacted === true ? { isCompacted: true } : {}),
     isNoted: raw.isNoted === true,
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line): line is string => typeof line === 'string' && line.startsWith('Model Router: '))
       .map(line => line.slice(0, LINE)).slice(-LINES),
@@ -119,7 +120,7 @@ export const delegates = ({ mode, delegation, force }: Options, runsAsAgent: boo
 export type Said = { book: Book; said: string[] }
 
 /** The conversation was compacted, so its next prompt may choose its model anew. */
-export const freed = (book: Book): Book => (book.stay ? { ...book, stay: { ...book.stay, isFree: true } } : book)
+export const freed = (book: Book): Book => (book.stay ? { ...book, stay: { ...book.stay, isFree: true } } : { ...book, isCompacted: true })
 
 /** Claude has read the rule for choosing a model as it stands now. */
 export const ruled = (book: Book, setup: Setup): Book => ({ ...book, rule: ruleOf(setup) })
