@@ -192,7 +192,7 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 | An agent's shell changed files and no check was asked for | Such changes are found through Git, and [some go unnoticed](#files-changed-by-a-shell-command). Outside a Git working copy all of them do |
 | An agent forgot its task after `/clear` | A fault of Claude Code's that comes with any `SubagentStop` hook, and Model Router has one. Give the agent its task again. Before you clear, let agents in the background end first |
 | `haiku` runs an older Haiku | Your cloud provider's alias does that. [Set the version](#third-party-providers) |
-| `session_routing` is on, and your conversation stays on your session's model | At `auto` it acts only [where nothing names a model](#session-routing), on Opus 5.6 at `medium` effort or below. Set it to `always`. A conversation that had an answer before you turned the option on stays there: start a new one, or type `/clear`. If you picked a model for this session, type `/model-router on`. The desktop app starts each session with the model you once chose there, which counts as such a pick. Else the work was hard, or the sorting failed |
+| `session_routing` is on, and your conversation stays on your session's model | Type `/model-router`. The line "Session routing is" says why, and without that line the option or the routing is off. A conversation that had an answer before you turned the option on stays there until you type `/clear`. `auto` acts only [where nothing names a model](#session-routing), on Opus 5.6 at `medium` effort or below: for other sessions set `always`. If you picked a model for this session, type `/model-router on`. The desktop app starts each session with the model you once chose there, which counts as such a pick |
 | Your conversation runs on Sonnet, and you want your session's model | [`session_routing`](#session-routing) took your prompt for ordinary work. Write "Use opus for this.", or pick a model with `/model`, which stands for this session. To end it for good, set the option to `off` |
 | The pane doesn't show | The terminal is narrower than 144 columns, or you closed it. Run `/model-router view` |
 | `/model-router` runs `/model-router:route`, or Claude answers it as a prompt | The mod isn't loaded. See [Where mods are blocked](#where-mods-are-blocked) |
@@ -332,7 +332,7 @@ It doesn't ask while `routing_mode` is `off`, in the permission mode `dontAsk`, 
 
 | Command | What it does |
 | :- | :- |
-| `/model-router` | Routing on or off, your limits, the session's model and effort, and this session's calls |
+| `/model-router` | Routing on or off, your limits, the session's model and effort, how `session_routing` stands for this conversation where it is on, and this session's calls |
 | `/model-router on`, `off` | [Switches routing](#switch-routing-for-this-session) for this session |
 | `/model-router view` | Opens or closes [the pane](#the-routing-pane) |
 | `/model-router usage [days]` | Calls routed, those of them changed or refused, models and estimated cost for each agent, and tokens for each model, over 7 days or the number you give. With [session routing](#session-routing) on also the requests and tokens of your own conversations for each model, and of the requests that sorted your prompts. It goes back 180 days. After the first 100 agents on record, one row, `others`, adds up the rest, also with `--json` |
@@ -406,7 +406,7 @@ The prompt cache belongs to one model, so a conversation that changes its model 
 - On your session's own model it stays.
 - A prompt that you stop before any answer moves nothing.
 
-A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The status line, the answer of `/model-router` and the pane say it too. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. `/usage` prices each request by the model it ran on.
+A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The status line, the answer of `/model-router` and the pane say it too. Where no prompt chooses the model, `/model-router` says why. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. `/usage` prices each request by the model it ran on.
 
 ### What comes before session routing
 
