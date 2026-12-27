@@ -12,7 +12,7 @@ export const dicts = (value: unknown): Record<string, any> => Object.fromEntries
 /** A reason of the router's, which it writes for Claude, in words for the person it is about: `you`, and the names that their options have. The bound of a call
  *  is left out where the model just named is it. */
 export const toPerson = (reason: string): string => reason.replace(/^Model Router: /, '')
-  .replace(/(?:Call it again, or where that doesn't help, a|A)sk the user to /, 'A way out is to ').replace(/\btheir (?=environment|own settings)/g, 'your ')
+  .replace(/Call it again and name ([^,]{1,400}), or ask the user to /, 'A way out is to name $1, or to ').replace(/(?:Call it again, or where that doesn't help, a|A)sk the user to /, 'A way out is to ').replace(/\btheir (?=environment|own settings)/g, 'your ')
   .replaceAll('the floor the user set', 'the min_tier you set').replaceAll('the user set', 'you set').replaceAll("the user's", 'your')
   .replace(/((?:runs on ([\w-]+), the next one up|you set \(([\w-]+)\))), inside the bound, ([\w-]+)(?!, which|[\w-])/g, (whole, before: string, on?: string, set?: string, top?: string) => (top === (on ?? set) ? before : whole))
   .replaceAll(', inside the bound, ', ', no higher than ')

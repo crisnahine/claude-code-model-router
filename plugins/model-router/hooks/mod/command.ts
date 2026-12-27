@@ -16,7 +16,7 @@ import { aroundOf, look, optionsAt, saidOf, sceneOf, switches } from './live'
 import type { Live } from './live'
 import { readMachine } from './machine'
 import { dryCall, policyOf, standingOf } from './status'
-import { dayOf, usageOf, whyUnread, wordsOf } from './storage'
+import { dayOf, usageOf, whyUnkept, whyUnread, wordsOf } from './storage'
 
 export const COMMAND = 'model-router'
 export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this session"
@@ -70,14 +70,15 @@ async function usage($: EngineInterface, words: readonly string[], isJson: boole
   const now = Date.now()
   const from = dayOf(now, days - 1)
   const unused = words.filter(word => word !== number)
-  const others = ignored(unused, 'usage', 'a number of days and --json')
+  const others = ignored(unused, 'usage', 'a number of days, 1 or more, and --json')
   const all = await usageOf($, now, MOST_DAYS).catch(wordsOf)
   if (typeof all === 'string') return isJson ? json({ schema: USAGE_SCHEMA, days, error: all }, unused) : `The usage record can't be read, and nothing is counted while that lasts: ${all}${others}`
   const [first] = all[0] ?? []
   const day = together(all.filter(([date]) => date >= from).map(([, one]) => one))
   const since = first && first > from ? first : null
-  if (isJson) return json(usageData(days, since, day), unused)
-  return usageText(days, since, day) + others
+  const unkept = await whyUnkept($)
+  if (isJson) return json({ ...usageData(days, since, day), ...(unkept === null ? {} : { unkept }) }, unused)
+  return `${usageText(days, since, day)}${unkept === null ? '' : `\n\nClaude Code can't write the usage record, so runs can be missing here: ${unkept}`}${others}`
 }
 
 const FLAGS = ['agent', 'model', 'effort'] as const
@@ -111,7 +112,7 @@ async function explain($: EngineInterface, live: Live, words: readonly string[],
   }
   const unknown = isKnown ? '' : (!blind(call.definition ?? null) ? "What this agent's own file names counts here as it stands on disk: " : "A model in this agent's own file isn't counted here: ")
     + `${live.offers.size ? 'the latest request offered no agent of this name' : 'no request has gone out since this session opened or an option changed'}.\n\n`
-  return unknown + saidOf(live, setup, explainText(setup, call)) + ignored(unused, 'explain', `--agent, --model, --effort (${EFFORTS.join(', ')}) and --json`)
+  return unknown + saidOf(live, setup, explainText(setup, call)) + ignored(unused, 'explain', `--agent NAME, --model MODEL, --effort EFFORT (${EFFORTS.join(', ')}) and --json`)
 }
 
 /** Answers `/model-router ARGS`. */

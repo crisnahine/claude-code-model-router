@@ -32,9 +32,20 @@ export const NO_WORK: Work = { wrote: {} }
 
 export const isCode = (path: string): boolean => CODE.test(path)
 
+/** The record as the clock stands. Where that went back, what lies ahead of it moves to just before `now`, and all else as far, so the order stays. */
+export function byClock(work: Work, now: number): Work {
+  const ahead = Math.max(changedAt(work), work.settled ?? 0, work.warned ?? 0) - now
+  if (ahead <= 0) return work
+  const moved = (at: number): number => at - ahead - 1
+  const { edited, apart, settled, warned } = work
+  return { wrote: work.wrote, ...(edited === undefined ? {} : { edited: moved(edited) }), ...(settled === undefined ? {} : { settled: moved(settled) }), ...(warned === undefined ? {} : { warned: moved(warned) }),
+    ...(apart ? { apart: Object.fromEntries(Object.entries(apart).map(([copy, at]) => [copy, moved(at)])) } : {}) }
+}
+
 /** A file tool wrote `path`, which then had the time `mtime`; only code an agent wrote waits for a check. */
 export function wrote(work: Work, path: string, mtime: number, now: number, byAgent: boolean): Work {
-  return { ...work, wrote: newest(work.wrote, path, mtime, KEPT), ...(byAgent && isCode(path) ? { edited: now } : {}) }
+  const isOpen = byAgent && isCode(path)
+  return { ...(isOpen ? byClock(work, now) : work), wrote: newest(work.wrote, path, mtime, KEPT), ...(isOpen ? { edited: now } : {}) }
 }
 
 export const isMemory = (path: string): boolean => MEMORY.test(path)

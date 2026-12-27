@@ -152,7 +152,7 @@ async function registry({ platform }: Host, hive: 'HKLM' | 'HKCU'): Promise<Dict
   const old = await printed('reg', ask)
   if (old === null) return {} // the key isn't there, or this person may not read it
   const found = await printed('cmd', ['/d', '/c', `chcp 65001 >nul & reg ${ask.join(' ')}`]) ?? old
-  return parsedStrictly(/^\s*Settings\s+REG_(?:EXPAND_)?SZ\s+([^]*)$/m.exec(found)?.[1] ?? null)
+  return parsedStrictly(/^[ \t]*Settings\s+REG_(?:EXPAND_)?SZ\s+([^]*)$/m.exec(found)?.[1] ?? null)
 }
 
 /** The person's own hive. Claude Code takes one that holds no settings for none (measured on 2.1.358). It passes over any where Windows keeps the

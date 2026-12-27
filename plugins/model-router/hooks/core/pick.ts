@@ -418,7 +418,7 @@ export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decisi
   const { rule, isSaid, requested, ownModel, pinned, envDefault, builtIn } = asked
   if (requested || pinned) out.was = requested || pinned
   else if (definition && !ownModel) out.was = builtIn === undefined ? envDefault || facts.parent : builtIn
-  if (settings.mode !== 'auto') return left({ kind: 'off' }, `routing is ${settings.mode}`)
+  if (settings.mode !== 'auto') return left({ kind: 'off' }, `routing is ${settings.mode}`, { was: surely(reg, facts, settings, toolInput.model) })
   if (leftAlone(facts, reg)) return left({ kind: 'spared' }, 'a rule in model-router.json leaves this agent alone', { was: surely(reg, facts, settings, toolInput.model) })
   // A model that managed settings pin stands over the limits too.
   const pins = settings.force ? [FORCE, ...(settings.subagentModel ? [VARIABLE] : [])] : facts.workflow && settings.workflowModel ? [WORKFLOW] : []

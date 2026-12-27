@@ -92,6 +92,8 @@ test('the list goes by the session\'s model and the limits, and a change after i
   await turn()
   await run('off')
   assert.match((await prompt('go on')).join('\n'), NO_RULE)
+  await turn()
+  assert.deepEqual(await prompt('and on'), [], 'once')
   assert.equal(await listed('a1'), LIST, 'nor does an agent that starts now read any')
   await run('on')
   assert.match((await prompt('and now')).join('\n'), NEW_RULE)

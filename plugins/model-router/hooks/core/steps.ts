@@ -122,7 +122,7 @@ export const blindStop = (settings: Partial<Record<Source, unknown>>): string | 
 export function closedStep(model: string, cap: string | null, floor: string | null): { model: string } | null {
   const [most, least] = [TIERS.indexOf(cap ?? ''), TIERS.indexOf(floor ?? '')]
   const name = model.toLowerCase().replace('mythos', 'fable')
-  const at = TIERS.findIndex(tier => name.includes(tier))
+  const at = TIERS.map(tier => name.includes(tier)).lastIndexOf(true) // of several, the strongest counts
   if (most >= 0 && (at < 0 || at > most)) return { model: TIERS[most]! }
   return at >= 0 && at < least && (most < 0 || least <= most) ? { model: TIERS[least]! } : null
 }

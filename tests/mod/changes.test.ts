@@ -1,7 +1,7 @@
 // What a session shows and counts after the person changed something in it: the effort, the model, the conversation or the plugin itself.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { WINDOWS } from './host.ts'
@@ -342,9 +342,18 @@ test('where Claude Code says nothing of a working copy, Git is asked itself, sta
   }
   const partial = await embeds()
   partial.sh(`git config remote.origin.url "ext::sh -c echo% fetch% >>% ${partial.top.replaceAll('\\', '/')}/started"; git config remote.origin.promisor true; git config protocol.ext.allow always; git config extensions.partialClone origin; git config core.repositoryformatversion 1`)
+  partial.sh(`GIT_COMMITTER_DATE=2035-01-01T00:00:00Z git ${me} commit -qam 3`) // so that the look reads it
   partial.sh(`tree=$(git rev-parse 'HEAD^{tree}'); rm -f .git/objects/$(echo $tree | cut -c1-2)/$(echo $tree | cut -c3-)`)
   await partial.agent(['printf 4 > src/a.ts'])
   assert.deepEqual(partial.started(), [], 'an object that is not there')
+  if (process.platform !== 'win32') { // nor with an older Git, which doesn't know the variable for that
+    const [path, real] = [process.env.PATH!, execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()]
+    partial.write('older/git', `#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec "${real}" "$@"\n`)
+    chmodSync(`${partial.top}/older/git`, 0o755)
+    process.env.PATH = `${partial.top}/older:${path}`
+    await partial.agent(['printf 5 > src/a.ts']).finally(() => { process.env.PATH = path })
+    assert.deepEqual(partial.started(), [], 'with an older Git')
+  }
   partial.sh('git log --name-only; true')
   assert.deepEqual(partial.started(), ['fetch'])
   /** How often Git is asked for its list where it answers `word` in its own way. */

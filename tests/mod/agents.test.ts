@@ -216,7 +216,7 @@ test('a file a repository made to be slow to read takes no longer than another',
     return (user + system) / 1000
   }
   spent('model: opus')
-  for (const line of [`model: a${' '.repeat(N)}b`, `model: a${'\t'.repeat(N)}b`, `model:${'\t'.repeat(N)}\u2028b`, `name: ${'1'.repeat(N)}x`, `tools:\n  - a${' #'.repeat(N * 2)}\u2028b`]) assert.ok(spent(line) < 300 * SLOWDOWN, line.slice(0, 12))
+  for (const line of [`model: a${' '.repeat(N)}b`, `model: a${'\t'.repeat(N)}b`, `model:${'\t'.repeat(N)}\u2028b`, `name: ${'1'.repeat(N)}x`, `tools:\n  - a${' #'.repeat(N * 2)}\u2028b`, `x: ${'-> #'.repeat(N * 2)}\u2028`, `hooks:\n  PreToolUse:\n    - ${'-> #'.repeat(N * 2)}\u2028`]) assert.ok(spent(line) < 300 * SLOWDOWN, line.slice(0, 12))
   // Quotes, brackets, names and marks that nothing closes, each as often as a file of that length can hold them.
   for (const [start, piece, end = ''] of [['x: [', '"\\'], ['x: [', '" \\'], ['x: ["', '\\"', '\\q"'], ['x: "', '\\"'], ['x: [', '[a, '], ['x: [', '[]'], ['x: ', '{a: '], ['x: "a\n', '  \\"\n'], ['x: !y a\n', 'model: '], ['x: !y a\n', 'name:\n'], ['x: !y a\nmodel: ', '&a '], ['x: |\n', '  a\n'], ['', 'a: b\n'], ['x: a: b\n', '"a": b\n'], ['x: !y ', '\\u0041']] as const) {
     const line = start + piece.repeat(Math.ceil(FAR / piece.length)) + end

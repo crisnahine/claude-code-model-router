@@ -637,7 +637,7 @@ test('a long or odd command gets an answer at once', () => {
   }
   const piped = checkOf('npm test | tail; echo exit=$?')
   const [made, odd] = ['make: a is up to date is up to date is up to date\n', 'x']
-  for (const text of [made.repeat(800) + odd, `${'make: is up to date '.repeat(2_000)}\n${odd}`, `exit${' '.repeat(39_000)}x`, `cancelled${' '.repeat(39_000)}x`, `FAIL${' '.repeat(39_000)}x`, `test failed${' '.repeat(39_000)}x`, '\r'.repeat(39_000)]) {
+  for (const text of [made.repeat(800) + odd, `${'make: is up to date '.repeat(2_000)}\n${odd}`, `OK (${')'.repeat(39_000)}x`, `${'[doctest]'.repeat(4_000)}x`, `a${'\u2028'.repeat(39_000)}x`, `exit${' '.repeat(39_000)}x`, `cancelled${' '.repeat(39_000)}x`, `FAIL${' '.repeat(39_000)}x`, `test failed${' '.repeat(39_000)}x`, '\r'.repeat(39_000)]) {
     assert.equal(quick(text, () => neverRan(piped, text)) || quick(text, () => isOpen(checkOf('npm test'), text)), false, text.slice(0, 20))
     quick(text, () => isOpen(piped, text))
   }

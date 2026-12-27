@@ -413,9 +413,14 @@ export function routeCall(whole: Setup, call: Call): Routed {
   return { facts, decision, sent, answer: { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } }
 }
 
-/** Whether the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. */
-export const isChanged = ({ action, model, was, effort, isHeld }: Decision): boolean =>
-  action === 'deny' || isHeld || (action === 'rewrite' && (model !== was || !!effort))
+/** The model that the call ends on: what the name it goes out with runs here, which a setting can point at another family, else what it runs on as it came. */
+export const endsOn = (reg: Registry, { facts, decision, answer }: Routed): string | null =>
+  (answer?.model ? runsAs(reg, facts, answer.model) : null) ?? (decision.model || decision.was)
+
+/** Whether the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. One that it leaves on the
+ *  model it names has a model in its `answer` only where a listed ID goes out, since that model's alias would run its conversation's. */
+export const isChanged = ({ action, model, was, effort, isHeld }: Decision, answer: Routed['answer'] = null): boolean =>
+  action === 'deny' || isHeld || (action === 'rewrite' ? model !== was || !!effort : !!answer?.model)
 
 /** The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's alias. */
 function exactId({ lists }: Setup, { action, model, version: id }: Decision): string | null {
