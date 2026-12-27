@@ -106,7 +106,7 @@ test('a review that mends nothing is Sonnet\'s from 5.6 on, but not where it is 
   const bedrock = (sonnet: string) => ({ CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_DEFAULT_SONNET_MODEL: sonnet })
   const us = 'us.anthropic.claude-opus-5-6'
   for (const [name, [ordinary, hard]] of Object.entries({
-    'the newest': lines(), 'in a Fable session': lines({}, {}, FABLE), '5.6 by name': lines({ ANTHROPIC_DEFAULT_SONNET_MODEL: SONNET }), 'a later one': lines({ ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-6' }),
+    'the newest': lines(), 'in a Fable session': lines({}, {}, FABLE), '5.6 by name': lines({ ANTHROPIC_DEFAULT_SONNET_MODEL: SONNET }), 'a later one': lines({ ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-6' }), 'as a gateway writes it': lines({ ANTHROPIC_DEFAULT_SONNET_MODEL: 'anthropic/claude-sonnet-5.6' }),
     'one the list names': lines({}, { availableModels: ['opus', 'claude-sonnet-5-6'] }), 'at a cloud provider': lines(bedrock('us.anthropic.claude-sonnet-5-6'), {}, us),
   })) {
     assert.match(ordinary, REVIEW, name)
@@ -116,7 +116,7 @@ test('a review that mends nothing is Sonnet\'s from 5.6 on, but not where it is 
   // Sonnet 5.5 missed faults that Opus found.
   for (const [name, [ordinary, hard]] of Object.entries({
     '5.5 by a variable': lines({ ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5-5' }), 'one the list names': lines({}, { availableModels: ['opus', 'claude-sonnet-5-5'] }), 'at a cloud provider': lines(bedrock('us.anthropic.claude-sonnet-5-5'), {}, us),
-    'one nobody knows there': lines(bedrock('corp-sonnet'), {}, us),
+    'one nobody knows there': lines(bedrock('corp-sonnet'), {}, us), 'as a gateway writes it': lines({ ANTHROPIC_DEFAULT_SONNET_MODEL: 'anthropic/claude-sonnet-5.5' }),
   })) {
     assert.doesNotMatch(ordinary, /review/, name)
     assert.match(ordinary, /build, change, move/, name)
