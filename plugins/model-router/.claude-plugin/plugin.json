@@ -32,7 +32,7 @@
     "routing_mode": {
       "type": "string",
       "title": "Routing mode",
-      "description": "auto: Claude gets a short guide for choosing each agent's model, and Model Router keeps that choice inside your limits. An agent whose call names none runs on its file's model or your session's own. The built-in Explore, which only finds, runs on Haiku where that is 5.5 or later. off: every call is left as it is. Your limits, the notes, the checks and session routing stop too.",
+      "description": "auto: Claude gets a short guide for choosing each agent's model, and Model Router keeps that choice inside your limits. An agent whose call names none runs on its file's model or your session's own. The built-in Explore, which only finds, runs on Haiku where that is 5.5 or later. off: every call is left as it is. Your limits, the notes, the checks and the routing of your own conversation stop too.",
       "default": "auto",
       "options": [
         "auto",
