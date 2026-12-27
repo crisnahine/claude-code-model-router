@@ -317,10 +317,24 @@ const drawn = async (s: Awaited<ReturnType<typeof talk>>): Promise<unknown[]> =>
   const { model, on } = await s.state.get('model-router.board') as Dict
   return [model, on]
 }
-const clears = async (s: Awaited<ReturnType<typeof talk>>): Promise<void> => {
-  await s.fire('session.end', { reason: 'clear' })
-  s.engine.messages.splice(0)
-  s.state.held.delete('model-router.book')
+/** Another conversation begins in this process, with nothing of `$.state` but what `state` brings back: by /clear, and by /resume where `on` names the model of its last
+ *  answer. */
+const clears = async (s: Awaited<ReturnType<typeof talk>>, { on, isHeard = true, ...state }: Dict = {}): Promise<void> => {
+  await s.fire('session.load', on ? { id: 's2' } : { messages: [] }, async () => {
+    await s.fire('session.end', { reason: on ? 'resume' : 'clear' })
+    s.engine.messages.splice(0, Infinity, ...(on ? [{ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] }] : []))
+    s.state.held.clear()
+    for (const [key, value] of Object.entries(state)) await s.state.set(`model-router.${key}`, value)
+    if (on && isHeard) await s.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', from_model: s.engine.model, to_model: on, source: 'resume' }, async () => ({}))
+    s.engine.model = on ?? s.engine.model
+    if (on) s.engine.id = 's2'
+    return { id: s.engine.id }
+  })
+  await s.rest()
+}
+const reloads = async (s: Awaited<ReturnType<typeof talk>>, options?: Dict): Promise<void> => {
+  s.load(options)
+  await s.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
 }
 
 test('a model that the person picked for the session stands, however and whenever they did', async () => {
@@ -612,6 +626,15 @@ test('a commit is signed with the model that the conversation runs on, from the 
     await back.says('design it')
     assert.equal(back.rows.at(-1), 'Opus 5.6')
   }
+  // Also in another process, which is started on the person's own model.
+  const first = await talk({ answers: { list: 'sonnet' } })
+  await first.says('list it')
+  const later = await talk({ answers: { list: 'sonnet' }, begin: false })
+  later.engine.args = 'claude --continue --model opus'
+  later.engine.messages.push(...first.engine.messages)
+  await later.state.set('model-router.book', { ...await first.book(), choice: { pid: '1' } })
+  await later.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+  assert.deepEqual([await later.says('list more'), later.rows.at(-1)], [[OPUS], now('Opus 5.6', OPUS)])
 })
 
 test('a model\'s own answers tell its version', async () => {
@@ -893,6 +916,69 @@ test('a resumed conversation goes on where it was, with the person\'s own model 
   await s.fire('session.end', { reason: 'resume' })
   await s.state.set('model-router.book', { stay: { on: 'sonnet', own: SONNET }, choice: { by: 'person', pid: '4242' } })
   assert.deepEqual([await s.says('design it'), await s.stay()], [[SONNET], { on: 'sonnet', own: SONNET }])
+})
+
+test('what Claude Code tells of the session only once outlasts a reload of the mod', async () => {
+  const answers = { list: 'sonnet', design: 'opus' }
+  for (const isHeard of [true, false]) for (const options of [always, {}]) for (const isCleared of [false, true]) {
+    const s = await resumed({ answers, isHeard, args: 'claude --continue' })
+    assert.deepEqual(await s.says('design it'), [OPUS])
+    if (isCleared) await clears(s)
+    await reloads(s, options)
+    const went = [await s.says('design more'), await s.says('design again'), (await s.agent({ prompt: 'review it' })).steps[0]!.model, (await s.book()).choice?.by]
+    assert.deepEqual(went, [[OPUS], [OPUS], OPUS, undefined], JSON.stringify([isHeard, options, isCleared]))
+  }
+  // Once they pick the model that the resume put the session on, it is theirs.
+  const picked = await resumed({ answers })
+  await picked.says('design it')
+  await picked.picks('Sonnet 5.6')
+  await reloads(picked)
+  assert.deepEqual(await picked.says('design more'), [SONNET])
+  // A request can come before the mod hears that it is loaded.
+  const early = await resumed({ answers })
+  await early.says('design it')
+  early.load()
+  await early.asks({ index: 1, turnId: 'x' })
+  await early.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+  assert.deepEqual([await early.says('design more'), (await early.book()).choice?.by], [[OPUS], undefined])
+  // The effort that an app sets for the session.
+  const app = await talk({ options: auto, answers, isInteractive: true })
+  app.$.session.surfaces = async () => ['vscode']
+  await app.fire('command.run', { command: 'effort', args: 'high' }, async () => ({ text: '' }))
+  app.engine.effort = 'high'
+  await reloads(app)
+  assert.deepEqual([await app.says('list it'), app.seen.sorted.length], [[OPUS], 0])
+  // A pick, which a /clear leaves in no record.
+  const pick = await talk({ answers })
+  await pick.picks('Opus 5.6')
+  await clears(pick)
+  await reloads(pick)
+  assert.deepEqual(await pick.says('list it'), [OPUS])
+})
+
+test('a conversation that /resume opens in a running session goes on from the person\'s own model, also where nothing tells of the switch', async () => {
+  for (const options of [always, {}]) for (const isHeard of [true, false]) {
+    const s = await talk({ options, answers: { list: 'sonnet', design: 'opus', other: 'opus' }, guard: !isHeard })
+    s.engine.args = 'claude'
+    await s.says('other thing')
+    await clears(s, { on: SONNET, isHeard, book: { stay: { on: 'sonnet', own: OPUS } } })
+    assert.deepEqual([await s.says('design it'), (await s.book()).choice?.by], [[OPUS], undefined], JSON.stringify([options, isHeard]))
+  }
+  // After one that was resumed too, on another model.
+  const next = await resumed({ answers: { find: 'haiku', design: 'opus' }, isHeard: false, args: 'claude --continue' })
+  await next.says('design it')
+  await clears(next, { on: HAIKU, isHeard: false, book: { stay: { on: 'haiku', own: OPUS } } })
+  assert.deepEqual(await next.says('design it'), [OPUS])
+  // A rewind is none: the model stays the one that the person picked in an app, which nothing tells either.
+  const s = await talk({ answers: { list: 'sonnet', design: 'opus' }, guard: true })
+  s.engine.args = 'claude'
+  await s.says('list it')
+  const kept = structuredClone(await s.book())
+  s.engine.model = SONNET
+  await s.says('design it')
+  await s.fire('session.load', { id: 's1', messages: [] }, async () => { await s.state.set('model-router.book', kept); return { id: 's1' } })
+  await s.rest()
+  assert.deepEqual(await s.says('design it'), [SONNET])
 })
 
 test('where nothing tells of the resume, the record and the command line do', async () => {

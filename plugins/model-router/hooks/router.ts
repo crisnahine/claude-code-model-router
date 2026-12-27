@@ -8,12 +8,12 @@ import type { Desk } from './mod/board'
 import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
-import { countAsked, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
+import { countAsked, findResumed, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
 import { Counter } from './mod/delegation'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described, listed } from './mod/guide'
 import { attached, offered } from './mod/lean'
-import { begin, effortNow, forgetSession, load, ownOf, switches, wake } from './mod/live'
+import { begin, edit, effortNow, forgetSession, keepSession, load, ownOf, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
 import { signed, told } from './mod/names'
 import { holdProgress } from './mod/progress'
@@ -129,7 +129,14 @@ export const register: Register = (on, options) => {
         // Of the agents that go on in another conversation.
         keepCounted($, live)
         keepTypes($, live)
-        return load($, live).then(() => refresh($, live, desk))
+        // An event of one of them can have woken the mod before the new conversation was there.
+        if (done.id && done.id !== live.id) Object.assign(live, { loading: undefined, id: null, open: null })
+        return (live.loading ? load($, live) : wake($, live)).then(async () => {
+          if (e.id !== undefined && !e.messages) await findResumed($, live).catch(() => {}) // by /resume, and not a rewind
+          keepSession($, live)
+          if (live.said?.by) await edit($, live, book => book) // what the person picked, which the record that was read may lack
+          refresh($, live, desk)
+        })
       })
     }
     return done
@@ -203,12 +210,12 @@ export const register: Register = (on, options) => {
 
   on('turn.step', async function* ($, e, next) {
     const { agentId } = e
+    await wake($, live)
     await checkAdvisor($, live)
     if (agentId === undefined) {
       mainStep(live, e)
       return yield* live.mate ? mateStep($, live, live.mate, e, next) : mainRequest($, live, desk, e, next)
     }
-    await wake($, live)
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {
     noteFailure($, next.error)
@@ -238,6 +245,7 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     turnOver(live)
     countAsked($, live)
+    keepSession($, live)
     if (e.reason === 'answer') await afterTurn($, live)
     refresh($, live, desk)
     return done
@@ -245,7 +253,7 @@ export const register: Register = (on, options) => {
 
   on('classic.PostModelSwitch', async ($, e, next) => {
     const done = await next(e)
-    noteChange(live)
+    noteChange($, live)
     await noteSwitch($, live, desk, e)
     refresh($, live, desk)
     return done
@@ -276,7 +284,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: [COMMAND, 'effort'] }, async ($, e, next) => {
     if (e.command === 'effort') {
       const done = await next(e)
-      noteChange(live, e.args)
+      noteChange($, live, e.args)
       refresh($, live, desk)
       return done
     }
@@ -291,7 +299,7 @@ export const register: Register = (on, options) => {
   on('settings.read', async ($, e, next) => {
     const done = await next(e)
     if (next.origin.plugin !== 'engine') return done
-    if (noteFlag(live, e.layers.find(({ source }) => source === 'flag')?.settings.effortLevel)) refresh($, live, desk)
+    if (noteFlag($, live, e.layers.find(({ source }) => source === 'flag')?.settings.effortLevel)) refresh($, live, desk)
     return done.value ? { value: await heldSettings($, live, e.layers, done.value) } : done
   }).catch(passed)
 

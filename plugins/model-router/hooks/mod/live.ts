@@ -39,6 +39,7 @@ import type { Merged } from './settings'
 import { keepOpen, marksIn, openIn } from './storage'
 
 const BOOK = { plugin: 'model-router', key: 'book' } as const
+const SESSION = { plugin: 'model-router', key: 'session' } as const
 const KEPT = 500
 /** The agents whose figures are kept: a message can wake any of them, and one that is forgotten counts its earlier work again. */
 export const AGENTS = 2_000
@@ -294,7 +295,31 @@ export function load($: EngineInterface, live: Live): Promise<void> {
 
 /** Reads the record once per load of the mod, ahead of the first hook that needs it. */
 export function wake($: EngineInterface, live: Live): Promise<void> {
-  return live.loading ??= load($, live).then(() => void takeOpen($, live))
+  return live.loading ??= Promise.all([load($, live), takeSession($, live)]).then(() => void takeOpen($, live))
+}
+
+/** Requests that are held to a limit from the next one on. */
+export const unheld = (): Held => ({ first: null, sent: null, count: null, held: undefined })
+
+/** Keeps what Claude Code tells of the session only once, for the next load of the mod: nothing tells that one is about to begin. A /clear empties this, so it is
+ *  written again after it. What comes before the record was read waits for that, since a resume can still put it back. Never throws. */
+export function keepSession($: EngineInterface, live: Live): void {
+  void live.loading?.then(() => {
+    const { resumed, own, logo, typed, flagged, mate } = live
+    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, logo, typed, flagged, isMate: !!mate })))
+  }).catch(() => {})
+}
+
+/** Takes that back, but for what an event told since. Never throws. */
+async function takeSession($: EngineInterface, live: Live): Promise<void> {
+  const { value } = await $.state.get(SESSION).catch(() => ({ value: undefined }))
+  if (!value) return
+  live.resumed ??= value.resumed
+  live.own ??= value.own
+  live.logo ??= value.logo ?? null
+  live.typed ??= value.typed ?? null
+  live.flagged ??= value.flagged
+  if (value.isMate) live.mate ??= unheld()
 }
 
 /** Takes up the open work of a session that goes on after it was killed, which the record it left doesn't have. Nothing waits for it, since the store
