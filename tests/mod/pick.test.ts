@@ -1457,6 +1457,13 @@ test('a nested redo gets no less effort on the session\'s model than a first run
   assert.equal(redo('max', 'low', { session: 'fable', parent: 'opus' }), 'opus high')
 })
 
+test('where the variable for agents sets the effort, a redo keeps that of its last run only where the variable gives no more', () => {
+  const redo = (variable: string, last: string, more: Machine = {}) => call({ session: 'fable', effort: 'medium', mine: { CLAUDE_CODE_SUBAGENT_EFFORT: variable }, ...more }, after('fable', last))
+  assert.deepEqual([redo('xhigh', 'medium').effort, redo('XHIGH', 'medium').effort, redo('low', 'medium').effort, redo('medium', 'medium').effort], [null, null, 'medium', 'medium'])
+  assert.equal(redo('xhigh', 'medium').note, undefined, 'nor is Claude told that the settings allow no more')
+  assert.deepEqual([redo('xhigh', 'medium', { turn: 'low', effort: 'low' }).effort, redo('low', 'medium', { turn: 'max', effort: 'max' }).effort], ['medium', null], 'the turn\'s goes before it')
+})
+
 test('a nested redo with no run on record climbs from the effort such an agent is held to, as one of the main conversation does', () => {
   const redo = (effort: string, more: Machine = {}) => goes({ effort, isChosen: false, ...more }, { model: 'opus', description: REDO })
   for (const parent of [undefined, 'opus']) {

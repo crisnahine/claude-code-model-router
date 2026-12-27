@@ -286,7 +286,7 @@ function redoOf({ earlier: done, teammate }: Facts, reg: Registry, settings: Set
   const level = done && parseLevel(done.level)
   if (!level || !reg.family(done.model)) return null
   return { done, level, free: !envEffort(settings, teammate),
-    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes.
+    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes, where that gives no more.
     keeps: !!(settings.subagentEffort && !settings.effortLevel && !teammate) }
 }
 
@@ -639,7 +639,7 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable], final, settings.cap ?? out.bound, settings.floor)
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final)!
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded
-  const kept = keeps && final === ran && !done.noEffort ? before : null
+  const kept = keeps && final === ran && !done.noEffort && !above(facts.turnEffort ?? settings.subagentEffort?.toLowerCase(), before) ? before : null
   const [last, changed] = effortOn(free ? effort : kept, final, facts)
   // The session's effort floor can lift a kept effort, which is a step too.
   out.noStep = final === ran && !(last && above(last, before))

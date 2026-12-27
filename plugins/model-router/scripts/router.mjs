@@ -1072,7 +1072,7 @@ function redoOf({ earlier: done, teammate }, reg, settings) {
     done,
     level,
     free: !envEffort(settings, teammate),
-    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes.
+    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes, where that gives no more.
     keeps: !!(settings.subagentEffort && !settings.effortLevel && !teammate)
   };
 }
@@ -1338,7 +1338,7 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable2], final, settings.cap ?? out.bound, settings.floor);
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final);
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded;
-  const kept2 = keeps2 && final === ran2 && !done.noEffort ? before : null;
+  const kept2 = keeps2 && final === ran2 && !done.noEffort && !above(facts.turnEffort ?? settings.subagentEffort?.toLowerCase(), before) ? before : null;
   const [last, changed] = effortOn(free2 ? effort : kept2, final, facts);
   out.noStep = final === ran2 && !(last && above(last, before));
   const definition = facts.definition;
