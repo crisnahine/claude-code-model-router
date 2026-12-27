@@ -64,8 +64,11 @@ function oneEnd(setup: Setup, call: Call, routed: Routed): End {
   const [spared, most, top] = [sparedRun(setup, call, routed), mayHold(setup, call, routed), mayRise(setup, call, routed)]
   const listed = action === 'keep' && answer?.model
   const lost = action === 'deny' || spared ? null : unreached(setup, call, routed)
-  const moved = action === 'rewrite' && answer?.model ? movedText(setup.reg, routed.facts, answer.model) : ''
-  return { action: decision.isHeld || listed ? 'rewrite' : action, level, effort, model: action === 'deny' || lost ? null : spared ? spared.model : endsOn(setup.reg, routed),
+  const goes = action === 'rewrite' && answer?.model
+  const isUnsure = !!goes && setup.mayStay(goes)
+  const runs = goes ? movedText(setup.reg, routed.facts, goes) : ''
+  const moved = isUnsure ? runs.replace(', which modelOverrides runs', `, and modelOverrides runs one version of ${goes}`) : runs
+  return { action: decision.isHeld || listed ? 'rewrite' : action, level, effort, model: action === 'deny' || lost ? null : spared ? spared.model : isUnsure ? goes : endsOn(setup.reg, routed),
     reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer!.model}${moved}`}${listed ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed}` : ''}`
       + `${lost ? `; availableModels and deniedModels leave ${lost} open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model` : ''}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
     isChanged: isChanged(routed) || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false, isLeast: !!top }

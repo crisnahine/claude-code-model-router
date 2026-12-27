@@ -633,6 +633,10 @@ export class Setup {
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
   readonly named = lazy(() => this.movesOf(true))
   readonly byVariable = lazy(() => (this.parents().size ? this.movesOf(false) : this.named()))
+  /** Whether nothing here tells that the alias `name` runs the version that an entry of modelOverrides moves. Under a limit it counts as moved all the same. */
+  mayStay(name: string): boolean {
+    return this.named().movedBy.get(name) === MAPS && this.endsOf(name, this.lists, true).has(name)
+  }
 
   /** Whether a project's settings send requests to another server or account than the user's own, or may, where one of them wasn't read. */
   private readonly isElsewhere = lazy((): boolean => {

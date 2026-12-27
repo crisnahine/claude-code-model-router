@@ -2047,6 +2047,10 @@ var Setup = class {
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
   named = lazy(() => this.movesOf(true));
   byVariable = lazy(() => this.parents().size ? this.movesOf(false) : this.named());
+  /** Whether nothing here tells that the alias `name` runs the version that an entry of modelOverrides moves. Under a limit it counts as moved all the same. */
+  mayStay(name) {
+    return this.named().movedBy.get(name) === MAPS && this.endsOf(name, this.lists, true).has(name);
+  }
   /** Whether a project's settings send requests to another server or account than the user's own, or may, where one of them wasn't read. */
   isElsewhere = lazy(() => {
     const { layers } = this.input;
@@ -6428,12 +6432,15 @@ function oneEnd(setup, call, routed3) {
   const [spared, most, top] = [sparedRun(setup, call, routed3), mayHold(setup, call, routed3), mayRise(setup, call, routed3)];
   const listed5 = action === "keep" && answer2?.model;
   const lost = action === "deny" || spared ? null : unreached(setup, call, routed3);
-  const moved = action === "rewrite" && answer2?.model ? movedText(setup.reg, routed3.facts, answer2.model) : "";
+  const goes = action === "rewrite" && answer2?.model;
+  const isUnsure = !!goes && setup.mayStay(goes);
+  const runs2 = goes ? movedText(setup.reg, routed3.facts, goes) : "";
+  const moved = isUnsure ? runs2.replace(", which modelOverrides runs", `, and modelOverrides runs one version of ${goes}`) : runs2;
   return {
     action: decision.isHeld || listed5 ? "rewrite" : action,
     level,
     effort,
-    model: action === "deny" || lost ? null : spared ? spared.model : endsOn(setup.reg, routed3),
+    model: action === "deny" || lost ? null : spared ? spared.model : isUnsure ? goes : endsOn(setup.reg, routed3),
     reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer2.model}${moved}`}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${lost ? `; availableModels and deniedModels leave ${lost} open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
     isChanged: isChanged(routed3) || (most ? null : false),
     isStopped: !!spared?.isStopped,
@@ -6488,7 +6495,7 @@ function atLevel(setup, level) {
   const { reg } = setup;
   const usable = setup.usable();
   const model = usable.length ? reg.clamp(reg.modelFor(level), usable, commonOf(setup).parent) : null;
-  return { model: model && runsHere(setup, model), ...heldFor(setup, model, reg.effort(level)) };
+  return { model: model && (setup.mayStay(model) ? model : runsHere(setup, model)), ...heldFor(setup, model, reg.effort(level)) };
 }
 function takesText(setup, about) {
   const { reg, lists, input: { isAliasOnly, options: { agentEffort: most, force } } } = setup;

@@ -155,7 +155,7 @@ function atLevel(setup: Setup, level: Level): { model: string | null } & Held {
   const { reg } = setup
   const usable = setup.usable()
   const model = usable.length ? reg.clamp(reg.modelFor(level), usable, commonOf(setup).parent) : null
-  return { model: model && runsHere(setup, model), ...heldFor(setup, model, reg.effort(level)) }
+  return { model: model && (setup.mayStay(model) ? model : runsHere(setup, model)), ...heldFor(setup, model, reg.effort(level)) }
 }
 
 /** What the router holds the effort to that nobody chose, after what else it sets one for: nothing where one level is set for every request. */

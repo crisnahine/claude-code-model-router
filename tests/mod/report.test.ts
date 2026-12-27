@@ -183,6 +183,19 @@ test('explain and the policy name the model that a setting runs an alias on, als
   assert.match(explainText(setup(), call('Explore')), /runs on \*\*haiku\*\*[^;]*so it runs on haiku\.\n/)
 })
 
+test('where modelOverrides moves one version alone, explain and the policy keep to the family of the alias and say so', () => {
+  const at = (modelOverrides: Record<string, string>, model?: string) => setup({}, model, { settings: { user: { modelOverrides } } })
+  const old = at({ 'claude-haiku-4-5-20251001': 'claude-sonnet-5-6' })
+  assert.match(explainText(old, call('Explore')), /runs on \*\*haiku\*\*[^]*\nWhy: Explore only finds, so it runs on haiku; the call goes out as haiku, and modelOverrides runs one version of haiku on sonnet\.\n/)
+  const text = policyText(old, [call('Explore')])
+  assert.match(text, /\| Explore \| haiku \|/)
+  assert.match(text, /\| lookup \| haiku \|/)
+  // The conversation's own version tells which one the alias runs.
+  const told = at({ 'claude-opus-5-6': 'claude-sonnet-5-6' })
+  assert.match(policyText(told, []), /\| complex \| sonnet \|/)
+  assert.match(policyText(at({ 'claude-opus-5-5': 'claude-sonnet-5-6' }), []), /\| complex \| opus \|/)
+})
+
 test('explain says where the router sends a listed ID in place of an alias that the lists don\'t open', () => {
   const lists = (...availableModels: string[]) => setup({}, 'us.anthropic.claude-opus-5-6', { env: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1' }, settings: { user: { availableModels } } })
   const named = call('general-purpose', { model: 'sonnet' })
