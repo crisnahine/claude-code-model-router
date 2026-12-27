@@ -113,6 +113,18 @@ test('a write that loses to other sessions each time says nothing against the st
   await settles()
 })
 
+test('a reset of what earlier runs showed also drops what the store has refused so far', async () => {
+  const { $, agent, fire } = await play()
+  const { store, how, took, settles } = timed($, { refuses: true })
+  await took(agent({ model: 'haiku' }, { fails: GONE }))
+  await settles()
+  how.refuses = false
+  await took(fire('command.run', { command: 'model-router', args: 'models reset' }))
+  await took(agent({ model: 'sonnet' }))
+  await settles()
+  assert.deepEqual(Object.values(await store.get('health') as object).map(marks => Object.keys(marks)), [['sonnet']])
+})
+
 test('a /clear waits for no write: what the old conversation used still lands, and nothing of the new one goes', async () => {
   const { $, agent, fire, prompt, state } = await play()
   const { store, took, settles } = timed($, { ms: 500 })
