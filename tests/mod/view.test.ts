@@ -746,6 +746,7 @@ test('each open model says when it gets work, also one stronger than the session
   assert.deepEqual(says('claude-opus-5-6', { max_tier: 'sonnet' }, forced), [undefined, undefined, 'above your limit', 'above your limit'])
   assert.deepEqual(says('claude-opus-5-6', { max_tier: 'sonnet' }, forced, { env: forced }), [undefined, undefined, 'every agent', 'above your limit'])
   assert.deepEqual(says('my-gateway-name'), [checks, brief, undefined, undefined])
+  for (const [family, plain] of [['sonnet', 'claude-sonnet-5-6'], ['opus', 'claude-opus-5-6']] as const) assert.deepEqual(says('my-gateway-name', { session_family: family }), says(plain), family)
   // A project's settings that can't be read stop every agent under a limit, and none without one.
   assert.deepEqual(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, {}, { local: undefined }), [undefined, undefined, 'above your limit', 'above your limit'])
   assert.deepEqual(says('claude-opus-5-6', { min_tier: 'sonnet' }, {}, {}, { local: undefined }), ['below your minimum', undefined, undefined, undefined])

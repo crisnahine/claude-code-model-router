@@ -2423,12 +2423,12 @@ function runOf(setup, { facts, decision }) {
 var TYPE = /^[\w:-]{1,80}$/;
 var swapped = (models) => `Model Router: this agent switched models mid-run (${models[0]} to ${models.at(-1)}), so its result needs a check before it is relied on.`;
 function offerAfter(setup, call, asked) {
-  const { reg, input: { options, parent } } = setup;
+  const { reg, input: { options } } = setup;
   if (options.force) return null;
   const usable = setup.usable();
   const vouched = usable.filter((name) => reg.trusted(name));
   const others = (vouched.length ? vouched : usable).filter((name) => name !== asked);
-  const own2 = reg.family(parent);
+  const own2 = setup.own();
   const weaker2 = others.filter((name) => !reg.stronger(name, asked)).sort((a, b) => reg.strength(b) - reg.strength(a));
   const stronger = others.filter((name) => reg.stronger(name, asked));
   const isWithin2 = (name) => own2 !== null && !reg.stronger(name, own2);
@@ -2503,9 +2503,10 @@ var LINES = [
   ["opus", "for all other work, a design, a review or research too", "builds, designs, reviews"]
 ];
 var JUDGMENT = "a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found (even behind a failing test), a test suite that must catch faults nobody has seen yet, security or concurrency work, and any judgment that no written rule or brief settles";
+var ownOf = (setup) => setup.reg.family(setup.input.parent) ?? setup.own();
 function worksUnder(setup, open3, top) {
-  const { reg, input: { parent } } = setup;
-  const own2 = reg.family(parent);
+  const { reg } = setup;
+  const own2 = ownOf(setup);
   const found = LINES.filter(([name]) => open3.includes(name) && setup.isReached(name) && reg.stronger(top, name) && !(name === "haiku" && setup.hasOldHaiku()) && (name !== "opus" || own2 === "fable"));
   const [[, finds], [, writes]] = LINES;
   const [first, ...rest] = found;
@@ -2514,8 +2515,8 @@ function worksUnder(setup, open3, top) {
   return found;
 }
 function weaker(setup) {
-  const { reg, input: { parent } } = setup;
-  const [open3, own2] = [setup.inside(), reg.family(parent)];
+  const { reg } = setup;
+  const [open3, own2] = [setup.inside(), ownOf(setup)];
   return worksUnder(setup, open3, own2 ? reg.clamp(own2, open3) : reg.strongest(open3));
 }
 var HEAD = "## Which model";
@@ -2524,15 +2525,15 @@ function guideOf(setup) {
   if (mode !== "auto" || force || subagentModel && subagentModel.toLowerCase() !== "inherit") return null;
   const lines = weaker(setup);
   if (!lines.length) return null;
-  const own2 = reg.data.unnamed ? "name your own model" : "leave `model` out";
-  const explores = reg.clamp(reg.modelFor("lookup"), setup.inside(), reg.family(parent) ?? reg.strongest(setup.inside()));
+  const [family, own2] = [ownOf(setup), reg.data.unnamed ? "name your own model" : "leave `model` out"];
+  const explores = reg.clamp(reg.modelFor("lookup"), setup.inside(), family ?? reg.strongest(setup.inside()));
   const isHaiku = lines[0][0] === "haiku";
   const hasOpus = lines.some(([name]) => name === "opus");
-  const isKnown2 = (reg.family(parent) || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore");
+  const isKnown2 = (family || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore");
   const isTold = isKnown2 && explores !== "opus" && lines.some(([name]) => name === explores);
   const finds = isTold ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${explores === "haiku" ? " or a full list" : ""}.` : "";
   const runs2 = reg.data.unnamed ? "" : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ", within the limits the user set" : ""}.`;
-  const strong = reg.family(parent) && reg.clamp(reg.family(parent), setup.inside());
+  const strong = family && reg.clamp(family, setup.inside());
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : "";
   const then = hasOpus ? `${finds} ${own2[0].toUpperCase()}${own2.slice(1)} only for work that one agent carries for hours by itself.${runs2}` : `${runs2}${reg.data.unnamed ? "" : finds}${agents}`;
   return `${HEAD}
