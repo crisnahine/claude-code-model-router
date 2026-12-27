@@ -296,7 +296,7 @@ test('usage adds up the days asked for, and says when the record starts inside t
   assert.match(await run('usage 9'), /^\*\*Agents over the last 9 days\*\*\n/, 'the record is older than the days asked for')
   assert.match(await run('usage 30'), new RegExp(`last 30 days\\*\\* \\(the record starts ${dayOf(now, 9).slice(6)}\\)[^]*\\| Plan \\| 1 \\|`))
   assert.match(await run('usage 999999999'), /over the last 36500 days\*\* [^]*\| Plan \| 1 \|/)
-  assert.match(await run('usage 0 weeks'), /last 7 days\*\*\n[^]*Ignored `0 weeks`: usage takes only a number of days and --json\.$/)
+  assert.match(await run('usage 0 weeks'), /last 7 days\*\*\n[^]*Ignored `0 weeks`: usage takes only a number of days, 1 or more, and --json\.$/)
   assert.match(await run('usage 3 foo?'), /last 3 days\*\*\n[^]*Ignored `foo\?`: usage takes only /)
   const data = JSON.parse(await run('usage --json 30'))
   assert.deepEqual([data.schema, data.days, data.since, data.agents.length], ['model-router.usage/2', 30, dayOf(now, 9).slice(6), 2])
@@ -322,7 +322,7 @@ test('usage says that its record can\'t be read, and not that nothing went on', 
     Object.assign($.store, { [damaged]: async () => { throw new Error('store.json is malformed') } })
     assert.equal(await run('usage'), "The usage record can't be read, and nothing is counted while that lasts: store.json is malformed", damaged)
     assert.deepEqual(JSON.parse(await run('usage --json 3 days')), { schema: 'model-router.usage/2', days: 3, error: 'store.json is malformed', ignored: ['days'] })
-    assert.match(await run('usage 3 days'), /: store\.json is malformed\n\nIgnored `days`: usage takes only a number of days and --json\.$/)
+    assert.match(await run('usage 3 days'), /: store\.json is malformed\n\nIgnored `days`: usage takes only a number of days, 1 or more, and --json\.$/)
   }
 })
 
@@ -489,7 +489,7 @@ test('explain says what a call would run on, by its agent, model and effort', as
   assert.deepEqual([await known('mine'), await known('model-router:scout')], [false, true])
   const named = JSON.parse(await run('explain --model opus --effort high --json'))
   assert.deepEqual([named.schema, named.agent, named.action, named.model, named.effort], ['model-router.explain/1', 'general-purpose', 'rewrite', 'sonnet', null], 'the effort it names stands')
-  assert.match(await run('explain why --model'), /Ignored `why --model`: explain takes only --agent, --model, --effort \(low, medium, high, xhigh, max\) and --json\.$/)
+  assert.match(await run('explain why --model'), /Ignored `why --model`: explain takes only --agent NAME, --model MODEL, --effort EFFORT \(low, medium, high, xhigh, max\) and --json\.$/)
   for (const effort of ['high', 'HIGH']) assert.match(await run(`explain --effort ${effort}`), /, at the effort the call names\.(?![^]*Ignored)/)
   assert.match(await run('explain --effort hihg'), /^`general-purpose` runs on \*\*sonnet\*\*, at the effort Claude Code sets\.[^]*\n\nIgnored `--effort hihg`: /)
 })
