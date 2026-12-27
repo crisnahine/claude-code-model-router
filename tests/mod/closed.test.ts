@@ -50,6 +50,9 @@ test("an agent's web search runs on a model inside max_tier, and afterwards the 
     await moment()
     assert.equal(session.variables[NAME], was, 'one that never answers')
     assert.equal((await search(session, undefined)).at, was, "the main conversation's own")
+    await search(session, 'a1')
+    await session.fire('session.end', { reason: 'unload' })
+    assert.equal(session.variables[NAME], was, 'the mod turned off while one is under way')
   }
 })
 
@@ -768,6 +771,9 @@ test('with no max_tier, for an agent that min_tier raises and with routing off t
     if (!('max_tier' in options) || 'routing_mode' in options) await asks(session, 'a2', FABLE)
     assert.deepEqual(Object.keys(session.seen.env).filter(name => name === QUIET || name === OURS), [], JSON.stringify(options))
   }
+  const both = await play({ options: { max_tier: 'opus', min_tier: 'sonnet' } })
+  await asks(both, 'a1', FABLE)
+  assert.equal(both.variables[QUIET], '1', 'with both limits, one above max_tier')
   const own = await play({ options: { max_tier: 'sonnet' }, env: { [QUIET]: '1' } })
   await asks(own, 'a1', FABLE)
   await ends(own, 'a1')
