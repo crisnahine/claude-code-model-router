@@ -48,6 +48,7 @@ Nobody else has to change anything.
 - **Agents start with less to read.** With the mod, Claude Code's own skills are left out of the list that an agent gets, unless its brief, its file or your `CLAUDE.md` names one or its topic. The tool `ReportFindings` is left out in the same way. The first request of a general-purpose agent went from about 36,300 characters to about 25,200. About 1,700 of that is the guide for choosing a model, which now comes with the agent's second request. Your own, your project's and your plugins' skills stay, and so does the whole list where your organization manages Claude Code, as with managed settings or a Team or Enterprise login. [The guide](docs/GUIDE.md#the-skills-an-agent-hears-of) has the rule.
 - The note that an agent of the type `general-purpose` or `claude` gets as it starts is shorter. Plan gets one sentence of it, and every other agent none.
 - The guide for Claude names Sonnet for checking a worked-out answer, figure or quote against the files it came from.
+- The debug log (`claude --debug`) says why a hook of the plugin failed.
 - **The pages were checked against the code, line by line, and corrected.** The README, the benchmark's page and the site begin with what the option saves, why, what it costs and when plain Sonnet is the better choice. [The security page](docs/SECURITY.md#known-ways-past-a-limit) names more ways past a limit.
 - For contributors: `python3 tools/headline.py` works out the figures and charts that these pages begin with from the round's records. [The strategy](docs/STRATEGY.md) says which design won its benchmark and why. `bench/won.json` has a fingerprint of each protected part, and a test fails when one changes. CI fails a release while one waits for a won round, or does something else than the build that was measured. [A new round is due](docs/STRATEGY.md#when-a-new-round-is-due) when Claude has a new model or such a part changes, and not for each release.
 
@@ -61,7 +62,14 @@ Nobody else has to change anything.
 - Where managed settings put agents on a model whose name nobody can place, such as a gateway's, an agent on another such name no longer runs past `max_tier`.
 - Without Node.js, your own `CLAUDE_CODE_SUBAGENT_MODEL` keeps an agent above `max_tier` only with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` on. Before, the first variable was enough.
 - Without Node.js, a project can no longer say with `session_family` that your session's model is inside your limits. A fork could then start above `max_tier`.
-- Without Node.js, a model name of yours with two families in it, such as `opus-sonnet-mix`, is refused only where one of them is outside your limits.
+- A model name with several families in it, such as `corp-sonnet-opus`, counts as the strongest of them. This one counted as Sonnet and passed a `max_tier` of `sonnet`. Without Node.js, such a name in a variable of yours stops an agent only where it counts as outside your limits.
+- Without Node.js, local settings in the folder of a bare repository count for its worktrees too.
+- With `max_tier` set, some requests still went out above it: a web search that began as another ended, one asked for just before `/model-router on`, and the summary of a teammate in a terminal pane. A project's advisor did too, where a whole model ID or a gateway's name stood for it. All are held now.
+- A web search that you cut off no longer leaves `CLAUDE_CODE_WEB_SEARCH_MODEL` changed.
+- `/model-router on` over a saved `off` does what a session with routing on does as it opens. It tells you what a project's settings do to your limits, and holds teammates in terminal panes and the models of `--fallback-model`.
+- Under a limit, a project's `modelOverrides` entry that gives a family its own name, such as `haiku`, no longer keeps agents from starting.
+- Where mods are blocked, on Windows with Node.js 18 or 20, the look at what an agent's shell changed could start a `git.exe` that lay in the project's folder. It starts Git from another folder now.
+- Where mods are blocked and the look for a skill's file takes too long, the refusal says that a busy machine can cause it, and to try once more.
 - Where mods are blocked and your model lists close your session's model, Plan, Explore and agents with `model: inherit` stay on it. They ran on your `CLAUDE_CODE_SUBAGENT_MODEL`, also under `min_tier`.
 - Where `min_tier` raises a fork and only a setting tells your model's family, as with a cloud deployment's name, the line under the call names `min_tier`. It blamed `max_tier`.
 - In a terminal with `max_tier` set, your own advisor stays on where the project names the same model. It was off there, and nothing told you.
@@ -69,10 +77,15 @@ Nobody else has to change anything.
 - With no `max_tier`, your own rule for an agent holds also where your own variable or `modelOverrides` runs its model on one above your session's. The agent ran on your session's model, and the reason blamed a project.
 - The effort that a skill sets counts only for what called that skill. It also counted for other skill calls under way and for the next skill you typed, so `agent_effort` didn't hold the agents there.
 - Where two agent reports came at once after a prompt that you typed while Claude worked, one could reach Claude without the router's note. A prompt sent at such a moment could lose its note too, and the model that it asked for.
+- More checks count: a test or check script that `tsx`, `ts-node`, `bun`, `deno` or `node --import` runs, also through `npx` and the like, and a linter behind `xargs`. A `cd` in brackets ends with them.
+- A changed file that a command names by its whole path is recognized, and so is a reviewer named in capitals, such as `APIReviewer`.
 - A Jest run with only `todo` tests is no check.
 - A printed exit code of 0 is no pass behind `!`, as in `! npm test; echo $?`, or with a flag such as `--exit-zero`.
 - Where you moved the level `lookup` to a stronger model, the guide for Claude no longer says that Explore runs on Haiku.
 - The pane's buttons say so when a change failed or takes effect only later.
+- The pane keeps long names and texts inside its width. Where you rank two models of one family, an agent stands on the rung of its own.
+- `/model-router` and the pane give a reason in words for you, not for Claude. With routing off, `/model-router` says that your limits don't hold either.
+- In `model-router.json`, a `strength` below 0 is dropped and named. A project's models no longer widen the range for the `needs` of your own levels.
 - `/model-router on` no longer says that a hook above `max_tier` is held later where the router can't hold it.
 
 ## 0.3.1 - 2026-12-25

@@ -54,7 +54,7 @@ test('each role agent runs on the model of its work, and those that judge at the
   }
 })
 
-test('the skill\'s table and the architect\'s step give the work the models that the rule in the Agent tool gives it', () => {
+test('the skill\'s table and the architect\'s step give the work the models that the guide gives it', () => {
   const rule = [...guideOf(new Setup(world().from({ parent: 'claude-opus-9', nested: false, sessionModel: 'claude-opus-9' })))!.matchAll(/^- `(\w+)`: (.*)$/gm)].map(([, model, work]) => [model, work])
   assert.equal(rule.length, 2)
   const rows = [...plugin('skills/route/SKILL.md').matchAll(/^\| (To [^|]*) \| `(\w+)` \|/gm)].map(([, work, model]) => [model, work!.replace(/^To/, 'to')])
