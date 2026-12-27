@@ -314,12 +314,12 @@ export function wake($: EngineInterface, live: Live): Promise<void> {
 /** Requests that are held to a limit from the next one on. */
 export const unheld = (): Held => ({ first: null, sent: null, count: null, held: undefined })
 
-/** Keeps what Claude Code tells of the session only once, for the next load of the mod: nothing tells that one is about to begin. A /clear empties this, so it is
- *  written again after it. What comes before the record was read waits for that, since a resume can still put it back. Never throws. */
+/** Keeps what Claude Code tells of the session only once, and whether the person gave the choice of the model back, for the next load of the mod: nothing tells that
+ *  one is about to begin. A /clear empties this, so it is written again after it. What comes before the record was read waits for that, since a resume can still put it back. Never throws. */
 export function keepSession($: EngineInterface, live: Live): void {
   void live.loading?.then(() => {
-    const { resumed, own, logo, typed, flagged, mate, isTerminal, advisor } = live
-    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, logo, typed, flagged, isMate: !!mate, ...(isTerminal ? { advisor } : {}) })))
+    const { resumed, own, logo, typed, flagged, mate, turn: { isFreed }, isTerminal, advisor } = live
+    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, logo, typed, flagged, isFreed, isMate: !!mate, ...(isTerminal ? { advisor } : {}) })))
   }).catch(() => {})
 }
 
@@ -335,6 +335,7 @@ export async function takeSession($: EngineInterface, live: Live): Promise<void>
   live.typed ??= value.typed
   live.flagged ??= value.flagged
   if (value.isMate) live.mate ??= unheld()
+  if (value.isFreed) live.turn.isFreed = true
   if (value.advisor === undefined || live.advisor !== undefined) return
   Object.assign(live, { advisor: value.advisor, isTerminal: true }) // null too: a terminal that started with none takes none later
 }

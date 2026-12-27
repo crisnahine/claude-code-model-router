@@ -70,6 +70,7 @@ export async function handBack($: EngineInterface, live: Live): Promise<void> {
   const { reg, input: { sessionModel: own } } = (await look($, live)).setup
   const on = reg.family(own)
   live.turn.isFreed = true
+  keepSession($, live)
   await noteSaid($, live, { ...live.book.choice, by: 'router' }, own && on ? { on, own, isFree: true } : undefined)
 }
 

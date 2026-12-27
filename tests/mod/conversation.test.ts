@@ -506,6 +506,24 @@ test('/model-router on gives the choice back, and so does the default in /model'
     for (const report of ['one', 'two']) assert.deepEqual(await s.says(`<task-notification>${report}</task-notification>`, { kind: 'task-notification', count: 2 }), [OPUS, OPUS])
     assert.deepEqual([await s.says('design more'), await s.says('<task-notification>three</task-notification>', { kind: 'task-notification' }), await s.says('list it'), s.seen.sorted.length], [[OPUS], [OPUS], [OPUS], 1])
   }
+  // The same with a reload of the mod between them, or right after the report.
+  for (const isBefore of [true, false]) {
+    const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
+    await s.picks(SAVED)
+    await s.says('design it')
+    await on(s)
+    await s.rest()
+    if (isBefore) await reloads(s)
+    await s.says('<task-notification>one</task-notification>', { kind: 'task-notification' })
+    if (!isBefore) await reloads(s)
+    await s.says('<task-notification>two</task-notification>', { kind: 'task-notification' })
+    assert.deepEqual([await s.says('list it'), s.seen.sorted.length], [['sonnet'], 1], String(isBefore))
+    await s.rest()
+    await reloads(s)
+    await s.fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
+    await s.says('<task-notification>three</task-notification>', { kind: 'task-notification' })
+    assert.equal((await s.stay())?.isFree, undefined, 'used up by that prompt')
+  }
   // Also in mid-turn, and with an agent at work before the next prompt.
   const busy = await talk({ answers: { list: 'sonnet', design: 'opus' } })
   await busy.picks(SAVED)
