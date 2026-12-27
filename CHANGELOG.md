@@ -7,6 +7,7 @@
 ## Unreleased
 
 - With `session_routing` on, a review that only says what is wrong now goes to Sonnet, where your `sonnet` is 5.6 or newer. Your session's model, or Opus in a Fable session, keeps four kinds: a search for security holes, a review of code that decides who may log in or do what, one about threads, locks, races, recovery after a crash or data that several machines share, and one that also mends what it finds.
+- **A session shares the prompt cache of sessions without the plugin.** The guide for agents now stands under the list of agents, and no longer in the descriptions of two tools. The first session on a model in an hour had to write all tools and the system prompt again, about 14,000 tokens. Where your organization manages Claude Code, it still does.
 - For contributors: [the strategy](docs/STRATEGY.md) says which design won its benchmark and why. `bench/won.json` has a fingerprint of each protected part, a test fails when one changes, and no release goes out while one waits for a won round.
 
 ## 0.3.2 - 2026-12-27
@@ -17,10 +18,10 @@ It brings the option [`session_routing`](docs/GUIDE.md#session-routing), which a
 
 [The benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) measured that option, which stays off by default, on <!--f tasks-->40<!--/f--> single requests, by a rule fixed before the first paid run:
 
-- With `session_routing` at `auto`, a task in an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->), and all tasks together <!--f saved_all-->14% less<!--/f--> in dollars. <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->. By the rule that is a win over Opus alone.
+- With `session_routing` on, a task in an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->), and all tasks together <!--f saved_all-->14% less<!--/f--> in dollars. <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->. By the rule that is a win over Opus alone.
 - Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> per task (95% range <!--f sonnet_range-->45% to 49%<!--/f-->) and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router, for Opus on the hard requests.
-- It saved only where it picked Sonnet, so nothing on <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f-->. Sessions more than an hour apart save less, and long conversations weren't measured.
-- What ran was a build made before this release. Without the option we claim no saving: [the round of 0.3.1](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
+- It saved only where it picked Sonnet, so nothing on <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f-->. Long conversations weren't measured.
+- What ran was a build made before this release, which left all reviews on Opus. Without the option we claim no saving: [the round of 0.3.1](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
 
 ### New
 

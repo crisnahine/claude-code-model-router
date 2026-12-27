@@ -63,7 +63,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | :- | :- |
 | `live.ts`, `machine.ts`, `agents.ts`, `storage.ts` | What one load of the mod knows, the settings and files it reads through Claude Code, the file behind an agent, and the plugin's store |
 | `spawns.ts`, `requests.ts`, `compaction.ts`, `ends.ts` | An agent's life: its start, each request, its compaction and its end |
-| `guide.ts` | The guide, added to the descriptions of the `Agent` and `Workflow` tools |
+| `guide.ts` | The guide, added under the list of agents, or under the built-in guard to the descriptions of the `Agent` and `Workflow` tools |
 | `lean.ts` | The list of skills an agent starts with, shortened as Claude Code adds it, and the tool that is kept from it |
 | `conversation.ts` | The main conversation's own model with `session_routing` on: the request that sorts a prompt, what the person picked, and where each request goes |
 | `names.ts` | What Claude is told of the model it runs on there: the line that signs a commit, and a sentence beside it |
@@ -117,7 +117,7 @@ At `step` the guard doesn't answer for the router at once. It can't see that the
 
 ## How a call is decided
 
-Claude chooses first, since only it has seen the work. The guide it chooses by stands in the `Agent` tool's own description. Claude reads it there as it writes the call, and it stays word for word the same, so the prompt cache holds. The router then checks the choice against what the user set, and chooses itself only where nobody did. In what follows, the conversation's own model is the session's, also while `session_routing` runs the conversation on a weaker one, or that of the agent that makes the call.
+Claude chooses first, since only it has seen the work. The guide it chooses by stands under the list of agents. It stays there word for word the same, so the prompt cache holds. The router then checks the choice against what the user set, and chooses itself only where nobody did. In what follows, the conversation's own model is the session's, also while `session_routing` runs the conversation on a weaker one, or that of the agent that makes the call.
 
 ![The work and its model: Haiku to find one thing, read out or run checks; Sonnet to make complete lists, apply written rules, answer from given files and write to a settled brief. The session's own model does the rest, or Opus in a Fable session.](assets/works.svg)
 

@@ -171,7 +171,7 @@ def check_works_against_guide(guide: str):
 def diagram_works() -> str:
     w, h = 920, 432
     out = [frame(w, h), text(32, 42, "Which model an agent runs on", "ink b", 17),
-           text(32, 66, "Claude chooses by the work, from a short guide in the Agent tool's own description.", "mut", 13.5)]
+           text(32, 66, "Claude chooses by the work, from a short guide under its list of agents.", "mut", 13.5)]
     rows = [(["Find one thing, read out what plainly stands there,", "or run checks and report what they print"], "r1", "names haiku"),
             (["List every one, apply written rules, answer from files,", "or write to a brief that settles the approach"], "r2", "names sonnet"),
             (["Everything else: design, review, open research, security,", "concurrency, and judgment that no rule or brief settles"], "r4", "names none")]

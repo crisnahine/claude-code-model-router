@@ -55,6 +55,6 @@ Model Router is a Claude Code plugin that runs each piece of work on the model t
 </table>
 <!-- End of cards. -->
 
-Before you change how a model is chosen, read [the strategy](STRATEGY.md): some parts may not change without a new won round.
+Before you change the code, read [the strategy](STRATEGY.md) and [the short rules](../CLAUDE.md).
 
 Also: the [code of conduct](../CODE_OF_CONDUCT.md) and the [license](../LICENSE), Apache-2.0.

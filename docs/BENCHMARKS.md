@@ -4,7 +4,7 @@
 
 # Benchmarks
 
-**The newest result: Model Router 0.3.2 won against Opus 5.6 alone.** With its option `session_routing` on, a task cost 22% less on average (95% range 14% to 29%), and all 40 everyday tasks together 14% less in dollars. It solved 233 of 240 runs, and Opus alone 237. Plain Sonnet 5.6 cost 47% less and solved 234, so by the same rule it would have won too. [Read the benchmark of 0.3.2](BENCHMARK_0.3.2.md). By the longer round that this page describes below, 0.3.2 has not been measured yet.
+**The newest result: Model Router 0.3.2 won against Opus 5.6 alone.** With its option `session_routing` on, a task cost 22% less on average (95% range 14% to 29%), and all 40 everyday tasks together 14% less in dollars. It solved 233 of 240 runs, and Opus alone 237. Plain Sonnet 5.6 cost 47% less and solved 234, so by the same rule it would have won too. What ran was a build from before the release, which left all reviews on Opus. [Read the benchmark of 0.3.2](BENCHMARK_0.3.2.md). By the longer round that this page describes below, 0.3.2 has not been measured yet.
 
 The option is a prototype, and off by default. **Without it we claim no saving**: no round has proven one.
 

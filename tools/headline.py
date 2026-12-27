@@ -192,6 +192,7 @@ def claims(c: dict) -> list:
         ("The kinds of work that mostly went to Sonnet cost less", all(r < 1 for s, r in share if s > .5)),
         ("Work that stayed on Opus cost a little more, and some did", any(not s for s, _ in share) and all(r >= 1 for s, r in share if not s)),
         ("The more of a kind of work went to Sonnet, the more it saved", all(a[1] <= b[1] for a in share for b in share if a[0] > b[0])),
+        ("All reviews stayed on Opus in the build that ran, though plain ones go to Sonnet now", any(k["name"] == "Reviews" and not k["left"] for k in c["kinds"])),
         ("What left Opus ran on Sonnet", bool(c["gone_to"]) and all("sonnet" in name for name in c["gone_to"])),
         ("Sonnet costs half as much per token", c["price"] == [2]),
         ("On the runs that stayed on Opus, plain Sonnet cost about half", .45 < half < .55),
@@ -532,7 +533,7 @@ def llms_line(s: dict, page: str) -> str:
     return (f"- Benchmark: in the project's own benchmark of {s['tasks']} everyday requests, {s['each']} runs each, in an {s['opus']} session at {s['effort']} effort on Claude Code {s['claude_code']}, Model Router with session_routing on won against Opus alone. By a rule fixed before the first paid run, a win costs less, and rules out that it solves over {s['allowed']} fewer. "
             f"A task cost {s['saved']} on average (95% range {s['saved_range']}), and all tasks together {s['saved_all']} at list price. {s['solved']} runs were solved, against {s['solved_opus']}. "
             f"A plain {s['sonnet']} session cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}, so by the same rule it would have won too, and by more. Against it the work cost {s['over_sonnet']} with Model Router. What that buys is Opus on hard work without choosing by hand, and the round doesn't prove that this is worth its price. "
-            f"It saved only where it picked Sonnet, so nothing on {s['kept_kinds']}. Sessions more than an hour apart save less, and long conversations weren't measured. As installed, without session_routing, the project claims no saving. "
+            f"It saved only where it picked Sonnet, so nothing on {s['kept_kinds']}. Long conversations weren't measured. What ran was an earlier build, which left all reviews on Opus. As installed, without session_routing, the project claims no saving. "
             f"Every task, the rule and what to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{page}")
 
 

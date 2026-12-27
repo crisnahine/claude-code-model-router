@@ -12,7 +12,7 @@ Model Router is a free Claude Code plugin. With one option on, it sorts what you
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-**Then turn the saving on:** set `session_routing` to `auto` in `/config` ([in the apps](docs/GUIDE.md#configuration)). It is a prototype, off until you do, and it starts with your next conversation.
+**Then turn the saving on** in `/config` ([in the apps](docs/GUIDE.md#configuration)): set `session_routing` to `auto` if you never chose a model, or `always` if one is saved in your settings. It's a prototype, off until then.
 
 <!--block chart-saving-->
 
@@ -67,13 +67,14 @@ These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Rout
 
 - **Sonnet costs half as much per token**, by Anthropic's [list prices](bench/prices.json).
 - **Much of a day's work comes out right on either.** In <!--f all_solved-->36 of the 40<!--/f--> tasks every run was solved in all three kinds of session. Of the <!--f gone_runs-->114<!--/f--> runs that went to Sonnet <!--f gone_solved-->108<!--/f--> were solved. Opus alone solved <!--f gone_opus-->112<!--/f--> in the same rounds.
-- **It sorts before it runs.** A short request to Sonnet reads your prompt. Changes you describe, faults that show themselves, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Reviews, security, shared state and causes nobody has found stay on Opus. In doubt between two, the stronger one gets it.
+- **It sorts before it runs.** A short request to Sonnet reads your prompt. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Security, access rights, shared state and causes nobody has found stay on Opus, also in a review. In doubt between two, the stronger one gets it. The figures here are of an earlier build, which left all reviews on Opus.
 
 ## What it is like to use
 
 - **You type as before.** No command, and no model to pick.
-- **You see where it runs.** A line in the chat says: "This conversation runs on Sonnet: ordinary work."
-- **You have the last word.** Write "use opus for this" in a prompt, or pick a model with `/model` once the conversation has begun.
+- **You see where it runs.** A line in the chat says: "This conversation runs on Sonnet: ordinary work." The status line names the model too.
+- **You have the last word.** Write "use opus for this" in a prompt, or pick a model with `/model`. Your pick stands until you type `/model-router on`.
+- **It can be on in two ways.** `auto` acts only in an Opus 5.6 session at `medium` effort or below, where nothing names a model. A model you picked with `/model` in a terminal is saved in your settings, so it counts as named. `always` acts in [every session](docs/GUIDE.md#session-routing). Both start with your next conversation.
 - **If the sorting fails,** your session's own model does the work.
 
 ## Why not just use Sonnet?
@@ -105,12 +106,11 @@ Against plain Sonnet the work cost <!--f over_sonnet-->48% more<!--/f--> per tas
 - **Sorting** a prompt costs about <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. The dollars above include it.
 - **Time.** A task took <!--f time-->1.14 times<!--/f--> as long as on Opus alone, on average and on a busy machine.
 - **On a plan** such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured whether they last longer.
-- **Pauses.** If all your sessions start over an hour apart, we reckon <!--f far_less-->11% less<!--/f--> per task than on Opus alone, which isn't proven, and <!--f far_stays-->14% more<!--/f--> for work that stays on Opus. With an API key a pause of five minutes is enough, unless you [keep the cache longer](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets).
 - **Some answers.** In <!--f only_opus-->4 of 240<!--/f--> pairs of runs, Opus alone solved the task and Model Router didn't. In <!--f only_opus_worst-->3<!--/f--> of them it was <!--f worst-->`csv-import-rules`<!--/f-->, a build that went to Sonnet. It was solved in <!--f worst_router-->1 of 6<!--/f--> runs, on Opus alone in <!--f worst_opus-->4 of 6<!--/f-->, and on plain Sonnet in <!--f worst_sonnet-->2 of 6<!--/f-->.
 
 ## What it doesn't do
 
-- **It saves nothing on work that stays on Opus.** Here all <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f--> did, and cost <!--f kept_more-->2% to 4% more<!--/f-->.
+- **It saves nothing on work that stays on Opus.** In the benchmark all <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f--> did, and cost <!--f kept_more-->2% to 4% more<!--/f-->.
 - **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which reads the whole text again at full price. It stays there until `/clear`, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md).
 - **It can sort wrongly**, and it doesn't check the answers.
 - **It can't hold off a repository's settings.** They can turn it off, and nothing in it can see that. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
@@ -134,7 +134,7 @@ A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the m
 | :- | :- |
 | Keep agents off costly models | Set `max_tier` in `/config`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
-| See what your agents ran on and cost | `/model-router usage` |
+| See what your agents cost, and which models answered you | `/model-router usage` |
 | Turn all of it off for this session | `/model-router off` |
 | Leave your own conversations alone | Set `session_routing` to `off` |
 | Turn all of it off for good | Set `routing_mode` to `off` |
@@ -164,7 +164,7 @@ Model Router supports the newest Claude Code of each app: 2.1.358 in the termina
 
 ## More
 
-[Guide](docs/GUIDE.md) · [Questions](docs/FAQ.md) · [Security](docs/SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Every page](docs/README.md)
+[Guide](docs/GUIDE.md) · [Questions](docs/FAQ.md) · [Security](docs/SECURITY.md) · [Strategy](docs/STRATEGY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Every page](docs/README.md)
 
 Found a bug? Open a [GitHub issue](https://github.com/crisnahine/claude-code-model-router/issues), or ask on [Discord](https://discord.gg/6rmDEdFKr).
 

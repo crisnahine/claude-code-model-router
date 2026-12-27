@@ -1405,7 +1405,7 @@ def _empty_page(results: Results) -> dict:
         f"**The newest result: Model Router {s['version']} won against {s['opus']} alone.** With its option `session_routing` on, a task cost "
         f"{s['saved']} on average (95% range {s['saved_range']}), and all {s['tasks']} everyday tasks together {s['saved_all']} in dollars. It "
         f"solved {s['solved']} runs, and Opus alone {s['solved_opus']}. Plain {s['sonnet']} cost {s['sonnet_saved']} and solved "
-        f"{s['solved_sonnet']}, so by the same rule it would have won too. [Read the benchmark of {s['version']}]({newest}). By the "
+        f"{s['solved_sonnet']}, so by the same rule it would have won too. What ran was a build from before the release, which left all reviews on Opus. [Read the benchmark of {s['version']}]({newest}). By the "
         f"longer round that this page describes below, {s['version']} has not been measured yet.", "",
         "The option is a prototype, and off by default. **Without it we claim no saving**: no round has proven one.", "",
         "| What was compared | Verdict | Cost | Solved |",

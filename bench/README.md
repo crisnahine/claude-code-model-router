@@ -1,6 +1,6 @@
 # Benchmark
 
-**Don't take our word for it. Count the newest round again, for nothing:**
+**You can count the newest round again yourself, at no cost:**
 
 ```bash
 python3 bench/everyday/recount.py

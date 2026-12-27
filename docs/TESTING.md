@@ -91,7 +91,7 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Those of 0.3.2, on 2026-12-27. CI ran at `e0856683`, which has the plugin that is released, but for the version and a line of its README. "Here" is macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3.
+Those of 0.3.2, on 2026-12-27. CI ran at `e0856683`. The plugin has changed since, in how `session_routing` works and in where the guide stands, so these gates have to pass again before the release. "Here" is macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3.
 
 | Gate | Result |
 | :- | :- |

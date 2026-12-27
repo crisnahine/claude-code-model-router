@@ -43,7 +43,7 @@ Paths start at `plugins/model-router/`.
 | :- | :- | :- |
 | **Sorting text** | `hooks/core/conversation.ts` | It says what Sonnet gets, and that is the whole saving |
 | **Who sorts** | `hooks/core/conversation.ts`, `hooks/mod/conversation.ts` | Sonnet, low effort, 20 tokens, 4 seconds. A weaker sorter sends hard work too low |
-| **Which model answers** | `hooks/mod/conversation.ts`, `hooks/mod/live.ts` | Only up, and `auto` only where it was tested |
+| **Which model answers** | `hooks/mod/conversation.ts`, `hooks/mod/live.ts` | Only up, and `auto` only close to what was tested |
 | **Effort after a move** | `hooks/mod/conversation.ts`, `hooks/core/session.ts` | More effort can eat up what the cheaper model saves |
 | **Option defaults** | `.claude-plugin/plugin.json` | They are what a new user gets |
 | **Guide text** | `hooks/core/guide.ts` | Claude chooses each agent's model by it |

@@ -20,11 +20,11 @@ Claude took the work for something that written rules, given files or a clear br
 
 ## Does it make Claude start more agents?
 
-No. Claude decides that. Where it starts none, the plugin only adds its guide, a line on workflow scripts and the descriptions of its five agents to what Claude reads. If you want Claude told once, on long work, what agents are good for, set [`delegation`](GUIDE.md#delegation) to `on`.
+No. Claude decides that. Where it starts none, the plugin only adds its guide and the descriptions of its five agents to what Claude reads. If you want Claude told once, on long work, what agents are good for, set [`delegation`](GUIDE.md#delegation) to `on`.
 
 ## Does it save money?
 
-With one option on, it did in our benchmark. With [`session_routing`](GUIDE.md#session-routing) at `auto`, a request typed into an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> together cost <!--f saved_all-->14% less<!--/f--> in dollars. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Sessions more than an hour apart save less, and long conversations weren't measured. The option is a prototype, and off by default. Without it we claim no saving: the round of 0.3.1 found no proven difference in cost.
+With one option on, it did in our benchmark. With [`session_routing`](GUIDE.md#session-routing) on, a request typed into an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> together cost <!--f saved_all-->14% less<!--/f--> in dollars. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Long conversations weren't measured, and what ran was an earlier build. The option is a prototype, and off by default. Without it we claim no saving: the round of 0.3.1 found no proven difference in cost.
 
 ## Why not just use Sonnet?
 
@@ -44,7 +44,7 @@ Claude sends the call again, marked as a redo. The new run goes to your session'
 
 ## Does it change the main conversation's model?
 
-Only when you ask for it. After `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)). With `session_routing` on, a prototype that is off by default, your conversation runs on a cheaper model where that suits the work ([session routing](GUIDE.md#session-routing)).
+Only when you ask for it. After `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)). With `session_routing` on, a prototype that is off by default, your conversation runs on a cheaper model where that suits the work. A model that you pick for the session stands ([session routing](GUIDE.md#session-routing)).
 
 ## Which model versions does it use?
 

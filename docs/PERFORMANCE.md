@@ -128,7 +128,7 @@ A guide that `/model`, an install or an update changed stands under the list of 
 | Text | When | Characters |
 | :- | :- | -: |
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 948 |
-| The [guide](GLOSSARY.md#the-plugin) for choosing a model | under the list of agents. Without the mod, as a note at the first prompt and after a compaction | 1,619, or 1,284 to 1,651 under `max_tier` |
+| The [guide](GLOSSARY.md#the-plugin) for choosing a model | under the list of agents. Without the mod, as a note at the first prompt and after a compaction | 1,713, or 1,378 to 1,745 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod under the built-in guard only) | 103 |
 | Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), 59 for `Plan`, none for any other |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522, or 707 where nobody watches, as in `claude -p` (not in the script) |

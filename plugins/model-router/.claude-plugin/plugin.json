@@ -2,7 +2,7 @@
   "name": "model-router",
   "displayName": "Model Router",
   "version": "0.3.2",
-  "description": "Helps Claude choose a model for each agent it starts, holds that choice to the limits you set, and shows what ran, why and at what cost.",
+  "description": "With one option on, runs ordinary requests in an Opus session on Sonnet and keeps Opus for hard work. Also helps Claude choose a model for each agent it starts, inside the limits you set, and shows what ran, why and at what cost.",
   "author": {
     "name": "Cris Nahine",
     "url": "https://github.com/crisnahine"

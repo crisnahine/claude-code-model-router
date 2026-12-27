@@ -6,7 +6,7 @@
 
 **Model Router won: with its option [`session_routing`](GUIDE.md#session-routing) on, a task cost <!--f saved-->22% less<!--/f--> on average than on <!--f opus-->Opus 5.6<!--/f--> alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> tasks together cost <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->.** Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->.
 
-"Won" is by [a rule fixed before the first paid run][rule]: cost less than Opus alone, and rule out that it solves over <!--f allowed-->10 in 100<!--/f--> fewer. By the same rule plain Sonnet would have won too, and by more. The option is a prototype, and **off by default**.
+"Won" is by [a rule fixed before the first paid run][rule]: cost less than Opus alone, and rule out that it solves over <!--f allowed-->10 in 100<!--/f--> fewer. By the same rule plain Sonnet would have won too, and by more. The option is a prototype, and **off by default**. What ran was [an earlier build](#how-it-ran), which left all reviews on Opus.
 
 <!--block chart-bill-->
 
@@ -21,7 +21,7 @@
 
 ## What was asked
 
-Somebody has Claude Code open on <!--f opus-->Opus 5.6<!--/f--> and types a request. Does the same work cost less with the option at `auto`, and is it still solved?
+Somebody has Claude Code open on <!--f opus-->Opus 5.6<!--/f--> and types a request. Does the same work cost less with the option on, and is it still solved?
 
 We ran <!--f tasks-->40<!--/f--> everyday tasks in three kinds of session, <!--f each-->6<!--/f--> times each: Opus, Opus with the option, and Sonnet, since anybody can type `/model sonnet`. It was Claude Code <!--f claude_code-->2.1.358<!--/f--> at <!--f effort-->medium<!--/f--> effort, on <!--f date-->26 December 2026<!--/f-->. That makes <!--f all_runs-->720<!--/f--> runs, and none was set aside. The requests have <!--f words_from-->73<!--/f--> to <!--f words_to-->180<!--/f--> words. Each points to pages in its repository that say what is right, and a script checks what the session left.
 
@@ -75,7 +75,7 @@ The chart adds up each kind's dollars, so its figures go with the <!--f saved_al
 - **This round doesn't show that Opus is worth it there.** Of the <!--f stayed_runs-->126<!--/f--> runs that stayed on Opus <!--f stayed_solved-->125<!--/f--> were solved. Plain Sonnet solved <!--f stayed_sonnet-->124<!--/f--> in the same rounds, at about half the cost.
 - **On work that stays on Opus.** All runs on <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f--> did, and cost <!--f kept_more-->2% to 4% more<!--/f-->.
 - **On one build,** <!--f worst-->`csv-import-rules`<!--/f-->. It went to Sonnet every time and was solved in <!--f worst_router-->1 of 6<!--/f--> runs, against <!--f worst_opus-->4 of 6<!--/f--> on Opus alone and <!--f worst_sonnet-->2 of 6<!--/f--> on plain Sonnet.
-- **After pauses.** If every session starts over an hour after the last, we reckon <!--f far_less-->11% less<!--/f--> per task and <!--f far_all-->4% less<!--/f--> for all together. Work that stays on Opus would then cost <!--f far_stays-->14% more<!--/f-->. By the rule that is no proven saving. With an API key a pause of [five minutes](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets) is enough.
+- **After pauses.** If every session of the build that ran starts over an hour after the last, we reckon <!--f far_less-->11% less<!--/f--> per task and <!--f far_all-->4% less<!--/f--> for all together. Work that stays on Opus would then cost <!--f far_stays-->14% more<!--/f-->. By the rule that is no proven saving. With an API key a pause of [five minutes](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets) was enough. The plugin has since [mended the cause](PERFORMANCE.md#in-context).
 
 Long conversations and other efforts [weren't measured](#what-this-round-doesnt-show).
 
@@ -86,7 +86,7 @@ Long conversations and other efforts [weren't measured](#what-this-round-doesnt-
 | The plugin | Free, Apache-2.0 | |
 | Sorting a prompt | About <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f--> | Yes |
 | Time | A session took <!--f time-->1.14 times<!--/f--> as long as on Opus alone, on a busy machine. On plain Sonnet it took <!--f time_sonnet-->1.17 times<!--/f--> as long | No |
-| A session after a pause | It writes its own prompt cache, for <!--f far_usd_opus-->$0.11<!--/f--> on Opus or <!--f far_usd_sonnet-->$0.06<!--/f--> on Sonnet | Hardly |
+| A session after a pause | The build that ran wrote its own prompt cache, for <!--f far_usd_opus-->$0.11<!--/f--> on Opus or <!--f far_usd_sonnet-->$0.06<!--/f--> on Sonnet. [Now](PERFORMANCE.md#in-context) it uses the common one | Hardly |
 | Your plan | These are list prices. A plan such as Pro or Max counts in another way | No |
 
 ## Check it yourself
@@ -117,7 +117,7 @@ The figures in this section, by kind of task, on time and on the unsolved runs w
 
 - **Plain Sonnet did better on both counts.** By the same rule it would have won against Opus too, and by more: 47% less a task, and at most 3.8 in 100 fewer solved. If Sonnet is good enough for all your work, `/model sonnet` is the cheaper choice.
 - **The saving comes from 17 tasks that went to Sonnet every time.** They cost 0.57 times as much, and hold 97% of the dollars saved. The 17 that stayed on Opus every time cost 1.02 times as much, all reviews and larger faults among them. The other 6 came to 0.89 times. So what is saved depends on the mix of work, and we chose this one.
-- **Sessions more than an hour apart save less.** Model Router changes the text of two tools, so its sessions can't use the start of the prompt that plain sessions mostly find in the cache. They write their own, 14,244 tokens, when none has used that model for an hour. That costs $0.11 on Opus 5.6 and $0.06 on Sonnet 5.6. Here as many as ten sessions ran at once, so only 3 of 240 paid it.
+- **With the build that ran, sessions more than an hour apart saved less.** It changed the text of two tools, so its sessions couldn't use the start of the prompt that plain sessions mostly find in the cache. They wrote their own, 14,244 tokens, when none had used that model for an hour. That cost $0.11 on Opus 5.6 and $0.06 on Sonnet 5.6. Here as many as ten sessions ran at once, so only 3 of 240 paid it.
   - If every session wrote its own start, and plain ones still found 12,301 tokens, as they did after long pauses in earlier runs, a task would cost 0.89 times as much (95% range 0.81 to 0.98). That is $0.033 less (from $0.090 less to $0.024 more), and 0.96 times for all tasks together. By the rule that is no proven difference. A task that stays on Opus would cost 14% more than without Model Router.
   - If no session of any kind found anything in the cache, a task would cost 0.78 times as much (0.70 to 0.86).
 - **Where only one of the two solved a task, it was Opus alone.** That was so in 4 of the 240 pairs of runs, with Model Router and without. Three are `csv-import-rules`, which went to Sonnet every time: 1 of 6 solved, against 4 of 6. Of the 114 runs that went to Sonnet 108 were solved, and 112 on Opus in the same rounds. The 17 tasks that always went there can't rule out 10.4 in 100 fewer, just over the 10 we allowed. Without `csv-import-rules` that is 5.7.
@@ -279,10 +279,10 @@ After the result was known, ten Claude readers compared the answers. They got on
 
 ## How it ran
 
-- **What was measured:** a build made before the release of 0.3.2 ([`1c24e3d5`](https://github.com/crisnahine/claude-code-model-router/tree/1c24e3d5)), on Claude Code 2.1.358, on 26 December 2026. The plugin has changed since, in 21 files and its README, so what is released isn't quite what ran. In that build the option had `auto` as its only way to be on, and it did what `always` does now. The two files that sort a prompt and choose the conversation's model, both named `conversation.ts`, are the same.
+- **What was measured:** a build made before the release of 0.3.2 ([`1c24e3d5`](https://github.com/crisnahine/claude-code-model-router/tree/1c24e3d5)), on Claude Code 2.1.358, on 26 December 2026. The plugin has changed since, so what is released isn't what ran. In that build the option had `auto` as its only way to be on, and it acted in every session, as `always` does now. Since then plain reviews go to Sonnet, a model you pick stands, and a moved conversation runs at its new model's effort. The guide for agents has another place too. [The strategy](STRATEGY.md#still-open) says what waits for a new round.
 - **The sorting text** was finished on the same evening as the tasks. It last changed minutes before the round was frozen, when the tasks were already written. It was tried on other prompts, none of these 40 among them, and other agents wrote the tasks. For that you have only our word.
 - **Before the round** we expected about 20% less a task, from runs of older tasks. An earlier build of the option had one try-out, 48 runs on 24 of those, with nothing to compare it to. It isn't published.
-- **The sessions:** the request was typed alone, with no word on models, agents or prices. No effort was set, so all ran at medium. The prompt cache was kept for an hour on every side, as on a subscription. With an API key Claude Code keeps it for [five minutes](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets) unless you set it otherwise, so there a shorter pause is enough to save less.
+- **The sessions:** the request was typed alone, with no word on models, agents or prices. No effort was set, so all ran at medium. The prompt cache was kept for an hour on every side, as on a subscription. With an API key Claude Code keeps it for [five minutes](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets) unless you set it otherwise, so there a shorter pause was enough to save less.
 - **The runs:** all 720 are in, 6 of each task and session, and none was set aside. They cost $419.38 at list price. A task ran once in every session, one after another, in an order drawn by lot. Every task had its first turn before any had its second.
 - **Cost until solved** is all that a session spent, the plugin's own requests included. A failure that a person sees would have gone back to the session. None came up, so no run had a follow-up.
 - **An unsolved run** is charged one more plain run of its task. With no charge the verdict stays. From a little over two plain runs for each, the rule would find no proven difference in cost.
@@ -297,7 +297,7 @@ After the result was known, ten Claude readers compared the answers. They got on
 - **Time.** The Mac was under load, with other work beside the round. So this page gives no minutes, only a comparison. On average a session took 1.14 times as long with Model Router as on Opus alone (95% range 1.06 to 1.23), and 1.17 times on plain Sonnet (1.03 to 1.33).
 - **What a person would say of the work.** Claude wrote the tasks, and scripts grade them. So "solved" means that the task's check passes. A check can miss a fault. [Ten Claude readers](#a-blind-reading) read one answer a task from each side, and no person did.
 - **A bill.** Costs are Anthropic's [list prices](../bench/prices.json). A plan, a discount or a cloud provider counts in another way.
-- **The rest of the plugin.** No session started an agent, on any side, and Model Router never chose Haiku. So this round says nothing about the plugin's main job, choosing models for agents. [The round of 0.3.1](BENCHMARK_0.3.1.md) had work that starts agents, without this option, and found no proven difference in cost.
+- **The rest of the plugin.** No session started an agent, on any side, and Model Router never chose Haiku. So this round says nothing about the plugin's other job, helping Claude choose models for agents. [The round of 0.3.1](BENCHMARK_0.3.1.md) had work that starts agents, without this option, and found no proven difference in cost.
 
 ## How to check it
 
