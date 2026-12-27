@@ -71,9 +71,9 @@ def build_of(page: str, root: Path = ROOT) -> str:
     if not found:
         raise SystemExit(f'{page} doesn\'t say which build ran. Name its commit in the line "**What was measured:**".')
     build = found[1]
-    frozen = [json.loads(path.read_text(encoding="utf-8"))["commit"] for path in sorted(root.glob("bench/*/FROZEN.json"))]
+    frozen = [json.loads(path.read_text(encoding="utf-8"))["commit"] for path in sorted(root.glob("bench/*/FROZEN.json")) if f"bench/{path.parent.name}/" in text]
     if not any(build.startswith(commit) or commit.startswith(build) for commit in frozen):
-        raise SystemExit(f"{page} names {build}, and no round froze that build. The FROZEN.json among the round's records in bench/ has the commit that ran.")
+        raise SystemExit(f"{page} names {build}, and no round froze that build. The page has to link its round's folder in bench/, whose FROZEN.json has the commit that ran.")
     return build
 
 
