@@ -171,7 +171,7 @@ Four reasons for doubt: we measured our own plugin, Claude wrote the tasks, only
 - `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
 - Mods, which are plugin code that runs inside Claude Code. Where your organization blocks them, `session_routing` does nothing, [less works](docs/GUIDE.md#where-mods-are-blocked), and you need Node.js 18 or later.
 
-Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal, VS Code and the desktop app, when this version's checks began. In the desktop app you [install it another way](docs/GUIDE.md#install-update-and-uninstall).
+This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began. In the desktop app you [install it another way](docs/GUIDE.md#install-update-and-uninstall).
 
 ## More
 
