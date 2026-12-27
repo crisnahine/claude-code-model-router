@@ -123,7 +123,7 @@ function squeezed(states: ReturnType<typeof counts>, lead: Part, answers: Part[]
     const more = !out ? '' : kept.length ? `${sum(some.slice(kept.length))} more` : `${sum(states)} ${sum(states) === 1 ? 'agent' : 'agents'}`
     return joined([lead.color ? [lead] : [], answers, ...kept.map(({ state, count }) => countPart(state, count, look)), more ? [{ text: held(more, look), dim: true }] : []], look)
   })
-  return ways.find(parts => parts.length && fits(parts)) ?? (answers.length ? answers : [lead])
+  return [...ways, joined([lead.color ? [lead] : [], answers], look)].find(parts => parts.length && fits(parts)) ?? (answers.length ? answers : [lead])
 }
 
 /** How the routing and its agents stand, in one line. An app can cut it anywhere, so there what the person needs comes first. A terminal cuts

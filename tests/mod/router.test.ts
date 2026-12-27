@@ -2050,6 +2050,10 @@ test('the record counts each call, the ones changed or refused, and the second t
   const listed = await play({ model: 'us.anthropic.claude-opus-5-6', env: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1' }, settings: { user: { availableModels: ['opus', 'claude-sonnet-5-6', 'haiku'] } } })
   assert.equal((await listed.agent({ model: 'sonnet' })).sent.model, 'claude-sonnet-5-6')
   assert.deepEqual((await listed.book()).tally, { calls: 1, changed: 1, redos: 0 })
+  const said = async (args: string): Promise<string> => (await listed.fire('command.run', { command: 'model-router', args })).text
+  assert.match(await said(''), /So far: 1 call routed, 1 changed or refused\./)
+  const day = JSON.parse(await said('usage --json'))
+  assert.match(JSON.stringify(day), /"calls":1,"routed":1\b/)
 })
 
 const reads = async ({ tool }: { tool: (name: string, input?: object, how?: object) => Promise<any> }, times: number, how = {}): Promise<any[]> => {
@@ -3325,6 +3329,11 @@ test('the line under a call names the model its agent runs on as soon as a reque
   await pinned.agent({ subagent_type: 'Explore' }, { runs: () => 'claude-sonnet-5-6', work: (agentId: string) => pinned.step({ agentId, model: 'claude-sonnet-5-6' }) })
   await pinned.rest()
   assert.match(textOf(callParts(Object.values((await pinned.state.get('model-router.routes') as any).routes)[0] as any, 'app')), /^Sonnet 5\.6 · from Opus: it only finds and reads · /)
+  // An override of an old version leaves the alias where it was, so the line is that of any other Explore.
+  const old = await play({ isInteractive: true, settings: { user: { modelOverrides: { 'claude-haiku-4-5-20251001': 'claude-sonnet-5-6' } } } })
+  await old.agent({ subagent_type: 'Explore' }, { runs: () => 'claude-haiku-5-5', work: (agentId: string) => old.step({ agentId, model: 'claude-haiku-5-5' }) })
+  await old.rest()
+  assert.match(textOf(callParts(Object.values((await old.state.get('model-router.routes') as any).routes)[0] as any, 'app')), /^Haiku 5\.5 · from Opus: it only finds and reads · /)
 })
 
 test('the pane shows what a run came to, one that a message wakes at work again, and none of them after a clear', async () => {

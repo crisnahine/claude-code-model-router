@@ -73,7 +73,7 @@ export async function beforeAgent(hook: Hook): Promise<Answer> {
   const run = runOf(setup, route)
   const id = String(tool_use_id)
   await store.edit(was => {
-    const now = { ...seen(hook, was), book: counted(was.book, isChanged(decision, answer), !!decision.escalatedFrom) }
+    const now = { ...seen(hook, was), book: counted(was.book, isChanged(setup, route), !!decision.escalatedFrom) }
     if (answer?.deny !== undefined) return now
     const { name, model, effort } = toolInput
     const given = { subagent_type: call.agent, name, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(markedRedo(toolInput) ? { description: 'Redo:' } : {}) }

@@ -114,24 +114,28 @@ function slowFor({ source, flags }: RegExp): [head: string, piece: string][] {
   return [...rows.values()]
 }
 
-const spent = (one: RegExp, text: string, tries = 1): number => Math.min(...Array.from({ length: tries }, () => {
+/** The milliseconds that one look takes, the least of so many `tries`, each over so many `rounds`. */
+const spent = (one: RegExp, text: string, tries = 1, rounds = 1): number => Math.min(...Array.from({ length: tries }, () => {
   const start = process.cpuUsage()
-  one.lastIndex = 0
-  if (one.global) for (const _ of text.matchAll(one));
-  else one.test(text)
-  return process.cpuUsage(start).user / 1000
+  for (let round = 0; round < rounds; round++) {
+    one.lastIndex = 0
+    if (one.global) for (const _ of text.matchAll(one));
+    else one.test(text)
+  }
+  return process.cpuUsage(start).user / 1000 / rounds
 }))
 /** The first text over which the pattern's time grows by more than the length does, null for none. A busy machine slows both lengths alike. What takes long
  *  over a short text can double with each piece more, so the lengths go up in small steps and end there. */
 function slowed(one: RegExp): string | null {
-  for (const [head, piece] of slowFor(one)) for (const end of ['\u2028', '\0x']) {
+  for (const [head, piece] of slowFor(one)) for (const end of ['\u2028', '\0x', '\u2028x y z']) {
     const of = (times: number): string => head + piece.repeat(times) + end
     const text = (length: number): string => of(Math.ceil(length / piece.length))
     const slow = (ms: number, { length }: string): string => `${Math.round(ms)} ms for ${length} characters: ${[head, piece, end].map(part => JSON.stringify(part)).join(', ')}, the second again and again`
     for (const short of [of(14), of(18), of(22), of(26), text(1_000)]) if (spent(one, short) > 5 && spent(one, short, 3) > 5) return slow(spent(one, short), short)
     if (spent(one, text(10_000)) < 1.5) continue
     const [short, long] = [spent(one, text(10_000), 2), spent(one, text(40_000), 2)]
-    if (long > 25 && long > 9 * short) return slow(long, text(40_000))
+    // Windows counts this time in steps of 15.6 ms, so a short one can read 0. Before a pattern is called slow, it is measured over several rounds.
+    if (long > 25 && long > 9 * short && spent(one, text(40_000), 2, 2) > 9 * spent(one, text(10_000), 2, 8)) return slow(long, text(40_000))
   }
   return null
 }
