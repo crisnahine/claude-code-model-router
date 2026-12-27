@@ -438,7 +438,7 @@ def md_html(s: str) -> str:
 
 def site_faq_html(faq: str) -> str:
     items = [f'<details{" open" if i == 0 else ""}><summary><h3>{esc(q)}</h3></summary><p>{md_html(a)}</p></details>'
-             for i, (q, a) in enumerate(faq_entries(faq))]
+             for i, (q, a) in enumerate(entry for entry in faq_entries(faq) if entry[0] not in ("Why not just use Sonnet?", "What does it cost?"))]  # the site has a section on each of the two
     return FAQ_HTML[0] + "\n" + "\n".join(items) + "\n" + FAQ_HTML[1]
 
 

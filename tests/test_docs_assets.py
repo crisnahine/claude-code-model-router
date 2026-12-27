@@ -190,11 +190,15 @@ class DocsAssets(unittest.TestCase):
         texts["site/index.html"] = re.sub(r'(<img src="assets/works\.svg"[^>]*? alt=")[^"]*"', r'\1Each level has a model."',
                                           texts["site/index.html"])
         files = self.build(texts=texts)
-        shown = re.findall(r'<div class="figure">.*?<img src="assets/([\w-]+\.svg)"[^>]*? alt="([^"]*)"', files["site/index.html"])
+        shown = re.findall(r'<div class="figure"[^>]*>.*?<img src="assets/([\w-]+\.svg)"[^>]*? alt="([^"]*)"', files["site/index.html"])
         self.assertIn("works.svg", dict(shown))
         for name, alt in shown:
             label = html.unescape(re.search(r'aria-label="([^"]*)"', files[f"docs/assets/{name}"]).group(1))
             self.assertEqual(html.unescape(alt), label, name)
+
+    def test_no_heading_stands_twice_on_the_site(self):
+        headings = re.findall(r"<h[1-3][^>]*>(.*?)</h[1-3]>", self.build()["site/index.html"])
+        self.assertEqual(sorted({one for one in headings if headings.count(one) > 1}), [])
 
     def test_the_sites_structured_data_parses_and_follows_the_plugin(self):
         def apps(page):
