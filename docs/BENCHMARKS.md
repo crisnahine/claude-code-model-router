@@ -8,7 +8,7 @@
 
 The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: our rounds without it proved none there.
 
-**In a Fable 5.2 session work with agents cost less without any option on.** In December 2026 an earlier version of the plugin took off 44% a task at medium effort and 70% at `xhigh`. With it at `xhigh` the work cost 1.01 times as much as without it at medium (95% range 0.85 to 1.21), and a plain Opus 5.6 session solved the same tasks for less. [Read this before you quote it](BENCHMARK_FABLE_5.2.md#before-you-quote-this).
+**In a Fable 5.2 session work with agents cost less without any option on.** In December 2026 an earlier version of the plugin took off 44% a task at medium effort and 70% at `xhigh`. With it at `xhigh` the work cost 1.01 times as much as without it at medium (95% range 0.85 to 1.21), and a plain Opus 5.6 session solved the same tasks for less. In the table it counts with the first run of each task, and three tasks ran twice more. Of the 6 repeats on each side, 3 failed without Model Router and none with it. [Read this before you quote it](BENCHMARK_FABLE_5.2.md#before-you-quote-this).
 
 | What was compared | Verdict | Cost | Solved |
 | :- | :- | :- | :- |
