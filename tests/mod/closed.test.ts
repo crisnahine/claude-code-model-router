@@ -871,6 +871,15 @@ test("why a hook of the mod failed stands in the debug log, and what comes of th
   }
 })
 
+test("why a prompt couldn't choose the model stands in the debug log too, and the prompt goes on as it came", async () => {
+  const session = await play({ options: { session_routing: 'always' } })
+  const { messages } = session.$.session
+  session.$.session.messages = () => { throw new TypeError('no rows') }
+  const { sent } = await session.step({ index: 0, model: OPUS })
+  session.$.session.messages = messages
+  assert.deepEqual([sent!.model, [...new Set(session.seen.debug)]], [OPUS, ['Model Router: a hook of the plugin failed (throw): TypeError: no rows']])
+})
+
 test("why the look at an agent's changes failed stands in the debug log too, and its edit goes on", async () => {
   const { $, agent, tool, seen } = await play()
   const { stat } = $.fs
