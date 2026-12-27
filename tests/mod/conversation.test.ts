@@ -1132,6 +1132,18 @@ test('a conversation that /resume opens in a running session goes on from the pe
   assert.deepEqual(await s.says('design it'), [SONNET])
 })
 
+test('a conversation that begins after a resume with a prompt nobody typed runs on the person\'s own model', async () => {
+  for (const options of [always, auto, {}]) {
+    const s = await resumed({ options, answers: { list: 'sonnet', design: 'opus' }, isInteractive: true, args: 'claude --continue', settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'low' } } } } })
+    await s.says('design it')
+    await clears(s)
+    await s.prompt('<task-notification>report</task-notification>', { kind: 'task-notification' })
+    await s.fire('turn.start', { text: '<task-notification>report</task-notification>', turnId: 'x' })
+    const { sent } = await s.step({ index: 0, effort: 'medium' })
+    assert.deepEqual([sent!.model, sent!.effort, await s.stay()], [OPUS, 'low', undefined], JSON.stringify(options))
+  }
+})
+
 test('where nothing tells of the resume, the record and the command line do', async () => {
   for (const [args, goes] of [['claude --continue', OPUS], ['claude --continue --model sonnet', SONNET]] as const) {
     const s = await talk({ answers: { list: 'sonnet', design: 'opus' }, begin: false, model: SONNET })

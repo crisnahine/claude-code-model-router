@@ -325,7 +325,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   }
   const asks = index === 0 ? live.turn.asks : undefined
   if (asks === undefined) {
-    if (!stay) return AS_IS
+    if (!stay) return theirs
     const choices = choicesOf(setup, stay.on)
     const stays = choices.some(([name]) => name === stay.on) ? stay.on : own
     // Plan mode can begin in mid-turn.
