@@ -178,6 +178,30 @@ test('an agent that runs a skill keeps the effort of that one, with what it star
   assert.equal(await s.at({}), 'high', 'nor does an agent\'s skill for the turn')
 })
 
+test('a skill sets the effort of what called it alone, also while another one is under way', async () => {
+  const calls = (s: Awaited<ReturnType<typeof play>>, skill: string, run: () => Promise<unknown>, agentId?: string) => s.tool('Skill', { skill }, { run, ...(agentId ? { agentId } : {}) })
+  /** One that does its work in an agent, whose call is open as long as that works. */
+  const scan = (s: Awaited<ReturnType<typeof play>>, during: () => Promise<unknown>, agentId?: string) => calls(s, 'scan', async () => { await s.loads('scan', { context: 'fork' }); await during() }, agentId)
+  const deep = (s: Awaited<ReturnType<typeof play>>) => () => s.loads('deep', { effort: 'max' })
+  const main = await inTurn()
+  await scan(main, () => calls(main, 'kit:deep', deep(main), 'b9'))
+  assert.equal(await main.at({}), 'high')
+  for (const during of [(s: typeof main) => deep(s)(), (s: typeof main) => calls(s, '/deep', deep(s), 'b9')]) {
+    const s = await inTurn()
+    let after: unknown
+    await s.agent({}, { work: async (id: string) => { await scan(s, () => during(s), id); after = (await s.step({ agentId: id })).sent!.effort } })
+    assert.equal(after, 'high')
+  }
+  // Nor does one that an agent calls between two turns count for the skill that the person types next.
+  const typed = await play({ effort: 'xhigh' })
+  await typed.turn()
+  await calls(typed, 'deep', deep(typed), 'b9')
+  await typed.loads('plain')
+  await typed.fire('turn.start', { text: typed.typed('plain'), turnId: 't' })
+  await typed.step({})
+  assert.equal((await typed.agent({})).steps[0]!.effort, 'high')
+})
+
 test('a skill holds for the run it chose the effort of, and the next one is held again', async () => {
   const s = await inTurn()
   const deep = () => s.tool('Skill', { skill: 'deep' }, { run: () => s.loads('deep', { effort: 'max' }) })

@@ -12,7 +12,7 @@ import { hookModels } from '../core/world'
 import type { Desk } from './board'
 import { beforeShell } from './changes'
 import type { Counter } from './delegation'
-import { askedBy, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
+import { askedBy, callsOf, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
 import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, optionsAt, switches, tell, wantFor } from './live'
@@ -193,8 +193,9 @@ export function skillLoaded($: EngineInterface, live: Live, e: SkillPromptInput)
   if (models.length) void look($, live).then(({ setup }) => notice($, live, hookNotice(setup, isPlain(skill) ? `the skill ${skill}` : 'a skill', models))).catch(() => {})
   const sets = context === 'fork' ? 'no' : given(effort) ? 'yes' : frontmatterProblem ? 'unknown' : 'no'
   live.hearsSkills = true
-  if (!live.loaded || live.loaded === 'no') live.loaded = sets
-  if (sets !== 'no') for (const { agentId, skill: called } of live.underWay) if (called !== undefined) skillSets($, live, agentId, sets)
+  const calls = callsOf(live, skill)
+  if (!calls.length && (!live.loaded || live.loaded === 'no')) live.loaded = sets
+  if (sets !== 'no') for (const { agentId } of calls) skillSets($, live, agentId, sets)
 }
 
 /** A skill that the Skill tool loaded sets the effort of what called it, or may do so. */

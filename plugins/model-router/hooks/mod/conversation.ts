@@ -13,7 +13,7 @@ import type { Setup } from '../core/setup'
 import { asked, NO_ASKED, withAsked } from '../core/usage'
 import type { Desk } from './board'
 import { edit, idOf, isPersons, isRouted, leaveWay, likely, look, loopOf, optionsAt, ownOf, pickedOf, remember, switches, wake } from './live'
-import type { Fork, Live, To } from './live'
+import type { Doing, Fork, Live, To, Turn } from './live'
 import { commandLine } from './machine'
 import { notice, refresh } from './status'
 import { total } from './requests'
@@ -32,12 +32,14 @@ export function noteOther(live: Live, text: string): void {
   remember(live.others, text, true, OTHERS)
 }
 
+/** The calls of the Skill tool under way that asked for `skill`. The person can type one while Claude or an agent calls another. */
+export const callsOf = (live: Live, skill: string): Doing[] => [...live.underWay].filter(({ skill: called }) => called?.replace(PLUGIN, '') === skill.replace(PLUGIN, ''))
+
 /** Claude Code loads a skill, whose text tells what the turn that it may start asks for. One with `context: fork` does its work in an agent. */
 export function noteSkill(live: Live, { skill, text, frontmatter: { agent, model, context }, frontmatterProblem }: SkillPromptInput): void {
   const names = namesModel(model, !!frontmatterProblem)
   const isFork = context === 'fork' || (skill === REVIEWS && !names)
-  // The person can type one while Claude or an agent calls another.
-  const call = [...live.underWay].filter(({ skill: called }) => called?.replace(PLUGIN, '') === skill.replace(PLUGIN, '')).at(-1) ?? null
+  const call = callsOf(live, skill).at(-1) ?? null
   if (!call) {
     const [texts, isNamed] = [live.skills?.text ?? '', live.skills?.isNamed ?? false]
     live.skills = { text: `${texts}${texts && '\n\n'}${text}`, isNamed: isNamed || (!isFork && names) }
