@@ -11,7 +11,7 @@ import { compactAgent, notCompacted } from './mod/compaction'
 import { countAsked, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
 import { Counter } from './mod/delegation'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
-import { compacted, described } from './mod/guide'
+import { compacted, described, listed } from './mod/guide'
 import { attached, offered } from './mod/lean'
 import { begin, effortNow, forgetSession, load, ownOf, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
@@ -152,6 +152,7 @@ export const register: Register = (on, options) => {
 
   on('attribution.text', ($, e, next) => signed($, live, desk, e, next)).catch(($, e, next) => next(e))
   on('prompt.attachment', { type: 'remote_session_change' }, ($, e, next) => told($, live, desk, e, next)).catch(($, e, next) => next(e))
+  on('prompt.attachment', { type: 'agent_listing_delta' }, ($, e, next) => listed($, live, e, next)).catch(($, e, next) => next(e))
 
   on('tool.call', ($, e, next) => toolCall($, live, counter, e, next)).catch(($, e, next) => next(e))
 

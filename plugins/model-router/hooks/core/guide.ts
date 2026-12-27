@@ -1,5 +1,5 @@
-// The rule Claude chooses an agent's model by. It stands in the Agent tool's own description, which Claude reads as it writes the call, with
-// the work in view. The router can't see the work, so it chooses only where nobody did.
+// The rule Claude chooses an agent's model by. It stands under the list of agents, which Claude has read as it writes the call, with the work
+// in view. The router can't see the work, so it chooses only where nobody did.
 import type { Setup } from './setup'
 import { hashOf } from './text'
 
@@ -33,6 +33,9 @@ function weaker(setup: Setup): Work[] {
   return worksUnder(setup, open, own ? reg.clamp(own, open) : reg.strongest(open))
 }
 
+/** The heading the rule stands under. */
+export const HEAD = '## Which model'
+
 /** The rule under the limits as they stand, or null where Claude has nothing to choose: with routing off, with one model for every agent, and
  *  where the person's own variable chooses. It names a model by its alias, so a new version changes nothing here. */
 export function guideOf(setup: Setup): string | null {
@@ -58,7 +61,7 @@ export function guideOf(setup: Setup): string | null {
   const strong = reg.family(parent) && reg.clamp(reg.family(parent)!, setup.inside())
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : ''
   const then = hasOpus ? `${finds} ${own[0]!.toUpperCase()}${own.slice(1)} only for work that one agent carries for hours by itself.${runs}` : `${runs}${reg.data.unnamed ? '' : finds}${agents}`
-  return `## Which model
+  return `${HEAD}
 
 If the user, CLAUDE.md, a skill or the agent's file names a model, use it. Otherwise ${hasOpus ? 'name one of these where it is cheaper than yours and fits the work' : `${own}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ', but never `haiku` for a list that must be complete' : ''}.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join('\n')}
@@ -72,10 +75,9 @@ If an agent's work falls short, send it again with "Redo:" in front of its \`des
 export const stagesGuide = (setup: Setup): string | null => (setup.input.options.workflowModel || !guideOf(setup) ? null
   : 'In a script, `agent()` takes `model` by the rule under "Which model" in the Agent tool\'s description.')
 
-const GONE = 'Model Router: what stands under "Which model", in the Agent tool\'s description or in a later note, holds no longer. Choose the `model` of a call as if it weren\'t there.'
+const GONE = 'Model Router: what stands under "Which model", beside the list of agents or in a later note, holds no longer. Choose the `model` of a call as if it weren\'t there.'
 
-/** The whole rule as a note in the conversation, where nothing can add it to a tool's description. `isChange`: Claude has read another one
- *  or none, and hears where none holds any more too. */
+/** The whole rule as Claude reads it in a conversation. `isChange`: it has read another one or none, and hears where none holds any more too. */
 export function guideNote(setup: Setup, isChange = false): string | null {
   const guide = guideOf(setup)
   if (!guide) return isChange ? GONE : null

@@ -164,6 +164,7 @@ export type Live = {
   isQuiet?: boolean // this mod turned the summaries of what agents are at off
   noticed: Set<string> // the notices the person got in this session
   mate?: Held | undefined // this session is a teammate in a terminal pane of its own, whose requests are held as an agent's
+  isCompacted: boolean // the conversation was, and the list of agents that Claude Code gives again after that is still to come
   isMarked: boolean // the settings hooks were told that this load of the mod does their work
   // What the last prompt typed over a turn carries, until Claude Code hands it over, and how many messages the conversation had by then.
   queued?: { said: string; before: Book; from: number } | undefined
@@ -191,7 +192,7 @@ export type Live = {
 
 export const begin = (options: PluginOptions): Live => ({
   options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, searches: noSearches(), merged: nothingMerged(), others: new Map(), ids: new Map(), asked: NO_ASKED, forks: [],
-  isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
+  isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, isCompacted: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {

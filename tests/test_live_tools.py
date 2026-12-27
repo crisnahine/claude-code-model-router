@@ -211,9 +211,10 @@ class LongTurnVerdicts(unittest.TestCase):
         for guides in (("",), (GUIDE * 2,), (GUIDE, GUIDE + "x"), *((GUIDE.replace(f"`{model}`", "`fable`"),) for model in ("haiku", "sonnet"))):
             self.assertEqual(self.checks(guides=guides), [True] * 5 + [False], guides)
 
-    def test_the_rule_is_read_from_the_agent_tools_description_alone(self):
-        tools = [{"name": "Workflow", "description": live_probe.GUIDE}, {"name": "Agent", "description": f"Starts one.\n\n{GUIDE}"}]
-        self.assertEqual([live_probe.guide_in({"tools": tools}), live_probe.guide_in({"tools": tools[:1]})], [GUIDE, ""])
+    def test_the_rule_is_read_from_under_the_list_of_agents_and_a_second_one_shows(self):
+        plain, listed = [{"name": "Agent", "description": "Starts one."}], [{"role": "system", "content": [{"type": "text", "text": f"Agents.\n\n{GUIDE}\n\nThe following skills are available"}]}]
+        for messages, tools, found in ((listed, plain, GUIDE), ([{"role": "user", "content": "go"}], plain, ""), (listed * 2, plain, GUIDE * 2), (listed, [{"name": "Agent", "description": GUIDE}], GUIDE * 2)):
+            self.assertEqual(live_probe.guide_in({"messages": messages, "tools": tools}), found)
 
 
 class HeldVerdicts(unittest.TestCase):
@@ -370,8 +371,9 @@ class ProbeExit(unittest.TestCase):
         for change, failed in [
                 ({"agent": {"effort": "high"}}, "the agent ran on Sonnet at medium"),
                 ({"agent": {"model": "claude-opus-5-6"}}, "the agent ran on Sonnet at medium"),
-                ({"main": {"said": "Model Router: hello"}}, "the conversation itself held nothing of the router before the agent started"),
-                ({"main": {"guide": ""}}, "the Agent tool's description gave Claude the rule for choosing a model"),
+                *(({"main": {"said": said}}, "the conversation held nothing of the router but that rule before the agent started")
+                  for said in ("Model Router: hello", live_probe.OPENS * 2)),
+                ({"main": {"guide": ""}}, "the list of agents gave Claude the rule for choosing a model"),
                 ({"main": {"named": False}}, "the main conversation was told which file the agent's shell changed"),
                 ({"level": "lookup"}, "the plugin's store counts the call at standard"),
                 ({"wrote": False}, "the agent's Bash wrote the file"),

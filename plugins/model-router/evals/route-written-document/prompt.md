@@ -1,5 +1,5 @@
 ---
-description: From an Opus session, a subagent started for release notes runs on Sonnet, which Claude names for it by the rule the plugin adds to the Agent tool's description, because the brief settles every line and a script checks the result. The request says nothing of the choice. Without the plugin the subagent inherits Opus.
+description: From an Opus session, a subagent started for release notes runs on Sonnet, which Claude names for it by the rule the plugin adds to the list of agents, because the brief settles every line and a script checks the result. The request says nothing of the choice. Without the plugin the subagent inherits Opus.
 expected_outcome: "model sonnet"
 tags: [routing, cost, any-work]
 model: opus

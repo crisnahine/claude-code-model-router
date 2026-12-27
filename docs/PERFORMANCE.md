@@ -119,15 +119,17 @@ Claude Code adds a copy of the record to the transcript once in each turn that c
 
 What Claude reads from the plugin, in characters. Sizes are for an Opus session with no option set. The script prints each of them.
 
-Every session reads the first three, whether it starts an agent or not. They stay the same from request to request, so they are read from the prompt cache. With a subscription's one-hour cache, the first session on a model in an hour writes them, with the text of all tools and the system prompt. In `claude -p` that was 14,244 tokens: $0.11 on Opus 5.6, $0.06 on Sonnet 5.6. A session without the plugin mostly finds that part in the cache. Each agent that can start agents reads the first two as well. With a start note that makes about 760 tokens, or about 350 where mods are blocked, since the guide isn't in the tool's description there.
+Every session reads the first two, whether it starts an agent or not. They stand in its first message, behind the tools and the system prompt. Those are the same as without the plugin, byte for byte, so a session finds them in the prompt cache as any other does (case `shared-start` of `tools/facts.py`). It writes the two to the cache once, about 920 tokens: $0.007 on Opus 5.6. Each agent that can start agents reads them too, from its second request on.
 
-A guide that `/model`, an install or an update changed goes into the tool's description at the next `/compact`. The tools and the system prompt are then written to the cache once more: 9,000 to 10,800 tokens, about $0.05 on Opus 5.6.
+Where Claude Code's [built-in guard](SECURITY.md#which-part-runs) loads, the guide goes into the descriptions of the `Agent` and `Workflow` tools instead. With a subscription's one-hour cache, the first such session on a model in an hour then writes the text of all tools and the system prompt: 14,244 tokens in `claude -p`, $0.11 on Opus 5.6.
+
+A guide that `/model`, an install or an update changed stands under the list of agents from the next `/compact` on.
 
 | Text | When | Characters |
 | :- | :- | -: |
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 948 |
-| The [guide](GLOSSARY.md#the-plugin) for choosing a model | in the `Agent` tool's description. Without the mod, as a note at the first prompt and after a compaction | 1,619, or 1,284 to 1,651 under `max_tier` |
-| The line on scripts | in the `Workflow` tool's description (mod only) | 103 |
+| The [guide](GLOSSARY.md#the-plugin) for choosing a model | under the list of agents. Without the mod, as a note at the first prompt and after a compaction | 1,619, or 1,284 to 1,651 under `max_tier` |
+| The line on scripts | in the `Workflow` tool's description (mod under the built-in guard only) | 103 |
 | Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), 59 for `Plan`, none for any other |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522, or 707 where nobody watches, as in `claude -p` (not in the script) |
 | No check has passed | once for each batch, beside the agent's report | 161 |

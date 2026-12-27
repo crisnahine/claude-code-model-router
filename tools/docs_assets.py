@@ -338,7 +338,7 @@ def diagram_precedence() -> str:
     out.append(text(652, ey + 28, "And the effort", "ink b", 14.5))
     out.append(lines(652, ey + 54, ["Claude Code's own. A subagent's", "is at most high where nobody", "chose one. The router sets one", "only on a redo and by what", "model-router.json says."], "mut", 13, 19))
     out.append(text(32, 476, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every workflow agent.", "mut", 13))
-    out.append(text(32, 496, "The call's model is the one Claude names by the work, from the guide in the Agent tool's description.", "mut", 13))
+    out.append(text(32, 496, "The call's model is the one Claude names by the work, from the guide under the list of agents.", "mut", 13))
     title = "Who decides the model: the order of authority"
     label = ("Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then your own words for a call that names the model you asked for, then your rule for "
              "the agent in model-router.json, then the model the call or the agent's file names, the stronger one when both do, then "

@@ -10,6 +10,8 @@ const { dayOf } = await import('../../plugins/model-router/hooks/mod/storage.ts'
 
 type Hook = { matcher: any; run: (...args: any[]) => any; caught?: (...args: any[]) => any }
 type Input = Record<string, any>
+/** The list of agents as Claude Code has it, which the rule for choosing a model stands under. */
+export const LIST = 'Available agent types for the Agent tool:\n- claude: Does it. (Tools: *)'
 /** Where the health record keeps what a session with no address of its own sees. */
 export const USUAL = serverOf({ env: new Map(), settings: {} })
 export type Played = { sent: Input; steps: Input[]; id: string; context: string[]; deny?: string; result: Input; report: (how?: Input) => Promise<string[]>; completes: () => Promise<unknown> }
@@ -298,6 +300,10 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   /** A text that Claude Code adds for a model, as that reads it: null where it is left out. */
   const attached = async (type: string, text: string, agentId?: string): Promise<string | null> =>
     (await fire('prompt.attachment', { type, text, origin: { kind: 'engine' }, ...(agentId ? { agentId } : {}) }, async e => ({ text: e.text }))).text
+  /** The list of agents as Claude reads it, or as the agent does. Claude Code gives it before a conversation's first request and once it was compacted. */
+  const listed = async (agentId?: string): Promise<string> => (await attached('agent_listing_delta', LIST, agentId))!
+  /** Claude Code asks the mod about its settings, as it does while it starts wherever its built-in guard is off. */
+  const unguarded = async (): Promise<void> => { await fire('settings.read', { layers: [] }, async () => ({ value: {} })) }
   /** What the record holds once every write to it is done. */
   const book = async (): Promise<any> => {
     await rest()
@@ -307,5 +313,5 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
 
   load()
   if (begin) await fire('session.start', { cwd: `${top}/repo`, surface: null, isInteractive })
-  return { ...world, rest, engine, isolate, seen, state, load, fire, step, tool, agent, prompt, turn, picks, loads, typed, resumes, described, attached, book, day }
+  return { ...world, rest, engine, isolate, seen, state, load, fire, step, tool, agent, prompt, turn, picks, loads, typed, resumes, described, attached, listed, unguarded, book, day }
 }

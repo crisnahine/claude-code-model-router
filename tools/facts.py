@@ -1098,19 +1098,28 @@ def nested_report(h):
 
 
 @case
-def sent_description(h):
-    """A resumed conversation goes on with the tool description it was sent first, though its hook is asked again."""
-    logs = h.mod("logs", "export const register = on => { on('tool.describe', { tool: 'Agent' }, async ($, e, next) => { $.ui.log('NOTED asked', { to: 'debug' }); return next(e) }) }")
+def shared_start(h):
+    """A session with the mod sends the same tools and system prompt as one without, so it finds them in the prompt cache that such sessions fill. The guide stands under the list of agents, behind them. Claude Code gives that list as a conversation begins and after a compaction, and to an agent that can start others. It asks a mod again about the list of a conversation that began without it, and that one stays as it was sent."""
+    guide, renews = "## Which model", "from now on, choose the `model`"
 
-    def guides(ran) -> int:
-        return ran.rows[0]["tools"]["Agent"].count("## Which model")
-    first = h.session(shell("echo 1"), router="mod", args=logs)
-    yield "the first session sends the guide for choosing a model", guides(first) == 1
-    for back in (["--continue"], ["--resume", json.loads(first.out)["session_id"]]):
-        ran = h.session(router="mod", options={"max_tier": "haiku"}, args=[*logs, *back], prompt=f"{GO} again")
-        yield f"{back[0]} sends it again, where a new limit leaves no guide", guides(ran) == 1
-        yield "though the hook was asked", "NOTED asked" in h.debug()
-    yield "a new session sends none", guides(h.session(router="mod", options={"max_tier": "haiku"})) == 0
+    def start(ran: Ran) -> str:
+        """What stands before the conversation, but for the line that differs in every session."""
+        body = next(row["body"] for row in ran.rows if row["who"] == "main")
+        return json.dumps([body["tools"], [one for one in body["system"] if "billing-header" not in one["text"]]])
+    plain, ran = (h.session(agent("A"), agents={"A": [shell("echo 1")]}, router=router) for router in (None, "mod"))
+    yield "the tools and the system prompt are those of a session without the plugin", start(plain) == start(ran)
+    yield "so they are where session_routing keeps the conversation on its model", start(plain) == start(h.session(router="mod", options={"session_routing": "auto"}, sorts={GO: "opus"}))
+    yield "the guide stands in the conversation once", [said_in(row).count(guide) for row in ran.rows if row["who"] == "main"] == [1, 1]
+    yield "and in that of an agent that can start agents, from its second request on", [said_in(row).count(guide) for row in ran.rows if row["who"] == "A"] == [0, 1]
+    back = h.session(router="mod", args=["--continue"], options={"max_tier": "haiku"}, prompt=f"{GO} again")
+    yield "a resumed conversation sends it as it was", said_in(back.rows[-1]).count(guide) == 1
+    began = h.session(shell("echo 1"))
+    back = h.session(router="mod", args=["--continue"], prompt=f"{GO} again")
+    texts = [next(text for message in ran.rows[-1]["body"]["messages"] if message["role"] == "system" for text in [json.dumps(message["content"])] if "Available agent types" in text).count(guide) for ran in (began, back)]
+    yield "one that began without the plugin keeps its list, and its next prompt brings the guide", texts == [0, 0] and said_in(back.rows[-1]).count(renews) == 1
+    big = "echo part2"
+    ran = h.session(shell("echo part1"), shell(big), shell("echo part3"), router="mod", fills={big: 990_000})
+    yield "after a compaction it stands there once again", SUMMED in said_in(ran.rows[-1]) and said_in(ran.rows[-1]).count(guide) == 1 and renews not in said_in(ran.rows[-1])
 
 
 @case

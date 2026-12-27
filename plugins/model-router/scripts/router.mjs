@@ -2507,6 +2507,7 @@ function weaker(setup) {
   const [open3, own2] = [setup.inside(), reg.family(parent)];
   return worksUnder(setup, open3, own2 ? reg.clamp(own2, open3) : reg.strongest(open3));
 }
+var HEAD = "## Which model";
 function guideOf(setup) {
   const { reg, input: { parent, isAliasOnly, options: { mode, force, cap, floor, subagentModel } } } = setup;
   if (mode !== "auto" || force || subagentModel && subagentModel.toLowerCase() !== "inherit") return null;
@@ -2523,7 +2524,7 @@ function guideOf(setup) {
   const strong = reg.family(parent) && reg.clamp(reg.family(parent), setup.inside());
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : "";
   const then = hasOpus ? `${finds} ${own2[0].toUpperCase()}${own2.slice(1)} only for work that one agent carries for hours by itself.${runs2}` : `${runs2}${reg.data.unnamed ? "" : finds}${agents}`;
-  return `## Which model
+  return `${HEAD}
 
 If the user, CLAUDE.md, a skill or the agent's file names a model, use it. Otherwise ${hasOpus ? "name one of these where it is cheaper than yours and fits the work" : `${own2}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ", but never `haiku` for a list that must be complete" : ""}.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join("\n")}
@@ -2532,7 +2533,7 @@ For ${JUDGMENT}, ${hasOpus ? "name `opus`" : own2}, even where you'd name a chea
 
 If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: it gets a stronger model or more effort.`;
 }
-var GONE = "Model Router: what stands under \"Which model\", in the Agent tool's description or in a later note, holds no longer. Choose the `model` of a call as if it weren't there.";
+var GONE = 'Model Router: what stands under "Which model", beside the list of agents or in a later note, holds no longer. Choose the `model` of a call as if it weren\'t there.';
 function guideNote(setup, isChange = false) {
   const guide = guideOf(setup);
   if (!guide) return isChange ? GONE : null;
@@ -4962,7 +4963,7 @@ function partsOf({ path: root, manifest, told: told2 }, kind) {
 }
 
 // classic/agents.ts
-var HEAD = 24e3;
+var HEAD2 = 24e3;
 var LARGEST2 = 1048576;
 var MOST = 5e3;
 var AT_ONCE2 = 100;
@@ -4984,7 +4985,7 @@ async function headOf(path, most = Infinity) {
   if (!file) return null;
   try {
     if (most < Infinity && (await file.stat()).size > most) return null;
-    const { buffer, bytesRead } = await file.read(Buffer.alloc(HEAD), 0, HEAD, 0);
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(HEAD2), 0, HEAD2, 0);
     return buffer.toString("utf8", 0, bytesRead).replaceAll("\r\n", "\n");
   } catch {
     return null;
@@ -5027,7 +5028,7 @@ async function agentsIn(folder, hasModules, spend) {
       const [text2, aside] = [await headOf(path, LARGEST2), isInModules(path.slice(folder.length))];
       return { path, isAside: aside, text: aside ? text2?.replace(/^(?:model|effort):.*$/gm, "") ?? null : text2 };
     }));
-    all.push(...(await eachOf(texts, spend, ({ path, text: text2, isAside }) => text2 === null ? [] : [{ path, text: text2, isAside, name: nameIn(text2, text2.length < HEAD / 2) }])).flat());
+    all.push(...(await eachOf(texts, spend, ({ path, text: text2, isAside }) => text2 === null ? [] : [{ path, text: text2, isAside, name: nameIn(text2, text2.length < HEAD2 / 2) }])).flat());
   }
   return all;
 }

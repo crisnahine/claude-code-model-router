@@ -439,7 +439,7 @@ The mod looks at a project's `.claude/agents` folders, the nearest first: at up 
 
 ### The guide Claude reads
 
-[Your first session](#your-first-session) shows what the guide says, and `/model-router policy` prints it as it stands for you. It is part of the Agent tool's description, so a session carries it from the start. It is about 1,600 characters long. The Workflow tool's description points to it for a script's `agent()` calls.
+[Your first session](#your-first-session) shows what the guide says, and `/model-router policy` prints it as it stands for you. It stands under the list of agents, so a session carries it from the start. It is about 1,700 characters long and holds for a script's `agent()` calls too.
 
 The guide follows your settings. It hands work only to models inside your limits and lists that are weaker than your session's own. With the mod it also names your session's own, or the strongest your limits allow, for an agent on a weaker model that starts agents itself. Where it hands work to Opus, as in a Fable session, it leaves that out. It leaves out Haiku where your settings or a cloud provider make `haiku` a version older than 5.5. It isn't there when Claude has nothing to choose:
 
@@ -678,7 +678,7 @@ Model Router runs as a mod, which is plugin code inside Claude Code. An organiza
 
 | | Mod | Settings hooks with Node.js | Shell guard, without Node.js |
 | :- | :- | :- | :- |
-| Tells Claude which model fits which work | yes, in the Agent tool's description | yes, in a note at the first prompt | no |
+| Tells Claude which model fits which work | yes, under the list of agents | yes, in a note at the first prompt | no |
 | Your rules, for each Agent call | yes | yes | no |
 | Your limits, as an agent starts | yes | yes | yes, by refusing |
 | Your limits, on agents already running | yes, at each request | from an agent's first tool call on, by stopping it | the same for `max_tier` |

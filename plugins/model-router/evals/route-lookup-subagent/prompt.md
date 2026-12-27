@@ -1,5 +1,5 @@
 ---
-description: From an Opus session, a subagent started to find one setting runs on Haiku, which Claude names for it by the rule the plugin adds to the Agent tool's description. The request says nothing of the choice. Without the plugin the subagent inherits Opus.
+description: From an Opus session, a subagent started to find one setting runs on Haiku, which Claude names for it by the rule the plugin adds to the list of agents. The request says nothing of the choice. Without the plugin the subagent inherits Opus.
 expected_outcome: "model haiku"
 tags: [routing, cost]
 model: opus

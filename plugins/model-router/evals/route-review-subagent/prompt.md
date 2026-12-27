@@ -1,5 +1,5 @@
 ---
-description: From an Opus session, a subagent started for a security review stays on Opus, since the rule the plugin adds to the Agent tool's description leaves a review to the session's own model. The request says nothing of the choice. Without the plugin the subagent inherits Opus too.
+description: From an Opus session, a subagent started for a security review stays on Opus, since the rule the plugin adds to the list of agents leaves a review to the session's own model. The request says nothing of the choice. Without the plugin the subagent inherits Opus too.
 expected_outcome: "model opus"
 tags: [routing, quality]
 model: opus
