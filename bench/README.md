@@ -257,7 +257,7 @@ That proves and freezes everything for nothing, in about half an hour. It ends w
 | File | What it is |
 | :-- | :-- |
 | `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
-| `runs.csv` | One line for each run, also for one set aside: counts, costs and grades. `usd_unseen` is what Claude Code counted and no transcript shows, such as the plugin's own requests. |
+| `runs.csv` | One line for each run, also for one set aside: counts, costs and grades. `usd_unseen` is what Claude Code counted and no transcript shows, such as the plugin's own requests. `seconds` is how long the session took, and `started_at` when it began, in UTC. `order` is the order of the three sessions in that turn of the task. `rules_hash` is the hash of `RULES.md` that the run was made under. |
 | `recount.py` | Reads `runs.csv` by the rule and prints the reading. No paid call. |
 | `rule.py`, `read.py`, `sim.py` | The rule as code, the reading, and how often the rule is wrong. |
 | `run.sh`, `conf.py`, `step.py`, `loop.py`, `money.py` | The round itself: what runs, in which order, until when, and what it may cost. |
@@ -267,4 +267,4 @@ That proves and freezes everything for nothing, in about half an hour. It ends w
 
 The scripts here differ from those hashes in 4 lines that named folders of one machine. `read.py` adds up the tool calls that Claude Code refused, and stops with a `TypeError` where a run has one, after the verdict and the tasks. `recount.py` hands it their number. Left out are the known right and wrong answers that prove each check, and what made the tasks' files: 6,246 files, 13 MB.
 
-To run it again on a Mac, put the folder of a clone with its whole history into `REPO` in `conf.py`. `bash bench/everyday/run.sh free` then proves and freezes everything for nothing. It ends with the command for the paid round, which takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $419 here. A new round is a new study: give it a results folder of its own with `REAL_OUT`.
+To run it again on a Mac, put the folder of a clone whose history has the commit `1c24e3d5` into `REPO` in `conf.py`. `bash bench/everyday/run.sh free` then proves and freezes everything for nothing. It ends with the command for the paid round, which takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $419 here. A new round is a new study: give it a results folder of its own with `REAL_OUT`.

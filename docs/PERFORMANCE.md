@@ -119,7 +119,7 @@ Claude Code adds a copy of the record to the transcript once in each turn that c
 
 What Claude reads from the plugin, in characters. Sizes are for an Opus session with no option set. The script prints each of them.
 
-Every session reads the first three, whether it starts an agent or not. They stay the same from request to request, so they are read from the prompt cache. Each agent that can start agents reads the first two as well. With a start note that makes about 760 tokens, or about 350 where mods are blocked, since the guide isn't in the tool's description there.
+Every session reads the first three, whether it starts an agent or not. They stay the same from request to request, so they are read from the prompt cache. With a subscription's one-hour cache, the first session on a model in an hour writes them, with the text of all tools and the system prompt. In `claude -p` that was 14,244 tokens: $0.11 on Opus 5.6, $0.06 on Sonnet 5.6. A session without the plugin mostly finds that part in the cache. Each agent that can start agents reads the first two as well. With a start note that makes about 760 tokens, or about 350 where mods are blocked, since the guide isn't in the tool's description there.
 
 A guide that `/model`, an install or an update changed goes into the tool's description at the next `/compact`. The tools and the system prompt are then written to the cache once more: 9,000 to 10,800 tokens, about $0.05 on Opus 5.6.
 

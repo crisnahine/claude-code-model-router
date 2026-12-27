@@ -10,12 +10,11 @@ This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 ref
 
 It brings the option [`session_routing`](docs/GUIDE.md#session-routing), which also chooses the model of your own conversation. The option is off by default, so your conversation stays on your session's model until you turn it on. The release also starts agents with less to read, and mends faults in the limits, the checks and the view.
 
-[The benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) measured that option on 40 everyday requests, by a rule fixed before the first paid run:
+[The benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) measured that option, which stays off by default, on 40 single requests, by a rule fixed before the first paid run:
 
-- With session_routing at auto, Model Router won this benchmark: it cost less, and what it solved stayed within the limit. On these 40 tasks, each typed plainly into an Opus 5.6 session at medium, 6 times a side, a task cost 22% less on average with Model Router and session_routing at auto until it was solved (95% range 14% to 29% less). All tasks together cost 0.86 times as much.
-- With Model Router 233 of 240 runs were solved, and without it 237. At most it solves 4.3 in 100 fewer (97.5% limit), and 10 was the most we allowed.
+- With `session_routing` at `auto`, a task in an Opus 5.6 session cost 22% less on average than on Opus alone (95% range 14% to 29%), and all tasks together 14% less in dollars. 233 of 240 runs were solved, against 237. By the rule that is a win over Opus alone.
 - A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63).
-- Each session had one request and at most three follow-ups. In a long conversation the first hard request moves it to Opus, where it stays, so less is saved there, or nothing. This round didn't measure that.
+- It saved only where it picked Sonnet, so nothing on reviews and larger faults. Sessions more than an hour apart save less, and long conversations weren't measured.
 - What ran was a build made before this release. Without the option we claim no saving: [the round of 0.3.1](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
 
 ### New
@@ -25,7 +24,7 @@ It brings the option [`session_routing`](docs/GUIDE.md#session-routing), which a
 
 ### Changed
 
-- **Agents start with less to read.** With the mod, Claude Code's own skills are left out of the list that an agent gets, unless its brief, its file or your `CLAUDE.md` names one or its topic. The tool `ReportFindings` is left out in the same way. The first request of a general-purpose agent went from 36,322 characters to 26,857. Your own, your project's and your plugins' skills stay, and so does the whole list where your organization manages Claude Code, as with managed settings or a Team or Enterprise login. [The guide](docs/GUIDE.md#the-skills-an-agent-hears-of) has the rule.
+- **Agents start with less to read.** With the mod, Claude Code's own skills are left out of the list that an agent gets, unless its brief, its file or your `CLAUDE.md` names one or its topic. The tool `ReportFindings` is left out in the same way. The first request of a general-purpose agent went from about 36,300 characters to about 26,900. Your own, your project's and your plugins' skills stay, and so does the whole list where your organization manages Claude Code, as with managed settings or a Team or Enterprise login. [The guide](docs/GUIDE.md#the-skills-an-agent-hears-of) has the rule.
 - The note that an agent of the type `general-purpose` or `claude` gets as it starts is shorter. Plan gets one sentence of it, and every other agent none.
 - The guide for Claude names Sonnet for checking a worked-out answer, figure or quote against the files it came from.
 

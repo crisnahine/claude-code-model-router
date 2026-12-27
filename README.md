@@ -32,7 +32,7 @@ An agent is a helper Claude starts for a part of the work: a subagent, a teammat
 
 - Claude rarely starts an agent for you. The plugin doesn't start any either.
 - You want every agent on one model. Claude Code [does that by itself](https://code.claude.com/docs/en/sub-agents#run-every-subagent-on-one-model).
-- You want another model for the main conversation, or models that aren't Claude's. It deals only with agents, and only with Haiku, Sonnet, Opus and Fable. A prototype that also moves your own conversation to a cheaper Claude model is [off by default](docs/GUIDE.md#session-routing).
+- You want another model for your main conversation, or models that aren't Claude's. For the first, type `/model sonnet`. An option that picks between Claude models for you, [`session_routing`](docs/GUIDE.md#session-routing), is a prototype and off by default.
 
 ## What it does
 
@@ -98,11 +98,19 @@ VS Code and the desktop app keep the options [in another place](docs/GUIDE.md#co
 
 ## Benchmark
 
-With session_routing at auto, Model Router won this benchmark: it cost less, and what it solved stayed within the limit. On these 40 tasks, each typed plainly into an Opus 5.6 session at medium, 6 times a side, a task cost 22% less on average with Model Router and session_routing at auto until it was solved. The 95% range is 14% to 29% less. All tasks together cost 0.86 times as much. With Model Router 233 of 240 runs were solved, and without it 237. At most it solves 4.3 in 100 fewer (97.5% limit), and 10 was the most we allowed.
+This is about one option, [`session_routing`](docs/GUIDE.md#session-routing), a prototype that is **off by default**. At `auto` it picks your own conversation's model by the work you ask for. We ran 40 single requests, 6 times each, in three kinds of session:
 
-A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63).
+| Session | Mean cost of a task | All tasks, in dollars | Solved |
+| :- | :- | :- | :- |
+| Opus 5.6 alone | - | - | 237 of 240 |
+| Opus 5.6 with the option | 22% less (95% range 14% to 29%) | 14% less | 233 of 240 |
+| Sonnet 5.6 | 47% less (45% to 49%) | 46% less | 234 of 240 |
 
-That was with [an option](docs/GUIDE.md#session-routing) that is off by default. Each session had one request and at most three follow-ups. In a long conversation the first hard request moves it to Opus, where it stays, so less is saved there, or nothing. This round didn't measure that. Without that option we claim no saving: the round of 0.3.1 found no proven difference in cost. [The benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) has every task, the rule and what the round doesn't show.
+By a rule fixed first, the option won against Opus alone. It saved only where it picked Sonnet, so nothing on reviews and larger faults. Sessions more than an hour apart save less, and long conversations weren't measured.
+
+**Why not just use Sonnet?** On these tasks that was cheaper. A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63). The option is for an Opus session with a mix of small and hard requests that you don't want to sort by hand.
+
+Without it we claim no saving. Read [the benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) before you quote this.
 
 ## What it doesn't do
 

@@ -50,7 +50,7 @@ claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools 
 Run them after a change to routing or delegation, and before a release that holds one. `--no-publish` keeps the results on your machine. `--ablation none` leaves out the runs without the plugin, which would double the cost. `--runs 1` runs each case once. Without it a case runs as often as its `runs` says, or three times where it has none.
 
 - `Bash` runs in Claude Code's sandbox, which native Windows lacks. Use macOS, or Linux or WSL2 with `bubblewrap` and `socat` installed.
-- The cases run on the plugin's defaults, so `delegation` and `session_routing` are `off`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell. So nothing live checks yet how Sonnet sorts prompts. In the case `conversation-model` of `tools/facts.py` a script plays Sonnet.
+- The cases run on the plugin's defaults, so `delegation` and `session_routing` are `off`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell. So no eval checks how Sonnet sorts prompts. [The benchmark of 0.3.2](BENCHMARK_0.3.2.md) had it sort 240. In the case `conversation-model` of `tools/facts.py` a script plays Sonnet.
 - Every case runs in an Opus session. So nothing live checks yet whether Claude follows the guide's line for Fable sessions, which hands designs, reviews, research and other builds to Opus.
 - No case makes an agent leave changed code unchecked. So nothing live checks yet whether Claude runs the check the router then asks for. `tools/live_probe.py` covers only the ask.
 - An eval passes most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables. Use a shell that exports none that sets a model or an effort.

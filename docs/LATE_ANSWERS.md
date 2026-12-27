@@ -6,7 +6,7 @@
 
 **Late in a long conversation, Sonnet 5.6 solved 20 of 20 ordinary prompts at the first answer. So did Opus 5.6.** That rules out a failure rate above 13.9% (95%, one-sided), and no lower one.
 
-The option [`session_routing`](GUIDE.md#session-routing) can keep a conversation on Sonnet while it grows. Our earlier runs had one prompt each, in a fresh session. So we asked: is Sonnet still right when the conversation is long?
+The option [`session_routing`](GUIDE.md#session-routing), off by default, can keep a conversation on Sonnet while it grows. Our earlier runs had one prompt each, in a fresh session. So we asked: is Sonnet still right when the conversation is long?
 
 ## How it was done
 
@@ -48,7 +48,7 @@ It was fixed before the first paid run, and [here it is word for word](../bench/
 
 At list price the test cost $16.56, $1.20 of it for making the conversations. Opus's price per token is twice Sonnet's, and nearly every run read its conversation from the cache.
 
-Sonnet had filled its cache while the conversations were made. Opus had to write each one once, in `vendor-fields-extract` and `licence-inventory`, for about $1.52 together. A real conversation pays that each time it moves to Opus. So these sums don't say what the plugin saves, and we claim no saving.
+Sonnet had filled its cache while the conversations were made. Opus had to write each one once, in `vendor-fields-extract` and `licence-inventory`, for about $1.52 together. A real conversation pays that each time it moves to Opus. So these sums don't say what the plugin saves. [The benchmark of 0.3.2](BENCHMARK_0.3.2.md) measured that, for single requests alone.
 
 ## What it doesn't show
 

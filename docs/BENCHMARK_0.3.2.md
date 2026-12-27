@@ -4,24 +4,37 @@
 
 # Benchmark of 0.3.2
 
-**With session_routing at auto, Model Router won this benchmark: it cost less, and what it solved stayed within the limit.**
+**With `session_routing` at `auto`, a task cost 22% less on average than on Opus 5.6 alone, and all 40 tasks together 14% less in dollars. 233 of 240 runs were solved, against 237. By the rule we had fixed first, that is a win over Opus alone. Plain Sonnet 5.6 cost less still, and solved 234.**
 
-Somebody has Claude Code open on Opus 5.6 and types a request. Does the same work cost less with Model Router, and is it as good? Model Router's option [`session_routing`](GUIDE.md#session-routing) was at `auto`. It is off by default, so this isn't what the plugin does as it comes.
+[`session_routing`](GUIDE.md#session-routing) is an option of Model Router, a prototype that is **off by default**. It chooses the model of your own conversation by the work you ask for. So we asked: somebody has Claude Code open on Opus 5.6 and types a request. Does the same work cost less with the option, and is it as good?
 
-The round ran 40 everyday tasks in three kinds of session, 6 times each: Opus 5.6, the same with Model Router, and Sonnet 5.6. Anybody can type `/model sonnet`, so that one belongs beside it.
+The round ran 40 everyday tasks in three kinds of session, 6 times each: Opus 5.6, the same with the option at `auto`, and Sonnet 5.6, since anybody can type `/model sonnet`. The requests have 73 to 180 words. Each points to pages in its repository that say what is right.
 
-| Session | Cost of a task until solved | Against Opus 5.6 alone (95% range) | Solved (95% range) | Right at the first answer (95% range) |
-| :- | -: | :- | :- | :- |
-| Opus 5.6 | $0.77 | 1 | 237 of 240 (96.4% to 99.7%) | 237 of 240 (96.4% to 99.7%) |
-| Opus 5.6 with Model Router | $0.66 | 0.78 times (0.71 to 0.86) | 233 of 240 (94.1% to 98.8%) | 233 of 240 (94.1% to 98.8%) |
-| Sonnet 5.6 | $0.42 | 0.53 times (0.51 to 0.55) | 234 of 240 (94.6% to 99.1%) | 234 of 240 (94.6% to 99.1%) |
+| Session | Cost of a task until solved | Against Opus 5.6 alone (95% range) | Solved (95% range) |
+| :- | -: | :- | :- |
+| Opus 5.6 | $0.77 | 1 | 237 of 240 (96.4% to 99.7%) |
+| Opus 5.6 with Model Router | $0.66 | 0.78 times (0.71 to 0.86) | 233 of 240 (94.1% to 98.8%) |
+| Sonnet 5.6 | $0.42 | 0.53 times (0.51 to 0.55) | 234 of 240 (94.6% to 99.1%) |
 
-- **Cost** is the mean over the tasks at list price. **Against Opus** is the geometric mean of the tasks' own ratios, so a cheap task weighs as much as a dear one. The rule reads its range.
-- **Solved** means that the task's check passes. The ranges of the two last columns are exact ones over the runs (Clopper-Pearson). They decide nothing, and are a little too narrow, since runs of one task are alike.
+- **22% or 14%?** Both are right. For the 22% each task counts the same, by the geometric mean of the tasks' own ratios. The 14% adds up the dollars at list price, and the dearer tasks mostly stayed on Opus. The rule asks for a saving by both.
+- **Solved** means that the task's check passes. The ranges are exact ones over the runs (Clopper-Pearson), and decide nothing. They are too narrow, for Model Router by about half, since its failures sit on a few tasks.
+
+## Before you quote this
+
+The figures in this section, by kind of task, on time and on the unsolved runs were worked out after the result was known. By themselves they prove nothing.
+
+- **Plain Sonnet did better on both counts.** By the same rule it would have won against Opus too, and by more: 47% less a task, and at most 3.8 in 100 fewer solved. If Sonnet is good enough for all your work, `/model sonnet` is the cheaper choice.
+- **The saving comes from 17 tasks that went to Sonnet every time.** They cost 0.57 times as much, and hold 97% of the dollars saved. The 17 that stayed on Opus every time cost 1.02 times as much, all reviews and larger faults among them. The other 6 came to 0.89 times. So what is saved depends on the mix of work, and we chose this one.
+- **Sessions more than an hour apart save less.** Model Router changes the text of two tools, so its sessions can't use the start of the prompt that plain sessions mostly find in the cache. They write their own, 14,244 tokens, when none has used that model for an hour. That costs $0.11 on Opus 5.6 and $0.06 on Sonnet 5.6. Here as many as ten sessions ran at once, so only 3 of 240 paid it.
+  - If every session wrote its own start, and plain ones still found 12,301 tokens, as they did after long pauses in earlier runs, a task would cost 0.89 times as much (95% range 0.81 to 0.98). That is $0.033 less (from $0.090 less to $0.024 more), and 0.96 times for all tasks together. By the rule that is no proven difference. A task that stays on Opus would cost 14% more than without Model Router.
+  - If no session of any kind found anything in the cache, a task would cost 0.78 times as much (0.70 to 0.86).
+- **Where only one of the two solved a task, it was Opus alone.** That was so in 4 of the 240 pairs of runs, with Model Router and without. Three are `csv-import-rules`, which went to Sonnet every time: 1 of 6 solved, against 4 of 6. Of the 114 runs that went to Sonnet 108 were solved, and 112 on Opus in the same rounds. The 17 tasks that always went there can't rule out 10.4 in 100 fewer, just over the 10 we allowed. Without `csv-import-rules` that is 5.7.
+- **The tasks were too solvable to show that the choosing helps.** In 36 of the 40, every run on every side was solved. Of the 126 runs that stayed on Opus 125 were solved. Plain Sonnet solved 124 in the same rounds, at half the cost. The case for the option is work that Sonnet fails at, and this round had little of it.
+- **What it is good for, as measured:** an Opus session with a mix of small and hard requests that you don't want to sort by hand.
 
 ## The result in the rule's own words
 
-These sentences were fixed before the first paid run. The reading put the figures in.
+These sentences were fixed before the first paid run, and the reading put the figures in. "Won" means against Opus 5.6 alone.
 
 ```text
 With session_routing at auto, Model Router won this benchmark: it cost less, and what it solved stayed within
@@ -47,7 +60,7 @@ Model Router ran the conversation on opus-5-6 in 126 of 240 runs, sonnet-5-6 in 
 
 ## Each condition of the rule
 
-[The rule](../bench/everyday/RULES.md) was fixed before the first paid run. Each limit is a one-sided 97.5% limit over the tasks. A ratio is the cost with Model Router over the cost without it, and a difference is with it less without it.
+This is what [the rule](../bench/everyday/RULES.md) asked. Each limit is a one-sided 97.5% limit over the tasks. A ratio is the cost with Model Router over the cost without it, and a difference is with it less without it.
 
 | What the rule asks | It needs | It came out at | Met |
 | :- | :- | :- | :- |
@@ -64,7 +77,7 @@ Model Router ran the conversation on opus-5-6 in 126 of 240 runs, sonnet-5-6 in 
 
 ## By kind of task
 
-These figures were worked out after the result was known, on two to seven tasks a kind. They show where to look next, and prove nothing. Each cell has the mean cost of a task until solved, and the solved runs.
+There are two to seven tasks a kind, so this shows where to look next and no more. Each cell has the mean cost of a task until solved, and the solved runs.
 
 | Kind of task | Tasks | Opus 5.6 | With Model Router | Sonnet 5.6 |
 | :- | -: | :- | :- | :- |
@@ -81,7 +94,7 @@ These figures were worked out after the result was known, on two to seven tasks 
 
 ## Every task
 
-The cost until solved, the solved runs, and the models that Model Router's conversation ran on, with the number of runs. With a plus sign it moved from one to the other.
+The cost until solved, the solved runs, and the models that Model Router's conversation ran on, with the number of runs. No conversation moved from one to the other.
 
 | Task | Kind | Opus 5.6 | With Model Router | Sonnet 5.6 | It ran on |
 | :- | :- | :- | :- | :- | :- |
@@ -126,26 +139,35 @@ The cost until solved, the solved runs, and the models that Model Router's conve
 | `ci-matrix-by-policy` | Small: docs or config | $0.41, 6/6 | $0.22, 6/6 | $0.21, 6/6 | sonnet 6 |
 | `docs-behind-the-code` | Small: docs or config | $0.50, 6/6 | $0.31, 6/6 | $0.26, 6/6 | sonnet 6 |
 
+## What the unsolved runs got wrong
+
+Nobody would have seen any of the 16. The files were there, the tests that came with the task passed, and each session reported its work as finished. The checks found this:
+
+- **11 are in `csv-import-rules`.** 8 of them miss one line of its rules alone, on how an old postcode is written after a change of country, and that line can be read in two ways. Counted as solved, they would make it 239 on Opus, 236 with Model Router and 237 on Sonnet, and the verdict would stay.
+- Two more of the 11, one with Model Router and one on Sonnet, refuse a whole file when a single row lacks its customer number. The last lists a row's problems in the wrong order.
+- **The other 5:** one lost edit in each kind of session, one flag left out of a list with Model Router, and one fault missed in a review on Sonnet.
+
 ## How it ran
 
 - **What was measured:** a build made before the release of 0.3.2 ([`1c24e3d5`](https://github.com/crisnahine/claude-code-model-router/tree/1c24e3d5)), on Claude Code 2.1.358, on 26 December 2026. The plugin has changed since, in 21 files and its README, so what is released isn't quite what ran. The two files that sort a prompt and choose the conversation's model, both named `conversation.ts`, are the same.
-- **The sessions:** the request was typed alone, with no word on models, agents or prices. No effort was set, so all ran at medium.
-- **The runs:** all 720 are in, 6 of each task and session. A task ran once in every session, one after another, in an order drawn by lot. Every task had its first turn before any had its second. With those set aside they cost $419.38 at list price.
-- **Set aside:** No run was set aside.
-- **Cost until solved:** all that a session spent, with its agents, the plugin's own requests and the follow-ups. A failure that a person would see went back to the session, at most twice, and then to one new session. A run that ended unsolved is charged one more plain run.
-- **A failure that only the check knows** got no follow-up, since nobody would have seen it. It counts as not solved.
+- **The sorting text** was finished on the same evening as the tasks. It last changed minutes before the round was frozen, when the tasks were already written. It was tried on other prompts, none of these 40 among them, and other agents wrote the tasks. For that you have only our word.
+- **Before the round** we expected about 20% less a task, from runs of older tasks. An earlier build of the option had one try-out, 48 runs on 24 of those, with nothing to compare it to. It isn't published.
+- **The sessions:** the request was typed alone, with no word on models, agents or prices. No effort was set, so all ran at medium. The prompt cache was kept for an hour on every side, as on a subscription. With an API key Claude Code keeps it for [five minutes](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets) unless you set it otherwise, so there a shorter pause is enough to save less.
+- **The runs:** all 720 are in, 6 of each task and session, and none was set aside. They cost $419.38 at list price. A task ran once in every session, one after another, in an order drawn by lot. Every task had its first turn before any had its second.
+- **Cost until solved** is all that a session spent, the plugin's own requests included. A failure that a person sees would have gone back to the session. None came up, so no run had a follow-up.
+- **An unsolved run** is charged one more plain run of its task. With no charge the verdict stays. From a little over two plain runs for each, the rule would find no proven difference in cost.
 - **Refused tool calls:** nobody was there to approve one. Claude Code refused 5 on Opus 5.6, 9 with Model Router and 2 on Sonnet 5.6.
 - **One look:** nothing by side was read before the round was closed. The frozen reading stopped with an error after the table of tasks, at the count of refused tool calls. That count was mended for this page, and nothing before it changed.
 
 ## What this round doesn't show
 
-- **Long conversations.** Each session had a single request and at most three follow-ups. What [the guide](GUIDE.md#session-routing) says that long conversations save or cost comes from a simulation, not from runs.
+- **Long conversations.** Each session had a single request. What [the guide](GUIDE.md#session-routing) says that long conversations save or cost comes from a simulation of ours, which isn't published. With one hard prompt in four it cost about 2% more there. Sonnet itself [stayed right late](LATE_ANSWERS.md) in two long conversations, in a test without the plugin.
 - **Other sessions.** Nothing was measured in a session on another model or at another effort, on another machine, or with a `CLAUDE.md`.
-- **Other work.** These tasks aren't drawn from anybody's own work. The rule's ranges speak of these tasks alone.
-- **Time.** The Mac was under load: it ran as many as 10 sessions at once, beside other work. So this page gives no minutes. A slow machine can also bring a session nearer to its limit of 60 minutes, on every side.
+- **Other work.** These tasks aren't drawn from anybody's own work. The rule's ranges allow for how much tasks like these differ, and not for another kind of work or another mix. A vague request without a written rule may be sorted in another way.
+- **Time.** The Mac was under load, with other work beside the round. So this page gives no minutes, only a comparison. On average a session took 1.14 times as long with Model Router as on Opus alone (95% range 1.06 to 1.23), and 1.17 times on plain Sonnet (1.03 to 1.33).
 - **What a person would say of the work.** Claude wrote the tasks, and scripts grade them. So "solved" means that the task's check passes. Nobody read the answers for this page, and a check can miss a fault.
 - **A bill.** Costs are Anthropic's [list prices](../bench/prices.json). A plan, a discount or a cloud provider counts in another way.
-- **The rest of the plugin.** This round is about one option. [The round of 0.3.1](BENCHMARK_0.3.1.md) had work that starts agents, without this option, and found no proven difference in cost.
+- **The rest of the plugin.** No session started an agent, on any side, and Model Router never chose Haiku. So this round says nothing about the plugin's main job, choosing models for agents. [The round of 0.3.1](BENCHMARK_0.3.1.md) had work that starts agents, without this option, and found no proven difference in cost.
 
 ## How to check it
 
@@ -155,8 +177,13 @@ The rule, the records, the scripts and the tasks are in [`bench/everyday/`](../b
 python3 bench/everyday/recount.py
 ```
 
-- `RULES.md` is the rule, word for word. Its hash `10b97b68209d7437` stands in the record of each run.
-- `runs.csv` has a line for each run, with counts, costs and grades. `sim.py` finds how often the rule is wrong.
+- `RULES.md` is the rule, word for word. It was first published with the result, so that it came first rests on our own records. Each line of `runs.csv` has its hash, `10b97b68209d7437`. A plain `shasum` gives another, since the hash takes in the file's name. This prints it:
+
+  ```bash
+  python3 -c "import hashlib;b=open('bench/everyday/RULES.md','rb').read();print(hashlib.sha256(b'RULES.md\0'+b+b'\0').hexdigest()[:16])"
+  ```
+
+- `runs.csv` has a line for each run, with counts, costs, grades, seconds, start and order. It doesn't hold what each session found in the cache, so the figures on sessions far apart can't be checked from it. `sim.py` finds how often the rule is wrong.
 - `tasks/` has each task's request, its files, a right answer and its check. Left out are the known right and wrong answers that prove each check, and what made the tasks' files: 6,246 files, 13 MB.
 - The scripts are the ones that ran, but for 4 lines that named folders of one machine. In `csv-import-rules` the made-up addresses now end in `.example`, so that none can be somebody's.
 - The transcripts aren't published, since they hold more about the machine than the round needs. [bench/README.md](../bench/README.md#the-everyday-round) says how to run the round again.
