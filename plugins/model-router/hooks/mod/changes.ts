@@ -6,7 +6,7 @@ import type { Changed } from '../core/work'
 import { isSame, joined, pathIn, slashed, under } from '../core/world'
 import { edit, loopOf, remember, switches } from './live'
 import type { Doing, Listed, Live, Loop } from './live'
-import { homes, landed } from './machine'
+import { homes, landed, noteFailure } from './machine'
 import type { Answered } from './results'
 
 const MOST = 200 // changed files looked at after one shell call
@@ -333,5 +333,7 @@ export async function afterTool($: EngineInterface, live: Live, e: Ran, done: Do
     }
     if (SHELLS.includes(e.tool)) await afterShell($, live, e, done, startedAt, before)
     if (edits !== null) await afterEdit($, live, edits, e.agentId)
-  } catch {}
+  } catch (error) {
+    noteFailure($, { kind: 'throw', message: String(error) })
+  }
 }
