@@ -1,0 +1,85 @@
+"""The figures of the newest benchmark round on the pages: each comes from its records, and none is typed by hand."""
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.dom.minidom
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def check(root: Path, *options: str) -> subprocess.CompletedProcess:
+    """In a process of its own, since the round's modules have names such as `rule`, which other tests load from elsewhere."""
+    return subprocess.run([sys.executable, "-B", str(root / "tools/headline.py"), *options], capture_output=True, text=True, encoding="utf-8")
+
+
+class Headline(unittest.TestCase):
+    def test_the_pages_and_the_charts_are_what_the_records_give(self):
+        done = check(ROOT, "--check")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+
+    def test_each_chart_is_an_image_that_says_its_figures_in_words_too(self):
+        version = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))["hand"]["round"]["version"]
+        charts = sorted((ROOT / "docs/assets").glob(f"bench-{version}-*.svg"))
+        self.assertEqual(len(charts), 8)
+        for path in charts:
+            svg = xml.dom.minidom.parse(str(path)).documentElement
+            self.assertRegex(svg.getAttribute("aria-label"), r"\d+% less", path.name)
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"<script|https?://(?!www\.w3\.org/2000/svg)", path.name)
+
+
+class Copies(unittest.TestCase):
+    """What a change to a copy of the repository does."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name) / "copy"
+        shutil.copytree(ROOT, self.root, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__", "repo", "solution", "site-packages"))
+
+    def change(self, path: str, old: str, new: str, times: int = 1) -> None:
+        text = (self.root / path).read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        (self.root / path).write_text(text.replace(old, new, times), encoding="utf-8")
+
+    def test_a_figure_typed_by_hand_is_found_on_the_first_page_and_on_the_others(self):
+        self.change("README.md", "## Requirements\n", "It costs 31% less.\n\n## Requirements\n")
+        self.change("docs/GUIDE.md", "\n### The routing pane\n", "\nIt solved 233 of 240 runs.\n\n### The routing pane\n")
+        done = check(self.root, "--check")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("README.md: typed by hand, so put it between marks: 31% less", done.stderr)
+        self.assertIn("docs/GUIDE.md: typed by hand, so put it between marks: 233 of 240", done.stderr)
+
+    def test_a_line_that_starts_with_a_mark_is_refused(self):
+        self.change("README.md", "These ten together cost <!--f requests_saved-->", "<!--f requests_saved-->")
+        self.assertIn("a line starts with a mark", check(self.root, "--check").stderr)
+
+    def test_new_records_renew_every_page_and_say_which_sentence_is_no_longer_true(self):
+        rows = (self.root / "bench/everyday/runs.csv").read_text(encoding="utf-8").splitlines(keepends=True)
+        names = rows[0].strip().split(",")
+        side, usd = names.index("side"), names.index("usd")
+        dearer = []
+        for row in rows[1:]:
+            cells = row.split(",")
+            if cells[side] == "plugin":
+                cells[usd] = f"{2 * float(cells[usd]):.6f}"
+            dearer.append(",".join(cells))
+        (self.root / "bench/everyday/runs.csv").write_text(rows[0] + "".join(dearer), encoding="utf-8")
+        self.assertIn("README.md: out of date", check(self.root, "--check").stderr)
+        done = check(self.root)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("no longer true, so rewrite it on the pages and in claims(): Model Router won against Opus alone", done.stderr)
+        saved = json.loads((self.root / "bench/headline.json").read_text(encoding="utf-8"))["said"]["saved"]
+        self.assertRegex(saved, r"^\d+% more$")
+        for page in ("README.md", "docs/BENCHMARKS.md", "docs/BENCHMARK_0.3.2.md", "docs/FAQ.md", "docs/GUIDE.md", "plugins/model-router/README.md", "bench/README.md", "site/index.html", "site/llms.txt", "CHANGELOG.md"):
+            text = (self.root / page).read_text(encoding="utf-8")
+            self.assertIn(saved, re.sub(r"<!--.*?-->", "", text), page)
+            self.assertNotIn("22% less", text, page)
+
+
+if __name__ == "__main__":
+    unittest.main()

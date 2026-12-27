@@ -258,7 +258,32 @@ When Claude Code folds several background agents into one row, the line is missi
 
 ### The routing pane
 
-The pane opens when a session starts with you at the prompt. Claude Code shows it on its own only in a terminal of 144 columns or more, or 110 once you have opened it yourself. `/model-router view` opens or closes it. Once you close it, new sessions start without it until you open it again.
+The pane opens when a session starts with you at the prompt. Claude Code shows it on its own only in a terminal of 144 columns or more, or 110 once you have opened it yourself. `/model-router view` opens or closes it. Once you close it, new sessions start without it until you open it again. It looks like this, with figures that are made up:
+
+```text
+▁▃▅▇ Model Router                                          routing on
+This session: ▅ Opus 5.6, medium effort
+
+▇ Fable   ────────────────────────────────────────────────
+▅ Opus    ───┬───────✓────────────────────────────────────  1  $0.412
+▃ Sonnet  ───│───✓────────────────────────────────────────  1  $0.061
+▁ Haiku   ───✓────────────────────────────────────────────  1  $0.004
+
+3 done                                                    $0.477 est.
+
+✓ review the retry design                            4m 23s    $0.412
+  ▅ Opus 5.6 · its conversation's model · medium effort
+
+✓ fix the flaky webhook test                         1m 37s    $0.061
+  ▃ Sonnet 5.6 · Claude picked it · medium effort
+
+✓ find the webhook endpoint                             21s    $0.004
+  ▁ Haiku 5.5 · from Opus: it only finds and reads · medium effort
+
+Costs are Claude Code's own estimates.
+
+[ turn routing off ]   [ close ]   Ctrl+X, then Tab to a button
+```
 
 | Part | Shows |
 | :- | :- |
@@ -361,7 +386,7 @@ The list also stays whole for:
 
 ## Session routing
 
-**This is a prototype, and it is off by default.** It is for an Opus session with a mix of small and hard requests that you don't want to sort by hand. In [our benchmark](BENCHMARK_0.3.2.md) of 40 single requests, a task cost 22% less on average than on Opus 5.6 alone, and all of them together 14% less in dollars. 233 of 240 runs were solved, against 237. Sessions more than an hour apart save less. A plain Sonnet 5.6 session did the same tasks for 0.53 times the cost of the Opus session (95% range 0.51 to 0.55) and solved 234 of 240 runs. Against that Sonnet session the work cost 1.48 times as much with Model Router (95% range 1.35 to 1.63). So if Sonnet is good enough for all your work, type `/model sonnet` and leave this off.
+**This is a prototype, and it is off by default.** It is for an Opus session with a mix of small and hard requests that you don't want to sort by hand. In [our benchmark](BENCHMARK_0.3.2.md) of <!--f tasks-->40<!--/f--> single requests, a task cost <!--f saved-->22% less<!--/f--> on average than on <!--f opus-->Opus 5.6<!--/f--> alone, and all of them together <!--f saved_all-->14% less<!--/f--> in dollars. <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->. Sessions more than an hour apart save less. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> per task and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> with Model Router. So if Sonnet is good enough for all your work, type `/model sonnet` and leave this off.
 
 With `session_routing` at `auto`, Model Router also chooses the model of your own conversation. As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The prompt goes to the model for that work, and never to one above your session's:
 

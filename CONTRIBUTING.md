@@ -53,6 +53,7 @@ A daily workflow compares Claude Code's releases and docs with `compat/baseline.
 - A failure lets the event go on. A bug may cost routing, never a tool call, an agent or a session. The exceptions are the refusals under `max_tier` or `min_tier`.
 - A claim about Claude Code or a model cites the newest official docs (`code.claude.com/docs`, `platform.claude.com/docs`) or the installed binary. What none of them says is measured: add a case to `tools/facts.py` and name it where the docs say **measured**, or say there that it was measured by hand, and on which version.
 - `tools/docs_assets.py` writes the diagrams, the badges, the page heads, the cards in `docs/README.md` and the generated parts of the READMEs, this page, the FAQ, the guide and the site. A hand edit there is lost. Change the script, or `PAGES` in `tools/docs_pages.py` for a new page, and run it.
+- `tools/headline.py` writes every figure that a page quotes from the newest benchmark round, with its tables and charts. In a page they stand between marks such as `<!--f saved-->`. Don't type such a figure by hand: [bench/README.md](bench/README.md#renewing-the-figures) says how to renew them all with one command.
 - A code comment gives a reason the code can't show, in one line, with no ticket number and no history.
 
 ## Commits

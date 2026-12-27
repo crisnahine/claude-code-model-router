@@ -1,8 +1,27 @@
 # Benchmark
 
-This measures what a session costs with Model Router and without it, and whether its work passes a check. The results go to [docs/BENCHMARKS.md](../docs/BENCHMARKS.md). It is Python's standard library alone, and none of it ships with the plugin.
+**Don't take our word for it. Count the newest round again, for nothing:**
 
-A run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Windows. Every run spends money or usage.
+```bash
+python3 bench/everyday/recount.py
+```
+
+It reads <!--f all_runs-->720<!--/f--> recorded runs by the rule that was fixed before the first of them, and prints the verdict. In that round Model Router won against <!--f opus-->Opus 5.6<!--/f--> alone. With `session_routing` on, a task cost <!--f saved-->22% less<!--/f--> on average, and all <!--f tasks-->40<!--/f--> together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->. [Read the whole result][bench].
+
+This folder measures what a session costs with Model Router and without it, and whether its work passes a check. It is Python's standard library alone, and none of it ships with the plugin.
+
+| You want to | Go to | Costs money |
+| :-- | :-- | :-- |
+| Read the results | [The newest round][bench], and [all rounds](../docs/BENCHMARKS.md) | No |
+| Doubt the rule | [Its words][rule], and `everyday/sim.py`, which counts how often it is wrong | No |
+| Look at a task and its check | [The folder of the round][round], in `tasks/` | No |
+| Run that round again | [The everyday round](#the-everyday-round) | <!--f spent-->$419<!--/f--> here |
+| Measure with tasks or settings of your own | [Running a round](#running-a-round) | Yes, or usage of your plan |
+| Bring a new round into the pages | [Renewing the figures](#renewing-the-figures) | No |
+
+A paid run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Windows.
+
+What each file does:
 
 | File | What it does |
 | :-- | :-- |
@@ -14,10 +33,26 @@ A run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Window
 | `overhead.py`, `overhead.ts` | Measure what the plugin itself adds in time, stored state and text, with no paid call. |
 | `configs.json` | The [configurations](#configurations). |
 | `prices.json` | List prices by model. |
+| `headline.json` | Every figure of the newest round that a page quotes ([Renewing the figures](#renewing-the-figures)). |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | The `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
 | `everyday/` | [The everyday round](#the-everyday-round) of 0.3.2: its rule, records, scripts and tasks. |
 | `late/` | [The test of late answers](#the-test-of-late-answers): its rule, rows, scripts and two of its tasks. |
+
+## Renewing the figures
+
+```bash
+python3 tools/headline.py
+```
+
+That one command counts the newest round's records by the round's own rule and writes `bench/headline.json`. From it come the charts in light and dark, the figures and tables on every page, and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md). With `--check` it changes nothing, and fails if a file is out of date, a figure is typed by hand or a sentence no longer holds.
+
+For a new round:
+
+1. Put its `runs.csv`, `rule.py` and `recount.py` in a folder like `everyday/`.
+2. Give it a page like [the newest round's][bench], with the same marks. Add the page to `PAGES` in `tools/docs_pages.py`.
+3. Change `hand` in `bench/headline.json`: the round, its kinds of work, the words for the requests on the first page, and the figures that no record gives.
+4. Run the command. Where it says that a sentence is no longer true, rewrite the sentence and its line in `claims()`.
 
 ## What a run is
 
@@ -268,3 +303,13 @@ That proves and freezes everything for nothing, in about half an hour. It ends w
 The scripts here differ from those hashes in 4 lines that named folders of one machine. `read.py` adds up the tool calls that Claude Code refused, and stops with a `TypeError` where a run has one, after the verdict and the tasks. `recount.py` hands it their number. Left out are the known right and wrong answers that prove each check, and what made the tasks' files: 6,246 files, 13 MB.
 
 To run it again on a Mac, put the folder of a clone whose history has the commit `1c24e3d5` into `REPO` in `conf.py`. `bash bench/everyday/run.sh free` then proves and freezes everything for nothing. It ends with the command for the paid round, which takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $419 here. A new round is a new study: give it a results folder of its own with `REAL_OUT`.
+
+<!--block links-->
+
+[bench]: ../docs/BENCHMARK_0.3.2.md
+[every task]: ../docs/BENCHMARK_0.3.2.md#every-task
+[doubts]: ../docs/BENCHMARK_0.3.2.md#before-you-quote-this
+[rule]: ../bench/everyday/RULES.md
+[round]: ../bench/everyday
+
+<!--/block-->

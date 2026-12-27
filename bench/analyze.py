@@ -1396,21 +1396,32 @@ def _error_rates() -> list[str]:
 
 
 def _empty_page(results: Results) -> dict:
-    """The page while no run of this version is on record: what will be measured, against what and by which rule."""
+    """The page while no run of this version is on record: what the shorter rounds found, what will be measured, against what and by which rule."""
     own, left_out = pairs(results.configs), _left_out(results)
+    s = json.loads((BENCH / "headline.json").read_text(encoding="utf-8"))["said"]  # the newest round's figures, by tools/headline.py
+    newest = f"BENCHMARK_{s['version']}.md"
     return {"header": "\n".join([
         "# Benchmarks", "",
-        "By the round that this page describes, Model Router 0.3.2 has not been measured yet. A shorter one of 26 December "
-        "2026 measured one option that is off by default, `session_routing`, on 40 single requests. [The benchmark of "
-        "0.3.2](BENCHMARK_0.3.2.md) says how it did against Opus 5.6 alone and against plain Sonnet 5.6. Without that option we "
-        "claim no saving: the round of 0.3.1 found no proven difference in cost.", "",
-        f"[The page at the tag v0.2.9]({OLD_ROUND}) has the last full round. It measured 0.2.9, which chose models by other rules, "
-        "and its verdict was \"no difference shown\". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. At least 9 of the round's "
-        "24 checks could fail a right answer, so read those numbers with care.", "",
-        "[Late answers](LATE_ANSWERS.md) is a test of its own: is Sonnet still right late in a long conversation? It says nothing about "
-        "what the plugin costs or saves."]),
+        f"**The newest result: Model Router {s['version']} won against {s['opus']} alone.** With its option `session_routing` on, a task cost "
+        f"{s['saved']} on average (95% range {s['saved_range']}), and all {s['tasks']} everyday tasks together {s['saved_all']} in dollars. It "
+        f"solved {s['solved']} runs, and Opus alone {s['solved_opus']}. Plain {s['sonnet']} cost {s['sonnet_saved']} and solved "
+        f"{s['solved_sonnet']}, so by the same rule it would have won too. [Read the benchmark of {s['version']}]({newest}). By the "
+        f"longer round that this page describes below, {s['version']} has not been measured yet.", "",
+        "The option is a prototype, and off by default. **Without it we claim no saving**: no round has proven one.", "",
+        "| Round | What was compared | Cost | Solved | Verdict |",
+        "| :- | :- | :- | :- | :- |",
+        f"| [{s['version']}]({newest}) | {s['tasks']} everyday requests in an {s['opus']} session, with the option and without the plugin | "
+        f"**{s['saved']}** per task, {s['saved_all']} in all | {s['solved']}, against {s['solved_opus']} | **Won**, by a rule fixed first |",
+        f"| The same round | Plain {s['sonnet']} against {s['opus']}, both without the plugin | {s['sonnet_saved']} per task, {s['sonnet_all']} in all | "
+        f"{s['solved_sonnet']} of {s['runs']}, against {s['solved_opus']} | Would have won too |",
+        "| [0.3.1](BENCHMARK_0.3.1.md) | 21 long tasks that start agents, as installed, at medium effort | 6% less per task, not proven | 21 of 21, against 21 | "
+        "No proven difference |",
+        "| The same round | The same tasks at `xhigh` | 20% less per task, but more dollars in all | 20 of 21, against 21 | No proven difference |",
+        f"| [0.2.9]({OLD_ROUND}) | The last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right "
+        "answer | No difference shown | 93 of 96, against 92 | No difference shown |",
+        "| [Late answers](LATE_ANSWERS.md) | Sonnet against Opus late in long conversations, without the plugin | Not its question | 20 of 20, against 20 | Passed |"]),
         "body": "\n".join([
-            "## What will be measured", "",
+            "## What will be measured next", "",
             "Two questions: does a session cost less with the router, and is its work as good? Each task in "
             "[`bench/tasks/`](../bench/tasks) runs several times under each configuration, and a script checks what each run leaves. "
             f"Cost is what Claude Code reports, at list price. {BUDGET_TOLD}", "",
