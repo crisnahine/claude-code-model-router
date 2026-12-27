@@ -22,12 +22,12 @@ Nobody else has to change anything.
 
 ### What the option saved
 
-[The benchmark of 0.3.2](docs/BENCHMARK_0.3.2.md) measured the option on <!--f tasks-->40<!--/f--> single requests, by a rule fixed before the first paid run:
+[The benchmark on Opus 5.6](docs/BENCHMARK_OPUS_5.6_2026-12-26.md) measured the option on <!--f tasks-->40<!--/f--> single requests, by a rule fixed before the first paid run:
 
 - With `session_routing` on, a task in an <!--f opus-->Opus 5.6<!--/f--> session cost <!--f saved-->22% less<!--/f--> on average than on Opus alone (95% range <!--f saved_range-->14% to 29%<!--/f-->), and all tasks together <!--f saved_all-->14% less<!--/f--> in dollars. <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->. By the rule that is a win over Opus alone.
 - Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> per task (95% range <!--f sonnet_range-->45% to 49%<!--/f-->) and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router. What you get for that is Opus on the hard requests.
 - It saved only where it picked Sonnet, so nothing on <!--f kept_kinds-->hard faults, reviews, and tests or tidying<!--/f-->. Long conversations weren't measured.
-- What ran was a build made before this release, which left all reviews on Opus. Without the option we claim no saving in an Opus session: [the round of 0.3.1](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
+- The build: <!--f ran-->What ran was an earlier version of the plugin, which left all reviews on Opus.<!--/f--> Without the option we claim no saving in an Opus session: [our round on work with agents](docs/BENCHMARK_0.3.1.md) found no proven difference in cost.
 
 ### New
 
@@ -39,7 +39,7 @@ Nobody else has to change anything.
   - A model that you pick with `/model`, `--model` or in an app stands for that session, until `/model-router on`. With `always`, a new session sorts your prompts again.
   - A moved conversation runs at the effort saved for its model, else at that model's default, and never above your session's.
   - Claude signs a commit there with the model it runs on, and the status line names that one. `/model-router usage` counts the requests of your conversations by model, and with `--json` it gives them under `main` and `sorting`.
-- **A benchmark in a Fable session.** [The round of 0.3.1 in a Fable 5.2 session](docs/BENCHMARK_0.3.1_FABLE.md) had <!--f fable_tasks-->20<!--/f--> tasks, each set off by a command that starts agents. With Model Router the work cost <!--f fable_medium-->44% less<!--/f--> at medium effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->) and <!--f fable_xhigh-->70% less<!--/f--> at xhigh (<!--f fable_xhigh_range-->63% to 75%<!--/f-->). With it at xhigh the work cost 1.01 times as much as without it at medium (0.85 to 1.21). Opus 5.6 alone solves these tasks too, so read the page before you quote this.
+- **A benchmark in a Fable session.** [The round on Fable 5.2](docs/BENCHMARK_FABLE_5.2.md) measured version 0.3.1. It had <!--f fable_tasks-->20<!--/f--> tasks, each set off by a command that starts agents. With Model Router the work cost <!--f fable_medium-->44% less<!--/f--> at medium effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->) and <!--f fable_xhigh-->70% less<!--/f--> at xhigh (<!--f fable_xhigh_range-->63% to 75%<!--/f-->). With it at xhigh the work cost 1.01 times as much as without it at medium (0.85 to 1.21). Opus 5.6 alone solves these tasks too, so read the page before you quote this.
 - **A test of Sonnet late in a conversation.** In two long conversations, at 91,000 to 96,000 and at 125,000 to 129,000 tokens, it solved 20 of 20 ordinary prompts, as Opus did. That rules out a failure rate above 13.9% (95%, one-sided), and no lower one. [Late answers](docs/LATE_ANSWERS.md) has the rule, every task and what the test doesn't show.
 
 ### Changed

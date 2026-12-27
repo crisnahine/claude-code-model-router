@@ -229,9 +229,8 @@ class Shipped(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual([fact for fact in sorted(facts) if fact not in page], [])
                 shown = re.sub(rf'<!--.*?-->|\]\([^)]*\)|^\[[^\]]+\]: .*$|\b(?:href|src|srcset)="[^"]*"|https?://[^\s"]+|{own}', " ", page, flags=re.M | re.S)
-                # tools/headline.py still writes one into its line on the Fable round.
-                self.assertEqual(re.findall(r"(?<![\d.])0\.\d+\.\d+", shown), ["0.3.1"] if name == "site/llms.txt" else [])
-        first = re.search(r"\]\((BENCHMARK_[\w.]+\.md)", (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8"))[1]
+                self.assertEqual(re.findall(r"(?<![\d.])0\.\d+\.\d+", shown), [])
+        first = re.search(r"\]\((BENCHMARK_[\w.-]+\.md)", (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8"))[1]
         self.assertEqual(f"docs/{first}", rounds["round"]["page"])
 
     def test_the_bug_form_names_this_version(self):

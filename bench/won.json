@@ -8,7 +8,7 @@
     },
     "who sorts": {
       "fingerprint": "9e8de70eca78440b",
-      "round": "docs/BENCHMARK_0.3.2.md",
+      "round": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md",
       "build": "1c24e3d5"
     },
     "which model answers": {
@@ -23,7 +23,7 @@
     },
     "option defaults": {
       "fingerprint": "5c085223ff37f960",
-      "round": "docs/BENCHMARK_0.3.2.md",
+      "round": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md",
       "build": "1c24e3d5"
     },
     "guide text": {

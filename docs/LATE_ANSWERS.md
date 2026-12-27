@@ -48,7 +48,7 @@ It was fixed before the first paid run, and [here it is word for word](../bench/
 
 At list price the test cost $16.56, $1.20 of it for making the conversations. Opus's price per token is twice Sonnet's, and nearly every run read its conversation from the cache.
 
-Sonnet had filled its cache while the conversations were made. Opus had to write each one once, in `vendor-fields-extract` and `licence-inventory`, for about $1.52 together. A real conversation pays that each time it moves to Opus. So these sums don't say what the plugin saves. [The benchmark of 0.3.2](BENCHMARK_0.3.2.md) measured that, for single requests alone.
+Sonnet had filled its cache while the conversations were made. Opus had to write each one once, in `vendor-fields-extract` and `licence-inventory`, for about $1.52 together. A real conversation pays that each time it moves to Opus. So these sums don't say what the plugin saves. [The benchmark on Opus 5.6](BENCHMARK_OPUS_5.6_2026-12-26.md) measured that, for single requests alone.
 
 ## What it doesn't show
 

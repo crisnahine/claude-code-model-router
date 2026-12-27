@@ -12,7 +12,7 @@ import unittest
 from support import ROOT
 
 ROUND = ROOT / "bench/fable"
-PAGE = ROOT / "docs/BENCHMARK_0.3.1_FABLE.md"
+PAGE = ROOT / "docs/BENCHMARK_FABLE_5.2.md"
 SIDE, NUMBER, COUNT = r"(?:plain|plugin)-(?:medium|xhigh)", r"\d+(?:\.\d+)?", r"\d+"
 # What each field may hold. A new field, or a path, a name, an id or a text in one of these, fails.
 FIELDS = {
@@ -79,7 +79,7 @@ class FableRound(unittest.TestCase):
             self.assertEqual([*row[:2], *row[3:]], [sums[f"{effort}, without"], sums[f"{effort}, with"], solved[f"plain-{effort}"], solved[f"plugin-{effort}"]])
 
     def test_the_page_says_nothing_that_the_rule_forbids(self):
-        for page in (self.page, "\n".join(line for line in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if "BENCHMARK_0.3.1_FABLE.md" in line)):
+        for page in (self.page, "\n".join(line for line in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if "BENCHMARK_FABLE_5.2.md" in line)):
             self.assertNotRegex(page, r"(?i)same quality|\bequal|\bup to\b")
             # The sentence on xhigh against medium stands wherever the round's cost does.
             self.assertIn("1.01 times as much as without it", " ".join(page.split()))
@@ -92,9 +92,9 @@ class FableRound(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(f"{said['fable_cross']} as much as without it at medium ({'' if name == 'CHANGELOG.md' else '95% range '}{said['fable_cross_range']})", told)
                 self.assertRegex(told, r"plain Opus 5\.6 (?:session solved the same (?:tasks|ones)|did the tasks) (?:\[?for less)|Opus 5\.6 alone solves these tasks too")
-                self.assertIn("BENCHMARK_0.3.1_FABLE.md", page)
+                self.assertIn("BENCHMARK_FABLE_5.2.md", page)
         # Nothing fills the changelog's lines under Unreleased.
-        line = next(line for line in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if "BENCHMARK_0.3.1_FABLE.md" in line)
+        line = next(line for line in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if "BENCHMARK_FABLE_5.2.md" in line)
         self.assertEqual([said[name] for name in ("fable_tasks", "fable_medium", "fable_medium_range", "fable_xhigh", "fable_xhigh_range") if said[name] not in line], [])
 
     def test_the_rule_is_the_one_that_each_run_was_made_under(self):

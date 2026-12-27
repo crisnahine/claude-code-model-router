@@ -1,5 +1,5 @@
 """recount.py prints the reading of this round again, from runs.csv and conversations.csv, with the round's own rule (rule.py) and reading (read.py). Below it stand
-the page's other figures, which were worked out after the result was known. docs/BENCHMARK_0.3.1_FABLE.md has both. No paid call, and Python's standard library alone."""
+the page's other figures, which were worked out after the result was known. docs/BENCHMARK_FABLE_5.2.md has both. No paid call, and Python's standard library alone."""
 import collections, contextlib, csv, io, sys, types
 from pathlib import Path
 

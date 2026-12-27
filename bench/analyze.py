@@ -1405,28 +1405,28 @@ def _empty_page(results: Results) -> dict:
     """The page while no run of this version is on record: what the shorter rounds found, what will be measured, against what and by which rule."""
     own, left_out = pairs(results.configs), _left_out(results)
     book = json.loads((BENCH / "headline.json").read_text(encoding="utf-8"))  # the newest round's figures, by tools/headline.py
-    s, newest = book["said"], Path(book["hand"]["round"]["page"]).name
+    s, newest, fable = book["said"], *(Path(book["hand"][name]["page"]).name for name in ("round", "fable"))
     return {"header": "\n".join([
         "# Benchmarks", "",
-        f"**The newest result: Model Router {s['version']} won against {s['opus']} alone.** With its option `session_routing` on, a task cost "
+        f"**The newest result, of {s['month']}: Model Router won against {s['opus']} alone.** With its option `session_routing` on, a task cost "
         f"{s['saved']} on average (95% range {s['saved_range']}), and all {s['tasks']} everyday tasks together {s['saved_all']} in dollars. It "
         f"solved {s['solved']} runs, and Opus alone {s['solved_opus']}. Plain {s['sonnet']} cost {s['sonnet_saved']} and solved "
-        f"{s['solved_sonnet']}, so by the same rule it would have won too. Against it the work cost {s['over_sonnet']} per task with Model Router. What ran was a build from before the release, which left all reviews on Opus. [Read the benchmark of {s['version']}]({newest}). By the "
-        f"longer round that this page describes below, {s['version']} has not been measured yet.", "",
-        "The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: the rounds of 0.2.9 and 0.3.1 proved none there.", "",
-        f"**In a {s['fable']} session work with agents cost less without any option on.** Model Router {s['fable_version']} took off {s['fable_medium'].split()[0]} a task at medium effort and "
+        f"{s['solved_sonnet']}, so by the same rule it would have won too. Against it the work cost {s['over_sonnet']} per task with Model Router. {s['ran']} [Read the benchmark on {s['opus']}]({newest}). By the "
+        f"longer round that this page describes below, this version has not been measured yet.", "",
+        "The option is a prototype, and off by default. **Without it we claim no saving in an Opus session**: our rounds without it proved none there.", "",
+        f"**In a {s['fable']} session work with agents cost less without any option on.** In {s['fable_month']} an earlier version of the plugin took off {s['fable_medium'].split()[0]} a task at medium effort and "
         f"{s['fable_xhigh'].split()[0]} at `xhigh`. With it at `xhigh` the work cost {s['fable_cross']} as much as without it at medium (95% range {s['fable_cross_range']}), and a plain {s['opus']} "
-        "session solved the same tasks for less. [Read this before you quote it](BENCHMARK_0.3.1_FABLE.md#before-you-quote-this).", "",
+        "session solved the same tasks for less. [Read this before you quote it](" + fable + "#before-you-quote-this).", "",
         "| What was compared | Verdict | Cost | Solved |",
         "| :- | :- | :- | :- |",
-        f"| [{s['version']}]({newest}): {s['tasks']} everyday requests in an {s['opus']} session, with the option and without the plugin | "
+        f"| [{s['opus']}, {s['date']}]({newest}): {s['tasks']} everyday requests in an {s['opus']} session, with the option and without the plugin | "
         f"**Won**, by a rule fixed first | **{s['saved']}** per task, {s['saved_all']} in all | {s['solved']}, against {s['solved_opus']} |",
         f"| The same round: plain {s['sonnet']} against {s['opus']}, both without the plugin | Would have won too | {s['sonnet_saved']} per task, "
         f"{s['sonnet_all']} in all | {s['solved_sonnet']} of {s['runs']}, against {s['solved_opus']} |",
-        "| [0.3.1](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task over 20 of them, "
+        "| [Opus 5.6, work with agents](BENCHMARK_0.3.1.md): 21 long tasks that start agents, as installed, at medium effort | No proven difference | 6% less per task over 20 of them, "
         "not proven | 21 of 21, against 21 |",
         "| The same round: these tasks at `xhigh` | No proven difference | 20% less per task over 20 of them, but more dollars in all | 20 of 21, against 21 |",
-        f"| [{s['fable_version']} on Fable](BENCHMARK_0.3.1_FABLE.md): the same tasks in a {s['fable']} session, at medium effort | **Costs less**, by a rule fixed first | "
+        f"| [{s['fable']}, work with agents]({fable}): the same tasks in a {s['fable']} session, at medium effort | **Costs less**, by a rule fixed first | "
         f"**{s['fable_medium']}** per task ({s['fable_medium_range']}) | {s['fable_medium_solved']}, against {s['fable_medium_plain_solved']} |",
         f"| The same round: these tasks at `xhigh` | **Costs less** | **{s['fable_xhigh']}** per task ({s['fable_xhigh_range']}) | {s['fable_xhigh_solved']}, against {s['fable_xhigh_plain_solved']}, where two runs were ended for their price |",
         f"| [0.2.9]({OLD_ROUND}): the last full round, on a version that chose models by other rules. At least 9 of its 24 checks could fail a right "

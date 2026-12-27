@@ -10,7 +10,7 @@ python3 bench/everyday/recount.py
 
 <!--/block-->
 
-It reads <!--f all_runs-->720<!--/f--> recorded runs by the rule that was fixed before the first of them, and prints the verdict. In that round Model Router won against <!--f opus-->Opus 5.6<!--/f--> alone. With `session_routing` on, a task cost <!--f saved-->22% less<!--/f--> on average, and all <!--f tasks-->40<!--/f--> together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router. What ran was an earlier build, which left all reviews on Opus. [Read the whole result][bench].
+It reads <!--f all_runs-->720<!--/f--> recorded runs by the rule that was fixed before the first of them, and prints the verdict. In that round Model Router won against <!--f opus-->Opus 5.6<!--/f--> alone. With `session_routing` on, a task cost <!--f saved-->22% less<!--/f--> on average, and all <!--f tasks-->40<!--/f--> together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router. <!--f ran-->What ran was an earlier version of the plugin, which left all reviews on Opus.<!--/f--> [Read the whole result][bench].
 
 This folder measures what a session costs with Model Router and without it, and whether its work passes a check. It is Python's standard library alone, and none of it ships with the plugin.
 
@@ -41,8 +41,8 @@ What each file does:
 | `headline.json` | Every figure of the newest round and of the one in a Fable session that a page quotes ([Renewing the figures](#renewing-the-figures)). |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | Made by a round, none here now: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
-| `everyday/` | [The everyday round](#the-everyday-round) of 0.3.2: its rule, records, scripts and tasks. |
-| `fable/` | [The round in a Fable session](#the-round-in-a-fable-session) of 0.3.1: its rule, records and scripts. |
+| `everyday/` | [The everyday round](#the-everyday-round) on Opus 5.6: its rule, records, scripts and tasks. |
+| `fable/` | [The round in a Fable session](#the-round-in-a-fable-session), on Fable 5.2: its rule, records and scripts. |
 | `late/` | [The test of late answers](#the-test-of-late-answers): its rule, rows, scripts and two of its tasks. |
 
 ## Renewing the figures
@@ -56,8 +56,8 @@ That one command counts the newest round's records by the round's own rule and w
 For a new round:
 
 1. Put its `runs.csv`, `RULES.md`, `rule.py`, `read.py`, `conf.py` and `recount.py` in a folder like `everyday/`. No script here writes `runs.csv`: [its fields](#the-everyday-round) come from `rows/` and `aside/` in the round's results folder.
-2. Give it a page of its own like [the newest round's][bench], with the same marks, and add it to `PAGES` in `tools/docs_pages.py`. The page of the round before stays as it is.
-3. Change `hand` in `bench/headline.json`: the round, its kinds of work, the words for the requests on the first page, and the figures that no record gives.
+2. Give it a page of its own like [the newest round's][bench], with the same marks, and add it to `PAGES` in `tools/docs_pages.py`. Its name has the model of the sessions and no version of the plugin, such as `docs/BENCHMARK_OPUS_5.6.md`. Where a page has that name already, the day the round ran goes behind it, as in [the first one on Opus 5.6](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md). The page of the round before keeps its name, its figures and its charts.
+3. Change `hand` in `bench/headline.json`: the round, its kinds of work, the words for the requests on the first page, and the figures that no record gives. `ran` is the sentence that every page has on the build that ran. Once the round is on record as won for the sorting that goes out (`python3 tools/won.py --renew <its page>`), that build is no longer an earlier version, and `tests/test_won.py` fails until `ran` says so. Then write: "What ran sorted prompts as this version does."
 4. Add a row for the round before to the table in `_empty_page()` of `bench/analyze.py`. Older rounds are typed there by hand.
 5. Run the command. It names what still goes to the round before: a link in a line with the new figures, or the command in the main README. It also names each sentence that is no longer true. Rewrite such a sentence on every page, in `_empty_page()`, in `llms_line()` of the tool and in `claims()`.
 6. Read what is typed by hand, since no check does:
@@ -65,7 +65,7 @@ For a new round:
    - in [the strategy](../docs/STRATEGY.md#still-open), what is still open
    - in the changelog, all outside the section of the round's version
    - on this page, the first table and the parts on each round's folder
-   - on the other pages, what they say about the build that ran, and the links that `grep -rn BENCHMARK_ README.md docs plugins site` finds
+   - on the other pages, the links that `grep -rn BENCHMARK_ README.md docs plugins site` finds
    - in `.gitattributes`, the two lines on `everyday/`, which a new folder needs too
 
 The figures of [the round in a Fable session](#the-round-in-a-fable-session) have names that start with `fable`. They come from `fable/runs.csv`, and `hand.fable` names that round.
@@ -305,7 +305,7 @@ That proves and freezes everything for nothing, in about half an hour. It ends w
 
 ## The everyday round
 
-`everyday/` holds the round of [docs/BENCHMARK_0.3.2.md](../docs/BENCHMARK_0.3.2.md): 40 everyday requests, each typed plainly into three kinds of session. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it, and its tasks stand apart from those in `tasks/`.
+`everyday/` holds the round of [docs/BENCHMARK_OPUS_5.6_2026-12-26.md](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md): 40 everyday requests, each typed plainly into three kinds of session. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it, and its tasks stand apart from those in `tasks/`.
 
 | File | What it is |
 | :-- | :-- |
@@ -328,11 +328,11 @@ A new round is a new study. Run `export REAL_OUT=<a new folder>` before both com
 - `loop.py`: name the model with the variable `ANTHROPIC_MODEL` in place of `--model`, which a newer build takes for your pick and then sorts nothing. And store the number of refused calls in `denied`, since `read.py` adds it up.
 - `fake.py`: take the model from that variable, and expect `always`.
 - `read.py` and `RULES.md`: "at auto" to "at always".
-- `sim.py`: in `WORSE`, five and seven tasks in place of three and four. [Its two rows name too much](../docs/BENCHMARK_0.3.2.md#how-to-check-it). Then put its tables into `RULES.md`.
+- `sim.py`: in `WORSE`, five and seven tasks in place of three and four. [Its two rows name too much](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#how-to-check-it). Then put its tables into `RULES.md`.
 
 ## The round in a Fable session
 
-`fable/` holds the round of [docs/BENCHMARK_0.3.1_FABLE.md](../docs/BENCHMARK_0.3.1_FABLE.md): 21 tasks, each set off by a command that starts agents, in a Fable 5.2 session at medium and at xhigh. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it.
+`fable/` holds the round of [docs/BENCHMARK_FABLE_5.2.md](../docs/BENCHMARK_FABLE_5.2.md): 21 tasks, each set off by a command that starts agents, in a Fable 5.2 session at medium and at xhigh. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it.
 
 | File | What it is |
 | :-- | :-- |
@@ -352,9 +352,9 @@ The scripts here differ from those hashes in 4 lines that named folders of one m
 
 <!--block links-->
 
-[bench]: ../docs/BENCHMARK_0.3.2.md
-[every task]: ../docs/BENCHMARK_0.3.2.md#every-task
-[doubts]: ../docs/BENCHMARK_0.3.2.md#before-you-quote-this
+[bench]: ../docs/BENCHMARK_OPUS_5.6_2026-12-26.md
+[every task]: ../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#every-task
+[doubts]: ../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this
 [rule]: ../bench/everyday/RULES.md
 [round]: ../bench/everyday
 

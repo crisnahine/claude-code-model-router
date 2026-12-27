@@ -4,7 +4,7 @@
 
 Model Router is a free Claude Code plugin. With one option on, ordinary requests in an Opus session run on Sonnet, which costs half as much per token.
 
-**It won our benchmark of December 2026 against <!--f opus-->Opus 5.6<!--/f--> alone.** With `session_routing` on, a task cost **<!--f saved-->22% less<!--/f-->** on average, and all <!--f tasks-->40<!--/f--> everyday tasks together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->: [why not just use that?](#why-not-just-use-sonnet)
+**It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone.** With `session_routing` on, a task cost **<!--f saved-->22% less<!--/f-->** on average, and all <!--f tasks-->40<!--/f--> everyday tasks together <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->: [why not just use that?](#why-not-just-use-sonnet)
 
 **Install it** in Claude Code, in a terminal or VS Code:
 
@@ -18,8 +18,8 @@ Model Router is a free Claude Code plugin. With one option on, ordinary requests
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-0.3.2-saving-dark.svg">
-    <img src="docs/assets/bench-0.3.2-saving-light.svg" width="560" alt="With Model Router and session_routing on, a task cost 22% less on average than on Opus 5.6 alone (95% range 14% to 29%). By kind of work, in dollars at list price. Mostly went to Sonnet: data or logs 49% less, docs or config 42% less, questions from files 34% less, small changes 29% less, small bugs 28% less, questions about code 27% less, larger builds 15% less. Stayed on Opus: hard faults 2% more, reviews 4% more, tests or tidying 4% more. All 40 tasks together: 14% less. Solved, of 240 runs: Opus alone 237, Model Router 233. Plain Sonnet 5.6 cost 47% less per task and solved 234. 40 tasks, 6 runs each, Claude Code 2.1.358, medium effort.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-OPUS_5.6_2026-12-26-saving-dark.svg">
+    <img src="docs/assets/bench-OPUS_5.6_2026-12-26-saving-light.svg" width="560" alt="With Model Router and session_routing on, a task cost 22% less on average than on Opus 5.6 alone (95% range 14% to 29%). By kind of work, in dollars at list price. Mostly went to Sonnet: data or logs 49% less, docs or config 42% less, questions from files 34% less, small changes 29% less, small bugs 28% less, questions about code 27% less, larger builds 15% less. Stayed on Opus: hard faults 2% more, reviews 4% more, tests or tidying 4% more. All 40 tasks together: 14% less. Solved, of 240 runs: Opus alone 237, Model Router 233. Plain Sonnet 5.6 cost 47% less per task and solved 234. 40 tasks, 6 runs each, Claude Code 2.1.358, medium effort.">
   </picture>
 </p>
 
@@ -60,8 +60,8 @@ These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Rout
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-0.3.2-bill-dark.svg">
-    <img src="docs/assets/bench-0.3.2-bill-light.svg" width="560" alt="What all 40 tasks cost until solved, at list price. Opus 5.6 alone: $30.64, 237 of 240 runs solved. With Model Router: $26.40, 14% less, 233 solved. The part that it sent to Sonnet fell from $12.48 to $7.77, and the part that stayed on Opus went from $18.16 to $18.63. Plain Sonnet 5.6: $16.66, 46% less, 234 solved. Per task, on average, Model Router cost 22% less and plain Sonnet 47% less.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-OPUS_5.6_2026-12-26-bill-dark.svg">
+    <img src="docs/assets/bench-OPUS_5.6_2026-12-26-bill-light.svg" width="560" alt="What all 40 tasks cost until solved, at list price. Opus 5.6 alone: $30.64, 237 of 240 runs solved. With Model Router: $26.40, 14% less, 233 solved. The part that it sent to Sonnet fell from $12.48 to $7.77, and the part that stayed on Opus went from $18.16 to $18.63. Plain Sonnet 5.6: $16.66, 46% less, 234 solved. Per task, on average, Model Router cost 22% less and plain Sonnet 47% less.">
   </picture>
 </p>
 
@@ -69,18 +69,18 @@ These ten together cost <!--f requests_saved-->17% less<!--/f--> with Model Rout
 
 - **Sonnet costs half as much per token**, by Anthropic's [list prices](bench/prices.json).
 - **Most of these tasks came out right on either.** In <!--f all_solved-->36 of the 40<!--/f--> every run was solved in all three kinds of session. Of the <!--f gone_runs-->114<!--/f--> runs that went to Sonnet <!--f gone_solved-->108<!--/f--> were solved. Opus alone solved <!--f gone_opus-->112<!--/f--> in the same rounds.
-- **It sorts before it runs.** Sonnet first sorts your prompt, in a short request of its own. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Security, access rights and shared state stay on Opus, also in a review. So do causes nobody has found, and a review that also mends what it finds. In doubt between two, the stronger one gets it. What we measured was an earlier version of the plugin, which left all reviews on Opus.
+- **It sorts before it runs.** Sonnet first sorts your prompt, in a short request of its own. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. A single look or command goes to Haiku. Security, access rights and shared state stay on Opus, also in a review. So do causes nobody has found, and a review that also mends what it finds. In doubt between two, the stronger one gets it. <!--f ran-->What ran was an earlier version of the plugin, which left all reviews on Opus.<!--/f-->
 
 ## If your session runs on Fable
 
-**Work with agents cost less there, without any option on.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, at the session's effort, and with it on Opus and Sonnet at `medium`. We measured an earlier version of the plugin in a <!--f fable-->Fable 5.2<!--/f--> session in December 2026, on <!--f fable_tasks-->20<!--/f--> tasks, each set off by a command that starts agents. With Model Router a task cost **<!--f fable_medium-->44% less<!--/f-->** on average at `medium` effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->), and **<!--f fable_xhigh-->70% less<!--/f-->** at `xhigh` (<!--f fable_xhigh_range-->63% to 75%<!--/f-->).
+**Work with agents cost less there, without any option on.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, at the session's effort, and with it on Opus and Sonnet at `medium`. We measured an earlier version of the plugin in a <!--f fable-->Fable 5.2<!--/f--> session in <!--f fable_month-->December 2026<!--/f-->, on <!--f fable_tasks-->20<!--/f--> tasks, each set off by a command that starts agents. With Model Router a task cost **<!--f fable_medium-->44% less<!--/f-->** on average at `medium` effort (95% range <!--f fable_medium_range-->34% to 52%<!--/f-->), and **<!--f fable_xhigh-->70% less<!--/f-->** at `xhigh` (<!--f fable_xhigh_range-->63% to 75%<!--/f-->).
 
 Two things speak against it:
 
 - **`xhigh` with the plugin is no saving against plain `medium`.** With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->).
 - **The tasks don't show that you need Fable.** A plain <!--f opus-->Opus 5.6<!--/f--> session solved the same ones for less: <!--f fable_medium_opus_bill-->$47.93<!--/f--> at `medium` and <!--f fable_xhigh_opus_bill-->$83.82<!--/f--> at `xhigh`, against <!--f fable_medium_bill-->$61.58<!--/f--> and <!--f fable_xhigh_bill-->$116.63<!--/f--> on Fable with Model Router.
 
-[Read this before you quote it](docs/BENCHMARK_0.3.1_FABLE.md#before-you-quote-this).
+[Read this before you quote it](docs/BENCHMARK_FABLE_5.2.md#before-you-quote-this).
 
 ## What it is like to use
 
@@ -192,9 +192,9 @@ Apache-2.0, see [LICENSE](LICENSE). An independent project, not made or endorsed
 
 <!--block links-->
 
-[bench]: docs/BENCHMARK_0.3.2.md
-[every task]: docs/BENCHMARK_0.3.2.md#every-task
-[doubts]: docs/BENCHMARK_0.3.2.md#before-you-quote-this
+[bench]: docs/BENCHMARK_OPUS_5.6_2026-12-26.md
+[every task]: docs/BENCHMARK_OPUS_5.6_2026-12-26.md#every-task
+[doubts]: docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this
 [rule]: bench/everyday/RULES.md
 [round]: bench/everyday
 

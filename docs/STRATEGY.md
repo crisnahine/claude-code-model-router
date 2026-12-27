@@ -8,10 +8,10 @@
 
 ## What won
 
-- **[Session routing](GUIDE.md#session-routing) won [the round of 0.3.2](BENCHMARK_0.3.2.md)** against Opus 5.6 alone, on <!--f tasks-->40<!--/f--> everyday tasks, <!--f each-->6<!--/f--> runs a side. A task cost <!--f saved-->22% less<!--/f--> on average (95% range <!--f saved_range-->14% to 29%<!--/f-->). <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->.
+- **[Session routing](GUIDE.md#session-routing) won [the everyday round of <!--f month-->December 2026<!--/f-->](BENCHMARK_OPUS_5.6_2026-12-26.md)** against Opus 5.6 alone, on <!--f tasks-->40<!--/f--> everyday tasks, <!--f each-->6<!--/f--> runs a side. A task cost <!--f saved-->22% less<!--/f--> on average (95% range <!--f saved_range-->14% to 29%<!--/f-->). <!--f solved-->233 of 240<!--/f--> runs were solved, against <!--f solved_opus-->237<!--/f-->.
 - **Plain Sonnet 5.6 was cheaper still:** <!--f sonnet_saved-->47% less<!--/f-->, with <!--f solved_sonnet-->234<!--/f--> solved. Against it the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router.
-- **The saving comes only from work that moved to Sonnet.** What stayed on Opus [cost about the same](BENCHMARK_0.3.2.md#before-you-quote-this).
-- **In a Fable session choosing models for agents cost less** (0.3.1, <!--f fable_tasks-->20<!--/f--> tasks that start agents): <!--f fable_medium_times-->0.56 times<!--/f--> at `medium` and <!--f fable_xhigh_times-->0.30 times<!--/f--> at `xhigh`. With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->), and plain Opus 5.6 did the tasks [for less](BENCHMARK_0.3.1_FABLE.md#before-you-quote-this).
+- **The saving comes only from work that moved to Sonnet.** What stayed on Opus [cost about the same](BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this).
+- **In a Fable session choosing models for agents cost less** (0.3.1, <!--f fable_tasks-->20<!--/f--> tasks that start agents): <!--f fable_medium_times-->0.56 times<!--/f--> at `medium` and <!--f fable_xhigh_times-->0.30 times<!--/f--> at `xhigh`. With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->), and plain Opus 5.6 did the tasks [for less](BENCHMARK_FABLE_5.2.md#before-you-quote-this).
 
 ## How it works, and why
 
@@ -73,7 +73,7 @@ So the pages for readers name Claude's models, the month and the page of the rou
    - For the guide, the [live evals](TESTING.md#live-evals) are the small trial. They are paid too.
 2. **Go on with it on a branch:** `python3 tools/won.py --pending "what you are trying"`. The tests then pass, and a release fails.
 3. **Run [a round](../bench/README.md#the-everyday-round)** by a rule fixed before the first paid run, and publish the result whichever way it goes. Its page lists what a newer build needs changed in the scripts, such as `always` in place of `auto`, which does nothing in `claude -p`. That round starts no agent, so it can't judge the guide. For the guide, run the live evals and a round with work that starts agents, as [that of 0.3.1](BENCHMARK_0.3.1.md) was.
-4. **Won? Renew the record** with the round's page: `python3 tools/won.py --renew docs/BENCHMARK_0.3.2.md`. The page has to name its verdict and the commit that ran. A part that this build did in another way stays as it was. Never edit `bench/won.json` by hand: a release plays the measured build again and compares. **Not won?** Undo the change in Git, together with its entry in `bench/won.json`, and add a line under "Tried and dropped".
+4. **Won? Renew the record** with the round's page: `python3 tools/won.py --renew <its page>`. The page has to name its verdict and the commit that ran. A part that this build did in another way stays as it was. Never edit `bench/won.json` by hand: a release plays the measured build again and compares. **Not won?** Undo the change in Git, together with its entry in `bench/won.json`, and add a line under "Tried and dropped".
 
 ## When a new model comes out
 

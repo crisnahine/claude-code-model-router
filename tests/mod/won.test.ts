@@ -16,7 +16,7 @@ docs/STRATEGY.md says why this part is protected. Read it before you go on.
 - You didn't mean to change what it does: undo that. This prints what is compared, so run it with your change and without, and compare the two:
   node --experimental-strip-types tests/mod/won.ts "${name}"
 - You did mean to: first a small trial on new prompts by a rule fixed before, then a round of the benchmark. Only once that is won:
-  python3 tools/won.py --renew docs/BENCHMARK_<version>.md
+  python3 tools/won.py --renew docs/BENCHMARK_<model>.md
 - Until then, on a branch: python3 tools/won.py --pending "what you are trying". No release goes out with that.
 - You undid what was tried, or only added a session to tests/mod/won.ts: --renew with the page of the last won round puts back what its build did too.
 Never edit bench/won.json by hand. A release compares it with the build that was measured.`

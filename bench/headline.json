@@ -4,7 +4,8 @@
     "round": {
       "version": "0.3.2",
       "date": "26 December 2026",
-      "page": "docs/BENCHMARK_0.3.2.md",
+      "ran": "What ran was an earlier version of the plugin, which left all reviews on Opus.",
+      "page": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md",
       "records": "bench/everyday/runs.csv",
       "claude_code": "2.1.358",
       "effort": "medium",
@@ -16,7 +17,8 @@
     "fable": {
       "version": "0.3.1",
       "model": "Fable 5.2",
-      "page": "docs/BENCHMARK_0.3.1_FABLE.md",
+      "date": "26 and 27 December 2026",
+      "page": "docs/BENCHMARK_FABLE_5.2.md",
       "records": "bench/fable/runs.csv",
       "opus_usd": {"value": {"medium": 47.93, "xhigh": 83.82}, "from": "docs/BENCHMARK_0.3.1.md: what Opus 5.6 without the plugin cost on the same tasks"}
     },
@@ -69,17 +71,18 @@
       "words_to": {"value": 180, "from": "bench/everyday/tasks: the longest request"},
       "sort_usd": {"value": "a fifth of a cent", "from": "docs/GUIDE.md#session-routing"},
       "sort_time": {"value": "most of a second", "from": "docs/GUIDE.md#session-routing"},
-      "far_less": {"value": "11% less", "from": "docs/BENCHMARK_0.3.2.md#before-you-quote-this: 0.89 times"},
-      "far_all": {"value": "4% less", "from": "docs/BENCHMARK_0.3.2.md#before-you-quote-this: 0.96 times"},
-      "far_stays": {"value": "14% more", "from": "docs/BENCHMARK_0.3.2.md#before-you-quote-this"},
-      "far_usd_opus": {"value": "$0.11", "from": "docs/BENCHMARK_0.3.2.md#before-you-quote-this"},
-      "far_usd_sonnet": {"value": "$0.06", "from": "docs/BENCHMARK_0.3.2.md#before-you-quote-this"},
+      "far_less": {"value": "11% less", "from": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this: 0.89 times"},
+      "far_all": {"value": "4% less", "from": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this: 0.96 times"},
+      "far_stays": {"value": "14% more", "from": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this"},
+      "far_usd_opus": {"value": "$0.11", "from": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this"},
+      "far_usd_sonnet": {"value": "$0.06", "from": "docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this"},
       "late": {"value": "20 of 20", "from": "docs/LATE_ANSWERS.md"}
     }
   },
   "said": {
-    "version": "0.3.2",
     "date": "26 December 2026",
+    "month": "December 2026",
+    "ran": "What ran was an earlier version of the plugin, which left all reviews on Opus.",
     "opus": "Opus 5.6",
     "sonnet": "Sonnet 5.6",
     "claude_code": "2.1.358",
@@ -150,7 +153,7 @@
     "far_usd_sonnet": "$0.06",
     "late": "20 of 20",
     "fable": "Fable 5.2",
-    "fable_version": "0.3.1",
+    "fable_month": "December 2026",
     "fable_tasks": "20",
     "fable_cross": "1.01 times",
     "fable_cross_range": "0.85 to 1.21",

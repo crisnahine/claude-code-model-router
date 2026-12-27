@@ -1,8 +1,8 @@
 <!-- Page head, written by tools/docs_assets.py: edit PAGES in tools/docs_pages.py, then run it. -->
-<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="BENCHMARKS.md">Benchmarks</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_0.3.1_FABLE.md">Benchmark of 0.3.1 on Fable</a></p>
+<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="BENCHMARKS.md">Benchmarks</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_FABLE_5.2.md">Benchmark on Fable 5.2</a></p>
 <!-- End of page head. -->
 
-# Benchmark of 0.3.2
+# Benchmark on Opus 5.6, 26 December 2026
 
 **Model Router won: with its option [`session_routing`](GUIDE.md#session-routing) on, a task cost <!--f saved-->22% less<!--/f--> on average than on <!--f opus-->Opus 5.6<!--/f--> alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> tasks together cost <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->.** Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->.
 
@@ -12,8 +12,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-0.3.2-bill-dark.svg">
-    <img src="assets/bench-0.3.2-bill-light.svg" width="560" alt="What all 40 tasks cost until solved, at list price. Opus 5.6 alone: $30.64, 237 of 240 runs solved. With Model Router: $26.40, 14% less, 233 solved. The part that it sent to Sonnet fell from $12.48 to $7.77, and the part that stayed on Opus went from $18.16 to $18.63. Plain Sonnet 5.6: $16.66, 46% less, 234 solved. Per task, on average, Model Router cost 22% less and plain Sonnet 47% less.">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-OPUS_5.6_2026-12-26-bill-dark.svg">
+    <img src="assets/bench-OPUS_5.6_2026-12-26-bill-light.svg" width="560" alt="What all 40 tasks cost until solved, at list price. Opus 5.6 alone: $30.64, 237 of 240 runs solved. With Model Router: $26.40, 14% less, 233 solved. The part that it sent to Sonnet fell from $12.48 to $7.77, and the part that stayed on Opus went from $18.16 to $18.63. Plain Sonnet 5.6: $16.66, 46% less, 234 solved. Per task, on average, Model Router cost 22% less and plain Sonnet 47% less.">
   </picture>
 </p>
 
@@ -45,8 +45,8 @@ We ran <!--f tasks-->40<!--/f--> everyday tasks in three kinds of session, <!--f
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-0.3.2-why-dark.svg">
-    <img src="assets/bench-0.3.2-why-light.svg" width="560" alt="The more of a kind of work went to Sonnet, the more it saved. Runs on Sonnet, and cost against Opus 5.6 alone: data or logs 12 of 12, 49% less; docs or config 12 of 12, 42% less; questions from files 30 of 36, 34% less; small changes 13 of 18, 29% less; small bugs 16 of 24, 28% less; questions about code 8 of 12, 27% less; larger builds 23 of 42, 15% less; hard faults 0 of 36, 2% more; reviews 0 of 36, 4% more; tests or tidying 0 of 12, 4% more.">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-OPUS_5.6_2026-12-26-why-dark.svg">
+    <img src="assets/bench-OPUS_5.6_2026-12-26-why-light.svg" width="560" alt="The more of a kind of work went to Sonnet, the more it saved. Runs on Sonnet, and cost against Opus 5.6 alone: data or logs 12 of 12, 49% less; docs or config 12 of 12, 42% less; questions from files 30 of 36, 34% less; small changes 13 of 18, 29% less; small bugs 16 of 24, 28% less; questions about code 8 of 12, 27% less; larger builds 23 of 42, 15% less; hard faults 0 of 36, 2% more; reviews 0 of 36, 4% more; tests or tidying 0 of 12, 4% more.">
   </picture>
 </p>
 
@@ -62,8 +62,8 @@ The chart adds up each kind's dollars, so its figures go with the <!--f saved_al
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-0.3.2-tasks-dark.svg">
-    <img src="assets/bench-0.3.2-tasks-light.svg" width="560" alt="Dot chart of all 40 tasks by their cost with Model Router, against Opus alone. The 17 that went to Sonnet every time cost 43% less on average, the 17 that stayed on Opus 2% more, and the 6 that did both 11% less. csv-import-rules went to Sonnet and was solved in 1 of 6 runs, on Opus alone in 4 and on plain Sonnet in 2.">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-OPUS_5.6_2026-12-26-tasks-dark.svg">
+    <img src="assets/bench-OPUS_5.6_2026-12-26-tasks-light.svg" width="560" alt="Dot chart of all 40 tasks by their cost with Model Router, against Opus alone. The 17 that went to Sonnet every time cost 43% less on average, the 17 that stayed on Opus 2% more, and the 6 that did both 11% less. csv-import-rules went to Sonnet and was solved in 1 of 6 runs, on Opus alone in 4 and on plain Sonnet in 2.">
   </picture>
 </p>
 
@@ -105,9 +105,9 @@ python3 bench/everyday/recount.py
 
 <!--block links-->
 
-[bench]: ../docs/BENCHMARK_0.3.2.md
-[every task]: ../docs/BENCHMARK_0.3.2.md#every-task
-[doubts]: ../docs/BENCHMARK_0.3.2.md#before-you-quote-this
+[bench]: ../docs/BENCHMARK_OPUS_5.6_2026-12-26.md
+[every task]: ../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#every-task
+[doubts]: ../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#before-you-quote-this
 [rule]: ../bench/everyday/RULES.md
 [round]: ../bench/everyday
 
@@ -305,7 +305,7 @@ After the result was known, ten Claude readers compared the answers. They got on
 - **Time.** The Mac was under load, with other work beside the round. So this page gives no minutes, only a comparison. With each task counted the same, a task took 1.14 times as long with Model Router as on Opus alone (95% range 1.06 to 1.23), and 1.17 times on plain Sonnet (1.03 to 1.33). All sessions together took 1.06 times as long with Model Router, and 1.51 times on plain Sonnet, mostly from hard faults.
 - **What a person would say of the work.** Claude wrote the tasks, and scripts grade them. So "solved" means that the task's check passes. A check can miss a fault. [Ten Claude readers](#a-blind-reading) read one answer a task from each side, and no person did.
 - **A bill.** Costs are Anthropic's [list prices](../bench/prices.json). A plan, a discount or a cloud provider counts in another way.
-- **The rest of the plugin.** No session started an agent, on any side, and Model Router never chose Haiku. So this round says nothing about the plugin's other job, helping Claude choose models for agents. [The round of 0.3.1](BENCHMARK_0.3.1.md) had work that starts agents, without this option, and found no proven difference in cost.
+- **The rest of the plugin.** No session started an agent, on any side, and Model Router never chose Haiku. So this round says nothing about the plugin's other job, helping Claude choose models for agents. [Another round on Opus 5.6](BENCHMARK_0.3.1.md) had work that starts agents, without this option, and found no proven difference in cost.
 
 ## How to check it
 

@@ -98,6 +98,16 @@ class Copies(unittest.TestCase):
             self.assertIn(saved, re.sub(r"<!--.*?-->", "", text), page)
             self.assertNotIn(SAID["saved"], text, page)
 
+    def test_what_ran_is_said_in_one_place_and_every_page_takes_it_from_there(self):
+        now = "What ran sorted prompts as this version does."
+        self.change("bench/headline.json", NEWEST["ran"], now)
+        done = check(self.root)
+        self.assertIn("in claims(): What ran left all reviews on Opus", done.stderr)  # by the records it did
+        for page in ("README.md", "docs/BENCHMARKS.md", "docs/FAQ.md", "docs/GUIDE.md", "plugins/model-router/README.md", "bench/README.md", "site/index.html", "site/llms.txt", "CHANGELOG.md"):
+            text = re.sub(r"<!--.*?-->", "", (self.root / page).read_text(encoding="utf-8"))
+            self.assertNotIn("left all reviews on Opus", text, page)
+            self.assertIn(now, text, page)
+
     def test_a_block_that_lacks_a_run_is_left_out_as_the_rule_has_it_and_its_money_stays_in_the_sum(self):
         counted, records = BOOK["counted"], self.root / NEWEST["records"]
         head, first, *rest = records.read_text(encoding="utf-8").splitlines(keepends=True)

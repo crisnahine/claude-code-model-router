@@ -34,9 +34,11 @@ class Record(unittest.TestCase):
 
     def test_the_pages_tell_the_round_that_the_sorting_on_record_won(self):
         """They name no version of the plugin, so this and the release check below keep a later design off an earlier one's figures. That round can't judge the guide."""
-        told = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))["hand"]["round"]["page"]
+        told = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))["hand"]["round"]
         won_in = {part["round"] for name, part in won.read()["parts"].items() if not name.startswith("guide ")}
-        self.assertLessEqual(won_in - {won.PENDING}, {told})
+        self.assertLessEqual(won_in - {won.PENDING}, {told["page"]})
+        if won.PENDING not in won_in:
+            self.assertNotIn("an earlier version of the plugin", told["ran"], "bench/README.md says what `ran` in bench/headline.json has to be then")
 
     def test_the_strategy_page_has_a_row_for_each_protected_part(self):
         page = (ROOT / "docs/STRATEGY.md").read_text(encoding="utf-8").split("\n## What may not change without a new won round\n", 1)[1].split("\n## ", 1)[0]

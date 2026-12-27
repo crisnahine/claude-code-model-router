@@ -18,7 +18,7 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 type Options = Record<string, { default?: unknown; options?: string[] }>
 const { userConfig } = JSON.parse(readFileSync(join(ROOT, 'plugins/model-router/.claude-plugin/plugin.json'), 'utf8')) as { userConfig: Options }
 const AUTO = { session_routing: 'auto' }
-// The build of the round of 0.3.2 had `auto` alone, which did what `always` does now.
+// The build of the first everyday round had `auto` alone, which did what `always` does now.
 const ALWAYS = userConfig.session_routing?.options?.includes('always') ? { session_routing: 'always' } : AUTO
 /** What leaves a session other models to choose from than as it comes. */
 const SETUPS: Record<string, Dict> = {

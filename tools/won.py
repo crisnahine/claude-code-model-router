@@ -1,7 +1,7 @@
 """Keeps bench/won.json, the record of what won the benchmark: a fingerprint of each protected part of the design, and the round that won with it.
 docs/STRATEGY.md says which parts those are and why. tests/mod/won.ts takes the fingerprints, which needs Node.js 22.15 or later. Run from the repository root:
 python3 tools/won.py                                   says how each part stands
-python3 tools/won.py --renew docs/BENCHMARK_0.3.2.md   puts the parts that the build of that round had on record as what it won with
+python3 tools/won.py --renew docs/BENCHMARK_<model>.md   puts the parts that the build of that round had on record as what it won with
 python3 tools/won.py --pending "what is tried"         puts the parts that changed on record as waiting for a round, which holds up a release
 python3 tools/won.py --release origin/main             fails where a release has such a part or a record that isn't true, or where a page isn't ready for it
 """
@@ -58,8 +58,8 @@ def write(record: dict, root: Path = ROOT) -> None:
 
 def build_of(page: str, root: Path = ROOT) -> str:
     """The commit that a result page says was measured. Stops at a page that isn't there, or that names no won round."""
-    if not re.fullmatch(r"docs/BENCHMARK_[\w.]+\.md", page) or not (root / page).is_file():
-        raise SystemExit(f"{page} is no result page. Name one that exists, as docs/BENCHMARK_<version>.md.")
+    if not re.fullmatch(r"docs/BENCHMARK_[\w.-]+\.md", page) or not (root / page).is_file():
+        raise SystemExit(f"{page} is no result page. Name one that exists, as docs/BENCHMARK_<model>.md.")
     text = " ".join((root / page).read_text(encoding="utf-8").split())
     if LOST in text:
         raise SystemExit(f"{page} says that the round wasn't won, so its build is no design to keep to.")

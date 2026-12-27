@@ -1,5 +1,5 @@
 """recount.py prints the reading of this round again, from runs.csv, with the round's own rule (rule.py) and reading (read.py).
-The sentences in the rule's own words and the table of every task in docs/BENCHMARK_0.3.2.md come from what it prints. Below them it prints what else the page works out
+The sentences in the rule's own words and the table of every task in docs/BENCHMARK_OPUS_5.6_2026-12-26.md come from what it prints. Below them it prints what else the page works out
 from the same runs, in the page's words. No paid call, and Python's standard library alone."""
 import contextlib, csv, io, math, statistics, sys, types
 from pathlib import Path

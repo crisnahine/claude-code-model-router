@@ -1,4 +1,4 @@
-"""The pages of the round of 0.3.2 and of the test of late answers say what their records give. Run: python3 -m unittest discover -s tests"""
+"""The pages of the everyday round and of the test of late answers say what their records give. Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 
 import re
@@ -13,7 +13,7 @@ class EverydayRound(unittest.TestCase):
     def test_the_page_has_each_sentence_and_each_tasks_figures_as_the_records_give_them(self):
         # In a process of its own, since the round's files have names such as `read` and `rule`.
         said = subprocess.run([sys.executable, "-B", str(ROOT / "bench/everyday/recount.py")], capture_output=True, text=True, check=True).stdout
-        page = (ROOT / "docs/BENCHMARK_0.3.2.md").read_text(encoding="utf-8")
+        page = (ROOT / "docs/BENCHMARK_OPUS_5.6_2026-12-26.md").read_text(encoding="utf-8")
         sentences = re.findall(r"^(?:VERDICT|COST|QUALITY|ALWAYS) +(.+)$", said, re.M)
         self.assertGreaterEqual(len(sentences), 11)
         self.assertEqual([one for one in sentences if one not in " ".join(page.split())], [])
@@ -27,7 +27,7 @@ class EverydayRound(unittest.TestCase):
         self.assertEqual([one for one in beside if one not in plain], [])
 
     def test_the_table_by_kind_adds_up_the_table_of_every_task(self):
-        page = (ROOT / "docs/BENCHMARK_0.3.2.md").read_text(encoding="utf-8")
+        page = (ROOT / "docs/BENCHMARK_OPUS_5.6_2026-12-26.md").read_text(encoding="utf-8")
         cell = r"\$([\d.]+), (\d+)(?:/| of )(\d+)"
         tasks = re.findall(rf"^\| `[\w-]+` \| ([^|]+) \| {cell} \| {cell} \| {cell} \|", page, re.M)
         kinds = re.findall(rf"^\| ([^|`]+) \| (\d+) \| {cell} \| {cell} \| [^|]+ \| {cell} \|", page, re.M)
