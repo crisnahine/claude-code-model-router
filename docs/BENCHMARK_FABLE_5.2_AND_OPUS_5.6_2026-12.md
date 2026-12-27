@@ -18,7 +18,7 @@ The dollars are list prices for 20 tasks, each until it was solved. The ratio co
 ## What it means
 
 - **In a Fable 5.2 session the work cost less with the plugin.** That holds for work that starts agents, which a command asked for here. Where Claude starts none, there is nothing to route, and this page shows no saving.
-- **In an Opus 5.6 session no difference in cost is proven.** The average task cost 13% less with the plugin (95% range 2% to 23%). But the rule asks for a saving in dollars too, and there the range goes from $0.47 less to $0.13 more a task: a few dear tasks cost more. So a win doesn't mean that anything was saved there.
+- **In an Opus 5.6 session no difference in cost is proven.** The average task cost 13% less with the plugin (95% range 2% to 23%). But the rule asks for a saving in dollars too, and there the range goes from $0.47 less to $0.13 more a task: 6 of the 20 tasks cost more, one of them by $1.65. So a win doesn't mean that anything was saved there.
 - **Every run was solved.** So these tasks are too easy to show a loss of quality.
 - **It doesn't show that this work needs Fable.** In [an earlier round](BENCHMARK_0.3.1.md) Opus 5.6 alone solved the same 20 tasks. Here a plain Opus session solved 21 of 21, and its 20 tasks cost $45.89.
 - **It is no forecast of your bill.** We chose the work, and a command started the agents.
@@ -68,8 +68,8 @@ Where this section counts runs, they are the 84 runs of `main` that the figures 
 - **No run looked finished and failed the task's own check.**
 - **Runs with a session that was ended by force.** By its time: 1 in Fable 5.2 without, 1 in Fable 5.2 with, 1 in Opus 5.6 without, 1 in Opus 5.6 with. For its price: none. A reply that was cut off can be missing from the price of such a run.
 - **Refused tool calls:** nobody was there to approve one. Claude Code refused some: 5 in Fable 5.2 without, 2 in Opus 5.6 without, 2 in Opus 5.6 with. What that did to the cost isn't known.
-- **4 runs were set aside as no result,** in all steps. The reasons: 4 for `killed`. They cost $29.74, which is in no comparison here.
-- **15 runs began or ended on an overloaded Mac.** By session: 5 in Fable 5.2 without, 5 in Fable 5.2 with, 3 in Opus 5.6 without, 2 in Opus 5.6 with. They count as they came out.
+- **4 runs were set aside as no result,** in all steps. The reasons: 4 for `killed`. The $29.74 that was reserved for them counts as their price, and is in no comparison here.
+- **15 runs ended on an overloaded Mac.** By session: 5 in Fable 5.2 without, 5 in Fable 5.2 with, 3 in Opus 5.6 without, 2 in Opus 5.6 with. They count as they came out.
 - **`tests-that-catch-pools` isn't in the cost.** It is the hard task, and counts only for who solves what.
 - **What the choosing adds isn't shown.** No side simply put every agent on Opus.
 - **List prices.** All costs are at Anthropic's [list prices](../bench/prices.json). A plan, a discount or a cloud provider counts in another way.
@@ -158,7 +158,7 @@ python3 bench/agents/recount.py
   ```
 
 - `runs.csv` has a line for each run, also for one set aside. `conversations.csv` has one for each main conversation and each agent of the runs that count.
-- **This page's words** were written before the round, for each way that it could come out. They are in `pagewords.py`, and `publish.py` picked them by the records. Only what happened on the way, and when the rule stood on GitHub, was written later.
+- **This page's words** were written before the round, for each way that it could come out. They are in `pagewords.py`, and `publish.py` picked them by the records. Written later were what happened on the way, when the rule stood on GitHub, and the words on the Opus session's range, on the money of the runs set aside and on the overloaded Mac.
 - **Not published:** what the runs answered and changed, their transcripts, and 5 of the tasks. So you can count the grades again, and not give them again.
 - The scripts are the ones that ran, but for 3 lines that named folders of one machine.
 

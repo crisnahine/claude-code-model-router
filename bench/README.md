@@ -16,7 +16,7 @@ This folder measures what a session costs with Model Router and without it, and 
 
 | You want to | Go to | Costs money |
 | :-- | :-- | :-- |
-| Read the results | [The newest round][bench], and [the rounds since 0.2.9](../docs/BENCHMARKS.md) | No |
+| Read the results | [The newest round][bench], and [all rounds](../docs/BENCHMARKS.md) | No |
 | Doubt the rule | [Its words][rule], and `always/odds_seen.py`, which counts how often it is wrong | No |
 | Look at a task and its check | [The folder of the round][round], in `tasks/` | No |
 | Run that round again | [The round at `always`](#the-round-at-always) | At most <!--f spent-->$295<!--/f--> here |
@@ -387,7 +387,7 @@ The scripts are those of the everyday round with other settings and limits, and 
 | File | What it is |
 | :-- | :-- |
 | `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
-| `runs.csv` | One line for each run, also for one set aside. `visible_ok` is 1 where a person would see nothing wrong, and `solved` where the check passed too. `sessions` says how each of its sessions ended: `end` is by itself, the others are by force. `left` counts the jobs that each left behind. `usd` is the price by the transcripts, and `usd_gap` the most by which it differs from Claude Code's own total for a session that ended by itself. `load_start` and `load_end` have what a fixed small job took and its CPU time, in seconds. |
+| `runs.csv` | One line for each run, also for one set aside. `visible_ok` is 1 where a person would see nothing wrong, and `solved` where the check passed too. `sessions` says how each of its sessions ended: `end` is by itself, the others are by force. A run `killed` by a reset has the money that was reserved for it as its price. `left` counts the jobs that each left behind. `usd` is the price by the transcripts, and `usd_gap` the most by which it differs from Claude Code's own total for a session that ended by itself. `load_start` and `load_end` have what a fixed small job took and its CPU time, in seconds. |
 | `conversations.csv` | One line for each main conversation and each agent of the runs that count: what it was started for, its model, effort, tokens and cost. |
 | `recount.py` | Reads both files by the rule and prints the reading, and then the page's other figures. No paid call. |
 | `rule.py`, `read.py`, `sim.py` | The rule as code, the reading, and how often the rule is wrong. |
