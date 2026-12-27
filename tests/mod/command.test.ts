@@ -273,10 +273,12 @@ test('words it does not take get the list of those it does', async () => {
   const { run, did } = session()
   const help = await run('help')
   assert.match(help, /^`\/model-router` alone says how the routing stands\./)
-  for (const words of ['chekc on', 'on now', 'policy --json']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
+  for (const words of ['chekc on', 'on now', 'policy --json', 'why did it use haiku?', 'on now, please', 'co\u00fbt *total* | a/b?']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
   for (const words of ['check', 'check Maybe', 'check off tomorrow']) {
     assert.equal(await run(words), '`/model-router check` takes `on` or `off`: whether a new session below the recommended setups asks about its model and effort.')
   }
+  assert.equal(await run('what `is\u001b[2J` this'), `There is no \`/model-router what 'is [2J' this\`.\n\n${help}`, 'with no mark or control letter that would draw it otherwise')
+  assert.match(await run(`tell me ${'more '.repeat(60)}`), /^There is no `\/model-router tell me (?:more )+[mor]*\u2026`\.\n/)
   for (const word of ARGUMENTS.slice(1, -1).split(' | ')) assert.ok(help.includes(word), word)
   assert.deepEqual(did.set, [])
 })
@@ -294,7 +296,8 @@ test('usage adds up the days asked for, and says when the record starts inside t
   assert.match(await run('usage 9'), /^\*\*Agents over the last 9 days\*\*\n/, 'the record is older than the days asked for')
   assert.match(await run('usage 30'), new RegExp(`last 30 days\\*\\* \\(the record starts ${dayOf(now, 9).slice(6)}\\)[^]*\\| Plan \\| 1 \\|`))
   assert.match(await run('usage 999999999'), /over the last 36500 days\*\* [^]*\| Plan \| 1 \|/)
-  assert.match(await run('usage 0 weeks'), /last 7 days\*\*\n[^]*Ignored 0 weeks: usage takes only a number of days and --json\.$/)
+  assert.match(await run('usage 0 weeks'), /last 7 days\*\*\n[^]*Ignored `0 weeks`: usage takes only a number of days and --json\.$/)
+  assert.match(await run('usage 3 foo?'), /last 3 days\*\*\n[^]*Ignored `foo\?`: usage takes only /)
   const data = JSON.parse(await run('usage --json 30'))
   assert.deepEqual([data.schema, data.days, data.since, data.agents.length], ['model-router.usage/2', 30, dayOf(now, 9).slice(6), 2])
 })
@@ -319,7 +322,7 @@ test('usage says that its record can\'t be read, and not that nothing went on', 
     Object.assign($.store, { [damaged]: async () => { throw new Error('store.json is malformed') } })
     assert.equal(await run('usage'), "The usage record can't be read, and nothing is counted while that lasts: store.json is malformed", damaged)
     assert.deepEqual(JSON.parse(await run('usage --json 3 days')), { schema: 'model-router.usage/2', days: 3, error: 'store.json is malformed', ignored: ['days'] })
-    assert.match(await run('usage 3 days'), /: store\.json is malformed\n\nIgnored days: usage takes only a number of days and --json\.$/)
+    assert.match(await run('usage 3 days'), /: store\.json is malformed\n\nIgnored `days`: usage takes only a number of days and --json\.$/)
   }
 })
 
@@ -337,6 +340,7 @@ test('models says that the record of earlier runs can\'t be read, and a reset no
   const cleared = "Nothing is cleared, since the record of earlier runs can't be read."
   assert.ok((await run('models reset')).startsWith(`${cleared}\n\nStrongest model allowed: `))
   assert.equal(JSON.parse(await run('models reset --json')).cleared, cleared)
+  assert.equal(JSON.parse(await run('models RESET --JSON')).cleared, cleared, 'in any case, as the words before it')
 })
 
 test('no subcommand goes without an answer where the store can\'t be read', async () => {
@@ -370,7 +374,7 @@ test('models shows what each last ran as, and reset clears it and names what is 
   assert.match(await run('models reset'), /^Nothing to clear: no earlier run has shown anything about a model\.\n\nStrongest model allowed: /)
   await store.set('health', { [USUAL]: { haiku: { ranAs: 'claude-haiku-5-5' } } })
   assert.match(await run('models'), /\| haiku \| claude-haiku-5-5 \| open, and has run \|/)
-  assert.match(await run('models reset'), /^Cleared what earlier runs showed about each model\. No model was resting\.\n[^]*\| haiku \| - \| open, no Agent call on record \|/)
+  assert.match(await run('models reset'), /^Cleared what earlier runs showed about each model\. No model was resting\.\n[^]*\| haiku \| - \| open, no finished run on record \|/)
   const out = { fails: 2, until: Date.now() + DAY / 2, why: 'not_found_error' }
   await store.set('health', { [USUAL]: { sonnet: out, 'claude-opus-5-6': out }, 'bedrock:x': { haiku: out, sonnet: out } })
   assert.match(await run('models'), /\| sonnet \| - \| resting until it is tried again \(not_found_error\) \|[^]*`\/model-router models reset`/)
@@ -453,7 +457,7 @@ test("models lists what a project's files asked for in vain, and the files a new
   const many = JSON.parse(await run('models --json'))
   assert.deepEqual([many.held_back.length, many.held_back_more, 'held_back_more' in JSON.parse(await session().run('models --json'))], [100, 22, false])
   assert.match(await run('models'), /\n- many-4-\d+: weaker than the call\n- and 22 more(?:\n|$)/)
-  assert.match(await run('models twice'), /Ignored twice: models takes only reset and --json\.$/)
+  assert.match(await run('models twice'), /Ignored `twice`: models takes only reset and --json\.$/)
 })
 
 test("before a request names the agents, explain counts a project's file that can't be read as it does once one has", async () => {
@@ -485,9 +489,9 @@ test('explain says what a call would run on, by its agent, model and effort', as
   assert.deepEqual([await known('mine'), await known('model-router:scout')], [false, true])
   const named = JSON.parse(await run('explain --model opus --effort high --json'))
   assert.deepEqual([named.schema, named.agent, named.action, named.model, named.effort], ['model-router.explain/1', 'general-purpose', 'rewrite', 'sonnet', null], 'the effort it names stands')
-  assert.match(await run('explain why --model'), /Ignored why --model: explain takes only --agent, --model, --effort \(low, medium, high, xhigh, max\) and --json\.$/)
-  assert.match(await run('explain --effort high'), /, at the effort the call names\./)
-  assert.match(await run('explain --effort hihg'), /^`general-purpose` runs on \*\*sonnet\*\*, at the effort Claude Code sets\.[^]*\n\nIgnored --effort hihg: /)
+  assert.match(await run('explain why --model'), /Ignored `why --model`: explain takes only --agent, --model, --effort \(low, medium, high, xhigh, max\) and --json\.$/)
+  for (const effort of ['high', 'HIGH']) assert.match(await run(`explain --effort ${effort}`), /, at the effort the call names\.(?![^]*Ignored)/)
+  assert.match(await run('explain --effort hihg'), /^`general-purpose` runs on \*\*sonnet\*\*, at the effort Claude Code sets\.[^]*\n\nIgnored `--effort hihg`: /)
 })
 
 test('explain takes an agent\'s name with blanks in quotes, and no flag for the value of another', async () => {
@@ -497,9 +501,9 @@ test('explain takes an agent\'s name with blanks in quotes, and no flag for the 
     const { agent_known: isKnown, model, ignored } = JSON.parse(await run(`explain ${typed} --json`))
     assert.deepEqual([isKnown, model, ignored], [true, 'haiku', undefined], typed)
   }
-  assert.match(await run('explain --agent --model opus'), /^`general-purpose` runs on \*\*opus\*\*[^]*\n\nIgnored --agent: explain takes only /)
-  assert.match(await run('explain --agent=--model'), /\n\nIgnored --agent --model: explain takes only /)
-  assert.match(await run('explain --agent "My Reviewer'), /\n\nIgnored Reviewer: /, 'a quote left open is a letter')
+  assert.match(await run('explain --agent --model opus'), /^`general-purpose` runs on \*\*opus\*\*[^]*\n\nIgnored `--agent`: explain takes only /)
+  assert.match(await run('explain --agent=--model'), /\n\nIgnored `--agent --model`: explain takes only /)
+  assert.match(await run('explain --agent "My Reviewer'), /\n\nIgnored `Reviewer`: /, 'a quote left open is a letter')
 })
 
 test('with --json too, a word that is not taken is named, so that a script sees its typing mistake', async () => {

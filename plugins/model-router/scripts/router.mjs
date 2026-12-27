@@ -11,6 +11,7 @@ var OPTIONS = "Model Router's options (/config in a terminal)";
 var PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/;
 var isDict = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 var dicts = (value) => Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter(([, one]) => isDict(one)));
+var toPerson = (reason) => reason.replace(/^Model Router: /, "").replace(/(?:Call it again, or where that doesn't help, a|A)sk the user to /, "A way out is to ").replace(/\btheir (?=environment|own settings)/g, "your ").replaceAll("the floor the user set", "the min_tier you set").replaceAll("the user set", "you set").replaceAll("the user's", "your").replace(/((?:runs on ([\w-]+), the next one up|you set \(([\w-]+)\))), inside the bound, ([\w-]+)(?!, which|[\w-])/g, (whole, before, on, set, top) => top === (on ?? set) ? before : whole).replaceAll(", inside the bound, ", ", no higher than ");
 function hashOf(text2) {
   let hash = 2166136261;
   for (let at = 0; at < text2.length; at++) hash = Math.imul(hash ^ text2.charCodeAt(at), 16777619);
@@ -6425,7 +6426,7 @@ function endOf2(setup, call, routed3) {
 var variableModel = ({ subagentModel }) => subagentModel && subagentModel.toLowerCase() !== "inherit" ? plain(subagentModel) : null;
 var CONVERSATIONS = "its conversation's own model";
 var tried = (setup, about, more = {}) => routeCall(setup, { ...about, agent: "", toolInput: {}, definition: { source: "builtin" }, kind: "subagent", last: null, ...more });
-var refusalOf = ({ action, reason }) => action !== "deny" ? null : reason.replace(/^Model Router: /, "").replace(/(?:Call it again, or where that doesn't help, a|A)sk the user to /, "A way out is to ").replaceAll("the user set", "you set").replace(/\btheir (?=environment|own settings)/g, "your ");
+var refusalOf = ({ action, reason }) => action === "deny" ? toPerson(reason) : null;
 function byVariable(setup, about) {
   const { reg, input: { options } } = setup;
   const { decision } = tried(setup, about);
@@ -6504,9 +6505,10 @@ function policyText(setup, about, agents) {
       const { action, model, effort, isStopped, isOpen: isOpen2, isEffortOpen, isLeast } = knownEnd(setup, call, endOf2(setup, call, routed3));
       const own2 = effort ? null : inFile(setup, call, model);
       const unknown = surelyDecided(reg, routed3.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS;
-      return `| ${plain(call.agent)} | ${action === "deny" ? "refused" : isStopped ? "stopped at its first request" : model ?? (isOpen2 ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own2?.effort ?? (isEffortOpen || isOpen2 && !model ? OPEN : AS_IS)}${own2?.held ? ` (${own2.held})` : ""} |`;
+      if (action === "deny") return `| ${plain(call.agent)} | refused | - |`;
+      return `| ${plain(call.agent)} | ${isStopped ? "stopped at its first request" : model ?? (isOpen2 ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own2?.effort ?? (isEffortOpen || isOpen2 && !model ? OPEN : AS_IS)}${own2?.held ? ` (${own2.held})` : ""} |`;
     }),
-    ...isOn ? ["", "| A rule's level | Lifts a call to | At least at |", "| :- | :- | :- |", ...LEVELS.map((level) => {
+    ...isOn && !options.force ? ["", "| A rule's level | Lifts a call to | At least at |", "| :- | :- | :- |", ...LEVELS.map((level) => {
       const { model, effort, held: held2 } = atLevel(setup, level);
       return `| ${level} | ${model ?? "nothing here"} | ${effort ?? AS_IS}${held2 ? ` (${held2})` : ""} |`;
     })] : [],

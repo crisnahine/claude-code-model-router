@@ -16,13 +16,15 @@ import { Setup } from './setup'
 import type { Options } from './setup'
 import { endOf } from './spared'
 import type { End } from './spared'
-import { listed, plain } from './text'
+import { listed, plain, toPerson } from './text'
 import type { Decision } from './types'
 
 /** What this session's calls came to. */
 export type Tally = { calls: number; changed: number; redos: number }
 
 const NO_LIMITS = "Your limits don't hold until it is on again."
+/** The same after what says that the routing is off, '' where it is on or the person set no limit. */
+const unheld = ({ mode, cap, floor }: Options): string => (mode !== 'auto' && (cap || floor) ? ` ${NO_LIMITS}` : '')
 const many = (count: number, what: string): string => `${count} ${what}${count === 1 ? '' : 's'}`
 
 /** The model CLAUDE_CODE_SUBAGENT_MODEL names, or null where it leaves each agent on its conversation's own. */
@@ -44,8 +46,7 @@ export function startsNone(setup: Setup, about: About): boolean {
   return others.every(more => tried(setup, about, more).decision.action === 'deny')
 }
 /** Why a call is refused, in words for the person; null for one that goes out. */
-const refusalOf = ({ action, reason }: Decision): string | null => (action !== 'deny' ? null
-  : reason.replace(/^Model Router: /, '').replace(/(?:Call it again, or where that doesn't help, a|A)sk the user to /, 'A way out is to ').replaceAll('the user set', 'you set').replace(/\btheir (?=environment|own settings)/g, 'your '))
+const refusalOf = ({ action, reason }: Decision): string | null => (action === 'deny' ? toPerson(reason) : null)
 /** What an agent runs on that only the variables name a model for (`ends`, where it is known), and whether that is the one they name; or why it can't start. */
 export function byVariable(setup: Setup, about: About): { runs: string | null; ends: string | null; isNamed: boolean; refusal: string | null } {
   const { reg, input: { options } } = setup
@@ -80,8 +81,8 @@ function picksText(setup: Setup, about: About): string {
   if (force) return `Every agent runs on ${runs ? `**${runs}**` : CONVERSATIONS}, since ${FORCE} is set.`
   const limits = [cap && `no higher than **${cap}**`, floor && `no lower than **${floor}**`].filter(part => !!part).join(' and ')
   const picks = !set ? "Claude picks the model that fits each agent's work"
-    : refusal ? `An agent that no model is named for can't start, since ${VARIABLE} names **${set}**`
-    : `An agent that no model is named for runs on **${runs}**, ${isNamed ? `by ${VARIABLE}` : `where ${VARIABLE} names **${set}**`}`
+    : refusal ? `An agent that no model is named for can't start, since ${VARIABLE} names \`${set}\``
+    : `An agent that no model is named for runs on **${runs}**, ${isNamed ? `by ${VARIABLE}` : `where ${VARIABLE} names \`${set}\``}`
   return `${picks}${limits ? `, ${limits}` : ''}.`
 }
 
@@ -101,24 +102,25 @@ export const autoText = (own: string, place: Place): string => `Model Router cho
 /** The answer to a bare /model-router. `isSeen`: the latest request shows the effort, where else it is an estimate. `stays` says what the conversation runs on
  *  where that isn't the session's model. */
 export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, stays: string | null = null): string {
-  const { mode, savedMode } = setup.input.options
+  const { options, options: { mode, savedMode } } = setup.input
   const [state, other] = mode === 'auto' ? ['on', 'off'] : ['off', 'on']
   const counts = [`${many(calls, 'call')} routed`, changed && `${changed} changed`, redos && (redos === 1 ? '1 second try' : `${redos} second tries`)].filter(part => !!part).join(', ')
   const session = running && `This session runs on **${running.model}**${running.effort ? ` at ${running.effort} effort` : ''}${isSeen ? '' : ', estimated until the next request'}`
     + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}${stays ? ` ${stays}` : ''}\n`
   const forGood = mode === savedMode ? ` To turn it ${other} for good, ${toSet('Routing mode', place)}.` : ''
   return [
-    `**Routing is ${state}**${mode === savedMode ? '' : ' for this session'}.${mode === 'auto' ? ` ${picksText(setup, about)}` : ''}`,
+    `**Routing is ${state}**${mode === savedMode ? '' : ' for this session'}.${mode === 'auto' ? ` ${picksText(setup, about)}` : unheld(options)}`,
     `${session ?? ''}So far: ${counts}.`,
     `\`/model-router ${other}\` turns it ${other} for this session.${forGood} \`/model-router help\` lists the rest.`,
   ].join('\n\n')
 }
 
 /** What a /model-router on or off did, and whether it lasts. */
-export function switchedText({ mode, savedMode, cap, floor }: Options, place: Place): string {
+export function switchedText(options: Options, place: Place): string {
+  const { mode, savedMode } = options
   const state = mode === 'auto' ? 'on' : 'off'
-  return mode === savedMode ? `Routing is ${state}, as the option Routing mode sets it.`
-    : `Routing is ${state} for this session.${mode !== 'auto' && (cap || floor) ? ` ${NO_LIMITS}` : ''} To keep it ${state}, ${toSet('Routing mode', place)}.`
+  return mode === savedMode ? `Routing is ${state}, as the option Routing mode sets it.${unheld(options)}`
+    : `Routing is ${state} for this session.${unheld(options)} To keep it ${state}, ${toSet('Routing mode', place)}.`
 }
 
 /** What a switch of the routing changes only later, as `what` names it: Claude Code merges its settings again once one changed. */
@@ -226,9 +228,10 @@ export function policyText(setup: Setup, about: About, agents: readonly Call[]):
       const { action, model, effort, isStopped, isOpen, isEffortOpen, isLeast } = knownEnd(setup, call, endOf(setup, call, routed))
       const own = effort ? null : inFile(setup, call, model)
       const unknown = surelyDecided(reg, routed.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS
-      return `| ${plain(call.agent)} | ${action === 'deny' ? 'refused' : isStopped ? 'stopped at its first request' : model ?? (isOpen ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own?.effort ?? (isEffortOpen || (isOpen && !model) ? OPEN : AS_IS)}${own?.held ? ` (${own.held})` : ''} |`
+      if (action === 'deny') return `| ${plain(call.agent)} | refused | - |`
+      return `| ${plain(call.agent)} | ${isStopped ? 'stopped at its first request' : model ?? (isOpen ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own?.effort ?? (isEffortOpen || (isOpen && !model) ? OPEN : AS_IS)}${own?.held ? ` (${own.held})` : ''} |`
     }),
-    ...(isOn ? ['', "| A rule's level | Lifts a call to | At least at |", '| :- | :- | :- |', ...LEVELS.map(level => {
+    ...(isOn && !options.force ? ['', "| A rule's level | Lifts a call to | At least at |", '| :- | :- | :- |', ...LEVELS.map(level => {
       const { model, effort, held } = atLevel(setup, level)
       return `| ${level} | ${model ?? 'nothing here'} | ${effort ?? AS_IS}${held ? ` (${held})` : ''} |`
     })] : []),
@@ -276,7 +279,7 @@ export function explainText(setup: Setup, call: Call): string {
       : end.isStopped ? `\`${agent}\` starts and is stopped before its first request.${does}`
       : end.isOpen && !model ? `Nothing here tells yet what \`${agent}\` runs on${end.isEffortOpen ? ', nor at what effort' : ''}.`
       : `\`${agent}\` runs on ${model ? `**${model}**` : 'a model nothing here can tell'}, ${effort ? `at **${effort}** effort${end.isLeast ? ' at least' : ''}` : end.isEffortOpen ? 'at an effort nothing here can tell' : effortText(setup, call, model)}.${does}`,
-    `Why: ${reason}`,
+    `Why: ${toPerson(reason)}`,
     ...(mode === 'auto' ? [`Models in use: ${usable.join(', ') || none}.`] : cap || floor ? [NO_LIMITS] : []),
   ].join('\n')
 }
@@ -297,7 +300,7 @@ export function stateOf(setup: Setup, marks: Marks, name: string, now: number): 
   if (floor && reg.stronger(floor, ran) && !setup.usable().includes(name)) return ['below_floor', `${moved}below your minimum`]
   if (!setup.permitted().has(name)) return ['not_permitted', 'not permitted by the availableModels or deniedModels setting']
   if (why) return ['routed_around', `resting until it is tried again (${why})`]
-  return marks[name]?.ranAs ? ['working', 'open, and has run'] : ['not_used', 'open, no Agent call on record']
+  return marks[name]?.ranAs ? ['working', 'open, and has run'] : ['not_used', 'open, no finished run on record']
 }
 
 export const HELD_DAYS = 7 // how far back a project's asks that weren't followed are listed
