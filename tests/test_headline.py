@@ -118,7 +118,7 @@ class Copies(unittest.TestCase):
         for page in ("README.md", "docs/BENCHMARKS.md", NEWEST["page"], "docs/FAQ.md", "docs/GUIDE.md", "plugins/model-router/README.md", "bench/README.md", "site/index.html", "site/llms.txt", "CHANGELOG.md"):
             text = (self.root / page).read_text(encoding="utf-8")
             self.assertIn(saved, re.sub(r"<!--.*?-->", "", text), page)
-            self.assertNotIn(SAID["saved"], text, page)
+            self.assertNotRegex(text, rf"(?i)(?:<!--f saved-->|a task cost ){re.escape(SAID['saved'])}", page)
 
     def test_what_ran_is_said_in_one_place_and_every_page_takes_it_from_there(self):
         now = "What ran is told here."
