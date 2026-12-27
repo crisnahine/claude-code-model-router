@@ -747,6 +747,13 @@ test('after a resume `auto` goes by the effort of the person\'s own model, and n
   assert.deepEqual(await goes({ [SONNET]: { effortLevel: 'high' } }, 'high', { typed: 'high' }), high)
   assert.deepEqual(await goes({ [SONNET]: { effortLevel: 'high' } }, 'high', { args: 'claude --continue --effort high' }), high)
   assert.deepEqual(await goes({ [OPUS]: { effortLevel: 'high' } }, 'medium', { typed: 'medium' }), low)
+  // What the person reads of their own model says so too, also after the mod loaded again.
+  const s = await resumed({ options: auto, answers: { list: 'sonnet' }, isInteractive: true, settings: { user: { modelSettings: { [SONNET]: { effortLevel: 'high' } } } }, args: 'claude --continue' })
+  s.engine.effort = 'high'
+  await s.says('list it')
+  await s.rest()
+  await reloads(s)
+  assert.match((await s.fire('command.run', { command: 'model-router', args: '' })).text, /This session runs on \*\*opus\*\* at medium effort, estimated until the next request\./)
 })
 
 test('a commit is signed with the model that the conversation runs on, from the first request that goes there, and Claude is told of it', async () => {

@@ -8,7 +8,7 @@ import type { Option, Question } from '../core/session'
 import type { Setup } from '../core/setup'
 import { isPlain } from '../core/text'
 import type { Desk } from './board'
-import { keepSession, look, optionsAt, switches } from './live'
+import { homeEffort, keepSession, look, optionsAt, switches } from './live'
 import type { Live } from './live'
 
 const CHECK = 'model-router.session_check' // the option's /config row
@@ -58,7 +58,7 @@ export function noteFlag($: EngineInterface, live: Live, effort: unknown): boole
 /** The effort the main conversation starts at on `model`, or that its requests showed before a reload of the mod, and as `flag` one that --effort set, which holds on any model. */
 export function startsAt(live: Live, setup: Setup, model: string): { effort: string | null; flag: string | null } {
   const usual = startEffort(setup, model)
-  return { effort: live.own ?? live.logo ?? startEffort(setup, model, live.typed), flag: live.logo === usual ? null : live.logo }
+  return { effort: homeEffort(live, setup, live.own ?? live.logo ?? startEffort(setup, model, live.typed)), flag: live.logo === usual ? null : live.logo }
 }
 
 /** Whether managed settings own the option; a list that fails counts as owned, so nothing offers to write it. */
