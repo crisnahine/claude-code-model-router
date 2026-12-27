@@ -278,6 +278,17 @@ class LiveCheck(unittest.TestCase):
         self.assertEqual(argv[argv.index("--max-budget-usd") + 1], "0.25", "a real session is billed up to this")
         self.assertEqual((code, "FAIL the session ended without an error (timed out after 300 s)" in out), (1, True), out)
 
+    def test_the_session_gets_the_shell_that_was_asked_for_and_no_other(self):
+        for shell, tool in (("bash", "Bash"), ("powershell", "PowerShell")):
+            args = argparse.Namespace(shell=shell, model="haiku", max_budget_usd="0.25", scripted=False)
+            session = unittest.mock.Mock(return_value=(subprocess.CompletedProcess([], -1, "", ""), True))
+            with self.subTest(shell), unittest.mock.patch.multiple(live_check, run_limited=session, versions=lambda claude: ""):
+                printed(lambda: live_check.run("claude", args, {}))
+                argv = session.call_args.args[0]
+                allowed, denied = (argv[argv.index(flag) + 1:] for flag in ("--allowedTools", "--disallowedTools"))
+                self.assertEqual(allowed[:2], ["Agent", tool])
+                self.assertEqual(denied[:4] == ["Write", "Edit", "NotebookEdit", "Bash"], tool == "PowerShell")
+
 
 class LiveProbe(unittest.TestCase):
     def test_the_local_endpoint_starts_without_a_reverse_lookup(self):

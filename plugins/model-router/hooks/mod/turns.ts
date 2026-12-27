@@ -12,7 +12,7 @@ import { hookModels } from '../core/world'
 import type { Desk } from './board'
 import { beforeShell } from './changes'
 import type { Counter } from './delegation'
-import { askedBy, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
+import { askedBy, callsOf, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
 import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, optionsAt, switches, tell, wantFor } from './live'
@@ -60,8 +60,12 @@ async function readStart($: EngineInterface, live: Live, canBeMate: boolean): Pr
 }
 
 /** Whether an app started this session for a person, which it says only later. What runs in such a session has the same variables, a `claude -p` too. */
-async function isApps($: EngineInterface): Promise<boolean> {
-  return ['settings', 'plugins'].includes(await optionsAt($)) && !/ (?:-p|--print) /.test(`${await commandLine($)} `)
+async function isApps($: EngineInterface, live: Live): Promise<boolean> {
+  if (!['settings', 'plugins'].includes(await optionsAt($))) return false
+  const started = `${await commandLine($)} `
+  const effort = / --effort[= ](\S+) /.exec(started)?.[1]
+  if (isEffort(effort)) live.typed ??= effort // an app draws no logo that names it
+  return !/ (?:-p|--print) /.test(started)
 }
 
 /** The session opens: what the person is told of it, and the settings hooks stand aside. */
@@ -69,7 +73,7 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   // A session that an app draws says of itself that it is not interactive.
   live.isTerminal = isInteractive
   live.isInteractive ||= isInteractive || await $.session.surfaces().then(({ length }) => length > 0, () => false)
-  if (!live.isInteractive && switches(live).sessionRouting === 'auto') live.isApps = await isApps($).catch(() => false)
+  if (!isInteractive && switches(live).sessionRouting === 'auto') live.isApps = await isApps($, live).catch(() => false)
   await leaveMark($, live)
   await giveBackLast($, live)
   $.ui.invalidate('tool.describe') // the answer of a load before this one
@@ -106,13 +110,15 @@ export async function checkAdvisor($: EngineInterface, live: Live): Promise<void
 
 /** What Claude reads beside a prompt that enters the main conversation, and the record as it was before that was said. */
 export async function beforePrompt($: EngineInterface, live: Live, { text, origin, command, turnId }: PromptSubmitInput): Promise<{ said: string[]; before?: Book }> {
-  if (live.queued) handedOver(live, (await messagesNow($)).slice(live.queued.from))
-  if (live.queued) notRead($, live, live.queued.before)
+  const { queued } = live
+  if (queued) handedOver(live, (await messagesNow($)).slice(queued.from))
+  if (queued && live.queued === queued) notRead($, live, queued.before)
   const isPersons = PERSONS.includes(origin.kind)
   // Claude Code notes the word in a row of its own. It writes none in a turn under way that the word doesn't raise, and in some setups this mod
   // hears of none.
   if (isPersons && hasUltrathink(text)) live.isAsked = true
   if (!isPersons) noteOther(live, text)
+  else live.others.delete(text)
   await load($, live)
   const policy = command?.name === ROUTE ? [`Model Router's policy here:\n\n${await policyOf($, live)}`] : [] // under the line the skill's text names
   const { mode, verifyGate } = switches(live)
@@ -152,10 +158,12 @@ export function notRead($: EngineInterface, live: Live, before: Book): void {
   void edit($, live, book => unread(book, before))
 }
 
-/** The main conversation's turn is over, and with it the effort a skill set for it: the next one runs at the session's own again. */
+/** The main conversation's turn is over, and with it the effort a skill set for it: the next one runs at the session's own again. What its prompt chose goes where no
+ *  answer came. */
 export function turnOver(live: Live): void {
+  live.turn.undo?.()
   if (live.turn.chosen !== 'no') Object.assign(live, live.own === undefined ? { isShown: false } : { effort: live.own })
-  Object.assign(live, { turn: { ...live.turn, chosen: 'no' }, loaded: null, skills: undefined })
+  Object.assign(live, { turn: { ...live.turn, chosen: 'no', isOver: true, undo: undefined }, loaded: null, skills: undefined })
 }
 
 /** The main conversation's turn begins. The text of one that skills start opens with the name of the last, and each was loaded just before. */
@@ -192,8 +200,9 @@ export function skillLoaded($: EngineInterface, live: Live, e: SkillPromptInput)
   if (models.length) void look($, live).then(({ setup }) => notice($, live, hookNotice(setup, isPlain(skill) ? `the skill ${skill}` : 'a skill', models))).catch(() => {})
   const sets = context === 'fork' ? 'no' : given(effort) ? 'yes' : frontmatterProblem ? 'unknown' : 'no'
   live.hearsSkills = true
-  if (!live.loaded || live.loaded === 'no') live.loaded = sets
-  if (sets !== 'no') for (const { agentId, skill: called } of live.underWay) if (called !== undefined) skillSets($, live, agentId, sets)
+  const calls = callsOf(live, skill)
+  if (!calls.length && (!live.loaded || live.loaded === 'no')) live.loaded = sets
+  if (sets !== 'no') for (const { agentId } of calls) skillSets($, live, agentId, sets)
 }
 
 /** A skill that the Skill tool loaded sets the effort of what called it, or may do so. */

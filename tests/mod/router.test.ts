@@ -178,6 +178,30 @@ test('an agent that runs a skill keeps the effort of that one, with what it star
   assert.equal(await s.at({}), 'high', 'nor does an agent\'s skill for the turn')
 })
 
+test('a skill sets the effort of what called it alone, also while another one is under way', async () => {
+  const calls = (s: Awaited<ReturnType<typeof play>>, skill: string, run: () => Promise<unknown>, agentId?: string) => s.tool('Skill', { skill }, { run, ...(agentId ? { agentId } : {}) })
+  /** One that does its work in an agent, whose call is open as long as that works. */
+  const scan = (s: Awaited<ReturnType<typeof play>>, during: () => Promise<unknown>, agentId?: string) => calls(s, 'scan', async () => { await s.loads('scan', { context: 'fork' }); await during() }, agentId)
+  const deep = (s: Awaited<ReturnType<typeof play>>) => () => s.loads('deep', { effort: 'max' })
+  const main = await inTurn()
+  await scan(main, () => calls(main, 'kit:deep', deep(main), 'b9'))
+  assert.equal(await main.at({}), 'high')
+  for (const during of [(s: typeof main) => deep(s)(), (s: typeof main) => calls(s, '/deep', deep(s), 'b9')]) {
+    const s = await inTurn()
+    let after: unknown
+    await s.agent({}, { work: async (id: string) => { await scan(s, () => during(s), id); after = (await s.step({ agentId: id })).sent!.effort } })
+    assert.equal(after, 'high')
+  }
+  // Nor does one that an agent calls between two turns count for the skill that the person types next.
+  const typed = await play({ effort: 'xhigh' })
+  await typed.turn()
+  await calls(typed, 'deep', deep(typed), 'b9')
+  await typed.loads('plain')
+  await typed.fire('turn.start', { text: typed.typed('plain'), turnId: 't' })
+  await typed.step({})
+  assert.equal((await typed.agent({})).steps[0]!.effort, 'high')
+})
+
 test('a skill holds for the run it chose the effort of, and the next one is held again', async () => {
   const s = await inTurn()
   const deep = () => s.tool('Skill', { skill: 'deep' }, { run: () => s.loads('deep', { effort: 'max' }) })
@@ -1117,6 +1141,35 @@ test('where no row tells that a prompt typed over a turn was handed over, the me
     s.engine.messages = since(first[0]!)
     assert.deepEqual([await s.prompt('and now'), await s.prompt('and then')], [isAgain ? first : [], []], name)
   }
+})
+
+test('a prompt that enters while the one before it is handed over loses nothing', async () => {
+  /** A prompt typed over a turn, with what is said beside it. */
+  const typedOver = async (s: Awaited<ReturnType<typeof play>>): Promise<string> => {
+    await s.state.set('model-router.book', { ...(await s.state.get('model-router.book') as object), lines: ['Model Router: waits'] })
+    const lines = await s.prompt('typed over', { turnId: 't' })
+    assert.deepEqual(lines, ['Model Router: waits'])
+    return lines[0]!
+  }
+  const two = await play({ guard: true })
+  await two.turn()
+  const [a, b] = [await two.agent({ model: 'sonnet' }, { background: true, fails: GONE }), await two.agent({ model: 'sonnet' }, { background: true, fails: GONE })]
+  await typedOver(two)
+  for (const lines of await Promise.all([a.report(), b.report()])) assert.ok(said(lines, 'looks unavailable here'))
+
+  const s = await play()
+  await s.turn()
+  const first = await typedOver(s)
+  const { messages } = s.$.session
+  const { open, isOpen } = gate()
+  const read = gate()
+  s.$.session.messages = async (how: any) => { read.open(); await isOpen; return messages(how) }
+  const second = s.prompt('use haiku agents for the rest', { turnId: 't' })
+  await read.isOpen
+  await s.fire('session.append', { door: 'hook-context', message: { content: [{ type: 'text', text: first }] } })
+  open()
+  await second
+  assert.deepEqual((await s.book()).asked, ['haiku'])
 })
 
 test('a dropped report brings back what waited', async () => {
@@ -3064,9 +3117,9 @@ test('a failure in the view loses nothing of what a redo climbs from', async () 
 })
 
 test('a fork that a limit moves says so under its call and in the pane, and one that none moves runs on the model of its conversation', async () => {
-  const says = async (options: Record<string, string>, model?: string, env: Record<string, string> = {}): Promise<unknown[]> => {
+  const says = async (options: Record<string, string>, model?: string, env: Record<string, string> = {}, parentModel = model): Promise<unknown[]> => {
     const s = await play({ isInteractive: true, options, env, ...(model ? { model } : {}) })
-    const { id } = await s.agent({ subagent_type: 'fork', description: 'go on' })
+    const { id } = await s.agent({ subagent_type: 'fork', description: 'go on' }, parentModel ? { kind: { parentModel } } : {})
     const { agents: [agent] } = await drawn(s)
     const view = await s.state.get('model-router.routes') as any
     assert.deepEqual([agent.id, agent.name], [id, 'go on'])
@@ -3077,11 +3130,18 @@ test('a fork that a limit moves says so under its call and in the pane, and one 
   assert.deepEqual(await says({ max_tier: 'haiku' }), [...Array(2).fill('Haiku · from Opus: your limit is Haiku · medium effort'), `${mine}, and max_tier, haiku, ${each}`])
   assert.deepEqual(await says({ min_tier: 'opus' }, 'claude-sonnet-5-6'), [...Array(2).fill('Opus · from Sonnet: your minimum is Opus · medium effort'), `${mine}, and min_tier, opus, ${each}`])
   assert.deepEqual(await says({ max_tier: 'opus' }), [...Array(2).fill("Opus 5.6 · its conversation's model · medium effort"), mine])
+  // Nothing tells which model the conversation's is, and no max_tier is set.
+  const odd = await play({ isInteractive: true, options: { min_tier: 'sonnet' }, model: 'acme-x', settings: { project: { modelOverrides: { 'claude-opus-5-6': 'acme-x' } } }, files: { 'repo/.claude/settings.json': { modelOverrides: { 'claude-opus-5-6': 'acme-x' } } } })
+  await odd.agent({ subagent_type: 'fork' })
+  await odd.rest()
+  const [route] = Object.values((await odd.state.get('model-router.routes') as any).routes) as any[]
+  assert.deepEqual([route.why, route.reason], ['your minimum is Sonnet', `${mine}, and min_tier, sonnet, ${each}`])
   // A setting alone tells which model the conversation's is.
   const raised = [...Array(2).fill('Sonnet · from Haiku: your minimum is Sonnet · medium effort'), `${mine}, and min_tier, sonnet, ${each}`]
   for (const options of [{}, { max_tier: 'opus' }] as Record<string, string>[]) {
     assert.deepEqual(await says({ min_tier: 'sonnet', ...options }, 'my-deploy-1', { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'my-deploy-1' }), raised)
     assert.deepEqual(await says({ min_tier: 'sonnet', session_family: 'haiku', ...options }, 'my-deploy-1'), raised)
+    assert.deepEqual(await says({ min_tier: 'sonnet', session_family: 'haiku', ...options }, 'my-deploy-1[1m]', {}, 'my-deploy-1'), raised)
   }
   const off = await play({ isInteractive: true, options: { max_tier: 'haiku', routing_mode: 'off' } })
   await off.agent({ subagent_type: 'fork' })

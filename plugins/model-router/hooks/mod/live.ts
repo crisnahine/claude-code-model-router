@@ -80,6 +80,7 @@ export type Loop = {
   isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
   hasChanged: boolean // it changed a project file, or may have before this load of the mod
   isOld?: boolean // it was at work before this load of the mod
+  startedOn?: string // the model that its spawn answered
   isForked?: boolean // a skill started it, with no spawn, and neither names a model
   codeAt?: number | undefined // when it last changed code of the project's copy
   apart?: { copy: string; at: number; isBack?: true } | undefined // the same in a worktree of its own, while no check there has covered it. `isBack`: it reached the project then, as the run ended
@@ -119,6 +120,9 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   asks?: string // what a person asked for with it, not there where nobody typed its prompt
   args?: string // the words typed after a command's name
   isNamed?: boolean // a skill names its model, or may
+  isOver?: boolean // it ended, or none has begun since this load of the mod or a /clear
+  isFreed?: boolean // the person gave the choice of the model back in it
+  undo?: (() => void) | undefined // takes back what its prompt chose, there until an answer came
   isPlanned?: boolean // plan mode began in it, and its requests were moved for that
   way?: Way | undefined
   ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out
@@ -182,17 +186,17 @@ export type Live = {
   others: Map<string, true> // the latest prompts that nobody typed
   ids: Map<string, string> // the model that each family's name ran on here, as its answers tell
   asked: Asked // the conversation's requests that the day's usage doesn't have yet
-  isRenamed?: boolean // Claude was told that its conversation runs on another model than the session's
   skills?: { text: string; isNamed: boolean } | undefined // those loaded since the last turn, and whether one names a model or may
   forks: Fork[]
+  rows: Set<string> // the answers of /model that were read
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, searches: noSearches(), merged: nothingMerged(), others: new Map(), ids: new Map(), asked: NO_ASKED, forks: [],
-  isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, isCompacted: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
+  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, searches: noSearches(), merged: nothingMerged(), others: new Map(), ids: new Map(), asked: NO_ASKED, forks: [], rows: new Set(),
+  isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, isCompacted: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {
@@ -260,7 +264,7 @@ export function saidOf(live: Live, setup: Setup, text: string): string {
 export function ownOf<M extends string | null>(live: Live, model: M): M | string {
   const { resumed, book: { stay } } = live
   if (!resumed || !model || bare(model) !== bare(resumed.on) || !isPersons(live)) return model
-  return resumed.own ?? stay?.own ?? model
+  return stay?.own ?? resumed.own ?? model
 }
 
 /** Runs one read or write of the record after those before it. What it finds stands, with the changes still to be written on top.
@@ -337,7 +341,7 @@ export function forgetSession(live: Live, isClear: boolean, goesOn: (agentId: st
     if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
     if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
   }
-  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, advisor: live.advisor, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, isApps: live.isApps, runsAsAgent: live.runsAsAgent, mate: live.mate, isQuiet: live.isQuiet, isMarked: live.isMarked, said: isClear ? live.book.choice : undefined, ids: live.ids, resumed: live.resumed && { ...live.resumed, own: ownOf(live, live.resumed.on) }, logo: live.logo, typed: live.typed, flagged: live.flagged })
+  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no', isOver: true }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, advisor: live.advisor, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, isApps: live.isApps, runsAsAgent: live.runsAsAgent, mate: live.mate, isQuiet: live.isQuiet, isMarked: live.isMarked, said: isClear ? live.book.choice : undefined, ids: live.ids, resumed: live.resumed && { ...live.resumed, own: ownOf(live, live.resumed.on) }, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]
