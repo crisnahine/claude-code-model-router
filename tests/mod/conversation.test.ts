@@ -590,6 +590,7 @@ test('only an answer uses the free choice up: any after a compaction, and that t
     ['a prompt that fails, then a report', [prompt!(none), report!()], OPUS, 'sonnet'], ['one that is stopped, then a report', [stopped, report!()], OPUS, 'sonnet'],
     ['one that is stopped, then a load and a report', [stopped, loads, report!()], OPUS, 'sonnet'], ['one that fails, then a report that does', [prompt!(none), report!(none)], 'sonnet', 'sonnet'],
     ['a load in the turn of a prompt, then a compaction and a report', [midway, compacts, report!()], OPUS, OPUS], ['a load in the turn of a prompt, then a compaction', [midway, compacts], 'sonnet', 'sonnet'],
+    ['a report on the fallback model', [report!({ on: { model: SONNET } })], OPUS, 'sonnet'], ['a prompt on the fallback model', [prompt!({ on: { model: SONNET } })], OPUS, OPUS],
   ]
   for (const [what, does, ...goes] of rows) for (const [i, gives] of [compacts, givesBack].entries()) {
     const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
