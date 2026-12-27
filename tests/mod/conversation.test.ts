@@ -722,7 +722,10 @@ test('after a resume each model runs at its own effort again', async () => {
 test('after a resume an effort that the person set holds, also where it is the one the other model starts at', async () => {
   const goes = async (text: string, effort: string, saved: Dict, { typed, isLoaded, ...how }: Dict = {}) => {
     const s = await resumed({ answers: { list: 'sonnet', design: 'opus' }, settings: { user: { modelSettings: saved } }, ...how })
-    for (const args of typed ?? []) await s.fire('command.run', { command: 'effort', args }, async () => ({ text: '' }))
+    for (const one of typed ?? []) {
+      if (typeof one === 'string') await s.fire('command.run', { command: 'effort', args: one }, async () => ({ text: '' }))
+      else await s.fire('session.append', { door: 'command', uuid: 'e', message: { type: 'user', role: 'user', ...one, content: [{ type: 'text', text: `<local-command-stdout>${one.text}</local-command-stdout>` }] }, origin: { kind: 'unclassified' } })
+    }
     if (isLoaded) { // an option changes once the person looked at the status
       await s.fire('command.run', { command: 'model-router', args: '' })
       await s.rest()
@@ -736,6 +739,13 @@ test('after a resume an effort that the person set holds, also where it is the o
   const [high, args] = [{ [OPUS]: { effortLevel: 'high' } }, 'claude --continue --effort medium']
   for (const options of [always, {}]) for (const how of [{ typed: ['medium'] }, { args }, { args, isLoaded: true }, { args, typed: ['high', 'medium'] }]) assert.deepEqual(await goes('design it', 'medium', high, { options, ...how }), [OPUS, 'medium'], JSON.stringify([options, how]))
   assert.deepEqual(await goes('list it', 'high', { [SONNET]: { effortLevel: 'high' }, [OPUS]: { effortLevel: 'low' } }, { typed: ['high'] }), [SONNET, 'high'])
+  // A bare /effort opens a picker, and only a row tells what was chosen there (its words as on 2.1.358).
+  const row = (text: string, isMeta?: boolean) => ({ text, ...(isMeta ? { isMeta } : {}) })
+  const set = 'Set effort level to medium (saved as your default for new sessions): Balanced approach with standard implementation and testing'
+  for (const typed of [['', row(set)], ['', row('Set effort level to medium (this session only): Balanced approach')], ['high', '', row(set)], ['', row('Cancelled'), '', row(set)]]) assert.deepEqual(await goes('design it', 'medium', high, { typed }), [OPUS, 'medium'], JSON.stringify(typed))
+  // Neither a prompt nor a project's own command, whose text comes the same way, can say so for them.
+  const overruled = 'CLAUDE_CODE_EFFORT_LEVEL=high overrides this session — clear it and medium takes over'
+  for (const typed of [[''], ['', row('Cancelled')], ['', row(overruled)], [row(set)], ['', row(set, true)], ['', row('Cancelled'), row(set)], ['auto', row(set)]]) assert.deepEqual(await goes('design it', 'medium', high, { typed }), [OPUS, 'high'], JSON.stringify(typed))
   // Nobody set one, or they took it back.
   for (const how of [{}, { args: 'claude --continue' }, { typed: ['medium', 'auto'] }, { args, typed: ['auto'] }, { args, typed: ['auto'], isLoaded: true }]) assert.deepEqual(await goes('design it', 'medium', high, how), [OPUS, 'high'], JSON.stringify(how))
 })

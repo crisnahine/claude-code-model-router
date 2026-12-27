@@ -13,6 +13,7 @@ import { startEffort, titled, usualEffort } from '../core/session'
 import type { Setup } from '../core/setup'
 import { asked, NO_ASKED, withAsked } from '../core/usage'
 import type { Desk } from './board'
+import { noteChange } from './check'
 import { edit, idOf, isPersons, isRouted, keepSession, leaveWay, leftBy, likely, look, loopOf, optionsAt, ownOf, pickedOf, remember, switches, wake } from './live'
 import type { Doing, Fork, Live, To, Turn } from './live'
 import { commandLine, noteFailure } from './machine'
@@ -115,9 +116,19 @@ export async function noteWords($: EngineInterface, live: Live, desk: Desk): Pro
   return rows
 }
 
-/** A row of a command of the person's: the answer of /model tells of a pick also where it leaves the session on the model it had. */
-export async function noteCommand($: EngineInterface, live: Live, desk: Desk, { uuid, message: { content } }: SessionAppendInput): Promise<void> {
+/** A row of a command of the person's: the answer of /model tells of a pick also where it leaves the session on the model it had, and only that of a bare /effort what was
+ *  chosen in its picker. A project's own command and a prompt can bring a row with the same words (all measured on 2.1.358), so the first after the picker counts, and none
+ *  that Claude Code marks as a command's text. */
+export async function noteCommand($: EngineInterface, live: Live, desk: Desk, { uuid, message: { content, isMeta } }: SessionAppendInput): Promise<void> {
   const text = content.map(block => (block.type === 'text' ? block.text : '')).join('')
+  const [isAnswer, effort] = /^\s*<local-command-stdout>(?:Set effort level to (\w+))?/.exec(text) ?? []
+  const isPicked = live.isPicking && !!isAnswer && !isMeta
+  if (isPicked) live.isPicking = false
+  if (isPicked && effort) {
+    await wake($, live)
+    noteChange($, live, effort)
+    return refresh($, live, desk)
+  }
   if (!setIn([{ role: 'user', text }])) return
   await wake($, live)
   await notePick($, live, desk, text, { row: uuid, isNone: isDefault(text) })

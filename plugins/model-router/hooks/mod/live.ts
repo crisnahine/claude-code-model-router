@@ -184,6 +184,7 @@ export type Live = {
   isShown: boolean // that request still shows the effort: no other was set since, nor another model, and no skill set it for a turn that is over
   own?: string | null | undefined // the effort of its latest request that no skill set one for, until another is set
   typed?: string | null | undefined // the effort that the person set with /effort, --effort or an app's own control, null once they took that back
+  isPicking?: boolean // a bare /effort opened its picker, and the row that tells what the person chose there hasn't come yet
   others: Map<string, true> // the latest prompts that nobody typed
   ids: Map<string, string> // the model that each family's name ran on here, as its answers tell
   asked: Asked // the conversation's requests that the day's usage doesn't have yet
