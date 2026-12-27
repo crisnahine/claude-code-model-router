@@ -136,7 +136,7 @@ With `session_routing` on, your prompts go to Sonnet at your own provider to be 
 
 ## It routes agents too
 
-An agent is a helper that Claude starts for a part of the work. When nothing names a model for one, it runs on your session's, even for a file search. Model Router changes that as installed. In an Opus session we [claim no saving](docs/BENCHMARKS.md) for it. [On Fable](#if-your-session-runs-on-fable) the work cost less.
+An agent is a helper that Claude starts for a part of the work. When nothing names a model for one, it runs on your session's, in an Opus session even for a file search. Model Router changes that as installed. In an Opus session we [claim no saving](docs/BENCHMARKS.md) for it. [On Fable](#if-your-session-runs-on-fable) the work cost less.
 
 - **Claude picks by a short guide.** Haiku finds things, Sonnet works to a clear brief, and the rest stays on your model, or goes to Opus in a Fable session.
 - **Your limits hold.** You set the strongest and the weakest model that an agent may run on.

@@ -20,7 +20,7 @@ There are three usual reasons. Claude took the work for something that written r
 
 ## Does it make Claude start more agents?
 
-No. Claude decides that. Where it starts none, the plugin only adds its guide and the descriptions of its five agents to what Claude reads. If you want Claude told once, on long work, what agents are good for, set [`delegation`](GUIDE.md#delegation) to `on`.
+No. Claude decides that. Where it starts none, the plugin as installed only adds its guide and the descriptions of its five agents to what Claude reads. With `session_routing` on, it also tells Claude which model your conversation runs on. If you want Claude told once, on long work, what agents are good for, set [`delegation`](GUIDE.md#delegation) to `on`.
 
 ## Does it save money?
 
