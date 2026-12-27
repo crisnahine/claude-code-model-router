@@ -1,6 +1,7 @@
 // Model Router's mod: hears Claude Code's events and hands each to the part that answers it. Where a part fails, the event goes on as
 // it came. Claude Code silently drops the whole mod if $ is passed to anything but a function declaration at the top level of a file.
 import type { Caught, EngineInterface, Register } from 'claude-code'
+import { unmarked } from './core/text'
 import { reset, switchTo } from './mod/actions'
 import type { Outcome } from './mod/actions'
 import { forget, keepClosed, labelNow, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
@@ -50,7 +51,7 @@ async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> 
 async function pressed($: EngineInterface, live: Live, desk: Desk, work: Promise<Outcome>): Promise<void> {
   const { unseen } = await work
   refresh($, live, desk)
-  if (unseen) $.ui.toast(unseen)
+  if (unseen) $.ui.toast(unmarked(unseen))
 }
 
 /** What the pane's buttons do. Each is drawn again by what it changed. */

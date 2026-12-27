@@ -6,7 +6,7 @@ import { policyText } from '../core/report'
 import { running } from '../core/session'
 import type { Running } from '../core/session'
 import type { Setup } from '../core/setup'
-import { plain } from '../core/text'
+import { plain, unmarked } from '../core/text'
 import { statusParts } from '../view/facts'
 import type { Board } from '../view/ladder'
 import { textOf } from '../view/marks'
@@ -105,7 +105,7 @@ export async function notice($: EngineInterface, live: Live, lines: readonly str
   const fresh = lines.filter(line => !seen.includes(line) && !live.noticed.has(line)) // the second where two come at once
   for (const line of fresh) live.noticed.add(line)
   if (!fresh.length) return
-  for (const line of fresh) $.ui.log(line)
+  for (const line of fresh) $.ui.log(unmarked(line))
   await $.state.set(NOTICED, { lines: [...seen, ...fresh] }).catch(() => {})
 }
 

@@ -5,6 +5,7 @@ import type { Shown } from './facts'
 import { costOf, ladderOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
 import { dot, held, joined, modelName, stateColor, stateOf, textOf } from './marks'
+import type { Part } from './marks'
 import { effortPart, line, whyParts } from './parts'
 import { mapOf, modelIcon, stateIcon } from './svg'
 
@@ -16,6 +17,10 @@ const [CELL, MOST, LEAST, STEP] = [8, 2000, 220, 20] // pixels: a column, about,
 // No app counts below 20, and VS Code's side bar can be narrower still.
 const [PADDING, NARROW, TINY] = [1, 40, 24]
 const TIGHT = 0.3 // of a row. VS Code draws no step this small under its name
+
+/** The parts of a line with no words held together where the pane is too narrow for them: a browser would break those anywhere, also before the comma after
+ *  them. A dot stays with its word. */
+const loosened = (parts: readonly Part[], isTiny: boolean): Part[] => parts.map(part => (isTiny ? { ...part, text: part.text.replace(/\u00a0(?!·)/g, ' ') } : part))
 
 /** A model's bars, for beside its name: a reader that can't see them has the name. */
 export const modelMark = (kit: Kit, model: string): RenderElement => kit.Svg({ source: modelIcon(model), alt: '', width: 14, height: 17 })
@@ -75,12 +80,12 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48):
   return kit.Box({ flexDirection: 'column', rowGap: 'md', paddingX: PADDING, paddingY: 0.5, children: [
     kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [
       kit.Box({ justifyContent: 'space-between', alignItems: 'flex-end', columnGap: 'md', children: [
-        kit.Text({ size: 'heading', weight: 'semibold', children: agents.length ? joined(counts(agents, board?.past).map(({ state, count }) => countPart(state, count, 'app')), 'app').map(({ text, color, dim }) =>
+        kit.Text({ size: 'heading', weight: 'semibold', children: agents.length ? loosened(joined(counts(agents, board?.past).map(({ state, count }) => countPart(state, count, 'app')), 'app'), columns < TINY).map(({ text, color, dim }) =>
           kit.Text({ ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), children: text })) : 'No agents yet' }),
         ...(spent ? [kit.Box({ flexShrink: 0, children: kit.Text({ size: 'heading', weight: 'semibold', tabular: true, children: spent }) })] : []),
       ] }),
       kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', children: [
-        kit.Box({ flexDirection: 'column', width: 20, flexGrow: 1, flexShrink: 1, children: line(kit, sessionParts(shown), 'wrap') }),
+        kit.Box({ flexDirection: 'column', width: 20, flexGrow: 1, flexShrink: 1, children: line(kit, loosened(sessionParts(shown), columns < TINY), 'wrap') }),
         kit.Button({ key: 'route', label: isOff(shown) ? 'Turn routing on' : 'Turn routing off', ...(isOff(shown) ? { variant: 'primary' as const } : {}), onPress: () => shown.acts.route(isOff(shown) ? 'auto' : 'off') }),
       ] }),
     ] }),
