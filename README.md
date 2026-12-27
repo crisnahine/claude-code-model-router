@@ -12,7 +12,7 @@ Model Router is a free Claude Code plugin. With one option on, ordinary requests
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-**Then turn on `session_routing`** in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). Set it to `auto` if you never changed Claude Code's default, Opus 5.6 at `medium` effort. Set it to `always` if you saved a model or an effort, or have another default. Neither goes above your session's own model. Then type `/clear`, or start a new session: a conversation that already had an answer stays on your model. The option is a prototype, and `/model-router` says how it stands.
+**Then turn on `session_routing`** in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). Set it to `auto` if you never changed Claude Code's default, Opus 5.6 at `medium` effort. Set it to `always` if you saved a model or an effort, or have another default. Neither goes above your session's own model. Sonnet works at its own effort, also where yours is higher. Then type `/clear`, or start a new session. The option is a prototype.
 
 <!--block chart-saving-->
 
@@ -85,9 +85,10 @@ Two things speak against it:
 ## What it is like to use
 
 - **You type as before.** No command, and no model to pick.
-- **You see when it leaves your model.** A line in the chat says: "This conversation runs on Sonnet: ordinary work." The status line then names the model too. Until such a line comes, your session's own model answers.
-- **You have the last word.** Write "use opus for this" in a prompt to get a stronger model, or pick any model with `/model`. Your pick stands for that session, until you type `/model-router on`. With `always`, a new session sorts your prompts again.
-- **It can be on in two ways.** `auto` acts only in an Opus 5.6 session at `medium` effort or below, where nothing names a model, and not in `claude -p`. A model you saved with `/model` counts as named. `always` acts in [every session](docs/GUIDE.md#session-routing), unless you pick a model for it. In a Sonnet session hard work then stays on Sonnet.
+- **You see when it leaves your model.** A line in the chat says: "This conversation runs on Sonnet: ordinary work." The status line then names the model too. Until such a line comes, your session's own model answers. `/model-router` says which one it is now.
+- **You have the last word.** Write "use opus for this" in a prompt to get a stronger model, or pick any model with `/model`. Your pick stands for that session, until you type `/model-router on`. With `always`, a new session sorts your prompts again. With `auto` it doesn't, since `/model` also saves your pick for new sessions: choose the default there to undo that.
+- **It can be on in two ways.** `auto` acts only in an Opus 5.6 session at `medium` effort or below, where nothing names a model, and not in `claude -p`. `always` acts in [every session](docs/GUIDE.md#session-routing), unless you pick a model for it. In a Sonnet session hard work then stays on Sonnet, and in a Fable session it goes to Opus.
+- **A higher effort stays with your own model.** In a session at `xhigh`, ordinary work runs on Sonnet at Sonnet's own effort: `medium`, or the level you saved for it.
 - **In the desktop app** a model that you once chose there counts as a pick in every session. Type `/model-router on` in each conversation that you want sorted.
 - **If the sorting fails,** your session's own model does the work.
 
@@ -98,6 +99,8 @@ Two things speak against it:
 | Small and hard requests, mixed | **Model Router.** Hard work gets Opus, and you don't sort by hand |
 | Nearly all ordinary | `/model sonnet`, and no plugin. It was the cheapest here |
 | Nearly all hard | Opus alone. The plugin saves nothing on work that stays there |
+
+Claude Code has `/model opusplan` built in: Opus in plan mode, Sonnet outside it. That fits if you plan all hard work first. Model Router goes by what you ask for, so hard work gets Opus without plan mode too. We haven't measured one against the other.
 
 <!--block sides-->
 
@@ -110,7 +113,7 @@ Two things speak against it:
 
 <!--/block-->
 
-Against plain Sonnet the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->58% more<!--/f--> in dollars. What you get for it is Opus on hard work, without choosing each time.
+Against plain Sonnet the work cost <!--f over_sonnet-->48% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->58% more<!--/f--> in dollars.
 
 **We haven't proven that this is worth its price.** Of the <!--f stayed_runs-->126<!--/f--> runs that stayed on Opus <!--f stayed_solved-->125<!--/f--> were solved. Plain Sonnet solved <!--f stayed_sonnet-->124<!--/f--> in the same rounds, at about half the cost. By our rule it would have won against Opus too, and by more.
 
@@ -135,7 +138,7 @@ With `session_routing` on, your prompts go to Sonnet at your own provider to be 
 
 An agent is a helper that Claude starts for a part of the work. When nothing names a model for one, it runs on your session's, even for a file search. Model Router changes that as installed. In an Opus session we [claim no saving](docs/BENCHMARKS.md) for it. [On Fable](#if-your-session-runs-on-fable) the work cost less.
 
-- **Claude picks by a short guide.** Haiku finds things, Sonnet works to a clear brief, and the rest stays on your model.
+- **Claude picks by a short guide.** Haiku finds things, Sonnet works to a clear brief, and the rest stays on your model, or goes to Opus in a Fable session.
 - **Your limits hold.** You set the strongest and the weakest model that an agent may run on.
 - **A second try gets more:** your session's model, more effort, or a stronger model that you allow.
 - **Five agents come with it.** `scout` and `verifier` run on Haiku, `implementer` on Sonnet, and `architect` and `reviewer` on Opus.
