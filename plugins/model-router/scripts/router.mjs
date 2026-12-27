@@ -2638,10 +2638,11 @@ function startNote(agent, verifyGate) {
   return agent === "Plan" ? ASSUMED : null;
 }
 var named2 = (value, instead) => isPlain(value) ? value : instead;
+var placed2 = (setup, model) => setup.reg.family(model) ?? setup.placed(model);
 function isAbove(setup, model, moves = false) {
   const { reg, lists, input: { options: { cap } } } = setup;
-  const [name, family, { runs: runs2 }] = [model.trim().toLowerCase(), reg.family(model), setup.byVariable()];
-  if (!cap || !family || !reg.stronger(runs2.get(name) ?? runs2.get(family) ?? family, cap) || !setup.permitted().has(family)) return false;
+  const [name, family, by] = [model.trim().toLowerCase(), placed2(setup, model), setup.byVariable()];
+  if (!cap || !family || !reg.stronger(runsAs(reg, { runs: by.runs, byVariable: by }, model) ?? family, cap) || !setup.permitted().has(family)) return false;
   const id = setup.runsAs(model);
   return !id || moves && name === family || lists.permits(family, id);
 }
@@ -2652,10 +2653,11 @@ function hookNotice(setup, where, models) {
 function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: null }) {
   const { reg, input: { sessionModel, options: { cap, floor, force, subagentModel, workflowModel } } } = setup;
   const found = [];
+  const model = subagentModel && subagentModel.toLowerCase() !== "inherit" ? subagentModel : null;
   if (force) {
-    found.push(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${named2(subagentModel, "one model")}, whatever model a call names, so nothing can be chosen for one. ${cap || floor ? "The router refuses each one if that model is outside your limits, unless managed settings set it. " : ""}Unset it to let each agent run on the model that fits its work.`);
-  } else if (subagentModel && subagentModel.toLowerCase() !== "inherit") {
-    found.push(`CLAUDE_CODE_SUBAGENT_MODEL ${isPlain(subagentModel) ? `is ${subagentModel}` : "is set"}, so an agent whose call and file name no model runs on it${cap || floor ? ", inside your limits" : ""}, and Claude isn't told how to choose one. Unset it to let each agent run on the model that fits its work.`);
+    found.push(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${model ? named2(model, "one model") : "its conversation's own model"}, whatever model a call names, so nothing can be chosen for one. ${cap || floor ? "The router refuses each one if that model is outside your limits, unless managed settings set it. " : ""}Unset it to let each agent run on the model that fits its work.`);
+  } else if (model) {
+    found.push(`CLAUDE_CODE_SUBAGENT_MODEL ${isPlain(model) ? `is ${model}` : "is set"}, so an agent whose call and file name no model runs on it${cap || floor ? ", inside your limits" : ""}, and Claude isn't told how to choose one. Unset it to let each agent run on the model that fits its work.`);
   }
   if (workflowModel) {
     found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named2(workflowModel, "one model")}, whatever model its script names.${!(cap || floor) ? "" : holds.steps ? " The router refuses each one if that model is outside your limits, unless managed settings set it." : !bounds(reg, setup.input.options, setup.requested(workflowModel)) ? "" : " That model is outside your limits, so each of them stops here after its first request, unless managed settings set the variable. Unset it, or set it to a model inside them."}`);
@@ -2664,13 +2666,13 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
     found.push(`There are more models, variables or hooks in this project's ${theirs.vast.join(" and ")} than Model Router works through, so under the limits you set no agent starts here${!cap ? "" : holds.hooks ? ", and no hook that names a model runs" : ", and a hook there may run on any model"}. Look at what is in there before you go on.`);
   }
   if (!cap) return found;
-  const above2 = (model, moves = false) => isAbove(setup, model, moves);
+  const above2 = (model2, moves = false) => isAbove(setup, model2, moves);
   const { fallback, advisor, webSearch } = theirs;
-  const chain = fallback?.models.filter((model) => above2(model, true)) ?? [];
+  const chain = fallback?.models.filter((model2) => above2(model2, true)) ?? [];
   if (chain.length) {
-    found.push(`The fallbackModel chain in ${fallback.file} holds ${chain.map((model) => named2(model, "a model")).join(", ")}, above the max_tier you set (${cap}): a subagent whose model is overloaded can move to it. ${holds.steps ? "The router's step guard holds that request to your limits. " : ""}Lower or remove those entries, or raise max_tier.`);
+    found.push(`The fallbackModel chain in ${fallback.file} holds ${chain.map((model2) => named2(model2, "a model")).join(", ")}, above the max_tier you set (${cap}): a subagent whose model is overloaded can move to it. ${holds.steps ? "The router's step guard holds that request to your limits. " : ""}Lower or remove those entries, or raise max_tier.`);
   }
-  const by = sessionModel && above2(sessionModel) ? theirs.session?.find(({ key, value }) => key === "agent" || reg.family(value) === reg.family(sessionModel)) : void 0;
+  const by = sessionModel && above2(sessionModel) ? theirs.session?.find(({ key, value }) => key === "agent" || placed2(setup, value) === placed2(setup, sessionModel)) : void 0;
   if (by) {
     found.push(`This session itself runs on ${named2(sessionModel, "a model")}, above the max_tier you set (${cap}), which holds agents alone, and this project's ${by.file} sets \`${by.key}\`. /model changes the model for this session.`);
   }
@@ -4487,7 +4489,7 @@ var movedText2 = (model, bySession) => {
 };
 function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const { reg, input: { options, sessionModel } } = setup;
-  const placed2 = (model2) => {
+  const placed3 = (model2) => {
     const family = reg.family(model2);
     return (family && reg.trusted(family) ? family : null) ?? setup.placed(model2, !!model2 && bare(model2) === bare(sessionModel));
   };
@@ -4495,10 +4497,10 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const isOther = step2.first !== null && step2.first !== step2.model;
   const isMoved = own2 && step2.again || isOther;
   const chain = PRECEDENCE.map((source) => layers[source]?.fallback).find((models) => models) ?? [];
-  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed2).includes(placed2(step2.model)));
+  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed3).includes(placed3(step2.model)));
   if (!own2 && !isTheirs) return null;
   const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true);
-  const known = (model2) => placed2(model2) ?? bare(model2);
+  const known = (model2) => placed3(model2) ?? bare(model2);
   if (managedPins(options, around2).some((name) => known(name) === known(step2.model))) return null;
   if (own2 && around2.unread.length) return { answer: unreadStop(around2.unread) };
   const most = options.cap ?? reg.strongest([(setup.unrankable().has(bare(sessionModel)) ? null : session) ?? reg.trustedModel("complex"), setup.leastOpen()]);
@@ -4510,7 +4512,7 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const inside = tiers.filter((name) => fits(name) && !(most && reg.stronger(name, most)));
   const aim = (model2) => {
     const [isTheirs2, top] = [own2 && setup.unrankable().has(bare(model2)), reg.strongest(tiers)];
-    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed2(model2) ?? (options.cap && top);
+    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed3(model2) ?? (options.cap && top);
     if (!family) return null;
     const ran2 = !isTheirs2 && model2 && setup.requested(model2) || family;
     if (fits(ran2)) return null;
@@ -4540,8 +4542,8 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   }
   const isByChain = !options.cap && goes.isOver;
   const began = step2.first ?? step2.model;
-  const spent = [placed2(began), placed2(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
-  const model = open3([...new Set(chain.map(placed2))].filter((name) => !!name && !spent.includes(name) && fits(name)));
+  const spent = [placed3(began), placed3(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
+  const model = open3([...new Set(chain.map(placed3))].filter((name) => !!name && !spent.includes(name) && fits(name)));
   return model ? { model } : { answer: movedText2(step2.model, isByChain) };
 }
 var unreadStop = (files) => `Model Router: ${unreadWhy(files)}, and this agent stopped. Start it again, or where that doesn't help, ask the user to look at the file.`;

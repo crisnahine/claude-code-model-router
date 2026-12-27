@@ -11,7 +11,8 @@ const { guideNote, guideOf, stagesGuide, worksOf } = await import('../../plugins
 const { optionsOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
-const { handOff, HANDOFF, notices, startNote } = await import('../../plugins/model-router/hooks/core/notes.ts')
+const { handOff, HANDOFF, isAbove, notices, startNote } = await import('../../plugins/model-router/hooks/core/notes.ts')
+const { holdStep } = await import('../../plugins/model-router/hooks/core/steps.ts')
 
 const setup = (options: object = {}, env: Record<string, string> = {}, { sources = {}, session = 'claude-opus-5-6', user, isCloud = false, pins = {} }: { pins?: Record<string, string>; sources?: Record<string, Record<string, unknown>>; session?: string; user?: object; isCloud?: boolean } = {}) => {
   const made = build(shipped, user, null)
@@ -171,6 +172,10 @@ test('a variable that moves every subagent is named', () => {
   assert.doesNotMatch(told({}, forced), /limits/)
   assert.match(told({ min_tier: 'sonnet' }, forced), /for one\. The router refuses each one if/, 'one limit is enough')
   assert.deepEqual(notices(setup({}, { CLAUDE_CODE_SUBAGENT_MODEL: 'inherit' }), {}), [])
+  for (const env of [{}, { CLAUDE_CODE_SUBAGENT_MODEL: 'inherit' }, { CLAUDE_CODE_SUBAGENT_MODEL: 'Inherit' }] as Record<string, string>[]) {
+    assert.match(told({}, { ...env, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), /^CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on its conversation's own model, whatever model a call names/, 'none is named')
+  }
+  assert.match(told({}, { CLAUDE_CODE_SUBAGENT_MODEL: 'a b', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), /^CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on one model, /)
 })
 
 test('the variable for workflow agents is named with what the router does about it', () => {
@@ -212,6 +217,34 @@ test('an advisorModel alias that a variable points above max_tier is named', () 
   const advisor = { model: 'sonnet', file: 'x' }
   assert.match(notices(setup({ max_tier: 'sonnet' }, {}, { pins: { sonnet: 'claude-opus-5-6' } }), { advisor }).join('\n'), /^The advisorModel in this project's x is sonnet, above/)
   assert.deepEqual(notices(setup({ max_tier: 'sonnet' }), { advisor }), [])
+})
+
+test("a project's model is told as above max_tier where a request on it would be held: a whole ID by its own family and not by where a variable moves that alias, and a gateway's name by the family the person gives it to", () => {
+  const [FABLE, SONNET] = ['claude-fable-5-2', 'claude-sonnet-5-6']
+  const at = (cap: string, env: Record<string, string>, user: object = {}, session = 'claude-opus-5-6') => {
+    const world = worldOf({ files: { shipped }, options: { max_tier: cap }, env: new Map(Object.entries(env)), settings: { policy: {}, user: { env, ...user }, project: {}, local: {}, flag: {} }, marks: {}, now: 1 })
+    return { world, made: new Setup(world.from({ parent: session, nested: false, sessionModel: session })) }
+  }
+  const told = (cap: string, env: Record<string, string>, model: string, user = {}): number =>
+    notices(at(cap, env, user).made, { fallback: { models: [model], file: 'x' }, advisor: { model, file: 'x' }, webSearch: { model, file: 'x' }, hooks: [{ model, file: 'x' }] }).length
+  const [weaker, stronger] = [{ ANTHROPIC_DEFAULT_FABLE_MODEL: 'claude-opus-5-6' }, { ANTHROPIC_DEFAULT_SONNET_MODEL: FABLE }]
+  assert.deepEqual([told('opus', weaker, FABLE), told('opus', weaker, 'fable'), told('opus', stronger, SONNET), told('opus', stronger, 'sonnet')], [4, 0, 0, 4])
+  const glm = { ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-5', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'glm-5-air' }
+  assert.deepEqual([told('sonnet', glm, 'glm-5'), told('opus', glm, 'glm-5'), told('sonnet', glm, 'glm-5-air'), told('sonnet', glm, 'glm-6')], [4, 0, 0, 0])
+  assert.equal(told('sonnet', {}, 'glm-5', { modelOverrides: { 'claude-opus-5-6': 'glm-5' } }), 4)
+  // The session itself: only the setting that names its model is told.
+  const own = at('sonnet', glm, {}, 'glm-5').made
+  const by = (value: string): string => notices(own, { session: [{ key: 'model', value, file: 'x' }] }).join()
+  assert.match(by('glm-5'), /^This session itself runs on glm-5, above the max_tier you set \(sonnet\), .* sets `model`/)
+  assert.equal(by('glm-6'), '')
+  const values = [undefined, 'claude-haiku-5-5', SONNET, 'claude-opus-5-6', FABLE, 'glm-5']
+  for (const cap of ['haiku', 'sonnet', 'opus']) for (const opus of values) for (const sonnet of values) {
+    const env = Object.fromEntries(Object.entries({ ANTHROPIC_DEFAULT_OPUS_MODEL: opus, ANTHROPIC_DEFAULT_SONNET_MODEL: sonnet }).filter((pair): pair is [string, string] => !!pair[1]))
+    const { world, made } = at(cap, env)
+    for (const model of ['haiku', 'sonnet', 'opus', 'opus[1m]', 'best', 'fable', 'claude-haiku-5-5', SONNET, 'claude-opus-5-6[1m]', FABLE, 'claude-mythos-5-2', ...(Object.values(env).includes('glm-5') ? ['glm-5'] : [])]) {
+      assert.equal(isAbove(made, model), !!holdStep(made, world, { model, first: null, sent: null, again: false }), JSON.stringify([cap, env, model]))
+    }
+  }
 })
 
 test('a model the lists keep Claude Code from running brings no notice', () => {
