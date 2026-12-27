@@ -1,12 +1,12 @@
 // The model of the main conversation, where the option session_routing is on. It is chosen as the first request of a turn is about to go out, since only
 // then is it known what Claude Code sends that one on. Where something here fails, the request goes out as it came.
 import type { EngineInterface, HookStream, ModelUsage, SessionAppendInput, SessionMessage, SkillPromptInput, TurnStepInput, TurnStepResult } from 'claude-code'
-import { modelIn } from '../core/book'
+import { effortIn, modelIn } from '../core/book'
 import type { Book } from '../core/book'
 import { FREE, LATE, SORTER, choicesOf, goesTo, isDefault, isFor, judgeOf, namedIn, namesModel, nameOf, routingText, setIn, sortingText, stayText, toSort, wentOn } from '../core/conversation'
 import type { Choice, Stay } from '../core/conversation'
 import { bare } from '../core/ids'
-import { above } from '../core/levels'
+import { above, isEffort } from '../core/levels'
 import { autoText } from '../core/report'
 import { given, isPlain } from '../core/text'
 import { startEffort, titled, usualEffort } from '../core/session'
@@ -92,14 +92,16 @@ async function notePick($: EngineInterface, live: Live, desk: Desk, said: string
 
 const ROWS = 4_096 // the most rows Claude Code gives with their IDs, which it leaves out where nobody says how many (measured on 2.1.355 and 2.1.358)
 /** Looks up what the person said of the model since the last look: with --model as this process started, and with /model, which an event tells of too, but not in some
- *  setups. Gives the conversation's rows. */
+ *  setups. That command line can name an effort too. Gives the conversation's rows. */
 export async function noteWords($: EngineInterface, live: Live, desk: Desk): Promise<SessionMessage[]> {
   const read = await $.session.messages({ last: ROWS })
   const rows = Array.isArray(read) ? read : []
   const { CLAUDE_PID: pid = '' } = await $.process.hookEnv()
   if (pid !== (live.book.choice?.pid ?? '')) {
     const prompts = [...rows.filter(({ role }) => role === 'user').map(({ text }) => text), live.turn.asks ?? '']
-    const named = modelIn(await commandLine($), prompts)
+    const started = await commandLine($)
+    const [named, effort] = [modelIn(started, prompts), effortIn(started, prompts)]
+    if (live.typed === undefined && isEffort(effort)) live.typed = effort
     if (named && named !== 'default') await notePick($, live, desk, named, { pid })
     else await noteSaid($, live, { ...live.book.choice, pid })
   }
@@ -278,8 +280,8 @@ export async function routingOf($: EngineInterface, live: Live, setup: Setup, ro
 }
 
 const AS_IS: To = { to: null }
-/** After a resume Claude Code sends the effort it has for `model`, which it put the session on, where nobody chose another. */
-const homeOf = (setup: Setup, model: string, to: string): To => ({ to, efforts: [startEffort(setup, model), startEffort(setup, to)] })
+/** After a resume Claude Code sends the effort it has for `model`, which it put the session on, where nobody chose another. One that the person set holds on each. */
+const homeOf = ({ typed }: Live, setup: Setup, model: string, to: string): To => (typed ? { to } : { to, efforts: [startEffort(setup, model), startEffort(setup, to)] })
 type Step = Pick<TurnStepInput, 'model' | 'index'>
 /** Where a request of the main conversation goes. On another model than the session's own it runs at the effort that one has by itself, and never above the session's. */
 async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index }: Step, signal: AbortSignal): Promise<To> {
@@ -293,7 +295,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   if (sessionModel && live.book.stay && bare(live.book.stay.own) !== bare(sessionModel)) await notePick($, live, desk, sessionModel, { own: sessionModel })
   const [{ stay, choice }, own, named, isOpen] = [live.book, reg.family(sessionModel), ownOf(live, model), isRouted(live, setup)]
   const isResumed = bare(named) !== bare(model)
-  const theirs = isResumed ? homeOf(setup, model, named) : AS_IS
+  const theirs = isResumed ? homeOf(live, setup, model, named) : AS_IS
   // Where `auto` moved nothing the person reads nothing of it.
   const picked = isAlways || stay ? pickedOf(live, setup) : null
   if (picked) void notice($, live, [picked])
@@ -310,10 +312,10 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   }
   /** For a request on family `on`. After a resume, the session's own has to be named too, and the other one not. */
   const goes = (on: string): To => {
-    if (on === own) return on === reg.family(model) ? AS_IS : homeOf(setup, model, sessionModel)
+    if (on === own) return on === reg.family(model) ? AS_IS : homeOf(live, setup, model, sessionModel)
     const to = nameOf(setup, on)
     const [most, theirs] = [to && usualEffort(setup, idOf(live, setup, on)), startEffort(setup, sessionModel)]
-    return { to: on === reg.family(model) ? null : to, most, ...(isResumed ? { efforts: [startEffort(setup, model), above(most, theirs) ? theirs : most] } : {}) }
+    return { to: on === reg.family(model) ? null : to, most, ...(isResumed && !live.typed ? { efforts: [startEffort(setup, model), above(most, theirs) ? theirs : most] } : {}) }
   }
   const asks = index === 0 ? live.turn.asks : undefined
   if (asks === undefined) {
@@ -417,7 +419,7 @@ async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepIn
     const [was, on] = [live.book.stay?.on, setup.reg.family(own) ?? own]
     settle($, live, { on, own })
     refresh($, live, desk)
-    turn.way = { from: e.model, ...(bare(ownOf(live, e.model)) === bare(e.model) ? { to: own } : homeOf(setup, e.model, own)) }
+    turn.way = { from: e.model, ...(bare(ownOf(live, e.model)) === bare(e.model) ? { to: own } : homeOf(live, setup, e.model, own)) }
     turn.undo = undefined
     const failed = was && was !== on ? `${titled(was)} gave no answer.` : null
     const other = setup.reg.family(e.model)

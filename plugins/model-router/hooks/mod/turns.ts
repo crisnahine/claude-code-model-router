@@ -64,7 +64,7 @@ async function isApps($: EngineInterface, live: Live): Promise<boolean> {
   if (!['settings', 'plugins'].includes(await optionsAt($))) return false
   const started = `${await commandLine($)} `
   const effort = / --effort[= ](\S+) /.exec(started)?.[1]
-  if (isEffort(effort)) live.typed ??= effort // an app draws no logo that names it
+  if (live.typed === undefined && isEffort(effort)) live.typed = effort // an app draws no logo that names it
   return !/ (?:-p|--print) /.test(started)
 }
 
