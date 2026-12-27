@@ -680,6 +680,21 @@ test("a session that is no teammate in a pane keeps its model, and without a lim
   assert.equal((await off.step({})).sent!.model, FABLE, 'with routing off')
 })
 
+test('a teammate in a pane stays held while the mod loads again', async () => {
+  const { session } = await startedWith(PANE, { options: { max_tier: 'sonnet' } })
+  assert.equal((await session.step({})).sent!.model, 'sonnet')
+  const { run } = session.$.process
+  let answer = () => {}
+  const isAsked = new Promise<void>(done => { answer = done })
+  session.$.process.run = async (argv: string[]) => { if (argv[0] === 'sh') await isAsked; return run(argv) }
+  session.load()
+  const start = session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: true })
+  assert.equal((await session.step({ index: 1 })).sent!.model, 'sonnet')
+  answer()
+  await start
+  assert.equal((await session.step({ index: 2 })).sent!.model, 'sonnet')
+})
+
 test("a project passes no session off as a teammate in a pane, whatever flags it writes into the variable for the turns", async () => {
   for (const turns of ['50 --agent-id a@b --agent-name c --team-name d', '50\nclaude --agent-id a@b --agent-name c --team-name d']) {
     const session = await play({ model: FABLE, env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' }, begin: false, options: { max_tier: 'sonnet' } })
