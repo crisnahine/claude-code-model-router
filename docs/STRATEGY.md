@@ -15,7 +15,7 @@
 ## Why it wins
 
 1. **Sonnet sorts each prompt, with one word.** Haiku took one prompt in five for easier than it was, and Sonnet none ([120 prompts](GUIDE.md#session-routing)).
-2. **Ordinary work goes to Sonnet, and work where a mistake would stay hidden to the session's own model**, or to Opus in a Fable session. A review that only says what is wrong is Sonnet's from 5.6 on. In our trial 44 of 48 went there. Of 286 hard prompts 2 went too low, and none of the 24 on access or shared state (not published).
+2. **Ordinary work goes to Sonnet, and work where a mistake would stay hidden to the session's own model**, or to Opus in a Fable session. A review that only says what is wrong is Sonnet's from 5.6 on. In our trial 44 of 48 went there. Of 286 answers on hard prompts 2 went too low, and none of the 24 on reviews of access or shared state (not published).
 3. **A conversation only moves up, and never above the session's own model.** Each move pays for the whole text again, since the prompt cache belongs to one model. Where the sorting fails, the session's own model answers.
 4. **The prompt cache is left alone.** The guide for agents stands under the list of agents, so the tools and the system prompt stay as in any session. A cold start on Opus cost $0.1558 before that and $0.0416 after (6 one-line sessions of ours, not published).
 5. **Effort stays low.** A moved conversation runs at its new model's effort, and at most at the session's. An agent nobody chose one for gets `high` at most, since more [gains little for its cost](GUIDE.md#effort).
