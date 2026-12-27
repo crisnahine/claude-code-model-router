@@ -48,8 +48,8 @@ test('a prompt of 200,000 characters is read in linear time, whatever it repeats
     '\n    ', 'please ', 'use the ', '4.', '\x00', 'not use opus ', '.`<!?/\n\'" use ', '<pasted_content', '<pasted_content id="a', '</pasted_content id="b">', '`<system-reminder>`', '` <system-reminder ',
     '<ide_selection>', '</ide_selection', '~~~\n\n', 'on the claude ', 'instead of ', 'a/b. ', 'use opus for a ', ' and opus to a', 'never, ever ',
     'use opus, no, ', 'use opus for ', 'for ', 'for a ', 'if a it ', 'run a on ', 'the opus a, ', 'i want you to ', 'switch a to ', '- ', ': ', '(', '* ', '5.5.', '<terminal ', '</ terminal', 'the ', 'a-', 'a-er ', 'a:']
-  for (const [unit, first] of [...units.flatMap(unit => ['', 'use '].map(first => [unit, first] as const)), [' ', 'fix </'], ['\n', '</'], ['"', 'use opus'], ['*', 'use opus']] as const) {
-    const text = `${first}${unit.repeat(200_000 / unit.length)} on opus. Use opus`
+  for (const [unit, first] of [...units.flatMap(unit => ['', 'use '].map(first => [unit, first] as const)), [' ', 'fix </'], ['\n', '</'], ['"', 'use opus'], ['*', 'use opus'], ['-', 'opus for the review '], ['not for any ', 'opus ']] as const) {
+    const text = `${first}${unit.repeat(200_000 / unit.length)} on opus${first === 'opus ' ? ', x' : ''}. Use opus`
     const times = [0, 1, 2].map(() => {
       const start = performance.now()
       modelsIn(reg, text)

@@ -286,7 +286,7 @@ function redoOf({ earlier: done, teammate }: Facts, reg: Registry, settings: Set
   const level = done && parseLevel(done.level)
   if (!level || !reg.family(done.model)) return null
   return { done, level, free: !envEffort(settings, teammate),
-    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes.
+    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes, where that gives no more.
     keeps: !!(settings.subagentEffort && !settings.effortLevel && !teammate) }
 }
 
@@ -344,7 +344,7 @@ function restsOn({ agent, definition, parent }: Facts, { builtIn }: Asked, model
 function movedStart(facts: Facts, reg: Registry, settings: Settings, asked: Asked): Start | null {
   const { agent, definition, parent, runs } = facts
   // Behind a gateway's own model name nothing tells that the weakest is there.
-  const finder = agent === 'Explore' && definition?.source === 'builtin' && parent ? reg.modelFor('lookup') : null
+  const finder = agent === 'Explore' && definition?.source === 'builtin' && !definition.inherits && parent ? reg.modelFor('lookup') : null
   if (finder && !(finder === 'haiku' && facts.hasOldHaiku) && reg.stronger(parent, runs.get(finder) ?? finder)) {
     const target = (settings.floor && runs.get(finder)) || finder
     return { target, level: 'lookup', source: 'router', because: { kind: 'finder' }, why: `${agentName(agent)} only finds, so it runs on ${target}` }
@@ -639,7 +639,9 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable], final, settings.cap ?? out.bound, settings.floor)
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final)!
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded
-  const kept = keeps && final === ran && !done.noEffort ? before : null
+  // Any of these may decide where the redo names none.
+  const others = [facts.toolInput.effort, facts.definition?.effort, facts.spawnerEffort, facts.turnEffort ?? settings.subagentEffort?.toLowerCase()].filter(given).map(String)
+  const kept = keeps && final === ran && !done.noEffort && !others.every(one => above(one, before)) ? before : null
   const [last, changed] = effortOn(free ? effort : kept, final, facts)
   // The session's effort floor can lift a kept effort, which is a step too.
   out.noStep = final === ran && !(last && above(last, before))

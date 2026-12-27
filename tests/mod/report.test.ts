@@ -174,7 +174,45 @@ test('explain and the policy name the model that a setting runs an alias on, als
     + 'Why: Explore only finds, so it runs on haiku; the call goes out as haiku, which ANTHROPIC_DEFAULT_HAIKU_MODEL runs on sonnet.')
   assert.match(explainText(pinned, call('general-purpose', { model: 'haiku' })), /runs on \*\*sonnet\*\*/)
   assert.match(policyText(pinned, [call('Explore')]), /\| Explore \| sonnet \|/)
+  // Both of the policy's tables, for a rule's level too.
+  const [opus, user] = [{ ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-sonnet-5-6' }, { agents: { mine: { level: 'complex' } } }]
+  const text = policyText(setup({}, 'claude-haiku-5-5', { env: opus, user }), [call('mine')])
+  assert.match(text, /\| mine \| sonnet \| high \|/)
+  assert.match(text, /\| complex \| sonnet \| high \|/)
+  assert.match(policyText(setup({}, 'claude-haiku-5-5', { user }), [call('mine')]), /\| complex \| opus \| high \|/)
   assert.match(explainText(setup(), call('Explore')), /runs on \*\*haiku\*\*[^;]*so it runs on haiku\.\n/)
+})
+
+test('where modelOverrides moves one version alone, explain and the policy keep to the family of the alias and say so', () => {
+  const at = (modelOverrides: Record<string, string>, model?: string) => setup({}, model, { settings: { user: { modelOverrides } } })
+  const old = at({ 'claude-haiku-4-5-20251001': 'claude-sonnet-5-6' })
+  assert.match(explainText(old, call('Explore')), /runs on \*\*haiku\*\*[^]*\nWhy: Explore only finds, so it runs on haiku; the call goes out as haiku, and modelOverrides runs one version of haiku on sonnet\.\n/)
+  const text = policyText(old, [call('Explore')])
+  assert.match(text, /\| Explore \| haiku \|/)
+  assert.match(text, /\| lookup \| haiku \|/)
+  // The conversation's own version tells which one the alias runs.
+  const told = at({ 'claude-opus-5-6': 'claude-sonnet-5-6' })
+  assert.match(policyText(told, []), /\| complex \| sonnet \|/)
+  assert.match(policyText(at({ 'claude-opus-5-5': 'claude-sonnet-5-6' }), []), /\| complex \| opus \|/)
+})
+
+test('explain says that the router changes a call whose own model the lists close, and what it sends', () => {
+  const lists = { settings: { user: { availableModels: ['opus', 'claude-sonnet-5-6', 'haiku'] } } }
+  const mine = (model: string) => ({ ...call('mine'), definition: { source: 'user', model } })
+  assert.match(explainText(setup({}, undefined, lists), mine('claude-sonnet-4-5')), /`mine` runs on \*\*sonnet\*\*.* The router changes the call\.\nWhy: the agent names its own model; availableModels or deniedModels closes claude-sonnet-4-5 here, so the router sends sonnet\.\n/)
+  assert.match(explainText(setup({}, undefined, lists), mine('claude-sonnet-5-6')), /The router leaves the call as it is\./)
+  assert.match(explainText(setup({}, undefined, lists), call('general-purpose', { model: 'claude-sonnet-4-5' })), /The router changes the call\.\nWhy: the call names a model; availableModels or deniedModels closes claude-sonnet-4-5 here, so the router sends sonnet\.\n/)
+  assert.match(explainText(setup(), mine('claude-sonnet-4-5')), /The router leaves the call as it is\./)
+  assert.match(explainText(setup({}, 'claude-sonnet-5-6', lists), mine('claude-sonnet-4-5')), /runs on \*\*sonnet\*\*.* The router leaves the call as it is\./, 'as on its conversation\'s model')
+  const variable = { ...lists, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'claude-sonnet-5-6' } }
+  assert.match(explainText(setup({}, undefined, variable), mine('claude-sonnet-4-5')), /runs on \*\*sonnet\*\*.* The router leaves the call as it is\./, 'as on the variable\'s model')
+  // The variable's own version can be closed, and an alias by the version that modelOverrides runs it on.
+  const old = { ...lists, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'claude-sonnet-4-5' } }
+  assert.match(explainText(setup({}, undefined, old), call('general-purpose')), /runs on \*\*sonnet\*\*.* The router changes the call\.\nWhy: .*; availableModels or deniedModels closes claude-sonnet-4-5 here, so the router sends sonnet\.\n/)
+  assert.doesNotMatch(explainText(setup({}, 'claude-sonnet-5-6', old), call('general-purpose')), /changes the call|closes/, 'as on its conversation\'s model')
+  assert.match(explainText(setup({}, undefined, { env: old.env }), call('general-purpose')), /The router leaves the call as it is\./, 'no lists')
+  const moved = { settings: { user: { availableModels: ['opus', 'sonnet'], modelOverrides: { 'claude-haiku-4-5-20251001': 'claude-sonnet-5-6' } } } }
+  assert.match(explainText(setup({}, undefined, moved), call('general-purpose', { model: 'haiku' })), /runs on \*\*sonnet\*\*.* The router changes the call\.\nWhy: .*; availableModels or deniedModels closes haiku here, so the router sends sonnet\.\n/)
 })
 
 test('explain says where the router sends a listed ID in place of an alias that the lists don\'t open', () => {
@@ -188,10 +226,13 @@ test('explain says where the router sends a listed ID in place of an alias that 
   for (const entry of ['eu.anthropic.claude-sonnet-5-6', 'claude-sonnet-5']) {
     const lost = lists('opus', entry, 'haiku')
     assert.equal(explainText(lost, named).split('\nModels in use')[0], "`general-purpose` runs on a model nothing here can tell, at the effort Claude Code sets. The router leaves the call as it is.\n"
-      + "Why: the call names a model; availableModels and deniedModels leave sonnet open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model.", entry)
-    assert.match(modelsText(lost.input.options, models(lost)), /\| sonnet \| [^|]* \| open, but availableModels and deniedModels let in no form that is sure to start it here \|/, entry)
+      + "Why: the call names a model; availableModels or deniedModels may close the version that sonnet runs here, and Claude Code then runs the agent on its conversation's model.", entry)
+    assert.match(modelsText(lost.input.options, models(lost)), /\| sonnet \| [^|]* \| open, but availableModels or deniedModels may close the version it runs here \|/, entry)
     assert.match(explainText(lost, call('general-purpose', { model: 'opus' })), /runs on \*\*opus\*\*/, "the session's own")
   }
+  // The version that the person's own variable names can be closed too, where the lists let in every other.
+  const pinned = setup({}, 'us.anthropic.claude-opus-5-6', { env: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1', ANTHROPIC_DEFAULT_SONNET_MODEL: 'us.anthropic.claude-sonnet-5-5' }, settings: { policy: { deniedModels: ['claude-sonnet-5-5'] } } })
+  assert.match(modelsText(pinned.input.options, models(pinned)), /\| sonnet \| [^|]* \| open, but availableModels or deniedModels may close the version it runs here \|/)
 })
 
 test('the policy says what a limit, a lock or a forced model leaves of a level', () => {

@@ -220,7 +220,7 @@ class Shipped(unittest.TestCase):
         rounds = json.loads((ROOT / "bench/headline.json").read_text(encoding="utf-8"))["hand"]
         facts = set()
         for told in (rounds["round"], rounds["fable"]):
-            ran = re.search(r"^- \*\*What was measured:\*\* .*?`[0-9a-f]{8}`.*? \d+ ([A-Z][a-z]+ 20\d\d)\. ", (ROOT / told["page"]).read_text(encoding="utf-8"), re.M)
+            ran = re.search(r"^- \*\*What was measured:\*\* .*?`[0-9a-f]{7,40}`.*? \d+ ([A-Z][a-z]+ 20\d\d)\. ", (ROOT / told["page"]).read_text(encoding="utf-8"), re.M)
             self.assertIsNotNone(ran, told["page"])
             facts |= {told["page"].removeprefix("docs/"), ran[1], *(told[key] for key in ("opus", "sonnet", "model") if key in told)}
         own = rf'alt="version {MANIFEST["version"]}"|"softwareVersion": "{MANIFEST["version"]}"|Version {MANIFEST["version"]}, released '  # the badge, the site's facts and its footer

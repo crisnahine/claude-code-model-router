@@ -184,6 +184,7 @@ export type Live = {
   isShown: boolean // that request still shows the effort: no other was set since, nor another model, and no skill set it for a turn that is over
   own?: string | null | undefined // the effort of its latest request that no skill set one for, until another is set
   typed?: string | null | undefined // the effort that the person set with /effort, --effort or an app's own control, null once they took that back
+  isPicking?: boolean // a bare /effort opened its picker, and the row that tells what the person chose there hasn't come yet
   others: Map<string, true> // the latest prompts that nobody typed
   ids: Map<string, string> // the model that each family's name ran on here, as its answers tell
   asked: Asked // the conversation's requests that the day's usage doesn't have yet
@@ -327,12 +328,14 @@ export function keepSession($: EngineInterface, live: Live): void {
 export async function takeSession($: EngineInterface, live: Live): Promise<void> {
   const { value } = await $.state.get(SESSION).catch(() => ({ value: undefined }))
   if (!value) return
-  // Claude Code can tell a new load of its settings before this is read. An effort that stood there already is no news.
-  if (live.flagged !== undefined && live.flagged === value.flagged) live.typed = value.typed
+  // The person can set an effort before this is read, and then neither the one before holds nor what the requests showed. Claude Code can tell a new load of its settings
+  // before it too. An effort that stood there already is no news.
+  if (live.typed === undefined || (live.flagged !== undefined && live.flagged === value.flagged)) {
+    live.typed = value.typed
+    live.own ??= value.own
+  }
   live.resumed ??= value.resumed
-  live.own ??= value.own
   live.logo ??= value.logo ?? null
-  live.typed ??= value.typed
   live.flagged ??= value.flagged
   if (value.isMate) live.mate ??= unheld()
   if (value.isFreed) live.turn.isFreed = true
@@ -485,6 +488,6 @@ export async function sceneOf($: EngineInterface, live: Live, names: readonly st
   const { setup, world } = found
   const model = setup.input.sessionModel
   // Its latest request tells nothing of the next one's effort once another was set.
-  const sessionEffort = live.isShown ? live.effort : model ? sureEffort(setup, model, live.logo ?? live.typed) : null
+  const sessionEffort = live.isShown ? homeEffort(live, setup, live.effort) : model ? sureEffort(setup, model, live.logo ?? live.typed) : null
   return { ...found, around: { ...aroundOf(live, world), sessionEffort, define: name => known.get(name) ?? null } }
 }

@@ -71,9 +71,9 @@ def build_of(page: str, root: Path = ROOT) -> str:
     if not found:
         raise SystemExit(f'{page} doesn\'t say which build ran. Name its commit in the line "**What was measured:**".')
     build = found[1]
-    frozen = [json.loads(path.read_text(encoding="utf-8"))["commit"] for path in sorted(root.glob("bench/*/FROZEN.json"))]
+    frozen = [json.loads(path.read_text(encoding="utf-8"))["commit"] for path in sorted(root.glob("bench/*/FROZEN.json")) if f"bench/{path.parent.name}/" in text]
     if not any(build.startswith(commit) or commit.startswith(build) for commit in frozen):
-        raise SystemExit(f"{page} names {build}, and no round froze that build. The FROZEN.json among the round's records in bench/ has the commit that ran.")
+        raise SystemExit(f"{page} names {build}, and no round froze that build. The page has to link its round's folder in bench/, whose FROZEN.json has the commit that ran.")
     return build
 
 
@@ -120,7 +120,7 @@ def pend(why: str, root: Path = ROOT) -> str:
 def places(root: Path = ROOT) -> list[tuple[str, int, str]]:
     """Each place in a page that is marked as still to fill: the page, the line and what goes there. A mark in backticks only speaks of one."""
     out = []
-    for path in sorted({path for pattern in PAGES for path in root.glob(pattern)}):
+    for path in sorted({path for pattern in PAGES for path in root.glob(pattern)}, key=Path.as_posix):  # Windows sorts paths without their case
         text = re.sub(r"`[^`\n]*`", lambda code: " " * len(code[0]) if "<!--" in code[0] else code[0], path.read_text(encoding="utf-8"))
         out += [(path.relative_to(root).as_posix(), text.count("\n", 0, one.start()) + 1, " ".join(one[1].split())) for one in PLACE.finditer(text)]
     return out

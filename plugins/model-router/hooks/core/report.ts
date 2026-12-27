@@ -155,7 +155,7 @@ function atLevel(setup: Setup, level: Level): { model: string | null } & Held {
   const { reg } = setup
   const usable = setup.usable()
   const model = usable.length ? reg.clamp(reg.modelFor(level), usable, commonOf(setup).parent) : null
-  return { model, ...heldFor(setup, model, reg.effort(level)) }
+  return { model: model && (setup.mayStay(model) ? model : runsHere(setup, model)), ...heldFor(setup, model, reg.effort(level)) }
 }
 
 /** What the router holds the effort to that nobody chose, after what else it sets one for: nothing where one level is set for every request. */
@@ -300,7 +300,7 @@ export function stateOf(setup: Setup, marks: Marks, name: string, now: number): 
   if (!setup.permitted().has(name)) return ['not_permitted', 'not permitted by the availableModels or deniedModels setting']
   if (why) return ['routed_around', `resting until it is tried again (${why})`]
   if (marks[name]?.ranAs) return ['working', 'open, and has run']
-  return ['not_used', setup.isReached(name) ? 'open, no finished run on record' : 'open, but availableModels and deniedModels let in no form that is sure to start it here']
+  return ['not_used', setup.isReached(name) ? 'open, no finished run on record' : 'open, but availableModels or deniedModels may close the version it runs here']
 }
 
 export const HELD_DAYS = 7 // how far back a project's asks that weren't followed are listed

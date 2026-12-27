@@ -268,7 +268,7 @@ export class Setup {
     names = names.filter(n => this.permitted().has(n))
     if (!floor) return names
     const above = names.filter(n => strength(n) >= this.reg.strength(floor))
-    return above.length ? above : names.slice(-1)
+    return above.length ? above : names.sort((a, b) => strength(a) - strength(b)).slice(-1)
   })
 
   /** The family of the model that the conversation runs on, null where nothing here tells it. Under a limit a name that only a project's settings give a model
@@ -633,6 +633,10 @@ export class Setup {
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
   readonly named = lazy(() => this.movesOf(true))
   readonly byVariable = lazy(() => (this.parents().size ? this.movesOf(false) : this.named()))
+  /** Whether nothing here tells that the alias `name` runs the version that an entry of modelOverrides moves. Under a limit it counts as moved all the same. */
+  mayStay(name: string): boolean {
+    return this.named().movedBy.get(name) === MAPS && this.endsOf(name, this.lists, true).has(name)
+  }
 
   /** Whether a project's settings send requests to another server or account than the user's own, or may, where one of them wasn't read. */
   private readonly isElsewhere = lazy((): boolean => {

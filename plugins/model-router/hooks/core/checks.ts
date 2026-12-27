@@ -447,7 +447,7 @@ const RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|ru
  *  these do: a test's name can say `no files found`. */
 const [JEST_FILES, JEST_TESTS] = [/^PASS .*\.[cm]?[jt]sx?(?: \(.*)?$|^Test Suites: (?:\d+ skipped, )?\d+ passed, .*$/gm, /^Tests: /m]
 /** All that `| tail -5` leaves of `cargo test` in a library without tests in its docs, which it comes to only once the others passed. */
-const DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/
+const DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; (?=.* 0 filtered out;).*$/
 /** Claude Code's own words in a result. */
 const OWN = /^(?:\(\w+ completed with no output\)|Exit code \d+|Shell cwd was reset to .+)$/gm
 /** An output with its colors and Windows' line ends gone and, of a long one, the middle. */
@@ -461,7 +461,7 @@ export function neverRan({ commands, at, isLost }: Check, output: string, isErro
   const says = (list: readonly RegExp[], shown = text): boolean => list.some(one => one.test(text)) && !RAN.test(shown)
   const others = text.replace(SKIPPED, '')
   if (!text.trim() && commands[at]!.words.includes('--if-present')) return true
-  return ONLY_MAKE.test(text.trimStart()) || ((isError || isLost) && says(UNSTARTED, text.replace(NOT_SET_UP, ''))) || (others !== text && !DID.test(text) && !RAN.test(others.replace(NODES, ''))) || (says(NOTHING, JEST_TESTS.test(text) ? text.replace(JEST_FILES, '') : text) && !(DOC_TESTS.test(text) && commands.some(({ words }) => words[0] === 'tail')))
+  return ONLY_MAKE.test(text.trimStart()) || ((isError || isLost) && says(UNSTARTED, text.replace(NOT_SET_UP, ''))) || (others !== text && !DID.test(text) && !RAN.test(others.replace(NODES, ''))) || (says(NOTHING, JEST_TESTS.test(text) ? text.replace(JEST_FILES, '') : text) && !(DOC_TESTS.test(text.trimEnd()) && commands.some(({ words }) => words[0] === 'tail')))
 }
 
 /** How a result says that its command goes on in the background, with the id that names its output file. */

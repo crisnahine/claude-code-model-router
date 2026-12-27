@@ -88,7 +88,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | Leave the built-in Explore on the model Claude Code gives it: your session's own, or from Fable mostly Opus | `{"agents": {"Explore": {"route": false}}}` in your [override file](#override-files) |
 | Have ordinary requests of your own run on Sonnet | Set `session_routing` to `auto` if you never changed Claude Code's default, Opus 5.6 at `medium` effort. If you saved a model or an effort, or your default is another one, set it to `always` ([more](#session-routing)) |
 | Skip the check at the end of a turn | Set `verify_gate` to `false` |
-| Be asked when a session starts on a weak setup | Run `/model-router check on` |
+| Be asked when a session starts on a weak setup | In a terminal, run `/model-router check on`. In an app the question [mostly doesn't come](#the-session-check) |
 | Fix one agent's model | In your override file: `{"agents": {"my-agent": {"model": "opus"}}}` |
 | Leave one agent alone | `{"agents": {"my-agent": {"route": false}}}` in your override file |
 | Run a subagent on Sonnet when its call names no model | `{"unnamed": {"needs": 2, "effort": "medium"}}` in your override file |
@@ -223,7 +223,7 @@ One line under the prompt, or above it in VS Code. In a terminal it stands below
 ▁▃▅▇ routing on · 2 working · 1 failed · 4 done · $0.633 est.
 ```
 
-An app can cut this line short, so there it starts with what failed: `1 failed · 2 working · $0.633 est. · 4 done`. "Routing on" stands there only until the first agent, and "routing off" always. In a narrow terminal it leaves out what is done, then the cost. Where the window is low too, it has one row, and what has no room there is counted: `2 failed · 1 stopped · 7 more`. An agent whose end isn't known counts only in the cost.
+An app can cut this line short, so there it starts with what failed: `1 failed · 2 working · $0.633 est. · 4 done`. "Routing on" stands there only until the first agent, and "routing off" always. In a narrow terminal it leaves out what is done, then the cost. Where that doesn't fit the rows it has, as in a low window or under a status line of your own, what has no room is counted: `2 failed · 1 stopped · 7 more`. An agent whose end isn't known counts only in the cost.
 
 While [session routing](#session-routing) has your conversation on another model than your session's, the line names that one, as in `▃ Sonnet 5.6 answers`. That stays however narrow the terminal is, and in an app it comes first.
 
@@ -261,7 +261,7 @@ It gives the model, why, the effort, and once the agent has run, its time and co
 | your limits don't know the model Claude named | The call named one Model Router can't place, so it runs on one that is inside your limits |
 | a second try, one step up | It is a [redo](#redo). It can also say "no step left", or what else decided it, such as "your limit is Sonnet" |
 | resting after failed calls | The router went around a model that [wasn't available](#fix-a-surprise) |
-| moved after the call | The call went out for the model after "from", and the agent runs on another one. Claude Code's own `fallbackModel` does that, and so does a limit you set while the agent works |
+| moved after the call | The call went out for the model after "from", and the agent runs on another one. Claude Code's own `fallbackModel` does that. So does a limit you set while the agent works, and a model list that has the model under [an ID that doesn't open it here](#organization-allowlists) |
 
 Each family has one mark and one color: `▁` Haiku, `▃` Sonnet, `▅` Opus, `▇` Fable, and `◆` for any other. A terminal without UTF-8, the Linux console and a plain Windows console window get `.`, `o`, `O`, `@` and `?`. The desktop app and VS Code draw bars, from one filled for Haiku to four for Fable, or a diamond.
 
@@ -352,7 +352,7 @@ The effort in the first answer is an estimate until the next request shows it. C
 - the agents at work in a session that is killed, as with `kill -9`
 - the cost of [a summary the router makes](SECURITY.md#what-it-sends) for an agent that it holds
 - the summary that Claude Code makes when your own conversation is compacted
-- the requests that your own conversation made in a turn before an option of the plugin changed or the session was killed, and those that sorted its prompts
+- your own conversation's requests, and those that sorted its prompts, from a turn in which an option of the plugin changed or the session was killed, up to that moment
 
 ### In a script
 
@@ -366,9 +366,9 @@ Each answer has a `schema` key. It can also have an `ignored` list, with each wo
 
 - **`usage`** (`model-router.usage/2`): `calls` counts the calls routed and `routed` those of them that it changed or refused. `main` and `sorting` have the requests and tokens of your own conversations and of the sorting, for each model. `unknown_price` and `no_estimate` name 100 agents at most, sorted by name. Where several days have more, those called most are kept, and `spend.more` counts the rest.
 - **`models`** (`model-router.models/4`): `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. The rows of `held_back` with `within_days` name 100 agents at most too, and `held_back_more` counts the rest.
-- **`explain`** (`model-router.explain/1`): `agent_known` is `false` for an agent that no request has named yet, as in `claude -p`, unless it is built in or this plugin's own. The model and the effort in a file of yours or the project's then count as they stand on disk, and only what no such file names is left out. With `route: false` in your rule for the agent, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is.
+- **`explain`** (`model-router.explain/1`): `agent_known` is `false` for an agent that no request has named yet, as in `claude -p`, unless it is built in or this plugin's own. The model and the effort in a file of yours or the project's then count as they stand on disk, and only what no such file names is left out. With `route: false` in your rule for the agent, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is. `model` is also `null` where no agent runs, as for a call that is refused, and where the router can't tell the model: your lists may close it, or the router doesn't know its name, as with some gateways. `reason` says which.
 
-Where the plugin's record can't be read, `usage` and `models` have an `error` that says why. The first then has no figures, and the second shows no model as resting.
+Where the plugin's record can't be read, `usage` and `models` have an `error` that says why. The first then has no figures, and the second shows no model as resting. Where Claude Code can't write the record, as with a full disk, `usage` has an `unkept` that says why. Runs can then be missing from its figures.
 
 ## Delegation
 
@@ -391,7 +391,7 @@ The note stays away where the session can't start an agent or runs as one itself
 With `session_routing` on, Model Router also chooses the model of your own conversation, and never one above your session's. So in a Sonnet session hard work stays on Sonnet. Set it in [`/config`](#configuration). It has two ways to be on:
 
 - **`auto`** is for you if you never changed Claude Code's default, Opus 5.6 at `medium` effort. It acts only on that model at `medium` or below, in a session opened at a terminal or in an app, where nothing names a model. That means no settings file, no variable, no `--model` and no pick. In every other session, and in `claude -p`, it does nothing. On a newer Opus it waits for an update of the plugin. Our benchmark had that model at `medium` too. In the first session where it acts, a line says so. The picker of `/model` also saves your pick for new sessions, so `auto` then leaves those alone too, until you choose the default there.
-- **`always`** is for you if you saved a model or an effort, or if your default is another model. It acts in every session, also in `claude -p`, unless you [pick a model for that session](#what-comes-before-session-routing). A model that only a settings file or a variable names doesn't stop it.
+- **`always`** is for you if you saved a model or an effort, or if your default is another model. It acts in every session but one that runs as an agent (`claude --agent`), also in `claude -p`, unless you [pick a model for that session](#what-comes-before-session-routing). A model that only a settings file or a variable names doesn't stop it.
 
 As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The prompt goes to the model for that work:
 
@@ -406,7 +406,7 @@ The prompt cache belongs to one model, so a conversation that changes its model 
 - The first prompt chooses freely, also after `/clear` or a compaction. A conversation that had an answer before you turned the option on, or began with a prompt nobody typed or a skill that names a model, stays on your session's model until then.
 - A later one moves the conversation only to a stronger model, and only when the prompt needs that. One that says the last answer is wrong needs at least the next stronger one.
 - On your session's own model it stays.
-- A prompt that you stop before any answer moves nothing.
+- A prompt that you stop before any answer, or that no model answers, moves nothing.
 
 A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The status line, the answer of `/model-router` and the pane say it too. Where no prompt chooses the model, `/model-router` says why. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. `/usage` prices each request by the model it ran on.
 
@@ -420,14 +420,14 @@ A line tells you when the conversation runs on another model than your session's
 
 ### Before you turn it on
 
-- **It fits short conversations, one job each.** The first hard prompt moves a conversation to your session's model, or to Opus in a Fable session. The move pays for the whole text again, and the conversation doesn't go back to a weaker one. In a simulation of ours, which isn't published, 40 prompts in one conversation cost over a third less where none was hard, and hardly less with one hard prompt in ten. With one in four they cost about 2% more, so leave it off if your work is often hard. [Late in two long ones](LATE_ANSWERS.md) Sonnet solved 20 of 20 ordinary prompts, as Opus did. But 20 are few, and from ten tasks: it could still fail one in seven, or more. Use `/clear` between jobs that have nothing to do with each other: the next prompt then chooses freely again, but Claude no longer has what it found out before.
+- **It fits short conversations, one job each.** The first hard prompt moves a conversation to your session's model, or to Opus in a Fable session. The move pays for the whole text again, and the conversation doesn't go back to a weaker one. In a simulation of ours, which isn't published, 40 prompts in one conversation cost over a third less where none was hard, and hardly less with one hard prompt in ten. With one in four they cost about 2% more, so leave it off if your work is often hard. [Late in two long ones](LATE_ANSWERS.md) Sonnet solved 20 of 20 ordinary prompts, as Opus did. But 20 are few, and from ten tasks: it could still fail one prompt in seven, or more. Use `/clear` between jobs that have nothing to do with each other: the next prompt then chooses freely again, but Claude no longer has what it found out before.
 - Your prompt goes to Sonnet at your own provider, with the text of a skill you typed, and over 8,000 characters without its middle. The end of Claude's last answer goes with it. Each prompt waits for this, until the conversation is on your session's model. It costs about <!--f sort_usd-->a fifth of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f--> each time.
 - On the chosen model the conversation runs at the effort your settings save for that model under `modelSettings`, else at that model's own default, and never above your session's. An effort for one turn holds on any model, as with `ultrathink` or a skill that sets one. Back on your session's model, its own effort is back too.
 - Your agents don't change. One that runs "on your session's model" gets that model, and not the one the conversation is on. So does the agent of a skill, unless the skill or the agent's file names a model.
 - A fork, a web search and the summary of a compaction run on your session's own model. The fork and the summary read the conversation there without its prompt cache. In a conversation you resumed, all three run on the model it was moved to.
 - Claude Code resumes a conversation on the model of its last answer. Model Router goes on from your own model, also once you turn the option off. Without the plugin nothing does that. So the first time you resume such a conversation without it, name your model, as in `claude --continue --model opus`.
 - While the chosen model is overloaded, Claude Code tries it again for up to a few minutes before your session's own gets the request. A model that [rests](#fix-a-surprise) is left out for agents only, so a prompt can still go to it.
-- Claude learns which model a moved conversation runs on, and names that one as the co-author of a commit. Claude is told this beside the co-author line that Claude Code has it write. If you turned that line off or wrote your own, Claude isn't told, and still takes your session's model for its own. Where your organization [manages Claude Code](SECURITY.md#which-part-runs), Claude isn't told either, and a commit names your session's model. A Team or Enterprise login alone counts as that.
+- Claude learns which model a moved conversation runs on, and names that one as the co-author of a commit. Claude is told this beside the co-author line that Claude Code has it write. If you turned that line off or wrote your own, Claude isn't told, and still takes your session's model for its own. Where your organization [manages Claude Code](SECURITY.md#which-part-runs), Claude isn't told either, and a commit names your session's model. A Team or Enterprise login alone counts as managed.
 - A prompt you type while Claude works joins the turn that runs, and moves nothing. Nor does an agent's report or a scheduled prompt, unless it runs a skill.
 - `/model-router off` takes a conversation on a weaker model back to your session's with your next prompt, which pays for the whole text again. Under `auto`, so does an `/effort` above `medium`. It then stays there until `/clear` or a compaction, also once routing is on again or the effort is lower.
 - It needs the mod, so it does nothing [where mods are blocked](#where-mods-are-blocked). The same holds in a session that runs as an agent, as with `claude --agent`.
@@ -494,7 +494,7 @@ Claude Code gives an agent its effort. One that somebody chose comes first: on t
 
 Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. With the mod, the hold never raises an effort. These keep theirs: workflow stages, teammates, a fork of your conversation, the agent of a skill with `context: fork` and the agents it starts, and an agent that your rule leaves alone with `route: false`. So does an agent whose file the router can't find or read. A fork that an agent starts runs at that agent's effort.
 
-You chose `xhigh` and want it for agents too? For one piece of work, say so in your prompt: "Run the review at xhigh." For one agent, put `effort: xhigh` in its file. For all of them, set `agent_effort` to `session`. With `medium` there they run at `medium` at most, which costs less still. On Fable, and on a model whose name the router doesn't know, `medium` holds them at `high` instead.
+You chose `xhigh` and want it for agents too? For one piece of work, say so in your prompt: "Run the review at xhigh." For one agent, put `effort: xhigh` in its file. For all of them, set `agent_effort` to `session`. With `agent_effort` at `medium` they run at `medium` at most, which costs less still. On Fable, and on a model whose name the router doesn't know, that setting holds them at `high` instead.
 
 `ultrathink` [raises the effort](https://code.claude.com/docs/en/model-config#use-ultrathink-for-one-off-deep-reasoning) of its turn to `xhigh` in some places only. Model Router holds no agent that starts in a turn whose prompt has the word, whether it raised the effort or not. With the mod that is so even where `CLAUDE_CODE_DISABLE_ULTRATHINK` turns the word off. Typed while Claude works, it counts from Claude's next step on.
 

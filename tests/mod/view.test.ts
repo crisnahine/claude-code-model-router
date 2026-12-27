@@ -1089,6 +1089,10 @@ test('a status line with one row and no room for its open states says how many m
   assert.equal(await draw(31, { routing: false, agents: [WORKING] }), '▁▃▅▇ routing off · 1 agent')
   assert.deepEqual([await draw(20, { routing: false, agents: [] }), await draw(20, { agents: [DONE] }), await draw(20, { agents: [] })], ['▁▃▅▇ routing off', '▁▃▅▇ 1 done', '▁▃▅▇ routing on'])
   for (let columns = 24; columns < 100; columns++) for (const routing of [true, false]) assert.ok((await draw(columns, { routing })).length <= columns - 4, `${columns}`)
+  // Where not even their number has room, what the person has to know stays beside the model that answers.
+  const twelve = { agents: [...some('running', 11), ...some('failed', 1)], on: 'claude-sonnet-5-6' }
+  assert.deepEqual([await draw(60, { ...twelve, blocked: 'x' }), await draw(50, { ...twelve, routing: false }), await draw(40, { ...twelve, blocked: 'x' }), await draw(26, twelve)],
+    ['▁▃▅▇ no agent can start · ▃ Sonnet 5.6 answers', '▁▃▅▇ routing off · ▃ Sonnet 5.6 answers', '▁▃▅▇ ▃ Sonnet 5.6 answers', '▁▃▅▇ ▃ Sonnet 5.6 answers'])
   assert.equal(await draw(40, {}, 2), '▁▃▅▇ routing on · 3 working · 2 failed · 1 stopped · 4 waiting', 'with a second row for it all of them stand')
   // Claude Code cuts what goes past the last row there is, with no sign.
   const few = [...some('running', 3), ...some('failed', 1)]

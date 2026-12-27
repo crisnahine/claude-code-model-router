@@ -2,7 +2,7 @@
 import type { AgentSpawnInput, AgentSpawnResult, EngineInterface } from 'claude-code'
 import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
-import { isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
+import { endsOn, isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
 import { bare } from '../core/ids'
 import { asksIn, startsLean, together } from '../core/lean'
@@ -57,9 +57,11 @@ async function callOf($: EngineInterface, live: Live, e: AgentSpawnInput): Promi
   const agent = e.subagentType
   const kind = e.workflow ? 'workflow' : e.isTeammate ? 'teammate' : 'subagent'
   const effort = live.named.get(e.tool_use_id)
-  const toolInput = { subagent_type: agent, prompt: e.prompt, description: e.description, ...(e.model ? { model: e.model } : {}), ...(effort ? { effort } : {}) }
+  const inherits = kind === 'workflow' && e.model?.toLowerCase() === 'inherit' // the session's model, whatever the variable for agents says (measured on 2.1.358)
+  const toolInput = { subagent_type: agent, prompt: e.prompt, description: e.description, ...(e.model && !inherits ? { model: e.model } : {}), ...(effort ? { effort } : {}) }
   // A workflow stage and a teammate can have a role no file defines.
-  const definition = kind === 'subagent' || live.offers.has(agent) || OWN.includes(agent) ? await definitionFor($, live.seen, agent, offerOf(live, agent)) : null
+  const own = kind === 'subagent' || live.offers.has(agent) || OWN.includes(agent) ? await definitionFor($, live.seen, agent, offerOf(live, agent)) : null
+  const definition = inherits ? { ...own, model: null, modelUnread: false, inherits } : own
   return { found, from, call: { agent, toolInput, definition, kind, ...aroundOf(live, found.world, e.parentAgentId), last: lastRun(live.book.runs, taskOf(agent, toolInput), found.now) } }
 }
 
@@ -155,7 +157,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     return done
   }
   const { decision, answer } = routed
-  const changed = isChanged(decision)
+  const changed = isChanged(setup, routed)
   void count($, now, day => called(day, { agent: call.agent, level: decision.level, changed, redoes: decision.escalatedFrom, held: decision.held }))
   void edit($, live, book => counted(book, changed, !!decision.escalatedFrom))
   if (answer?.deny !== undefined) return { deny: answer.deny }
@@ -185,10 +187,12 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     }
     // The view comes last, so where it fails nothing of the routing's own is lost.
     const spared = sparedRun(setup, call, routed, done.deny === undefined ? done.model : undefined)
-    const [ends, why] = [spared ? spared.model : run.model, whyOf(spared ?? decision)]
+    // What an alias runs on by a setting is told where the agent did start on that. An override of one version may leave the alias where it was.
+    const lands = endsOn(setup.reg, routed)
+    const [ends, why] = [spared ? spared.model : setup.reg.family(startedOn) === lands ? lands : run.model, whyOf(spared ?? decision)]
     const route: Route = { ...(ends ? { model: ends } : {}), ...(decision.was ? { was: decision.was } : {}),
       ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why: saidOf(live, setup, why) } : {}), reason: saidOf(live, setup, spared?.reason ?? decision.reason) }
-    if (id) remember(desk.routes, id, route)
+    if (id && done.deny === undefined) remember(desk.routes, id, route)
     if (agentId && id) remember(desk.calls, agentId, id)
     else if (agentId) remember(desk.stages ??= new Map(), agentId, route)
     shows(desk, e, done, now)

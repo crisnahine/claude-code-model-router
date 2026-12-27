@@ -332,6 +332,7 @@ test('a project\'s settings can neither set an option nor lift one', async () =>
   for (const file of ['settings', 'settings.local']) {
     assert.equal((await options(project('ROUTING_MODE', 'off', file), { routing_mode: 'off' })).routing_mode, undefined)
     assert.equal((await options({ ...user({ routing_mode: 'off' }), ...project('ROUTING_MODE', 'off', file) }, { routing_mode: 'off' })).routing_mode, 'off')
+    assert.deepEqual(await Promise.all([{}, user({ session_family: 'opus' })].map(async own => (await options({ ...own, ...project('SESSION_FAMILY', 'haiku', file) }, { session_family: 'haiku' })).session_family)), [undefined, 'opus'])
     // Claude Code makes a text of a list too. One that no text can be made of here may be any.
     for (const value of [['off'], [['off']], { toString: 1, valueOf: 1 }]) {
       assert.equal((await options(project('ROUTING_MODE', value, file), { routing_mode: 'off' })).routing_mode, undefined, JSON.stringify(value))
@@ -2080,6 +2081,36 @@ test('an agent may stay on a model outside the limits where the router let it ou
   for (const [env, isPin] of [[{ ...name, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, true], [{ CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' }, true], [name, false]] as const) {
     for (const [file, stays] of [['managed/managed-settings.json', isPin], ['repo/.claude/settings.json', false]] as const)
       assert.equal(isStopped(await steps(machine({ options: cap, env, files: { [file]: { env } } }), 'a1', opus)), !stays, `${Object.keys(env)} in ${file}`)
+  }
+  // One that the call before let out there, since what forces its model names none that can be placed. It stops only where the cap was lowered since.
+  const force = { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  const managed = (env: Dict): Dict => ({ 'managed/managed-settings.json': { env } })
+  for (const [what, env, files] of [
+    ['managed settings force agents, and name no model', force, managed(force)], ['they say inherit', { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'inherit' }, managed({ ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'inherit' })],
+    ['they can\'t be read', force, { 'managed/managed-settings.json': '{' }], ['they force the name of a deployment', { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'my-deploy' }, { 'managed/managed-settings.json': { env: { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'my-deploy' }, availableModels: ['opus', 'sonnet'] } }],
+  ] as [string, Record<string, string>, Dict][]) for (const [before, after, stays] of [['sonnet', 'sonnet', true], ['haiku', 'sonnet', true], ['opus', 'sonnet', false], [undefined, 'sonnet', false]] as const) {
+    const m = machine({ options: before ? { max_tier: before } : {}, env, files })
+    assert.equal((await m.agent({}))?.hookSpecificOutput?.permissionDecision, undefined, what)
+    Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: after })
+    assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' })), !stays, `${what}, max_tier from ${before} to ${after}`)
+  }
+  // It may stay also once its call has answered and messages continue it.
+  for (const isBackground of [false, true]) for (const [after, stays] of [['sonnet', true], ['haiku', false]] as const) {
+    const m = machine({ options: { max_tier: 'sonnet' }, env: force, files: managed(force) })
+    const ends = (now: number) => m.send('stopped', { agent_id: 'a1', agent_type: 'general-purpose', model: opus, last_assistant_message: 'Done.', agent_transcript_path: m.write('main/subagents/agent-a1.jsonl', transcript([['Read', {}, 1, 2]], { model: opus, from: now - 100 })) }, now)
+    await m.agent({})
+    if (isBackground) await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel: opus } }), NOW + 50)
+    assert.equal(await steps(m, 'a1', opus, {}, { call: 't1' }), null)
+    await ends(NOW + 1000)
+    await (isBackground ? m.send('prompt', { source: 'system', prompt: '<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>t1</tool-use-id>\n<status>completed</status>\n<summary>Agent "Fix it" finished</summary>\n</task-notification>' }, NOW + 1100)
+      : m.send('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: opus } }), NOW + 1100))
+    for (const now of [NOW + 2000, NOW + 4000]) {
+      const message = await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, now)
+      assert.equal(message, null, `${isBackground} ${now - NOW}`)
+      if (now === NOW + 4000) Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: after })
+      assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' }, now + 100)), now === NOW + 4000 && !stays, `${isBackground} ${after} ${now - NOW}`)
+      await ends(now + 200)
+    }
   }
   // Under the floor, where nothing from there up is open.
   const lists = (deniedModels: string[]) => machine({ options: { min_tier: 'opus' }, files: { 'managed/managed-settings.json': { deniedModels } } })

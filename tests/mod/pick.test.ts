@@ -36,7 +36,7 @@ function call({ session = 'opus', parent, isAliasOnly, turn, caller, effort, isC
     toolInput: { subagent_type: agent, prompt: 'x', description, ...(model ? { model } : {}), ...(named ? { effort: named } : {}) } })
   const goes = answer?.deny !== undefined ? 'refused' : claudeRuns(setup.reg, facts, setup.settings(), answer?.dropModel ? null : answer?.model ?? model)
   const ran = goes === 'session' ? facts.parent ?? goes : goes
-  return { ran, effort: answer?.effort ?? null, sent: answer?.model ?? null, reason: decision.reason, deny: answer?.deny, note: answer?.note, held: decision.held, decision, answer, setup }
+  return { ran, effort: answer?.effort ?? null, sent: answer?.model ?? null, reason: decision.reason, deny: answer?.deny, note: answer?.note, held: decision.held, facts, decision, answer, setup }
 }
 /** The same, or whether the call was left as it came. */
 const goes = (machine: Machine, ask?: Ask): string => {
@@ -834,10 +834,7 @@ test('a pinned agent keeps the level of the model it runs on, and the effort its
 })
 
 test('a call counts as changed where it is refused, moved, given an effort or rid of its model, and not where it runs as it came', () => {
-  const changed = (machine: Machine, ask?: Ask): boolean => {
-    const { decision, answer } = call(machine, ask)
-    return isChanged(decision, answer)
-  }
+  const changed = (machine: Machine, ask?: Ask): boolean => { const found = call(machine, ask); return isChanged(found.setup, found) }
   assert.deepEqual([changed({ options: { max_tier: 'sonnet' }, policy: { availableModels: [] } }), changed({ options: { max_tier: 'sonnet' } }), changed({}, after('opus', 'medium')),
     changed({ session: 'fable', options: { min_tier: 'fable' }, project: { availableModels: ['opus', 'sonnet'] } }, { model: 'sonnet' })], [true, true, true, true])
   assert.deepEqual([changed({}), changed({}, { model: 'sonnet' }), changed({ options: { max_tier: 'opus' } })], [false, false, false])
@@ -1455,6 +1452,28 @@ test('a nested redo gets no less effort on the session\'s model than a first run
     'by what its caller hands on, which the mod leaves to Claude Code')
   assert.equal(redo('max', 'low', { parent: 'opus' }, { effort: 'low' }), 'opus medium', 'where it names none')
   assert.equal(redo('max', 'low', { session: 'fable', parent: 'opus' }), 'opus high')
+})
+
+test('where the variable for agents sets the effort, a redo keeps that of its last run only where the variable gives no more', () => {
+  const redo = (variable: string, last: string, more: Machine = {}) => call({ session: 'fable', effort: 'medium', mine: { CLAUDE_CODE_SUBAGENT_EFFORT: variable }, ...more }, after('fable', last))
+  assert.deepEqual([redo('xhigh', 'medium').effort, redo('XHIGH', 'medium').effort, redo('low', 'medium').effort, redo('medium', 'medium').effort], [null, null, 'medium', 'medium'])
+  assert.equal(redo('xhigh', 'medium').note, undefined, 'nor is Claude told that the settings allow no more')
+  assert.deepEqual([redo('xhigh', 'medium', { turn: 'low', effort: 'low' }).effort, redo('low', 'medium', { turn: 'max', effort: 'max' }).effort], ['medium', null], 'the turn\'s goes before it')
+  // So does the calling agent's, and one that the agent's file names.
+  for (const isAliasOnly of [false, true]) {
+    const nested = (variable: string, caller?: string) => redo(variable, 'high', { isAliasOnly, session: 'fable', parent: 'fable', ...(caller ? { caller } : {}) }).effort
+    assert.deepEqual([nested('xhigh', 'medium'), nested('max', 'low'), nested('xhigh', 'max'), nested('xhigh'), nested('low', 'max')], ['high', 'high', null, null, 'max'], `${isAliasOnly}`)
+    const filed = (effort: string) => call({ isAliasOnly, session: 'fable', mine: { CLAUDE_CODE_SUBAGENT_EFFORT: 'xhigh' } }, { ...after('fable', 'high'), agent: 'mine', file: { effort } }).effort
+    assert.deepEqual([filed('low'), filed('max')], ['high', null], `${isAliasOnly} in its file`)
+  }
+})
+
+test('where no open model reaches the floor, the one that runs the strongest here stands in, whatever its name', () => {
+  for (const isAliasOnly of [false, true]) {
+    const at: Machine = { isAliasOnly, options: { min_tier: 'fable' }, mine: { ANTHROPIC_DEFAULT_FABLE_MODEL: 'claude-sonnet-7-1' } }
+    for (const model of ['haiku', 'opus', undefined]) assert.equal(call(at, { model }).ran, 'opus', `${isAliasOnly} ${model}`)
+    assert.equal(call({ ...at, mine: {}, policy: { availableModels: ['haiku', 'sonnet'] } }, { model: 'haiku' }).ran, 'sonnet')
+  }
 })
 
 test('a nested redo with no run on record climbs from the effort such an agent is held to, as one of the main conversation does', () => {

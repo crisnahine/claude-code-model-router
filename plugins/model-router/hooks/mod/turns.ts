@@ -49,7 +49,7 @@ async function leaveMark($: EngineInterface, live: Live): Promise<void> {
 
 /** How Claude Code starts a teammate in a pane, below the line with the turns: these flags come first, so a prompt that names them after a flag or in
  *  a later line is none. */
-const MATE = /^.*\n(?:(?! --).)* --agent-id \S+@\S+ --agent-name \S+ --team-name /
+const MATE = /^.*\n(?:(?! --).)* --agent-id (?=\S+@\S)\S+ --agent-name \S+ --team-name /
 
 /** Takes from the command line, under a limit, what nothing else tells: the models of --fallback-model, and whether Claude Code started this session as
  *  a teammate in a terminal pane of its own. A model outside the limits is never used, so words of the prompt that look like the flag do no harm. */
@@ -174,8 +174,9 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
   const asked = askedBy(live, text)
   turnOver(live)
-  // The choice that the person gave back is for their next prompt, and not for a turn that nobody typed.
-  live.turn = { steps: 0, chosen, ...asked, ...(asked.asks === undefined && live.turn.isFreed ? { isFreed: true } : {}) }
+  // The choice that the person gave back is for the next prompt of theirs that gets an answer, and not for a turn that nobody typed.
+  const undo = (): void => { live.turn.isFreed = true }
+  live.turn = { steps: 0, chosen, ...asked, ...(!live.turn.isFreed ? {} : asked.asks === undefined ? { isFreed: true } : { undo }) }
   live.listed.clear()
   await load($, live)
   void dropGone($, live)

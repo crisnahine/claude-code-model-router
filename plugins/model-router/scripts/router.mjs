@@ -126,7 +126,7 @@ function runsAs(reg, facts, model) {
 }
 function builtInModel(reg, facts) {
   const { agent, definition, parent } = facts;
-  if (definition?.source !== "builtin") return void 0;
+  if (definition?.source !== "builtin" || definition.inherits) return void 0;
   if (agent === "Explore" || agent === "Plan") return agent === "Explore" && parent === "fable" ? null : parent;
   return OWN[agent] && runsAs(reg, facts, OWN[agent]);
 }
@@ -1072,7 +1072,7 @@ function redoOf({ earlier: done, teammate }, reg, settings) {
     done,
     level,
     free: !envEffort(settings, teammate),
-    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes.
+    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes, where that gives no more.
     keeps: !!(settings.subagentEffort && !settings.effortLevel && !teammate)
   };
 }
@@ -1106,7 +1106,7 @@ function restsOn({ agent, definition, parent }, { builtIn: builtIn2 }, model) {
 }
 function movedStart(facts, reg, settings, asked) {
   const { agent, definition, parent, runs: runs2 } = facts;
-  const finder2 = agent === "Explore" && definition?.source === "builtin" && parent ? reg.modelFor("lookup") : null;
+  const finder2 = agent === "Explore" && definition?.source === "builtin" && !definition.inherits && parent ? reg.modelFor("lookup") : null;
   if (finder2 && !(finder2 === "haiku" && facts.hasOldHaiku) && reg.stronger(parent, runs2.get(finder2) ?? finder2)) {
     const target = settings.floor && runs2.get(finder2) || finder2;
     return { target, level: "lookup", source: "router", because: { kind: "finder" }, why: `${agentName(agent)} only finds, so it runs on ${target}` };
@@ -1338,7 +1338,8 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable2], final, settings.cap ?? out.bound, settings.floor);
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final);
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded;
-  const kept2 = keeps2 && final === ran2 && !done.noEffort ? before : null;
+  const others = [facts.toolInput.effort, facts.definition?.effort, facts.spawnerEffort, facts.turnEffort ?? settings.subagentEffort?.toLowerCase()].filter(given).map(String);
+  const kept2 = keeps2 && final === ran2 && !done.noEffort && !others.every((one) => above(one, before)) ? before : null;
   const [last, changed] = effortOn(free2 ? effort : kept2, final, facts);
   out.noStep = final === ran2 && !(last && above(last, before));
   const definition = facts.definition;
@@ -1708,7 +1709,7 @@ var Setup = class {
     names = names.filter((n) => this.permitted().has(n));
     if (!floor) return names;
     const above2 = names.filter((n) => strength(n) >= this.reg.strength(floor));
-    return above2.length ? above2 : names.slice(-1);
+    return above2.length ? above2 : names.sort((a, b) => strength(a) - strength(b)).slice(-1);
   });
   /** The family of the model that the conversation runs on, null where nothing here tells it. Under a limit a name that only a project's settings give a model
    *  tells nothing, whatever words are in it. */
@@ -2047,6 +2048,10 @@ var Setup = class {
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
   named = lazy(() => this.movesOf(true));
   byVariable = lazy(() => this.parents().size ? this.movesOf(false) : this.named());
+  /** Whether nothing here tells that the alias `name` runs the version that an entry of modelOverrides moves. Under a limit it counts as moved all the same. */
+  mayStay(name) {
+    return this.named().movedBy.get(name) === MAPS && this.endsOf(name, this.lists, true).has(name);
+  }
   /** Whether a project's settings send requests to another server or account than the user's own, or may, where one of them wasn't read. */
   isElsewhere = lazy(() => {
     const { layers } = this.input;
@@ -2392,7 +2397,16 @@ function routeCall(whole, call) {
   return { facts, decision, sent, answer: { effort: decision.effort, ...model ? { model } : {}, ...dropModel ? { dropModel } : {}, ...note ? { note } : {} } };
 }
 var endsOn = (reg, { facts, decision, answer: answer2 }) => (answer2?.model ? runsAs(reg, facts, answer2.model) : null) ?? (decision.model || decision.was);
-var isChanged = ({ action, model, was, effort, isHeld: isHeld2 }, answer2 = null) => action === "deny" || isHeld2 || (action === "rewrite" ? model !== was || !!effort : !!answer2?.model);
+function closedName({ reg, settings }, { facts, decision: { action, model, was }, answer: answer2 }) {
+  const name = String([facts.toolInput.model, facts.definition?.model, takesVariable(reg, facts) ? settings().subagentModel : null].find(given) ?? "").trim();
+  if (action !== "rewrite" || model !== was || !answer2?.model || !name || !isShut(reg, facts, name)) return null;
+  const alone2 = claudeRuns(reg, facts, settings(), facts.toolInput.model);
+  return (alone2 === SESSION ? facts.parent : alone2) === model ? null : name;
+}
+function isChanged(setup, routed3) {
+  const { decision: { action, model, was, effort, isHeld: isHeld2 }, answer: answer2 } = routed3;
+  return action === "deny" || isHeld2 || (action === "rewrite" ? model !== was || !!effort || !!closedName(setup, routed3) : !!answer2?.model);
+}
 function exactId({ lists }, { action, model, version: id }) {
   return action === "rewrite" && id && lists.permits(model ?? "", id) ? id : null;
 }
@@ -2577,11 +2591,11 @@ var JOINT = /((?:[,;()\n—–]|:(?=\s))[,;:()\s—–]*|\s-{1,3}\s|\b(?:and|or|
 var NOT = "(?:not|never|cannot|\\w+n['’]t|(?:do|does|did|ca|wo|should)nt)";
 var NO = `(?:${NOT}|no|none|nothing|nobody|without|instead of|rather than)`;
 var REFUSAL = new RegExp(`\\b${NO}\\b`);
-var HANGING = new RegExp(`\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*$|(?<!\\bi )\\b(?:says?|said|told)\\b`);
+var HANGING = new RegExp(`$(?<=\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*)|(?<!\\bi )\\b(?:says?|said|told)\\b`);
 var TAKEN_BACK = new RegExp(`^(?:(?:but|and) (?:it|i|my)\\b|(?:\\S+\\s+){0,3}(?:no|wait|${NOT})\\W*$)`);
 var WORD = `(?!(?:${NO}|stop|i|we|you|they|which|why|how|whether|what|when|if|before|later|been|can|running|works?|costs?|sucks|fails|fewer|less|zero|that\\s+(?!(?:on|with)\\b))\\b)\\S+`;
 var WORDS = `(?:${WORD}\\s+){0,8}?`;
-var PART = `(?!(?:is|was|be|\\w+ed)\\b)${WORD}`;
+var PART = `(?!(?:is|was|be|\\w+ed)\\b)${WORD}(?!\\S)`;
 var THE = "(?:the|this|these|all|every|my|our)";
 var WANT = "(?:i (?:want|need|would like)|i['’]?d (?:like|prefer))";
 var OPENERS = new RegExp(`^(?:(?:please|pls|ok|yes|now|just|also|always|only|first|claude|this time(?! with)|from now on|let['’]?s|(?:can|could) (?:you|u)|(?:you|we) should|${WANT} (?:you to|you|to)|i['’]?d rather|instead of \\S+|/[\\w:-]+|(?:for(?:\\s+${WORD}){1,6}?|(?:if|when|once|after)(?:\\s+\\S+){0,5}?\\s+(?:fails?|pass|works?|done|green|it|that|this)(?: again)?)(?=\\s+(?:use|run|have|switch)\\b))\\s+)+`);
@@ -4306,7 +4320,7 @@ var NODES = /^ *ok \d+ .*(?:# SKIP\b.*|\n +---)$/gm;
 var DID = /^[sxu]*\.[.sxu]*\n-{60,}$|\.\.\. ok$|^(?:Success: no issues found\b|All checks passed!$)/m;
 var RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass|TOTAL:) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b(?!\n(?:coverage: .*\n)?ok .*\[no tests to run\]$)/m;
 var [JEST_FILES, JEST_TESTS] = [/^PASS .*\.[cm]?[jt]sx?(?: \(.*)?$|^Test Suites: (?:\d+ skipped, )?\d+ passed, .*$/gm, /^Tests: /m];
-var DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/;
+var DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; (?=.* 0 filtered out;).*$/;
 var OWN2 = /^(?:\(\w+ completed with no output\)|Exit code \d+|Shell cwd was reset to .+)$/gm;
 var plain2 = (output) => (output.length > 4e4 ? `${output.slice(0, 2e4)}
 ${output.slice(-2e4)}` : output).replace(/\u001B\[[\d;?]*[A-Za-z]/g, "").replaceAll("\r\n", "\n").replace(OWN2, "");
@@ -4316,7 +4330,7 @@ function neverRan({ commands, at, isLost }, output, isError = false) {
   const says = (list, shown2 = text2) => list.some((one) => one.test(text2)) && !RAN.test(shown2);
   const others = text2.replace(SKIPPED, "");
   if (!text2.trim() && commands[at].words.includes("--if-present")) return true;
-  return ONLY_MAKE.test(text2.trimStart()) || (isError || isLost) && says(UNSTARTED, text2.replace(NOT_SET_UP, "")) || others !== text2 && !DID.test(text2) && !RAN.test(others.replace(NODES, "")) || says(NOTHING, JEST_TESTS.test(text2) ? text2.replace(JEST_FILES, "") : text2) && !(DOC_TESTS.test(text2) && commands.some(({ words: words2 }) => words2[0] === "tail"));
+  return ONLY_MAKE.test(text2.trimStart()) || (isError || isLost) && says(UNSTARTED, text2.replace(NOT_SET_UP, "")) || others !== text2 && !DID.test(text2) && !RAN.test(others.replace(NODES, "")) || says(NOTHING, JEST_TESTS.test(text2) ? text2.replace(JEST_FILES, "") : text2) && !(DOC_TESTS.test(text2.trimEnd()) && commands.some(({ words: words2 }) => words2[0] === "tail"));
 }
 var BACKGROUND = /^Command .{0,80}\bbackground(?:ed by user)? (?:with |\()ID: (\w+)/m;
 var PERSISTED = /^<persisted-output>/;
@@ -5588,13 +5602,14 @@ async function wholeLog(path, since, calls = Infinity) {
     return log.isOver || isTold || log.steps.length >= calls && !log.underWay.length;
   });
 }
+var sentBy = ({ sent, ends: ends2 }, agentId, call) => (typeof call === "string" ? sent[call] : void 0) ?? Object.values(sent).find((one) => one.agentId === agentId) ?? ends2[agentId]?.sent;
 async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, define }, name, model, about) {
   const { reg, input: { options: { cap } } } = setup;
   const where = world.options.mode === "auto" ? toldOutside(under2(setup, setup.input.sessionModel), world, model) : null;
   if (!where) return null;
-  const call = (await about())?.toolUseId;
-  const sent = (typeof call === "string" ? session.sent[call] : void 0) ?? Object.values(session.sent).find((one) => one.agentId === agentId);
-  if (sent?.asked && sent.asked === ranOn2(setup, model) && !(cap && reg.stronger(sent.asked, cap))) return null;
+  const sent = sentBy(session, agentId, (await about())?.toolUseId);
+  const isLowered = !sent?.cap || reg.stronger(sent.cap, cap);
+  if (sent?.asked && sent.asked === ranOn2(setup, model) && !(cap && reg.stronger(sent.asked, cap) && (isLowered || name === "fork"))) return null;
   if (![...reg.data.rules].some(([agent2, { route }]) => route === false && loose(agent2) === loose(name))) return where;
   const agent = await nameOf3(name);
   return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where;
@@ -5696,8 +5711,10 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const from = last?.ran?.model ?? (startedAs2 && ranOn2(setup, startedAs2));
   const models = ranIn(setup, log);
   const moved = isAuto2 && !stopped ? movedOutside(setup, name, models) ?? (reg.has(from) ? movedOutside(setup, name, [from, ...models]) : null) : null;
+  const about = async () => typeof input.agent_transcript_path === "string" ? aboutAgent(dirname4(input.agent_transcript_path), agentId) : null;
+  const sent = sentBy(session, agentId, (await about())?.toolUseId);
   const isNew = isAuto2 && !moved && !found && !!model && !last?.isToldMoved && !last?.strayed;
-  const strayed = isNew ? await strayOf(hook, seen2, name, model, async () => typeof input.agent_transcript_path === "string" ? aboutAgent(dirname4(input.agent_transcript_path), agentId) : null) : null;
+  const strayed = isNew ? await strayOf(hook, seen2, name, model, about) : null;
   const ranOut = strayed && ranText(name, strayed);
   const outside3 = stopped ?? moved;
   const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name ?? null;
@@ -5716,6 +5733,7 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
     ...stopped ? { stopped } : {},
     ...stays ? { stays } : {},
     ...ranOut || last?.strayed ? { strayed: ranOut || last.strayed } : {},
+    ...sent?.asked && sent.cap && reg.stronger(sent.asked, sent.cap) ? { sent: { asked: sent.asked, cap: sent.cap } } : {},
     ...Object.keys(open3).length ? { away: open3 } : {}
   };
   await store.edit((was) => {
@@ -5788,11 +5806,11 @@ async function beforeAgent(hook) {
   const run = runOf(setup, route);
   const id = String(tool_use_id);
   await store.edit((was) => {
-    const now = { ...seen(hook, was), book: counted(was.book, isChanged(decision, answer2), !!decision.escalatedFrom) };
+    const now = { ...seen(hook, was), book: counted(was.book, isChanged(setup, route), !!decision.escalatedFrom) };
     if (answer2?.deny !== void 0) return now;
     const { name, model, effort } = toolInput;
     const given2 = { subagent_type: call.agent, name, ...model ? { model } : {}, ...effort ? { effort } : {}, ...markedRedo(toolInput) ? { description: "Redo:" } : {} };
-    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given: given2, ...answer2?.note ? { note: answer2.note } : {} };
+    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given: given2, ...world.options.cap ? { cap: world.options.cap } : {}, ...answer2?.note ? { note: answer2.note } : {} };
     const runs2 = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) });
     return { ...now, book: { ...now.book, runs: runs2 }, sent: kept(now.sent, id, sent) };
   });
@@ -6427,14 +6445,18 @@ function oneEnd(setup, call, routed3) {
   const [spared, most, top] = [sparedRun(setup, call, routed3), mayHold(setup, call, routed3), mayRise(setup, call, routed3)];
   const listed5 = action === "keep" && answer2?.model;
   const lost = action === "deny" || spared ? null : unreached(setup, call, routed3);
-  const moved = action === "rewrite" && answer2?.model ? movedText(setup.reg, routed3.facts, answer2.model) : "";
+  const [goes, closed] = [action === "rewrite" && answer2?.model, closedName(setup, routed3)];
+  const isUnsure = !!goes && setup.mayStay(goes);
+  const runs2 = goes ? movedText(setup.reg, routed3.facts, goes) : "";
+  const moved = isUnsure ? runs2.replace(", which modelOverrides runs", `, and modelOverrides runs one version of ${goes}`) : runs2;
+  const why = closed ? `${decision.reason.replace(`; the router writes ${goes} on the call`, "")}; availableModels or deniedModels closes ${plain(closed)} here, so the router sends ${goes}` : spared?.reason ?? decision.reason;
   return {
     action: decision.isHeld || listed5 ? "rewrite" : action,
     level,
     effort,
-    model: action === "deny" || lost ? null : spared ? spared.model : endsOn(setup.reg, routed3),
-    reason: `${spared?.reason ?? decision.reason}${moved && `; the call goes out as ${answer2.model}${moved}`}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${lost ? `; availableModels and deniedModels leave ${lost} open in no form that is sure to start it here, and where it doesn't start, Claude Code runs the agent on its conversation's model` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
-    isChanged: isChanged(decision, answer2) || (most ? null : false),
+    model: action === "deny" || lost ? null : spared ? spared.model : isUnsure ? goes : endsOn(setup.reg, routed3),
+    reason: `${why}${moved && `; the call goes out as ${answer2.model}${moved}`}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${lost ? `; availableModels or deniedModels may close the version that ${lost} runs here, and Claude Code then runs the agent on its conversation's model` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
+    isChanged: isChanged(setup, routed3) || (most ? null : false),
     isStopped: !!spared?.isStopped,
     isOpen: false,
     isEffortOpen: false,
@@ -6477,6 +6499,7 @@ function byVariable(setup, about) {
   const isNamed4 = !set || !ends2 || reg.family(set) === ends2 && bare(set) !== "opusplan";
   return { runs: isNamed4 ? set : ends2, ends: ends2, isNamed: isNamed4, refusal: refusalOf(decision) };
 }
+var runsHere = (setup, name) => setup.named().runs.get(name) ?? name;
 var limitsText = ({ cap, floor, floorIgnored }) => `Strongest model allowed: **${cap ?? "any"}**.` + (floorIgnored ? ` The weakest one allowed, **${floorIgnored}**, is ignored, because it is stronger than that.` : floor ? ` Weakest model allowed: **${floor}**.` : "");
 function heldFor(setup, model, named3) {
   const [effort, held2] = capped(named3, setup.lists.effortCap(model, setup.runsAs(model)), setup.lists.lockedEffort);
@@ -6486,7 +6509,7 @@ function atLevel(setup, level) {
   const { reg } = setup;
   const usable = setup.usable();
   const model = usable.length ? reg.clamp(reg.modelFor(level), usable, commonOf(setup).parent) : null;
-  return { model, ...heldFor(setup, model, reg.effort(level)) };
+  return { model: model && (setup.mayStay(model) ? model : runsHere(setup, model)), ...heldFor(setup, model, reg.effort(level)) };
 }
 function takesText(setup, about) {
   const { reg, lists, input: { isAliasOnly, options: { agentEffort: most, force } } } = setup;
