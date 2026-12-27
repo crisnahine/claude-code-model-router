@@ -193,7 +193,7 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 | An agent forgot its task after `/clear` | A fault of Claude Code's that comes with any `SubagentStop` hook, and Model Router has one. Give the agent its task again. Before you clear, let agents in the background end first |
 | `haiku` runs an older Haiku | Your cloud provider's alias does that. [Set the version](#third-party-providers) |
 | `session_routing` is on, and your conversation stays on your session's model | Type `/model-router`. The line "Session routing is" says why, and without that line the option or the routing is off. A conversation that had an answer before you turned the option on stays there until you type `/clear`. `auto` acts only [where nothing names a model](#session-routing), on Opus 5.6 at `medium` effort or below: for other sessions set `always`. If you picked a model for this session, type `/model-router on`. The desktop app starts each session with the model you once chose there, which counts as such a pick |
-| Your conversation runs on Sonnet, and you want your session's model | [`session_routing`](#session-routing) took your prompt for ordinary work. Write "Use opus for this.", or pick a model with `/model`, which stands for this session. To end it for good, set the option to `off` |
+| Your conversation runs on Sonnet, and you want your session's model | [`session_routing`](#session-routing) took your prompt for ordinary work. Name your model in the next prompt, in a sentence of its own: "Use opus for this." `/model-router off` works too, but it also ends your limits for this session. In a terminal or VS Code you can also type `/model opus`. Choosing your session's model in an app's picker [changes nothing](#what-comes-before-session-routing). To end session routing for good, set the option to `off` |
 | The pane doesn't show | The terminal is narrower than 144 columns, or you closed it. Run `/model-router view` |
 | `/model-router` runs `/model-router:route`, or Claude answers it as a prompt | The mod isn't loaded. See [Where mods are blocked](#where-mods-are-blocked) |
 | "Model Router is off in this session", or "Model Router's check failed at this prompt" | Mods are blocked and Node.js is missing or too old. [Install Node.js 18 or later](#without-nodejs). With one that is new enough, the second message means that this check failed or took too long. If new sessions show it too, the log of `claude --debug` says why |
@@ -217,7 +217,7 @@ You see these in a terminal, the desktop app and VS Code. They are drawn for you
 
 ### The status line
 
-One line under the prompt, or above it in VS Code. In a terminal it stands below a status line of your own, where that leaves it a row:
+One line under the prompt, or above it in VS Code. While the sidebar of the desktop app is open, the line is behind a `+1` button there. In a terminal it stands below a status line of your own, where that leaves it a row:
 
 ```text
 ▁▃▅▇ routing on · 2 working · 1 failed · 4 done · $0.633 est.
@@ -412,7 +412,7 @@ A line tells you when the conversation runs on another model than your session's
 
 ### What comes before session routing
 
-- **A model you pick for the session:** with `/model`, in an app's picker or with `claude --model`, before the first prompt or later. It stands for that session, also through `/clear`, a compaction and a resume. With `always` a new session sorts your prompts again, also where Claude Code saved your pick. To let them choose again in the same session, type `/model-router on`, or choose the default in `/model`. If you pick in an app the model that your session already has, the mod isn't told, so that is no pick. Once you chose a model in the desktop app, it starts each session with `--model`, and that is a pick.
+- **A model you pick for the session:** with `/model`, in an app's picker or with `claude --model`, before the first prompt or later. It stands for that session, also through `/clear`, a compaction and a resume. With `always` a new session sorts your prompts again, also where Claude Code saved your pick. To let them choose again in the same session, type `/model-router on`. Choosing Default in the menu of `/model` does that only after you picked another model than the default. If you pick in an app the model that your session already has, the mod isn't told, so that is no pick. In VS Code a typed `/model opus` is one. In the desktop app it isn't, so write "Use opus for this." there. Once you chose a model in the desktop app, it starts each session with `--model`, and that is a pick.
 - **A stronger model that a prompt names,** as in "use opus for this", also where you mean it for an agent.
 - **A skill or command you type that names a model.** Its turn runs on that one. If it is stronger than the one before, the conversation goes on with it, or with your session's where that is weaker.
 - **Your limits and your organization's lists.** A model they close is never chosen, except your session's own. Under a `max_tier` of `haiku`, Sonnet still does the sorting.
