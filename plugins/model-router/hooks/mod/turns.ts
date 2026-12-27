@@ -60,8 +60,12 @@ async function readStart($: EngineInterface, live: Live, canBeMate: boolean): Pr
 }
 
 /** Whether an app started this session for a person, which it says only later. What runs in such a session has the same variables, a `claude -p` too. */
-async function isApps($: EngineInterface): Promise<boolean> {
-  return ['settings', 'plugins'].includes(await optionsAt($)) && !/ (?:-p|--print) /.test(`${await commandLine($)} `)
+async function isApps($: EngineInterface, live: Live): Promise<boolean> {
+  if (!['settings', 'plugins'].includes(await optionsAt($))) return false
+  const started = `${await commandLine($)} `
+  const effort = / --effort[= ](\S+) /.exec(started)?.[1]
+  if (isEffort(effort)) live.typed ??= effort // an app draws no logo that names it
+  return !/ (?:-p|--print) /.test(started)
 }
 
 /** The session opens: what the person is told of it, and the settings hooks stand aside. */
@@ -69,7 +73,7 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   // A session that an app draws says of itself that it is not interactive.
   live.isTerminal = isInteractive
   live.isInteractive ||= isInteractive || await $.session.surfaces().then(({ length }) => length > 0, () => false)
-  if (!live.isInteractive && switches(live).sessionRouting === 'auto') live.isApps = await isApps($).catch(() => false)
+  if (!isInteractive && switches(live).sessionRouting === 'auto') live.isApps = await isApps($, live).catch(() => false)
   await leaveMark($, live)
   await giveBackLast($, live)
   $.ui.invalidate('tool.describe') // the answer of a load before this one
@@ -114,6 +118,7 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
   // hears of none.
   if (isPersons && hasUltrathink(text)) live.isAsked = true
   if (!isPersons) noteOther(live, text)
+  else live.others.delete(text)
   await load($, live)
   const policy = command?.name === ROUTE ? [`Model Router's policy here:\n\n${await policyOf($, live)}`] : [] // under the line the skill's text names
   const { mode, verifyGate } = switches(live)
@@ -153,10 +158,12 @@ export function notRead($: EngineInterface, live: Live, before: Book): void {
   void edit($, live, book => unread(book, before))
 }
 
-/** The main conversation's turn is over, and with it the effort a skill set for it: the next one runs at the session's own again. */
+/** The main conversation's turn is over, and with it the effort a skill set for it: the next one runs at the session's own again. What its prompt chose goes where no
+ *  answer came. */
 export function turnOver(live: Live): void {
+  live.turn.undo?.()
   if (live.turn.chosen !== 'no') Object.assign(live, live.own === undefined ? { isShown: false } : { effort: live.own })
-  Object.assign(live, { turn: { ...live.turn, chosen: 'no' }, loaded: null, skills: undefined })
+  Object.assign(live, { turn: { ...live.turn, chosen: 'no', isOver: true, undo: undefined }, loaded: null, skills: undefined })
 }
 
 /** The main conversation's turn begins. The text of one that skills start opens with the name of the last, and each was loaded just before. */
