@@ -1583,6 +1583,17 @@ test('the look at what an agent\'s shell changed starts no program that the repo
   assert.deepEqual([state().index > before.index, state().ran], [true, hasSpy ? ['core.fsmonitor', 'filter.a=b.clean', 'filter.inner.clean', 'filter.long.process', 'filter.own.clean'] : []], 'as Git does by itself')
 })
 
+test('the look at what an agent\'s shell changed starts Git from the folder of Node.js, since Windows looks in the folder it starts in first', { skip: process.platform === 'win32' && 'the stand-in is a shell script' }, async () => {
+  const m = machine()
+  const { repo, put } = copiesOf(m)
+  const [log, real] = [join(m.root, 'folders'), execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()]
+  chmodSync(m.write('spy/git', `#!/bin/sh\npwd -P >>"${log}"\nexec "${real}" "$@"\n`), 0o755)
+  put(join(repo, 'a.ts'), 150)
+  await withEnv({ PATH: `${join(m.root, 'spy')}:${process.env.PATH}` }, () => stops(m, 'a1', [['Bash', { command: './gen.sh' }, 100, 200]]))
+  assert.deepEqual([...new Set(readFileSync(log, 'utf8').trim().split('\n'))], [realpathSync(dirname(process.execPath))])
+  assert.match(await m.said('answered', report('a1')), /not through a file tool: `a\.ts`/)
+})
+
 test('the look at what an agent\'s shell changed fetches nothing that is missing, also with a Git that does not know the newer variable for that', { skip: process.platform === 'win32' && 'the stand-ins are shell scripts' }, async () => {
   const m = machine()
   const { repo, git, put } = copiesOf(m)

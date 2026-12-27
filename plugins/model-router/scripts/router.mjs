@@ -5503,7 +5503,7 @@ var forGit = () => ({
 var listed4 = (at, ...args) => new Promise((done) => execFile2(
   "git",
   ["-C", at, ...args, "-z"],
-  { timeout: 4e3, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
+  { cwd: dirname4(process.execPath), timeout: 4e3, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
   (error, out) => done(error ? null : out.split("\0").filter(Boolean))
 ));
 async function changedIn(own2, since) {
