@@ -272,7 +272,7 @@
     "all_runs": 576,
     "aside": 7,
     "spent": 295.363667,
-    "sum_usd": {"opus": 32.033296, "router": 26.885899, "sonnet": 18.774019},
+    "sum_usd": {"opus": 32.033296, "router": 26.885899, "sonnet": 18.77402},
     "solved": {"opus": 184, "router": 184, "sonnet": 181},
     "solved_range": {"opus": [0.919553, 0.981842], "router": [0.919553, 0.981842], "sonnet": [0.899803, 0.971057]},
     "router": {"ratio": 0.754086, "low": 0.689566, "high": 0.824642, "all": 0.839311, "dollars": [-0.107237, -0.153404, -0.061071], "word": "costs less"},

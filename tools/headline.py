@@ -80,13 +80,13 @@ def count(hand: dict) -> dict:
         return rule.quality([tuple([r["solved"] for r in by[t][s].values()] for s in ("opus", side)) for t in by])
 
     def part(tasks: list) -> dict:
-        saved = sum(usd[t]["opus"] - usd[t]["router"] for t in by)
+        saved = math.fsum(usd[t]["opus"] - usd[t]["router"] for t in by)
         return {"tasks": len(tasks), "ratio": math.exp(mean(math.log(usd[t]["router"] / usd[t]["opus"]) for t in tasks)) if tasks else 1,
-                "of_saved": sum(usd[t]["opus"] - usd[t]["router"] for t in tasks) / saved if saved else 0}
+                "of_saved": math.fsum(usd[t]["opus"] - usd[t]["router"] for t in tasks) / saved if saved else 0}
 
     def runs(some: list) -> dict:
         """What these runs of Model Router cost and solved, and what the other sides did on the same tasks in the same rounds."""
-        return {"runs": len(some), **{s: {"usd": sum(until[t, s, n] / size[t] for t, n in some), "solved": sum(by[t][s][n]["solved"] for t, n in some)} for s in SIDES.values()}}
+        return {"runs": len(some), **{s: {"usd": math.fsum(until[t, s, n] / size[t] for t, n in some), "solved": sum(by[t][s][n]["solved"] for t, n in some)} for s in SIDES.values()}}
 
     kinds = [{"name": k["name"], "tasks": len(k["tasks"]), "runs": sum(size[t] for t in k["tasks"]), "left": sum(left[t] for t in k["tasks"]),
               **{s: {"usd": mean(usd[t][s] for t in k["tasks"]), "solved": sum(won[t][s] for t in k["tasks"])} for s in SIDES.values()}} for k in hand["kinds"]]
@@ -97,8 +97,8 @@ def count(hand: dict) -> dict:
     router, kept = against("router", "opus"), quality("router")
     alone = [rule._word([(usd[t]["opus"], usd[t]["router"]) for t in by if t != out]) for out in by]
     out = {
-        "tasks": len(by), "runs": len(blocks), "each": min(size.values()), "all_runs": len(blocks) * len(SIDES), "aside": sum(bool(r["aside"]) for r in rows), "spent": sum(r["usd"] for r in rows),
-        "sum_usd": {s: sum(usd[t][s] for t in by) for s in SIDES.values()}, "solved": {s: sum(won[t][s] for t in by) for s in SIDES.values()},
+        "tasks": len(by), "runs": len(blocks), "each": min(size.values()), "all_runs": len(blocks) * len(SIDES), "aside": sum(bool(r["aside"]) for r in rows), "spent": math.fsum(r["usd"] for r in rows),
+        "sum_usd": {s: math.fsum(usd[t][s] for t in by) for s in SIDES.values()}, "solved": {s: sum(won[t][s] for t in by) for s in SIDES.values()},
         "solved_range": {s: [1 - rule.most(len(blocks) - n, len(blocks)), rule.most(n, len(blocks))] for s in SIDES.values() for n in [sum(won[t][s] for t in by)]},
         "router": router, "sonnet": against("sonnet", "opus"), "router_to_sonnet": against("router", "sonnet"),
         "quality": {"router": kept["worse"], "sonnet": quality("sonnet")["worse"], "allowed": rule.WORST, "word": kept["word"], "sonnet_word": quality("sonnet")["word"],
@@ -106,7 +106,7 @@ def count(hand: dict) -> dict:
         "difference": {name: list(rule.difference(shares(*pair))) for name, pair in apart.items()},
         "without_one": {"less": alone.count(rule.LESS), **({"more": alone.count(rule.MORE)} if hasattr(rule, "MORE") else {})}, "least_tasks": rule.LEAST,
         "slower": {"router": slower("router"), "sonnet": slower("sonnet")},
-        "sort_usd": sum(float(r["usd_unseen"]) for t in by for r in by[t]["router"].values()) / sum(int(r["answers"]) for t in by for r in by[t]["router"].values()),  # each prompt typed is sorted once
+        "sort_usd": math.fsum(float(r["usd_unseen"]) for t in by for r in by[t]["router"].values()) / sum(int(r["answers"]) for t in by for r in by[t]["router"].values()),  # each prompt typed is sorted once
         "price": sorted({prices[about["opus_id"]][k] / prices[about["sonnet_id"]][k] for k in ("input", "output", "cache_read", "cache_write", "cache_write_1h")}),
         "all_solved": sum(all(won[t][s] == len(by[t][s]) for s in SIDES.values()) for t in by), "only_opus": len(lost), "only_router": sum(by[t]["router"][n]["solved"] and not by[t]["opus"][n]["solved"] for t, n in blocks),
         "gone": runs(gone), "stayed": runs(stayed), "gone_to": sorted({m for t, n in gone for m in by[t]["router"][n]["ran_on"].split()}),
@@ -141,7 +141,7 @@ def count_fable(about: dict) -> dict:
     def against(ours: str, base: str) -> dict:
         got = rule.compare(list(zip(usd[base], usd[ours])))
         return {"ratio": got["ratio"][0], "low": got["ratio"][1], "high": got["ratio"][2], "dollars": got["dollars"], "word": got["word"]}
-    return {"tasks": len(tasks), "all_tasks": len({t for t, _ in runs}), "sum_usd": {s: sum(usd[s]) for s in sides}, "opus_usd": about["opus_usd"]["value"],
+    return {"tasks": len(tasks), "all_tasks": len({t for t, _ in runs}), "sum_usd": {s: math.fsum(usd[s]) for s in sides}, "opus_usd": about["opus_usd"]["value"],
             "solved": {s: sum(r["solved"] == "1" for (_, side), r in runs.items() if side == s) for s in sides},
             "medium": against("plugin-medium", "plain-medium"), "xhigh": against("plugin-xhigh", "plain-xhigh"), "xhigh_to_medium": against("plugin-xhigh", "plain-medium")}
 
