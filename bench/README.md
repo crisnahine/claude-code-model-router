@@ -62,7 +62,7 @@ For a new round:
 5. Run the command. It names what still goes to the round before: a link in a line with the new figures, or the command in the main README. It also names each sentence that is no longer true. Rewrite such a sentence on every page, in `_empty_page()`, in `llms_line()` of the tool and in `claims()`.
 6. Read what is typed by hand, since no check does:
    - on the round's page, all from "Before you quote this" on
-   - in [the strategy](../docs/STRATEGY.md), what won and what is still open
+   - in [the strategy](../docs/STRATEGY.md#still-open), what is still open
    - in the changelog, all outside the section of the round's version
    - on this page, the first table and the parts on each round's folder
    - on the other pages, what they say about the build that ran, and the links that `grep -rn BENCHMARK_ README.md docs plugins site` finds
@@ -104,6 +104,8 @@ Where a login token pays, the main conversation's cache lasts an hour (`CLAUDE_C
 **The warm-up.** Before its first run, each process sends one short prompt for each configuration and session model, capped at $0.25. So the first run doesn't pay alone for a prompt prefix that later runs find cached. The cost counts toward `--max-total` and goes to `<out>.warm`. A warm-up that fails stops the process, but one that its cap ends has filled the cache and is fine. `--no-warm` skips it.
 
 **The check.** `run.grade` runs the task's `check.py` on a copy of the work folder, in the same kind of sandbox: no network, no credentials, the home hidden, and writes to a scratch folder alone. Where no sandbox can start, the check and the code it runs are graded without a sandbox, as you, and `grade.sandbox` is null. A check that takes over 300 seconds fails the run.
+
+The check has to read its own files, so the sandbox leaves the task's folder open to it, `solution/` too. The code that a run left runs in there with it. So code that looked for the answer beside the check, and used it, would pass. A run can't see where that folder is while it works, and `final_answer` in its row keeps what it wrote. In the published work of [the test of late answers](#the-test-of-late-answers) no run did this. For the everyday round nobody can check it from what is published.
 
 ## Configurations
 
@@ -309,7 +311,7 @@ That proves and freezes everything for nothing, in about half an hour. It ends w
 | :-- | :-- |
 | `RULES.md` | The rule, word for word as it was fixed before the first paid run. |
 | `runs.csv` | One line for each run, also for one set aside: counts, costs and grades. `usd_unseen` is what Claude Code counted and no transcript shows, such as the plugin's own requests. `seconds` is how long the session took, and `started_at` when it began, in UTC. `order` is the order of the three sessions in that turn of the task. `rules_hash` is the hash of `RULES.md` that the run was made under. |
-| `recount.py` | Reads `runs.csv` by the rule and prints the reading. No paid call. |
+| `recount.py` | Reads `runs.csv` by the rule and prints the reading, and below it what the page works out beside the rule. No paid call. |
 | `rule.py`, `read.py`, `sim.py` | The rule as code, the reading, and how often the rule is wrong. |
 | `run.sh`, `conf.py`, `step.py`, `loop.py`, `money.py` | The round itself: what runs, in which order, until when, and what it may cost. |
 | `prove.py`, `fake.py` | Free proofs of all that, with a stand-in for `claude`. |
@@ -318,7 +320,8 @@ That proves and freezes everything for nothing, in about half an hour. It ends w
 
 The rule and the plugin still match those hashes. The scripts differ in 4 lines that named folders of one machine, and the tasks in the made-up addresses of `csv-import-rules` and in what is left out. `read.py` adds up the tool calls that Claude Code refused, and stops with a `TypeError` where a run has one, after the verdict and the tasks. `recount.py` hands it their number. Left out are the known right and wrong answers that prove each check, and what made the tasks' files: 6,246 files, 13 MB.
 
-To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `1c24e3d5`. Put the folder of the clone into `REPO` in `conf.py`. `bash bench/everyday/run.sh free` then proves and freezes everything for nothing. It ends with the path of the script and the step for the paid round. Run that with `bash`. It takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $419 here. 
+To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `1c24e3d5`. Put the folder of the clone into `REPO` in `conf.py`. `bash bench/everyday/run.sh free` then proves and freezes everything for nothing. It ends with the path of the script and the step for the paid round. Run that with `bash`. It takes `CLAUDE_CODE_OAUTH_TOKEN` and cost $419 here.
+
 A new round is a new study. Run `export REAL_OUT=<a new folder>` before both commands. To measure a newer build, copy the scripts and the rule to a folder of their own and change these there, before the first paid run:
 
 - `conf.py`: `COMMIT`, and `auto` to `always`, since `auto` does nothing in `claude -p`. For a newer Claude Code also `VERSION`, and the version that `fake.py` prints.

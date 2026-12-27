@@ -815,7 +815,7 @@ def _transcript_messages(path: Path) -> dict[str, dict]:
     """The priced messages of one transcript by id; streamed lines repeat a message's usage, so the last line wins."""
     messages = {}
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")  # not splitlines(): a message can hold U+2028
     except OSError:
         return messages
     for line in lines:
@@ -871,7 +871,7 @@ def _stamped(path: Path) -> list[tuple[float, dict]]:
     """A transcript's entries that carry a timestamp, in file order, as (seconds since the epoch, entry)."""
     out = []
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")  # as in _transcript_messages
     except OSError:
         return out
     for line in lines:

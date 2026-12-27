@@ -283,8 +283,11 @@ After the result was known, ten Claude readers compared the answers. They got on
 
 ## How it ran
 
-- **What was measured:** a build made before the release of 0.3.2 ([`1c24e3d5`](https://github.com/crisnahine/claude-code-model-router/tree/1c24e3d5)), on Claude Code 2.1.358, on 26 December 2026. The plugin has changed since, so what is released isn't what ran. In that build the option had `auto` as its only way to be on, and it acted in every session, also where `--model` names the model, as in all of ours. Now a model you pick stands, so our sessions would stay on Opus at `auto` and at `always`. Since then plain reviews go to Sonnet too, and a moved conversation runs at its new model's effort. The guide for agents has another place too. [The strategy](STRATEGY.md#still-open) says what waits for a new round.
-- **The sorting text** was finished on the same evening as the tasks. It last changed minutes before the round was frozen, when the tasks were already written. It was tried on other prompts, none of these 40 among them, and other agents wrote the tasks. For that you have only our word.
+- **What was measured:** a build made before the release of 0.3.2 ([`1c24e3d5`](https://github.com/crisnahine/claude-code-model-router/tree/1c24e3d5)), on Claude Code 2.1.358, on 26 December 2026. What is released isn't what ran. Much of the plugin has changed since, also the text and the code that sort a prompt. In a clone, `git diff --stat 1c24e3d5 -- plugins/model-router` names the files.
+  - In that build `auto` was the option's only way to be on. It sorted the prompts of every session, also in `claude -p` and where `--model` names the model, as in all of ours. Now a model named with `--model` stands, so the same commands would stay on Opus, at `auto` and at `always`. And `auto` does nothing in `claude -p`.
+  - A review that only says what is wrong goes to Sonnet now. Our six reviews all stayed on Opus, and some may not today.
+  - A moved conversation now runs at its new model's effort, and the guide for agents has another place. [The strategy](STRATEGY.md#still-open) says what waits for a new round.
+- **The sorting text that ran** was finished on the same evening as the tasks. It last changed minutes before the round was frozen, when the tasks were already written. It was tried on other prompts, none of these 40 among them, and other agents wrote the tasks. For that you have only our word.
 - **Before the round** we expected about 20% less a task, from runs of older tasks. An earlier build of the option had one try-out, 48 runs on 24 of those, with nothing to compare it to. It isn't published.
 - **The sessions:** the request was typed alone, with no word on models, agents or prices. No effort was set, so all ran at medium. The prompt cache was kept for an hour on every side, as on a subscription. With an API key Claude Code keeps it for [five minutes](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets) unless you set it otherwise, so there a shorter pause was enough to save less.
 - **A session could tell that it was in a benchmark.** Claude Code writes the folders that it may not open into its context, and the results folder, with our plugin's name, was one. That was so on every side.
@@ -306,7 +309,7 @@ After the result was known, ten Claude readers compared the answers. They got on
 
 ## How to check it
 
-The rule, the records, the scripts and the tasks are in [`bench/everyday/`](../bench/everyday). This prints the reading again from the records, and makes no paid call:
+The rule, the records, the scripts and the tasks are in [`bench/everyday/`](../bench/everyday). This prints the reading again from the records, and below it what this page works out beside the rule. It makes no paid call:
 
 ```bash
 python3 bench/everyday/recount.py

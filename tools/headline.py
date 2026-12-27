@@ -33,8 +33,7 @@ DOUBTS = "\n## Before you quote this\n"  # what stands under it on a round's pag
 # The first pages may have no measured figure typed by hand. The others hold figures of other things too, so there only those of this round are looked for.
 LOUD = ("saved", "saved_range", "saved_all", "sonnet_saved", "sonnet_range", "sonnet_all", "over_sonnet", "over_sonnet_all", "solved", "bill_opus", "bill_router", "bill_sonnet",
         "fable_medium", "fable_medium_range", "fable_xhigh", "fable_xhigh_range")
-STRICT, LOOSE = ("README.md", "plugins/model-router/README.md"), ("CHANGELOG.md", "bench/README.md", "docs/FAQ.md", "docs/GUIDE.md", "site/index.html", "site/llms.txt")
-HISTORY = ("docs/STRATEGY.md",)  # it tells what each round found, so the newest round's figures there stay as typed
+STRICT, LOOSE = ("README.md", "plugins/model-router/README.md"), ("CHANGELOG.md", "bench/README.md", "docs/FAQ.md", "docs/GUIDE.md", "site/index.html", "site/llms.txt", "docs/STRATEGY.md")
 
 
 # ---------------------------------------------------------------- count
@@ -595,7 +594,7 @@ def llms_line(s: dict, page: str) -> str:
     """The line on the benchmark in site/llms.txt, which has no comments to put marks in."""
     return (f"- Benchmark: in the project's own benchmark of {s['tasks']} everyday requests, {s['each']} runs each, in an {s['opus']} session at {s['effort']} effort on Claude Code {s['claude_code']}, Model Router with session_routing on won against Opus alone. By a rule fixed before the first paid run, a win costs less, and rules out that it solves over {s['allowed']} fewer. "
             f"A task cost {s['saved']} on average (95% range {s['saved_range']}), and all tasks together {s['saved_all']} at list price. {s['solved']} runs were solved, against {s['solved_opus']}. "
-            f"A plain {s['sonnet']} session cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}, so by the same rule it would have won too, and by more. Against it the work cost {s['over_sonnet']} with Model Router. What that buys is Opus on hard work without choosing by hand, and the round doesn't prove that this is worth its price. "
+            f"A plain {s['sonnet']} session cost {s['sonnet_saved']} per task and solved {s['solved_sonnet']}, so by the same rule it would have won too, and by more. Against it the work cost {s['over_sonnet']} per task with Model Router. What that buys is Opus on hard work without choosing by hand, and the round doesn't prove that this is worth its price. "
             f"It saved only where it picked Sonnet, so nothing on {s['kept_kinds']}. Long conversations weren't measured. What ran was an earlier build, which left all reviews on Opus. As installed, without session_routing, the project claims no saving in an Opus session. "
             f"Every task, the rule and what to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{page}")
 
@@ -632,7 +631,7 @@ def build() -> tuple:
             **{f"docs/assets/{charts}-{name}-{theme}.svg": chart.svg(theme, alt) for name, (chart, alt) in drawn.items() for theme in INKS}}
     tables = {"requests": requests_table(hand, c), "sides": sides_table(hand, c), "results": results_table(hand, c), "by-kind": kinds_table(hand, c), "every-task": tasks_table(hand, c), "conditions": rule_table(c)}
     wrong = [f"no longer true, so rewrite it on the pages and in claims(): {words}" for words, holds in claims(c) if not holds]
-    for page in (*STRICT, *LOOSE, *HISTORY, hand["round"]["page"]):
+    for page in (*STRICT, *LOOSE, hand["round"]["page"]):
         blocks = {**{f"chart-{name}": picture(f"{charts}-{name}", chart, alt, page) for name, (chart, alt) in drawn.items()}, **tables, "links": links(hand, page), "recount": f"```bash\n{command(hand)}\n```",
                   "rule-words": "```text\n" + "\n".join("\n".join(textwrap.wrap(line, 92)) for line in c["rule_says"]) + "\n```", "site-requests": html_table(tables["requests"]), "site-sides": html_table(tables["sides"])}
         before, part, after = own_part(page, read(page), version)
@@ -640,7 +639,7 @@ def build() -> tuple:
             for start, line in (("- Benchmark: ", llms_line(s, hand["round"]["page"])), ("- Benchmark in a Fable session: ", llms_fable_line(s, hand["fable"]["page"]))):
                 part, found = re.subn(rf"(?m)^{start}.*$", lambda m: line, part)
                 wrong += [] if found == 1 else [f"{page}: it needs one line that starts with `{start}`"]
-        elif page not in HISTORY:
+        else:
             wrong += [f"{page}: typed by hand, so put it between marks: {figure}" for figure in by_hand(page, part, s)]
             if page == "README.md" and command(hand) not in part:  # it stands there among other commands, where no mark can
                 wrong.append(f"{page}: its command counts a round before the newest, so write {command(hand)}")

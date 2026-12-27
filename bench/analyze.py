@@ -348,6 +348,11 @@ def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str 
     builds = {r.get("plugin_hash") for r in ours}
     if len(builds) > 1:
         why.append(f"`{name}`'s runs loaded {len(builds)} plugin builds (`plugin_hash`)")
+    for who, runs in ((name, ours), (base, theirs)):  # run.py compares these only with the rows of its own --out
+        for key, what in (("env_hash", "environments"), ("session_effort", "efforts")):
+            had = {r.get(key) for r in runs}
+            if len(had) > 1:
+                why.append(f"`{who}`'s runs had {len(had)} {what} (`{key}`)")
     paid = rowfile.credentials(ours + theirs)
     if len(paid) > 1:
         why.append(f"the runs paid with {len(paid)} credentials (`auth`): {', '.join(f'`{a}`' for a in paid)}; they "
@@ -355,12 +360,13 @@ def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str 
     versions = sorted({str(r.get("claude_version")) for r in ours + theirs})
     if len(versions) > 1:
         why.append(f"the runs ran on {len(versions)} Claude Code versions (`claude_version`): {', '.join(versions)}")
-    # A task may have its own budget, but both sides must have run it at that one.
-    for task in sorted({r["task"] for r in ours} & {r["task"] for r in theirs}):
-        a, b = (", ".join(sorted({str(r["budget_usd"]) for r in side if r["task"] == task})) for side in (ours, theirs))
-        if a != b:
-            why.append(f"`{task}` ran at budget {a} under `{name}` and {b} under `{base}` (`budget_usd`)")
-            break
+    # A task may have its own budget or time limit, but both sides must have run it at that one.
+    for key, what in (("budget_usd", "budget"), ("timeout", "time limit")):
+        for task in sorted({r["task"] for r in ours} & {r["task"] for r in theirs}):
+            a, b = (", ".join(sorted({str(r.get(key)) for r in side if r["task"] == task})) for side in (ours, theirs))
+            if a != b:
+                why.append(f"`{task}` ran at {what} {a} under `{name}` and {b} under `{base}` (`{key}`)")
+                break
     dirty = sum(bool(r.get("bench_dirty")) for r in ours + theirs)
     if dirty:
         why.append(f"{dirty} of the runs ran from code with uncommitted changes (`bench_dirty`)")
