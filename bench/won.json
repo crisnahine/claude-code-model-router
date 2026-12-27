@@ -7,14 +7,14 @@
       "why": "plain reviews now go to Sonnet, from 5.6 on"
     },
     "who sorts": {
-      "fingerprint": "95e10240ecd1a791",
+      "fingerprint": "9e8de70eca78440b",
       "round": "docs/BENCHMARK_0.3.2.md",
       "build": "1c24e3d5"
     },
     "which model answers": {
-      "fingerprint": "d29123a6c138f3bf",
+      "fingerprint": "0170b4083664b6ad",
       "round": "pending",
-      "why": "a model that the person picks now stands, and auto acts in fewer sessions"
+      "why": "a model that the person picks now stands, and auto acts in fewer sessions; the tests compare more sessions"
     },
     "effort after a move": {
       "fingerprint": "54c464dee873cfca",
@@ -32,9 +32,9 @@
       "why": "the lines around the rule now name its new place"
     },
     "guide place": {
-      "fingerprint": "4fc86031c7f2f9c0",
+      "fingerprint": "7df90635eee32908",
       "round": "pending",
-      "why": "the guide now stands under the list of agents, and no longer in the descriptions of two tools"
+      "why": "the guide now stands under the list of agents, and no longer in the descriptions of two tools; the tests compare more sessions"
     }
   }
 }

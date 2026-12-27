@@ -1,9 +1,9 @@
 """Keeps bench/won.json, the record of what won the benchmark: a fingerprint of each protected part of the design, and the round that won with it.
 docs/STRATEGY.md says which parts those are and why. tests/mod/won.ts takes the fingerprints, which needs Node.js 22.15 or later. Run from the repository root:
 python3 tools/won.py                                   says how each part stands
-python3 tools/won.py --renew docs/BENCHMARK_0.3.2.md   puts the parts on record as what that round won with
+python3 tools/won.py --renew docs/BENCHMARK_0.3.2.md   puts the parts that the build of that round had on record as what it won with
 python3 tools/won.py --pending "what is tried"         puts the parts that changed on record as waiting for a round, which holds up a release
-python3 tools/won.py --release origin/main             fails where a release has such a part, or a page with a place left to fill
+python3 tools/won.py --release origin/main             fails where a release has such a part or a record that isn't true, or where a page isn't ready for it
 """
 from __future__ import annotations
 
@@ -23,6 +23,9 @@ PENDING = "pending"
 # The two sentences for the verdict in bench/everyday/RULES.md, where they were fixed before the first paid run.
 WON, LOST = "Model Router won this benchmark", "Model Router didn't win this benchmark"
 PLACE = re.compile(r"<!--\s*to fill\b:?\s*(.*?)\s*-->", re.S | re.I)
+TESTING = "docs/TESTING.md"
+RAN_AT = re.compile(r"\bCI ran at `([0-9a-f]{7,40})`")
+PAGES = ("*.md", "docs/**/*.md", "bench/*.md", "bench/*/*.md", f"{PLUGIN}/**/*.md", ".claude/skills/**/*.md", ".github/**/*.md", "site/**/*.html", "site/**/*.txt")
 
 
 def fingerprints(root: Path = ROOT) -> dict[str, str]:
@@ -69,31 +72,40 @@ def build_of(page: str, root: Path = ROOT) -> str:
 
 
 def renew(page: str, root: Path = ROOT) -> str:
-    """Puts every part on record as what the round of `page` won with, where the build that ran has each part as it is now."""
-    build = build_of(page, root)
+    """Puts each part that the build of `page` had as it is now on record as what that round won with. The others stay as they stand."""
+    build, record = build_of(page, root), read(root)
     now, then = fingerprints(root), measured(build, root)
     other = [name for name in now if now[name] != then.get(name)]
-    if other:
-        raise SystemExit(f"{page} measured {build}, which differs from this build in: {', '.join(other)}. So that round says nothing about these. They need one of their own.")
-    write({**read(root), "parts": {name: {"fingerprint": print_, "round": page, "build": build} for name, print_ in now.items()}}, root)
-    return f"{RECORD}: every part is on record as what won in {page}."
+    said = f"{page} measured {build}, which differs from this build in: {', '.join(other)}. So that round says nothing about these. They need one of their own."
+    if len(other) == len(now):
+        raise SystemExit(said)
+    same = {name: {"fingerprint": print_, "round": page, "build": build} for name, print_ in now.items() if name not in other}
+    record["parts"].update(same)
+    write(record, root)
+    return "\n".join([f"{RECORD}: on record as what won in {page}: {', '.join(same)}.", *([said] if other else [])])
 
 
 def pend(why: str, root: Path = ROOT) -> str:
-    """Puts the parts that changed on record as waiting for a round. The others keep the one they won."""
-    if not why.strip():
+    """Puts the parts that changed on record as waiting for a round. The others keep the one they won. One that waits already goes on waiting for what changed before, too."""
+    why = why.strip()
+    if not why:
         raise SystemExit('Say what is tried, as in --pending "a new line for large builds".')
     record, now = read(root), fingerprints(root)
-    other = [name for name in now if now[name] != record["parts"].get(name, {}).get("fingerprint")]
-    write({**record, "parts": {name: {"fingerprint": now[name], "round": PENDING, "why": why.strip()} if name in other else record["parts"][name] for name in now}}, root)
+    parts, other = record["parts"], []
+    for name, print_ in now.items():
+        was = parts.get(name, {})
+        if was.get("fingerprint") != print_:
+            before = [one for one in was.get("why", "").split("; ") if one not in ("", why)]
+            parts[name] = {"fingerprint": print_, "round": PENDING, "why": "; ".join([*before, why])}
+            other.append(name)
+    write(record, root)
     return f"{RECORD}: waiting for a round: {', '.join(other)}. No release goes out with that." if other else "No part changed, so the record stays as it is."
 
 
 def places(root: Path = ROOT) -> list[tuple[str, int, str]]:
     """Each place in a page that is marked as still to fill: the page, the line and what goes there. A mark in backticks only speaks of one."""
     out = []
-    for path in sorted({*root.glob("*.md"), *(root / "docs").glob("*.md"), *(root / "bench").glob("*.md"), *(root / PLUGIN).rglob("*.md"),
-                        *(root / ".claude/skills").rglob("*.md"), *(root / "site").glob("*.html"), *(root / "site").glob("*.txt")}):
+    for path in sorted({path for pattern in PAGES for path in root.glob(pattern)}):
         text = re.sub(r"`[^`\n]*`", lambda code: " " * len(code[0]), path.read_text(encoding="utf-8"))
         out += [(path.relative_to(root).as_posix(), text.count("\n", 0, one.start()) + 1, " ".join(one[1].split())) for one in PLACE.finditer(text)]
     return out
@@ -105,11 +117,48 @@ def waiting(root: Path = ROOT) -> list[str]:
     return parts + [f"::error file={page},line={line}::a place is left to fill: {what}" for page, line, what in places(root)]
 
 
+def at(ref: str, path: str, root: Path = ROOT) -> str | None:
+    """The file `path` as the commit `ref` has it, None where it has none."""
+    done = subprocess.run(["git", "show", f"{ref}:{path}"], cwd=root, capture_output=True, encoding="utf-8")
+    return None if done.returncode else done.stdout
+
+
+def untrue(base: str, root: Path = ROOT) -> list[str]:
+    """Each part that does something else than the record says, or than the build of the round it names. So no edit by hand gets a part out without its round.
+    What `base` has on record was looked at as it went in, and an old build may not run any more in the sessions that the tests play now."""
+    parts, now, out = read(root)["parts"], fingerprints(root), []
+    before = json.loads(at(base, RECORD, root) or '{"parts": {}}')["parts"]
+    fresh = {name for name, part in parts.items() if part["round"] != PENDING and part != before.get(name)}
+    builds = {page: build_of(page, root) for page in sorted({parts[name]["round"] for name in fresh})}
+    then = {page: measured(build, root) for page, build in builds.items()}
+    for name, print_ in now.items():
+        part = parts.get(name, {})
+        if part.get("fingerprint") != print_:
+            out.append(f'::error file={RECORD}::"{name}" isn\'t what is on record')
+        elif name in fresh and (part.get("build"), then[part["round"]].get(name)) != (builds[part["round"]], print_):
+            out.append(f'::error file={RECORD}::"{name}" isn\'t what {part["round"]} measured')
+    return out
+
+
+def unready(root: Path = ROOT) -> list[str]:
+    """What the changelog and the testing page still lack for a release: its own heading, and results of the plugin as it is now."""
+    out, changes, page = [], root / "CHANGELOG.md", root / TESTING
+    if changes.is_file() and "\n## Unreleased\n" in changes.read_text(encoding="utf-8"):
+        out.append("::error file=CHANGELOG.md::CHANGELOG.md still has `## Unreleased`")
+    if page.is_file():
+        ran = RAN_AT.search(page.read_text(encoding="utf-8"))
+        done = ran and subprocess.run(["git", "diff", "--quiet", ran[1], "HEAD", "--", PLUGIN, f":(exclude){PLUGIN}/README.md"], cwd=root, capture_output=True).returncode
+        if done != 0:
+            said = "it doesn't say at which commit CI ran" if not ran else f"the latest results are of {ran[1]}, and the plugin has changed since" if done == 1 else f"{ran[1]}, where CI ran, isn't in this repository"
+            out.append(f"::error file={TESTING}::{said}")
+    return out
+
+
 def version(ref: str, root: Path = ROOT) -> str:
-    done = subprocess.run(["git", "show", f"{ref}:{MANIFEST}"], cwd=root, capture_output=True, encoding="utf-8")
-    if done.returncode:
+    manifest = at(ref, MANIFEST, root)
+    if manifest is None:
         raise SystemExit(f"{ref} has no {MANIFEST} in this repository")
-    return json.loads(done.stdout)["version"]
+    return json.loads(manifest)["version"]
 
 
 def release(base: str, root: Path = ROOT) -> str:
@@ -117,10 +166,10 @@ def release(base: str, root: Path = ROOT) -> str:
     old, new = version(base, root), version("HEAD", root)
     if old == new:
         return f"No release: the version is still {new}."
-    found = waiting(root)
+    found = [*waiting(root), *untrue(base, root), *unready(root)]
     if found:
-        raise SystemExit("\n".join([*found, f"Version {new} can't go out like this. docs/STRATEGY.md says what a protected part needs."]))
-    return f"Version {new} can go out: each protected part has its won round, and no page has a place left to fill."
+        raise SystemExit("\n".join([*found, f"Version {new} can't go out like this. docs/STRATEGY.md says what a protected part needs, and docs/RELEASING.md what a release does."]))
+    return f"Version {new} can go out: each protected part is as its won round measured it, the latest results are of this plugin, and no page has a place left to fill."
 
 
 def state(root: Path = ROOT) -> str:

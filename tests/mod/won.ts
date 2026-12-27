@@ -10,7 +10,7 @@ import { LIST, play } from './play.ts'
 
 type Dict = Record<string, any>
 type Session = Awaited<ReturnType<typeof play>>
-type Said = { count?: number; on?: Dict; reply?: Dict; start?: string; kind?: string; before?: () => Promise<unknown> }
+type Said = { count?: number; on?: Dict; reply?: Dict; start?: string; kind?: string; before?: () => Promise<unknown>; between?: () => Promise<unknown> }
 
 const [HAIKU, SONNET, OPUS, FABLE] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'] as const
 const MODELS = [HAIKU, SONNET, OPUS, FABLE]
@@ -34,13 +34,13 @@ const SETUPS: Record<string, Dict> = {
 
 /** A session with `session_routing` on, and `says`: a prompt that is sorted as `word`, none where the sorting brings no answer. It gives the model and the effort of
  *  each request that went out. */
-async function open({ options = {}, args = '', begin = true, ...how }: Dict = {}) {
+async function open({ options = {}, args = '', begin = true, agentType, ...how }: Dict = {}) {
   const s = await play({ options: { ...ALWAYS, ...options }, git: false, begin: false, ...how })
-  s.engine.args = args
+  Object.assign(s.engine, { args, agentType })
   const starts = () => s.fire('session.start', { cwd: '/repo', surface: null, isInteractive: !!how.isInteractive })
   if (begin) await starts()
   let turns = 0
-  const says = async (word: string | null, text = 'do it', { count = 1, on = {}, reply = {}, start = text, kind = 'composer', before = async () => {} }: Said = {}): Promise<string[][]> => {
+  const says = async (word: string | null, text = 'do it', { count = 1, on = {}, reply = {}, start = text, kind = 'composer', before = async () => {}, between = async () => {} }: Said = {}): Promise<string[][]> => {
     s.engine.sorts = async () => (word === null ? { isAnswered: false, reason: 'timeout' } : { isAnswered: true, text: word, model: SONNET, usage: {} })
     if (kind) await s.prompt(text, { kind })
     await before()
@@ -49,6 +49,7 @@ async function open({ options = {}, args = '', begin = true, ...how }: Dict = {}
     await s.fire('turn.start', { text: start, turnId })
     const went: string[][] = []
     for (let index = 0; index < count; index++) {
+      if (index === 1) await between()
       const step = await s.step({ index, turnId, ...on }, index ? {} : reply)
       went.push([...step.went, step.sent?.effort])
     }
@@ -81,7 +82,7 @@ async function sortingTexts(): Promise<unknown> {
 
 async function sorter(): Promise<unknown> {
   const out: unknown[] = []
-  for (const model of MODELS) out.push([model, (await sorted(model, {}, null)).map(({ system: _, prompt: __, ...how }) => Object.entries(how).sort())])
+  for (const model of MODELS) for (const from of [null, 'haiku', 'sonnet']) out.push([model, from, (await sorted(model, {}, from)).map(({ system: _, prompt: __, ...how }) => Object.entries(how).sort())])
   return out
 }
 
@@ -113,6 +114,23 @@ async function answering(): Promise<unknown> {
     'nobody typed the prompt': async s => [await s.says('sonnet'), await s.says('opus', 'a report', { kind: 'task-notification' })],
     'the person picks a model, and gives the choice back': async s => [await s.says('sonnet'), await s.picks('Opus 5.6'), await s.says('sonnet'), await s.fire('command.run', { command: 'model-router', args: 'on' }).then(() => null), await s.says('sonnet')],
     'a skill names its model': async s => [await s.says('sonnet', '/x', { start: s.typed('x'), on: { model: HAIKU }, before: () => s.loads('x', { model: 'haiku' }) })],
+    'a skill names none': async s => [await s.says('sonnet', '/x', { start: s.typed('x'), before: () => s.loads('x') })],
+    'a stronger model is named after a skill': async s => [await s.says('haiku', '/x use opus for this', { start: s.typed('x', 'use opus for this'), before: () => s.loads('x') })],
+    'another plugin sends a prompt': async s => [await s.says('sonnet'), await s.says('opus', 'The other plugin sent a message:\na report', { kind: '' })],
+    'plan mode begins in mid-turn': async s => [await s.says('sonnet', 'do it', { count: 3, between: () => s.state.set('engine.mode', 'plan') })],
+    'a long conversation': async s => {
+      const went: string[][][] = []
+      for (const word of ['sonnet', ...Array<string>(40).fill('haiku'), 'opus', ...Array<string>(40).fill('sonnet')]) went.push(await s.says(word))
+      return went
+    },
+    'a model that the person picked outlasts /clear and a compaction': async s => [await s.picks('Opus 5.6'), await clears(s), await s.says('sonnet'), await compacts(s), await s.says('sonnet')],
+    'Claude Code names another model than the session\'s': async s => [await s.says('haiku', 'do it', { on: { model: SONNET } })],
+    'the chosen model fails, and Claude Code asks again': async s => {
+      await s.says('sonnet')
+      void s.step({ index: 1, messageCount: 7 }, {}, { waits: () => new Promise(() => {}) })
+      await s.rest()
+      return [[[...(await s.step({ index: 1, messageCount: 7 })).went, '']]]
+    },
   }
   for (const [name, run] of Object.entries(cases)) for (const model of [OPUS, FABLE]) {
     const did = await run(await open({ model })) as unknown[]
@@ -123,9 +141,19 @@ async function answering(): Promise<unknown> {
     await s.starts()
     out.push([args, models(await s.says('sonnet'))])
   }
+  // At a cloud provider only the person's own variable tells which version a name runs.
+  const bedrock = { CLAUDE_CODE_USE_BEDROCK: '1' }
+  for (const env of [bedrock, { ...bedrock, ANTHROPIC_DEFAULT_SONNET_MODEL: 'us.anthropic.claude-sonnet-5-6' }]) out.push([env, models(await (await open({ model: 'us.anthropic.claude-opus-5-6', env })).says('sonnet'))])
+  // Claude Code resumes a session on the model of its last answer.
+  const resumed = await open({ model: SONNET, begin: false })
+  resumed.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] })
+  await resumed.state.set('model-router.book', { stay: { on: 'sonnet', own: OPUS } })
+  await resumed.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', from_model: OPUS, to_model: SONNET, source: 'resume' }, async () => ({}))
+  await resumed.starts()
+  out.push(['resumed', models(await resumed.says('sonnet')), models(await resumed.says('opus'))])
   // Which sessions `auto` acts in, and that nothing is sorted where the option is off or not set.
   const sessions: Dict[] = [...MODELS.map(model => ({ model })), { model: 'claude-opus-5-5' }, { model: 'claude-opus-5-7' }, { model: 'claude-opus-6' }, ...EFFORTS.map(effort => ({ effort })), { isInteractive: false },
-    { env: { ANTHROPIC_MODEL: 'opus' } }, { settings: { user: { model: 'opus' } } }, { settings: { project: { model: 'opus' } } }]
+    { isInteractive: false, args: 'claude', env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } }, { agentType: 'x' }, { env: { ANTHROPIC_MODEL: 'opus' } }, { settings: { user: { model: 'opus' } } }, { settings: { project: { model: 'opus' } } }]
   for (const how of sessions) out.push(['auto', how, models(await (await open({ isInteractive: true, options: AUTO, ...how })).says('sonnet'))])
   for (const options of [{ session_routing: 'off' }, { session_routing: undefined }, { routing_mode: 'off' }]) {
     const s = await open({ isInteractive: true, options })
@@ -195,6 +223,10 @@ async function guidePlace(): Promise<unknown> {
       out.push([when, isGuarded, 'the system prompt', JSON.stringify((await s.fire('prompt.compose', { model: OPUS }, async () => ({ sections }))).sections) === JSON.stringify(sections),
         (await s.fire('prompt.section', { name: 'memory', text: 'x' }, async () => ({ text: 'x' }))).text === 'x'])
       out.push([when, isGuarded, 'notes with a prompt', (await s.prompt('hello')).length])
+      // General advice as a session starts was tried and didn't win.
+      const starts = await s.fire('classic.SessionStart', { hook_event_name: 'SessionStart', source: 'startup' }, async () => ({}))
+      const others = await Promise.all(['instructions', 'skill_listing', 'nested_memory'].map(async type => placed('x', (await s.attached(type, 'x')) ?? '')))
+      out.push([when, isGuarded, 'other texts', Object.keys(starts), others])
     }
     await looks('as it begins')
     await s.turn()
