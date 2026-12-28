@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import './load.ts'
 import { table } from './host.ts'
 
-const { begin, edit, forgetSession, load, OWN, tell } = await import('../../plugins/model-router/hooks/mod/live.ts')
+const { begin, edit, forgetSession, keepSession, load, OWN, takeSession, tell } = await import('../../plugins/model-router/hooks/mod/live.ts')
 const { later } = await import('../../plugins/model-router/hooks/core/book.ts')
 type Book = Parameters<Parameters<typeof edit>[2]>[0]
 
@@ -56,6 +56,48 @@ test('a change still to be written when another conversation begins stays out of
   forgetSession(live, true, () => false)
   await Promise.all([writing, late])
   assert.deepEqual([live.book.lines, await lines()], [[], [ONE]])
+})
+
+/** The facts that are set, but for two that hold a promise. */
+const known = ({ saving: _, searches: _s, ...live }: ReturnType<typeof begin>) => Object.fromEntries(Object.entries(live).filter(([, value]) => value !== undefined))
+
+test('a reload of the mod and a /clear leave what each fact outlives, and start the rest over', async () => {
+  const { $, live, state } = conversation()
+  const ofSession = { resumed: { on: 'claude-sonnet-5-6', own: 'claude-opus-5-6' }, own: 'low', logo: 'low', typed: 'high', flagged: 'high', advisor: 'claude-opus-5-6' }
+  const ofLoad = { shellLine: { line: ONE }, skills: { text: ONE, isNamed: true }, isPicking: true, isTold: true, isMistyped: true, isUnnoted: true, isQuiet: true, isApps: true, isTerminal: true }
+  Object.assign(live, ofSession, ofLoad, { loading: Promise.resolve(), effort: 'high', unsorted: ONE, queued: { said: ONE, before: live.book, from: 1 } })
+  live.turn.isFreed = true
+  keepSession($, live)
+  await new Promise(setImmediate)
+  const next = begin({})
+  await takeSession($, next)
+  assert.deepEqual(known(next), known({ ...begin({}), ...ofSession, isTerminal: true, turn: { ...begin({}).turn, isFreed: true } }))
+  assert.deepEqual(await state.get('session'), { ...ofSession, isFreed: true, isMate: false })
+
+  forgetSession(live, true, () => false)
+  assert.deepEqual(known(live), known({ ...begin({}), ...ofSession, ...ofLoad, hasPrompt: true, turn: { steps: 0, chosen: 'no', isOver: true } } as typeof live))
+})
+
+test('a teammate in a pane stays one after a /clear and a reload of the mod', async () => {
+  const { $, live } = conversation()
+  const mate = { first: 'claude-opus-5-6', sent: null, count: 1, held: undefined }
+  Object.assign(live, { mate, loading: Promise.resolve() })
+  forgetSession(live, true, () => false)
+  assert.equal(live.mate, mate)
+  live.loading = Promise.resolve()
+  keepSession($, live)
+  await new Promise(setImmediate)
+  const next = begin({})
+  await takeSession($, next)
+  assert.deepEqual(next.mate, { ...mate, first: null, count: null })
+})
+
+test('an effort that the person sets before the kept one is read stands, also beside a level of the settings', async () => {
+  const { $, live, state } = conversation()
+  await state.set('session', { typed: 'low', own: 'low', flagged: 'medium' })
+  live.typed = 'high'
+  await takeSession($, live)
+  assert.deepEqual([live.typed, live.own, live.flagged], ['high', undefined, 'medium'])
 })
 
 test('where the record can\'t be kept, this load of the mod still knows it', async () => {

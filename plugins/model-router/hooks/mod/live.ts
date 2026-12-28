@@ -1,7 +1,7 @@
 // What one load of the mod knows of its session: the conversation's record, kept in $.state with the transcript, and what is only
 // needed while it runs. A reload of the mod reads the record back and starts the rest over.
 import { update } from 'claude-code'
-import type { AgentInfo, EngineInterface, ModelUsage, PluginOptions, TurnStepInput } from 'claude-code'
+import type { AgentInfo, EngineInterface, ModelUsage, PluginOptions, PluginState, TurnStepInput } from 'claude-code'
 import type { Offer } from '../core/agents'
 import { bookIn, chosenFor, NO_BOOK, runChosen, wanting } from '../core/book'
 import type { Book, Said, Want } from '../core/book'
@@ -209,10 +209,24 @@ export type Live = {
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
 
-export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, searches: noSearches(), merged: nothingMerged(), others: new Map(), ids: new Map(), asked: NO_ASKED, forks: [], rows: new Set(),
-  isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, isCompacted: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, unsorted: null,
+// Each fact of `Live` stands in one of the next three, which says what it outlives. For one in none, or in two, the type check fails.
+type Facts = { [K in keyof Required<Live>]: Live[K] }
+type Session = PluginState['model-router']['session']
+type Kept = Exclude<keyof Session, 'isFreed' | 'isMate'> | 'mate'
+const facts = <K extends Exclude<keyof Live, Kept>>(those: Pick<Facts, K>): Pick<Facts, K> => those
+
+/** Those of one conversation: a /clear or a resume starts them over. */
+const ofConversation = () => facts({
+  book: NO_BOOK, loading: undefined, id: null, open: null, pending: [], said: undefined, queued: undefined, noticed: new Set(), named: new Map(), sent: new Map(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, others: new Map(), asked: NO_ASKED, forks: [], rows: new Set(),
+  isCompacted: false, hasPrompt: false, heardStop: false, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, unsorted: null,
 })
+/** Those that outlive it, but no reload of the mod. */
+const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
+  options, isMistyped: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, isUnnoted: undefined, isQuiet: undefined, isMarked: false, ids: new Map(), isPicking: undefined, skills: undefined, isTold: undefined,
+})
+/** Those that a reload leaves too: `keepSession` keeps them. */
+const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined })
+export const begin = (options: PluginOptions): Live => ({ ...ofConversation(), ...ofLoad(options), ...ofSession() })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {
   map.delete(key)
@@ -401,7 +415,8 @@ export function forgetSession(live: Live, isClear: boolean, goesOn: (agentId: st
     if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
     if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
   }
-  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no', isOver: true }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, advisor: live.advisor, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, isApps: live.isApps, runsAsAgent: live.runsAsAgent, mate: live.mate, isQuiet: live.isQuiet, isMarked: live.isMarked, said: isClear ? live.book.choice : undefined, ids: live.ids, resumed: live.resumed && { ...live.resumed, own: ownOf(live, live.resumed.on) }, logo: live.logo, typed: live.typed, flagged: live.flagged })
+  const { loops, book, resumed } = live
+  Object.assign(live, { ...ofConversation(), hasPrompt: true, turn: { steps: 0, chosen: 'no', isOver: true }, loops: new Map([...loops].filter(one => goesOn(...one))), said: isClear ? book.choice : undefined, resumed: resumed && { ...resumed, own: ownOf(live, resumed.on) } })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]
