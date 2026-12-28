@@ -52,10 +52,10 @@ declare module 'claude-code' {
       counted: Record<string, { tokens: Readonly<Record<string, number>>; usd: number | null; noPrice: boolean; plan: boolean }>
       // The type of each workflow's agent, by its id, and of each agent that went on across a clear.
       types: Record<string, string>
-      // What Claude Code tells of the session only once: the model that a resume put it on, with the person's own, its effort, whether it is
+      // What Claude Code tells of the session only once: the model that it put it on by itself, with the person's own, its effort, whether it is
       // a teammate's in a pane, and in a terminal the project's advisor that it started with, null for none. `isFreed`: the person gave the
       // choice of the model back.
-      session: { resumed?: { on: string; own?: string }; own?: string | null; logo?: string | null; typed?: string | null; flagged?: unknown; isFreed?: boolean; isMate?: boolean; advisor?: string | null }
+      session: { resumed?: { on: string; own?: string; isFallen?: boolean }; own?: string | null; logo?: string | null; typed?: string | null; flagged?: unknown; isFreed?: boolean; isMate?: boolean; advisor?: string | null }
       // What the person has seen in this session, which a reload of the mod would show again: the session check, by the session it asked,
       // and the notices of its start.
       asked: { session: string }

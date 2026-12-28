@@ -250,9 +250,10 @@ export const register: Register = (on, options) => {
   }).catch(passed)
 
   on('classic.PostModelSwitch', async ($, e, next) => {
-    const done = await next(e)
+    // First, since the next request doesn't wait for this event, and hooks of the person's below can take their time.
     noteChange($, live)
     await noteSwitch($, live, desk, e)
+    const done = await next(e)
     refresh($, live, desk)
     return done
   }).catch(passed)

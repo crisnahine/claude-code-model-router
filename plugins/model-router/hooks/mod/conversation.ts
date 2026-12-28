@@ -5,7 +5,7 @@ import { effortIn, modelIn } from '../core/book'
 import type { Book } from '../core/book'
 import { FREE, LATE, SORTER, choicesOf, goesTo, isDefault, isFor, judgeOf, namedIn, namesModel, nameOf, routingText, setIn, sortingText, stayText, toSort, wentOn } from '../core/conversation'
 import type { Choice, Stay } from '../core/conversation'
-import { bare } from '../core/ids'
+import { bare, claudeForm } from '../core/ids'
 import { above, isEffort } from '../core/levels'
 import { autoText } from '../core/report'
 import { given, isPlain } from '../core/text'
@@ -20,6 +20,7 @@ import { commandLine, noteFailure } from './machine'
 import { notice, refresh } from './status'
 import { total } from './requests'
 import { count, saves } from './storage'
+import { modelName } from '../view/marks'
 
 const [TIMEOUT, WORDS] = [4_000, 20] // ms and tokens for an answer of one word
 const OTHERS = 50 // prompts nobody typed that may still wait for their turn
@@ -165,14 +166,54 @@ export function askedBy(live: Live, text: string): Pick<Live['turn'], 'asks' | '
   return text.trim() && !live.others.has(text) && !PLUGINS.test(text) ? { asks: text } : {}
 }
 
-/** The session's model changed. Claude Code puts a session that is resumed on the model of its last answer, which can be one that was chosen here (measured on 2.1.358),
- *  and on another one where its own fails. Any other change is the person's. */
+/** The session's model changed. Claude Code puts a session that is resumed on the model of its last answer, which can be one that was chosen here (measured on 2.1.358).
+ *  What it changes by itself while the session runs shows with the next request. Any other change is the person's. */
 export async function noteSwitch($: EngineInterface, live: Live, desk: Desk, { source, requested_model: asked, to_model: own }: { source: string; requested_model: string | null; to_model: string }): Promise<void> {
+  const { open } = live.turn
+  live.fell = source === 'auto' ? { on: own, to: open?.to ?? null, isHeard: true } : undefined
+  if (live.fell && open) return
   live.resumed = source === 'resume' ? { on: own } : undefined
   keepSession($, live)
   leaveWay(live)
-  if (source === 'auto') await edit($, live, book => (book.stay ? { ...book, stay: { ...book.stay, own } } : book))
-  else if (source !== 'resume') await notePick($, live, desk, own, { own, isNone: asked === null })
+  if (source !== 'auto' && source !== 'resume') await notePick($, live, desk, own, { own, isNone: asked === null })
+}
+
+/** Looks whether Claude Code put the session on another model by itself, as it does for good where a safety classifier stops an answer and then the next try too. Where the
+ *  router had sent the request elsewhere, the person's own model was never asked, so the conversation goes on there. Under managed settings no mod hears of the change, and
+ *  on `opusplan` one hears of each change of the plan mode, where the session's model stays (measured on 2.1.358). `shown` is that model where it was just read. Never throws. */
+async function findFallen($: EngineInterface, live: Live, desk: Desk, shown?: string): Promise<void> {
+  if (!live.fell && !live.turn.open) return
+  const { reg } = (await look($, live)).setup
+  const { fell, turn: { open }, book: { stay } } = live
+  const own = stay ? reg.family(stay.own) : null
+  const isAway = (to: string | null | undefined): boolean => !!to && own !== null && reg.family(to) !== own
+  // At a terminal the session's model can still be the one before, though a mod heard of the change.
+  const on = shown ?? (open && fell?.isHeard && isAway(fell.to) ? fell.on : await $.session.model().catch(() => null))
+  if (!on || live.fell !== fell || live.turn.open !== open || live.book.stay !== stay) return
+  if (fell && bare(on) !== bare(fell.on)) {
+    if (!open) live.fell = undefined
+    return
+  }
+  live.fell = undefined
+  if (stay ? bare(ownOf(live, on)) === bare(stay.own) : !fell) return
+  const isMoved = isAway(fell ? fell.to : open?.to)
+  live.resumed = isMoved && stay ? { on, own: stay.own, isFallen: true } : undefined
+  keepSession($, live)
+  leaveWay(live)
+  if (!isMoved || !stay || !own) return edit($, live, book => (book.stay ? { ...book, stay: { ...book.stay, own: on } } : book))
+  if (!open || stay.on === own) return // it was stopped in a turn that is over, or its request went out again already
+  await edit($, live, book => ({ ...book, stay: { on: own, own: stay.own } }))
+  $.ui.log(`${titled(stay.on)}'s answer was stopped, and Claude Code put the session on ${modelName(claudeForm(bare(on)))}. This conversation now runs on ${titled(own)}, your own model.`)
+  refresh($, live, desk)
+}
+
+/** What the router goes by, once a change that shows only now is seen to: the session's model can change while a request is on its way out. */
+async function lookAgain($: EngineInterface, live: Live, desk: Desk): Promise<Awaited<ReturnType<typeof look>>> {
+  const now = await look($, live)
+  const [own, { stay }] = [now.setup.input.sessionModel, live.book]
+  if (!(live.turn.open || live.fell) || !own || !stay || bare(own) === bare(stay.own)) return now
+  await findFallen($, live, desk, own)
+  return look($, live)
 }
 
 /** The same as a session opens or /resume brings another conversation, where Claude Code's guard keeps that switch from the mod: the record tells of the person's own
@@ -322,7 +363,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   if (!isAlways && !live.book.stay && !live.resumed && !isRouted(live, (await look($, live)).setup)) return AS_IS
   const { turn } = live
   const rows = await noteWords($, live, desk)
-  const { setup } = await look($, live)
+  const { setup } = await lookAgain($, live, desk)
   const { reg, input: { sessionModel } } = setup
   // It changed with nothing that told of it, as where somebody typed /model in the desktop app.
   if (sessionModel && live.book.stay && bare(live.book.stay.own) !== bare(sessionModel)) await notePick($, live, desk, sessionModel, { own: sessionModel })
@@ -345,16 +386,18 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   }
   /** For a request on family `on`. After a resume, the session's own has to be named too, and the other one not. */
   const goes = (on: string): To => {
-    if (on === own) return on === reg.family(model) ? AS_IS : homeOf(live, setup, model, sessionModel)
+    if (on === own) return isResumed ? homeOf(live, setup, model, sessionModel) : AS_IS
     const to = nameOf(setup, on)
     const [most, theirs] = [to && usualEffort(setup, idOf(live, setup, on)), startEffort(setup, sessionModel)]
     return { to: on === reg.family(model) ? null : to, most, ...(isResumed && !live.typed ? { efforts: [startEffort(setup, model), above(most, theirs) ? theirs : most] } : {}) }
   }
-  const asks = index === 0 ? live.turn.asks : undefined
+  // Claude Code falls back only once in a session, so where a weaker model is stopped again the turn ends with an error (measured on 2.1.358).
+  const isKept = isResumed && !!live.resumed?.isFallen
+  const asks = index === 0 && !isKept ? live.turn.asks : undefined
   if (asks === undefined) {
     if (!stay) return theirs
     const choices = choicesOf(setup, stay.on)
-    const stays = choices.some(([name]) => name === stay.on) ? stay.on : own
+    const stays = !isKept && choices.some(([name]) => name === stay.on) ? stay.on : own
     // Plan mode can begin in mid-turn.
     const on = stays !== own && await isPlanning($) ? judgeOf(choices, own) : stays
     // They can have given the choice back in this turn, which is for their next prompt.
@@ -407,6 +450,7 @@ export function readable(live: Live, setup: Setup, model: string): string | null
 /** The model that the main conversation's next request goes out on where Claude Code names `model`, null for that one. */
 export async function goesOut($: EngineInterface, live: Live, desk: Desk, model: string, signal: AbortSignal): Promise<string | null> {
   await wake($, live)
+  await findFallen($, live, desk)
   if (isIdle(live)) return null
   const { turn: { steps, way, isNamed, isOver }, book: { stay } } = live
   if (isNamed && !isOver) return null // the model of a command, which only the turn's own requests tell
@@ -422,8 +466,12 @@ type Sends = ((e: TurnStepInput) => HookStream<any, TurnStepResult>) & { signal:
 /** A request of the main conversation. */
 export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e: TurnStepInput, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   await wake($, live)
+  await findFallen($, live, desk)
+  const { open } = live.turn
+  // It can be the session's new model, which no mod hears of under managed settings.
+  if (open && bare(open.from) !== bare(e.model)) live.fell ??= { on: e.model, to: open.to }
   const isAlone = isIdle(live)
-  const done = yield* isAlone ? next(e) : routed($, live, desk, e, next)
+  const done = yield* isAlone ? next(e) : givenIn($, live, desk, e, next, yield* routed($, live, desk, e, next))
   if (!done.usage) return done
   if (live.turn.undo) {
     live.turn.undo = undefined
@@ -439,6 +487,27 @@ export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e
   return done
 }
 
+/** What a request brings that went out on the person's own model after Claude Code fell back in this session. Where that fails too Claude Code would give up, so the request
+ *  goes out again as it came. After a stopped answer the conversation stays there, as where Claude Code itself falls back. */
+async function* givenIn($: EngineInterface, live: Live, desk: Desk, e: TurnStepInput, next: Sends, done: TurnStepResult): AsyncGenerator<any, TurnStepResult, unknown> {
+  const { resumed, turn, book: { stay } } = live
+  if (!stay || !resumed?.isFallen || bare(resumed.on) !== bare(e.model) || next.signal.aborted) return done
+  const isStopped = done.stopReason === 'refusal' && !!done.usage && bare(done.usage.model) === bare(stay.own)
+  if (!isStopped && (done.usage || done.stopReason || !turn.open?.to)) return done
+  const [own, on] = [titled(stay.on), modelName(claudeForm(bare(e.model)))]
+  if (isStopped) {
+    const { reg } = (await look($, live)).setup
+    live.resumed = undefined
+    keepSession($, live)
+    leaveWay(live)
+    await edit($, live, book => ({ ...book, stay: { on: reg.family(e.model) ?? stay.on, own: e.model } }))
+  }
+  const last = yield* sends(turn, next, e)
+  if (last.usage) $.ui.log(isStopped ? `${own}'s answer was stopped too. This conversation now runs on ${on}, where Claude Code put the session.` : `${own} gave no answer. This one is from ${on}, where Claude Code put the session.`)
+  if (isStopped) refresh($, live, desk)
+  return last
+}
+
 /** The request at the effort that its way gives it, where nobody chose one for the turn. */
 function sentAt({ chosen }: Turn, { most, efforts }: To, e: TurnStepInput): TurnStepInput {
   const [was, is] = efforts ?? []
@@ -446,12 +515,20 @@ function sentAt({ chosen }: Turn, { most, efforts }: To, e: TurnStepInput): Turn
   return effort ? { ...e, effort } as TurnStepInput : e
 }
 
-/** The same on the model its prompt was sorted to. Where it gets no answer there, it goes out on the session's own, and the conversation stays on that once it answers. */
+/** Sends a request of `turn`, `to` where the router moved it there. */
+async function* sends(turn: Turn, next: Sends, e: TurnStepInput, to: string | null = null): AsyncGenerator<any, TurnStepResult, unknown> {
+  turn.open = { from: e.model, to }
+  const done = yield* next(to === null ? e : { ...e, model: to })
+  if (done.usage || done.stopReason) turn.open = undefined
+  return done
+}
+
+/** The request on the model its prompt was sorted to. Where it gets no answer there, it goes out on the session's own, and the conversation stays on that once it answers. */
 async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepInput, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const { turn } = live
   /** After a failure: the session's own model, which Claude Code may not name again, and what the person reads once that answers. */
   const back = async (): Promise<{ own: string; said: string | null; other: string | null }> => {
-    const { setup } = await look($, live)
+    const { setup } = await lookAgain($, live, desk)
     const own = setup.input.sessionModel ?? e.model
     const [{ stay }, on] = [live.book, setup.reg.family(own) ?? own]
     const was = stay?.on
@@ -471,14 +548,14 @@ async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepIn
     /** What Claude Code asks for now. */
     const asIs = async function* (line: string | null): AsyncGenerator<any, TurnStepResult, unknown> {
       turn.way = { from: e.model, to: null }
-      const done = yield* next(e)
+      const done = yield* sends(turn, next, e)
       if (line && done.usage) $.ui.log(line)
       return done
     }
     if (bare(own) === bare(e.model)) return yield* asIs(said)
     if (bare(own) === bare(failed)) return yield* asIs(other)
     try {
-      const done = yield* next({ ...sentAt(turn, turn.way!, e), model: own })
+      const done = yield* sends(turn, next, sentAt(turn, turn.way!, e), own)
       if (said && done.usage) $.ui.log(said)
       if (done.usage || done.stopReason || next.signal.aborted) return done
     } catch (error) {
@@ -492,14 +569,14 @@ async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepIn
   turn.ahead = undefined
   const [at, to] = [sentAt(turn, way, e), way.to ?? e.model]
   // After a resume Claude Code can name the chosen model itself.
-  if (to === e.model && (turn.isNamed || bare(ownOf(live, to)) === bare(to))) return yield* next(at)
+  if (to === e.model && (turn.isNamed || bare(ownOf(live, to)) === bare(to))) return yield* sends(turn, next, at)
   way.count = e.messageCount
-  const done = yield* next({ ...at, model: to })
+  const done = yield* sends(turn, next, at, to)
   way.count = undefined
   if (done.usage || done.stopReason || next.signal.aborted) return done
   const { own, said } = await back()
   if (bare(own) === bare(to)) return done
-  const again = yield* next({ ...sentAt(turn, turn.way!, e), model: own })
+  const again = yield* sends(turn, next, sentAt(turn, turn.way!, e), own)
   if (said && again.usage) $.ui.log(said)
   return again
 }

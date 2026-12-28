@@ -14,6 +14,8 @@
 - **A linked worktree with a `.claude/agents` folder of its own no longer gets the agents of its main copy.** Claude Code has none of them there, but the mod still chose by their files.
 - **A failed check of an agent that wrote a document by a shell command no longer counts for the code of other agents.** With the mod, Claude wasn't asked to check that code then.
 - **What an agent's run leaves now stays with that run, also where the agent is woken just as it ends.** In rare cases the next run got it. A redo could then start from the wrong model, and a review could count for changes that it hadn't seen.
+- **With `session_routing`, your conversation no longer ends up on an older model after a safety classifier stopped the chosen one.** Where Claude Code gave up on Sonnet 5.6 in the middle of an answer, it put the session on Sonnet 5. The conversation, its agents and all later prompts then stayed there. [They now go on with your session's own model](docs/GUIDE.md#when-a-safety-classifier-stops-an-answer), and a line says so.
+- With `opusplan` and `session_routing` at `always`, turning plan mode on or off counted as picking a model, so no prompt was sorted from then on.
 - With `max_tier` set, a project's advisor could stay off after you turned the plugin off, until you closed Claude Code. That took a failure at the moment the plugin turned it off.
 - An effort set on the slider of `/effort` in a terminal was forgotten where an option of the plugin changed before your next prompt was done. The pane showed the old effort, and `session_routing` at `auto` went by it.
 - With the mod, a check that began while another agent's long command was still running didn't count for the code which that command had already written. So Claude was asked for one check too many.
@@ -35,7 +37,8 @@
 - The mod and the settings hooks are held to the same tables of cases: `readers.test.ts` for what they read of a machine, and `asks.test.ts` for when Claude is asked for a check.
 - A test names each list kept by hand that lacks a new model family (`families.test.ts`), option or settings key (`keys.test.ts`), and each name on the architecture page that the source no longer has.
 - The tests' stand-in for Claude Code plays `/clear`, `/resume`, `/branch`, a rewind and a reload as 2.1.358 does. The type check finds an event or a field in the mod's tests that Claude Code doesn't have.
-- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has six new cases, such as `worktree-agents`, `limit-set-later` and `option-gone`.
+- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has seven new cases, such as `worktree-agents`, `stopped-answer` and `limit-set-later`.
+- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has seven new cases, such as `worktree-agents`, `stopped-answer` and `limit-set-later`.
 - `routeCall` says what a call ends on and whether the router changed it. `known` and `ranFamily` tell which family a name counts as, and which one a run used.
 - Benchmark checks no longer fail three kinds of right answer: JSON with a byte order mark, work that prints as it exits, and a folder that a tool left behind. `bench/run.py` keeps a reply with a rare line break in it.
 - The hash of a benchmark check covers all that can change its verdict. A test compares each generated task with what its generator writes.

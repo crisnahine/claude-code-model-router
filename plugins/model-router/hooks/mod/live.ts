@@ -135,6 +135,7 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   undo?: (() => void) | undefined // takes back what its prompt chose, there until an answer came
   isPlanned?: boolean // plan mode began in it, and its requests were moved for that
   way?: Way | undefined
+  open?: { from: string; to: string | null } | undefined // a request of it that has no answer yet: the model Claude Code named, and the one that the router sent it on, null for that
   ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out
 /** Where a request goes, null for the model Claude Code sends it on, and at what effort where nobody chose one for the turn: at no more than `most`, and at the second of
  *  `efforts` where it asks for the first. */
@@ -206,7 +207,9 @@ export type Live = {
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   unsorted: string | null // why the conversation stays on the session's own model though no prompt was found to need it, null where nothing here tells
   isTold?: boolean | undefined // the store was asked whether the person read what `auto` does, and they have by now
-  resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
+  // The model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell. `isFallen`: it did so as an answer was stopped that the router had moved.
+  resumed?: { on: string; own?: string; isFallen?: boolean } | undefined
+  fell?: { on: string; to: string | null; isHeard?: boolean } | undefined // the model Claude Code put the session on by itself, until its model shows that, and where the request before had been sent
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
 
@@ -218,7 +221,7 @@ const facts = <K extends Exclude<keyof Live, Kept>>(those: Pick<Facts, K>): Pick
 
 /** Those of one conversation: a /clear or a resume starts them over. */
 const ofConversation = () => facts({
-  book: NO_BOOK, loading: undefined, id: null, open: null, pending: [], said: undefined, queued: undefined, noticed: new Set(), named: new Map(), sent: new Map(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, others: new Map(), asked: NO_ASKED, forks: [], rows: new Set(),
+  book: NO_BOOK, loading: undefined, id: null, open: null, pending: [], said: undefined, queued: undefined, noticed: new Set(), named: new Map(), sent: new Map(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, others: new Map(), asked: NO_ASKED, forks: [], rows: new Set(), fell: undefined,
   isCompacted: false, hasPrompt: false, heardStop: false, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, unsorted: null,
 })
 /** Those that outlive it, but no reload of the mod. */
@@ -238,7 +241,7 @@ export function remember<V>(map: Map<string, V>, key: string, value: V, most = K
 
 /** The model behind a family's name, or that name where nothing tells. */
 export function idOf({ ids, resumed }: Live, setup: Setup, family: string): string {
-  return ids.get(family) ?? (resumed && setup.reg.family(resumed.on) === family ? resumed.on : setup.runsAs(family)) ?? family
+  return ids.get(family) ?? (resumed && !resumed.isFallen && setup.reg.family(resumed.on) === family ? resumed.on : setup.runsAs(family)) ?? family
 }
 
 /** What the turn's next request goes out on is asked anew. */
