@@ -3107,6 +3107,15 @@ test('the agent that a skill runs in, which no spawn tells of, reads the princip
   const began = (agentId: string) => late.fire('turn.start', { text: 'more', turnId: `${agentId}-2`, agentId })
   await late.fire('agent.spawn', { tool_use_id: 't1', prompt: 'more', description: 'd', subagentType: 'Explore', parentModel: 'claude-opus-5-6', fork: false, background: true, resume: { agentId: 'o1' } }, async () => { await began('o1'); return { agentId: 'o1' } })
   assert.equal(await late.fire('classic.SubagentStart', { hook_event_name: 'SubagentStart', agent_id: 'o1', agent_type: 'Explore' }, async () => ({})).then((done: any) => done.additionalContext), undefined, 'one that goes on')
+  // Nor does a teammate at its next task, which it had begun before this load of the mod.
+  let after: unknown
+  await late.agent({ prompt: 'Look.' }, { work: async (id: string) => {
+    late.load()
+    await late.fire('session.start', { cwd: `${late.top}/repo`, surface: null, isInteractive: false })
+    await began(id)
+    after = (await late.fire('classic.SubagentStart', { hook_event_name: 'SubagentStart', agent_id: id, agent_type: 'general-purpose' }, async () => ({}))).additionalContext
+  } })
+  assert.equal(after, undefined, 'one at work before a reload of the mod')
 })
 
 test('what a brief needs is told once, with the first agent or workflow, and again after a compaction', async () => {
