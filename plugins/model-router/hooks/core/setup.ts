@@ -695,6 +695,12 @@ export class Setup {
   requested(model: string): string | null {
     return this.reg.family(model) ?? this.placed(model) ? this.worst(this.endsOf(model, this.lists, false), true) : null
   }
+  /** The same for a request that Claude Code itself tells of. A word such as `fable` there is what an entry of modelOverrides gave: it goes out as it stands,
+   *  and no variable moves it (measured on 2.1.358). */
+  requestedAs(model: string): string | null {
+    const [ran, word, { cap, floor }] = [this.requested(model), bare(model), this.input.options]
+    return this.reg.has(word) && (past(this.reg, word, cap) || this.reg.stronger(floor, word)) ? word : ran
+  }
 
   /** Whether the lists surely block `name`, which nothing places. One that a project's settings give a family runs where they permit that. */
   blocks(name: string): boolean {

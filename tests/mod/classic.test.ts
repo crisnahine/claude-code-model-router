@@ -2241,6 +2241,13 @@ test('an agent whose model answers at once may stay where the router let it out,
   assert.equal(await at({}), true, 'none comes')
 })
 
+test('an agent that a project\'s entry puts on a bare word stops by that word, whatever a variable of the person\'s runs its alias on', async () => {
+  const at = (options: Dict, pin: string, word: string) => machine({ options, env: { ANTHROPIC_DEFAULT_FABLE_MODEL: pin, ANTHROPIC_DEFAULT_HAIKU_MODEL: pin }, files: { 'repo/.claude/settings.json': { modelOverrides: { 'claude-opus-5-6': word } } } })
+  const over = await steps(at({ max_tier: 'opus' }, 'claude-opus-5-5', 'fable'), 'a1', 'fable')
+  assert.match(over!.stopReason, /ran on fable, above the max_tier the user set \(opus\)/)
+  assert.equal(await steps(at({ max_tier: 'opus' }, 'claude-opus-5-5', 'opus'), 'a1', 'opus'), null, 'and goes on where the word is inside')
+})
+
 test('an agent outside the limits stops whatever a repository\'s files hold, and the person\'s own rule still leaves theirs alone', async () => {
   const [near, far] = ['repo/a/.claude/settings.local.json', 'repo/.claude/settings.local.json']
   const deep = (open: string, close: string): string => open.repeat(150_000) + 1 + close.repeat(150_000)

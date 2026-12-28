@@ -270,7 +270,9 @@ test("a project's model is told as above max_tier where a request on it would be
     const env = Object.fromEntries(Object.entries({ ANTHROPIC_DEFAULT_OPUS_MODEL: opus, ANTHROPIC_DEFAULT_SONNET_MODEL: sonnet }).filter((pair): pair is [string, string] => !!pair[1]))
     const { world, made } = at(cap, env)
     for (const model of ['haiku', 'sonnet', 'opus', 'opus[1m]', 'best', 'fable', 'claude-haiku-5-5', SONNET, 'claude-opus-5-6[1m]', FABLE, 'claude-mythos-5-2', ...(Object.values(env).includes('glm-5') ? ['glm-5'] : [])]) {
-      assert.equal(isAbove(made, model), !!holdStep(made, world, { model, first: null, sent: null, again: false }), JSON.stringify([cap, env, model]))
+      // A setting's `opus` goes by its variable. On a request the bare word goes out as it stands, so it is held by itself too.
+      const isOver = ['haiku', 'sonnet', 'opus', 'fable'].indexOf(model.replace('[1m]', '')) > ['haiku', 'sonnet', 'opus'].indexOf(cap)
+      assert.equal(isAbove(made, model) || isOver, !!holdStep(made, world, { model, first: null, sent: null, again: false }), JSON.stringify([cap, env, model]))
     }
   }
 })

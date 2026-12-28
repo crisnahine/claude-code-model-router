@@ -96,6 +96,7 @@
 - **`max_tier` now holds where a project's `availableModels` closes the model that your own variable names.** With an `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` of yours on another family's model, such a list could leave an agent on your session's model, above the limit. The agent no longer starts there, and the message names the list.
 - **`max_tier` now always holds the short requests on what a running agent is at.** They could still go out above it in three cases: with a `min_tier` above `max_tier`, with a model whose rank you changed, or where the plugin couldn't read the process ID of Claude Code.
 - **An agent that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` runs outside your limits is refused with the right reason.** The message could blame `availableModels`, a list that nobody had set. It now names `CLAUDE_CODE_SUBAGENT_MODEL`. A redo is also no longer refused there where the first run could start.
+- **`max_tier` and `min_tier` now also hold a request whose model is a bare word such as `fable`**, with the mod and with the settings hooks. They could take it for another model.
 - **In plan mode on `haiku`, agents and your limits now go by Sonnet, which Claude Code runs there.** With `max_tier` at `sonnet`, an agent that takes over the conversation's model stays on Sonnet. The pane names Sonnet for it too.
 - Under a limit, an agent is no longer stopped without need where a check of its request failed while a project's settings took over 0.7 seconds to read. The mod now waits up to 3 seconds for them.
 - With `session_family` set, a request or a hook on your session's model above `max_tier` is now told. An agent that stayed on that model is no longer told as moved.
@@ -149,11 +150,7 @@
 - A test names each list kept by hand that lacks a new model family (`families.test.ts`), option, settings key or variable (`keys.test.ts`), and each name on the architecture page that the source no longer has.
 - The tests' stand-in for Claude Code plays `/clear`, `/resume`, `/branch`, a rewind and a reload as 2.1.358 does. The type check finds an event or a field in the mod's tests that Claude Code doesn't have.
 - The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has thirteen new cases, such as `plan-mode`, `worktree-agents`, `stopped-answer` and `limit-set-later`.
-- The test of the short reasons in the pane holds a redo to a step up only where the settings surely allow one, so it passes on other seeds too.
 - The pane asks one table for its look: the picture over the list, the marks and the sign. [The architecture page](docs/ARCHITECTURE.md#hooksviewlooks-the-looks-of-the-pane) says how a look is added.
-- A picture of a look can say the counts for the pane, and a look can draw the list in an app as rows.
-- A look that draws agents over time is told when an agent was idle, before a message woke it.
-- A look is told where `NO_COLOR` is set, and which failed or stopped agents the person has seen.
 - `routeCall` says what a call ends on and whether the router changed it. `known` and `ranFamily` tell which family a name counts as, and which one a run used.
 - Benchmark checks no longer fail three kinds of right answer: JSON with a byte order mark, work that prints as it exits, and a folder that a tool left behind. `bench/run.py` keeps a reply with a rare line break in it.
 - The probes and `tools/facts.py` end their Claude Code session also where the terminal is closed. It went on running.

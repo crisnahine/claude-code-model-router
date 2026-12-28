@@ -107,7 +107,7 @@ export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'
   const theirs = input.files.map(({ ids }) => ids.get(bare(model)))
   const name = [model, ...theirs].find(one => odd.has(bare(one)))
   if (!name) {
-    if (setup.known(model) || !isId(model)) return strayedTo(setup, world, ranOn(setup, model))
+    if (setup.known(model) || !isId(model)) return strayedTo(setup, world, setup.requestedAs(model) ?? model)
     // An entry can move an ID of any family, and a project's may not have been loaded.
     const all = [overridesOf(input.layers, THEIRS).get(bare(model)) ?? model, ...theirs].filter(one => one !== undefined)
     return all.map(one => strayedTo(setup, world, one) ?? newerAs(setup, world.around, one, turns)).find(Boolean) ?? null

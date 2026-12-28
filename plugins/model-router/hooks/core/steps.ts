@@ -60,7 +60,7 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
     const [isTheirs, top] = [own && setup.unrankable().has(bare(model)), reg.strongest(tiers)]
     const family = isTheirs ? (under(top) ? tiers.find(name => !fits(name)) : top) : known(model) ?? (options.cap && top)
     if (!family) return null
-    const ran = (!isTheirs && model && setup.requested(model)) || family
+    const ran = (!isTheirs && model && setup.requestedAs(model)) || family
     if (fits(ran)) return null
     // One that rests after failed calls comes after the others.
     const best = (names: string[]): string[] => [true, false].flatMap(isWell => names.filter(name => setup.rests(name) !== isWell))

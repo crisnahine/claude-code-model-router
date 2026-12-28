@@ -2348,6 +2348,12 @@ var Setup = class {
   requested(model) {
     return this.reg.family(model) ?? this.placed(model) ? this.worst(this.endsOf(model, this.lists, false), true) : null;
   }
+  /** The same for a request that Claude Code itself tells of. A word such as `fable` there is what an entry of modelOverrides gave: it goes out as it stands,
+   *  and no variable moves it (measured on 2.1.358). */
+  requestedAs(model) {
+    const [ran2, word2, { cap, floor }] = [this.requested(model), bare(model), this.input.options];
+    return this.reg.has(word2) && (past(this.reg, word2, cap) || this.reg.stronger(floor, word2)) ? word2 : ran2;
+  }
   /** Whether the lists surely block `name`, which nothing places. One that a project's settings give a family runs where they permit that. */
   blocks(name) {
     return !this.unrankable().has(bare(name)) && this.readings().every(({ lists, isOdd, doubtful }) => !isOdd && !doubtful.size && lists.blocks(name));
@@ -2824,7 +2830,7 @@ function toldOutside(setup, world, model, turns = null) {
   const theirs = input.files.map(({ ids }) => ids.get(bare(model)));
   const name = [model, ...theirs].find((one) => odd.has(bare(one)));
   if (!name) {
-    if (setup.known(model) || !isId(model)) return strayedTo(setup, world, ranOn2(setup, model));
+    if (setup.known(model) || !isId(model)) return strayedTo(setup, world, setup.requestedAs(model) ?? model);
     const all = [overridesOf(input.layers, THEIRS).get(bare(model)) ?? model, ...theirs].filter((one) => one !== void 0);
     return all.map((one) => strayedTo(setup, world, one) ?? newerAs(setup, world.around, one, turns)).find(Boolean) ?? null;
   }
@@ -5713,7 +5719,7 @@ async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, de
   if (!where) return null;
   const sent = sentBy(session, agentId, (await about())?.toolUseId);
   const isLowered = !sent?.cap || reg.stronger(sent.cap, cap);
-  if (sent?.asked && sent.asked === ranOn2(setup, model) && !(cap && reg.stronger(sent.asked, cap) && (isLowered || name === "fork"))) return null;
+  if (sent?.asked && sent.asked === (setup.requestedAs(model) ?? model) && !(cap && reg.stronger(sent.asked, cap) && (isLowered || name === "fork"))) return null;
   if (![...reg.data.rules].some(([agent2, { route }]) => route === false && loose(agent2) === loose(name))) return where;
   const agent = await nameOf3(name);
   return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where;
@@ -6555,7 +6561,7 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
     const [isTheirs2, top] = [own2 && setup.unrankable().has(bare(model2)), reg.strongest(tiers)];
     const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : known(model2) ?? (options.cap && top);
     if (!family) return null;
-    const ran2 = !isTheirs2 && model2 && setup.requested(model2) || family;
+    const ran2 = !isTheirs2 && model2 && setup.requestedAs(model2) || family;
     if (fits(ran2)) return null;
     const best = (names) => [true, false].flatMap((isWell) => names.filter((name) => setup.rests(name) !== isWell));
     const isOver2 = !under3(ran2);
