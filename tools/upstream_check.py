@@ -27,7 +27,7 @@ HTTP_TIMEOUT = 30  # per request: each socket wait, and the body's download as a
 # Claude Code docs pages that describe the surfaces this plugin is built on, matched by slug prefix.
 WATCHED_PAGES = ("plugins", "sub-agents", "hooks", "skills", "model-config", "workflows",
                  "plugin-evals", "mcp", "settings", "agent-teams", "costs", "permission-modes", "permissions",
-                 "env-vars", "prompt-caching", "fast-mode", "advisor", "headless", "best-practices", "tools-reference",
+                 "env-vars", "prompt-caching", "fast-mode", "code-mode", "advisor", "headless", "best-practices", "tools-reference",
                  "errors", "amazon-bedrock", "managed-settings", "server-managed-settings", "worktrees", "cli-reference",
                  "setup")
 # The pages bench/prices.json and the registry's strengths and efforts come from.
