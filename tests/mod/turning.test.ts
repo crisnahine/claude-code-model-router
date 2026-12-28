@@ -40,6 +40,7 @@ const draw = (s: Session, surface = 'terminal', columns = 100, rows = 40, how: P
 const button = (pane: Node): any => all(pane, 'Button').find(({ props }) => /^look(-|$)/.test(props.key))?.props
 const onIn = async (s: Session): Promise<string> => button(await draw(s)).label.replace('look: ', '')
 const press = async (s: Session): Promise<void> => { await button(await draw(s)).onPress() }
+const waiting = async (s: Session): Promise<string[]> => (await s.store.keys()).filter((key: string) => key.startsWith('look'))
 const ask = async (s: Session, args: string): Promise<string> => (await s.fire('command.run', { command: 'model-router', args })).text
 
 test('the pane starts with the look of the option, a value that no look has counts as the first, and a change of it there takes hold at once', async () => {
@@ -137,6 +138,7 @@ test('where the look can\'t be saved it holds for this session, over a load of t
     await wait(SAVED)
     assert.equal(s.seen.toasts.length, 1, 'said once')
     assert.match(await ask(s, `look ${SECOND}`), says)
+    assert.deepEqual(await waiting(s), [], 'and the next session starts with the option')
   }
 })
 
@@ -161,6 +163,35 @@ test('a press while the last one is being saved stands, and is saved next', asyn
   assert.equal(await onIn(s), after(FIRST, 2))
   await wait(SAVED)
   assert.deepEqual([await onIn(s), saves.row!.value], [after(FIRST, 2), after(FIRST, 2)])
+})
+
+test('a look pressed right before the window closes is the one of the next session, which saves it', async () => {
+  /** The next session on the machine, with what the one before left in the store. */
+  const nextAfter = async (one: Session, options = {}, isInteractive = true) => {
+    const next = await opened(options, { begin: false, isInteractive })
+    for (const key of await one.store.keys()) await next.s.store.set(key, await one.store.get(key))
+    await next.s.starts()
+    await next.s.rest()
+    return next
+  }
+  const { s, saves } = await opened()
+  await press(s)
+  assert.deepEqual(saves.set, [], 'the window closes before the look is saved, or right then')
+  saves.answer = async () => { throw new Error('the session is ending') }
+  await wait(SAVED)
+  const next = await nextAfter(s)
+  assert.equal(await onIn(next.s), SECOND)
+  await wait(SAVED)
+  assert.deepEqual([next.saves.set, await onIn(next.s)], [[['model-router.look', SECOND]], SECOND])
+  assert.equal(await onIn((await nextAfter(next.s, { look: FIRST })).s), FIRST, 'what is saved is no longer kept beside the option')
+  const third = after(FIRST, 2)
+  assert.equal(await onIn((await nextAfter(s, { look: third })).s), third, 'an option that was set since counts')
+  const printed = await nextAfter(s, {}, false)
+  await wait(SAVED)
+  assert.deepEqual(printed.saves.set, [], 'a run that nobody sees writes no setting')
+  assert.deepEqual(await waiting(next.s), [])
+  await wait(1000)
+  assert.deepEqual(await waiting(s), [], 'where the session goes on after all, a refusal was meant')
 })
 
 test('what the person then sets in /config, or saves in another session, counts again', async () => {

@@ -11,6 +11,7 @@ import type { Look } from '../view/looks/look'
 import { focusOn, isUp } from './board'
 import { optionsAt } from './live'
 import type { Live } from './live'
+import { saves } from './storage'
 
 /** `on` is the look that the person chose here, over an option that is in `over`: what they set there later counts again. The one being saved stands there
  *  too, since saving it loads the mod again. `isHeld`: it couldn't be saved. */
@@ -18,7 +19,9 @@ type Kept = PluginState['model-router']['look']
 
 const LOOK = { plugin: 'model-router', key: 'look' } as const
 const ROW = 'model-router.look' // the option's /config row
-const SAVE_MS = 400 // after the last press, so that quick ones are saved once
+const SAVE_MS = 400 // after the last press, so that quick ones are saved once. A press while the mod loads again is lost
+const ENDED_MS = 1000 // a session that can still do something this long after a save was refused wasn't ending, which refuses each
+const UNSAVED = 'look-unsaved' // in the store: what a press chose, until it is saved. A session that ends before leaves it to the next one
 const NAMES: readonly LookName[] = CHOICES.look.takes
 
 const named = (name: string | null): LookName => NAMES.find(one => one === name) ?? NAMES[0]!
@@ -62,6 +65,7 @@ async function save($: EngineInterface, live: Live): Promise<string | null> {
   const why = await whyNotSaved($, on)
   if (why === null) live.options = { ...live.options, look: on }
   await change(was => (why === null ? { on: was.on, over: [on] } : { ...was, over: [option], isHeld: true }))
+  if (why !== null) $.clock.after(ENDED_MS, () => { void saves(() => $.store.delete(UNSAVED)) })
   return why === null ? null : `The pane shows ${lookNamed(on).title} in this session only. ${why}`
 }
 
@@ -80,6 +84,7 @@ function saveSoon($: EngineInterface, live: Live): void {
 /** The pane's own button: the next look, at once. */
 export async function nextLook($: EngineInterface, live: Live): Promise<void> {
   const on = await turn($, live, nextTo)
+  if (!live.look?.isHeld) void saves(() => $.store.set(UNSAVED, live.look))
   saveSoon($, live)
   focusOn($, `look-${on}`)
 }
@@ -107,4 +112,16 @@ export async function settleLook($: EngineInterface, live: Live): Promise<void> 
   live.look = { on, over: [option], ...(isHeld ? { isHeld } : {}) }
   await $.state.set(LOOK, live.look)
   if (on !== option && !isHeld) saveSoon($, live)
+}
+
+/** At each load of the mod. A session takes up what one that ended too soon left unsaved. It is dropped only once the option was loaded with it, since
+ *  Claude Code can say that it saved an option and end before it did. */
+export async function takeUnsaved($: EngineInterface, live: Live): Promise<void> {
+  const left = await $.store.get(UNSAVED) as Kept | undefined
+  if (!left) return
+  if (!live.look) {
+    live.look = left
+    await settleLook($, live)
+  }
+  if (live.look.isHeld || live.look.on === optionOf(live)) await saves(() => $.store.delete(UNSAVED))
 }

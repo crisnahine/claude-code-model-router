@@ -16,7 +16,7 @@ import { attached, offered } from './mod/lean'
 import { begin, edit, effortNow, forgetSession, keepSession, load, ownOf, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
 import { noteFailure } from './mod/machine'
-import { lookOf, nextLook, settleLook } from './mod/looks'
+import { lookOf, nextLook, settleLook, takeUnsaved } from './mod/looks'
 import { signed, told } from './mod/names'
 import { isOffered, offer, withdraw } from './mod/offer'
 import { holdProgress } from './mod/progress'
@@ -45,6 +45,7 @@ function afterwards($: EngineInterface, task: () => Promise<unknown>): void {
 
 /** What a person at the prompt gets as the session opens: the status line and the pane. */
 async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> {
+  await takeUnsaved($, live).catch(() => {})
   refresh($, live, desk)
   await openAtStart($, desk).then(() => offer($, live))
   await tellGone($, live)
