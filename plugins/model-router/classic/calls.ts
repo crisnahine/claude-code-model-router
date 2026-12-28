@@ -14,7 +14,7 @@ import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { isUnwarned } from '../hooks/core/work'
 import { askedIn, failedIn, late, logOf, TAIL } from './log'
-import { endsUntold } from './runs'
+import { endsUntold, strayOf } from './runs'
 import { aroundOf, look, lookOwn, seen, withMarks } from './scene'
 import type { Answer, Hook, Look } from './scene'
 import { kept } from './store'
@@ -150,16 +150,16 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs)
   const refused = isBack && !caller && verifyGate ? await neverStarted(hook, found.session) : []
   const isMate = result.status === 'teammate_spawned'
+  // It names the model the agent was started on, on which a message wakes it. Where a first request that failed moved it, that can be one inside.
+  const itsId = String(result.agentId)
+  const wakesInside = !!found.session.ends[itsId]?.stays && !!ranAs && !await strayOf({ ...hook, agentId: itsId }, found, String(result.agentType ?? ''), ranAs, async () => ({ toolUseId: call }))
   const type = isMate ? await found.nameOf(agentOf(isDict(tool_input) ? tool_input : {})) : ''
   let said: string[] = []
   await store.edit(was => {
     const { [call]: _, ...rest } = was.sent
     const agentId = typeof result.agentId === 'string' ? result.agentId : call
     const end = was.ends[agentId]
-    // It names the model the agent was started on, on which a message wakes it. Where a first request that failed moved it, that is another.
-    // Either name can be the one that `modelOverrides` then run on another.
-    const isMoved = !!end?.stays && !!ranAs && ![end.stays, ranOn(found.setup, end.stays)].map(familyOf).includes(familyOf(ranAs))
-    const ends = isMoved ? { ...was.ends, [agentId]: { ...end, stays: undefined } } : was.ends
+    const ends = wakesInside && end ? { ...was.ends, [agentId]: { ...end, stays: undefined } } : was.ends
     // The answer says better how an agent came to run outside the limits than its own end did, unless that was read already.
     const { lines } = was.book
     const isTold = end?.isToldMoved || (!!end?.strayed && !lines.includes(end.strayed))

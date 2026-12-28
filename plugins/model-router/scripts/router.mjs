@@ -5736,8 +5736,9 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const ranOut = strayed && ranText(name, strayed);
   const outside3 = stopped ?? moved;
   const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name ?? null;
-  const isFirst = (!last || last.stays) && [from, ...models].every((one) => !one || !!on && isOne(setup, one, ranOn2(setup, on)));
-  const stays = isFirst && (stopped || strayed || last?.stays) ? on : null;
+  const isOutside = async (one) => isOne(setup, one, ranOn2(setup, on)) || !!await strayOf(hook, seen2, name, one, about);
+  const mayStay = on && (last ? last.stays : stopped || strayed) ? /* @__PURE__ */ new Set([...startedAs2 ? [startedAs2] : [], ...log.models.map((one) => one.name)]) : null;
+  const stays = mayStay && (await Promise.all([...mayStay].map(isOutside))).every(Boolean) ? on : null;
   const family = reg.family(model ? ranOn2(setup, model) : models.at(-1));
   const at = log.effort ?? effort;
   const isOneModel = new Set(models).size <= 1;
@@ -5883,14 +5884,15 @@ async function afterAgent(hook) {
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs);
   const refused2 = isBack && !caller && verifyGate ? await neverStarted(hook, found.session) : [];
   const isMate = result.status === "teammate_spawned";
+  const itsId = String(result.agentId);
+  const wakesInside = !!found.session.ends[itsId]?.stays && !!ranAs && !await strayOf({ ...hook, agentId: itsId }, found, String(result.agentType ?? ""), ranAs, async () => ({ toolUseId: call }));
   const type = isMate ? await found.nameOf(agentOf(isDict(tool_input) ? tool_input : {})) : "";
   let said = [];
   await store.edit((was) => {
     const { [call]: _, ...rest } = was.sent;
     const agentId = typeof result.agentId === "string" ? result.agentId : call;
     const end = was.ends[agentId];
-    const isMoved = !!end?.stays && !!ranAs && ![end.stays, ranOn2(found.setup, end.stays)].map(familyOf).includes(familyOf(ranAs));
-    const ends2 = isMoved ? { ...was.ends, [agentId]: { ...end, stays: void 0 } } : was.ends;
+    const ends2 = wakesInside && end ? { ...was.ends, [agentId]: { ...end, stays: void 0 } } : was.ends;
     const { lines } = was.book;
     const isTold = end?.isToldMoved || !!end?.strayed && !lines.includes(end.strayed);
     const next = { ...was.book, lines: outside3 ? lines.filter((line) => line !== end?.strayed) : lines, runs: settle(without(was.book.runs, refused2), call, agentId, end, isBack, now) };

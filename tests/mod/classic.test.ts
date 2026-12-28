@@ -2636,6 +2636,8 @@ test('a message to a stopped agent that never ran inside the limits is refused, 
   assert.equal(await send(m, 'a1'), null)
   await again()
   assert.equal(await send(m, 'a1', {}, NOW + 5000), null)
+  // Its own model was outside too.
+  for (const models of [['claude-fable-5-2', opus], ['claude-titan-1-0', opus]]) assert.ok(await send((await stopped(models)).m, 'a1'), models[0])
 })
 
 test('a message to a stopped agent on a Claude model of a newer family is refused, however the answer spells its ID', async () => {
@@ -2654,11 +2656,11 @@ test('a message to a stopped agent on a Claude model of a newer family is refuse
 })
 
 test('a message goes to an agent whose first request failed over, since it wakes on the model it was started on', async () => {
-  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  const [sonnet, opus, fable] = ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2']
   const message = (m: Machine) => m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 2000)
   const answer = (status: string, resolvedModel: string) => report('a1', { tool_response: { status, agentId: 'a1', agentType: 'general-purpose', resolvedModel } })
   // Only its call's answer names the model it was started on: in the background as it starts, and else with its report.
-  for (const [started, goes] of [[sonnet, true], [opus, false]] as const) for (const status of ['async_launched', 'completed']) for (const hasTool of [true, false]) {
+  for (const [started, goes] of [[sonnet, true], [opus, false], [fable, false], ['claude-titan-1-0', false]] as const) for (const status of ['async_launched', 'completed']) for (const hasTool of [true, false]) {
     const m = machine({ options: { max_tier: 'sonnet' } })
     await m.agent({ model: 'sonnet' })
     if (status === 'async_launched') await m.send('answered', answer(status, started))

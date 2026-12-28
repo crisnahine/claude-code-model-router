@@ -251,7 +251,7 @@ const sentBy = ({ sent, ends }: Session, agentId: string, call: unknown): End['s
 /** Where the model an agent runs on stands outside the limits, null where it may stay: also one that the person's own rule leaves alone, and one that
  *  the router itself let its call go out on. `about` reads what Claude Code keeps of it. The agents' files are searched last, and only where a rule of
  *  the person's may be for this one, since a repository can make that long. */
-async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
+export async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
   const { reg, input: { options: { cap } } } = setup
   const where = world.options.mode === 'auto' ? toldOutside(asOn(setup, setup.input.sessionModel), world, model, session.other) : null
   if (!where) return null
@@ -414,8 +414,9 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const outside = stopped ?? moved
   // One that never ran inside the limits. For a call that Claude waited for, only its answer tells of a first request that failed.
   const on = model ?? log.models.filter(one => one.isAsked).at(-1)?.name ?? null
-  const isFirst = (!last || last.stays) && [from, ...models].every(one => !one || (!!on && isOne(setup, one, ranOn(setup, on))))
-  const stays = isFirst && (stopped || strayed || last?.stays) ? on : null
+  const isOutside = async (one: string): Promise<boolean> => isOne(setup, one, ranOn(setup, on!)) || !!await strayOf(hook, seen, name, one, about)
+  const mayStay = on && (last ? last.stays : stopped || strayed) ? new Set([...(startedAs ? [startedAs] : []), ...log.models.map(one => one.name)]) : null
+  const stays = mayStay && (await Promise.all([...mayStay].map(isOutside))).every(Boolean) ? on : null
 
   const family = reg.family(model ? ranOn(setup, model) : models.at(-1))
   const at = log.effort ?? effort
