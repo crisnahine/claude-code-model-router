@@ -108,12 +108,13 @@ def running(argv: list[str], windows: bool = os.name == "nt", **kwargs):
                 kill_tree(proc, windows)  # an interrupt must not leave the session running after the caller deletes its home
             with contextlib.suppress(Exception):
                 proc.wait(timeout=10)  # Windows can't remove the home while the child still holds files in it
-            # On Windows communicate reads stdout and stderr on threads; closing a pipe one still reads waits for that read.
-            for pipe in (proc.stdin,) if windows else (proc.stdin, proc.stdout, proc.stderr):
-                if pipe is not None:
-                    with contextlib.suppress(Exception):
-                        pipe.close()
         raise
+    finally:
+        # On Windows communicate reads stdout and stderr on threads; closing a pipe one still reads waits for that read.
+        for pipe in () if proc is None else (proc.stdin,) if windows else (proc.stdin, proc.stdout, proc.stderr):
+            if pipe is not None:
+                with contextlib.suppress(Exception):
+                    pipe.close()
 
 
 def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):

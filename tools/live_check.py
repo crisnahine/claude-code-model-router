@@ -19,6 +19,7 @@ from pathlib import Path
 import live_probe
 import record
 from headless import run_limited, sigterm_exits, throwaway, versions
+from local_session import PLUGIN, serving
 
 CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 SESSION_TIMEOUT = live_probe.SESSION_TIMEOUT  # CI's live job fits two of these, with its setup, in 20 minutes
@@ -93,7 +94,7 @@ def run(claude: str, args: argparse.Namespace, given: dict) -> int:
         argv = [claude, "-p", "--output-format", "stream-json", "--verbose", "--model", args.model,
                 "--max-budget-usd", args.max_budget_usd, "--permission-mode", "dontAsk",
                 "--allowedTools", "Agent", shell, "Read", "Glob", "--disallowedTools", *denied,
-                "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", live_probe.PLUGIN]
+                "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", PLUGIN]
         done, timed_out = run_limited(argv, SESSION_TIMEOUT, PROMPT, cwd=work, env=env)
         config = Path(home, "config")
         kept = record.books(config)
@@ -131,7 +132,7 @@ def main() -> int:
         print("claude is not on PATH")
         return 2
     if args.scripted:
-        with live_probe.serving(live_probe.Endpoint) as given:
+        with serving(live_probe.Endpoint) as given:
             return run(claude, args, given)
     given = {name: os.environ[name] for name in CREDENTIALS if os.environ.get(name)}  # an empty one would still outrank a token
     if not given:

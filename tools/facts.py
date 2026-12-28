@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import argparse
 import base64
-import contextlib
 import json
-import math
 import os
 import re
 import shlex
@@ -22,19 +20,17 @@ import struct
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import zlib
 from pathlib import Path
 from urllib.parse import unquote
 
-from headless import run_limited, running, session_env, sigterm_exits, versions
-from live_probe import PLUGIN, LocalEndpoint, events, results, says, serving
-from skill_probe import fork, without_node
+from headless import run_limited, session_env, sigterm_exits, versions
+from local_session import (FORKED, PLUGIN, STREAMED, LocalEndpoint, Ran, asks_summary, at_a_terminal, events, fork, message, one_prompt, results, router_options, says,
+                           serving, several_prompts, tool, without_mod, without_node)
 
 GO, SUMMED = "FACTS-GO", "SUMMED-UP"
 SESSION_TIMEOUT = 120  # seconds for one session
-seen: list = []
 script: dict = {}  # who makes which calls in turn, which models fail and which commands fill a window, for the session that runs. In a chat also how each prompt is sorted, and which models no request finds
 CASES: dict = {}
 
@@ -42,10 +38,6 @@ CASES: dict = {}
 def case(function):
     CASES[function.__name__.replace("_", "-")] = function
     return function
-
-
-def tool(name: str, /, **given) -> dict:
-    return {"type": "tool_use", "name": name, "input": given}
 
 
 def agent(mark: str, model: str | None = None, kind: str = "general-purpose", **given) -> dict:
@@ -68,12 +60,12 @@ def who_asks(body: dict) -> str:
         return "sorter"
     messages = body["messages"]
     text, first = json.dumps(messages), json.dumps(messages[0])
-    if "detailed summary of the conversation" in json.dumps(messages[-2:]):
+    if asks_summary(messages):
         return "summary"
     mark = re.search(r"Say PROBE-([A-Z0-9-]+)-BODY", first)
     if mark and GO not in first:
         return mark[1]
-    if "fork-boilerplate" in text:
+    if FORKED in text:
         return "fork"
     return "main" if GO in first and body.get("tools") else "side"
 
@@ -101,103 +93,28 @@ class Endpoint(LocalEndpoint):
         cloud, vertex = re.match(r"/model/([^/]+)/invoke", self.path), re.search(r"/models/(.+):(?:streamR|r)awPredict", self.path)
         model, who = unquote((cloud or vertex)[1]) if cloud or vertex else body["model"], who_asks(body)
         back = results(body)
-        seen.append({"who": who, "model": model, "effort": body.get("output_config", {}).get("effort"), "results": back,
-                     "tools": {one["name"]: str(one.get("description")) for one in body.get("tools", [])}, "body": body})
+        number = self.noted(who, body, model=model, tools={one["name"]: str(one.get("description")) for one in body.get("tools", [])})
         if any(name in model for name in script.get("gone", ()) if who != "sorter") or any(name in (f"main {model}" if who == "main" else model) for name in script["fails"] if who != "main" or name.startswith("main ")):
             return self.send(json.dumps({"type": "error", "error": {"type": "not_found_error", "message": f"model: {model}"}}).encode(), "application/json", 404)
         said = json.dumps(body["messages"])
         calls = script["calls"].get(f"{who} after" if SUMMED in said else who, [])  # those after a compaction are a list of their own
         text = f"REPORT-{who}"
         if who == "summary":  # it keeps the mark, so that the requests after it are told apart too
-            mark = re.search(r"Say PROBE-[A-Z0-9-]+-BODY|fork-boilerplate", said)
+            mark = re.search(rf"Say PROBE-[A-Z0-9-]+-BODY|{FORKED}", said)
             text = f"<summary>{SUMMED} {mark[0] if mark else GO}</summary>"
         if who == "sorter":
             asked = said.split("<request>")[-1]
             text = next((word for key, word in script.get("sorts", {}).items() if key in asked), "no idea")
         block = calls[len(back)] if len(back) < len(calls) else says(text)
         if cloud or body.get("stream"):
-            stream = events(model, block, len(seen), script["fills"].get(block.get("input", {}).get("command"), 1))
+            stream = events(model, block, number, script["fills"].get(block.get("input", {}).get("command"), 1))
             return self.send(frames(stream), "application/vnd.amazon.eventstream") if cloud else self.send(stream)
         self.send(json.dumps({"id": "msg_1", "type": "message", "role": "assistant", "model": model, "content": [block], "stop_reason": "end_turn",
                               "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}).encode(), "application/json")
 
 
-class Ran:
-    """What one session did: the requests of `seen`, its output and its exit code."""
-
-    def __init__(self, label: str, code: int | None, out: str, err: str) -> None:
-        self.label, self.code, self.out, self.err, self.rows = label, code, out, err, list(seen)
-        self.results = max((row["results"] for row in self.rows if row["who"] == "main"), key=len, default=[])
-
-    def models(self, who: str = "main") -> list:
-        """The model of each request `who` made, in order."""
-        return [str(row["model"]) for row in self.rows if row["who"] == who]
-
-    def on(self, who: str, model: str) -> bool:
-        """Whether `who` made a request, and each was on a model with `model` in its name."""
-        return bool(self.models(who)) and all(model in one for one in self.models(who))
-
-    def stopped(self, who: str, model: str) -> bool:
-        """Whether `who`, which uses a tool first, made one request on `model` and got no further."""
-        return self.on(who, model) and len(self.models(who)) == 1
-
-    def told(self, text: str) -> bool:
-        """Whether Claude read `text` in the main conversation."""
-        return text in json.dumps([row["body"]["messages"] for row in self.rows if row["who"] == "main"][-1:])
-
-
-class Turn(Ran):
-    """What one prompt of a session led to."""
-
-    def __init__(self, rows: list, done: dict) -> None:
-        self.rows, self.done = rows, done
-
-
 class Broken(Exception):
     """A session that shows nothing: Claude Code failed or loaded no mod, or what the session needs isn't there."""
-
-
-class Live:
-    """A session that is running, what it has printed so far, and its time limit."""
-
-    def __init__(self, child, input, output) -> None:
-        self.child, self.input, self.output, self.said, self.end = child, input, output, bytearray(), time.monotonic() + SESSION_TIMEOUT
-        self.reader = threading.Thread(target=self._reads, daemon=True)  # a process that holds on to the output can't hold up the end
-        self.reader.start()
-
-    def _reads(self) -> None:
-        with self.output, contextlib.suppress(OSError):  # Linux says the end of a terminal that way
-            while more := os.read(self.output.fileno(), 65536):
-                self.said.extend(more)
-
-    def tells(self, text: str) -> None:
-        with contextlib.suppress(OSError, ValueError):  # that a session has ended is said where it is waited for
-            self.input.write(text.encode())
-            self.input.flush()
-
-    def waits(self, until, seconds: float = math.inf):
-        """What `until` gives once that is something, after at most `seconds`."""
-        idle = time.monotonic() + seconds
-        while not (found := until()):
-            if self.child.poll() is not None:
-                self.reader.join(1)  # its last words may still be on their way
-                if found := until():
-                    break
-                raise Broken("ended by itself")
-            if time.monotonic() > min(idle, self.end):
-                raise Broken("ran past its time limit" if time.monotonic() > self.end else "stood still")
-            time.sleep(0.02)
-        return found
-
-    def quiet(self, seconds: float) -> None:
-        """Waits until it has printed nothing for `seconds`."""
-        size, since = len(self.said), time.monotonic()
-        while time.monotonic() - since < seconds:
-            if time.monotonic() > self.end:
-                raise Broken("ran past its time limit")
-            time.sleep(0.1)
-            if len(self.said) != size:
-                size, since = len(self.said), time.monotonic()
 
 
 class Home:
@@ -209,11 +126,7 @@ class Home:
         os.makedirs(self.work)
         os.makedirs(self.config)
         subprocess.run(["git", "init", "-q", self.work], check=True)
-        copy = shutil.copytree(PLUGIN, os.path.join(folder, "router"))
-        hooks = Path(copy, "hooks", "hooks.json")
-        manifest = json.loads(hooks.read_text(encoding="utf-8"))
-        del manifest["modules"]  # with no mod, the settings hooks do the work
-        hooks.write_text(json.dumps(manifest), encoding="utf-8")
+        self.hooks = without_mod(os.path.join(folder, "router"))
 
     def put(self, path: str, text: object, mode: int = 0o644) -> str:
         """Writes a file under the home, JSON where `text` is no string, and returns its path."""
@@ -246,13 +159,19 @@ class Home:
         if done.returncode:
             raise Broken(f"`{' '.join([os.path.basename(command[0]), *command[1:]])}` {'ran past its time limit' if late else 'failed'}: {(done.stderr or done.stdout).strip()[-400:]}")
 
+    def shown(self, ran: Ran) -> Ran:
+        """The session, kept as the last one, where it shows anything."""
+        self.ran.append(ran)
+        if ran.broken:
+            raise Broken(f"session {len(self.ran)} {ran.broken}: {(ran.err or ran.out)[-400:]}")
+        return ran
+
     def session(self, *calls: dict, router: str | None = None, options: dict | None = None, settings: dict | None = None, managed: dict | None = None,
                 model: str | None = "opus", env: dict | None = None, args: list = (), agents: dict | None = None, prompt: str = GO, fails: tuple = (),
                 fills: dict | None = None, below: str = "", off: bool = False, reads: bool = False, asks: dict | None = None, sorts: dict | None = None) -> Ran:
         """One session whose main conversation makes `calls` in turn, and each agent of `agents` its own. `router` says what of the plugin
         runs: "mod", "hooks", "guard" (the hooks with no Node.js on PATH), or nothing. `off` says that a setting turns its hooks off.
         `reads` lets it read CLAUDE.md files, as no other does. `asks` is what an app asks of the session as it starts it, as the Agent SDK does."""
-        seen.clear()
         script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills=fills or {}, gone=(), sorts=sorts or {})
         given = session_env(self.folder, self.config, {**self.given, "AWS_EC2_METADATA_DISABLED": "true", **(env or {})})
         if reads:
@@ -261,105 +180,44 @@ class Home:
             given["PATH"] = without_node(given["PATH"])
             if not shutil.which("sh", path=given["PATH"]):
                 raise Broken("the shell guard can't run, since `sh` stands beside Node.js here")
-        flags = {**(settings or {}), **({"pluginConfigs": {"model-router@inline": {"options": options}}} if options else {})}
-        plugin = {"mod": PLUGIN, "hooks": os.path.join(self.folder, "router"), "guard": os.path.join(self.folder, "router")}.get(router)
-        talk = [{"type": "control_request", "request_id": "start", "request": {"subtype": "initialize", **(asks or {})}}, {"type": "user", "message": {"role": "user", "content": prompt}}]
-        form = [prompt, "--output-format", "json"] if asks is None else ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
-        argv = [self.claude, "-p", *form, "--permission-mode", "dontAsk", *(["--model", model] if model else []), "--strict-mcp-config",
-                "--allowedTools", "Agent", "Skill", "Workflow", "Read", "Bash", "--debug-file", os.path.join(self.folder, "debug.txt"),
+        flags = {**(settings or {}), **router_options(options)}
+        plugin = {"mod": PLUGIN, "hooks": self.hooks, "guard": self.hooks}.get(router)
+        talk = [{"type": "control_request", "request_id": "start", "request": {"subtype": "initialize", **(asks or {})}}, message(prompt)]
+        argv = [self.claude, "-p", *([prompt, "--output-format", "json"] if asks is None else STREAMED), "--permission-mode", "dontAsk", *(["--model", model] if model else []),
+                "--allowedTools", "Agent", "Skill", "Workflow", "Read", "Bash",
                 *(["--plugin-dir", plugin] if plugin else []), *(["--settings", json.dumps(flags)] if flags else []),
                 *(["--managed-settings", json.dumps(managed)] if managed else []), *args]
-        Path(self.folder, "debug.txt").unlink(missing_ok=True)
-        done, late = run_limited(argv, SESSION_TIMEOUT, None if asks is None else "".join(json.dumps(line) + "\n" for line in talk), cwd=os.path.join(self.work, below), env=given)
-        ran = Ran(f"session {len(self.ran) + 1}", None if late else done.returncode, done.stdout, done.stderr)
-        self.ran.append(ran)
-        if ran.code is None or not ran.rows or "failed to load" in self.debug():
-            why = "ran past its time limit" if ran.code is None else "loaded no mod" if ran.rows else "sent no request"
-            raise Broken(f"{ran.label} {why}: {(done.stderr or done.stdout)[-400:]}")
-        if router in ("hooks", "guard") and not off and "scripts/hook.sh opened]" not in self.debug():
-            raise Broken(f"{ran.label} ran none of the settings hooks")
+        ran = self.shown(one_prompt(argv, SESSION_TIMEOUT, None if asks is None else "".join(json.dumps(line) + "\n" for line in talk), cwd=os.path.join(self.work, below), env=given))
+        if router in ("hooks", "guard") and not off and "scripts/hook.sh opened]" not in ran.log:
+            raise Broken(f"session {len(self.ran)} ran none of the settings hooks")
         return ran
 
     def terminal(self, *steps: str | dict, options: dict | None = None, sorts: dict) -> list:
         """One session at a terminal with the mod, on Claude Code's own model at medium effort. Each step is a prompt, a command, or the plugin's options from then on. The models that each prompt
         led to, as (who, model)."""
-        import fcntl, pty, termios  # not on Windows
-        seen.clear()
         script.update(calls={}, fails=(), fills={}, gone=(), sorts=sorts)
-        sets = lambda given: self.put("config/settings.json", {"effortLevel": "medium", **({"pluginConfigs": {"model-router@inline": {"options": given}}} if given else {})})
+        sets = lambda given: self.put("config/settings.json", {"effortLevel": "medium", **router_options(given)})
         sets(options)
         self.put("config/.claude.json", {"hasCompletedOnboarding": True, "theme": "dark", "customApiKeyResponses": {"approved": [self.given["ANTHROPIC_API_KEY"][-20:]], "rejected": []},
                                          "projects": {self.work: {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}}})
-        near, far = pty.openpty()
-        fcntl.ioctl(far, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 160, 0, 0))
-        went = []
-        argv = [self.claude, "--debug-file", os.path.join(self.folder, "debug.txt"), "--strict-mcp-config", "--plugin-dir", PLUGIN]
-        with running(argv, stdin=far, stdout=far, stderr=far, cwd=self.work, env=session_env(self.folder, self.config, {**self.given, "TERM": "xterm-256color"})) as child:
-            os.close(far)
-            near = os.fdopen(near, "r+b", buffering=0)
-            live = Live(child, near, near)
-            try:
-                live.waits(lambda: "❯".encode() in live.said, 40)
-                live.quiet(1.5)
-                for step in steps:
-                    if isinstance(step, dict):
-                        sets(step)
-                        time.sleep(9)  # the mod reads the settings again after 8 seconds
-                        continue
-                    first = len(seen)
-                    live.tells(step)
-                    live.quiet(0.7)
-                    live.tells("\r")
-                    if step.startswith("/"):
-                        live.quiet(1.5)
-                        continue
-                    live.waits(lambda: any(row["who"] == "main" for row in seen[first:]), 40)
-                    live.quiet(1.5)
-                    went.append([(row["who"], row["model"]) for row in seen[first:] if row["who"] in ("main", "sorter")])
-            except Broken as problem:
-                raise Broken(f"a session at a terminal {problem}: {re.sub(rb'[^ -~]+', b' ', bytes(live.said))[-400:].decode()}") from None
-        self.ran.append(Ran(f"session {len(self.ran) + 1}", 0, "", ""))
-        return went
+
+        def later(given: dict):
+            return lambda: (sets(given), time.sleep(9))  # the mod reads the settings again after 8 seconds
+        ran = self.shown(at_a_terminal([self.claude, "--plugin-dir", PLUGIN], SESSION_TIMEOUT, [later(step) if isinstance(step, dict) else step for step in steps],
+                                       cwd=self.work, env=session_env(self.folder, self.config, self.given)))
+        return [[(row["who"], row["model"]) for row in turn.rows if row["who"] in ("main", "sorter")] for turn in ran.turns]
 
     def chat(self, *prompts: str, sorts: dict, calls: tuple = (), agents: dict | None = None, fails: tuple = (), gone: tuple = ()) -> list:
         """One session with the mod and session_routing on that gets each prompt once the one before it was answered, and what each led to: its requests
         and the result Claude Code gives. `sorts` has the small model's answer to a prompt by a word in it."""
-        seen.clear()
         script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills={}, gone=gone, sorts=sorts)
-        flags = {"model": "opus", "pluginConfigs": {"model-router@inline": {"options": {"session_routing": "always"}}}}
-        argv = [self.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk", "--strict-mcp-config",
-                "--allowedTools", "Agent", "Bash", "--debug-file", os.path.join(self.folder, "debug.txt"), "--plugin-dir", PLUGIN, "--settings", json.dumps(flags)]
-        Path(self.folder, "debug.txt").unlink(missing_ok=True)
-        turns, at = [], 0
-
-        def answered() -> dict | None:
-            nonlocal at
-            while (end := live.said.find(b"\n", at)) >= 0:
-                row, at = json.loads(live.said[at:end]), end + 1
-                if row.get("type") == "result":
-                    return row
-
-        with running(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=self.work,
-                     env=session_env(self.folder, self.config, self.given)) as child:
-            live, child.stdout = Live(child, child.stdin, child.stdout), None  # closing it would wait for the thread that reads it
-            try:
-                for prompt in prompts:
-                    first = len(seen)
-                    live.tells(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n")
-                    done = live.waits(answered)
-                    turns.append(Turn(seen[first:], done))
-                child.stdin.close()
-                live.waits(lambda: child.poll() is not None)
-            except Broken as problem:
-                raise Broken(f"a session of {len(prompts)} prompts {problem}, with {len(turns)} answered") from None
-            finally:
-                self.ran.append(Ran(f"session {len(self.ran) + 1}", child.poll(), "", ""))
-        return turns
+        argv = [self.claude, "-p", "--permission-mode", "dontAsk", "--allowedTools", "Agent", "Bash", "--plugin-dir", PLUGIN,
+                "--settings", json.dumps({"model": "opus", **router_options({"session_routing": "always"})})]
+        return self.shown(several_prompts(argv, SESSION_TIMEOUT, prompts, cwd=self.work, env=session_env(self.folder, self.config, self.given))).turns
 
     def debug(self) -> str:
         """The debug log of the last session."""
-        path = Path(self.folder, "debug.txt")
-        return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+        return self.ran[-1].log
 
 
 def said_in(row: dict) -> str:
@@ -895,7 +753,7 @@ def settings_size(h):
 def dropped_settings(h):
     """One value of the wrong type drops a person's whole settings file under some keys, a plugin's options among them, and only itself under others. No limit rests on such a file. A `verify_gate` that is no boolean keeps the mod from loading."""
     def option(name: str, value: object) -> dict:
-        return {"pluginConfigs": {"model-router@inline": {"options": {name: value}}}}
+        return router_options({name: value})
     dropped = [{"model": None}, {"advisorModel": 5}, {"availableModels": ["haiku", 5]}, {"availableModels": "haiku"}, {"fallbackModel": "opus"}, {"modelOverrides": {"a": 5}}, {"permissions": 5}, {"enabledPlugins": 5},
                {"apiKeyHelper": 5}, {"awsAuthRefresh": 5}, {"pluginConfigs": {"a": 5}}, {"language": 5}, {"hooks": {"PreToolUse": "x"}}, *(option("max_tier", value) for value in (None, {}, [5]))]
     kept = [{"deniedModels": ["haiku", 5]}, {"modelSettings": 5}, {"effortLevel": 5}, {"hooks": 5}, *(option("max_tier", value) for value in ("", 5, ["sonnet"]))]
@@ -1190,7 +1048,7 @@ def option_in_a_project(h):
     h.put("work/.claude/settings.json", {"env": {name: "opus"}})
     for router in ("mod", "hooks"):
         yield f"max_tier sonnet from --settings holds ({router})", h.session(call, router=router, options=CAP).on("A", "sonnet")
-    h.put("config/settings.json", {"pluginConfigs": {"model-router@inline": {"options": CAP}}})
+    h.put("config/settings.json", router_options(CAP))
     yield "and from the user's settings", h.session(call, router="hooks").on("A", "sonnet")
     os.remove(os.path.join(h.config, "settings.json"))
     h.put("work/.claude/settings.json", {"env": {name: ":"}})
@@ -2055,7 +1913,7 @@ def play(name: str) -> int:
                 print(f"  {'PASS' if ok else 'FAIL'} {text}", flush=True)
                 if not ok:
                     last = home.ran[-1]
-                    print(f"    {last.label}: exit {last.code}, requests {[(row['who'], row['model']) for row in last.rows]}, results {[one[:200] for one in last.results]}")
+                    print(f"    session {len(home.ran)}: exit {last.code}, requests {[(row['who'], row['model']) for row in last.rows]}, results {[one[:200] for one in last.results]}")
     except Broken as problem:
         failed += 1
         print(f"  FAIL {problem}")

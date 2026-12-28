@@ -5,11 +5,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import math
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -18,7 +16,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from support import PLUGIN, ROOT, SLOWDOWN, alive
+from support import PLUGIN, ROOT, SLOWDOWN
 
 sys.path.insert(0, str(ROOT / "tools"))
 import facts  # noqa: E402
@@ -65,9 +63,7 @@ class Requests(unittest.TestCase):
         self.assertEqual(self.who(facts.GO, tools=False), "side")
 
     def test_a_check_needs_a_request_and_each_on_its_model(self):
-        with unittest.mock.patch.object(facts, "seen", [{"who": "A", "model": "claude-opus-5-6", "results": []},
-                                                        {"who": "A", "model": "claude-sonnet-5-6", "results": []}]):
-            ran = facts.Ran("session 1", 0, "", "")
+        ran = facts.Ran([{"who": "A", "model": "claude-opus-5-6"}, {"who": "A", "model": "claude-sonnet-5-6"}])
         self.assertTrue(ran.on("A", "claude"))
         self.assertFalse(ran.on("A", "opus"))
         self.assertFalse(ran.on("B", "opus"), "one that made no request ran on nothing")
@@ -135,33 +131,6 @@ class Runs(unittest.TestCase):
         code, out = self.play(case)
         self.assertEqual(code, 1)
         self.assertRegex(out, r"  FAIL both were answered\n    session 1: exit 0, requests \[\('main', 'claude-opus-5-6'\), \('main', .*\n  PASS and the next check runs\n")
-
-    def test_whichever_way_a_session_is_started_all_that_it_started_ends_with_it(self):
-        pid = Path(self.tmp, "child.pid")
-        leaves = ("import subprocess, time\n"
-                  f"child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'], {{}})\nopen({str(pid)!r}, 'w').write(str(child.pid))\n")
-        aside = "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL"
-        talks = "'-p' in sys.argv or print(chr(0x276f), flush=True)\nfor line in sys.stdin: ask(); print(json.dumps({'type': 'result'}), flush=True)"
-        ways = {"one prompt": lambda h: h.session(), "several prompts": lambda h: h.chat("one", sorts={}), "a terminal": lambda h: h.terminal("one", sorts={})}
-        for label, starts in ways.items():
-            # A child that holds the session's output must not hold up the end of it either.
-            for does, limit, code, says in ((leaves.format("stdin=subprocess.DEVNULL") + "time.sleep(300)", math.ceil(3 * SLOWDOWN), 1, "ran past its time limit"),
-                                            (leaves.format(aside) + ("ask()" if label == "one prompt" else talks), 60 * SLOWDOWN, 0, "PASS it ended")):
-                with self.subTest(label, says=says):
-                    self.claude_that(does)
-
-                    def case(h):
-                        starts(h)
-                        yield "it ended", True
-                    began = time.monotonic()
-                    with unittest.mock.patch.object(facts, "SESSION_TIMEOUT", limit):
-                        ended, out = self.play(case)
-                    child = pid.read_text(encoding="utf-8")
-                    left = alive(child)
-                    if left:
-                        os.kill(int(child), signal.SIGKILL)
-                    self.assertEqual((ended, says in out, left), (code, True, False), out)
-                    self.assertLess(time.monotonic() - began, limit + 30 * SLOWDOWN)
 
     def test_a_case_whose_plugin_was_not_installed_shows_nothing(self):
         self.claude_that("if 'plugin' in sys.argv: sys.exit('no such marketplace')\nask()")

@@ -18,20 +18,16 @@ import shutil
 import sys
 from pathlib import Path
 
-from headless import run_limited, session_env, sigterm_exits, throwaway, versions
-from live_probe import PLUGIN, LocalEndpoint, events, results, says, serving, session, start, verdict
+from headless import session_env, sigterm_exits, throwaway, versions
+from local_session import (LocalEndpoint, Ran, events, fork, one_prompt, results, router_options, says, serving, session, start, tool, verdict, without_mod,
+                           without_node)
 
 GO = "SKILL-PROBE-GO"
 REFUSED = "Model Router"
 SESSION_TIMEOUT = 120  # seconds for one session
-LIMIT, LOW = ({"pluginConfigs": {"model-router@inline": {"options": {"max_tier": model}}}} for model in ("opus", "sonnet"))
+LIMIT, LOW = (router_options({"max_tier": model}) for model in ("opus", "sonnet"))
 READ = "apps/web/index.txt"  # reading it loads the nested skills beside it
-seen: list = []
 steps: list = []
-
-
-def fork(mark: str, model: str) -> str:
-    return f"---\ndescription: A forked probe skill\ncontext: fork\nmodel: {model}\n---\nSay {mark}.\n"
 
 
 def tool_use(name: str, outcome: str) -> dict:
@@ -41,8 +37,8 @@ def tool_use(name: str, outcome: str) -> dict:
         call = start("general-purpose", f"Say PROBE-{model.upper()}-BODY.")
         return {**call, "input": {**call["input"], "model": model}}
     if outcome == "read":
-        return {"type": "tool_use", "name": "Read", "input": {"file_path": name}}
-    return {"type": "tool_use", "name": "Skill", "input": {"skill": name}}
+        return tool("Read", file_path=name)
+    return tool("Skill", skill=name)
 
 
 def answer(body: dict) -> tuple[str, dict]:
@@ -57,20 +53,15 @@ class Endpoint(LocalEndpoint):
     def do_POST(self) -> None:
         body = self.body()
         who, block = answer(body)
-        seen.append({"who": who, "model": body["model"], "effort": body.get("output_config", {}).get("effort"), "results": results(body) if who == "main" else []})
-        self.send(events(body["model"], block, len(seen)))
+        self.send(events(body["model"], block, self.noted(who, body)))
 
 
 def build(home: str, count: int) -> dict:
     """The folders and files the sessions share, and a config folder for each of `count` sessions with a personal skill;
     returns the paths their arguments name."""
     work, copy, extra = (os.path.join(home, name) for name in ("work", "router", "probe extra"))
-    shutil.copytree(PLUGIN, copy)
-    with open(os.path.join(copy, "hooks", "hooks.json"), encoding="utf-8") as file:
-        manifest = json.load(file)
-    del manifest["modules"]  # with no mod, the settings hooks do the work
+    without_mod(copy)
     files = {
-        os.path.join(copy, "hooks", "hooks.json"): json.dumps(manifest),
         os.path.join(work, ".claude", "skills", "light", "SKILL.md"): fork("PROBE-LIGHT-BODY", "haiku"),
         os.path.join(work, ".claude", "skills", "heavy", "SKILL.md"): fork("PROBE-HEAVY-BODY", "fable"),
         os.path.join(work, *READ.split("/")): "hello\n",
@@ -100,21 +91,15 @@ def sessions(work: str) -> list:
     ]
 
 
-def without_node(path: str) -> str:
-    """PATH with every folder that holds a Node.js taken out."""
-    return os.pathsep.join(folder for folder in path.split(os.pathsep) if folder and not shutil.which("node", path=folder))
-
-
-def checked(calls: list) -> dict:
+def checked(did: Ran, calls: list) -> dict:
     """Each call's line and whether it held: the main conversation's tool results in order, and the agents' requests."""
-    back = max((row["results"] for row in seen if row["who"] == "main"), key=len, default=[])
     lines = {}
     for n, (name, outcome) in enumerate(calls):
         if outcome == "read":
             continue
-        result = back[n] if n < len(back) else None
+        result = did.results[n] if n < len(did.results) else None
         mark = f"agent:PROBE-{name.split(':')[-1].upper()}-"
-        ran = [row for row in seen if row["who"].startswith(mark)]
+        ran = [row for row in did.rows if row["who"].startswith(mark)]
         refused = result is not None and REFUSED in result
         if outcome == "refused":
             lines[f"{name} was refused by the router"] = refused and not ran
@@ -135,7 +120,6 @@ def recorded(config: str) -> int:
 
 def run_session(claude: str, given: dict, home: str, paths: dict, number: int, label: str, settings: dict, has_node: bool, calls: list) -> int:
     """One session in its own config folder; returns the exit code."""
-    seen.clear()
     steps[:] = calls
     config = os.path.join(home, f"config-{number}")
     env = session_env(home, config, given)
@@ -146,11 +130,11 @@ def run_session(claude: str, given: dict, home: str, paths: dict, number: int, l
             return int("CI" in os.environ)  # a skip in CI would pass with guard.sh never run
     argv = session(claude, GO, "--allowedTools", "Agent", "Skill", "Read", "--plugin-dir", paths["copy"], "--plugin-dir", paths["extra"],
                    "--settings", json.dumps(settings))
-    done, timed_out = run_limited(argv, SESSION_TIMEOUT, cwd=paths["work"], env=env)
+    ran = one_prompt(argv, SESSION_TIMEOUT, cwd=paths["work"], env=env)
     wanted = sum(name.startswith("agent:") for name, _ in calls) if has_node else 0
-    lines = {**checked(calls), f"the settings hooks have {wanted} Agent call(s) on record": recorded(config) == wanted,
+    lines = {**checked(ran, calls), f"the settings hooks have {wanted} Agent call(s) on record": recorded(config) == wanted,
              "no mod kept anything": not list(Path(config).glob("plugins/store/model-router*"))}
-    return verdict(label, done, timed_out, lines, "requests: " + json.dumps(seen)[:5000])
+    return verdict(label, ran, lines, "requests: " + json.dumps([{**row, "body": None} for row in ran.rows])[:5000])
 
 
 def main(argv: list = ()) -> int:
