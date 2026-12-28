@@ -38,6 +38,8 @@ class PluginVersion(unittest.TestCase):
         self.repo = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.repo, True)
         self.git("init", "-q")
+        (self.repo / "tools").mkdir()
+        shutil.copy(CHECK, self.repo / "tools")  # it reads the repository that it lies in
         self.commit("0.2.9")
         self.base = self.git("rev-parse", "HEAD").strip()
 
@@ -56,14 +58,34 @@ class PluginVersion(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "--allow-empty", "-m", "change")
 
-    def run_check(self, *args):
-        result = subprocess.run([sys.executable, str(CHECK), *(args or [self.base])], cwd=self.repo, capture_output=True, text=True)
+    def run_check(self, *args, cwd="."):
+        result = subprocess.run([sys.executable, str(self.repo / "tools" / CHECK.name), *(args or [self.base])], cwd=self.repo / cwd,
+                                capture_output=True, text=True)
         return result.returncode, result.stdout or result.stderr
 
     def test_an_unknown_base_gets_a_usage_line(self):
         code, said = self.run_check("nosuchref")
         self.assertEqual(code, 2)
         self.assertIn("usage: plugin_version", said)
+
+    def test_the_check_reads_its_repository_from_any_folder(self):
+        self.commit("0.2.9", extra="x")
+        for folder in ("plugins", tempfile.gettempdir()):
+            code, said = self.run_check(cwd=folder)
+            self.assertEqual(code, 1, (folder, said))
+            self.assertIn("0.2.9 is not above 0.2.9", said)
+
+    def test_a_version_that_cant_be_compared_is_named_in_one_line(self):
+        self.commit("0.4.0-beta", extra="x")
+        odd = self.git("rev-parse", "HEAD").strip()
+        self.git("rm", "-q", str(MANIFEST))
+        self.git("commit", "-q", "-m", "no manifest")
+        bare = self.git("rev-parse", "HEAD").strip()
+        self.commit("0.5.0", extra="y")
+        for base, why in ((odd, "0.4.0-beta"), (bare, "has no")):
+            code, said = self.run_check(base)
+            self.assertEqual((code, said.count("\n")), (1, 1), said)
+            self.assertIn(why, said)
 
     def test_a_change_of_the_readme_or_outside_the_plugin_keeps_the_version(self):
         for change in ({"readme": "new words"}, {"page": "new words"}):
