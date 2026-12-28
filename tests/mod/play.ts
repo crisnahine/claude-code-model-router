@@ -53,7 +53,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const { $, top, base, disk } = world
   const { $: heard, rest } = watched($)
   const state = table()
-  const seen = { sorted: [] as Input[], toasts: [] as string[], logs: [] as string[], debug: [] as string[], lines: [] as string[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
+  const seen = { sorted: [] as Input[], toasts: [] as string[], logs: [] as string[], debug: [] as string[], lines: [] as string[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][], focused: [] as string[] }
   const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
     agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], histories: new Map<string, Input[]>(), args: '', usd: 0, panes: [] as { id: string; isPlaced: boolean }[], hasRoom: false,
     catchMs: 15_000, // what a `.catch` has of its own time (tools/facts.py, catch-time)
@@ -84,6 +84,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     state: { get: async (ref: any) => state.get(key(ref), { isVersioned: true }), set: async (ref: any, value: unknown, how: any) => state.set(key(ref), value, how) },
     ui: { toast: (text: string) => seen.toasts.push(text), log: (text: string, how: Input = {}) => { (how.to === 'debug' ? seen.debug : seen.logs).push(text) }, status: (text: string) => seen.lines.push(text), invalidate: (event: string) => { seen.stale.push(event) },
       panes: async () => structuredClone(engine.panes),
+      focus: async ({ key }: Input) => { seen.focused.push(key); return {} },
       open: async ({ id }: Input) => {
         engine.panes = [...engine.panes.filter(one => one.id !== id), { id, isPlaced: engine.hasRoom }]
         return engine.hasRoom ? { isPlaced: true } : { isPlaced: false, reason: 'no room' }

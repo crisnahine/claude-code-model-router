@@ -455,6 +455,12 @@ export async function putAway($: EngineInterface, sights: readonly string[]): Pr
   await $.state.set(UNFOLDED, { id: null, ...value, seen: [...new Set([...value?.seen ?? [], ...sights])].slice(-KEPT_SEEN) })
 }
 
+/** Keeps the focus on the button that was pressed. Claude Code holds it at the n-th button of the pane, and what a press changes can put more or fewer
+ *  agents in front, so that the next Enter would press another one. `key` is one that only the next drawing has: Claude Code waits for that. */
+export function focusOn($: EngineInterface, key: string): void {
+  $.ui.focus({ requestId: PANE, key }).catch(() => {})
+}
+
 /** Closes the pane for its own button. */
 export async function shut($: EngineInterface, desk: Desk): Promise<void> {
   await $.ui.close({ id: PANE }).catch(() => {})

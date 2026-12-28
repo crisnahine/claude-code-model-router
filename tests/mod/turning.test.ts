@@ -37,7 +37,7 @@ async function opened(options: Record<string, string> = {}, more: Record<string,
 }
 const draw = (s: Session, surface = 'terminal', columns = 100, rows = 40, how: Parameters<Session['fire']>[3] = {}): Promise<Node> =>
   s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface, viewport: { columns: 200 }, props: { placement: 'dock', bodyColumns: columns, scroll: { offset: 0, bodyRows: rows }, view: {} } }, undefined, how) as Promise<Node>
-const button = (pane: Node): any => all(pane, 'Button').find(({ props }) => props.key === 'look')?.props
+const button = (pane: Node): any => all(pane, 'Button').find(({ props }) => /^look(-|$)/.test(props.key))?.props
 const onIn = async (s: Session): Promise<string> => button(await draw(s)).label.replace('look: ', '')
 const press = async (s: Session): Promise<void> => { await button(await draw(s)).onPress() }
 const ask = async (s: Session, args: string): Promise<string> => (await s.fire('command.run', { command: 'model-router', args })).text
@@ -48,6 +48,17 @@ test('the pane starts with the look of the option, a value that no look has coun
   assert.equal(await onIn(s), FIRST)
   await s.reload({ look: SECOND })
   assert.equal(await onIn(s), SECOND)
+})
+
+test('a press in a terminal keeps the focus on its button, under a key that only the next drawing has', async () => {
+  const { s } = await opened()
+  for (const _ of NAMES) {
+    const was = button(await draw(s))
+    await was.onPress()
+    const { key } = button(await draw(s))
+    assert.notEqual(key, was.key)
+    assert.deepEqual(s.seen.focused.splice(0), [key])
+  }
 })
 
 test('each press goes to the next look at once and round again, in a terminal and in both apps, and the last one alone is saved', async () => {

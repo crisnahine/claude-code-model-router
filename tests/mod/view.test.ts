@@ -856,7 +856,7 @@ test('the button of an app that turns routing off stays where it is pressed, so 
   const sent: string[] = []
   const acts = { ...shown().acts, route: async (to: string) => { sent.push(to) } }
   for (const routing of [true, false]) for (const tree of [terminalPane(kit(), shown({ acts, board: { ...BOARD, routing } })), ...(['desktop', 'vscode', 'mobile'] as const).map(surface => appPane(kit(), shown({ acts, manner: 'app', board: { ...BOARD, routing } }), surface))]) {
-    all(tree, 'Button').find(({ props }) => props.key === 'route')!.props.onPress()
+    all(tree, 'Button').find(({ props }) => props.key.startsWith('route'))!.props.onPress()
   }
   assert.deepEqual(sent, [...Array(4).fill('off'), ...Array(4).fill('auto')])
 })
@@ -1066,7 +1066,7 @@ test('the rows of a name are counted as Claude Code wraps it, whatever letters i
 test('where not all agents have room, a pane of fewer than 9 rows has no row of buttons', () => {
   const agents = Array.from({ length: 30 }, (_, at) => ({ ...FAILED, id: `f${at}` }))
   const keys = (rows: number): string[] => all(terminalPane(kit(), shown({ board: { ...BOARD, agents } }), 100, rows), 'Button').map(({ props }) => props.key).filter(key => !key.startsWith('agent-'))
-  assert.deepEqual([keys(6), keys(8), keys(9)], [['seen'], ['seen'], ['seen', 'route', 'look', 'close']])
+  assert.deepEqual([keys(6), keys(8), keys(9)], [['seen'], ['seen'], ['seen', 'route-off', 'look-ladder', 'close']])
 })
 
 test('in a narrow pane an agent\'s time and cost end its second line, so its name has the row and all four have their reasons', () => {

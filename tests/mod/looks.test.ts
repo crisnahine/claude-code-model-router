@@ -32,6 +32,7 @@ function session(count: number, working: number): { board: Board; gone: Gone[] }
 }
 const none = async (): Promise<void> => {}
 const shown = (look: Look, more: Partial<Shown> = {}): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look, acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }, ...more })
+const has = (pane: Node, key: string): boolean => buttons(pane).some(one => one.split('-')[0] === key)
 const buttons = (pane: Node): string[] => all(pane, 'Button').map(({ props }) => String(props.key))
 const text = (words: string): any => kit().Text({ children: words })
 const LADDER = lookNamed('ladder')
@@ -81,7 +82,7 @@ test('a look that throws leaves the list, the buttons and the marks as they are'
       const [is, was] = [broken, LADDER].map(look => terminalPane(kit(), shown(look, { board, gone }), columns, rows) as any)
       assert.equal(sizeOf(is, columns).rows <= Math.max(rows, sizeOf(was, columns).rows), true)
       assert.ok(isAll(is, board), `${count} at ${columns}x${rows}`)
-      for (const key of ['route', 'close', 'seen']) assert.ok(buttons(is).includes(key) || !buttons(was).includes(key), `${count} at ${columns}x${rows}: ${key}`)
+      for (const key of ['route', 'close', 'seen']) assert.ok(has(is, key) || !has(was, key), `${count} at ${columns}x${rows}: ${key}`)
       if (count) assert.match(said(is).join('\n'), /●/)
     }
     const [is, was] = [broken, LADDER].map(look => appPane(kit(), shown(look, { board, gone, manner: 'app' }), 'desktop', 52) as any)

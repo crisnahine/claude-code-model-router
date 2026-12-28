@@ -110,7 +110,7 @@ test('nothing stands past its edge or is taller than it says, at any size and in
 
 test('the table has the agents of the pane\'s own list in the same order, and its columns keep their cells for any name and cost', () => {
   for (const board of [session(5), session(45), odd]) {
-    const [is, was] = [BOARD, LADDER].map(look => all(pane(board, 100, 60, { look }), 'Button').map(({ props }) => String(props.key)))
+    const [is, was] = [BOARD, LADDER].map(look => all(pane(board, 100, 60, { look }), 'Button').map(({ props }) => String(props.key).replace(look.name, '')))
     assert.deepEqual(is, was)
   }
   const rows = all(pane(odd, 100, 60), 'Button').filter(({ props }) => String(props.key).startsWith('agent-')).map(button => all(button, 'Box').find(({ props }) => props.columnGap === 1)!)

@@ -339,7 +339,7 @@ A look is what the pane draws over its list. The agents in the list, their order
 | `tide` | [The tide](#the-tide): the session as a curve over time, the newest at the right. It is as high as agents worked at once, with an area for each model |
 | `ladder` | [A line for each model](#the-ladder-look), the strongest on top, with a mark for each agent on the one it runs on |
 
-The button **look** names the one that is on, and a press goes to the next. It changes at once, also while agents work. An hour that you opened stays open. `/model-router look` does the same where no pane is open, and with a name it goes to that one. Either saves the option [`look`](#options), so your next sessions start with it, and other open ones follow once they read the settings again. Where the option can't be saved, the look holds for this session alone, and a line says why.
+The button **look** names the one that is on, and a press goes to the next. It changes at once, also while agents work. The focus stays on the button, so you can press Enter again. An hour that you opened stays open. `/model-router look` does the same where no pane is open, and with a name it goes to that one. Either saves the option [`look`](#options), so your next sessions start with it, and other open ones follow once they read the settings again. Where the option can't be saved, the look holds for this session alone, and a line says why.
 
 Each look holds still where you asked Claude Code or your system for less motion. A terminal also holds it still while its window isn't in front.
 

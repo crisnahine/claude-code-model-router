@@ -4,7 +4,7 @@ import type { Caught, EngineInterface, Register } from 'claude-code'
 import { unmarked } from './core/text'
 import { reset, switchTo } from './mod/actions'
 import type { Outcome } from './mod/actions'
-import { bringBack, forget, keepClosed, labelNow, leaveStages, openAtStart, openGroup, PANE, putAway, shut, takeBoard, unfold, woke } from './mod/board'
+import { bringBack, focusOn, forget, keepClosed, labelNow, leaveStages, openAtStart, openGroup, PANE, putAway, shut, takeBoard, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
@@ -60,7 +60,7 @@ async function pressed($: EngineInterface, live: Live, desk: Desk, work: Promise
 /** What the pane's buttons do. Each is drawn again by what it changed. */
 function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
   return {
-    route: to => pressed($, live, desk, switchTo($, live, desk, to)),
+    route: to => pressed($, live, desk, switchTo($, live, desk, to)).then(() => focusOn($, `route-${to === 'off' ? 'auto' : 'off'}`)),
     retry: () => pressed($, live, desk, reset($)),
     close: () => shut($, desk).then(() => offer($, live)),
     unfold: id => unfold($, id),

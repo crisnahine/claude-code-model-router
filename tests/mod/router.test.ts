@@ -3326,7 +3326,7 @@ async function buttonOf(s: Awaited<ReturnType<typeof play>>, key: string): Promi
   const buttons = (node: any): any[] => (Array.isArray(node) ? node.flatMap(buttons) : node?.props ? [...(node.type === 'Button' ? [node.props] : []), ...buttons(node.props.children)] : [])
   s.$.ui.resolve = () => Object.fromEntries(['Box', 'Text', 'Button', 'Client'].map(type => [type, (props: object) => ({ type, props })]))
   const pane = await s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface: 'terminal', props: { placement: 'dock', bodyColumns: 80, scroll: { offset: 0, bodyRows: 40 }, view: {} } })
-  return buttons(pane).find(button => button.key === key)
+  return buttons(pane).find(button => button.key.replace(/^(route)-.*/, '$1') === key)
 }
 const pressClose = async (s: Awaited<ReturnType<typeof play>>): Promise<void> => (await buttonOf(s, 'close')).onPress()
 
@@ -3379,6 +3379,7 @@ test('the pane\'s buttons turn the routing off and on, let a model that rests be
   assert.equal((await drawn(s)).routing, false)
   await press('route')
   assert.equal((await drawn(s)).routing, true)
+  assert.deepEqual(s.seen.focused.splice(0), ['route-auto', 'route-auto', 'route-off'], 'the focus stays on the button, whatever is drawn in front of it')
   await press('retry')
   assert.deepEqual(await s.store.get('health'), {})
   assert.deepEqual(up(s), [true])

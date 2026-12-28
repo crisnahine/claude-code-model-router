@@ -82,7 +82,7 @@ test('the pane once all have rested, with nothing yet, with routing off, with a 
       Object.assign(state, { routes, board })
       const ui = await $.ui.mount({ ...PANE, surface })
       for (const word of words) expect(await wordsOf(ui)).toContain(word)
-      const [route, retry] = [await ui.find({ type: 'Button', key: 'route' }), await ui.find({ type: 'Button', key: 'retry' })]
+      const [route, retry] = [await ui.find({ type: 'Button', key: surface === 'terminal' ? `route-${board === OFF ? 'auto' : 'off'}` : 'route' }), await ui.find({ type: 'Button', key: 'retry' })]
       expect(route?.text?.toLowerCase()).toBe(board === OFF ? 'turn routing on' : 'turn routing off')
       expect(!!retry).toBe(routes === resting)
       await ui.unmount()
@@ -161,7 +161,7 @@ for (const name of Object.keys(LOOKS)) test(`the look ${name} draws on every sur
     for (const surface of SURFACES) {
       for (const [bodyColumns, bodyRows] of [[28, 12], [60, 40], [110, 60]] as const) {
         const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns, scroll: { offset: 0, bodyRows } } })
-        expect((await ui.findAll({ type: 'Button' })).map(({ key }: { key?: string }) => key)).toContain('look')
+        expect((await ui.findAll({ type: 'Button' })).map(({ key }: { key?: string }) => key)).toContain(surface === 'terminal' ? `look-${name}` : 'look')
         expect(await wordsOf(ui)).toContain(count ? 'working' : 'No agent')
         expect([name, count, surface, bodyColumns, failures.splice(0)]).toEqual([name, count, surface, bodyColumns, []])
         await ui.unmount()

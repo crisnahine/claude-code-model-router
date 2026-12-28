@@ -173,9 +173,10 @@ const wide = (made: readonly Made[]): number => made.reduce((sum, { label }) => 
 function buttons(kit: Kit, shown: Shown, width: number, trouble: readonly Agent[], most = Infinity): Block {
   const { acts, look, manner } = shown
   const rests = resting(shown)
-  const route: Made[] = [{ key: 'route', label: isOff(shown) ? 'turn routing on' : 'turn routing off', onPress: () => acts.route(isOff(shown) ? 'auto' : 'off') }, ...(trouble.length ? [seenOf(trouble, shown)] : [])]
+  const turned = isOff(shown) ? 'auto' : 'off'
+  const route: Made[] = [{ key: `route-${turned}`, label: `turn routing ${isOff(shown) ? 'on' : 'off'}`, onPress: () => acts.route(turned) }, ...(trouble.length ? [seenOf(trouble, shown)] : [])]
   const retry: Made[] = rests.length ? [{ key: 'retry', label: `retry ${rests.join(', ')}`, onPress: acts.retry }] : []
-  const looks: Made[] = manner === 'spoken' ? [] : [{ key: 'look', label: `look: ${look.name}`, onPress: acts.look }]
+  const looks: Made[] = manner === 'spoken' ? [] : [{ key: `look-${look.name}`, label: `look: ${look.name}`, onPress: acts.look }]
   const short = looks.map(one => ({ ...one, label: 'look' }))
   const close: Made = { key: 'close', label: 'close', onPress: acts.close }
   const all = [...route, ...retry, ...looks, close]

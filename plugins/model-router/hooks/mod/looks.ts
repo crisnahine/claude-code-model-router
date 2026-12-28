@@ -8,6 +8,7 @@ import { chosen } from '../core/setup'
 import { listed, unmarked } from '../core/text'
 import { lookNamed } from '../view/looks/index'
 import type { Look } from '../view/looks/look'
+import { focusOn } from './board'
 import { optionsAt } from './live'
 import type { Live } from './live'
 
@@ -78,8 +79,9 @@ function saveSoon($: EngineInterface, live: Live): void {
 
 /** The pane's own button: the next look, at once. */
 export async function nextLook($: EngineInterface, live: Live): Promise<void> {
-  await turn($, live, nextTo)
+  const on = await turn($, live, nextTo)
   saveSoon($, live)
+  focusOn($, `look-${on}`)
 }
 
 /** `/model-router look` with the name of one, or without for the next. */
