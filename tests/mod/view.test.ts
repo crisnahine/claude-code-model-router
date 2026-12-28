@@ -2209,7 +2209,7 @@ test('only a short plain model name is drawn, and a task\'s name as one clean li
 })
 
 test('what the person opened and what they have seen are kept apart, and a second press closes a group', async () => {
-  const { $, state, did } = engine()
+  const { $, state, did } = engine() as any
   await unfold($, 'a1')
   await openGroup($, 'hour-1')
   await putAway($, ['a2 5', 'a3 6'])
@@ -2219,6 +2219,9 @@ test('what the person opened and what they have seen are kept apart, and a secon
   await unfold($, 'a1')
   assert.deepEqual(state.unfolded, { id: null, group: null, seen: ['a2 5', 'a3 6'] })
   assert.deepEqual(did.scrolled, [{ in: PANE, to: { key: 'hour-1' }, block: 'start' }], 'what it opened is brought into view')
+  $.ui.scroll = async () => { throw new Error('no window to scroll') }
+  await openGroup($, 'hour-2')
+  assert.equal(state.unfolded.group, 'hour-2', 'a press that can\'t scroll still opens it')
 })
 
 test('a name too long for its column keeps its last part, also where a slash ends it', () => {

@@ -390,7 +390,7 @@ export async function openGroup($: EngineInterface, key: string): Promise<void> 
   const { value } = await $.state.get(UNFOLDED)
   const isOpen = value?.group !== key
   await $.state.set(UNFOLDED, { id: null, ...value, group: isOpen ? key : null })
-  if (isOpen) await $.ui.scroll({ in: PANE, to: { key }, block: 'start' }) // most of its agents would stand below the list's edge
+  if (isOpen) await $.ui.scroll({ in: PANE, to: { key }, block: 'start' }).catch(() => {}) // most of its agents would stand below the list's edge
 }
 
 /** The person has seen how these agents ended, so they go among the others that are over. */
