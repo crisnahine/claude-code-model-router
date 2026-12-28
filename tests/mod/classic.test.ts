@@ -2479,7 +2479,8 @@ test('an agent\'s model counts by its name, else by who gives it, however settin
     if (session) await m.agent({ model: 'sonnet' }, { model: session }) // which puts the session's model on record
     const out = await steps(m, 'a1', told)
     const why = isStopped(out) ? out!.stopReason : ''
-    assert.match(why, !stops ? /^$/ : stops === 'name' ? /a name the router can't rank that \S+ in this folder's settings may give, which counts as above/ : new RegExp(`ran on ${stops}, above`), `${what}, as ${words.NAME}`)
+    assert.match(why, !stops ? /^$/ : stops === 'name' ? /a name the router can't rank that \S+ in this folder's settings may give, which counts as above/
+      : stops === 'newer' ? /ran on [\w.:-]+, of a family that nothing here knows, which counts as above/ : new RegExp(`ran on ${stops}, above`), `${what}, as ${words.NAME}`)
   }
 })
 
@@ -2508,6 +2509,31 @@ test('session_family speaks for no name that a project\'s variable or override g
   }
   assert.equal(await says({ model: 'corp/llm' }, 'opus', { max_tier: 'opus' }, {}), 'starts', 'a session on it in plain sight')
   assert.equal(await forks({ model: 'corp/llm' }, 'opus', { max_tier: 'opus' }, {}), 'starts')
+})
+
+test('an agent on a Claude model of a family that nothing here knows stops under max_tier, but on the model of its session or its turn and on a forced one', async () => {
+  const [opus, titan] = ['claude-opus-5-6', 'claude-titan-1-0']
+  const at = (options: Dict = { max_tier: 'opus' }, env: Dict = {}) => machine({ options, env })
+  const m = at()
+  assert.match((await steps(m, 'a1', titan))!.stopReason, /^Model Router: agent `general-purpose` ran on claude-titan-1-0, of a family that nothing here knows, which counts as above the max_tier the user set \(opus\), so it was stopped before its next tool call/)
+  const message = { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }
+  assert.match((await m.send('message', message, NOW + 9000))!.hookSpecificOutput.permissionDecisionReason, /was stopped, since it ran on claude-titan-1-0, of a family .*A message would wake it there/)
+  for (const options of [{ max_tier: 'fable' }, { min_tier: 'opus' }, {}, { max_tier: 'opus', routing_mode: 'off' }]) assert.equal(await steps(at(options), 'a1', titan), null, JSON.stringify(options))
+  // One that used no tool.
+  const done = at()
+  await stops(done, 'a1', [], { model: titan })
+  assert.match(await done.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: titan } })), /ran on claude-titan-1-0, of a family that nothing here knows/)
+  // A skill can put one turn on it.
+  const moved = at()
+  await moved.send('stop', { model: opus })
+  await moved.agent({ subagent_type: 'fork' }, { model: titan })
+  assert.equal(moved.session().model, opus)
+  assert.equal(await steps(moved, 'a2', titan), null)
+  assert.ok(isStopped(await steps(moved, 'a3', 'claude-titan-2-0')))
+  // A call that the person's forced model decides goes out as it came, so its agent goes on.
+  const forced = at({ max_tier: 'opus' }, { CLAUDE_CODE_SUBAGENT_MODEL: titan, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
+  assert.equal((await forced.agent({}, { model: opus }))?.hookSpecificOutput.permissionDecision, undefined)
+  assert.equal(await steps(forced, 'a1', titan, {}, { call: 't1' }), null)
 })
 
 test('an agent may stay on its session\'s own model where nobody can place that, unless session_family says which it is', async () => {

@@ -1025,7 +1025,8 @@ class Hook(Guarded):
                 with mock.patch(f"{__name__}.SHELLS", SHELLS if not at else [SHELLS[at % len(SHELLS)]]):  # each shell takes the first spelling
                     out = self.hook("step", {"transcript_path": str(talk), **self.step(row["told"])}, **{CAP: "sonnet", "CLAUDE_PLUGIN_OPTION_SESSION_FAMILY": row.get("family", ""), **env})
                 stops = row["unread"] if words["NAME"] in table["unread"] and "unread" in row else row.get("guard", row["stops"])
-                says = {None: "^$", "name": "a name nobody can rank that this folder's settings may give|may run on any model"}.get(stops, f"ran on {stops}, above")
+                says = {None: "^$", "newer": r"ran on [\w.:-]+, of a family that nothing here knows, which counts as above",
+                        "name": "a name nobody can rank that this folder's settings may give|may run on any model"}.get(stops, f"ran on {stops}, above")
                 self.assertRegex(out["stopReason"] if out else "", says, (row["what"], words["NAME"]))
 
     def test_without_node_an_agent_on_a_name_nobody_can_rank_stops_where_a_projects_file_gives_it(self):

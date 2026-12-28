@@ -1,10 +1,11 @@
 // What Claude reads after an agent call failed on its model, or after an agent was moved outside the user's limits mid-run.
 import { type Call, routeCall } from './call'
 import { unrankedText } from './claude'
-import { bare } from './ids'
-import { bounds, managedPins, VARIABLE } from './limits'
+import { bare, isId } from './ids'
+import { bounds, FORCE, managedPins, VARIABLE } from './limits'
+import { overridesOf, THEIRS } from './lists'
 import type { Setup } from './setup'
-import { isPlain, OPTIONS } from './text'
+import { isPlain, OPTIONS, plain } from './text'
 import type { World } from './world'
 
 const TYPE = /^[\w:-]{1,80}$/ // a plugin's agents are `plugin:agent`
@@ -62,10 +63,21 @@ export function unrankedAs({ reg, input: { options } }: Setup, isTheirs: boolean
   return where ? `which counts as ${where}` : null
 }
 
+/** The same for a whole Claude ID of a family that nothing here knows, as a newer one's. Null for any other name, for the model of the session or of its turn
+ *  (`turns`), and for one that managed settings or the person force on agents. */
+function newerAs(setup: Setup, { projectPins }: World['around'], model: string, turns: string | null): string | null {
+  const { sessionModel, options: { force, subagentModel, workflowModel } } = setup.input
+  const forced = force && ![FORCE, VARIABLE].some(name => projectPins.has(name)) ? subagentModel : null
+  if (setup.known(model) || !isId(model) || [sessionModel, turns, forced, workflowModel].some(name => bare(name) === bare(model))) return null
+  const counts = unrankedAs(setup, false)
+  return counts && `${plain(bare(model))}, of a family that nothing here knows, ${counts}`
+}
+
 /** The same as `strayedTo` of the name that Claude Code tells a hook an agent's last request asked for. A name nobody can rank counts as outside where a project's
- *  settings give it, as with the mod: to an ID or a family, or to every agent where it says no family itself, as in a project's agent files. Any other can
- *  come from a setting that no hook sees, such as an organization's in the Windows registry. Nor does anything tell which of several files gave it. */
-export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'>, model: string): string | null {
+ *  settings give it, as with the mod: to an ID or a family, or to every agent where it says no family itself, as in a project's agent files. So does a whole ID of
+ *  a newer family. Any other can come from a setting that no hook sees, such as an organization's in the Windows registry. Nor does anything tell which of
+ *  several files gave it. */
+export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'>, model: string, turns: string | null = null): string | null {
   const { reg, input } = setup
   const { vast } = world.theirs
   if (vast) {
@@ -76,8 +88,14 @@ export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'
   const { subagentModel } = input.options
   const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !setup.known(subagentModel)
   const odd = new Map([...(isTheirs ? [[bare(subagentModel), VARIABLE] as const] : []), ...setup.unrankable()])
-  const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find(one => odd.has(bare(one)))
-  if (!name) return strayedTo(setup, world, ranOn(setup, model))
+  const theirs = input.files.map(({ ids }) => ids.get(bare(model)))
+  const name = [model, ...theirs].find(one => odd.has(bare(one)))
+  if (!name) {
+    if (setup.known(model) || !isId(model)) return strayedTo(setup, world, ranOn(setup, model))
+    // An entry can move an ID of any family, and a project's may not have been loaded.
+    const all = [overridesOf(input.layers, THEIRS).get(bare(model)) ?? model, ...theirs].filter(one => one !== undefined)
+    return all.map(one => strayedTo(setup, world, one) ?? newerAs(setup, world.around, one, turns)).find(Boolean) ?? null
+  }
   const counts = unrankedAs(setup, true)
   return counts && `${unrankedText(reg, bare(name))} that ${odd.get(bare(name))} in this folder's settings may give, ${counts}`
 }

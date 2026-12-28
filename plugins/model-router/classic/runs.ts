@@ -252,7 +252,7 @@ const sentBy = ({ sent, ends }: Session, agentId: string, call: unknown): End['s
  *  the person's may be for this one, since a repository can make that long. */
 async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
   const { reg, input: { options: { cap } } } = setup
-  const where = world.options.mode === 'auto' ? toldOutside(asOn(setup, setup.input.sessionModel), world, model) : null
+  const where = world.options.mode === 'auto' ? toldOutside(asOn(setup, setup.input.sessionModel), world, model, session.other) : null
   if (!where) return null
   const sent = sentBy(session, agentId!, (await about())?.toolUseId)
   // Above a cap a call goes out only where a model that is forced is kept. Any other went out before the cap was set or lowered, or was a fork's, which takes no model.

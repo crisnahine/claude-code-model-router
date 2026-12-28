@@ -179,7 +179,7 @@ export async function beforeWorkflow(hook: Hook): Promise<Answer> {
     const isUnknown = !!model && !isInherited && !setup.reg.family(model) && !setup.placed(model) && !setup.blocks(model)
     const isSession = isUnknown && bare(model) === bare(setup.input.sessionModel) // whose family `session_family` can tell
     const all = ends(isInherited || isSession ? null : model ?? (variable || null))
-    // An Agent call that names a model nobody can place goes to another. Nothing stops such a stage later, since the name could be a setting's that no hook sees.
+    // An Agent call that names a model nobody can place goes to another. Nothing stops a stage on a gateway's name later, since a setting that no hook sees could give it.
     const counts = isUnknown && !isSession ? unrankedAs(setup, false) : null
     if (!counts && (!all.length || all.includes(null))) continue
     const what = `${model ? `\`${plain(model)}\`` : 'no model'}, ${counts ? `a name the router can't rank, ${counts}` : `so it would run on ${all[0]}`}`

@@ -69,9 +69,10 @@ var AREAS = /* @__PURE__ */ new Map([["us", "us"], ["eu", "eu"], ["apac", "ap"],
 var areaOf = (form) => AREAS.get(/(?<![a-z-])([a-z-]+)\.anthropic\.$/.exec(form ?? "")?.[1] ?? "") ?? null;
 var familyIn = (reg, id) => reg.family(id, false);
 var WHOLE = /^(?:(?:[a-z-]+\.)?anthropic\.)?claude-(?:[a-z]+-\d{1,2}(?:-\d{1,2})?|\d{1,2}(?:-\d{1,2})?-[a-z]+)(?:[-@]20\d{6})?(?:-v\d+(?::\d+)?)?$/;
+var isId = (name) => WHOLE.test(bare(name));
 function plainly(reg, name) {
   const text2 = bare(name);
-  const family = reg.has(text2) || WHOLE.test(text2) ? reg.family(text2) : null;
+  const family = reg.has(text2) || isId(text2) ? reg.family(text2) : null;
   return reg.trusted(family) ? family : null;
 }
 
@@ -2711,7 +2712,14 @@ function unrankedAs({ reg, input: { options } }, isTheirs) {
   const where = all.map((name) => bounds(reg, isTheirs ? options : { ...options, floor: null }, name)).find(Boolean);
   return where ? `which counts as ${where}` : null;
 }
-function toldOutside(setup, world, model) {
+function newerAs(setup, { projectPins }, model, turns) {
+  const { sessionModel, options: { force, subagentModel, workflowModel } } = setup.input;
+  const forced2 = force && ![FORCE, VARIABLE].some((name) => projectPins.has(name)) ? subagentModel : null;
+  if (setup.known(model) || !isId(model) || [sessionModel, turns, forced2, workflowModel].some((name) => bare(name) === bare(model))) return null;
+  const counts = unrankedAs(setup, false);
+  return counts && `${plain(bare(model))}, of a family that nothing here knows, ${counts}`;
+}
+function toldOutside(setup, world, model, turns = null) {
   const { reg, input } = setup;
   const { vast } = world.theirs;
   if (vast) {
@@ -2721,8 +2729,13 @@ function toldOutside(setup, world, model) {
   const { subagentModel } = input.options;
   const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !setup.known(subagentModel);
   const odd = new Map([...isTheirs ? [[bare(subagentModel), VARIABLE]] : [], ...setup.unrankable()]);
-  const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find((one) => odd.has(bare(one)));
-  if (!name) return strayedTo(setup, world, ranOn2(setup, model));
+  const theirs = input.files.map(({ ids }) => ids.get(bare(model)));
+  const name = [model, ...theirs].find((one) => odd.has(bare(one)));
+  if (!name) {
+    if (setup.known(model) || !isId(model)) return strayedTo(setup, world, ranOn2(setup, model));
+    const all = [overridesOf(input.layers, THEIRS).get(bare(model)) ?? model, ...theirs].filter((one) => one !== void 0);
+    return all.map((one) => strayedTo(setup, world, one) ?? newerAs(setup, world.around, one, turns)).find(Boolean) ?? null;
+  }
   const counts = unrankedAs(setup, true);
   return counts && `${unrankedText(reg, bare(name))} that ${odd.get(bare(name))} in this folder's settings may give, ${counts}`;
 }
@@ -3091,10 +3104,10 @@ var ASK = "Model Router: an agent changed code and no check has passed on it sin
 var WHOLE2 = "Only your last message is delivered here, so after the check end with your whole answer again, in the form that was asked for, and add such a line only where that form has room for it.";
 var atEnd = (said, isWatched) => said.map((line) => line === ASK && !isWatched ? `${ASK} ${WHOLE2}` : line);
 var EARLY = "Model Router: no check has passed on code an agent changed. Once the work is all in, run the tests, type check or linter that cover it, before your final answer.";
-var isId = (agentId) => /^[\w-]{1,80}$/.test(agentId);
+var isId2 = (agentId) => /^[\w-]{1,80}$/.test(agentId);
 function whose(agentIds) {
-  if (agentIds.length === 1) return isId(agentIds[0]) ? `agent \`${agentIds[0]}\`` : "an agent";
-  const shown2 = agentIds.filter(isId).slice(0, SHOWN);
+  if (agentIds.length === 1) return isId2(agentIds[0]) ? `agent \`${agentIds[0]}\`` : "an agent";
+  const shown2 = agentIds.filter(isId2).slice(0, SHOWN);
   const more = agentIds.length - shown2.length;
   return `${agentIds.length} agents${shown2.length ? ` (${shown2.map((id) => `\`${id}\``).join(", ")}${more ? ` and ${more} more` : ""})` : ""}`;
 }
@@ -5601,7 +5614,7 @@ async function wholeLog(path, since, calls = Infinity) {
 var sentBy = ({ sent, ends: ends2 }, agentId, call) => (typeof call === "string" ? sent[call] : void 0) ?? Object.values(sent).find((one) => one.agentId === agentId) ?? ends2[agentId]?.sent;
 async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, define }, name, model, about) {
   const { reg, input: { options: { cap } } } = setup;
-  const where = world.options.mode === "auto" ? toldOutside(under2(setup, setup.input.sessionModel), world, model) : null;
+  const where = world.options.mode === "auto" ? toldOutside(under2(setup, setup.input.sessionModel), world, model, session.other) : null;
   if (!where) return null;
   const sent = sentBy(session, agentId, (await about())?.toolUseId);
   const isLowered = !sent?.cap || reg.stronger(sent.cap, cap);
