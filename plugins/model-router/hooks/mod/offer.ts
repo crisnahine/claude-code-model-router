@@ -4,6 +4,7 @@ import { isSpoken } from '../view/draw'
 import { isUp } from './board'
 import type { Desk } from './board'
 import type { Live } from './live'
+import { noteFailure } from './machine'
 import { notice } from './status'
 
 const SENTENCE = 'The pane is closed. /model-router view opens it.'
@@ -24,10 +25,10 @@ export async function offer($: EngineInterface, live: Live): Promise<void> {
 /** The pane is drawn. Where a wider terminal let it in, nothing else tells the band that its line has to go. While Claude Code has the pane off the screen
  *  the line stays, and to draw both again would go round for ever. */
 export function withdraw($: EngineInterface, desk: Desk): void {
-  if (!desk.isOffered) return
-  $.clock.after(0, async () => {
-    if (!desk.isOffered || !await isUp($)) return
-    desk.isOffered = false
-    $.ui.invalidate('ui.render')
-  })
+  if (desk.isOffered) $.clock.after(0, () => { takeAway($, desk).catch((error: unknown) => noteFailure($, { kind: 'throw', message: String(error) })) })
+}
+async function takeAway($: EngineInterface, desk: Desk): Promise<void> {
+  if (!desk.isOffered || !await isUp($)) return
+  desk.isOffered = false
+  $.ui.invalidate('ui.render')
 }

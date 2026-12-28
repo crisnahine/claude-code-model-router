@@ -3500,6 +3500,19 @@ test('while the pane is off the screen a line above the prompt opens it, and the
   assert.equal(await wordsIn(s), LINE)
 })
 
+test('where Claude Code tells of no pane the line stays, and the debug log says why', async () => {
+  breaks(/no panes/)
+  const s = await play({ isInteractive: true })
+  assert.equal(await wordsIn(s), LINE)
+  const { panes } = s.$.ui
+  const drawn = buttonOf(s, 'close')
+  s.$.ui.panes = async () => { throw new Error('no panes') }
+  await drawn
+  await s.rest()
+  s.$.ui.panes = panes
+  assert.equal(await wordsIn(s), LINE)
+})
+
 test('the line goes where a wider terminal lets the waiting pane in, and else nothing asks for a new drawing', async () => {
   const s = await play({ isInteractive: true })
   assert.equal(await wordsIn(s), LINE)
