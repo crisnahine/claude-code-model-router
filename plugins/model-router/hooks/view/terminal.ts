@@ -1,21 +1,27 @@
 // The pane in a terminal: the sign and the count, the ladder, the agents, and what the person can do, each with the rows it takes.
 import type { Elements, RenderElement } from 'claude-code'
-import { countPart, counts, ESTIMATES, fitted, inOrder, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf, total } from './facts'
+import { countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf, total } from './facts'
 import type { Shown } from './facts'
 import { costOf, ladderLines, ladderOf, modelOf, routeOf } from './ladder'
 import type { Agent, Ladder } from './ladder'
-import { cellsOf, chip, cut, held, joined, MODEL, modelName, money, ROUTE, rowsOf, sign, size, stateColor, stateMark, stateOf, styleOf, textOf } from './marks'
+import { listOf, mostOf, sightOf, whenOf, within } from './list'
+import type { Group } from './list'
+import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, money, ROUTE, rowsOf, sign, size, stateColor, stateMark, stateOf, styleOf, textOf } from './marks'
 import type { Part } from './marks'
 import { line } from './parts'
 
 type Kit = Elements['terminal']
 /** A part of the pane and the rows it takes. What unfolded lines add to an agent's is told apart: a press on one moves nothing else. */
-type Block = { rows: number; drawn: RenderElement; unfolded?: number; isList?: true }
+type Block = { rows: number; drawn: RenderElement; unfolded?: number; hasMargins?: true }
 
 const LEAST = 9 // where not all agents have room, a pane with fewer rows than this has no buttons
 const COUNTED = 3 // with fewer rows than this, Claude Code draws no line under a list that says how much more it holds
 const NARROW = 52 // with fewer cells than this an agent's time and cost leave the row of its name
 const TINY = 10 // no pane is counted narrower
+const SLIM = 30 // with fewer cells than this no name is cut, since little of it would be left
+const [LATEST, FEWEST] = [5, 3] // of those that are over, the rows there have to be with the whole of what stands over them, and with less
+const SCROLLED = 10 // the rows a list that scrolls has to have for the ladder to stay
+const OPENED = 200 // the rows of an open group
 // The list's cards keep a column at their left for the pointer's bar, and the list one at its right for the scrollbar; the rest lines up with both.
 const [LEFT, BAR, RIGHT] = [2, 1, 3]
 
@@ -68,6 +74,9 @@ const agentBlock = (kit: Kit, agent: Agent, shown: Shown, width: number, own: re
   rows: height(own), unfolded: height(more), drawn: kit.Button({ key: `agent-${agent.id}`, onPress: () => shown.acts.unfold(agent.id), children: kit.Box({ flexDirection: 'column', width, children: [...own, ...more].map(({ drawn }) => drawn) }) }),
 })
 const INSET = 2
+/** The pane's own copy of what it draws: `models` is what `modelCells` says. */
+type Sized = Shown & { models: number }
+type Row = (kit: Kit, agent: Agent, shown: Sized, width: number) => Block
 /** A line under an agent's name. */
 const under = (kit: Kit, { look }: Shown, width: number, facts: readonly Part[][]): Block => column(kit, [words(kit, joined(facts, look), width - INSET)], INSET)
 /** In a narrow pane an agent's time and cost end that line, since beside its name they would leave the name no room. */
@@ -88,17 +97,46 @@ function shortCard(kit: Kit, agent: Agent, shown: Shown, width: number): Block {
     isUnfolded(agent, shown) ? [...(why.some(({ length }) => length) ? [under(kit, shown, width, why)] : []), ...unfolded(kit, agent, shown, width)] : [])
 }
 
-function agentRow(kit: Kit, agent: Agent, shown: Shown, width: number): Block {
+/** The cells that the longest name of a model takes in the list. */
+const modelCells = ({ board, view, gone = [] }: Shown): number => Math.max(0, ...[...board?.agents ?? [], ...gone.map(({ row }) => row)].map(one => modelName(modelOf(one, routeOf(view, one)) ?? '').length))
+
+/** An agent in one row, or in more where its name is long. `isCut`: in one row whatever the name, all of which a press shows. */
+function agentRow(kit: Kit, agent: Agent, shown: Sized, width: number, isCut = false): Block {
   const model = modelOf(agent, routeOf(shown.view, agent))
-  const widest = Math.max(...shown.board!.agents.map(one => modelName(modelOf(one, routeOf(shown.view, one)) ?? '').length))
-  const most = Math.min(MODEL, widest, width - 4) // beside the two marks and their gaps
+  const most = Math.min(MODEL, shown.models, width - 4) // beside the two marks and their gaps
   const [sort, name] = model ? chip(model, shown.look) : []
   const on = name ? [sort!, { ...name, text: cut(name.text, most, shown.look) }] : []
   const room = { text: ' '.repeat(Math.max(0, most + 2 - size(on))) }
   // The state comes first, so that each model stands under the next.
   const facts = width < NARROW ? [...on, room] : factParts(agent, shown.board?.now, [...on, room, { text: '  ' }])
-  const row = ends(kit, width, [{ text: agent.name }], facts, markPart(agent, shown))
-  return agentBlock(kit, agent, shown, width, [row], isUnfolded(agent, shown) ? [under(kit, shown, width, [...runsOf(agent, shown), ...figures(agent, shown, width)]), ...unfolded(kit, agent, shown, width)] : [])
+  const mark = markPart(agent, shown)
+  const said = isCut ? clipped(agent.name, Math.max(1, width - size([mark]) - 3 - size(facts)), shown.look) : agent.name
+  const row = isCut ? { rows: 1, drawn: kit.Box({ justifyContent: 'space-between', columnGap: 2, children: [line(kit, [mark, { text: ` ${said}` }]), kit.Box({ flexShrink: 0, children: line(kit, facts) })] }) }
+    : ends(kit, width, [{ text: said }], facts, mark)
+  return agentBlock(kit, agent, shown, width, [row], isUnfolded(agent, shown)
+    ? [...(said === agent.name ? [] : [under(kit, shown, width, [[{ text: agent.name, strong: true }]])]), under(kit, shown, width, [...runsOf(agent, shown), ...figures(agent, shown, width)]), ...unfolded(kit, agent, shown, width)] : [])
+}
+const cutRow = (kit: Kit, agent: Agent, shown: Sized, width: number): Block => agentRow(kit, agent, shown, width, width >= SLIM)
+
+/** The line over those that failed or were stopped, with the button that puts them among the others that are over. */
+const troubleHead = (kit: Kit, trouble: readonly Agent[], shown: Shown): Block => ({ rows: 1, drawn: kit.Box({ paddingLeft: BAR, justifyContent: 'space-between', columnGap: 2, children: [
+  line(kit, [{ text: 'Failed or stopped', strong: true }]), kit.Button({ key: 'seen', label: 'seen', onPress: () => shown.acts.putAway(trouble.map(sightOf)) }),
+] }) })
+
+/** A group as a press on it opens it: when its agents ended, how, and what they cost. */
+function groupBlocks(kit: Kit, group: Group, shown: Sized, width: number, draw: Row): Block[] {
+  const { look, gone = [], board, now } = shown
+  const isOpen = shown.open === group.key
+  const parts = joined(group.states.map(({ state, count }) => countPart(state, count, look)), look)
+  const [when, cost] = [[{ text: whenOf(group) }, { text: look === 'spoken' ? ': ' : '  ' }], group.cost ? [{ text: group.cost }] : []]
+  const mark = look === 'spoken' ? undefined : { text: foldMark(isOpen, look), dim: true as const }
+  const row = look === 'spoken' ? words(kit, joined([[...when, ...parts], cost], look), width) : ends(kit, width, [...when, ...parts], cost, mark)
+  const head = { rows: row.rows, drawn: kit.Button({ key: group.key, onPress: () => shown.acts.open(group.key), children: kit.Box({ flexDirection: 'column', width, children: row.drawn }) }) }
+  if (!isOpen) return [head]
+  const agents = within(group, gone, now ?? board?.now ?? 0).slice(0, OPENED)
+  const more = group.count - agents.length
+  const rows = [...agents.map(agent => column(kit, [draw(kit, agent, shown, width - INSET)], INSET)), ...(more > 0 ? [column(kit, [quiet(kit, `${more} more, without a line of their own`, width - INSET)], INSET + BAR)] : [])]
+  return [head, { rows: 0, unfolded: rows.reduce((sum, one) => sum + one.rows, 0), drawn: kit.Box({ flexDirection: 'column', children: rows.map(({ drawn }) => drawn) }) }]
 }
 
 /** An agent for a screen reader: each state a word, and no clock, which would have the pane read out again. */
@@ -134,48 +172,120 @@ function buttons(kit: Kit, shown: Shown, width: number, isRow = false): Block {
 }
 
 /** The list, the only part that scrolls. */
-function listOf(kit: Kit, agents: readonly Block[], rowGap: number, paddingLeft: number): Block {
-  const rows = height(agents, rowGap)
-  const open = rows + agents.reduce((sum, { unfolded = 0 }) => sum + unfolded, 0)
-  // An unfolded agent scrolls the list and moves nothing else, so the list needs the rows to count what it holds.
-  return { isList: true, rows: Math.max(rows, Math.min(open, COUNTED)), drawn: kit.Box({ key: 'agents', flexDirection: 'column', overflowY: 'scroll', paddingRight: RIGHT, paddingLeft, rowGap, children: agents.map(({ drawn }) => drawn) }) }
+function scroller(kit: Kit, rowsOf: readonly Block[], rowGap: number, paddingLeft: number): Block {
+  const rows = height(rowsOf, rowGap)
+  const open = rows + rowsOf.reduce((sum, { unfolded = 0 }) => sum + unfolded, 0)
+  // What a press opens scrolls the list and moves nothing else, so the list needs the rows to count what it holds.
+  return { hasMargins: true, rows: Math.max(rows, Math.min(open, COUNTED)), drawn: kit.Box({ key: 'agents', flexDirection: 'column', overflowY: 'scroll', paddingRight: RIGHT, paddingLeft, rowGap, children: rowsOf.map(({ drawn }) => drawn) }) }
 }
 
-/** The sections of a pane, one under the other. The list brings its own margins. */
-const page = (kit: Kit, sections: readonly Block[], rowGap: number): Block => ({ rows: height(sections, rowGap), drawn: kit.Box({ flexDirection: 'column', rowGap, children: sections.map(({ isList, drawn }) =>
-  (isList ? drawn : kit.Box({ flexDirection: 'column', paddingLeft: LEFT, paddingRight: RIGHT, children: drawn }))) }) })
+/** The sections of a pane, one under the other. The agents bring their own margins. */
+const page = (kit: Kit, sections: readonly Block[], rowGap: number): Block => ({ rows: height(sections, rowGap), drawn: kit.Box({ flexDirection: 'column', rowGap, children: sections.map(({ hasMargins, drawn }) =>
+  (hasMargins ? drawn : kit.Box({ flexDirection: 'column', paddingLeft: LEFT, paddingRight: RIGHT, children: drawn }))) }) })
 
-/** The pane in as many rows as it has. The agents come first: whatever else there is shows only where each of them has room, so a taller pane never
- *  shows fewer. Where not all have, the list scrolls, and a line under it says how much more there is. */
-export function terminalPane(kit: Kit, shown: Shown, columns = 80, rows = 40): RenderElement {
-  const { view, board = { agents: [] }, look } = shown
-  const agents = inOrder(board.agents)
+/** Sections that keep together in a page with gaps between its own. */
+const together = (kit: Kit, sections: readonly Block[]): Block => ({ ...page(kit, sections, 0), hasMargins: true })
+const blank = (kit: Kit): Block => ({ rows: 1, drawn: line(kit, []) })
+/** Blocks in one column, with an empty row between each two of the sections that hold any. */
+const apart = (kit: Kit, sections: readonly (readonly Block[])[], isApart: boolean): Block[] =>
+  sections.filter(({ length }) => length).flatMap((some, at) => (at && isApart ? [blank(kit), ...some] : [...some]))
+
+type Folded = { blocks: Block[]; rows: number; most: number }
+/** The agents in `room` rows: those at work, which stand over the list where they leave it room, the failed and the stopped, as many of the others as fit
+ *  and the rest by when they ended. `rows` is what they take, which can be more than there are. `most` counts those others. */
+function folded(kit: Kit, shown: Sized, width: number, room: number, draw: Row, isApart: boolean): Folded {
+  const { working, trouble, ended } = listOf(shown, shown.board!.agents.length)
+  const works = working.map(agent => draw(kit, agent, shown, width))
+  let over = ended.map(agent => agentRow(kit, agent, shown, width))
+  const drawTrouble = (row: Row, { length }: readonly Group[]): Block[] =>
+    [...(isApart && trouble.length && length && width >= SLIM ? [troubleHead(kit, trouble, shown)] : []), ...trouble.map(agent => row(kit, agent, shown, width))]
+  const sized = (most: number, row: Row): number => {
+    const { groups } = listOf(shown, most)
+    const sections = [height(works), height(drawTrouble(row, groups)), height(over.slice(0, most)), height(groups.flatMap(group => groupBlocks(kit, group, shown, width, cutRow)))].filter(Boolean)
+    return sections.reduce((sum, rows) => sum + rows, isApart ? sections.length - 1 : 0)
+  }
+  const isWhole = !shown.board!.past?.length && sized(over.length, agentRow) <= room
+  if (!isWhole) over = ended.map(agent => cutRow(kit, agent, shown, width))
+  const row = isWhole || sized(Math.min(FEWEST, over.length), agentRow) <= room ? agentRow : cutRow
+  let [most, top] = [Math.min(FEWEST, over.length), over.length]
+  while (most < top) {
+    const more = Math.ceil((most + top) / 2)
+    if (sized(more, row) <= room) most = more
+    else top = more - 1
+  }
+  const { groups } = listOf(shown, most)
+  const others = [drawTrouble(row, groups), over.slice(0, most), groups.flatMap(group => groupBlocks(kit, group, shown, width, cutRow))]
+  const above = works.reduce((sum, one) => sum + one.rows + (one.unfolded ?? 0), 0)
+  // With nothing under them they are the list.
+  const isPinned = isApart && works.length > 0 && others.some(({ length }) => length) && above + 1 + Math.min(SCROLLED, sized(most, row) - height(works) - 1) <= room
+  const pinned = isPinned ? [{ rows: height(works), hasMargins: true as const, drawn: kit.Box({ key: 'working', flexDirection: 'column', paddingLeft: LEFT - BAR, paddingRight: RIGHT, children: works.map(({ drawn }) => drawn) }) }, blank(kit)] : []
+  const blocks = [...pinned, scroller(kit, apart(kit, isPinned ? others : [works, ...others], isApart), 0, LEFT - BAR)]
+  return { blocks, rows: height(blocks), most: groups.length ? most : Infinity }
+}
+
+/** The pane in as many rows as it has. A few agents each have a card. Of more, the ladder and those at work stay in sight, and what has no room stands in
+ *  a line for the hour it ended in. In a low pane the agents come first: whatever else there is shows only where they have room. */
+export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): RenderElement {
+  const { view, board = { agents: [] }, look } = given
+  const { agents } = board
+  const shown: Sized = { ...given, board, models: modelCells(given) }
   const width = Math.max(TINY, columns - LEFT - RIGHT)
   const spent = total(agents, board.past)
-  const ladder = ladderOf(view, board.agents, board.past)
+  const ladder = ladderOf(view, agents, board.past)
   const { top, rungs, sums, head, draws, end, gap } = look === 'spoken' ? spokenParts(kit, shown, width, ladder, spent) : drawnParts(kit, shown, width, ladder, spent)
   const notes = notices(shown).map((text): Block => (look === 'spoken' ? words(kit, [{ text }], width)
     : { rows: rowsOf(text, width - 2), drawn: kit.Box({ columnGap: 1, children: [line(kit, [{ text: '!', color: ROUTE, strong: true }]), line(kit, [{ text }], 'wrap')] }) }))
   const said = notes.length ? [column(kit, notes)] : []
   const tools = buttons(kit, shown, width)
-  const list = ([draw, rowGap]: Draw): Block[] => (agents.length ? [listOf(kit, agents.map(agent => draw(kit, agent, shown, width)), rowGap, look === 'spoken' ? LEFT : LEFT - BAR)]
-    : isOff(shown) || board.blocked ? [] : [quiet(kit, NO_AGENTS, width)])
-  const least = list(draws.at(-1)!)
-  const bare = least.length ? least : said
-  const sections = [
-    ...draws.map(draw => () => page(kit, [top, rungs, ...said, ...(agents.length ? [sums] : []), ...list(draw), ...end, tools], gap)),
-    ...draws.slice(width < NARROW ? -2 : -1).map(draw => () => page(kit, [head, rungs, ...list(draw), ...said, tools], 0)),
-    ...[[head, ...least, ...said, tools], [head, ...bare, tools], [head, ...bare]].map(some => () => page(kit, some, 0)),
-  ]
-  for (const draw of sections) {
-    const whole = draw()
-    if (whole.rows <= rows) return whole.drawn
+  if (!agents.length && !board.past?.length) {
+    const none = isOff(shown) || board.blocked ? [] : [quiet(kit, NO_AGENTS, width)]
+    const bare = none.length ? none : said
+    for (const [some, rowGap] of [[[top, rungs, ...said, ...none, ...end, tools], gap], [[head, rungs, ...none, ...said, tools], 0], [[head, ...none, ...said, tools], 0], [[head, ...bare, tools], 0], [[head, ...bare], 0]] as const) {
+      if (height(some, rowGap) <= rows) return page(kit, some, rowGap).drawn
+    }
+    // Claude Code would cut a longer text off without a sign.
+    return page(kit, [head, quiet(kit, nothingYet(shown), width), ...(rows < LEAST ? [] : [buttons(kit, shown, width, true)])], 0).drawn
   }
-  const foot = rows < LEAST ? [] : [buttons(kit, shown, width, true)]
-  const isUncounted = agents.length > 1 && rows - height([head, ...foot]) === COUNTED - 1
-  // Claude Code would cut a longer text off without a sign.
-  const last = agents.length ? bare : [quiet(kit, nothingYet(shown), width)]
-  return page(kit, [head, ...last, ...(isUncounted ? [quiet(kit, `${agents.length - 1} more`, width)] : []), ...foot], 0).drawn
+  if (look === 'spoken') {
+    const { working, trouble, ended, groups } = listOf(shown, mostOf(shown))
+    const cards = [...[...working, ...trouble, ...ended].map(agent => spokenCard(kit, agent, shown, width)), ...groups.flatMap(group => groupBlocks(kit, group, shown, width, spokenCard))]
+    return page(kit, [top, rungs, ...said, sums, scroller(kit, cards, 0, LEFT), tools], 0).drawn
+  }
+  const card = draws.at(-1)![0]
+  // Each agent whole, where all have a row on the board.
+  if (!board.past?.length) {
+    const { working, trouble, ended } = listOf(shown, agents.length)
+    const every = (draw: typeof agentCard, rowGap: number): Block => scroller(kit, [...working, ...trouble, ...ended].map(agent => draw(kit, agent, shown, width)), rowGap, LEFT - BAR)
+    for (const whole of [...draws.map(([draw, rowGap]) => page(kit, [top, rungs, ...said, sums, every(draw, rowGap), ...end, tools], gap)), ...(width < NARROW ? [page(kit, [head, rungs, every(card, 0), ...said, tools], 0)] : [])]) {
+      if (whole.rows <= rows) return whole.drawn
+    }
+  }
+  const room = (sections: readonly Block[], rowGap = 0): number => rows - height(sections, rowGap) - rowGap
+  const wide = [top, rungs, ...said, sums, ...end, tools]
+  const roomy = folded(kit, shown, width, room(wide, gap), card, true)
+  if (roomy.rows <= room(wide, gap) && roomy.most >= LATEST) return page(kit, [top, rungs, ...said, sums, together(kit, roomy.blocks), ...end, tools], gap).drawn
+  const [space, foot] = [blank(kit), rows < LEAST ? [] : [buttons(kit, shown, width, true)]]
+  const [over, below] = [[head, rungs], [...said, tools]]
+  const parted = [over, below, cutRow, true] as const
+  // Each with whether an empty row parts its sections. The first that shows everything is taken. Of a few agents the names stay whole before that.
+  const tight: (readonly [above: readonly Block[], below: readonly Block[], draw: Row, isApart: boolean])[] = [[over, below, card, true], [over, below, agentRow, true], ...(board.past?.length ? [] : [[over, below, agentRow, false] as const]), parted, [over, below, cutRow, false],
+    [[head], below, cutRow, false], [[head], [tools], cutRow, false], [[head], [], cutRow, false]]
+  const drawn = ([above, under, draw, isApart]: (typeof tight)[number]): { isWhole: boolean; pane: RenderElement; free: number } => {
+    const [first, last] = isApart ? [[...above, space], [space, ...under]] : [above, under]
+    const free = room([...first, ...last])
+    const some = folded(kit, shown, width, free, draw, isApart)
+    return { isWhole: some.rows <= free, free, pane: page(kit, [...first, ...some.blocks, ...last], 0).drawn }
+  }
+  for (const one of tight) {
+    const { isWhole, pane } = drawn(one)
+    if (isWhole) return pane
+  }
+  const scrolled = drawn(parted)
+  if (scrolled.free >= SCROLLED) return scrolled.pane
+  const { blocks } = folded(kit, shown, width, room([head, ...foot]), cutRow, false)
+  const all = agents.length + (board.past ?? []).reduce((sum, { count }) => sum + count, 0)
+  const isUncounted = all > 1 && room([head, ...foot]) === COUNTED - 1
+  return page(kit, [head, ...blocks, ...(isUncounted ? [quiet(kit, `${all - 1} more`, width)] : []), ...foot], 0).drawn
 }
 
 type Draw = readonly [typeof agentCard, rowGap: number]
@@ -197,7 +307,7 @@ function drawnParts(kit: Kit, shown: Shown, width: number, ladder: Ladder, spent
       : kit.Client({ key: 'ladder', module: './motion.ts', props: { ladder, width, look }, width, height: drawn.length }) },
     sums: ends(kit, width, countParts(agents, shown), cost),
     head: ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []),
-    draws: [[agentCard, 1], [agentCard, 0], ...(width < NARROW ? [[shortCard, 0]] as const : []), [agentRow, 0]], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
+    draws: [[agentCard, 1], [agentCard, 0], ...(width < NARROW ? [[shortCard, 0]] as const : [])], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
   }
 }
 
@@ -211,6 +321,6 @@ function spokenParts(kit: Kit, shown: Shown, width: number, { rungs }: Ladder, s
     rungs: column(kit, rungs.map(({ name, work, out, count, usd, isShort }) =>
       says(`${modelName(name)}: ${count ? `${count} ${count === 1 ? 'agent' : 'agents'}${usd ? `, ${isShort ? 'at least ' : ''}${money(usd)}` : ''}` : out ?? (agents.length ? 'no agent' : work ?? 'no agent')}`))),
     sums: words(kit, joined([countParts(agents, shown), spent ? [{ text: `${spent} est.` }] : []], look), width), head: words(kit, statusParts(board, look), width),
-    draws: [[spokenCard, 0]], end: [], gap: 0,
+    draws: [], end: [], gap: 0,
   }
 }

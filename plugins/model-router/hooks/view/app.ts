@@ -1,10 +1,12 @@
 // The pane in the desktop app, VS Code and the phone: the count, the map, what needs the person, and a card for each agent.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
-import { ALL, counts, countPart, ESTIMATES, inOrder, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, sessionParts, timeOf, total } from './facts'
+import { ALL, counts, countPart, ESTIMATES, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, sessionParts, timeOf, total } from './facts'
 import type { Shown } from './facts'
 import { costOf, ladderOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
-import { dot, held, joined, modelName, stateColor, stateOf, textOf } from './marks'
+import { listOf, mostOf, sightOf, whenOf, within } from './list'
+import type { Group } from './list'
+import { dot, foldMark, held, joined, modelName, stateColor, stateOf, textOf } from './marks'
 import type { Part } from './marks'
 import { effortPart, line, whyParts } from './parts'
 import { mapOf, modelIcon, stateIcon } from './svg'
@@ -16,6 +18,7 @@ const [CELL, MOST, LEAST, STEP] = [8, 2000, 220, 20] // pixels: a column, about,
 // Columns: at each side of the pane, with fewer than these a name gets its card's whole width, and with fewer than these no words are held together.
 // No app counts below 20, and VS Code's side bar can be narrower still.
 const [PADDING, NARROW, TINY] = [1, 40, 24]
+const [LOW, FEW] = [20, 3] // in a pane with fewer rows than this the agents come before the map, with so many of those that are over
 const TIGHT = 0.3 // of a row. VS Code draws no step this small under its name
 
 /** The parts of a line with no words held together where the pane is too narrow for them: a browser would break those anywhere, also before the comma after
@@ -55,48 +58,63 @@ function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number): Rende
   ] })
 }
 
-/** The agents, each with more to say. The desktop app makes a whole card the button for it; the others draw only a button's label, so
- *  there one button opens them all. */
-function cards(kit: Kit, agents: readonly Agent[], shown: Shown, surface: Surface, columns: number): RenderElement {
-  const { acts: { unfold }, unfolded } = shown
-  const drawn = inOrder(agents).map(agent => {
+const OPENED = 100 // the cards of an open group
+
+/** The agents, each with more to say: those at work, the failed and the stopped until the person has seen them, the latest of the others, and the
+ *  rest by when they ended. The desktop app makes a whole card the button for it; the others draw only a button's label, so there one button opens
+ *  them all. */
+function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow: boolean): RenderElement {
+  const { acts, unfolded, open, gone = [], board, now } = shown
+  const { working, trouble, ended, groups } = listOf(shown, isLow ? FEW : mostOf(shown))
+  const draw = (agent: Agent): RenderElement => {
     const card = agentCard(kit, agent, shown, columns)
-    return surface === 'desktop' ? kit.Button({ key: `agent-${agent.id}`, plain: true, onPress: () => unfold(agent.id), children: card }) : card
-  })
-  return kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: surface === 'desktop' ? drawn : [
-    kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', children: [
-      kit.Text({ weight: 'semibold', children: 'Agents' }), kit.Button({ key: 'details', label: unfolded === ALL ? 'Hide details' : 'Show details', onPress: () => unfold(ALL) }),
-    ] }), ...drawn,
+    return surface === 'desktop' ? kit.Button({ key: `agent-${agent.id}`, plain: true, onPress: () => acts.unfold(agent.id), children: card }) : card
+  }
+  const drawGroup = (group: Group): RenderElement[] => {
+    const isOpen = open === group.key
+    const agents = isOpen ? within(group, gone, now ?? board?.now ?? 0).slice(0, OPENED) : []
+    const more = isOpen ? group.count - agents.length : 0
+    const label = [`${whenOf(group)}: ${group.states.map(({ state, count }) => `${count} ${state}`).join(', ')}`, columns < NARROW ? '' : group.cost].filter(Boolean).join(', ')
+    return [kit.Button({ key: group.key, label: `${foldMark(isOpen, 'app')} ${label}`, onPress: () => acts.open(group.key) }), ...agents.map(draw),
+      ...(more > 0 ? [kit.Text({ size: 'footnote', dimColor: true, children: `${more} more, without a line of their own` })] : [])]
+  }
+  const head = (title: string, ...buttons: RenderElement[]): RenderElement => kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', children: [kit.Text({ weight: 'semibold', children: title }), ...buttons] })
+  return kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [
+    ...(surface === 'desktop' ? [] : [head('Agents', kit.Button({ key: 'details', label: unfolded === ALL ? 'Hide details' : 'Show details', onPress: () => acts.unfold(ALL) }))]),
+    ...working.map(draw),
+    ...(trouble.length && groups.length ? [head('Failed or stopped', kit.Button({ key: 'seen', label: 'Seen', onPress: () => acts.putAway(trouble.map(sightOf)) }))] : []),
+    ...trouble.map(draw), ...ended.map(draw), ...groups.flatMap(drawGroup),
   ] })
 }
 
-export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48): RenderElement {
+export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, rows = Infinity): RenderElement {
   const { view, board } = shown
   const agents = board?.agents ?? []
   const [spent, rests] = [total(agents, board?.past), resting(shown)]
   const width = Math.round(Math.min(MOST, Math.max(LEAST, (columns - 2 * PADDING) * CELL)) / STEP) * STEP
   const ladder = ladderOf(view, agents, board?.past)
   const said = notices(shown)
+  const hasAgents = agents.length > 0 || !!board?.past?.length
+  const isLow = hasAgents && rows < LOW
+  const counted = kit.Box({ justifyContent: 'space-between', alignItems: 'flex-end', columnGap: 'md', children: [
+    kit.Text({ size: 'heading', weight: 'semibold', children: agents.length ? loosened(joined(counts(agents, board?.past).map(({ state, count }) => countPart(state, count, 'app')), 'app'), columns < TINY).map(({ text, color, dim }) =>
+      kit.Text({ ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), children: text })) : 'No agents yet' }),
+    ...(spent ? [kit.Box({ flexShrink: 0, children: kit.Text({ size: 'heading', weight: 'semibold', tabular: true, children: spent }) })] : []),
+  ] })
+  const session = kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', children: [
+    kit.Box({ flexDirection: 'column', width: 20, flexGrow: 1, flexShrink: 1, children: line(kit, loosened(sessionParts(shown), columns < TINY), 'wrap') }),
+    kit.Button({ key: 'route', label: isOff(shown) ? 'Turn routing on' : 'Turn routing off', ...(isOff(shown) ? { variant: 'primary' as const } : {}), onPress: () => shown.acts.route(isOff(shown) ? 'auto' : 'off') }),
+  ] })
+  // An app shrinks the map to the pane's own width, which no count of columns tells to the pixel.
+  const map = ladder.rungs.length ? [kit.Svg({ ...mapOf(ladder, width), width: MOST })] : []
+  const needs = said.length ? [kit.Box({ borderStyle: 'round', borderColor: 'warning', paddingX: 1, paddingY: TIGHT, columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', children: [
+    kit.Box({ flexDirection: 'column', flexShrink: 1, children: said.map(text => kit.Text({ wrap: 'wrap', children: text })) }),
+    ...(rests.length ? [kit.Button({ key: 'retry', label: `Retry ${rests.join(', ')}`, onPress: shown.acts.retry })] : []),
+  ] })] : []
+  const list = hasAgents ? [cards(kit, shown, surface, columns, isLow)] : isOff(shown) || board?.blocked ? [] : [kit.Text({ dimColor: true, wrap: 'wrap', children: NO_AGENTS })]
+  const top = kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [counted, session] })
   return kit.Box({ flexDirection: 'column', rowGap: 'md', paddingX: PADDING, paddingY: 0.5, children: [
-    kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [
-      kit.Box({ justifyContent: 'space-between', alignItems: 'flex-end', columnGap: 'md', children: [
-        kit.Text({ size: 'heading', weight: 'semibold', children: agents.length ? loosened(joined(counts(agents, board?.past).map(({ state, count }) => countPart(state, count, 'app')), 'app'), columns < TINY).map(({ text, color, dim }) =>
-          kit.Text({ ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), children: text })) : 'No agents yet' }),
-        ...(spent ? [kit.Box({ flexShrink: 0, children: kit.Text({ size: 'heading', weight: 'semibold', tabular: true, children: spent }) })] : []),
-      ] }),
-      kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', children: [
-        kit.Box({ flexDirection: 'column', width: 20, flexGrow: 1, flexShrink: 1, children: line(kit, loosened(sessionParts(shown), columns < TINY), 'wrap') }),
-        kit.Button({ key: 'route', label: isOff(shown) ? 'Turn routing on' : 'Turn routing off', ...(isOff(shown) ? { variant: 'primary' as const } : {}), onPress: () => shown.acts.route(isOff(shown) ? 'auto' : 'off') }),
-      ] }),
-    ] }),
-    // An app shrinks the map to the pane's own width, which no count of columns tells to the pixel.
-    ...(ladder.rungs.length ? [kit.Svg({ ...mapOf(ladder, width), width: MOST })] : []),
-    ...(said.length ? [kit.Box({ borderStyle: 'round', borderColor: 'warning', paddingX: 1, paddingY: TIGHT, columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', children: [
-      kit.Box({ flexDirection: 'column', flexShrink: 1, children: said.map(text => kit.Text({ wrap: 'wrap', children: text })) }),
-      ...(rests.length ? [kit.Button({ key: 'retry', label: `Retry ${rests.join(', ')}`, onPress: shown.acts.retry })] : []),
-    ] })] : []),
-    ...(agents.length ? [cards(kit, agents, shown, surface, columns)]
-      : isOff(shown) || board?.blocked ? [] : [kit.Text({ dimColor: true, wrap: 'wrap', children: NO_AGENTS })]),
+    ...(isLow ? [counted, ...needs, ...list, session, ...map] : [top, ...map, ...needs, ...list]),
     ...(spent ? [kit.Text({ size: 'caption', dimColor: true, children: ESTIMATES })] : []),
   ] })
 }

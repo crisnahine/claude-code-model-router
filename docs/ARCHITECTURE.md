@@ -75,7 +75,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `effort.ts`, `command.ts`, `actions.ts` | What tells the main conversation's effort between its requests, `/model-router`, and what the pane's buttons do |
 | `board.ts`, `status.ts` | What the drawings are drawn from |
 
-`hooks/view` draws what `board.ts` and `status.ts` left in `$.state`, and its drawings decide nothing. `draw.ts` is its entry. `terminal.ts` draws the pane for a terminal and `app.ts` for the desktop app, VS Code and the phone, which the mod types name as a surface. `answers.ts` draws what `/model-router` answers in a terminal. `motion.ts` moves the light on the ladder. Claude Code loads it by its path and draws it on its own thread. `facts.ts`, `ladder.ts`, `marks.ts`, `parts.ts` and `svg.ts` hold what the drawings share.
+`hooks/view` draws what `board.ts` and `status.ts` left in `$.state`, and its drawings decide nothing. `draw.ts` is its entry. `terminal.ts` draws the pane for a terminal and `app.ts` for the desktop app, VS Code and the phone, which the mod types name as a surface. `answers.ts` draws what `/model-router` answers in a terminal. `motion.ts` moves the light on the ladder. Claude Code loads it by its path and draws it on its own thread. `list.ts` says which agents the pane lists, in what order and in which groups, and draws nothing. `facts.ts`, `ladder.ts`, `marks.ts`, `parts.ts` and `svg.ts` hold what the drawings share.
 
 `why.ts` is the exception, since `spawns.ts` and `status.ts` call it and no drawing does. It has the few words for each reason, so a new kind of reason in core needs a line there. It also says what work each model gets, and tries calls out through `routeCall` to see which models still take one.
 

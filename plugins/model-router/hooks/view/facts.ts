@@ -1,14 +1,15 @@
 // What the pane says, in words and numbers, for whichever surface draws it.
 import { listed, toPerson, unmarked } from '../core/text'
-import { isCostOpen, knownCost, modelOf, routeOf } from './ladder'
-import type { Agent, Board, Past, Routes } from './ladder'
-import { chip, held, isTelling, joined, lasted, modelName, money, short, size, stateColor, stateOf } from './marks'
+import { endOf, isCostOpen, knownCost, modelOf, routeOf } from './ladder'
+import type { Agent, Board, Gone, Past, Routes } from './ladder'
+import { chip, clock, held, isTelling, joined, lasted, modelName, money, short, size, stateColor, stateOf } from './marks'
 import type { Look, Part, State } from './marks'
 import { effortPart, whyParts } from './parts'
 
 /** What a press runs. */
-export type Acts = { route: (to: 'auto' | 'off') => Promise<unknown>; retry: () => Promise<unknown>; close: () => Promise<unknown>; unfold: (id: string) => Promise<unknown> }
-export type Shown = { view?: Routes; board?: Board; unfolded?: string | null; look: Look; acts: Acts }
+export type Acts = { route: (to: 'auto' | 'off') => Promise<unknown>; retry: () => Promise<unknown>; close: () => Promise<unknown>; unfold: (id: string) => Promise<unknown>; open: (group: string) => Promise<unknown>; putAway: (sights: readonly string[]) => Promise<unknown> }
+/** `gone`: the agents with no row on the board, read where the person opened a group (`open`). `seen`: the failures they put away. */
+export type Shown = { view?: Routes; board?: Board; gone?: readonly Gone[]; unfolded?: string | null; open?: string | null; seen?: readonly string[]; now?: number; look: Look; acts: Acts }
 
 export const NO_AGENTS = 'No agent has started since this session was opened. When Claude starts one, it shows here with the model it runs on.'
 const IS_OFF = 'Routing is off: the router leaves the model of each agent as it is.'
@@ -36,13 +37,6 @@ export function total(agents: readonly Agent[], past: readonly Past[] = []): str
   const usd = agents.reduce((sum, agent) => sum + knownCost(agent), 0) + past.reduce((sum, one) => sum + one.usd, 0)
   const isLeast = agents.some(isCostOpen) || past.some(({ isOpen }) => isOpen)
   return isTelling(usd, isLeast) ? `${isLeast ? 'at least ' : ''}${money(usd)}` : ''
-}
-
-/** The agents at work first, and the rest with the latest first. */
-export const inOrder = (agents: readonly Agent[]): Agent[] => {
-  const latest = [...agents].reverse()
-  const works = (agent: Agent): boolean => stateOf(agent.status) === 'working'
-  return [...latest.filter(works), ...latest.filter(agent => !works(agent))]
 }
 
 /** How long an agent has worked, or did. */
@@ -79,7 +73,8 @@ export const isUnfolded = ({ id }: Agent, { unfolded }: Shown): boolean => unfol
 /** What an unfolded agent adds. */
 export function moreOf(agent: Agent, { view }: Shown): string[] {
   const reason = unmarked(toPerson(routeOf(view, agent)?.reason ?? ''))
-  const facts = [agent.type, agent.tokens && `${short(agent.tokens)} tokens in use`].filter(Boolean).join(', ')
+  const end = agent.ms === undefined ? undefined : endOf(agent)
+  const facts = [agent.type, end !== undefined && `ended at ${clock(end)}`, agent.runs && `${agent.runs} runs`, agent.tokens && `${short(agent.tokens)} tokens in use`].filter(Boolean).join(', ')
   return [agent.doing && `Now: ${agent.doing}`, reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/(?<!\.)\.+$/, '').replace(/(?<!…)$/, '.')}`, facts].filter(line => !!line) as string[]
 }
 

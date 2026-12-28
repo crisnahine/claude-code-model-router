@@ -4,7 +4,7 @@ import type { Caught, EngineInterface, Register } from 'claude-code'
 import { unmarked } from './core/text'
 import { reset, switchTo } from './mod/actions'
 import type { Outcome } from './mod/actions'
-import { forget, keepClosed, labelNow, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
+import { forget, keepClosed, labelNow, leaveStages, openAtStart, openGroup, PANE, putAway, shut, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
@@ -61,6 +61,8 @@ function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
     retry: () => pressed($, live, desk, reset($)),
     close: () => shut($),
     unfold: id => unfold($, id),
+    open: key => openGroup($, key),
+    putAway: sights => putAway($, sights),
   }
 }
 

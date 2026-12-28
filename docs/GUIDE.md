@@ -305,7 +305,7 @@ Costs are Claude Code's own estimates.
 | The top | Whether routing is on, your session's model and effort, and your limits. With routing off a terminal leaves the limits out, and an app strikes them through |
 | The ladder | A line for each model, the strongest on top. Agents on any other model share the line Other. A long name is cut. Before the first agent it says what work each model gets, unless routing is off or no agent can start. Then it has a mark for each agent on the one it runs on. An agent that was moved hangs from the model it would have had. Where the marks have no room, each line shows as a heavy bar the share of the agents that ran there, with a mark at its end for each at work. At the right stand the number of agents and their cost. A narrow pane leaves the cost out, and so does an app while an agent works. A model out of use says why in place of its line. Once an agent ran on it, or was moved off or past it, its line is dashed. "Not used while a limit is set" is said of one that [only a project's file adds](#override-files) |
 | What needs you | Routing being off, no agent being able to start, or a model that rests after failed calls |
-| The agents | Those at work first, then the newest: state, task, time, cost, model, reason and effort. A click, or Enter, shows the full reason, what the agent is doing, its type and its tokens in use. In a low window each agent is one line, or more where its task is long, with a long model name cut, and a click shows the rest. Where the agents need the rows, the line on your session and your limits is left out first, then the ladder, then what needs you. Where they still don't all fit, the list scrolls, with a line under it that counts the rows out of sight. VS Code has one **Show details** button for all |
+| The agents | State, task, time, cost, model, reason and effort. [How the list folds](#many-agents) says which come first and what a low window leaves out. A click, or Enter, shows the full reason, what the agent is doing, its type, when it ended, how many runs it had and its tokens in use. VS Code has one **Show details** button for all |
 | Buttons | Turn routing on or off, try a resting model again, and in a terminal close the pane. A low pane there has only those that fit, or none |
 
 In a terminal, press Ctrl+X, then Tab until the agent or the button is marked, then Enter. A click works too in fullscreen rendering (`/tui fullscreen`), but not in the classic one, which draws the pane above the prompt. Shift+Tab goes the other way, and Escape goes back to the prompt. Minimized in the desktop app, the pane is one line, with the counts and the cost and no button.
@@ -314,7 +314,40 @@ The marks are `●` working, `✓` done, `✗` failed, `■` stopped, and `○` 
 
 In Claude Code's screen reader mode (`claude --ax-screen-reader`) the pane, the lines and the answers are plain text, with a word for each state, each value of a table after its head, and nothing that moves. The pane is read out whole, however low the window is.
 
-Costs are Claude Code's own estimates and not your bill. "At least", or `>` on the ladder, means that the cost of one agent or more isn't known. "No price" means Claude Code has none for that model. The pane lists up to 30 agents, and more only while more are at work. Past 30 it drops the oldest that aren't at work, but the counts and the costs take them in too. After a resume or a restart of the desktop app the pane starts empty, and after `/clear` it lists only agents that still work. `/model-router usage` still counts the agents from before.
+Costs are Claude Code's own estimates and not your bill. "At least", or `>` on the ladder, means that the cost of one agent or more isn't known. "No price" means Claude Code has none for that model. After a resume or a restart of the desktop app the pane starts empty, and after `/clear` it lists only agents that still work. `/model-router usage` still counts the agents from before.
+
+#### Many agents
+
+After a long session the pane looks like this, with made-up figures again:
+
+```text
+▁▃▅▇ 1 working · 1 failed · 43 done · $259.61 est.          routing on
+▇ Fable   ────────────────────────────────────────────────
+▅ Opus    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●───────  38  $257.10
+▃ Sonnet  ━━━─────────────────────────────────────────────   3    $2.13
+▁ Haiku   ━━━━────────────────────────────────────────────   4   $0.382
+
+● review the retry design                               17m 45s     $8.91
+  ▅ Opus 5.6 · its conversation's model · medium effort
+
+Failed or stopped                                                [ seen ]
+✗ test every option in the real program  failed  ▅ Opus 5.6   8m 23s   $13.29
+
+✓ find who calls parseConfig                     ▁ Haiku 5.5  1m 12s   $0.074
+✓ fix the flaky test of the payment mo…          ▅ Opus 5.6  28m 47s    $6.30
+
+▸ 14:00 to 14:45  6 done                                           $37.35
+▸ 13:00 to 14:00  5 done                                           $15.00
+```
+
+- Agents at work stand on top, and stay there while you scroll the rest. Where they leave the rest too little room, they scroll too.
+- Agents that failed or were stopped come next, and stay until you press **seen**. That button is there once some agents are folded.
+- Then come the others, the one that ended last first. As many as fit have a line each, with a long task cut. A click shows all of it.
+- What has no room is folded into a line for the hour it ended in, or for the day where that is over 11 hours ago. The line counts how those agents ended and what they cost. A click opens it and shows them.
+
+So each agent has a line or is counted in one. The pane keeps lines for about 30 agents, and more while more are at work. An open hour also lists the older ones, 200 at most in a terminal and 100 in an app, and counts the rest.
+
+Where the agents need the rows, the line on your session and your limits is left out first, then the ladder, then what needs you. Where they still don't all fit, the list scrolls, with a line under it that counts the rows out of sight. An app with few rows, such as VS Code's side bar, puts the agents before the ladder.
 
 ### Switch routing for this session
 

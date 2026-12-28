@@ -37,6 +37,8 @@ export function stateOf(status: string): State {
   return status === 'idle' || status === 'waiting' ? 'waiting' : 'working'
 }
 
+/** Before a group that a press opens, and one that is open. */
+export const foldMark = (isOpen: boolean, look: Look): string => (look === 'plain' ? (isOpen ? '-' : '+') : isOpen ? '▾' : '▸')
 export const stateMark = (state: State, look: Look): string => STATES[state][look === 'plain' ? 'plain' : 'mark']
 export const stateColor = (state: State): string | undefined => STATES[state].color
 
@@ -114,6 +116,17 @@ export const textOf = (parts: readonly Part[]): string => parts.map(part => part
 // Letters of two cells: Chinese, Japanese, Korean and emoji.
 const WIDE = /[\u1100-\u115f\u2e80-\ud7ff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3ffff}]|\p{Emoji_Presentation}/u
 export const cellsOf = (text: string): number => [...text].reduce((sum, letter) => sum + (WIDE.test(letter) ? 2 : 1), 0)
+/** A text in `most` cells. Of a longer one its start, and a sign that it goes on. */
+export function clipped(text: string, most: number, look: Look): string {
+  if (cellsOf(text) <= most) return text
+  const gone = look === 'plain' ? '...' : '…'
+  let [kept, cells] = ['', gone.length]
+  for (const letter of text) {
+    if ((cells += cellsOf(letter)) > most) break
+    kept += letter
+  }
+  return kept.trimEnd() + gone
+}
 /** The rows a text takes in `room` cells, as Claude Code wraps it: after a full row the next begins with the space, and a word longer than a row
  *  begins on the one before where it then takes fewer. */
 export function rowsOf(text: string, room: number): number {
@@ -146,6 +159,9 @@ export function lasted(ms: number): string {
   if (hours) return `${hours}h ${minutes % 60}m`
   return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`
 }
+
+/** The time of day, on the person's own clock. */
+export const clock = (at: number): string => [new Date(at).getHours(), new Date(at).getMinutes()].map(part => String(part).padStart(2, '0')).join(':')
 
 /** "870", "21.5k", "1.2M". */
 export function short(count: number): string {

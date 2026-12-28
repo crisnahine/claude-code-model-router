@@ -37,16 +37,18 @@ declare module 'claude-code' {
           tokens?: number
           started?: number
           ms?: number // how long its runs took
+          runs?: number // how many, where a message woke it
         }[]
-        // The agents that ended before those, by what they ran on and how they ended.
-        past?: { status: string; model?: string; count: number; usd: number; isOpen?: true }[]
+        // The agents that ended before those, by the hour they ended in, what they ran on and how they ended.
+        past?: { at?: number; status: string; model?: string; count: number; usd: number; isOpen?: true }[]
         old?: string[] // the agents of cleared conversations that Claude Code still lists
       }
-      // The agents behind the board's `past`, each with the row it had and what it added there. A message can wake one, also after the mod
-      // was loaded again.
+      // The agents behind the board's `past`, each with the row it had, what it added there and where its call went. The pane lists those of an
+      // hour that the person opens, and a message can wake one, also after the mod was loaded again.
       gone: {
         row: PluginState['model-router']['board']['agents'][number]
         past: NonNullable<PluginState['model-router']['board']['past']>[number]
+        route?: PluginState['model-router']['routes']['routes'][string]
       }[]
       // What each agent had used as it was last counted, by its id.
       counted: Record<string, { tokens: Readonly<Record<string, number>>; usd: number | null; noPrice: boolean; plan: boolean }>
@@ -60,8 +62,8 @@ declare module 'claude-code' {
       noticed: { lines: string[] }
       // What CLAUDE_CODE_WEB_SEARCH_MODEL said before an agent's search was held, null where it was unset, and what the mod set it to until the search is over.
       search: { was: string | null; set: string } | null
-      // The agent the person unfolded in the pane.
-      unfolded: { id: string | null }
+      // The agent and the group of earlier ones that the person opened in the pane, and the failed and stopped ones they have seen.
+      unfolded: { id: string | null; group?: string | null; seen?: string[] }
     }
   }
 }

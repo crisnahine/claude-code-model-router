@@ -102,6 +102,28 @@ test('a press opens what more there is to say of an agent, on every surface', as
   }
 })
 
+test('after many agents each surface folds the earlier ones by the hour, a press opens them, and another puts the failed away', async ($, on) => {
+  const [now, hour] = [Date.now(), 3_600_000]
+  const row = (id: string, ago: number, more = {}): object => ({ ...DONE, id, name: `task ${id}`, started: now - ago - 1000, ms: 1000, ...more })
+  const at = new Date(now - 5 * hour).setMinutes(0, 0, 0)
+  const past = { at, status: 'completed', model: 'sonnet', count: 1, usd: 1 }
+  const agents = [...Array.from({ length: 28 }, (_, one) => row(`d${one}`, one * 600_000)), row('bad', 5 * hour, { status: 'failed' })]
+  const state: Record<string, unknown> = { routes: ROUTES, board: { ...BOARD, now: undefined, agents, past: [past] }, gone: [{ row: row('old', 5 * hour), past }] }
+  holding(on, state)
+  for (const surface of SURFACES) {
+    state.unfolded = undefined
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await wordsOf(ui)).not.toContain('task old')
+    await ui.press({ key: `hour-${at}` })
+    await ui.redraw()
+    expect(await wordsOf(ui)).toContain('task old')
+    await ui.press({ key: 'seen' })
+    await ui.redraw()
+    expect(await ui.find({ type: 'Button', key: 'seen' })).toBe(undefined)
+    await ui.unmount()
+  }
+})
+
 test('a minimized pane in the desktop app is one line', async ($, on) => {
   holding(on, { routes: ROUTES, board: BOARD })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 28, placement: 'widget' } })

@@ -43,6 +43,9 @@ export const costOf = ({ usd, unpriced }: Pick<Agent, 'usd' | 'unpriced'>): stri
 /** Whether a sum with this agent in it is only the least it can be. */
 export const isCostOpen = ({ usd, unpriced, ms, status }: Agent): boolean => !!unpriced || (usd === undefined && (ms !== undefined || status === 'ended'))
 
+/** When an agent ended, as far as is known: its time leaves out what it was idle, and its start moves with that. */
+export const endOf = ({ started, ms }: Agent): number | undefined => (started === undefined ? undefined : started + (ms ?? 0))
+
 const isOn = (name: string, model: string): boolean => (familyOf(model) ? familyOf(name) === familyOf(model) : model.toLowerCase().includes(name.toLowerCase()))
 
 export function ladderOf(view: Routes | undefined, agents: readonly Agent[], past: readonly Past[] = []): Ladder {

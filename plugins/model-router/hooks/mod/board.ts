@@ -1,8 +1,9 @@
 // What the drawings are drawn from: the routing as it stands, where each call went, and the session's agents. A drawing reads it from
 // $.state, so one is drawn again when what it shows has changed and at no other time.
 import type { EngineInterface } from 'claude-code'
-import { isCostOpen, knownCost, modelOf } from '../view/ladder'
+import { endOf, isCostOpen, knownCost, modelOf } from '../view/ladder'
 import type { Agent, Board, Gone, Past, Route, Routes } from '../view/ladder'
+import { hourOf, isTrouble } from '../view/list'
 import { modelName, plainName, stateOf, tidy, word } from '../view/marks'
 import { AGENTS, remember } from './live'
 import { saves, whyUnread } from './storage'
@@ -16,6 +17,8 @@ const UNFOLDED = { plugin: 'model-router', key: 'unfolded' } as const
 const CLOSED = 'view-closed' // kept while the person has the pane closed, so a new session leaves it closed
 const SHOWN = 50 // the newest calls a drawing gets, with those of the agents in the pane
 const KEPT_AGENTS = 30
+const KEPT_TROUBLE = 15 // of those, that failed or were stopped, for as long as others can go in their place
+const KEPT_SEEN = 200
 const KEPT_OLD = 500
 
 type Listed = Awaited<ReturnType<EngineInterface['agent']['list']>>[number]
@@ -79,26 +82,38 @@ function rowOf(agent: Listed, call: string | undefined, earlier: Agent['earlier'
 const costIn = (cost: { usd?: unknown; hasUnknownPrice?: unknown } | undefined, earlier?: Agent['earlier']): Pick<Agent, 'usd' | 'unpriced'> =>
   ({ ...(typeof cost?.usd === 'number' ? { usd: cost.usd + (earlier?.usd ?? 0) } : {}), ...(cost?.hasUnknownPrice || earlier?.unpriced ? { unpriced: true } : {}) })
 
-function addPast(past: Past[], { status, model, count, usd, isOpen }: Past): void {
-  const same = past.find(one => one.status === status && one.model === model)
-  if (!same) past.push({ status, ...(model ? { model } : {}), count, usd, ...(isOpen ? { isOpen } : {}) })
+function addPast(past: Past[], { at, status, model, count, usd, isOpen }: Past): void {
+  const same = past.find(one => one.at === at && one.status === status && one.model === model)
+  if (!same) past.push({ ...(at === undefined ? {} : { at }), status, ...(model ? { model } : {}), count, usd, ...(isOpen ? { isOpen } : {}) })
   else Object.assign(same, { count: same.count + count, usd: same.usd + usd, ...(isOpen ? { isOpen } : {}) })
 }
 
 /** What an agent adds to the counts and the cost once it has no row. */
 function drop(desk: Rows, row: Agent): Past {
-  const model = modelOf(row, routeOf(desk, row.call))
-  const past = { status: row.status, ...(model ? { model } : {}), count: 1, usd: knownCost(row), ...(isCostOpen(row) ? { isOpen: true } : {}) }
-  return remember(desk.dropped ??= new Map(), row.id, { row, past }, AGENTS).past
+  const route = routeOf(desk, row.call)
+  const [model, end] = [modelOf(row, route), endOf(row)]
+  const { reason: _, ...went } = route ?? {} // the long reason of each would be most of what is kept
+  const past = { ...(end === undefined ? {} : { at: hourOf(end) }), status: row.status, ...(model ? { model } : {}), count: 1, usd: knownCost(row), ...(isCostOpen(row) ? { isOpen: true } : {}) }
+  return remember(desk.dropped ??= new Map(), row.id, { row, past, ...(route ? { route: went } : {}) }, AGENTS).past
 }
 
-/** Keeps the newest rows and each whose agent still works. One that goes stays in the counts and the cost. */
+/** The row that can go: of what is over, the one that ended first. One that failed or was stopped goes only where none that is done can, or where
+ *  many of them would push those out. One that waits for a message goes last. */
+function spare(rows: readonly Agent[]): Agent | undefined {
+  const waits = rows.filter(row => stateOf(row.status) === 'waiting')
+  const over = rows.filter(row => !isWorking(row) && !waits.includes(row))
+  const [trouble, done] = [over.filter(isTrouble), over.filter(row => !isTrouble(row))]
+  const from = trouble.length > KEPT_TROUBLE || !done.length ? trouble : done
+  return (from.length ? from : waits).reduce<Agent | undefined>((first, row) => (first && (endOf(first) ?? 0) <= (endOf(row) ?? 0) ? first : row), undefined)
+}
+
+/** Keeps the rows that ended last and each whose agent still works. One that goes stays in the counts and the cost. */
 function keep(desk: Rows, row: Agent): void {
   desk.seen.set(row.id, row)
-  for (const [id, old] of desk.seen) {
-    if (desk.seen.size <= KEPT_AGENTS) break
-    if (isWorking(old)) continue
-    desk.seen.delete(id)
+  while (desk.seen.size > KEPT_AGENTS) {
+    const old = spare([...desk.seen.values()])
+    if (!old) break
+    desk.seen.delete(old.id)
     addPast(desk.past, drop(desk, old))
   }
 }
@@ -127,7 +142,7 @@ export function woke(desk: Rows, id: string, text: string, now: number): void {
   if (!before && desk.old?.has(id) && !text.includes(REPORT)) desk.old.set(id, { started: now })
   if (!before) return
   const { ms = 0, ...rest } = before
-  keep(desk, { ...rest, status: 'running', ...(isWorking(before) || text.includes(REPORT) ? {} : { started: now - ms }) })
+  keep(desk, { ...rest, ...(before.ms === undefined ? {} : { runs: (before.runs ?? 1) + 1 }), status: 'running', ...(isWorking(before) || text.includes(REPORT) ? {} : { started: now - ms }) })
 }
 
 /** The model an agent's latest request names, or `shown` where none is known: Claude Code lists what the latest answer came from, and not what
@@ -351,7 +366,19 @@ export async function openAtStart($: EngineInterface, desk: Desk): Promise<void>
 /** Unfolds one agent in the pane, or folds it again. */
 export async function unfold($: EngineInterface, id: string): Promise<void> {
   const { value } = await $.state.get(UNFOLDED)
-  await $.state.set(UNFOLDED, { id: value?.id === id ? null : id })
+  await $.state.set(UNFOLDED, { ...value, id: value?.id === id ? null : id })
+}
+
+/** Opens a group of earlier agents in the pane, or closes it again. */
+export async function openGroup($: EngineInterface, key: string): Promise<void> {
+  const { value } = await $.state.get(UNFOLDED)
+  await $.state.set(UNFOLDED, { id: null, ...value, group: value?.group === key ? null : key })
+}
+
+/** The person has seen how these agents ended, so they go among the others that are over. */
+export async function putAway($: EngineInterface, sights: readonly string[]): Promise<void> {
+  const { value } = await $.state.get(UNFOLDED)
+  await $.state.set(UNFOLDED, { id: null, ...value, seen: [...new Set([...value?.seen ?? [], ...sights])].slice(-KEPT_SEEN) })
 }
 
 /** Closes the pane for its own button. */
