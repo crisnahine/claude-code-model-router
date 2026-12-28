@@ -48,7 +48,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `world.ts`, `config.ts`, `lists.ts` | What was read from the machine, turned into what the router decides by: the options, the override files, and Claude Code's model lists and effort settings |
 | `registry.ts`, `levels.ts`, `ids.ts` | The models and how they rank, the levels and efforts, and how a model ID is read |
 | `setup.ts`, `claude.ts` | Which models are usable here, which model each name really runs, which ones it may end on under a limit, and what Claude Code does with a call by itself |
-| `call.ts` | One Agent call: its facts, the decision, and what is sent for it. Both paths enter here, through `routeCall` |
+| `call.ts` | One Agent call: its facts, the decision, what is sent for it, what the call ends on and whether the router changed it. Both paths enter here, through `routeCall` |
 | `route.ts`, `pick.ts`, `limits.ts` | The decision: the order of its steps (`decide`), the model and effort with the bound on a project's files (`pickFor`), and the refusals |
 | `steps.ts` | One request of a running agent, held to the limits |
 | `spared.ts` | What the limits make of an agent that a rule's `route: false` leaves alone, for `explain`, the policy and the view |

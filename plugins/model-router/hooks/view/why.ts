@@ -65,10 +65,7 @@ export function rungsOf(setup: Setup, about: About, marks: Marks, now: number): 
   const usual = force || !setup.own() ? null : reg.strongest([...works.keys()])
   const isSpare = (name: string): boolean => !!usual && reg.stronger(name, usual)
   // Where nothing else can take the calls of one that rests, they still go to it.
-  const isKept = (name: string): boolean => {
-    const { action, model, was } = tried(setup, about, { toolInput: { model: name } }).decision
-    return action !== 'deny' && (model ?? was) === name
-  }
+  const isKept = (name: string): boolean => tried(setup, about, { toolInput: { model: name } }).ends === name
   return modelsOf(setup).map(name => {
     const [status] = stateOf(setup, marks, name, now)
     const work = works.get(name) ?? (isSpare(name) ? `when Claude names it${cap ? ', or a redo' : ''}` : undefined)

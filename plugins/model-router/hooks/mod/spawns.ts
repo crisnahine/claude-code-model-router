@@ -2,7 +2,7 @@
 import type { AgentSpawnInput, AgentSpawnResult, ClassicResultOf, EngineInterface } from 'claude-code'
 import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
-import { endsOn, isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
+import { meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
 import { bare } from '../core/ids'
 import { asksIn, startsLean, together } from '../core/lean'
@@ -165,8 +165,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     shows(desk, e, done, now)
     return done
   }
-  const { decision, answer } = routed
-  const changed = isChanged(setup, routed)
+  const { decision, answer, isChanged: changed } = routed
   void count($, now, day => called(day, { agent: call.agent, level: decision.level, changed, redoes: decision.escalatedFrom, held: decision.held }))
   void edit($, live, book => counted(book, changed, !!decision.escalatedFrom))
   if (answer?.deny !== undefined) return { deny: answer.deny }
@@ -197,8 +196,8 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     // The view comes last, so where it fails nothing of the routing's own is lost.
     const spared = sparedRun(setup, call, routed, done.deny === undefined ? done.model : undefined)
     // What an alias runs on by a setting is told where the agent did start on that. An override of one version may leave the alias where it was.
-    const lands = endsOn(setup.reg, routed)
-    const [ends, why] = [spared ? spared.model : setup.reg.family(startedOn) === lands ? lands : run.model, whyOf(spared ?? decision)]
+    const lands = setup.reg.family(startedOn)
+    const [ends, why] = [spared ? spared.model : lands && [routed.ends, routed.mayEnd].includes(lands) ? lands : run.model, whyOf(spared ?? decision)]
     const route: Route = { ...(ends ? { model: ends } : {}), ...(decision.was ? { was: decision.was } : {}),
       ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why: saidOf(live, setup, why) } : {}), reason: saidOf(live, setup, spared?.reason ?? decision.reason) }
     if (id && done.deny === undefined) remember(desk.routes, id, route)

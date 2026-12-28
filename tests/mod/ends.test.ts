@@ -1,0 +1,96 @@
+// Where a call ends and whether the router changed it, as `routeCall` says it once, and the readers that name that model to Claude or the person.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { cases } from './cases.ts'
+import './load.ts'
+import { play } from './play.ts'
+import type { Call } from '../../plugins/model-router/hooks/core/call.ts'
+import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
+
+const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
+const { SESSION, surelyDecided } = await import('../../plugins/model-router/hooks/core/claude.ts')
+const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
+const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { rewritten } = await import('../../plugins/model-router/classic/calls.ts')
+
+const GONE = "Agent terminated early due to an API error: There's an issue with the selected model (x). (error type model_not_found, HTTP 404)"
+const ID = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6', fable: 'claude-fable-5-2' } as Record<string, string>
+const COUNT = Number(process.env.SWEEP ?? 6000)
+const asked = async (s: Awaited<ReturnType<typeof play>>, args = ''): Promise<string> => (await s.fire('command.run', { command: 'model-router', args })).text
+const moves = (from: string, to: string) => ({ settings: { user: { modelOverrides: { [ID[from] ?? from]: ID[to]! } } } })
+
+test('a failed call is offered no model whose alias a setting runs on the one that failed', async () => {
+  const env = { ANTHROPIC_DEFAULT_OPUS_MODEL: ID.sonnet! }
+  const s = await play({ model: ID.fable!, env })
+  const offers: (string | undefined)[] = []
+  for (let n = 0; n < 2; n++) offers.push(/model: "(\w+)"/.exec((await s.agent({ model: 'sonnet', description: `Part ${n}` }, { fails: GONE })).context.join('\n'))?.[1])
+  assert.deepEqual(offers, ['fable', 'fable'])
+  // One ID behind every alias leaves nothing to offer.
+  const one = await play({ model: ID.sonnet!, env: Object.fromEntries(['HAIKU', 'SONNET', 'OPUS', 'FABLE'].map(name => [`ANTHROPIC_DEFAULT_${name}_MODEL`, ID.sonnet!])) })
+  for (let n = 0; n < 3; n++) assert.deepEqual((await one.agent({ model: 'sonnet', description: `Part ${n}` }, { fails: GONE })).context.filter(text => /re-issued/.test(text)), [])
+})
+
+test('the note after a redo names the model that ran', async () => {
+  const s = await play({ model: ID.fable!, options: { max_tier: 'opus', min_tier: 'opus' }, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: ID.sonnet! } })
+  const said = []
+  for (let n = 0; n < 5; n++) said.push(...(await s.agent({ description: `${n ? 'Redo: ' : ''}Fix it` }, { runs: () => ID.sonnet! })).context.filter(text => /This redo/.test(text)))
+  assert.equal(said.length, 1, 'the one that got no more effort')
+  assert.match(said[0]!, /This redo ran on sonnet at max\. The settings here/)
+})
+
+test('an agent left on a conversation whose own ID modelOverrides moves is said to run on what that gives', async () => {
+  const s = await play({ model: ID.opus!, ...moves('opus', 'sonnet') })
+  assert.match(await asked(s, 'explain'), /^`general-purpose` runs on \*\*sonnet\*\*[^\n]*\nWhy: no model is named, so it runs on its conversation's model, opus; its conversation runs claude-opus-5-6, which modelOverrides runs on sonnet;/)
+  assert.match(await asked(s, 'policy'), /\| general-purpose \| sonnet \|/)
+  const plain = await play({ model: ID.opus!, ...moves('claude-opus-4-5-20251101', 'sonnet') })
+  assert.match(await asked(plain, 'explain'), /runs on \*\*opus\*\*[^\n]*\nWhy: no model is named, so it runs on its conversation's model, opus; where nobody/)
+})
+
+test('where modelOverrides may move the alias that goes out, explain says so and the note after a redo names no model', async () => {
+  const down = await play({ model: ID.fable!, options: { max_tier: 'opus' }, ...moves('opus', 'sonnet') })
+  assert.match(await asked(down, 'explain'), /runs on \*\*opus\*\*[^]*; the call goes out as opus, and modelOverrides runs one version of opus on sonnet\./)
+  await down.agent({ description: 'Fix it' }, { runs: () => ID.sonnet! })
+  assert.match((await down.agent({ description: 'Redo: Fix it' }, { runs: () => ID.sonnet! })).context.join('\n'), /This redo ran on its model/)
+  const up = await play({ model: ID.opus!, ...moves('claude-haiku-4-5-20251001', 'sonnet') })
+  assert.match(await asked(up, 'explain --model haiku'), /runs on \*\*haiku\*\*[^]*\nWhy: the call names a model; modelOverrides runs one version of haiku on sonnet\./)
+})
+
+test('how the routing stands and the pane name the model that an agent with none runs on', async () => {
+  const s = await play({ model: ID.sonnet!, options: { min_tier: 'opus' }, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: ID.opus!, CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' } })
+  assert.match(await asked(s, 'explain'), /runs on \*\*opus\*\*/)
+  assert.match(await asked(s), /An agent that no model is named for runs on \*\*opus\*\*, where CLAUDE_CODE_SUBAGENT_MODEL names `sonnet`/)
+})
+
+test('a workflow\'s agents are said to run on the model that the written alias runs', async () => {
+  const s = await play({ model: ID.haiku!, options: { min_tier: 'sonnet' }, env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'haiku' }, settings: { user: { modelOverrides: { [ID.haiku!]: ID.sonnet! } } } })
+  assert.match(await asked(s, 'models'), /CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL names haiku, but .*, so every workflow agent runs on sonnet,/)
+})
+
+test('on both paths a call that goes out by a name ends where Claude Code runs that name', () => {
+  const [wrong, seen]: [unknown[], Record<string, number>] = [[], { calls: 0, moved: 0, unsure: 0, may: 0, refused: 0, noted: 0 }]
+  for (const [n, { user, project, options, env, sources, parent, nested, sessionModel, switched, call: drawn }] of cases(COUNT, 63).entries()) for (const isAliasOnly of [false, true]) {
+    const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), settings: sources, switched, now: 1, marks: {} })
+    const setup = new Setup({ ...world.from({ parent, nested, sessionModel }), isAliasOnly })
+    const call = { ...drawn, kind: 'subagent', ...world.around } as unknown as Call
+    const routed = routeCall(setup, call)
+    const { facts, decision, answer, ends, mayEnd, isChanged } = routed
+    if (world.options.mode !== 'auto') { assert.equal(isChanged, false); continue }
+    if (answer?.deny !== undefined) { seen.refused!++; assert.deepEqual([ends, isChanged], [null, true]); continue }
+    const said = /^This redo ran on (its model|[\w-]+)/.exec(answer?.note ?? '')?.[1]
+    if (said) seen.noted!++
+    if (said && said !== ((!mayEnd && ends) || 'its model')) wrong.push({ n, isAliasOnly, said, ends, mayEnd })
+    const wrote = rewritten(setup, routed)
+    const goes = isAliasOnly ? (wrote ?? call.toolInput).model : answer?.dropModel ? null : answer?.model ?? call.toolInput.model
+    const { reg } = setup
+    const sure = surelyDecided(reg, facts, setup.settings(), goes)
+    if (!goes || !sure || sure.ran === SESSION || !reg.family(sure.ran) || /opusplan/i.test(sure.name) || !ends) continue
+    seen.calls!++
+    if (mayEnd === SESSION) seen.may!++
+    else if (mayEnd) seen.unsure!++
+    if (ends !== (decision.model || decision.was)) seen.moved!++
+    if (![ends, mayEnd].includes(sure.ran)) wrong.push({ n, isAliasOnly, goes, ends, mayEnd, ran: sure.ran })
+  }
+  console.log(`# ${JSON.stringify(seen)}`)
+  assert.deepEqual(wrong.slice(0, 5), [])
+  assert.ok(Object.values(seen).every(count => count > COUNT / 400))
+})

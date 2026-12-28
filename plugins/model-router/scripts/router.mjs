@@ -2049,9 +2049,13 @@ var Setup = class {
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
   named = lazy(() => this.movesOf(true));
   byVariable = lazy(() => this.parents().size ? this.movesOf(false) : this.named());
-  /** Whether nothing here tells that the alias `name` runs the version that an entry of modelOverrides moves. Under a limit it counts as moved all the same. */
-  mayStay(name) {
-    return this.named().movedBy.get(name) === MAPS && this.endsOf(name, this.lists, true).has(name);
+  /** The other family that a call or a file which names the alias `name` may run on (`end`), where modelOverrides moves a version of it and nothing here tells
+   *  whether the alias runs that one; null where that is known. `to` is what the entry gives, where nobody can rank it. Under a limit `runs` counts one
+   *  that is outside as moved all the same. */
+  mayMove(name) {
+    const ends2 = this.endsOf(name, this.lists, true);
+    const end = this.named().runs.get(name) ?? this.reg.strongest([...ends2.keys()].filter((end2) => end2 !== name));
+    return end && ends2.has(name) && ends2.get(end)?.by === MAPS ? { end, to: ends2.get(end).to } : null;
   }
   /** Whether a project's settings send requests to another server or account than the user's own, or may, where one of them wasn't read. */
   isElsewhere = lazy(() => {
@@ -2387,17 +2391,32 @@ function routeCall(whole, call) {
   const setup = setupFor(whole, call);
   const facts = factsOf(setup, call);
   const decision = decidedFor(setup, facts, call);
-  if (decision.action === "deny") return { facts, decision, sent: null, answer: { deny: decision.reason ?? "", effort: null } };
+  if (decision.action === "deny") return { facts, decision, answer: { deny: decision.reason ?? "", effort: null }, ends: null, isChanged: true };
   const { action, model: picked, version: named3 } = decision;
   const listed5 = picked && !(named3 && setup.lists.permits(picked, named3)) ? setup.aliasOf(picked).sent : null;
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed5;
   const dropModel = !!call.toolInput.model && sendsNone(decision);
-  const note = redoNote(setup, facts, decision) ?? pastNote(call, decision);
-  if (action !== "rewrite" && !listed5 && !dropModel && !decision.isHeld) return { facts, decision, sent, answer: note ? { effort: null, note } : null };
   const model = sent ?? (action === "rewrite" || listed5 ? picked : null);
-  return { facts, decision, sent, answer: { effort: decision.effort, ...model ? { model } : {}, ...dropModel ? { dropModel } : {}, ...note ? { note } : {} } };
+  const outcome = outcomeOf(setup, facts, decision, dropModel ? null : model ?? call.toolInput.model);
+  const note = redoNote(setup, facts, decision, outcome) ?? pastNote(call, outcome);
+  const isSent = action === "rewrite" || !!listed5 || dropModel || decision.isHeld;
+  const answer2 = isSent ? { effort: decision.effort, ...model ? { model } : {}, ...dropModel ? { dropModel } : {}, ...note ? { note } : {} } : note ? { effort: null, note } : null;
+  return { facts, decision, answer: answer2, ...outcome, isChanged: isChanged(setup, { facts, decision, answer: answer2 }) };
 }
-var endsOn = (reg, { facts, decision, answer: answer2 }) => (answer2?.model ? runsAs(reg, facts, answer2.model) : null) ?? (decision.model || decision.was);
+function outcomeOf(setup, facts, decision, sent) {
+  const { reg, input: { isAliasOnly } } = setup;
+  const family = decision.model || decision.was;
+  if (!family) return { ends: null };
+  const goes = isAliasOnly && sent && sent !== facts.toolInput.model && !runsUnwritten(setup, facts, decision) ? decision.model : sent;
+  const found = surelyDecided(reg, facts, setup.settings(), goes);
+  if (found?.name === SESSION) return { ends: mainOn(setup, facts) ?? family };
+  const name = bare(found?.name);
+  if (name === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family)) return { ends: family, mayEnd: SESSION };
+  const other = reg.has(name) && [goes, facts.definition?.model].includes(found.name) ? setup.mayMove(name) : null;
+  if (other) return { ends: name, mayEnd: other.end };
+  const isWritten2 = decision.action === "rewrite" || goes !== facts.toolInput.model;
+  return { ends: isWritten2 && reg.has(found?.ran) ? found.ran : family };
+}
 function closedName({ reg, settings }, { facts, decision: { action, model, was }, answer: answer2 }) {
   const name = String([facts.toolInput.model, facts.definition?.model, takesVariable(reg, facts) ? settings().subagentModel : null].find(given) ?? "").trim();
   if (action !== "rewrite" || model !== was || !answer2?.model || !name || !isShut(reg, facts, name)) return null;
@@ -2406,7 +2425,7 @@ function closedName({ reg, settings }, { facts, decision: { action, model, was }
 }
 function isChanged(setup, routed3) {
   const { decision: { action, model, was, effort, isHeld: isHeld2 }, answer: answer2 } = routed3;
-  return action === "deny" || isHeld2 || (action === "rewrite" ? model !== was || !!effort || !!closedName(setup, routed3) : !!answer2?.model);
+  return isHeld2 || (action === "rewrite" ? model !== was || !!effort || !!closedName(setup, routed3) : !!answer2?.model);
 }
 function exactId({ lists }, { action, model, version: id }) {
   return action === "rewrite" && id && lists.permits(model ?? "", id) ? id : null;
@@ -2415,15 +2434,15 @@ function wideId({ reg, lists, input: { parent } }, { action, model }) {
   if (action !== "rewrite" || !model || !parent?.toLowerCase().endsWith("[1m]") || reg.family(parent) !== model) return null;
   return lists.permits(model, parent) ? parent : null;
 }
-function redoNote({ reg }, { earlier, effortCaps, effortLock }, { noStep, effort, model, was, because, reason }) {
+function redoNote({ reg }, { earlier, effortCaps, effortLock }, { noStep, effort, model, was, because, reason }, { ends: ends2, mayEnd: mayEnd2 }) {
   if (!noStep) return null;
   if (because?.kind === "settings") return `This redo got no step up: ${reason}.`;
-  const [on, ran2] = [model || was, `This redo ran on ${model || was || "its model"}${effort ? ` at ${effort}` : ""}`];
+  const [on, ran2] = [model || was, `This redo ran on ${!mayEnd2 && ends2 || "its model"}${effort ? ` at ${effort}` : ""}`];
   const isLess = !!on && !!effort && reg.stronger(earlier?.model, on) && above(capped("max", effortCaps.get(on), effortLock)[0], effort);
   return isLess ? `${ran2}, which is less than the last run got.` : `${ran2}. The settings here and the models the user named allow no more, so the same call again brings nothing new.`;
 }
-function pastNote({ definition, toolInput }, { model, was }) {
-  return definition?.isPast && !given(toolInput.model) ? `This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, and the agent ran on ${model || was || "its conversation's model"}. Name a model on the call to choose another.` : null;
+function pastNote({ definition, toolInput }, { ends: ends2 }) {
+  return definition?.isPast && !given(toolInput.model) ? `This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, and the agent ran on ${ends2 ?? "its conversation's model"}. Name a model on the call to choose another.` : null;
 }
 function meantOf(setup, { facts }, goes) {
   const { reg, lists } = setup;
@@ -2450,11 +2469,11 @@ function offerAfter(setup, call, asked) {
   const weaker2 = others.filter((name) => !reg.stronger(name, asked)).sort((a, b) => reg.strength(b) - reg.strength(a));
   const stronger = others.filter((name) => reg.stronger(name, asked));
   const isWithin2 = (name) => own2 !== null && !reg.stronger(name, own2);
-  const runsOn = (model) => {
-    const { action, model: picked, was } = routeCall(setup, { ...call, toolInput: { ...call.toolInput, model } }).decision;
-    return action === "deny" ? null : picked || was;
+  const isOther = (model) => {
+    const { ends: ends2, mayEnd: mayEnd2 } = routeCall(setup, { ...call, toolInput: { ...call.toolInput, model } });
+    return ![ends2, mayEnd2].includes(asked) && ends2 !== null;
   };
-  const offer = [...stronger.filter(isWithin2), ...weaker2, ...stronger.filter((name) => !isWithin2(name))].find((name) => ![null, asked].includes(runsOn(name)));
+  const offer = [...stronger.filter(isWithin2), ...weaker2, ...stronger.filter((name) => !isWithin2(name))].find(isOther);
   return offer ? `The '${asked}' model looks unavailable here. This agent call re-issued with model: "${offer}" runs on a usable model.` + (setup.rests(asked) ? " Model Router will route around it for up to a day." : "") : null;
 }
 var ranOn2 = (setup, model) => setup.requested(model) ?? model;
@@ -5798,7 +5817,7 @@ function rewritten(setup, routed3) {
 function routed2(setup, call) {
   const found = routeCall(setup, call);
   const held2 = forkHeld({ facts: { ...found.facts, parent: setup.renamed() ?? found.facts.parent }, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent, !!setup.inside().length);
-  return held2 ? { ...found, decision: held2, answer: { deny: held2.reason, effort: null } } : found;
+  return held2 ? { ...found, decision: held2, answer: { deny: held2.reason, effort: null }, ends: null, isChanged: true } : found;
 }
 async function withWord(hook, found) {
   const { agentId, effort, store, input: { prompt_id: prompt, tool_use_id, transcript_path } } = hook;
@@ -5820,7 +5839,7 @@ async function beforeAgent(hook) {
   const run = runOf(setup, route);
   const id = String(tool_use_id);
   await store.edit((was) => {
-    const now = { ...seen(hook, was), book: counted(was.book, isChanged(setup, route), !!decision.escalatedFrom) };
+    const now = { ...seen(hook, was), book: counted(was.book, route.isChanged, !!decision.escalatedFrom) };
     if (answer2?.deny !== void 0) return now;
     const { name, model, effort } = toolInput;
     const given2 = { subagent_type: call.agent, name, ...model ? { model } : {}, ...effort ? { effort } : {}, ...markedRedo(toolInput) ? { description: "Redo:" } : {} };
@@ -6450,29 +6469,34 @@ function sparedRun(setup, call, { facts, decision }, model) {
     reason: `${decision.reason}, and ${holds.join(" and ")} ${holds.length > 1 ? "hold" : "holds"} each of its requests`
   };
 }
-function unreached(setup, call, { facts, decision, answer: answer2 }) {
-  const family = decision.model || decision.was;
-  const goes = answer2?.model ?? surelyDecided(setup.reg, facts, setup.settings(), call.toolInput.model)?.name;
-  return family && bare(goes) === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family) ? family : null;
+function wayOf(setup, { facts, decision: { action }, answer: answer2, ends: ends2, mayEnd: mayEnd2 }) {
+  const { reg, named: named3, input: { parent } } = setup;
+  const goes = action === "rewrite" && answer2?.model;
+  const other = mayEnd2 && mayEnd2 !== SESSION ? setup.mayMove(ends2) : null;
+  if (other) {
+    const to = other.to === void 0 ? other.end : `${unrankedText(reg, other.to)}${named3().runs.has(ends2) ? `, counted as ${other.end}` : ""}`;
+    return `; ${goes ? `the call goes out as ${goes}, and ` : ""}modelOverrides runs one version of ${ends2} on ${to}`;
+  }
+  const runs2 = movedText(reg, facts, goes || parent);
+  const isLeft2 = surelyDecided(reg, facts, setup.settings(), answer2?.dropModel ? null : goes || facts.toolInput.model)?.name === SESSION;
+  return runs2 && goes ? `; the call goes out as ${goes}${runs2}` : runs2 && isLeft2 ? `; its conversation runs ${plain(parent)}${runs2}` : "";
 }
 function oneEnd(setup, call, routed3) {
-  const { decision, answer: answer2 } = routed3;
+  const { decision, answer: answer2, ends: ends2, mayEnd: mayEnd2 } = routed3;
   const { action, level, effort } = decision;
   const [spared, most, top] = [sparedRun(setup, call, routed3), mayHold(setup, call, routed3), mayRise(setup, call, routed3)];
   const listed5 = action === "keep" && answer2?.model;
-  const lost = action === "deny" || spared ? null : unreached(setup, call, routed3);
-  const [goes, closed] = [action === "rewrite" && answer2?.model, closedName(setup, routed3)];
-  const isUnsure = !!goes && setup.mayStay(goes);
-  const runs2 = goes ? movedText(setup.reg, routed3.facts, goes) : "";
-  const moved = isUnsure ? runs2.replace(", which modelOverrides runs", `, and modelOverrides runs one version of ${goes}`) : runs2;
+  const lost = mayEnd2 === SESSION && !spared ? decision.model || decision.was : null;
+  const [goes, closed] = [answer2?.model, closedName(setup, routed3)];
+  const moved = spared ? "" : wayOf(setup, routed3);
   const why = closed ? `${decision.reason.replace(`; the router writes ${goes} on the call`, "")}; availableModels or deniedModels closes ${plain(closed)} here, so the router sends ${goes}` : spared?.reason ?? decision.reason;
   return {
     action: decision.isHeld || listed5 ? "rewrite" : action,
     level,
     effort,
-    model: action === "deny" || lost ? null : spared ? spared.model : isUnsure ? goes : endsOn(setup.reg, routed3),
-    reason: `${why}${moved && `; the call goes out as ${answer2.model}${moved}`}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${lost ? `; availableModels or deniedModels may close the version that ${lost} runs here, and Claude Code then runs the agent on its conversation's model` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
-    isChanged: isChanged(setup, routed3) || (most ? null : false),
+    model: spared ? spared.model : lost ? null : ends2,
+    reason: `${why}${moved}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${lost ? `; availableModels or deniedModels may close the version that ${lost} runs here, and Claude Code then runs the agent on its conversation's model` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
+    isChanged: routed3.isChanged || (most ? null : false),
     isStopped: !!spared?.isStopped,
     isOpen: false,
     isEffortOpen: false,
@@ -6510,8 +6534,8 @@ var tried = (setup, about, more = {}) => routeCall(setup, { ...about, agent: "",
 var refusalOf = ({ action, reason }) => action === "deny" ? toPerson(reason) : null;
 function byVariable(setup, about) {
   const { reg, input: { options } } = setup;
-  const { decision } = tried(setup, about);
-  const [set, ends2] = [variableModel(options), decision.model ?? decision.was];
+  const { decision, ends: ends2 } = tried(setup, about);
+  const set = variableModel(options);
   const isNamed4 = !set || !ends2 || reg.family(set) === ends2 && bare(set) !== "opusplan";
   return { runs: isNamed4 ? set : ends2, ends: ends2, isNamed: isNamed4, refusal: refusalOf(decision) };
 }
@@ -6525,7 +6549,7 @@ function atLevel(setup, level) {
   const { reg } = setup;
   const usable = setup.usable();
   const model = usable.length ? reg.clamp(reg.modelFor(level), usable, commonOf(setup).parent) : null;
-  return { model: model && (setup.mayStay(model) ? model : runsHere(setup, model)), ...heldFor(setup, model, reg.effort(level)) };
+  return { model: model && (setup.mayMove(model) ? model : runsHere(setup, model)), ...heldFor(setup, model, reg.effort(level)) };
 }
 function takesText(setup, about) {
   const { reg, lists, input: { isAliasOnly, options: { agentEffort: most, force } } } = setup;

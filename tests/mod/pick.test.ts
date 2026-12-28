@@ -5,7 +5,7 @@ import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import type { Call } from '../../plugins/model-router/hooks/core/call.ts'
 
-const { isChanged, routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
+const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { claudeRuns } = await import('../../plugins/model-router/hooks/core/claude.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
@@ -32,11 +32,11 @@ function call({ session = 'opus', parent, isAliasOnly, turn, caller, effort, isC
   const main = session && idOf(session)
   const setup = new Setup({ ...world.from({ parent: parent ? idOf(parent) : main, nested: !!parent, sessionModel: main }), ...(isAliasOnly ? { isAliasOnly } : {}) })
   const definition = file === null || (kind === 'workflow' && !file) ? null : BUILT_IN.includes(agent) ? { source: 'builtin', name: agent, model: null } : { source: 'user', name: agent, model: null, ...file }
-  const { facts, decision, answer } = routeCall(setup, { agent, definition, kind, last, asked: asked ? [asked] : [], sessionEffort: effort ?? null, spawnerEffort: caller ?? null, turnEffort: turn ?? null, isUnchosen: !isChosen, isGuessed, ...world.around,
+  const { facts, decision, answer, isChanged } = routeCall(setup, { agent, definition, kind, last, asked: asked ? [asked] : [], sessionEffort: effort ?? null, spawnerEffort: caller ?? null, turnEffort: turn ?? null, isUnchosen: !isChosen, isGuessed, ...world.around,
     toolInput: { subagent_type: agent, prompt: 'x', description, ...(model ? { model } : {}), ...(named ? { effort: named } : {}) } })
   const goes = answer?.deny !== undefined ? 'refused' : claudeRuns(setup.reg, facts, setup.settings(), answer?.dropModel ? null : answer?.model ?? model)
   const ran = goes === 'session' ? facts.parent ?? goes : goes
-  return { ran, effort: answer?.effort ?? null, sent: answer?.model ?? null, reason: decision.reason, deny: answer?.deny, note: answer?.note, held: decision.held, facts, decision, answer, setup }
+  return { ran, effort: answer?.effort ?? null, sent: answer?.model ?? null, reason: decision.reason, deny: answer?.deny, note: answer?.note, held: decision.held, facts, decision, answer, isChanged, setup }
 }
 /** The same, or whether the call was left as it came. */
 const goes = (machine: Machine, ask?: Ask): string => {
@@ -834,7 +834,7 @@ test('a pinned agent keeps the level of the model it runs on, and the effort its
 })
 
 test('a call counts as changed where it is refused, moved, given an effort or rid of its model, and not where it runs as it came', () => {
-  const changed = (machine: Machine, ask?: Ask): boolean => { const found = call(machine, ask); return isChanged(found.setup, found) }
+  const changed = (machine: Machine, ask?: Ask): boolean => call(machine, ask).isChanged
   assert.deepEqual([changed({ options: { max_tier: 'sonnet' }, policy: { availableModels: [] } }), changed({ options: { max_tier: 'sonnet' } }), changed({}, after('opus', 'medium')),
     changed({ session: 'fable', options: { min_tier: 'fable' }, project: { availableModels: ['opus', 'sonnet'] } }, { model: 'sonnet' })], [true, true, true, true])
   assert.deepEqual([changed({}), changed({}, { model: 'sonnet' }), changed({ options: { max_tier: 'opus' } })], [false, false, false])

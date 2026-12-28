@@ -50,8 +50,8 @@ const refusalOf = ({ action, reason }: Decision): string | null => (action === '
 /** What an agent runs on that only the variables name a model for (`ends`, where it is known), and whether that is the one they name; or why it can't start. */
 export function byVariable(setup: Setup, about: About): { runs: string | null; ends: string | null; isNamed: boolean; refusal: string | null } {
   const { reg, input: { options } } = setup
-  const { decision } = tried(setup, about)
-  const [set, ends] = [variableModel(options), decision.model ?? decision.was]
+  const { decision, ends } = tried(setup, about)
+  const set = variableModel(options)
   const isNamed = !set || !ends || (reg.family(set) === ends && bare(set) !== 'opusplan')
   return { runs: isNamed ? set : ends, ends, isNamed, refusal: refusalOf(decision) }
 }
@@ -61,10 +61,10 @@ export function stagesText(setup: Setup, about: About): string | null {
   const { reg, input } = setup
   const { options } = input
   if (options.workflowModel === null) return null
-  const { decision } = tried(new Setup({ ...input, options: { ...options, mode: 'auto' } }), about, { kind: 'workflow' })
+  const { decision, ends: ran } = tried(new Setup({ ...input, options: { ...options, mode: 'auto' } }), about, { kind: 'workflow' })
   const refusal = refusalOf(decision)
   if (refusal) return `No workflow agent can start: ${refusal}`
-  const [set, ran, isStage] = [plain(options.workflowModel), decision.model ?? decision.was, decision.because?.kind === 'stage']
+  const [set, isStage] = [plain(options.workflowModel), decision.because?.kind === 'stage']
   const always = 'whatever model its script names. `/model-router usage` shows the model each one ran on.'
   if (isStage && (!ran || ran === reg.family(setup.settings().workflowModel))) return `${WORKFLOW} pins every workflow agent to ${set}, ${always}`
   const why = options.force ? `${FORCE} is set` : isStage ? 'a setting runs that name on another model' : 'availableModels or deniedModels closes that'
@@ -155,7 +155,7 @@ function atLevel(setup: Setup, level: Level): { model: string | null } & Held {
   const { reg } = setup
   const usable = setup.usable()
   const model = usable.length ? reg.clamp(reg.modelFor(level), usable, commonOf(setup).parent) : null
-  return { model: model && (setup.mayStay(model) ? model : runsHere(setup, model)), ...heldFor(setup, model, reg.effort(level)) }
+  return { model: model && (setup.mayMove(model) ? model : runsHere(setup, model)), ...heldFor(setup, model, reg.effort(level)) }
 }
 
 /** What the router holds the effort to that nobody chose, after what else it sets one for: nothing where one level is set for every request. */

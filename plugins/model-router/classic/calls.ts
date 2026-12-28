@@ -1,7 +1,7 @@
 // An Agent call: its model and effort as it starts, and what its result or its failure shows of the models.
 import { movedOutside, offerAfter, ranOn, swapped } from '../hooks/core/after'
 import { atBrief, counted, later, owed } from '../hooks/core/book'
-import { isChanged, markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
+import { markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
 import type { Call, Routed } from '../hooks/core/call'
 import { isFork } from '../hooks/core/claude'
 import { above } from '../hooks/core/levels'
@@ -33,7 +33,7 @@ async function callOf(hook: Hook, found: Look, toolInput: Dict): Promise<Call> {
 }
 
 /** The call's input as it goes out, whole since Claude Code takes it in place of the call's own; null where nothing changes. */
-export function rewritten(setup: Setup, routed: Routed): Dict | null {
+export function rewritten(setup: Setup, routed: Pick<Routed, 'facts' | 'decision' | 'answer'>): Dict | null {
   const { decision, answer, facts: { toolInput } } = routed
   if (!answer || answer.deny !== undefined) return null
   const { model, ...rest } = toolInput
@@ -47,7 +47,7 @@ export function rewritten(setup: Setup, routed: Routed): Dict | null {
 export function routed(setup: Setup, call: Call): Routed {
   const found = routeCall(setup, call)
   const held = forkHeld({ facts: { ...found.facts, parent: setup.renamed() ?? found.facts.parent }, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent, !!setup.inside().length)
-  return held ? { ...found, decision: held, answer: { deny: held.reason, effort: null } } : found
+  return held ? { ...found, decision: held, answer: { deny: held.reason, effort: null }, ends: null, isChanged: true } : found
 }
 
 /** The same with the turn on record as one whose effort may be somebody's, where the person asked for more thinking in it or nothing tells. Read only
@@ -74,7 +74,7 @@ export async function beforeAgent(hook: Hook): Promise<Answer> {
   const run = runOf(setup, route)
   const id = String(tool_use_id)
   await store.edit(was => {
-    const now = { ...seen(hook, was), book: counted(was.book, isChanged(setup, route), !!decision.escalatedFrom) }
+    const now = { ...seen(hook, was), book: counted(was.book, route.isChanged, !!decision.escalatedFrom) }
     if (answer?.deny !== undefined) return now
     const { name, model, effort } = toolInput
     const given = { subagent_type: call.agent, name, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(markedRedo(toolInput) ? { description: 'Redo:' } : {}) }

@@ -26,11 +26,11 @@ export function offerAfter(setup: Setup, call: Call, asked: string): string | nu
   const weaker = others.filter(name => !reg.stronger(name, asked)).sort((a, b) => reg.strength(b) - reg.strength(a))
   const stronger = others.filter(name => reg.stronger(name, asked))
   const isWithin = (name: string): boolean => own !== null && !reg.stronger(name, own)
-  const runsOn = (model: string): string | null => {
-    const { action, model: picked, was } = routeCall(setup, { ...call, toolInput: { ...call.toolInput, model } }).decision
-    return action === 'deny' ? null : picked || was
+  const isOther = (model: string): boolean => {
+    const { ends, mayEnd } = routeCall(setup, { ...call, toolInput: { ...call.toolInput, model } })
+    return ![ends, mayEnd].includes(asked) && ends !== null
   }
-  const offer = [...stronger.filter(isWithin), ...weaker, ...stronger.filter(name => !isWithin(name))].find(name => ![null, asked].includes(runsOn(name)))
+  const offer = [...stronger.filter(isWithin), ...weaker, ...stronger.filter(name => !isWithin(name))].find(isOther)
   return offer ? `The '${asked}' model looks unavailable here. This agent call re-issued with model: "${offer}" runs on a usable model.`
     + (setup.rests(asked) ? ' Model Router will route around it for up to a day.' : '') : null
 }

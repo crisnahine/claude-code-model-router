@@ -389,7 +389,12 @@ type Answer = {
   effort: string | null
   note?: string // what Claude reads after the result
 }
-export type Routed = { facts: Facts; decision: Decision; sent: string | null; answer: Answer | null }
+/** Where the call ends: on `ends`, null where it is refused or nobody here can tell. `mayEnd` is where it may run instead: on another family, since
+ *  modelOverrides moves one version of the alias, or on SESSION, since the lists may close the version that it runs. */
+type Outcome = { ends: string | null; mayEnd?: string }
+/** `isChanged`: the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. What only the
+ *  agent's requests show is in neither. */
+export type Routed = Outcome & { facts: Facts; decision: Decision; answer: Answer | null; isChanged: boolean }
 
 /** The setup without the models that a project's file added, where the person's own agent file or a plugin's names one: a project says nothing of what
  *  that name stands for. */
@@ -402,36 +407,53 @@ export function routeCall(whole: Setup, call: Call): Routed {
   const setup = setupFor(whole, call)
   const facts = factsOf(setup, call)
   const decision = decidedFor(setup, facts, call)
-  if (decision.action === 'deny') return { facts, decision, sent: null, answer: { deny: decision.reason ?? '', effort: null } }
+  if (decision.action === 'deny') return { facts, decision, answer: { deny: decision.reason ?? '', effort: null }, ends: null, isChanged: true }
   const { action, model: picked, version: named } = decision
   // A call left on a version the lists permit keeps it.
   const listed = picked && !(named && setup.lists.permits(picked, named)) ? setup.aliasOf(picked).sent : null
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed
   const dropModel = !!call.toolInput.model && sendsNone(decision)
-  const note = redoNote(setup, facts, decision) ?? pastNote(call, decision)
-  if (action !== 'rewrite' && !listed && !dropModel && !decision.isHeld) return { facts, decision, sent, answer: note ? { effort: null, note } : null }
   const model = sent ?? (action === 'rewrite' || listed ? picked : null)
-  return { facts, decision, sent, answer: { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } }
+  const outcome = outcomeOf(setup, facts, decision, dropModel ? null : model ?? call.toolInput.model)
+  const note = redoNote(setup, facts, decision, outcome) ?? pastNote(call, outcome)
+  const isSent = action === 'rewrite' || !!listed || dropModel || decision.isHeld
+  const answer = isSent ? { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } : note ? { effort: null, note } : null
+  return { facts, decision, answer, ...outcome, isChanged: isChanged(setup, { facts, decision, answer }) }
 }
 
-/** The model that the call ends on: what the name it goes out with runs here, which a setting can point at another family, else what it runs on as it came. */
-export const endsOn = (reg: Registry, { facts, decision, answer }: Routed): string | null =>
-  (answer?.model ? runsAs(reg, facts, answer.model) : null) ?? (decision.model || decision.was)
+/** Where the call ends that goes out naming `sent`, or none: on what the name that decides it runs here, which a setting can point at another family. */
+function outcomeOf(setup: Setup, facts: Facts, decision: Decision, sent: unknown): Outcome {
+  const { reg, input: { isAliasOnly } } = setup
+  const family = decision.model || decision.was
+  if (!family) return { ends: null }
+  // The settings hooks write the alias in place of an ID.
+  const goes = isAliasOnly && sent && sent !== facts.toolInput.model && !runsUnwritten(setup, facts, decision) ? decision.model : sent
+  const found = surelyDecided(reg, facts, setup.settings(), goes)
+  if (found?.name === SESSION) return { ends: mainOn(setup, facts) ?? family }
+  const name = bare(found?.name)
+  if (name === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family)) return { ends: family, mayEnd: SESSION }
+  const other = reg.has(name) && [goes, facts.definition?.model].includes(found!.name) ? setup.mayMove(name) : null
+  if (other) return { ends: name, mayEnd: other.end }
+  const isWritten = decision.action === 'rewrite' || goes !== facts.toolInput.model
+  return { ends: isWritten && reg.has(found?.ran) ? found!.ran : family }
+}
+
+type Parts = Pick<Routed, 'facts' | 'decision' | 'answer'>
 
 /** The model that a call names, or else its agent's file or CLAUDE_CODE_SUBAGENT_MODEL, where the lists close it, the router sends an alias in its place, and Claude
  *  Code by itself would run the agent on another family: the variable's or its conversation's. Null for any other call. */
-export function closedName({ reg, settings }: Setup, { facts, decision: { action, model, was }, answer }: Omit<Routed, 'sent'>): string | null {
+export function closedName({ reg, settings }: Setup, { facts, decision: { action, model, was }, answer }: Parts): string | null {
   const name = String([facts.toolInput.model, facts.definition?.model, takesVariable(reg, facts) ? settings().subagentModel : null].find(given) ?? '').trim()
   if (action !== 'rewrite' || model !== was || !answer?.model || !name || !isShut(reg, facts, name)) return null
   const alone = claudeRuns(reg, facts, settings(), facts.toolInput.model)
   return (alone === SESSION ? facts.parent : alone) === model ? null : name
 }
 
-/** Whether the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. One that it leaves on the
- *  model it names has a model in its `answer` only where a listed ID goes out, since that model's alias would run its conversation's. */
-export function isChanged(setup: Setup, routed: Omit<Routed, 'sent'>): boolean {
+/** Whether a call that isn't refused runs otherwise than without the router. One that it leaves on the model it names has a model in its `answer` only
+ *  where a listed ID goes out, since that model's alias would run its conversation's. */
+function isChanged(setup: Setup, routed: Parts): boolean {
   const { decision: { action, model, was, effort, isHeld }, answer } = routed
-  return action === 'deny' || isHeld || (action === 'rewrite' ? model !== was || !!effort || !!closedName(setup, routed) : !!answer?.model)
+  return isHeld || (action === 'rewrite' ? model !== was || !!effort || !!closedName(setup, routed) : !!answer?.model)
 }
 
 /** The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's alias. */
@@ -447,19 +469,19 @@ function wideId({ reg, lists, input: { parent } }: Setup, { action, model }: Dec
 }
 
 /** What Claude reads after a redo that got no more than the run it redoes, so it doesn't send the same call again expecting more. */
-function redoNote({ reg }: Setup, { earlier, effortCaps, effortLock }: Facts, { noStep, effort, model, was, because, reason }: Decision): string | null {
+function redoNote({ reg }: Setup, { earlier, effortCaps, effortLock }: Facts, { noStep, effort, model, was, because, reason }: Decision, { ends, mayEnd }: Outcome): string | null {
   if (!noStep) return null
   if (because?.kind === 'settings') return `This redo got no step up: ${reason}.`
-  const [on, ran] = [model || was, `This redo ran on ${model || was || 'its model'}${effort ? ` at ${effort}` : ''}`]
+  const [on, ran] = [model || was, `This redo ran on ${(!mayEnd && ends) || 'its model'}${effort ? ` at ${effort}` : ''}`]
   // A limit that came since can put it on a weaker model, where a next one still gets more effort.
   const isLess = !!on && !!effort && reg.stronger(earlier?.model, on) && above(capped('max', effortCaps.get(on), effortLock)[0], effort)
   return isLess ? `${ran}, which is less than the last run got.` : `${ran}. The settings here and the models the user named allow no more, so the same call again brings nothing new.`
 }
 
 /** What Claude reads after a call for an agent whose file the router didn't get to, where that file may name the model. */
-function pastNote({ definition, toolInput }: Call, { model, was }: Decision): string | null {
+function pastNote({ definition, toolInput }: Call, { ends }: Outcome): string | null {
   return definition?.isPast && !given(toolInput.model) ? `This project's .claude/agents holds more agent files than Model Router looks at, so it couldn't see which model this agent's file names, `
-    + `and the agent ran on ${model || was || "its conversation's model"}. Name a model on the call to choose another.` : null
+    + `and the agent ran on ${ends ?? "its conversation's model"}. Name a model on the call to choose another.` : null
 }
 
 /** What a run of this call shows of a model, where the call goes out naming `goes`, or none. */

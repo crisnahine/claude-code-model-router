@@ -9,7 +9,7 @@
 ### Fixed
 
 - With `max_tier` set, the short requests on what a running agent is at could still go out above it: where `min_tier` names a stronger model than `max_tier`, and where you ranked a model anew. They are turned off there too now, and also where the plugin can't read the process ID of Claude Code.
-- Where an agent's own background work woke it just as it ended, the end of one run could be put down to the next. A redo could then start from the wrong run, and a review could count for changes that it hadn't covered. What a run leaves is now filed with that run.
+- Where an agent was woken just as it ended, and the plugin heard of that end late, it could put the end down to the next run. That takes a slow moment or another mod that holds the news. A redo could then start from the wrong run, and a review could count for changes that it hadn't covered. What a run leaves is now filed with that run.
 - Where something failed just as the plugin turned a project's advisor off under `max_tier`, the advisor could stay off after you turned the plugin off, until you closed Claude Code. It comes back now.
 - In a terminal, an effort that you set on the slider of `/effort` was forgotten where an option of the plugin changed before your next prompt was done. The pane then showed the effort from before, and `auto` went by that one.
 - The mod now asks for a check where an agent's shell command wrote a document and the agent's own check then failed. That failed check used to count for the code that other agents had changed. Where mods are blocked, and where the agent wrote the document with a file tool, the ask came already.
@@ -30,6 +30,9 @@
 - The tests that clear, resume or reload a session let that stand-in do it. Four of them sent a `session.start` after a clear, which Claude Code doesn't.
 - The type check finds an event or a field in the mod's tests that Claude Code doesn't have.
 - `tools/facts.py` has a case for the order in which a woken agent's last run ends and its next one starts.
+- Where a variable or `modelOverrides` runs a model's name on another family, `explain`, the policy, the status, the pane, the offer after a failed call and the note after a redo name the model that really runs. So they do for an agent that stays on your conversation's own model where an entry moves that one.
+- Where `modelOverrides` may run a named model on a weaker family, `explain` says so, and the note after a redo names no model.
+- `routeCall` says once what a call ends on, where it may end instead and whether the router changed it.
 
 ## 0.3.3 - 2026-12-28
 
