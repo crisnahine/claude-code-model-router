@@ -3278,17 +3278,28 @@ test('the pane shows what a run came to, one that a message wakes at work again,
   assert.deepEqual((await drawn(s)).agents, [])
 })
 
+/** Whether each pane of the session is on the screen. */
+const up = (s: Awaited<ReturnType<typeof play>>): boolean[] => s.engine.panes.map(({ isPlaced }) => isPlaced)
+
+/** The pane's button of that name, as it is drawn now. */
+async function buttonOf(s: Awaited<ReturnType<typeof play>>, key: string): Promise<any> {
+  const buttons = (node: any): any[] => (Array.isArray(node) ? node.flatMap(buttons) : node?.props ? [...(node.type === 'Button' ? [node.props] : []), ...buttons(node.props.children)] : [])
+  s.$.ui.resolve = () => Object.fromEntries(['Box', 'Text', 'Button', 'Client'].map(type => [type, (props: object) => ({ type, props })]))
+  const pane = await s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface: 'terminal', props: { placement: 'dock', bodyColumns: 80, scroll: { offset: 0, bodyRows: 40 }, view: {} } })
+  return buttons(pane).find(button => button.key === key)
+}
+const pressClose = async (s: Awaited<ReturnType<typeof play>>): Promise<void> => (await buttonOf(s, 'close')).onPress()
+
 /** A session with the pane drawn, where Sonnet rests after failed calls, and a press on one of the pane's buttons. */
 async function pressed(options: Record<string, string> = {}) {
   const s = await play({ isInteractive: true, options })
+  s.engine.hasRoom = true
   await s.store.set('health', { [USUAL]: { sonnet: { fails: 2, until: Date.now() + 3_600_000, why: 'not_found_error' } } })
   await s.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch' })
   await drawn(s)
-  const buttons = (node: any): any[] => (Array.isArray(node) ? node.flatMap(buttons) : node?.props ? [...(node.type === 'Button' ? [node.props] : []), ...buttons(node.props.children)] : [])
-  s.$.ui.resolve = () => Object.fromEntries(['Box', 'Text', 'Button', 'Client'].map(type => [type, (props: object) => ({ type, props })]))
+  await s.$.ui.open({ id: 'model-router' })
   const press = async (key: string): Promise<any> => {
-    const pane = await s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface: 'terminal', props: { placement: 'dock', bodyColumns: 80, scroll: { offset: 0, bodyRows: 40 }, view: {} } })
-    const button = buttons(pane).find(button => button.key === key)
+    const button = await buttonOf(s, key)
     await button.onPress()
     return button
   }
@@ -3320,20 +3331,7 @@ test('a button of the pane says so where it changed nothing or where something c
   assert.deepEqual(s.seen.toasts.splice(0), ["A hook's model stays held until a settings file changes or Claude Code restarts."])
 })
 
-test('the pane\'s close button says where the choice was not kept, and nothing where it was', async () => {
-  const { s, press } = await pressed()
-  const { store } = s.$
-  const told = async (broken: object): Promise<string[]> => {
-    s.$.store = { ...store, ...broken }
-    await press('close')
-    return s.seen.toasts.splice(0)
-  }
-  assert.deepEqual(await told({ set: async () => { throw new Error('read-only') } }), ["The view is closed. New sessions still open it, since Claude Code couldn't save that."])
-  assert.deepEqual(await told({ get: async () => { throw new Error('no') } }), ["The view is closed. New sessions start without it while Claude Code can't read what it saved for Model Router."])
-  assert.deepEqual(await told({}), [])
-})
-
-test('the pane\'s buttons turn the routing off and on, let a model that rests be tried again, and close the pane for good', async () => {
+test('the pane\'s buttons turn the routing off and on, let a model that rests be tried again, and close the pane', async () => {
   const { s, press } = await pressed()
   const off = await press('route')
   assert.equal((await drawn(s)).routing, false)
@@ -3343,18 +3341,55 @@ test('the pane\'s buttons turn the routing off and on, let a model that rests be
   assert.equal((await drawn(s)).routing, true)
   await press('retry')
   assert.deepEqual(await s.store.get('health'), {})
-  assert.equal(await s.store.get('view-closed'), undefined)
+  assert.deepEqual(up(s), [true])
   await press('close')
-  assert.equal(await s.store.get('view-closed'), true)
+  assert.deepEqual(up(s), [])
   assert.deepEqual(s.seen.toasts, ['Your next prompt chooses the model of this conversation again.'], 'the pane shows all else')
 })
 
-test('the pane stays closed only where the person closed it', async () => {
-  for (const [id, kind, isClosed] of [['model-router', 'person', true], ['model-router', 'plugin', undefined], ['model-router', 'unload', undefined], ['another', 'person', undefined]] as const) {
+test('each session with a person at the prompt opens the pane, whatever an earlier one did with it', async () => {
+  const s = await play({ isInteractive: true, begin: false })
+  s.engine.hasRoom = true
+  await s.store.set('view-closed', true)
+  await s.starts()
+  await s.rest()
+  assert.deepEqual(up(s), [true])
+  assert.deepEqual((await s.store.keys()).filter((key: string) => key.startsWith('view')), [], 'what 0.3.3 kept is gone')
+  await s.closes('model-router', 'person')
+  await s.rest()
+  assert.deepEqual((await s.store.keys()).filter((key: string) => key.startsWith('view')), [], 'and a close is kept for no other session')
+  const printed = await play()
+  await printed.rest()
+  assert.deepEqual(up(printed), [], 'nobody sees a pane in claude -p')
+})
+
+test('a pane that the person closed stays closed in that window: over a reload of the mod, a clear and a resume, until they open it', async () => {
+  const s = await play({ isInteractive: true })
+  s.engine.hasRoom = true
+  const after = async (what: () => Promise<unknown>): Promise<boolean[]> => { await what(); await s.rest(); return up(s) }
+  const view = (): Promise<unknown> => s.fire('command.run', { command: 'model-router', args: 'view' })
+  assert.deepEqual(await after(view), [true])
+  for (const [by, close] of Object.entries({ hand: () => s.closes('model-router', 'person'), command: view, button: () => pressClose(s) })) {
+    assert.deepEqual(await after(close), [], by)
+    assert.deepEqual(await after(() => s.reload()), [], `${by}: reload`)
+    assert.deepEqual(await after(() => s.clear()), [], `${by}: clear`)
+    assert.deepEqual(await after(() => s.reload()), [], `${by}: a reload after a clear`)
+    assert.deepEqual(await after(view), [true], `${by}: opened again`)
+    assert.deepEqual(await after(() => s.clear()), [true], `${by}: a clear leaves an open one`)
+    s.engine.panes = []
+    assert.deepEqual(await after(() => s.reload()), [true], `${by}: and one that went with the mod comes back with it`)
+  }
+})
+
+test('a pane of another mod, or one that went with the mod, counts as no close', async () => {
+  for (const [id, kind] of [['model-router', 'unload'], ['another', 'person']] as const) {
     const s = await play({ isInteractive: true })
+    s.engine.hasRoom = true
     await s.fire('ui.close', { id, origin: { kind } })
     await s.rest()
-    assert.equal(await s.store.get('view-closed'), isClosed, `${id} ${kind}`)
+    await s.reload()
+    await s.rest()
+    assert.deepEqual(up(s), [true], `${id} ${kind}`)
   }
 })
 

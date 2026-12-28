@@ -59,7 +59,7 @@ function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
   return {
     route: to => pressed($, live, desk, switchTo($, live, desk, to)),
     retry: () => pressed($, live, desk, reset($)),
-    close: () => shut($),
+    close: () => shut($, desk),
     unfold: id => unfold($, id),
     open: key => openGroup($, key),
     putAway: sights => putAway($, sights),
@@ -130,6 +130,7 @@ export const register: Register = (on, options) => {
           if (e.id !== undefined && !e.messages) await findResumed($, live).catch(() => {}) // by /resume, and not a rewind
           live.unsorted = null // it told of the rows before
           keepSession($, live)
+          await keepClosed($, desk)
           if (live.said?.by) await edit($, live, book => book) // what the person picked, which the record that was read may lack
           refresh($, live, desk)
           // The conversation before may have had the routing off as Claude Code merged its settings.
@@ -329,7 +330,7 @@ export const register: Register = (on, options) => {
     .catch(passed)
   on('ui.close', async ($, e, next) => {
     const done = await next(e)
-    if (e.id === PANE && e.origin.kind === 'person') afterwards($, () => keepClosed($, true))
+    if (e.id === PANE && e.origin.kind === 'person') afterwards($, () => keepClosed($, desk, true))
     return done
   }).catch(passed)
 }

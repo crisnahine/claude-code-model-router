@@ -6,7 +6,7 @@ import type { Agent, Board, Gone, Past, Route, Routes } from '../view/ladder'
 import { hourOf, isTrouble } from '../view/list'
 import { modelName, plainName, stateOf, tidy, word } from '../view/marks'
 import { AGENTS, remember } from './live'
-import { saves, whyUnread } from './storage'
+import { saves } from './storage'
 
 export const PANE = 'model-router'
 const TITLE = 'Model Router'
@@ -14,7 +14,8 @@ const ROUTES = { plugin: 'model-router', key: 'routes' } as const
 const BOARD = { plugin: 'model-router', key: 'board' } as const
 const GONE = { plugin: 'model-router', key: 'gone' } as const
 const UNFOLDED = { plugin: 'model-router', key: 'unfolded' } as const
-const CLOSED = 'view-closed' // kept while the person has the pane closed, so a new session leaves it closed
+const CLOSED = { plugin: 'model-router', key: 'closed' } as const
+const FOR_ALL = 'view-closed' // in the store of 0.3.3, where a close held for every new session
 const SHOWN = 50 // the newest calls a drawing gets, with those of the agents in the pane
 const KEPT_AGENTS = 30
 const KEPT_TROUBLE = 15 // of those, that failed or were stopped, for as long as others can go in their place
@@ -45,6 +46,7 @@ export type Desk = {
   isTicking?: boolean // the agents are read again within a second
   model?: string | null // the session's model as it was drawn last
   isWatching?: boolean // that is compared again within two seconds
+  isClosed?: boolean // the person closed the pane in this window, or opened it again
   isQuiet?: () => boolean // this mod has Claude Code's summaries of what agents are at turned off
   stale?: Map<string, string> // the one that each agent had then, which stands until the next
 }
@@ -354,13 +356,24 @@ export async function publish($: EngineInterface, desk: Desk, given: Given): Pro
   return snapshot($, desk)
 }
 
-/** A new session opens the pane unless the person closed it. Opened unasked, it waits undrawn on a narrow terminal. */
+/** The pane opens with each session, unless the person closed it in this window before the mod was loaded again. Opened unasked, it waits undrawn on a
+ *  narrow terminal. */
 export async function openAtStart($: EngineInterface, desk: Desk): Promise<void> {
   try {
-    if (await $.store.get(CLOSED)) return
-    await $.ui.open({ id: PANE, title: TITLE })
-    await snapshot($, desk)
+    desk.isClosed ??= await $.state.get(CLOSED).then(({ value }) => value?.isClosed, () => undefined)
+    if (!desk.isClosed) {
+      await $.ui.open({ id: PANE, title: TITLE })
+      await snapshot($, desk)
+    }
+    if (await $.store.get(FOR_ALL) !== undefined) await saves(() => $.store.delete(FOR_ALL))
   } catch {}
+}
+
+/** Whether the person has the pane closed. It holds for this window alone: `$.state` has it for the next load of the mod, and gets it again once
+ *  another conversation stands here. */
+export async function keepClosed($: EngineInterface, desk: Desk, isClosed = desk.isClosed): Promise<void> {
+  desk.isClosed = isClosed
+  if (isClosed !== undefined) await $.state.set(CLOSED, { isClosed }).catch(() => {})
 }
 
 /** Unfolds one agent in the pane, or folds it again. */
@@ -384,27 +397,9 @@ export async function putAway($: EngineInterface, sights: readonly string[]): Pr
 }
 
 /** Closes the pane for its own button. */
-export async function shut($: EngineInterface): Promise<void> {
+export async function shut($: EngineInterface, desk: Desk): Promise<void> {
   await $.ui.close({ id: PANE }).catch(() => {})
-  const said = await notKept($)
-  if (said) $.ui.toast(said)
-}
-
-/** Whether the store holds the person's choice now: a write that can't take the store's lock in time saves nothing. */
-export async function keepClosed($: EngineInterface, closed: boolean): Promise<boolean> {
-  try {
-    if (!!await $.store.get(CLOSED) === closed) return true
-    return await saves(() => (closed ? $.store.set(CLOSED, true) : $.store.delete(CLOSED)))
-  } catch {
-    return false
-  }
-}
-
-/** Keeps that the person closed the pane, and what they read where that can't be. */
-async function notKept($: EngineInterface): Promise<string | null> {
-  if (await keepClosed($, true)) return null
-  return await whyUnread($) === null ? "The view is closed. New sessions still open it, since Claude Code couldn't save that."
-    : "The view is closed. New sessions start without it while Claude Code can't read what it saved for Model Router." // see `openAtStart`
+  await keepClosed($, desk, true)
 }
 
 /** /model-router view: closes the pane when it is drawn, else opens it, which draws one that waits. Answers the line the person reads. */
@@ -413,15 +408,15 @@ export async function toggle($: EngineInterface, desk: Desk): Promise<string> {
     // One that waits undrawn on a narrow terminal has `isPlaced` false.
     if ((await $.ui.panes()).some(({ id, isPlaced }) => id === PANE && isPlaced)) {
       await $.ui.close({ id: PANE })
-      return await notKept($) ?? 'The view is closed, and new sessions start without it. `/model-router view` opens it again.'
+      await keepClosed($, desk, true)
+      return 'The view is closed. `/model-router view` opens it again.'
     }
     const opened = await $.ui.open({ id: PANE, title: TITLE })
     await snapshot($, desk)
-    const kept = await keepClosed($, false) ? '' : " New sessions still start without it, since Claude Code couldn't save that."
-    const said = opened.isPlaced ? 'The view is open. `/model-router view` closes it.'
+    await keepClosed($, desk, false)
+    return opened.isPlaced ? 'The view is open. `/model-router view` closes it.'
       : opened.reason.startsWith('no-surface') ? 'There is nothing here to draw the view in, as in a `claude -p` run. It shows in a terminal or an app.'
         : `The view is open and waits for room to draw: ${opened.reason}`
-    return said + kept
   } catch {
     return "The view can't open here."
   }

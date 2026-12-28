@@ -53,7 +53,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const state = table()
   const seen = { sorted: [] as Input[], toasts: [] as string[], logs: [] as string[], debug: [] as string[], lines: [] as string[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
   const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
-    agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], histories: new Map<string, Input[]>(), args: '', usd: 0,
+    agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], histories: new Map<string, Input[]>(), args: '', usd: 0, panes: [] as { id: string; isPlaced: boolean }[], hasRoom: false,
     agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }) }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
   const uuids = new Map<Input, string>() // of the conversation's rows, which Claude Code tells only where it is asked for so many (seen live on 2.1.355 and 2.1.358)
@@ -73,7 +73,13 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   Object.assign($, {
     state: { get: async (ref: any) => state.get(key(ref), { isVersioned: true }), set: async (ref: any, value: unknown, how: any) => state.set(key(ref), value, how) },
     ui: { toast: (text: string) => seen.toasts.push(text), log: (text: string, how: Input = {}) => { (how.to === 'debug' ? seen.debug : seen.logs).push(text) }, status: (text: string) => seen.lines.push(text), invalidate: (event: string) => { seen.stale.push(event) },
-      panes: async () => [], open: async () => ({ isPlaced: false, reason: 'no room' }), close: async () => {} },
+      panes: async () => structuredClone(engine.panes),
+      open: async ({ id }: Input) => {
+        engine.panes = [...engine.panes.filter(one => one.id !== id), { id, isPlaced: engine.hasRoom }]
+        return engine.hasRoom ? { isPlaced: true } : { isPlaced: false, reason: 'no room' }
+      },
+      // Each close brings the event, also one of the mod's own (seen live on 2.1.358).
+      close: async ({ id }: Input) => closes(id, 'plugin') },
     agent: { list: async () => structuredClone(engine.agents) }, // as they stand at that moment: a row a hook kept never fills in later
     tool: { list: async () => engine.tools.map(name => ({ name })), check: async () => ({ decision: engine.check }) },
     model: { complete: async (e: Input) => { seen.sorted.push(e); return engine.sorts(e) } },
@@ -155,6 +161,9 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       return hook.caught(heard, given(e), Object.assign(next, { error: failure(error) }))
     }
   }
+
+  /** A pane goes, by a call of a mod's or by the person's hand. */
+  const closes = (id: string, kind: 'plugin' | 'person'): Promise<Input> => fire('ui.close', { id, origin: { kind } }, async () => { engine.panes = engine.panes.filter(one => one.id !== id) })
 
   /** One request, which the hook hears, and as `sent` what goes out; one that `isLate` ran out of its time before or after it went on, so its `.catch` is asked. Where a hook moves
    *  it to another model and leaves the effort as it was, it goes out at what `engine.efforts` has for that model. `waits` holds the reply back, and
@@ -388,5 +397,5 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
 
   load()
   if (begin) await starts()
-  return { ...world, rest, engine, isolate, seen, state, load, starts, reload, clear, branch, resume, rewind, fire, step, tool, agent, prompt, turn, picks, loads, typed, resumes, described, attached, listed, unguarded, book, day }
+  return { ...world, rest, engine, isolate, seen, state, closes, load, starts, reload, clear, branch, resume, rewind, fire, step, tool, agent, prompt, turn, picks, loads, typed, resumes, described, attached, listed, unguarded, book, day }
 }

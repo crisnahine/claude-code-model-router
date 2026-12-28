@@ -15,7 +15,7 @@ import type { Decision } from '../../plugins/model-router/hooks/core/types.ts'
 import { cases } from './cases.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
-const { began, boardOf, labelNow, forget, leaveStages, keepClosed, noted, openAtStart, openGroup, PANE, publish, putAway, shut, snapshot, toggle, unfold, woke } = await import('../../plugins/model-router/hooks/mod/board.ts')
+const { began, boardOf, labelNow, forget, leaveStages, noted, openAtStart, openGroup, PANE, publish, putAway, snapshot, toggle, unfold, woke } = await import('../../plugins/model-router/hooks/mod/board.ts')
 const { again } = await import('../../plugins/model-router/hooks/mod/status.ts')
 const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/answers.ts')
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
@@ -2120,32 +2120,30 @@ test('each beat draws the line under an app\'s prompt again where it says someth
   assert.deepEqual(said.map(plainly), ['1 working · $0.100 est.', '1 working · $0.200 est.'])
 })
 
-test('a new session opens the pane unless the person closed it, by its button, by hand or by the command', async () => {
-  for (const [by, close] of Object.entries({ hand: $ => keepClosed($, true), button: shut, command: $ => toggle($, desk()) } as Record<string, ($: any) => Promise<unknown>>)) {
-    const { $, did, store } = engine()
-    await openAtStart($, desk())
-    await close($)
-    await openAtStart($, desk())
-    assert.deepEqual([did.opened, store], [1, { 'view-closed': true }])
-    assert.equal(await toggle($, desk()), by === 'hand' ? 'The view is closed, and new sessions start without it. `/model-router view` opens it again.' : 'The view is open. `/model-router view` closes it.')
-  }
-})
-
-test('the view command says when the pane waits for room, when it can\'t open, and when the choice was not kept', async () => {
+test('the view command opens the pane or closes it, and says what it did or what is in the way', async () => {
+  const { $ } = engine()
+  assert.equal(await toggle($, desk()), 'The view is open. `/model-router view` closes it.')
+  assert.equal(await toggle($, desk()), 'The view is closed. `/model-router view` opens it again.')
   const waits = engine({}, { panes: [{ id: PANE, isPlaced: false }] })
   waits.$.ui.open = async () => ({ isPlaced: false, reason: 'the terminal is under 144 columns' })
   assert.equal(await toggle(waits.$, desk()), 'The view is open and waits for room to draw: the terminal is under 144 columns')
   waits.$.ui.open = async () => ({ isPlaced: false, reason: 'no-surface: no surface is attached ($.session.surfaces() is empty)' })
   assert.equal(await toggle(waits.$, desk()), 'There is nothing here to draw the view in, as in a `claude -p` run. It shows in a terminal or an app.')
-  const { $, did } = engine({ board: BOARD }, { panes: [{ id: PANE, isPlaced: true }] })
-  $.store.set = async () => { throw new Error('store busy') }
-  assert.equal(await toggle($, desk()), "The view is closed. New sessions still open it, since Claude Code couldn't save that.")
-  const { $: unread } = engine({ board: BOARD }, { panes: [{ id: PANE, isPlaced: true }] })
-  unread.store.get = async () => { throw new Error('store.json is malformed') }
-  assert.equal(await toggle(unread, desk()), "The view is closed. New sessions start without it while Claude Code can't read what it saved for Model Router.", 'which keeps the pane from opening')
   $.ui.open = async () => { throw new Error('no panes here') }
   assert.equal(await toggle($, desk()), "The view can't open here.")
-  $.agent.list = async () => { throw new Error('no list') }
+})
+
+test('a store or a state that fails keeps no pane from opening or closing', async () => {
+  const { $, did } = engine({ board: BOARD })
+  const broken = async () => { throw new Error('store.json is malformed') }
+  Object.assign($.store, { get: broken, set: broken, delete: broken })
+  Object.assign($.state, { get: broken, set: broken })
+  const mine = desk()
+  await openAtStart($, mine)
+  assert.equal(did.opened, 1)
+  assert.equal(await toggle($, mine), 'The view is closed. `/model-router view` opens it again.')
+  assert.equal(did.closed, 1)
+  $.agent.list = broken
   assert.equal(await snapshot($, desk()), undefined)
   assert.deepEqual(did.sets, [], 'the last board stays up')
 })

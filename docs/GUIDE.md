@@ -198,7 +198,7 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 | `haiku` runs an older Haiku | Your cloud provider's alias does that. [Set the version](#third-party-providers) |
 | `session_routing` is on, and your conversation stays on your session's model | Type `/model-router`. The line "Session routing is" says why, and without that line the option or the routing is off. A conversation that had an answer before the option acted, as when you had just installed or updated the plugin, stays there until you type `/clear`. `auto` acts only [where nothing names a model](#session-routing), on Opus 5.6 at `medium` effort or below: for other sessions set `always`. If you picked a model for this session, type `/model-router on`. |
 | Your conversation runs on Sonnet, and you want your session's model | [`session_routing`](#session-routing) took your prompt for ordinary work. Name your model in the next prompt, in a sentence of its own: "Use opus for this." `/model-router off` works too, but it also ends your limits for this session. In a terminal or VS Code you can also type `/model opus`. Choosing your session's model in an app's picker [changes nothing](#what-comes-before-session-routing). To end session routing for good, set the option to `off` |
-| The pane doesn't show | The terminal is narrower than 144 columns, or you closed it. Run `/model-router view` |
+| The pane doesn't show | The terminal is narrower than 144 columns, or you closed it in this window. Run `/model-router view` |
 | `/model-router` runs `/model-router:route`, or Claude answers it as a prompt | The mod isn't loaded. See [Where mods are blocked](#where-mods-are-blocked) |
 | "Model Router is off in this session", or "Model Router's check failed at this prompt" | Mods are blocked and Node.js is missing or too old. [Install Node.js 18 or later](#without-nodejs). With one that is new enough, the second message means that this check failed or took too long. If new sessions show it too, the log of `claude --debug` says why |
 | Nothing works in one repository | Its settings [turn the plugin off](#a-repository-can-turn-it-off) |
@@ -273,7 +273,7 @@ When Claude Code folds several background agents into one row, the line is missi
 
 ### The routing pane
 
-The pane opens when a session starts with you at the prompt. Claude Code shows it on its own only in a terminal of 144 columns or more, or 110 once you have opened it yourself. `/model-router view` opens or closes it. Once you close it, new sessions start without it until you open it again. It looks like this, with figures that are made up:
+The pane opens with each session that has you at the prompt, a new one or one you resume. In a terminal Claude Code shows it on its own only from 144 columns on, or from 110 once you have opened it yourself, until you close it by hand. `/model-router view` opens or closes it. Closing it counts for that window alone, where it stays closed over a `/clear`, a compaction and a `/resume`. It looks like this, with figures that are made up:
 
 ```text
 ▁▃▅▇ Model Router                                          routing on

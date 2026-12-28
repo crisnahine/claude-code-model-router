@@ -64,6 +64,8 @@ declare module 'claude-code' {
       search: { was: string | null; set: string } | null
       // The agent and the group of earlier ones that the person opened in the pane, and the failed and stopped ones they have seen.
       unfolded: { id: string | null; group?: string | null; seen?: string[] }
+      // Whether the person closed the pane in this window.
+      closed: { isClosed: boolean }
     }
   }
 }
