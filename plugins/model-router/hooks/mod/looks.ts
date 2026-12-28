@@ -46,7 +46,7 @@ async function whyNotSaved($: EngineInterface, value: LookName): Promise<string 
   const rows = await $.config.list().catch(() => null)
   const row = rows?.find(({ key }) => key === ROW)
   if (rows && !row) return `To keep it for new ones, ${toSet(`\`look\` to \`${value}\``, await optionsAt($))}.`
-  if (row?.isLocked) return "A setting that can't be changed here chooses the look of new ones."
+  if (row?.isLocked) return 'A locked setting names the look of new ones.'
   try {
     const { deny } = await $.config.set({ key: ROW, value })
     return deny === undefined ? null : `Claude Code didn't save it: ${deny}`
@@ -66,7 +66,7 @@ async function save($: EngineInterface, live: Live): Promise<string | null> {
   if (why === null) live.options = { ...live.options, look: on }
   await change(was => (why === null ? { on: was.on, over: [on] } : { ...was, over: [option], isHeld: true }))
   if (why !== null) $.clock.after(ENDED_MS, () => { void saves(() => $.store.delete(UNSAVED)) })
-  return why === null ? null : `The pane shows ${lookNamed(on).title} in this session only. ${why}`
+  return why === null ? null : `Only this session shows ${lookNamed(on).title}. ${why}`
 }
 
 /** Saves once no other press came for a moment, one save after the other. Where it can't, the person is told once. */

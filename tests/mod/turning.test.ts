@@ -115,10 +115,10 @@ test('a narrow and low pane has the button too', async () => {
 
 test('where the look can\'t be saved it holds for this session, over a load of the mod too, and one line says so once', async () => {
   const cases: [change: (saves: Saves) => void, says: RegExp][] = [
-    [saves => { saves.answer = async () => ({ deny: 'an administrator said no' }) }, /^The pane shows the \w[\w ]* in this session only\. Claude Code didn't save it: an administrator said no$/],
-    [saves => { saves.answer = async () => { throw new Error('EACCES') } }, /^The pane shows .* in this session only\. Claude Code didn't save it\.$/],
-    [saves => { saves.row!.isLocked = true }, /^The pane shows .* in this session only\. A setting that can't be changed here chooses the look of new ones\.$/],
-    [saves => { saves.row = null }, /^The pane shows .* in this session only\. To keep it for new ones, set `?look`? to `?\w+`? in \/config\.$/],
+    [saves => { saves.answer = async () => ({ deny: 'an administrator said no' }) }, /^Only this session shows the \w[\w ]*\. Claude Code didn't save it: an administrator said no$/],
+    [saves => { saves.answer = async () => { throw new Error('EACCES') } }, /^Only this session shows .*\. Claude Code didn't save it\.$/],
+    [saves => { saves.row!.isLocked = true }, /^Only this session shows .*\. A locked setting names the look of new ones\.$/],
+    [saves => { saves.row = null }, /^Only this session shows .*\. To keep it for new ones, set `?look`? to `?\w+`? in \/config\.$/],
   ]
   for (const [change, says] of cases) {
     const { s, saves } = await opened()
