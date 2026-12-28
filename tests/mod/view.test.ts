@@ -22,7 +22,7 @@ const { again } = await import('../../plugins/model-router/hooks/mod/status.ts')
 const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/answers.ts')
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
 const draws = await import('../../plugins/model-router/hooks/view/draw.ts')
-const { goneRoutes, groupsOf, inOrder, listOf, sightOf, whenOf, within } = await import('../../plugins/model-router/hooks/view/list.ts')
+const { goneRoutes, groupsOf, listOf, sightOf, sortedOut, whenOf, within } = await import('../../plugins/model-router/hooks/view/list.ts')
 const { ALL, counts, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
 const { chip, cut, familyOf, lasted, modelName, money, plainName, rowsOf, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
@@ -522,7 +522,7 @@ const over = (id: string, end: number, more: Partial<Agent> = {}): Agent => agen
 
 test('the list has those at work first, then the failed until they were seen, then the others by when they ended', () => {
   const agents = [over('early start, late end', at(15, 50), { started: at(9), ms: at(15, 50) - at(9) }), over('failed', at(10), { status: 'failed' }), over('stopped', at(11), { status: 'killed' }), over('done', at(15)), agent('waits', { status: 'waiting' }), agent('works', { status: 'running', started: at(8) })]
-  const ids = (seen?: string[]): string[] => inOrder(agents, seen).map(({ id }) => id)
+  const ids = (seen?: string[]): string[] => Object.values(sortedOut(agents, seen)).flat().map(({ id }) => id)
   assert.deepEqual(ids(), ['works', 'waits', 'stopped', 'failed', 'early start, late end', 'done'])
   const failed = agents[1]!
   assert.deepEqual(ids([sightOf(failed)]), ['works', 'waits', 'stopped', 'early start, late end', 'done', 'failed'])
@@ -1301,13 +1301,13 @@ test('the session is shown with its model, its effort where one is known, and th
 
 test('agents are counted by state, those that may need the person first, and listed with those at work on top', () => {
   assert.deepEqual(counts(BOARD.agents).map(({ state, count }) => `${count} ${state}`), ['1 working', '1 failed', '1 done'])
-  assert.deepEqual(inOrder([DONE, WORKING, FAILED]).map(({ id }) => id), ['a3', 'a2', 'a1'])
+  assert.deepEqual(Object.values(sortedOut([DONE, WORKING, FAILED])).flat().map(({ id }) => id), ['a3', 'a2', 'a1'])
   assert.deepEqual([total([]), total([agent('x', { ms: 5 })]), total([DONE, agent('x', { ms: 5 })]), total([DONE, agent('x', { status: 'ended' })]), total([DONE, agent('x', { status: 'running' })])], ['', '', 'at least $0.004', 'at least $0.004', '$0.004'])
 })
 
 test('a sum is the same in the pane, on its rung and in the status line, whichever agent each of them adds first', () => {
   const agents = [0.0015, 0.03, 0.12, 0.12].map((usd, at) => agent(`c${at}`, { model: 'claude-opus-5-5', usd, ms: 1 }))
-  const sums = [agents, inOrder(agents)].flatMap(some => [total(some), ...ladderOf(VIEW, some).rungs.filter(({ usd }) => usd).map(({ usd }) => money(usd))])
+  const sums = [agents, [...agents].reverse()].flatMap(some => [total(some), ...ladderOf(VIEW, some).rungs.filter(({ usd }) => usd).map(({ usd }) => money(usd))])
   assert.deepEqual(sums, Array(4).fill('$0.272'))
 })
 

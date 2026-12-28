@@ -6,9 +6,6 @@ import { endOf } from './ladder'
 import type { Agent, Gone, Past, Route } from './ladder'
 import { clock, stateOf } from './marks'
 
-/** What the person did in the pane: the agent and the group they opened, and the failures they put away. */
-export type Opened = { id: string | null; group?: string | null; seen?: string[] }
-
 const HOUR = 3_600_000
 const HOURS = 12 // for as long an hour has a group of its own, and an older one goes into its day's
 
@@ -28,10 +25,6 @@ export function sortedOut(agents: readonly Agent[], seen: readonly string[] = []
   const over = latest.filter(agent => !works.includes(agent) && !waits.includes(agent)).sort((a, b) => (endOf(b) ?? 0) - (endOf(a) ?? 0))
   const isNew = (agent: Agent): boolean => isTrouble(agent) && !seen.includes(sightOf(agent))
   return { working: [...works, ...waits], trouble: over.filter(isNew), ended: over.filter(agent => !isNew(agent)) }
-}
-export const inOrder = (agents: readonly Agent[], seen?: readonly string[]): Agent[] => {
-  const { working, trouble, ended } = sortedOut(agents, seen)
-  return [...working, ...trouble, ...ended]
 }
 
 /** Agents that ended in one hour or on one day, from `from` to `to`. Neither is there where nobody knows when they ended. */
