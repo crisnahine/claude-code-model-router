@@ -161,8 +161,9 @@ export function rowsOf(text: string, room: number): number {
   return rows
 }
 
+/** In whole seconds that are over, as Claude Code's own list has it. */
 export function lasted(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000))
+  const seconds = Math.max(0, Math.floor(ms / 1000))
   const [minutes, hours] = [Math.floor(seconds / 60), Math.floor(seconds / 3600)]
   if (hours) return `${hours}h ${minutes % 60}m`
   return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`

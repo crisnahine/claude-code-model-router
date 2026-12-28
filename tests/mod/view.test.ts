@@ -123,7 +123,7 @@ test('a state has a word and a shape of its own, in color or without', () => {
 
 test('figures are short: money, time, tokens', () => {
   assert.deepEqual([0.0004, 0.0421, 0.5, 0.9994, 0.9995, 0.99999, 1, 12.345, 1272.04].map(money), ['<$0.001', '$0.042', '$0.500', '$0.999', '$1.00', '$1.00', '$1.00', '$12.35', '$1,272.04'])
-  assert.deepEqual([-5, 900, 59_600, 97_000, 3_720_000].map(lasted), ['0s', '1s', '1m 0s', '1m 37s', '1h 2m'])
+  assert.deepEqual([-5, 900, 1_900, 59_900, 97_000, 3_720_000].map(lasted), ['0s', '0s', '1s', '59s', '1m 37s', '1h 2m'])
   assert.deepEqual([0, 640, 1000, 21_940, 999_949, 999_950, 1_200_000].map(short), ['0', '640', '1.0k', '21.9k', '999.9k', '1.0M', '1.2M'])
 })
 

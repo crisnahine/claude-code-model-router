@@ -96,6 +96,7 @@
 - `/model-router models` says in words why a model rests, with the error's code behind them, and names the button in the pane that tries it again now.
 - Where no agent can start, the pane says what to do about it, and `/model-router` no longer speaks of "this agent", since none is meant there.
 - In the pane, escape codes in an agent's name leave no rest such as "[31m", and a joined emoji, a flag or a keycap stays whole and counts with its real width.
+- The time of an agent in the pane is often no longer a second more than in Claude Code's own list. Both count only seconds that are over.
 
 ### For contributors
 
