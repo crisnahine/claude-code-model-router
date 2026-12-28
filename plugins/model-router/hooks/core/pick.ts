@@ -530,7 +530,9 @@ function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): 
     why += `; no usable model is at or under ${low} or the bound, so the call names ${low}`
     clamped = low
   }
-  out.version = exactly(reg, facts, namesIn(reg, facts, rule), clamped, settings.cap ?? top, settings.floor)
+  // A level that writes a model on a call which the variable decides keeps the very name that has there.
+  const variable = isRaised && envDefault && source === 'router' ? settings.subagentModel : null
+  out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable], clamped, settings.cap ?? top, settings.floor)
   // Only the user's own exact ID reopens a family the lists close, never a project's.
   const projectId = source === 'rule' && clamped !== target && facts.listed.has(target) && !reg.family(rule.model)
     && reg.family(rule.suggested) === target
@@ -552,7 +554,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): 
   const [last, changed] = effortOn(wanted(clamped), clamped, facts, !(start.sets && clamped === start.target))
   Object.assign(out, { model: clamped, source, level, because, reason: why + changed + heldClause(out), isFloor: !!last && last !== start.sets })
   if (own || isByName(facts, reg, settings, clamped)) return unnamed(out, clamped, last, !!own?.noModel)
-  if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return out
+  if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return Object.assign(out, variable && { version: null })
   return Object.assign(out, { action: 'rewrite', effort: last })
 }
 

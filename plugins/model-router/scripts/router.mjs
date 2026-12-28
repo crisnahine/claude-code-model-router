@@ -1259,7 +1259,8 @@ function held(facts, reg, settings, start) {
     why += `; no usable model is at or under ${low} or the bound, so the call names ${low}`;
     clamped = low;
   }
-  out.version = exactly(reg, facts, namesIn(reg, facts, rule), clamped, settings.cap ?? top, settings.floor);
+  const variable2 = isRaised && envDefault && source === "router" ? settings.subagentModel : null;
+  out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable2], clamped, settings.cap ?? top, settings.floor);
   const projectId = source === "rule" && clamped !== target && facts.listed.has(target) && !reg.family(rule.model) && reg.family(rule.suggested) === target;
   if (projectId) {
     out.held = withNote(out.held, `a project's model-router.json raises ${agentName(agent)} to ${target}, held to ${clamped}: an exact ID a list names opens its closed family only when the call, your own rule or the agent's file names it`);
@@ -1279,7 +1280,7 @@ function held(facts, reg, settings, start) {
   const [last, changed] = effortOn(wanted(clamped), clamped, facts, !(start.sets && clamped === start.target));
   Object.assign(out, { model: clamped, source, level, because, reason: why + changed + heldClause(out), isFloor: !!last && last !== start.sets });
   if (own2 || isByName(facts, reg, settings, clamped)) return unnamed(out, clamped, last, !!own2?.noModel);
-  if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return out;
+  if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return Object.assign(out, variable2 && { version: null });
   return Object.assign(out, { action: "rewrite", effort: last });
 }
 function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {

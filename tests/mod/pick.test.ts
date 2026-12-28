@@ -1436,6 +1436,19 @@ test('a rule\'s level lifts an agent off CLAUDE_CODE_SUBAGENT_MODEL as off its o
   assert.equal(goes({ ...at, mine: { [AGENTS]: 'fable' } }, mine), 'fable null', 'one that already runs on more')
 })
 
+test('a rule\'s level keeps the exact version and the [1m] that CLAUDE_CODE_SUBAGENT_MODEL names, and sets the effort alone', () => {
+  const at = (level: string, set: string, ask: Ask = {}, more: Machine = {}) => goes({ own: { agents: { mine: { level } } }, mine: { [AGENTS]: set }, ...more }, { agent: 'mine', ...ask })
+  assert.deepEqual([at('complex', 'claude-opus-5-5'), at('standard', 'claude-sonnet-4-5-20250929'), at('lookup', 'claude-haiku-4-5-20251001'), at('complex', 'opus[1m]')],
+    ['claude-opus-5-5 high', 'claude-sonnet-4-5-20250929 medium', 'claude-haiku-4-5-20251001 medium', 'opus[1m] high'])
+  assert.equal(at('complex', 'claude-sonnet-4-5-20250929', {}, { options: { max_tier: 'sonnet' } }), 'claude-sonnet-4-5-20250929 high', 'also under a limit')
+  assert.equal(at('complex', 'claude-opus-5-5', {}, { mine: {}, theirs: { [AGENTS]: 'claude-opus-5-5' } }), 'claude-opus-5-5 high', 'and where a project names it')
+  assert.equal(at('complex', 'claude-haiku-4-5-20251001'), 'opus high', 'a stronger model than the variable\'s has no version to keep')
+  assert.equal(at('complex', 'claude-opus-5-5', { model: 'haiku' }), 'opus high', 'and the variable has no say where the call names a model')
+  assert.equal(at('hardest', 'claude-opus-5-5', {}, { own: { agents: { mine: { model: 'sonnet', level: 'hardest' } } } }), 'opus high', 'or the rule itself names one')
+  assert.equal(at('hardest', 'claude-opus-5-5', { file: { effort: 'low' } }), 'as it came', 'nor is it written where the level changes nothing')
+  assert.equal(call({ isAliasOnly: true, own: { agents: { mine: { level: 'complex' } } }, mine: { [AGENTS]: 'claude-opus-5-5' } }, { agent: 'mine' }).ends, 'opus')
+})
+
 test('a user\'s own variable on a model the lists close isn\'t told as a project\'s', () => {
   const at = { session: 'opus', user: { availableModels: ['sonnet', 'opus'] }, mine: { [AGENTS]: 'fable' } }
   assert.match(call(at, { agent: 'mine' }).reason, /; availableModels and deniedModels don't allow fable here, so it runs on opus, the strongest usable model under it$/)
