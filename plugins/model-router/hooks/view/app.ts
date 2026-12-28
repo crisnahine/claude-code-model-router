@@ -42,7 +42,8 @@ function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number, isLow:
   const small = (children: RenderChildren, look: { dimColor?: true; color?: string; weight?: 'medium' | 'semibold' } = {}): RenderElement => kit.Text({ size: 'footnote', tabular: true, ...look, children })
   const figure = (width: number, text: string, look?: { dimColor: true }): RenderElement => kit.Box({ width, flexShrink: 0, justifyContent: 'flex-end', children: small(text || ' ', look) })
   const isBrief = isLow && !isOpen && !!model
-  const [time, cost] = [timeOf(agent, shown.board?.now).replace(isBrief ? /(?<=m)\s\d+s$/ : /$^/, ''), costOf(agent)]
+  const [took, cost] = [timeOf(agent, shown.board?.now), costOf(agent)]
+  const time = isBrief ? took.replace(/(?<=m)\s\d+s$/, '') : took
   // The words of an effort, a time and a cost wrap as one, where a line has room for them.
   const apart = [isBrief ? '' : textOf(effortPart(agent.effort ?? route?.effort, 'app')), ...(isNarrow ? [time, cost] : [])].filter(Boolean).map(text => [{ text: isTiny ? text.replaceAll('\u00a0', ' ') : held(text, 'app') }])
   const why = textOf(joined([isBrief ? [] : whyParts(route, 'app', model), ...apart], 'app'))
@@ -65,7 +66,7 @@ function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number, isLow:
 /** An agent as the look's own row shows it, in one line until a press unfolds it. */
 function agentRow(kit: Kit, agent: Agent, shown: Shown, columns: number, draw: NonNullable<Look['appRow']>): RenderElement {
   const route = routeOf(shown.view, agent)
-  const [model, state, now] = [modelOf(agent, route), stateOf(agent.status), shown.now ?? 0]
+  const [model, state, now] = [modelOf(agent, route), stateOf(agent.status), shown.now]
   const isNew = (at: number | undefined): boolean => at !== undefined && now >= at && now - at < RECENT_MS
   const was = state === 'working' ? (isNew(agent.started) ? 'none' as const : undefined) : isNew(endOf(agent)) ? 'working' as const : undefined
   const isQuiet = state === 'done' || !!shown.seen?.includes(sightOf(agent))
@@ -83,7 +84,7 @@ const OPENED = 100 // the cards of an open group
  *  rest by when they ended. The desktop app makes a whole card the button for it; the others draw only a button's label, so there one button opens
  *  them all. */
 function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow: boolean): RenderElement {
-  const { acts, unfolded, open, gone = [], board, now } = shown
+  const { acts, unfolded, open, gone = [], now } = shown
   const { working, trouble, ended, groups } = listOf(shown, isLow ? FEW : mostOf(shown))
   const draw = (agent: Agent): RenderElement => {
     const { appRow } = shown.look
@@ -92,7 +93,7 @@ function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow:
   }
   const drawGroup = (group: Group): RenderElement[] => {
     const isOpen = open === group.key
-    const agents = isOpen ? within(group, gone, now ?? board?.now ?? 0).slice(0, OPENED) : []
+    const agents = isOpen ? within(group, gone, now).slice(0, OPENED) : []
     const more = isOpen ? group.count - agents.length : 0
     const label = [`${whenOf(group)}: ${group.states.map(({ state, count }) => `${count} ${state}`).join(', ')}`, columns < NARROW ? '' : group.cost].filter(Boolean).join(', ')
     return [kit.Button({ key: group.key, label: `${foldMark(isOpen, 'app')} ${label}`, onPress: () => acts.open(group.key) }), ...agents.map(draw),

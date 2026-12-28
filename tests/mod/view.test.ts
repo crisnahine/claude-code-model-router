@@ -66,7 +66,7 @@ const drawCall = ($: any, e: any, row: any) => draws.drawCall($, e, row, LADDER)
 const drawPane = ($: any, e: any, acts: any, again: () => void) => draws.drawPane($, e, acts, again, LADDER)
 const drawStatus = ($: any, e: any, own: any) => draws.drawStatus($, e, own, LADDER)
 const none = async (): Promise<void> => {}
-const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, board: BOARD, manner: 'bars', look: LADDER, acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }, ...more })
+const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, board: BOARD, now: more.board?.now ?? NOW, manner: 'bars', look: LADDER, acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }, ...more })
 const lines = (parts: readonly (readonly Part[])[]): string[] => parts.map(textOf)
 
 const inTerminal = (more: Partial<Shown> = {}, columns = 100, rows = 40): string[] => said(terminalPane(kit(), shown(more), columns, rows))
@@ -562,7 +562,7 @@ test('an open group has the agents of its hour, also those the board only counts
   const [group] = groupsOf([over('b', at(15, 59))], gone.map(({ past }) => past), now)
   assert.deepEqual(within(group!, gone, now).map(({ id }) => id), ['b', 'gone'])
   assert.deepEqual(goneRoutes(gone), { t9: { model: 'opus' } })
-  const { groups } = listOf({ board: { now, agents: [] , past: gone.map(({ past }) => past) } }, 5)
+  const { groups } = listOf({ board: { agents: [], past: gone.map(({ past }) => past) }, now }, 5)
   assert.deepEqual(groups.map(({ count }) => count), [1, 1])
 })
 

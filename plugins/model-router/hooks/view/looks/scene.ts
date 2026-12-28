@@ -24,7 +24,7 @@ const spanOf = (agent: Agent): Pick<Actor, 'started' | 'ended'> => {
 }
 
 /** `runs` has those with no row only where they were read, which a look asks for with `isOverTime`. */
-export function sceneOf(shown: Pick<Shown, 'view' | 'board' | 'gone' | 'seen' | 'now' | 'manner'>): Scene {
+export function sceneOf(shown: Pick<Shown, 'view' | 'board' | 'gone' | 'seen' | 'manner'> & { now?: number }): Scene {
   const { view, board, gone = [], seen = [], manner } = shown
   const { agents = [], past, now } = board ?? {}
   const { rungs, beads } = ladderOf(view, agents, past)

@@ -139,7 +139,7 @@ const withSeen = (kit: Kit, parts: readonly Part[], trouble: readonly Agent[], s
 
 /** A group as a press on it opens it: when its agents ended, how, and what they cost. */
 function groupBlocks(kit: Kit, group: Group, shown: Sized, width: number, draw: Row): Block[] {
-  const { manner, gone = [], board, now } = shown
+  const { manner, gone = [], now } = shown
   const isOpen = shown.open === group.key
   const parts = joined(group.states.map(({ state, count }) => countPart(state, count, manner)), manner)
   const [when, cost] = [[{ text: whenOf(group) }, { text: manner === 'spoken' ? ': ' : '  ' }], group.cost ? [{ text: group.cost }] : []]
@@ -147,7 +147,7 @@ function groupBlocks(kit: Kit, group: Group, shown: Sized, width: number, draw: 
   const row = manner === 'spoken' ? words(kit, joined([[...when, ...parts], cost], manner), width) : ends(kit, width, [...when, ...parts], cost, mark)
   const head = { rows: row.rows, drawn: kit.Button({ key: group.key, onPress: () => shown.acts.open(group.key), children: kit.Box({ flexDirection: 'column', width, children: row.drawn }) }) }
   if (!isOpen) return [head]
-  const agents = within(group, gone, now ?? board?.now ?? 0).slice(0, OPENED)
+  const agents = within(group, gone, now).slice(0, OPENED)
   const more = group.count - agents.length
   const rows = [...agents.map(agent => column(kit, [draw(kit, agent, shown, width - INSET)], INSET)), ...(more > 0 ? [column(kit, [quiet(kit, `${more} more, without a line of their own`, width - INSET)], INSET + BAR)] : [])]
   return [head, { rows: 0, unfolded: rows.reduce((sum, one) => sum + one.rows, 0), drawn: kit.Box({ flexDirection: 'column', children: rows.map(({ drawn }) => drawn) }) }]

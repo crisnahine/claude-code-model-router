@@ -83,8 +83,7 @@ export type Listing = Sorted & { groups: Group[] }
 export function listOf({ board, seen, now }: Pick<Shown, 'board' | 'seen' | 'now'>, most: number, sorted = sortedOut(board?.agents ?? [], seen)): Listing {
   const { ended } = sorted
   const [shown, rest] = [ended.slice(0, most), ended.slice(most)]
-  const at = now ?? board?.now ?? Math.max(0, ...ended.map(agent => endOf(agent) ?? 0), ...(board?.past ?? []).map(one => one.at ?? 0))
-  return { ...sorted, ended: shown, groups: groupsOf(rest, board?.past ?? [], at, shown.length ? endOf(shown.at(-1)!) : undefined) }
+  return { ...sorted, ended: shown, groups: groupsOf(rest, board?.past ?? [], now, shown.length ? endOf(shown.at(-1)!) : undefined) }
 }
 
 const [FEW, LATEST] = [12, 8]

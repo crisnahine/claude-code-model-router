@@ -11,7 +11,7 @@ import { effortPart, whyParts } from './parts'
 /** What a press runs. */
 export type Acts = { route: (to: 'auto' | 'off') => Promise<unknown>; retry: () => Promise<unknown>; close: () => Promise<unknown>; unfold: (id: string) => Promise<unknown>; open: (group: string) => Promise<unknown>; putAway: (sights: readonly string[]) => Promise<unknown>; look: () => Promise<unknown> }
 /** `gone`: the agents with no row on the board, read where the person opened a group (`open`). `seen`: the failures they put away. */
-export type Shown = { view?: Routes; board?: Board; gone?: readonly Gone[]; unfolded?: string | null; open?: string | null; seen?: readonly string[]; now?: number; manner: Manner; look: Look; acts: Acts }
+export type Shown = { view?: Routes; board?: Board; gone?: readonly Gone[]; unfolded?: string | null; open?: string | null; seen?: readonly string[]; now: number; manner: Manner; look: Look; acts: Acts }
 
 export const NO_AGENTS = 'No agent has started since this session was opened. When Claude starts one, it shows here with the model it runs on.'
 const IS_OFF = 'Routing is off: the router leaves the model of each agent as it is.'
