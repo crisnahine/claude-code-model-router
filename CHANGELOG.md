@@ -8,69 +8,36 @@
 
 ### Fixed
 
-- With `max_tier` set, the short requests on what a running agent is at could still go out above it: where `min_tier` names a stronger model than `max_tier`, and where you ranked a model anew. They are turned off there too now, and also where the plugin can't read the process ID of Claude Code.
-- Where an agent was woken just as it ended, and the plugin heard of that end late, it could put the end down to the next run. That takes a slow moment or another mod that holds the news. A redo could then start from the wrong run, and a review could count for changes that it hadn't covered. What a run leaves is now filed with that run.
-- Where something failed just as the plugin turned a project's advisor off under `max_tier`, the advisor could stay off after you turned the plugin off, until you closed Claude Code. It comes back now.
-- In a terminal, an effort that you set on the slider of `/effort` was forgotten where an option of the plugin changed before your next prompt was done. The pane then showed the effort from before, and `auto` went by that one.
-- The mod now asks for a check where an agent's shell command wrote a document and the agent's own check then failed. That failed check used to count for the code that other agents had changed. Where mods are blocked, and where the agent wrote the document with a file tool, the ask came already.
-- With the mod, a check of another agent's that began after a long command had written code now covers that code. It used to count only where the command had ended by then, so Claude was asked for a check once more.
-- With the mod, an agent whose check failed, and that then ran a script another agent had changed, has that run counted as a check. The failed check used to rule the script out, so Claude was asked for a check once more.
-- Where a variable or `modelOverrides` runs a model's name on another family, `explain`, the policy, the status, the pane, the offer after a failed call and the note after a redo name the model that really runs. So they do for an agent that stays on your conversation's own model where an entry moves that one.
-- Where `modelOverrides` may run a named model on a weaker family, `explain` says so, and the note after a redo names no model.
-- Where `modelOverrides` runs your conversation's model on another family, the line under a fork's call and the pane name the limit that holds the fork, and the family it comes from. They could name the other limit, or one you hadn't set.
-- With the mod, a redo climbs from the model that `modelOverrides` ran the last run on. Before, one that did get more effort was told that it got nothing new.
-- A call that goes out at the model and effort it had no longer counts as changed. One whose model the router can't place, and replaces, now does.
+- **`max_tier` now holds an agent on a Claude model of a newer family where mods are blocked too.** The plugin had no rank for such a family there and let the agent go on. It now counts as the strongest, and the agent stops at its next tool call. Your session's own model stays, and so does one that a variable of yours forces on agents.
+- **`max_tier` now always holds the short requests on what a running agent is at.** They could still go out above it in three cases: with a `min_tier` above `max_tier`, with a model whose rank you changed, or where the plugin couldn't read the process ID of Claude Code.
+- **An agent file over 1 MiB no longer counts.** Claude Code skips it and runs the next agent of that name, but the mod chose the model and effort by the file it skips.
+- **A linked worktree with a `.claude/agents` folder of its own no longer gets the agents of its main copy.** Claude Code has none of them there, but the mod still chose by their files.
+- **A failed check of an agent that wrote a document by a shell command no longer counts for the code of other agents.** With the mod, Claude wasn't asked to check that code then.
+- **What an agent's run leaves now stays with that run, also where the agent is woken just as it ends.** In rare cases the next run got it. A redo could then start from the wrong model, and a review could count for changes that it hadn't seen.
+- With `max_tier` set, a project's advisor could stay off after you turned the plugin off, until you closed Claude Code. That took a failure at the moment the plugin turned it off.
+- An effort set on the slider of `/effort` in a terminal was forgotten where an option of the plugin changed before your next prompt was done. The pane showed the old effort, and `session_routing` at `auto` went by it.
+- With the mod, a check that began while another agent's long command was still running didn't count for the code which that command had already written. So Claude was asked for one check too many.
+- With the mod, running a script that another agent had changed didn't count as a check where the agent that ran it had a failed check before. Claude was asked for one more there too.
+- With the mod, a redo now climbs from the model that `modelOverrides` ran the last run on. Before, Claude could read that a redo got nothing new when it did get more effort.
+- Where a variable or `modelOverrides` runs a model's name on another family, `/model-router`, the pane and the notes to Claude now name the model that really runs. Where the plugin can't be sure of it, `/model-router explain` says so.
+- With `modelOverrides` on your conversation's model, the line under a fork's call could name the wrong limit, or one that you hadn't set.
+- With `session_family` set, a request or a hook on your session's model above `max_tier` is now told. An agent that stayed on that model is no longer told as moved.
+- Where mods are blocked, an agent whose request says `opus` and whose answer says `claude-opus-5-6` is no longer told as one that switched models.
+- `/model-router` no longer counts a call as changed that goes out as it came. It does count one whose model the plugin can't place and replaces.
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
-- With `session_family` set, what you and Claude are told of an agent, a hook or the session outside your limits counts your session's own model as that family. So a request or a hook on that name above `max_tier` is now told. An agent that starts on that name and gets its answers from the same family is no longer told as moved.
-- Without the mod, an agent whose request and answer name one model in two ways, such as `opus` and `claude-opus-5-6`, is no longer told as one that switched models. Its run counts as proof that the model works.
-- **An agent file over 1 MiB no longer counts.** Claude Code skips such a file and runs the next one of that name. The mod went by the one it skips, so it chose by the wrong model and effort.
-- **A linked worktree with agents of its own no longer gets those of its main copy.** Claude Code has none of them there, while the mod still read their files.
-- **Without Node.js, an agent on a Claude model of a newer family stops under `max_tier`.** The shell guard let it go on, since it knew no rank for that family. It now counts as the strongest, as with the mod, but for your session's own model.
-- **Every page that says when `session_routing: auto` acts now says all of it,** or links to [the guide](docs/GUIDE.md#session-routing). Four pages left out that it does nothing in `claude -p`, or where a project's settings name a model.
-- The guide and the security page say two more things of [sessions where mods are blocked](docs/GUIDE.md#with-nodejs). Under `min_tier` an agent stays on its model where every one from `min_tier` up is closed, also when one between the two is open. And a skill with `context: fork` is refused on a model outside your limits, also where managed settings force that model.
-- The guide names the built-in agents that `CLAUDE_CODE_SUBAGENT_MODEL` and the setting `unnamed` leave out. It had said that Plan has a model of its own, but it runs on your session's.
-- **Where mods are blocked, an agent on a Claude model of a newer family stops under `max_tier`, with Node.js and without it.** It went on, since the plugin knew no rank for that family. It now counts as the strongest, as with the mod. Your session's own model stays, and so does one that a variable of yours forces on agents.
+- Each page that says when `session_routing` at `auto` acts now says all of it, or links to [the guide](docs/GUIDE.md#session-routing). Some left out that it does nothing in `claude -p`, or where a project's settings name a model.
+- The guide names all five built-in agents that `CLAUDE_CODE_SUBAGENT_MODEL` alone doesn't move, and says more of [the limits where mods are blocked](docs/GUIDE.md#with-nodejs).
 
 ### For contributors
 
-- `tools/facts.py` ends a session with several prompts or at a terminal as it ends any other: with all that it started, and at the time limit also where a process still holds its output.
-- A case of `tools/facts.py` that installs a plugin says so where the installation failed. Until now it went on, and could pass or fail for that reason alone.
-- The tools that run the real Claude Code against a local endpoint share one module for it, `tools/local_session.py`. A session at a terminal or with several prompts now also counts for nothing where the mod didn't load.
-- A case of `tools/facts.py` gets the requests of one agent with `ran.of("A")` and their efforts with `ran.efforts("A")`.
-- Each fact that the mod knows of a session says in one place whether it outlives a `/clear` (`live.ts`), and the type check fails for one that doesn't.
-- The effort of the session itself, and the one that a request showed, are each worked out in one place (`live.ts`).
-- One table of cases says when Claude is asked for a check of an agent's work. The mod and the settings hooks are both held to it.
-- The mod and the settings hooks ask one function what a finished command says of the check in it. Before, each put the same six together by itself.
-- `tools/facts.py` has the case `folder-of-a-command`: a mod reads the folder that a command began in, also once a `cd` in it is done.
-- The tests' stand-in for Claude Code now plays `/clear`, `/resume`, `/branch`, a rewind and a reload of the mod as Claude Code 2.1.358 does.
-- The tests that clear, resume or reload a session let that stand-in do it. Four of them sent a `session.start` after a clear, which Claude Code doesn't.
-- The type check finds an event or a field in the mod's tests that Claude Code doesn't have.
-- `tools/facts.py` has a case for the order in which a woken agent's last run ends and its next one starts.
-- Where a variable or `modelOverrides` runs a model's name on another family, `explain`, the policy, the status, the pane, the offer after a failed call and the note after a redo name the model that really runs. So they do for an agent that stays on your conversation's own model where an entry moves that one.
-- Where `modelOverrides` may run a named model on a weaker family, `explain` says so, and the note after a redo names no model.
-- One method tells which family a name counts as, and one which family a run used.
-- The plugin's own agents are listed once, as `ROLE_AGENTS` in `hooks/core/notes.ts`.
-- Claude Code's order of efforts is written once.
-- `routeCall` says once what a call ends on, where it may end instead and whether the router changed it.
-- One table of machines now runs through both readers of a machine, the mod's and the settings hooks', in `tests/mod/readers.test.ts`.
-- Where a list of the model families is kept by hand, `tests/mod/families.test.ts` names its file when `config/models.json` has another one.
-- The settings hooks take the options and the settings keys they look for from two tables, and `tests/mod/keys.test.ts` names one that lacks a new entry.
-- `bench/run.py` keeps a reply that holds a rare line break, such as U+2028. Such a run used to count as one without an answer.
-- The check of the benchmark task `deadlock-three-modules` takes a right answer that prints something as it exits.
-- The hash that says two benchmark runs met the same check covers the whole folder of the task, but for the known answers, the brief and the generator. A new file in it counts by itself.
-- A benchmark check no longer fails a right JSON answer for a byte order mark at its start.
-- The table of all benchmark rounds has a module of its own, `bench/all_rounds.py`. `docs/BENCHMARKS.md` is the same as before.
-- The four benchmark reviews count findings by one piece of code, and no longer by a copy each. No grade changes.
-- One piece of code tells five benchmark checks which files a run changed. The check of `migrate-logging-six-packages` no longer fails a right answer for what a tool left in a protected folder, such as `.pytest_cache`.
-- A test runs the generator of each generated benchmark task and compares its files. Five generators now write `task.json` with the same line ends on Windows too.
-- [The page of the benchmark](bench/README.md#renewing-the-figures) says what the `recount.py` of a new round must answer. Seven names in `bench/run.py` that each round uses are public now.
-- **A test looks up every name on the architecture page in the source,** so the page can't go on naming a function, a file, a key or a type that is gone.
-- The architecture page says where an agent's requests go out, where the options are read and what the key `session` holds.
-- A chart that no page shows any more fails a test. Two of the round of 26 December are gone.
-- The page of the bench says which script writes a round's `runs.csv`, and which classes its tasks have.
-- The table of checks by hand names every row that needs the session check, and starts from `auto` as the default.
-- The steps for a new round name the test it needs and the charts of the round before that have to go.
-- The code calls the guide for agents a guide, as the glossary does, and no longer a rule.
+- The mod and the settings hooks are held to the same tables of cases: `readers.test.ts` for what they read of a machine, and `asks.test.ts` for when Claude is asked for a check.
+- A test names each list kept by hand that lacks a new model family (`families.test.ts`), option or settings key (`keys.test.ts`), and each name on the architecture page that the source no longer has.
+- The tests' stand-in for Claude Code plays `/clear`, `/resume`, `/branch`, a rewind and a reload as 2.1.358 does. The type check finds an event or a field in the mod's tests that Claude Code doesn't have.
+- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has four new cases: `worktree-agents`, `agent-file-size`, `folder-of-a-command` and `woken-order`.
+- `routeCall` says what a call ends on and whether the router changed it. `known` and `ranFamily` tell which family a name counts as, and which one a run used.
+- Benchmark checks no longer fail three kinds of right answer: JSON with a byte order mark, work that prints as it exits, and a folder that a tool left behind. `bench/run.py` keeps a reply with a rare line break in it.
+- The hash of a benchmark check covers all that can change its verdict. A test compares each generated task with what its generator writes.
+- [The bench page](bench/README.md#renewing-the-figures) says what the scripts of a new round must answer. The table of all rounds is in `bench/all_rounds.py`, and a chart that no page shows fails a test.
 
 ## 0.3.3 - 2026-12-28
 
