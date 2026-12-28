@@ -1783,8 +1783,27 @@ test('a redo climbs from the effort of the run\'s last request, and from no run 
   const on = (model: string, effort = 'medium', from = NOW) => transcript([['Read', {}, 1, 2]], { model, from }).replaceAll('"effort":"medium"', `"effort":"${effort}"`)
   assert.deepEqual(await redone(on('claude-opus-5-6')), [1, 'high'])
   assert.deepEqual(await redone(`${on('claude-opus-5-6')}\n${on('claude-opus-5-6', 'xhigh', NOW + 100)}`), [1, 'max'])
-  const [runs] = await redone(on('claude-sonnet-5-6').replaceAll('"requestedModel":"claude-sonnet-5-6"', '"requestedModel":"claude-opus-5-6"'))
-  assert.equal(runs, 0, 'sent as opus and answered by sonnet')
+  const [runs] = await redone(`${on('claude-opus-5-6')}\n${on('claude-sonnet-5-6', 'medium', NOW + 100)}`)
+  assert.equal(runs, 0, 'opus answered first, then sonnet')
+  const [unknown] = await redone(on('corp-llm').replaceAll('"requestedModel":"corp-llm"', '"requestedModel":"claude-opus-5-6"'))
+  assert.equal(unknown, 0, 'answered by a name that nobody can place')
+})
+
+test('a redo climbs from the model that answered every request, where settings that no file here holds send the one asked for on to it', async () => {
+  // Claude Code takes modelOverrides from --settings too, which no hook gets.
+  const m = machine()
+  const got: string[] = []
+  for (let n = 0; n < 5; n++) {
+    const [at, tool_use_id, more] = [NOW + n * 1000, `t${n}`, { effort: { level: 'medium' } }]
+    const input = { description: `${n ? 'Redo: ' : ''}Fix it` }
+    const sent: Dict = (await m.agent(input, { ...more, tool_use_id }, at))?.hookSpecificOutput.updatedInput ?? input
+    const [model, effort] = [sent.model === 'sonnet' ? 'claude-sonnet-5-6' : 'claude-opus-5-6', String(sent.effort ?? 'medium')]
+    const rows = transcript([['Read', {}, 1, 2], ['Read', {}, 3, 4]], { model: 'claude-sonnet-5-6', from: at }).replaceAll('"requestedModel":"claude-sonnet-5-6"', `"requestedModel":"${model}"`).replaceAll('"effort":"medium"', `"effort":"${effort}"`)
+    await stops(m, `a${n}`, [], { model, effort: { level: effort }, agent_transcript_path: m.write(`run${n}.jsonl`, rows) }, at + 100)
+    const said = await m.said('answered', report(`a${n}`, { ...more, tool_use_id, tool_response: { status: 'completed', agentId: `a${n}`, resolvedModel: model } }), at + 200)
+    got.push(`${effort}${/This redo ran on its model at max\. .* brings nothing new/.test(said) ? ', no more' : ''}`)
+  }
+  assert.deepEqual(got, ['medium', 'high', 'xhigh', 'max', 'max, no more'])
 })
 
 test('a redo runs above the run it redoes, once that run is over', async () => {

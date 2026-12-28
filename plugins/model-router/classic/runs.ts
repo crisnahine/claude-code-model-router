@@ -401,7 +401,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   // A first request that failed leaves no row in the transcript. What the agent was to run on is what its last run ended on, and for a call in the
   // background what its answer named.
   const startedAs = startedOn(session, agentId)
-  const from = last?.ran?.model ?? (startedAs && ranOn(setup, startedAs))
+  const from = (last?.ran?.isMoved ? null : last?.ran?.model) ?? (startedAs && ranOn(setup, startedAs))
   const models = ranIn(setup, log)
   const moved = isAuto && !stopped ? movedOutside(setup, name, models) ?? (reg.has(from) ? movedOutside(setup, name, [from!, ...models]) : null) : null
 
@@ -418,12 +418,15 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const mayStay = on && (last ? last.stays : stopped || strayed) ? new Set([...(startedAs ? [startedAs] : []), ...log.models.map(one => one.name)]) : null
   const stays = mayStay && (await Promise.all([...mayStay].map(isOutside))).every(Boolean) ? on : null
 
-  const family = reg.family(model ? ranOn(setup, model) : models.at(-1))
   const at = log.effort ?? effort
   const isOneModel = new Set(models).size <= 1
   const answers = log.models.filter(one => !one.isAsked).map(one => one.name)
   const by = switched(answers, name => setup.ranFamily(name)).length ? undefined : answers.at(-1)
-  const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: isBack && isOneModel,
+  const asked = new Set([...log.models.filter(one => one.isAsked).map(one => one.name), ...(model ? [model] : [])].map(name => ranOn(setup, name)))
+  // One name asked for each time and one other model in every answer: a setting that no file here holds sends it on, since a fallback asks by the new name.
+  const isMoved = !isOneModel && !!by && !!setup.ranFamily(by) && asked.size === 1
+  const family = isMoved ? setup.ranFamily(by) : reg.family(model ? ranOn(setup, model) : models.at(-1))
+  const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at), ...(isMoved ? { isMoved } : {}) } : null, answered: isBack && (isOneModel || isMoved),
     ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(stays ? { stays } : {}), ...(by ? { by } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(sent?.asked && sent.cap && reg.stronger(sent.asked, sent.cap) ? { sent: { asked: sent.asked, cap: sent.cap } } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work

@@ -121,11 +121,11 @@ export const started = (runs: Runs, agentId: string, run: Run): Runs => ({ ...ru
 export const without = (runs: Runs, calls: readonly string[]): Runs => ({ ...runs, out: Object.fromEntries(Object.entries(runs.out).filter(([id]) => !calls.includes(id))) })
 
 /** What the agent's last request carried, which is what its run ran at whatever was set on the call. */
-export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level' | 'model' | 'effort'>): Runs {
+export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level' | 'model' | 'effort' | 'isMoved'>): Runs {
   const run = runs.out[agentId]
   // No effort sent: the model takes none, so only a stronger model is a step up from it.
   if (!run) return runs
-  const { as = run.model, ...rest } = run
+  const { as = run.model, isMoved: _, ...rest } = run
   return { ...runs, out: { ...runs.out, [agentId]: { ...rest, ...at, noEffort: !isEffort(at.effort), ...(typeof as === 'string' && as !== at.model ? { as } : {}) } } }
 }
 
@@ -134,9 +134,9 @@ export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level'
 export function ended(runs: Runs, agentId: string, now: number, answered: boolean): Runs {
   const { [agentId]: run, ...out } = runs.out
   if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs, out }
-  const { level, model, as, effort, noEffort, isRedo } = run
+  const { level, model, as, isMoved, effort, noEffort, isRedo } = run
   const recent = Object.fromEntries(Object.entries(runs.done).filter(([, { at }]) => now - at < REDO))
-  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...(as === undefined ? {} : { as }), ...(noEffort ? { noEffort } : {}), ...(isRedo ? { isRedo } : {}), at: now }, Infinity))
+  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...(as === undefined ? {} : { as }), ...(isMoved ? { isMoved } : {}), ...(noEffort ? { noEffort } : {}), ...(isRedo ? { isRedo } : {}), at: now }, Infinity))
   const gone = done.slice(0, -1).sort(([, a], [, b]) => Number(!!a.isRedo) - Number(!!b.isRedo)).slice(0, Math.max(0, done.length - KEPT))
   return { out, done: Object.fromEntries(done.filter(entry => !gone.includes(entry))) }
 }

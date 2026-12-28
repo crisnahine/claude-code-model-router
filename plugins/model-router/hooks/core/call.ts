@@ -226,13 +226,14 @@ function getsMore(setup: Setup, facts: Facts, call: Call, decision: Decision, ea
   const effort = !decision.isHeld && efforts.every(isEffort) ? lowest(efforts) : null
   const goes = goesAs(setup, facts, decision)
   const [among, found] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)]
-  const [name, ran] = [bare(found?.name), reg.family(earlier.model)]
-  const isNamed = [goes, facts.definition?.model].includes(found?.name)
-  const unsure = (isNamed ? facts : facts.byVariable).unsure.get(name)
+  const isLeft = found?.ran === SESSION
+  const [name, ran] = [isLeft ? facts.parent : bare(found?.name), reg.family(earlier.model)]
+  const isNamed = isLeft || [goes, facts.definition?.model].includes(found?.name)
+  const unsure = isLeft ? undefined : (isNamed ? facts : facts.byVariable).unsure.get(name ?? '')
   // The same name went out for the run on record, which shows where it ends.
-  const isShown = isNamed && !!ran && facts.onRecord && name === (earlier.as ?? ran) && (!!unsure || !!among?.has(ran))
+  const isShown = isNamed && !!ran && facts.onRecord && name === (earlier.as ?? ran) && (!!unsure || !!earlier.isMoved || !!among?.has(ran))
   const least = reg.byStrength([...among?.keys() ?? [], ...(unsure ? [unsure] : [])])[0]
-  const model = isShown ? ran : least ?? (found?.ran === SESSION ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes))
+  const model = isShown ? ran : least ?? (isLeft ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes))
   if (!model || !ran || !parseLevel(earlier.level)) return null
   const at = (level: string | null): string | null => capped(level, facts.effortCaps.get(model), facts.effortLock)[0]
   return model === ran ? !earlier.noEffort && above(at(effort), at(isEffort(earlier.effort) ? earlier.effort : DEFAULT_EFFORT)) : reg.stronger(model, ran)
@@ -484,7 +485,7 @@ function wideId({ reg, lists, input: { parent } }: Setup, { action, model }: Dec
 function redoNote({ reg }: Setup, { earlier, effortCaps, effortLock }: Facts, { noStep, effort, model, was, because, reason }: Decision, { ends, orElse }: Outcome): string | null {
   if (!noStep) return null
   if (because?.kind === 'settings') return `This redo got no step up: ${reason}.`
-  const [on, ran] = [model || was, `This redo ran on ${(orElse === undefined && ends) || 'its model'}${effort ? ` at ${effort}` : ''}`]
+  const [on, ran] = [model || was, `This redo ran on ${(orElse === undefined && !earlier?.isMoved && ends) || 'its model'}${effort ? ` at ${effort}` : ''}`]
   // A limit that came since can put it on a weaker model, where a next one still gets more effort.
   const isLess = !!on && !!effort && reg.stronger(earlier?.model, on) && above(capped('max', effortCaps.get(on), effortLock)[0], effort)
   return isLess ? `${ran}, which is less than the last run got.` : `${ran}. The settings here and the models the user named allow no more, so the same call again brings nothing new.`

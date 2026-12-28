@@ -50,8 +50,8 @@ export type Moves = {
 }
 
 /** The run a marked redo climbs from. `as` is the alias that its call or file named, where another model answered: empty for
- *  any other name, which tells nothing of an alias. */
-export type Earlier = { level?: string | null; model?: string | null; as?: string; effort?: string | null; noEffort?: boolean; inherited?: boolean; isRedo?: boolean }
+ *  any other name, which tells nothing of an alias. `isMoved`: something unseen here sent every request for `as` on to `model`. */
+export type Earlier = { level?: string | null; model?: string | null; as?: string; isMoved?: boolean; effort?: string | null; noEffort?: boolean; inherited?: boolean; isRedo?: boolean }
 
 export type Facts = Moves & {
   byVariable: Moves // the same for a name in a variable, which goes by its pin in a conversation of its own family too

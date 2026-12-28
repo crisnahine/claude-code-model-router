@@ -188,9 +188,9 @@ export function takenOver({ parent, sessionEffort, takes, isOtherVersion }: Pick
 }
 
 /** The weakest family that the alias `name` may run on. The run that a redo climbs from shows where the one it was sent out on ends. */
-export function leastOf({ unsure, runs }: Pick<Moves, 'unsure' | 'runs'>, name: string, { as, model }: Earlier): string {
+export function leastOf({ unsure, runs }: Pick<Moves, 'unsure' | 'runs'>, name: string, { as, model, isMoved }: Earlier): string {
   const least = unsure.get(name)
-  return (least && model && (as ?? model) === name ? model : least) ?? runs.get(name) ?? name
+  return ((least || isMoved) && model && (as ?? model) === name ? model : least) ?? runs.get(name) ?? name
 }
 
 /** The most effort that one which the settings hooks write may take the place of: the turn's, else what the agent takes over, what is saved for the

@@ -526,6 +526,8 @@ def answer_names(h):
     yield "and Claude reads of no switch and of no redo that brought nothing", not re.search("switched models mid-run|brings nothing new", said_in(ran.rows[-1]))
     ran = h.session(agent("A", "opus"), model=opus, settings=one, env={"ANTHROPIC_DEFAULT_OPUS_MODEL": haiku})
     yield "an alias of the session's own family runs the session's ID by its entry, whatever its variable names", ran.on("A", sonnet)
+    ran = h.session(agent("A"), redo, redo, redo, router="hooks", model=opus, settings=one)
+    yield "the settings hooks see that model in the agent's transcript, so redos climb there too", [(row["model"], row["effort"]) for row in ran.rows if row["who"] in ("A", "R")] == [(sonnet, effort) for effort in ("medium", "high", "xhigh", "max")]
     h.put("config/settings.json", one)
     for router in ("mod", "hooks"):
         ran = h.session(agent("A"), redo, redo, router=router, options={"max_tier": "opus"}, model="fable")
