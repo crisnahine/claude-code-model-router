@@ -64,6 +64,12 @@ export function within({ key, agents }: Group, gone: readonly Gone[], now: numbe
   return [...agents, ...kept].sort((a, b) => (endOf(b) ?? 0) - (endOf(a) ?? 0))
 }
 
+/** The agents an opened group has a line for, `most` of them, and how many `more` it only counts. */
+export function openedOf(group: Group, gone: readonly Gone[], now: number, most: number): { agents: Agent[]; more: number } {
+  const agents = within(group, gone, now).slice(0, most)
+  return { agents, more: group.count - agents.length }
+}
+
 /** Where the calls of those agents went, by call. */
 export const goneRoutes = (gone: readonly Gone[]): Record<string, Route> => Object.fromEntries(gone.flatMap(({ row: { call }, route }) => (call && route ? [[call, route]] : [])))
 

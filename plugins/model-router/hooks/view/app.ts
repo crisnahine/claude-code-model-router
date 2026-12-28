@@ -4,7 +4,7 @@ import { ALL, counts, countPart, ESTIMATES, isOff, isUnfolded, lineOf, moreOf, N
 import type { Shown } from './facts'
 import { costOf, endOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
-import { listOf, mostOf, sightOf, whenOf, within } from './list'
+import { listOf, mostOf, openedOf, sightOf, whenOf } from './list'
 import type { Group } from './list'
 import type { Look } from './looks/look'
 import { sceneOf } from './looks/scene'
@@ -90,8 +90,7 @@ function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow:
   }
   const drawGroup = (group: Group): RenderElement[] => {
     const isOpen = open === group.key
-    const agents = isOpen ? within(group, gone, now).slice(0, OPENED) : []
-    const more = isOpen ? group.count - agents.length : 0
+    const { agents, more } = isOpen ? openedOf(group, gone, now, OPENED) : { agents: [], more: 0 }
     const label = [`${whenOf(group)}: ${group.states.map(({ state, count }) => `${count} ${state}`).join(', ')}`, columns < NARROW ? '' : group.cost].filter(Boolean).join(', ')
     return [kit.Button({ key: group.key, label: `${foldMark(isOpen, 'app')} ${label}`, onPress: () => acts.open(group.key) }), ...agents.map(draw),
       ...(more > 0 ? [kit.Text({ size: 'footnote', dimColor: true, children: `${more} more, without a line of their own` })] : [])]

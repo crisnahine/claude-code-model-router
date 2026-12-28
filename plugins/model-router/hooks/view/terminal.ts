@@ -5,7 +5,7 @@ import { briefly, countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadO
 import type { Shown } from './facts'
 import { costOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
-import { listOf, mostOf, sightOf, sortedOut, whenOf, within } from './list'
+import { listOf, mostOf, openedOf, sightOf, sortedOut, whenOf } from './list'
 import type { Group, Listing } from './list'
 import { NARROW } from './looks/look'
 import type { Look } from './looks/look'
@@ -147,8 +147,7 @@ function groupBlocks(kit: Kit, group: Group, shown: Sized, width: number, draw: 
   const row = manner === 'spoken' ? words(kit, joined([[...when, ...parts], cost], manner), width) : ends(kit, width, [...when, ...parts], cost, mark)
   const head = { rows: row.rows, drawn: kit.Button({ key: group.key, onPress: () => shown.acts.open(group.key), children: kit.Box({ flexDirection: 'column', width, children: row.drawn }) }) }
   if (!isOpen) return [head]
-  const agents = within(group, gone, now).slice(0, OPENED)
-  const more = group.count - agents.length
+  const { agents, more } = openedOf(group, gone, now, OPENED)
   const rows = [...agents.map(agent => column(kit, [draw(kit, agent, shown, width - INSET)], INSET)), ...(more > 0 ? [column(kit, [quiet(kit, `${more} more, without a line of their own`, width - INSET)], INSET + BAR)] : [])]
   return [head, { rows: 0, unfolded: rows.reduce((sum, one) => sum + one.rows, 0), drawn: kit.Box({ flexDirection: 'column', children: rows.map(({ drawn }) => drawn) }) }]
 }
