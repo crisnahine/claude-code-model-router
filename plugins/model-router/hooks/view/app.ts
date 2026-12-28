@@ -114,7 +114,8 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, 
   const agents = board?.agents ?? []
   const scene = sceneOf(shown)
   const [spent, rests] = [scene.cost, resting(shown)]
-  const width = Math.round(Math.min(MOST, Math.max(LEAST, (columns - 2 * PADDING) * CELL)) / STEP) * STEP
+  const room = (columns - 2 * PADDING) * CELL
+  const width = Math.round(Math.min(MOST, Math.max(LEAST, room)) / STEP) * STEP
   const said = notices(shown)
   const hasAgents = agents.length > 0 || !!board?.past?.length
   const isLow = hasAgents && rows < LOW
@@ -130,7 +131,7 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, 
       kit.Box({ width: LOOK, flexShrink: 0, justifyContent: columns < NARROW ? 'flex-start' : 'flex-end', children: kit.Button({ key: 'look', label: `Look: ${shown.look.name}`, onPress: () => shown.acts.look() }) }),
     ] }),
   ] })
-  const picture = shown.look.app(kit, scene, width)
+  const picture = shown.look.app(kit, scene, width, room)
   const map = picture ? [picture] : []
   const needs = said.length ? [kit.Box({ borderStyle: 'round', borderColor: 'warning', paddingX: 1, paddingY: TIGHT, columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', children: [
     kit.Box({ flexDirection: 'column', flexShrink: 1, children: said.map(text => kit.Text({ wrap: 'wrap', children: text })) }),

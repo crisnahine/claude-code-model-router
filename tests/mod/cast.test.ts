@@ -162,6 +162,19 @@ test("in an app no words under a figure are wider than its part, so none wraps, 
   }
 })
 
+test("in the narrowest side bar each model has a line, since words under four figures would lie on each other", () => {
+  const agents = ['haiku', 'sonnet', 'opus'].map(model => agent(model, model))
+  const columns = (width: number, room: number): any[] => all(cast.app(kit(), scene(agents, { manner: 'app' }), width, room) as any, 'Box').filter(({ props }) => /%$/.test(String(props.width)))
+  assert.equal(columns(220, 112).length, 0)
+  assert.equal(columns(220, 220).length, 4)
+})
+
+test('a model with nothing to do is asleep in each width, since resting is what one does after failed calls', () => {
+  const agents = ['haiku', 'sonnet', 'opus'].map(model => agent(model, model))
+  const drawn = [30, 45, 57, 90].map(width => cast.terminal(kit(), scene(agents), width).flatMap(({ drawn }) => [...said(drawn as any), ...all(drawn as any, 'Client').flatMap(({ props }) => said(MOVING[props.module]!(props.props, playing(props.props).surface)))]).join(' '))
+  for (const words of [...drawn, said(cast.app(kit(), scene(agents, { manner: 'app' }), 400) as any).join(' ')]) assert.match(words, /asleep/), assert.doesNotMatch(words, /rest/)
+})
+
 test('who sleeps is dimmed with no color of its own, and the shut eyes are gaps, so that both show in 16 colors on dark and on light', () => {
   const at = (more: Partial<Agent>): any[] => {
     const stage = stageOf([agent('a', 'opus', more)])
@@ -205,11 +218,4 @@ test('an app plays an event once, also where another comes while it is still in 
     return all(cast.app(kit(), { ...scene(agents, { manner: 'app' }), now }, 400) as any, 'Svg')[0]!.props.source as string
   })
   assert.equal([...new Set(pictures)].filter(one => one.includes('<rect') && one.includes('class="w')).length, 1)
-})
-
-test('a model with nothing to do is asleep, and only one that failed calls is said to rest', () => {
-  const rungs = VIEW.rungs.map(one => (one.name === 'sonnet' ? { ...one, out: 'resting after failed calls' } : one))
-  const pictures = [57, 30].flatMap(width => cast.terminal(kit(), scene([agent('one', 'haiku')], { view: { ...VIEW, rungs } }), width).map(({ drawn }) => said(drawn).join('\n')))
-  assert.ok(pictures.filter(text => text.includes('asleep')).length > 1, pictures.join('\n'))
-  for (const text of pictures) assert.doesNotMatch(text, /resting(?! after failed)/)
 })

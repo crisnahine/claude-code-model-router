@@ -25,8 +25,8 @@ export type Look = {
   /** In a terminal: the picture in at most `width` cells, and after it lower ones for a pane with fewer rows, down to one line. None is asked for a
    *  screen reader. A `Client` in it has a `key` of its own, so that the timers of one look end as another is drawn. */
   terminal: (kit: TerminalKit, scene: Scene, width: number) => readonly Picture[]
-  /** In an app: the picture, about `width` pixels wide. */
-  app: (kit: AppKit, scene: Scene, width: number) => RenderElement | undefined
+  /** In an app: the picture, about `width` pixels wide. A pane with less `room` than that scales a picture down, but not the words beside it. */
+  app: (kit: AppKit, scene: Scene, width: number, room?: number) => RenderElement | undefined
   /** Before the line under a terminal's prompt. */
   sign: (scene: Scene) => readonly Part[]
   /** Before an agent in the list of a terminal, one cell. */
