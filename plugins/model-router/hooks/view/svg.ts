@@ -5,25 +5,25 @@ import type { Bead, Ladder } from './ladder'
 import { cut, FAMILIES, MODEL, modelName, money, ORDER, styleOf } from './marks'
 import type { State } from './marks'
 
-const [GROUND, EDGE, RAIL, INK, FAINT, ROUTE, FAILED] = ['#0F1828', '#22304B', '#2C3E60', '#E7EDF6', '#9BA9BD', '#FFB23E', '#FF8088']
+export const [GROUND, EDGE, RAIL, INK, FAINT, ROUTE, FAILED] = ['#0F1828', '#22304B', '#2C3E60', '#E7EDF6', '#9BA9BD', '#FFB23E', '#FF8088']
 const NEUTRAL = '#8A8F98'
 const ROW = 34
 const LEFT = 16
 const COSTS = 62
 const LETTER = 6 // about, of a map's quiet words. A name's letters take 8 at most
 const APART = 14 // what an agent's mark needs beside the next one
-const FACE = 'font-family="ui-sans-serif, -apple-system, system-ui, Segoe UI, sans-serif"'
+export const FACE = 'font-family="ui-sans-serif, -apple-system, system-ui, Segoe UI, sans-serif"'
 
 // An app draws no picture that isn't well-formed XML, which can't hold a control letter or half of an emoji at all.
 const safe = (text: string): string => text.replace(/[^\x20-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '').replace(/[&<>"']/g, one => `&#${one.charCodeAt(0)};`)
 const [STRONG, QUIET, AT_END] = [`font-size="13" font-weight="600" fill="${INK}"`, `font-size="12.5" fill="${FAINT}"`, ' text-anchor="end"']
 /** Every text of a picture is drawn by this. */
-const words = (text: string, x: number, y: number, look: string): string => `<text x="${x}" y="${y}" ${look}>${safe(text)}</text>`
-const svg = (width: number, height: number, body: string): string =>
+export const words = (text: string, x: number, y: number, look: string): string => `<text x="${x}" y="${y}" ${look}>${safe(text)}</text>`
+export const svg = (width: number, height: number, body: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`
 
 /** Four bars of rising height, as many of them filled as the family is strong; a diamond for a family not known here. */
-function bars(model: string, x: number, y: number, shade: 'mid' | 'dark'): string {
+export function bars(model: string, x: number, y: number, shade: 'mid' | 'dark'): string {
   const style = styleOf(model)
   if (!style) return `<path d="M${x + 7} ${y}l5.5 6-5.5 6-5.5-6z" fill="${NEUTRAL}"/>`
   return [0, 1, 2, 3].map(at => `<rect x="${x + at * 3.75}" y="${y + 9 - at * 3}" width="2.75" height="${3 + at * 3}" rx="1" fill="${at < style.bars ? style[shade] : NEUTRAL}"${at < style.bars ? '' : ' opacity=".35"'}/>`).join('')
