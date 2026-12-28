@@ -26,8 +26,8 @@ const STATES: Readonly<Record<State, { mark: string; plain: string; color?: stri
   done: { mark: '✓', plain: 'v' },
   failed: { mark: '✗', plain: 'x', color: 'error' },
   stopped: { mark: '■', plain: '#', color: 'warning' },
-  waiting: { mark: '○', plain: 'o' },
-  ended: { mark: '○', plain: 'o' },
+  waiting: { mark: '○', plain: '~' },
+  ended: { mark: '○', plain: '~' },
 }
 
 export function stateOf(status: string): State {

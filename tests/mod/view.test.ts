@@ -108,6 +108,8 @@ test('a state has a word and a shape of its own, in color or without', () => {
   for (const manner of ['bars', 'plain'] as const) assert.equal(new Set(states.map(state => stateMark(state, manner))).size, 5, manner)
   assert.equal(new Set(states.map(state => stateIcon(state, 'opus').replace(/#\w{6}/g, ''))).size, 5)
   for (const state of states) assert.match(stateMark(state, 'plain'), ASCII)
+  const models = [...FAMILIES, 'corp-llm'].flatMap(model => (['bars', 'plain'] as const).map(manner => textOf(chip(model, manner))[0]))
+  for (const state of states) for (const manner of ['bars', 'plain'] as const) assert.equal(models.includes(stateMark(state, manner)), false, `${state} is no model`)
   // One whose end nobody knows gets no tick.
   for (const manner of ['bars', 'plain'] as const) assert.notEqual(stateMark('ended', manner), stateMark('done', manner))
   assert.doesNotMatch(stateIcon('ended', 'opus'), /<path/)
