@@ -289,6 +289,7 @@ Rules for a check:
 - It asks for fixed keys in a JSON answer, so a list of guesses fails, and takes a file with a byte order mark. `passcheck.answer` and `passcheck.finding` read an object that way. A check whose answer is a list reads it by itself, with `utf-8-sig`.
 - It exits 2 only by raising, which means that the check itself broke. So it never catches `Exception`.
 - It runs the work's code in a child, through `passcheck.probe`, since that code could exit 0 for the check. A probe never holds the answer. It writes its result as the last thing and ends with `os._exit(0)`, so nothing that the work prints as it exits can come after it.
+- When a check or a shipped test ends, so does what it started, but for a process that took a group of its own.
 - `passcheck.tests_pass` runs a shipped test, and fails when the run changed, removed or hid it.
 - A review reads its findings with `passcheck.findings` and counts them with `passcheck.match`, from its tables of defects and decoys. A finding counts within 2 lines of a defect.
 - `passcheck.changes` names the files that a run changed or added, but for those it may change and those that tools leave, such as `.pytest_cache`.

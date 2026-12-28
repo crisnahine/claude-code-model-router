@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -95,6 +96,19 @@ class Running(unittest.TestCase):
                 with out:
                     self.assertEqual(out.read(), b"")  # it ends once nobody holds the pipe
                 self.assertLess(time.monotonic() - start, 10)
+
+
+    def test_a_block_runs_in_a_thread_beside_the_main_one(self):
+        def run():
+            with headless.running([sys.executable, "-c", "pass"]) as proc:
+                proc.wait(timeout=60 * SLOWDOWN)
+            ended.append(proc.returncode)
+
+        ended = []
+        thread = threading.Thread(target=run)
+        thread.start()
+        thread.join()
+        self.assertEqual(ended, [0])
 
 
 class RunLimited(unittest.TestCase):

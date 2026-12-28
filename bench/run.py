@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import quality  # noqa: E402
 import record as router_record  # noqa: E402
 import rowfile  # noqa: E402
+from headless import running  # noqa: E402
 from rowfile import is_secret  # noqa: E402
 CLASSES = ("lookup", "implementation", "bugfix", "cross-module", "security-review", "root-cause", "design", "research",
            "document", "analysis", "operations")
@@ -655,9 +656,11 @@ def grade(check: Path, work: Path, answer: Path, timeout: int = GRADE_TIMEOUT) -
         if not os.access(work, os.R_OK | os.X_OK):  # the ignore callback never sees the root, and the harness owns it
             os.chmod(work, stat.S_IRWXU)
         shutil.copytree(work, copy, symlinks=True, ignore=uncopyable)
-        res = subprocess.run([*jail, sys.executable, "-I", "-c", _LAUNCH, str(check), str(copy), str(answer)],
-                             capture_output=True, cwd=scratch,
-                             env={**grading_env(dict(os.environ)), "TMPDIR": str(scratch)}, timeout=timeout)
+        with running([*jail, sys.executable, "-I", "-c", _LAUNCH, str(check), str(copy), str(answer)], cwd=scratch,
+                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                     env={**grading_env(dict(os.environ)), "TMPDIR": str(scratch)}) as proc:
+            out, err = proc.communicate(timeout=timeout)
+        res = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
     except subprocess.TimeoutExpired:  # code the run left that hangs the check fails the task, not the bench
         return Grade("fail", f"the check timed out after {timeout} s", digest, sandbox)
     except OSError as exc:

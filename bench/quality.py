@@ -12,6 +12,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Optional
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+from headless import running  # noqa: E402
+
 TEST_TIMEOUT = 60  # seconds one shipped test file may run
 TOTAL_TIMEOUT = 300  # seconds all the shipped tests of one run may take together
 LINE_COUNT_BYTES = 20_000_000  # a file left out of the row is read for its line count only up to this size
@@ -101,10 +104,10 @@ def _run(root: Path, tests: list[str], jail: list[str], env: dict, deadline: flo
             raise TimeoutError(f"the shipped tests passed the {TOTAL_TIMEOUT} s cap after {len(out)} of {len(tests)}")
         module = test[:-3].replace("/", ".")
         try:
-            res = subprocess.run([*jail, sys.executable, "-I", "-c", LAUNCHER, module, *_import_path(root, test)],
-                                 cwd=root, env=env, capture_output=True, timeout=min(TEST_TIMEOUT, left))
-            err = res.stderr.decode("utf-8", "replace")
-            out[test] = res.returncode == 0 and "OK" in err and "Ran 0 tests" not in err
+            with running([*jail, sys.executable, "-I", "-c", LAUNCHER, module, *_import_path(root, test)],
+                         cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                err = proc.communicate(timeout=min(TEST_TIMEOUT, left))[1].decode("utf-8", "replace")
+            out[test] = proc.returncode == 0 and "OK" in err and "Ran 0 tests" not in err
         except (OSError, subprocess.TimeoutExpired):
             out[test] = False
     return out

@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 
 VERSION_TIMEOUT = 30  # seconds for one `claude --version`
 
@@ -76,6 +77,9 @@ def end_group(proc) -> None:
 @contextlib.contextmanager
 def held():
     """Keeps a SIGINT or SIGTERM until the block ends, and hands it to its own handler then."""
+    if threading.current_thread() is not threading.main_thread():  # handlers run in the main thread only, and only it can set one
+        yield
+        return
     noted = []
     had = {one: signal.signal(one, lambda signum, frame: noted.append(signum))
            for one in (signal.SIGINT, signal.SIGTERM) if callable(signal.getsignal(one))}

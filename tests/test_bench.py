@@ -101,6 +101,19 @@ def spread(config, cls, tasks, runs, cost, solved=None, **extra):
             for r in rows(config, cls, [cost] * runs, [True] * solved + [False] * (runs - solved), f"{cls}-{t}", **extra)]
 
 
+def gone(pid):
+    """Whether the process ends soon; one that doesn't is killed, so no test leaves it behind."""
+    until = time.monotonic() + 10 * SLOWDOWN
+    while time.monotonic() < until:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    os.kill(pid, signal.SIGKILL)
+    return False
+
+
 class Slowdown(unittest.TestCase):
     def test_one_variable_multiplies_the_time_limits_and_leaves_them_alone_by_default(self):
         code = "import test_bench; print(test_bench.SLOWDOWN, test_bench.GRADE_GUARD)"
@@ -4226,6 +4239,18 @@ class BeyondPassOrFail(unittest.TestCase):
                     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
                     self.assertTrue(any(quality._run(work, [t], [], env, time.monotonic() + 60 * SLOWDOWN)[t] for t in unnamed))
 
+    def test_what_a_shipped_test_started_ends_with_it(self):
+        work, pid = self.dir / "work", self.dir / "pid"
+        shutil.copytree(self.repo, work)
+        (work / "test_one.py").unlink()  # the shipped copy is put back over it
+        (self.repo / "test_one.py").write_text(
+            "import subprocess, sys, unittest\n\n\nclass T(unittest.TestCase):\n    def test(self):\n"
+            "        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], stdin=subprocess.DEVNULL,\n"
+            "                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            f"        open({str(pid)!r}, 'w').write(str(child.pid))\n", encoding="utf-8")
+        quality.test_outcomes(self.repo, work, "x", self.dir / "s", [], dict(os.environ))
+        self.assertTrue(gone(int(pid.read_text(encoding="utf-8"))), "the child of the test still runs")
+
     def test_shipped_tests_stop_at_the_total_time_cap_and_the_row_keeps_the_error(self):
         task = {"id": "t", "dir": self.dir, "brief": "test_one.py"}
         work = self.dir / "work"
@@ -4907,6 +4932,17 @@ class Grading(unittest.TestCase):
             check = Path(tmp) / "check.py"
             check.write_text(body, encoding="utf-8")
             return run.grade(check, Path(tmp), Path(tmp) / "answer.txt", timeout=timeout)
+
+    def test_what_the_graded_code_started_ends_with_the_grade(self):
+        body = ("import subprocess, sys\n"
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], stdin=subprocess.DEVNULL,\n"
+                "                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                "print(child.pid, flush=True)\n")
+        # Without the sandbox, under which Linux gives the check process ids of its own.
+        with unittest.mock.patch.object(run, "grade_sandbox", return_value=([], None)):
+            graded = self.grade(body + "import os; os._exit(0)\n")
+        self.assertEqual(graded.verdict, "pass", graded.reason)
+        self.assertTrue(gone(int(graded.reason)), "the child of the check still runs")
 
     def test_a_run_that_removed_its_work_folder_failed(self):
         source = SESSION_STUB.replace('Path("ANSWER.json")', 'import shutil; shutil.rmtree(os.getcwd())  #', 1)
