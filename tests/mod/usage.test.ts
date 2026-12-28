@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import './load.ts'
 import type { Day } from '../../plugins/model-router/hooks/core/usage.ts'
 
-const { called, failedOnce, finished, NO_DAY, spent, together, usageData, usageText } = await import('../../plugins/model-router/hooks/core/usage.ts')
+const { called, failedOnce, finished, NO_DAY, runFailed, spent, together, usageData, usageText } = await import('../../plugins/model-router/hooks/core/usage.ts')
 
 const figures = (usd: number | null, tokens: Record<string, number> = {}, more: object = {}) => ({ usd, tokens, noPrice: false, plan: false, ...more })
 const calls = (...agents: string[]) => agents.reduce((day, agent) => called(day, { agent, level: 'standard', changed: false }), NO_DAY)
@@ -47,9 +47,9 @@ test('days add up in every figure', () => {
   const one = spent(finished(called(NO_DAY, { agent: 'a', level: 'standard', changed: false, redoes: 'lookup', held: 'why' }), 'a', 'm', 'high'), 'a', figures(1, { m: 5 }), null)
   const unpriced = (agent: string) => spent(NO_DAY, agent, figures(null), null)
   const two = failedOnce(spent(finished(called(NO_DAY, { agent: 'a', level: null, changed: true }), 'a', null, null), 'a', figures(2, { m: 7 }, { noPrice: true, plan: true }), null))
-  const day = together([one, two, failedOnce(NO_DAY)])
+  const day = together([runFailed(one), two, runFailed(runFailed(failedOnce(NO_DAY)))])
   assert.deepEqual(day.agents, { a: { calls: 2, changed: 1, levels: { standard: 1 }, efforts: { high: 1, unset: 1 }, ranOn: { m: 1, 'not reported': 1 }, priced: 2, usd: 3, guessed: 2 } })
-  assert.deepEqual([day.tokens, day.redos, day.errors, day.held, day.noPrice, day.plan], [{ m: 12 }, { lookup: 1 }, 2, { a: 'why' }, ['a'], true])
+  assert.deepEqual([day.tokens, day.redos, day.errors, day.failed, day.held, day.noPrice, day.plan], [{ m: 12 }, { lookup: 1 }, 2, 3, { a: 'why' }, ['a'], true])
   assert.deepEqual(together([unpriced('b'), one, unpriced('c')]).noEstimate, ['c', 'b'], 'the latest first')
   assert.deepEqual([usageData(7, null, together([two, one])).spend.subscription, usageData(7, null, one).spend.subscription], [true, false])
 })
@@ -81,14 +81,14 @@ test('the table says what was counted and what it left out', () => {
   assert.match(text, /\| a \| 1 \| 1 \| not reported x1 \| - \|/)
   assert.match(text, /\n\nSecond tries: 2\.\n/)
   assert.match(text, /\| not reported \| 1 \| - \|\n\| m \| 0 \| 1,234,567 \|/)
-  assert.match(text, /failed with a model error: 1\.\n\nClaude Code gives no estimate for these agents, such as workflow agents: a\./)
+  assert.match(text, /Calls for a model that isn't available to you: 1\.\n\nClaude Code gives no estimate for these agents, such as workflow agents: a\./)
   assert.doesNotMatch(text, /in all|subscription/)
   assert.deepEqual([usageText(7, null, NO_DAY), usageText(1, null, NO_DAY)], ['No activity recorded in the last 7 days.', 'No activity recorded today.'])
   day = spent(day, 'a', figures(2, {}, { noPrice: true, plan: true }), null)
   assert.match(usageText(7, null, day), /\| a \| 1 \| 1 \| not reported x1 \| no price \|\n[^]*\n\nClaude Code has no price for a model that these agents used, so no cost here counts it: a\./)
   assert.doesNotMatch(usageText(7, null, day), /in all|subscription/)
   assert.match(usageText(7, null, spent(day, 'b', figures(2), null)), /\n\*\*At least \$2\.00 in all\*\*, by Claude Code's own estimate and not the bill\.\nA session in this window was on a subscription/)
-  assert.doesNotMatch(usageText(7, null, calls('a')), /Second tries|model error|\| Model \|/)
+  assert.doesNotMatch(usageText(7, null, calls('a')), /Second tries|failed|isn't available|\| Model \|/)
 })
 
 test('the text leads with the total, then the models that ran most and the dearest agents, and counts the others in one row', () => {

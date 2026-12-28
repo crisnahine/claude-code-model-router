@@ -86,6 +86,7 @@
 - The pane, the line under the prompt and `/model-router usage` now give one sum for the same agents. For a model that Claude Code has no price for, `usage` added a cost at another model's rates, and the other two left it out. It is in no sum now, and such a sum says "at least". Costs also have the same digits everywhere, and a comma from $1,000 on.
 - In a terminal only a model's mark has its color now, and its name is plain text. "failed", "stopped", "routing off" and "no agent can start" stand out in bold in place of a color. With an ANSI theme, "failed" and "Opus" had the same faint red on the pane's gray ground, so a finished agent on Opus looked like a failed one.
 - `/model-router models` names a rule's model that looks misspelt, such as `opuss`. Nothing told of it before, and the agent was started on a model that doesn't exist.
+- `/model-router usage` says how many runs failed. Before, it named only those whose model isn't available, so the pane could show three failed agents and `usage` one.
 
 ### For contributors
 

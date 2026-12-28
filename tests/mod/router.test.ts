@@ -753,6 +753,18 @@ test('a run that failed or was stopped is no run a redo climbs from', async () =
   assert.deepEqual((await book()).runs, { out: {}, done: {} })
 })
 
+test('each run that failed counts, whatever it failed on, and usage says how many', async () => {
+  const { agent, day, fire } = await play()
+  const run = async (args: string): Promise<string> => (await fire('command.run', { command: 'model-router', args })).text
+  await agent({}, { reason: 'error' })
+  await agent({}, { reason: 'refusal' })
+  await agent({}, { reason: 'aborted' })
+  await agent({})
+  assert.equal((await day()).failed, 2)
+  assert.match(await run('usage'), /\n4 calls, 0 of them changed or refused\. Runs that failed: 2\.\n/)
+  assert.equal(JSON.parse(await run('usage --json')).failed_runs, 2)
+})
+
 test('a call that fails on its model names another, and one that fails on anything else says nothing', async () => {
   const { agent } = await play()
   const gone = await agent({ model: 'sonnet' }, { fails: 'API Error: 404 model: sonnet not_found_error' })

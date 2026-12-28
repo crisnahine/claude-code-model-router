@@ -7,7 +7,7 @@ import type { Book } from '../core/book'
 import { unseenText } from '../core/notes'
 import { ended, requested } from '../core/records'
 import type { Setup } from '../core/setup'
-import { finished, spent } from '../core/usage'
+import { finished, runFailed, spent } from '../core/usage'
 import type { Spent } from '../core/usage'
 import { checked, edited, isReviewer, shellLine } from '../core/work'
 import { began, noted } from './board'
@@ -202,6 +202,8 @@ export async function runEnded($: EngineInterface, live: Live, desk: Desk, e: En
   const now = Date.now()
   const agent = listed.find(({ id }) => id === e.agentId) ?? loop.row
   const isLast = run === loop.run
+  const status = run.isStopped ? 'killed' : STATUS[e.reason]
+  if (status === 'failed') void count($, now, runFailed)
   if (isLast) loop.isWorking = false, loop.row = undefined, forget(loop)
   const { name, model, effort } = ranOn(loop, run, agent, e.usage?.model)
   const used = agent ? figuresOf(agent, loop.summaries) : []
@@ -218,6 +220,6 @@ export async function runEnded($: EngineInterface, live: Live, desk: Desk, e: En
   // The view comes last, so where it fails nothing of the routing's own is lost.
   // One with no call, such as a fork the person started, is known only by Claude Code's own row, which goes soon after this.
   if (isLast && agent && !desk.old?.has(e.agentId)) began(desk, e.agentId, undefined, { name: agent.description, type: agent.type, now: agent.startTime })
-  if (isLast) noted(desk, e.agentId, { status: run.isStopped ? 'killed' : STATUS[e.reason], now, cost: agent?.cost, model, effort })
+  if (isLast) noted(desk, e.agentId, { status, now, cost: agent?.cost, model, effort })
   await saved
 }
