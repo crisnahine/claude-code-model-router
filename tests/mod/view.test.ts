@@ -1466,7 +1466,7 @@ test('why a call runs where it does, in a few words that hold for how the router
 })
 
 test('the picture of a terminal on the site is what the plugin draws of the same calls', () => {
-  const HUES: Record<string, string> = { planMode: 'h', suggestion: 's', claude: 'o', autoAccept: 'f', inactive: 'z', ...Object.fromEntries(FAMILIES.map((name, at) => [figureOf(name).body, 'HSOF'[at]])) } // the classes of the page
+  const HUES: Record<string, string> = { planMode: 'h', suggestion: 's', claude: 'o', autoAccept: 'f', ...Object.fromEntries(FAMILIES.map((name, at) => [figureOf(name).body, 'HSOF'[at]])) } // the classes of the page
   const QUARTERS = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█' // the first has none of its four quarters filled, the last has all
   type Run = [look: string, text: string]
   const lookOf = ({ color, dim, dimColor, strong, weight }: Record<string, any>): string => (color ? HUES[color]! : dim || dimColor ? 'd' : '') + (strong || weight ? 'b' : '')
@@ -1478,7 +1478,7 @@ test('the picture of a terminal on the site is what the plugin draws of the same
     if (node.props.backgroundColor) return [eyed(node.props)]
     return node.props.label ? [['', `[ ${node.props.label} ]`]] : below(node).flatMap(one => runsOf(one, lookOf(node.props) || look))
   }
-  const CELLS: Record<string, string> = { k1: '▁', k2: '▃', k3: '▅', k4: '▇', lid: '─' }
+  const CELLS: Record<string, string> = { k1: '▁', k2: '▃', k3: '▅', k4: '▇', lid: '▆' }
   const onPage = (html: string): Run[] => {
     const looks = ['']
     return [...html.matchAll(/<span class="([^"]*)">|(<\/span>)|<i class="([^"]*)"(?: style="width:(\d+)ch")?>(.?)<\/i>|<[^>]+>|([^<]+)/g)].flatMap(([, opens, closes, cell, width = 1, mark, text]): Run[] => {
@@ -1487,7 +1487,7 @@ test('the picture of a terminal on the site is what the plugin draws of the same
       const parts = cell?.startsWith('x ') ? cell.split(' ') : undefined
       if (parts) return [[`${looks.at(-1)}${parts.includes('eye') ? ' e' : ''}`, QUARTERS[['nw', 'ne', 'sw', 'se'].reduce((sum, part, bit) => sum + (parts.includes(part) ? 1 << bit : 0), 0)]!.repeat(Number(width))]]
       const words = cell === undefined ? text : mark || CELLS[cell]!
-      return words ? [[`${looks.at(-1)}${cell === 'lid' ? ' e' : ''}`, words]] : []
+      return words ? [[looks.at(-1)!, words]] : []
     })
   }
   /** The words in their colors. The spaces go, since a line of the page breaks where the terminal's wraps. */

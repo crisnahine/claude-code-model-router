@@ -12,6 +12,7 @@ type Figure = Moves & { body: string; poses: Record<string, readonly string[]> }
 export const INK = '#000000'
 export const REST: Step = ['sit']
 export const SORRY: Step = ['low']
+export const NAP: Step = ['nap'] // eyes in the upper half of their cells with a cell between them, so that shut ones can be flat gaps
 const GIVES: readonly Step[] = [['low'], ['sit', 1], ['sit', 1], REST]
 const GLAD: readonly Step[] = [['low'], ['sit', 1], ['sit', 2], ['sit', 1], ['low'], REST]
 
@@ -32,6 +33,7 @@ const sonnet: Figure = {
     sit: ['............', '.##......##.', '.##########.', '.##o####o##.', '.##########.', '..###..###..'],
     left: ['............', '.##......##.', '.##########.', '.##o####o##.', '.##########.', '..###.......'],
     right: ['............', '.##......##.', '.##########.', '.##o####o##.', '.##########.', '.......###..'],
+    nap: ['............', '............', '.##......##.', '.##########.', '.##o####o##.', '.##########.'],
     low: ['............', '............', '.##......##.', '.##########.', '.##o####o##.', '.##########.'],
   },
   works: [['left'], REST, ['right'], REST, ['left'], REST],
@@ -42,6 +44,7 @@ const opus: Figure = {
   body: '#D06A45',
   poses: {
     sit: ['############', '...######..#', '..########.#', '..##o##o##..', '..########..', '.##########.'],
+    nap: ['############', '...######..#', '..########.#', '..########..', '.##o####o##.', '.##########.'],
     look: ['############', '...######.#.', '..##o##o##.#', '..########..', '..########..', '.##########.'],
     low: ['............', '############', '...######..#', '..##o##o##.#', '.##########.', '.##########.'],
   },
@@ -66,6 +69,7 @@ const guest: Figure = {
   poses: {
     sit: ['............', '....####....', '..########..', '.##o####o##.', '..########..', '....####....'],
     low: ['............', '............', '..########..', '.##o####o##.', '.##########.', '...######...'],
+    nap: ['............', '............', '....####....', '..########..', '.##o####o##.', '..########..'],
   },
   works: [['low'], ['low'], REST, REST, REST, REST],
   gives: GIVES,
@@ -80,7 +84,8 @@ const DEEP = 8 // pixels from the ground to as high as one hops
 
 /** The pixels of a step, from the highest a hop goes down to the ground. */
 export function pixelsOf(model: string, [pose, up = 0]: Step): string[] {
-  const rows = figureOf(model).poses[pose]!
+  const { poses } = figureOf(model)
+  const rows = (poses[pose] ?? poses.sit)!
   const none = '.'.repeat(rows[0]!.length)
   return [...Array<string>(DEEP - rows.length - up).fill(none), ...rows, ...Array<string>(up).fill(none)]
 }
@@ -89,7 +94,7 @@ export function pixelsOf(model: string, [pose, up = 0]: Step): string[] {
 export type Cell = { text: string; ink?: 'behind' | 'over' }
 const QUADS = [' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█']
 
-/** The cells of a step, two pixels by two in each. Without color the open eyes are gaps in the body, and the shut and the crossed ones are letters. */
+/** The cells of a step, two pixels by two in each. Without color the eyes are gaps in the body, flat ones where they are shut, and crossed ones are letters. */
 export function cellsOf(model: string, step: Step, eyes: Eyes): Cell[][] {
   const pixels = pixelsOf(model, step)
   return Array.from({ length: DEEP / 2 }, (_, row) => {
@@ -98,9 +103,7 @@ export function cellsOf(model: string, step: Step, eyes: Eyes): Cell[][] {
       const four = [over[at * 2], over[at * 2 + 1], under[at * 2], under[at * 2 + 1]]
       const isEye = four.includes('o')
       if (isEye && eyes === 'cross') return { text: '×', ink: 'over' }
-      // Two eyes side by side get half a line each, or they would be one.
-      const isClose = [at - 1, at + 1].some(near => over.slice(near * 2, near * 2 + 2).includes('o') || under.slice(near * 2, near * 2 + 2).includes('o'))
-      if (isEye && eyes === 'shut') return { text: !isClose ? '─' : four[0] === 'o' || four[2] === 'o' ? '╴' : '╶', ink: 'over' }
+      if (isEye && eyes === 'shut') return { text: '▆', ink: 'behind' }
       return { text: QUADS[four.reduce((sum, one, bit) => sum + (one === '#' ? 1 << bit : 0), 0)]!, ...(isEye ? { ink: 'behind' } : {}) }
     })
   })

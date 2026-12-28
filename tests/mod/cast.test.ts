@@ -7,7 +7,7 @@ import { all, kit, MOVING, said } from './drawing.ts'
 
 const { cast } = await import('../../plugins/model-router/hooks/view/looks/cast.ts')
 const { castRows, lengthOf } = await import('../../plugins/model-router/hooks/view/looks/cast-lines.ts')
-const { cellsOf, figureOf, pixelsOf, REST, SORRY } = await import('../../plugins/model-router/hooks/view/looks/figures.ts')
+const { cellsOf, figureOf, NAP, pixelsOf, REST, SORRY } = await import('../../plugins/model-router/hooks/view/looks/figures.ts')
 const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/scene.ts')
 
 const NOW = 1_798_000_000_000
@@ -141,9 +141,20 @@ test('only marks and figures have a color, and the sign shows which models have 
       for (const { props } of colored) if (/\d/.test(props.children)) assert.fail(`${width}: ${props.children}`)
     }
   }
-  assert.deepEqual(cast.sign(scene(agents)).slice(0, 4).map(({ color }) => color), ['inactive', 'inactive', 'claude', 'inactive'])
+  assert.deepEqual(cast.sign(scene(agents)).slice(0, 4).map(({ color, dim }) => color ?? dim), [true, true, 'claude', true])
   const app = cast.app(kit(), scene(agents, { manner: 'app' }), 400) as any
   assert.deepEqual([...new Set(all(app, 'Text').map(({ props }) => props.color).filter(Boolean))].sort(), ['#D06A45', 'error'])
+})
+
+test('who sleeps is dimmed with no color of its own, and the shut eyes are gaps, so that both show in 16 colors on dark and on light', () => {
+  const at = (more: Partial<Agent>): any[] => {
+    const stage = stageOf([agent('a', 'opus', more)])
+    return castRows({ ...stage, players: stage.players.filter(({ name }) => name.includes('opus')).map(one => ({ ...one, says: [] })) }).flat().filter(({ text }) => text.trim())
+  }
+  const [awake, asleep] = [at(working), at({})]
+  assert.ok(awake.every(({ color, dim }) => color && !dim))
+  assert.ok(asleep.every(({ color, back, dim }) => dim && !color && !back), JSON.stringify(asleep))
+  for (const name of [...FAMILIES, 'a-gateway/one']) assert.equal(cellsOf(name, NAP, 'shut').map(row => row.map(({ text }) => text).join('')).join('\n').match(/(?<=[^ ▆])▆(?=[^ ▆])/g)?.length, 2, `${name}: two eyes, each with some of the face around it`)
 })
 
 test('an app\'s picture moves only while an agent works or has just ended, and rests with less motion', () => {

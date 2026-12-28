@@ -2,7 +2,7 @@
 // `cast-moving.ts` while something moves.
 import { ROUTE, stateColor, stateMark } from '../marks'
 import type { Part } from '../marks'
-import { acrossOf, cellsOf, figureOf, INK, REST, SORRY } from './figures'
+import { acrossOf, cellsOf, figureOf, INK, NAP, REST, SORRY } from './figures'
 import type { Eyes, Step } from './figures'
 
 /** One figure. `x` is where it stands, `says` what is written beside it or under it, and `isLit` whether it has its colour. */
@@ -21,7 +21,7 @@ export const lengthOf = ({ kind, from }: Act): number => (kind === 'done' || kin
 
 export type Stance = { step: Step; eyes: Eyes }
 /** How a figure stands while nothing happens to it. */
-export const restOf = (eyes: Eyes): Stance => ({ step: eyes === 'cross' ? SORRY : REST, eyes })
+export const restOf = (eyes: Eyes): Stance => ({ step: eyes === 'cross' ? SORRY : eyes === 'shut' ? NAP : REST, eyes })
 /** What the last act that means the figure `at` has it do. Undefined where none does. */
 export function moveOf(name: string, at: number, acts: readonly Act[]): Stance | undefined {
   const { works, gives, glad } = figureOf(name)
@@ -40,7 +40,8 @@ export function overOf({ kind, from, beat }: Act): { way: number } | 'done' | 'f
   return kind === 'failed' || (kind === 'done' && beat >= NODS) ? kind : undefined
 }
 
-export const ASLEEP = 'inactive' // a terminal of 16 colors draws `subtle` in the color of the pane's own ground
+/** Of what sleeps. No color is quiet in each theme: in 16 colors `inactive` is as bright as text, and `subtle` is the pane's own ground. */
+export const ASLEEP = { dim: true } as const
 
 type Spot = Part & { x: number }
 /** Spots from left to right as one row, with the gaps between them. */
@@ -69,14 +70,15 @@ export function castRows({ players, isUnder }: Stage, acts: readonly Act[] = [])
     const { name, x, isLit, eyes: own, says } = player
     const move = moveOf(name, at, acts)
     const { step, eyes } = move ?? restOf(own)
-    const color = isLit || move ? figureOf(name).body : ASLEEP
+    const { body } = figureOf(name)
+    const isAwake = isLit || !!move
     for (const [row, cells] of cellsOf(name, step, eyes).entries()) {
       for (const [cell, { text, ink }] of cells.entries()) {
         if (text === ' ' && !ink) continue
-        rows[row]!.push({ x: x + cell, text, ...(ink === 'over' ? { color: INK, back: color } : ink ? { color, back: INK } : { color }) })
+        rows[row]!.push({ x: x + cell, text, ...(!isAwake ? ASLEEP : ink === 'over' ? { color: INK, back: body } : ink ? { color: body, back: INK } : { color: body }) })
       }
     }
-    if (step[2]) rows[0]!.push({ x: x + acrossOf(name) / 2 - 1, text: step[2] > 1 ? '•' : '·', color, strong: true })
+    if (step[2]) rows[0]!.push({ x: x + acrossOf(name) / 2 - 1, text: step[2] > 1 ? '•' : '·', color: body, strong: true })
     for (const [n, words] of says.entries()) {
       const row = isUnder ? 4 + n : 1 + n
       let end = isUnder ? x : x + acrossOf(name) / 2 + 1

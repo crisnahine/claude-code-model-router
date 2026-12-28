@@ -290,9 +290,9 @@ The pane looks like this, with figures that are made up:
 ▁▃▅▇ Model Router                                          routing on
 This session: ▅ Opus 5.6, medium effort
 
-▗▄ ▄▖ Haiku      ▗▖  ▗▖ Sonnet     ▀▜██▛▜ Opus         ▗▄█▘  Fable
- ▄█▄  resting    ▐─██─▌ resting     █╴╶█▝ resting    ▄▄███▄▄ no agent
-▐─█─▌ 1 $0.004   ▝█▛▜█▘ 1 $0.061   ▗████▖ 1 $0.412    ▐─█─▌
+▗▄ ▄▖ Haiku             Sonnet     ▀▜██▛▜ Opus         ▗▄█▘  Fable
+ ▄█▄  resting    ▐▙▄▄▟▌ resting     ████▝ resting    ▄▄███▄▄ no agent
+▐▆█▆▌ 1 $0.004   ▐▆██▆▌ 1 $0.061   ▐▆██▆▌ 1 $0.412    ▐▆█▆▌
 
 3 done                                                    $0.477 est.
 
@@ -410,9 +410,9 @@ After a long session the pane looks like this, with made-up figures again:
 ```text
 ▁▃▅▇ 1 working · 1 failed · 43 done · $259.61 est.          routing on
 
-▗▄ ▄▖ Haiku      ▗▖  ▗▖ Sonnet     ▀▜██▛▜ Opus         ▗▄█▘  Fable
- ▄█▄  resting    ▐─██─▌ resting     █▜▛█▝ ● 1 ✗ 1    ▄▄███▄▄ no agent
-▐─█─▌ 4 $0.382   ▝█▛▜█▘ 3 $2.13    ▗████▖ 38 $257     ▐─█─▌
+▗▄ ▄▖ Haiku             Sonnet     ▀▜██▛▜ Opus         ▗▄█▘  Fable
+ ▄█▄  resting    ▐▙▄▄▟▌ resting     █▜▛█▝ ● 1 ✗ 1    ▄▄███▄▄ no agent
+▐▆█▆▌ 4 $0.382   ▐▆██▆▌ 3 $2.13    ▗████▖ 38 $257     ▐▆█▆▌
 
 ● review the retry design                               17m 45s     $8.91
   ▅ Opus 5.6 · its conversation's model · medium effort

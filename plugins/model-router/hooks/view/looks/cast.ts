@@ -237,7 +237,7 @@ export const cast: Look = {
   },
   sign: ({ manner, models }) => {
     const busy = new Set(models.filter(({ states }) => states.working).map(({ name }) => familyOf(name)))
-    return sign(manner).map((part, at) => (part.color ? { ...part, color: busy.has(ORDER[at]) ? part.color : ASLEEP } : part))
+    return sign(manner).map((part, at) => (part.color && !busy.has(ORDER[at]) ? { text: part.text, ...ASLEEP } : part))
   },
   stateIcon: face,
 }
