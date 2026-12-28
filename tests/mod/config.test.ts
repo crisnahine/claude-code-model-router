@@ -140,6 +140,7 @@ test('an option with a value it does not take is told of, by the source that dec
   assert.deepEqual([[], [null, 'x'], [at({})], [at({ session_routing: null })], [at({ session_routing: 'Off' }, 'other@market')], [at({ session_routing: 'always' }), at({ session_routing: 'Off' })]].map(sources => isMistyped(sources, {})), Array(6).fill(false))
   // An entry that another marketplace left there doesn't count beside a good one, and none does where Claude Code read another value.
   const both = { pluginConfigs: { 'model-router@old': { options: { session_routing: 'Off' } }, 'model-router@market': { options: { session_routing: 'auto' } } } }
+  assert.deepEqual(says([both], { session_routing: 'auto' }), [])
   assert.deepEqual([isMistyped([both], {}), isMistyped([at({ session_routing: 'Off' })], { session_routing: 'always' })], [false, false])
 })
 

@@ -252,7 +252,7 @@ class Home:
         def waits(until, seconds: float = 40) -> None:
             end = time.monotonic() + seconds
             while not until():
-                if time.monotonic() > end:
+                if time.monotonic() > end or child.poll() is not None:
                     raise Broken(f"a session at a terminal stood still: {re.sub(rb'[^ -~]+', b' ', bytes(drawn))[-400:].decode()}")
                 time.sleep(0.1)
 

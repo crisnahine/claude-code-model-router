@@ -121,6 +121,7 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   const [word, isJson, rest] = [first.toLowerCase(), more.some(isJsonFlag), more.filter(other => !isJsonFlag(other))]
   const says = (text: string, isSwitched = false): Answer => ({ text, isSwitched })
   if (word === '') {
+    await look($, live).catch(() => {}) // the settings as they stand now say what `session_routing` counts as
     const rows = switches(live).sessionRouting === 'off' ? [] : await noteWords($, live, desk).catch(() => [])
     const { setup, about, running, isSeen } = await standingOf($, live)
     return says(saidOf(live, setup, statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), await routingOf($, live, setup, rows))))

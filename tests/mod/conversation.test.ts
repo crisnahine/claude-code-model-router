@@ -629,6 +629,16 @@ test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 
   mended.settings.user = {}
   await clears(mended)
   assert.deepEqual(await mended.says('list it'), ['sonnet'])
+  // The first command after that goes by it too, whether it asks how things stand or gives a picked model back.
+  const asked = await talk({ ...typed('Off'), answers: { list: 'sonnet' }, isInteractive: true })
+  await asked.says('list it')
+  asked.settings.user = {}
+  assert.match((await asked.fire('command.run', { command: 'model-router', args: '' })).text, /Session routing is `auto`\. This conversation had an answer before any prompt was sorted, so it stays on Opus\./)
+  const given = await talk({ ...typed('Off'), answers: { list: 'sonnet' }, isInteractive: true })
+  await given.picks('Opus 5.6')
+  given.settings.user = {}
+  await given.fire('command.run', { command: 'model-router', args: 'on' })
+  assert.deepEqual(await given.says('list it'), ['sonnet'])
   // Where Sonnet is blocked nothing can be sorted, so nothing tells of it.
   const blocked = await talk({ options: auto, isInteractive: true, settings: { policy: { deniedModels: ['sonnet'] } } })
   assert.deepEqual([await blocked.says('list it'), blocked.seen.logs], [[OPUS], []])

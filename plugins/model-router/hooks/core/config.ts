@@ -252,8 +252,8 @@ export function isMistyped(sources: readonly unknown[], { session_routing: now =
  *  plugin's own `userConfig`, `sources` the settings that can set one, the first that does deciding, and `options` what Claude Code made of them. */
 export function optionsWrong(declared: unknown, sources: readonly unknown[], options: Readonly<Record<string, unknown>>): string[] {
   return Object.entries(dicts(declared)).flatMap(([name, { options: takes, default: usual }]) => {
-    const [set] = writtenAs(sources, name)
-    if (set === undefined || !Array.isArray(takes) || takes.includes(set) || (options[name] ?? usual) !== usual) return []
-    return [`${name} is ${isPlain(set) || set === '' ? `"${set}"` : plain(set)} and takes only ${listed(takes)}, so it counts as ${name === 'session_routing' ? 'off' : usual}`]
+    const written = writtenAs(sources, name)
+    if (!written.length || !Array.isArray(takes) || written.some(set => takes.includes(set)) || (options[name] ?? usual) !== usual) return []
+    return [`${name} is ${isPlain(written[0]) || written[0] === '' ? `"${written[0]}"` : plain(written[0])} and takes only ${listed(takes)}, so it counts as ${name === 'session_routing' ? 'off' : usual}`]
   })
 }
