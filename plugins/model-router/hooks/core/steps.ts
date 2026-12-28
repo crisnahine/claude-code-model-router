@@ -101,7 +101,9 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   const isByChain = !options.cap && goes.isOver
   const began = step.first ?? step.model
   const spent = [known(began), known(step.sent) ?? (isByChain ? null : aim(began)?.to[0])]
-  const model = open([...new Set(chain.map(known))].filter((name): name is string => !!name && !spent.includes(name) && fits(name)))
+  // A project's chain takes nobody past the session's model.
+  const isPast = (name: string): boolean => !!theirs.fallback && !!most && reg.stronger(name, most)
+  const model = open([...new Set(chain.map(known))].filter((name): name is string => !!name && !spent.includes(name) && fits(name) && !isPast(name)))
   return model ? { model, isOver: goes.isOver } : { answer: movedText(step.model, isByChain) }
 }
 

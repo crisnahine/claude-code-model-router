@@ -6602,7 +6602,8 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const isByChain = !options.cap && goes.isOver;
   const began = step2.first ?? step2.model;
   const spent = [known(began), known(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
-  const model = open3([...new Set(chain.map(known))].filter((name) => !!name && !spent.includes(name) && fits(name)));
+  const isPast = (name) => !!theirs.fallback && !!most && reg.stronger(name, most);
+  const model = open3([...new Set(chain.map(known))].filter((name) => !!name && !spent.includes(name) && fits(name) && !isPast(name)));
   return model ? { model, isOver: goes.isOver } : { answer: movedText2(step2.model, isByChain) };
 }
 var unreadStop = (files) => `Model Router: ${unreadWhy(files)}, and this agent stopped. Start it again, or where that doesn't help, ask the user to look at the file.`;
