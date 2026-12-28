@@ -18,8 +18,7 @@
 - **`/config` shows six rows in place of nine**, the one for your own conversation first, each with a new title and a short text. The five that stay have the same keys, values and defaults. The sixth is the new [`look`](docs/GUIDE.md#the-looks). Where `/model-router` tells you to set an option, it now names the key and the value.
 - **The option `session_check` is gone**, with its question at a session's start and `/model-router check`. `/model-router` still says where your session runs below the setups that suit planning, and `/model` and `/effort` change that. The plugin now runs no command of Claude Code for you.
 - **The option `delegation` is gone**, with the note on long work that told Claude what agents are good for. To have agents, ask for them in your prompt or in your `CLAUDE.md`. Claude still reads which model fits which work, and with its first agent what a brief needs.
-- **`agent_effort` and `session_family` left `/config`.** Set them in your own `~/.claude/model-router.json`, such as `{"agent_effort": "session"}`. What you saved for them goes on counting, with the mod, with the settings hooks and without Node.js, until that file has the key. A project's `model-router.json` can't set either.
-- Whoever had `session_check` at `ask` or `delegation` at `on` reads once, at a session's start, that it is gone and what to do instead.
+- **`agent_effort` and `session_family` left `/config`.** Set them in your own `~/.claude/model-router.json`, such as `{"agent_effort": "session"}`. What you saved counts on each path until that file has the key. A project's `model-router.json` can't set either.
 
 ### Added
 
@@ -48,7 +47,6 @@
 
 ### Fixed
 
-- The guide now says that a model name the router can't place stays on a call against your own rule, where no limit is set. It also says how far up a closed model gives way for a call that an agent makes: as far as that agent's model.
 - **A long managed list of models no longer holds up the pane and `/model-router`.** With 990 IDs in a managed `availableModels` and a `max_tier` that none of them fits, each drawing took about 1.5 seconds. It takes about 0.1 now (measured by hand on a Mac with Node.js 22).
 - **A reason names the model on the call once.** It could say "the router writes sonnet on the call; the router writes opus on the call", of which only the second was right, and repeat that a rule sets the effort.
 - **The pane and `/model-router` give the reason of the refusal where agents can't start.** The pane could say that each agent has to run on a model your limits don't know, where the model was Haiku and under your `min_tier`. The status could blame `CLAUDE_CODE_SUBAGENT_MODEL`, though its model was inside your limits and a model list was the cause.
@@ -81,8 +79,7 @@
 - A redo no longer runs at the last run's effort again, or on a weaker model, where `modelOverrides` sends the next model's name back down. In a Fable session with `max_tier` at `opus` and an entry that runs Opus on Sonnet, each redo ran Sonnet at the same effort. Claude was told that nothing more was left. The redo now climbs, and that line comes only at the top. An entry for an older Opus brought the line too early as well.
 - Where mods are blocked, a redo now climbs step by step also where `--settings` gives the entry of `modelOverrides` that moves your session's full model ID. From the second redo on, each ran at the same effort.
 - With the mod, an agent that only `modelOverrides` sent on to another model is no longer told as one that switched models mid-run. That came in a session on such an ID, with two entries one behind the other, and with a fork that `max_tier` moves.
-- With the mod, an agent is no longer told as one that switched models where your provider doesn't know the newest version of its model. Claude Code then runs the version before from the start. `/model-router models` now names that version under "Last ran as". Before, it said that no run had finished.
-- Where mods are blocked, Claude is no longer told of such a switch either.
+- An agent is no longer told as one that switched models where your provider doesn't know the newest version of its model. Claude Code then runs the version before from the start. `/model-router models` now names that version under "Last ran as". Before, it said that no run had finished.
 - Where a variable or `modelOverrides` runs a model's name on another family, `/model-router`, the pane and the notes to Claude now name the model that really runs. Where the plugin can't be sure of it, `/model-router explain` says so.
 - On Amazon Bedrock, where `availableModels` names a model in a form that doesn't open it there, Claude could be told after a failed call to try a model that led back to the one which had just failed.
 - A file's name in a project could stand like a sentence of its own in the summary that the mod writes for an agent whose conversation is full. Such a name is now in quotes, and one with hidden characters is left out.
@@ -96,10 +93,9 @@
 - `/model-router` no longer counts a call as changed that goes out as it came, or that Claude Code would run on the same model without the plugin. It does count one whose model the plugin can't place and replaces.
 - In VS Code and the desktop app, an answer of `/model-router` with `--json` stands in a code block now. It lost its indents there.
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
+- The guide now says that a model name the router can't place stays on a call against your own rule, where no limit is set. It also says how far up a closed model gives way for a call that an agent makes: as far as that agent's model.
 - [The security page](docs/SECURITY.md#what-a-repository-can-do) now names one more way past the limits where mods are blocked: a project's `env` that is too long for the system to start any hook. With the mod the limits hold there.
-- Each page that says when `session_routing` at `auto` acts now says all of it, or links to [the guide](docs/GUIDE.md#session-routing). Some left out that it does nothing in `claude -p`, or where a project's settings name a model.
-- The guide's "Your first session" now says that your first prompt is sorted on the default settings, and where an ordinary one then runs.
-- The pages no longer give Opus 5.6 as Claude Code's default on every account. [The guide](docs/GUIDE.md#session-routing) says which accounts start on another model, where `auto` does nothing.
+- The pages say all of when `session_routing` at `auto` acts, or link to [the guide](docs/GUIDE.md#session-routing). Some left out that it does nothing in `claude -p`, or where a project's settings name a model. The guide also says which accounts start on another model than Opus 5.6, and in "Your first session" that your first prompt is sorted.
 - The guide names all five built-in agents that `CLAUDE_CODE_SUBAGENT_MODEL` alone doesn't move, and says more of [the limits where mods are blocked](docs/GUIDE.md#with-nodejs).
 - The pane, the line under the prompt and `/model-router usage` now give one sum for the same agents. For a model that Claude Code has no price for, `usage` added a cost at another model's rates, and the other two left it out. It is in no sum now, and such a sum says "at least". Costs also have the same digits everywhere, and a comma from $1,000 on.
 - In a terminal only a model's mark has its color now, and its name is plain text. "failed", "stopped", "routing off" and "no agent can start" stand out in bold in place of a color. With an ANSI theme, "failed" and "Opus" had the same faint red on the pane's gray ground, so a finished agent on Opus looked like a failed one.

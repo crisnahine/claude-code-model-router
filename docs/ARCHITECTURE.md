@@ -61,6 +61,17 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 
 ### `hooks/mod`: the adapter to Claude Code
 
+`router.ts` hears these events and hands each to one of the parts below:
+
+| Events | What they tell |
+| :- | :- |
+| `session.start`, `session.attach`, `session.load`, `session.end` | A session opens, an app joins it, another record takes the place of its own, and it ends |
+| `prompt.submit`, `session.append`, `skill.prompt`, `classic.Stop` | A prompt, a row beside it, a skill that was loaded, and that the turn is about to end |
+| `agent.offer`, `tool.describe`, `tool.offer`, `prompt.attachment`, `attribution.text` | What Claude or an agent is about to read: the types of agents, the tools, the lists beside a prompt, and the line that signs a commit |
+| `tool.call`, `agent.spawn`, `classic.SubagentStart`, `turn.start`, `turn.step`, `session.compact`, `agent.report`, `turn.complete` | A tool call, and an agent from its start to its report |
+| `classic.PostModelSwitch`, `settings.read`, `command.run` | A change of the model or of a setting, and `/model-router` or `/effort` typed |
+| `ui.render`, `ui.close` | A drawing is due, and the person closed the pane |
+
 | Files | Own |
 | :- | :- |
 | `live.ts`, `machine.ts`, `agents.ts`, `storage.ts` | What one load of the mod knows, the settings and files it reads through Claude Code, the file behind an agent, and the plugin's store |
@@ -83,12 +94,12 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 
 ### `hooks/view/looks`: the looks of the pane
 
-A look brings a picture, its marks for a model and a state, and a sign for the line under the prompt. What the pane lists, its buttons and its text for a screen reader are the same under each. `look.ts` says what a look is, and `index.ts` has the table that the drawings ask, so none of them knows a look by name. `figures.ts` has the four figures of the look `cast` as plain rows of pixels, with their moves, for a terminal and as an SVG. `scene.ts` works out what a look draws from: the models with their sums, the agents, and each run from start to end. No look reads the board itself. A look that throws draws nothing, and the list stays. So it is where Claude Code refuses what a look drew: the pane is drawn again without its picture.
+A look brings a picture, its marks for a model and a state, and a sign for the line under the prompt. What the pane lists, its buttons and its text for a screen reader are the same under each. `look.ts` says what a look is, and `index.ts` has the table that the drawings ask, so none of them knows a look by name. `figures.ts` has the four figures of the look `cast`, and a fifth for a model that no family places, as plain rows of pixels, with their moves, for a terminal and as an SVG. `scene.ts` works out what a look draws from: the models with their sums, the agents, and each run from start to end. The other files there begin with the name of their look. No look reads the board itself. A look that throws draws nothing, and the list stays. So it is where Claude Code refuses what a look drew: the pane is drawn again without its picture.
 
 To add a look:
 
 1. Write `looks/<name>.ts`, which exports one `Look`. Spread `MARKS` into it for each mark that it doesn't bring.
-2. Return the terminal's pictures from the tallest to one line. The pane takes the tallest that leaves the agents room. One that says the counts and the cost has `hasSums`, and the pane then leaves its own line of them out. `hasAppSums` says the same of the picture in an app.
+2. Return the terminal's pictures from the tallest to one line. The pane takes the tallest that leaves the agents room. One that says the counts and the cost has `hasSums`, and the pane then leaves its own line of them out. `hasAppSums` says the same of the picture in an app. One that draws agents which the list no longer has sets `isOverTime`.
 3. Put what moves in `looks/<name>-moving.ts`, and name that file in a `Client` with a key of its own. Claude Code draws it on its own thread. Use one timer that runs only while there is something to move.
 4. To draw the list as a table, bring `table` for a terminal and `appRow` for an app. Either draws one agent in one row, and the pane makes the row a button.
 5. Add its name to `CHOICES.look` in `hooks/core/config.ts`, its row to the table in `index.ts`, its value to the option `look` in `plugin.json`, and a row to [the guide](GUIDE.md#the-looks). The type check or a test fails where one is missing. The button goes through the looks in the order of `CHOICES`.
@@ -222,7 +233,7 @@ The mod learns of an agent's changes from its tool calls, the Node.js path from 
 | `$.state`, key `book` | The conversation's record (`book.ts`) | As long as the transcript. Claude Code writes it only as a turn ends, so a session killed in mid-turn loses what that turn added, but for the unchecked code below and where its first turn moved the conversation (`keepMoved`) |
 | `$.state`, other keys | What the drawings show. What the person did in the pane: whether it is closed, which look they chose, which hour they opened, which failures they put away. What each agent had used as it was last counted, the type of each workflow's agent and of each agent that went on across a clear. The notices that the person has read. What the variable for web searches said before an agent's search. Under `session`, what Claude Code tells only once: the model that a resume put the session on, the effort set for the session, and whether it is a teammate in a pane. Also the project's advisor that a session in a terminal started with, and whether the person gave the choice of the model back | The session |
 | The variables `MODEL_ROUTER_MOD`, `MODEL_ROUTER_ADVISOR` and `MODEL_ROUTER_PROGRESS` of the Claude Code process | The mod's mark, a project's advisor with whether the mod turned it off, and what the variable for progress summaries said before. Each begins with the process ID | Until that Claude Code ends |
-| `$.store` | Model health, usage by day, and whether the person was told what `session_routing` does at `auto`. Under `open`, when an agent last changed code that waits for a check, for each of the newest 50 sessions with such code. The mod takes that into the book of a session that goes on (`takeOpen`) | Usage for 180 days. An entry of `open` until a check, the ask or a rewind, at most 180 days. The rest until replaced |
+| `$.store` | Model health and usage by day. Whether the person was told what `session_routing` does at `auto`, and which options they were told are gone. Under `moved`, up to 50 sessions whose conversation `session_routing` moved, each with the two models. Under `open`, when an agent last changed code that waits for a check, for each of the newest 50 sessions with such code. The mod takes that into the book of a session that goes on (`takeOpen`) | Usage for 180 days. An entry of `open` until a check, the ask or a rewind, at most 180 days. The rest until replaced |
 | The mod's memory (`live.ts`, `storage.ts`) | Settings already read, each agent's requests, the files its shell changed, and model health that the store hasn't taken. Also the last prompt, each one whose turn started an agent, the newest 50 that nobody typed, and each Agent call with its brief until its answer or report | Until the mod reloads |
 | `sessions/<id>.json` in the plugin's data folder | The session's model and effort, which the hook at a session's start writes beside the mod too where Claude Code names the model there. Where mods are blocked, also the same book and what else one hook has to tell a later one (`Session` in `store.ts`) | 14 days |
 | `sessions/<id>.guard` in the plugin's data folder | An empty file: the shell guard told the person in this session that Node.js is missing or failed | A day where Node.js runs, else about 3 days |

@@ -52,7 +52,7 @@ Paths start at `plugins/model-router/`.
 | **Who sorts** | `hooks/core/conversation.ts`, `hooks/mod/conversation.ts` | Sonnet, low effort, 20 tokens, 4 seconds. A weaker sorter sends hard work too low |
 | **Which model answers** | `hooks/core/conversation.ts`, `hooks/mod/conversation.ts`, `hooks/mod/live.ts` | Only up, and `auto` only on the model that was tested, at its effort or below |
 | **Effort after a move** | `hooks/mod/conversation.ts`, `hooks/core/session.ts` | More effort can eat up what the cheaper model saves |
-| **Option defaults** | `.claude-plugin/plugin.json` | They are what a new user gets. Only here the maintainer may decide without a round (`--decided`), and the record, the release and this page then say so |
+| **Option defaults** | `.claude-plugin/plugin.json`, and `hooks/core/config.ts` for `agent_effort` | They are what a new user gets. Only here the maintainer may decide without a round (`--decided`), and the record, the release and this page then say so |
 | **Guide text** | `hooks/core/guide.ts` | Claude chooses each agent's model by it |
 | **Guide place** | `hooks/mod/guide.ts` | In the tools or the system prompt it would cost each session the prompt cache that all sessions share |
 

@@ -6,7 +6,7 @@
 
 What Model Router costs in time, disk and context. The times and sizes come from `python3 bench/overhead.py`, which needs Node.js 22.15 or later and Git, calls no model and works in throwaway folders. `--json` prints JSON.
 
-Times measured on 2026-12-25 at commit `926e7cb0`, before 0.3.1: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Nobody has timed 0.3.2 or 0.3.3 yet. The sizes and lengths are of 0.3.3, taken on 2026-12-28. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.6 as it began and 3.7 as it ended.
+Times measured on 2026-12-25 at commit `926e7cb0`, before 0.3.1: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Nobody has timed 0.3.2 or 0.3.3 yet. The sizes and lengths were taken on 2026-12-28 at commit `5cbdf7b6`. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.6 as it began and 3.7 as it ended.
 
 These times leave out Claude Code's own part, so they aren't what a person waits in a real session. Nobody has measured that on this version yet.
 
@@ -43,7 +43,7 @@ Claude Code still starts the settings hooks beside the mod. Each sees that the m
 
 With Git's `usr\bin` first on the `PATH`, Windows takes 18.9 ms for an `sh` that does nothing, and 34.4 ms in the last row.
 
-An agent's own call takes longer there. A `head`, a `tr` and a `grep` look for `modelOverrides` in the settings files. Node.js starts too where the agent's model may be outside your limits: its name doesn't show that it is inside, one of those files has such an entry, or your `model-router.json` ranks a model. Medians of 100 calls of an agent inside the limit, in ms, from another run on GitHub's machines that day:
+An agent's own call takes longer there. A `head`, a `tr` and a `grep` look for `modelOverrides` in the settings files. Node.js starts too where the agent's model may be outside your limits: its name doesn't show that it is inside, or one of those files has such an entry. So it does where your `model-router.json` ranks a model, and where a `.git` file isn't as Git writes it. Medians of 100 calls of an agent inside the limit, in ms, from another run on GitHub's machines that day:
 
 | | Windows | macOS | Linux |
 | :- | -: | -: | -: |
@@ -107,9 +107,9 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 
 | What | Bytes | Kept |
 | :- | -: | :- |
-| The session's record, one copy (mod) | 7,006 | with the transcript |
-| One day's counts, in the plugin's store (mod) | 13,651 | 180 days, 100 names a day |
-| `sessions/<id>.json` (settings hooks) | 17,832 | 14 days, 100 calls and 100 agents |
+| The session's record, one copy (mod) | 7,007 | with the transcript |
+| One day's counts, in the plugin's store (mod) | 14,874 | 180 days, 100 names a day |
+| `sessions/<id>.json` (settings hooks) | 20,333 | 14 days, 100 calls and 100 agents |
 
 Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,756 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, or where `/model-router` switches the routing. With `session_routing` on, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
 
@@ -137,7 +137,7 @@ A guide that `/model`, an install or an update changed stands under the list of 
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |
 | The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,777, or 1,809 under `max_tier: opus`, or 162 where none holds any more |
 | The model your conversation runs on (mod only) | with `session_routing` on, once that isn't your session's, and at each change | about 100 (not in the script) |
-| `/model-router:route` | when you type it | 7,208, and 2,878 of policy |
+| `/model-router:route` | when you type it | 7,208, and 2,879 of policy |
 
 The mod also leaves out text that Claude Code would give [most agents](GUIDE.md#the-skills-an-agent-hears-of): the list of Claude Code's own skills, about 6,500 characters as an agent starts and again after its compaction. The row of a skill whose topic the agent is told of stays, about 1,200 characters for `claude-api` and 1,450 for `dataviz`. The definition of the tool `ReportFindings` goes too, 2,620 characters as JSON in each request (by hand on 2.1.358), most of them read from the prompt cache. The cases `skill-list` and `findings-tool` of `tools/facts.py` show that both are gone.
 

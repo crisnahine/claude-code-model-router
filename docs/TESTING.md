@@ -24,7 +24,7 @@ Every change passes these gates, all but the last, before it is merged into `mai
 | Live check | `python3 tools/live_check.py --scripted` | One session hands a small job to an agent. The agent starts, runs on Haiku or Sonnet and writes the file, and the plugin sees the write. `--shell bash` or `--shell powershell` picks the shell |
 | Live evals | see [below](#live-evals) | Claude chooses each agent's model by the guide under the list of agents, and the work comes out right. Paid, and run by hand |
 
-The probes, the facts and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs the probes and the check on the three systems, with 2.1.358 and with 2.1.355, the oldest the plugin loads in. Once a week the newest published version takes the place of 2.1.358. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed.
+The probes, the facts and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs the probes and the check on the three systems, with 2.1.358 and with 2.1.355, the oldest the plugin loads in. Once a week the newest published version takes the place of 2.1.358. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed. `tools/local_session.py` runs the sessions of the probes and the facts, and `tools/headless.py` gives a session its throwaway home and ends all that it started. `tools/record.py` reads what the router kept of one.
 
 Two CI jobs are no gate of their own. `node18` runs on Node.js 18.0.0, the oldest the settings hooks support. It runs the tests of those hooks and of the core as plain JavaScript (`sh tests/mod/node18.sh`), then the skill probe. Files that try thousands of random cases stay out. `all` passes only when every other job but the paid `live` one did, and it is the one check a pull request needs.
 
@@ -34,6 +34,7 @@ On a busy machine a test with a time limit can fail with nothing wrong. `MODEL_R
 
 - `tests/mod/` holds the tests of `hooks/core`, the mod and the settings hooks. `load.ts` lets Node.js run the source as it is, `disk.ts` makes a machine's files, and `host.ts` stands in for Claude Code on it. `play.ts` plays a session over that, with its `/clear`, `/resume`, `/branch` and rewind and a reload of the mod.
 - `drawing.ts` there builds a drawing as plain objects, says its words, and works out its rows and columns as Claude Code would. `view.test.ts` uses it for the pane, and `looks.test.ts` for what all its looks share. `cast.test.ts`, `night.test.ts`, `board.test.ts` and `tide.test.ts` have the look of that name. `turning.test.ts` goes from one look to another in a session that is open.
+- Most other files there have the name of the part that they test.
 - `invariants.test.ts` there checks random calls on random machines against the limits. `classic.test.ts` runs each settings hook with real files.
 - `readers.test.ts` there is one table of machines for both readers, the mod's and the settings hooks'. A row says what they make of it, and why where they differ. A new thing that both read gets a row.
 - `asks.test.ts` there has one table of what agents and Claude run and change, with whether Claude is then asked for a check. The mod and the settings hooks both play it, and a row says where the two differ on purpose.
@@ -80,7 +81,7 @@ No gate starts a session with a person at the prompt. Before a release, try thes
 | Press **close** in the pane, then **open the pane** above the prompt | The line comes as the pane goes, and goes as it comes back |
 | Close the pane, then start a second session in another window | The pane is open there |
 | Start in a terminal of 100 columns | The line above the prompt offers the pane, and Ctrl+X, Tab, Enter opens it |
-| Have Claude start an agent from an Opus session, to find where one setting is read | The call names `haiku`. The line under it names the model, the effort, the time and the cost. The pane puts a mark on that model's rung, and the status line counts the agent |
+| Have Claude start an agent from an Opus session, to find where one setting is read | The call names `haiku`. The line under it names the model, the effort, the time and the cost. In the pane Haiku's figure is awake while the agent works, and the status line counts the agent |
 | Ask for a review by an agent from the same session | The call names no model, and the agent runs on Opus |
 | Ask for the review again with "Redo:" in front of its description | The agent runs on Opus one effort step higher |
 | `/model-router off`, `/model-router help`, `/model-router view` | Each answers with no model turn. The status line says `routing off`, and the pane closes |
