@@ -2,9 +2,10 @@
 import { commonOf, routeCall } from './call'
 import type { Call } from './call'
 import { blind, SESSION, surelyDecided } from './claude'
+import { PROJECT_FILE, USER_FILE } from './config'
 import type { Config, Dropped } from './config'
 import { guideOf } from './guide'
-import { bare } from './ids'
+import { bare, claudeForm, isId } from './ids'
 import { capped, isEffort, LEVELS } from './levels'
 import type { Level } from './levels'
 import { FORCE, VARIABLE, WORKFLOW } from './limits'
@@ -315,6 +316,20 @@ export function stateOf(setup: Setup, marks: Marks, name: string, now: number): 
   return ['not_used', setup.isReached(name) ? 'open, no finished run on record' : 'open, but availableModels or deniedModels may close the version it runs here']
 }
 
+/** The models in the agents' rules that nothing on this machine knows, so that each is likely misspelt: no name or ID of Claude's, and in none of the settings and
+ *  variables that list models or point at one. A model of a gateway's own can be right all the same. */
+function unsureOf(setup: Setup): string[] {
+  const { layers, declared, ownNames, sessionModel } = setup.input
+  const { aliases, rules } = setup.reg.data
+  const known = new Set([...aliases.keys(), ...declared.keys(), ...ownNames, sessionModel,
+    ...Object.values(layers).flatMap(({ allow = [], deny = [], fallback = [], ids, given, models }) => [...allow, ...deny, ...fallback, ...ids.keys(), ...ids.values(), ...given.keys(), ...given.values(), ...models.keys()])].map(bare))
+  return [...rules].flatMap(([agent, { model, suggested }]) => {
+    const [name, file] = model ? [model, USER_FILE] : [suggested, PROJECT_FILE]
+    const own = name && !known.has(bare(name)) && !setup.reg.has(bare(name)) && !isId(claudeForm(bare(name))) ? setup.reg.family(name) : null
+    return own ? [`${file}: agents.${agent}.model is \`${plain(name)}\`, which counts as ${own}`] : []
+  })
+}
+
 export const HELD_DAYS = 7 // how far back a project's asks that weren't followed are listed
 /** The `model-router.models/4` shape. `asks`: what projects' files asked for in those days and didn't get, by agent. `newer`: the override
  *  files a newer Model Router wrote. `optionProblems`: what `optionsWrong` found. `unread`: why the record of earlier runs can't be read, so that
@@ -330,7 +345,7 @@ export function modelsData(setup: Setup, { problems, held }: Config, marks: Mark
       return { model: name, last_ran_as: marks[name]?.ranAs ?? null, status, detail: unread !== null && status === 'not_used' ? 'open' : detail }
     }),
     workflow_model: options.workflowModel === null ? null : plain(options.workflowModel),
-    config_problems: problems, option_problems: optionProblems, held_back: [...held, ...past] as (Dropped & { within_days?: number })[], ...(more ? { held_back_more: more } : {}), newer_config: newer,
+    config_problems: problems, option_problems: optionProblems, likely_mistakes: unsureOf(setup), held_back: [...held, ...past] as (Dropped & { within_days?: number })[], ...(more ? { held_back_more: more } : {}), newer_config: newer,
     ...(unread === null ? {} : { error: unread }),
   }
 }
@@ -345,6 +360,9 @@ export function modelsText(options: Options, data: ReturnType<typeof modelsData>
       + '`/model-router models reset` tries it again now.')
   }
   if (data.config_problems.length) lines.push('', `Mistakes in a model-router.json file, left out until they are corrected: ${data.config_problems.join('; ')}.`)
+  if (data.likely_mistakes.length) {
+    lines.push('', "Likely a typing mistake in a rule, which still holds: a model that is no name or ID of Claude's, and that none of your settings names. If your provider has a model of that name, leave it as it is.", ...data.likely_mistakes.map(one => `- ${one}`))
+  }
   if (data.option_problems.length) lines.push('', `Mistakes in Model Router's options: ${data.option_problems.join('; ')}.`)
   const [past, held] = [data.held_back.filter(one => one.within_days), data.held_back.filter(one => !one.within_days)]
   if (held.length) {

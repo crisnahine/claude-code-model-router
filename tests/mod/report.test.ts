@@ -459,6 +459,25 @@ test('what an override file got wrong is listed', () => {
   assert.match(modelsText(made.input.options, models(made)), /Mistakes in a model-router\.json file, left out until they are corrected: .*levels\.lookup\.effort.*\./)
 })
 
+test('a rule for a model that nothing here knows is named as a likely mistake, and still holds', () => {
+  const ask = (model: string, more: More = {}) => {
+    const made = setup({}, undefined, { user: { agents: { Explore: { model } } }, ...more })
+    return models(made).likely_mistakes
+  }
+  const made = setup({}, undefined, { user: { agents: { Explore: { model: 'opuss' } } } })
+  assert.deepEqual(ask('opuss'), ['your model-router.json: agents.Explore.model is `opuss`, which counts as opus'])
+  assert.match(modelsText(made.input.options, models(made)), /\n\nLikely a typing mistake in a rule, [^\n]*\n- your model-router\.json: agents\.Explore\.model is `opuss`, which counts as opus/)
+  assert.deepEqual(models(made).config_problems, [], 'it is not left out')
+  assert.match(explainText(made, call('Explore')), /opus/)
+  assert.deepEqual(ask('sonnet 5'), ['your model-router.json: agents.Explore.model is `not a plain name`, which counts as sonnet'])
+  const right = ['opus', 'Opus', 'opus[1m]', 'opusplan', 'claude-opus-5-6', 'claude-haiku-4-5-20251001', 'us.anthropic.claude-opus-5-5-v1:0', 'claude-haiku-4-5@20251001', 'arn:aws:bedrock:us-east-1:1:inference-profile/us.anthropic.claude-fable-5-2-v1']
+  for (const name of right) assert.deepEqual(ask(name), [], name)
+  for (const more of [{ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'team-opus' } }, { settings: { user: { availableModels: ['team-opus'] } } }, { settings: { user: { modelOverrides: { 'claude-opus-5-6': 'team-opus' } } } }, { settings: { user: { model: 'team-opus' } } },
+    { user: { models: { 'team-opus': { strength: 3 } }, agents: { Explore: { model: 'team-opus' } } } }]) assert.deepEqual(ask('team-opus', more), [], JSON.stringify(more))
+  assert.deepEqual(ask('team-opus').length, 1)
+  assert.deepEqual(models(setup({}, undefined, { project: { agents: { Explore: { model: 'opuss' } } } })).likely_mistakes, ["the project's model-router.json: agents.Explore.model is `opuss`, which counts as opus"])
+})
+
 test('the effort an agent\'s own file names is shown, and nothing says that a call which names no model names one', () => {
   const [mine, made] = [{ ...call('mine'), definition: { source: 'user', name: 'mine', model: 'opus', effort: 'high' } }, setup({}, 'claude-fable-5-2')]
   assert.match(explainText(made, mine), /^`mine` runs on \*\*opus\*\*, at \*\*high\*\* effort, as its file says\. .*\nWhy: the agent names its own model\.\n/)
