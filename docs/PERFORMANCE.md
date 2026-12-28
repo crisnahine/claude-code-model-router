@@ -63,6 +63,16 @@ Four things take longer, and the script doesn't time them:
 
 The pane reads the agents once a second while it is drawn and an agent works, and stops within a minute after that. While it is open in the desktop app, the mod also reads the session's model every two seconds, and draws nothing unless that changed.
 
+What moves in [a look](GUIDE.md#the-looks) takes processor time in an app. This is what VS Code's drawing took of one core with 45 agents in the pane, over two minutes each (measured by hand on a Mac with 2.1.358, 2026-12-29):
+
+| | `cast` | `night` | `board` | `tide` | `ladder` | Pane closed |
+|---|---:|---:|---:|---:|---:|---:|
+| 3 agents at work | 15.5% | 4.2% | 3.6% | 24.2% | 30.8% | 2.0% |
+| All 45 at work, so the marks beside them stand still | 15.6% | 5.1% | 4.6% | 6.2% | 19.1% | 2.3% |
+| None at work | 2.0% | 2.3% | 2.5% | 1.4% | 1.6% | 2.1% |
+
+**Reduce motion** in `/config` stops what moves.
+
 ## Where mods are blocked
 
 Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run. Cold is a session's first hook, and warm is a later one.
