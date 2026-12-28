@@ -622,6 +622,13 @@ test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 
   // Claude Code puts the default in place of a value that the option doesn't take, and whoever typed that one didn't ask for it.
   const typed = (value: unknown) => ({ options: { session_routing: 'auto' }, settings: { user: { pluginConfigs: { 'model-router@claude-code-model-router': { options: { session_routing: value } } } } } })
   assert.deepEqual([await goes(typed('Off')), await goes(typed(false)), (await goes(typed('auto'))).slice(0, 2)], [[OPUS, 0, []], [OPUS, 0, []], ['sonnet', 1]])
+  // Once it is put right it counts, though Claude Code gives the same option as before and loads nothing again.
+  const mended = await talk({ ...typed('Off'), answers: { list: 'sonnet' }, isInteractive: true })
+  assert.deepEqual(await mended.says('list it'), [OPUS])
+  assert.doesNotMatch((await mended.fire('command.run', { command: 'model-router', args: '' })).text, /Session routing is/)
+  mended.settings.user = {}
+  await clears(mended)
+  assert.deepEqual(await mended.says('list it'), ['sonnet'])
   // Where Sonnet is blocked nothing can be sorted, so nothing tells of it.
   const blocked = await talk({ options: auto, isInteractive: true, settings: { policy: { deniedModels: ['sonnet'] } } })
   assert.deepEqual([await blocked.says('list it'), blocked.seen.logs], [[OPUS], []])

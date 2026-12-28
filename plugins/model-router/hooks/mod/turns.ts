@@ -51,7 +51,7 @@ async function leaveMark($: EngineInterface, live: Live): Promise<void> {
  *  a later line is none. */
 const MATE = /^.*\n(?:(?! --).)* --agent-id (?=\S+@\S)\S+ --agent-name \S+ --team-name /
 
-/** Takes from the command line, under a limit, what nothing else tells: the models of --fallback-model, and whether Claude Code started this session as
+/** Takes from the command line what nothing else tells: the models of --fallback-model, and whether Claude Code started this session as
  *  a teammate in a terminal pane of its own. A model outside the limits is never used, so words of the prompt that look like the flag do no harm. */
 async function readStart($: EngineInterface, live: Live, canBeMate: boolean): Promise<void> {
   const started = await commandLine($)

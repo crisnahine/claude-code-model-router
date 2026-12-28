@@ -140,7 +140,8 @@ export type Way = To & { from: string; count?: number | undefined }
 export type Listed = { revision: string | undefined; branch: string | null | undefined; moved: { by: string; from: string } | undefined; changes: Map<string, { isGone: boolean; by: string | null }> }
 
 export type Live = {
-  options: PluginOptions
+  options: PluginOptions // as Claude Code gives them
+  isMistyped?: boolean // the settings have a `session_routing` that it doesn't take, at the last look
   seen: Seen
   reading?: Promise<Reads> // what a look reads, while it is read
   offers: Map<string, Offered>
@@ -238,8 +239,10 @@ export function loopOf(live: Live, agentId: string): Loop {
 /** The effort an agent's last request runs at; null where that is not known. */
 export const effortNow = ({ effort, picked }: Loop): string | null => (picked ? picked.effort : effort)
 
+/** The plugin's options as they count. */
+const optionsNow = ({ options, isMistyped }: Live): PluginOptions => (isMistyped ? { ...options, session_routing: 'off' } : options)
 /** This session's options that need nothing read. */
-export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesOf(live.options, live.book.switched)
+export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesOf(optionsNow(live), live.book.switched)
 
 /** Whether the main conversation is a person's. An agent with a session of its own runs on the model it was started on. */
 export const isPersons = (live: Live): boolean => !live.mate && !live.runsAsAgent
@@ -410,12 +413,12 @@ export type Look = { world: World; setup: Setup; server: string; marks: Marks; n
 export async function look($: EngineInterface, live: Live, { parent, isNested = false }: { parent?: string; isNested?: boolean } = {}): Promise<Look> {
   const [machine, all, named] = await readTogether($, live)
   const { settings: { policy, flag, user } } = machine
-  if (isMistyped([policy, flag, user])) live.options = { ...live.options, session_routing: 'off' }
+  live.isMistyped = isMistyped([policy, flag, user], live.options)
   const sessionModel = ownOf(live, named)
   const now = Date.now()
   const server = serverOf(machine)
   const marks = settled(marksAt(all, server), now)
-  const world = worldOf({ ...machine, options: live.options, marks, now, switched: live.book.switched, sessionModel })
+  const world = worldOf({ ...machine, options: optionsNow(live), marks, now, switched: live.book.switched, sessionModel })
   return { world, setup: new Setup(world.from({ parent: parent || (isNested ? null : sessionModel), nested: isNested, sessionModel })), server, marks, now }
 }
 

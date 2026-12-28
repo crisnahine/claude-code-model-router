@@ -11,7 +11,7 @@
 ### What to do
 
 - **You saved a model or an effort above `medium`, or use another default:** `auto` leaves your conversations alone. To have your prompts sorted there too, set `session_routing` to `always`.
-- **You don't want it:** set `session_routing` to `off` in `/config`. A value that already stands in your settings stays as it is, and `/model-router` shows which one holds.
+- **You don't want it:** set `session_routing` to `off` in `/config`. A value that already stands in your settings stays as it is.
 - **You have a conversation open:** one that already had an answer stays on Opus until you type `/clear` or it is compacted.
 - **Know what it sends and costs:** Sonnet at your own provider reads each prompt to sort it, with the end of Claude's last answer, until the conversation is on Opus. Each time that costs about a quarter of a cent and most of a second. A move to Opus pays for the whole text again.
 

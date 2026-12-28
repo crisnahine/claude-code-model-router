@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import json
 import os
 import re
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zlib
 from pathlib import Path
 from urllib.parse import unquote
@@ -227,6 +229,69 @@ class Home:
         if router in ("hooks", "guard") and not off and "scripts/hook.sh opened]" not in self.debug():
             raise Broken(f"{ran.label} ran none of the settings hooks")
         return ran
+
+    def terminal(self, *steps: str | dict, options: dict | None = None, sorts: dict) -> list:
+        """One session at a terminal with the mod, on Claude Code's own model at medium effort. Each step is a prompt, a command, or the plugin's options from then on. The models that each prompt
+        led to, as (who, model)."""
+        import fcntl, pty, termios  # not on Windows
+        seen.clear()
+        script.update(calls={}, fails=(), fills={}, gone=(), sorts=sorts)
+        sets = lambda given: self.put("config/settings.json", {"effortLevel": "medium", **({"pluginConfigs": {"model-router@inline": {"options": given}}} if given else {})})
+        sets(options)
+        self.put("config/.claude.json", {"hasCompletedOnboarding": True, "theme": "dark", "customApiKeyResponses": {"approved": [self.given["ANTHROPIC_API_KEY"][-20:]], "rejected": []},
+                                         "projects": {self.work: {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}}})
+        near, far = pty.openpty()
+        fcntl.ioctl(far, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 160, 0, 0))
+        drawn, went = bytearray(), []
+
+        def reads() -> None:
+            with contextlib.suppress(OSError):  # Linux says the end of it that way
+                while more := os.read(near, 65536):
+                    drawn.extend(more)
+
+        def waits(until, seconds: float = 40) -> None:
+            end = time.monotonic() + seconds
+            while not until():
+                if time.monotonic() > end:
+                    raise Broken(f"a session at a terminal stood still: {re.sub(rb'[^ -~]+', b' ', bytes(drawn))[-400:].decode()}")
+                time.sleep(0.1)
+
+        def quiet(seconds: float = 1.5) -> None:
+            size, since = len(drawn), time.monotonic()
+            while time.monotonic() - since < seconds:
+                time.sleep(0.1)
+                if len(drawn) != size:
+                    size, since = len(drawn), time.monotonic()
+
+        argv = [self.claude, "--debug-file", os.path.join(self.folder, "debug.txt"), "--strict-mcp-config", "--plugin-dir", PLUGIN]
+        with subprocess.Popen(argv, stdin=far, stdout=far, stderr=far, cwd=self.work, env=session_env(self.folder, self.config, {**self.given, "TERM": "xterm-256color"}), start_new_session=True) as child:
+            os.close(far)
+            late = threading.Timer(SESSION_TIMEOUT, child.kill)
+            late.start()
+            threading.Thread(target=reads, daemon=True).start()
+            try:
+                waits(lambda: "❯".encode() in drawn)
+                quiet()
+                for step in steps:
+                    if isinstance(step, dict):
+                        sets(step)
+                        time.sleep(9)  # the mod reads the settings again after 8 seconds
+                        continue
+                    first = len(seen)
+                    os.write(near, step.encode())
+                    quiet(0.7)
+                    os.write(near, b"\r")
+                    if step.startswith("/"):
+                        quiet()
+                        continue
+                    waits(lambda: any(row["who"] == "main" for row in seen[first:]))
+                    quiet()
+                    went.append([(row["who"], row["model"]) for row in seen[first:] if row["who"] in ("main", "sorter")])
+            finally:
+                late.cancel()
+                child.kill()
+        self.ran.append(Ran(f"session {len(self.ran) + 1}", 0, "", ""))
+        return went
 
     def chat(self, *prompts: str, sorts: dict, calls: tuple = (), agents: dict | None = None, fails: tuple = (), gone: tuple = ()) -> list:
         """One session with the mod and session_routing on that gets each prompt once the one before it was answered, and what each led to: its requests
@@ -927,6 +992,21 @@ def effort_by_message(h):
     held = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId ? { ...e, effort: 'high' } : e) }) }"
     ran = h.session(agent("A"), model="claude-opus-4-8", args=["--effort", "xhigh", *h.mod("holds", held)], agents={"A": [shell("echo part1"), shell("echo part2")]}, fills={"echo part2": 990_000})
     yield "the summary of an agent held to high is at the session's xhigh", [{row["effort"] for row in ran.rows if row["who"] == who} for who in ("A", "summary")] == [{"high"}, {"xhigh"}]
+
+
+@case
+def session_routing_as_installed(h):
+    """Claude Code gives a mod an option's default in place of a value that the option doesn't take, and loads nothing again once that is put right. At a terminal the default of `session_routing` sorts a first prompt."""
+    if os.name == "nt":
+        return
+    sorts = {"list": "sonnet", "design": "opus"}
+    moved, own = [("sorter", "claude-sonnet-5-6"), ("main", "claude-sonnet-5-6")], [("main", "claude-opus-5-6")]
+    easy, hard = h.terminal(f"{GO} list", "/clear", f"{GO} design", sorts=sorts)
+    yield "with nothing set, an ordinary prompt at a terminal goes to Sonnet", easy == moved
+    yield "and a hard one stays on the session's own model", hard == [("sorter", "claude-sonnet-5-6"), *own]
+    typed, mended = h.terminal(f"{GO} list", "/clear", {}, f"{GO} list", options={"session_routing": "Off"}, sorts=sorts)
+    yield "a misspelled `Off` turns it off", typed == own
+    yield "and once that is taken out it sorts again", mended == moved
 
 
 @case

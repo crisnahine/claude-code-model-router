@@ -34,6 +34,7 @@
 - **Only choosing models for agents in an Opus session** (December 2026, an earlier version): [no proven saving](BENCHMARK_0.3.1.md), 0.94 times the cost at medium effort (95% range 0.83 to 1.05).
 - **Haiku for changes to code:** a blind review [found more serious faults](GUIDE.md#session-routing) (not published).
 - **High effort everywhere:** a session at `xhigh` with the plugin cost [1.29 times](BENCHMARK_0.3.1.md) one at `medium` without it (95% range 1.02 to 1.63, not proven in dollars).
+- **The sentence on clear instructions in the first message of the main conversation:** 9 of 24 runs solved with it and 12 of 24 without, at about the same cost, in a Sonnet session on six hard tasks. That can be chance, but nothing spoke for it (our trial of December 2026, not published). Agents read the sentence, by the maintainer's decision.
 - **Notes with general advice at a session's start:** they didn't win. No figure is published.
 - **The first wording for reviews:** 41 of 48 went to Sonnet, and its rule asked for 90 in 100 (commit `2474bc4d`). Today's wording names three cases that it had missed: a second pass, a pasted change and a settings file.
 - **A sorting line that sends large builds from a page of rules to Opus:** it sent 48 of 48 there, and 0 of 48 ordinary changes. But 6 of 286 answers sent Opus's work to a weaker model. That is 2.1 in 100, and the rule of that trial allowed 2. Two of the 6 were among the 12 answers on reviews of access rights. A later try needs new prompts (our trial, not published).

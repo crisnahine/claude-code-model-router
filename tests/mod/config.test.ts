@@ -135,9 +135,12 @@ test('an option with a value it does not take is told of, by the source that dec
   assert.deepEqual(says([undefined, at({ max_tier: 'Opus' }), at({ max_tier: 'haiku' })]), [line('"Opus"')])
   assert.deepEqual(says([at({ max_tier: 'Sonnet' })], { max_tier: 'opus' }), [], 'another value holds')
   // The default of this one is on, so there a value it doesn't take counts as off.
-  for (const now of ['auto', 'off']) assert.deepEqual(says([at({ session_routing: 'Off' })], { session_routing: now }), ['session_routing is "Off" and takes only auto, off and always, so it counts as off'].map(line => line.replace('auto, off and always', userConfig.session_routing.options.join(', ').replace(/, (\w+)$/, ' and $1'))))
-  assert.deepEqual(['Off', 'none', '', false, 0].map(value => isMistyped([undefined, at({ session_routing: value })])), Array(5).fill(true))
-  assert.deepEqual([[], [null, 'x'], [at({})], [at({ session_routing: null })], [at({ session_routing: 'Off' }, 'other@market')], [at({ session_routing: 'always' }), at({ session_routing: 'Off' })]].map(isMistyped), Array(6).fill(false))
+  assert.deepEqual(says([at({ session_routing: 'Off' })], { session_routing: 'auto' }), ['session_routing is "Off" and takes only auto, off and always, so it counts as off'].map(line => line.replace('auto, off and always', userConfig.session_routing.options.join(', ').replace(/, (\w+)$/, ' and $1'))))
+  assert.deepEqual(['Off', 'none', '', false, 0].map(value => isMistyped([undefined, at({ session_routing: value })], { session_routing: 'auto' })), Array(5).fill(true))
+  assert.deepEqual([[], [null, 'x'], [at({})], [at({ session_routing: null })], [at({ session_routing: 'Off' }, 'other@market')], [at({ session_routing: 'always' }), at({ session_routing: 'Off' })]].map(sources => isMistyped(sources, {})), Array(6).fill(false))
+  // An entry that another marketplace left there doesn't count beside a good one, and none does where Claude Code read another value.
+  const both = { pluginConfigs: { 'model-router@old': { options: { session_routing: 'Off' } }, 'model-router@market': { options: { session_routing: 'auto' } } } }
+  assert.deepEqual([isMistyped([both], {}), isMistyped([at({ session_routing: 'Off' })], { session_routing: 'always' })], [false, false])
 })
 
 test('a level that needs more than the strongest model or less than the weakest keeps its own', () => {
