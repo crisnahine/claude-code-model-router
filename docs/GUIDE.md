@@ -275,7 +275,7 @@ When Claude Code folds several background agents into one row, the line is missi
 
 ### The routing pane
 
-The pane opens with each session that has you at the prompt, a new one or one you resume. In a terminal Claude Code shows it on its own only from 144 columns on, or from 110 once you have opened it yourself, until you close it by hand. `/model-router view` opens or closes it. Closing it counts for that window alone, where it stays closed over a `/clear`, a compaction and a `/resume`. No option keeps it closed in new sessions.
+The pane opens with each session that has you at the prompt, a new one or one you resume. In a terminal Claude Code shows it on its own only from 144 columns on, or from 110 once you have opened it yourself, until you close it with the cross in its corner. The button **close** and `/model-router view` leave that as it is (measured by hand on 2.1.358). Closing it counts for that window alone, where it stays closed over a `/clear`, a compaction and a `/resume`. No option keeps it closed in new sessions.
 
 While the pane isn't on the screen, a line above the prompt brings it back:
 
@@ -319,7 +319,7 @@ Costs are Claude Code's own estimates.
 | The agents | State, task, time, cost, model, reason and effort. [How the list folds](#many-agents) says which come first and what a low window leaves out. A click, or Enter, shows the full reason, what the agent is doing, its type, when it ended, how many runs it had and its tokens in use. VS Code has one **Show details** button for all |
 | Buttons | Turn routing on or off, go to the next [look](#the-looks), try a resting model again, and in a terminal close the pane. A low pane there has only those that fit. With many agents in a window of 80 by 24 that is **look**, beside the counts |
 
-In a terminal, press Ctrl+X, then Tab until the agent or the button is marked, then Enter. A click works too in fullscreen rendering (`/tui fullscreen`), but not in the classic one, which draws the pane above the prompt. Shift+Tab goes the other way, and Escape goes back to the prompt. Minimized in the desktop app, the pane is one line, with the counts and the cost and no button.
+In a terminal, press Ctrl+X, then Tab until the agent or the button is marked, then Enter. A click works too in fullscreen rendering (`/tui fullscreen`), but not in the classic one, which draws the pane above the prompt. Clicks on one button less than half a second apart count as one there, and Enter has no such limit (measured by hand on 2.1.358). Shift+Tab goes the other way, and Escape goes back to the prompt. Minimized in the desktop app, the pane is one line, with the counts and the cost and no button.
 
 The marks are `●` working, `✓` done, `✗` failed, `■` stopped, and `○` waiting, or its end isn't known. Where Haiku's mark is `.`, they are `*`, `v`, `x`, `#` and `~`. Failed and stopped have a color of their own, and working and waiting their model's. A done one has none in a terminal, since some themes give Opus the red of a failure. Words have no color there either, as some shades can't be read on the pane's ground.
 
