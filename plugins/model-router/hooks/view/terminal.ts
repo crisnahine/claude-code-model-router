@@ -130,7 +130,7 @@ const cutRow = (kit: Kit, agent: Agent, shown: Sized, width: number): Block => a
 
 type Made = { key: string; label: string; onPress: () => Promise<unknown> }
 /** Puts the failed and the stopped among the others that are over. */
-const seenOf = (trouble: readonly Agent[], { acts }: Shown): Made => ({ key: 'seen', label: 'seen', onPress: () => acts.putAway(trouble.map(sightOf)) })
+const seenOf = (trouble: readonly Agent[], { acts, manner }: Shown): Made => ({ key: 'seen', label: manner === 'spoken' ? 'mark failures as seen' : 'seen', onPress: () => acts.putAway(trouble.map(sightOf)) })
 const SEEN = 10 // the cells of its button with the two before it
 /** A line that ends with that button. */
 const withSeen = (kit: Kit, parts: readonly Part[], trouble: readonly Agent[], shown: Shown, paddingLeft: number): Block => ({ rows: 1, drawn: kit.Box({ paddingLeft, justifyContent: 'space-between', columnGap: 2, children: [
@@ -185,8 +185,9 @@ function buttons(kit: Kit, shown: Shown, width: number, trouble: readonly Agent[
     if (end + label.length + BRACKETS > width) [rows, end] = [rows + rowsOf(`[ ${label} ]`, width), 0]
     end += label.length + BRACKETS + APART
   }
-  const how = HOW.find(({ length }) => wide(made) + length <= width)
-  return { rows, drawn: kit.Box({ columnGap: APART, flexWrap: 'wrap', children: [...made.map(one => kit.Button(one)), ...(how ? [paneLine(kit, [{ text: how, dim: true }], 'wrap')] : [])] }) }
+  const fits = HOW.find(({ length }) => wide(made) + length <= width)
+  const how = fits ?? (manner === 'spoken' ? HOW[0] : undefined) // a screen reader says it whatever room there is
+  return { rows: rows + (how && !fits ? rowsOf(how, width) : 0), drawn: kit.Box({ columnGap: APART, flexWrap: 'wrap', children: [...made.map(one => kit.Button(one)), ...(how ? [paneLine(kit, [{ text: how, dim: true }], 'wrap')] : [])] }) }
 }
 
 /** The list, the only part that scrolls. */
@@ -265,7 +266,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   }
   const said = noted()
   const sorted = sortedOut(agents, shown.seen)
-  const [tools, apartTools] = [sorted.trouble, width >= SLIM ? [] : sorted.trouble].map(trouble => buttons(kit, shown, width, manner === 'spoken' ? [] : trouble)) as [Block, Block] // the list has the button where a row parts its sections
+  const [tools, apartTools] = [sorted.trouble, width >= SLIM ? [] : sorted.trouble].map(trouble => buttons(kit, shown, width, trouble)) as [Block, Block] // the list has the button where a row parts its sections
   if (!agents.length && !board.past?.length) {
     const none = isOff(shown) || board.blocked ? [] : [quiet(kit, NO_AGENTS, width)]
     const bare = none.length ? none : said

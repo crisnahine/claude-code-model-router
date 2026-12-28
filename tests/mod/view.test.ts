@@ -581,7 +581,7 @@ test('a press opens a group in its place, and puts the failed away', async () =>
     const words = (tree: Node): string[] => all(tree, 'Button').filter(({ props }) => !String(props.key).startsWith('agent-')).map(({ props }) => props.key)
     assert.deepEqual(words(shut), words(open), 'nothing else moved')
     await button(open).props.onPress()
-    if (manner !== 'spoken') await all(shut, 'Button').find(({ props }) => props.key === 'seen')!.props.onPress()
+    await all(shut, 'Button').find(({ props }) => props.key === 'seen')!.props.onPress()
   }
   assert.deepEqual([...new Set(pressed.map(String))], [`hour-${at(7)}`, sightOf(agents.at(-1)!)])
   assert.ok(!all(pane('bars', { seen: [sightOf(agents.at(-1)!)] }), 'Button').some(({ props }) => props.key === 'seen'), 'with none left there is nothing to put away')
@@ -946,7 +946,7 @@ test('a pane with room for it says how its buttons are reached, and none of them
   const view = { ...VIEW, rungs: [RUNGS[0]!, { name: 'sonnet', out: 'resting after failed calls', retry: true as const }] }
   for (const manner of ['bars', 'plain', 'spoken'] as const) for (const rows of [12, 40]) {
     const buttons = all(terminalPane(kit(), shown({ manner, view }), 80, rows), 'Button')
-    assert.equal(buttons.length, manner === 'spoken' ? 6 : 8)
+    assert.equal(buttons.length, manner === 'spoken' ? 7 : 8)
     assert.deepEqual(buttons.filter(({ props }) => props.hotkey || props.action || props.autoFocus), [])
   }
 })
@@ -1103,12 +1103,16 @@ test('where only ASCII is sure to draw, every line is ASCII', () => {
   assert.match(written(callParts({ model: 'sonnet', effort: 'medium', ms: 97_000, usd: 1 }, 'plain')), ASCII)
 })
 
+test('a screen reader hears how the buttons are reached, however narrow the pane is', () => {
+  for (const columns of [100, 60, 30]) assert.equal(said(terminalPane(kit(), shown({ manner: 'spoken' }), columns, 40)).at(-1), 'Ctrl+X, then Tab to a button', `${columns}`)
+})
+
 test('for a screen reader the pane is flat text with each state a word, and nothing that moves or ticks', async () => {
   const pane = terminalPane(kit(), shown({ manner: 'spoken', view: { ...VIEW, cap: 'opus', rungs: [...RUNGS.slice(0, 3), { name: 'fable', out: 'above your limit' }] } }), 100, 40)
   assert.deepEqual(all(pane, 'Client'), [])
   assert.deepEqual(said(pane), ['Model Router, routing on', 'This session: Opus 5.5, medium effort, limit Opus', 'Fable: above your limit', 'Opus: 1 agent, $0.200', 'Sonnet: 1 agent, $0.061', 'Haiku: 1 agent, $0.004',
     '1 working, 1 failed, 1 done, $0.265 est.', 'fix it again, working, $0.200, Opus 5.5, from Sonnet: a second try, one step up, high effort',
-    'fix the flaky test, failed, 1m 37s, $0.061, Sonnet 5.5, from Opus: your limit is Sonnet, medium effort', 'map the module, done, 21s, $0.004, Haiku 5.5, it only finds and reads, medium effort', '[turn routing off]', '[close]', 'Ctrl+X, then Tab to a button'])
+    'fix the flaky test, failed, 1m 37s, $0.061, Sonnet 5.5, from Opus: your limit is Sonnet, medium effort', 'map the module, done, 21s, $0.004, Haiku 5.5, it only finds and reads, medium effort', '[turn routing off]', '[mark failures as seen]', '[close]', 'Ctrl+X, then Tab to a button'])
   const open = said(terminalPane(kit(), shown({ manner: 'spoken', unfolded: 'a1' }), 100, 40))
   assert.deepEqual(open.slice(open.findIndex(line => line.startsWith('map the module'))).slice(0, 2), ['map the module, done, 21s, $0.004, Haiku 5.5, it only finds and reads, medium effort.', 'Explore only finds, so it runs on haiku.'])
   let asked = 0
