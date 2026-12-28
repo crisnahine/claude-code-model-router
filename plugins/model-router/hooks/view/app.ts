@@ -51,8 +51,8 @@ function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number, isLow:
     kit.Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: [
       kit.Box({ alignItems: 'center', flexWrap: isTiny ? 'wrap' : 'nowrap', children: [
         kit.Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: kit.Text({ weight: 'semibold', wrap: 'wrap', children: agent.name }) }),
-        ...(isPlain ? [] : [kit.Box({ paddingLeft: isTiny ? 0 : 1, paddingRight: isNarrow ? 0 : 1, flexShrink: 0, children: small(state, { weight: 'semibold', ...(color ? { color } : { dimColor: true }) }) })]),
-        ...(isNarrow ? [] : [figure(7, time, { dimColor: true }), figure(8, cost)]),
+        ...(isPlain ? [] : [kit.Box({ paddingLeft: isTiny ? 0 : 1, flexShrink: 0, children: small(state, { weight: 'semibold', ...(color ? { color } : { dimColor: true }) }) })]),
+        ...(isNarrow ? [] : [figure(8, time, { dimColor: true }), figure(8, cost)]),
       ] }),
       ...(model ? [kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [modelMark(kit, shown.look, model), kit.Box({ flexDirection: 'column', flexShrink: 1, children: kit.Text({ size: 'footnote', wrap: 'wrap', children: [
         small(modelName(model), { weight: 'medium' }), ...(why ? [small(dot('app').text + why, { dimColor: true })] : []),

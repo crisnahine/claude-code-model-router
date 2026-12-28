@@ -205,11 +205,10 @@ test('in VS Code, which draws a step of `xs` or `sm` down as none, something sta
   }
 })
 
-test('in a card of VS Code the state stands apart from the time, and the cost of all stays beside the counts', () => {
+test('in a card of VS Code the name and the state stand apart from the time, and the cost of all stays beside the counts', () => {
   const failed: Agent = { id: 'a', name: 'task', model: MODELS[2]!, status: 'failed', started: NOW - 60 * MINUTE, ms: 38 * MINUTE + 34_000, usd: 2.4 }
   const boxes = all(appPane(kit(), shown(LADDER, { board: { agents: [failed] }, manner: 'app' }), 'vscode', 52) as any, 'Box')
-  const [state, time] = ['failed', '38m 34s'].map(words => boxes.filter(box => said(box).join('') === words).at(-1)!.props)
-  assert.ok(time.width > '38m 34s'.length || state.paddingRight >= 1 || state.paddingX >= 1, 'the time fills its column')
+  assert.ok(boxes.filter(box => said(box).join('') === '38m 34s').at(-1)!.props.width > '38m 34s'.length, 'the time fills its column')
   assert.equal(boxes.find(box => said(box).join(' ').includes('1 failed') && box.props.justifyContent === 'space-between')!.props.flexWrap, 'nowrap')
 })
 
