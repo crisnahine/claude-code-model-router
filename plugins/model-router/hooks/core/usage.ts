@@ -150,12 +150,14 @@ export function usageData(days: number, since: string | null, day: Days) {
 }
 
 const LEAST = '<$0.001'
+const formats: { [digits: number]: Intl.NumberFormat } = {} // each made as it is first needed, since the first takes some 9 ms
 /** A cost as every text and drawing writes it. */
 export function money(cost: number): string {
   const usd = Number(cost.toFixed(9)) // one sum for the same agents, whichever of them was added first
   if (cost > 0 && usd < 0.001) return LEAST
   const digits = !usd || usd >= 0.9995 ? 2 : 3 // what three decimals would round up to a dollar is written as one
-  return `$${usd.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+  const format = formats[digits] ??= new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  return `$${format.format(usd)}`
 }
 /** Whether a sum says anything of what some agents cost: one that is only the least it can be (`isOpen`) says nothing where it is under $0.001. */
 export const isTelling = (usd: number, isOpen: boolean): boolean => !!usd && !(isOpen && money(usd) === LEAST)
