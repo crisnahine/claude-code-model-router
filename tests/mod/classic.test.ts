@@ -2856,6 +2856,12 @@ test('the first prompt brings the rule for choosing a model, once, and so does a
   await m.send('compacted', { source: 'compact', model: 'claude-opus-5-6' })
   assert.equal(await m.said('workflow', { tool_name: 'Skill', model: 'claude-opus-5-6' }), '', 'a skill may have started no agent')
   assert.equal(await m.said('workflow', { tool_name: 'Workflow', model: 'claude-opus-5-6' }), BRIEFS, 'and again after a compaction, which took it out')
+  // Where no record can be written it would come each time, so there it never does.
+  const bare = machine()
+  refusing(fs.promises, 'writeFile', 'EPERM', path => path.startsWith(bare.data))
+  try {
+    for (const event of [{ tool_name: 'Workflow' }, { tool_name: 'Workflow' }]) assert.equal(await bare.said('workflow', { ...event, model: 'claude-opus-5-6' }), '', 'a folder that takes no record')
+  } finally { allowing() }
   const before = m.session()
   assert.equal(await m.send('compacted', { source: 'compact', model: 'claude-sonnet-5-6', agent_id: 'a1' }), null, 'an agent\'s conversation')
   assert.deepEqual(m.session(), before)

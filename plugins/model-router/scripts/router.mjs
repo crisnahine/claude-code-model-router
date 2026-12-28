@@ -2671,11 +2671,6 @@ var named2 = (value, instead) => isPlain(value) ? value : instead;
 var placed2 = (setup, model) => setup.reg.family(model) ?? setup.placed(model);
 var BRIEF = "Each brief gives the goal, the files, what done means, the check to run and how long a report to send back.";
 var BRIEFS = `Model Router: an agent starts from its brief alone, unless it is a fork. ${PRINCIPLE} ${BRIEF}`;
-var HAND_OFF = `Some of what is left may go better to agents, which keep what they read out of this context:
-- a lot to read for a short answer: one agent, which reports what it found and where
-- parts that don't need each other: one agent for each, started in one message where they touch different files
-- finished work that needs a fresh look: one agent that hasn't seen how it was made
-A small change, or steps that each build on the last, is quicker here. ${BRIEF} An agent's report is a claim, so check it before building on it.`;
 function isAbove(setup, model, moves = false) {
   const { reg, lists, input: { options: { cap } } } = setup;
   const [name, family, by] = [model.trim().toLowerCase(), placed2(setup, model), setup.byVariable()];
@@ -5860,6 +5855,7 @@ async function offered(hook, found, { asked, version: version2, given: given2 },
   const offer = offerAfter(withMarks(found, marks, hook.now), await callOf(hook, found, { ...given2, ...rest }), asked);
   return offer ? [offer] : [];
 }
+var onRecord = ({ store }, said) => said.filter((line) => store.isKept || line !== BRIEFS);
 async function afterAgent(hook) {
   const { input: { tool_input, tool_response, tool_use_id }, store, now, agentId: caller } = hook;
   const result = isDict(tool_response) ? tool_response : {};
@@ -5895,7 +5891,7 @@ async function afterAgent(hook) {
     const mates = isMate ? kept(was.mates, agentId, { type, isWorking: !!was.mates[agentId]?.isWorking }) : was.mates;
     return { ...seen(hook, was), sent: sent && result.status === "async_launched" ? kept(rest, call, { ...sent, agentId, ...ranAs ? { ranAs } : {} }) : rest, ends: ends2, mates, book: done.book };
   });
-  return { said: [...own2, ...said] };
+  return { said: [...own2, ...onRecord(hook, said)] };
 }
 async function afterFailure(hook) {
   const { input: { tool_input: toolInput, tool_use_id, error }, store } = hook;
@@ -5939,7 +5935,7 @@ async function afterWorkflow(hook) {
     said = done.said;
     return { ...seen(hook, was), book: done.book };
   });
-  return { said };
+  return { said: onRecord(hook, said) };
 }
 
 // classic/stages.ts

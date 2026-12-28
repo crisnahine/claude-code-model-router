@@ -40,7 +40,8 @@ test('every agent starts with the principle, and one that does any task is told 
 
 test('every text that an agent works by and what Claude reads of briefs have the principle, word for word', async () => {
   const { readdirSync, readFileSync } = await import('node:fs')
-  const plugin = `${import.meta.dirname}/../../plugins/model-router`
+  const { fileURLToPath } = await import('node:url')
+  const plugin = fileURLToPath(new URL('../../plugins/model-router', import.meta.url).href) // Node.js 18 has no import.meta.dirname
   const files = [...readdirSync(`${plugin}/agents`).map(name => `agents/${name}`), ...readdirSync(`${plugin}/skills`).map(name => `skills/${name}/SKILL.md`)]
   assert.ok(files.length >= 6, files.join())
   for (const file of files) assert.ok(readFileSync(`${plugin}/${file}`, 'utf8').includes(PRINCIPLE.slice(0, -1)), file)
@@ -48,6 +49,8 @@ test('every text that an agent works by and what Claude reads of briefs have the
     assert.equal(text.split(PRINCIPLE).length, 2, text)
     assert.match(text, /Each brief gives the goal, the files, what done means, the check to run and how long a report to send back\./)
   }
+  assert.ok(!handOff(true, true).includes(PRINCIPLE) && !handOff(true, true).includes('Each brief'), 'which Claude reads once')
+  assert.match(handOff(true, true), /is quicker here\. An agent's report is a claim, .*\nAn agent sees none of this conversation, so its brief carries what it needs\.$/)
 })
 
 test('the rule leaves judgment to the session\'s model and names a cheaper one for the rest', () => {

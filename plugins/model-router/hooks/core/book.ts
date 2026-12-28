@@ -141,9 +141,9 @@ export function owed(book: Book, verifyGate: boolean, isBack: boolean, now: numb
   return { book: { ...book, lines: [], work: early ? warned(work, now) : work }, said: [...book.lines, ...(early ? [EARLY] : [])] }
 }
 
-/** The note about handing work to agents, once in a conversation. It says what a brief needs too. */
+/** The note about handing work to agents, once in a conversation. It says what a brief needs too, where Claude hasn't read that yet. */
 export const atHandOff = (book: Book, acted: boolean): Said =>
-  (book.isNoted ? { book, said: [] } : { book: { ...book, isNoted: true, isBriefed: true }, said: [handOff(acted)] })
+  (book.isNoted ? { book, said: [] } : { book: { ...book, isNoted: true, isBriefed: true }, said: [handOff(acted, book.isBriefed)] })
 
 /** What a brief needs, once in a conversation: with the answer to its first call that starts agents, behind what else is due then. */
 export const atBrief = ({ book, said }: Said): Said => (book.isBriefed ? { book, said } : { book: { ...book, isBriefed: true }, said: [...said, BRIEFS] })

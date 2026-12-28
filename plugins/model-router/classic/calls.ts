@@ -9,6 +9,7 @@ import { ended, failed, isModelError, lastRun, markedAt, marksAt, ran, reported,
 import type { Runs } from '../hooks/core/records'
 import { forkHeld } from '../hooks/core/route'
 import type { Setup } from '../hooks/core/setup'
+import { BRIEFS } from '../hooks/core/notes'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { isUnwarned } from '../hooks/core/work'
@@ -126,6 +127,9 @@ async function offered(hook: Hook, found: Look, { asked, version, given }: Sent,
   return offer ? [offer] : []
 }
 
+/** What Claude reads of a call: without a record that can be written, not what it reads once, which would come each time. */
+const onRecord = ({ store }: Hook, said: readonly string[]): string[] => said.filter(line => store.isKept || line !== BRIEFS)
+
 /** An Agent call answered: with the agent's report, or for one in the background as it starts. */
 export async function afterAgent(hook: Hook): Promise<Answer> {
   const { input: { tool_input, tool_response, tool_use_id }, store, now, agentId: caller } = hook
@@ -168,7 +172,7 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
     // One in the background answers before its first request, so its report shows whether its model works.
     return { ...seen(hook, was), sent: sent && result.status === 'async_launched' ? kept(rest, call, { ...sent, agentId, ...(ranAs ? { ranAs } : {}) }) : rest, ends, mates, book: done.book }
   })
-  return { said: [...own, ...said] }
+  return { said: [...own, ...onRecord(hook, said)] }
 }
 
 /** An Agent call failed: where that was its model, the health it leaves and another model for it. */
@@ -220,5 +224,5 @@ export async function afterWorkflow(hook: Hook): Promise<Answer> {
     said = done.said
     return { ...seen(hook, was), book: done.book }
   })
-  return { said }
+  return { said: onRecord(hook, said) }
 }

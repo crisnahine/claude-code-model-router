@@ -39,16 +39,16 @@ const BRIEF = 'Each brief gives the goal, the files, what done means, the check 
 /** The main conversation reads this once, with the answer to its first call that starts agents. */
 export const BRIEFS = `Model Router: an agent starts from its brief alone, unless it is a fork. ${PRINCIPLE} ${BRIEF}`
 
-const HAND_OFF = 'Some of what is left may go better to agents, which keep what they read out of this context:\n'
+const handedOff = (isBriefed: boolean): string => 'Some of what is left may go better to agents, which keep what they read out of this context:\n'
   + '- a lot to read for a short answer: one agent, which reports what it found and where\n'
   + "- parts that don't need each other: one agent for each, started in one message where they touch different files\n"
   + "- finished work that needs a fresh look: one agent that hasn't seen how it was made\n"
   + 'A small change, or steps that each build on the last, is quicker here. '
-  + `${BRIEF} An agent's report is a claim, so check it before building on it.`
+  + `${isBriefed ? '' : `${BRIEF} `}An agent's report is a claim, so check it before building on it.`
 const moved = (acted: boolean): string => `this session's own tool calls have moved ${(acted ? HANDOFF.acted : HANDOFF.after).toLocaleString('en-US')} characters or more with no agent started`
 
-/** The note that names what agents are good for. */
-export const handOff = (acted: boolean): string => `Model Router: ${moved(acted)}. ${HAND_OFF}\nAn agent sees none of this conversation, so its brief carries what it needs. ${PRINCIPLE}`
+/** The note that names what agents are good for. `isBriefed`: Claude has read what a brief needs. */
+export const handOff = (acted: boolean, isBriefed = false): string => `Model Router: ${moved(acted)}. ${handedOff(isBriefed)}\nAn agent sees none of this conversation, so its brief carries what it needs.${isBriefed ? '' : ` ${PRINCIPLE}`}`
 
 /** A line for the conversation that gets the report, where Claude Code counts requests of the agent on `models` that the router heard nothing of, and
  *  one of them is above `max_tier`; null where none is. */

@@ -3133,6 +3133,16 @@ test('what a brief needs is told once, with the first agent or workflow, and aga
   const long = await play({ options: { delegation: 'on' } })
   await long.turn(async () => assert.deepEqual(noted(await reads(long, 80)), [24]))
   assert.deepEqual((await long.agent({})).context, [], 'the delegation note said it')
+  const early = await play({ options: { delegation: 'on' } })
+  await early.agent({})
+  await early.turn(async () => {
+    const said = (await reads(early, 80)).flatMap(({ context }: any) => context ?? []).filter((line: string) => /no agent started/.test(line))
+    assert.deepEqual([said.length, said.join().includes(BRIEFS.slice(-60))], [1, false], 'and that note leaves out what Claude has read')
+  })
+  const inside = await play()
+  let own: unknown
+  await inside.agent({}, { work: async (id: string) => { own = (await inside.tool('Workflow', { script: 'x' }, { agentId: id })).context } })
+  assert.deepEqual(own ?? [], [], 'an agent whose own workflow answered')
 })
 
 test('no file is laid to an agent\'s command that only read', async () => {
