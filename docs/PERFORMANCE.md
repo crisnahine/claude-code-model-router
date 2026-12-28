@@ -107,11 +107,11 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 
 | What | Bytes | Kept |
 | :- | -: | :- |
-| The session's record, one copy (mod) | 7,023 | with the transcript |
+| The session's record, one copy (mod) | 7,006 | with the transcript |
 | One day's counts, in the plugin's store (mod) | 13,651 | 180 days, 100 names a day |
-| `sessions/<id>.json` (settings hooks) | 17,849 | 14 days, 100 calls and 100 agents |
+| `sessions/<id>.json` (settings hooks) | 17,832 | 14 days, 100 calls and 100 agents |
 
-Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 481,356 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes. With `session_routing` on, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
+Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,756 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, or where `/model-router` switches the routing. With `session_routing` on, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
 
 [SECURITY.md](SECURITY.md) says what each one holds.
 
@@ -135,10 +135,9 @@ A guide that `/model`, an install or an update changed stands under the list of 
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522, or 707 where nobody watches, as in `claude -p` (not in the script) |
 | No check has passed | once for each batch, beside the agent's report | 161 |
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |
-| Delegation note (mod only) | once in a conversation, with `delegation` at `on`, in a [long turn](ARCHITECTURE.md#what-claude-is-told) | 881 |
 | The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,777, or 1,809 under `max_tier: opus`, or 162 where none holds any more |
 | The model your conversation runs on (mod only) | with `session_routing` on, once that isn't your session's, and at each change | about 100 (not in the script) |
-| `/model-router:route` | when you type it | 7,192, and 2,910 of policy |
+| `/model-router:route` | when you type it | 7,192, and 2,889 of policy |
 
 The mod also leaves out text that Claude Code would give [most agents](GUIDE.md#the-skills-an-agent-hears-of): the list of Claude Code's own skills, about 6,500 characters as an agent starts and again after its compaction. The row of a skill whose topic the agent is told of stays, about 1,200 characters for `claude-api` and 1,450 for `dataviz`. The definition of the tool `ReportFindings` goes too, 2,620 characters as JSON in each request (by hand on 2.1.358), most of them read from the prompt cache. The cases `skill-list` and `findings-tool` of `tools/facts.py` show that both are gone.
 

@@ -1,6 +1,6 @@
 // The main conversation's prompts and turns, and each agent's requests.
 import type { ApiMessage, ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, SkillPromptInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
-import { asking, atGuide, atStop, delegates, heldEffort, limitsIn, owed, unread } from '../core/book'
+import { asking, atGuide, atStop, heldEffort, limitsIn, owed, unread } from '../core/book'
 import type { Book, Want } from '../core/book'
 import { isEffort } from '../core/levels'
 import { hookNotice, moverText, notices } from '../core/notes'
@@ -11,7 +11,6 @@ import { ASK, atEnd, isUnchecked } from '../core/work'
 import { hookModels } from '../core/world'
 import type { Desk } from './board'
 import { beforeShell } from './changes'
-import type { Counter } from './delegation'
 import { askedBy, callsOf, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewGuide } from './guide'
@@ -169,8 +168,7 @@ export function turnOver(live: Live): void {
 }
 
 /** The main conversation's turn begins. The text of one that skills start opens with the name of the last, and each was loaded just before. */
-export async function mainTurn($: EngineInterface, live: Live, counter: Counter, { text }: TurnStartInput): Promise<void> {
-  counter.restart()
+export async function mainTurn($: EngineInterface, live: Live, { text }: TurnStartInput): Promise<void> {
   live.heardStop = false
   const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
   const asked = askedBy(live, text)
@@ -182,7 +180,6 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   await load($, live)
   void dropGone($, live)
   if (live.isQuiet) void holdProgress($, live) // in case nothing told of an agent's end
-  counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
 }
 
 export function agentTurn($: EngineInterface, live: Live, agentId: string, { text, turnId }: TurnStartInput): void {

@@ -218,7 +218,7 @@ export function policyText(setup: Setup, about: About, agents: readonly Call[]):
   const guide = guideOf(setup)
   const isOn = options.mode === 'auto'
   return [
-    isOn ? `Routing: **auto**. ${limitsText(options)} Models in use: ${listed(usable) || 'none'}${off.length ? ` (not in use: ${listed(off)})` : ''}. Delegation: **${options.delegation}**.`
+    isOn ? `Routing: **auto**. ${limitsText(options)} Models in use: ${listed(usable) || 'none'}${off.length ? ` (not in use: ${listed(off)})` : ''}.`
       : 'Routing: **off**. Every call is left as it is, and no limit or rule of Model Router holds until it is on again.',
     '',
     orderText(setup, about).join('\n\n'),

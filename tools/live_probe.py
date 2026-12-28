@@ -2,11 +2,10 @@
 plugin's mod did its work. No model is called and nothing is spent.
 
 In the first pass the main conversation starts a `model-router:implementer` agent that writes a file through its shell. The pass also
-plants a project `env` block and checks that it sets none of PLANTED for a plugin's hook. The second, with delegation on, moves 100,000
-characters with the main session's own shell calls, which only read, and checks that one note comes and nothing is refused. The third
+plants a project `env` block and checks that it sets none of PLANTED for a plugin's hook. The second
 starts an agent of this plugin for each kind of work, one of another installed plugin and one given with --agents, and checks the model
-and effort each runs on. The fourth does the same in a session at xhigh, where an agent on the session's own model goes out at high. The
-fifth fills the conversation of a fork that `max_tier` holds, and checks the model its summary is asked of. The last offers PowerShell in place of Bash where it is installed. The settings hooks stand aside while the mod runs, so
+and effort each runs on. The third does the same in a session at xhigh, where an agent on the session's own model goes out at high. The
+fourth fills the conversation of a fork that `max_tier` holds, and checks the model its summary is asked of. The last offers PowerShell in place of Bash where it is installed. The settings hooks stand aside while the mod runs, so
 tools/skill_probe.py covers them. Run from the repository root, with `claude` on PATH:
 python3 tools/live_probe.py
 """
@@ -28,7 +27,6 @@ TOLD_MAIN, ASKED_MAIN = "these project files changed, and not through a file too
 EARLY_MAIN = "no check has passed on code an agent changed"
 MADE = "made.py"  # code, since nothing asks for a check of a document
 COMMANDS = {"Bash": f"echo 'print(1)' > {MADE}", "PowerShell": f"Set-Content -Path {MADE} -Value 'print(1)'"}
-ON = json.dumps(router_options({"delegation": "on"}))
 AGENT = "model-router:implementer"
 CREW = "CREW-PASS-5520"
 # The agents the crew pass starts from an Opus session, none with a model on its call, and what each runs on: its file's model, Haiku for the
@@ -45,10 +43,8 @@ MINE = json.dumps({"mine": {"description": "Helps.", "prompt": "Help.", "model":
 HELD, SUMMED, FILLS = "HELD-PASS-2204", "SUMMED-UP", "echo part2"
 HOLD = json.dumps(router_options({"max_tier": "sonnet"}))
 WINDOW = 990_000
-LONG, BIG, PAST = "LONG-TURN-PASS-4417", "echo " + "x" * 4500, "past-the-line"
-FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the note comes
 OPENS = "Model Router: how to choose the `model`"  # how the guide stands under the list of agents
-GUIDE, NOTE = "## Which model", "Some of what is left may go better to agents"  # how the guide for agents and the hand-off note open
+GUIDE = "## Which model"  # how the guide for agents opens
 SESSION_TIMEOUT = 300  # seconds for one session
 PLANTED = ("CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "HOME", "USERPROFILE",
            "HOMEDRIVE", "HOMEPATH")
@@ -89,8 +85,6 @@ def answer(body: dict) -> tuple[str, dict]:
     steps = [start(AGENT, f"{MARK} Write {MADE} with a shell command, then report.")]
     if CREW in text:
         steps = [start(name, f"{CREW} {name} does its part, then reports.") for name in CREW_RUNS]
-    elif LONG in text:  # FULL calls reach the line, so the note comes with the last of them
-        steps = [*[run_it(BIG, shell)] * FULL, run_it(f"echo {PAST}", shell), *steps]
     return "main", steps[results] if results < len(steps) else says("All done.")
 
 
@@ -140,32 +134,29 @@ class Endpoint(LocalEndpoint):
         text = json.dumps(body["messages"])
         number = self.noted(who, body, asked=ASKED_MAIN in text, told=TOLD_MAIN in text, early=EARLY_MAIN in text, named=f"{TOLD_MAIN}: `{MADE}`" in text,
                             hands_out=any(one["name"] == "Agent" for one in body["tools"]), result="".join(results(body)[-1:])[:400],
-                            said=text, notes=text.count(NOTE), guide=guide_in(body))
+                            said=text, guide=guide_in(body))
         tokens = WINDOW if block.get("input", {}).get("command") == FILLS else 1
         self.send(events(body["model"], block, number, tokens))
 
 
-def run_pass(claude: str, given: dict, shell: str, long: bool = False) -> int:
-    """One session with `shell` as the agent's shell, and when `long` the prompt that has the main conversation pass the line
-    where the note comes with delegation on; returns the exit code."""
+def run_pass(claude: str, given: dict, shell: str) -> int:
+    """One session with `shell` as the agent's shell; returns the exit code."""
     with throwaway(given) as (home, work, env):
-        more = ["--settings", ON] if long else []
-        if not long:
-            extra, out = plant(home, work)
-            more = ["--plugin-dir", extra]
+        extra, out = plant(home, work)
+        more = ["--plugin-dir", extra]
         if shell == "PowerShell":
             # Denying Bash turns the PowerShell tool off unless it is asked for by name.
             env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1"
             more += ["--disallowedTools", "Bash"]
-        ran = one_prompt(session(claude, LONG if long else "go", "--allowedTools", "Agent", shell, "--setting-sources", "project",
+        ran = one_prompt(session(claude, "go", "--allowedTools", "Agent", shell, "--setting-sources", "project",
                                  "--plugin-dir", PLUGIN, *more), SESSION_TIMEOUT, cwd=work, env=env)
         config = Path(home, "config")
         counts = (record.usage(config) or {"agents": {}})["agents"].get(AGENT, {})
-        told = record.told(record.books(config))
+        warned = record.warned(record.books(config))
         wrote = os.path.exists(os.path.join(work, MADE))
-        planted = None if long else planted_set(out)
+        planted = planted_set(out)
     main, agent = ran.of("main"), ran.of("agent")
-    checks = long_checks(ran, counts, told) if long else {
+    checks = {
         f"the agent's {shell} wrote the file": wrote,
         "the agent ran on Sonnet at medium": bool(agent) and "sonnet" in agent[0]["model"] and agent[0]["effort"] == "medium",
         "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
@@ -176,11 +167,11 @@ def run_pass(claude: str, given: dict, shell: str, long: bool = False) -> int:
         "the agent reported once and was not sent back": len(agent) == 2 and not any(row["told"] for row in agent),
         "the main conversation was told, with the agent's work, that no check had run on it": any(row["early"] for row in main),
         "the main conversation got the Stop check's ask": any(row["asked"] for row in main),
-        "the conversation's record says it was told of the unchecked work": told == ["work"],
+        "the conversation's record says it was told of the unchecked work": warned,
         "a project's env block reached a plugin's hook and set none of " + ", ".join(PLANTED) + " for it": planted == [],
     }
-    return verdict("Long-turn pass" if long else f"{shell} pass", ran, checks,
-                   "requests: " + json.dumps([{**row, "said": len(row["said"]), "body": None, "results": None} for row in ran.rows]), f"counted: {counts}, told: {told}",
+    return verdict(f"{shell} pass", ran, checks,
+                   "requests: " + json.dumps([{**row, "said": len(row["said"]), "body": None, "results": None} for row in ran.rows]), f"counted: {counts}",
                    f"names a project's env block set for a hook: {planted}")
 
 
@@ -233,22 +224,6 @@ def held_checks(ran: Ran) -> dict:
     }
 
 
-def long_checks(ran: Ran, counts: dict, told: list) -> dict:
-    """What the long-turn pass must show: the session's results as the scripted model was sent them, and what the plugin
-    counted and says it told."""
-    main = ran.of("main")
-    back = [row["result"] for row in main]
-    return {
-        f"the main conversation's {FULL} shell calls of 4,000 characters each ran": sum("xxxxxxxx" in text for text in back) >= FULL,
-        "the shell call after the note ran too": any(PAST in text and "Model Router" not in text for text in back),
-        "the agent started once": counts.get("calls") == 1,
-        "the conversation's record has the hand-off note": "note" in told,
-        # A request carries the whole conversation, so the most any one carries is how many times each was given.
-        "the delegation note reached the main conversation once": max((row["notes"] for row in main), default=0) == 1,
-        "the guide for choosing a model stayed the same on each request": guided(ran),
-    }
-
-
 def main(argv: list = ()) -> int:
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
     claude = shutil.which("claude")
@@ -257,7 +232,7 @@ def main(argv: list = ()) -> int:
         return 2
     print(versions(claude))
     with serving(Endpoint) as given:
-        codes = [run_pass(claude, given, "Bash"), run_pass(claude, given, "Bash", long=True), run_crew(claude, given),
+        codes = [run_pass(claude, given, "Bash"), run_crew(claude, given),
                  run_crew(claude, given, OVER), run_held(claude, given)]
         if os.name == "nt" or shutil.which("pwsh"):
             codes.append(run_pass(claude, given, "PowerShell"))

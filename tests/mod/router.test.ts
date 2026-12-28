@@ -2068,49 +2068,6 @@ const reads = async ({ tool }: { tool: (name: string, input?: object, how?: obje
   return found
 }
 
-const NOTE = 'Some of what is left may go better to agents'
-const noted = (calls: readonly any[]): number[] => calls.flatMap(({ context }, at) => (said(context, NOTE) ? [at] : []))
-
-test('delegation on: a conversation that keeps much work gets one note, and nothing is refused', async () => {
-  const session = await play({ options: { delegation: 'on' } })
-  await session.turn(async () => {
-    const calls = await reads(session, 80)
-    assert.deepEqual([noted(calls), calls.some(({ deny }) => deny)], [[24], false])
-  })
-  await session.turn(async () => assert.deepEqual(noted(await reads(session, 40)), []))
-})
-
-test('delegation on: code that ran raises the bar, a turn or an agent starts the count over, and other agents\' calls count for nothing', async () => {
-  const session = await play({ options: { delegation: 'on' } })
-  await session.turn(async () => {
-    await session.tool('Bash', { command: 'npm test' })
-    assert.deepEqual(noted(await reads(session, 40)), [])
-  })
-  await session.turn(async () => {
-    assert.deepEqual(noted(await reads(session, 24)), [])
-    assert.deepEqual(noted([...await reads(session, 30, { agentId: 'a1' }), ...await reads(session, 30, { by: 'other' })]), [])
-    await session.agent({ model: 'haiku' }, { fails: 'spawn' })
-    await session.agent({ model: 'haiku' })
-    assert.deepEqual(noted(await reads(session, 24)), [])
-    assert.deepEqual(noted(await reads(session, 1)), [0])
-  })
-})
-
-test('the note stays away while no agent can start, where one model is forced on all, and with routing off', async () => {
-  const shut = await play({ options: { delegation: 'on' } })
-  shut.engine.tools = ['Read']
-  const forced = await play({ options: { delegation: 'on' }, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } })
-  const off = await play({ options: { delegation: 'on', routing_mode: 'off' } })
-  for (const session of [shut, forced, off]) await session.turn(async () => assert.deepEqual(noted(await reads(session, 60)), []))
-  // Whether one can start is asked once, as the bar is crossed.
-  const denied = await play({ options: { delegation: 'on' } })
-  let asked = 0
-  denied.$.tool.check = async () => { asked++; return { decision: 'deny' } }
-  await denied.turn(async () => assert.deepEqual([noted(await reads(denied, 60)), asked], [[], 1]))
-  const { sent, context } = await off.agent({ model: 'opus', prompt: 'x' })
-  assert.deepEqual([sent.model, sent.prompt, context], ['opus', 'x', []])
-})
-
 test('an option that changes mid-session keeps what the conversation has on record', async () => {
   const { agent, reload, prompt } = await play(ruled({ 'general-purpose': { model: 'sonnet' } }))
   await prompt('use opus for this')
@@ -3059,15 +3016,6 @@ test('what a brief needs is told once, with the first agent or workflow, and aga
   const flow = await play()
   const runs = async () => (await flow.tool('Workflow', { script: 'x' })).context?.filter((line: string) => line === BRIEFS).length ?? 0
   assert.deepEqual([await runs(), await runs()], [1, 0], 'with a workflow too')
-  const long = await play({ options: { delegation: 'on' } })
-  await long.turn(async () => assert.deepEqual(noted(await reads(long, 80)), [24]))
-  assert.deepEqual((await long.agent({})).context, [], 'the delegation note said it')
-  const early = await play({ options: { delegation: 'on' } })
-  await early.agent({})
-  await early.turn(async () => {
-    const said = (await reads(early, 80)).flatMap(({ context }: any) => context ?? []).filter((line: string) => /no agent started/.test(line))
-    assert.deepEqual([said.length, said.join().includes(BRIEFS.slice(-60))], [1, false], 'and that note leaves out what Claude has read')
-  })
   const inside = await play()
   let own: unknown
   await inside.agent({}, { work: async (id: string) => { own = (await inside.tool('Workflow', { script: 'x' }, { agentId: id })).context } })
@@ -3078,50 +3026,6 @@ test('no file is laid to an agent\'s command that only read', async () => {
   const { agent, tool, write, engine } = await play()
   const { context } = await agent({}, { work: (id: string) => tool('Bash', { command: 'ls' }, { agentId: id, isReadOnly: true, run: async () => { write('repo/a.ts', '1'); engine.changes = [{ path: 'a.ts', state: 'modified' }] } }) })
   assert.deepEqual(context, [BRIEFS])
-})
-
-test('delegation on: a refused spawn, a fork, a page read by an agent and an agent\'s own agent start no count over', async () => {
-  for (const [input, how] of [[{ model: 'haiku' }, { fails: 'spawn' }], [{ subagent_type: 'fork' }, {}], [{ subagent_type: 'web-fetch' }, {}], [{ model: 'haiku' }, { from: 'a99' }]] as const) {
-    const s = await play({ options: { delegation: 'on' } })
-    await s.turn(async () => {
-      await reads(s, 20)
-      await s.agent(input, how)
-      assert.equal(noted(await reads(s, 6)).length, 1, JSON.stringify(input))
-    })
-  }
-})
-
-test('delegation on: a page read by an agent counts, a file changed with sed raises the bar, and a clear starts the count over', async () => {
-  const session = () => play({ options: { delegation: 'on' } })
-  const pages = await session()
-  await pages.turn(async () => {
-    await reads(pages, 22)
-    const calls = []
-    for (let n = 0; n < 5; n++) calls.push(await pages.agent({ subagent_type: 'web-fetch', prompt: 'y'.repeat(9_000) }))
-    assert.equal(noted(calls).length, 1)
-  })
-  const sed = await session()
-  await sed.turn(async () => {
-    await sed.tool('Bash', { command: 'sed -i s/a/b/ x.ts' })
-    assert.deepEqual(noted(await reads(sed, 40)), [])
-  })
-  const cleared = await session()
-  await cleared.turn(async () => {
-    await reads(cleared, 20)
-    await cleared.clear()
-    assert.deepEqual(noted(await reads(cleared, 6)), [])
-  })
-})
-
-test('the note stays away where a rule denies the Agent tool, and in a session that runs as an agent', async () => {
-  const denied = await play({ options: { delegation: 'on' } })
-  denied.engine.check = 'deny'
-  const worker = await play({ begin: false, options: { delegation: 'on' } })
-  worker.engine.agentType = 'worker'
-  await worker.fire('session.start', { cwd: '/', surface: null, isInteractive: false })
-  for (const s of [denied, worker]) await s.turn(async () => assert.deepEqual(noted(await reads(s, 40)), []))
-  await worker.clear()
-  await worker.turn(async () => assert.deepEqual(noted(await reads(worker, 40)), []))
 })
 
 /** What the pane shows once all that is drawn after a hook is. */

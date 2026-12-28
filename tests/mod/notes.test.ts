@@ -11,7 +11,7 @@ const { guideNote, guideOf, stagesGuide, worksOf } = await import('../../plugins
 const { optionsOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
-const { BRIEFS, handOff, HANDOFF, hookNotice, isAbove, notices, PRINCIPLE, skillsNote, startNote, unseenText } = await import('../../plugins/model-router/hooks/core/notes.ts')
+const { BRIEFS, hookNotice, isAbove, notices, PRINCIPLE, skillsNote, startNote, unseenText } = await import('../../plugins/model-router/hooks/core/notes.ts')
 const { holdStep } = await import('../../plugins/model-router/hooks/core/steps.ts')
 
 const setup = (options: object = {}, env: Record<string, string> = {}, { sources = {}, session = 'claude-opus-5-6', user, isCloud = false, pins = {} }: { pins?: Record<string, string>; sources?: Record<string, Record<string, unknown>>; session?: string; user?: object; isCloud?: boolean } = {}) => {
@@ -45,12 +45,8 @@ test('every text that an agent works by and what Claude reads of briefs have the
   const files = [...readdirSync(`${plugin}/agents`).map(name => `agents/${name}`), ...readdirSync(`${plugin}/skills`).map(name => `skills/${name}/SKILL.md`)]
   assert.ok(files.length >= 6, files.join())
   for (const file of files) assert.ok(readFileSync(`${plugin}/${file}`, 'utf8').includes(PRINCIPLE.slice(0, -1)), file)
-  for (const text of [BRIEFS, handOff(true), handOff(false)]) {
-    assert.equal(text.split(PRINCIPLE).length, 2, text)
-    assert.match(text, /Each brief gives the goal, the files, what done means, the check to run and how long a report to send back\./)
-  }
-  assert.ok(!handOff(true, true).includes(PRINCIPLE) && !handOff(true, true).includes('Each brief'), 'which Claude reads once')
-  assert.match(handOff(true, true), /is quicker here\. An agent's report is a claim, .*\nAn agent sees none of this conversation, so its brief carries what it needs\.$/)
+  assert.equal(BRIEFS.split(PRINCIPLE).length, 2, BRIEFS)
+  assert.match(BRIEFS, /Each brief gives the goal, the files, what done means, the check to run and how long a report to send back\.$/)
 })
 
 test('the rule leaves judgment to the session\'s model and names a cheaper one for the rest', () => {
@@ -170,12 +166,6 @@ test('a conversation is told of a changed rule only where Claude has read one', 
   assert.deepEqual(atGuide(atGuide(read, after).book, after).said, [], 'and once')
 })
 
-test('the hand-off note says what was moved and what agents are good for', () => {
-  assert.match(handOff(true), /moved 200,000 characters or more with no agent started\. .*\n- a lot to read/)
-  assert.match(handOff(false), /before building on it\.\nAn agent sees none of this conversation, so its brief carries what it needs\./)
-  assert.deepEqual(HANDOFF, { after: 100_000, acted: 200_000, each: 4_000 })
-})
-
 test("a session with nothing set and nothing of a project's opens without a word", () => {
   assert.deepEqual(notices(setup(), {}), [])
   assert.deepEqual(notices(setup(), { advisor: { model: 'fable', file: 'x' } }), []) // no max_tier to be above
@@ -283,4 +273,3 @@ test('a model the lists keep Claude Code from running brings no notice', () => {
   const made = setup({ max_tier: 'sonnet' }, {}, { sources: { policy: { availableModels: ['haiku', 'sonnet'] } } })
   assert.deepEqual(notices(made, { fallback: { models: ['opus'], file: 'x' }, advisor: { model: 'claude-opus-5-6', file: 'x' } }), [])
 })
-

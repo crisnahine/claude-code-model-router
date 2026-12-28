@@ -74,7 +74,7 @@ export function cases(count: number, seed: number): Case[] {
     const parent = some(0.8, () => one([...IDS, 'gpt-5', 'opus'])) ?? (nested ? null : sessionModel) // the main conversation's model is known where the session's is
     const pins = some(0.3, () => several(NAMES, 1.3).map(name => [name, one([...IDS, 'my-deployment', ...NAMES])] as [string, string])) ?? []
     const limits = { max_tier: one([...NAMES, 'none', ' Opus ']), min_tier: one([...NAMES, 'none']), routing_mode: one(['off', 'auto', 'auto', 'x']),
-      delegation: one(['on', 'off', 'x']), verify_gate: one(['false', 'true']), session_family: one(NAMES), agent_effort: one(['high', 'medium', 'session', 'x']) }
+      verify_gate: one(['false', 'true']), session_family: one(NAMES), agent_effort: one(['high', 'medium', 'session', 'x']) }
     const variables = { [PINS[0]!]: model(), [PINS[1]!]: one(EFFORTS), [PINS[2]!]: model(), [PINS[3]!]: one([...EFFORTS, 'auto']), [PINS[4]!]: one(['1', '0']) }
     const sources = Object.fromEntries((chance(0.8) ? ['policy', 'user', 'project', 'local'] : []).map(source => [source, settings(source)]))
     const turnEffort = some(0.06, () => one(EFFORTS))

@@ -26,7 +26,7 @@ There are three usual reasons. Claude took the work for something that written r
 
 ## Does it make Claude start more agents?
 
-No. Claude decides that. Where it starts none, the plugin as installed only adds its guide and the descriptions of its five agents to what Claude reads. Where `session_routing` moved your conversation to another model, it also tells Claude which one that is. If you want Claude told once, on long work, what agents are good for, set [`delegation`](GUIDE.md#delegation) to `on`.
+No. Claude decides that. Where it starts none, the plugin as installed only adds its guide and the descriptions of its five agents to what Claude reads. Where `session_routing` moved your conversation to another model, it also tells Claude which one that is. If you want an agent, ask for one in your prompt.
 
 ## How can I spend less in Claude Code?
 

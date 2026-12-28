@@ -81,16 +81,6 @@
       "description": "When an agent changed code and no test, linter or type checker has run on it since, Claude is asked once, before its turn ends, to run one. Where none covers it, a risky change goes to a review. Claude is also told which files an agent's shell changed. The ask costs one more turn. Claude's own edits bring none. false: none of this.",
       "default": true
     },
-    "delegation": {
-      "type": "string",
-      "title": "Delegation",
-      "description": "Whether Claude is told what agents are good for. off: Claude gets only the guide for choosing a model. on: once Claude's own tool calls in one turn have moved 100,000 characters, or 200,000 after it edited a file or ran code, it gets one note about handing over long reading, independent parts and a fresh review. One call counts for 4,000 at most, and nothing is refused. It needs the plugin's mod.",
-      "default": "off",
-      "options": [
-        "off",
-        "on"
-      ]
-    },
     "session_routing": {
       "type": "string",
       "title": "Session routing",

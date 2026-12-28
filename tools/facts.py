@@ -790,7 +790,7 @@ def dropped_settings(h):
         yield f"where their own file {'is dropped' if sets else 'stands'} beside a project's list, an agent named sonnet runs on {model} (hooks)", h.session(agent("A", "sonnet"), router="hooks", options=CAP).on("A", model)
     yield "where it stops after one request if it uses a tool", h.session(agent("A", "sonnet"), router="hooks", options=CAP, agents={"A": [TRY]}).stopped("A", "opus")
     h.put("work/.claude/settings.json", {})
-    values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "agent_effort": True, "delegation": [], "session_routing": 5, "session_family": 0}
+    values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "agent_effort": True, "session_routing": 5, "session_family": 0}
     for name, value, loads in (*((name, value, True) for name, value in values.items()), ("verify_gate", False, True), ("verify_gate", "false", False), ("verify_gate", 0, False)):
         h.put("config/settings.json", option(name, value))
         try:

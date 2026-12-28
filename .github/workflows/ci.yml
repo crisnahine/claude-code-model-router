@@ -183,7 +183,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         claude: [newest, oldest]
     runs-on: ${{ matrix.os }}
-    # Seven sessions of the live probe and check, each held to 300 s by the tools themselves, five of the skill probe, each held to
+    # Six sessions of the live probe and check, each held to 300 s by the tools themselves, five of the skill probe, each held to
     # 120 s, 330 s for the calls around them, and the setup.
     timeout-minutes: 60
     steps:

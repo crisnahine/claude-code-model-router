@@ -26,8 +26,6 @@ What the project's own words mean, as these pages use them.
 
 **Compaction**: Claude Code puts a summary in place of a long conversation, when you type `/compact` or when the context is nearly full. With `session_routing`, the next prompt can then [choose the model freely](GUIDE.md#session-routing) again.
 
-**Delegation note**: with `delegation` at `on`, what Claude reads once in a conversation that has done a lot of reading, editing and running of its own with no agent. It says which work suits an agent.
-
 **Exact ID**: a full model ID, such as `claude-opus-5-6`, in place of an alias.
 
 **Family**: all versions of one model: Haiku, Sonnet, Opus or Fable. The options `max_tier` and `min_tier` call it a tier.

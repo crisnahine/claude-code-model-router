@@ -604,6 +604,11 @@ test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 
   mended.settings.user = {}
   await mended.clear()
   assert.deepEqual(await mended.says('list it'), ['sonnet'])
+  const next = await talk({ ...typed('Off'), answers: { list: 'sonnet' }, isInteractive: true })
+  await next.says('fix it')
+  await next.clear()
+  next.settings.user = {}
+  assert.deepEqual(await next.says('list it'), ['sonnet'], 'the very next prompt goes by it')
   // The first command after that goes by it too, whether it asks how things stand or gives a picked model back.
   const asked = await talk({ ...typed('Off'), answers: { list: 'sonnet' }, isInteractive: true })
   await asked.says('list it')

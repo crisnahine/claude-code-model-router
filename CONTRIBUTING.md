@@ -37,7 +37,7 @@ They call no model and spend nothing. The type check and the bundle need `npm` a
 **A change to the plugin goes into `main` only as a release**, since installs read `main`. Keep the version as it is, and put your line under `## Unreleased`. The check of the version then stays red on your pull request, and that is expected. The maintainer merges it into a release branch and sets the version, the heading and the results there, by [docs/RELEASING.md](docs/RELEASING.md).
 
 - After a change under `hooks/core` or `classic`, run `sh tools/bundle.sh` and commit `scripts/router.mjs` with the change. The settings hooks run that file.
-- After a change to routing or delegation, run the paid [live evals](docs/TESTING.md#live-evals) before a release.
+- After a change to routing, or to what Claude reads of agents, run the paid [live evals](docs/TESTING.md#live-evals) before a release.
 - A change to the table of models, or to the guide Claude chooses a model by, also updates the eval cases and their graders. `tests/test_eval_cases.py`, `tests/test_eval_graders.py` and `tests/mod/shipped.test.ts` check the cases with no model call.
 
 A daily workflow compares Claude Code's releases and docs with `compat/baseline.json`, and opens one issue when something changed. Review it with `/refresh` in this repository, then run `python3 tools/upstream_check.py --baseline compat/baseline.json --write` in the same pull request. Its `newest` job validates and type-checks the plugin against the newest Claude Code. That job opens no issue, so a failed run is the only sign.

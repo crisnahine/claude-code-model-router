@@ -9,7 +9,6 @@ import type { Desk } from './mod/board'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { countAsked, findResumed, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
-import { Counter } from './mod/delegation'
 import { noteChange, noteFlag, noteLogo } from './mod/effort'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described, listed } from './mod/guide'
@@ -25,7 +24,7 @@ import { notStarted, spawn, withSkillsNote } from './mod/spawns'
 import { heldSettings, holdAdvisor, lateNow } from './mod/settings'
 import { again, notice, refresh, watchModel } from './mod/status'
 import { written } from './mod/storage'
-import { FETCHER, isOwn, toolCall } from './mod/tools'
+import { toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
 import { drawAnswer, drawCall, drawPane, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
@@ -66,7 +65,6 @@ function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
 
 export const register: Register = (on, options) => {
   const live = begin(options)
-  const counter = new Counter()
   const asked: Desk['asked'] = id => {
     const loop = live.loops.get(id)
     return loop && { models: loop.run.models, effort: effortNow(loop) }
@@ -108,7 +106,6 @@ export const register: Register = (on, options) => {
     // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs. The store's writes go on by
     // themselves.
     forgetSession(live, e.reason === 'clear', (id, { isWorking }) => isWorking || waits(listed, id))
-    counter.restart()
     forget(desk, listed)
     const done = await next(e)
     refresh($, live, desk)
@@ -171,14 +168,12 @@ export const register: Register = (on, options) => {
   on('prompt.attachment', { type: 'remote_session_change' }, ($, e, next) => told($, live, desk, e, next)).catch(passed)
   on('prompt.attachment', { type: 'agent_listing_delta' }, ($, e, next) => listed($, live, e, next)).catch(passed)
 
-  on('tool.call', ($, e, next) => toolCall($, live, counter, e, next)).catch(passed)
+  on('tool.call', ($, e, next) => toolCall($, live, e, next)).catch(passed)
 
   on('agent.spawn', async ($, e, next) => {
     await wake($, live)
     const done = await spawn($, live, desk, e, next)
     if (e.workflow && done?.deny === undefined && done.agentId) keepTypes($, live, [done.agentId])
-    // A fork runs on the session's own model, so it is no hand-off, and neither is a page read or another mod's call.
-    if (done?.deny === undefined && !e.fork && isOwn(e.parentAgentId, next) && e.subagentType !== FETCHER) counter.restart()
     refresh($, live, desk)
     return done
     // Each request of a run that goes on is held by itself.
@@ -200,7 +195,7 @@ export const register: Register = (on, options) => {
       woke(desk, e.agentId, e.text, Date.now())
       refresh($, live, desk)
     } else {
-      await mainTurn($, live, counter, e)
+      await mainTurn($, live, e)
     }
     return next(e)
   }).catch(passed)

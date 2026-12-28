@@ -250,46 +250,32 @@ class Record(unittest.TestCase):
             self.store("model-router_inline-1.json", text)
             self.assertIsNone(record.usage(self.config), text)
 
-    def test_the_books_come_from_the_plugins_own_rows_and_the_last_says_what_was_told(self):
+    def test_the_books_come_from_the_plugins_own_rows_and_the_last_says_whether_it_warned(self):
         def row(value, plugin="model-router", key="book"):
             return {"type": "system", "pluginRow": {"plugin": plugin, "name": "state:kept", "data": {"key": key, "value": value}}}
-        first, last = {"isNoted": False}, {"isNoted": True, "work": {"warned": 5}}
-        rows = [{"type": "user"}, row(first), row({"isNoted": True}, plugin="other"), row({}, key="other"), 5, row(last)]
+        first, last = {"asked": []}, {"asked": ["opus"], "work": {"warned": 5}}
+        rows = [{"type": "user"}, row(first), row({"asked": []}, plugin="other"), row({}, key="other"), 5, row(last)]
         (self.config / "projects/work").mkdir(parents=True)
         (self.config / "projects/work/s1.jsonl").write_text("not json\n" + "\n".join(map(json.dumps, rows)), encoding="utf-8")
         self.assertEqual(record.books(self.config), [first, last])
-        self.assertEqual([record.told([first]), record.told([first, last]), record.told([])], [[], ["note", "work"], []])
+        self.assertEqual([record.warned(kept) for kept in ([first], [first, last], [last, first], [])], [False, True, False, False])
 
     def test_the_keys_read_here_are_the_ones_the_mod_writes(self):
         core, mod = PLUGIN / "hooks" / "core", PLUGIN / "hooks" / "mod"
         book, usage = (core / "book.ts").read_text(encoding="utf-8"), (core / "usage.ts").read_text(encoding="utf-8")
-        self.assertRegex(book, r"\n  isNoted: boolean ")
+        self.assertRegex(book, r"\n  work: Work")
         for key in ("calls", "changed", "levels", "redos", "agents"):
             self.assertRegex(usage, rf"\n  (?:readonly )?{key}: ")
         self.assertIn(f"'{record.COUNTS}'", "".join(path.read_text(encoding="utf-8") for path in mod.glob("*.ts")))
 
 
-class LongTurnVerdicts(unittest.TestCase):
-    """long_checks() on the requests a long session leaves, and on the smallest change that fails each check."""
-
-    def checks(self, back=None, agent=True, notes=1, guides=(GUIDE,), kept=("note", "work")):
-        back = ["x" * 400] * live_probe.FULL + [live_probe.PAST, ""] if back is None else back
-        rows = [{"who": "main", "result": text, "notes": notes if i >= live_probe.FULL - 1 else 0, "guide": guides[i % len(guides)]} for i, text in enumerate(back)]
-        return list(live_probe.long_checks(Ran(rows), {"calls": 1} if agent else {}, list(kept)).values())
-
-    def test_a_session_that_got_its_note_and_went_on_passes_all_six(self):
-        self.assertEqual(self.checks(), [True] * 6)
-
-    def test_each_check_fails_alone(self):
-        full = ["x" * 400] * live_probe.FULL
-        for failing, change in enumerate(({"back": [*full[1:], live_probe.PAST]}, {"back": [*full, f"Model Router: echo {live_probe.PAST} is refused.", ""]},
-                                          {"agent": False}, {"kept": ()}, {"notes": 0}, {"guides": ("",)})):
-            self.assertEqual(self.checks(**change), [n != failing for n in range(6)], failing)
-        self.assertEqual(self.checks(notes=2), [True] * 4 + [False, True])
-
-    def test_a_guide_that_is_missing_twice_there_changed_or_short_of_a_model_fails_its_check(self):
+class GuideInTheList(unittest.TestCase):
+    def test_a_guide_that_is_missing_twice_there_changed_or_short_of_a_model_fails(self):
+        def guided(*guides: str) -> bool:
+            return live_probe.guided(Ran([{"who": "main", "guide": guide} for guide in guides]))
+        self.assertTrue(guided(GUIDE, GUIDE))
         for guides in (("",), (GUIDE * 2,), (GUIDE, GUIDE + "x"), *((GUIDE.replace(f"`{model}`", "`fable`"),) for model in ("haiku", "sonnet"))):
-            self.assertEqual(self.checks(guides=guides), [True] * 5 + [False], guides)
+            self.assertFalse(guided(*guides), guides)
 
     def test_the_guide_is_read_from_under_the_list_of_agents_and_one_in_a_tools_description_counts_for_none(self):
         plain, listed = [{"name": "Agent", "description": "Starts one."}], [{"role": "system", "content": [{"type": "text", "text": f"Agents.\n\n{GUIDE}\n\nThe following skills are available"}]}]
@@ -443,7 +429,7 @@ class ProbeExit(unittest.TestCase):
             Path(cwd).parent.joinpath("planted.jsonl").write_text(
                 json.dumps({**{name: name in received for name in live_probe.PLANTED}, live_probe.CONTROL: control}) + "\n", encoding="utf-8")
             base = {"model": "claude-sonnet-5-6", "effort": "medium", "asked": False, "told": False, "early": False, "named": False,
-                    "hands_out": False, "result": "", "said": "", "notes": 0, "guide": GUIDE, "results": []}
+                    "hands_out": False, "result": "", "said": "", "guide": GUIDE, "results": []}
             local_session.seen += [{**base, "who": "main", "told": True, "named": True, "early": True, "asked": True, "hands_out": True, **main},
                                 *[{**base, "who": "agent", **agent}] * reports]
             return ENDED
@@ -473,7 +459,6 @@ class ProbeExit(unittest.TestCase):
                 ({"main": {"early": False}}, "the main conversation was told, with the agent's work, that no check had run on it"),
                 ({"main": {"asked": False}}, "the main conversation got the Stop check's ask"),
                 ({"book": {"work": {}}}, "the conversation's record says it was told of the unchecked work"),
-                ({"book": {"isNoted": True, "work": {"warned": 2}}}, "the conversation's record says it was told of the unchecked work"),
                 ({"control": False}, "a project's env block reached a plugin's hook")]:
             with self.subTest(change):
                 code, out = self.probe(**change)
@@ -528,11 +513,10 @@ class ProbeMains(unittest.TestCase):
 
     def test_one_failed_session_fails_the_live_probe(self):
         names = {"run_pass", "run_crew", "run_held"}
-        for found, shells in ((("claude",), ["Bash", "Bash"] + ["PowerShell"] * (os.name == "nt")), (("claude", "pwsh"), ["Bash", "Bash", "PowerShell"])):
+        for found, shells in ((("claude",), ["Bash"] + ["PowerShell"] * (os.name == "nt")), (("claude", "pwsh"), ["Bash", "PowerShell"])):
             code, started = self.run_main(live_probe, names, None, found)
             self.assertEqual((code, [args[2] for name, args, _ in started if name == "run_pass"]), (0, shells))
             self.assertEqual({name for name, _, _ in started}, names)
-            self.assertEqual([kwargs.get("long", False) for name, _, kwargs in started if name == "run_pass"], [False, True] + [False] * (len(shells) - 2))
             self.assertEqual([self.run_main(live_probe, names, n, found)[0] for n in range(len(started))], [1] * len(started))
 
     def test_one_failed_session_fails_the_skill_probe(self):

@@ -13,7 +13,7 @@ import type { Moves, Settings } from './types'
 export const MANTLE = 'anthropic.'
 
 /** What the user set in /config, `off` or `auto` from this session's switch first. */
-export type Options = Settings & { savedMode: string; sessionRouting: string; delegation: string; sessionFamily: string | null
+export type Options = Settings & { savedMode: string; sessionRouting: string; sessionFamily: string | null
   verifyGate: boolean; agentTeams: boolean; floorIgnored: string | null; agentEffort: string }
 
 /** An option as the user set it, null where it is empty. */
@@ -21,8 +21,8 @@ export const chosen = (options: Readonly<Record<string, unknown>>, name: string)
 
 /** The options that take no model, which need nothing read to be known. `switched` is this session's own routing switch. */
 export function switchesOf(options: Readonly<Record<string, unknown>>, switched: string | null = null):
-  Pick<Options, 'mode' | 'savedMode' | 'sessionRouting' | 'delegation' | 'verifyGate' | 'agentEffort'> {
-  const valueOf = (name: 'routing_mode' | 'session_routing' | 'delegation' | 'agent_effort'): string => {
+  Pick<Options, 'mode' | 'savedMode' | 'sessionRouting' | 'verifyGate' | 'agentEffort'> {
+  const valueOf = (name: 'routing_mode' | 'session_routing' | 'agent_effort'): string => {
     const set = chosen(options, name)
     const { takes, wrong = takes[0] }: { takes: readonly [string, ...string[]]; wrong?: string } = CHOICES[name]
     return set === null ? takes[0] : takes.includes(set) ? set : wrong
@@ -30,7 +30,7 @@ export function switchesOf(options: Readonly<Record<string, unknown>>, switched:
   const savedMode = valueOf('routing_mode')
   return {
     mode: CHOICES.routing_mode.takes.find(value => value === switched) ?? savedMode, savedMode,
-    sessionRouting: valueOf('session_routing'), delegation: valueOf('delegation'), agentEffort: valueOf('agent_effort'),
+    sessionRouting: valueOf('session_routing'), agentEffort: valueOf('agent_effort'),
     verifyGate: !['false', '0', 'no', 'off'].includes(chosen(options, 'verify_gate') ?? ''),
   }
 }

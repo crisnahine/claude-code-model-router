@@ -88,7 +88,6 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
 | Have agents run at your session's own effort, also over `high` | Set `agent_effort` to `session` ([more](#effort)) |
 | Use a certain model for one piece of work | Say so in your prompt: "Use opus for the review." ([More](#asking-for-a-model)) |
-| Have Claude told what agents are good for, on long work | Set `delegation` to `on` |
 | Leave the built-in Explore on the model Claude Code gives it: your session's own, or from Fable mostly Opus | `{"agents": {"Explore": {"route": false}}}` in your [override file](#override-files) |
 | Have ordinary requests of your own run on Sonnet | Nothing to set if you never changed Claude Code's default and it is Opus 5.6 at `medium` effort ([not on every account](#session-routing)): `session_routing` is at `auto`. If you saved a model or an effort above `medium`, or your default is another one, set it to `always` ([more](#session-routing)) |
 | Skip the check at the end of a turn | Set `verify_gate` to `false` |
@@ -109,7 +108,6 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. If `max_tier` is weaker, `max_tier` wins |
 | `agent_effort` | `high`, `medium`, `session` | The most [effort](#effort) an agent takes over from your session when nobody chose one for it. `session` is all of it |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
-| `delegation` | `off`, `on` | Whether Claude is told what [agents are good for](#delegation) |
 | `session_routing` | `auto`, `off`, `always` | Which model [your own conversation](#session-routing) runs on. `always` chooses it by the work your prompts ask for, and `auto` only in an Opus 5.6 session at `medium` effort or below for which nothing names a model, and not in `claude -p` |
 | `session_family` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The family of your session's model, when its name is a gateway's or a cloud ID that Model Router can't place |
 
@@ -177,7 +175,7 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 
 | What you see | Why, and what to do |
 | :- | :- |
-| Claude starts no agent | That is Claude's own choice. Ask for agents in your prompt, or set [`delegation`](#delegation) to `on` |
+| Claude starts no agent | That is Claude's own choice. Ask for agents in your prompt. They suit a lot to read for a short answer, parts that don't need each other, and a fresh look at finished work |
 | An agent ran on Sonnet or Haiku and you wanted Opus | Claude took the work for a search or a run of checks, or for work that written rules, given files or a clear brief settle. Say "Use opus for this.", add a rule for the agent, or set `min_tier` |
 | Claude never picks a cheaper model | Claude may have had no work for one, or it has no guide because [there is nothing to choose](#the-guide-claude-reads). `/model-router policy` prints the guide where there is one |
 | A project's rule or agent file names a stronger model than your session's, and the agent doesn't get it | With no `max_tier`, a project raises no agent above your session's model, or a stronger one that this turn runs on. Set `max_tier` to the model you allow |
@@ -362,20 +360,6 @@ Each answer has a `schema` key. It can also have an `ignored` list, with each wo
 - **`explain`** (`model-router.explain/1`): `agent_known` is `false` for an agent that no request has named yet, as in `claude -p`, unless it is built in or this plugin's own. The model and the effort in a file of yours or the project's then count as they stand on disk, and only what no such file names is left out. With `route: false` in your rule for the agent, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is. `model` is also `null` where no agent runs, as for a call that is refused, and where the router can't tell the model: your lists may close it, or the router doesn't know its name, as with some gateways. `reason` says which.
 
 Where the plugin's record can't be read, `usage` and `models` have an `error` that says why. The first then has no figures, and the second shows no model as resting. Where Claude Code can't write the record, as with a full disk, `usage` has an `unkept` that says why. Runs can then be missing from its figures.
-
-## Delegation
-
-Claude decides on its own when to start an agent, and Model Router leaves that to it. An agent costs its own tokens, and on small work it takes longer than doing the work in place.
-
-On long work an agent can be worth it, since what it reads stays out of the main conversation. Set `delegation` to `on` to have Claude told so once in a conversation. The note names three kinds of work that suit an agent:
-
-- a lot to read for a short answer
-- parts that don't need each other
-- finished work that needs a fresh look
-
-It comes when the main conversation's own reads, searches, edits, shell commands and web fetches have moved 100,000 characters in one turn, or 200,000 once Claude has edited a file or run code. One call counts for 4,000 at most. The count starts again when an agent starts and at each new turn. Nothing is ever refused for it.
-
-The note stays away where the session can't start an agent or runs as one itself, with routing off, under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, and [where mods are blocked](#where-mods-are-blocked).
 
 ## Session routing
 
@@ -740,7 +724,6 @@ Model Router runs as a mod, which is plugin code inside Claude Code. An organiza
 | Redos and the check before a turn ends | yes | yes | no |
 | [`agent_effort`](#effort) | yes | for an agent the main conversation starts on its own model | no |
 | Workflow stages | yes | your limits only: a stage outside them stops, and some scripts are refused | `max_tier` only, by stopping |
-| The [`delegation`](#delegation) note | yes | no | no |
 | [Shorter lists of skills](#the-skills-an-agent-hears-of) for agents | yes, but not where your organization manages Claude Code | no | no |
 | [What `max_tier` holds beside agents](#what-max_tier-holds-beside-agents) | yes | no, only notices | no |
 | `/model-router`, status line, pane, [`session_routing`](#session-routing) | yes | no | no |

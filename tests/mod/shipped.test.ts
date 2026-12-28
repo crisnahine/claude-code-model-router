@@ -12,7 +12,6 @@ const { build, CHOICES } = await import('../../plugins/model-router/hooks/core/c
 const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
 const { asksIn } = await import('../../plugins/model-router/hooks/core/lean.ts')
-const { HANDOFF } = await import('../../plugins/model-router/hooks/core/notes.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { ARGUMENTS } = await import('../../plugins/model-router/hooks/mod/command.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
@@ -76,7 +75,7 @@ test('each option\'s default and choices are those the router takes', () => {
   const [none, set] = [world().options, world(defaults).options]
   assert.deepEqual(set, none, 'what /config shows as the default is what an unset option does')
   const models = Object.keys(shipped.models)
-  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], agent_effort: ['high', 'medium', 'session'], delegation: ['off', 'on'], session_routing: ['off', 'auto', 'always'], session_family: ['none', ...models] }
+  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], agent_effort: ['high', 'medium', 'session'], session_routing: ['off', 'auto', 'always'], session_family: ['none', ...models] }
   for (const [name, one] of Object.entries(CHOICES)) if ('takes' in one) assert.deepEqual([one.takes[0], [...one.takes].sort()], [fields[name]?.default, [...fields[name]?.options ?? []].sort()], `hooks/core/config.ts: CHOICES.${name}`)
   assert.deepEqual(Object.keys(fields).sort(), [...Object.keys(choices), 'verify_gate'].sort())
   const reg = new Setup(world().from({ parent: null, nested: false, sessionModel: null })).reg
@@ -91,13 +90,6 @@ test('each option\'s default and choices are those the router takes', () => {
     // Each choice but the default changes what the router reads.
     for (const value of options) assert.equal(JSON.stringify(world({ [name]: value }).options) !== JSON.stringify(none), value !== fields[name]!.default, `${name}: ${value}`)
   }
-})
-
-test('the delegation option and the guide name the numbers in force', () => {
-  const numbers = (text: string) => text.match(/\d{1,3}(?:,\d{3})+/g)
-  const [after, acted, each] = [HANDOFF.after, HANDOFF.acted, HANDOFF.each].map(n => n.toLocaleString('en-US'))
-  assert.deepEqual(numbers(manifest.userConfig.delegation.description), [after, acted, each])
-  assert.deepEqual(numbers(/^It comes when the main conversation's own .*$/m.exec(read('docs/GUIDE.md'))![0]), [after, acted, each])
 })
 
 test('the user guide lists each option, command, key of an override file, level and role agent as the code has it', () => {

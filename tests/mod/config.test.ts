@@ -129,8 +129,8 @@ test('an option with a value it does not take is told of, by the source that dec
   const line = (value: string) => `max_tier is ${value} and takes only none, haiku, sonnet, opus and fable, so it counts as none`
   for (const [value, shown] of [['Sonnet', '"Sonnet"'], ['sonet', '"sonet"'], ['', '""'], [5, 'not a plain name'], ['a b; c', 'not a plain name']] as const) assert.deepEqual(says([at({ max_tier: value })], { max_tier: 'none' }), [line(shown)])
   assert.deepEqual(says([at({ min_tier: 'haiku' }, 'model-router')]), ['min_tier is "haiku" and takes only none, sonnet, opus and fable, so it counts as none'])
-  assert.deepEqual(says([at({ routing_mode: 'Off', delegation: 'strict' })], { routing_mode: 'auto', delegation: 'off' }),
-    ['routing_mode is "Off" and takes only auto and off, so it counts as auto', 'delegation is "strict" and takes only off and on, so it counts as off'])
+  assert.deepEqual(says([at({ routing_mode: 'Off', delegation: 'strict' })], { routing_mode: 'auto', delegation: 'strict' }),
+    ['routing_mode is "Off" and takes only auto and off, so it counts as auto'], 'and nothing of one that plugin.json doesn\'t have')
   for (const sources of [[], [null, 'x', { pluginConfigs: [] }], [at({ max_tier: 'opus', min_tier: null, verify_gate: 'x', other: 'x' })], [at({ max_tier: 'Sonnet' }, 'other@market')], [at({ max_tier: 'none' }), at({ max_tier: 'Sonnet' })]]) assert.deepEqual(says(sources), [])
   assert.deepEqual(says([undefined, at({ max_tier: 'Opus' }), at({ max_tier: 'haiku' })]), [line('"Opus"')])
   assert.deepEqual(says([at({ max_tier: 'Sonnet' })], { max_tier: 'opus' }), [], 'another value holds')

@@ -21,7 +21,6 @@ export const CHOICES = {
   routing_mode: { takes: ['auto', 'off'] },
   max_tier: {}, min_tier: {}, session_family: {}, verify_gate: {},
   agent_effort: { takes: ['high', 'medium', 'session'] },
-  delegation: { takes: ['off', 'on'], modOnly: true },
   session_routing: { takes: ['auto', 'off', 'always'], wrong: 'off', modOnly: true },
 } as const
 const byName: Readonly<Record<string, Option>> = CHOICES

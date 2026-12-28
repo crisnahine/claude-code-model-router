@@ -1539,7 +1539,6 @@ var CHOICES = {
   session_family: {},
   verify_gate: {},
   agent_effort: { takes: ["high", "medium", "session"] },
-  delegation: { takes: ["off", "on"], modOnly: true },
   session_routing: { takes: ["auto", "off", "always"], wrong: "off", modOnly: true }
 };
 var dict = (value) => new Map(isDict(value) ? Object.entries(value) : []);
@@ -1731,7 +1730,6 @@ function switchesOf(options, switched2 = null) {
     mode: CHOICES.routing_mode.takes.find((value) => value === switched2) ?? savedMode,
     savedMode,
     sessionRouting: valueOf("session_routing"),
-    delegation: valueOf("delegation"),
     agentEffort: valueOf("agent_effort"),
     verifyGate: !["false", "0", "no", "off"].includes(chosen(options, "verify_gate") ?? "")
   };
@@ -2914,8 +2912,7 @@ function startNote(agent, verifyGate) {
 }
 var skillsNote = (agent) => agent === "fork" || agent.startsWith("model-router:") ? null : PRINCIPLE;
 var named2 = (value, instead) => isPlain(value) ? value : instead;
-var BRIEF = "Each brief gives the goal, the files, what done means, the check to run and how long a report to send back.";
-var BRIEFS = `Model Router: an agent starts from its brief alone, unless it is a fork. ${PRINCIPLE} ${BRIEF}`;
+var BRIEFS = `Model Router: an agent starts from its brief alone, unless it is a fork. ${PRINCIPLE} Each brief gives the goal, the files, what done means, the check to run and how long a report to send back.`;
 function isAbove(setup, model, moves = false) {
   const { reg, lists, input: { options: { cap } } } = setup;
   const [name, family, by] = [model.trim().toLowerCase(), setup.known(model), setup.byVariable()];
@@ -3127,7 +3124,6 @@ function shellLine(waits, agentId, changed) {
 var NO_BOOK = {
   switched: null,
   asked: [],
-  isNoted: false,
   lines: [],
   tally: { calls: 0, changed: 0, redos: 0 },
   runs: NO_RUNS,
@@ -3151,7 +3147,6 @@ function bookIn(raw) {
     ...stayIn(raw.stay),
     ...choiceIn(raw.choice),
     ...raw.isCompacted === true ? { isCompacted: true } : {},
-    isNoted: raw.isNoted === true,
     ...raw.isBriefed === true ? { isBriefed: true } : {},
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line) => typeof line === "string" && line.startsWith("Model Router: ")).map((line) => line.slice(0, LINE)).slice(-LINES2),
     tally: { calls: count(tally2.calls), changed: count(tally2.changed), redos: count(tally2.redos) },
@@ -6639,7 +6634,7 @@ function policyText(setup, about, agents) {
   const guide = guideOf(setup);
   const isOn = options.mode === "auto";
   return [
-    isOn ? `Routing: **auto**. ${limitsText(options)} Models in use: ${listed(usable) || "none"}${off.length ? ` (not in use: ${listed(off)})` : ""}. Delegation: **${options.delegation}**.` : "Routing: **off**. Every call is left as it is, and no limit or rule of Model Router holds until it is on again.",
+    isOn ? `Routing: **auto**. ${limitsText(options)} Models in use: ${listed(usable) || "none"}${off.length ? ` (not in use: ${listed(off)})` : ""}.` : "Routing: **off**. Every call is left as it is, and no limit or rule of Model Router holds until it is on again.",
     "",
     orderText(setup, about).join("\n\n"),
     "",
