@@ -9,7 +9,7 @@ import { ACTS, all, kit, MINUTE, MOVING, NOW, past, raw, said, sizeOf } from './
 
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
 const { drawStatus } = await import('../../plugins/model-router/hooks/view/draw.ts')
-const { sightOf } = await import('../../plugins/model-router/hooks/view/list.ts')
+const { sightOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
 const { terminalPane } = await import('../../plugins/model-router/hooks/view/terminal.ts')
 const { GROUND } = await import('../../plugins/model-router/hooks/view/svg.ts')
 const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/scene.ts')

@@ -1,9 +1,8 @@
 // What a look draws from: the session as it stands, worked out, so that no look reads the board's records itself.
 import { counts, total, wholeOf } from '../facts'
 import type { Shown } from '../facts'
-import { endOf, ladderOf, modelOf, routeOf, rungOf } from '../ladder'
+import { endOf, ladderOf, modelOf, routeOf, rungOf, sightOf } from '../ladder'
 import type { Agent, Bead, Rung } from '../ladder'
-import { sightOf } from '../list'
 import { stateOf } from '../marks'
 import type { Manner, State } from '../marks'
 

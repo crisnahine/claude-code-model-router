@@ -2,7 +2,7 @@
 // ended, the latest first. What a drawing has no room for stands in a group for the hour or the day it ended in. Nothing here draws.
 import { counts, total } from './facts'
 import type { Shown } from './facts'
-import { endOf } from './ladder'
+import { endOf, sightOf } from './ladder'
 import type { Agent, Gone, Past, Route } from './ladder'
 import { clock, isBad, stateOf } from './marks'
 
@@ -13,8 +13,6 @@ const HOURS = 12 // for as long an hour has a group of its own, and an older one
 export const hourOf = (at: number): number => new Date(at).setMinutes(0, 0, 0)
 const dayOf = (at: number): number => new Date(at).setHours(0, 0, 0, 0)
 
-/** What tells that the person has seen how an agent ended. One that goes on after that and fails again is new. */
-export const sightOf = ({ id, ms }: Agent): string => `${id} ${ms ?? '-'}`
 export const isTrouble = ({ status }: Pick<Agent, 'status'>): boolean => isBad(stateOf(status))
 
 type Sorted = { working: Agent[]; trouble: Agent[]; ended: Agent[] }

@@ -1,9 +1,8 @@
 // What the pane says, in words and numbers, for whichever surface draws it.
 import { listed, toPerson, unmarked } from '../core/text'
 import { sumOf } from '../core/usage'
-import { costOf, endOf, isCostOpen, knownCost, modelOf, routeOf } from './ladder'
+import { costOf, endOf, isCostOpen, knownCost, modelOf, routeOf, sightOf } from './ladder'
 import type { Agent, Board, Gone, Past, Routes } from './ladder'
-import { sightOf } from './list'
 import type { Line, Look } from './looks/look'
 import { chip, clock, held, joined, lasted, modelName, short, size, stateColor, stateOf, urgent } from './marks'
 import type { Manner, Part, State } from './marks'

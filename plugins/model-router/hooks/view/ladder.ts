@@ -43,6 +43,8 @@ export const costOf = ({ usd, unpriced }: Pick<Agent, 'usd' | 'unpriced'>): stri
 /** Whether a sum with this agent in it is only the least it can be. */
 export const isCostOpen = ({ usd, unpriced, ms, status }: Agent): boolean => !!unpriced || (usd === undefined && (ms !== undefined || status === 'ended'))
 
+/** What tells that the person has seen how an agent ended. One that goes on after that and fails again is new. */
+export const sightOf = ({ id, ms }: Agent): string => `${id} ${ms ?? '-'}`
 /** When an agent ended, as far as is known: its time leaves out what it was idle, and its start moves with that. */
 export const endOf = ({ started, ms }: Agent): number | undefined => (started === undefined ? undefined : started + (ms ?? 0))
 
