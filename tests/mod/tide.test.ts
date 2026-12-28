@@ -250,6 +250,16 @@ test('an app moves the picture once, by CSS that a person can turn off, and draw
   }
 })
 
+test('the picture of a long session in a wide app stays as small as Claude Code takes one, also while it moves and where most agents failed', () => {
+  const long = (count: number, state: Given[3]): Given[] => [...Array.from({ length: count }, (_, at): Given =>
+    [[HAIKU, SONNET, OPUS, FABLE, 'team/large-7'][at % 5]!, (count - at) * 2 * MINUTE, 9 * MINUTE, state]), [SONNET, 400]]
+  for (const count of [200, 1000]) for (const width of [900, 1960, 3800]) for (const state of ['completed', 'failed'] as const) {
+    const { source } = all(app(long(count, state), width), 'Svg')[0]!.props
+    assert.ok(source.length < 131_072, `${count} ${state} at ${width}: ${source.length}`)
+    if (state === 'completed') assert.match(source, /@keyframes a/, `${count} at ${width}: it still moves`)
+  }
+})
+
 test('the sign is a small curve of the session, as wide as it is told, and the plugin\'s own before the first agent', () => {
   const sign = (given: readonly Given[], more: More = {}): string => tide.sign(scene(given, more)).map(({ text }) => text).join('')
   assert.match(sign(FIVE), /^[ ▁-█┊]{8} $/)

@@ -12,6 +12,7 @@ import type { AppKit } from './look'
 import type { Scene } from './scene'
 
 const [COLUMN, HIGH, FOOT] = [6, 112, 110] // pixels: a column, about, the picture and the ground in it
+const MOST = 160 // columns. Claude Code refuses a picture of more than 131,072 characters
 const TOP = 20 // free over the highest column, for a mark
 const LOWEST = 3 // agents. A curve of one agent doesn't fill the picture
 const ROUTE = '#C98A1B' // it reads on a light page and a dark one
@@ -120,7 +121,7 @@ const keyed = (kit: AppKit, name: string, isOn: boolean, parts: readonly Part[])
 export function tidePicture(kit: AppKit, scene: Scene, width: number): RenderElement | undefined {
   const { models } = scene
   if (!models.length) return undefined
-  const tide = tideOf(scene, Math.round(width / COLUMN))
+  const tide = tideOf(scene, Math.min(MOST, Math.round(width / COLUMN)))
   if (!models.some(({ count }) => count)) {
     return kit.Box({ flexDirection: 'column', rowGap: 0.3, children: models.map(({ name, work, out }) => keyed(kit, name, !out, [{ text: modelName(name), strong: true }, { text: `  ${out ?? work ?? 'no agent'}`, dim: true }])) })
   }
