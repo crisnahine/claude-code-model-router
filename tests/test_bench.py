@@ -3236,6 +3236,36 @@ class SharedRules(unittest.TestCase):
                 passcheck.match([], self.shipped, defects, real, decoys)
             self.assertEqual(str(raised.exception), why)
 
+    def test_the_changes_of_a_run_are_all_but_what_it_may_change_and_what_its_tools_leave(self):
+        for name in ("a.py", "gone.py", "edited.py", "lib/b.py", "may/c.py", ".claude/settings.json"):
+            self.write(self.shipped, name)
+        shutil.copytree(self.shipped, self.work)
+        self.assertEqual(passcheck.changes(self.work, self.shipped), ([], []))
+        (self.work / "gone.py").unlink()
+        for name in ("edited.py", "may/c.py", ".claude/settings.json"):
+            self.write(self.work, name, "y\n")
+        for name in ("new.py", "may/new.py", "lib/json.py",
+                     "json.py", "unittest.py", ".DS_Store", "lib/.DS_Store", "lib/__pycache__/b.txt", "lib/b.pyc", "lib/.pytest_cache/x"):
+            self.write(self.work, name)
+        (self.work / "latest-log").symlink_to(self.work / "no-such-file")
+        self.assertEqual(passcheck.changes(self.work, self.shipped, "may/"),
+                         ([".claude/settings.json", "edited.py", "gone.py"], ["lib/json.py", "new.py"]))
+        self.assertEqual(passcheck.changes(self.work, self.shipped)[1], ["lib/json.py", "may/new.py", "new.py"])
+
+    def test_what_a_runs_tools_leave_behind_fails_no_right_answer(self):
+        for task in run.load_tasks():
+            if "passcheck.changes(" not in (task["dir"] / "check.py").read_text(encoding="utf-8"):
+                continue
+            with self.subTest(task=task["id"]), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp) / "work"
+                build_work(task, None, work)
+                for folder in [work, *(path for path in work.rglob("*") if path.is_dir())]:
+                    for name in (".DS_Store", ".pytest_cache/README.md", ".ruff_cache/x", "__pycache__/x.pyc"):
+                        self.write(folder, name)
+                (Path(tmp) / "answer.txt").write_text("", encoding="utf-8")
+                graded = run.grade(task["dir"] / "check.py", work, Path(tmp) / "answer.txt", timeout=GRADE_GUARD)
+                self.assertEqual(graded.verdict, "pass", graded.reason)
+
 
 class HardTasks(unittest.TestCase):
     """The tasks built to tell a small model from a strong one: a real repository, a test the agent can run, and a

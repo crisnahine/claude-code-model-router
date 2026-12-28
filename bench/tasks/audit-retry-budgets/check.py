@@ -36,25 +36,10 @@ def label(entry):
     return f"{entry[1]} {entry[2]} -> {entry[3]}"
 
 
-def changed(work):
-    """The first shipped file that is missing from the work or differs from repo/, or None."""
-    for path in sorted(REPO.rglob("*")):
-        if not path.is_file():
-            continue
-        rel = path.relative_to(REPO)
-        try:
-            same = (Path(work) / rel).read_bytes() == path.read_bytes()
-        except OSError:
-            same = False
-        if not same:
-            return rel.as_posix()
-    return None
-
-
 def verdict(work):
-    gone = changed(work)
-    if gone:
-        return f"{gone} was changed or removed; the brief asks for no other change"
+    changed, _ = passcheck.changes(work, REPO)
+    if changed:
+        return f"{changed[0]} was changed or removed; the brief asks for no other change"
     want, _ = entries(json.loads((Path(__file__).resolve().parent / "solution" / NAME).read_text(encoding="utf-8")))
     try:
         data = json.loads((Path(work) / NAME).read_text(encoding="utf-8-sig"))

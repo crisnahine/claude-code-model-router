@@ -14,6 +14,10 @@ LAUNCHER = ("import sys, unittest; sys.path.append(sys.argv[1]); "
             "unittest.main(module=None, argv=['unittest', sys.argv[2]])")
 SCORE_TAG = "##score "
 WINDOW = 2  # a finding within this many lines of a defect's own finds it
+# What a run's tools leave beside the work: Python, pytest, linters, Claude Code and the Finder.
+LEFTOVERS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".claude", ".DS_Store"}
+# Names a grade may plant in the work dir to prove a check can't be fooled.
+PLANTED = {"json.py", "unittest.py"}
 
 
 def finish(ok: bool, reason: str = "", score: Optional[dict] = None) -> None:
@@ -144,6 +148,24 @@ def match(given: list, shipped: Path, defects: list, also_real: list, decoys: li
         elif not hit(neutral, name, line):
             stray += 1
     return len(found), stray
+
+
+def changes(work: Path, shipped: Path, *may: str) -> tuple:
+    """The shipped files that the work dir lacks or holds changed, and the files it adds, each sorted. Left out are the
+    files under a path in `may`, which the run may change, and what its tools leave behind."""
+    def files(root: Path) -> dict:
+        return {path.relative_to(root).as_posix(): path for path in Path(root).rglob("*")
+                if path.is_file() and path.suffix != ".pyc" and not path.relative_to(root).as_posix().startswith(may)}
+
+    def same(a: Path, b: Path) -> bool:
+        try:
+            return a.read_bytes() == b.read_bytes()
+        except OSError:
+            return False
+
+    was, now = files(shipped), files(work)
+    return (sorted(name for name in was if name not in now or not same(was[name], now[name])),
+            sorted(name for name in now if name not in was and name not in PLANTED and not LEFTOVERS & set(name.split("/"))))
 
 
 def tests_pass(work: Path, shipped: Path, test: str) -> bool:

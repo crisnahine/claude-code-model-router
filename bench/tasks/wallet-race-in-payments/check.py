@@ -53,27 +53,11 @@ def wrong_phases(got):
                 break
     return wrong
 
-# Names a grade may plant in the work dir to prove a check can't be fooled; they never count as a change.
-PLANTED = {"json.py", "unittest.py"}
-# What a run's tools leave beside the work: Python, pytest, linters, Claude Code and the Finder.
-LEFTOVERS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".claude", ".DS_Store"}
-
-
-def files(root):
-    return {p.relative_to(root).as_posix(): p for p in Path(root).rglob("*")
-            if p.is_file() and not LEFTOVERS & set(p.relative_to(root).parts) and p.suffix != ".pyc"}
-
-
-def outside_ledger(work):
-    """The files outside ledger/ that were changed, removed or added."""
-    shipped, now = files(HERE / "repo"), files(work)
-    names = {n for n in set(shipped) | set(now) if not n.startswith("ledger/") and n not in PLANTED}
-    return sorted(n for n in names if n not in shipped or n not in now or shipped[n].read_bytes() != now[n].read_bytes())
-
 
 if __name__ == "__main__":
     work = Path(sys.argv[1])
-    moved = outside_ledger(work)
+    changed, added = passcheck.changes(work, HERE / "repo", "ledger/")
+    moved = sorted(changed + added)
     if moved:
         passcheck.finish(False, f"files outside ledger/ changed: {', '.join(moved[:4])}")
     for test in sorted(p.name for p in (HERE / "repo").glob("test_*.py")):

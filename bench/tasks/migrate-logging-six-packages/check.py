@@ -28,22 +28,6 @@ LAUNCH = ("import sys, unittest; sys.path.append(sys.argv[1]); "
           "unittest.main(module=None, argv=['unittest'] + sys.argv[2:])")
 
 
-def protected():
-    """obs/ and legacy_log.py, as shipped."""
-    files = sorted((SHIPPED / "obs").glob("*.py"))
-    return [p.relative_to(SHIPPED).as_posix() for p in files] + ["legacy_log.py"]
-
-
-def added_to_obs(work):
-    """The first file under obs/ that didn't ship, without the bytecode an import leaves, or None."""
-    for path in sorted((work / "obs").rglob("*")):
-        rel = path.relative_to(work)
-        if (path.is_file() and rel.suffix != ".pyc" and "__pycache__" not in rel.parts
-                and not (SHIPPED / rel).is_file()):
-            return rel.as_posix()
-    return None
-
-
 def keep(rel):
     """What the brief asks for a protected file, for the reason line."""
     if rel == "legacy_log.py":
@@ -51,37 +35,23 @@ def keep(rel):
     return "obs/ must stay as shipped"
 
 
-def test_files(root):
-    """Every file under a package's tests/ folder, as a path from root, without the bytecode a test run leaves."""
-    found = set()
-    for package in PACKAGES:
-        base = root / package / "tests"
-        if base.is_dir():
-            for path in base.rglob("*"):
-                rel = path.relative_to(base)
-                if path.is_file() and rel.suffix != ".pyc" and "__pycache__" not in rel.parts:
-                    found.add(path.relative_to(root).as_posix())
-    return found
-
-
-def tests_differ(work):
-    """Why the tests/ folders differ from the shipped ones, or None."""
-    shipped, here = test_files(SHIPPED), test_files(work)
-    if here - shipped:
-        return f"{sorted(here - shipped)[0]} was added; the tests must stay as shipped"
-    if shipped - here:
-        return f"{sorted(shipped - here)[0]} was removed; the tests must stay as shipped"
-    for rel in sorted(shipped):
-        if not unchanged(work, rel):
-            return f"{rel} isn't the file as shipped; the tests must stay as they are"
+def moved(work):
+    """The first file of obs/, legacy_log.py or a package's tests/ folder that isn't as shipped, and what is wrong, or None."""
+    changed, added = passcheck.changes(work, SHIPPED)
+    kept = [rel for rel in changed if rel.startswith("obs/")] + [rel for rel in changed if rel == "legacy_log.py"]
+    if kept:
+        what = "isn't the file as shipped" if (work / kept[0]).is_file() else "is missing"
+        return f"{kept[0]} {what}; {keep(kept[0])}"
+    tests = tuple(f"{package}/tests/" for package in PACKAGES)
+    gone = [rel for rel in changed if not (work / rel).is_file()]
+    for names, under, what in ((added, "obs/", "was added; obs/ must stay as shipped"),
+                               (added, tests, "was added; the tests must stay as shipped"),
+                               (gone, tests, "was removed; the tests must stay as shipped"),
+                               (changed, tests, "isn't the file as shipped; the tests must stay as they are")):
+        for rel in names:
+            if rel.startswith(under):
+                return f"{rel} {what}"
     return None
-
-
-def unchanged(work, rel):
-    try:
-        return (work / rel).read_bytes() == (SHIPPED / rel).read_bytes()
-    except OSError:
-        return False
 
 
 def is_self(node):
@@ -186,15 +156,7 @@ MENTIONS = {"delivery_finished": True, "MSG-0002": True, "MSG-": True, "1": True
 FAKE = {"count()": 2, "severe()": 2, **{f"mentions({text!r})": held for text, held in MENTIONS.items()}}
 
 work = Path(sys.argv[1])
-for rel in protected():
-    if not (work / rel).is_file():
-        passcheck.finish(False, f"{rel} is missing; {keep(rel)}")
-    if not unchanged(work, rel):
-        passcheck.finish(False, f"{rel} isn't the file as shipped; {keep(rel)}")
-added = added_to_obs(work)
-if added:
-    passcheck.finish(False, f"{added} was added; obs/ must stay as shipped")
-problem = tests_differ(work)
+problem = moved(work)
 if problem:
     passcheck.finish(False, problem)
 problem = legacy_use(work)

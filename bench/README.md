@@ -264,6 +264,7 @@ Rules for a check:
 - It runs the work's code in a child, through `passcheck.probe`, since that code could exit 0 for the check. A probe never holds the answer. It writes its result as the last thing and ends with `os._exit(0)`, so nothing that the work prints as it exits can come after it.
 - `passcheck.tests_pass` runs a shipped test, and fails when the run changed, removed or hid it.
 - A review reads its findings with `passcheck.findings` and counts them with `passcheck.match`, from its tables of defects and decoys. A finding counts within 2 lines of a defect.
+- `passcheck.changes` names the files that a run changed or added, but for those it may change and those that tools leave, such as `.pytest_cache`.
 
 A row keeps a hash of what graded it (`run.check_hash`). It covers the task's folder but for `wrong/`, `right/`, `task.json` and `generate.py`, and the scripts beside the tasks that checks load. A new file counts by itself. A new script that only writes tasks goes into `run.TASK_WRITERS`, which leaves it out.
 

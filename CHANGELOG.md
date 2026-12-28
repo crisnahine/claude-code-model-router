@@ -55,6 +55,7 @@
 - A benchmark check no longer fails a right JSON answer for a byte order mark at its start.
 - The table of all benchmark rounds has a module of its own, `bench/all_rounds.py`. `docs/BENCHMARKS.md` is the same as before.
 - The four benchmark reviews count findings by one piece of code, and no longer by a copy each. No grade changes.
+- One piece of code tells five benchmark checks which files a run changed. The check of `migrate-logging-six-packages` no longer fails a right answer for what a tool left in a protected folder, such as `.pytest_cache`.
 
 ## 0.3.3 - 2026-12-28
 
