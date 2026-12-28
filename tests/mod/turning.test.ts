@@ -140,6 +140,19 @@ test('where the look can\'t be saved it holds for this session, over a load of t
   }
 })
 
+test('a press is saved where the mod is loaded again before that, which ends the clock of the load before', async () => {
+  const { s, saves } = await opened()
+  const [clockAfter, clocks] = [s.$.clock.after, [] as { cancel(): void }[]]
+  s.$.clock.after = (...args: unknown[]) => { const one = clockAfter(...args); clocks.push(one); return one }
+  await press(s)
+  for (const one of clocks) one.cancel()
+  s.$.clock.after = clockAfter
+  assert.deepEqual(saves.set, [])
+  await s.reload({ max_tier: 'opus' })
+  await wait(SAVED)
+  assert.deepEqual([saves.set, await onIn(s)], [[['model-router.look', SECOND]], SECOND])
+})
+
 test('a press while the last one is being saved stands, and is saved next', async () => {
   const { s, saves } = await opened()
   await press(s)
