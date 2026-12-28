@@ -4,7 +4,7 @@ import { sumOf } from '../core/usage'
 import { endOf, isCostOpen, knownCost, modelOf, routeOf } from './ladder'
 import type { Agent, Board, Gone, Past, Routes } from './ladder'
 import type { Look } from './looks/look'
-import { chip, clock, held, joined, lasted, modelName, short, size, stateColor, stateOf } from './marks'
+import { chip, clock, held, joined, lasted, modelName, short, size, stateColor, stateOf, urgent } from './marks'
 import type { Manner, Part, State } from './marks'
 import { effortPart, whyParts } from './parts'
 
@@ -31,7 +31,8 @@ export function counts(agents: readonly Agent[], past: readonly Past[] = []): { 
 
 export function countPart(state: State, count: number, manner: Manner): Part[] {
   const color = stateColor(state)
-  return [{ text: held(`${count} ${state}`, manner), ...(color ? { color } : state === 'working' ? { strong: true } : { dim: true }) }]
+  const text = held(`${count} ${state}`, manner)
+  return [color ? urgent(text, color, manner) : { text, ...(state === 'working' ? { strong: true } : { dim: true }) }]
 }
 
 /** What all the agents cost so far, or '' where nothing is known of it. */
@@ -89,8 +90,8 @@ export function fitted(states: ReturnType<typeof counts>, cost: Part[], manner: 
 }
 
 /** Whether the routing is on, or that no agent can start. */
-export const leadOf = ({ routing, blocked }: Board): Part => (routing === false ? { text: 'routing off', color: 'warning' }
-  : blocked ? { text: 'no agent can start', color: 'warning' } : { text: 'routing on', dim: true })
+export const leadOf = ({ routing, blocked }: Board, manner: Manner): Part => (routing === false ? urgent('routing off', 'warning', manner)
+  : blocked ? urgent('no agent can start', 'warning', manner) : { text: 'routing on', dim: true })
 
 type Fits = (parts: readonly Part[]) => boolean
 /** What is left of the line where even that has no room: the model that answers, the states that may need the person first, and how many more agents there are. */
@@ -111,7 +112,7 @@ function squeezed(states: ReturnType<typeof counts>, lead: Part, answers: Part[]
 export function statusParts(board: Board, manner: Manner, room = Infinity, fits: Fits = () => true): Part[] {
   const { agents, past, on } = board
   const spent = total(agents, past)
-  const lead = leadOf(board)
+  const lead = leadOf(board, manner)
   const answers: Part[] = on ? [...chip(on, manner), { text: held(' answers', manner) }] : [] // where that isn't the session's own model
   const [states, cost] = [counts(agents, past).filter(({ state }) => state !== 'ended'), spent ? [{ text: held(`${spent} est.`, manner), dim: true as const }] : []]
   if (manner !== 'app') {

@@ -95,12 +95,16 @@ export const modelMark = (model: string | undefined, manner: Manner): string => 
 const hasMarks = (manner: Manner): boolean => manner === 'bars' || manner === 'plain'
 
 /** A model's mark and name, the mark held to the name's first word. Only the terminal's marks are characters: an app draws its own beside the name, and a screen reader would read them
- *  out. An app's name has no color, since its themes' shades of some are too faint to read as text. */
+ *  out. The name has no color, since the shades that some themes have are too faint to read as text. */
 export function chip(model: string, manner: Manner, dim = false): Part[] {
-  const color = manner === 'app' ? undefined : styleOf(model)?.color
-  const tint = { ...(color ? { color } : {}), ...(dim ? { dim: true as const } : {}) }
-  return [...(!hasMarks(manner) ? [] : [{ text: held(`${modelMark(model, manner)} `, manner), ...tint }]), { text: modelName(model), ...tint }]
+  const color = styleOf(model)?.color
+  const faint = dim ? { dim: true as const } : {}
+  return [...(!hasMarks(manner) ? [] : [{ text: held(`${modelMark(model, manner)} `, manner), ...(color ? { color } : {}), ...faint }]), { text: modelName(model), ...faint }]
 }
+
+/** Words that the person has to see. The colors for that can't be read on the ground of a terminal's pane in the ANSI themes, so there they stand out by weight,
+ *  in the one color that can in each theme (measured on 2.1.358). */
+export const urgent = (text: string, color: string, manner: Manner): Part => (manner === 'app' ? { text, color } : { text, color: 'text', strong: true })
 
 /** The four marks in order, weakest first: the plugin's own sign, with a gap after it. */
 export const sign = (manner: Manner): Part[] => (hasMarks(manner) ? [...ORDER.map(family => ({ text: modelMark(family, manner), color: FAMILIES[family].color })), { text: ' ' }] : [])

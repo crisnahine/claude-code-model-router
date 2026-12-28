@@ -81,6 +81,16 @@ test('each family has its own mark and color, and its name beside them', () => {
   assert.deepEqual(chip('opus', 'app').map(part => part.text), ['Opus'], 'an app draws the mark as a picture')
 })
 
+test('in a terminal no word has a color that a theme can make too faint, and what needs the person stands out by its weight', () => {
+  const tinted = (node: any): Node[] => all(node, 'Text').filter(({ props }) => props.color && props.color !== 'text' && /\w{2}/.test(raw(props.children).join('')))
+  const board = { ...BOARD, agents: [...BOARD.agents, agent('a4', { status: 'killed', call: 't3' })], on: 'claude-sonnet-5-6' }
+  const drawn = [board, { ...board, routing: false }, { ...board, blocked: 'why' }].flatMap(board => [[160, 50], [80, 24], [40, 24], [30, 8]].map(([columns, rows]) => terminalPane(kit(), shown({ board, view: { ...VIEW, cap: 'opus' }, unfolded: ALL }), columns, rows)))
+  for (const node of [...drawn, line(kit(), statusParts({ ...board, blocked: 'why' }, 'bars')), line(kit(), callParts({ ...VIEW.routes.t2!, ran: 'claude-sonnet-5-6' }, 'bars'))]) assert.deepEqual(tinted(node), [])
+  const strong = (node: any): string[] => all(node, 'Text').filter(({ props }) => props.color === 'text' && props.weight === 'semibold').map(({ props }) => plainly(props.children))
+  assert.deepEqual(strong(drawn[4]).sort(), ['1 failed', '1 stopped', 'failed', 'routing off', 'stopped'])
+  assert.deepEqual(statusParts({ ...board, routing: false }, 'app').filter(({ color }) => color).map(({ text, color }) => [plainly(text), color]), [['routing off', 'warning'], ['1 failed', 'error'], ['1 stopped', 'warning']])
+})
+
 test('a model reads as its family and version, and one of a family not known here just as well', () => {
   assert.deepEqual(['claude-sonnet-5-5', 'claude-haiku-4-5-20251001', 'claude-opus-5-5[1m]', 'opus', 'claude-mythos-5-2', 'claude-fable-5', 'claude-nova-7-1', 'nova'].map(modelName),
     ['Sonnet 5.5', 'Haiku 4.5', 'Opus 5.5', 'Opus', 'Mythos 5.2', 'Fable 5', 'Nova 7.1', 'Nova'])
@@ -368,7 +378,7 @@ test('a sum under a tenth of a cent that is only the least it can be says nothin
   assert.ok(lines(ladderLines(whole!, 60, 'bars')).at(-1)!.endsWith('  <$0.001') && parsed(mapOf(whole!, 420).source).includes('<$0.001') && mapOf(whole!, 420).alt.endsWith('Haiku: 1 done, <$0.001.'))
 })
 
-test('a state that needs the person has a color of its own in a terminal, in place of its model\'s', () => {
+test('the mark of a state that needs the person has a color of its own in a terminal, in place of its model\'s', () => {
   const colorOf = (mark: string): unknown => all(terminalPane(kit(), shown()), 'Text').find(one => one.props.color && said(one)[0] === mark)?.props.color
   assert.deepEqual([colorOf('●'), colorOf('✗')], ['claude', 'error'])
   const ladder = ladderOf(VIEW, [FAILED, { ...DONE, status: 'killed' }])
@@ -376,7 +386,6 @@ test('a state that needs the person has a color of its own in a terminal, in pla
   assert.deepEqual([inLadder('✗'), inLadder('■')], ['error', 'warning'])
   const { source } = mapOf(ladder, 420)
   assert.ok(source.includes('<circle r="6.5" fill="#FF8088"/>') && source.includes('rx="2.5" fill="#FFB23E"/>'), 'and on the map')
-  assert.equal(statusParts({ agents: [], routing: false }, 'bars')[0]!.color, 'warning')
 })
 
 test('a state that a mark alone would not tell is a word too, and an agent whose end nobody knows has no time', () => {

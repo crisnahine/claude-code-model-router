@@ -9,7 +9,7 @@ import type { Group, Listing } from './list'
 import type { Line, Look } from './looks/look'
 import { sceneOf } from './looks/scene'
 import type { Scene } from './looks/scene'
-import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, money, ROUTE, rowsOf, sign, size, stateColor, stateOf, textOf } from './marks'
+import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, money, ROUTE, rowsOf, sign, size, stateColor, stateOf, textOf, urgent } from './marks'
 import type { Part } from './marks'
 import { line } from './parts'
 
@@ -58,7 +58,7 @@ const countParts = (agents: readonly Agent[], shown: Shown): Part[] => joined(co
 function statePart({ status }: Agent): Part[] {
   const state = stateOf(status)
   const color = stateColor(state)
-  return state === 'done' || state === 'working' ? [] : [{ text: state, ...(color ? { color } : { dim: true }) }]
+  return state === 'done' || state === 'working' ? [] : [color ? urgent(state, color, 'bars') : { text: state, dim: true }]
 }
 
 /** An agent's state, what `between` says of it, and its time and cost, in columns. */
@@ -345,7 +345,7 @@ function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts 
   const { cost: spent } = scene
   const { agents, past } = board
   const cost: Part[] = spent ? [{ text: held(spent, manner), strong: true }, { text: held(' est.', manner), dim: true }] : []
-  const state = leadOf(board)
+  const state = leadOf(board, manner)
   const isUrgent = !!state.color // that it is off, or lets no agent start, has to show
   const [title, name] = [sign(manner), { text: 'Model Router', strong: true as const }]
   const short = [...title, ...(agents.length ? fitted(counts(agents, past), cost, manner, width - size(title) - (isUrgent ? size([state]) + 2 : 0)) : [name])]
@@ -366,7 +366,7 @@ function spokenParts(kit: Kit, shown: Shown, width: number, { models, cost }: Sc
   const { agents } = board
   const says = (text: string): Block => words(kit, [{ text }], width)
   return {
-    top: column(kit, [says(`Model Router, ${leadOf(board).text}`), words(kit, sessionParts(shown), width)]),
+    top: column(kit, [says(`Model Router, ${leadOf(board, manner).text}`), words(kit, sessionParts(shown), width)]),
     pictures: [column(kit, models.map(({ name, work, out, count, usd, isShort }) =>
       says(`${modelName(name)}: ${count ? `${count} ${count === 1 ? 'agent' : 'agents'}${usd ? `, ${isShort ? 'at least ' : ''}${money(usd)}` : ''}` : out ?? (agents.length ? 'no agent' : work ?? 'no agent')}`)))],
     sums: [words(kit, joined([countParts(agents, shown), cost ? [{ text: `${cost} est.` }] : []], manner), width)], head: words(kit, statusParts(board, manner), width),
