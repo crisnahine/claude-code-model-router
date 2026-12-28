@@ -376,7 +376,7 @@ The house looks like this, with made-up figures:
 - The house keeps its size. Where a floor has more agents than windows, those at work and those that failed keep theirs as far as they fit. `+26` counts the agents that have none.
 - As an agent starts, the porter's lift rides to its floor and its window lights up. For an agent that was moved, he first goes to the floor its call would have run on, and a line shows the way. The light goes out when the agent ends, and flickers when it fails. Then nothing moves.
 - Before the first agent each floor says what work its model gets. In a narrow house those words stand under it.
-- With fewer rows, each floor has one. With still fewer, the house is one line that counts each model's windows by kind. An app shows the same house, or in a narrow pane a line with each model's agents.
+- With fewer rows, each floor has one. With still fewer, the house is one line that counts each model's windows by kind. An app shows the same house, or in a narrow pane a line with each model's agents. There a floor says what its agents cost once none of them works.
 
 ##### The tide
 

@@ -224,10 +224,28 @@ test('the words on the floors of an empty house stand apart in each pane of an a
 test("in an app's narrow pane a line stands for the house, and in a low one the agents come first", () => {
   assert.ok(pictureAt(45, 240).source.includes('height="34"'))
   assert.equal(pictureAt(0, 240), undefined)
+  const counted = (width: number, ...counts: number[]): number => {
+    const agents = counts.flatMap((count, at) => Array.from({ length: count }, (_, n): Agent => ({ id: `${at} ${n}`, name: 'a task', model: FAMILIES[at]!, status: 'completed', started: NOW - MINUTE, ms: 1000 })))
+    return (night.app(kit(), sceneOf({ view: VIEW, board: { agents }, now: NOW, manner: 'app' }), width) as any).props.source.split('stroke-opacity').length - 1
+  }
+  for (let width = 220; width < 280; width += 20) assert.ok([0, 4].includes(counted(width, 8, 15, 15, 7)), `at ${width} each model has its window or none has`)
   const pane: any = appPane(kit(), shown(night, { ...session(45), manner: 'app' }), 'vscode', 28, 12)
   const order = JSON.stringify(pane)
   assert.ok(order.includes('A house with a floor'))
   assert.ok(order.indexOf('agent-a44') < order.indexOf('A house with a floor'))
+})
+
+test("in an app's line a model with a failed agent or one at work keeps its window where others lose theirs", () => {
+  const ran = (model: string, count: number, status: string): Agent[] => Array.from({ length: count }, (_, at) => ({ id: `${model}${at}`, name: 'a task', model, status: at ? 'completed' : status, started: NOW - 9 * MINUTE, ms: MINUTE }))
+  const agents = [...ran('claude-opus-5-6', 17, 'failed'), ...ran('claude-sonnet-5-6', 1, 'completed'), ...ran('claude-haiku-5-5', 1, 'completed'), ...ran('claude-fable-5-2', 1, 'completed'), ...ran('nova-9', 1, 'completed')]
+  for (let width = 170; width < 280; width += 5) {
+    const source = pictureAt(0, width, 0, agents)?.source
+    if (!source) continue
+    const [windows, crosses] = [[...source.matchAll(/stroke-opacity=".75"/g)].length, [...source.matchAll(/m0-4.6l-4.5 4.6/g)].length]
+    assert.ok(crosses || !windows, `${width}: ${windows} dark windows and no cross`)
+    if (width === 230) assert.equal(crosses, 1)
+    assert.ok([...source.matchAll(/<text x="([\d.]+)"[^>]*>(\d+)</g)].every(([, x, count]) => Number(x) + 7.5 * count!.length <= width), `${width}`)
+  }
 })
 
 test('an app plays only what has just happened, once, and draws the same picture while the clock and the cost of its work run on', () => {

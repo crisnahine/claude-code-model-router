@@ -67,16 +67,25 @@ function altOf({ floors }: House, { models, agents }: Scene): string {
   return `A house with a floor for each model, and a window for each agent. ${told.join('. ')}.`
 }
 
-/** A line with each model's count, where the pane has no room for the house. */
+/** A line with each model's count, where the pane has no room for the house. With too little for each model's window, those that are all dark go first. */
 function stripOf(floors: readonly Floor[], width: number): string | undefined {
-  const used = floors.filter(({ count }) => count)
-  const each = Math.min(76, (width - 12) / used.length)
-  if (!used.length || each < 24 + 7.5 * Math.max(...used.map(({ count }) => String(count).length))) return undefined
-  return used.map(({ name, count, rooms }, at) => {
-    const x = Math.round(12 + at * each)
-    const light: Light = (['failed', 'stopped', 'working', 'waiting'] as const).find(one => rooms.some(({ light }) => light === one)) ?? 'dark'
-    const hasRoom = each >= 38 + 7.5 * String(count).length
-    return bars(name, x, 11, 'dark') + (hasRoom ? windowAt(light, x + 19, 11, lampOf(name)) : '') + words(String(count), x + (hasRoom ? 32 : 19), 21.5, STRONG)
+  type Part = { name: string; count: string; light?: Light }
+  const used = floors.filter(({ count }) => count).map(({ name, count, rooms }): Part => {
+    const light = (['failed', 'stopped', 'working', 'waiting'] as const).find(one => rooms.some(room => room.light === one))
+    return { name, count: String(count), ...(light ? { light } : {}) }
+  })
+  const start = 12
+  const laid = (hasWindow: (part: Part) => boolean) => {
+    const parts = used.map(part => ({ ...part, words: hasWindow(part) ? 32 : 19 })).map(part => ({ ...part, room: part.words + 7.5 * part.count.length + 6 }))
+    return { parts, spare: width - start - parts.reduce((sum, { room }) => sum + room, 0) }
+  }
+  const row = [laid(() => true), laid(({ light }) => !!light), laid(() => false)].find(({ spare }) => spare >= 0)
+  if (!used.length || !row) return undefined
+  let end = start
+  return row.parts.map(({ name, count, light = 'dark', words: at, room }) => {
+    const x = Math.round(end)
+    end += Math.min(76, room + row.spare / row.parts.length)
+    return bars(name, x, 11, 'dark') + (at === 32 ? windowAt(light, x + 19, 11, lampOf(name)) : '') + words(count, x + at, 21.5, STRONG)
   }).join('')
 }
 
