@@ -1086,6 +1086,34 @@ class Hook(Guarded):
         self.write(own, {"modelOverrides": {"claude-sonnet-5-6": "claude-titan-2-0", "claude-haiku-5-5": "corp-llm"}})
         self.assertEqual(stopped("claude-sonnet-5-6"), "")
 
+    def test_without_node_a_sessions_own_model_is_the_one_its_transcript_names_so_also_while_a_turn_runs_on_another(self):
+        titan, opus = "claude-titan-1-0", "claude-opus-5-6"
+        own = lambda model: json.dumps({"isSidechain": False, "attachment": {"type": "model", "identity": {"modelId": model, "marketingName": None}}, "type": "attachment"}, separators=(",", ":"))  # noqa: E731
+        asks = lambda model: json.dumps({"type": "assistant", "requestedModel": model}, separators=(",", ":"))  # noqa: E731
+        quoted = json.dumps({"type": "user", "message": {"content": own(titan)}}, separators=(",", ":"))
+        for rows, told, stops in (
+                ([own(titan), asks(titan), asks(opus)], titan, False),  # a typed skill that names Opus, or a fallback
+                ([own(f"{titan}[1m]"), asks(opus)], titan, False),
+                ([own(f"us.anthropic.{titan}-v1:0"), asks(opus)], f"us.anthropic.{titan}-v1:0", False),
+                ([own(titan), asks(opus)], "claude-titan-2-0", True),
+                ([own(opus), asks(opus), asks(titan)], titan, False),  # the turn's
+                ([own(opus), asks(opus), own(titan)], titan, False),  # after a /model, before Claude answers
+                ([own(titan), asks(titan), own(opus)], titan, True),
+                ([own(titan), asks(titan), own(opus), asks(opus)], titan, True),
+                ([own(opus), asks(opus), quoted], titan, True),  # a file that Claude read
+                ([asks(titan), asks(opus)], titan, True)):  # no row says whose the last one is
+            talk = self.write(self.top / "talk.jsonl", "".join(f"{row}\n" for row in rows))
+            out = self.hook("step", {"transcript_path": str(talk), **self.step(told)}, **{CAP: "opus"})
+            self.assertEqual(out is not None, stops, (rows, told))
+        # `session_family` speaks of the session's own, and of no model that a skill names for a turn.
+        talk = self.write(self.top / "talk.jsonl", f'{own("corp-llm")}\n{asks("corp-llm")}\n{asks("corp-max")}\n')
+        for told, stops in (("corp-llm", True), ("corp-max", False)):
+            out = self.hook("step", {"transcript_path": str(talk), **self.step(told)}, **{CAP: "sonnet", "CLAUDE_PLUGIN_OPTION_SESSION_FAMILY": "opus"})
+            self.assertEqual(out is not None, stops, told)
+        for told, starts in (("corp-llm", True), ("corp-max", False)):
+            why = self.refusal("agent", {"transcript_path": str(talk), **call("fork", model="haiku"), "model": told}, **{CAP: "sonnet", "CLAUDE_PLUGIN_OPTION_SESSION_FAMILY": "sonnet"})
+            self.assertEqual(why == "", starts, told)
+
     def test_node_starts_for_each_name_that_is_no_whole_id_of_a_model_inside(self):
         node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "sonnet"}
         for model in ("claude-haiku-5-5", "claude-haiku-5", "claude-sonnet-5-6[1m]", "claude-haiku-4-5-20251001", "claude-haiku-4-5@20251001", "anthropic.claude-sonnet-5-6", "us.anthropic.claude-haiku-4-5-20251001-v1:0", "us-gov.anthropic.claude-haiku-4-5-v1"):

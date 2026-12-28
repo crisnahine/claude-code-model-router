@@ -204,15 +204,17 @@ gather() {
 }
 # Sets `family` to what the model $1 counts as, as in the router: what its name says, else what the person's own settings give it for, one inside
 # the limits before the others. The name counts as it is written, and only one that nobody wrote so goes by its other form, with [1m] or without.
-# Else the session's own model is what `session_family` says, in the person's model-router.json or as an option that an older version saved. That one
-# is the last that its transcript names.
-latest=
-# Sets `latest` to the session's own model, behind a `=`, once.
+# Else the session's own model is what `session_family` says, in the person's model-router.json or as an option that an older version saved.
+latest= turns=
+# Sets `latest` to the session's own model and `turns` to the one that its turn runs on, each behind a `=`, once. The transcript has a row for the first
+# wherever that changes, and none where a skill or a fallback puts one turn on another (measured on 2.1.356 and 2.1.358). Without one, the last asked is both.
 own_model() {
   [ -z "$latest" ] || return 0
   talk=$(strings 's/"tool_input".*//' | given transcript_path | tr '?' '/')
-  [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o '"requestedModel":"[^"]*"' | tail -n 1 | sed -e 's/"$//' -e 's/.*"//' | names)
-  latest="=${latest%"[1m]"}"
+  [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o -E '"(requestedModel|attachment":\{"type":"model","identity":\{"modelId)":"[^"]*"' |
+    awk -F '"' '$2 == "attachment" { own = $(NF - 1); turn = ""; next } { turn = $(NF - 1) } END { print turn; print (own == "" ? turn : own) }' | names)
+  turns=${latest%%"$nl"*} latest=${latest##*"$nl"}
+  turns="=${turns%"[1m]"}" latest="=${latest%"[1m]"}"
 }
 said=
 # Sets `said` to that family, once, and to `none` where nothing says one.
@@ -272,10 +274,14 @@ if [ "$event" = step ]; then
   gather
   case ${input%%'"tool_input"'*} in *'"model":"'[!\"]*) [ -n "$told" ] || exit 1 ;; esac
   most=0 ran= open= unranked= isMoved= moves=0
-  # A whole ID in none of the families here is of a newer one, and nothing shows that it is inside. The session's own stays, as any name nobody can place.
+  # A whole ID in none of the families here is of a newer one, and nothing shows that it is inside. The session's own stays, as any name nobody can
+  # place, and so does its turn's.
   count() {
     stands "$1"; rank "$family"
-    if [ "$rank" = 0 ] && [ -n "$1" ] && { whole "$1" || [ "$?" != 1 ]; }; then own_model; [ "$latest" = "=${1%"[1m]"}" ] || family=${1%"[1m]"} rank=9; fi
+    if [ "$rank" = 0 ] && [ -n "$1" ] && { whole "$1" || [ "$?" != 1 ]; }; then
+      own_model
+      case "=${1%"[1m]"}" in "$latest"|"$turns") ;; *) family=${1%"[1m]"} rank=9 ;; esac
+    fi
     if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi
   }
   # The request ran on what modelOverrides give for the name told, once, by a key that spells it whole (measured on 2.1.358). A project's may not have
