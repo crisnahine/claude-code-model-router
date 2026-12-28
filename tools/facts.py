@@ -154,7 +154,7 @@ class Turn(Ran):
 
 
 class Broken(Exception):
-    """A session that shows nothing: Claude Code failed or loaded no mod."""
+    """A session that shows nothing: Claude Code failed or loaded no mod, or what the session needs isn't there."""
 
 
 class Live:
@@ -239,6 +239,12 @@ class Home:
         """Marks folders of this home as trusted, as a person at Claude Code's question would."""
         self.put("config/.claude.json", {"hasCompletedOnboarding": True, "projects": {
             os.path.join(self.folder, one): {"hasTrustDialogAccepted": True} for one in folders}})
+
+    def prepares(self, *command: str) -> None:
+        """Runs a command that a case needs before its next session. Where it fails, that session would show nothing."""
+        done, late = run_limited(list(command), SESSION_TIMEOUT, cwd=self.work, env=session_env(self.folder, self.config, {}))
+        if done.returncode:
+            raise Broken(f"`{' '.join([os.path.basename(command[0]), *command[1:]])}` {'ran past its time limit' if late else 'failed'}: {(done.stderr or done.stdout).strip()[-400:]}")
 
     def session(self, *calls: dict, router: str | None = None, options: dict | None = None, settings: dict | None = None, managed: dict | None = None,
                 model: str | None = "opus", env: dict | None = None, args: list = (), agents: dict | None = None, prompt: str = GO, fails: tuple = (),
@@ -1762,7 +1768,7 @@ def last_word(h):
     h.put("shop/.claude-plugin/marketplace.json", {"name": "shop", "owner": {"name": "probe"}, "plugins": [{"name": "stepper", "source": "./stepper", "description": "d"}]})
     own = "model-router@claude-code-model-router"
     for command in (("marketplace", "add", str(Path(PLUGIN).parents[1])), ("install", own), ("marketplace", "add", os.path.join(h.folder, "shop")), ("install", "stepper@shop")):
-        run_limited([h.claude, "plugin", *command], SESSION_TIMEOUT, cwd=h.work, env=session_env(h.folder, h.config, {}))
+        h.prepares(h.claude, "plugin", *command)
     saved = {**json.loads(Path(h.config, "settings.json").read_text(encoding="utf-8")), "pluginConfigs": {own: {"options": CAP}}}
     h.put("config/settings.json", saved)
     yield "the other mod puts the agent on Fable, and the person reads which one did", h.session(agent("A", "opus")).on("A", "fable") and "The mod of the plugin stepper moved" in h.debug()
@@ -1905,7 +1911,7 @@ def given_plugin(h):
     git = ["git", "-C", os.path.join(h.folder, "market")]
     for command in ([*git, "init", "-q"], [*git, "add", "."], [*git, "commit", "-q", "-m", "x"],
                     [h.claude, "plugin", "marketplace", "add", "https://git.test/market.git"], [h.claude, "plugin", "install", "kit@market"]):
-        run_limited(command, SESSION_TIMEOUT, cwd=h.work, env=session_env(h.folder, h.config, {}))
+        h.prepares(*command)
     for label, how in (("--plugin-dir", {"args": ["--plugin-dir", kit]}), ("CLAUDE_CODE_PLUGIN_DIRS", {"env": {"CLAUDE_CODE_PLUGIN_DIRS": kit}})):
         yield f"with {label} beside an installed copy that starts no agent it gets one request past the guard too", h.session(skill("kit:s"), router="guard", options=TOP, agents={"S": [TRY]}, **how).stopped("S", "fable")
 

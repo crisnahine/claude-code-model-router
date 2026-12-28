@@ -163,6 +163,12 @@ class Runs(unittest.TestCase):
                     self.assertEqual((ended, says in out, left), (code, True, False), out)
                     self.assertLess(time.monotonic() - began, limit + 30 * SLOWDOWN)
 
+    def test_a_case_whose_plugin_was_not_installed_shows_nothing(self):
+        self.claude_that("if 'plugin' in sys.argv: sys.exit('no such marketplace')\nask()")
+        code, out = self.play(lambda h: facts.CASES["last-word"](h))
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"\n  FAIL `claude plugin marketplace add \S+` failed: no such marketplace\n$")
+
     def test_a_session_that_asked_for_nothing_or_whose_mod_did_not_load_shows_nothing(self):
         def case(h):
             yield "no agent ran", not h.session().models("A")
