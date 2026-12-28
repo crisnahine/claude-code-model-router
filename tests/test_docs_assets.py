@@ -473,6 +473,7 @@ class Diagrams(unittest.TestCase):
         self.assertGreater(len(named), 4)
         self.assertIn("classic", named)
         self.assertEqual([name for name in sorted(named) if not (PLUGIN / name).exists()], [])
+        self.assertIn("With a person: status line and pane.", " ".join(words), "all that the mod shows only to a person at the prompt")
 
 
 if __name__ == "__main__":

@@ -263,7 +263,7 @@ def diagram_two_paths() -> str:
     out.append(lines(52, 276, ["Primary path. Gives Claude the guide, holds each spawn",
                                "to your rules and each request to your limits. Chooses",
                                "your conversation's model with session_routing. Answers",
-                               "/model-router. With a person: status line, pane, check."], "mut", 13, 19))
+                               "/model-router. With a person: status line and pane."], "mut", 13, 19))
     out.append(card(478, 92, 410, 256, rx=12, cls="faint", sw=0))
     out.append(text(498, 120, "Settings hooks: hooks/hooks.json", "ink b", 14.5))
     out.append(chip_row(498, 130, ["SessionStart", "UserPromptSubmit", "PreToolUse"], 11.5))
