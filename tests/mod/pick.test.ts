@@ -1275,6 +1275,11 @@ test('where no model from the floor up is open, a call says so whether or not it
     assert.deepEqual([at(ask).ran, /; the floor the user set \(opus\) could not be held/.test(at(ask).reason)], ['sonnet', true], JSON.stringify(ask))
     assert.doesNotMatch(at(ask, {}).reason, /floor/)
   }
+  // Also where a project's list may be the one that counts, so that the model over it is left.
+  const [crossed, both]: [Machine, object] = [{ session: 'fable', user: { availableModels: ['claude-haiku-5-5'] }, project: { availableModels: ['opus'] } }, { max_tier: 'opus', min_tier: 'sonnet' }]
+  const blocked = call({ ...crossed, options: both, isAliasOnly: true })
+  assert.deepEqual([blocked.ran, blocked.decision.because?.kind], ['haiku', 'short'])
+  assert.match(blocked.reason, /; the floor the user set \(sonnet\) could not be held; the router writes haiku on the call$/)
   // Only what the lists leave above the bound is inside the floor.
   const deny = (ask: Ask) => call({ session: 'sonnet', policy: { deniedModels: ['opus'] }, options: { min_tier: 'opus' } }, ask).deny
   assert.equal(deny({ description: 'Redo: x', last: { level: 'lookup', model: 'sonnet', effort: 'max' } }), deny({}))

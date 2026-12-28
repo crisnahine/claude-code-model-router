@@ -637,6 +637,7 @@ var Lists = class {
 
 // hooks/core/limits.ts
 var RULED = "; a rule in model-router.json sets its effort";
+var unheldFloor = (floor) => `; the floor the user set (${floor}) could not be held`;
 var WRITTEN = /; the router writes \S+ on the call/;
 var FORCE = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE";
 var VARIABLE = "CLAUDE_CODE_SUBAGENT_MODEL";
@@ -757,7 +758,7 @@ function movedWhy(reg, facts, settings, target, final, ran2 = final) {
   })();
   const moved = final === target ? "" : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? "the strongest usable model under it" : "the next one up"}`;
   return {
-    why: moved + (short ? `; the floor the user set (${floor}) could not be held${isUnder3 ? "" : ` ${pinned2}`}` : ""),
+    why: moved + (short ? `${unheldFloor(floor)}${isUnder3 ? "" : ` ${pinned2}`}` : ""),
     because: short ? { kind: "short", on: floor } : moved ? { kind, on: kind === "cap" ? settings.cap : target } : null
   };
 }
@@ -2623,11 +2624,13 @@ function settled(setup, facts, decision) {
   if (!past2 && (!other || ![SESSION, other].includes(surelyDecided(reg, facts, settings, other).name))) return decision;
   if (isIn(other)) {
     const [end2] = past2 ?? [];
-    const because = !end2 || !bounds(reg, settings, end2) ? decision.because : cap && reg.stronger(end2, cap) ? { kind: "cap", on: cap } : { kind: "floor", on: floor };
-    const [before, writes] = [decision.reason.replace(WRITTEN, ""), `; the router writes ${other} on the call`];
-    const written2 = { ...decision, action: "rewrite", model: other, version: null, noModel: false, because, reason: `${before}${writes}` };
-    if (other === decision.model || decision.effort && !decision.isFloor) return written2;
-    return leveled({ ...written2, reason: `${before.split(RULED)[0]}${writes}`, effort: null, isFloor: false }, facts, reg, settings, other, ...mayEnd(setup, facts, other)?.keys() ?? []);
+    const isShort3 = !!floor && reg.stronger(floor, other);
+    const because = isShort3 ? { kind: "short", on: floor } : !end2 || !bounds(reg, settings, end2) ? decision.because : cap && reg.stronger(end2, cap) ? { kind: "cap", on: cap } : { kind: "floor", on: floor };
+    const before = decision.reason.replace(WRITTEN, "");
+    const written2 = (said) => `${said}${isShort3 && !said.includes(unheldFloor(floor)) ? unheldFloor(floor) : ""}; the router writes ${other} on the call`;
+    const moved = { ...decision, action: "rewrite", model: other, version: null, noModel: false, because, reason: written2(before) };
+    if (other === decision.model || decision.effort && !decision.isFloor) return moved;
+    return leveled({ ...moved, reason: written2(before.split(RULED)[0]), effort: null, isFloor: false }, facts, reg, settings, other, ...mayEnd(setup, facts, other)?.keys() ?? []);
   }
   const [end, by] = past2;
   return denied({ ...decision }, `${byTheirs(facts, by)} may run ${agentName(facts.agent)} on ${end}, ${bounds(reg, settings, end) || `past ${top}`}, so it can't start. Ask the user ${ownToo(facts, by)}, or to change max_tier or min_tier in ${OPTIONS}.`, { was: end });

@@ -10,6 +10,7 @@ import type { Because, Decision, Facts, Settings } from './types'
 
 /** The part of a reason that says where the effort is from. */
 export const RULED = '; a rule in model-router.json sets its effort'
+export const unheldFloor = (floor: string): string => `; the floor the user set (${floor}) could not be held`
 /** The half of a reason that names the model the router writes. */
 export const WRITTEN = /; the router writes \S+ on the call/
 export const FORCE = 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE'
@@ -169,7 +170,7 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
     return ['rests', `${target} is resting after failed calls`]
   })()
   const moved = final === target ? '' : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? 'the strongest usable model under it' : 'the next one up'}`
-  return { why: moved + (short ? `; the floor the user set (${floor}) could not be held${isUnder ? '' : ` ${pinned}`}` : ''),
+  return { why: moved + (short ? `${unheldFloor(floor!)}${isUnder ? '' : ` ${pinned}`}` : ''),
     because: short ? { kind: 'short', on: floor! } : moved ? { kind, on: kind === 'cap' ? settings.cap! : target } : null }
 }
 
