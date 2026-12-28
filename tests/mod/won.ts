@@ -173,9 +173,13 @@ async function movedEffort(): Promise<unknown> {
   return [...out, await asked.says('sonnet', 'do it, ultrathink', { on: { effort: 'xhigh' }, count: 2 })]
 }
 
-/** Of the options the ones that are on as shipped. So a new one that is off leaves the design as it is. tests/mod/shipped.test.ts checks that an option nobody set does the same. */
+/** Of the options the ones that are on as shipped, and what counts where nobody's own file sets the effort that agents take over. So a new option that is off leaves the
+ *  design as it is. tests/mod/shipped.test.ts checks that an option nobody set does the same. */
 async function defaults(): Promise<unknown> {
-  return Object.entries(userConfig).map(([name, option]) => [name, option.default ?? null]).filter(([, value]) => !['off', 'none', false].includes(value as string | false)).sort()
+  const { OWN_KEYS } = await import('../../plugins/model-router/hooks/core/config.ts')
+  // Older builds, which `tools/won.py` runs too, have it as an option.
+  const ofFile = OWN_KEYS ? [['agent_effort', OWN_KEYS.agent_effort.takes[0]]] : []
+  return [...Object.entries(userConfig).map(([name, option]) => [name, option.default ?? null]), ...ofFile].filter(([, value]) => !['off', 'none', false].includes(value as string | false)).sort()
 }
 
 /** A session with no built-in guard, where the mod hears of the list of agents. */
