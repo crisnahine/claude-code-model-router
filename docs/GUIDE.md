@@ -727,8 +727,8 @@ The plugin brings five agents. Claude picks them when they fit, and you can name
 | `model-router:scout` | finding a file, a symbol or a setting | Haiku | `medium` |
 | `model-router:verifier` | running tests, linters and builds | Haiku | `medium` |
 | `model-router:implementer` | writing code to a settled plan | Sonnet | `medium` |
-| `model-router:architect` | a design, or a cause nobody has found | Opus | as Claude Code sets it, [at most `high`](#effort) |
-| `model-router:reviewer` | risky changes, and work no command can check | Opus | as Claude Code sets it, at most `high` |
+| `model-router:architect` | a design, or a cause nobody has found | Opus | left to Claude Code, [at most `high`](#effort) |
+| `model-router:reviewer` | risky changes, and work no command can check | Opus | left to Claude Code, at most `high` |
 
 None of them can start agents of its own. Your limits hold for them too.
 

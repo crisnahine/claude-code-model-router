@@ -2073,7 +2073,7 @@ test('the record counts each call, the ones changed or refused, and the second t
   assert.equal((await listed.agent({ model: 'sonnet' })).sent.model, 'claude-sonnet-5-6')
   assert.deepEqual((await listed.book()).tally, { calls: 1, changed: 1, redos: 0 })
   const said = async (args: string): Promise<string> => (await listed.fire('command.run', { command: 'model-router', args })).text
-  assert.match(await said(''), /So far: 1 call routed, 1 changed or refused\./)
+  assert.match(await said(''), /So far: 1 agent call went through the router in this conversation\. Changed or refused: 1\./)
   const day = JSON.parse(await said('usage --json'))
   assert.match(JSON.stringify(day), /"calls":1,"routed":1\b/)
 })

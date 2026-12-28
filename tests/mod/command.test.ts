@@ -32,7 +32,7 @@ function session({ options = {}, model, ...more }: { options?: Record<string, st
 
 test('with no words it says what the routing is and what the session runs on', async () => {
   const { run, live } = session({ options: { max_tier: 'opus', session_routing: 'off' } })
-  assert.match(await run(), /^\*\*Routing is on\*\*\. .*, no higher than \*\*opus\*\*\.\n\nThis session runs on \*\*opus\*\* at medium effort, estimated until the next request\.\nSo far: 0 calls routed\.\n/)
+  assert.match(await run(), /^\*\*Routing is on\*\*\. .*, no higher than \*\*opus\*\*\.\n\nThis session runs on \*\*opus\*\* at medium effort, estimated until the next request\.\nSo far: no agent call went through the router in this conversation\.\n/)
   Object.assign(live, { effort: 'low', isShown: true })
   assert.match(await run('  '), /\nThis session runs on \*\*opus\*\* at low effort, below the recommended setups \(Opus or Fable at medium effort or higher, Sonnet at high or higher\)\.\n/)
 })
@@ -156,7 +156,7 @@ test('explain and the policy go by the effort the next agent takes over, and not
   }
   const sets = async (args: string): Promise<void> => { await s.fire('command.run', { command: 'effort', args }); s.engine.effort = args }
   const next = async (): Promise<unknown> => { let ran; await s.turn(async () => { ran = (await s.agent({})).steps[0]!.effort }); return ran }
-  const asSet = 'as Claude Code sets it'
+  const asSet = 'left to Claude Code'
   assert.equal(await next(), 'high')
   assert.deepEqual(await says(), ['high', 'xhigh', 'high', 'xhigh'])
   await sets('medium')

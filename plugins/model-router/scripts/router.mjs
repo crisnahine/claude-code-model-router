@@ -6682,7 +6682,7 @@ function orderText(setup, about) {
     ...isVariables ? [`CLAUDE_CODE_EFFORT_LEVEL is ${plain(effortLevel)}, and it stands over every effort that a call, a file, a rule or a redo names.`] : []
   ];
 }
-var AS_IS = "as Claude Code sets it";
+var AS_IS = "left to Claude Code";
 var OPEN = "not known yet";
 var inFile = (setup, { definition }, model) => {
   const effort = definition?.effort?.toLowerCase();

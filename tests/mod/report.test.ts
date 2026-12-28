@@ -28,13 +28,13 @@ test('how the routing stands: the limits, what the session runs on, and the call
   const session = { model: 'sonnet', effort: 'medium', recommended: false }
   assert.equal(statusText(limited, { calls: 1, changed: 0, redos: 0 }, session, false),
     '**Routing is on**. Claude picks the model that fits each agent\'s work, no higher than **opus** and no lower than **sonnet**.\n\n'
-    + 'This session runs on **sonnet** at medium effort, estimated until the next request, below the recommended setups (Opus or Fable at medium effort or higher, Sonnet at high or higher).\nSo far: 1 call routed.\n\n'
+    + 'This session runs on **sonnet** at medium effort, estimated until the next request, below the recommended setups (Opus or Fable at medium effort or higher, Sonnet at high or higher).\nSo far: 1 agent call went through the router in this conversation.\n\n'
     + '`/model-router off` turns it off for this session. To turn it off for good, set `routing_mode` to `off` in /config. `/model-router help` lists the rest.')
   assert.ok(statusText(limited, { calls: 1, changed: 0, redos: 0 }, session, false, 'terminal').endsWith('To turn it off for good, run `claude` in a terminal and set `routing_mode` to `off` in /config there. `/model-router help` lists the rest.'))
-  assert.match(statusText(limited, { calls: 3, changed: 2, redos: 1 }, null, true), /\n\nSo far: 3 calls routed, 2 changed or refused, 1 second try\.\n/)
-  assert.match(statusText(limited, { calls: 3, changed: 2, redos: 2 }, null, true), /, 2 second tries\.\n/)
+  assert.match(statusText(limited, { calls: 3, changed: 2, redos: 1 }, null, true), /\n\nSo far: 3 agent calls went through the router in this conversation\. Changed or refused: 2\. Second tries: 1\.\n/)
+  assert.match(statusText(limited, { calls: 3, changed: 2, redos: 2 }, null, true), /\. Second tries: 2\.\n/)
   const off = statusText(setup({}, undefined, { switched: 'off' }), { calls: 0, changed: 0, redos: 0 }, { model: 'opus', effort: null, recommended: true }, true)
-  assert.match(off, /^\*\*Routing is off\*\* for this session\.\n\nThis session runs on \*\*opus\*\*\.\nSo far: 0 calls routed\.\n\n`\/model-router on` turns it on for this session\. `\/model-router help` lists the rest\.$/, 'the saved option is on already')
+  assert.match(off, /^\*\*Routing is off\*\* for this session\.\n\nThis session runs on \*\*opus\*\*\.\nSo far: no agent call went through the router in this conversation\.\n\n`\/model-router on` turns it on for this session\. `\/model-router help` lists the rest\.$/, 'the saved option is on already')
   for (const limit of ['max_tier', 'min_tier']) assert.match(statusText(setup({ [limit]: 'sonnet', routing_mode: 'off' }), { calls: 0, changed: 0, redos: 0 }, null, true), /^\*\*Routing is off\*\*\. Your limits don't hold until it is on again\.\n/)
   assert.match(statusText(setup({ max_tier: 'sonnet' }, undefined, { switched: 'off' }), { calls: 0, changed: 0, redos: 0 }, null, true), /^\*\*Routing is off\*\* for this session\. Your limits don't hold until it is on again\.\n/)
 })
@@ -75,7 +75,7 @@ test('an agent that goes by `opusplan` runs on Sonnet and is said to, but where 
   assert.match(statusText(setup({}, undefined, set), tally, null, true), /An agent that no model is named for runs on \*\*sonnet\*\*, where CLAUDE_CODE_SUBAGENT_MODEL names `opusplan`\./)
   assert.match(statusText(setup({ min_tier: 'opus' }, undefined, set), tally, null, true), /runs on \*\*opus\*\*, where CLAUDE_CODE_SUBAGENT_MODEL names `opusplan`, no lower than \*\*opus\*\*\./)
   assert.match(statusText(setup({}, undefined, forced), tally, null, true), /Every agent runs on \*\*sonnet\*\*, since/)
-  assert.match(policyText(setup({}, undefined, set), [call('mine')]), /\| mine \| sonnet \| as Claude Code sets it \|/)
+  assert.match(policyText(setup({}, undefined, set), [call('mine')]), /\| mine \| sonnet \| left to Claude Code \|/)
   assert.match(stagesText(setup({}, undefined, { env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'fable', [name]: 'opusplan' }, settings: { policy: { deniedModels: ['fable'] } } }), call(''))!, /so every workflow agent runs on sonnet,/)
 })
 
@@ -117,7 +117,7 @@ test('the policy says what a call to an agent runs on, what each level lifts one
   const text = policyText(setup({ max_tier: 'opus' }), [call('general-purpose'), call('Explore'), call('odd | name')])
   assert.match(text, /^Routing: \*\*auto\*\*\. Strongest model allowed \(`max_tier`\): \*\*opus\*\*\. Models in use: haiku, sonnet and opus \(not in use: fable\)\./)
   assert.match(text, /\| lookup \| haiku \| medium \|\n\| standard \| sonnet \| medium \|\n\| complex \| opus \| high \|/)
-  assert.match(text, /\| general-purpose \| opus \| as Claude Code sets it \|\n\| Explore \| haiku \| as Claude Code sets it \|\n\| not a plain name \|/)
+  assert.match(text, /\| general-purpose \| opus \| left to Claude Code \|\n\| Explore \| haiku \| left to Claude Code \|\n\| not a plain name \|/)
   assert.match(text, /\nWhat Claude reads as it chooses a model:\n\nIf the user, CLAUDE\.md, a skill or the agent's file names a model, use it\./)
   assert.match(policyText(setup(), []), /Strongest model allowed \(`max_tier`\): \*\*any\*\*\. Models in use: haiku, sonnet, opus and fable\./)
   assert.match(policyText(setup({ max_tier: 'sonnet', min_tier: 'opus' }), []), /Strongest model allowed \(`max_tier`\): \*\*sonnet\*\*\. The weakest one allowed \(`min_tier`\), \*\*opus\*\*, is ignored, because it is stronger than that\./)
@@ -127,7 +127,7 @@ test('the policy says what a call to an agent runs on, what each level lifts one
 test('with routing off no answer states a limit, a rule or an order as one that holds', () => {
   const off = setup({ max_tier: 'opus', min_tier: 'sonnet' }, 'claude-fable-5-2', { switched: 'off', user: { agents: { 'general-purpose': { model: 'haiku' } } } })
   const says = "An agent runs on the model its call names, else on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else on its conversation's own."
-  const table = '| A call that names no model, to | Runs on | Effort |\n| :- | :- | :- |\n| general-purpose | fable | as Claude Code sets it |'
+  const table = '| A call that names no model, to | Runs on | Effort |\n| :- | :- | :- |\n| general-purpose | fable | left to Claude Code |'
   assert.equal(policyText(off, [call('general-purpose')]), `Routing: **off**. Every call is left as it is, and no limit or rule of Model Router holds until it is on again.\n\n${says}\n\n${table}`)
   const forced = setup({ routing_mode: 'off' }, undefined, { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } })
   assert.match(policyText(forced, []), /^Routing: \*\*off\*\*\. .*\n\nCLAUDE_CODE_SUBAGENT_MODEL_FORCE is set, so every agent runs on haiku/)
@@ -144,7 +144,7 @@ test('with routing off no answer states a limit, a rule or an order as one that 
 
 test('the policy names the conversation\'s model only for an agent that runs on it', () => {
   const runsOn = (made: InstanceType<typeof Setup>, one: Call): string => new RegExp(`\\| ${one.agent} \\| ([^|]*) \\|`).exec(policyText(made, [one]))![1]!
-  const [gateway, theirs, asIs] = ['my-deployment', "its conversation's model", 'as Claude Code sets it']
+  const [gateway, theirs, asIs] = ['my-deployment', "its conversation's model", 'left to Claude Code']
   assert.equal(runsOn(setup({}, gateway), call('general-purpose')), theirs)
   // Under Fable, Explore runs on Opus or on Fable, by how the person connects.
   assert.equal(runsOn(setup({ routing_mode: 'off' }, 'claude-fable-5-2'), call('Explore')), asIs)
@@ -235,7 +235,7 @@ test('the policy says what a limit, a lock or a forced model leaves of a level',
   assert.match(closed, /\| lookup \| nothing here \| medium \|/)
   assert.match(closed, /\| general-purpose \| refused \| - \|/)
   const forced = policyText(setup({}, undefined, { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_EFFORT_LEVEL: 'low' } }), [call('general-purpose')])
-  assert.match(forced, /\| general-purpose \| haiku \| as Claude Code sets it \|$/)
+  assert.match(forced, /\| general-purpose \| haiku \| left to Claude Code \|$/)
   assert.doesNotMatch(forced, /What Claude reads|An agent runs on the model its call names|A rule's level/, 'it has nothing to choose, and no level lifts a call')
   assert.match(forced, /\n\nCLAUDE_CODE_SUBAGENT_MODEL_FORCE is set, so every agent runs on haiku, whatever .*\n\nCLAUDE_CODE_EFFORT_LEVEL is low, and it stands over every effort .*\n\n\| A call/)
   assert.match(policyText(setup({}, undefined, { env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }), []), /so every agent runs on its conversation's own model, whatever/)
@@ -501,6 +501,6 @@ test('the effort an agent\'s own file names is shown, and nothing says that a ca
   assert.match(explainText(made, { ...mine, definition: { ...mine.definition, effort: 'turbo' } }), /at the effort Claude Code sets/)
   assert.match(explainText(made, { ...mine, definition: { ...mine.definition, effort: 'High' } }), /at \*\*high\*\* effort, as its file says/, 'Claude Code takes it in any case')
   const pinned = setup({}, 'claude-fable-5-2', { env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } })
-  assert.match(policyText(pinned, [mine]), /\| mine \| opus \| as Claude Code sets it \|/)
+  assert.match(policyText(pinned, [mine]), /\| mine \| opus \| left to Claude Code \|/)
   assert.match(explainText(pinned, mine), /at the effort Claude Code sets\./)
 })

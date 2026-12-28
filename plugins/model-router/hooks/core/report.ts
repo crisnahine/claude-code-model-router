@@ -116,7 +116,7 @@ export const goneText = (options: Readonly<Record<string, unknown>>): Map<string
 export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, routing: string | null = null): string {
   const { options, options: { mode, savedMode } } = setup.input
   const [state, other] = mode === 'auto' ? ['on', 'off'] as const : ['off', 'on'] as const
-  const counts = [`${many(calls, 'call')} routed`, changed && `${changed} changed or refused`, redos && (redos === 1 ? '1 second try' : `${redos} second tries`)].filter(part => !!part).join(', ')
+  const counts = [`${calls ? many(calls, 'agent call') : 'no agent call'} went through the router in this conversation`, changed && `Changed or refused: ${changed}`, redos && `Second tries: ${redos}`].filter(part => !!part).join('. ')
   const session = running && `This session runs on **${running.model}**${running.effort ? ` at ${running.effort} effort` : ''}${isSeen ? '' : ', estimated until the next request'}`
     + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}\n`
   const forGood = mode === savedMode ? ` To turn it ${other} for good, ${toSwitch(other, place)}.` : ''
@@ -202,7 +202,7 @@ function orderText(setup: Setup, about: About): string[] {
   ]
 }
 
-const AS_IS = 'as Claude Code sets it'
+const AS_IS = 'left to Claude Code'
 const OPEN = 'not known yet' // whether the user's rule counts for the agent
 /** The effort the agent's own file names, which it runs at on `model` where nothing sets another. */
 const inFile = (setup: Setup, { definition }: Call, model: string | null): Held | null => {

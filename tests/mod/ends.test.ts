@@ -157,16 +157,16 @@ test('a redo that goes out at what the call already named counts as no change', 
     const { sent } = await s.agent({ description, model: ID.opus!, effort: 'max' })
     assert.deepEqual([sent.model, sent.effort ?? 'max'], [ID.opus, 'max'])
   }
-  assert.match(await asked(s), /So far: 2 calls routed, 1 second try\./)
+  assert.match(await asked(s), /So far: 2 agent calls went through the router in this conversation\. Second tries: 1\./)
 })
 
 test('a call for a model that the lists close counts as no change where Claude Code runs it on the same model by itself', async () => {
-  for (const [model, availableModels, variable, count] of [[ID.opus!, ['opus'], '', ''], [ID.fable!, ['fable', 'opus'], '', ', 1 changed or refused'], [ID.opus!, ['opus', 'haiku'], 'haiku', '']] as const) {
+  for (const [model, availableModels, variable, count] of [[ID.opus!, ['opus'], '', ''], [ID.fable!, ['fable', 'opus'], '', '. Changed or refused: 1'], [ID.opus!, ['opus', 'haiku'], 'haiku', '']] as const) {
     const s = await play({ model, settings: { user: { availableModels: [...availableModels] } }, env: variable ? { CLAUDE_CODE_SUBAGENT_MODEL: variable } : {} })
     const said = await asked(s, 'explain --model sonnet')
     assert.equal(/The router changes the call\./.test(said), !!count, said)
     await s.agent({ model: 'sonnet', description: 'Fix it' })
-    assert.ok((await asked(s)).includes(`So far: 1 call routed${count}.`), availableModels.join())
+    assert.ok((await asked(s)).includes(`So far: 1 agent call went through the router in this conversation${count}.`), availableModels.join())
   }
 })
 
@@ -174,7 +174,7 @@ test('a call whose model the router can\'t place counts as changed where another
   const s = await play({ model: ID.opus!, options: { max_tier: 'opus' }, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'my-deployment' } })
   assert.match(await asked(s, 'explain'), /The router changes the call\.\nWhy: [^\n]*the router writes opus on the call/)
   assert.equal((await s.agent({ description: 'Fix it' })).sent.model, 'opus')
-  assert.match(await asked(s), /So far: 1 call routed, 1 changed or refused\./)
+  assert.match(await asked(s), /So far: 1 agent call went through the router in this conversation\. Changed or refused: 1\./)
 })
 
 test('a workflow\'s agents are said to go by no list where the folder\'s settings can\'t be read', async () => {
