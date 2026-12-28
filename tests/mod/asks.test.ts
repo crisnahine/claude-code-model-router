@@ -208,7 +208,10 @@ async function throughHooks(life: Row['life']): Promise<Seen> {
 
 for (const [path, played] of [['mod', throughMod], ['hooks', throughHooks]] as const) {
   test(`through the ${path} Claude is asked for a check where the table says so, and the record has what settled the work before`, async () => {
-    await Promise.all(ROWS.map(async ({ when, life, but, asks, settledBy }) => assert.deepEqual(await played(life), { settledBy: undefined, ...but?.[path] ?? { asks, settledBy } }, when)))
+    // A few at a time: with all of them at once, `git` takes longer on a busy machine than the hooks wait for it.
+    for (let at = 0; at < ROWS.length; at += 6) {
+      await Promise.all(ROWS.slice(at, at + 6).map(async ({ when, life, but, asks, settledBy }) => assert.deepEqual(await played(life), { settledBy: undefined, ...but?.[path] ?? { asks, settledBy } }, when)))
+    }
   })
 }
 
