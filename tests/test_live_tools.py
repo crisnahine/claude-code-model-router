@@ -287,11 +287,11 @@ class LongTurnVerdicts(unittest.TestCase):
             self.assertEqual(self.checks(**change), [n != failing for n in range(6)], failing)
         self.assertEqual(self.checks(notes=2), [True] * 4 + [False, True])
 
-    def test_a_rule_that_is_missing_twice_there_changed_or_short_of_a_model_fails_its_check(self):
+    def test_a_guide_that_is_missing_twice_there_changed_or_short_of_a_model_fails_its_check(self):
         for guides in (("",), (GUIDE * 2,), (GUIDE, GUIDE + "x"), *((GUIDE.replace(f"`{model}`", "`fable`"),) for model in ("haiku", "sonnet"))):
             self.assertEqual(self.checks(guides=guides), [True] * 5 + [False], guides)
 
-    def test_the_rule_is_read_from_under_the_list_of_agents_and_one_in_a_tools_description_counts_for_none(self):
+    def test_the_guide_is_read_from_under_the_list_of_agents_and_one_in_a_tools_description_counts_for_none(self):
         plain, listed = [{"name": "Agent", "description": "Starts one."}], [{"role": "system", "content": [{"type": "text", "text": f"Agents.\n\n{GUIDE}\n\nThe following skills are available"}]}]
         for messages, tools, found in ((listed, plain, GUIDE), ([{"role": "user", "content": "go"}], plain, ""), (listed * 2, plain, GUIDE * 2), *((messages, [{"name": "Agent", "description": GUIDE}], "") for messages in (listed, [{"role": "user", "content": "go"}]))):
             self.assertEqual(live_probe.guide_in({"messages": messages, "tools": tools}), found)
@@ -461,9 +461,9 @@ class ProbeExit(unittest.TestCase):
         for change, failed in [
                 ({"agent": {"effort": "high"}}, "the agent ran on Sonnet at medium"),
                 ({"agent": {"model": "claude-opus-5-6"}}, "the agent ran on Sonnet at medium"),
-                *(({"main": {"said": said}}, "the conversation held nothing of the router but that rule before the agent started")
+                *(({"main": {"said": said}}, "the conversation held nothing of the router but that guide before the agent started")
                   for said in ("Model Router: hello", live_probe.OPENS * 2)),
-                ({"main": {"guide": ""}}, "the list of agents gave Claude the rule for choosing a model"),
+                ({"main": {"guide": ""}}, "the list of agents gave Claude the guide for choosing a model"),
                 ({"main": {"named": False}}, "the main conversation was told which file the agent's shell changed"),
                 ({"level": "lookup"}, "the plugin's store counts the call at standard"),
                 ({"wrote": False}, "the agent's Bash wrote the file"),

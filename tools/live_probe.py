@@ -47,7 +47,7 @@ HOLD = json.dumps(router_options({"max_tier": "sonnet"}))
 WINDOW = 990_000
 LONG, BIG, PAST = "LONG-TURN-PASS-4417", "echo " + "x" * 4500, "past-the-line"
 FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the note comes
-OPENS = "Model Router: how to choose the `model`"  # how the rule stands under the list of agents
+OPENS = "Model Router: how to choose the `model`"  # how the guide stands under the list of agents
 GUIDE, NOTE = "## Which model", "Some of what is left may go better to agents"  # how the guide for agents and the hand-off note open
 SESSION_TIMEOUT = 300  # seconds for one session
 PLANTED = ("CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "HOME", "USERPROFILE",
@@ -103,7 +103,7 @@ def guide_in(body: dict) -> str:
 
 
 def guided(ran: Ran) -> bool:
-    """Whether each request of the main conversation carried the rule once, word for word the same, since a change would cost the prompt
+    """Whether each request of the main conversation carried the guide once, word for word the same, since a change would cost the prompt
     cache, and with the two models an Opus session hands work down to."""
     held = {row["guide"] for row in ran.of("main")}
     return len(held) == 1 and all(one.count(GUIDE) == 1 and "- `haiku`: " in one and "- `sonnet`: " in one for one in held)
@@ -170,8 +170,8 @@ def run_pass(claude: str, given: dict, shell: str, long: bool = False) -> int:
         "the agent ran on Sonnet at medium": bool(agent) and "sonnet" in agent[0]["model"] and agent[0]["effort"] == "medium",
         "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
         "the plugin's store counts the call at standard": counts.get("levels") == {"standard": 1},
-        "the list of agents gave Claude the rule for choosing a model, once and the same on each request": guided(ran),
-        "the conversation held nothing of the router but that rule before the agent started": bool(main) and "Model Router" not in main[0]["said"].replace(OPENS, "", 1),
+        "the list of agents gave Claude the guide for choosing a model, once and the same on each request": guided(ran),
+        "the conversation held nothing of the router but that guide before the agent started": bool(main) and "Model Router" not in main[0]["said"].replace(OPENS, "", 1),
         "the main conversation was told which file the agent's shell changed": any(row["named"] for row in main),
         "the agent reported once and was not sent back": len(agent) == 2 and not any(row["told"] for row in agent),
         "the main conversation was told, with the agent's work, that no check had run on it": any(row["early"] for row in main),
@@ -245,7 +245,7 @@ def long_checks(ran: Ran, counts: dict, told: list) -> dict:
         "the conversation's record has the hand-off note": "note" in told,
         # A request carries the whole conversation, so the most any one carries is how many times each was given.
         "the delegation note reached the main conversation once": max((row["notes"] for row in main), default=0) == 1,
-        "the rule for choosing a model stayed the same on each request": guided(ran),
+        "the guide for choosing a model stayed the same on each request": guided(ran),
     }
 
 

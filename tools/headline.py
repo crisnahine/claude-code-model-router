@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import contextlib
 import csv
-import html
 import importlib.util
 import io
 import json

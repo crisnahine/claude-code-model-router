@@ -90,7 +90,7 @@ def held():
 
 @contextlib.contextmanager
 def running(argv: list[str], windows: bool = os.name == "nt", **kwargs):
-    """A process for the length of the block. With the block all that the process started ends too."""
+    """A process for the length of the block. With the block ends what is left in its process group."""
     proc = None
     try:
         with held():  # one inside Popen would leave a child that nothing here can end
