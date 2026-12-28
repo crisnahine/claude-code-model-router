@@ -107,11 +107,11 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 
 | What | Bytes | Kept |
 | :- | -: | :- |
-| The session's record, one copy (mod) | 7,006 | with the transcript |
+| The session's record, one copy (mod) | 7,023 | with the transcript |
 | One day's counts, in the plugin's store (mod) | 13,651 | 180 days, 100 names a day |
-| `sessions/<id>.json` (settings hooks) | 17,832 | 14 days, 100 calls and 100 agents |
+| `sessions/<id>.json` (settings hooks) | 17,849 | 14 days, 100 calls and 100 agents |
 
-Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,656 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes. With `session_routing` on, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
+Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 481,356 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes. With `session_routing` on, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
 
 [SECURITY.md](SECURITY.md) says what each one holds.
 
@@ -130,7 +130,8 @@ A guide that `/model`, an install or an update changed stands under the list of 
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 948 |
 | The [guide](GLOSSARY.md#the-plugin) for choosing a model | under the list of agents. Without the mod, as a note at the first prompt and after a compaction | 1,713, or 1,378 to 1,745 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod, only where your organization manages Claude Code) | 103 |
-| Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), 59 for `Plan`, none for any other |
+| Start note, read by the agent | as an agent starts | 527 for `general-purpose` and `claude` (141 with `verify_gate` off), 141 for `Plan`, 81 for any other but the plugin's own five and forks |
+| What a brief needs | once in a conversation, and again after a compaction, beside the answer to its first agent or workflow | 262 |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522, or 707 where nobody watches, as in `claude -p` (not in the script) |
 | No check has passed | once for each batch, beside the agent's report | 161 |
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |

@@ -83,6 +83,7 @@ export type Loop = {
   isOld?: boolean // it was at work before this load of the mod
   startedOn?: string // the model that its spawn answered
   isForked?: boolean // a skill started it, with no spawn, and neither names a model
+  isUntold?: boolean // it began with no spawn, so no start note stands in its brief, nor was it told of one since
   codeAt?: number | undefined // when it last changed code of the project's copy
   apart?: { copy: string; at: number; isBack?: true } | undefined // the same in a worktree of its own, while no check there has covered it. `isBack`: it reached the project then, as the run ended
   isToldMoved?: boolean // Claude is told that this run left the user's limits

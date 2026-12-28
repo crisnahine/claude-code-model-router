@@ -11,7 +11,7 @@ const { guideNote, guideOf, stagesGuide, worksOf } = await import('../../plugins
 const { optionsOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
-const { handOff, HANDOFF, isAbove, notices, startNote } = await import('../../plugins/model-router/hooks/core/notes.ts')
+const { BRIEFS, handOff, HANDOFF, isAbove, notices, PRINCIPLE, skillsNote, startNote } = await import('../../plugins/model-router/hooks/core/notes.ts')
 const { holdStep } = await import('../../plugins/model-router/hooks/core/steps.ts')
 
 const setup = (options: object = {}, env: Record<string, string> = {}, { sources = {}, session = 'claude-opus-5-6', user, isCloud = false, pins = {} }: { pins?: Record<string, string>; sources?: Record<string, Record<string, unknown>>; session?: string; user?: object; isCloud?: boolean } = {}) => {
@@ -23,16 +23,31 @@ const setup = (options: object = {}, env: Record<string, string> = {}, { sources
   })
 }
 
-test('an agent that does any task is told what a real check is and to say what it assumed, and any other nothing', () => {
+test('every agent starts with the principle, and one that does any task is told what a real check is and to say what it assumed', () => {
+  assert.equal(PRINCIPLE, 'For AI models, clear instructions are the exact key to unlocking their potential.')
   const said = startNote('general-purpose', true)!
-  assert.match(said, /^Code you change is done only once a real check of it has run and passed: .*, not a build or a syntax check alone\. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done\. /)
+  assert.match(said, /^For AI models, clear instructions are the exact key to unlocking their potential\. Code you change is done only once a real check of it has run and passed: .*, not a build or a syntax check alone\. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done\. /)
   assert.match(said, / Install packages only where the brief or the project's instructions say to\. Report what you assumed where the brief left a choice open\.$/)
-  assert.ok(said.length <= 460, `${said.length} characters, in each such agent's context`)
+  assert.ok(said.length <= 545, `${said.length} characters, in each such agent's context`)
   assert.doesNotMatch(said, /\bskills?\b/i, 'a brief that asks for one is taken by that word')
-  assert.equal(startNote('general-purpose', false), 'Report what you assumed where the brief left a choice open.')
+  assert.equal(startNote('general-purpose', false), `${PRINCIPLE} Report what you assumed where the brief left a choice open.`)
   assert.equal(startNote('claude', true), said, 'the other built-in that does any task')
-  for (const gate of [true, false]) assert.equal(startNote('Plan', gate), 'Report what you assumed where the brief left a choice open.', 'one that plans and changes no file')
-  assert.deepEqual(['Explore', 'code-writer', 'model-router:scout', ''].map(agent => startNote(agent, true)), [null, null, null, null])
+  for (const gate of [true, false]) assert.equal(startNote('Plan', gate), `${PRINCIPLE} Report what you assumed where the brief left a choice open.`, 'one that plans and changes no file')
+  assert.deepEqual(['Explore', 'code-writer', 'other-plugin:scout', ''].map(agent => startNote(agent, true)), Array(4).fill(PRINCIPLE), 'whose own file says what it is for')
+  assert.deepEqual([startNote('model-router:scout', true), skillsNote('model-router:scout'), skillsNote('fork')], [null, null, null], 'whose file has it, or its conversation')
+  assert.equal(skillsNote('general-purpose'), PRINCIPLE, 'one that a skill runs in, whose brief is the skill\'s own text')
+})
+
+test('every text that a session or an agent works by has the principle, word for word', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs')
+  const plugin = `${import.meta.dirname}/../../plugins/model-router`
+  const files = [...readdirSync(`${plugin}/agents`).map(name => `agents/${name}`), ...readdirSync(`${plugin}/skills`).map(name => `skills/${name}/SKILL.md`)]
+  assert.ok(files.length >= 6, files.join())
+  for (const file of files) assert.ok(readFileSync(`${plugin}/${file}`, 'utf8').includes(PRINCIPLE.slice(0, -1)), file)
+  for (const text of [BRIEFS, handOff(true), handOff(false)]) {
+    assert.equal(text.split(PRINCIPLE).length, 2, text)
+    assert.match(text, /Each brief gives the goal, the files, what done means, the check to run and how long a report to send back\./)
+  }
 })
 
 test('the rule leaves judgment to the session\'s model and names a cheaper one for the rest', () => {

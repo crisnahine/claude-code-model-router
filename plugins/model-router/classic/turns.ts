@@ -1,5 +1,5 @@
 // The main conversation's prompts, the commands typed in it, and the end of its turns.
-import { asking, atRule, atStop, limitsIn, owed, ruled, startedAs } from '../hooks/core/book'
+import { asking, atRule, atStop, limitsIn, owed, ruled, startedAs, unbriefed } from '../hooks/core/book'
 import type { Book, Said } from '../hooks/core/book'
 import { guideNote, guideOf, ruleOf } from '../hooks/core/guide'
 import { notices } from '../hooks/core/notes'
@@ -164,7 +164,7 @@ export async function onSkill(hook: Hook): Promise<Answer> {
 export async function onCompact(hook: Hook): Promise<Answer> {
   if (hook.agentId) return null // an agent's own conversation
   const { setup } = await look(hook)
-  await hook.store.edit(was => ({ ...seen(hook, was), isOpen: true, book: ruled(was.book, setup), stood: null, brought: [] }))
+  await hook.store.edit(was => ({ ...seen(hook, was), isOpen: true, book: ruled(unbriefed(was.book), setup), stood: null, brought: [] }))
   const guide = guideNote(setup)
   return guide ? { said: [guide] } : null
 }

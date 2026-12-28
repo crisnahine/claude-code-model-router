@@ -2658,14 +2658,24 @@ var stayIn = (raw) => isDict(raw) && isPlain(raw.on) && isPlain(raw.own) ? { sta
 var choiceIn = (raw) => isDict(raw) ? { choice: { ...raw.by === "person" || raw.by === "router" ? { by: raw.by } : {}, ...isPlain(raw.row) ? { row: raw.row } : {}, ...isPlain(raw.pid) ? { pid: raw.pid } : {} } } : {};
 
 // hooks/core/notes.ts
+var PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential.";
 var CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to.";
 var ASSUMED = "Report what you assumed where the brief left a choice open.";
 function startNote(agent, verifyGate) {
-  if (agent === "general-purpose" || agent === "claude") return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED;
-  return agent === "Plan" ? ASSUMED : null;
+  if (agent.startsWith("model-router:")) return null;
+  if (agent === "general-purpose" || agent === "claude") return `${PRINCIPLE} ${verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED}`;
+  return agent === "Plan" ? `${PRINCIPLE} ${ASSUMED}` : PRINCIPLE;
 }
+var skillsNote = (agent) => agent === "fork" || agent.startsWith("model-router:") ? null : PRINCIPLE;
 var named2 = (value, instead) => isPlain(value) ? value : instead;
 var placed2 = (setup, model) => setup.reg.family(model) ?? setup.placed(model);
+var BRIEF = "Each brief gives the goal, the files, what done means, the check to run and how long a report to send back.";
+var BRIEFS = `Model Router: an agent starts from its brief alone, unless it is a fork. ${PRINCIPLE} ${BRIEF}`;
+var HAND_OFF = `Some of what is left may go better to agents, which keep what they read out of this context:
+- a lot to read for a short answer: one agent, which reports what it found and where
+- parts that don't need each other: one agent for each, started in one message where they touch different files
+- finished work that needs a fresh look: one agent that hasn't seen how it was made
+A small change, or steps that each build on the last, is quicker here. ${BRIEF} An agent's report is a claim, so check it before building on it.`;
 function isAbove(setup, model, moves = false) {
   const { reg, lists, input: { options: { cap } } } = setup;
   const [name, family, by] = [model.trim().toLowerCase(), placed2(setup, model), setup.byVariable()];
@@ -2902,6 +2912,7 @@ function bookIn(raw) {
     ...choiceIn(raw.choice),
     ...raw.isCompacted === true ? { isCompacted: true } : {},
     isNoted: raw.isNoted === true,
+    ...raw.isBriefed === true ? { isBriefed: true } : {},
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line) => typeof line === "string" && line.startsWith("Model Router: ")).map((line) => line.slice(0, LINE)).slice(-LINES2),
     tally: { calls: count(tally2.calls), changed: count(tally2.changed), redos: count(tally2.redos) },
     runs: { out: dicts(runs2.out), done: dicts(runs2.done) },
@@ -2912,6 +2923,7 @@ function bookIn(raw) {
 var asking = (book, reg, text2) => ({ ...book, asked: [.../* @__PURE__ */ new Set([...book.asked, ...modelsIn(reg, text2)])] });
 var counted = (book, changed, isRedo) => ({ ...book, tally: { calls: book.tally.calls + 1, changed: book.tally.changed + Number(changed), redos: book.tally.redos + Number(isRedo) } });
 var later = (book, line) => line && !book.lines.includes(line) ? { ...book, lines: [...book.lines, line].slice(-LINES2) } : book;
+var unbriefed = ({ isBriefed: _, ...book }) => book;
 var ruled = (book, setup) => ({ ...book, rule: ruleOf(setup) });
 function atRule(book, setup) {
   const isSame4 = book.rule === void 0 || book.rule === ruleOf(setup);
@@ -2922,6 +2934,7 @@ function owed(book, verifyGate, isBack, now) {
   const early = isBack && verifyGate && isUnwarned(work) && !Object.keys(book.runs.out).length;
   return { book: { ...book, lines: [], work: early ? warned(work, now) : work }, said: [...book.lines, ...early ? [EARLY] : []] };
 }
+var atBrief = ({ book, said }) => book.isBriefed ? { book, said } : { book: { ...book, isBriefed: true }, said: [...said, BRIEFS] };
 var howStarted = (pid) => ["sh", "-c", `echo "--max-turns=\${CLAUDE_CODE_MAX_TURNS%%[!0-9]*}"
 { [ "$OS" = Windows_NT ] && powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine" 2>/dev/null; } ||
   tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null`, "sh", pid];
@@ -5475,7 +5488,7 @@ async function agentStarts(hook) {
   if (about && agentId) await store.edit((was) => ({ ...was, book: { ...was.book, runs: started(was.book.runs, agentId, { task: taskOf(name, { description: about.description }) }) } }));
   const isSkills = session.forks && type === null && !isContinued && !await isCalled(hook, session, name);
   if (isSkills) await store.edit((was) => ({ ...was, forks: false, book: { ...was.book, runs: started(was.book.runs, agentId, { task: null }) } }));
-  const note = mode === "auto" && name !== "fork" && !isSkills && !isContinued ? startNote(type ?? name, verifyGate) : null;
+  const note = mode !== "auto" || name === "fork" || isContinued ? null : isSkills ? skillsNote(name) : startNote(type ?? name, verifyGate);
   return note ? { said: [note] } : null;
 }
 var fileOf = ({ input }) => {
@@ -5877,7 +5890,7 @@ async function afterAgent(hook) {
     const isTold = end?.isToldMoved || !!end?.strayed && !lines.includes(end.strayed);
     const next = { ...was.book, lines: outside3 ? lines.filter((line) => line !== end?.strayed) : lines, runs: settle(without(was.book.runs, refused2), call, agentId, end, isBack, now) };
     const book = later(next, isTold ? null : outside3);
-    const done = caller ? { book, said: isBack && end?.stopped ? [end.stopped] : [] } : owed(book, verifyGate, isBack, now);
+    const done = caller ? { book, said: isBack && end?.stopped ? [end.stopped] : [] } : atBrief(owed(book, verifyGate, isBack, now));
     said = done.said;
     const mates = isMate ? kept(was.mates, agentId, { type, isWorking: !!was.mates[agentId]?.isWorking }) : was.mates;
     return { ...seen(hook, was), sent: sent && result.status === "async_launched" ? kept(rest, call, { ...sent, agentId, ...ranAs ? { ranAs } : {} }) : rest, ends: ends2, mates, book: done.book };
@@ -5921,7 +5934,8 @@ async function afterWorkflow(hook) {
   if (hook.agentId || (await look(hook)).world.options.mode !== "auto") return null;
   let said = [];
   await hook.store.edit((was) => {
-    const done = owed(was.book, false, false, hook.now);
+    const due = owed(was.book, false, false, hook.now);
+    const done = hook.input.tool_name === "Workflow" ? atBrief(due) : due;
     said = done.said;
     return { ...seen(hook, was), book: done.book };
   });
@@ -6707,7 +6721,7 @@ async function onSkill(hook) {
 async function onCompact(hook) {
   if (hook.agentId) return null;
   const { setup } = await look(hook);
-  await hook.store.edit((was) => ({ ...seen(hook, was), isOpen: true, book: ruled(was.book, setup), stood: null, brought: [] }));
+  await hook.store.edit((was) => ({ ...seen(hook, was), isOpen: true, book: ruled(unbriefed(was.book), setup), stood: null, brought: [] }));
   const guide = guideNote(setup);
   return guide ? { said: [guide] } : null;
 }

@@ -4,7 +4,7 @@ import { choiceIn, stayIn } from './conversation'
 import type { Choice, Stay } from './conversation'
 import { guideNote, ruleOf } from './guide'
 import { above, highest, isEffort } from './levels'
-import { handOff } from './notes'
+import { BRIEFS, handOff } from './notes'
 import { NO_RUNS } from './records'
 import type { Runs } from './records'
 import type { Tally } from './report'
@@ -29,6 +29,7 @@ export type Book = {
   choice?: Choice // who chooses it, not there while nobody said
   isCompacted?: true // the conversation was compacted while nothing had chosen a model for it, and no request of it was answered since
   isNoted: boolean // the note about handing work to agents was given
+  isBriefed?: true // Claude was told what a brief needs
   lines: readonly string[] // for the main conversation, not given yet
   tally: Tally
   runs: Runs
@@ -61,7 +62,7 @@ export function bookIn(raw: unknown): Book {
     asked: (Array.isArray(raw.asked) ? raw.asked : []).filter(isPlain).slice(0, ASKED),
     ...(raw.rule === null || (typeof raw.rule === 'string' && /^\w{1,8}$/.test(raw.rule)) ? { rule: raw.rule } : {}),
     ...stayIn(raw.stay), ...choiceIn(raw.choice), ...(raw.isCompacted === true ? { isCompacted: true } : {}),
-    isNoted: raw.isNoted === true,
+    isNoted: raw.isNoted === true, ...(raw.isBriefed === true ? { isBriefed: true } : {}),
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line): line is string => typeof line === 'string' && line.startsWith('Model Router: '))
       .map(line => line.slice(0, LINE)).slice(-LINES),
     tally: { calls: count(tally.calls), changed: count(tally.changed), redos: count(tally.redos) },
@@ -119,6 +120,8 @@ export const delegates = ({ mode, delegation, force }: Options, runsAsAgent: boo
 
 export type Said = { book: Book; said: string[] }
 
+/** What a compaction took out of the conversation is told again when its time comes. */
+export const unbriefed = ({ isBriefed: _, ...book }: Book): Book => book
 /** The conversation was compacted, so its next prompt may choose its model anew. */
 export const freed = (book: Book): Book => (book.stay ? { ...book, stay: { ...book.stay, isFree: true } } : { ...book, isCompacted: true })
 
@@ -138,9 +141,12 @@ export function owed(book: Book, verifyGate: boolean, isBack: boolean, now: numb
   return { book: { ...book, lines: [], work: early ? warned(work, now) : work }, said: [...book.lines, ...(early ? [EARLY] : [])] }
 }
 
-/** The note about handing work to agents, once in a conversation. */
+/** The note about handing work to agents, once in a conversation. It says what a brief needs too. */
 export const atHandOff = (book: Book, acted: boolean): Said =>
-  (book.isNoted ? { book, said: [] } : { book: { ...book, isNoted: true }, said: [handOff(acted)] })
+  (book.isNoted ? { book, said: [] } : { book: { ...book, isNoted: true, isBriefed: true }, said: [handOff(acted)] })
+
+/** What a brief needs, once in a conversation: with the answer to its first call that starts agents, behind what else is due then. */
+export const atBrief = ({ book, said }: Said): Said => (book.isBriefed ? { book, said } : { book: { ...book, isBriefed: true }, said: [...said, BRIEFS] })
 
 /** The command that prints how the Claude Code with this process ID was started, and the turns its environment allows as a flag would. A project can
  *  set that variable, so only the digits it begins with are printed, and no flag it adds. Git Bash numbers processes its own way, so on Windows

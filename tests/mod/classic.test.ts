@@ -15,6 +15,7 @@ import type { Host, Place } from '../../plugins/model-router/classic/machine.ts'
 const HOOKS = '../../plugins/model-router/hooks'
 const { finder } = await import(`${HOOKS}/../classic/agents.ts`)
 const { budget, each, Spent } = await import(`${HOOKS}/../classic/budget.ts`)
+const { BRIEFS, PRINCIPLE } = await import(`${HOOKS}/core/notes.ts`)
 const { rewritten, routed } = await import(`${HOOKS}/../classic/calls.ts`)
 const { answer } = await import(`${HOOKS}/../classic/events.ts`)
 const { managedFolder, placeOf, readMachine } = await import(`${HOOKS}/../classic/machine.ts`)
@@ -2434,7 +2435,7 @@ test('an agent given an exact ID counts as what modelOverrides run it on, whoeve
   const rows = [[sonnet, opus], [sonnet, opus]].map(([requestedModel, model], n) => ({ type: 'assistant', timestamp: new Date(NOW + n + 1).toISOString(), requestedModel, message: { model, content: [{ type: 'text', text: 'ok' }] } }))
   await stops(chained, 'a1', [], { model: sonnet, agent_transcript_path: chained.write('main/subagents/agent-a1.jsonl', `${transcript([])}\n${rows.map(row => JSON.stringify(row)).join('\n')}`) })
   assert.deepEqual([chained.session().ends.a1.ran.model, chained.session().ends.a1.answered], ['opus', true])
-  assert.equal(await chained.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: sonnet } })), '')
+  assert.equal(await chained.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: sonnet } })), BRIEFS)
   // An agent may stay where managed settings force that ID on it, and not where they only name it as the default.
   const named = { CLAUDE_CODE_SUBAGENT_MODEL: old }
   const forced = { ...named, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
@@ -2773,9 +2774,13 @@ test('the first prompt tells the person what a session\'s start would, and that 
   assert.match((await m.send('prompt', { prompt: 'x', session_id: 's4' }))!.systemMessage, /mod isn't loaded/, 'told while the clock was ahead')
 })
 
-test('the agent a skill runs in starts with the skill\'s own text alone, and one that Claude calls with the start note', async () => {
+test('the agent a skill runs in reads the principle beside the skill\'s own text, and one that Claude calls the whole start note', async () => {
   const m = machine({ files: { 'repo/.claude/skills/own/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n', 'repo/.claude/skills/plain/SKILL.md': '---\ndescription: x\n---\nGo.\n' } })
-  const starts = async (id: string): Promise<boolean> => (await m.said('started', { agent_id: id, agent_type: 'general-purpose' })) !== ''
+  const starts = async (id: string): Promise<boolean> => {
+    const said = await m.said('started', { agent_id: id, agent_type: 'general-purpose' })
+    assert.ok(id === 'b2' ? said === '' : said.startsWith(PRINCIPLE), `${id}: ${said}`) // b2 read it as it first started
+    return said.length > PRINCIPLE.length
+  }
   const call = (skill: string) => m.send('skill', { tool_name: 'Skill', tool_input: { skill } })
   await call('own')
   assert.deepEqual([await starts('a1'), await starts('a2')], [false, true], 'called')
@@ -2847,7 +2852,10 @@ test('the first prompt brings the rule for choosing a model, once, and so does a
   const told = (text: string) => /^Model Router: how to choose the `model` of an Agent call and of a workflow script's `agent\(\)`\.\n\n## Which model\n/.test(text)
   const prompt = { prompt: 'hello', model: 'claude-opus-5-6' }
   assert.deepEqual([told(await m.said('prompt', prompt)), told(await m.said('prompt', prompt))], [true, false])
-  assert.equal(await m.send('workflow', { tool_name: 'Workflow', model: 'claude-opus-5-6' }), null)
+  assert.deepEqual([await m.said('workflow', { tool_name: 'Workflow', model: 'claude-opus-5-6' }), await m.said('workflow', { tool_name: 'Workflow', model: 'claude-opus-5-6' })], [BRIEFS, ''], 'what a brief needs, once')
+  await m.send('compacted', { source: 'compact', model: 'claude-opus-5-6' })
+  assert.equal(await m.said('workflow', { tool_name: 'Skill', model: 'claude-opus-5-6' }), '', 'a skill may have started no agent')
+  assert.equal(await m.said('workflow', { tool_name: 'Workflow', model: 'claude-opus-5-6' }), BRIEFS, 'and again after a compaction, which took it out')
   const before = m.session()
   assert.equal(await m.send('compacted', { source: 'compact', model: 'claude-sonnet-5-6', agent_id: 'a1' }), null, 'an agent\'s conversation')
   assert.deepEqual(m.session(), before)

@@ -21,7 +21,7 @@ import { signed, told } from './mod/names'
 import { holdProgress } from './mod/progress'
 import { answered, blindHold, isLimited } from './mod/requests'
 import { giveBack } from './mod/searches'
-import { notStarted, spawn } from './mod/spawns'
+import { notStarted, spawn, withSkillsNote } from './mod/spawns'
 import { heldSettings, holdAdvisor, lateNow } from './mod/settings'
 import { again, notice, refresh, watchModel } from './mod/status'
 import { written } from './mod/storage'
@@ -255,6 +255,12 @@ export const register: Register = (on, options) => {
     await noteSwitch($, live, desk, e)
     refresh($, live, desk)
     return done
+  }).catch(passed)
+
+  // `agent.spawn` tells of every agent but one that a skill runs in.
+  on('classic.SubagentStart', async ($, e, next) => {
+    await wake($, live)
+    return withSkillsNote(live, e, await next(e))
   }).catch(passed)
 
   on('classic.Stop', async ($, e, next) => {

@@ -1,7 +1,7 @@
 // An Agent or a Workflow call answered: what it shows of the models, and what Claude reads beside it.
 import type { EngineInterface } from 'claude-code'
 import { offerAfter, swapped } from '../core/after'
-import { owed } from '../core/book'
+import { atBrief, owed } from '../core/book'
 import { isSame } from '../core/ids'
 import { failed, isModelError, ran, reported, sentFor, switched } from '../core/records'
 import { failedOnce } from '../core/usage'
@@ -40,10 +40,10 @@ async function judge($: EngineInterface, live: Live, sent: Sent, ranAs: string, 
   void mark($, server, marks => ran(marks, sent, ranAs, family, now))
 }
 
-/** What waits to be said to the main conversation, beside a call's answer. */
+/** What waits to be said to the main conversation, beside the answer to a call that started agents. */
 async function due($: EngineInterface, live: Live, isBack: boolean): Promise<string[]> {
-  if (!isBack && !live.book.lines.length) return []
-  return tell($, live, book => owed(book, switches(live).verifyGate, isBack, Date.now()))
+  if (!isBack && !live.book.lines.length && live.book.isBriefed) return []
+  return tell($, live, book => atBrief(owed(book, switches(live).verifyGate, isBack, Date.now())))
 }
 
 /** What Claude reads beside an Agent call's answer. `isMain`: the call is the main conversation's. */

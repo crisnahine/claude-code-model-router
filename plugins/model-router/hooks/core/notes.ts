@@ -9,18 +9,22 @@ import type { Definition } from './types'
 /** What a call has whatever it asks for, and the definition of each agent. */
 export type Around = Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> & { define: (agent: string) => Definition | null }
 
-const PRINCIPLE = 'For AI models, clear instructions are the exact key to unlocking their potential.'
+/** The sentence that every text for a session or an agent has, by the owner's decision: each agent's file, the skill, the start note and what the main conversation reads of briefs. */
+export const PRINCIPLE = 'For AI models, clear instructions are the exact key to unlocking their potential.'
 
 const CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. "
   + "If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to."
 const ASSUMED = 'Report what you assumed where the brief left a choice open.'
 
-/** What an agent is told as it starts: Claude Code's two types that do any task, and Plan of what it assumed alone, since it has no tool that edits a file. Explore
- *  only finds things, the plugin's own agents have it in their files, and the file of any other says what that one is for. */
+/** What an agent is told as it starts, the principle first: Claude Code's two types that do any task also what a real check is and to say what they assumed, and Plan
+ *  the latter alone, since it has no tool that edits a file. The file of any other says what that one is for. The plugin's own agents have it all in their files. */
 export function startNote(agent: string, verifyGate: boolean): string | null {
-  if (agent === 'general-purpose' || agent === 'claude') return verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED
-  return agent === 'Plan' ? ASSUMED : null
+  if (agent.startsWith('model-router:')) return null
+  if (agent === 'general-purpose' || agent === 'claude') return `${PRINCIPLE} ${verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED}`
+  return agent === 'Plan' ? `${PRINCIPLE} ${ASSUMED}` : PRINCIPLE
 }
+/** The same for the agent that a skill runs in: its brief is the skill's own text, which says what to check and report. */
+export const skillsNote = (agent: string): string | null => (agent === 'fork' || agent.startsWith('model-router:') ? null : PRINCIPLE)
 
 const named = (value: string | null | undefined, instead: string): string => (isPlain(value) ? value : instead)
 
@@ -30,12 +34,17 @@ const placed = (setup: Setup, model: string): string | null => setup.reg.family(
 /** Characters this session's own tool calls may move with no agent started before the note, and the more once a call has acted: what
  *  the session read is spent by then, so a hand-off saves less. One call counts for `each` at most. */
 export const HANDOFF = { after: 100_000, acted: 200_000, each: 4_000 }
+/** What a brief needs, for whoever writes one. */
+const BRIEF = 'Each brief gives the goal, the files, what done means, the check to run and how long a report to send back.'
+/** The main conversation reads this once, with the answer to its first call that starts agents. */
+export const BRIEFS = `Model Router: an agent starts from its brief alone, unless it is a fork. ${PRINCIPLE} ${BRIEF}`
+
 const HAND_OFF = 'Some of what is left may go better to agents, which keep what they read out of this context:\n'
   + '- a lot to read for a short answer: one agent, which reports what it found and where\n'
   + "- parts that don't need each other: one agent for each, started in one message where they touch different files\n"
   + "- finished work that needs a fresh look: one agent that hasn't seen how it was made\n"
-  + 'A small change, or steps that each build on the last, is quicker here. Each brief gives the goal, the files, what done means, the check to run and how long a report to '
-  + "send back. An agent's report is a claim, so check it before building on it."
+  + 'A small change, or steps that each build on the last, is quicker here. '
+  + `${BRIEF} An agent's report is a claim, so check it before building on it.`
 const moved = (acted: boolean): string => `this session's own tool calls have moved ${(acted ? HANDOFF.acted : HANDOFF.after).toLocaleString('en-US')} characters or more with no agent started`
 
 /** The note that names what agents are good for. */

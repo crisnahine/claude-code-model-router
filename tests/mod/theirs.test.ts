@@ -12,6 +12,7 @@ const PLUGIN = '../../plugins/model-router'
 const { answer } = await import(`${PLUGIN}/classic/events.ts`)
 const { definitionOf } = await import(`${PLUGIN}/hooks/core/agents.ts`)
 const { routeCall } = await import(`${PLUGIN}/hooks/core/call.ts`)
+const { BRIEFS } = await import(`${PLUGIN}/hooks/core/notes.ts`)
 const { Setup } = await import(`${PLUGIN}/hooks/core/setup.ts`)
 const { holdStep } = await import(`${PLUGIN}/hooks/core/steps.ts`)
 const { worldOf } = await import(`${PLUGIN}/hooks/core/world.ts`)
@@ -504,7 +505,7 @@ test('where only a project names the session\'s model, a call that gets less tha
   // Whether Claude Code loaded that entry isn't known, so no way to have Opus back is sure.
   for (const model of [undefined, 'opus', 'fable']) {
     const on = hooks({ ...at, limits: { max_tier: 'opus' } })
-    assert.deepEqual([await on.call(model), await on.told(model)], ['sonnet', ''], model)
+    assert.deepEqual([await on.call(model), await on.told(model)], ['sonnet', BRIEFS], model)
   }
   assert.match(await hooks({ ...at, limits: { min_tier: 'opus', session_family: 'haiku' } }).call(), /^refused: .* runs opus on haiku, under opus, (?!.*session_family)/)
 })

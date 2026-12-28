@@ -1,6 +1,6 @@
 // An Agent call: its model and effort as it starts, and what its result or its failure shows of the models.
 import { movedOutside, offerAfter, ranOn, swapped } from '../hooks/core/after'
-import { counted, later, owed } from '../hooks/core/book'
+import { atBrief, counted, later, owed } from '../hooks/core/book'
 import { isChanged, markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
 import type { Call, Routed } from '../hooks/core/call'
 import { isFork } from '../hooks/core/claude'
@@ -162,7 +162,7 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
     const next = { ...was.book, lines: outside ? lines.filter(line => line !== end?.strayed) : lines, runs: settle(without(was.book.runs, refused), call, agentId, end, isBack, now) }
     const book = later(next, isTold ? null : outside)
     // A nested agent's report goes to the agent that asked for it, and so does why it was stopped.
-    const done = caller ? { book, said: isBack && end?.stopped ? [end.stopped] : [] } : owed(book, verifyGate, isBack, now)
+    const done = caller ? { book, said: isBack && end?.stopped ? [end.stopped] : [] } : atBrief(owed(book, verifyGate, isBack, now))
     said = done.said
     const mates = isMate ? kept(was.mates, agentId, { type, isWorking: !!was.mates[agentId]?.isWorking }) : was.mates
     // One in the background answers before its first request, so its report shows whether its model works.
@@ -215,7 +215,8 @@ export async function afterWorkflow(hook: Hook): Promise<Answer> {
   if (hook.agentId || (await look(hook)).world.options.mode !== 'auto') return null
   let said: string[] = []
   await hook.store.edit(was => {
-    const done = owed(was.book, false, false, hook.now)
+    const due = owed(was.book, false, false, hook.now)
+    const done = hook.input.tool_name === 'Workflow' ? atBrief(due) : due // a skill may have run in the conversation
     said = done.said
     return { ...seen(hook, was), book: done.book }
   })

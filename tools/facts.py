@@ -103,7 +103,7 @@ class Endpoint(LocalEndpoint):
         if any(name in model for name in script.get("gone", ()) if who != "sorter") or any(name in (f"main {model}" if who == "main" else model) for name in script["fails"] if who != "main" or name.startswith("main ")):
             return self.send(json.dumps({"type": "error", "error": {"type": "not_found_error", "message": f"model: {model}"}}).encode(), "application/json", 404)
         said = json.dumps(body["messages"])
-        calls = [] if SUMMED in said else script["calls"].get(who, [])
+        calls = script["calls"].get(f"{who} after" if SUMMED in said else who, [])  # those after a compaction are a list of their own
         text = f"REPORT-{who}"
         if who == "summary":  # it keeps the mark, so that the requests after it are told apart too
             mark = re.search(r"Say PROBE-[A-Z0-9-]+-BODY|fork-boilerplate", said)
@@ -1047,6 +1047,11 @@ def built_in_guard(h):
     for managed, heard in ((None, ["note", "skill", "word"]), ({"availableModels": ["opus", "sonnet"]}, [])):
         h.session(skill("hard"), prompt=GO + " ultrathink", args=hears, managed=managed)
         yield f"{'with' if managed else 'without'} them a mod hears {'of the note, the skill and the word' if heard else 'of none of the three'}", sorted(set(re.findall(r"NOTED (\w+)", h.debug()))) == heard
+    h.put("work/.claude/skills/forks/SKILL.md", "---\nname: forks\ndescription: d\ncontext: fork\n---\nSay PROBE-S-BODY.\n")
+    for managed, count in ((None, 1), ({"availableModels": ["opus", "sonnet"]}, 0)):
+        ran = h.session(agent("A"), skill("forks"), router="mod", managed=managed)
+        told = [said_in(next(row for row in ran.rows if row["who"] == who)).count("clear instructions are the exact key") for who in "AS"]
+        yield f"{'with' if managed else 'without'} them the agent of a skill reads {'no' if managed else 'the'} sentence on clear instructions, and one that is called does", told == [1, count]
 
 
 @case
@@ -1287,6 +1292,56 @@ def skill_agents(h):
         ran = h.session(call, args=args)
         yield f"{label} agent runs and fires SubagentStart once", ran.on("A", "opus") and len(lines(log)) == 1
         yield f"and in a mod {' and '.join(noted)}", re.findall(r"NOTED (\w+)", h.debug()) == noted
+
+
+@case
+def clear_words(h):
+    """Each agent but the plugin's own five reads the sentence on clear instructions once as it starts, and Claude reads once what a brief needs."""
+    words, briefs = "clear instructions are the exact key to unlocking their potential", "Model Router: an agent starts from its brief alone"
+    h.put("work/.claude/skills/forks/SKILL.md", "---\nname: forks\ndescription: d\ncontext: fork\n---\nSay PROBE-S-BODY.\n")
+    h.put("work/.claude/agents/mine.md", "---\nname: mine\ndescription: d\n---\nYou are mine.\n")
+    stage = tool("Workflow", script="export const meta = { name: 'w', description: 'd' }\nreturn await agent('Say PROBE-W-BODY.')")
+    calls = [skill("forks"), agent("G"), agent("E", kind="Explore"), agent("P", kind="Plan"), agent("M", kind="mine"), agent("R", kind="model-router:scout"), stage, shell("sleep 3")]
+    for router in (None, "mod", "hooks"):
+        ran = h.session(*calls, router=router)
+        started = {who: next((row for row in ran.rows if row["who"] == who), None) for who in "SGEPMRW"}
+        counts = {who: row and said_in(row).count(words) for who, row in started.items()}
+        want = {who: 1 if router and who != "R" else 0 for who in started if router or who != "R"}
+        yield f"{router or 'without the plugin'}: each agent's first request has it {'once' if router else 'nowhere'}, {counts}", {who: counts[who] for who in want} == want
+        if router:
+            yield f"{router}: the plugin's own agent has it in its system prompt", json.dumps(started["R"]["body"]["system"]).count(words) == 1
+        last = said_in([row for row in ran.rows if row["who"] == "main"][-1])
+        yield f"{router or 'without the plugin'}: Claude reads what a brief needs {'once' if router else 'never'}", last.count(briefs) == (1 if router else 0)
+
+
+@case
+def clear_words_later(h):
+    """The sentence on clear instructions stands once in what each agent reads also where agents start agents, fork, go on by a message or call a skill. What a brief needs is told again after a compaction, not in a resumed conversation, and neither with routing off."""
+    words, briefs, big = "clear instructions are the exact key to unlocking their potential", "Model Router: an agent starts from its brief alone", "echo part2"
+    h.put("work/.claude/skills/forks/SKILL.md", "---\nname: forks\ndescription: d\ncontext: fork\n---\nSay PROBE-S-BODY.\n")
+    split = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part.", run_in_background=False)
+    more = tool("SendMessage", to="worker", message="Go on.", summary="go on")
+
+    def count(ran: Ran, who: str, text: str = words) -> int:
+        """How often the last request of `who` has it."""
+        return said_in([row for row in ran.rows if row["who"] == who][-1]).count(text)
+    for router in ("mod", "hooks"):
+        ran = h.session(agent("A"), router=router, agents={"A": [agent("B"), skill("forks"), shell("echo 1")]})
+        yield f"{router}: an agent that starts others has it once, and so have the agent and the skill's agent it starts", [count(ran, who) for who in "ABS"] == [1, 1, 1]
+        yield f"{router}: what a brief needs goes to the main conversation alone", [count(ran, who, briefs) for who in ("main", "A")] == [1, 0]
+        ran = h.session(agent("A"), split, shell("echo 1"), router=router)
+        yield f"{router}: a fork has its conversation's, and none of its own", count(ran, "fork") == count(ran, "main") == 1
+        ran = h.session(agent("A", name="worker"), more, shell("sleep 2"), router=router, args=["--allowedTools", "SendMessage"])
+        yield f"{router}: an agent that a message continues has it once", len(ran.models("A")) > 1 and count(ran, "A") == 1
+        ran = h.session(agent("A"), router=router)
+        back = h.session(agent("A"), agent("B"), router=router, args=["--continue"], prompt=f"{GO} again")
+        yield f"{router}: a resumed conversation isn't told again", bool(back.models("B")) and [count(one, "main", briefs) for one in (ran, back)] == [1, 1]
+        # No agent with a mark of its own before the compaction: the summary would keep that one, and the conversation pass for its.
+        ran = h.session(split, shell(big), shell("echo part3"), router=router, fills={big: 990_000}, agents={"main after": [big, agent("C"), agent("D")]})  # the one result that outlasts it stands for the first
+        said = [said_in(row).count(briefs) for row in ran.rows if row["who"] == "main"]
+        yield f"{router}: after a compaction it is, once, {said}", all(ran.models(who) for who in ("summary", "C", "D")) and said == [0, 1, 0, 1, 1]
+        ran = h.session(agent("A"), skill("forks"), router=router, options={"routing_mode": "off"})
+        yield f"{router}: with routing off nobody reads either", [count(ran, who) for who in ("main", "A", "S")] == [0, 0, 0]
 
 
 @case

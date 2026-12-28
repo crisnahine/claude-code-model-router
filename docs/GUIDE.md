@@ -559,7 +559,9 @@ In `claude -p` and the Agent SDK you get only the last message of a turn, so the
 
 A run that reaches `--max-turns`, `--max-budget-usd` or `CLAUDE_CODE_MAX_TURNS` ends with an error, and the answer it already had is lost. So once a turn has used half of its turns, or the run half of its dollars, no ask comes. A check that takes more than the other half can still end the run, so leave room for it or turn `verify_gate` off.
 
-Claude also reads a line beside an agent's report when the agent's shell changed files, with up to 8 names, and when work comes back unchecked. An agent of the types `general-purpose` and `claude` starts with a note on what counts as a real check, and to install no packages unless told to. The note also asks it to report what it assumed, and `Plan` gets that line alone. `verify_gate` set to `false` stops all of this but that line.
+Claude also reads a line beside an agent's report when the agent's shell changed files, with up to 8 names, and when work comes back unchecked. An agent of the types `general-purpose` and `claude` starts with a note on what counts as a real check, and to install no packages unless told to. The note also asks it to report what it assumed, and `Plan` gets that line too. `verify_gate` set to `false` stops all of this but that line.
+
+Each agent but a fork also reads one sentence as it starts: "For AI models, clear instructions are the exact key to unlocking their potential." With its first agent Claude reads once what a brief needs. That is the goal, the files, what done means, the check to run and the length of the report.
 
 ### What counts as code
 
