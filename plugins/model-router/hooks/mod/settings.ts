@@ -14,7 +14,7 @@ type Layers = readonly { source: string; settings: Settings }[]
 type Hook = { type?: unknown; model?: unknown }
 type Group = { hooks: Hook[] }
 /** Of the two kinds of setting, those that something holds for. */
-export type Named = { hooks: boolean; advisor: boolean }
+type Named = { hooks: boolean; advisor: boolean }
 const NONE: Named = { hooks: false, advisor: false }
 /** What the last merge of the settings doesn't fit any more since the routing was turned on or off, in words. */
 export function lateNow({ merged: { isAsked, over, held }, isTerminal }: Live, isOn: boolean): string[] {
@@ -153,7 +153,7 @@ async function dropInherited($: EngineInterface, live: Live, note: string): Prom
 }
 
 /** Whose variable turns the advisor off where it has to be: this mod's or one that the person set. Null where it isn't turned off so. */
-export type Off = 'ours' | 'theirs' | null
+type Off = 'ours' | 'theirs' | null
 
 /** Holds the advisor that a project's settings name, as they stand. Where one of its files holds too much to work through, that may run any name on another model. */
 export async function holdTheirs($: EngineInterface, live: Live, { setup, world: { theirs: { advisor, vast } } }: Look): Promise<Off> {

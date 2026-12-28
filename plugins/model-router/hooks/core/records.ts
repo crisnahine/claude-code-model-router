@@ -69,7 +69,7 @@ const REPORT = /^\s*<task-notification>\s*<task-id>([^<]*)<\/task-id>(?:\s*<tool
 const HANDED = /^\s*<agent-message from="([^"<>]+)">\n(?:[ \t].*\n)*\[Subagent hand-back\]/
 
 /** `agent` is the agent's id, or in auto mode the name its call gave it. `call` is null where the report names none. */
-export type Report = { agent: string; call: string | null; isDone: boolean; error: string | null }
+type Report = { agent: string; call: string | null; isDone: boolean; error: string | null }
 /** Whether a prompt is a report that an agent handed back in auto mode, not a word it sent on the way. */
 export const isHandBack = (text: string): boolean => HANDED.test(text)
 

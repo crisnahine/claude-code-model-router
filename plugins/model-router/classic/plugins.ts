@@ -165,7 +165,7 @@ export async function rootsOf(host: Host, place: Place, settings: Dict, spend = 
 /** A file or a folder of a plugin's. A command that its manifest or its marketplace describes has the `name` given there, and may have its
  *  text there in place of a file, and a model that goes before the file's. `isUsual` marks the folder with the kind's own name, and
  *  `isUnsure` one that Claude Code may pass over. */
-export type Part = { path: string; isUsual?: boolean; isUnsure?: boolean; name?: string; text?: string; model?: unknown }
+type Part = { path: string; isUsual?: boolean; isUnsure?: boolean; name?: string; text?: string; model?: unknown }
 
 /** Where a plugin keeps what it has of one kind: the folder of that name, and what its manifest and its marketplace list. The manifest's own
  *  list takes the folder's place, but for skills. So may a marketplace's list of skills, for a plugin that is the marketplace itself. A path

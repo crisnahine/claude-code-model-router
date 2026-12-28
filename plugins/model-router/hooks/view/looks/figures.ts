@@ -91,7 +91,7 @@ export function pixelsOf(model: string, [pose, up = 0]: Step): string[] {
 }
 
 /** One cell: its letter, and whether that is drawn in the body's color or in ink on it. */
-export type Cell = { text: string; ink?: 'behind' | 'over' }
+type Cell = { text: string; ink?: 'behind' | 'over' }
 const QUADS = [' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█']
 
 /** The cells of a step, two pixels by two in each. Without color the eyes are gaps in the body, flat ones where they are shut, and crossed ones are letters. */

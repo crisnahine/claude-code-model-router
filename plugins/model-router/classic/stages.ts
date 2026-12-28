@@ -21,7 +21,7 @@ const PATTERN = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y
 const BEFORE_PATTERN = /(?:^|[(,=:[!&|?{};+\-*%~^<>]|\b(?:return|typeof|case|in|of|do|else|void|await|yield))\s*$/
 
 /** What a stage's options name: a model and an agent's type, null for none. */
-export type Stage = { line: number; model: string | null; type: string | null }
+type Stage = { line: number; model: string | null; type: string | null }
 
 const blank = (text: string): string => text.replace(/[^\n]/g, ' ')
 

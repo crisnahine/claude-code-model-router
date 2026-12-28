@@ -108,7 +108,7 @@ function joined(a: Day, b: Day): Day {
 
 type Named = 'held' | 'noPrice' | 'noEstimate'
 /** Days as one. `more`: how many agents each of their lists leaves out. */
-export type Days = Day & { more?: Readonly<Record<Named, number>> }
+type Days = Day & { more?: Readonly<Record<Named, number>> }
 /** Several days as one, oldest first. A list names as many agents as in one day: those with the most calls, and of as many the latest. */
 export function together(days: readonly Day[]): Days {
   const [day, newest, calls] = [days.reduce(joined, NO_DAY), [...days].reverse(), new Map<string, number>()]

@@ -39,7 +39,7 @@ usage, models and explain also take \`--json\`.`
 const DAYS = 7
 const MOST_DAYS = 36_500
 
-export type Answer = { text: string; isSwitched: boolean } // `isSwitched`: the pane or what it shows changed with it
+type Answer = { text: string; isSwitched: boolean } // `isSwitched`: the pane or what it shows changed with it
 
 /** The person's own words as they typed them, whatever letters they have: no name out of a file. */
 const typed = (words: readonly string[]): string => `\`${tidy(words.join(' ').replaceAll('`', "'"))}\``

@@ -7,7 +7,7 @@ import type { TerminalKit } from './look'
 import type { Scene } from './scene'
 
 /** What happened last. `at` is when, and `from` the model an agent was moved from. */
-export type News = { id: string; word: string; state: State; name: string; model: string; from?: string; at: number }
+type News = { id: string; word: string; state: State; name: string; model: string; from?: string; at: number }
 type Tally = { name: string; count: number; usd: number; isShort: boolean; isWorking: boolean; isOut: boolean }
 /** All that the board draws. `spent` is the cost as the pane says it, '' where nothing is known of it. `works` says before the first agent what each model is for. */
 export type Face = { counts: Partial<Record<State, number>>; spent: string; models: Tally[]; news?: News; works?: Part[][] }
@@ -15,7 +15,7 @@ export type Face = { counts: Partial<Record<State, number>>; spent: string; mode
 export type Said = Pick<Face, 'counts' | 'news'>
 /** How far the board has turned from what it said before, in beats. */
 export type Turn = { from: Said; beat: number }
-export type Cell = Part & { isTile?: true }
+type Cell = Part & { isTile?: true }
 
 const GAP = 2
 const isPlain = (manner: Manner): boolean => manner === 'plain'

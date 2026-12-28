@@ -57,7 +57,7 @@ export type Sent = Meant & {
   note?: string // what Claude reads after the result
 }
 /** A check that went to the background, of the project's working copy or of `copy`, a worktree of the agent's own. */
-export type Started = { check: Check; startedAt: number; copy: string | undefined }
+type Started = { check: Check; startedAt: number; copy: string | undefined }
 /** A request whose effort Claude Code decides: one that goes to another model and names none, or a later one of a run that asks for another than the
  *  run has. */
 export type Picked = {
@@ -145,7 +145,7 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
  *  `efforts` where it asks for the first. `own` is the session's own family, there where it goes to a weaker one. */
 export type To = { to: string | null; own?: string; most?: string | null; efforts?: readonly [string | null, string | null] }
 /** Where the requests go that Claude Code sends on `from`. `count` is the messages of one that hasn't been answered there. */
-export type Way = To & { from: string; count?: number | undefined }
+type Way = To & { from: string; count?: number | undefined }
 /** The tracked files of a working copy that differ from its commit, each with the agent that alone changed it, or null for the person's own work,
  *  Claude's, and where nothing tells. `revision` is that commit and `branch` the one it is on, if any. `moved` says which agent's own commands alone led
  *  there, and `from` the last commit there that isn't its own. */
