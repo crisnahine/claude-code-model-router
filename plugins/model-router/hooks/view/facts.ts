@@ -35,11 +35,16 @@ export function countPart(state: State, count: number, manner: Manner): Part[] {
   return [color ? urgent(text, color, manner) : { text, ...(state === 'working' ? { strong: true } : { dim: true }) }]
 }
 
-/** What all the agents cost so far, or '' where nothing is known of it. */
-export function total(agents: readonly Agent[], past: readonly Past[] = []): string {
+/** What all the agents cost so far. `isShort`: it is only the least it can be. */
+export function wholeOf(agents: readonly Agent[], past: readonly Past[] = []): { usd: number; isShort: boolean } {
   const usd = agents.reduce((sum, agent) => sum + knownCost(agent), 0) + past.reduce((sum, one) => sum + one.usd, 0)
-  const isLeast = agents.some(isCostOpen) || past.some(({ isOpen }) => isOpen)
-  return sumOf(usd, isLeast)
+  return { usd, isShort: agents.some(isCostOpen) || past.some(({ isOpen }) => isOpen) }
+}
+
+/** The same in words, or '' where nothing is known of it. */
+export function total(agents: readonly Agent[], past: readonly Past[] = []): string {
+  const { usd, isShort } = wholeOf(agents, past)
+  return sumOf(usd, isShort)
 }
 
 /** How long an agent has worked, or did. */

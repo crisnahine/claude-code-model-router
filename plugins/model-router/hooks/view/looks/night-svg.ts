@@ -4,7 +4,7 @@ import { folded } from '../ladder'
 import { cut, MODEL, modelName } from '../marks'
 import type { State } from '../marks'
 import { bars, EDGE, FACE, FAILED, FAINT, GROUND, INK, plays, shadeOf, svg, words } from '../svg'
-import { DARK, lampOf, NIGHT, PORTER, STOPPED, WALL, windowsOf } from './night-house'
+import { DARK, floorSum, lampOf, NIGHT, PORTER, STOPPED, WALL, windowsOf } from './night-house'
 import type { Floor, House, Light } from './night-house'
 import type { Actor, Scene } from './scene'
 
@@ -57,10 +57,10 @@ const standsOf = ({ rooms, count, isOut }: Floor, working: number): [text: strin
 
 /** What the drawing says, for a reader that can't see it. */
 function altOf({ floors }: House, { models, agents }: Scene): string {
-  const told = models.map(({ name, states, count }, at) => {
+  const told = models.map(({ name, states, count, usd, isShort }, at) => {
     const from = agents.filter(one => one.at === at && one.from !== undefined).map(one => modelName(models[one.from!]!.name))
     const moved = [...new Set(from)].map(name => `${from.filter(one => one === name).length} moved from ${name}`)
-    const cost = states.working ? '' : floors[at]!.cost.replace('>', 'at least ')
+    const cost = states.working || !usd ? '' : `${isShort ? 'at least ' : ''}${floorSum(usd)}`
     return `${modelName(name)}: ${count ? [...Object.entries(states).map(([state, n]) => `${n} ${state}`), ...moved, ...(cost ? [cost] : [])].join(', ') : floors[at]!.said}`
   })
   return `A house with a floor for each model, and a window for each agent. ${told.join('. ')}.`

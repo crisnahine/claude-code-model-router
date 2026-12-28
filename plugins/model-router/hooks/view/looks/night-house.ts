@@ -1,7 +1,7 @@
 // The house of the night shift in a terminal's cells: a floor for each model, a window for each agent, and the porter in the lift. The moving part draws
 // it too, so nothing here asks for more than what it is given.
 import { folded } from '../ladder'
-import { chip, cut, MODEL, modelName, styleOf } from '../marks'
+import { chip, cut, dollars, MODEL, modelName, money, styleOf } from '../marks'
 import type { Manner, Part } from '../marks'
 
 /** What a window shows. `dark`: the agent is over, or the person has seen how it ended. */
@@ -26,6 +26,8 @@ const LEAST = 8 // cells for windows. With fewer there is no house
 const [SHAFT, LOW_SHAFT] = [7, 3]
 const [COUNT, COST] = [3, 8] // the cells of a floor's sums from the start, so that the house keeps its size as they grow
 
+/** What a floor's agents cost. From $1,000 on with no cents, so that a floor keeps its width. */
+export const floorSum = (usd: number): string => (usd < 1000 ? money(usd) : dollars(usd))
 export const lampOf = (model: string): string => styleOf(model)?.dark ?? LAMP
 
 /** The windows for `count` agents in `slots`, and how many agents have none. What is dark gives way first, the oldest before the others. Where not even the

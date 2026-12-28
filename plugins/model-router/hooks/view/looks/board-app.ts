@@ -47,7 +47,7 @@ const LETTER = 8 // about, of the words beside them
 
 /** The large numbers and a line of the models. With no agent yet, what each model is for. */
 export function appBoard(kit: AppKit, scene: Scene, width: number): RenderElement | undefined {
-  const { models, cost } = scene
+  const { models, cost, whole } = scene
   if (!models.length) return undefined
   const mark = (name: string): RenderElement => kit.Svg({ source: modelIcon(name), width: 14, height: 17, alt: '' })
   if (!scene.counts.length) {
@@ -57,9 +57,9 @@ export function appBoard(kit: AppKit, scene: Scene, width: number): RenderElemen
   }
   const counts: Partial<Record<State, number>> = Object.fromEntries(scene.counts.map(({ state, count }) => [state, count]))
   const before = countsBefore(scene, counts)
-  const [, least, sum] = /^(at least )?(.+)$/.exec(cost) ?? []
+  const sum = cost ? money(whole.usd) : ''
   const digits = PAIRS.reduce((all, [state]) => all + String(counts[state] ?? 0).length, 0)
-  const isBeside = digits * (WIDE + 2) + 'workingfaileddone'.length * LETTER + 60 + (sum ?? '').length * 12 <= width
+  const isBeside = digits * (WIDE + 2) + 'workingfaileddone'.length * LETTER + 60 + sum.length * 12 <= width
   const numbers = PAIRS.map(([state, small]) => {
     const [count, less] = [counts[state] ?? 0, counts[small] ?? 0]
     const [text, fill] = [String(count), !count ? QUIET : state === 'failed' ? FAILED : state === 'done' ? QUIET : INK]
@@ -68,7 +68,7 @@ export function appBoard(kit: AppKit, scene: Scene, width: number): RenderElemen
     return kit.Box({ flexDirection: isBeside ? 'row' : 'column', columnGap: 0.6, alignItems: isBeside ? 'flex-end' : 'flex-start', flexShrink: 0, children: [
       kit.Svg(tiles([...text].map((one, at) => ({ text: one, was: was[at]!, fill })), WIDE, HIGH, 28, text)), kit.Box({ flexDirection: isBeside ? 'column' : 'column-reverse', children: words })] })
   })
-  const spent = sum ? [kit.Box({ flexDirection: 'column', alignItems: 'flex-end', flexGrow: 1, children: [kit.Text({ size: 'title', weight: 'semibold', tabular: true, children: sum }), kit.Text({ size: 'footnote', dimColor: true, children: `${least ?? ''}estimated` })] })] : []
+  const spent = sum ? [kit.Box({ flexDirection: 'column', alignItems: 'flex-end', flexGrow: 1, children: [kit.Text({ size: 'title', weight: 'semibold', tabular: true, children: sum }), kit.Text({ size: 'footnote', dimColor: true, children: `${whole.isShort ? 'at least ' : ''}estimated` })] })] : []
   return kit.Box({ flexDirection: 'column', rowGap: 0.6, children: [
     kit.Box({ alignItems: 'flex-start', columnGap: APART, rowGap: 0.5, flexWrap: 'wrap', children: [...numbers, ...spent] }),
     kit.Box({ alignItems: 'center', columnGap: APART, rowGap: 0.3, flexWrap: 'wrap', children: models.map(({ name, count, usd, isShort, out, states }) => kit.Box({ alignItems: 'center', columnGap: 0.6, flexWrap: 'nowrap', flexShrink: 0, children: [mark(name),

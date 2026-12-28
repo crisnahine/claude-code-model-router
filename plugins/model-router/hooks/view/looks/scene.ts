@@ -1,5 +1,5 @@
 // What a look draws from: the session as it stands, worked out, so that no look reads the board's records itself.
-import { counts, total } from '../facts'
+import { counts, total, wholeOf } from '../facts'
 import type { Shown } from '../facts'
 import { endOf, ladderOf, modelOf, routeOf, rungOf } from '../ladder'
 import type { Agent, Bead, Rung } from '../ladder'
@@ -16,7 +16,7 @@ export type Run = { at: number; state: State; started: number; ended?: number; r
 
 /** `models` go from the strongest to the weakest, `agents` from the first that started to the last. `isWorking`: the pane is drawn again each second. `isColorless`: the
  *  terminal shows no color, so shape or word has to tell what a color would. */
-export type Scene = { manner: Manner; isColorless: boolean; now: number; isWorking: boolean; models: Model[]; agents: Actor[]; counts: ReturnType<typeof counts>; cost: string; runs: Run[] }
+export type Scene = { manner: Manner; isColorless: boolean; now: number; isWorking: boolean; models: Model[]; agents: Actor[]; counts: ReturnType<typeof counts>; cost: string; whole: ReturnType<typeof wholeOf>; runs: Run[] }
 
 const spanOf = (agent: Agent): Pick<Actor, 'started' | 'ended'> => {
   const ended = agent.ms === undefined ? undefined : endOf(agent)
@@ -40,5 +40,5 @@ export function sceneOf(shown: Pick<Shown, 'view' | 'board' | 'gone' | 'seen' | 
     const idle = (agent.rests ?? []).reduce((sum, [from, to]) => sum + to - from, 0)
     return [{ at: rungOf(rungs, model), state: stateOf(agent.status), started: started - idle, ...(ended === undefined ? {} : { ended }), ...(agent.rests ? { rests: agent.rests } : {}), ...(seen.includes(sightOf(agent)) ? { isSeen: true } : {}) }]
   })
-  return { manner, isColorless: !!view?.colorless, now: shown.now ?? now ?? 0, isWorking: now !== undefined, models: rungs, agents: actors, counts: counts(agents, past), cost: total(agents, past), runs }
+  return { manner, isColorless: !!view?.colorless, now: shown.now ?? now ?? 0, isWorking: now !== undefined, models: rungs, agents: actors, counts: counts(agents, past), cost: total(agents, past), whole: wholeOf(agents, past), runs }
 }
