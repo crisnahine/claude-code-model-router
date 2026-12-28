@@ -1,5 +1,5 @@
-// What one conversation has on record, and what Claude reads in it as each thing happens. Nothing here does I/O: each function gives
-// the record as it stands after.
+// What one conversation has on record, and what Claude reads in it as each thing happens: a function that changes the record gives it as it stands
+// after. Also how Claude Code was started, read from its command line. Nothing here does I/O.
 import { choiceIn, stayIn } from './conversation'
 import type { Choice, Stay } from './conversation'
 import { guideNote, ruleOf } from './guide'

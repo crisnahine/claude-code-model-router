@@ -1,5 +1,5 @@
 // What one load of the mod knows of its session: the conversation's record, kept in $.state with the transcript, and what is only
-// needed while it runs. A reload of the mod reads the record back and starts the rest over.
+// needed while it runs. A reload of the mod reads the record back, with what `keepSession` kept and each agent's figures, and starts the rest over.
 import { update } from 'claude-code'
 import type { AgentInfo, EngineInterface, ModelUsage, PluginOptions, PluginState, TurnStepInput } from 'claude-code'
 import type { Offer } from '../core/agents'
