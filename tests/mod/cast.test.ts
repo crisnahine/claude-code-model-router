@@ -158,7 +158,7 @@ test("in an app no words under a figure are wider than its part, so none wraps, 
     const words = said(drawn).join(' ')
     assert.match(words, /\$0\.38/, `${width}`)
     assert.match(words, /\$275/, `${width}`)
-    if (width >= 300) assert.match(words, /no agent/, `${width}`)
+    assert.match(words, width >= 300 ? /no agent/ : /none/, `${width}`)
   }
 })
 

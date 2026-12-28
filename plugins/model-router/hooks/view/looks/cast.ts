@@ -52,7 +52,7 @@ function saysOf(model: Model, isLit: boolean, room: number, manner: Manner, isNe
   const title: Part = { text: cut(modelName(name), Math.min(MODEL, room), manner), ...(isLit ? { strong: true } : dim) }
   if (isNew && !out) return [[title]]
   const states = statesIn(model, manner)
-  const quiet = (out ? [out, 'not used'] : [count ? IDLE : NONE]).map((text): Part[] => [{ text, ...dim }])
+  const quiet = (out ? [out, 'not used'] : count ? [IDLE] : [NONE, 'none']).map((text): Part[] => [{ text, ...dim }])
   const sums = costsOf(model).map((cost): Part[] => [{ text: String(count) }, ...(cost ? [{ text: ` ${cost}`, ...dim }] : [])])
   const isApart = manner === 'app' && !!model.usd && !sums.some(words => fits(words, room)) // an app has room for one more row
   const told = isApart ? [[{ text: String(count) }], first(costsOf(model).map(text => [{ text, ...dim }]), room, manner)] : count ? [first([...sums, [{ text: String(count) }]], room, manner)] : []
