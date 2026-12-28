@@ -138,13 +138,15 @@ function blink(name: string, beats: number, lasts: number, isOn: (beat: number) 
 /** One figure of an app: at rest, and over it each step of what it does, in sight for its part of the time. First what just happened, then over and over its
  *  gesture where an agent works on it. */
 function movingFigure(key: string, rest: Shown, once: readonly (Shown | undefined)[], loop: readonly Shown[], turn: number, turns: number, draw: (shown: Shown) => string): { style: string; drawn: string } {
-  const drawings = [...new Set([rest, ...once.map(one => one ?? rest), ...loop].map(draw))]
+  const still = draw(rest)
+  const [now, over] = [once.map(one => (one ? draw(one) : still)), loop.map(draw)]
+  const drawings = [...new Set([still, ...now, ...over])]
   const [first, lasts, wait] = [once.length > 0, TURN * turns, once.length ? EVENT : 0]
   const frames = drawings.map((drawn, n) => {
-    const isAt = (some: readonly (Shown | undefined)[]) => (beat: number): boolean => draw(some[beat] ?? rest) === drawn
-    const [now, then] = [`${key}${n}`, `${key}${n}t`]
-    const plays = [...(first ? [[blink(now, once.length, EVENT, isAt(once)), `${now} ${EVENT}s step-end`]] : []), ...(loop.length ? [[blink(then, loop.length, lasts, isAt(loop)), `${then} ${lasts.toFixed(1)}s step-end ${(wait + TURN * turn).toFixed(1)}s infinite`]] : [])]
-    return { style: `${plays.map(([style]) => style).join('')}.${now}{animation:${plays.map(([, play]) => play).join(',')}${n ? ';opacity:0' : ''}}`, drawn: `<g class="${now}">${drawn}</g>` }
+    const isAt = (some: readonly string[]) => (beat: number): boolean => (some[beat] ?? still) === drawn
+    const [event, turns] = [`${key}${n}`, `${key}${n}t`]
+    const plays = [...(first ? [[blink(event, once.length, EVENT, isAt(now)), `${event} ${EVENT}s step-end`]] : []), ...(loop.length ? [[blink(turns, loop.length, lasts, isAt(over)), `${turns} ${lasts.toFixed(1)}s step-end ${(wait + TURN * turn).toFixed(1)}s infinite`]] : [])]
+    return { style: `${plays.map(([style]) => style).join('')}.${event}{animation:${plays.map(([, play]) => play).join(',')}${n ? ';opacity:0' : ''}}`, drawn: `<g class="${event}">${drawn}</g>` }
   })
   return { style: frames.map(({ style }) => style).join(''), drawn: frames.map(({ drawn }) => drawn).join('') }
 }
