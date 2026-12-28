@@ -71,6 +71,12 @@ test('a call whose model the router can\'t place counts as changed where another
   assert.match(await asked(s), /So far: 1 call routed, 1 changed or refused\./)
 })
 
+test('a workflow\'s agents are said to go by no list where the folder\'s settings can\'t be read', async () => {
+  const s = await play({ model: ID.opus!, env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' }, settings: { project: 'no json' as never } })
+  assert.match(await asked(s, 'models'), /\nCLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL names opus, but this folder's [^\n]* can't be read, so [^\n]*left as [^\n]*\. `\/model-router usage` shows/)
+  assert.doesNotMatch(await asked(s, 'models'), /closes that/)
+})
+
 test('how the routing stands and the pane name the model that an agent with none runs on', async () => {
   const s = await play({ model: ID.sonnet!, options: { min_tier: 'opus' }, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: ID.opus!, CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' } })
   assert.match(await asked(s, 'explain'), /runs on \*\*opus\*\*/)

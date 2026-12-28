@@ -66,6 +66,7 @@ export function stagesText(setup: Setup, about: About): string | null {
   if (refusal) return `No workflow agent can start: ${refusal}`
   const [set, isStage] = [plain(options.workflowModel), decision.because?.kind === 'stage']
   const always = 'whatever model its script names. `/model-router usage` shows the model each one ran on.'
+  if (decision.because?.kind === 'settings' && !options.force) return `${WORKFLOW} names ${set}, but ${decision.reason}. \`/model-router usage\` shows the model each agent ran on.`
   if (isStage && (!ran || ran === reg.family(setup.settings().workflowModel))) return `${WORKFLOW} pins every workflow agent to ${set}, ${always}`
   const why = options.force ? `${FORCE} is set` : isStage ? 'a setting runs that name on another model' : 'availableModels or deniedModels closes that'
   return `${WORKFLOW} names ${set}, but ${why}, so every workflow agent runs on ${ran ?? (options.force && variableModel(options) || "the session's model")}, ${always}`

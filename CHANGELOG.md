@@ -17,6 +17,7 @@
 - Where a variable or `modelOverrides` runs a model's name on another family, `explain`, the policy, the status, the pane, the offer after a failed call and the note after a redo name the model that really runs. So they do for an agent that stays on your conversation's own model where an entry moves that one.
 - Where `modelOverrides` may run a named model on a weaker family, `explain` says so, and the note after a redo names no model.
 - A call that goes out at the model and effort it had no longer counts as changed. One whose model the router can't place, and replaces, now does.
+- Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
 
 ### For contributors
 
