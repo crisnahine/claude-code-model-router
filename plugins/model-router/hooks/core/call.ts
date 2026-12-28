@@ -3,7 +3,7 @@ import { blind, claudeRuns, isFork, isShut, mainOn, meantBy, runsAs, runsAt, sen
 import type { Meant } from './claude'
 import { bare, compare, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
-import { bounds, byTheirs, denied, ownToo, RULED, UNHELD, unheldFloor, VARIABLE, WORKFLOW, WRITTEN } from './limits'
+import { bounds, byTheirs, denied, FORCE, ownToo, RULED, UNHELD, unheldFloor, VARIABLE, WORKFLOW, WRITTEN } from './limits'
 import { LIST, MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
@@ -308,7 +308,7 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
   if (mode !== 'auto' || !(cap || floor) || decision.action === 'deny' || isFork(facts.agent, facts.definition) || leftAlone(facts, reg)) return decision
   const [settings, goes] = [setup.settings(), goesAs(setup, facts, decision)]
   const ran = surely(reg, facts, settings, goes)
-  if (!ran || (bounds(reg, settings, ran) && ((cap && reg.stronger(ran, cap)) || facts.managed.size))) return decision
+  if (!ran || (bounds(reg, settings, ran) && ((cap && reg.stronger(ran, cap)) || [FORCE, VARIABLE, WORKFLOW].some(name => facts.managed.has(name))))) return decision
   const isLeft = surelyDecided(reg, facts, settings, goes)?.ran === SESSION
   // The person's own variable that puts every agent or stage on a model may go past the session's: what a project's would was held before.
   const pin = settings.force ? VARIABLE : decision.because?.kind === 'stage' ? WORKFLOW : null

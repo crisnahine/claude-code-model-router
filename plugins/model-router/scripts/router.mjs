@@ -2608,7 +2608,7 @@ function settled(setup, facts, decision) {
   if (mode !== "auto" || !(cap || floor) || decision.action === "deny" || isFork(facts.agent, facts.definition) || leftAlone(facts, reg)) return decision;
   const [settings, goes] = [setup.settings(), goesAs(setup, facts, decision)];
   const ran2 = surely(reg, facts, settings, goes);
-  if (!ran2 || bounds(reg, settings, ran2) && (cap && reg.stronger(ran2, cap) || facts.managed.size)) return decision;
+  if (!ran2 || bounds(reg, settings, ran2) && (cap && reg.stronger(ran2, cap) || [FORCE, VARIABLE, WORKFLOW].some((name) => facts.managed.has(name)))) return decision;
   const isLeft2 = surelyDecided(reg, facts, settings, goes)?.ran === SESSION;
   const pin = settings.force ? VARIABLE : decision.because?.kind === "stage" ? WORKFLOW : null;
   const bound = cap ? null : pin ? reg.strongest([facts.bound, ran2]) : decision.bound || facts.bound;

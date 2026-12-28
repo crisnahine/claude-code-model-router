@@ -1285,6 +1285,10 @@ test('where no model from the floor up is open, a call says so whether or not it
   assert.deepEqual([mended.ran, mended.decision.because?.kind, /could not be held/.test(mended.reason)], ['opus', 'floor', false])
   const back = call({ session: 'fable', project: { availableModels: ['haiku', 'opus'] }, options: { min_tier: 'fable' } }, { model: 'haiku' })
   assert.deepEqual([back.ran, back.decision.because?.kind, /could not be held/.test(back.reason)], ['fable', 'floor', false])
+  // An effort that managed settings set says nothing of the model.
+  for (const env of [{}, { CLAUDE_CODE_EFFORT_LEVEL: 'high' }] as Record<string, string>[]) {
+    assert.ok(call({ session: 'opus', project: { availableModels: ['claude-haiku-5-5'] }, mine: env, policy: { env }, options: { max_tier: 'sonnet', min_tier: 'sonnet' }, isAliasOnly: true }).deny, JSON.stringify(env))
+  }
   // Only what the lists leave above the bound is inside the floor.
   const deny = (ask: Ask) => call({ session: 'sonnet', policy: { deniedModels: ['opus'] }, options: { min_tier: 'opus' } }, ask).deny
   assert.equal(deny({ description: 'Redo: x', last: { level: 'lookup', model: 'sonnet', effort: 'max' } }), deny({}))
