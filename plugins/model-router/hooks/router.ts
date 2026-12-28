@@ -65,7 +65,7 @@ function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
     retry: () => pressed($, live, desk, reset($)),
     close: () => shut($, desk).then(() => offer($, live)),
     unfold: id => unfold($, id),
-    open: key => openGroup($, key),
+    open: (key, isDesktop) => openGroup($, key, isDesktop),
     putAway: sights => putAway($, sights),
     look: isUnnamed => nextLook($, live, isUnnamed),
   }

@@ -573,7 +573,7 @@ test('an open group has the agents of its hour, also those the board only counts
 
 test('a press opens a group in its place, and puts the failed away', async () => {
   const pressed: unknown[] = []
-  const acts = { ...shown().acts, open: async (key: string) => void pressed.push(key), putAway: async (sights: readonly string[]) => void pressed.push(sights) }
+  const acts = { ...shown().acts, open: async (key: string, isDesktop?: boolean) => void pressed.push(isDesktop ? `${key} in the desktop app` : key), putAway: async (sights: readonly string[]) => void pressed.push(sights) }
   const agents = [...Array.from({ length: 28 }, (_, one) => over(`d${one}`, at(15) - one * 900_000, { name: `done ${one}` })), over('bad', at(9), { status: 'failed' })]
   const gone: Gone[] = [{ row: over('old', at(7, 30), { name: 'an old one' }), past: { at: at(7), status: 'completed', count: 1, usd: 1 } }]
   const board = { model: 'claude-opus-5-5', routing: true, agents, past: [...gone.map(({ past }) => past), { at: at(7), status: 'completed', count: 2, usd: 1 }] }
@@ -588,7 +588,7 @@ test('a press opens a group in its place, and puts the failed away', async () =>
     await button(open).props.onPress()
     await all(shut, 'Button').find(({ props }) => props.key === 'seen')!.props.onPress()
   }
-  assert.deepEqual([...new Set(pressed.map(String))], [`hour-${at(7)}`, sightOf(agents.at(-1)!)])
+  assert.deepEqual([...new Set(pressed.map(String))], [`hour-${at(7)}`, sightOf(agents.at(-1)!), `hour-${at(7)} in the desktop app`])
   assert.ok(!all(pane('bars', { seen: [sightOf(agents.at(-1)!)] }), 'Button').some(({ props }) => props.key === 'seen'), 'with none left there is nothing to put away')
 })
 
@@ -2397,6 +2397,9 @@ test('what the person opened and what they have seen are kept apart, and a secon
   await unfold($, 'a1')
   assert.deepEqual(state.unfolded, { id: null, group: null, seen: ['a2 5', 'a3 6'] })
   assert.deepEqual(did.scrolled, [{ in: PANE, to: { key: 'hour-1' }, block: 'start' }], 'what it opened is brought into view')
+  await openGroup($, 'hour-1', true)
+  for (const run of did.timers.splice(0)) run()
+  assert.deepEqual(did.scrolled.slice(1), ['end', { key: 'hour-1' }, { key: 'hour-1' }].map(to => ({ in: PANE, to, ...(to === 'end' ? {} : { block: 'start' }) })), 'the desktop app scrolls past the height it knew only after a move')
   $.ui.scroll = async () => { throw new Error('no window to scroll') }
   await openGroup($, 'hour-2')
   assert.equal(state.unfolded.group, 'hour-2', 'a press that can\'t scroll still opens it')

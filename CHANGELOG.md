@@ -67,6 +67,7 @@ This release gives the pane five looks to choose from, opens it in every new ses
 #### The pane and the answers
 
 - **In the desktop app the pane stays where you scrolled it after you pressed one of its buttons or cards.** It jumped back up at each turn of the wheel and each second while an agent worked, so its last rows couldn't be reached. With the Tab key the focus went to rows out of sight.
+- In the desktop app, a click on the line for an hour brings its agents into view. They opened below the edge of the pane.
 - In the desktop app and in VS Code, a session that you opened again could have `medium effort` in the pane while it ran at another. The app tells a plugin nothing of the effort there, so the pane now leaves it out until your next prompt shows it.
 - In the desktop app and in VS Code the pane now stands still where **Reduce motion** is on in Claude Code's `/config`. Before, only your system's setting did that. The marks beside the agents also stand still while more than eight work.
 - In a terminal only a model's mark has its color now, and its name is plain text. "failed", "stopped", "routing off" and "no agent can start" stand out in bold in place of a color. With an ANSI theme, "failed" and "Opus" had the same faint red on the pane's gray ground, so a finished agent on Opus looked like a failed one. The mark of a finished agent has no color now, and in the dark ANSI theme all words of the pane can be read on that ground.
