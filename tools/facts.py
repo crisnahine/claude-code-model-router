@@ -894,7 +894,7 @@ def agent_file_size(h):
 
 @case
 def worktree_agents(h):
-    """A linked worktree takes the agents of its main copy only where its own top folder has no `.claude/agents`, whatever is in that one."""
+    """A linked worktree takes the agents of its main copy only where its own top folder has no folder `.claude/agents`, whatever is in that one. A plain file there hides none from the router either, and so for skills."""
     git = ["git", "-C", h.work, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
     subprocess.run([*git, "worktree", "add", "-q", "--detach", os.path.join(h.folder, "tree")], check=True)
@@ -906,6 +906,16 @@ def worktree_agents(h):
     yield "from a folder further in too", takes("../tree/sub")
     h.put("tree/sub/.claude/agents/other.md", "---\nname: other\ndescription: d\nmodel: sonnet\n---\nHelp.\n")
     yield "also where only that folder has agents", takes("../tree/sub")
+    h.agents(strong="fable")
+    h.put("work/.claude/skills/heavy/SKILL.md", fork("PROBE-HEAVY-BODY", "fable"))
+    for kind in ("agents", "skills"):
+        h.put(f"tree/.claude/{kind}", "x")
+    yield "also where a file has that name", takes()
+    ran = h.session(agent("B", kind="strong"), skill("heavy"), router="hooks", model="sonnet", below="../tree")
+    yield "where the hooks hold a stronger one to the session's model", ran.on("B", "sonnet") and ran.on("HEAVY", "fable")
+    for router in ("hooks", "guard"):
+        yield f"and under max_tier its skill starts none with the {router}", not h.session(skill("heavy"), router=router, options=CAP, model="sonnet", below="../tree").models("HEAVY")
+    os.unlink(os.path.join(h.folder, "tree/.claude/agents"))
     os.makedirs(os.path.join(h.folder, "tree/.claude/agents"))
     yield "with an empty one at its top it has none of them", not takes()
     yield "nor from a folder further in", not takes("../tree/sub")

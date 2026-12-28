@@ -102,6 +102,7 @@ const machines: Machine[] = [
   { name: 'a Git copy that another user made', at: 'repo/a', isOthers: true, files: { [`repo/${FILE}`]: { schema: 1 }, [`repo/${HELPER}`]: agent('haiku') }, offer: {}, expects: { agent: 'project: haiku', near: ['repo/a'], up: ['repo/a', 'repo'], files: {} } },
   { name: 'a worktree with no agents', at: 'tree/a', isTree: true, files: { [`repo/${HELPER}`]: agent('haiku'), [`repo/${FILE}`]: { schema: 1 } }, offer: {}, expects: { agent: 'project: haiku', near: ['tree/a', 'tree'], up: ['tree/a', 'tree'], main: 'repo', files: {} } },
   { name: 'a worktree with an empty folder of agents', at: 'tree', isTree: true, files: { [`repo/${HELPER}`]: agent('haiku') }, prepare: ({ base }) => void mkdirSync(join(base, `tree/${AGENTS}`), { recursive: true }), ...NOBODYS },
+  { name: 'a worktree with a file in the place of its folder of agents', at: 'tree', isTree: true, files: { [`repo/${HELPER}`]: agent('haiku'), [`tree/${AGENTS}`]: 'x' }, offer: {}, expects: { agent: 'project: haiku' } },
   { name: 'a worktree with agents in a folder further in alone', at: 'tree/a', isTree: true, files: { [`repo/${HELPER}`]: agent('haiku'), [`tree/a/${AGENTS}/other.md`]: agent('opus', 'other') }, offer: {}, expects: { agent: 'project: haiku' } },
   // Override files.
   { name: 'override files in two of the project\'s folders', at: 'repo/a/b', files: { [`repo/${FILE}`]: { schema: 1 }, [`repo/a/${FILE}`]: { schema: 2 } }, expects: { files: { project: { schema: 2 } } } },

@@ -658,8 +658,24 @@ class Skills(Guarded):
         for link in (main, "../main"):  # from the tree itself, wherever the guard runs
             self.write(tree / ".git", f"gitdir: {link}/.git/worktrees/w\n")
             self.assertEqual(both(), [True, True], link)
+        # Only a folder counts as one, not a file of that name or a link to nothing (measured on 2.1.358).
+        for kind in ("skills", "commands"):
+            self.write(tree / ".claude" / kind, "x")
+        self.assertEqual(both(), [True, True], "a file")
+        for name, file in (("one", ".claude/skills/one/SKILL.md"), ("two", ".claude/commands/two.md")):
+            self.write(self.home / file, self.PLAIN)
+            self.write(main / file, self.FORK)
+            self.assertFalse(self.runs(name, CLAUDE_PROJECT_DIR=str(tree)), "the person's own of that name hides none")
+            self.write(main / file, self.PLAIN)
+            (self.home / file).unlink()
+        for kind in ("skills", "commands"):
+            (tree / ".claude" / kind).unlink()
+            (tree / ".claude" / kind).symlink_to("nowhere")
+        self.assertEqual(both(), [True, True], "a link to nothing")
+        (tree / ".claude/skills").unlink()
         self.write(tree / ".claude/skills/x/SKILL.md", self.PLAIN)
         self.assertEqual(both(), [False, True])
+        (tree / ".claude/commands").unlink()
         self.write(tree / ".claude/commands/x.md", self.PLAIN)
         self.assertEqual(both(), [False, False])
 

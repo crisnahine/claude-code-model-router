@@ -242,10 +242,10 @@ async function mainOf(top: string): Promise<string | null> {
 export const wordOf = (settings: Dict, read: (one: Dict) => unknown): unknown =>
   ['policy', 'local', 'project', 'user'].map(source => settings[source]).map(one => (isDict(one) ? read(one) : undefined)).find(word => word !== undefined)
 
-/** The main copy of a linked worktree as the one entry, where the worktree has no folder of that kind: Claude Code then takes the main copy's
- *  (measured). */
+/** The main copy of a linked worktree as the one entry, where the worktree has no folder of that kind: Claude Code then takes the main copy's,
+ *  also where a file has that name (measured on 2.1.358). */
 export const mainFor = async ({ near, main }: Place, kind: 'agents' | 'skills' | 'commands'): Promise<string[]> =>
-  (main && !await stat(join(near.at(-1)!, '.claude', kind)).catch(() => null) ? [main] : [])
+  (main && !await stat(join(near.at(-1)!, '.claude', kind)).then(found => found.isDirectory(), () => false) ? [main] : [])
 
 /** Whether two paths name one folder. A shell of Windows can hand them on with other slashes. */
 const isFolder = (one: string, other: string): boolean => isSame(...[one, other].map(path => slashed(resolve(slashed(path)))) as [string, string])

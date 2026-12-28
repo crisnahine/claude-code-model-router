@@ -3426,6 +3426,9 @@ test('a linked worktree takes from the main copy only the kind of folder it hasn
   assert.deepEqual(await runs(at({})), [true, true])
   assert.deepEqual(await runs(at({ 'tree/.claude/skills/x/SKILL.md': CALM })), [false, true])
   assert.deepEqual(await runs(at({ 'tree/.claude/commands/x.md': CALM })), [true, false])
+  // A file of that name is no folder, so Claude Code takes the main copy's (measured on 2.1.358).
+  const forks = { 'main/.claude/skills/one/SKILL.md': FORKS, 'main/.claude/commands/two.md': FORKS }
+  for (const [kind, name] of [['skills', 'one'], ['commands', 'two']] as const) assert.match(await at({ ...forks, [`tree/.claude/${kind}`]: 'x' })(name), /on fable, above/, kind)
   const dev = (path: string) => ({ [`${path}/.claude/agents/dev.md`]: '---\nname: dev\ndescription: x\nmodel: haiku\n---\n', 'tree/.claude/skills/go/SKILL.md': FORKS.replace('model: fable', 'agent: dev') })
   assert.deepEqual([await at(dev('main'))('go'), /can't be told/.test(await at({ ...dev('main'), 'tree/.claude/agents/x.md': '' })('go'))], ['', true])
 })

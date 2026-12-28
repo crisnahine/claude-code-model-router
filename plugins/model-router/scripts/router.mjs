@@ -4771,7 +4771,7 @@ async function mainOf(top) {
   return basename(common) === ".git" ? dirname(common) : common;
 }
 var wordOf = (settings, read3) => ["policy", "local", "project", "user"].map((source) => settings[source]).map((one) => isDict(one) ? read3(one) : void 0).find((word2) => word2 !== void 0);
-var mainFor = async ({ near, main }, kind) => main && !await stat(join(near.at(-1), ".claude", kind)).catch(() => null) ? [main] : [];
+var mainFor = async ({ near, main }, kind) => main && !await stat(join(near.at(-1), ".claude", kind)).then((found) => found.isDirectory(), () => false) ? [main] : [];
 var isFolder = (one, other) => isSame3(...[one, other].map((path) => slashed(resolve2(slashed(path)))));
 function ownFolders({ env, home }) {
   const usual = join(home, ".claude");

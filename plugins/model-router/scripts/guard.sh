@@ -82,7 +82,7 @@ while [ -n "$d" ] && { [ -z "$folders" ] || ! [ "$d" -ef "${HOME-}" ]; } && ! [ 
   fi
   main=${main:-$d}
   for kind in skills commands; do
-    if [ -e "$d/.claude/$kind" ]; then kinds="$kinds$d/.claude/$kind$nl"; else kinds="$kinds$main/.claude/$kind$nl"; fi
+    if [ -d "$d/.claude/$kind" ]; then kinds="$kinds$d/.claude/$kind$nl"; else kinds="$kinds$main/.claude/$kind$nl"; fi
   done
   [ -e "$d/.git" ] && break
   case $d in */*) d=${d%/*} ;; *) d= ;; esac

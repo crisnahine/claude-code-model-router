@@ -106,7 +106,7 @@ async function filesOf($: EngineInterface, seen: Seen, offer: Offer & { plugin: 
     if (!isProjects) return []
     const [{ up, main }, added] = await Promise.all([foldersOf($, seen, home), addedTo($)])
     // A worktree with a folder of agents at its top takes none from its main copy (measured, case `worktree-agents`).
-    const hasOwn = main && await $.fs.stat(`${up.at(-1)}/.claude/agents`).then(() => true, () => false)
+    const hasOwn = main && await $.fs.stat(`${up.at(-1)}/.claude/agents`, { resolve: true }).then(({ kind }) => kind === 'dir', () => false)
     return [...new Set([...up, ...(main && !hasOwn ? [main] : []), ...added])].map(folder => `${folder}/.claude/agents`)
   }
   const places = await placesOf()
