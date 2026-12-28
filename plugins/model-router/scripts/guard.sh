@@ -310,7 +310,10 @@ if [ "$event" = step ]; then
   # The request ran on what modelOverrides give for the name told, once, by a key that spells it whole (measured on 2.1.358). A project's may not have
   # been loaded, so the strongest it could be counts, and it could be any where nobody can read a file or what a project's gives.
   IFS=$nl
-  for pair in $mine; do case $pair in "$id="*) isMoved=1; count "${pair#*=}" ;; esac; done
+  # Claude Code passes over a key of the person's that is no plain ID, and one that is no model's whole ID (measured on 2.1.358). So the name itself counts
+  # too for an older one with no date, and for one with no minor version, which may be none's.
+  case $id in *[!a-z0-9-]*) ;; *) for pair in $mine; do case $pair in "$id="*) isMoved=1; count "${pair#*=}" ;; esac; done ;; esac
+  case $id in *mythos*|*[a-z]|*[a-z]-[0-9]|*[a-z]-[0-9][0-9]|*-4-[0-5]) isMoved= ;; esac
   [ -n "$isMoved" ] || count "$told"
   if odd "$told"; then unranked=1; fi
   IFS=$nl

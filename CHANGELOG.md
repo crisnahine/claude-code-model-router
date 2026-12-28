@@ -129,6 +129,7 @@
 - Where mods are blocked, a fork now starts wherever its conversation's model is inside your limits. It was refused too where `availableModels` left no model inside them, or where a variable moved the one that a call would name, though a fork takes no model from its call.
 - Where mods are blocked, a message no longer wakes an agent that a `fallbackModel` moved from one model outside your limits to another. It went back to the first of them.
 - Without Node.js and with `session_family` set, an agent on your session's own model above `max_tier` now stops also while a skill or a `fallbackModel` runs the turn on another model.
+- **Without Node.js, `max_tier` now goes by the entries of your `modelOverrides` that Claude Code goes by, and by no other.** An agent could run above the limit to its end by an entry that Claude Code passes over.
 - Without Node.js you now read that Model Router is off also where the plugin's data folder takes no file. No message came there.
 
 #### The pages

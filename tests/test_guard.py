@@ -1083,10 +1083,15 @@ class Hook(Guarded):
         for path in (theirs, own):
             self.assertIn("this agent ran on fable, above the max_tier the user set (opus)", ran("claude-opus-5-5", {"claude-opus-5-5": fable}, path, "opus"))
             self.assertIn("ran on opus, above", ran(sonnet, {sonnet: "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-6"}, path))
-            self.assertIn("ran on opus, above", ran("us.anthropic.claude-sonnet-5-6-v1:0[1m]", {"us.anthropic.claude-sonnet-5-6-v1:0": opus}, path))
             self.assertEqual(ran(sonnet, {opus: fable}, path) + ran(sonnet, {sonnet: "claude-haiku-5-5"}, path), "", "one of another model, and one inside")
         self.assertEqual(ran(opus, {opus: sonnet}, own), "", "the person's own takes it inside")
         self.assertIn("ran on opus, above", ran(opus, {opus: sonnet}, theirs), "nothing tells whether Claude Code loaded a project's")
+        bedrock = ("us.anthropic.claude-sonnet-5-6-v1:0", "us.anthropic.claude-opus-5-6-v1:0")
+        self.assertIn("ran on opus, above", ran(bedrock[0] + "[1m]", {bedrock[0]: opus}, theirs))
+        self.assertEqual(ran(bedrock[0], {bedrock[0]: opus}, own), "", "Claude Code passes over a key in a provider's form")
+        for told in (bedrock[1], "claude-opus-5-6@20260901", "claude-opus-4-5", "claude-mythos-5-2"):
+            self.assertIn("above the max_tier", ran(told, {told: sonnet}, own), "a key that Claude Code passes over takes nothing inside")
+        self.assertEqual(ran("claude-opus-4-5-20251101", {"claude-opus-4-5-20251101": sonnet}, own) + ran("claude-opus-4-6", {"claude-opus-4-6": sonnet}, own), "")
         # The person's own names for their models: one that only an ID leads to is of that ID's family, whoever names it.
         self.assertEqual(ran(sonnet, {sonnet: "my-gateway"}, own), "")
         for moves in ({opus: "corp-profile-1"}, {opus: "corp-profile-1", sonnet: "corp-profile-2"}):
