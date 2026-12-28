@@ -8,7 +8,7 @@ import { ASLEEP, castRows, lengthOf, moveOf, overOf, restOf } from './cast-lines
 import type { Act, Event, Player, Stage, Stance } from './cast-lines'
 import { acrossOf, figureOf, REST, shapesOf, sizeOf, SORRY } from './figures'
 import type { Eyes } from './figures'
-import { MARKS } from './look'
+import { linesFor, MARKS, smallText } from './look'
 import type { Icon, Look, Picture } from './look'
 import type { Model, Scene } from './scene'
 
@@ -229,22 +229,19 @@ export const cast: Look = {
   app: (kit, scene, width, room = width) => {
     const all = [...scene.models].reverse()
     if (!all.length) return undefined
-    const text = (parts: readonly Part[]) => kit.Text({ size: 'footnote', tabular: true, children: parts.map(({ text, color, dim, strong }) => kit.Text({ ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), children: text })) })
     const isNew = !scene.counts.length
     const [cells, letters] = [DIGIT, LETTER].map(one => Math.floor((width / all.length - SPACE) / one)) as [number, number]
     const isNarrow = Math.min(width, room) / all.length < PIXELS
     if (isNarrow || isNew) {
-      // Numbers, since down a column VS Code draws the steps `xs` and `sm` as none.
-      const lines = kit.Box({ flexDirection: 'column', rowGap: 0.5, children: scene.models.map(model => {
+      const lines = linesFor(kit, scene.models, name => face('working', name), model => {
         const [{ name, work, out, count }, [, told]] = [model, statesIn(model, 'app')]
         const rest = out ?? (count ? `${count} in all` : isNew ? work ?? NONE : NONE)
-        return kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [kit.Svg({ ...face('working', name), alt: '' }),
-          kit.Box({ flexDirection: 'column', flexShrink: 1, children: text([{ text: modelName(name), strong: true }, ...(told ? [{ text: ' ' }, ...told] : []), { text: `\u00a0· ${rest}`, dim: true }]) })] })
-      }) })
+        return [{ text: modelName(name), strong: true }, ...(told ? [{ text: ' ' }, ...told] : []), { text: `\u00a0· ${rest}`, dim: true }]
+      })
       return isNarrow ? lines : kit.Box({ flexDirection: 'column', rowGap: 0.8, children: [kit.Svg(pictureOf(scene, width)), lines] })
     }
     return kit.Box({ flexDirection: 'column', children: [kit.Svg(pictureOf(scene, width)), kit.Box({ flexWrap: 'nowrap', alignItems: 'flex-start', children: all.map((model, spot) =>
-      kit.Box({ flexDirection: 'column', alignItems: 'center', width: `${Math.floor(100 / all.length)}%`, flexShrink: 1, children: saysOf(model, faceOf(scene, scene.models.length - 1 - spot).isLit, cells, 'app', false, letters).map(text) })) })] })
+      kit.Box({ flexDirection: 'column', alignItems: 'center', width: `${Math.floor(100 / all.length)}%`, flexShrink: 1, children: saysOf(model, faceOf(scene, scene.models.length - 1 - spot).isLit, cells, 'app', false, letters).map(parts => smallText(kit, parts)) })) })] })
   },
   sign: ({ manner, models }) => {
     const busy = new Set(models.filter(({ states }) => states.working).map(({ name }) => familyOf(name)))

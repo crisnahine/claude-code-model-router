@@ -5,7 +5,7 @@ import type { LookName } from '../../core/config'
 import { markOf, sign } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { modelIcon, stateIcon } from '../svg'
-import type { Scene } from './scene'
+import type { Model, Scene } from './scene'
 
 export type TerminalKit = Elements['terminal']
 export type AppKit = Elements[Exclude<keyof Elements, 'terminal'>]
@@ -46,6 +46,16 @@ export type Look = {
   /** The picture needs `scene.runs` with the agents that have no row any more. */
   isOverTime?: true
 }
+
+/** Small words of an app's picture. */
+export const smallText = (kit: AppKit, parts: readonly Part[]): RenderElement => kit.Text({ size: 'footnote', tabular: true, children: parts.map(({ text, color, dim, strong }) =>
+  kit.Text({ ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), children: text })) })
+
+/** Each model in a line of its own beside its mark, where an app has no room for more. */
+export const linesFor = (kit: AppKit, models: readonly Model[], iconOf: (name: string) => Icon, says: (model: Model) => readonly Part[]): RenderElement =>
+  // Numbers, since down a column VS Code draws the steps `xs` and `sm` as none.
+  kit.Box({ flexDirection: 'column', rowGap: 0.5, children: models.map(model => kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [
+    kit.Svg({ ...iconOf(model.name), alt: '' }), kit.Box({ flexDirection: 'column', flexShrink: 1, children: smallText(kit, says(model)) })] })) })
 
 /** The marks of a look that brings none of its own. */
 export const MARKS: Pick<Look, 'sign' | 'mark' | 'stateIcon' | 'modelIcon'> = {

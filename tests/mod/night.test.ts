@@ -191,7 +191,11 @@ test('many starts and ends in a row leave no timer and the picture that a fresh 
 })
 
 // What stands in a picture for an app, read back from its source.
-const pictureAt = (count: number, width: number, working?: number, agents?: Agent[]): any => (night.app(kit(), agents ? sceneOf({ view: VIEW, board: { now: NOW, agents }, now: NOW, manner: 'app' }) : scene(count, 'app', working), width) as any)?.props
+/** The house as it is drawn. A pane with no room for it has none. */
+const pictureAt = (count: number, width: number, working?: number, agents?: Agent[]): any => {
+  const props = (night.app(kit(), agents ? sceneOf({ view: VIEW, board: { now: NOW, agents }, now: NOW, manner: 'app' }) : scene(count, 'app', working), width) as any)?.props
+  return props?.source ? props : undefined
+}
 const light = (color: string): number => [1, 3, 5].map(at => Number.parseInt(color.slice(at, at + 2), 16) / 255).map(one => (one <= 0.04045 ? one / 12.92 : ((one + 0.055) / 1.055) ** 2.4)).reduce((sum, one, at) => sum + one * [0.2126, 0.7152, 0.0722][at]!, 0)
 const contrast = (a: string, b: string): number => { const [low, high] = [light(a), light(b)].sort((x, y) => x - y); return (high! + 0.05) / (low! + 0.05) }
 
@@ -221,9 +225,17 @@ test('the words on the floors of an empty house stand apart in each pane of an a
   }
 })
 
+test('before the first agent an app says what work each model gets, also in a pane with no room for the house', () => {
+  const rungs = VIEW.rungs!.map(one => (one.name === 'fable' ? { name: 'fable', out: 'above your limit' } : one))
+  for (const width of [120, 220, 240, 400, 700]) {
+    const drawn = JSON.stringify(night.app(kit(), sceneOf({ view: { ...VIEW, rungs }, board: { agents: [] }, now: NOW, manner: 'app' }), width))
+    for (const one of rungs) assert.ok(('out' in one ? one.out! : (one as { work: string }).work).split(' ').every(word => drawn.includes(word)), `${width}: ${one.name}`)
+  }
+})
+
 test("in an app's narrow pane a line stands for the house, and in a low one the agents come first", () => {
   assert.ok(pictureAt(45, 240).source.includes('height="34"'))
-  assert.equal(pictureAt(0, 240), undefined)
+  assert.equal(pictureAt(0, 240), undefined, 'before the first agent the models stand in lines')
   const counted = (width: number, ...counts: number[]): number => {
     const agents = counts.flatMap((count, at) => Array.from({ length: count }, (_, n): Agent => ({ id: `${at} ${n}`, name: 'a task', model: FAMILIES[at]!, status: 'completed', started: NOW - MINUTE, ms: 1000 })))
     return (night.app(kit(), sceneOf({ view: VIEW, board: { agents }, now: NOW, manner: 'app' }), width) as any).props.source.split('stroke-opacity').length - 1
