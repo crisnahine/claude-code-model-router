@@ -273,3 +273,13 @@ test('each look draws none to 500 agents in each size, whole, in its room and th
     assert.doesNotThrow(() => look.terminal(kit(), sceneOf({ manner: 'bars' }), 50), 'before anything is known')
   }
 })
+
+test('a pane with rows to spare says what all agents cost, whatever the look', () => {
+  const { board } = session(5, 2)
+  const long = { ...board, agents: board.agents.map((one, at) => ({ ...one, name: `${one.name}, with a name that takes two lines`, status: ['completed', 'failed', 'killed'][at] ?? one.status })) }
+  for (const look of Object.values(LOOKS)) for (const columns of [36, 44]) for (let rows = 12; rows <= 60; rows++) {
+    const pane = terminalPane(kit(), shown(look, { board: long }), columns, rows)
+    const free = rows - sizeOf(pane, columns).rows
+    assert.ok(free < 4 || said(pane).some(line => line.includes('$1.25')), `${look.name}, ${columns}x${rows}: ${free} rows free`)
+  }
+})
