@@ -135,6 +135,7 @@
 - The guide and the questions page say how to turn the plugin off in one project, and the guide why `usage` can count more runs than calls.
 - The guide, the questions page, the plugin's README and the site say that `s` in the `/model` list switches the model for one session and saves nothing.
 - The guide says two more cases in which `session_routing` at `auto` goes by another default than yours: fast mode, which starts sessions on Opus 5.5 and wasn't tested, and a default that your Claude Enterprise account or your organization has on record, which it can't see.
+- [The page on Claude Code's docs](docs/CLAUDE_CODE_DOCS.md) names what wasn't tested: an app which brings its own models, and [Code Mode](https://code.claude.com/docs/en/code-mode).
 - [The security page](docs/SECURITY.md#what-a-repository-can-do) names one more case in which a project can get past the limits where mods are blocked. With the mod they hold there.
 
 ### For contributors
