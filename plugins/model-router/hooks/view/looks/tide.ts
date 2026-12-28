@@ -58,7 +58,7 @@ export const tide: Look = {
   app: (kit, scene, width): RenderElement | undefined => tidePicture(kit, scene, width),
   sign: scene => {
     const curve = tideOf(scene, SIGN)
-    if (!curve.columns.length) return MARKS.sign(scene)
+    if (!curve.columns.length || scene.manner === 'spoken' || scene.manner === 'app') return MARKS.sign(scene)
     const columns = curve.columns.map(column => column && { counts: column.counts })
     return [...sparkLine({ tide: { ...curve, columns }, keys: keysOf(scene), width: SIGN, ...styled(scene) }, SIGN).map(({ back: _, ...part }) => part), { text: ' ' }]
   },

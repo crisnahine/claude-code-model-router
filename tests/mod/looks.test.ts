@@ -209,10 +209,11 @@ test('in a card of VS Code the name and the state stand apart from the time, and
   assert.equal(boxes.find(box => said(box).join(' ').includes('1 failed') && box.props.justifyContent === 'space-between')!.props.flexWrap, 'nowrap')
 })
 
-test('a screen reader hears the same whatever the look', () => {
+test('a screen reader hears the same whatever the look, and no sign before the status line', () => {
   const { board, gone } = session(45, 4)
   const heard = [...Object.values(LOOKS), steps].map(look => said(terminalPane(kit(), shown(look, { board, gone, manner: 'spoken' }), 100, Infinity)))
   for (const lines of heard) assert.deepEqual(lines, heard[0])
+  for (const manner of ['spoken', 'app'] as const) for (const look of Object.values(LOOKS)) assert.deepEqual(look.sign(sceneOf({ view: VIEW, board, gone, now: NOW, manner })), [], `${look.name}, ${manner}`)
 })
 
 /** The rows that a picture is drawn in, moving parts at rest. */
