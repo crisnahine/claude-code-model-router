@@ -200,7 +200,8 @@ tr + tr { border-top: 1px solid var(--line); }
 .steps { display: grid; gap: 40px; }
 .figure img { width: 100%; }
 /* A narrow screen scrolls a diagram sideways, since its words would be too small to read at the width of the screen. */
-@media (max-width: 760px) { .steps { grid-template-columns: minmax(0, 1fr); } .figure { overflow-x: auto; } .figure img { width: 920px; max-width: none; } }
+@media (max-width: 760px) { .steps { grid-template-columns: minmax(0, 1fr); } }
+@media screen and (max-width: 760px) { .figure { overflow-x: auto; } .figure img { width: 920px; max-width: none; } }
 .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 32px; }
 .notes p { margin: 0; color: var(--muted); font-size: 16px; }
 @media (max-width: 900px) { .notes { grid-template-columns: 1fr; } }
