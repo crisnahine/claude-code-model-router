@@ -1,5 +1,6 @@
 // The night shift: a house with a floor for each model, the strongest on top. A lit window is an agent at work, a dark one an agent that is done, and the
 // porter's lift stands where the last one started.
+import { ladderLines } from '../ladder'
 import { modelMark, modelName, money, paneLine, size, stateMark, styleOf } from '../marks'
 import type { Part } from '../marks'
 import { WIDEST } from '../svg'
@@ -46,11 +47,18 @@ function lineOf({ models, agents, manner }: Scene, width: number): Part[] | unde
 
 function terminal(kit: TerminalKit, scene: Scene, width: number): Picture[] {
   const [house, { manner }] = [houseOf(scene), scene]
+  const bare: House = { ...house, floors: house.floors.map(floor => ({ ...floor, said: 'no agent' })) }
+  const isNew = scene.models.every(({ count }) => !count)
   const houses = (['tall', 'low'] as const).flatMap((size: Size): Picture[] => {
-    const rows = houseRows(house, width, size, manner)
-    if (!rows) return []
+    const [whole, least] = [house, bare].map(one => houseRows(one, width, size, manner)?.length)
+    if (!whole || !least) return []
+    // Before the first agent the floors say what work each model gets. Words that would stretch a narrow house stand under it.
+    const under = isNew && whole > least ? ladderLines({ rungs: scene.models, beads: [] }, width, manner) : []
+    const [shown, rows] = under.length ? [bare, least] : [house, whole]
     // At rest too, so that it sees the first agent start and the last one end. It has a timer only between.
-    return [{ rows: rows.length, drawn: kit.Client({ key: 'night', module: './night-moving.ts', props: { house, width, size, manner }, width, height: rows.length }) }]
+    const drawn = kit.Client({ key: 'night', module: './night-moving.ts', props: { house: shown, width, size, manner }, width, height: rows })
+    // In the same place of the tree with the words and without them, since it goes on from the house that it drew last.
+    return [{ rows: rows + (under.length ? 1 + under.length : 0), drawn: kit.Box({ flexDirection: 'column', children: [drawn, ...(under.length ? [[], ...under] : []).map(line => paneLine(kit, line))] }) }]
   })
   const parts = lineOf(scene, width)
   return [...houses, ...(parts ? [{ rows: 1, drawn: paneLine(kit, parts) }] : [])]

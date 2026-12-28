@@ -5,7 +5,7 @@ import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent, Board, Gone, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Look } from '../../plugins/model-router/hooks/view/looks/look.ts'
 import type { Manner } from '../../plugins/model-router/hooks/view/marks.ts'
-import { kit, MOVING, past, raw, sizeOf } from './drawing.ts'
+import { all, kit, MOVING, past, raw, said, sizeOf } from './drawing.ts'
 
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
 const { drawStatus } = await import('../../plugins/model-router/hooks/view/draw.ts')
@@ -48,6 +48,16 @@ test('the house keeps its size from one agent to 500, and its windows with the n
     assert.equal((line.match(/[▆▂✗▬□]/g) ?? []).length + Number(more ?? 0), model.count, `floor ${at} of ${count} at ${width}, ${size}: ${line}`)
     if (model.count) assert.match(line, new RegExp(` ${model.count}(?: |$)`))
     if (more) assert.match(line, /\+\d+ +│/, 'the number stands clear of the wall')
+  }
+})
+
+test('a narrow house is as high before the first agent as after it, with the work of each model in words under it', () => {
+  const works: Routes = { ...VIEW, rungs: ['finding one thing, running checks', 'full lists, rules, clear briefs', 'design, review, research', 'when Claude names it'].map((work, at) => ({ name: FAMILIES[at]!, work })) }
+  for (const width of [34, 44, 52, 95]) for (const at of [0, 1]) {
+    const [empty, first] = [0, 1].map(count => night.terminal(kit(), sceneOf({ view: works, ...session(count), now: NOW, manner: 'bars' }), width)[at]!) as [any, any]
+    assert.deepEqual(...([empty, first].map(({ drawn }) => all(drawn, 'Client').map(({ props }) => props.height)) as [number[], number[]]), `${width}`)
+    assert.equal(sizeOf(empty.drawn, width).rows, empty.rows, `${width}`)
+    for (const { work } of works.rungs!) assert.ok(said(empty.drawn).join(' ').replace(/[ │]+/g, ' ').includes(work!.split(' ')[0]!), `${width}: ${work}`)
   }
 })
 
