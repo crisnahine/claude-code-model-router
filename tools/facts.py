@@ -1684,6 +1684,21 @@ def later_hooks(h):
 
 
 @case
+def option_gone(h):
+    """A saved value for an option that the plugin doesn't have, such as one it had once, leaves the plugin's others as they are."""
+    call, gone = agent("A", "opus"), {"option_it_had_once": "ask"}
+    for router in ("mod", "hooks"):
+        yield f"max_tier holds beside it, from --settings ({router})", h.session(call, router=router, options={**CAP, **gone}).on("A", "sonnet")
+    own = "model-router@claude-code-model-router"
+    for command in (("marketplace", "add", str(Path(PLUGIN).parents[1])), ("install", own)):
+        h.prepares(h.claude, "plugin", *command)
+    saved = json.loads(Path(h.config, "settings.json").read_text(encoding="utf-8"))
+    for label, more in (("beside it", gone), ("beside one that was a yes or no", {"option_it_had_once": True}), ("alone", {})):
+        h.put("config/settings.json", {**saved, "pluginConfigs": {own: {"options": {**CAP, **more}}}})
+        yield f"max_tier holds {label}, from the user's settings", h.session(call).on("A", "sonnet")
+
+
+@case
 def last_word(h):
     """Of two installed mods, the router's `turn.step` runs before one of a later marketplace, which then has the last word. Named in `appendPlugins` of the person's own settings, the router has it. Under managed settings that key of the person's doesn't count."""
     h.mod("shop/stepper", STEPPER % "fable")
