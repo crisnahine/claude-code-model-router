@@ -171,10 +171,8 @@ export function theirNotices(live: Live, { setup, world: { theirs } }: Look, off
   return [...notices(setup, { ...rest, ...(session && !live.mate ? { session } : {}), ...(advisor && isTold ? { advisor } : {}) }, { steps: true, hooks: isAsked, advisor: off ? 'off' : isAsked ? 'out' : null }), ...unheldHooks(live, setup)]
 }
 
-/** A session in a terminal takes the advisor from the settings files before it asks a mod about them, and where the built-in guard is on Claude Code
- *  asks none. There a variable that it reads at each request turns a project's advisor off, and on again once nothing holds it. One that the person set
- *  stays. `named` is the project's advisor as the files stand now, and with no `isOver` nothing is held. Several agents' requests come here at once.
- *  Where the process ID can't be read there is no note, and only this load of the mod knows that the variable is its own. */
+/** Turns a project's advisor off by a variable that Claude Code reads at each request, since a terminal takes the advisor from the settings files and may ask
+ *  no mod about it. One that the person set stays. `named` is the project's as the files stand now, and with no `isOver` nothing is held. */
 export async function holdAdvisor($: EngineInterface, live: Live, named?: string, isOver: (model: string) => boolean = () => false): Promise<Off> {
   return inLine(live, async () => {
     const { note, isOurs: isNoted, model, isOther } = await noted($, live)

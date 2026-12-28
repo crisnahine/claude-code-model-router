@@ -64,10 +64,8 @@ if [ "$1" = step ]; then
   version=${version%[-@]20[0-9][0-9][0-9][0-9][0-9][0-9]}
   case ${version#[a-z]*-} in [0-9]|[0-9][0-9]|[0-9]-[0-9]|[0-9]-[0-9][0-9]|[0-9][0-9]-[0-9]|[0-9][0-9]-[0-9][0-9]) ;; *) version= ;; esac
   place "$version" 9
-  # An agent that was given an exact ID runs on what `modelOverrides` gives for that, and the input names the ID all the same (measured on 2.1.358).
-  # So the name shows nothing where a settings file may hold any, in which an escape can spell each letter, or where the person's model-router.json
-  # ranks a model. They are searched together, once, without the zeros of UTF-16, and as one line, since `grep` takes long over many. Claude Code
-  # reads none over 2 MB (measured on 2.1.357), and a hook that takes 10 seconds lets the call through.
+  # An agent that was given an exact ID runs on what `modelOverrides` gives for that, though the input names the ID (measured on 2.1.358). So the name shows
+  # nothing where a settings file may hold any, whose letters an escape can spell, or where the person's model-router.json ranks a model.
   moved() {
     d=${CLAUDE_PROJECT_DIR:-$PWD}
     set --
@@ -89,6 +87,7 @@ if [ "$1" = step ]; then
     done
     [ "$#" != 0 ] || return 1
     command -v head >/dev/null && command -v tr >/dev/null || return 0
+    # On one line, since `grep` takes long over many. Claude Code reads no file over 2 MB.
     head -c 2097152 -- "$@" 2>/dev/null | LC_ALL=C tr -d '\000\n' | LC_ALL=C GREP_OPTIONS='' grep -q -e modelOverrides -e '"strength"' -e '\\u00[4-7]' 2>/dev/null
     [ "$?" != 1 ]
   }

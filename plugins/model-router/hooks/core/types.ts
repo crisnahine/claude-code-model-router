@@ -38,15 +38,13 @@ export type Definition = {
   isLost?: boolean // nothing tells for sure whose file it is: `source` is the likely one, or with no file found the one that is trusted least
 }
 
-/** Where settings run a name on another family's model than its own: that family, the setting that does it, and for the names a project's settings
- *  move, the family without them. `unranked`: those that run as a name nobody can place, with that name, for which the family only stands in. `unsure`: the
- *  weakest family that an alias may run on, where entries of modelOverrides leave more than one and nothing here tells which. */
+/** Where settings run a name on another family's model than its own. */
 export type Moves = {
-  runs: ReadonlyMap<string, string>
-  movedBy: ReadonlyMap<string, string>
-  unranked: ReadonlyMap<string, string>
-  projectMoves: ReadonlyMap<string, string>
-  unsure: ReadonlyMap<string, string>
+  runs: ReadonlyMap<string, string> // that family
+  movedBy: ReadonlyMap<string, string> // the setting that does it
+  unranked: ReadonlyMap<string, string> // the name nobody can place that it runs as, for which the family only stands in
+  projectMoves: ReadonlyMap<string, string> // for one that a project's settings move, the family without them
+  unsure: ReadonlyMap<string, string> // the weakest family that an alias may run on, where entries of modelOverrides leave more than one
 }
 
 /** The run a marked redo climbs from. `as` is the alias that its call or file named, where another model answered: empty for

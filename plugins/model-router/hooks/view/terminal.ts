@@ -165,9 +165,8 @@ const [BRACKETS, APART] = [4, 3] // the cells around a button's words, and betwe
 
 const wide = (made: readonly Made[]): number => made.reduce((sum, { label }) => sum + label.length + BRACKETS + APART, 0)
 
-/** No button has a letter as a hotkey, which would take the first letter of the next prompt once a click has put the focus in the pane. The one for the look
- *  comes right after the routing's, so that a second click meets it again. `trouble`: those that no line of the list has the button for.
- *  `most`: the rows of a low pane, where the buttons keep to one row. */
+/** None has a letter as a hotkey, which would take the first letter of the next prompt once a click has put the focus in the pane. `trouble`: those that no
+ *  line of the list has the button for. In a pane of `most` rows or fewer the buttons keep to one row. */
 function buttons(kit: Kit, shown: Shown, width: number, trouble: readonly Agent[], most = Infinity): Block {
   const { acts, look, manner } = shown
   const rests = resting(shown)
@@ -175,9 +174,10 @@ function buttons(kit: Kit, shown: Shown, width: number, trouble: readonly Agent[
   const route: Made = { key: `route-${turned}`, label: `turn routing ${isOff(shown) ? 'on' : 'off'}`, onPress: () => acts.route(turned) }
   const seen = trouble.length ? [seenOf(trouble, shown)] : []
   const retry: Made[] = rests.length ? [{ key: 'retry', label: `retry ${rests.join(', ')}`, onPress: acts.retry }] : []
-  const short: Made[] = manner === 'spoken' ? [] : [lookOf(shown)]
+  const short: Made[] = manner === 'spoken' ? [] : [lookOf(shown)] // a screen reader hears the same under each look
   const looks = short.map(one => ({ ...one, label: `look: ${look.name}` }))
   const close: Made = { key: 'close', label: 'close', onPress: acts.close }
+  // Right after the routing's button, the one for the look keeps its place from look to look, so that a second click meets it again.
   const all = [route, ...looks, ...seen, ...retry, close]
   const made = most === Infinity ? all : [all, [route, ...looks, ...seen, ...retry], [route, ...short, ...seen, ...retry], [route, ...short, ...seen], [route, ...seen]].find(some => wide(some) - APART <= width) ?? (most < ROOMY ? [route] : [route, ...short, ...seen, close])
   let [rows, end] = [0, width]
@@ -210,9 +210,8 @@ const apart = (kit: Kit, sections: readonly (readonly Block[])[], isApart: boole
   sections.filter(({ length }) => length).flatMap((some, at) => (at && isApart ? [blank(kit), ...some] : [...some]))
 
 type Folded = { blocks: () => Block[]; rows: number; most: number }
-/** The agents in `room` rows: those at work, which stand over the list where they leave it room, the failed and the stopped, as many of the others as fit
- *  and the rest by when they ended. `rows` is what they take, which can be more than there are, and `most` counts those others. `blocks` draws them,
- *  which an open group makes the costly part. */
+/** The agents in `room` rows: those at work, the failed and the stopped, as many of the others as fit, which `most` counts, and the rest by when they ended.
+ *  `rows` is what they take, which can be more than there are. `blocks` draws them only when asked, since an open group makes that costly. */
 function folded(kit: Kit, shown: Sized, { rowOf, foldAt }: Once, width: number, room: number, draw: Row, isApart: boolean): Folded {
   const { working, trouble, ended } = foldAt(Infinity)
   const works = working.map(agent => rowOf(draw, agent))
@@ -358,11 +357,19 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
 }
 
 type Draw = readonly [Row, rowGap: number]
-/** What a pane is made of. `pictures` has the look's, the tallest first. `head` stands for the top, the picture and the counts where there is little room, and
- *  the last of `draws` takes the fewest rows. For the head stand `title` over a picture that says the counts, `tally`, which wraps to say each count and
- *  the cost, where there are rows for it, and `low` where it alone is over the list and has room for the button of the failed. `bare` has the one for the look
- *  too, for a pane with no row of buttons. */
-type Parts = { top: Block; pictures: readonly Block[]; sums: Block[]; head: Block; title?: Block; tally?: Block; low?: Block; bare?: Block; draws: readonly Draw[]; end: Block[]; gap: number }
+type Parts = {
+  top: Block
+  pictures: readonly Block[] // the look's, the tallest first
+  sums: Block[]
+  head: Block // stands for the top, the picture and the counts where there is little room
+  title?: Block // stands for the head over a picture that says the counts
+  tally?: Block // the same, wrapped to say each count and the cost
+  low?: Block // the head alone over the list, with the button of the failed
+  bare?: Block // the head with the button for the look too, for a pane with no row of buttons
+  draws: readonly Draw[] // the last takes the fewest rows
+  end: Block[]
+  gap: number
+}
 
 function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts {
   const { board = { agents: [] }, manner, look } = shown

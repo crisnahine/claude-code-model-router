@@ -618,8 +618,7 @@ export class Setup {
   })
 
   /** The one of `ends` that a name counts as where it may run as each: the strongest, but under a limit first one over the cap, then one under the floor.
-   *  With the mod, which holds each request, that goes only for a request (`isSent`), where a project's settings have a say, and for the floor where no model is
-   *  sure to run from it up. */
+   *  With the mod, which holds each request, that goes only for a request (`isSent`) and where a project's settings have a say. */
   private worst(ends: Ends, isSent = false): string | null {
     const { reg, isLimited, input: { isAliasOnly, options: { cap, floor } } } = this
     const all = [...ends.keys()]
@@ -667,9 +666,8 @@ export class Setup {
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
   readonly named = lazy(() => this.movesOf(true))
   readonly byVariable = lazy(() => (this.parents().size ? this.movesOf(false) : this.named()))
-  /** The other family that a call or a file which names the alias `name` may run on (`end`), where modelOverrides moves a version of it and nothing here tells
-   *  whether the alias runs that one; null where that is known. `to` is what the entry gives, where nobody can rank it. Under a limit `runs` counts one
-   *  that is outside as moved all the same. */
+  /** The other family that the alias `name` may run on (`end`), where modelOverrides moves a version of it and nothing here tells whether the alias runs that
+   *  one. Null where that is known. `to` is what the entry gives, where nobody can rank it. */
   mayMove(name: string): { end: string; to?: string | undefined } | null {
     const ends = this.endsOf(name, this.lists, true)
     const end = this.named().runs.get(name) ?? this.reg.strongest([...ends.keys()].filter(end => end !== name))

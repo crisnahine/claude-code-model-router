@@ -29,9 +29,8 @@ async function release($: EngineInterface, live: Live, was: string | undefined):
   if (await $.env.get('CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES') === '1') await $.env.set('CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES', says ?? was)
 }
 
-/** Turns the summaries off while a held agent runs, and on again after it, or at once where `isLast`. A value of the person's that turns them off
- *  stays, and any other comes back. The note holds the process ID and that value, so a `claude` that a shell command starts knows that it inherited
- *  both, and drops them. Where that ID can't be read, this load of the mod keeps the note. Never throws. */
+/** Turns the summaries off while a held agent runs, and on again after it, or at once where `isLast`. A value of the person's that turns them off stays.
+ *  The note holds the process ID, so a `claude` that a shell command starts knows that it inherited it. Never throws. */
 export async function holdProgress($: EngineInterface, live: Live, isLast = false): Promise<void> {
   await inLine(live, async () => {
     const [note, isHeld] = [await $.env.get('MODEL_ROUTER_PROGRESS') || live.unwritten, !isLast && await isAnyHeld($, live)]

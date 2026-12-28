@@ -62,13 +62,10 @@ main_of() {
   case $link in *\\*|*/|*/.|*/.[!A-Za-z0-9_-]*) return 1 ;; */*) ;; *) case $1/ in */worktrees[/\\]*) return 1 ;; esac ;; esac
   case $tree in "/$link") ;; */[!A-Za-z0-9_.-]*) return 1 ;; */*) ;; *) main=$from${link%"worktrees/$tree"} main=${main%/} main=${main%/.git} ;; esac
 }
-# The folders a project's files lie in, one to a line: from the start folder up to the repository's root, and the main copy of a
-# linked worktree. The home folder is no project, and its .claude is the user's own, with the local settings of a session started there.
-# `kinds` lists their folders of skills and of commands, where a worktree takes from the main copy the one it hasn't. `lost` says that nothing here tells
-# where that copy is.
+# The .claude folders of a project, one to a line, from the start folder up to the repository's root. The home folder's is the person's own.
 folders=
-lost=
-kinds=
+lost= # set where nothing tells where a worktree's main copy is
+kinds= # their folders of skills and commands, where a worktree takes from its main copy the one it hasn't
 home=
 d=${CLAUDE_PROJECT_DIR:-$PWD}
 case $d in *\\*) d=$(cd "$d" 2>/dev/null && pwd) || d=$PWD ;; esac
@@ -224,13 +221,9 @@ gather() {
     case $project in *"$nl$name="*) ;; *) mine="$mine$name=$(printf '%s' "${pair#*=}" | names)$nl" ;; esac
   done
 }
-# Sets `family` to what the model $1 counts as, as in the router: what its name says, else what the person's own settings give it for, one inside
-# the limits before the others. The name counts as it is written, and only one that nobody wrote so goes by its other form, with [1m] or without.
-# Else the session's own model is what `session_family` says, in the person's model-router.json or as an option that an older version saved.
 latest= turns=
-# Sets `latest` to the session's own model and `turns` to the one that its turn runs on, each behind a `=`, once. The transcript has a row for the first
-# wherever that changes, and none where a skill or a fallback puts one turn on another (measured on 2.1.356 and 2.1.358). Without one, the last asked is both.
-# Its object is the first in the row: one further in stands in the input or the result of a tool, where anybody can write it.
+# Sets `latest` to the session's own model and `turns` to the one that its turn runs on, each behind a `=`, once. They differ where a skill or a fallback
+# puts one turn on another. Only the first object of a row counts: one further in is a tool's text, where anybody can write it.
 own_model() {
   [ -z "$latest" ] || return 0
   talk=$(transcript)
@@ -250,6 +243,8 @@ own_family() {
   if [ "$rank" != 0 ] && { [ "$cap" = 0 ] || [ "$rank" -le "$cap" ]; } && theirs_set SESSION_FAMILY; then said=$(plain "$(saved session_family)"); rank "$said"; fi
   [ "$rank" != 0 ] || said=none
 }
+# Sets `family` to what the model $1 counts as, as in the router: what its name says, else what the person's own settings give it for, one inside the limits
+# before the others, else the session's own. Only a name that nobody wrote so goes by its other form, with [1m] or without.
 stands() {
   family "$1"
   [ -z "$family" ] && [ -n "$1" ] || return 0

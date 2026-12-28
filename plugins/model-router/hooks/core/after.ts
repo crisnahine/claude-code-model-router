@@ -89,10 +89,8 @@ function newerAs(setup: Setup, { projectPins }: World['around'], model: string, 
   return counts && `${plain(bare(model))}, of a family that nothing here knows, ${counts}`
 }
 
-/** The same as `strayedTo` of the name that Claude Code tells a hook an agent's last request asked for. A name nobody can rank counts as outside where a project's
- *  settings give it, as with the mod: to an ID or a family, or to every agent where it says no family itself, as in a project's agent files. So does a whole ID of
- *  a newer family. Any other can come from a setting that no hook sees, such as an organization's in the Windows registry. Nor does anything tell which of
- *  several files gave it. */
+/** The same as `strayedTo` of the name that a hook hears an agent's last request asked for. One nobody can rank counts as outside only where a project's
+ *  settings give it or it is a whole ID of a newer family: any other can come from a setting no hook sees, such as an organization's in the Windows registry. */
 export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'>, model: string, turns: string | null = null): string | null {
   const { reg, input } = setup
   const { vast } = world.theirs

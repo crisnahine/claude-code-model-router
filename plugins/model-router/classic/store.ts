@@ -34,11 +34,21 @@ export type Sent = Meant & {
 }
 /** Checks an agent left running in the background, by the id that names the output file, each with when it started. */
 export type Away = Readonly<Record<string, { check: Check; at: number }>>
-/** How an agent's last run ended. `isEmpty`: with no word of its own, which proves nothing of its model. `hasChanged`: that run or one before it changed the project's files.
- *  `isToldMoved`: Claude is told that it moved outside the limits. `stopped`: what Claude reads where the router stopped it for that,
- *  `stays` the model of one that never ran inside, on which a message would wake it, and `strayed` where it ran outside them to its end.
- *  `sent`: what its call went out with, where that was above the cap. `by`: the one model, by its version, that every answer of that run came from. */
-export type End = { at: number; ran: { model: string; effort: string | null; level: string | null; isMoved?: true } | null; answered: boolean; isEmpty?: true; hasChanged?: true; isToldMoved?: true; stopped?: string; stays?: string; strayed?: string; by?: string; sent?: Pick<Sent, 'asked' | 'cap'>; away?: Away }
+/** How an agent's last run ended. */
+export type End = {
+  at: number
+  ran: { model: string; effort: string | null; level: string | null; isMoved?: true } | null
+  answered: boolean
+  isEmpty?: true // with no word of its own, which proves nothing of its model
+  hasChanged?: true // that run or one before it changed the project's files
+  isToldMoved?: true // Claude is told that it moved outside the limits
+  stopped?: string // what Claude reads where the router stopped it for that
+  stays?: string // the model of one that never ran inside them, on which a message would wake it
+  strayed?: string // the one it ran on to its end where that is outside
+  by?: string // the one model, by its version, that every answer of that run came from
+  sent?: Pick<Sent, 'asked' | 'cap'> // what its call went out with, where that was above the cap
+  away?: Away
+}
 /** A teammate, by the type it was started as. Claude Code lists it as running also while it waits for work. */
 type Mate = { type: string; isWorking: boolean }
 /** `other` where only a session's start has named the model: in plan mode `opusplan` and `haiku` run another than it says (measured on 2.1.358). */

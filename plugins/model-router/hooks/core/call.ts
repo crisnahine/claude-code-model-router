@@ -474,9 +474,8 @@ export function closedName({ reg, settings }: Setup, { facts, decision: { action
   return (alone === SESSION ? facts.parent : alone) === model ? null : name
 }
 
-/** Whether a call that isn't refused runs otherwise than without the router. One that it leaves on the model it names has a model in its `answer` only
- *  where a listed ID goes out, since that model's alias would run its conversation's. Where nobody can tell what it runs on
- *  without the router, the name counts. */
+/** Whether a call that isn't refused runs otherwise than without the router. Where it stays on the model it names, only a listed ID puts a model in its
+ *  `answer`, since that model's alias would run the conversation's. Where nobody can tell what it runs on, the name counts. */
 function isChanged(setup: Setup, { facts, decision, answer, ends }: Parts & Outcome): boolean {
   const { action, model, was, effort, isHeld } = decision
   if (isHeld || action !== 'rewrite') return isHeld || !!answer?.model

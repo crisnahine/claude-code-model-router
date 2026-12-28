@@ -2277,8 +2277,7 @@ var Setup = class {
     return new Map(given2.filter(([, to]) => !this.told(to)).map(([by, to]) => [bare(to), by]));
   });
   /** The one of `ends` that a name counts as where it may run as each: the strongest, but under a limit first one over the cap, then one under the floor.
-   *  With the mod, which holds each request, that goes only for a request (`isSent`), where a project's settings have a say, and for the floor where no model is
-   *  sure to run from it up. */
+   *  With the mod, which holds each request, that goes only for a request (`isSent`) and where a project's settings have a say. */
   worst(ends2, isSent = false) {
     const { reg, isLimited: isLimited2, input: { isAliasOnly, options: { cap, floor } } } = this;
     const all = [...ends2.keys()];
@@ -2323,9 +2322,8 @@ var Setup = class {
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
   named = lazy(() => this.movesOf(true));
   byVariable = lazy(() => this.parents().size ? this.movesOf(false) : this.named());
-  /** The other family that a call or a file which names the alias `name` may run on (`end`), where modelOverrides moves a version of it and nothing here tells
-   *  whether the alias runs that one; null where that is known. `to` is what the entry gives, where nobody can rank it. Under a limit `runs` counts one
-   *  that is outside as moved all the same. */
+  /** The other family that the alias `name` may run on (`end`), where modelOverrides moves a version of it and nothing here tells whether the alias runs that
+   *  one. Null where that is known. `to` is what the entry gives, where nobody can rank it. */
   mayMove(name) {
     const ends2 = this.endsOf(name, this.lists, true);
     const end = this.named().runs.get(name) ?? this.reg.strongest([...ends2.keys()].filter((end2) => end2 !== name));

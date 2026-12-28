@@ -250,10 +250,8 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     return { ...done, context: (done.context ?? []) as string[] }
   }
 
-  /** One Agent call: its spawn, its run with `work`, and its answer. `runs` is the model it resolves to; a `background` one answers as it starts,
-   *  also where it `fails` later, and its `report` is the prompt that comes once it ended. `moved` is what a later mod makes of the spawn.
-   *  `says` is its last text, none where it ran out of turns. `unheard` are the models of requests of its that no mod hears of. `isLate`: another mod holds the end of its turn, which `completes` then tells of.
-   *  `fallsTo` is the model it falls back to, with no answer to its first request. */
+  /** One Agent call: its spawn, its run with `work`, and its answer, which a `background` one gives as it starts. `runs` is the model it resolves to, `moved`
+   *  what a later mod makes of the spawn, `unheard` the models of requests that no mod hears of, and `fallsTo` the one it falls back to. */
   const agent = async (input: Input, { runs = (sent: Input) => sent.model ?? sent.parentModel, work = async (_: string) => {}, waits, from, background = false, fails, reason = fails ? 'error' : 'answer', by,
     result = {}, workflow, kind = {}, moved, isLate = false, says = 'done', unheard = [], fallsTo }: any = {}): Promise<Played> => {
     const [tool_use_id, id] = [`toolu_${++ids}`, `a${ids}`]

@@ -1,6 +1,5 @@
-// The mod and the settings hooks read the same machine and send the same call: an agent runs on one model whichever of them is there.
-// What Claude Code runs for a call is worked out here from its docs (sub-agents.md, Choose a model). Forks and exact versions are left out, since
-// GUIDE.md says how the paths differ there.
+// The mod and the settings hooks read the same machine and send the same call: an agent runs on one model whichever of them is there. What Claude Code runs is
+// worked out here from its docs (sub-agents.md, Choose a model). Forks and exact versions are left out, since GUIDE.md says how the paths differ there.
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'

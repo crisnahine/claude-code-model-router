@@ -30,10 +30,8 @@ const loosened = (parts: readonly Part[], isTiny: boolean): Part[] => parts.map(
 /** A model's mark, for beside its name: a reader that can't see it has the name. */
 export const modelMark = (kit: Kit, look: Look, model: string): RenderElement => kit.Svg({ ...look.modelIcon(model), alt: '' })
 
-/** An agent: its name, time and cost, and under them what it runs on and why. In a narrow pane the time and the cost end that second line,
- *  since in columns of their own they would leave the name no room. VS Code wraps a row that doesn't say `nowrap`, which would put
- *  each mark on a line of its own over a long text, and lets a text that stands in a row itself be no narrower than its longest word. A low pane
- *  has the reason and the effort only once the agent is unfolded, since with them hardly one agent was in sight. */
+/** An agent: its name, time and cost, and under them what it runs on and why. A low pane has the reason and the effort only once the agent is unfolded.
+ *  VS Code wraps a row that doesn't say `nowrap`, and lets a text that stands in a row itself be no narrower than its longest word. */
 function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number, isLow: boolean): RenderElement {
   const [isNarrow, isTiny, isOpen] = [columns < NARROW, columns < TINY, isUnfolded(agent, shown)]
   const route = routeOf(shown.view, agent)
@@ -77,9 +75,8 @@ function agentRow(kit: Kit, agent: Agent, shown: Shown, columns: number, draw: N
 
 const OPENED = 100 // the cards of an open group
 
-/** The agents, each with more to say: those at work, the failed and the stopped until the person has seen them, the latest of the others, and the
- *  rest by when they ended. The desktop app makes a whole card the button for it; the others draw only a button's label, so there one button opens
- *  them all. */
+/** The agents, each with more to say, and the rest by when they ended. The desktop app makes a whole card the button for more. The others draw only a
+ *  button's label, so there one button opens them all. */
 function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow: boolean): RenderElement {
   const { acts, unfolded, open, gone = [], now } = shown
   const { working, trouble, ended, groups } = listOf(shown, isLow ? FEW : mostOf(shown))

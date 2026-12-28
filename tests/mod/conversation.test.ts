@@ -1146,10 +1146,8 @@ test('where the chosen model gives no answer, the session\'s own gets the reques
 const OPUS_48 = 'claude-opus-4-8'
 const STOP = { answer: 'HALF', stopReason: 'refusal' }
 const NONE = { answer: '', stopReason: null, usage: null } // also of an answer that is stopped before its first word
-/** A prompt whose answer a safety classifier stops, after `calls` requests that were answered. Claude Code then asks once more on the model it named before, unless `isOnce`.
- *  Where `to` is set it stops that one too: Claude Code closes the hook, puts the session on `to` and asks there, all as seen live on 2.1.358. At a terminal
- *  `$.session.model()` names that one only `late` reads later, and under managed settings no mod hears of it. `between` runs before each request that follows a stop.
- *  `isLeft`: the turn ends before that last one. Gives the models of each request. */
+/** A prompt whose answer a safety classifier stops, after `calls` answered requests. Claude Code asks once more on the model before, unless `isOnce`. Where `to`
+ *  is set that one is stopped too, and it asks on `to`, as seen live on 2.1.358. `between` runs before each request after a stop. Gives the models of each. */
 async function stopped(s: Awaited<ReturnType<typeof talk>>, text: string, { to, isHeard = true, late = 0, first = STOP, calls = 0, isOnce = false, isLeft = false, between = async () => {}, waits, reason = 'answer' }: Dict = {}): Promise<string[][]> {
   const [turnId, from] = [`stopped ${text}`, s.engine.model]
   await s.prompt(text)

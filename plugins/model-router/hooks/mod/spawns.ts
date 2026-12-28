@@ -39,12 +39,11 @@ function isMovedOn({ reg }: Setup, trace: Next['trace'], sent: string | undefine
 
 const isForked = (live: Live, { parentAgentId }: AgentSpawnInput): boolean => !!parentAgentId && !!live.loops.get(parentAgentId)?.isForked
 
-/** What the call finds from the conversation it comes from. A main one that was resumed counts as on the person's own model, but a fork takes the one that
- *  Claude Code put it on. In plan mode Claude Code names Sonnet for a main one on `opusplan` and Haiku for one on `haiku`, though its requests
- *  go out on Opus and on Sonnet, and so do those of an agent that takes over its model (measured on 2.1.358). */
+/** What the call finds from the conversation it comes from. In plan mode Claude Code names Sonnet for a main one on `opusplan` and Haiku for one on `haiku`,
+ *  though its requests, and those of an agent that takes over its model, go out on Opus and on Sonnet (measured on 2.1.358). */
 async function lookFrom($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<{ found: Look; from: Sent['from'] }> {
   const isNested = !!e.parentAgentId
-  // One that a skill's agent starts comes from the person's own model too, where that agent does.
+  // A resumed main one counts as on the person's own model, and so does a skill's agent that runs on it. A fork takes the model Claude Code put it on.
   const from = { parent: (isNested && !isForked(live, e)) || e.fork ? e.parentModel : ownOf(live, e.parentModel), isNested }
   const found = await look($, live, from)
   const [{ reg, input }, { model }] = [found.setup, live.turn]
