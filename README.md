@@ -12,7 +12,7 @@ Model Router is a free Claude Code plugin that switches models for you. On Claud
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-**Nothing to set if you never changed Claude Code's default**, Opus 5.6 at `medium` effort. There `session_routing`, which is at `auto`, sorts your prompts [at a terminal or in an app](docs/GUIDE.md#session-routing). If you saved a model or an effort above `medium`, or have another default, set it to `always` in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). In a conversation that is already open, type `/clear` first. No setting goes above the model of your session, which is your current run of Claude Code. Sonnet works at its own effort, also where yours is higher. With `off` your own conversations stay as they are.
+**Nothing to set if you never changed Claude Code's default**, Opus 5.6 at `medium` effort. There `session_routing`, which is at `auto`, sorts your prompts [at a terminal or in an app](docs/GUIDE.md#session-routing). If you saved a model or an effort above `medium`, or have another default, set `session_routing` to `always` in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). After that change, type `/clear` in a conversation that is already open. No setting goes above the model of your session, which is your current run of Claude Code. Sonnet works at its own effort, also where yours is higher. With `off` your own conversations stay as they are.
 
 <!--block chart-saving-->
 
