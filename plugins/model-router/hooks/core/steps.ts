@@ -1,7 +1,7 @@
 // What one request of a subagent goes out on. A fork, a skill or a fallback starts with no `agent.spawn`, and Claude Code can move an
 // agent to another model mid-run, so each request is held to the user's limits on its own.
 import { unrankedText } from './claude'
-import { bare } from './ids'
+import { bare, TIERS } from './ids'
 import { byTheirs, managedPins, rankIt, unreadWhy } from './limits'
 import { LIST, MAPS, PRECEDENCE, THEIRS } from './lists'
 import type { Source } from './lists'
@@ -105,7 +105,6 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
 const unreadStop = (files: readonly string[]): string =>
   `Model Router: ${unreadWhy(files)}, and this agent stopped. Start it again, or where that doesn't help, ask the user to look at the file.`
 
-export const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
 /** The stop where the check of a request failed or took too long, and a project's settings may run a name on another model by what they last said. */
 export const blindStop = (settings: Partial<Record<Source, unknown>>): string | null => {
   const files = THEIRS.filter(source => {

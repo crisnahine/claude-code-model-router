@@ -240,6 +240,8 @@ Sessions and hooks write at the same time. The mod writes with a version. It tri
 
 **The router sends aliases.** `haiku`, `sonnet`, `opus` and `fable` go out, and Claude Code picks the version. A new model version then needs no release of this plugin. The guide names the aliases too. An exact ID goes out only where someone named it, where the agent inherits a `[1m]` model, or where a cloud provider wouldn't run the alias beside the model list, which names an ID it takes. In a resumed conversation that `session_routing` had moved, the session's own model goes out by its ID too. The step guard also sends one where the lists may block the alias, since Claude Code drops a blocked name on a request. It is then an ID the lists permit. For a family that a project's settings touch under a limit, only one that a list names whole will do.
 
+**A new family starts in `config/models.json`.** Some lists of the families stay by hand, since they work where nothing can read that file. `families.test.ts` names each file and list that lacks one. What the guide, the sorting text and `claude.ts` say of a family is a choice for each, and no test asks for it.
+
 **The redo mark is in `description`.** The brief of work sent again is another one, while the guide has Claude keep that field and put the mark in front of it.
 
 **The step guard exists beside the spawn.** A fork, a skill and a `fallbackModel` chain all put an agent on a model with no start to route. Claude Code also forgets a changed model after each request, so the guard holds every one. With no limit set, it looks only at an agent moved off its first model. It holds that one only where a project's `fallbackModel` chain made it stronger than the session's.

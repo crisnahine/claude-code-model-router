@@ -2,7 +2,7 @@
 import type { Call } from './call'
 import { build } from './config'
 import type { Config } from './config'
-import { areaOf, bare } from './ids'
+import { areaOf, bare, TIERS } from './ids'
 import { EFFORT, FORCE, LEVEL, VARIABLE, WORKFLOW } from './limits'
 import { layerOf, LIST, MAPS, MODES, PRECEDENCE, THEIRS } from './lists'
 import type { Layer, Layers, Source } from './lists'
@@ -17,7 +17,6 @@ import type { Dict } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
 const CHOOSERS = ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL'] // those that name the session's model
-const FAMILIES = ['HAIKU', 'SONNET', 'OPUS', 'FABLE'] // those Claude Code reads an ANTHROPIC_DEFAULT_<FAMILY>_MODEL for
 const pinOf = (family: string): string => `ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`
 /** The variables whose source counts: one managed settings set stands even outside the user's limits, and a project's only lowers a call. */
 const PINS = [FORCE, VARIABLE, WORKFLOW, EFFORT, LEVEL]
@@ -40,7 +39,7 @@ const SERVER: Readonly<Record<string, readonly string[]>> = {
   CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: ['ANTHROPIC_GOOGLE_CLOUD_BASE_URL', 'ANTHROPIC_GOOGLE_CLOUD_LOCATION'],
 }
 /** Every variable the router reads. */
-export const VARIABLES: readonly string[] = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, ...CHOOSERS, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
+export const VARIABLES: readonly string[] = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, ...CHOOSERS, ...TIERS.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
 export const FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
 
 export type Raw = {

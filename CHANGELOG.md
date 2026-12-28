@@ -46,6 +46,7 @@
 - Claude Code's order of efforts is written once.
 - `routeCall` says once what a call ends on, where it may end instead and whether the router changed it.
 - One table of machines now runs through both readers of a machine, the mod's and the settings hooks', in `tests/mod/readers.test.ts`.
+- Where a list of the model families is kept by hand, `tests/mod/families.test.ts` names its file when `config/models.json` has another one.
 
 ## 0.3.3 - 2026-12-28
 

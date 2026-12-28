@@ -4,6 +4,9 @@ import type { Registry } from './registry'
 
 type Version = readonly number[]
 
+/** The families, the weakest first, as in `config/models.json`, for where nothing can read that. `families.test.ts` holds the two together. */
+export const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
+
 /** A model name as the tables key it: lower case, with no blanks around it and no [1m] at its end. Claude Code cuts nothing else off one in a list
  *  (measured on 2.1.358). */
 export const bare = (model: unknown): string => (typeof model === 'string' ? model.trim().toLowerCase().replace(/\[1m\]$/, '') : '')
