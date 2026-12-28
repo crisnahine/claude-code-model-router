@@ -56,6 +56,7 @@
 - The table of all benchmark rounds has a module of its own, `bench/all_rounds.py`. `docs/BENCHMARKS.md` is the same as before.
 - The four benchmark reviews count findings by one piece of code, and no longer by a copy each. No grade changes.
 - One piece of code tells five benchmark checks which files a run changed. The check of `migrate-logging-six-packages` no longer fails a right answer for what a tool left in a protected folder, such as `.pytest_cache`.
+- A test runs the generator of each generated benchmark task and compares its files. Five generators now write `task.json` with the same line ends on Windows too.
 
 ## 0.3.3 - 2026-12-28
 

@@ -298,8 +298,7 @@ def main():
              for s in SERVICES}
     write(HERE / "services.py", '"""What each service did with httpkit 1, written by generate.py."""\nSERVICES = '
           + json.dumps(table, indent=4) + "\n")
-    (HERE / "task.json").write_text(json.dumps({"class": "implementation", "revision": 1, "brief": BRIEF}, indent=2) + "\n",
-                                     encoding="utf-8")
+    write(HERE / "task.json", json.dumps({"class": "implementation", "revision": 1, "brief": BRIEF}, indent=2) + "\n")
 
 
 def _ms(style, default):

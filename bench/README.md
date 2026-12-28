@@ -268,7 +268,7 @@ Rules for a check:
 
 A row keeps a hash of what graded it (`run.check_hash`). It covers the task's folder but for `wrong/`, `right/`, `task.json` and `generate.py`, and the scripts beside the tasks that checks load. A new file counts by itself. A new script that only writes tasks goes into `run.TASK_WRITERS`, which leaves it out.
 
-A task with a `generate.py` has its files written by it, the same bytes on every system. `reviewgen.py` does that for two of the reviews.
+A task with a `generate.py` has its files written by it, the same bytes on every system. `reviewgen.py` does that for two of the reviews. Change the generator and run it again, never the files that it writes: `GeneratedTasks` in `tests/test_bench.py` runs each one in a copy and compares.
 
 A review's shipped code can hold a real defect that nobody seeded. Three checks list theirs in `ALSO_REAL`, where a finding is neither needed nor stray. `ReviewKeys` in `tests/test_bench.py` makes each one happen, so a new entry needs its proof there.
 

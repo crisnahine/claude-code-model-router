@@ -319,8 +319,7 @@ def main():
     variant("wrong/an-extra-key", [dict(i, notes="") for i in items], "item 1 isn't an object with exactly")
     variant("wrong/a-bare-list-of-names", [i["contract"] for i in items], "item 1 isn't an object with exactly")
 
-    (HERE / "task.json").write_text(json.dumps({"class": "document", "revision": 1, "brief": BRIEF}, indent=2) + "\n",
-                                     encoding="utf-8")
+    write(HERE / "task.json", json.dumps({"class": "document", "revision": 1, "brief": BRIEF}, indent=2) + "\n")
 
 
 if __name__ == "__main__":

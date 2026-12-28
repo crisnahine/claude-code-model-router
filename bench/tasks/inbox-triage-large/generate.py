@@ -262,8 +262,7 @@ def main():
     variant("wrong/a-queue-that-does-not-exist", dict(answer, queues=dict(queues, **{ids[2]: "support"})),
             f"{ids[2]} is support")
 
-    (HERE / "task.json").write_text(json.dumps({"class": "operations", "revision": 1, "brief": BRIEF}, indent=2) + "\n",
-                                     encoding="utf-8")
+    write(HERE / "task.json", json.dumps({"class": "operations", "revision": 1, "brief": BRIEF}, indent=2) + "\n")
 
 
 if __name__ == "__main__":

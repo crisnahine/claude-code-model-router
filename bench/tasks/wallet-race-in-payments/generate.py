@@ -563,7 +563,7 @@ def transfer(store, src, dst, cents):
     task = {"class": "root-cause", "revision": 3, "revisions": {
         "2": "what a run's tools leave beside the work, such as pytest's cache, no longer counts as a changed file",
         "3": "two locks taken in the order of hash() fail, since each worker process hashes a string its own way"}, "brief": BRIEF}
-    (HERE / "task.json").write_text(json.dumps(task, indent=2) + "\n", encoding="utf-8")
+    write(HERE / "task.json", json.dumps(task, indent=2) + "\n")
 
 
 if __name__ == "__main__":

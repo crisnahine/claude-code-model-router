@@ -3267,6 +3267,30 @@ class SharedRules(unittest.TestCase):
                 self.assertEqual(graded.verdict, "pass", graded.reason)
 
 
+class GeneratedTasks(unittest.TestCase):
+    def test_each_generated_task_holds_what_its_generator_writes_today(self):
+        tasks, skip = run.BENCH / "tasks", shutil.ignore_patterns("__pycache__", ".DS_Store")
+
+        def files(folder):
+            return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*")
+                    if path.is_file() and path.name != ".DS_Store" and "__pycache__" not in path.parts}
+
+        made = {path.parent.name: ["generate.py"] for path in sorted(tasks.glob("*/generate.py"))}
+        made.update({path.parent.name: ["../reviewgen.py", path.parent.name] for path in sorted(tasks.glob("review-*/facts.py"))})
+        self.assertGreaterEqual(len(made), 18)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp).resolve() / "tasks"
+            shutil.copytree(tasks, copy, ignore=skip)
+            for name, (script, *rest) in made.items():
+                with self.subTest(task=name):
+                    if name != "deadlock-three-modules":  # its generator writes the handlers alone
+                        shutil.rmtree(copy / name / "repo")
+                    res = subprocess.run([sys.executable, "-B", script, *rest], cwd=copy / name, capture_output=True, text=True)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    was, now = files(tasks / name), files(copy / name)
+                    self.assertEqual(sorted(n for n in {*was, *now} if was.get(n) != now.get(n)), [])
+
+
 class HardTasks(unittest.TestCase):
     """The tasks built to tell a small model from a strong one: a real repository, a test the agent can run, and a
     check that knows more than that test."""
