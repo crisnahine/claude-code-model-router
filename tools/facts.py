@@ -175,6 +175,12 @@ class Home:
         if done.returncode:
             raise Broken(f"`{' '.join([os.path.basename(command[0]), *command[1:]])}` {'ran past its time limit' if late else 'failed'}: {(done.stderr or done.stdout).strip()[-400:]}")
 
+    def worktree(self) -> None:
+        """A linked worktree of the project, in the folder `tree` beside it."""
+        git = ["git", "-C", self.work, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+        subprocess.run([*git, "worktree", "add", "-q", "--detach", os.path.join(self.folder, "tree")], check=True)
+
     def shown(self, ran: Ran) -> Ran:
         """The session, kept as the last one, where it shows anything."""
         self.ran.append(ran)
@@ -916,9 +922,7 @@ def agent_file_size(h):
 @case
 def worktree_agents(h):
     """A linked worktree takes the agents of its main copy only where its own top folder has no folder `.claude/agents`, whatever is in that one. A plain file there hides none from the router either, and so for skills."""
-    git = ["git", "-C", h.work, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]
-    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
-    subprocess.run([*git, "worktree", "add", "-q", "--detach", os.path.join(h.folder, "tree")], check=True)
+    h.worktree()
     h.agents(twin="haiku")
     os.makedirs(os.path.join(h.folder, "tree/sub"))
     def takes(below: str = "../tree") -> bool:
@@ -945,9 +949,7 @@ def worktree_agents(h):
 @case
 def worktree_file(h):
     """A linked worktree has the local settings of its main copy also where its `.git` file is written another way than Git does. Without the mod `max_tier` holds a stage there too."""
-    git = ["git", "-C", h.work, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]
-    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
-    subprocess.run([*git, "worktree", "add", "-q", "--detach", os.path.join(h.folder, "tree")], check=True)
+    h.worktree()
     h.put("work/.claude/settings.local.json", {"modelOverrides": {"claude-haiku-5-5": "claude-fable-5-2"}})
     calls = [tool("Workflow", script=stage("hidden", ", { model: ['claude-haiku-5-5'][0] }")), shell("sleep 1")]
     link = f"{h.work}/.git/worktrees/tree"
