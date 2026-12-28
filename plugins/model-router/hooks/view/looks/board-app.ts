@@ -1,5 +1,6 @@
 // The board in an app: dark tiles with large figures, and a row for each agent with its state on a tile. A tile that changed turns over once, by the picture itself.
 import type { RenderElement } from 'claude-code'
+import { sumOf } from '../../core/usage'
 import { cut, familyOf, modelName, money } from '../marks'
 import type { State } from '../marks'
 import { modelIcon, svg } from '../svg'
@@ -72,7 +73,7 @@ export function appBoard(kit: AppKit, scene: Scene, width: number): RenderElemen
   return kit.Box({ flexDirection: 'column', rowGap: 0.6, children: [
     kit.Box({ alignItems: 'flex-start', columnGap: APART, rowGap: 0.5, flexWrap: 'wrap', children: [...numbers, ...spent] }),
     kit.Box({ alignItems: 'center', columnGap: APART, rowGap: 0.3, flexWrap: 'wrap', children: models.map(({ name, count, usd, isShort, out, states }) => kit.Box({ alignItems: 'center', columnGap: 0.6, flexWrap: 'nowrap', flexShrink: 0, children: [mark(name),
-      kit.Text({ size: 'footnote', tabular: true, children: [kit.Text({ ...(states.working ? { weight: 'semibold' as const } : {}), children: cut(modelName(name), 14, 'app') }), kit.Text({ dimColor: true, children: ` ${out && !count ? 'out' : count}${usd ? ` ${isShort ? 'at least ' : ''}${money(usd)}` : ''}` })] })] })) }),
+      kit.Text({ size: 'footnote', tabular: true, children: [kit.Text({ ...(states.working ? { weight: 'semibold' as const } : {}), children: cut(modelName(name), 14, 'app') }), kit.Text({ dimColor: true, children: ` ${out && !count ? 'out' : count}${usd ? ` ${sumOf(usd, isShort)}` : ''}` })] })] })) }),
   ] })
 }
 

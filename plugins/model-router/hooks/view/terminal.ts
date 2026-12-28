@@ -1,5 +1,6 @@
 // The pane in a terminal: the sign and the count, the look's picture, the agents, and what the person can do, each with the rows it takes.
 import type { Elements, RenderElement } from 'claude-code'
+import { sumOf } from '../core/usage'
 import { briefly, countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf } from './facts'
 import type { Shown } from './facts'
 import { costOf, modelOf, routeOf } from './ladder'
@@ -10,7 +11,7 @@ import { NARROW } from './looks/look'
 import type { Line, Look } from './looks/look'
 import { sceneOf } from './looks/scene'
 import type { Scene } from './looks/scene'
-import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, money, paneLine, ROUTE, rowsOf, sign, size, stateColor, stateOf, textOf, urgent } from './marks'
+import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, paneLine, ROUTE, rowsOf, sign, size, stateColor, stateOf, textOf, urgent } from './marks'
 import type { Part } from './marks'
 
 type Kit = Elements['terminal']
@@ -401,7 +402,7 @@ function spokenParts(kit: Kit, shown: Shown, width: number, { models, cost }: Sc
   return {
     top: column(kit, [says(`Model Router, ${leadOf(board, manner).text}`), words(kit, sessionParts(shown), width)]),
     pictures: [column(kit, models.map(({ name, work, out, count, usd, isShort }) =>
-      says(`${modelName(name)}: ${count ? `${count} ${count === 1 ? 'agent' : 'agents'}${usd ? `, ${isShort ? 'at least ' : ''}${money(usd)}` : ''}` : out ?? (agents.length ? 'no agent' : work ?? 'no agent')}`)))],
+      says(`${modelName(name)}: ${count ? `${count} ${count === 1 ? 'agent' : 'agents'}${usd ? `, ${sumOf(usd, isShort)}` : ''}` : out ?? (agents.length ? 'no agent' : work ?? 'no agent')}`)))],
     sums: [words(kit, joined([countParts(agents, shown), cost ? [{ text: `${cost} est.` }] : []], manner), width)], head: words(kit, statusParts(board, manner), width),
     draws: [], end: [], gap: 0,
   }

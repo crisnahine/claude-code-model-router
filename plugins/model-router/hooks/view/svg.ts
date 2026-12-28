@@ -1,8 +1,9 @@
 // The drawings an app shows as pictures. The map keeps its own dark ground, like the plugin's logo, so it reads the same on a light page
 // and a dark one; the small marks use one shade that reads on both. A picture changes only when an agent starts, ends or moves.
+import { sumOf } from '../core/usage'
 import { crosses, wrapped, sharesOf, shortSumOf } from './ladder'
 import type { Bead, Ladder } from './ladder'
-import { BAD, cut, FAMILIES, HALTED, MODEL, modelName, money, NEUTRAL, ORDER, styleOf } from './marks'
+import { BAD, cut, FAMILIES, HALTED, MODEL, modelName, NEUTRAL, ORDER, styleOf } from './marks'
 import type { State } from './marks'
 
 export const [GROUND, EDGE, RAIL, INK, FAINT, ROUTE, FAILED] = ['#0F1828', '#22304B', '#2C3E60', '#E7EDF6', '#9BA9BD', '#FFB23E', '#FF8088']
@@ -71,7 +72,7 @@ export function altOf({ rungs, beads }: Ladder): string {
     const each = (of: readonly string[]): [string, number][] => [...new Set(of)].map(one => [one, of.filter(other => other === one).length])
     const facts = count ? [...each(here.map(({ state }) => state)).map(([state, n]) => `${n} ${state}`), ...(count > here.length ? [`${count - here.length} earlier`] : []),
       ...each(here.flatMap(({ from }) => (from === undefined ? [] : [modelName(rungs[from]!.name)]))).map(([from, n]) => `${n} moved from ${from}`),
-      ...(isAtRest && usd ? [`${isShort ? 'at least ' : ''}${money(usd)}`] : [])] : [out ?? (beads.length ? undefined : work) ?? 'no agent']
+      ...(isAtRest && usd ? [sumOf(usd, isShort)] : [])] : [out ?? (beads.length ? undefined : work) ?? 'no agent']
     return `${modelName(name)}: ${facts.join(', ')}`
   })
   return `${beads.length ? 'Where the agents ran' : 'The models, the strongest first'}. ${told.join('. ')}.`

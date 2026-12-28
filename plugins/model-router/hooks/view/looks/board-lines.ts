@@ -1,5 +1,6 @@
 // The board's lines in a terminal: the large numbers, the line that says what happened last, and one of the models. Pure, since `Client` draws them on its own thread.
 import type { RenderElement } from 'claude-code'
+import { shortSumOf } from '../ladder'
 import { cellsOf, clipped, clock, cut, dollars, lettersOf, markOf, modelMark, modelName, money, paneLine, stateColor, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import type { TerminalKit } from './look'
@@ -118,9 +119,9 @@ const roughly = (usd: number): string => (usd < 10 ? money(usd) : dollars(usd))
 function modelsLine({ models }: Face, width: number, manner: Manner): Cell[] {
   const said = (one: Tally, hasName: boolean, usd: (usd: number) => string): Cell[] => {
     const color = styleOf(one.name)?.color
-    const [weight, cost] = [one.isWorking ? { strong: true as const } : { dim: true as const }, one.usd ? usd(one.usd) : '']
+    const [weight, cost] = [one.isWorking ? { strong: true as const } : { dim: true as const }, shortSumOf(one, usd)]
     return [{ text: `${modelMark(one.name, manner)} `, ...(color ? { color } : {}) }, ...(hasName ? [{ text: `${cut(modelName(one.name), 12, manner)} `, ...weight }] : []),
-      { text: one.isOut ? 'out' : String(one.count), ...(one.count ? {} : { dim: true }) }, ...(cost ? [{ text: ` ${one.isShort ? '>' : ''}${cost}`, dim: true as const }] : [])]
+      { text: one.isOut ? 'out' : String(one.count), ...(one.count ? {} : { dim: true }) }, ...(cost ? [{ text: ` ${cost}`, dim: true as const }] : [])]
   }
   const ways = [[true, money, GAP], [true, roughly, GAP], [true, () => '', GAP], [true, () => '', 1], [false, () => '', GAP]] as const
   for (const [hasName, usd, apart] of ways) {

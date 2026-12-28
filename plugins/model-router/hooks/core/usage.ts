@@ -149,8 +149,8 @@ export function usageData(days: number, since: string | null, day: Days) {
   }
 }
 
-/** What some agents cost, '' where nothing is known of it. */
-export const sumOf = (usd: number, isOpen: boolean): string => (isTelling(usd, isOpen) ? `${isOpen ? 'at least ' : ''}${money(usd)}` : '')
+/** What some agents cost, '' where nothing is known of it. `write` writes the figure. */
+export const sumOf = (usd: number, isOpen: boolean, write = money): string => (isTelling(usd, isOpen) ? `${isOpen ? 'at least ' : ''}${write(usd)}` : '')
 
 const named = (names: readonly string[], more = 0): string => `${names.join(', ')}${more ? ` and ${more} more` : ''}`
 const times = (table: Counts): string => Object.entries(table).sort(([, a], [, b]) => b - a).map(([name, count]) => `${name} x${count}`).join(', ') || '-'

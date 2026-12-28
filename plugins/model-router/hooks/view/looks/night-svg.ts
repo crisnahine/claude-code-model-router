@@ -1,5 +1,6 @@
 // The night shift as a picture for an app. It has its own night sky, so its words read the same on a light page and a dark one. What moves in it plays once,
 // as the picture of an agent that has just started or ended is shown, and the picture then stands as it would without.
+import { sumOf } from '../../core/usage'
 import { wrapped } from '../ladder'
 import { cut, MODEL, modelName } from '../marks'
 import type { State } from '../marks'
@@ -60,7 +61,7 @@ function altOf({ floors }: House, { models, agents }: Scene): string {
   const told = models.map(({ name, states, count, usd, isShort }, at) => {
     const from = agents.filter(one => one.at === at && one.from !== undefined).map(one => modelName(models[one.from!]!.name))
     const moved = [...new Set(from)].map(name => `${from.filter(one => one === name).length} moved from ${name}`)
-    const cost = states.working || !usd ? '' : `${isShort ? 'at least ' : ''}${floorSum(usd)}`
+    const cost = states.working ? '' : sumOf(usd, isShort, floorSum)
     return `${modelName(name)}: ${count ? [...Object.entries(states).map(([state, n]) => `${n} ${state}`), ...moved, ...(cost ? [cost] : [])].join(', ') : floors[at]!.said}`
   })
   return `A house with a floor for each model, and a window for each agent. ${told.join('. ')}.`

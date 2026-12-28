@@ -1,6 +1,6 @@
 // The night shift: a house with a floor for each model, the strongest on top. A lit window is an agent at work, a dark one an agent that is done, and the
 // porter's lift stands where the last one started.
-import { ladderLines } from '../ladder'
+import { ladderLines, shortSumOf } from '../ladder'
 import { markOf, modelMark, modelName, paneLine, size, styleOf } from '../marks'
 import type { Part } from '../marks'
 import { WIDEST } from '../svg'
@@ -12,7 +12,7 @@ import { iconOf, nightOf } from './night-svg'
 import type { Actor, Model, Scene } from './scene'
 
 const lightOf = ({ state, isSeen }: Pick<Actor, 'state' | 'isSeen'>): Light => (state === 'done' || state === 'ended' || isSeen ? 'dark' : state)
-const costOf = ({ usd, isShort }: Model): string => (usd ? `${isShort ? '>' : ''}${floorSum(usd)}` : '')
+const costOf = (model: Model): string => shortSumOf(model, floorSum)
 
 export function houseOf({ models, agents }: Scene): House {
   const isEmpty = models.every(({ count }) => !count)

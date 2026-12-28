@@ -107,8 +107,11 @@ function markAt(ladder: Ladder, bead: Bead, row: number, manner: Manner): Part |
   return row > Math.min(bead.at, bead.from) && row < Math.max(bead.at, bead.from) ? { text: isPlain ? '|' : '│', color: ROUTE } : undefined
 }
 
-/** What a model's agents cost. `>`: it is the least that it can be. */
-export const shortSumOf = ({ usd, isShort }: Pick<Rung, 'usd' | 'isShort'>): string => (usd ? `${isShort ? '>' : ''}${money(usd)}` : '')
+/** What a model's agents cost, in few letters. `>`: it is the least that it can be. `write` writes the figure, and where it gives '' there is no `>`. */
+export function shortSumOf({ usd, isShort }: Pick<Rung, 'usd' | 'isShort'>, write = money): string {
+  const figure = usd ? write(usd) : ''
+  return figure && `${isShort ? '>' : ''}${figure}`
+}
 
 /** The words of `text` in lines of `room` cells, each as full as it gets. */
 export function wrapped(text: string, room: number): string[] {

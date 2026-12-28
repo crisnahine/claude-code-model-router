@@ -2,7 +2,7 @@
 // sleeps. A moved agent is a parcel that goes over their heads.
 import { BAD, chip, cut, dollars, familyOf, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, paneLine, rowsIn, sign, size, stateColor, stateMark, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
-import { wrapped } from '../ladder'
+import { shortSumOf, wrapped } from '../ladder'
 import { altOf, plays, svg } from '../svg'
 import { ASLEEP, castRows, lengthOf, moveOf, overOf, restOf } from './cast-lines'
 import type { Act, Event, Player, Stage, Stance } from './cast-lines'
@@ -20,7 +20,7 @@ const TOLD: readonly State[] = ['working', 'failed', 'stopped', 'waiting']
 
 /** A sum in full, then in fewer letters: "$14.51", "$15". */
 const briefly = (usd: number): string[] => [money(usd), ...(usd >= 0.01 && usd < 1 ? [`$${usd.toFixed(2)}`] : []), ...(usd >= 10 ? [dollars(usd)] : [])]
-const costsOf = ({ usd, isShort }: Model): string[] => (usd ? briefly(usd).map(text => `${isShort ? '>' : ''}${text}`) : [''])
+const costsOf = ({ usd, isShort }: Model): string[] => (usd ? briefly(usd).map(text => shortSumOf({ usd, isShort }, () => text)) : [''])
 const fits = (words: readonly Part[], room: number): boolean => size(words) <= room
 /** The first that has room, else the last, cut. */
 function first(of: readonly (readonly Part[])[], room: number, manner: Manner): Part[] {
