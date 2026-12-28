@@ -32,11 +32,11 @@ function call({ session = 'opus', parent, isAliasOnly, turn, caller, effort, isC
   const main = session && idOf(session)
   const setup = new Setup({ ...world.from({ parent: parent ? idOf(parent) : main, nested: !!parent, sessionModel: main }), ...(isAliasOnly ? { isAliasOnly } : {}) })
   const definition = file === null || (kind === 'workflow' && !file) ? null : BUILT_IN.includes(agent) ? { source: 'builtin', name: agent, model: null } : { source: 'user', name: agent, model: null, ...file }
-  const { facts, decision, answer, isChanged } = routeCall(setup, { agent, definition, kind, last, asked: asked ? [asked] : [], sessionEffort: effort ?? null, spawnerEffort: caller ?? null, turnEffort: turn ?? null, isUnchosen: !isChosen, isGuessed, ...world.around,
+  const { facts, decision, answer, ends, isChanged } = routeCall(setup, { agent, definition, kind, last, asked: asked ? [asked] : [], sessionEffort: effort ?? null, spawnerEffort: caller ?? null, turnEffort: turn ?? null, isUnchosen: !isChosen, isGuessed, ...world.around,
     toolInput: { subagent_type: agent, prompt: 'x', description, ...(model ? { model } : {}), ...(named ? { effort: named } : {}) } })
   const goes = answer?.deny !== undefined ? 'refused' : claudeRuns(setup.reg, facts, setup.settings(), answer?.dropModel ? null : answer?.model ?? model)
   const ran = goes === 'session' ? facts.parent ?? goes : goes
-  return { ran, effort: answer?.effort ?? null, sent: answer?.model ?? null, reason: decision.reason, deny: answer?.deny, note: answer?.note, held: decision.held, facts, decision, answer, isChanged, setup }
+  return { ran, effort: answer?.effort ?? null, sent: answer?.model ?? null, reason: decision.reason, deny: answer?.deny, note: answer?.note, held: decision.held, facts, decision, answer, ends, isChanged, setup }
 }
 /** The same, or whether the call was left as it came. */
 const goes = (machine: Machine, ask?: Ask): string => {
@@ -1782,3 +1782,78 @@ test('under a limit a rule\'s level sets the effort for each model the call may 
   assert.ok(both.effort === null || ['high', 'xhigh'].includes(both.effort), `${both.sent} at ${both.effort}: ${both.reason}`)
 })
 
+const NOW = { opus: 'claude-opus-5-6', fable: 'claude-fable-5-2', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5' }
+const FORK = { agent: 'fork', file: { source: 'builtin' } }
+/** What the call goes out as, and whether Claude is told that a redo got no step up. */
+const goesOn = (machine: Machine, ask?: Ask): string => {
+  const { answer, note } = call(machine, ask)
+  if (answer) assert.ok(answer.deny ?? answer.model ?? answer.effort ?? note, 'an answer that changes nothing is none')
+  return `${goes(machine, ask)}${answer?.dropModel ? ', its name taken off' : ''}${note ? ', no step' : ''}`
+}
+
+test('where two settings meet, a first run still goes where the pages say', () => {
+  const [VARIABLE, FABLES] = ['CLAUDE_CODE_SUBAGENT_MODEL', 'ANTHROPIC_DEFAULT_FABLE_MODEL']
+  const plugin = (model: string | null = null) => ({ agent: 'worker', file: { source: 'plugin', model } })
+  const rows: [string, Machine, Ask, string][] = [
+    ['a rule\'s whole ID that a variable moves only by its alias', { session: NOW.opus, isAliasOnly: true, mine: { [FABLES]: NOW.haiku }, own: { agents: { worker: { model: NOW.fable } } } }, plugin(), 'claude-fable-5-2 null'],
+    ['a fork of a stronger agent and the person\'s variable', { session: NOW.opus, parent: NOW.fable, isAliasOnly: true, mine: { [VARIABLE]: NOW.opus } }, FORK, 'as it came'],
+    ['a session on a name of the person\'s own', { session: 'corp-max', effort: 'max', options: { max_tier: 'haiku', session_family: 'haiku' }, user: { model: 'corp-max' } }, {}, 'null high'],
+    ['the same with a limit it is under, from the hooks', { session: 'corp-max', isAliasOnly: true, options: { max_tier: 'opus' } }, plugin(), 'opus null'],
+    ['a variable that says inherit, under a list of a project\'s that opens nothing', { session: NOW.opus, isAliasOnly: true, options: { min_tier: 'opus' }, mine: { [VARIABLE]: 'inherit' }, project: { availableModels: [] } }, plugin(), 'opus null'],
+    ['a file\'s version in a session on another', { session: 'claude-opus-4-5-20251101', effort: 'xhigh', isAliasOnly: true }, plugin(NOW.opus), `${NOW.opus} null`],
+    ['the alias of a session with a long context', { session: `${NOW.opus}[1m]`, effort: 'xhigh' }, { model: 'opus' }, 'null high'],
+    ['a project\'s list that closes the alias for the hooks', { session: NOW.opus, isAliasOnly: true, options: { min_tier: 'fable' }, project: { availableModels: [NOW.fable] } }, {}, 'refused'],
+    ['a list of the organization\'s that opens nothing, over the variable', { session: NOW.opus, parent: NOW.haiku, effort: 'max', options: { max_tier: 'haiku' }, mine: { [VARIABLE]: NOW.opus }, policy: { availableModels: [] } }, { model: 'sonnet' }, 'as it came'],
+    ['a caller on the only open model', { session: NOW.haiku, parent: NOW.opus, effort: 'max', user: { availableModels: ['opus'] } }, { agent: 'web-fetch', file: { source: 'builtin' } }, 'opus null'],
+    ['the person\'s own words over a stronger file', { session: 'corp-max', asked: 'sonnet' }, { ...plugin('fable'), model: 'claude-sonnet-4-5-20250929' }, 'as it came'],
+    ['a fork on Google Cloud, where opus may be another version', { session: NOW.opus, isAliasOnly: true, options: { min_tier: 'opus' }, mine: { CLAUDE_CODE_USE_VERTEX: '1' } }, FORK, 'opus null'],
+    ['an effort that a skill chose for the turn, over a rule\'s', { session: NOW.haiku, effort: 'max', turn: 'max', isAliasOnly: true, own: { agents: { worker: { level: 'standard' } } } }, plugin(), 'sonnet max'],
+    ['agent_effort', { session: NOW.opus, effort: 'high', isAliasOnly: true, options: { agent_effort: 'medium' } }, {}, 'null medium'],
+    ['an empty list with a floor above the session', { session: NOW.opus, parent: NOW.opus, options: { min_tier: 'fable' }, user: { availableModels: [] } }, {}, 'refused'],
+    ['a rule\'s level on a name of the person\'s own', { session: 'corp-max', effort: 'high', options: { session_family: 'sonnet' }, own: { agents: { worker: { level: 'standard' } } } }, plugin(), 'null high'],
+    ['a list that leaves nothing inside, in a session that is', { session: NOW.opus, effort: 'max', isAliasOnly: true, options: { min_tier: 'opus' }, policy: { availableModels: [NOW.fable] } }, {}, 'opus high'],
+    ['a version alone open under the limit', { session: NOW.fable, isAliasOnly: true, options: { max_tier: 'opus' }, user: { availableModels: [NOW.haiku] } }, {}, 'haiku null'],
+    ['a project\'s list of a model under the floor', { session: 'claude-mythos-5-2', options: { min_tier: 'fable' }, mine: { [VARIABLE]: 'opus' }, project: { availableModels: ['opus'] } }, {}, 'refused'],
+    ['a fork of a session with a long context', { session: `${NOW.opus}[1m]` }, FORK, `${NOW.opus}[1m] null`],
+    ['session_family for a session whose family shows', { session: NOW.opus, options: { session_family: 'sonnet' } }, plugin(), 'as it came'],
+    ['a rule that says nothing', { session: NOW.opus, effort: 'low', own: { agents: { worker: {} } } }, { ...plugin(), model: 'fable' }, 'as it came'],
+    ['a rule for the session\'s own model', { session: 'claude-mythos-5-2', effort: 'max', own: { agents: { worker: { model: 'fable' } } } }, plugin(), 'null high'],
+    ['a rule\'s level where the file inherits and the list opens nothing', { session: NOW.opus, policy: { availableModels: [] }, own: { agents: { worker: { level: 'frontier' } } } }, { agent: 'worker', file: { source: 'project', inherits: true, effort: 'xhigh' } }, 'as it came'],
+    ['a rule with a version and a level', { session: NOW.opus, own: { agents: { worker: { model: `${NOW.opus}[1m]`, level: 'complex' } } } }, { agent: 'worker', file: { source: 'project', model: 'sonnet' } }, `${NOW.opus}[1m] high`],
+    ['the setting for calls that name nothing, over a caller on a stronger model', { session: NOW.opus, parent: NOW.fable, isAliasOnly: true, options: { min_tier: 'sonnet' }, own: { unnamed: { needs: 1, effort: 'xhigh' } } }, {}, 'fable null'],
+    ['a variable outside a project\'s list', { session: NOW.opus, parent: NOW.sonnet, mine: { [VARIABLE]: 'fable' }, project: { availableModels: [NOW.sonnet] } }, { agent: 'Explore' }, 'as it came'],
+    ['a rule\'s version of the limit\'s own family', { session: NOW.opus, options: { max_tier: 'haiku' }, project: { availableModels: ['haiku'] }, own: { agents: { Explore: { model: 'claude-haiku-4-5-20251001' } } } }, { agent: 'Explore' }, 'claude-haiku-4-5-20251001 null'],
+    ['an override that runs the limit\'s model on a closed one', { session: NOW.opus, options: { max_tier: 'sonnet' }, policy: { deniedModels: ['opus'], modelOverrides: { [NOW.sonnet]: NOW.opus } } }, plugin(), 'sonnet null'],
+    ['a project\'s list with a variable that takes its model past the limit', { session: NOW.opus, isAliasOnly: true, options: { max_tier: 'haiku' }, mine: { ANTHROPIC_DEFAULT_HAIKU_MODEL: NOW.opus }, project: { availableModels: [NOW.haiku] } }, {}, 'refused'],
+    ['a project\'s variable for all agents that another one moves down', { session: NOW.opus, mine: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', [FABLES]: NOW.haiku }, theirs: { [VARIABLE]: 'fable' } }, {}, 'as it came'],
+  ]
+  for (const [what, machine, ask, expected] of rows) assert.equal(goesOn(machine, ask), expected, what)
+})
+
+test('where two settings meet, a redo still gets its step or is told that it got none', () => {
+  const [Redo, last] = ['Redo: fix it', (model: string, level: string, effort = 'high') => ({ level, model, effort }) as NonNullable<Ask['last']>]
+  const plugin = (model: string | null = null) => ({ agent: 'worker', file: { source: 'plugin', model } })
+  const rows: [string, Machine, Ask, string][] = [
+    ['an empty list', { session: NOW.opus, effort: 'max', user: { availableModels: [] } }, plugin(), 'null high'],
+    ['an effort set for all over one that a skill chose', { session: NOW.opus, turn: 'xhigh', mine: { CLAUDE_CODE_EFFORT_LEVEL: 'max' } }, {}, 'as it came, no step'],
+    ['a fork', { session: NOW.opus, effort: 'max' }, FORK, 'opus null, no step'],
+    ['a caller at an effort of its own', { session: NOW.opus, parent: NOW.haiku, caller: 'xhigh', isAliasOnly: true }, { agent: 'Explore' }, 'sonnet high'],
+    ['every agent on its conversation\'s model', { session: NOW.opus, effort: 'high', isAliasOnly: true, options: { max_tier: 'opus' }, mine: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }, plugin(), 'opus xhigh'],
+    ['a list that closes the session\'s model', { session: NOW.opus, policy: { availableModels: ['haiku'] } }, { model: 'sonnet', last: last('opus', 'complex') }, 'null xhigh'],
+    ['a file\'s version with a long context', { session: 'claude-mythos-5-2', effort: 'max' }, plugin(`${NOW.opus}[1m]`), `${NOW.opus}[1m] high`],
+    ['a list of one other model', { session: NOW.opus, user: { availableModels: ['fable'] } }, { agent: 'worker', file: { source: 'project', inherits: true } }, 'as it came, no step'],
+    ['a run on a stronger model than the session', { session: NOW.sonnet, effort: 'low' }, { last: last('opus', 'complex') }, 'opus xhigh'],
+    ['Explore after Sonnet', { session: NOW.fable }, { agent: 'Explore', last: last('sonnet', 'standard') }, 'opus null'],
+    ['a run at a low effort on the weakest model', { session: NOW.haiku, effort: 'xhigh', isAliasOnly: true }, { last: last('haiku', 'lookup', 'medium') }, 'haiku high'],
+  ]
+  for (const [what, machine, ask, expected] of rows) assert.equal(goesOn(machine, { description: Redo, ...ask }), expected, what)
+})
+
+test('the model that a call ends on is known, also where a setting moves the one it names', () => {
+  const rows: [string, Machine, Ask, string][] = [
+    ['a variable under a rule\'s whole ID, for the hooks', { session: NOW.opus, isAliasOnly: true, mine: { ANTHROPIC_DEFAULT_FABLE_MODEL: NOW.haiku }, own: { agents: { worker: { model: NOW.fable } } } }, { agent: 'worker' }, 'haiku'],
+    ['an override of the session\'s own version', { session: NOW.opus, policy: { modelOverrides: { [NOW.haiku]: NOW.sonnet, [NOW.opus]: NOW.haiku } } }, {}, 'haiku'],
+    ['an override of a call that a list leaves on its conversation', { session: NOW.opus, isAliasOnly: true, user: { availableModels: [NOW.fable], modelOverrides: { [NOW.opus]: NOW.fable } } }, { model: 'sonnet' }, 'fable'],
+  ]
+  for (const [what, machine, ask, expected] of rows) assert.equal(call(machine, ask).ends, expected, what)
+})
