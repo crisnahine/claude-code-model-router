@@ -119,7 +119,7 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, 
   const said = notices(shown)
   const hasAgents = agents.length > 0 || !!board?.past?.length
   const isLow = hasAgents && rows < LOW
-  const counted = kit.Box({ justifyContent: 'space-between', alignItems: 'flex-end', columnGap: 'md', flexWrap: 'nowrap', children: [
+  const counted = kit.Box({ justifyContent: 'space-between', alignItems: 'flex-end', columnGap: 'md', flexWrap: columns < TINY ? 'wrap' : 'nowrap', children: [
     kit.Text({ size: 'heading', weight: 'semibold', children: agents.length ? loosened(joined(counts(agents, board?.past).map(({ state, count }) => countPart(state, count, 'app')), 'app'), columns < TINY).map(({ text, color, dim }) =>
       kit.Text({ ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), children: text })) : 'No agents yet' }),
     ...(spent ? [kit.Box({ flexShrink: 0, children: kit.Text({ size: 'heading', weight: 'semibold', tabular: true, children: spent }) })] : []),

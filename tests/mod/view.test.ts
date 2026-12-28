@@ -844,6 +844,11 @@ test('no agent is said to be able to start only where the router refuses every c
   assert.ok(blocked > COUNT / 100, `${blocked}`)
 })
 
+test("in the narrowest side bar the cost goes below the counts, where beside them it would be cut", () => {
+  const wrapOf = (columns: number): unknown => all(appPane(kit(), shown({ manner: 'app' }), 'vscode', columns), 'Box').find(({ props }) => props.alignItems === 'flex-end' && props.justifyContent === 'space-between')!.props.flexWrap
+  assert.deepEqual([18, 23, 24, 52].map(wrapOf), ['wrap', 'wrap', 'nowrap', 'nowrap'])
+})
+
 test('the button of an app that turns routing off stays where it is pressed, so a second press turns it on again', () => {
   const view = { ...VIEW, cap: 'opus', floor: 'sonnet' }
   for (const surface of ['desktop', 'vscode', 'mobile'] as const) for (const columns of [20, 28, 52]) {
