@@ -382,9 +382,12 @@ def cited_tests(page: str) -> set:
 def defined_tests() -> set:
     python = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests").glob("*.py")))
     node = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests" / "mod").glob("*.test.ts")))
+    table = (ROOT / "tests" / "mod" / "readers.test.ts").read_text(encoding="utf-8")
+    [made] = re.findall(r"^  test\(`([^`$]*)\$\{name\}`", table, re.M)
     titles = re.findall(r"""^test\((?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`([^`]*)`)""", node, re.M)
     return (set(re.findall(r"^\s*def (test\w*)\(", python, re.M))
-            | {(a or b or c).replace("\\'", "'").replace('\\"', '"') for a, b, c in titles})
+            | {(a or b or c).replace("\\'", "'").replace('\\"', '"') for a, b, c in titles}
+            | {made + name.replace("\\'", "'") for name in re.findall(r"^  \{ name: '((?:\\.|[^'\\])*)'", table, re.M)})
 
 
 class CitedTests(unittest.TestCase):

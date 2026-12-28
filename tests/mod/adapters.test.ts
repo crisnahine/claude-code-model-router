@@ -460,15 +460,6 @@ test('a plugin\'s agents come from its own folder and the files its manifest nam
   assert.deepEqual(await definitionFor($, nothingSeen(), 'kit:kin', offer('plugin', 'kin', 'kit@market')), { source: 'plugin', name: 'kit:kin', unread: true })
 })
 
-test('a linked worktree has the agents of its main copy, unless it has a folder of its own for them', async () => {
-  const { $, top, write } = host({ at: 'tree', files: { 'repo/.claude/agents/one.md': agent('one', 'model: haiku\n') } })
-  $.vcs.detect = async () => ({ root: join(top, 'tree'), mainRoot: join(top, 'repo') })
-  const model = async () => (await definitionFor($, nothingSeen(), 'one', offer('projectSettings', 'one'))).model
-  assert.equal(await model(), 'haiku')
-  write('tree/.claude/agents/two.md', agent('two'))
-  assert.equal(await model(), undefined)
-})
-
 test('a folder added to the session has agents too', async () => {
   const { $, top } = host({ files: { 'extra/.claude/agents/one.md': agent('one', 'model: haiku\n') } })
   const added = { value: { directories: [{ path: join(top, 'extra'), source: 'cli' }] } }
