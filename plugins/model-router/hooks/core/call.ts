@@ -341,7 +341,7 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
   }
   const [end, by] = past!
   return denied({ ...decision }, `${byTheirs(facts, by)} may run ${agentName(facts.agent)} on ${end}, ${bounds(reg, settings, end) || `past ${top}`}, so it can't start. Ask the user ${ownToo(facts, by)}, `
-    + `or to change max_tier or min_tier in ${OPTIONS}.`)
+    + `or to change max_tier or min_tier in ${OPTIONS}.`, { was: end })
 }
 
 /** The decision, with the agent held to the most effort it takes over from its conversation. Only where it is certain that nobody chose its effort

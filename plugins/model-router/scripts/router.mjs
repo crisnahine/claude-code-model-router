@@ -2616,7 +2616,7 @@ function settled(setup, facts, decision) {
     return leveled({ ...written2, effort: null, isFloor: false }, facts, reg, settings, other, ...mayEnd(setup, facts, other)?.keys() ?? []);
   }
   const [end, by] = past2;
-  return denied({ ...decision }, `${byTheirs(facts, by)} may run ${agentName(facts.agent)} on ${end}, ${bounds(reg, settings, end) || `past ${top}`}, so it can't start. Ask the user ${ownToo(facts, by)}, or to change max_tier or min_tier in ${OPTIONS}.`);
+  return denied({ ...decision }, `${byTheirs(facts, by)} may run ${agentName(facts.agent)} on ${end}, ${bounds(reg, settings, end) || `past ${top}`}, so it can't start. Ask the user ${ownToo(facts, by)}, or to change max_tier or min_tier in ${OPTIONS}.`, { was: end });
 }
 function decidedFor(setup, facts, call) {
   const out = settled(setup, facts, decide(caseOf(setup, facts)));

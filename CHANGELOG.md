@@ -48,6 +48,7 @@
 
 ### Fixed
 
+- **The pane and `/model-router` give the reason of the refusal where agents can't start.** The pane could say that each agent has to run on a model your limits don't know, where the model was Haiku and under your `min_tier`. The status could blame `CLAUDE_CODE_SUBAGENT_MODEL`, though its model was inside your limits and a model list was the cause.
 - **An agent that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` runs outside your limits is refused with the right reason.** The message could blame `availableModels`, a list that nobody had set. It now names `CLAUDE_CODE_SUBAGENT_MODEL`. A redo is also no longer refused there where the first run could start.
 - **A `min_tier` that your settings make impossible is now said to be.** With `min_tier` at `fable` and your own `modelOverrides` from Fable to Haiku, agents went out as Fable and ran on Haiku, and `/model-router` said "no lower than fable". They now run on the strongest model that is sure to stay nearest to the minimum, here Opus, as they did where mods are blocked. The status, the pane and `/model-router explain` say that the minimum can't be held.
 - **An agent is left on your session's model only where that model itself is inside `max_tier` and `min_tier`.** The router judged it by what the family's alias runs. In an Opus session with `max_tier` at `sonnet`, `ANTHROPIC_DEFAULT_OPUS_MODEL` on Sonnet and a `modelOverrides` entry that gives your session's ID for Sonnet, a redo ran Opus, and so did a fork where mods are blocked. A session that is inside while its alias isn't now keeps its agents.

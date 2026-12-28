@@ -102,6 +102,8 @@ test('how the routing stands says that no agent can start where a project\'s set
   assert.match(says({ max_tier: 'sonnet' }, unread), /^\*\*Routing is on\*\*\. No agent can start: this folder's \.claude\/settings\.json \(too much in it\) can't be read, so .* you set\. A way out is to look at the file\.$/)
   assert.match(says({ max_tier: 'sonnet' }, {}, { settings: { policy: { availableModels: ['opus'] } } }), /^\*\*Routing is on\*\*\. No agent can start: max_tier is sonnet, and availableModels (?!.*this agent)/)
   assert.equal(says({}, unread), `${picks}.`, 'with no limit every call goes out')
+  const closed: More = { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }, settings: { policy: { availableModels: ['opus'] } }, user: { agents: { mine: { route: false } } } }
+  assert.match(says({ max_tier: 'sonnet' }, {}, closed), /^\*\*Routing is on\*\*\. An agent that no model is named for can't start: max_tier is sonnet, and availableModels [^*`]*$/, 'the reason that the refusal gives, and not the variable, which is inside')
   assert.equal(says({ max_tier: 'sonnet' }, unread, { user: { agents: { mine: { route: false } } } }), `${picks}, no higher than **sonnet**.`, 'an agent that a rule leaves alone still starts')
 })
 

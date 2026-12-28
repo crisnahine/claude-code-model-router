@@ -80,11 +80,11 @@ function picksText(setup: Setup, about: About): string {
   const set = variableModel(options)
   const { runs, isNamed, refusal } = byVariable(setup, about)
   if (refusal && (force || startsNone(setup, about))) return `No agent can start: ${refusal}`
+  if (refusal && set) return `An agent that no model is named for can't start: ${refusal}`
   if (force) return `Every agent runs on ${runs ? `**${runs}**` : CONVERSATIONS}, since ${FORCE} is set.`
   const isShort = !!floor && setup.isShort()
   const limits = [cap && `no higher than **${cap}**`, floor && !isShort && `no lower than **${floor}**`].filter(part => !!part).join(' and ')
   const picks = !set ? "Claude picks the model that fits each agent's work"
-    : refusal ? `An agent that no model is named for can't start, since ${VARIABLE} names \`${set}\``
     : `An agent that no model is named for runs on **${runs}**, ${isNamed ? `by ${VARIABLE}` : `where ${VARIABLE} names \`${set}\``}`
   return `${picks}${limits ? `, ${limits}` : ''}.${isShort ? ` No model that a call can name is sure to run at **${floor}** or above, your \`min_tier\`, so the strongest one under it runs.` : ''}`
 }

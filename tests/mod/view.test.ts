@@ -817,6 +817,8 @@ test('no agent is said to be able to start only where the router refuses every c
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus')), 'each has to run on Opus, above your limit. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change max_tier')
   assert.equal(says('claude-opus-5-6', { min_tier: 'sonnet' }, force('haiku')), 'each has to run on Haiku, below your minimum. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change min_tier')
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus'), {}, {}, { agents: { fork: { level: 'lookup' } } }), 'each has to run on Opus, above your limit. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change max_tier', 'a fork is left out, also where a rule names it')
+  assert.equal(says('claude-haiku-5-5', { min_tier: 'sonnet' }, force('gpt-5'), { availableModels: ['opus'] }), 'each has to run on Haiku, below your minimum. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change min_tier', 'as the refusal says')
+  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('gpt-5'), {}, { project: { env: force('gpt-5') } }), "each has to run on a model your limits don't know. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change max_tier")
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, { availableModels: ['opus', 'fable'] }), 'no model inside your limits is allowed here. Change max_tier, or open another model in availableModels or deniedModels')
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet', routing_mode: 'off' }, force('opus')), undefined)
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, {}, { local: undefined }), "this folder's settings can't be read. Look at the settings files in its .claude folder")
