@@ -6,7 +6,7 @@
 
 What Model Router costs in time, disk and context. The times and sizes come from `python3 bench/overhead.py`, which needs Node.js 22.15 or later and Git, calls no model and works in throwaway folders. `--json` prints JSON.
 
-Times measured on 2026-12-25 at commit `926e7cb0`, before 0.3.1: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Nobody has timed 0.3.2 yet. The sizes and lengths are of 0.3.2, taken on 2026-12-27. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.6 as it began and 3.7 as it ended.
+Times measured on 2026-12-25 at commit `926e7cb0`, before 0.3.1: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Nobody has timed 0.3.2 or 0.3.3 yet. The sizes and lengths are of 0.3.3, taken on 2026-12-28. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.6 as it began and 3.7 as it ended.
 
 These times leave out Claude Code's own part, so they aren't what a person waits in a real session. Nobody has measured that on this version yet.
 

@@ -4,13 +4,14 @@
 
 # Changelog
 
-## Unreleased
+## 0.3.3 - 2026-12-28
 
-One sentence now stands in every text that a session or an agent works by: "For AI models, clear instructions are the exact key to unlocking their potential." No run of ours measured a change in results from it.
+Every agent now starts with one sentence: "For AI models, clear instructions are the exact key to unlocking their potential." Your own conversation reads it with its first agent, together with what a good brief needs. No run of ours measured a change in results from it. Which model does which work stays as it was, and so do all options and their defaults. There is nothing for you to do.
 
-- Every agent reads it as it starts, also one of your own, of another plugin or of a workflow, and one that a skill runs in. Until now only the plugin's own five agents did. A fork has its conversation and gets none.
-- With its first agent or workflow, and again after a compaction, Claude reads once what a brief needs: the goal, the files, what done means, the check to run and how long a report to send back. Until now only `delegation` at `on` said so.
-- The request for the summary of an agent's conversation, where the plugin makes it, has the sentence too.
+- **Every agent reads the sentence as it starts.** That holds for one of Claude Code's own, of yours, of another plugin or of a workflow, and for the agent that a skill with `context: fork` runs in. Until now only the plugin's own five agents had it. A fork gets none, since it has its conversation.
+- **Claude is told once what a brief needs:** the goal, the files, what done means, the check to run and how long a report to send back. It reads that with its first agent or workflow, and again after a compaction. Until now only `delegation` at `on` said so.
+- **The request for the summary of an agent's conversation** has the sentence too, where the plugin makes that summary.
+- **Where your organization manages Claude Code**, the agent of a skill doesn't get the sentence, and Claude isn't told again after a compaction. Claude Code doesn't tell the plugin of either there.
 
 ## 0.3.2 - 2026-12-28
 

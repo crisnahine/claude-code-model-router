@@ -38,7 +38,7 @@ test('every agent starts with the principle, and one that does any task is told 
   assert.equal(skillsNote('general-purpose'), PRINCIPLE, 'one that a skill runs in, whose brief is the skill\'s own text')
 })
 
-test('every text that a session or an agent works by has the principle, word for word', async () => {
+test('every text that an agent works by and what Claude reads of briefs have the principle, word for word', async () => {
   const { readdirSync, readFileSync } = await import('node:fs')
   const plugin = `${import.meta.dirname}/../../plugins/model-router`
   const files = [...readdirSync(`${plugin}/agents`).map(name => `agents/${name}`), ...readdirSync(`${plugin}/skills`).map(name => `skills/${name}/SKILL.md`)]

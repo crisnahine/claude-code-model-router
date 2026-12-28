@@ -9,7 +9,7 @@ import type { Definition } from './types'
 /** What a call has whatever it asks for, and the definition of each agent. */
 export type Around = Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> & { define: (agent: string) => Definition | null }
 
-/** The sentence that every text for a session or an agent has, by the owner's decision: each agent's file, the skill, the start note and what the main conversation reads of briefs. */
+/** The sentence that every text for an agent has, by the owner's decision: each agent's file, the skill, the start note and what the main conversation reads of briefs. */
 export const PRINCIPLE = 'For AI models, clear instructions are the exact key to unlocking their potential.'
 
 const CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. "
