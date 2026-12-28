@@ -229,7 +229,7 @@ One line under the prompt, or above it in VS Code. While the sidebar of the desk
 ▁▃▅▇ routing on · 2 working · 1 failed · 4 done · $0.633 est.
 ```
 
-An app can cut this line short, so there it starts with what failed: `1 failed · 2 working · $0.633 est. · 4 done`. "Routing on" stands there only until the first agent, and "routing off" always. In a narrow terminal it leaves out what is done, then the cost. Where that doesn't fit the rows it has, as in a low window or under a status line of your own, what has no room is counted: `2 failed · 1 stopped · 7 more`. An agent whose end isn't known counts only in the cost.
+An app can cut this line short, so there it starts with what failed: `1 failed · 2 working · $0.633 est. · 4 done`. "Routing on" stands there only until the first agent, and "routing off" always. In a narrow terminal it leaves out what is done, then the cost. Where that doesn't fit the rows it has, as in a low window or under a status line of your own, it says how many more there are: `2 failed · 1 stopped · 19 more`. Those that are done count there too. An agent whose end isn't known counts only in the cost.
 
 While [session routing](#session-routing) has your conversation on another model than your session's, the line names that one, as in `▃ Sonnet 5.6 answers`. That stays however narrow the terminal is, and in an app it comes first.
 

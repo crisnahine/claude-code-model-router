@@ -66,6 +66,7 @@
 - The pane, the line under the prompt and `/model-router usage` now give one sum for the same agents. For a model that Claude Code has no price for, `usage` added a cost at another model's rates, and the other two left it out. It is in no sum now, and such a sum says "at least". Costs also have the same digits everywhere, and a comma from $1,000 on.
 - **Where no agent can start, the pane says why and what to do about it, and `/model-router` gives the same reason.** The pane could say that each agent has to run on a model your limits don't know, where the model was Haiku and under your `min_tier`. The status could blame `CLAUDE_CODE_SUBAGENT_MODEL`, though its model was inside your limits and a model list was the cause.
 - In a small terminal, such as one of 28 by 12, the pane shows an agent at work under its counts. The counts took every row it had.
+- Where the line under the prompt has no room for every count, its last number holds all the agents that it doesn't name. It left out those that are done, so `2 failed · 8 more` could stand for 22 agents.
 - In a terminal with 16 colors the pane's four lines, on which the marks of the agents stand, can be seen. They had the color of the pane's ground.
 - In VS Code, a long name and the word "failed" or "stopped" no longer touch the time beside them, and in a narrow side bar the cost of all agents stays at the right of the counts.
 - In VS Code and the desktop app, an answer of `/model-router` with `--json` stands in a code block now. It lost its indents there.

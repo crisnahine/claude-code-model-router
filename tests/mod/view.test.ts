@@ -1177,9 +1177,9 @@ test('a status line with one row and no room for its open states says how many m
   const some = (status: string, count: number): Agent[] => Array.from({ length: count }, (_, at) => agent(`${status}${at}`, { status, usd: 0.1 }))
   const agents = [...some('running', 3), ...some('failed', 2), ...some('killed', 1), ...some('waiting', 4), ...some('completed', 12)]
   const draw = async (columns: number, board: Partial<Board> = {}, maxRows = 1): Promise<string> => said(await drawStatus(engine({ routes: VIEW, board: { ...BOARD, agents, ...board } }).$, { surface: 'terminal', props: { text: null, maxRows, columns } } as any, ROW)).join('\n')
-  assert.deepEqual([await draw(60), await draw(40), await draw(26), await draw(25)],
-    ['▁▃▅▇ 2 failed · 1 stopped · 4 waiting · 3 working', '▁▃▅▇ 2 failed · 1 stopped · 7 more', '▁▃▅▇ 2 failed · 8 more', '▁▃▅▇ 22 agents'])
-  assert.deepEqual([await draw(60, { routing: false }), await draw(40, { routing: false }), await draw(44, { blocked: 'x' })], ['▁▃▅▇ routing off · 2 failed · 1 stopped · 7 more', '▁▃▅▇ routing off · 2 failed · 8 more', '▁▃▅▇ no agent can start · 22 agents'])
+  assert.deepEqual([await draw(60), await draw(40), await draw(27), await draw(26)],
+    ['▁▃▅▇ 2 failed · 1 stopped · 4 waiting · 3 working', '▁▃▅▇ 2 failed · 1 stopped · 19 more', '▁▃▅▇ 2 failed · 20 more', '▁▃▅▇ 22 agents'])
+  assert.deepEqual([await draw(60, { routing: false }), await draw(41, { routing: false }), await draw(44, { blocked: 'x' })], ['▁▃▅▇ routing off · 2 failed · 1 stopped · 19 more', '▁▃▅▇ routing off · 2 failed · 20 more', '▁▃▅▇ no agent can start · 22 agents'])
   assert.equal(await draw(31, { routing: false, agents: [WORKING] }), '▁▃▅▇ routing off · 1 agent')
   assert.deepEqual([await draw(20, { routing: false, agents: [] }), await draw(20, { agents: [DONE] }), await draw(20, { agents: [] })], ['▁▃▅▇ routing off', '▁▃▅▇ 1 done', '▁▃▅▇ routing on'])
   for (let columns = 24; columns < 100; columns++) for (const routing of [true, false]) assert.ok((await draw(columns, { routing })).length <= columns - 4, `${columns}`)
@@ -1188,6 +1188,8 @@ test('a status line with one row and no room for its open states says how many m
   assert.deepEqual([await draw(60, { ...twelve, blocked: 'x' }), await draw(50, { ...twelve, routing: false }), await draw(40, { ...twelve, blocked: 'x' }), await draw(26, twelve)],
     ['▁▃▅▇ no agent can start · ▃ Sonnet 5.6 answers', '▁▃▅▇ routing off · ▃ Sonnet 5.6 answers', '▁▃▅▇ ▃ Sonnet 5.6 answers', '▁▃▅▇ ▃ Sonnet 5.6 answers'])
   assert.equal(await draw(40, {}, 2), '▁▃▅▇ routing on · 3 working · 2 failed · 1 stopped · 4 waiting', 'with a second row for it all of them stand')
+  const five = [WORKING, agent('w', { status: 'running' }), FAILED, agent('k', { status: 'killed' }), DONE]
+  assert.deepEqual(inTerminal({ board: { ...BOARD, agents: five } }, 36, 3).filter(line => /more/.test(line)), ['1 failed · 4 more', '4 more'], 'a low pane counts the same agents over its list as under it')
   // Claude Code cuts what goes past the last row there is, with no sign.
   const few = [...some('running', 3), ...some('failed', 1)]
   assert.deepEqual([await draw(36, { agents: few, on: 'claude-sonnet-5-6' }, 2), await draw(40, { agents: few, on: 'claude-sonnet-5-6' }, 2)],

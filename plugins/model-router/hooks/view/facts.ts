@@ -101,7 +101,7 @@ function squeezed(states: ReturnType<typeof counts>, lead: Part, answers: Part[]
   const some = open.length ? open : states
   const ways = Array.from({ length: some.length + 1 }, (_, out): Part[] => {
     const kept = some.slice(0, some.length - out)
-    const more = !out ? '' : kept.length ? `${sum(some.slice(kept.length))} more` : `${sum(states)} ${sum(states) === 1 ? 'agent' : 'agents'}`
+    const more = !out ? '' : kept.length ? `${sum(states) - sum(kept)} more` : `${sum(states)} ${sum(states) === 1 ? 'agent' : 'agents'}`
     return joined([lead.color ? [lead] : [], answers, ...kept.map(({ state, count }) => countPart(state, count, manner)), more ? [{ text: held(more, manner), dim: true }] : []], manner)
   })
   return [...ways, joined([lead.color ? [lead] : [], answers], manner)].find(parts => parts.length && fits(parts)) ?? (answers.length ? answers : [lead])
