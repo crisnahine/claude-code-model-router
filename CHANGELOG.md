@@ -21,6 +21,8 @@
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
 - With `session_family` set, what you and Claude are told of an agent, a hook or the session outside your limits counts your session's own model as that family. So a request or a hook on that name above `max_tier` is now told. An agent that starts on that name and gets its answers from the same family is no longer told as moved.
 - Without the mod, an agent whose request and answer name one model in two ways, such as `opus` and `claude-opus-5-6`, is no longer told as one that switched models. Its run counts as proof that the model works.
+- **An agent file over 1 MiB no longer counts.** Claude Code skips such a file and runs the next one of that name. The mod went by the one it skips, so it chose by the wrong model and effort.
+- **A linked worktree with agents of its own no longer gets those of its main copy.** Claude Code has none of them there, while the mod still read their files.
 
 ### For contributors
 

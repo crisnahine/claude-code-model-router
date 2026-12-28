@@ -2,7 +2,7 @@
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import { setImmediate as turn } from 'node:timers/promises'
-import { defines, definitionOf, leafIn, loose, nameIn } from '../hooks/core/agents'
+import { defines, definitionOf, LARGEST, leafIn, loose, nameIn } from '../hooks/core/agents'
 import { BUILT_IN, COMMON, unseen } from '../hooks/core/claude'
 import { lazy } from '../hooks/core/lists'
 import { truthy } from '../hooks/core/text'
@@ -16,7 +16,6 @@ import { isInside, lockOf, partsOf, rootsOf } from './plugins'
 import type { Root } from './plugins'
 
 const HEAD = 24_000 // how much of a file is read
-const LARGEST = 1_048_576 // bytes in the largest agent file Claude Code loads (measured)
 const MOST = 5_000 // the entries looked at under one folder; a repository can hold any number
 const AT_ONCE = 100 // files open at a time
 /** Those this session may have: one variable takes two of them away, and another all of them in a `-p` run (env-vars.md). */

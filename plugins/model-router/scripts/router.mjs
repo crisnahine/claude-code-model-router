@@ -3131,6 +3131,7 @@ import { readdir as readdir5, readFile as readFile3, realpath as realpath3, stat
 import { basename as basename4, dirname as dirname4, join as join6, resolve as resolve4 } from "node:path";
 
 // hooks/core/agents.ts
+var LARGEST = 1048576;
 var OPENER = /^\ufeff?---[^\S\n]*\n/;
 var KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/;
 var BLOCK = /(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#[^]*)?$/;
@@ -4926,7 +4927,7 @@ var MANIFEST = ".claude-plugin/plugin.json";
 var MARKET = ".claude-plugin/marketplace.json";
 var BESIDE2 = "@skills-dir";
 var OWN3 = "model-router";
-var LARGEST = 16 * 1024 * 1024;
+var LARGEST2 = 16 * 1024 * 1024;
 var LOCK = "strictPluginOnlyCustomization";
 var PATHS = {
   skills: "",
@@ -4940,7 +4941,7 @@ var PATHS = {
   lspServers: ".json"
 };
 var FORMED = ["dependencies", "engines", "userConfig", "channels", "settings", "experimental", "themes", "monitors"];
-var wholeOf = async (path) => await textOf2(path, LARGEST).catch(() => "") ?? (await stat2(path).catch(() => null) ? "" : null);
+var wholeOf = async (path) => await textOf2(path, LARGEST2).catch(() => "") ?? (await stat2(path).catch(() => null) ? "" : null);
 var jsonIn = async (path) => parsed(await wholeOf(path));
 var dictOf = (value) => isDict(value) ? value : {};
 var isPath = (value) => typeof value === "string" && !!value;
@@ -5061,7 +5062,6 @@ function partsOf({ path: root, manifest, told: told2 }, kind) {
 
 // classic/agents.ts
 var HEAD2 = 24e3;
-var LARGEST2 = 1048576;
 var MOST = 5e3;
 var AT_ONCE2 = 100;
 var builtIn = ({ env }) => truthy(env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS) && env.CLAUDE_CODE_ENTRYPOINT?.startsWith("sdk") ? [] : truthy(env.CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS) ? BUILT_IN.filter((name) => name !== "Explore" && name !== "Plan") : BUILT_IN;
@@ -5122,7 +5122,7 @@ async function agentsIn(folder, hasModules, spend) {
   const all = [];
   for (let n = 0; n < paths.length; n += AT_ONCE2) {
     const texts = await Promise.all(paths.slice(n, n + AT_ONCE2).map(async (path) => {
-      const [text2, aside] = [await headOf(path, LARGEST2), isInModules(path.slice(folder.length))];
+      const [text2, aside] = [await headOf(path, LARGEST), isInModules(path.slice(folder.length))];
       return { path, isAside: aside, text: aside ? text2?.replace(/^(?:model|effort):.*$/gm, "") ?? null : text2 };
     }));
     all.push(...(await eachOf(texts, spend, ({ path, text: text2, isAside }) => text2 === null ? [] : [{ path, text: text2, isAside, name: nameIn(text2, text2.length < HEAD2 / 2) }])).flat());

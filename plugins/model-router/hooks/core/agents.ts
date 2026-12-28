@@ -6,6 +6,7 @@ import type { Definition } from './types'
 /** `description` is null for an agent Claude Code hasn't offered yet. */
 export type Offer = { source: string; description: string | null }
 
+export const LARGEST = 1_048_576 // bytes in the largest agent file Claude Code loads (measured, case `agent-file-size`)
 const OPENER = /^\ufeff?---[^\S\n]*\n/
 const KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/ // a long run of blanks is taken whole, not tried again at each length
 const BLOCK = /(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#[^]*)?$/ // a text that goes on below, with how far in it stands and how it ends

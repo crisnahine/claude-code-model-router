@@ -66,8 +66,8 @@ const machines: Machine[] = [
   { name: 'an agent in two of the project\'s folders', at: 'repo/a/b', files: { [`repo/${HELPER}`]: agent('sonnet'), [`repo/a/${HELPER}`]: agent('haiku') }, offer: {}, expects: { agent: 'project: haiku' } },
   { name: 'an agent of the project\'s and of the person\'s', files: { [`repo/${HELPER}`]: agent('sonnet'), [`home/${HELPER}`]: agent('haiku') }, offer: {}, expects: { agent: 'project: sonnet' } },
   { name: 'a nearer agent file as large as Claude Code loads', at: 'repo/a', files: { [`repo/${HELPER}`]: agent('sonnet'), [`repo/a/${HELPER}`]: agent('haiku').padEnd(MIB) }, offer: {}, expects: { agent: 'project: haiku' } },
-  { name: 'a nearer agent file of a byte more', at: 'repo/a', files: { [`repo/${HELPER}`]: agent('sonnet'), [`repo/a/${HELPER}`]: agent('haiku').padEnd(MIB + 1) }, offer: {}, expects: { agent: 'project: haiku' }, hooks: { agent: 'project: sonnet' }, why: 'the mod still reads it' },
-  { name: 'no agent file but one that is too large', files: { [`repo/${HELPER}`]: agent('haiku').padEnd(MIB + 1) }, ...NOBODYS, early: 'project: haiku' },
+  { name: 'a nearer agent file of a byte more', at: 'repo/a', files: { [`repo/${HELPER}`]: agent('sonnet'), [`repo/a/${HELPER}`]: agent('haiku').padEnd(MIB + 1) }, offer: {}, expects: { agent: 'project: sonnet' } },
+  { name: 'no agent file but one that is too large', files: { [`repo/${HELPER}`]: agent('haiku').padEnd(MIB + 1) }, ...NOBODYS },
   { name: 'no agent file but one in node_modules', files: { [`repo/${AGENTS}/node_modules/p/helper.md`]: agent('haiku') }, ...NOBODYS },
   { name: 'no agent file but one with no name', files: { [`repo/${HELPER}`]: agent('haiku').replace('name: helper\n', '') }, ...NOBODYS },
   { name: 'two agent files of one name in one folder', files: { [`repo/${AGENTS}/a.md`]: agent('haiku'), [`repo/${AGENTS}/b.md`]: agent('sonnet') }, offer: {}, expects: { agent: 'project: unread, haiku or sonnet' } },
@@ -88,7 +88,7 @@ const machines: Machine[] = [
   // Agents of plugins.
   { name: 'an agent of a plugin', files: { 'kit/agents/kin.md': agent('haiku', 'kin') }, prepare: install('kit'), offer: KIN, early: LATER, expects: { agent: 'plugin: haiku' } },
   { name: 'an agent in a file that its plugin names', files: { 'kit/extra/kin.md': agent('haiku', 'kin'), 'kit/.claude-plugin/plugin.json': { name: 'kit', agents: ['./extra/kin.md', '../out.md'] }, 'out.md': agent('opus', 'kin') }, prepare: install('kit'), offer: KIN, early: LATER, expects: { agent: 'plugin: haiku' } },
-  { name: 'an agent of a plugin in a file that is too large', files: { 'kit/agents/kin.md': agent('haiku', 'kin').padEnd(MIB + 1) }, prepare: install('kit'), offer: KIN, early: LATER, expects: { agent: 'plugin: haiku' }, hooks: { agent: 'plugin: unread' }, why: 'the mod still reads it' },
+  { name: 'an agent of a plugin in a file that is too large', files: { 'kit/agents/kin.md': agent('haiku', 'kin').padEnd(MIB + 1) }, prepare: install('kit'), offer: KIN, early: LATER, expects: { agent: 'plugin: unread' } },
   { name: 'an agent of a plugin that has two copies', files: { 'one/agents/kin.md': agent('haiku', 'kin'), 'two/agents/kin.md': agent('opus', 'kin') }, prepare: install('one', 'two'), offer: KIN, early: LATER, expects: { agent: 'plugin: unread, haiku or opus' },
     hooks: { agent: 'plugin: haiku' }, why: 'the hooks work out which of the copies Claude Code runs, since they have a skill\'s agent to hold before it starts, and the mod holds each request' },
   { name: 'an agent of the router\'s own', offer: { agent: 'model-router:scout', source: 'plugin', description: null, plugin: 'model-router@market' }, expects: { agent: 'plugin: haiku at medium' } },
@@ -98,7 +98,7 @@ const machines: Machine[] = [
   { name: 'a home folder that is a Git copy', at: 'home/w/a', git: 'home', files: { [`home/${FILE}`]: { schema: 1 } }, expects: { near: ['home/w/a'], up: ['home/w/a', 'home/w'], files: { user: { schema: 1 } } } },
   { name: 'a Git copy that another user made', at: 'repo/a', isOthers: true, files: { [`repo/${FILE}`]: { schema: 1 }, [`repo/${HELPER}`]: agent('haiku') }, offer: {}, expects: { agent: 'project: haiku', near: ['repo/a'], up: ['repo/a', 'repo'], files: {} } },
   { name: 'a worktree with no agents', at: 'tree/a', isTree: true, files: { [`repo/${HELPER}`]: agent('haiku'), [`repo/${FILE}`]: { schema: 1 } }, offer: {}, expects: { agent: 'project: haiku', near: ['tree/a', 'tree'], up: ['tree/a', 'tree'], main: 'repo', files: {} } },
-  { name: 'a worktree with an empty folder of agents', at: 'tree', isTree: true, files: { [`repo/${HELPER}`]: agent('haiku') }, prepare: ({ base }) => void mkdirSync(join(base, `tree/${AGENTS}`), { recursive: true }), ...NOBODYS, early: 'project: haiku' },
+  { name: 'a worktree with an empty folder of agents', at: 'tree', isTree: true, files: { [`repo/${HELPER}`]: agent('haiku') }, prepare: ({ base }) => void mkdirSync(join(base, `tree/${AGENTS}`), { recursive: true }), ...NOBODYS },
   { name: 'a worktree with agents in a folder further in alone', at: 'tree/a', isTree: true, files: { [`repo/${HELPER}`]: agent('haiku'), [`tree/a/${AGENTS}/other.md`]: agent('opus', 'other') }, offer: {}, expects: { agent: 'project: haiku' } },
   // Override files.
   { name: 'override files in two of the project\'s folders', at: 'repo/a/b', files: { [`repo/${FILE}`]: { schema: 1 }, [`repo/a/${FILE}`]: { schema: 2 } }, expects: { files: { project: { schema: 2 } } } },

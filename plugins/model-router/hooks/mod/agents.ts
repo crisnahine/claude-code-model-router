@@ -1,6 +1,6 @@
 // The file behind an agent: Claude Code names where the definition it uses comes from, and this reads the files that source may hold.
 import type { EngineInterface, FsEntry } from 'claude-code'
-import { agentIn, definitionAmong, isOf } from '../core/agents'
+import { agentIn, definitionAmong, isOf, LARGEST } from '../core/agents'
 import type { AgentFile, Offer } from '../core/agents'
 import { unseen } from '../core/claude'
 import { ANYTHING, asksIn, together } from '../core/lean'
@@ -48,7 +48,7 @@ async function filesAt($: EngineInterface, place: string, search: Search): Promi
   return search.left < 0 ? null : found
 }
 
-/** What the agent files at each of `places` say, as far as they are looked at. A file that can't be read is passed over, as Claude Code does. */
+/** What the agent files at each of `places` say, as far as they are looked at. One that can't be read or is too large is passed over, as Claude Code does. */
 async function agentsAt($: EngineInterface, seen: Seen, places: readonly string[], isProjects: boolean): Promise<Found> {
   const [search, folders]: [Search, Made[][]] = [{ left: MOST, seen: new Set() }, []]
   let text = isProjects ? TEXT : Infinity
@@ -58,7 +58,7 @@ async function agentsAt($: EngineInterface, seen: Seen, places: readonly string[
     const own: Made[] = []
     for (let at = 0; at < files.length; at += ONCE) {
       if (text < 0) return { folders, isCut: true }
-      const some = await Promise.all(files.slice(at, at + ONCE).map(({ path, stat }) => madeOf($, seen, path, (text): Made => ({ ...agentIn(path, text), path, isCut: stat.size > HEAD }), { head: HEAD, stat })))
+      const some = await Promise.all(files.slice(at, at + ONCE).map(({ path, stat }) => stat.size > LARGEST ? null : madeOf($, seen, path, (text): Made => ({ ...agentIn(path, text), path, isCut: stat.size > HEAD }), { head: HEAD, stat })))
       for (const file of some) if (file) own.push(file), text -= file.length
     }
     folders.push(own) // only whole, since a second file of the same name may be the one that runs
@@ -105,7 +105,9 @@ async function filesOf($: EngineInterface, seen: Seen, offer: Offer & { plugin: 
     if (offer.source === 'userSettings') return [`${config}/agents`]
     if (!isProjects) return []
     const [{ up, main }, added] = await Promise.all([foldersOf($, seen, home), addedTo($)])
-    return [...new Set([...up, ...(main ? [main] : []), ...added])].map(folder => `${folder}/.claude/agents`)
+    // A worktree with a folder of agents at its top takes none from its main copy (measured, case `worktree-agents`).
+    const hasOwn = main && await $.fs.stat(`${up.at(-1)}/.claude/agents`).then(() => true, () => false)
+    return [...new Set([...up, ...(main && !hasOwn ? [main] : []), ...added])].map(folder => `${folder}/.claude/agents`)
   }
   const places = await placesOf()
   const found = await lookAt($, seen, places, isProjects)

@@ -809,6 +809,50 @@ def skipped_agent_file(h):
 
 
 @case
+def agent_file_size(h):
+    """An agent file over 1,048,576 bytes is skipped, whoever's it is, and the next one of that name runs."""
+    def sized(model: str, size: int) -> str:
+        return f"---\nname: twin\ndescription: d\nmodel: {model}\n---\nHelp.\n".ljust(size, "x")
+    calls = [agent("A", kind="twin")]
+    h.put("config/agents/twin.md", sized("haiku", 0))
+    for size, model in ((1_048_576, "sonnet"), (1_048_577, "haiku")):
+        h.put("work/.claude/agents/twin.md", sized("sonnet", size))
+        yield f"a project's of {size:,} bytes {'runs' if model == 'sonnet' else 'leaves the name to the person'}", h.session(*calls).on("A", model)
+    h.put("work/.claude/agents/twin.md", sized("sonnet", 0))
+    h.put("work/sub/.claude/agents/twin.md", sized("haiku", 1_048_577))
+    yield "a nearer one of a byte too many leaves it to the next folder's", h.session(*calls, below="sub").on("A", "sonnet")
+    shutil.rmtree(os.path.join(h.work, "sub"))
+    os.unlink(h.put("work/.claude/agents/twin.md", ""))
+    h.put("config/agents/twin.md", sized("haiku", 1_048_577))
+    ran = h.session(*calls)
+    yield "and with no other there is no such agent", not ran.models("A") and "twin" in str(ran.results[0])
+    h.put("lab/.claude-plugin/plugin.json", {"name": "lab"})
+    for size in (1_048_576, 1_048_577):
+        h.put("lab/agents/twin.md", sized("sonnet", size))
+        ran = h.session(agent("A", kind="lab:twin"), args=["--plugin-dir", os.path.join(h.folder, "lab")])
+        yield f"a plugin's of {size:,} bytes {'runs' if size == 1_048_576 else 'does not'}", ran.on("A", "sonnet") is (size == 1_048_576)
+
+
+@case
+def worktree_agents(h):
+    """A linked worktree takes the agents of its main copy only where its own top folder has no `.claude/agents`, whatever is in that one."""
+    git = ["git", "-C", h.work, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+    subprocess.run([*git, "worktree", "add", "-q", "--detach", os.path.join(h.folder, "tree")], check=True)
+    h.agents(twin="haiku")
+    os.makedirs(os.path.join(h.folder, "tree/sub"))
+    def takes(below: str = "../tree") -> bool:
+        return h.session(agent("A", kind="twin"), below=below).on("A", "haiku")
+    yield "with no such folder it has the main copy's", takes()
+    yield "from a folder further in too", takes("../tree/sub")
+    h.put("tree/sub/.claude/agents/other.md", "---\nname: other\ndescription: d\nmodel: sonnet\n---\nHelp.\n")
+    yield "also where only that folder has agents", takes("../tree/sub")
+    os.makedirs(os.path.join(h.folder, "tree/.claude/agents"))
+    yield "with an empty one at its top it has none of them", not takes()
+    yield "nor from a folder further in", not takes("../tree/sub")
+
+
+@case
 def bundled_reviews(h):
     """Claude Code's own `code-review` and `review` start an agent on the conversation's model, which the mod holds at each request."""
     def forks(ran) -> list:

@@ -460,10 +460,19 @@ test('a plugin\'s agents come from its own folder and the files its manifest nam
   assert.deepEqual(await definitionFor($, nothingSeen(), 'kit:kin', offer('plugin', 'kin', 'kit@market')), { source: 'plugin', name: 'kit:kin', unread: true })
 })
 
-test('a linked worktree also has the agents of its main copy', async () => {
-  const { $, top } = host({ at: 'tree', files: { 'repo/.claude/agents/one.md': agent('one', 'model: haiku\n') } })
+test('a linked worktree has the agents of its main copy, unless it has a folder of its own for them', async () => {
+  const { $, top, write } = host({ at: 'tree', files: { 'repo/.claude/agents/one.md': agent('one', 'model: haiku\n') } })
   $.vcs.detect = async () => ({ root: join(top, 'tree'), mainRoot: join(top, 'repo') })
-  assert.equal((await definitionFor($, nothingSeen(), 'one', offer('projectSettings', 'one'))).model, 'haiku')
+  const model = async () => (await definitionFor($, nothingSeen(), 'one', offer('projectSettings', 'one'))).model
+  assert.equal(await model(), 'haiku')
+  write('tree/.claude/agents/two.md', agent('two'))
+  assert.equal(await model(), undefined)
+})
+
+test('an agent file too large for Claude Code leaves its name to the next one', async () => {
+  const [near, far] = ['haiku', 'sonnet'].map(model => agent('one', `model: ${model}\n`))
+  const model = async (size: number) => (await definitionFor(host({ at: 'repo/a', files: { 'repo/.claude/agents/one.md': far!, 'repo/a/.claude/agents/one.md': near!.padEnd(size) } }).$, nothingSeen(), 'one', offer('projectSettings', 'one'))).model
+  assert.deepEqual([await model(1_048_576), await model(1_048_577)], ['haiku', 'sonnet'])
 })
 
 test('a folder added to the session has agents too', async () => {
