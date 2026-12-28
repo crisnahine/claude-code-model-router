@@ -211,3 +211,18 @@ for (const [path, played] of [['mod', throughMod], ['hooks', throughHooks]] as c
     await Promise.all(ROWS.map(async ({ when, life, but, asks, settledBy }) => assert.deepEqual(await played(life), { settledBy: undefined, ...but?.[path] ?? { asks, settledBy } }, when)))
   })
 }
+
+test('through the mod code that a command changed just before its check failed waits for one, also where the time of the file lies before that of the command, as it can on Linux', async () => {
+  const s = await play()
+  s.write('repo/b.ts', '1')
+  const said = await s.turn(() => s.agent({}, { work: async (agentId: string) => {
+    await pause()
+    await s.tool('Bash', { command: 'sed -i s/1/2/ b.ts && npm test' }, { agentId, text: FAILED, isError: true, run: async () => {
+      s.write('repo/b.ts', '2')
+      const before = (Date.now() - 10) / 1000
+      utimesSync(join(s.top, 'repo/b.ts'), before, before)
+      s.engine.changes = [{ path: 'b.ts', state: 'modified' }]
+    } })
+  } }))
+  assert.equal(isAsk(said.join('\n')), true)
+})

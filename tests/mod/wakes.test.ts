@@ -6,7 +6,7 @@ import { play } from './play.ts'
 
 const [OPUS, SONNET] = ['claude-opus-5-6', 'claude-sonnet-5-6']
 type Session = Awaited<ReturnType<typeof play>>
-type Run = { asks?: [model: string, effort: string][]; reads?: boolean; reason?: 'answer' | 'error'; usage?: object }
+type Run = { asks?: [model: string, effort: string][]; moved?: (e: Record<string, any>) => Record<string, any>; reads?: boolean; reason?: 'answer' | 'error'; usage?: object }
 
 /** An agent whose own work in the background wakes it, so that no report tells of a run's end, but where `reports` is called. */
 async function agent(s: Session, subagentType = 'general-purpose') {
@@ -20,8 +20,8 @@ async function agent(s: Session, subagentType = 'general-purpose') {
       return { agentId: id, model: OPUS }
     })
   }
-  const works = async ({ asks = [], reads }: Run): Promise<void> => {
-    for (const [model, effort] of asks) await s.step({ agentId: id, turnId: `${id}-${count}`, model, effort })
+  const works = async ({ asks = [], moved, reads }: Run): Promise<void> => {
+    for (const [model, effort] of asks) await s.step({ agentId: id, turnId: `${id}-${count}`, model, effort }, {}, { moved })
     if (reads) await s.tool('Read', { file_path: `${s.top}/repo/b.ts` }, { agentId: id })
   }
   const ends = (run: number, { reason = 'answer', usage }: Run = {}): Promise<unknown> =>
@@ -37,10 +37,16 @@ const ORDERS: Record<string, (its: Agent, over: () => Promise<unknown>, next: Ru
   'while the next one starts': async (its, over, next) => { await Promise.all([over(), its.begins()]); await its.works(next) },
   'once two more are at work': async (its, over, next) => { await its.begins(); await its.ends(2, { reason: 'error' }); await its.begins(); await its.works(next); await over() },
   'once the next one is at work': async (its, over, next) => { await its.begins(); await its.works(next); await over() },
+  'once three more began': async (its, over, next) => {
+    for (const run of [2, 3]) { await its.begins(); await its.ends(run, { reason: 'error' }) }
+    await its.begins()
+    await its.works(next)
+    await over()
+  },
 }
 
-async function session(files = {}): Promise<Session> {
-  const s = await play({ isInteractive: true, files })
+async function session(files = {}, more = {}): Promise<Session> {
+  const s = await play({ isInteractive: true, files, ...more })
   await s.fire('turn.start', { text: 'go', turnId: 't' })
   await s.step({})
   return s
@@ -61,7 +67,7 @@ for (const [order, happens] of Object.entries(ORDERS)) {
       await its.begins()
       await its.works(first)
       await happens(its, () => its.ends(1, first), next)
-      await its.ends(order.includes('two') ? 3 : 2, next)
+      await its.ends(order.includes('two') ? 3 : order.includes('three') ? 4 : 2, next)
       assert.deepEqual(await climbs(s), expected, JSON.stringify([first, next]))
       assert.deepEqual((await s.book()).runs.out, {})
     }
@@ -119,6 +125,28 @@ test('a report that Claude reads only once the agent was woken shows of the mode
     await s.rest()
     assert.equal(await fails(), isMixed ? 1 : 0, `woken ${wakes} times, ${isMixed ? 'two models' : 'Sonnet alone'} before that`)
   }
+})
+
+test('the report of a run that the router stopped before any request is not taken for that of the run before', async () => {
+  const s = await session({}, { options: { max_tier: 'sonnet' }, settings: { user: { deniedModels: ['sonnet', 'haiku'] } } })
+  const its = await agent(s)
+  await its.begins()
+  await its.works({ asks: [[SONNET, 'medium']] })
+  await its.begins()
+  await its.works({ asks: [[OPUS, 'medium']] })
+  await its.reports()
+  await its.ends(1, { reason: 'error' })
+  assert.deepEqual(await climbs(s), [])
+})
+
+test('a run whose end is heard before the next one asks for anything counts at the effort that Claude Code lists, also where another mod set that', async () => {
+  const s = await session()
+  const its = await agent(s)
+  await its.begins()
+  await its.works({ asks: [[SONNET, 'medium']], moved: e => ({ ...e, effort: 'xhigh' }) })
+  await its.begins()
+  await its.ends(1)
+  assert.deepEqual(await climbs(s), ['sonnet/xhigh'])
 })
 
 test('the end of a run that has reported leaves what a redo of its task put on record since', async () => {
