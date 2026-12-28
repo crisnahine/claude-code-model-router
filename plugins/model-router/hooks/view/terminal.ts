@@ -1,14 +1,14 @@
 // The pane in a terminal: the sign and the count, the look's picture, the agents, and what the person can do, each with the rows it takes.
 import type { Elements, RenderElement } from 'claude-code'
 import { sumOf } from '../core/usage'
-import { briefly, countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf } from './facts'
+import { briefly, countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, lineOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf } from './facts'
 import type { Shown } from './facts'
 import { costOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
 import { listOf, mostOf, sightOf, sortedOut, whenOf, within } from './list'
 import type { Group, Listing } from './list'
 import { NARROW } from './looks/look'
-import type { Line, Look } from './looks/look'
+import type { Look } from './looks/look'
 import { sceneOf } from './looks/scene'
 import type { Scene } from './looks/scene'
 import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, paneLine, ROUTE, rowsOf, sign, size, stateColor, stateOf, textOf, urgent } from './marks'
@@ -104,9 +104,7 @@ const modelCells = ({ board, view, gone = [] }: Shown): number => Math.max(0, ..
 
 /** An agent as the look's table shows it, in one row. */
 function tableRow(kit: Kit, agent: Agent, shown: Sized, width: number, table: NonNullable<Look['table']>): Block {
-  const model = modelOf(agent, routeOf(shown.view, agent))
-  const said: Line = { name: agent.name, state: stateOf(agent.status), ...(model ? { model } : {}), time: timeOf(agent, shown.board?.now), cost: costOf(agent), isQuiet: stateOf(agent.status) === 'done' || !!shown.seen?.includes(sightOf(agent)) }
-  return agentBlock(kit, agent, shown, width, [{ rows: 1, drawn: table.row(kit, said, width, shown.manner) }],
+  return agentBlock(kit, agent, shown, width, [{ rows: 1, drawn: table.row(kit, lineOf(agent, shown), width, shown.manner) }],
     isUnfolded(agent, shown) ? [under(kit, shown, width, [[{ text: agent.name, strong: true }]]), under(kit, shown, width, runsOf(agent, shown)), ...unfolded(kit, agent, shown, width)] : [])
 }
 

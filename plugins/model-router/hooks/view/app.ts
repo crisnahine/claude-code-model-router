@@ -1,6 +1,6 @@
 // The pane in the desktop app, VS Code and the phone: the count, the map, what needs the person, and a card for each agent.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
-import { ALL, counts, countPart, ESTIMATES, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, runsOf, sessionParts, timeOf } from './facts'
+import { ALL, counts, countPart, ESTIMATES, isOff, isUnfolded, lineOf, moreOf, NO_AGENTS, notices, resting, runsOf, sessionParts, timeOf } from './facts'
 import type { Shown } from './facts'
 import { costOf, endOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
@@ -65,12 +65,10 @@ function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number, isLow:
 
 /** An agent as the look's own row shows it, in one line until a press unfolds it. */
 function agentRow(kit: Kit, agent: Agent, shown: Shown, columns: number, draw: NonNullable<Look['appRow']>): RenderElement {
-  const route = routeOf(shown.view, agent)
-  const [model, state, now] = [modelOf(agent, route), stateOf(agent.status), shown.now]
+  const [state, now] = [stateOf(agent.status), shown.now]
   const isNew = (at: number | undefined): boolean => at !== undefined && now >= at && now - at < RECENT_MS
   const was = state === 'working' ? (isNew(agent.started) ? 'none' as const : undefined) : isNew(endOf(agent)) ? 'working' as const : undefined
-  const isQuiet = state === 'done' || !!shown.seen?.includes(sightOf(agent))
-  const row = draw(kit, { name: agent.name, state, ...(model ? { model } : {}), ...(was ? { was } : {}), time: timeOf(agent, shown.board?.now), cost: costOf(agent), isQuiet }, columns)
+  const row = draw(kit, { ...lineOf(agent, shown), ...(was ? { was } : {}) }, columns)
   const [, why, effort] = runsOf(agent, shown)
   const more = [textOf(joined([why, effort], 'app')), ...moreOf(agent, shown)].filter(Boolean).map(text => kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: text }))
   const opened = kit.Box({ flexDirection: 'column', paddingLeft: 1, paddingY: TIGHT, children: [kit.Text({ weight: 'semibold', wrap: 'wrap', children: agent.name }), ...more] })

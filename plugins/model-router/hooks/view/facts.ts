@@ -1,9 +1,10 @@
 // What the pane says, in words and numbers, for whichever surface draws it.
 import { listed, toPerson, unmarked } from '../core/text'
 import { sumOf } from '../core/usage'
-import { endOf, isCostOpen, knownCost, modelOf, routeOf } from './ladder'
+import { costOf, endOf, isCostOpen, knownCost, modelOf, routeOf } from './ladder'
 import type { Agent, Board, Gone, Past, Routes } from './ladder'
-import type { Look } from './looks/look'
+import { sightOf } from './list'
+import type { Line, Look } from './looks/look'
 import { chip, clock, held, joined, lasted, modelName, short, size, stateColor, stateOf, urgent } from './marks'
 import type { Manner, Part, State } from './marks'
 import { effortPart, whyParts } from './parts'
@@ -51,6 +52,12 @@ export function total(agents: readonly Agent[], past: readonly Past[] = []): str
 export function timeOf({ status, started, ms }: Agent, now: number | undefined): string {
   if (ms !== undefined) return lasted(ms)
   return stateOf(status) === 'working' && started !== undefined && now !== undefined ? lasted(now - started) : ''
+}
+
+/** An agent as a line of a look's table. `isQuiet`: it needs nobody any more. */
+export function lineOf(agent: Agent, { view, board, seen }: Shown): Line {
+  const [model, state] = [modelOf(agent, routeOf(view, agent)), stateOf(agent.status)]
+  return { name: agent.name, state, ...(model ? { model } : {}), time: timeOf(agent, board?.now), cost: costOf(agent), isQuiet: state === 'done' || !!seen?.includes(sightOf(agent)) }
 }
 
 /** What this session runs on, and the person's own limits. With routing off none holds: an app strikes them out, since without their words
