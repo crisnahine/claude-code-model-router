@@ -1567,6 +1567,10 @@ test('the status answer and the view say where the conversation runs', async () 
   assert.match(await status(), /This session runs on \*\*opus\*\* at medium effort\.\nSession routing is `always`\. This conversation runs on Sonnet: ordinary work\.\nSo far: /)
   assert.deepEqual(await drawn(s), [OPUS, SONNET])
   assert.deepEqual((await s.state.get('model-router.routes') as Dict).session, { model: 'opus', effort: 'medium' })
+  await s.reload({ ...always, look: 'night' })
+  assert.deepEqual(await drawn(s), [OPUS, SONNET], 'with its version also after a new look, which loads the mod again')
+  await s.clear()
+  assert.deepEqual(await drawn(s), [OPUS, undefined])
 })
 
 test('/model-router says how the option stands for this conversation, and why where no prompt is sorted', async () => {

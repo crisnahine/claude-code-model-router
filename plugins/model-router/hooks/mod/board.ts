@@ -267,7 +267,9 @@ export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'call
     return { ...rest, ...(doing ? { doing } : {}), ...(model ? { model } : {}), ...effortShown(desk, row.id, effort) }
   })
   const old = [...desk.old?.keys() ?? []].filter(id => live.has(id) && !desk.seen.has(id))
-  return { ...(model ? { model } : {}), ...(desk.on ? { on: desk.on } : {}), routing: desk.routing(), ...(desk.blocked && desk.routing() ? { blocked: desk.blocked } : {}), ...(rows.some(isWorking) ? { now: clockOf(rows, prior?.now, now) } : {}), agents: rows, ...(desk.past.length ? { past: desk.past } : {}), ...(old.length ? { old } : {}) }
+  // The mod loaded again knows nothing of it at first, and then only its family until the next answer. The last board has its whole name.
+  const on = !('on' in desk) || (desk.on && prior?.on && modelName(prior.on).startsWith(`${modelName(desk.on)} `)) ? prior?.on : desk.on
+  return { ...(model ? { model } : {}), ...(on ? { on } : {}), routing: desk.routing(), ...(desk.blocked && desk.routing() ? { blocked: desk.blocked } : {}), ...(rows.some(isWorking) ? { now: clockOf(rows, prior?.now, now) } : {}), agents: rows, ...(desk.past.length ? { past: desk.past } : {}), ...(old.length ? { old } : {}) }
 }
 
 /** Whether only ASCII is sure to draw: a console with no Unicode face, or a locale that is not UTF-8. */
