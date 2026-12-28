@@ -51,6 +51,7 @@
 - The settings hooks take the options and the settings keys they look for from two tables, and `tests/mod/keys.test.ts` names one that lacks a new entry.
 - `bench/run.py` keeps a reply that holds a rare line break, such as U+2028. Such a run used to count as one without an answer.
 - The check of the benchmark task `deadlock-three-modules` takes a right answer that prints something as it exits.
+- The hash that says two benchmark runs met the same check covers the whole folder of the task, but for the known answers, the brief and the generator. A new file in it counts by itself.
 
 ## 0.3.3 - 2026-12-28
 

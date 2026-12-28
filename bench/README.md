@@ -263,6 +263,8 @@ Rules for a check:
 - It runs the work's code in a child, through `passcheck.probe`, since that code could exit 0 for the check. A probe never holds the answer. It writes its result as the last thing and ends with `os._exit(0)`, so nothing that the work prints as it exits can come after it.
 - `passcheck.tests_pass` runs a shipped test, and fails when the run changed, removed or hid it.
 
+A row keeps a hash of what graded it (`run.check_hash`). It covers the task's folder but for `wrong/`, `right/`, `task.json` and `generate.py`, and the scripts beside the tasks that checks load. A new file counts by itself. A new script that only writes tasks goes into `run.TASK_WRITERS`, which leaves it out.
+
 A task with a `generate.py` has its files written by it, the same bytes on every system. `reviewgen.py` does that for two of the reviews.
 
 A review's shipped code can hold a real defect that nobody seeded. Three checks list theirs in `ALSO_REAL`, where a finding is neither needed nor stray. `ReviewKeys` in `tests/test_bench.py` makes each one happen, so a new entry needs its proof there.
@@ -295,7 +297,7 @@ The first four were built to tell a small model from a strong one. No published 
 | `FROZEN.json` | The hashes that the rule, the scripts, the tasks and Claude Code had before the first paid run. Every row carries the first three. |
 | `tasks/` | The two tasks that aren't in `bench/tasks/`, about 135 KB. The other 15 are there. |
 
-The transcripts aren't published. The scripts differ from the hash in `FROZEN.json` in 4 lines that named folders of one machine. The rule and the tasks still match theirs.
+The transcripts aren't published. The scripts differ from the hash in `FROZEN.json` in 4 lines that named folders of one machine. The rule and the tasks still match theirs. `run.check_hash` covers more files now than it did then, so `--grade` says of every run that its check has changed since.
 
 To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `1c24e3d5`. The proofs can't run inside your home folder, so copy the scripts out of it:
 

@@ -4768,13 +4768,10 @@ print(" ".join(blocked) or "nothing")
                              capture_output=True, text=True)
         self.assertEqual(res.stdout.strip(), "[]")
 
-    def test_a_new_check_ends_with_finish_so_a_failed_row_says_why(self):
-        # These predate the rule; editing one changes its check_hash, which needs a raise of the task's revision.
-        bare = {"design-cache-invalidation", "design-checkout-retries", "design-event-partitions", "impl-merge-customers",
-                "security-path-traversal"}
+    def test_every_check_ends_with_finish_so_a_failed_row_says_why(self):
         lacking = {path.parent.name for path in (run.BENCH / "tasks").glob("*/check.py")
                    if "passcheck.finish(" not in path.read_text(encoding="utf-8")}
-        self.assertLessEqual(lacking, bare)
+        self.assertEqual(lacking, set())
 
     def test_a_probe_ends_before_an_exit_hook_of_the_work_can_print(self):
         tasks = run.BENCH / "tasks"
@@ -4894,41 +4891,39 @@ class Grading(unittest.TestCase):
         self.assertEqual(graded.verdict, "fail")
         self.assertIn("timed out", graded.reason)
 
-    def test_the_hash_names_the_check_the_helper_and_any_script_beside_it(self):
+    def test_the_hash_covers_all_that_can_change_a_verdict_and_a_new_file_by_itself(self):
         with tempfile.TemporaryDirectory() as tmp:
             tasks = Path(tmp) / "tasks"
-            (tasks / "t").mkdir(parents=True)
-            (tasks / "passcheck.py").write_text("A = 1\n", encoding="utf-8")
-            (tasks / "t" / "check.py").write_text("print(1)\n", encoding="utf-8")
-            first = run.check_hash(tasks / "t" / "check.py")
-            self.assertEqual(first, run.check_hash(tasks / "t" / "check.py"))
-            self.assertEqual(len(first), 16)
-            for path, text in (("t/check.py", "print(2)\n"), ("passcheck.py", "A = 2\n"), ("t/probe.py", "x\n")):
-                (tasks / path).write_text(text, encoding="utf-8")
-                changed = run.check_hash(tasks / "t" / "check.py")
-                self.assertNotEqual(changed, first, path)
-                first = changed
 
-    def test_the_hash_covers_solution_when_a_script_beside_the_check_names_it(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tasks = Path(tmp) / "tasks"
-            for task, check in (("reads", "SOLUTION = HERE / 'solution'\n"), ("ignores", "print(1)\n")):
-                (tasks / task / "solution").mkdir(parents=True)
-                (tasks / task / "check.py").write_text(check, encoding="utf-8")
-                (tasks / task / "solution" / "app.py").write_text("x = 1\n", encoding="utf-8")
-            (tasks / "passcheck.py").write_text("A = 1\n", encoding="utf-8")
-            before = {t: run.check_hash(tasks / t / "check.py") for t in ("reads", "ignores")}
-            for t in before:
-                (tasks / t / "solution" / "app.py").write_text("x = 2\n", encoding="utf-8")
-            after = {t: run.check_hash(tasks / t / "check.py") for t in before}
-            self.assertNotEqual(after["reads"], before["reads"])
-            self.assertEqual(after["ignores"], before["ignores"])
-            (tasks / "reads" / "solution" / "new.txt").write_text("x\n", encoding="utf-8")
-            self.assertNotEqual(run.check_hash(tasks / "reads" / "check.py"), after["reads"])
-            without_cache = run.check_hash(tasks / "reads" / "check.py")
-            (tasks / "reads" / "solution" / "__pycache__").mkdir()
-            (tasks / "reads" / "solution" / "__pycache__" / "app.pyc").write_bytes(b"x")
-            self.assertEqual(run.check_hash(tasks / "reads" / "check.py"), without_cache)
+            def write(name):
+                (tasks / name).parent.mkdir(parents=True, exist_ok=True)
+                with (tasks / name).open("a", encoding="utf-8") as file:
+                    file.write("x\n")
+                return run.check_hash(tasks / "t" / "check.py")
+
+            now = write("t/check.py")
+            self.assertRegex(now, r"^[0-9a-f]{16}$")
+            for name in ("t/check.py", "t/probe.py", "t/cases.json", "t/keys/a.txt", "t/repo/app.py", "t/repo/wrong/app.py",
+                         "t/solution/app.py", "t/solution/generate.py", "passcheck.py", "another_helper.py"):
+                for change in ("new", "edited"):
+                    with self.subTest(file=name, change=change):
+                        before, now = now, write(name)
+                        self.assertNotEqual(now, before)
+            for name in ("t/wrong/a/app.py", "t/right/b/app.py", "t/task.json", "t/generate.py", "t/__pycache__/check.pyc", "t/repo/.DS_Store",
+                         "depthgen.py", "fixturegen.py", "reviewgen.py", "u/check.py"):
+                with self.subTest(left_out=name):
+                    self.assertEqual(write(name), now)
+
+    def test_every_script_beside_the_tasks_is_one_that_checks_load_or_one_that_writes_tasks(self):
+        """A check that loaded one of the generators would be graded by code its hash leaves out."""
+        tasks = run.BENCH / "tasks"
+        self.assertLessEqual(run.TASK_WRITERS, {path.name for path in tasks.glob("*.py")})
+        for check in [*tasks.glob("*/*.py"), tasks / "passcheck.py"]:
+            if check.name not in run.UNGRADED:
+                text = check.read_text(encoding="utf-8")
+                for name in ("generate.py", *run.TASK_WRITERS):
+                    with self.subTest(script=str(check.relative_to(tasks)), loads=name):
+                        self.assertNotRegex(text, rf"import {name[:-3]}\b|from {name[:-3]} |{re.escape(name)}[\"']")
 
     def test_analyze_sets_aside_a_run_whose_check_broke_or_that_the_bench_stopped(self):
         good = full_row(config="defaults", task="design-cache-invalidation", passed=True, **{"class": "design"})

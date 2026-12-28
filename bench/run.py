@@ -482,7 +482,7 @@ BUDGET_STOP = "error_max_budget_usd"
 class Grade(NamedTuple):
     verdict: str  # "pass", "fail", "broken", or "stopped" for a run the bench itself stopped before the check finished
     reason: str  # the last line the check printed, or for a broken check the last line of its error
-    check_hash: str  # the check's code, so a row says which check graded it
+    check_hash: str  # what the check is made of, so a row says which check graded it
     sandbox: str | None = None  # what the check ran in: "sandbox-exec", "bwrap", or None for no sandbox
     score: Optional[dict] = None  # {"found", "of", "stray"} for a check that counts items, else None
 
@@ -491,18 +491,20 @@ class Grade(NamedTuple):
         return self.verdict == "pass"
 
 
+# What lies in a task's folder and beside the tasks, and decides no verdict. Anything else counts, so a new file can't be missed.
+UNGRADED = {"wrong", "right", "task.json", "generate.py"}
+TASK_WRITERS = {"depthgen.py", "fixturegen.py", "reviewgen.py"}
+
+
 def check_hash(check: Path) -> str:
-    """A hash of the code that decides a task: the check, any script beside it, the helper checks share, and
-    `solution/` when one of those scripts names it, since a check that measures against it is decided by it too."""
+    """A hash of all that can change a task's verdict: its folder but for UNGRADED, and the helpers that checks share."""
     folder = Path(check).parent
-    scripts = sorted(folder.glob("*.py"))
-    files = {path.name: path for path in dict.fromkeys(scripts + [folder.parent / "passcheck.py"])}
-    if any(b"solution" in path.read_bytes() for path in scripts) and (folder / "solution").is_dir():
-        for path in _plugin_files(folder / "solution"):
-            files[f"solution/{path.relative_to(folder / 'solution').as_posix()}"] = path
+    files = {path.relative_to(folder).as_posix(): path for path in _plugin_files(folder)
+             if path.relative_to(folder).parts[0] not in UNGRADED and path.name != ".DS_Store"}
+    files.update({f"../{path.name}": path for path in sorted(folder.parent.glob("*.py")) if path.name not in TASK_WRITERS})
     digest = hashlib.sha256()
     for name, path in files.items():
-        digest.update(name.encode() + b"\0" + (path.read_bytes() if path.is_file() else b"") + b"\0")
+        digest.update(name.encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()[:16]
 
 
