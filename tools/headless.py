@@ -1,5 +1,5 @@
-"""What the live tools share to start a headless Claude Code session: a home that is thrown away, its environment and a time limit
-that ends the whole process tree."""
+"""What the live tools share to start a Claude Code session: a home that is thrown away, its environment, and an end that takes
+the whole process tree with it."""
 from __future__ import annotations
 
 import contextlib
@@ -88,19 +88,20 @@ def held():
             had[noted[0]](noted[0], None)
 
 
-def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):
-    """subprocess.run with a limit that ends the whole process tree, returning the result and whether it timed out; a tree that still holds the pipes 10 s after the kill costs the rest of the output."""
+@contextlib.contextmanager
+def running(argv: list[str], windows: bool = os.name == "nt", **kwargs):
+    """A process for the length of the block. With the block all that the process started ends too."""
     proc = None
     try:
         with held():  # one inside Popen would leave a child that nothing here can end
-            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    encoding="utf-8", errors="replace", start_new_session=not windows, **kwargs)
-        out, err = proc.communicate(input, timeout=timeout)
-        if not windows:  # taskkill finds nothing once the child has exited
+            proc = subprocess.Popen(argv, start_new_session=not windows, **kwargs)
+        yield proc
+        if proc.poll() is None:
+            kill_tree(proc, windows)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=10)
+        elif not windows:  # taskkill finds nothing once the child has exited
             end_group(proc)
-        return subprocess.CompletedProcess(argv, proc.returncode, out, err), False
-    except subprocess.TimeoutExpired:
-        kill_tree(proc, windows)
     except BaseException:
         if proc is not None:
             with contextlib.suppress(Exception):  # a failed kill must not replace the exception being raised
@@ -113,11 +114,22 @@ def run_limited(argv: list[str], timeout: int, input: str | None = None, windows
                     with contextlib.suppress(Exception):
                         pipe.close()
         raise
-    try:
-        out, err = proc.communicate(timeout=10)
-    except subprocess.TimeoutExpired as exc:
-        out, err = _text(exc.stdout), _text(exc.stderr)
-    return subprocess.CompletedProcess(argv, -1, out, err), True
+
+
+def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):
+    """subprocess.run with a limit that ends the whole process tree, returning the result and whether it timed out; a tree that still holds the pipes 10 s after the kill costs the rest of the output."""
+    with running(argv, windows, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                 encoding="utf-8", errors="replace", **kwargs) as proc:
+        try:
+            out, err = proc.communicate(input, timeout=timeout)
+            return subprocess.CompletedProcess(argv, proc.returncode, out, err), False
+        except subprocess.TimeoutExpired:
+            kill_tree(proc, windows)
+        try:
+            out, err = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired as exc:
+            out, err = _text(exc.stdout), _text(exc.stderr)
+        return subprocess.CompletedProcess(argv, -1, out, err), True
 
 
 def _exit(signum, frame) -> None:

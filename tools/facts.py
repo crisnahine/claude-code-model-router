@@ -13,6 +13,7 @@ import argparse
 import base64
 import contextlib
 import json
+import math
 import os
 import re
 import shlex
@@ -27,7 +28,7 @@ import zlib
 from pathlib import Path
 from urllib.parse import unquote
 
-from headless import run_limited, session_env, sigterm_exits, versions
+from headless import run_limited, running, session_env, sigterm_exits, versions
 from live_probe import PLUGIN, LocalEndpoint, events, results, says, serving
 from skill_probe import fork, without_node
 
@@ -156,6 +157,49 @@ class Broken(Exception):
     """A session that shows nothing: Claude Code failed or loaded no mod."""
 
 
+class Live:
+    """A session that is running, what it has printed so far, and its time limit."""
+
+    def __init__(self, child, input, output) -> None:
+        self.child, self.input, self.output, self.said, self.end = child, input, output, bytearray(), time.monotonic() + SESSION_TIMEOUT
+        self.reader = threading.Thread(target=self._reads, daemon=True)  # a process that holds on to the output can't hold up the end
+        self.reader.start()
+
+    def _reads(self) -> None:
+        with self.output, contextlib.suppress(OSError):  # Linux says the end of a terminal that way
+            while more := os.read(self.output.fileno(), 65536):
+                self.said.extend(more)
+
+    def tells(self, text: str) -> None:
+        with contextlib.suppress(OSError, ValueError):  # that a session has ended is said where it is waited for
+            self.input.write(text.encode())
+            self.input.flush()
+
+    def waits(self, until, seconds: float = math.inf):
+        """What `until` gives once that is something, after at most `seconds`."""
+        idle = time.monotonic() + seconds
+        while not (found := until()):
+            if self.child.poll() is not None:
+                self.reader.join(1)  # its last words may still be on their way
+                if found := until():
+                    break
+                raise Broken("ended by itself")
+            if time.monotonic() > min(idle, self.end):
+                raise Broken("ran past its time limit" if time.monotonic() > self.end else "stood still")
+            time.sleep(0.02)
+        return found
+
+    def quiet(self, seconds: float) -> None:
+        """Waits until it has printed nothing for `seconds`."""
+        size, since = len(self.said), time.monotonic()
+        while time.monotonic() - since < seconds:
+            if time.monotonic() > self.end:
+                raise Broken("ran past its time limit")
+            time.sleep(0.1)
+            if len(self.said) != size:
+                size, since = len(self.said), time.monotonic()
+
+
 class Home:
     """A throwaway home with a project in it, for the sessions of one case."""
 
@@ -242,54 +286,32 @@ class Home:
                                          "projects": {self.work: {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}}})
         near, far = pty.openpty()
         fcntl.ioctl(far, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 160, 0, 0))
-        drawn, went = bytearray(), []
-
-        def reads() -> None:
-            with contextlib.suppress(OSError):  # Linux says the end of it that way
-                while more := os.read(near, 65536):
-                    drawn.extend(more)
-
-        def waits(until, seconds: float = 40) -> None:
-            end = time.monotonic() + seconds
-            while not until():
-                if time.monotonic() > end or child.poll() is not None:
-                    raise Broken(f"a session at a terminal stood still: {re.sub(rb'[^ -~]+', b' ', bytes(drawn))[-400:].decode()}")
-                time.sleep(0.1)
-
-        def quiet(seconds: float = 1.5) -> None:
-            size, since = len(drawn), time.monotonic()
-            while time.monotonic() - since < seconds:
-                time.sleep(0.1)
-                if len(drawn) != size:
-                    size, since = len(drawn), time.monotonic()
-
+        went = []
         argv = [self.claude, "--debug-file", os.path.join(self.folder, "debug.txt"), "--strict-mcp-config", "--plugin-dir", PLUGIN]
-        with subprocess.Popen(argv, stdin=far, stdout=far, stderr=far, cwd=self.work, env=session_env(self.folder, self.config, {**self.given, "TERM": "xterm-256color"}), start_new_session=True) as child:
+        with running(argv, stdin=far, stdout=far, stderr=far, cwd=self.work, env=session_env(self.folder, self.config, {**self.given, "TERM": "xterm-256color"})) as child:
             os.close(far)
-            late = threading.Timer(SESSION_TIMEOUT, child.kill)
-            late.start()
-            threading.Thread(target=reads, daemon=True).start()
+            near = os.fdopen(near, "r+b", buffering=0)
+            live = Live(child, near, near)
             try:
-                waits(lambda: "❯".encode() in drawn)
-                quiet()
+                live.waits(lambda: "❯".encode() in live.said, 40)
+                live.quiet(1.5)
                 for step in steps:
                     if isinstance(step, dict):
                         sets(step)
                         time.sleep(9)  # the mod reads the settings again after 8 seconds
                         continue
                     first = len(seen)
-                    os.write(near, step.encode())
-                    quiet(0.7)
-                    os.write(near, b"\r")
+                    live.tells(step)
+                    live.quiet(0.7)
+                    live.tells("\r")
                     if step.startswith("/"):
-                        quiet()
+                        live.quiet(1.5)
                         continue
-                    waits(lambda: any(row["who"] == "main" for row in seen[first:]))
-                    quiet()
+                    live.waits(lambda: any(row["who"] == "main" for row in seen[first:]), 40)
+                    live.quiet(1.5)
                     went.append([(row["who"], row["model"]) for row in seen[first:] if row["who"] in ("main", "sorter")])
-            finally:
-                late.cancel()
-                child.kill()
+            except Broken as problem:
+                raise Broken(f"a session at a terminal {problem}: {re.sub(rb'[^ -~]+', b' ', bytes(live.said))[-400:].decode()}") from None
         self.ran.append(Ran(f"session {len(self.ran) + 1}", 0, "", ""))
         return went
 
@@ -302,26 +324,29 @@ class Home:
         argv = [self.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk", "--strict-mcp-config",
                 "--allowedTools", "Agent", "Bash", "--debug-file", os.path.join(self.folder, "debug.txt"), "--plugin-dir", PLUGIN, "--settings", json.dumps(flags)]
         Path(self.folder, "debug.txt").unlink(missing_ok=True)
-        turns = []
-        with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", cwd=self.work,
-                              env=session_env(self.folder, self.config, self.given), start_new_session=True) as child:
-            late = threading.Timer(SESSION_TIMEOUT, child.kill)
-            late.start()
+        turns, at = [], 0
+
+        def answered() -> dict | None:
+            nonlocal at
+            while (end := live.said.find(b"\n", at)) >= 0:
+                row, at = json.loads(live.said[at:end]), end + 1
+                if row.get("type") == "result":
+                    return row
+
+        with running(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=self.work,
+                     env=session_env(self.folder, self.config, self.given)) as child:
+            live, child.stdout = Live(child, child.stdin, child.stdout), None  # closing it would wait for the thread that reads it
             try:
                 for prompt in prompts:
                     first = len(seen)
-                    child.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n")
-                    child.stdin.flush()
-                    done = next((row for row in map(json.loads, child.stdout) if row.get("type") == "result"), None)
-                    if done is None:
-                        raise Broken(f"a session of {len(prompts)} prompts ended at {len(turns) + 1}")
+                    live.tells(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n")
+                    done = live.waits(answered)
                     turns.append(Turn(seen[first:], done))
                 child.stdin.close()
-                child.stdout.read()
-                child.wait()
+                live.waits(lambda: child.poll() is not None)
+            except Broken as problem:
+                raise Broken(f"a session of {len(prompts)} prompts {problem}, with {len(turns)} answered") from None
             finally:
-                late.cancel()
-                child.kill()
                 self.ran.append(Ran(f"session {len(self.ran) + 1}", child.poll(), "", ""))
         return turns
 

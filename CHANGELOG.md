@@ -4,6 +4,12 @@
 
 # Changelog
 
+## Unreleased
+
+### For contributors
+
+- `tools/facts.py` ends a session with several prompts or at a terminal as it ends any other: with all that it started, and at the time limit also where a process still holds its output.
+
 ## 0.3.3 - 2026-12-28
 
 **[Session routing](docs/GUIDE.md#session-routing) is now on by default, at `auto`.** In an Opus 5.6 session at `medium` effort or below, your ordinary requests run on Sonnet and hard work stays on Opus. A line in the chat says so the first time, and each time your conversation runs on another model than your session's.

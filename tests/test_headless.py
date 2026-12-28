@@ -77,6 +77,26 @@ class Throwaway(unittest.TestCase):
             self.assertTrue(headless.versions("claude").endswith("Claude Code unknown"))
 
 
+class Running(unittest.TestCase):
+    def test_all_that_a_process_started_ends_with_the_block_however_that_ends(self):
+        code = ("import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+                "print('up', flush=True); time.sleep({})")
+        for sleeps, raises in ((60, None), (60, KeyboardInterrupt), *(((0, None),) if os.name != "nt" else ())):  # taskkill finds no tree once the child has exited
+            with self.subTest(sleeps=sleeps, raises=raises):
+                with self.assertRaises(raises) if raises else contextlib.nullcontext(), \
+                        headless.running([sys.executable, "-c", code.format(sleeps)], stdout=subprocess.PIPE) as proc:
+                    out, proc.stdout = proc.stdout, None  # else the block closes it
+                    self.assertEqual(out.readline().strip(), b"up")
+                    if not sleeps:
+                        proc.wait(timeout=30 * SLOWDOWN)
+                    if raises:
+                        raise raises
+                start = time.monotonic()
+                with out:
+                    self.assertEqual(out.read(), b"")  # it ends once nobody holds the pipe
+                self.assertLess(time.monotonic() - start, 10)
+
+
 class RunLimited(unittest.TestCase):
     def test_a_quick_command_returns_its_output(self):
         done, timed_out = headless.run_limited([sys.executable, "-c", "print('ok')"], 30)
@@ -181,7 +201,7 @@ class RunLimited(unittest.TestCase):
             self.assertEqual(popen.call_args.kwargs["start_new_session"], not windows)
 
     def test_a_tree_that_keeps_the_pipes_after_the_kill_gives_up_with_what_was_read(self):
-        with unittest.mock.patch.object(headless.subprocess, "Popen") as popen, unittest.mock.patch.object(headless, "kill_tree"):
+        with unittest.mock.patch.object(headless.subprocess, "Popen") as popen, unittest.mock.patch.multiple(headless, kill_tree=unittest.mock.DEFAULT, end_group=unittest.mock.DEFAULT):
             popen.return_value.communicate.side_effect = subprocess.TimeoutExpired("claude", 5, output=b"partial")
             done, timed_out = headless.run_limited(["claude"], 5)
         self.assertEqual((timed_out, done.returncode, done.stdout), (True, -1, "partial"))
