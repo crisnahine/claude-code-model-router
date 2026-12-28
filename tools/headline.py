@@ -233,7 +233,7 @@ def month(date: str) -> str:
 
 def unsolved(hand: dict, c: dict) -> str:
     """Of the requests on the first page those that no side solved, with what a run cost there, since their price until solved holds a charge."""
-    return " ".join("No side solved {}; a run there cost ${:.2f}, ${:.2f} and ${:.2f}.".format(hand["in_short"].get(task, f'"{words}"'), *c["by_task"][task]["a_run"]) for task, words in requests(hand, c) if "a_run" in c["by_task"][task])
+    return " ".join("No side solved {}. A run of it cost ${:.2f} on Opus alone, ${:.2f} with Model Router and ${:.2f} on plain Sonnet.".format(hand["in_short"].get(task, f'"{words}"'), *c["by_task"][task]["a_run"]) for task, words in requests(hand, c) if "a_run" in c["by_task"][task])
 
 
 def of_a_cent(usd: float) -> str:

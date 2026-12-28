@@ -94,8 +94,8 @@ class Words(unittest.TestCase):
         say = lambda by: tool.said({**hand, "in_short": {first: "the first"}}, {**COUNTED, "by_task": {**solved, **by}})["requests_unsolved"]  # noqa: E731
         self.assertEqual(say({}), "")
         by = {first: {**solved[first], "a_run": [1.234, 2, .5]}}
-        self.assertEqual(say(by), "No side solved the first; a run there cost $1.23, $2.00 and $0.50.")
-        self.assertEqual(say({**by, second: {**solved[second], "a_run": [1, 1, 1]}}), f"No side solved the first; a run there cost $1.23, $2.00 and $0.50. No side solved \"{hand['requests'][second]}\"; a run there cost $1.00, $1.00 and $1.00.")
+        self.assertEqual(say(by), "No side solved the first. A run of it cost $1.23 on Opus alone, $2.00 with Model Router and $0.50 on plain Sonnet.")
+        self.assertEqual(say({**by, second: {**solved[second], "a_run": [1, 1, 1]}}), f"No side solved the first. A run of it cost $1.23 on Opus alone, $2.00 with Model Router and $0.50 on plain Sonnet. No side solved \"{hand['requests'][second]}\". A run of it cost $1.00 on Opus alone, $1.00 with Model Router and $1.00 on plain Sonnet.")
 
     def test_what_sorting_costs_and_how_many_reviews_stayed_come_from_the_records(self):
         tool, hand = self.tool(), BOOK["hand"]

@@ -179,7 +179,7 @@
       "a-lane-for-each-buoy": "Build lanes, so one slow service blocks nobody",
       "review-auto-release": "Review a change that lets lab results out"
     },
-    "in_short": {"a-lane-for-each-buoy": "the lanes"},
+    "in_short": {"a-lane-for-each-buoy": "the request to build lanes, in the table below"},
     "elsewhere": {
       "words_from": {"value": 84, "from": "bench/always/tasks: the shortest request"},
       "words_to": {"value": 220, "from": "bench/always/tasks: the longest request"},
@@ -252,7 +252,7 @@
     "rule_stood": "[stood on GitHub](https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116) since 13:31 UTC on 27 December",
     "reviews_stayed": "16 of 24",
     "requests": "5",
-    "requests_unsolved": "No side solved the lanes; a run there cost $1.24, $1.33 and $0.54.",
+    "requests_unsolved": "No side solved the request to build lanes, in the table below. A run of it cost $1.24 on Opus alone, $1.33 with Model Router and $0.54 on plain Sonnet.",
     "requests_saved": "4% less",
     "range_opus": "92.0% to 98.2%",
     "range_router": "92.0% to 98.2%",

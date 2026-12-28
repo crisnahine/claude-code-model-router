@@ -14,7 +14,7 @@ Model Router is a free Claude Code plugin that switches models for you. On Claud
 
 **In a session that is already open**, run `/reload-plugins` if the install ends by asking for it. A conversation that already had an answer keeps your model until you type `/clear`.
 
-**Nothing to set if you never changed Claude Code's default**, Opus 5.6 at `medium` effort. There `session_routing`, which is at `auto`, sorts your prompts [at a terminal or in an app](docs/GUIDE.md#session-routing). If you saved a model or an effort above `medium`, or have another default, set `session_routing` to `always` in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). After that change, type `/clear` in a conversation that is already open. No setting goes above the model of your session, which is your current run of Claude Code. Sonnet works at its own effort, also where yours is higher. With `off` your own conversations stay as they are.
+**Nothing to set if you never changed Claude Code's default**, Opus 5.6 at `medium` effort. There `session_routing`, which is at `auto`, sorts your prompts [at a terminal or in an app](docs/GUIDE.md#session-routing). If you saved a model or an effort above `medium`, or have another default, set `session_routing` to `always` in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). After that change, type `/clear` in a conversation that is already open. No setting goes above the model of your session, which is your current run of Claude Code. Work on Sonnet uses Sonnet's own effort, even if you set yours higher. With `off` your own conversations stay as they are.
 
 <!--block chart-saving-->
 
@@ -27,15 +27,15 @@ Model Router is a free Claude Code plugin that switches models for you. On Claud
 
 <!--/block-->
 
-**What "won" means.** The same tasks ran with the plugin and on Opus alone. By [a rule fixed before the first paid run][rule], the plugin must cost less, on the average task and in dollars. It may solve fewer runs, but not provably fewer, and at most <!--f allowed-->10 in 100<!--/f--> fewer also with bad luck. It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->. With bad luck that could be <!--f worse-->2.9 in 100<!--/f--> fewer, which the rule allows.
+**What "won" means.** The same tasks ran with the plugin and on Opus alone. By [a rule fixed before the first paid run][rule], the plugin must cost less, on the average task and in dollars. It may solve fewer runs, if chance could explain the gap. Even counted with bad luck, the gap may be no more than <!--f allowed-->10 in 100<!--/f--> runs. It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->. With bad luck that could be <!--f worse-->2.9 in 100<!--/f--> fewer, which the rule allows.
 
-**Two ways to count.** The first figure, <!--f saved-->25% less<!--/f-->, counts each task the same. The second, <!--f saved_all-->16% less<!--/f-->, adds up the dollars, where a dear task counts for more. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
+**Two ways to count.** The first figure, <!--f saved-->25% less<!--/f-->, counts each task the same. The second, <!--f saved_all-->16% less<!--/f-->, adds up the dollars, so a costly task counts for more. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
 
 The figures hold for the models named. We measure again when Claude has a new one, or we change a part that won. Model Router had won [the round before](docs/BENCHMARK_OPUS_5.6_2026-12-26.md) too, with an earlier build and on other tasks.
 
 ## What a request costs
 
-Five of the <!--f tasks-->48<!--/f--> tasks, the first of each kind by name, so nobody picked the winners. The real requests are longer, <!--f words_from-->84<!--/f--> to <!--f words_to-->220<!--/f--> words, and nearly all name the pages that say what is right. The price is the cost until solved: the mean of <!--f each-->4<!--/f--> runs, where each unsolved one is charged one more run on Opus alone. <!--f requests_unsolved-->No side solved the lanes; a run there cost $1.24, $1.33 and $0.54.<!--/f-->
+Here are five of the <!--f tasks-->48<!--/f--> tasks. For each kind of work we took the first by name, so nobody picked the winners. The real requests are longer, <!--f words_from-->84<!--/f--> to <!--f words_to-->220<!--/f--> words, and nearly all name the pages that say what is right. The price is the cost until solved: the mean of <!--f each-->4<!--/f--> runs, where each unsolved one is charged one more run on Opus alone. <!--f requests_unsolved-->No side solved the request to build lanes, in the table below. A run of it cost $1.24 on Opus alone, $1.33 with Model Router and $0.54 on plain Sonnet.<!--/f-->
 
 <!--block requests-->
 
