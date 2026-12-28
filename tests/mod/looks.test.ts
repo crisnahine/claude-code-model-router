@@ -155,6 +155,14 @@ test('in VS Code, which draws a step of `xs` or `sm` down as none, something sta
   }
 })
 
+test('in a card of VS Code the state stands apart from the time, and the cost of all stays beside the counts', () => {
+  const failed: Agent = { id: 'a', name: 'task', model: MODELS[2]!, status: 'failed', started: NOW - 60 * MINUTE, ms: 38 * MINUTE + 34_000, usd: 2.4 }
+  const boxes = all(appPane(kit(), shown(LADDER, { board: { agents: [failed] }, manner: 'app' }), 'vscode', 52) as any, 'Box')
+  const [state, time] = ['failed', '38m 34s'].map(words => boxes.findLast(box => said(box).join('') === words)!.props)
+  assert.ok(time.width > '38m 34s'.length || state.paddingRight >= 1 || state.paddingX >= 1, 'the time fills its column')
+  assert.equal(boxes.find(box => said(box).join(' ').includes('1 failed') && box.props.justifyContent === 'space-between')!.props.flexWrap, 'nowrap')
+})
+
 test('a screen reader hears the same whatever the look', () => {
   const { board, gone } = session(45, 4)
   const heard = [LADDER, steps].map(look => said(terminalPane(kit(), shown(look, { board, gone, manner: 'spoken' as Manner }), 100, Infinity)))

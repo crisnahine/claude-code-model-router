@@ -51,7 +51,7 @@ function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number, isLow:
     kit.Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: [
       kit.Box({ alignItems: 'center', flexWrap: isTiny ? 'wrap' : 'nowrap', children: [
         kit.Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: kit.Text({ weight: 'semibold', wrap: 'wrap', children: agent.name }) }),
-        ...(isPlain ? [] : [kit.Box({ paddingLeft: isTiny ? 0 : 1, flexShrink: 0, children: small(state, { weight: 'semibold', ...(color ? { color } : { dimColor: true }) }) })]),
+        ...(isPlain ? [] : [kit.Box({ paddingLeft: isTiny ? 0 : 1, paddingRight: isNarrow ? 0 : 1, flexShrink: 0, children: small(state, { weight: 'semibold', ...(color ? { color } : { dimColor: true }) }) })]),
         ...(isNarrow ? [] : [figure(7, time, { dimColor: true }), figure(8, cost)]),
       ] }),
       ...(model ? [kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [modelMark(kit, shown.look, model), kit.Box({ flexDirection: 'column', flexShrink: 1, children: kit.Text({ size: 'footnote', wrap: 'wrap', children: [
@@ -121,7 +121,7 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, 
   const said = notices(shown)
   const hasAgents = agents.length > 0 || !!board?.past?.length
   const isLow = hasAgents && rows < LOW
-  const counted = kit.Box({ justifyContent: 'space-between', alignItems: 'flex-end', columnGap: 'md', children: [
+  const counted = kit.Box({ justifyContent: 'space-between', alignItems: 'flex-end', columnGap: 'md', flexWrap: 'nowrap', children: [
     kit.Text({ size: 'heading', weight: 'semibold', children: agents.length ? loosened(joined(counts(agents, board?.past).map(({ state, count }) => countPart(state, count, 'app')), 'app'), columns < TINY).map(({ text, color, dim }) =>
       kit.Text({ ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), children: text })) : 'No agents yet' }),
     ...(spent ? [kit.Box({ flexShrink: 0, children: kit.Text({ size: 'heading', weight: 'semibold', tabular: true, children: spent }) })] : []),
