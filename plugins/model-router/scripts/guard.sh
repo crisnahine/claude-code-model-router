@@ -223,11 +223,11 @@ gather() {
 }
 latest= turns=
 # Sets `latest` to the session's own model and `turns` to the one that its turn runs on, each behind a `=`, once. They differ where a skill or a fallback
-# puts one turn on another. Only the first object of a row counts: one further in is a tool's text, where anybody can write it.
+# puts one turn on another. What a tool was given or answered doesn't count, since anybody can write there.
 own_model() {
   [ -z "$latest" ] || return 0
   talk=$(transcript)
-  [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o -E '(^\{[^{]*"attachment":\{"type":"model","identity":\{"modelId|"requestedModel)":"[^"]*"' |
+  [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -v -F '"toolUseResult":' | grep -o -E '(^\{[^{]*"attachment":\{"type":"model","identity":\{"modelId|"requestedModel)":"[^"]*"' |
     awk -F '"' '/^[{]/ { own = $(NF - 1); turn = ""; next } { turn = $(NF - 1) } END { print turn; print (own == "" ? turn : own) }' | names)
   turns=${latest%%"$nl"*} latest=${latest##*"$nl"}
   turns="=${turns%"[1m]"}" latest="=${latest%"[1m]"}"
