@@ -72,8 +72,6 @@ What the project's own words mean, as these pages use them.
 
 **Rule**: an override file's entry for one agent: a `model`, a `level`, or `route: false` to leave the agent alone.
 
-**Session check**: the question a new session asks when it runs below the recommended setups. It is off unless the `session_check` option is `ask`.
-
 **Session routing**: what the option `session_routing` does. The mod then chooses the model of your own conversation by the work your prompts ask for, and never one above your session's. By default it does so only in the sessions that [`auto`](GUIDE.md#session-routing) is for.
 
 **Session's model**: the model you chose for the session, which the main conversation runs on. With `session_routing` on the conversation can run on a weaker one, and this word still means yours.

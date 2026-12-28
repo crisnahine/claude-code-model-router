@@ -1,9 +1,8 @@
 // What the pane says, in words and numbers, for whichever surface draws it.
 import { listed, toPerson, unmarked } from '../core/text'
-import type { Asking } from '../mod/board'
 import { isCostOpen, knownCost, modelOf, routeOf } from './ladder'
 import type { Agent, Board, Past, Routes } from './ladder'
-import { chip, cut, held, isTelling, joined, lasted, MODEL, modelName, money, ROUTE, short, size, stateColor, stateMark, stateOf } from './marks'
+import { chip, held, isTelling, joined, lasted, modelName, money, short, size, stateColor, stateOf } from './marks'
 import type { Look, Part, State } from './marks'
 import { effortPart, whyParts } from './parts'
 
@@ -82,22 +81,6 @@ export function moreOf(agent: Agent, { view }: Shown): string[] {
   const reason = unmarked(toPerson(routeOf(view, agent)?.reason ?? ''))
   const facts = [agent.type, agent.tokens && `${short(agent.tokens)} tokens in use`].filter(Boolean).join(', ')
   return [agent.doing && `Now: ${agent.doing}`, reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/(?<!\.)\.+$/, '').replace(/(?<!…)$/, '.')}`, facts].filter(line => !!line) as string[]
-}
-
-/** The way from the model a session is on to the one recommended for it: the ladder in a terminal, one line in an app. */
-export function climbLines(rungs: readonly string[], { now, best }: Asking, look: Look): Part[][] {
-  if (now === best) return []
-  if (look === 'app' || look === 'spoken') return [joined([[...chip(now, look), { text: ' now', dim: true }], [...chip(best, look), { text: ' recommended', dim: true }]], look)]
-  const names = Math.min(MODEL, Math.max(...rungs.map(name => modelName(name).length)))
-  const [from, to] = [rungs.indexOf(now), rungs.indexOf(best)]
-  const [rail, way, tip] = look === 'plain' ? ['-', '|', from < to ? '^' : 'v'] : ['─', '│', from < to ? '▲' : '▼']
-  return rungs.map((name, at): Part[] => {
-    const [mark, label] = chip(name, look, at !== from && at !== to)
-    const isBetween = at > Math.min(from, to) && at < Math.max(from, to)
-    const on: Part = at === from ? { ...mark!, text: stateMark('working', look) } : at === to ? { text: tip, color: ROUTE } : isBetween ? { text: way, color: ROUTE } : { text: rail, color: 'subtle' }
-    const said = at === from ? '  this session now' : at === to ? '  recommended' : ''
-    return [mark!, { ...label!, text: `${cut(label!.text, names, look).padEnd(names)}  ` }, { text: rail.repeat(2), color: 'subtle' }, on, { text: rail.repeat(2), color: 'subtle' }, { text: said }]
-  }).reverse()
 }
 
 /** The counts and the cost as far as `room` takes them: those that are done give way first, then the cost. */

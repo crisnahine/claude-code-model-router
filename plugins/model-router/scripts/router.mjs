@@ -1539,7 +1539,6 @@ var CHOICES = {
   session_family: {},
   verify_gate: {},
   agent_effort: { takes: ["high", "medium", "session"] },
-  session_check: { takes: ["off", "ask"], modOnly: true },
   delegation: { takes: ["off", "on"], modOnly: true },
   session_routing: { takes: ["auto", "off", "always"], wrong: "off", modOnly: true }
 };
@@ -1733,7 +1732,6 @@ function switchesOf(options, switched2 = null) {
     savedMode,
     sessionRouting: valueOf("session_routing"),
     delegation: valueOf("delegation"),
-    sessionCheck: valueOf("session_check"),
     agentEffort: valueOf("agent_effort"),
     verifyGate: !["false", "0", "no", "off"].includes(chosen(options, "verify_gate") ?? "")
   };
@@ -6667,7 +6665,7 @@ function policyText(setup, about, agents) {
 var WEEK = 7 * 864e5;
 var ROUTE = "model-router:route";
 var AGENTS = ["general-purpose", "Explore", ...ROLE_AGENTS];
-var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. An agent that runs outside your limits is stopped before its next tool call, after one request there. Only the mod holds every request. The pane, `/model-router`, the session check, `session_routing`, the note about agents, and your rules for workflow agents need it too.";
+var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. An agent that runs outside your limits is stopped before its next tool call, after one request there. Only the mod holds every request. The pane, `/model-router`, `session_routing`, the note about agents, and your rules for workflow agents need it too.";
 var UNKEPT = "Model Router can't write to its data folder, so it keeps no record of this session: a redo starts as any other agent, and nothing asks for a check before finishing.";
 var DELIVERED = /^\s*Another Claude session sent a message:\s*<(?:teammate|cross-session)-message/;
 var MACHINE = /^\s*<(?:task-notification|command-[\w-]+|bash-[\w-]+|local-command-[\w-]+|system-reminder|agent-message)(?![\w-])/;

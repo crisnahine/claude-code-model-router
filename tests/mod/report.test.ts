@@ -1,4 +1,4 @@
-// What the person reads: the session check's question, how the routing stands, the policy, a dry run and the models table.
+// What the person reads: how the routing stands, the policy, a dry run and the models table.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
@@ -11,7 +11,6 @@ import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { explainData, explainText, modelsData, modelsText, stagesText, switchedText, ...report } = await import('../../plugins/model-router/hooks/core/report.ts')
-const { question, running, startEffort } = await import('../../plugins/model-router/hooks/core/session.ts')
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
 
 const NOW = 1_790_000_000_000
@@ -23,24 +22,6 @@ const call = (agent: string, toolInput: object = {}) => ({ agent, toolInput: { .
   turnEffort: null, managed: new Set<string>(), policyUnread: false, projectPins: new Set<string>(), asked: [], last: null, unread: [] })
 const statusText = (made: InstanceType<typeof Setup>, tally: Tally, running: Running | null, isSeen: boolean, place: Parameters<typeof switchedText>[1] = 'config'): string => report.statusText(made, call(''), tally, running, isSeen, place)
 const policyText = (made: InstanceType<typeof Setup>, agents: Call[]): string => report.policyText(made, call(''), agents)
-
-test('a session on Haiku is asked once which model to plan on, with the way to stop the question', () => {
-  const made = setup({}, 'claude-haiku-5-5')
-  const asked = question(made, 'claude-haiku-5-5', startEffort(made, 'claude-haiku-5-5'))!
-  assert.equal(asked.question, 'This session is on Haiku at medium, below the setups Model Router recommends for planning and handing out work. Which model should it run on?')
-  assert.deepEqual(asked.options.map(o => o.label), ['Opus (Recommended)', 'Fable (the strongest model)', 'Sonnet (at high effort or higher)', 'Stay on Haiku at medium'])
-  assert.deepEqual(asked.options[0]!.then!.options.map(o => [o.label, o.effort]), [["medium (Recommended, Claude Code's default)", undefined], ['high', 'high'],
-    ['xhigh', 'xhigh'], ['max (this session only)', 'max']])
-  assert.equal(asked.options.at(-1)!.then!.options[1]!.check, 'off')
-  assert.equal(question(made, 'claude-haiku-5-5', 'medium', { locked: true })!.options.at(-1)!.then, undefined)
-})
-
-test('a session on a recommended setup, or on a model no family places, is asked nothing', () => {
-  assert.equal(question(setup(), 'claude-opus-5-6', 'medium'), null)
-  assert.equal(question(setup({}, 'my-deployment'), 'my-deployment', null), null)
-  assert.deepEqual(running(setup(), 'claude-opus-5-6', 'low'), { model: 'opus', effort: 'low', recommended: false })
-  assert.deepEqual(running(setup(), 'claude-opus-5-5', 'high'), { model: 'opus', effort: 'high', recommended: !question(setup(), 'claude-opus-5-5', 'high') })
-})
 
 test('how the routing stands: the limits, what the session runs on, and the calls, with what was changed and tried again only where something was', () => {
   const limited = setup({ max_tier: 'opus', min_tier: 'sonnet' })

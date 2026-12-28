@@ -78,7 +78,7 @@ test('a reload of the mod and a /clear leave what each fact outlives, and start 
   assert.deepEqual(await state.get('session'), { ...ofSession, isFreed: true, isMate: false })
 
   forgetSession(live, true, () => false)
-  assert.deepEqual(known(live), known({ ...begin({}), ...ofSession, ...ofLoad, hasPrompt: true, turn: { steps: 0, chosen: 'no', isOver: true } } as typeof live))
+  assert.deepEqual(known(live), known({ ...begin({}), ...ofSession, ...ofLoad, turn: { steps: 0, chosen: 'no', isOver: true } } as typeof live))
 })
 
 test('a teammate in a pane stays one after a /clear and a reload of the mod', async () => {

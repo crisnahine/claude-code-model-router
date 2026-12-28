@@ -6,11 +6,11 @@ import { reset, switchTo } from './mod/actions'
 import type { Outcome } from './mod/actions'
 import { forget, keepClosed, labelNow, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
-import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { countAsked, findResumed, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
 import { Counter } from './mod/delegation'
+import { noteChange, noteFlag, noteLogo } from './mod/effort'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described, listed } from './mod/guide'
 import { attached, offered } from './mod/lean'
@@ -27,7 +27,7 @@ import { again, notice, refresh, watchModel } from './mod/status'
 import { written } from './mod/storage'
 import { FETCHER, isOwn, toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
-import { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } from './view/draw'
+import { drawAnswer, drawCall, drawPane, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
 
 /** The `.catch` of a hook that holds no limit: the event goes on as it came. */
@@ -41,10 +41,10 @@ function afterwards($: EngineInterface, task: () => Promise<unknown>): void {
   $.clock.after(0, () => { task().catch((error: unknown) => noteFailure($, { kind: 'throw', message: String(error) })) })
 }
 
-/** What a person at the prompt gets as the session opens: the status line, the view and the session check. */
+/** What a person at the prompt gets as the session opens: the status line and the view. */
 async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   refresh($, live, desk)
-  await Promise.all([askAtStart($, live, desk).then(() => refresh($, live, desk)), openAtStart($, desk)])
+  await openAtStart($, desk)
 }
 
 /** Draws the pane again after a button's work, and says in a toast what it can't show: that nothing changed, or that something does only later. */
@@ -141,7 +141,6 @@ export const register: Register = (on, options) => {
   }).catch(passed)
 
   on('prompt.submit', async ($, e, next) => {
-    live.hasPrompt = true
     await wake($, live)
     const { said, before } = await beforePrompt($, live, e)
     const done = await next(said.length ? { ...e, context: [...(e.context ?? []), ...said] } : e)
@@ -329,8 +328,6 @@ export const register: Register = (on, options) => {
   })
     .catch(passed)
   on('ui.render', { component: 'CommandOutput', props: { command: COMMAND } }, async ($, e, next) => await drawAnswer($, e) ?? next(e))
-    .catch(passed)
-  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => drawQuestion($, e, desk.asking, await next(e)))
     .catch(passed)
   on('ui.close', async ($, e, next) => {
     const done = await next(e)

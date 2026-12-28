@@ -76,7 +76,7 @@ test('each option\'s default and choices are those the router takes', () => {
   const [none, set] = [world().options, world(defaults).options]
   assert.deepEqual(set, none, 'what /config shows as the default is what an unset option does')
   const models = Object.keys(shipped.models)
-  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], agent_effort: ['high', 'medium', 'session'], session_check: ['off', 'ask'], delegation: ['off', 'on'], session_routing: ['off', 'auto', 'always'], session_family: ['none', ...models] }
+  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], agent_effort: ['high', 'medium', 'session'], delegation: ['off', 'on'], session_routing: ['off', 'auto', 'always'], session_family: ['none', ...models] }
   for (const [name, one] of Object.entries(CHOICES)) if ('takes' in one) assert.deepEqual([one.takes[0], [...one.takes].sort()], [fields[name]?.default, [...fields[name]?.options ?? []].sort()], `hooks/core/config.ts: CHOICES.${name}`)
   assert.deepEqual(Object.keys(fields).sort(), [...Object.keys(choices), 'verify_gate'].sort())
   const reg = new Setup(world().from({ parent: null, nested: false, sessionModel: null })).reg

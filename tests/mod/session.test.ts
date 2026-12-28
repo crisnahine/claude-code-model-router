@@ -1,4 +1,4 @@
-// What the main conversation runs on before its first request shows it, and the question a session below the recommended setups gets.
+// What the main conversation runs on before its first request shows it, and whether that is a recommended setup.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
@@ -7,7 +7,7 @@ import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
-const { question, running, startEffort, sureEffort } = await import('../../plugins/model-router/hooks/core/session.ts')
+const { running, startEffort, sureEffort } = await import('../../plugins/model-router/hooks/core/session.ts')
 
 type Made = { env?: Record<string, string>; settings?: Raw['settings']; model?: string }
 const made = ({ env = {}, settings = {}, model = 'claude-haiku-5-5' }: Made = {}) =>
@@ -51,54 +51,6 @@ test('a setup is recommended from its family\'s lowest effort up, on any version
   assert.deepEqual([at('claude-opus-5', 'high'), at('claude-haiku-5-5', 'max'), at('claude-opus-5-6', null), at('claude-haiku-5-5', null), at('my-deployment', 'high')], [true, false, true, false, undefined],
     'at an effort not known it may be')
   assert.equal(running(made(), 'claude-opus-5-6', 'turbo')!.effort, null)
-})
-
-const asked = (more: Made, model = 'claude-haiku-5-5', effort: string | null = 'medium') => question(made({ model, ...more }), model, effort)
-const labels = (more: Made, model?: string, effort?: string) => asked(more, model, effort)?.options.map(option => option.label)
-
-test('a session on a strong model at a low effort is offered that model with no switch of it', () => {
-  const [first] = asked({ settings: { project: { effortLevel: 'low' } } }, 'claude-opus-5-6', 'low')!.options
-  assert.deepEqual([first!.label, first!.family, first!.model], ['Opus (Recommended)', 'opus', undefined])
-  assert.equal(first!.then!.question, 'Which effort for Opus? Claude Code keeps this model and effort as your default for new sessions.')
-  assert.deepEqual(first!.then!.options[0], { label: "medium (Recommended, Claude Code's default)", done: 'This session is now on Opus at medium.', effort: 'medium' })
-  assert.equal(asked({}, 'claude-opus-5', 'low')!.options[0]!.model, undefined, 'on any version of the family')
-})
-
-test('nothing is asked where the session may be on a recommended setup at an effort that isn\'t known', () => {
-  const at = (model: string, more: Made = {}) => asked(more, model, startEffort(made({ model, ...more }), model))
-  assert.deepEqual(['claude-sonnet-5', 'claude-opus-4-8', 'claude-fable-5-1'].map(model => at(model)), [null, null, null])
-  assert.match(at('claude-sonnet-5-6')!.question, /This session is on Sonnet at medium,/)
-  assert.match(at('claude-haiku-4-5')!.question, /This session is on Haiku,/, 'Haiku is recommended at no effort')
-  const auto = { env: { [LEVEL]: 'auto' } }
-  assert.deepEqual(['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'].map(model => at(model, auto)), [null, null, null])
-  const [first] = at('claude-haiku-5-5', { ...auto, settings: { user: { maxEffortLevel: 'high' } } })!.options
-  assert.deepEqual([first!.done, first!.effort], ['This session is now on Opus at medium.', undefined], 'the one effort the variable leaves')
-})
-
-test('one effort left goes with the model, and none leaves the model out', () => {
-  const capped = (level: string) => asked({ settings: { user: { maxEffortLevel: level } } })!.options
-  assert.deepEqual(capped('medium').map(option => option.label), ['Opus (Recommended)', 'Fable (the strongest model)', 'Stay on Haiku at medium'])
-  assert.deepEqual(capped('medium')[0], { family: 'opus', model: 'opus', done: 'This session is now on Opus at medium.', label: 'Opus (Recommended)' })
-  assert.equal(capped('high')[2]!.label, 'Sonnet (at high effort)')
-  assert.deepEqual([capped('high')[2]!.effort, capped('high')[2]!.then], ['high', undefined])
-  assert.equal(capped('xhigh')[2]!.label, 'Sonnet (at high effort or higher)')
-})
-
-test('a level managed settings lock is the one effort offered, as their cap holds it', () => {
-  const locked = (policy: object) => asked({ settings: { policy } })!.options[0]!
-  assert.deepEqual([locked({ lockedEffortLevel: 'high' }).done, locked({ lockedEffortLevel: 'high' }).effort], ['This session is now on Opus at high.', undefined])
-  assert.equal(locked({ lockedEffortLevel: 'xhigh', maxEffortLevel: 'high' }).done, 'This session is now on Opus at high.')
-  assert.equal(asked({ env: { [LEVEL]: 'xhigh' } })!.options[0]!.done, 'This session is now on Opus at xhigh.')
-})
-
-test('each family the lists leave open is offered by its alias, on any provider and past any pin', () => {
-  const STAY = 'Stay on Haiku at medium'
-  const ALL = ['Opus (Recommended)', 'Fable (the strongest model)', 'Sonnet (at high effort or higher)', STAY]
-  assert.deepEqual(labels({ settings: { user: { availableModels: ['opus', 'haiku'] } } }), ['Opus (Recommended)', STAY])
-  assert.equal(asked({ settings: { user: { availableModels: ['haiku'] } } }), null)
-  assert.deepEqual(asked({ settings: { user: { availableModels: ['claude-opus-4-1', 'haiku'] } } })!.options.map(option => option.model), ['opus', undefined])
-  assert.deepEqual(labels({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-4-6' } }), ALL)
-  for (const name of ['BEDROCK', 'MANTLE', 'ANTHROPIC_AWS']) assert.deepEqual(labels({ env: { [`CLAUDE_CODE_USE_${name}`]: '1' } }), ALL, name)
 })
 
 test('the effort the main conversation surely runs at is what a managed level, the variable or the session itself shows, and never a guess', () => {

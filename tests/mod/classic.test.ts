@@ -1295,7 +1295,7 @@ test('a data folder that takes no file is told of once, and brings no notice and
   rmSync(m.data, { recursive: true })
   writeFileSync(m.data, '') // no folder can stand there
   const first = (await m.send('prompt', { prompt: 'go' }))!
-  assert.match(first.systemMessage, /^Model Router runs from settings hooks here.* The pane, \/model-router, the session check, session_routing, the note about agents, and your rules for workflow agents need it too\.\nModel Router can't write to its data folder/s)
+  assert.match(first.systemMessage, /^Model Router runs from settings hooks here.* The pane, \/model-router, session_routing, the note about agents, and your rules for workflow agents need it too\.\nModel Router can't write to its data folder/s)
   assert.match(first.hookSpecificOutput.additionalContext, /## Which model/)
   m.write('main.jsonl', chain([user('go'), note(first.hookSpecificOutput.additionalContext), ANSWER]))
   assert.equal(await m.send('prompt', { prompt: 'go' }), null, 'nor the guide for choosing a model')

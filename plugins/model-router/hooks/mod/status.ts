@@ -13,7 +13,7 @@ import { textOf } from '../view/marks'
 import { blockOf, rungsOf } from '../view/why'
 import { PANE, publish, snapshot } from './board'
 import type { Desk } from './board'
-import { noteChange } from './check'
+import { noteChange } from './effort'
 import { aroundOf, idOf, look, offerOf, ownEffort, ownOf, saidOf, sceneOf, shownEffort, staysOf } from './live'
 import type { Live } from './live'
 

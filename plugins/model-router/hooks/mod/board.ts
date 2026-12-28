@@ -19,8 +19,6 @@ const KEPT_AGENTS = 30
 const KEPT_OLD = 500
 
 type Listed = Awaited<ReturnType<EngineInterface['agent']['list']>>[number]
-/** What the session check asks about: the model the session is on, and the one it recommends. */
-export type Asking = { question: string; now: string; best: string }
 /** What the mod keeps between draws. */
 export type Desk = {
   routes: Map<string, Route> // where the session's calls went, by tool_use_id
@@ -40,7 +38,6 @@ export type Desk = {
   cleared?: boolean // the conversation was cleared, so the last board is another conversation's
   old?: Map<string, Pick<Agent, 'started' | 'earlier'>> // the agents of cleared conversations, which Claude Code lists for a while after they end, and since when one that works does and what it had cost
   drawing?: 'once' | 'again' // the status is being drawn, and is drawn once more after that
-  asking?: Asking // the session check's question, while it stands
   pinned?: string // the line under an app's prompt
   isTicking?: boolean // the agents are read again within a second
   model?: string | null // the session's model as it was drawn last

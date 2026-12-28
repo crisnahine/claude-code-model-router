@@ -51,10 +51,10 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const { $, top, base, disk } = world
   const { $: heard, rest } = watched($)
   const state = table()
-  const seen = { sorted: [] as Input[], toasts: [] as string[], logs: [] as string[], debug: [] as string[], lines: [] as string[], asked: [] as Input[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
+  const seen = { sorted: [] as Input[], toasts: [] as string[], logs: [] as string[], debug: [] as string[], lines: [] as string[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
   const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
     agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], histories: new Map<string, Input[]>(), args: '', usd: 0,
-    agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }), answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
+    agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }) }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
   const uuids = new Map<Input, string>() // of the conversation's rows, which Claude Code tells only where it is asked for so many (seen live on 2.1.355 and 2.1.358)
   const idOf = (row: Input): string => uuids.get(row) ?? uuids.set(row, `row-${uuids.size}`).get(row)!
@@ -73,14 +73,13 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   Object.assign($, {
     state: { get: async (ref: any) => state.get(key(ref), { isVersioned: true }), set: async (ref: any, value: unknown, how: any) => state.set(key(ref), value, how) },
     ui: { toast: (text: string) => seen.toasts.push(text), log: (text: string, how: Input = {}) => { (how.to === 'debug' ? seen.debug : seen.logs).push(text) }, status: (text: string) => seen.lines.push(text), invalidate: (event: string) => { seen.stale.push(event) },
-      ask: async (question: string, how: any) => { seen.asked.push({ question, ...how }); return engine.answer(how.options) },
       panes: async () => [], open: async () => ({ isPlaced: false, reason: 'no room' }), close: async () => {} },
     agent: { list: async () => structuredClone(engine.agents) }, // as they stand at that moment: a row a hook kept never fills in later
     tool: { list: async () => engine.tools.map(name => ({ name })), check: async () => ({ decision: engine.check }) },
     model: { complete: async (e: Input) => { seen.sorted.push(e); return engine.sorts(e) } },
     prompt: { submit: async ({ text }: Input) => { seen.prompts.push(text); return { text } } },
     command: { register: async (spec: Input) => { seen.commands.push(spec) }, run: async () => ({}), list: async () => engine.commands },
-    config: { list: async () => [{ key: 'model-router.session_check', value: 'ask', isLocked: false }], set: async () => ({}) },
+    config: { list: async () => [{ key: 'model-router.routing_mode' }] },
   })
   $.env.set = async (name: string, value: string | undefined) => {
     seen.env[name] = value

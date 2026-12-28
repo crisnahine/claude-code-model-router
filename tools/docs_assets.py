@@ -288,7 +288,7 @@ def diagram_two_paths() -> str:
     title = "Two control paths, one router"
     label = ("Claude Code engine events, such as prompt.attachment, agent.spawn, tool.call, turn.step and turn.complete, reach the mod, "
              "hooks/router.ts. It gives Claude the guide, holds each spawn to your rules and each request to your limits, chooses your conversation's model where session_routing is on, and answers "
-             "/model-router, also in claude -p. With a person at the prompt it shows the status line and the pane and runs the session check. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
+             "/model-router, also in claude -p. With a person at the prompt it shows the status line and the pane. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
              "UserPromptExpansion, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) are the "
              "fallback where mods are blocked. scripts/hook.sh runs the same router with Node.js, through classic, or, where Node.js is missing or fails, "
              "scripts/guard.sh, which holds only max_tier and min_tier. Beside the mod they end at once, but for one that notes that a session started and, under max_tier, one that tells of a hook of type agent on a stronger model. Both paths run "

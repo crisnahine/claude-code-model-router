@@ -92,7 +92,6 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | Leave the built-in Explore on the model Claude Code gives it: your session's own, or from Fable mostly Opus | `{"agents": {"Explore": {"route": false}}}` in your [override file](#override-files) |
 | Have ordinary requests of your own run on Sonnet | Nothing to set if you never changed Claude Code's default and it is Opus 5.6 at `medium` effort ([not on every account](#session-routing)): `session_routing` is at `auto`. If you saved a model or an effort above `medium`, or your default is another one, set it to `always` ([more](#session-routing)) |
 | Skip the check at the end of a turn | Set `verify_gate` to `false` |
-| Be asked when a session starts on a weak setup | In a terminal, run `/model-router check on`. In an app the question [mostly doesn't come](#the-session-check) |
 | Fix one agent's model | In your override file: `{"agents": {"my-agent": {"model": "opus"}}}` |
 | Leave one agent alone | `{"agents": {"my-agent": {"route": false}}}` in your override file |
 | Run a subagent on Sonnet when its call names no model | `{"unnamed": {"needs": 2, "effort": "medium"}}` in your override file |
@@ -110,7 +109,6 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. If `max_tier` is weaker, `max_tier` wins |
 | `agent_effort` | `high`, `medium`, `session` | The most [effort](#effort) an agent takes over from your session when nobody chose one for it. `session` is all of it |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
-| `session_check` | `off`, `ask` | [The question](#the-session-check) when a session starts |
 | `delegation` | `off`, `on` | Whether Claude is told what [agents are good for](#delegation) |
 | `session_routing` | `auto`, `off`, `always` | Which model [your own conversation](#session-routing) runs on. `always` chooses it by the work your prompts ask for, and `auto` only in an Opus 5.6 session at `medium` effort or below for which nothing names a model, and not in `claude -p` |
 | `session_family` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The family of your session's model, when its name is a gateway's or a cloud ID that Model Router can't place |
@@ -320,16 +318,6 @@ Costs are Claude Code's own estimates and not your bill. "At least", or `>` on t
 
 `/model-router off` leaves every call as it is from the next one on, and ends your limits and [session routing](#session-routing) too. An agent at work keeps its effort until its turn ends. After that the router holds only an effort it [set itself](#effort), as for a redo. `/model-router on` turns it back on, even over a saved `off`. With session routing it also lets your prompts choose again after [you picked a model](#session-routing). The switch belongs to the conversation: a resume keeps it, a rewind puts back the one that stood there, and `/clear` drops it. To make it last, set `routing_mode` in `/config`.
 
-### The session check
-
-Planning and handing out work suits Opus or Fable at `medium` effort or higher, or Sonnet at `high` or higher. With `session_check` at `ask`, a new session that starts below that brings one question: which model to run on, and then which effort. Where it recommends another model than yours, a small ladder over the question shows the way there, or one line in an app. `/model-router check on` sets it.
-
-- Your pick runs Claude Code's `/model` and `/effort`. In a terminal both become your default for new sessions, except `max`, which lasts for this one. In an app both are for this session, and the model only until you close the app: open the session again, and it is back on the one from before. The desktop app's own model picker goes on showing that one. So to keep your pick, choose it in the app's picker too.
-- **Stay on …** changes nothing. It then offers to ask again next session, or never.
-- The question leaves out a model your organization blocks. `max_tier` leaves none out, since it limits only agents.
-
-It doesn't ask while `routing_mode` is `off`, in the permission mode `dontAsk`, in a resumed session, in one that runs as an agent, or once you have begun a prompt. A question that is already up stays, and takes what you type: a digit picks, and other words go back into the prompt box when you press Enter. After you have sent a prompt, its answer switches nothing. An app starts a session with your first prompt, so there the question mostly doesn't come. Nor does it on Opus, Fable or Sonnet where it can't tell the effort, as with an older version of the model or with `CLAUDE_CODE_EFFORT_LEVEL` at `auto`. Nothing else in Model Router changes your session's model, though [session routing](#session-routing) can run the conversation on a weaker one.
-
 ## Commands
 
 `/model-router` takes these. The answer is for you alone, and costs no model turn. Typed while Claude works, it runs once the turn ends. The buttons in [the pane](#the-routing-pane) work at once.
@@ -344,11 +332,12 @@ It doesn't ask while `routing_mode` is `off`, in the permission mode `dontAsk`, 
 | `/model-router models reset` | Clears model health for every provider and address, so a resting model is tried again |
 | `/model-router explain` | What one call would run on, and why. Add `--agent NAME`, `--model MODEL` or `--effort EFFORT`. Put a name with a blank in quotes. The answers write such a name as `not a plain name`, since a repository can put any text there, and `usage` counts all of them in one row |
 | `/model-router policy` | What an agent runs on when its call names no model, what a rule's level lifts a call to, and the guide Claude reads. With routing off, that every call is left as it is |
-| `/model-router check on`, `off` | Sets `session_check`, [the question](#the-session-check) at a session's start. It works in a terminal only |
 | `/model-router help` | Lists these commands |
 | `/model-router:route [task]` | A skill, so it takes a model turn: Claude says which model fits the task, or hands it out. Only you can start it |
 
-The effort in the first answer is an estimate until the next request shows it. Claude Code names its agents only with a session's first request. Until then `explain` goes by the model and the effort in an agent's file of yours or the project's, as it stands on disk. It leaves out what no such file names, as for a plugin's agent, and what it can't read there, and says which of the two it did. It can't tell yet whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) will hold an agent's effort, it names the most the agent can get.
+The first answer also says where your session runs below the setups that suit planning and handing out work: Opus or Fable at `medium` effort or higher, Sonnet at `high` or higher.
+
+The effort in that answer is an estimate until the next request shows it. Claude Code names its agents only with a session's first request. Until then `explain` goes by the model and the effort in an agent's file of yours or the project's, as it stands on disk. It leaves out what no such file names, as for a plugin's agent, and what it can't read there, and says which of the two it did. It can't tell yet whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) will hold an agent's effort, it names the most the agent can get.
 
 `usage` leaves out:
 
@@ -754,7 +743,7 @@ Model Router runs as a mod, which is plugin code inside Claude Code. An organiza
 | The [`delegation`](#delegation) note | yes | no | no |
 | [Shorter lists of skills](#the-skills-an-agent-hears-of) for agents | yes, but not where your organization manages Claude Code | no | no |
 | [What `max_tier` holds beside agents](#what-max_tier-holds-beside-agents) | yes | no, only notices | no |
-| `/model-router`, status line, pane, session check, [`session_routing`](#session-routing) | yes | no | no |
+| `/model-router`, status line, pane, [`session_routing`](#session-routing) | yes | no | no |
 
 ### With Node.js
 

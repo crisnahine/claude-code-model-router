@@ -190,15 +190,15 @@ test('a path from a shell or a tool of Windows reads as the project\'s own', () 
 
 test('an option left as it is, blank or misspelled keeps its default, and a cap weaker than the floor wins', () => {
   const of = (options: object, switched: string | null = null) => world({ options: { ...options }, switched }).options
-  const { mode, savedMode, delegation, sessionCheck, verifyGate, cap, floor, sessionFamily } = of({})
-  assert.deepEqual({ mode, savedMode, delegation, sessionCheck, verifyGate, cap, floor, sessionFamily },
-    { mode: 'auto', savedMode: 'auto', delegation: 'off', sessionCheck: 'off', verifyGate: true, cap: null, floor: null, sessionFamily: null })
-  const odd = of({ routing_mode: 'x', delegation: '', session_check: 5, max_tier: 'none', min_tier: '${user_config.min_tier}', verify_gate: 'x' })
-  assert.deepEqual([odd.mode, odd.delegation, odd.sessionCheck, odd.cap, odd.floor, odd.verifyGate], ['auto', 'off', 'off', null, null, true])
+  const { mode, savedMode, delegation, verifyGate, cap, floor, sessionFamily } = of({})
+  assert.deepEqual({ mode, savedMode, delegation, verifyGate, cap, floor, sessionFamily },
+    { mode: 'auto', savedMode: 'auto', delegation: 'off', verifyGate: true, cap: null, floor: null, sessionFamily: null })
+  const odd = of({ routing_mode: 'x', delegation: '', max_tier: 'none', min_tier: '${user_config.min_tier}', verify_gate: 'x' })
+  assert.deepEqual([odd.mode, odd.delegation, odd.cap, odd.floor, odd.verifyGate], ['auto', 'off', null, null, true])
   assert.deepEqual(['no', '0', 'Off', 'false', 'yes'].map(verify_gate => of({ verify_gate }).verifyGate), [false, false, false, false, true])
   assert.equal(of({ delegation: 'strict' }).delegation, 'off', 'a choice of 0.2.9')
-  const set = of({ routing_mode: ' OFF ', delegation: 'On', session_check: ' ASK ', max_tier: ' Opus ', min_tier: 'sonnet', verify_gate: false }, 'auto')
-  assert.deepEqual([set.mode, set.savedMode, set.delegation, set.sessionCheck, set.cap, set.floor, set.verifyGate], ['auto', 'off', 'on', 'ask', 'opus', 'sonnet', false])
+  const set = of({ routing_mode: ' OFF ', delegation: 'On', max_tier: ' Opus ', min_tier: 'sonnet', verify_gate: false }, 'auto')
+  assert.deepEqual([set.mode, set.savedMode, set.delegation, set.cap, set.floor, set.verifyGate], ['auto', 'off', 'on', 'opus', 'sonnet', false])
   assert.deepEqual([of({ max_tier: 'haiku', min_tier: 'opus' }), of({ min_tier: 'haiku' })].map(({ floor, floorIgnored }) => [floor, floorIgnored]), [[null, 'opus'], [null, null]])
   assert.equal(of({ max_tier: 'claude-opus-7' }).cap, null, 'only a name /config lists')
 })

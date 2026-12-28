@@ -1094,7 +1094,7 @@ test('a session that starts no agent reads nothing of the router, however much i
   assert.deepEqual(await turn(async () => {
     assert.ok((await reads(session, 120)).every(({ context, deny }) => !context.length && !deny))
   }), [])
-  assert.deepEqual([await prompt('and now'), seen.toasts, seen.asked], [[], [], []])
+  assert.deepEqual([await prompt('and now'), seen.toasts], [[], []])
 })
 
 test('a skill typed after a switch brings the note too, and what waited, once', async () => {
@@ -2711,17 +2711,6 @@ test('the usage holds what a summary that the router had made for an agent under
     await agent({ model: 'opus' }, { workflow, runs: () => 'claude-opus-5-6', work: (id: string) => fire('session.compact', { agentId: id, trigger: 'auto', messages }) })
     await book()
     assert.deepEqual((await day()).tokens, { sonnet: 110, 'claude-haiku-5-5': 950 }, String(workflow))
-  }
-})
-
-test('the session check stays away once a prompt came, and asks where none did', async () => {
-  for (const [isPrompted, asked] of [[true, 0], [false, 1]] as const) {
-    const { fire, prompt, seen, top, rest } = await play({ model: 'claude-haiku-5-5', begin: false, options: { session_check: 'ask' } })
-    const started = fire('session.start', { cwd: `${top}/repo`, surface: 'terminal', isInteractive: true })
-    if (isPrompted) void prompt('hello')
-    await started
-    await rest()
-    assert.equal(seen.asked.length, asked)
   }
 })
 

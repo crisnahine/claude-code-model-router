@@ -19,8 +19,8 @@ const { began, boardOf, labelNow, forget, leaveStages, keepClosed, noted, openAt
 const { again } = await import('../../plugins/model-router/hooks/mod/status.ts')
 const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/answers.ts')
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
-const { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } = await import('../../plugins/model-router/hooks/view/draw.ts')
-const { climbLines, counts, inOrder, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
+const { drawAnswer, drawCall, drawPane, drawStatus, labelled } = await import('../../plugins/model-router/hooks/view/draw.ts')
+const { counts, inOrder, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
 const { chip, familyOf, lasted, modelName, money, plainName, rowsOf, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
 const { default: Moving } = await import('../../plugins/model-router/hooks/view/motion.ts')
@@ -1226,25 +1226,6 @@ test('an app draws an answer with its own Markdown, line for line, and JSON or a
   assert.deepEqual(said(await draw('model-router: one\ntwo\n\n| a |\n| - |')), ['one  \ntwo\n\n| a |\n| - |'])
   assert.equal(said(await draw('model-router: one', 'terminal'))[0], '▁▃▅▇ Model Router')
   assert.deepEqual([await draw('model-router: {"a": 1}'), await draw('model-router: broke', 'terminal', true)], [undefined, undefined])
-})
-
-test('the session check shows the climb from this session\'s model to the recommended one, over its own question alone', async () => {
-  const asking = { question: 'Which model?', now: 'haiku', best: 'opus' }
-  assert.deepEqual(lines(climbLines(FAMILIES, asking, 'bars')), ['▇ Fable   ─────', '▅ Opus    ──▲──  recommended', '▃ Sonnet  ──│──', '▁ Haiku   ──●──  this session now'])
-  assert.deepEqual(lines(climbLines(FAMILIES, { ...asking, now: 'fable' }, 'plain'))[1], 'O Opus    --v--  recommended')
-  assert.deepEqual(lines(climbLines(FAMILIES, { ...asking, now: 'fable' }, 'bars'))[1], '▅ Opus    ──▼──  recommended')
-  assert.deepEqual(lines(climbLines(FAMILIES, asking, 'app')), ['Haiku now · Opus recommended'])
-  const long = lines(climbLines(['haiku', 'sonnet', `team-${'x'.repeat(70)}`, 'opus', 'fable'], asking, 'bars'))
-  assert.ok(long.every(line => line.length <= 40), long.join('\n'))
-  assert.deepEqual([long[1], long.at(-1)], ['▅ Opus          ──▲──  recommended', '▁ Haiku         ──●──  this session now'], 'a long name pushes the climb no further')
-  assert.deepEqual(climbLines(FAMILIES, { ...asking, now: 'opus' }, 'bars'), [])
-  const { $ } = engine({ routes: VIEW })
-  const ask = (question: string): any => ({ surface: 'terminal', props: { questions: [{ question }] } })
-  assert.equal(said(await drawQuestion($, ask('Which model?'), asking, ROW)).at(-1), 'Agent(map the module)')
-  assert.deepEqual(said(await drawQuestion($, { ...ask('Which model?'), surface: 'desktop' }, asking, ROW)), ['Haiku now · Opus recommended', 'Agent(map the module)'])
-  assert.equal(await drawQuestion($, ask('Which model?'), { ...asking, now: 'opus' }, ROW), ROW, 'with no empty row over it where only the effort is another')
-  assert.equal(await drawQuestion($, ask('Another?'), asking, ROW), ROW)
-  assert.equal(await drawQuestion($, ask('Which model?'), undefined, ROW), ROW)
 })
 
 test('the session is shown with its model, its effort where one is known, and the limits', () => {

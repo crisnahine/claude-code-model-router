@@ -233,7 +233,6 @@ test('on and off switch this session, kept with the conversation, and say whethe
   $.config.list = async () => [{ key: 'theme' }]
   $.session.surfaces = async () => ['vscode']
   assert.equal(await run('off'), "Routing is off for this session. To keep it off, open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set Routing mode there.")
-  assert.equal(await run('check on'), "Session check stays as it is, since it can't be changed here. To change it, open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set Session check there.")
   // At a session's first message an app hasn't said yet that it draws.
   $.session.surfaces = async () => []
   const { get } = $.env
@@ -258,29 +257,19 @@ test('a switch that could not be saved is not said to hold', async () => {
   assert.match(await run('on'), /^Routing is still off, /)
 })
 
-test('check on and off write the option, and view opens the view', async () => {
-  const { run, did } = session()
-  assert.match(await run('check off'), /^Session check is off\./)
-  assert.match(await run('Check ON'), /^Session check is on:/)
-  assert.deepEqual(did.set, ['off', 'ask'])
-  assert.match(await session({ options: { routing_mode: 'off' } }).run('check on'), /^Session check is on, but Model Router asks nothing while Routing mode is off/)
-  await run('off')
-  assert.match(await run('check on'), /^Session check is on:/, "a new session doesn't have this one's switch")
-  assert.match(await run('view'), /^The view is open\. `\/model-router view` closes it\.$/)
+test('view opens the view, in any case of its letters', async () => {
+  const { run } = session()
+  assert.match(await run('View'), /^The view is open\. `\/model-router view` closes it\.$/)
 })
 
 test('words it does not take get the list of those it does', async () => {
-  const { run, did } = session()
+  const { run } = session()
   const help = await run('help')
   assert.match(help, /^`\/model-router` alone says how the routing stands\./)
-  for (const words of ['chekc on', 'on now', 'policy --json', 'why did it use haiku?', 'on now, please', 'co\u00fbt *total* | a/b?']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
-  for (const words of ['check', 'check Maybe', 'check off tomorrow']) {
-    assert.equal(await run(words), '`/model-router check` takes `on` or `off`: whether a new session below the recommended setups asks about its model and effort.')
-  }
+  for (const words of ['chekc', 'check on', 'on now', 'policy --json', 'why did it use haiku?', 'on now, please', 'co\u00fbt *total* | a/b?']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
   assert.equal(await run('what `is\u001b[2J` this'), `There is no \`/model-router what 'is [2J' this\`.\n\n${help}`, 'with no mark or control letter that would draw it otherwise')
   assert.match(await run(`tell me ${'more '.repeat(60)}`), /^There is no `\/model-router tell me (?:more )+[mor]*\u2026`\.\n/)
   for (const word of ARGUMENTS.slice(1, -1).split(' | ')) assert.ok(help.includes(word), word)
-  assert.deepEqual(did.set, [])
 })
 
 test('usage adds up the days asked for, and says when the record starts inside them', async () => {
@@ -359,7 +348,7 @@ test('models says that the record of earlier runs can\'t be read, and a reset no
 test('no subcommand goes without an answer where the store can\'t be read', async () => {
   const { $, run } = session()
   Object.assign($.store, Object.fromEntries(['keys', 'get', 'set', 'delete'].map(name => [name, async () => { throw new Error('store.json is malformed') }])))
-  for (const words of ['', 'on', 'off', 'view', 'models', 'models reset', 'usage', 'explain', 'policy', 'check', 'check on', 'check off', 'help']) assert.ok(await run(words), words)
+  for (const words of ['', 'on', 'off', 'view', 'models', 'models reset', 'usage', 'explain', 'policy', 'help']) assert.ok(await run(words), words)
 })
 
 test("a day of the usage is the person's own, from midnight to midnight, also where the clock is set forward or back", async () => {

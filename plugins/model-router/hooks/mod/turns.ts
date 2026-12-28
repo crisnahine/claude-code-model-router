@@ -171,7 +171,6 @@ export function turnOver(live: Live): void {
 /** The main conversation's turn begins. The text of one that skills start opens with the name of the last, and each was loaded just before. */
 export async function mainTurn($: EngineInterface, live: Live, counter: Counter, { text }: TurnStartInput): Promise<void> {
   counter.restart()
-  live.hasPrompt = true
   live.heardStop = false
   const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
   const asked = askedBy(live, text)

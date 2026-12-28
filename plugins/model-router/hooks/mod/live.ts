@@ -187,7 +187,6 @@ export type Live = {
   isMarked: boolean // the settings hooks were told that this load of the mod does their work
   // What the last prompt typed over a turn carries, until Claude Code hands it over, and how many messages the conversation had by then.
   queued?: { said: string; before: Book; from: number } | undefined
-  hasPrompt: boolean // the conversation got its first prompt, or began a turn
   heardStop: boolean // `classic.Stop` was heard in this turn, which Claude Code passes over in some setups
   logo: string | null // the effort Claude Code's logo names, which --effort or a saved level set
   effort: string | null // the main conversation's, from its latest request
@@ -223,7 +222,7 @@ const facts = <K extends Exclude<keyof Live, Kept>>(those: Pick<Facts, K>): Pick
 /** Those of one conversation: a /clear or a resume starts them over. */
 const ofConversation = () => facts({
   book: NO_BOOK, loading: undefined, id: null, open: null, pending: [], said: undefined, queued: undefined, noticed: new Set(), named: new Map(), sent: new Map(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, others: new Map(), asked: NO_ASKED, forks: [], rows: new Set(), fell: undefined,
-  isCompacted: false, hasPrompt: false, heardStop: false, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, unsorted: null,
+  isCompacted: false, heardStop: false, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, unsorted: null,
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
@@ -425,7 +424,7 @@ export function forgetSession(live: Live, isClear: boolean, goesOn: (agentId: st
     if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
   }
   const { loops, book, resumed } = live
-  Object.assign(live, { ...ofConversation(), hasPrompt: true, turn: { steps: 0, chosen: 'no', isOver: true }, loops: new Map([...loops].filter(one => goesOn(...one))), said: isClear ? book.choice : undefined, resumed: resumed && { ...resumed, own: ownOf(live, resumed.on) } })
+  Object.assign(live, { ...ofConversation(), turn: { steps: 0, chosen: 'no', isOver: true }, loops: new Map([...loops].filter(one => goesOn(...one))), said: isClear ? book.choice : undefined, resumed: resumed && { ...resumed, own: ownOf(live, resumed.on) } })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]

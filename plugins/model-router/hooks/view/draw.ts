@@ -1,9 +1,8 @@
 // The hooks' own side of each drawing: what is read for it, and what stands where nothing can be drawn.
 import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import { terminalAnswer } from './answers'
-import type { Asking } from '../mod/board'
 import { appPane, modelMark } from './app'
-import { climbLines, statusParts } from './facts'
+import { statusParts } from './facts'
 import type { Acts } from './facts'
 import { modelOf, routeOf, runsOn } from './ladder'
 import type { Routes } from './ladder'
@@ -62,16 +61,6 @@ export async function drawAnswer($: EngineInterface, e: RenderInput<'CommandOutp
   const view = (await $.state.get(ROUTES)).value
   if (e.surface !== 'terminal') return $.ui.resolve(e).Markdown({ text: text.replace(ONE_LINE, '$&  ') })
   return terminalAnswer($.ui.resolve(e as RenderInput<'CommandOutput'> & { surface: 'terminal' }), text, await lookOf($, e.surface, view), e.viewport?.columns ?? 80)
-}
-
-/** The session check's question, with the ladder over it: the rung the session is on, and the climb to the one that is recommended. */
-export async function drawQuestion($: EngineInterface, e: RenderInput<'AskUserQuestion'>, asking: Asking | undefined, dialog: RenderElement): Promise<RenderElement> {
-  if (!asking || (e.props.questions[0] as { question?: string } | undefined)?.question !== asking.question) return dialog
-  const view = (await $.state.get(ROUTES)).value
-  const [kit, look] = [$.ui.resolve(e), await lookOf($, e.surface, view)]
-  const lines = climbLines((view?.rungs ?? []).map(({ name }) => name), asking, look)
-  if (!lines.length) return dialog // more effort on the same model is no climb
-  return kit.Box({ flexDirection: 'column', children: [kit.Box({ flexDirection: 'column', paddingLeft: 1, paddingBottom: 1, children: lines.map(parts => line(kit, parts)) }), dialog] })
 }
 
 /** The line under a terminal's prompt, below the person's own. */

@@ -6,6 +6,10 @@
 
 ## Unreleased
 
+### Fewer options
+
+- **The option `session_check` is gone**, with its question at a session's start and `/model-router check`. `/model-router` still says where your session runs below the setups that suit planning, and `/model` and `/effort` change that. The plugin now runs no command of Claude Code for you, and writes none of its options.
+
 ### Fixed
 
 - **`max_tier` now holds an agent on a Claude model of a newer family where mods are blocked too.** The plugin had no rank for such a family there and let the agent go on. It now counts as the strongest, and the agent stops at its next tool call. Your session's own model stays, and so does one that a variable of yours forces on agents.

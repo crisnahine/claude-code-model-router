@@ -81,16 +81,6 @@
       "description": "When an agent changed code and no test, linter or type checker has run on it since, Claude is asked once, before its turn ends, to run one. Where none covers it, a risky change goes to a review. Claude is also told which files an agent's shell changed. The ask costs one more turn. Claude's own edits bring none. false: none of this.",
       "default": true
     },
-    "session_check": {
-      "type": "string",
-      "title": "Session check",
-      "description": "ask: a new session on a model or effort below what suits planning and handing out work (Opus or Fable at medium or higher, Sonnet at high or higher) brings one question that offers other setups. Your pick runs /model and /effort. In a terminal both become your default for new sessions, except max. In an app both are for that session, and the model only until you close the app. off: never asks.",
-      "default": "off",
-      "options": [
-        "off",
-        "ask"
-      ]
-    },
     "delegation": {
       "type": "string",
       "title": "Delegation",

@@ -10,7 +10,6 @@ import { tidy } from '../view/marks'
 import { reset, switchTo } from './actions'
 import { toggle } from './board'
 import type { Desk } from './board'
-import { setCheck } from './check'
 import { noteWords, routingOf } from './conversation'
 import { aroundOf, look, optionsAt, saidOf, sceneOf, switches } from './live'
 import type { Live } from './live'
@@ -20,7 +19,7 @@ import { dayOf, usageOf, whyUnkept, whyUnread, wordsOf } from './storage'
 
 export const COMMAND = 'model-router'
 export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this session"
-export const ARGUMENTS = '[on | off | view | models | usage | explain | policy | check on | check off]'
+export const ARGUMENTS = '[on | off | view | models | usage | explain | policy]'
 const HELP = `\`/model-router\` alone says how the routing stands. With one of these it does more:
 
 | | |
@@ -31,7 +30,6 @@ const HELP = `\`/model-router\` alone says how the routing stands. With one of t
 | \`models [reset]\` | the models in use; reset clears what earlier runs showed of them |
 | \`explain\` | what one agent call would run on, and why: \`--agent NAME\`, \`--model MODEL\` and \`--effort EFFORT\` say which call |
 | \`policy\` | the limits, what each agent runs on, and the guide Claude chooses a model by |
-| \`check on\`, \`check off\` | the question a new session asks below the recommended setups |
 
 usage, models and explain also take \`--json\`.`
 
@@ -130,11 +128,6 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   if (word === 'usage') return says(await usage($, rest, isJson))
   if (word === 'explain') return says(await explain($, live, rest, isJson))
   const noSuch = `There is no ${typed([`/${COMMAND}`, first, ...more])}.\n\n${HELP}`
-  const [to = ''] = rest.map(other => other.toLowerCase())
-  if (word === 'check') {
-    return says(rest.length === 1 && (to === 'on' || to === 'off') ? await setCheck($, to === 'on' ? 'ask' : 'off', switches(live).savedMode)
-      : '`/model-router check` takes `on` or `off`: whether a new session below the recommended setups asks about its model and effort.')
-  }
   if (more.length) return says(noSuch)
   if (word === 'on' || word === 'off') return says((await switchTo($, live, desk, word === 'on' ? 'auto' : 'off')).text, true)
   if (word === 'policy') return says(await policyOf($, live))
