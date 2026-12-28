@@ -6,8 +6,11 @@
 
 ## Unreleased
 
+This release gives the pane five looks to choose from, opens it in every new session and keeps it readable after many agents. `/config` has six options in place of nine. The release also closes ways past `max_tier` and `min_tier`, and mends faults in the checks, the redos and your own conversation.
+
 ### What to do
 
+- **Is your Claude Code older than 2.1.355?** Run `claude update` first. Versions 2.1.323 to 2.1.354 refuse to load this release. The `stable` update channel can be about a week behind, and `claude install latest` takes you off it. This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began.
 - **You set none of the options that left:** nothing. Every default does what it did.
 - **You had `session_check` or `delegation` on:** a line at your next session's start says what to do instead.
 - **You saved `agent_effort` or `session_family`:** it goes on counting. To change it, write it into `~/.claude/model-router.json`, as [the guide](docs/GUIDE.md#override-files) shows.
@@ -164,7 +167,7 @@
 - Benchmark checks no longer fail three kinds of right answer: JSON with a byte order mark, work that prints as it exits, and a folder that a tool left behind. `bench/run.py` keeps a reply with a rare line break in it.
 - The probes and `tools/facts.py` end their Claude Code session also where the terminal is closed. It went on running.
 - The hash of a benchmark check covers all that can change its verdict. A test compares each generated task with what its generator writes.
-- [The bench page](bench/README.md#renewing-the-figures) says what the scripts of a new round must answer. The table of all rounds is in `bench/all_rounds.py`, and a chart that no page shows fails a test.
+- [The bench page](bench/README.md#renewing-the-figures) says what the scripts of a new round must answer. The table of all rounds is in `bench/all_rounds.py`, and a file in `docs/assets` that nothing names fails a test.
 - The benchmark and the repository's tools mend small faults: two tasks take a helper file, a third fails scores cut to whole numbers, a grade ends what graded code started, and a wrong path ends in a sentence.
 - The watch over upstream gives the right to write issues only to the job that writes one, and Dependabot proposes a new version of an action after seven days.
 
