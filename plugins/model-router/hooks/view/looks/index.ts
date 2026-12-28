@@ -21,6 +21,7 @@ export function safe(look: Look): Look {
     ...look, terminal: kept(look.terminal, () => []), app: kept(look.app, () => undefined), sign: kept(look.sign, MARKS.sign), mark: kept(look.mark, MARKS.mark),
     stateIcon: kept(look.stateIcon, MARKS.stateIcon), modelIcon: kept(look.modelIcon, MARKS.modelIcon),
     ...(look.table ? { table: { head: kept(look.table.head, kit => kit.Text({ children: ' ' })), row: kept(look.table.row, (kit, { name }) => kit.Text({ children: name })) } } : {}),
+    ...(look.appRow ? { appRow: kept(look.appRow, (kit, { name }) => kit.Text({ children: name })) } : {}),
   }
 }
 

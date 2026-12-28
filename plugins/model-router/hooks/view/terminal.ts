@@ -15,7 +15,7 @@ import { line } from './parts'
 
 type Kit = Elements['terminal']
 /** A part of the pane and the rows it takes. What unfolded lines add to an agent's is told apart: a press on one moves nothing else. */
-type Block = { rows: number; drawn: RenderElement; unfolded?: number; hasMargins?: true }
+type Block = { rows: number; drawn: RenderElement; unfolded?: number; hasMargins?: true; hasSums?: true }
 
 const LEAST = 9 // where not all agents have room, a pane with fewer rows than this has no buttons
 const ROOMY = 12 // with fewer rows than this its buttons keep to one
@@ -252,8 +252,10 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const shown: Sized = { ...given, board, models: modelCells(given) }
   const width = Math.max(TINY, columns - LEFT - RIGHT)
   const scene = sceneOf(shown)
-  const { top, pictures, sums, head, draws, end, gap } = manner === 'spoken' ? spokenParts(kit, shown, width, scene) : drawnParts(kit, shown, width, scene)
+  const { top, pictures, sums, head, title = head, draws, end, gap } = manner === 'spoken' ? spokenParts(kit, shown, width, scene) : drawnParts(kit, shown, width, scene)
   const tallest = pictures.slice(0, 1)
+  /** A picture under the head. One that says the counts has the title over it, and the tallest an empty row between them. */
+  const headed = ([picture]: readonly Block[]): Block[] => (!picture?.hasSums ? [head, ...(picture ? [picture] : [])] : [title, ...(picture === pictures[0] ? [blank(kit)] : []), picture])
   const notes = notices(shown).map((text): Block => (manner === 'spoken' ? words(kit, [{ text }], width)
     : { rows: rowsOf(text, width - 2), drawn: kit.Box({ columnGap: 1, children: [line(kit, [{ text: '!', color: ROUTE, strong: true }]), line(kit, [{ text }], 'wrap')] }) }))
   const said = notes.length ? [column(kit, notes)] : []
@@ -261,7 +263,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   if (!agents.length && !board.past?.length) {
     const none = isOff(shown) || board.blocked ? [] : [quiet(kit, NO_AGENTS, width)]
     const bare = none.length ? none : said
-    for (const [some, rowGap] of [[[top, ...tallest, ...said, ...none, ...end, tools], gap], ...pictures.map(picture => [[head, picture, ...none, ...said, tools], 0] as const), [[head, ...none, ...said, tools], 0], [[head, ...bare, tools], 0], [[head, ...bare], 0]] as const) {
+    for (const [some, rowGap] of [[[top, ...tallest, ...said, ...none, ...end, tools], gap], ...pictures.map(picture => [[...headed([picture]), ...none, ...said, tools], 0] as const), [[head, ...none, ...said, tools], 0], [[head, ...bare, tools], 0], [[head, ...bare], 0]] as const) {
       if (height(some, rowGap) <= rows) return page(kit, some, rowGap).drawn
     }
     // Claude Code would cut a longer text off without a sign.
@@ -274,7 +276,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   }
   const card = draws.at(-1)![0]
   const heading: Block[] = shown.look.table && width >= NARROW ? [{ rows: 1, hasMargins: true, drawn: kit.Box({ paddingLeft: LEFT, paddingRight: RIGHT, children: shown.look.table.head(kit, width, manner) }) }] : []
-  const headed = (list: Block): Block => (heading.length ? together(kit, [...heading, list]) : list)
+  const listed = (list: Block): Block => (heading.length ? together(kit, [...heading, list]) : list)
   const [rowsDrawn, folds, sorted] = [new Map<Row, Map<string, Block>>(), new Map<number, Fold>(), sortedOut(agents, shown.seen)]
   const shut = { ...shown, open: null } // what a press opens takes no rows
   const once: Once = {
@@ -297,7 +299,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   if (!board.past?.length) {
     const { working, trouble, ended } = listOf(shown, agents.length)
     const every = (draw: Row, rowGap: number): Block => scroller(kit, [...working, ...trouble, ...ended].map(agent => draw(kit, agent, shown, width)), rowGap, LEFT - BAR)
-    for (const whole of [...draws.map(([draw, rowGap]) => page(kit, [top, ...tallest, ...said, ...sums, headed(every(draw, rowGap)), ...end, tools], gap)), ...(width < NARROW ? [page(kit, [head, ...tallest, every(card, 0), ...said, tools], 0)] : [])]) {
+    for (const whole of [...draws.map(([draw, rowGap]) => page(kit, [top, ...tallest, ...said, ...sums, listed(every(draw, rowGap)), ...end, tools], gap)), ...(width < NARROW ? [page(kit, [...headed(tallest), every(card, 0), ...said, tools], 0)] : [])]) {
       if (whole.rows <= rows) return whole.drawn
     }
   }
@@ -306,9 +308,9 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const roomy = folded(kit, shown, once, width, wide, card, true)
   if (roomy.rows <= wide && roomy.most >= LATEST) return page(kit, [top, ...tallest, ...said, ...sums, together(kit, [...heading, ...roomy.blocks()]), ...end, tools], gap).drawn
   const [space, foot] = [blank(kit), rows < LEAST ? [] : [buttons(kit, shown, width, rows)]]
-  const [over, below] = [[head, ...tallest], [...said, tools]]
+  const [over, below] = [headed(tallest), [...said, tools]]
   // Each with whether an empty row parts its sections. The first that shows everything is taken. Of a few agents the names stay whole before that.
-  const tight: (readonly [above: readonly Block[], below: readonly Block[], draw: Row, isApart: boolean])[] = [[over, below, card, true], [over, below, agentRow, true], ...(board.past?.length ? [] : [[over, below, agentRow, false] as const]), ...[over, ...pictures.slice(1).map(picture => [head, picture])].flatMap(above => [[above, below, cutRow, true], [above, below, cutRow, false]] as const),
+  const tight: (readonly [above: readonly Block[], below: readonly Block[], draw: Row, isApart: boolean])[] = [[over, below, card, true], [over, below, agentRow, true], ...(board.past?.length ? [] : [[over, below, agentRow, false] as const]), ...[over, ...pictures.slice(1).map(picture => headed([picture]))].flatMap(above => [[above, below, cutRow, true], [above, below, cutRow, false]] as const),
     [[head], below, cutRow, false], [[head], [tools], cutRow, false], [[head], [], cutRow, false]]
   const drawn = ([above, under, draw, isApart]: (typeof tight)[number]): { isWhole: boolean; pane: () => RenderElement; free: number } => {
     const [first, last] = isApart ? [[...above, space], [space, ...under]] : [above, under]
@@ -322,7 +324,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   }
   // The list scrolls. The tallest picture stays that leaves room for those at work and for the failed.
   const { working, trouble } = sorted
-  const aboves = pictures.length ? pictures.map(picture => [head, picture]) : [[head]]
+  const aboves = pictures.length ? pictures.map(picture => headed([picture])) : [[head]]
   for (const [at, above] of aboves.entries()) {
     const { free, pane } = drawn([above, below, cutRow, true])
     if (free >= (at === aboves.length - 1 ? SCROLLED : Math.max(SCROLLED, working.length + trouble.length + 2))) return pane()
@@ -335,8 +337,8 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
 
 type Draw = readonly [Row, rowGap: number]
 /** What a pane is made of. `pictures` has the look's, the tallest first. `head` stands for the top, the picture and the counts where there is little room, and
- *  the last of `draws` takes the fewest rows. */
-type Parts = { top: Block; pictures: readonly Block[]; sums: Block[]; head: Block; draws: readonly Draw[]; end: Block[]; gap: number }
+ *  the last of `draws` takes the fewest rows. `title` stands for the head over a picture that says the counts. */
+type Parts = { top: Block; pictures: readonly Block[]; sums: Block[]; head: Block; title?: Block; draws: readonly Draw[]; end: Block[]; gap: number }
 
 function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts {
   const { board = { agents: [] }, manner, look } = shown
@@ -351,8 +353,9 @@ function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts 
   return {
     top: column(kit, [ends(kit, width, [...title, name], [state]), words(kit, sessionParts(shown), width)]),
     pictures,
-    sums: look.hasSums && pictures.length ? [] : [ends(kit, width, countParts(agents, shown), cost)],
+    sums: pictures[0]?.hasSums ? [] : [ends(kit, width, countParts(agents, shown), cost)],
     head: ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []),
+    title: ends(kit, width, [...title, name], [state]),
     draws: look.table && width >= NARROW ? [[agentRow, 0]] : [[agentCard, 1], [agentCard, 0], ...(width < NARROW ? [[shortCard, 0]] as const : [])], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
   }
 }

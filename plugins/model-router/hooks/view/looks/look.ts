@@ -9,8 +9,8 @@ import type { Scene } from './scene'
 
 export type TerminalKit = Elements['terminal']
 export type AppKit = Elements[Exclude<keyof Elements, 'terminal'>]
-/** A picture and the rows it takes, whatever it shows. */
-export type Picture = { rows: number; drawn: RenderElement }
+/** A picture and the rows it takes, whatever it shows. `hasSums`: it says the counts and the cost, so the pane leaves its own line of them out. */
+export type Picture = { rows: number; drawn: RenderElement; hasSums?: true }
 export type Icon = { source: string; width: number; height: number }
 
 /** An agent as a line of a table says it. `isQuiet`: it is done, or the person has seen how it ended. */
@@ -33,11 +33,14 @@ export type Look = {
   stateIcon: (state: State, model: string | undefined) => Icon
   /** Beside a model's name in an app, in the list and under a call. */
   modelIcon: (model: string) => Icon
-  /** The picture says the counts and the cost, so the pane leaves its own line of them out. */
-  hasSums?: true
+  /** The picture in an app says the counts and the cost of the agents. */
+  hasAppSums?: true
   /** The list as a table in a terminal: what a line for an agent shows, in one row, and the head over them. The pane makes each line a button, so no `Client`
    *  can stand in it. A pane under 52 cells has its own lines. */
   table?: { head: (kit: TerminalKit, width: number, manner: Manner) => RenderElement; row: (kit: TerminalKit, line: Line, width: number, manner: Manner) => RenderElement }
+  /** The same in an app: an agent in one row of about `columns`, in place of a card. A pane under 40 columns keeps the cards. `was`: the state it had until
+   *  a moment ago, where that is known. */
+  appRow?: (kit: AppKit, line: Line & { was?: State | 'none' }, columns: number) => RenderElement
   /** The picture needs `scene.runs` with the agents that have no row any more. */
   isOverTime?: true
 }

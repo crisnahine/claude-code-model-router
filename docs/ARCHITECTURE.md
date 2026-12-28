@@ -88,9 +88,10 @@ A look brings a picture, its marks for a model and a state, and a sign for the l
 To add a look:
 
 1. Write `looks/<name>.ts`, which exports one `Look`. Spread `MARKS` into it for each mark that it doesn't bring.
-2. Return the terminal's pictures from the tallest to one line. The pane takes the tallest that leaves the agents room.
+2. Return the terminal's pictures from the tallest to one line. The pane takes the tallest that leaves the agents room. One that says the counts and the cost has `hasSums`, and the pane then leaves its own line of them out. `hasAppSums` says the same of the picture in an app.
 3. Put what moves in `looks/<name>-moving.ts`, and name that file in a `Client` with a key of its own. Claude Code draws it on its own thread. Use one timer that runs only while there is something to move.
-4. Add its name to `CHOICES.look` in `hooks/core/config.ts`, its row to the table in `index.ts`, its value to the option `look` in `plugin.json`, and a row to [the guide](GUIDE.md#the-looks). The type check or a test fails where one is missing. The button goes through the looks in the order of `CHOICES`.
+4. To draw the list as a table, bring `table` for a terminal and `appRow` for an app. Either draws one agent in one row, and the pane makes the row a button.
+5. Add its name to `CHOICES.look` in `hooks/core/config.ts`, its row to the table in `index.ts`, its value to the option `look` in `plugin.json`, and a row to [the guide](GUIDE.md#the-looks). The type check or a test fails where one is missing. The button goes through the looks in the order of `CHOICES`.
 
 ### `classic`: the adapter to files
 

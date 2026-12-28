@@ -103,13 +103,38 @@ test('of the pictures of a look the pane takes the tallest that leaves its agent
 test('a look can say the counts itself and draw the list as a table of the same agents', () => {
   const { board, gone } = session(9, 2)
   const head = { head: () => text('NAME STATE'), row: (_: unknown, { name, state, model, time, cost }: any) => text([name, state, model, time, cost].join('|')) }
-  const own: Look = { ...steps, hasSums: true, table: head }
+  const own: Look = { ...steps, terminal: (...given) => steps.terminal(...given).map(one => ({ ...one, hasSums: true })), table: head }
   const draw = (columns: number, more: Partial<Shown> = {}): any => terminalPane(kit(), shown(own, { board, gone, ...more }), columns, 60)
   const lines = said(draw(80))
   assert.deepEqual(lines.filter(line => /working|picture|NAME/.test(line)).slice(0, 8), [...Array(6).fill('picture of 6'), 'NAME STATE', 'task 8|working|claude-haiku-5-5|3m 0s|$0.250'])
   assert.deepEqual(listed(draw(80), board.agents), listed(terminalPane(kit(), shown(LADDER, { board, gone }), 80, 60), board.agents))
   assert.ok(said(draw(80, { unfolded: 'a5' })).some(line => line.includes('from Opus: your limit is Sonnet')), 'a press says the reason')
   assert.ok(!said(draw(48)).join('\n').includes('NAME'), 'a narrow pane keeps its own lines')
+  assert.ok(lines[0]!.startsWith('▁▃▅▇ Model Router'), 'its name stays over the picture')
+  const says = (rows: number): string => said(terminalPane(kit(), shown(own, { board, gone }), 80, rows)).join('\n')
+  for (let rows = 4; rows <= 60; rows++) assert.equal(/picture of/.test(says(rows)), !/2 working ·/.test(says(rows)), `${rows} rows: the counts once`)
+  assert.match(says(9), /2 working ·/)
+})
+
+test('a look can draw the list of an app in rows, and is told what an agent was a moment ago', () => {
+  const { board, gone } = session(9, 2)
+  const past = board.agents[0]!
+  const given: object[] = []
+  const own: Look = { ...steps, app: () => text('SUMS'), hasAppSums: true, appRow: (_, { name, state, was, isQuiet }) => { given.push({ name, state, was, isQuiet }); return text(`${name}|${state}`) } }
+  const draw = (columns: number, more: Partial<Shown> = {}, rows = 40): string[] => { given.length = 0; return said(appPane(kit(), shown(own, { board, gone, manner: 'app', ...more }), 'desktop', columns, rows)) }
+  const lines = draw(52)
+  assert.ok(lines.includes('SUMS') && lines.includes('task 8|working'), lines.join('\n'))
+  assert.ok(!lines.join('\n').includes('2 working'), 'the counts once')
+  assert.deepEqual(buttons(appPane(kit(), shown(own, { board, gone, manner: 'app' }), 'desktop', 52) as any), buttons(appPane(kit(), shown(LADDER, { board, gone, manner: 'app' }), 'desktop', 52) as any))
+  assert.ok(given.every(one => (one as { was?: string }).was === undefined))
+  const [started, ended] = [NOW - 500, past.started! + past.ms! + 500]
+  draw(52, { board: { ...board, agents: [{ ...board.agents[8]!, started }] } })
+  assert.deepEqual(given, [{ name: 'task 8', state: 'working', was: 'none', isQuiet: false }])
+  draw(52, { board: { agents: [past] }, gone: [], now: ended })
+  assert.deepEqual(given, [{ name: 'task 0', state: 'done', was: 'working', isQuiet: true }])
+  assert.ok(draw(52, { unfolded: 'a5' }).some(line => line.includes('from Opus: your limit is Sonnet')), 'a press says the reason')
+  assert.ok(!draw(36).includes('task 8|working'), 'a narrow pane keeps its cards')
+  assert.match(draw(52, {}, 14).join('\n'), /2 working/, 'a low one its counts on top')
 })
 
 test('a screen reader hears the same whatever the look', () => {

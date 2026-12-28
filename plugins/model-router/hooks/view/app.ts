@@ -2,7 +2,7 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 import { ALL, counts, countPart, ESTIMATES, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, sessionParts, timeOf } from './facts'
 import type { Shown } from './facts'
-import { costOf, modelOf, routeOf } from './ladder'
+import { costOf, endOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
 import { listOf, mostOf, sightOf, whenOf, within } from './list'
 import type { Group } from './list'
@@ -19,6 +19,7 @@ const [CELL, MOST, LEAST, STEP] = [8, 2000, 220, 20] // pixels: a column, about,
 // Columns: at each side of the pane, with fewer than these a name gets its card's whole width, and with fewer than these no words are held together.
 // No app counts below 20, and VS Code's side bar can be narrower still.
 const [PADDING, NARROW, TINY] = [1, 40, 24]
+const RECENT_MS = 2_000 // for as long a change of an agent's state is new
 const [LOW, FEW] = [20, 3] // in a pane with fewer rows than this the agents come before the map, with so many of those that are over
 const TIGHT = 0.3 // of a row. VS Code draws no step this small under its name
 
@@ -61,6 +62,21 @@ function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number, isLow:
   ] })
 }
 
+/** An agent as the look's own row shows it, in one line until a press unfolds it. */
+function agentRow(kit: Kit, agent: Agent, shown: Shown, columns: number, draw: NonNullable<Look['appRow']>): RenderElement {
+  const route = routeOf(shown.view, agent)
+  const [model, state, now] = [modelOf(agent, route), stateOf(agent.status), shown.now ?? 0]
+  const isNew = (at: number | undefined): boolean => at !== undefined && now >= at && now - at < RECENT_MS
+  const was = state === 'working' ? (isNew(agent.started) ? 'none' as const : undefined) : isNew(endOf(agent)) ? 'working' as const : undefined
+  const isQuiet = state === 'done' || !!shown.seen?.includes(sightOf(agent))
+  const row = draw(kit, { name: agent.name, state, ...(model ? { model } : {}), ...(was ? { was } : {}), time: timeOf(agent, shown.board?.now), cost: costOf(agent), isQuiet }, columns)
+  const why = textOf(joined([whyParts(route, 'app', model), effortPart(agent.effort ?? route?.effort, 'app')], 'app'))
+  const more = isUnfolded(agent, shown) ? [why, ...moreOf(agent, shown)].filter(Boolean) : []
+  return kit.Box({ key: `card-${agent.id}`, flexDirection: 'column', hover: { backgroundColor: 'userMessageBackground' }, children: [row, ...(isUnfolded(agent, shown) ? [
+    kit.Box({ flexDirection: 'column', paddingLeft: 1, paddingY: TIGHT, children: [kit.Text({ weight: 'semibold', wrap: 'wrap', children: agent.name }), ...more.map(text => kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: text }))] }),
+  ] : [])] })
+}
+
 const OPENED = 100 // the cards of an open group
 
 /** The agents, each with more to say: those at work, the failed and the stopped until the person has seen them, the latest of the others, and the
@@ -70,7 +86,8 @@ function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow:
   const { acts, unfolded, open, gone = [], board, now } = shown
   const { working, trouble, ended, groups } = listOf(shown, isLow ? FEW : mostOf(shown))
   const draw = (agent: Agent): RenderElement => {
-    const card = agentCard(kit, agent, shown, columns, isLow)
+    const { appRow } = shown.look
+    const card = appRow && columns >= NARROW ? agentRow(kit, agent, shown, columns, appRow) : agentCard(kit, agent, shown, columns, isLow)
     return surface === 'desktop' ? kit.Button({ key: `agent-${agent.id}`, plain: true, onPress: () => acts.unfold(agent.id), children: card }) : card
   }
   const drawGroup = (group: Group): RenderElement[] => {
@@ -121,7 +138,8 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, 
     ...(rests.length ? [kit.Button({ key: 'retry', label: `Retry ${rests.join(', ')}`, onPress: shown.acts.retry })] : []),
   ] })] : []
   const list = hasAgents ? [cards(kit, shown, surface, columns, isLow)] : isOff(shown) || board?.blocked ? [] : [kit.Text({ dimColor: true, wrap: 'wrap', children: NO_AGENTS })]
-  const top = kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [counted, session] })
+  const hasSums = hasAgents && !!picture && !!shown.look.hasAppSums
+  const top = kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [...(hasSums ? [] : [counted]), session] })
   return kit.Box({ flexDirection: 'column', rowGap: 'md', paddingX: PADDING, paddingY: 0.5, children: [
     ...(isLow ? [counted, ...needs, ...list, session, ...map] : [top, ...map, ...needs, ...list]),
     ...(spent ? [kit.Text({ size: 'caption', dimColor: true, children: ESTIMATES })] : []),
