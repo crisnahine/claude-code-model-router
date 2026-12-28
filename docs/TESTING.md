@@ -95,20 +95,20 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Those of 0.3.2, on 2026-12-28. CI ran at `565be57c`, on the plugin that is released. All of these gates pass:
+Those of 0.3.3, on 2026-12-28. CI ran at `2ef8c403`, on the plugin that is released. All of these gates pass. At that commit two jobs still fell short. On Windows a test that measures time failed, since it measured too briefly for a busy machine. For the probes on 2.1.355 GitHub had no Mac. The test has been mended, and both passed in CI on the release itself.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 805 on macOS and on Linux. One doesn't run on macOS and two don't on Linux. On Windows 247 pass, and the others don't run there |
-| Mod tests | 1,332. All run on macOS, all but one on Linux and all but 17 on Windows |
+| Unit tests | 813. All run on macOS and all but one on Linux. On Windows 255 pass, and the others don't run there |
+| Mod tests | 1,335. All run on macOS, all but one on Linux and all but 17 on Windows. On Linux also with Node.js 24 |
 | Bundle, type check, benchmarks page | Pass |
 | Plugin validate, render tests | Pass, with 8 of 8 render tests, on 2.1.358 |
 | Live probe | 58 of 58 checks pass on macOS, Linux and Windows, on 2.1.358 and on 2.1.355 |
 | Skill probe | 31 of 31 pass there too, and on Node.js 18.0.0 |
 | Live check, scripted | 5 of 5 pass there too |
-| Facts | 74 of 74 hold on 2.1.358. Nobody has run them on 2.1.355 for 0.3.2 |
+| Facts | 77 of 77 hold on 2.1.358. Nobody has run them on 2.1.355 for 0.3.3 |
 
-These run on a real model or by hand. All three last ran at `654d1144`, on 2.1.358:
+These run on a real model or by hand. All three last ran at `654d1144`, on 2.1.358, so not on 0.3.3. In the evals its new default does nothing, but an agent reads one sentence more and Claude is told what a brief needs:
 
 | Gate | Result |
 | :- | :- |
