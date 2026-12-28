@@ -452,8 +452,13 @@ export function closedName({ reg, settings }: Setup, { facts, decision: { action
 /** Whether a call that isn't refused runs otherwise than without the router. One that it leaves on the model it names has a model in its `answer` only
  *  where a listed ID goes out, since that model's alias would run its conversation's. */
 function isChanged(setup: Setup, routed: Parts): boolean {
-  const { decision: { action, model, was, effort, isHeld }, answer } = routed
-  return isHeld || (action === 'rewrite' ? model !== was || !!effort || !!closedName(setup, routed) : !!answer?.model)
+  const { reg } = setup
+  const { facts, facts: { toolInput }, decision, decision: { action, model, was, effort, isHeld }, answer } = routed
+  if (isHeld || action !== 'rewrite') return isHeld || !!answer?.model
+  const alone = claudeRuns(reg, facts, setup.settings(), toolInput.model)
+  const isUnplaced = !!alone && ![SESSION, 'inherit'].includes(alone) && !reg.has(alone)
+  const isWritten = !!answer?.model && goesAs(setup, facts, decision) !== toolInput.model
+  return !!answer?.dropModel || (isWritten && (model !== was || isUnplaced || !!closedName(setup, routed))) || (!!effort && effort !== effortAt(setup, facts, null, was))
 }
 
 /** The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's alias. */

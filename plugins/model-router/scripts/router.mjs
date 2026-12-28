@@ -2424,8 +2424,13 @@ function closedName({ reg, settings }, { facts, decision: { action, model, was }
   return (alone2 === SESSION ? facts.parent : alone2) === model ? null : name;
 }
 function isChanged(setup, routed3) {
-  const { decision: { action, model, was, effort, isHeld: isHeld2 }, answer: answer2 } = routed3;
-  return isHeld2 || (action === "rewrite" ? model !== was || !!effort || !!closedName(setup, routed3) : !!answer2?.model);
+  const { reg } = setup;
+  const { facts, facts: { toolInput }, decision, decision: { action, model, was, effort, isHeld: isHeld2 }, answer: answer2 } = routed3;
+  if (isHeld2 || action !== "rewrite") return isHeld2 || !!answer2?.model;
+  const alone2 = claudeRuns(reg, facts, setup.settings(), toolInput.model);
+  const isUnplaced = !!alone2 && ![SESSION, "inherit"].includes(alone2) && !reg.has(alone2);
+  const isWritten2 = !!answer2?.model && goesAs(setup, facts, decision) !== toolInput.model;
+  return !!answer2?.dropModel || isWritten2 && (model !== was || isUnplaced || !!closedName(setup, routed3)) || !!effort && effort !== effortAt(setup, facts, null, was);
 }
 function exactId({ lists }, { action, model, version: id }) {
   return action === "rewrite" && id && lists.permits(model ?? "", id) ? id : null;

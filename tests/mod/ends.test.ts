@@ -55,6 +55,22 @@ test('where modelOverrides may move the alias that goes out, explain says so and
   assert.match(await asked(up, 'explain --model haiku'), /runs on \*\*haiku\*\*[^]*\nWhy: the call names a model; modelOverrides runs one version of haiku on sonnet\./)
 })
 
+test('a redo that goes out at what the call already named counts as no change', async () => {
+  const s = await play({ model: ID.opus!, options: { max_tier: 'opus' } })
+  for (const description of ['Fix it', 'Redo: Fix it']) {
+    const { sent } = await s.agent({ description, model: ID.opus!, effort: 'max' })
+    assert.deepEqual([sent.model, sent.effort ?? 'max'], [ID.opus, 'max'])
+  }
+  assert.match(await asked(s), /So far: 2 calls routed, 1 second try\./)
+})
+
+test('a call whose model the router can\'t place counts as changed where another goes out', async () => {
+  const s = await play({ model: ID.opus!, options: { max_tier: 'opus' }, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'my-deployment' } })
+  assert.match(await asked(s, 'explain'), /The router changes the call\.\nWhy: [^\n]*the router writes opus on the call/)
+  assert.equal((await s.agent({ description: 'Fix it' })).sent.model, 'opus')
+  assert.match(await asked(s), /So far: 1 call routed, 1 changed or refused\./)
+})
+
 test('how the routing stands and the pane name the model that an agent with none runs on', async () => {
   const s = await play({ model: ID.sonnet!, options: { min_tier: 'opus' }, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: ID.opus!, CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' } })
   assert.match(await asked(s, 'explain'), /runs on \*\*opus\*\*/)
@@ -81,6 +97,7 @@ test('on both paths a call that goes out by a name ends where Claude Code runs t
     if (said && said !== ((!mayEnd && ends) || 'its model')) wrong.push({ n, isAliasOnly, said, ends, mayEnd })
     const wrote = rewritten(setup, routed)
     const goes = isAliasOnly ? (wrote ?? call.toolInput).model : answer?.dropModel ? null : answer?.model ?? call.toolInput.model
+    if (isChanged && (isAliasOnly ? !wrote : !answer?.dropModel && [undefined, call.toolInput.model].includes(answer?.model) && [null, call.toolInput.effort].includes(answer!.effort))) wrong.push({ n, isAliasOnly, what: 'nothing goes out changed', answer })
     const { reg } = setup
     const sure = surelyDecided(reg, facts, setup.settings(), goes)
     if (!goes || !sure || sure.ran === SESSION || !reg.family(sure.ran) || /opusplan/i.test(sure.name) || !ends) continue
