@@ -107,7 +107,7 @@ if (NAMES.length > 1) {
       [saves => { saves.answer = async () => ({ deny: 'an administrator said no' }) }, /^The pane shows the \w[\w ]* in this session only\. Claude Code didn't save it: an administrator said no$/],
       [saves => { saves.answer = async () => { throw new Error('EACCES') } }, /^The pane shows .* in this session only\. Claude Code didn't save it\.$/],
       [saves => { saves.row!.isLocked = true }, /^The pane shows .* in this session only\. Managed settings choose the look of new ones\.$/],
-      [saves => { saves.row = null }, /^The pane shows .* in this session only\. To keep it for new ones, set `?look`? to `?\w+`? in \/config\.$/],
+      [saves => { saves.row = null }, /^The pane shows .* in this session only\. To keep it for new ones, run `?claude`? in a terminal and set `?look`? to `?\w+`? in \/config there\.$/],
     ]
     for (const [change, says] of cases) {
       const { s, saves } = await opened()
