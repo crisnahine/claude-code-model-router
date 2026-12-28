@@ -567,7 +567,7 @@ With none of these, Claude picks by [the guide](#the-guide-claude-reads). If not
 
 **Your limits and [your organization's lists](#organization-allowlists)** hold whatever was picked. If that model is closed or resting, the next usable one up runs, as far as your session's own model, or for a call that an agent makes, as far as that agent's. A closed model can also give way up to the one that `CLAUDE_CODE_SUBAGENT_MODEL` names. Where nothing up to there is usable, the strongest one under it runs.
 
-No call can move `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` for workflow stages. An agent they would run outside your limits is refused, unless your organization's managed settings set them. [Where mods are blocked](#where-mods-are-blocked), a stage they run outside your limits stops after its first request.
+No call can move `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` for workflow stages. An agent they would run outside your limits is refused, unless your organization's managed settings set them. [Where mods are blocked](#where-mods-are-blocked), a stage they run outside your limits stops after its first request, or without Node.js goes on.
 
 An agent whose file the router can't find or can't read for sure, such as one given with `--agents`, keeps the model and effort its author chose, also where a project's `model-router.json` has a rule for it. Such an agent runs on your session's model in two cases: a project's settings could take it above that model, or its file belongs to the project and may name a stronger one. A model name the router can't place is left alone in a call, and in your own or a plugin's file. In a project's file it gives way to your session's model, as `default` does in any file. With `max_tier` or `min_tier` set, a name the router can't place is held inside the limits. There an agent whose file it can't find or read runs as if nothing named a model for it, inside your limits, even if its author chose a cheaper one. To keep the author's model, have the call name it, or set it under `agents.<name>.model` in your override file.
 
@@ -704,7 +704,7 @@ A check that failed counts too, since Claude then knows. So does one that failed
 
 - a failed check of an agent that had changed something in the project with an earlier command or edit, even only a document. Claude hears of that failure only from the agent's report
 - a check that an agent left in the background, until that agent has read the end of its output file and it passed. It can read it in a later run too, once Claude has sent it a message. A notice that the run is over isn't enough. One that the shell's own `&` sends off counts only where a `wait` follows in the same command
-- a check that was refused, never started, was cut off or found no tests, as far as its output says so
+- a check that was refused, never started, was interrupted or found no tests, as far as its output says so
 - a run of pytest, unittest, Jest, Vitest, Mocha, `node --test`, RSpec or Minitest that skipped all its tests. With Jest, Vitest and `node --test`, one with only `todo` tests doesn't count either. With most other tools, such as `go test`, Cargo or Playwright, a run that skipped everything counts as passed
 - a dry run, a syntax check such as `php -l`, or a command that only lists, prints or builds, as `./gradlew build -x test` does
 - a format check, such as `prettier --check`
@@ -764,7 +764,7 @@ Claude Code gives each agent a list of all skills, and its own ones alone take a
 
 What an agent is told decides what it is shown, by its brief, its own file and your `CLAUDE.md`:
 
-- **A topic** keeps the skill for it. `claude-api` stays where the text names Claude, Anthropic, one of its models or an LLM, and `dataviz` where it speaks of a chart, a graph, a plot, a dashboard or a visualization. Claude Code itself and the file `CLAUDE.md` don't count as Claude. The other skills whose text says when to use them stay in the same way, such as `run` for a screenshot of your app.
+- **A topic** keeps the skill for it. `claude-api` stays for words such as Claude, Opus, LLM or MCP, and `dataviz` for words such as chart, graph, dashboard or tooltip. Claude Code itself and the file `CLAUDE.md` don't count as Claude. The other skills whose text says when to use them stay in the same way, such as `run` for a screenshot of your app.
 - **The word "skill"** keeps the whole list, and so does a name such as `/run`, `code-review` or its other name `/review`. A plain word such as "simplify" doesn't.
 
 The same agents aren't shown the tool `ReportFindings`, which Claude Code's `code-review` skill hands its findings over with. An agent whose brief or file names that tool or `code-review` is, and so is every agent where your `CLAUDE.md` does. Where your organization [manages Claude Code](SECURITY.md#which-part-runs), the plugin doesn't see your `CLAUDE.md`, so there only the brief and the agent's file count.
@@ -778,7 +778,7 @@ The list also stays whole for:
 
 ## Workflows, teams and forks
 
-- **Workflow stages** are held to your rules and limits like any call. The router raises a stage's effort and never lowers it. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` decides the model of each one, whatever its script names, unless your organization's lists close that model.
+- **Workflow stages** are held to your rules and limits like any call. The router raises a stage's effort and never lowers it. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` decides the model of each one, whatever its script names, unless a list closes that model. A project's settings can't set it.
 - **Teammates** are routed as they start, and keep that model for all their tasks.
 - **Forks** run on your session's model, or on that of the agent that started them. A skill with `context: fork` runs on the model the skill names, else on the one in the file of the agent it names, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else like a fork. Your rules for agents reach neither, so name the model in the skill. Under a limit, the mod's step guard holds each request they make to it.
 
@@ -886,7 +886,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 - The check before a turn ends reads only the last 4 MiB of the conversation's transcript, so in a long session it can ask for a check that did run.
 - An agent that merges its own branch after its check passed can bring the ask again.
 - A `claude -p` run with a limit on turns or dollars gets no ask at all, since nothing here tells how much of it is used.
-- A conversation forked with `--fork-session` starts without the first one's record: the runs a redo climbs from, the models you asked for and the unchecked work. Where the plugin runs from settings hooks, Claude is also told again what a brief needs.
+- A conversation forked with `--fork-session` starts without the first one's record: the runs a redo climbs from, the models you asked for and the unchecked work. Claude is also told again what a brief needs.
 
 **In Claude Code's auto mode**, the hook sets an agent's model and effort after the call was reviewed. Claude Code can then deny the call with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again with both in place ([changed calls](https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode)). In a session above `high` this goes for each agent whose effort the hook holds. A call that names a model inside your limits and an effort goes out as it is.
 
