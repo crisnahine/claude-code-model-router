@@ -618,6 +618,17 @@ test('a command whose quote or backtick is never closed is no check', () => {
   for (const line of ['pytest `date`', "pytest 'a'"]) assert.equal(isCheck(line), true, line)
 })
 
+test('a command inside `<( )` or `>( )` is one of its own, and takes neither the check nor its exit code from the line', () => {
+  for (const line of ['npm test > >(tee log)', 'npm test 2> >(cat)', '> log npm test']) assert.equal(verdictOf(line)?.isPassed, true, line)
+  assert.equal(isOpen('diff <(npm test) <(echo a)', ''), true, 'the code is that of diff')
+  assert.equal(isCheck('diff <(echo b) <(echo a)'), false)
+})
+
+test('a wrapper with nothing behind it is no check', () => {
+  for (const line of ['nix-shell', 'nix-shell --run', 'npx', 'composer', 'bash -c', 'command -v', 'uv run --', '&> log']) assert.equal(isCheck(line), false, line)
+  assert.equal(isCheck('nix-shell --run "npm test"'), true)
+})
+
 test('a long or odd command gets an answer at once', () => {
   // Each call by itself, in the time this process ran, whatever else keeps the machine busy. The longer the text, the more it may take: ten times what it
   // takes on a free machine, and less than a pattern whose time grows by the square of the length.
