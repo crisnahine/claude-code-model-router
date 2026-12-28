@@ -165,7 +165,7 @@ function keysUnder(drawing: Drawing): Part[] {
   const lined = (some: readonly Key[], lead: (key: Key) => Part[], gap: number, space = ' '): Part[] =>
     some.flatMap((key, at): Part[] => [{ text: at ? ' '.repeat(gap) : '' }, ...lead(key), { text: `${space}${key.count}`, ...quiet(key) }])
   const used = keys.filter(({ isOn }) => isOn)
-  const all = [lined(keys, named, 2), lined(keys, known, 2), lined(used, known, 2), lined(keys, marked, 2), lined(used, marked, 2), lined(used, marked, 1), lined(used, marked, 1, '')]
+  const all = [lined(keys, named, 2), lined(keys, known, 2), lined(used, known, 2), lined(used, known, 1), lined(keys, marked, 2), lined(used, marked, 2), lined(used, marked, 1), lined(used, marked, 1, '')]
   return all.find(cells => size(cells) <= width) ?? all.at(-1)!
 }
 

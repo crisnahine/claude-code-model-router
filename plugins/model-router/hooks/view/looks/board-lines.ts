@@ -121,12 +121,12 @@ function modelsLine({ models }: Face, width: number, manner: Manner): Cell[] {
     return [{ text: `${modelMark(one.name, manner)} `, ...(color ? { color } : {}) }, ...(hasName ? [{ text: `${cut(modelName(one.name), 12, manner)} `, ...weight }] : []),
       { text: one.isOut ? 'out' : String(one.count), ...(one.count ? {} : { dim: true }) }, ...(cost ? [{ text: ` ${one.isShort ? '>' : ''}${cost}`, dim: true as const }] : [])]
   }
-  const ways = [[true, money], [true, roughly], [true, () => ''], [false, () => '']] as const
-  for (const [hasName, usd] of ways) {
+  const ways = [[true, money, GAP], [true, roughly, GAP], [true, () => '', GAP], [true, () => '', 1], [false, () => '', GAP]] as const
+  for (const [hasName, usd, apart] of ways) {
     const groups = models.map(one => said(one, hasName, usd))
-    const least = groups.reduce((sum, group) => sum + widthOf(group), GAP * (groups.length - 1))
+    const least = groups.reduce((sum, group) => sum + widthOf(group), apart * (groups.length - 1))
     if (least > width) continue
-    const gap = GAP + Math.min(GAP, Math.floor((width - least) / Math.max(1, groups.length - 1)))
+    const gap = apart + Math.min(GAP, Math.floor((width - least) / Math.max(1, groups.length - 1)))
     return groups.flatMap((group, at) => [...(at ? [blank(gap)] : []), ...group])
   }
   return []

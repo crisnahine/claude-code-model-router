@@ -283,3 +283,11 @@ test('a pane with rows to spare says what all agents cost, whatever the look', (
     assert.ok(free < 4 || said(pane).some(line => line.includes('$1.25')), `${look.name}, ${columns}x${rows}: ${free} rows free`)
   }
 })
+
+test('beside a chat of 120 columns the board and the tide name each model, also with 200 agents', () => {
+  const { board, gone } = session(200, 4)
+  for (const look of [LOOKS.board, LOOKS.tide]) for (const colorless of [{}, { colorless: true as const }]) {
+    const drawn = said(terminalPane(kit(), shown(look, { view: { ...VIEW, ...colorless }, board, gone }), 49, 60))
+    assert.ok(drawn.some(line => ['Haiku 50', 'Sonnet 50', 'Opus 50', 'Fable 50'].every(one => line.includes(one))), `${look.name}\n${drawn.slice(0, 14).join('\n')}`)
+  }
+})
