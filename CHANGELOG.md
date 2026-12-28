@@ -24,6 +24,7 @@
 - **An agent file over 1 MiB no longer counts.** Claude Code skips such a file and runs the next one of that name. The mod went by the one it skips, so it chose by the wrong model and effort.
 - **A linked worktree with agents of its own no longer gets those of its main copy.** Claude Code has none of them there, while the mod still read their files.
 - **Without Node.js, an agent on a Claude model of a newer family stops under `max_tier`.** The shell guard let it go on, since it knew no rank for that family. It now counts as the strongest, as with the mod, but for your session's own model.
+- **Every page that says when `session_routing: auto` acts now says all of it,** or links to [the guide](docs/GUIDE.md#session-routing). Four pages left out that it does nothing in `claude -p`, or where a project's settings name a model.
 
 ### For contributors
 

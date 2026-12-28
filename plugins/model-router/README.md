@@ -12,7 +12,7 @@ This free Claude Code plugin sorts what you ask for in an Opus session, with its
 
 **Then look at `session_routing`** in `/config`, or [where VS Code and the desktop app keep it](https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration):
 
-- `auto`, the default, is for you if you never changed Claude Code's default, Opus 5.6 at `medium` effort. It acts only on that model, at `medium` effort or below, and not in `claude -p`.
+- `auto`, the default, is for you if you never changed Claude Code's default, Opus 5.6 at `medium` effort. It acts only on that model, at `medium` effort or below, where nothing names a model, and not in `claude -p`.
 - Set it to `always` if you saved a model or an effort above `medium`, or if your default is another one. It acts in every session but one that runs as an agent (`claude --agent`), unless you pick a model for it.
 - Set it to `off` to leave your own conversations alone.
 
