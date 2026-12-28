@@ -1,12 +1,13 @@
 // What the session shows of its routing: the status line and what the pane draws from, and the policy the route skill reads.
 import type { EngineInterface } from 'claude-code'
 import type { Call } from '../core/call'
+import { PRECEDENCE } from '../core/lists'
 import { ROLE_AGENTS, type Around } from '../core/notes'
 import { goneText, policyText } from '../core/report'
 import { running } from '../core/session'
 import type { Running } from '../core/session'
 import type { Setup } from '../core/setup'
-import { plain, unmarked } from '../core/text'
+import { isDict, plain, unmarked } from '../core/text'
 import { statusParts } from '../view/facts'
 import type { Board } from '../view/ladder'
 import { textOf } from '../view/marks'
@@ -60,11 +61,14 @@ export function again($: EngineInterface, desk: Desk): void {
   })
 }
 
+/** Whether Claude Code's own setting asks for less motion, by the highest file that has it. */
+const asksForLess = ({ seen }: Live): boolean => PRECEDENCE.map(source => seen.settings[source]).map(file => (isDict(file) ? file.prefersReducedMotion : undefined)).find(value => typeof value === 'boolean') === true
+
 async function draw($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   const { setup, running, on, rungs, blocked } = await standingOf($, live)
   const { sessionModel, options: { cap, floor, floorIgnored } } = setup.input
   desk.model = sessionModel
-  const board = await publish($, desk, { cap, floor, floorIgnored, session: { model: running?.model ?? null, effort: running?.effort ?? null }, on: on && idOf(live, setup, on), rungs, blocked })
+  const board = await publish($, desk, { cap, floor, floorIgnored, session: { model: running?.model ?? null, effort: running?.effort ?? null }, on: on && idOf(live, setup, on), rungs, blocked, isStill: asksForLess(live) })
   await pin($, desk, board)
   if ((await $.session.surfaces()).includes('desktop')) watchModel($, live, desk)
 }

@@ -324,6 +324,7 @@ export type Given = {
   on?: string | null
   rungs: NonNullable<Routes['rungs']>
   blocked?: string
+  isStill?: boolean // Claude Code's own setting asks for less motion
 }
 
 function routesOf({ cap, floor, floorIgnored, session, rungs }: Given, routes: readonly (readonly [id: string, route: Route])[], plain: boolean): Routes {
@@ -403,7 +404,7 @@ export async function publish($: EngineInterface, desk: Desk, given: Given): Pro
     }
     const drawn = new Set([...desk.seen.values()].map(({ call }) => call))
     const shown = [...[...desk.routes].filter(([id], at) => at >= desk.routes.size - SHOWN || drawn.has(id)), ...[...desk.stages ?? []].filter(([id]) => drawn.has(id))]
-    const view = { ...routesOf(given, shown, desk.plain), ...(desk.isColorless ? { colorless: true as const } : {}) }
+    const view = { ...routesOf(given, shown, desk.plain), ...(desk.isColorless ? { colorless: true as const } : {}), ...(given.isStill ? { still: true as const } : {}) }
     const text = JSON.stringify(view)
     // One that says the same redraws nothing. An atom that holds nothing takes it again: each session has its own, and a write just before a
     // clear switches the session went to the old one.

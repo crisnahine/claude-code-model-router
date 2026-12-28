@@ -23,8 +23,12 @@ export const words = (text: string, x: number, y: number, look: string): string 
 export const svg = (width: number, height: number, body: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`
 
+/** What a style begins with that holds for a person who asked the system for less motion. */
+export const LESS = '@media (prefers-reduced-motion:reduce)'
+/** The same picture where nothing plays for anybody. */
+export const stilled = (source: string): string => source.replaceAll(LESS, '@media all')
 /** The styles of what plays in a picture, and that nothing does for a person who asked for less motion. */
-export const plays = (styles: string): string => `<style>${styles}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>`
+export const plays = (styles: string): string => `<style>${styles}${LESS}{*{animation:none!important}}</style>`
 export const shadeOf = (state: State, model: string | undefined): string => (state === 'failed' ? BAD : state === 'stopped' ? HALTED : styleOf(model)?.mid ?? NEUTRAL)
 
 /** Four bars of rising height, as many of them filled as the family is strong; a diamond for a family not known here. */
@@ -52,7 +56,7 @@ function shape(state: State, color: string, ink: string): string {
 
 const MOTION = '<style>.halo{animation:h 1.8s ease-out infinite;transform-origin:0 0}.way{stroke-dasharray:5 4;animation:w .9s linear infinite}'
   + '@keyframes h{from{transform:scale(.7);opacity:1}to{transform:scale(1.3);opacity:0}}@keyframes w{to{stroke-dashoffset:-9}}'
-  + '@media (prefers-reduced-motion:reduce){.halo,.way{animation:none}}</style>'
+  + `${LESS}{.halo,.way{animation:none}}</style>`
 
 export const stateIcon = (state: State, model: string | undefined): string =>
   svg(18, 18, `${state === 'working' ? MOTION : ''}<g transform="translate(9 9)">${shape(state, shadeOf(state, model), state === 'done' || state === 'failed' ? '#FFFFFF' : 'none')}</g>`)

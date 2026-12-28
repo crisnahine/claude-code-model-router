@@ -3,7 +3,7 @@ import type { RenderElement } from 'claude-code'
 import { sumOf } from '../../core/usage'
 import { cut, familyOf, modelName, money } from '../marks'
 import type { State } from '../marks'
-import { modelIcon, svg } from '../svg'
+import { LESS, modelIcon, svg } from '../svg'
 import { faceOf, PAIRS } from './board-lines'
 import type { AppKit, Line } from './look'
 import type { Scene } from './scene'
@@ -15,7 +15,7 @@ const FACE = 'font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 // Without motion each tile shows the new text at once: what turns is drawn over it, and is hidden until it moves.
 const TURN = '<style>.o{opacity:0}.a{animation:a .32s ease-in}.b{animation:b .32s linear}.c{animation:c .32s ease-out}'
   + '@keyframes a{0%{opacity:1;transform:none}50%{opacity:1;transform:scaleY(0)}100%{opacity:0;transform:scaleY(0)}}@keyframes b{0%,99%{opacity:1}}@keyframes c{0%,50%{transform:scaleY(0)}100%{transform:none}}'
-  + '@media (prefers-reduced-motion:reduce){.a,.b,.c{animation:none}}</style>'
+  + `${LESS}{.a,.b,.c{animation:none}}</style>`
 
 type Tile = { text: string; was?: string; fill: string }
 /** Tiles side by side as one picture. */

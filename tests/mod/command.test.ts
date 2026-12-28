@@ -87,6 +87,18 @@ test('an effort or a model the person changes shows at once, in the answer and i
   assert.deepEqual(await says(), ['low', true])
 })
 
+test("the drawings are told that Claude Code's own setting asks for less motion, by the highest file that has it", async () => {
+  const still = async (settings: Record<string, unknown>): Promise<unknown> => {
+    const s = await play({ isInteractive: true, settings })
+    await s.fire('command.run', { command: 'model-router', args: '' })
+    await s.rest()
+    return (await s.state.get('model-router.routes') as any).still
+  }
+  const [less, more] = [{ prefersReducedMotion: true }, { prefersReducedMotion: false }]
+  assert.deepEqual([await still({}), await still({ user: less }), await still({ user: less, local: more }), await still({ user: more, policy: less }), await still({ user: { prefersReducedMotion: 'yes' } })],
+    [undefined, true, undefined, true, undefined])
+})
+
 test('in the desktop app, which tells the mod of no typed /model, the open pane names the new one within two seconds and is drawn for nothing else', async () => {
   const s = await play({ effort: 'high', settings: { user: { modelSettings: { 'claude-sonnet-5-6': { effortLevel: 'low' } } } } })
   await s.fire('session.attach', { surface: 'desktop' })

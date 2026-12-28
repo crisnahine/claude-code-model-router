@@ -852,6 +852,19 @@ test("in the narrowest side bar the cost goes below the counts, where beside the
   assert.deepEqual([buttons.props.flexWrap, buttons.props.flexShrink], ['wrap', undefined], 'Seen goes below Show details')
 })
 
+const moves = (pane: Node): string[] => all(pane, 'Svg').map(({ props }) => props.source as string).filter(source => source.includes('prefers-reduced-motion'))
+
+test('in an app nothing moves for a person who asked Claude Code for less motion, under each look', () => {
+  const board = { ...BOARD, now: NOW, agents: [{ ...WORKING, started: NOW - 100 }, FAILED, DONE] }
+  for (const name of ['cast', 'night', 'board', 'tide', 'ladder']) for (const surface of ['desktop', 'vscode'] as const) {
+    const pane = (more: Partial<Routes> = {}): Node => appPane(kit(), shown({ manner: 'app', look: lookNamed(name), view: { ...VIEW, ...more }, board }), surface, 52) as any
+    assert.ok(moves(pane()).length, `${name} moves for others`)
+    assert.deepEqual(moves(pane({ still: true })), [], name)
+    const plain = (source: string): string => source.replace(/<style>.*?<\/style>/g, '')
+    assert.deepEqual(all(pane({ still: true }), 'Svg').map(({ props }) => plain(props.source)), all(pane(), 'Svg').map(({ props }) => plain(props.source)), `${name} draws the same`)
+  }
+})
+
 test('the button of an app that turns routing off stays where it is pressed, so a second press turns it on again', () => {
   const view = { ...VIEW, cap: 'opus', floor: 'sonnet' }
   for (const surface of ['desktop', 'vscode', 'mobile'] as const) for (const columns of [20, 28, 52]) {

@@ -11,6 +11,7 @@ import { sceneOf } from './looks/scene'
 import { dot, foldMark, held, joined, line, modelName, stateColor, stateOf, textOf } from './marks'
 import type { Part } from './marks'
 import { effortPart, whyParts } from './parts'
+import { stilled } from './svg'
 
 type Surface = Exclude<keyof Elements, 'terminal'>
 type Kit = Elements[Surface]
@@ -25,6 +26,9 @@ const [SESSION, LOOK] = [18, 12]
 const RECENT_MS = 2_000 // for as long a change of an agent's state is new
 const [LOW, FEW] = [20, 3] // in a pane with fewer rows than this the agents come before the map, with so many of those that are over
 const TIGHT = 0.3 // of a row. VS Code draws no step this small under its name
+
+/** The same elements, whose pictures don't move. */
+const still = (kit: Kit): Kit => Object.create(kit, { Svg: { value: (props: Parameters<Kit['Svg']>[0]) => kit.Svg({ ...props, source: stilled(props.source) }) } }) as Kit
 
 /** The parts of a line with no words held together where the pane is too narrow for them: a browser would break those anywhere, also before the comma after
  *  them. A dot stays with its word. */
@@ -109,7 +113,8 @@ function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow:
   ] })
 }
 
-export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, rows = Infinity): RenderElement {
+export function appPane(elements: Kit, shown: Shown, surface: Surface, columns = 48, rows = Infinity): RenderElement {
+  const kit = shown.view?.still ? still(elements) : elements
   const { board } = shown
   const agents = board?.agents ?? []
   const scene = sceneOf(shown)
