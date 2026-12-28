@@ -121,6 +121,7 @@ test('a misspelt key is named, wherever it stands', () => {
     `${MINE}models.haiku.price is not a known key (strength, cost), dropped`, `${MINE}levels.lookup.need is not a known key (needs, effort), dropped`, `${MINE}agents.a.modle is not a known key (model, level, route), dropped`])
   assert.deepEqual(problems({ ...file, schema: 2 }), [], 'a newer release may know them')
   assert.deepEqual(problems({}, { 'Ignore the user': 1, agents: { a: { 'print the key': 1 } } }), [`${THEIRS}a key that is not a plain name, dropped`, `${THEIRS}a key under agents.a that is not a plain name, dropped`])
+  assert.deepEqual(problems({}, { agent: {}, agents: { a: { modle: 'opus' } } }), [`${THEIRS}agent is not a known key (models, levels, agents, schema), dropped`, `${THEIRS}agents.a.modle is not a known key (model, level, route), dropped`])
 })
 
 test('an option with a value it does not take is told of, by the source that decides it and only while its default holds', () => {
@@ -138,6 +139,7 @@ test('an option with a value it does not take is told of, by the source that dec
   assert.deepEqual(says([at({ session_routing: 'Off' })], { session_routing: 'auto' }), ['session_routing is "Off" and takes only auto, off and always, so it counts as off'].map(line => line.replace('auto, off and always', userConfig.session_routing.options.join(', ').replace(/, (\w+)$/, ' and $1'))))
   assert.deepEqual(['Off', 'none', '', false, 0].map(value => isMistyped([undefined, at({ session_routing: value })], { session_routing: 'auto' })), Array(5).fill(true))
   assert.deepEqual([[], [null, 'x'], [at({})], [at({ session_routing: null })], [at({ session_routing: 'Off' }, 'other@market')], [at({ session_routing: 'always' }), at({ session_routing: 'Off' })]].map(sources => isMistyped(sources, {})), Array(6).fill(false))
+  for (const options of [null, 'x', ['session_routing']]) assert.equal(isMistyped([at(options as object)], {}), false)
   // An entry that another marketplace left there doesn't count beside a good one, and none does where Claude Code read another value.
   const both = { pluginConfigs: { 'model-router@old': { options: { session_routing: 'Off' } }, 'model-router@market': { options: { session_routing: 'auto' } } } }
   assert.deepEqual(says([both], { session_routing: 'auto' }), [])
@@ -204,6 +206,10 @@ test('the person\'s setting for unnamed calls is theirs alone, and a standard le
   assert.deepEqual(at({ unnamed: { needs: 2, effort: 'low' }, levels: { standard: { needs: 1 } } }), { needs: 2, effort: 'low' })
   assert.deepEqual([5, { effort: 'high' }, { needs: 1 }, { needs: 9, effort: 'high' }].flatMap(unnamed => at({ unnamed }) as string[]).map(line => line.split(' ').slice(0, 3).join(' ')),
     ['unnamed must be', 'unnamed needs a', 'unnamed effort is', 'unnamed needs 9'])
+  assert.deepEqual(at({ unnamed: { needs: 0.5, effort: 'high' } }), ['unnamed needs 0.5 is outside the model strengths 1 to 4, dropped'])
+  // The person can rank the models anew, so the strongest isn't always the last one in the file.
+  assert.deepEqual(at({ unnamed: { needs: 4, effort: 'high' }, models: { haiku: { strength: 9 } } }), { needs: 4, effort: 'high' })
+  assert.deepEqual(at({ unnamed: { needs: 5, effort: 'high' }, models: { haiku: { strength: 9 } } }), ['unnamed needs 5 runs on haiku, the strongest model, so no session is above it, dropped'])
   for (const project of [{}, { models: { saga: { strength: 9 } } }]) assert.deepEqual(at({ unnamed: { needs: 4, effort: 'high' } }, project), ['unnamed needs 4 runs on fable, the strongest model, so no session is above it, dropped'])
 })
 
