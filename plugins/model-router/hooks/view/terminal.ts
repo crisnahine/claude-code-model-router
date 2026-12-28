@@ -130,7 +130,7 @@ const cutRow = (kit: Kit, agent: Agent, shown: Sized, width: number): Block => a
 
 type Made = { key: string; label: string; onPress: () => Promise<unknown> }
 /** Puts the failed and the stopped among the others that are over. */
-const seenOf = (trouble: readonly Agent[], { acts, manner }: Shown): Made => ({ key: 'seen', label: manner === 'spoken' ? 'mark failures as seen' : 'seen', onPress: () => acts.putAway(trouble.map(sightOf)) })
+const seenOf = (trouble: readonly Agent[], { acts, manner }: Shown): Made => ({ key: 'seen', label: manner === 'spoken' ? 'mark failed and stopped agents as seen' : 'seen', onPress: () => acts.putAway(trouble.map(sightOf)) })
 const SEEN = 10 // the cells of its button with the two before it
 /** A line that ends with that button. */
 const withSeen = (kit: Kit, parts: readonly Part[], trouble: readonly Agent[], shown: Shown, paddingLeft: number): Block => ({ rows: 1, drawn: kit.Box({ paddingLeft, justifyContent: 'space-between', columnGap: 2, children: [
