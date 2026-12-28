@@ -875,7 +875,9 @@ test("above VS Code's prompt the pane is as high as it can be there in each look
   }
 })
 
-const moves = (pane: Node): string[] => all(pane, 'Svg').map(({ props }) => props.source as string).filter(source => source.includes('prefers-reduced-motion'))
+// VS Code 2.1.358 looks for this in the text of a picture and draws one that has it anew 30 times a second, whether anything moves or not.
+const MOVES = /<animate|<set[\s/>]|animation(?:-[a-z-]{1,24})?\s*:(?!\s*none\b)/i
+const moves = (pane: Node): string[] => all(pane, 'Svg').map(({ props }) => props.source as string).filter(source => MOVES.test(source))
 
 test('in an app nothing moves for a person who asked Claude Code for less motion, under each look', () => {
   const board = { ...BOARD, now: NOW, agents: [{ ...WORKING, started: NOW - 100 }, FAILED, DONE] }
@@ -883,7 +885,7 @@ test('in an app nothing moves for a person who asked Claude Code for less motion
     const pane = (more: Partial<Routes> = {}): Node => appPane(kit(), shown({ manner: 'app', look: lookNamed(name), view: { ...VIEW, ...more }, board }), surface, 52) as any
     assert.ok(moves(pane()).length, `${name} moves for others`)
     assert.deepEqual(moves(pane({ still: true })), [], name)
-    const plain = (source: string): string => source.replace(/<style>.*?<\/style>/g, '')
+    const plain = (source: string): string => source.replace(/<style>.*?<\/style>|animation:[^;"]*/g, '')
     assert.deepEqual(all(pane({ still: true }), 'Svg').map(({ props }) => plain(props.source)), all(pane(), 'Svg').map(({ props }) => plain(props.source)), `${name} draws the same`)
   }
 })

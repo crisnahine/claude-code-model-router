@@ -25,8 +25,8 @@ export const svg = (width: number, height: number, body: string): string =>
 
 /** What a style begins with that holds for a person who asked the system for less motion. */
 export const LESS = '@media (prefers-reduced-motion:reduce)'
-/** The same picture where nothing plays for anybody. */
-export const stilled = (source: string): string => source.replaceAll(LESS, '@media all')
+/** The same picture where nothing plays for anybody. VS Code draws one that only names an animation anew all the time, so none is named. */
+export const stilled = (source: string): string => source.replace(/\banimation:[^;}"]*/g, 'animation:none')
 /** The styles of what plays in a picture, and that nothing does for a person who asked for less motion. */
 export const plays = (styles: string): string => `<style>${styles}${LESS}{*{animation:none!important}}</style>`
 export const shadeOf = (state: State, model: string | undefined): string => (state === 'failed' ? BAD : state === 'stopped' ? HALTED : styleOf(model)?.mid ?? NEUTRAL)
