@@ -20,7 +20,7 @@ from pathlib import Path
 
 import record
 from headless import VERSION_TIMEOUT, run_limited, sigterm_exits, throwaway, versions
-from local_session import FORKED, PLUGIN, ROOT, LocalEndpoint, Ran, asks_summary, events, one_prompt, results, router_options, says, session, serving, start, tool, verdict
+from local_session import FORKED, PLUGIN, ROOT, LocalEndpoint, Ran, asks_summary, events, one_prompt, router_options, says, session, serving, start, tool, verdict
 
 MARK = "SUBTASK-MARKER-7731"
 TOLD_MAIN, ASKED_MAIN = "these project files changed, and not through a file tool", "an agent changed code and no check has passed on it since"
@@ -133,7 +133,7 @@ class Endpoint(LocalEndpoint):
         who, block = answer(body)
         text = json.dumps(body["messages"])
         number = self.noted(who, body, asked=ASKED_MAIN in text, told=TOLD_MAIN in text, early=EARLY_MAIN in text, named=f"{TOLD_MAIN}: `{MADE}`" in text,
-                            hands_out=any(one["name"] == "Agent" for one in body["tools"]), result="".join(results(body)[-1:])[:400],
+                            hands_out=any(one["name"] == "Agent" for one in body["tools"]),
                             said=text, guide=guide_in(body))
         tokens = WINDOW if block.get("input", {}).get("command") == FILLS else 1
         self.send(events(body["model"], block, number, tokens))

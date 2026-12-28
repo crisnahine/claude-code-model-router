@@ -429,7 +429,7 @@ class ProbeExit(unittest.TestCase):
             Path(cwd).parent.joinpath("planted.jsonl").write_text(
                 json.dumps({**{name: name in received for name in live_probe.PLANTED}, live_probe.CONTROL: control}) + "\n", encoding="utf-8")
             base = {"model": "claude-sonnet-5-6", "effort": "medium", "asked": False, "told": False, "early": False, "named": False,
-                    "hands_out": False, "result": "", "said": "", "guide": GUIDE, "results": []}
+                    "hands_out": False, "said": "", "guide": GUIDE, "results": []}
             local_session.seen += [{**base, "who": "main", "told": True, "named": True, "early": True, "asked": True, "hands_out": True, **main},
                                 *[{**base, "who": "agent", **agent}] * reports]
             return ENDED
