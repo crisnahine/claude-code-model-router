@@ -2197,17 +2197,22 @@ var Setup = class {
   }
   /** Whether an agent that asks for family `name`, or for one `id` of it, gets it from the lists of a reading, null where nobody can tell. An entry of a
    *  project's for a version opens the alias only where Claude Code knows that version (measured on 2.1.358). The mod sends the ID itself. */
-  opens({ lists, doubtful, isOdd }, name, id) {
+  opens(reading, name, id) {
+    const { lists, isOdd } = reading;
     const { isAliasOnly, isOwnForm, pins } = this.input;
     const given2 = bare(id ?? pins.get(name));
     const theirs = given2 && lists.allow !== null ? this.theirKeysOf(given2) : [];
-    const isDoubtful = doubtful.has(name) || theirs.some((key) => !lists.permits(this.reg.family(key) ?? "", key));
+    const isDoubtful = this.mayClose(reading, name, given2) || theirs.some((key) => !lists.permits(this.reg.family(key) ?? "", key));
     const isUnsure = isOdd || isDoubtful || theirs.length > 0;
     if (id) return (lists.permits(name, id) || lists.isGivenOpen(name, id)) && !this.isGlued(lists, id, name) && (!isDoubtful || lists.names(id)) ? true : isUnsure || lists.mayPermit(name, id) ? null : false;
     if (isDoubtful) return null;
     const [isListed, isReached] = [lists.permitted().has(name), this.isReached(name, lists)];
     if (isListed && isReached && (!isAliasOnly || lists.opensAlias(name, (entry) => this.ownEntries().has(bare(entry)) && !this.isForOther(lists, entry, name)))) return true;
     return isUnsure || this.mayTake(given2) || lists.allow && this.theirs().claims.has(name) || isAliasOnly && (lists.idsOf(name).some(([, to]) => lists.takes(name, to)) || lists.byKeys(name).length) || isListed && (isReached || !(isAliasOnly || isOwnForm)) ? null : false;
+  }
+  /** Whether an entry that nobody can read may close family `name`, or what its variable names of another one, but for an ID that stands in the list (measured on 2.1.358). */
+  mayClose({ lists, doubtful }, name, pin = this.input.pins.get(name)) {
+    return doubtful.has(name) || !!pin && doubtful.has(this.reg.family(pin) ?? "") && (this.reg.has(bare(pin)) || !lists.names(pin));
   }
   /** The keys of a project's modelOverrides that give `id`, in any spelling. Beside a managed list none counts. */
   theirKeysOf(id) {
@@ -2358,7 +2363,7 @@ var Setup = class {
   stepName(name, cap, floor) {
     const { reg, lists, isLimited: isLimited2, input: { pins, health, isOwnForm } } = this;
     if (!this.permitted().has(name)) return null;
-    const isTouched = isLimited2 && (this.isTouched(name) || this.readings().at(-1).doubtful.has(name));
+    const isTouched = isLimited2 && (this.isTouched(name) || this.mayClose(this.readings().at(-1), name));
     const isInside3 = (ran2) => !past(reg, ran2, cap) && (!reg.stronger(floor, ran2) || reg.stronger(floor, name));
     const fits = (model) => [...this.endsOf(model, lists, false).keys()].every(isInside3);
     if (!isTouched && fits(name) && lists.permitsStep(name)) return name;

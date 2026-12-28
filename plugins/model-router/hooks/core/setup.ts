@@ -538,12 +538,13 @@ export class Setup {
 
   /** Whether an agent that asks for family `name`, or for one `id` of it, gets it from the lists of a reading, null where nobody can tell. An entry of a
    *  project's for a version opens the alias only where Claude Code knows that version (measured on 2.1.358). The mod sends the ID itself. */
-  private opens({ lists, doubtful, isOdd }: Reading, name: string, id: string | null): boolean | null {
+  private opens(reading: Reading, name: string, id: string | null): boolean | null {
+    const { lists, isOdd } = reading
     const { isAliasOnly, isOwnForm, pins } = this.input
     // Claude Code closes an ID too that an override of a closed model gives, but for one that an entry names whole (measured on 2.1.358).
     const given = bare(id ?? pins.get(name))
     const theirs = given && lists.allow !== null ? this.theirKeysOf(given) : []
-    const isDoubtful = doubtful.has(name) || theirs.some(key => !lists.permits(this.reg.family(key) ?? '', key))
+    const isDoubtful = this.mayClose(reading, name, given) || theirs.some(key => !lists.permits(this.reg.family(key) ?? '', key))
     // One of a project's may also open an ID that nothing else lists.
     const isUnsure = isOdd || isDoubtful || theirs.length > 0
     if (id) return (lists.permits(name, id) || lists.isGivenOpen(name, id)) && !this.isGlued(lists, id, name) && (!isDoubtful || lists.names(id)) ? true : isUnsure || lists.mayPermit(name, id) ? null : false
@@ -552,6 +553,10 @@ export class Setup {
     if (isListed && isReached && (!isAliasOnly || lists.opensAlias(name, entry => this.ownEntries().has(bare(entry)) && !this.isForOther(lists, entry, name)))) return true
     // What an override gives may be open where the alias isn't, and one of a project's may open the alias too.
     return isUnsure || this.mayTake(given) || (lists.allow && this.theirs().claims.has(name)) || (isAliasOnly && (lists.idsOf(name).some(([, to]) => lists.takes(name, to)) || lists.byKeys(name).length)) || (isListed && (isReached || !(isAliasOnly || isOwnForm))) ? null : false
+  }
+  /** Whether an entry that nobody can read may close family `name`, or what its variable names of another one, but for an ID that stands in the list (measured on 2.1.358). */
+  private mayClose({ lists, doubtful }: Reading, name: string, pin = this.input.pins.get(name)): boolean {
+    return doubtful.has(name) || (!!pin && doubtful.has(this.reg.family(pin) ?? '') && (this.reg.has(bare(pin)) || !lists.names(pin)))
   }
   /** The keys of a project's modelOverrides that give `id`, in any spelling. Beside a managed list none counts. */
   private theirKeysOf(id: string): string[] {
@@ -711,7 +716,7 @@ export class Setup {
   stepName(name: string, cap: string | null, floor: string | null): string | null {
     const { reg, lists, isLimited, input: { pins, health, isOwnForm } } = this
     if (!this.permitted().has(name)) return null
-    const isTouched = isLimited && (this.isTouched(name) || this.readings().at(-1)!.doubtful.has(name))
+    const isTouched = isLimited && (this.isTouched(name) || this.mayClose(this.readings().at(-1)!, name))
     const isInside = (ran: string): boolean => !past(reg, ran, cap) && (!reg.stronger(floor, ran) || reg.stronger(floor, name))
     const fits = (model: string): boolean => [...this.endsOf(model, lists, false).keys()].every(isInside)
     if (!isTouched && fits(name) && lists.permitsStep(name)) return name
