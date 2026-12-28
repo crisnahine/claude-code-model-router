@@ -225,8 +225,8 @@ function getsMore(setup: Setup, facts: Facts, call: Call, decision: Decision, ea
   const efforts = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map(at => runsAt(decision.effort, at, setup.settings()))
   const effort = !decision.isHeld && efforts.every(isEffort) ? lowest(efforts) : null
   const [goes, ran] = [goesAs(setup, facts, decision), reg.family(earlier.model)]
-  const [ends, isLeft] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION]
-  const model = ends ? reg.byStrength(ends.keys())[0] : isLeft ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes)
+  const [among, isLeft] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION]
+  const model = among ? reg.byStrength(among.keys())[0] : isLeft ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes)
   if (!model || !ran || !parseLevel(earlier.level)) return null
   const at = (level: string | null): string | null => capped(level, facts.effortCaps.get(model), facts.effortLock)[0]
   return model === ran ? !earlier.noEffort && above(at(effort), at(isEffort(earlier.effort) ? earlier.effort : DEFAULT_EFFORT)) : reg.stronger(model, ran)
@@ -389,9 +389,9 @@ type Answer = {
   effort: string | null
   note?: string // what Claude reads after the result
 }
-/** Where the call ends: on `ends`, null where it is refused or nobody here can tell. `mayEnd` is where it may run instead: on another family, since
+/** Where the call ends: on `ends`, null where it is refused or nobody here can tell. `orElse` is where it may run instead: on another family, since
  *  modelOverrides moves one version of the alias, or on SESSION, since the lists may close the version that it runs. */
-type Outcome = { ends: string | null; mayEnd?: string }
+type Outcome = { ends: string | null; orElse?: string }
 /** `isChanged`: the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. What only the
  *  agent's requests show is in neither. */
 export type Routed = Outcome & { facts: Facts; decision: Decision; answer: Answer | null; isChanged: boolean }
@@ -431,9 +431,9 @@ function outcomeOf(setup: Setup, facts: Facts, decision: Decision, sent: unknown
   const found = surelyDecided(reg, facts, setup.settings(), goes)
   if (found?.name === SESSION) return { ends: mainOn(setup, facts) ?? family }
   const name = bare(found?.name)
-  if (name === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family)) return { ends: family, mayEnd: SESSION }
+  if (name === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family)) return { ends: family, orElse: SESSION }
   const other = reg.has(name) && [goes, facts.definition?.model].includes(found!.name) ? setup.mayMove(name) : null
-  if (other) return { ends: name, mayEnd: other.end }
+  if (other) return { ends: name, orElse: other.end }
   const isWritten = decision.action === 'rewrite' || goes !== facts.toolInput.model
   return { ends: isWritten && reg.has(found?.ran) ? found!.ran : family }
 }
@@ -474,10 +474,10 @@ function wideId({ reg, lists, input: { parent } }: Setup, { action, model }: Dec
 }
 
 /** What Claude reads after a redo that got no more than the run it redoes, so it doesn't send the same call again expecting more. */
-function redoNote({ reg }: Setup, { earlier, effortCaps, effortLock }: Facts, { noStep, effort, model, was, because, reason }: Decision, { ends, mayEnd }: Outcome): string | null {
+function redoNote({ reg }: Setup, { earlier, effortCaps, effortLock }: Facts, { noStep, effort, model, was, because, reason }: Decision, { ends, orElse }: Outcome): string | null {
   if (!noStep) return null
   if (because?.kind === 'settings') return `This redo got no step up: ${reason}.`
-  const [on, ran] = [model || was, `This redo ran on ${(!mayEnd && ends) || 'its model'}${effort ? ` at ${effort}` : ''}`]
+  const [on, ran] = [model || was, `This redo ran on ${(!orElse && ends) || 'its model'}${effort ? ` at ${effort}` : ''}`]
   // A limit that came since can put it on a weaker model, where a next one still gets more effort.
   const isLess = !!on && !!effort && reg.stronger(earlier?.model, on) && above(capped('max', effortCaps.get(on), effortLock)[0], effort)
   return isLess ? `${ran}, which is less than the last run got.` : `${ran}. The settings here and the models the user named allow no more, so the same call again brings nothing new.`

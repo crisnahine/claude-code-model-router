@@ -2497,8 +2497,8 @@ function getsMore(setup, facts, call, decision, earlier) {
   const efforts2 = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map((at2) => runsAt(decision.effort, at2, setup.settings()));
   const effort = !decision.isHeld && efforts2.every(isEffort) ? lowest(efforts2) : null;
   const [goes, ran2] = [goesAs(setup, facts, decision), reg.family(earlier.model)];
-  const [ends2, isLeft2] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION];
-  const model = ends2 ? reg.byStrength(ends2.keys())[0] : isLeft2 ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes);
+  const [among2, isLeft2] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION];
+  const model = among2 ? reg.byStrength(among2.keys())[0] : isLeft2 ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes);
   if (!model || !ran2 || !parseLevel(earlier.level)) return null;
   const at = (level) => capped(level, facts.effortCaps.get(model), facts.effortLock)[0];
   return model === ran2 ? !earlier.noEffort && above(at(effort), at(isEffort(earlier.effort) ? earlier.effort : DEFAULT_EFFORT)) : reg.stronger(model, ran2);
@@ -2636,9 +2636,9 @@ function outcomeOf(setup, facts, decision, sent) {
   const found = surelyDecided(reg, facts, setup.settings(), goes);
   if (found?.name === SESSION) return { ends: mainOn(setup, facts) ?? family };
   const name = bare(found?.name);
-  if (name === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family)) return { ends: family, mayEnd: SESSION };
+  if (name === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family)) return { ends: family, orElse: SESSION };
   const other = reg.has(name) && [goes, facts.definition?.model].includes(found.name) ? setup.mayMove(name) : null;
-  if (other) return { ends: name, mayEnd: other.end };
+  if (other) return { ends: name, orElse: other.end };
   const isWritten2 = decision.action === "rewrite" || goes !== facts.toolInput.model;
   return { ends: isWritten2 && reg.has(found?.ran) ? found.ran : family };
 }
@@ -2664,10 +2664,10 @@ function wideId({ reg, lists, input: { parent } }, { action, model }) {
   if (action !== "rewrite" || !model || !parent?.toLowerCase().endsWith("[1m]") || reg.family(parent) !== model) return null;
   return lists.permits(model, parent) ? parent : null;
 }
-function redoNote({ reg }, { earlier, effortCaps, effortLock }, { noStep, effort, model, was, because, reason }, { ends: ends2, mayEnd: mayEnd2 }) {
+function redoNote({ reg }, { earlier, effortCaps, effortLock }, { noStep, effort, model, was, because, reason }, { ends: ends2, orElse }) {
   if (!noStep) return null;
   if (because?.kind === "settings") return `This redo got no step up: ${reason}.`;
-  const [on, ran2] = [model || was, `This redo ran on ${!mayEnd2 && ends2 || "its model"}${effort ? ` at ${effort}` : ""}`];
+  const [on, ran2] = [model || was, `This redo ran on ${!orElse && ends2 || "its model"}${effort ? ` at ${effort}` : ""}`];
   const isLess = !!on && !!effort && reg.stronger(earlier?.model, on) && above(capped("max", effortCaps.get(on), effortLock)[0], effort);
   return isLess ? `${ran2}, which is less than the last run got.` : `${ran2}. The settings here and the models the user named allow no more, so the same call again brings nothing new.`;
 }
@@ -2700,8 +2700,8 @@ function offerAfter(setup, call, asked) {
   const stronger = others.filter((name) => reg.stronger(name, asked));
   const isWithin2 = (name) => own2 !== null && !reg.stronger(name, own2);
   const isOther = (model) => {
-    const { ends: ends2, mayEnd: mayEnd2 } = routeCall(setup, { ...call, toolInput: { ...call.toolInput, model } });
-    return ![ends2, mayEnd2].includes(asked) && ends2 !== null;
+    const { ends: ends2, orElse } = routeCall(setup, { ...call, toolInput: { ...call.toolInput, model } });
+    return ![ends2, orElse].includes(asked) && ends2 !== null;
   };
   const offer = [...stronger.filter(isWithin2), ...weaker2, ...stronger.filter((name) => !isWithin2(name))].find(isOther);
   return offer ? `The '${asked}' model looks unavailable here. This agent call re-issued with model: "${offer}" runs on a usable model.` + (setup.rests(asked) ? " Model Router will route around it for up to a day." : "") : null;
@@ -6521,11 +6521,11 @@ function sparedRun(setup, call, { facts, decision }, model) {
     reason: `${decision.reason}, and ${holds.join(" and ")} ${holds.length > 1 ? "hold" : "holds"} each of its requests`
   };
 }
-function wayOf(setup, { facts, decision: { action }, answer: answer2, ends: ends2, mayEnd: mayEnd2 }) {
+function wayOf(setup, { facts, decision: { action }, answer: answer2, ends: ends2, orElse }) {
   if (action === "deny") return "";
   const { reg, named: named3, input: { parent } } = setup;
   const goes = action === "rewrite" && answer2?.model;
-  const other = mayEnd2 && mayEnd2 !== SESSION ? setup.mayMove(ends2) : null;
+  const other = orElse && orElse !== SESSION ? setup.mayMove(ends2) : null;
   if (other) {
     const to = other.to === void 0 ? other.end : `${unrankedText(reg, other.to)}${named3().runs.has(ends2) ? `, counted as ${other.end}` : ""}`;
     return `; ${goes ? `the call goes out as ${goes}, and ` : ""}modelOverrides runs one version of ${ends2} on ${to}`;
@@ -6535,11 +6535,11 @@ function wayOf(setup, { facts, decision: { action }, answer: answer2, ends: ends
   return runs2 && goes ? `; the call goes out as ${goes}${runs2}` : runs2 && isLeft2 ? `; its conversation runs ${plain(parent)}${runs2}` : "";
 }
 function oneEnd(setup, call, routed3) {
-  const { decision, answer: answer2, ends: ends2, mayEnd: mayEnd2 } = routed3;
+  const { decision, answer: answer2, ends: ends2, orElse } = routed3;
   const { action, level, effort } = decision;
   const [spared, most, top] = [sparedRun(setup, call, routed3), mayHold(setup, call, routed3), mayRise(setup, call, routed3)];
   const listed5 = action === "keep" && answer2?.model;
-  const lost = mayEnd2 === SESSION && !spared ? decision.model || decision.was : null;
+  const lost = orElse === SESSION && !spared ? decision.model || decision.was : null;
   const [goes, closed] = [answer2?.model, closedName(setup, routed3)];
   const moved = spared ? "" : wayOf(setup, routed3);
   const why = closed ? `${decision.reason.replace(`; the router writes ${goes} on the call`, "")}; availableModels or deniedModels closes ${plain(closed)} here, so the router sends ${goes}` : spared?.reason ?? decision.reason;

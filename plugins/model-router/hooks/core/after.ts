@@ -28,8 +28,8 @@ export function offerAfter(setup: Setup, call: Call, asked: string): string | nu
   const stronger = others.filter(name => reg.stronger(name, asked))
   const isWithin = (name: string): boolean => own !== null && !reg.stronger(name, own)
   const isOther = (model: string): boolean => {
-    const { ends, mayEnd } = routeCall(setup, { ...call, toolInput: { ...call.toolInput, model } })
-    return ![ends, mayEnd].includes(asked) && ends !== null
+    const { ends, orElse } = routeCall(setup, { ...call, toolInput: { ...call.toolInput, model } })
+    return ![ends, orElse].includes(asked) && ends !== null
   }
   const offer = [...stronger.filter(isWithin), ...weaker, ...stronger.filter(name => !isWithin(name))].find(isOther)
   return offer ? `The '${asked}' model looks unavailable here. This agent call re-issued with model: "${offer}" runs on a usable model.`

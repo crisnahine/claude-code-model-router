@@ -197,7 +197,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     const spared = sparedRun(setup, call, routed, done.deny === undefined ? done.model : undefined)
     // What an alias runs on by a setting is told where the agent did start on that. An override of one version may leave the alias where it was.
     const lands = setup.reg.family(startedOn)
-    const [ends, why] = [spared ? spared.model : lands && [routed.ends, routed.mayEnd].includes(lands) ? lands : run.model, whyOf(spared ?? decision)]
+    const [ends, why] = [spared ? spared.model : lands && [routed.ends, routed.orElse].includes(lands) ? lands : run.model, whyOf(spared ?? decision)]
     const route: Route = { ...(ends ? { model: ends } : {}), ...(decision.was ? { was: decision.was } : {}),
       ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why: saidOf(live, setup, why) } : {}), reason: saidOf(live, setup, spared?.reason ?? decision.reason) }
     if (id && done.deny === undefined) remember(desk.routes, id, route)
