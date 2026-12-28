@@ -19,6 +19,9 @@ const [CELL, MOST, LEAST, STEP] = [8, 2000, 220, 20] // pixels: a column, about,
 // Columns: at each side of the pane, with fewer than these a name gets its card's whole width, and with fewer than these no words are held together.
 // No app counts below 20, and VS Code's side bar can be narrower still.
 const [PADDING, NARROW, TINY] = [1, 40, 24]
+// Columns: the least for the words on the session, and the room of the look's button. With the width of its label it went to another line at some
+// presses, and the next click was on the button that turns routing off.
+const [SESSION, LOOK] = [18, 12]
 const RECENT_MS = 2_000 // for as long a change of an agent's state is new
 const [LOW, FEW] = [20, 3] // in a pane with fewer rows than this the agents come before the map, with so many of those that are over
 const TIGHT = 0.3 // of a row. VS Code draws no step this small under its name
@@ -121,9 +124,11 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, 
     ...(spent ? [kit.Box({ flexShrink: 0, children: kit.Text({ size: 'heading', weight: 'semibold', tabular: true, children: spent }) })] : []),
   ] })
   const session = kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', children: [
-    kit.Box({ flexDirection: 'column', width: 20, flexGrow: 1, flexShrink: 1, children: line(kit, loosened(sessionParts(shown), columns < TINY), 'wrap') }),
-    kit.Button({ key: 'route', label: isOff(shown) ? 'Turn routing on' : 'Turn routing off', ...(isOff(shown) ? { variant: 'primary' as const } : {}), onPress: () => shown.acts.route(isOff(shown) ? 'auto' : 'off') }),
-    kit.Button({ key: 'look', label: `Look: ${shown.look.name}`, onPress: () => shown.acts.look() }),
+    kit.Box({ flexDirection: 'column', width: SESSION, flexGrow: 1, flexShrink: 1, children: line(kit, loosened(sessionParts(shown), columns < TINY), 'wrap') }),
+    kit.Box({ alignItems: 'center', columnGap: 'md', rowGap: TIGHT, flexShrink: 1, flexWrap: 'wrap', children: [
+      kit.Button({ key: 'route', label: isOff(shown) ? 'Turn routing on' : 'Turn routing off', ...(isOff(shown) ? { variant: 'primary' as const } : {}), onPress: () => shown.acts.route(isOff(shown) ? 'auto' : 'off') }),
+      kit.Box({ width: LOOK, flexShrink: 0, justifyContent: columns < NARROW ? 'flex-start' : 'flex-end', children: kit.Button({ key: 'look', label: `Look: ${shown.look.name}`, onPress: () => shown.acts.look() }) }),
+    ] }),
   ] })
   const picture = shown.look.app(kit, scene, width)
   const map = picture ? [picture] : []

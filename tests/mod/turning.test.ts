@@ -103,6 +103,21 @@ test('a press while an hour is open leaves it open, and what the person has seen
   assert.deepEqual((await s.$.state.get({ plugin: 'model-router', key: 'unfolded' })).value, { id: 'a1', group: 'hour-1', seen: ['a2 5'] })
 })
 
+test('in an app the button keeps its place under the pointer, whichever look it names, and never leaves it to the one that turns routing off', async () => {
+  const { s } = await opened()
+  for (const surface of ['desktop', 'vscode']) for (const columns of [28, 45, 100]) {
+    const places = new Set<string>()
+    for (const name of NAMES) {
+      await ask(s, `look ${name}`)
+      const row = all(await draw(s, surface, columns), 'Box').find(({ props }) => [props.children].flat().some(one => one?.props?.key === 'route'))!
+      const place = [row.props.children].flat().at(-1)
+      assert.ok(place.props.width >= `Look: ${name}`.length && place.props.flexShrink === 0, `${surface} ${columns} ${name}`)
+      places.add(JSON.stringify({ ...place.props, children: null }))
+    }
+    assert.equal(places.size, 1)
+  }
+})
+
 test('a narrow and low pane has the button too', async () => {
   const { s } = await opened()
   await s.turn()

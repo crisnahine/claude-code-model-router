@@ -847,9 +847,9 @@ test('no agent is said to be able to start only where the router refuses every c
 test('the button of an app that turns routing off stays where it is pressed, so a second press turns it on again', () => {
   const view = { ...VIEW, cap: 'opus', floor: 'sonnet' }
   for (const surface of ['desktop', 'vscode', 'mobile'] as const) for (const columns of [20, 28, 52]) {
-    const [on, off] = [true, false].map(routing => all(appPane(kit(), shown({ manner: 'app', view, board: { ...BOARD, routing } }), surface, columns), 'Box').find(one => below(one).some(child => child.props?.key === 'route'))!)
+    const [on, off] = [true, false].map(routing => all(appPane(kit(), shown({ manner: 'app', view, board: { ...BOARD, routing } }), surface, columns), 'Box').find(one => below(one).some(child => below(child).some(button => button.props?.key === 'route')))!)
     // A row wraps by the full length of its text, so the line starts small and grows into the room beside the button.
-    for (const { props } of [on!, off!]) assert.deepEqual([props.flexWrap, props.children[0].props.width, props.children[0].props.flexGrow, props.children[0].props.flexShrink], ['wrap', 20, 1, 1])
+    for (const { props } of [on!, off!]) assert.deepEqual([props.flexWrap, props.children[0].props.width, props.children[0].props.flexGrow, props.children[0].props.flexShrink], ['wrap', 18, 1, 1])
     assert.deepEqual([on, off].map(said), ['off', 'on'].map(to => ['This session: Opus 5.5, medium effort · limit Opus · minimum Sonnet', `[Turn routing ${to}]`, '[Look: ladder]']), 'as long as before')
     const struck = (row: any): string => all(row, 'Text').filter(({ props }) => props.strikethrough).flatMap(said).join('')
     assert.deepEqual([on, off].map(struck), ['', 'limit Opusminimum Sonnet'], 'and none reads as one that holds')
