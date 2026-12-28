@@ -123,7 +123,7 @@ test('however low the pane is, an agent at work is in sight where one works, wha
   }
 })
 
-test('in a terminal a word is dimmed or has the color of text, and a finished agent never has the color of a failed one, whatever the look', () => {
+test('in a terminal a word is dimmed or has the color of text, no line has that of the ground, and a finished agent never has that of a failed one, whatever the look', () => {
   const { board } = session(45, 4)
   const marks = (node: Node): Node[] => all(node, 'Text').filter(({ props }) => typeof props.children === 'string' && props.children.trim())
   for (const look of Object.values(LOOKS)) {
@@ -132,6 +132,7 @@ test('in a terminal a word is dimmed or has the color of text, and a finished ag
       for (const { props } of [pane, ...all(pane, 'Client').map(stillOf)].flatMap(marks)) {
         const where = `${look.name} at ${columns}: ${props.children}`
         if (/[\p{L}\p{N}]/u.test(props.children)) assert.ok(props.dimColor ? !props.color : props.color === 'text', where)
+        assert.notEqual(props.color, 'subtle', `${where}: in 16 colors that is the ground itself`)
         if (/[✓□]/.test(props.children)) assert.ok(!['error', 'warning', 'claude', 'planMode', 'suggestion', 'autoAccept'].includes(props.color), where)
       }
     }

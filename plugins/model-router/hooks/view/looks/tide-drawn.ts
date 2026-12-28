@@ -70,7 +70,7 @@ function curveOf({ tide, keys, rows, isPlain, isColorless }: Drawing, width: num
   const each = top - cells * high < 2 ? cells * unit || top * unit / high : top * unit / high // whole cells where they nearly fill it, since a part of one can't have a texture
   const newest = columns.reduce((last, column, at) => (column?.mark && !column.isSeen ? at : last), -1)
   const drawn = columns.map((column, at): (Part | undefined)[] => {
-    if (!column) return Array.from({ length: rows }, () => ({ text: isPlain ? ':' : '┊', color: 'subtle' }))
+    if (!column) return Array.from({ length: rows }, () => ({ text: isPlain ? ':' : '┊', dim: true }))
     const isEdge = isLive && at === columns.length - 1
     const tops = topsOf(isEdge && works ? works : column.counts, each)
     const crest = wave === undefined || isWhole ? 0 : Math.max(0, 2 - Math.abs(columns.length - 1 - wave - at))
@@ -82,7 +82,7 @@ function curveOf({ tide, keys, rows, isPlain, isColorless }: Drawing, width: num
       const here = tops.findIndex(one => one > base)
       return here < 0 ? undefined : { text: fills[here]!.texture, ...(fills[here]!.color ? { color: fills[here]!.color } : {}) }
     })
-    if (!top) cells[rows - 1] = { text: isPlain ? '_' : '▁', color: 'subtle' }
+    if (!top) cells[rows - 1] = { text: isPlain ? '_' : '▁', dim: true }
     if (column.mark) {
       const place = Math.max(0, rows - 1 - Math.ceil(tops.at(-1)! / unit))
       cells[at === newest ? Math.max(0, place - fall) : place] = markAt(column, isPlain)

@@ -152,7 +152,7 @@ export function ladderLines(ladder: Ladder, width: number, manner: Manner, frame
     if (said && !rung.count && !shown.some(bead => crosses(bead, row))) {
       return folded(said, width - size(head)).map((text, at) => [...(at ? [{ text: ' '.repeat(size(head)) }] : head), { text, dim: true }])
     }
-    const bare: Part = { text: rung.out ? gap : rail, color: 'subtle' }
+    const bare: Part = { text: rung.out ? gap : rail, dim: true }
     const cells = shown.flatMap((bead): Part[] => {
       const isLit = bead.state === 'working' && bead.at === row && frame !== undefined
       const color = styleOf(rung.name)?.color
