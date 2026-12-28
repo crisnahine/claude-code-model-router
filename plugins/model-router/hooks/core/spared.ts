@@ -53,6 +53,7 @@ export type End = Pick<Decision, 'level' | 'model' | 'effort' | 'reason'> & {
 
 /** What moves the call off the model that the decision names, as the end of its reason; '' where nothing does. */
 function wayOf(setup: Setup, { facts, decision: { action }, answer, ends, mayEnd }: Routed): string {
+  if (action === 'deny') return ''
   const { reg, named, input: { parent } } = setup
   const goes = action === 'rewrite' && answer?.model
   const other = mayEnd && mayEnd !== SESSION ? setup.mayMove(ends!) : null

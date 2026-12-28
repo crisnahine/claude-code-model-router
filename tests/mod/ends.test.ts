@@ -46,6 +46,11 @@ test('an agent left on a conversation whose own ID modelOverrides moves is said 
   assert.match(await asked(plain, 'explain'), /runs on \*\*opus\*\*[^\n]*\nWhy: no model is named, so it runs on its conversation's model, opus; where nobody/)
 })
 
+test('a refused call is said to run on nothing', async () => {
+  const s = await play({ model: ID.opus!, options: { max_tier: 'haiku' }, settings: { user: { availableModels: ['sonnet', 'opus'], modelOverrides: { [ID.opus!]: ID.sonnet! } } } })
+  assert.match(await asked(s, 'explain'), /^The router refuses this call [^\n]*\nWhy: max_tier is haiku, [^\n]* in availableModels or deniedModels\.\n/)
+})
+
 test('a redo climbs from the model that modelOverrides ran the last run on', async () => {
   const s = await play({ model: ID.opus!, ...moves('opus', 'sonnet') })
   // Without a name on the call the last request asks for the session's own ID, which the entry then moves.

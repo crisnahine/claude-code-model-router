@@ -6522,6 +6522,7 @@ function sparedRun(setup, call, { facts, decision }, model) {
   };
 }
 function wayOf(setup, { facts, decision: { action }, answer: answer2, ends: ends2, mayEnd: mayEnd2 }) {
+  if (action === "deny") return "";
   const { reg, named: named3, input: { parent } } = setup;
   const goes = action === "rewrite" && answer2?.model;
   const other = mayEnd2 && mayEnd2 !== SESSION ? setup.mayMove(ends2) : null;
