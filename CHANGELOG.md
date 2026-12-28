@@ -45,6 +45,7 @@
 - In an app with few rows, such as VS Code's side bar, the pane shows the agents before the models. Each has one line under its name, with its model, minutes and cost, so more of them are in sight.
 - The answers of `/model-router` call the pane "the pane", as the guide does, and no longer "the view". The command stays `/model-router view`. `models` and `policy` name each limit with the key of its option, `max_tier` or `min_tier`.
 - `/model-router` says in plain words what it counts, such as "3 agent calls went through the router in this conversation". What the router doesn't choose is "left to Claude Code" in `policy`.
+- The answer of `/model-router off` now says that the switch holds until `/clear`. It said "for this session", though the next conversation began with the routing on again. The pages say the same.
 - Where the pane has only ASCII signs, an agent that waits has `~`, since `o` is Sonnet's sign.
 
 ### Fixed

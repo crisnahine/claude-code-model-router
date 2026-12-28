@@ -122,9 +122,9 @@ export function statusText(setup: Setup, about: About, { calls, changed, redos }
     + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}\n`
   const forGood = mode === savedMode ? ` To turn it ${other} for good, ${toSwitch(other, place)}.` : ''
   return [
-    `**Routing is ${state}**${mode === savedMode ? '' : ' for this session'}.${mode === 'auto' ? ` ${[picksText(setup, about), crossedText(options)].filter(part => !!part).join(' ')}` : unheld(options)}`,
+    `**Routing is ${state}**${mode === savedMode ? '' : ' for this conversation'}.${mode === 'auto' ? ` ${[picksText(setup, about), crossedText(options)].filter(part => !!part).join(' ')}` : unheld(options)}`,
     `${session ?? ''}${routing ? `${routing}\n` : ''}So far: ${counts}.`,
-    `\`/model-router ${other}\` turns it ${other} for this session.${forGood} \`/model-router help\` lists the rest.`,
+    `\`/model-router ${other}\` turns it ${other} until \`/clear\`.${forGood} \`/model-router help\` lists the rest.`,
   ].join('\n\n')
 }
 
@@ -133,7 +133,7 @@ export function switchedText(options: Options, place: Place): string {
   const { mode, savedMode } = options
   const state = mode === 'auto' ? 'on' : 'off'
   return mode === savedMode ? `Routing is ${state}, as \`routing_mode\` has it.${unheld(options)}`
-    : `Routing is ${state} for this session.${unheld(options)} To keep it ${state}, ${toSwitch(state, place)}.`
+    : `Routing is ${state} for this conversation, until \`/clear\`.${unheld(options)} To keep it ${state}, ${toSwitch(state, place)}.`
 }
 
 /** What a switch of the routing changes only later, as `what` names it: Claude Code merges its settings again once one changed. */

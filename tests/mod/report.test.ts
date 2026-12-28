@@ -29,14 +29,14 @@ test('how the routing stands: the limits, what the session runs on, and the call
   assert.equal(statusText(limited, { calls: 1, changed: 0, redos: 0 }, session, false),
     '**Routing is on**. Claude picks the model that fits each agent\'s work, no higher than **opus** and no lower than **sonnet**.\n\n'
     + 'This session runs on **sonnet** at medium effort, estimated until the next request, below the recommended setups (Opus or Fable at medium effort or higher, Sonnet at high or higher).\nSo far: 1 agent call went through the router in this conversation.\n\n'
-    + '`/model-router off` turns it off for this session. To turn it off for good, set `routing_mode` to `off` in /config. `/model-router help` lists the rest.')
+    + '`/model-router off` turns it off until `/clear`. To turn it off for good, set `routing_mode` to `off` in /config. `/model-router help` lists the rest.')
   assert.ok(statusText(limited, { calls: 1, changed: 0, redos: 0 }, session, false, 'terminal').endsWith('To turn it off for good, run `claude` in a terminal and set `routing_mode` to `off` in /config there. `/model-router help` lists the rest.'))
   assert.match(statusText(limited, { calls: 3, changed: 2, redos: 1 }, null, true), /\n\nSo far: 3 agent calls went through the router in this conversation\. Changed or refused: 2\. Second tries: 1\.\n/)
   assert.match(statusText(limited, { calls: 3, changed: 2, redos: 2 }, null, true), /\. Second tries: 2\.\n/)
   const off = statusText(setup({}, undefined, { switched: 'off' }), { calls: 0, changed: 0, redos: 0 }, { model: 'opus', effort: null, recommended: true }, true)
-  assert.match(off, /^\*\*Routing is off\*\* for this session\.\n\nThis session runs on \*\*opus\*\*\.\nSo far: no agent call went through the router in this conversation\.\n\n`\/model-router on` turns it on for this session\. `\/model-router help` lists the rest\.$/, 'the saved option is on already')
+  assert.match(off, /^\*\*Routing is off\*\* for this conversation\.\n\nThis session runs on \*\*opus\*\*\.\nSo far: no agent call went through the router in this conversation\.\n\n`\/model-router on` turns it on until `\/clear`\. `\/model-router help` lists the rest\.$/, 'the saved option is on already')
   for (const limit of ['max_tier', 'min_tier']) assert.match(statusText(setup({ [limit]: 'sonnet', routing_mode: 'off' }), { calls: 0, changed: 0, redos: 0 }, null, true), /^\*\*Routing is off\*\*\. Your limits don't hold until it is on again\.\n/)
-  assert.match(statusText(setup({ max_tier: 'sonnet' }, undefined, { switched: 'off' }), { calls: 0, changed: 0, redos: 0 }, null, true), /^\*\*Routing is off\*\* for this session\. Your limits don't hold until it is on again\.\n/)
+  assert.match(statusText(setup({ max_tier: 'sonnet' }, undefined, { switched: 'off' }), { calls: 0, changed: 0, redos: 0 }, null, true), /^\*\*Routing is off\*\* for this conversation\. Your limits don't hold until it is on again\.\n/)
 })
 
 test('how the routing stands says which limit holds where the two cross', () => {
@@ -117,11 +117,11 @@ test('a managed list of a thousand IDs keeps nobody waiting for the status', () 
 })
 
 test('a switch says whether it lasts', () => {
-  assert.equal(switchedText(setup({}, undefined, { switched: 'off' }).input.options, 'config'), 'Routing is off for this session. To keep it off, set `routing_mode` to `off` in /config.')
-  for (const limit of ['max_tier', 'min_tier']) assert.equal(switchedText(setup({ [limit]: 'sonnet' }, undefined, { switched: 'off' }).input.options, 'config'), "Routing is off for this session. Your limits don't hold until it is on again. To keep it off, set `routing_mode` to `off` in /config.")
+  assert.equal(switchedText(setup({}, undefined, { switched: 'off' }).input.options, 'config'), 'Routing is off for this conversation, until `/clear`. To keep it off, set `routing_mode` to `off` in /config.')
+  for (const limit of ['max_tier', 'min_tier']) assert.equal(switchedText(setup({ [limit]: 'sonnet' }, undefined, { switched: 'off' }).input.options, 'config'), "Routing is off for this conversation, until `/clear`. Your limits don't hold until it is on again. To keep it off, set `routing_mode` to `off` in /config.")
   assert.equal(switchedText(setup({ max_tier: 'sonnet' }, undefined, { switched: 'auto' }).input.options, 'config'), 'Routing is on, as `routing_mode` has it.')
   assert.equal(switchedText(setup({ max_tier: 'sonnet', routing_mode: 'off' }).input.options, 'config'), "Routing is off, as `routing_mode` has it. Your limits don't hold until it is on again.")
-  assert.equal(switchedText(setup({}, undefined, { switched: 'off' }).input.options, 'terminal'), 'Routing is off for this session. To keep it off, run `claude` in a terminal and set `routing_mode` to `off` in /config there.')
+  assert.equal(switchedText(setup({}, undefined, { switched: 'off' }).input.options, 'terminal'), 'Routing is off for this conversation, until `/clear`. To keep it off, run `claude` in a terminal and set `routing_mode` to `off` in /config there.')
 })
 
 test('the policy says what a call to an agent runs on, what each level lifts one to, what Claude reads and what is not in use', () => {

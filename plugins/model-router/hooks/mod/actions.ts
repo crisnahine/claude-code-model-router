@@ -29,7 +29,7 @@ async function takeBack($: EngineInterface, live: Live, desk: Desk): Promise<boo
   return true
 }
 
-/** Turns the routing on or off for this session, and says so. On, it also chooses the conversation's model again where the person had picked one. */
+/** Turns the routing on or off for this conversation, and says so. On, it also chooses the conversation's model again where the person had picked one. */
 export async function switchTo($: EngineInterface, live: Live, desk: Desk, mode: 'auto' | 'off'): Promise<Outcome> {
   const isBack = mode === 'auto' && await takeBack($, live, desk).catch(() => false)
   await edit($, live, book => ({ ...book, switched: switchesOf(live.options).savedMode === mode ? null : mode }))

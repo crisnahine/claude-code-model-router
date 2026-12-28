@@ -96,7 +96,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | Leave one agent alone | `{"agents": {"my-agent": {"route": false}}}` in your override file |
 | Run a subagent on Sonnet when its call names no model | `{"unnamed": {"needs": 2, "effort": "medium"}}` in your override file |
 | Do the same for workflow stages and teammates too | Set `CLAUDE_CODE_SUBAGENT_MODEL` to `sonnet`, under `env` in `~/.claude/settings.json`. Claude then gets no guide |
-| Turn routing off for this session | Run `/model-router off`. `/model-router on` turns it back on |
+| Turn routing off for one conversation | Run `/model-router off`. `/model-router on` turns it back on, and so does `/clear` |
 | Turn routing off everywhere | Set `routing_mode` to `off` |
 | Choose which version `haiku` or `sonnet` runs | See [Third-party providers](#third-party-providers) |
 
@@ -436,7 +436,7 @@ So each agent has a line or is counted in one. The pane keeps lines for about 30
 
 Where the agents need the rows, the line on your session and your limits is left out first. The figures or the ladder then shrink to a lower picture, and go. What needs you goes last. Where they still don't all fit, the list scrolls, with a line under it that counts the rows out of sight. An app with few rows, such as VS Code's side bar, puts the agents before the figures or the ladder. It gives only the model, the minutes and the cost of each there, until you show the details.
 
-### Switch routing for this session
+### Switch routing for one conversation
 
 `/model-router off` leaves every call as it is from the next one on, and ends your limits and [session routing](#session-routing) too. An agent at work keeps its effort until its turn ends. After that the router holds only an effort it [set itself](#effort), as for a redo. `/model-router on` turns it back on, even over a saved `off`. With session routing it also lets your prompts choose again after [you picked a model](#session-routing). The switch belongs to the conversation: a resume keeps it, a rewind puts back the one that stood there, and `/clear` drops it. To make it last, set `routing_mode` in `/config`.
 
@@ -447,7 +447,7 @@ Where the agents need the rows, the line on your session and your limits is left
 | Command | What it does |
 | :- | :- |
 | `/model-router` | Routing on or off, your limits, the session's model and effort, how `session_routing` stands for this conversation where it is on, and this session's calls |
-| `/model-router on`, `off` | [Switches routing](#switch-routing-for-this-session) for this session |
+| `/model-router on`, `off` | [Switches routing](#switch-routing-for-one-conversation) for this conversation |
 | `/model-router view` | Opens or closes [the pane](#the-routing-pane) |
 | `/model-router look [name]` | Goes to the next [look](#the-looks) of the pane, or to the one you name, and saves it |
 | `/model-router usage [days]` | The estimated cost in all, the runs and tokens of each model, and for each agent its calls, those of them changed or refused, its models and its cost, over 7 days or the number you give. Of more than 12 agents the 10 dearest have a row each, and one row adds up the others. Where [session routing](#session-routing) acted, also the requests and tokens of your own conversations for each model, and of the requests that sorted your prompts. It goes back 180 days. After the first 100 agents on record, one row, `others`, adds up the rest, also with `--json` |

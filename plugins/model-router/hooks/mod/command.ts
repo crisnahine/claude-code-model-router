@@ -19,13 +19,13 @@ import { dryCall, policyOf, standingOf } from './status'
 import { dayOf, usageOf, whyUnkept, whyUnread, wordsOf } from './storage'
 
 export const COMMAND = 'model-router'
-export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this session"
+export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this conversation"
 export const ARGUMENTS = '[on | off | view | look | models | usage | explain | policy]'
 const HELP = `\`/model-router\` alone says how the routing stands. With one of these it does more:
 
 | | |
 | :- | :- |
-| \`on\`, \`off\` | routing for this session. With \`session_routing\` at \`auto\` or \`always\`, \`on\` also lets your prompts choose its model again after you picked one |
+| \`on\`, \`off\` | routing for this conversation, until \`/clear\`. With \`session_routing\` at \`auto\` or \`always\`, \`on\` also lets your prompts choose its model again after you picked one |
 | \`view\` | opens or closes the pane |
 | \`look [name]\` | the next look of the pane, or the one you name |
 | \`usage [days]\` | what the agents did and cost, over 7 days or the number given |

@@ -209,16 +209,16 @@ test('explain and the policy go by the effort the next agent takes over, and not
 
 test('on and off switch this session, kept with the conversation, and say whether it lasts', async () => {
   const { $, live, desk, run } = session()
-  assert.deepEqual(await runCommand($, live, desk, 'OFF'), { text: 'Routing is off for this session. To keep it off, set `routing_mode` to `off` in /config.', isSwitched: true })
+  assert.deepEqual(await runCommand($, live, desk, 'OFF'), { text: 'Routing is off for this conversation, until `/clear`. To keep it off, set `routing_mode` to `off` in /config.', isSwitched: true })
   await live.saving
   assert.equal(bookIn((await $.state.get({ key: 'book' })).value).switched, 'off')
-  assert.match(await run(), /^\*\*Routing is off\*\* for this session\.\n/)
+  assert.match(await run(), /^\*\*Routing is off\*\* for this conversation\.\n/)
   assert.equal(await run('on'), 'Routing is on, as `routing_mode` has it.')
   assert.match(await run(), /^\*\*Routing is on\*\*\. /)
-  assert.equal(await session({ options: { routing_mode: 'off' } }).run('on'), 'Routing is on for this session. To keep it on, set `routing_mode` to `auto` in /config.')
+  assert.equal(await session({ options: { routing_mode: 'off' } }).run('on'), 'Routing is on for this conversation, until `/clear`. To keep it on, set `routing_mode` to `auto` in /config.')
   // An app's /config and that of `claude -p` list no plugin's options.
   $.config.list = async () => [{ key: 'theme' }]
-  assert.equal(await run('off'), 'Routing is off for this session. To keep it off, run `claude` in a terminal and set `routing_mode` to `off` in /config there.')
+  assert.equal(await run('off'), 'Routing is off for this conversation, until `/clear`. To keep it off, run `claude` in a terminal and set `routing_mode` to `off` in /config there.')
   assert.doesNotMatch(await run(), /for good/, 'the saved option is on already')
   await run('on')
   assert.match(await run(), / To turn it off for good, run `claude` in a terminal and set `routing_mode` to `off` in \/config there\. /)
@@ -226,13 +226,13 @@ test('on and off switch this session, kept with the conversation, and say whethe
   for (const rows of [[], [{ key: 'model-router.routing_mode' }]]) {
     $.config.list = async () => rows
     $.session.surfaces = async () => ['desktop', 'mobile']
-    assert.equal(await run('off'), "Routing is off for this session. To keep it off, open Plugins in the app's settings, choose Model Router, and set `routing_mode` to `off` under its own Settings.")
+    assert.equal(await run('off'), "Routing is off for this conversation, until `/clear`. To keep it off, open Plugins in the app's settings, choose Model Router, and set `routing_mode` to `off` under its own Settings.")
     $.session.surfaces = async () => ['terminal', 'desktop']
     assert.ok((await run('off')).endsWith('set `routing_mode` to `off` in /config' + (rows.length ? '.' : ' there.')))
   }
   $.config.list = async () => [{ key: 'theme' }]
   $.session.surfaces = async () => ['vscode']
-  assert.equal(await run('off'), "Routing is off for this session. To keep it off, open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set `routing_mode` to `off` there.")
+  assert.equal(await run('off'), "Routing is off for this conversation, until `/clear`. To keep it off, open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set `routing_mode` to `off` there.")
   // At a session's first message an app hasn't said yet that it draws.
   $.session.surfaces = async () => []
   const { get } = $.env
@@ -242,7 +242,7 @@ test('on and off switch this session, kept with the conversation, and say whethe
   }
   $.env.get = get
   $.session.surfaces = async () => { throw new Error('unknown') }
-  assert.match(await run('off'), /^Routing is off for this session\. /, 'answered also where Claude Code can\'t say what draws the session')
+  assert.match(await run('off'), /^Routing is off for this conversation, until `\/clear`\. /, 'answered also where Claude Code can\'t say what draws the session')
 })
 
 test('a switch that could not be saved is not said to hold', async () => {

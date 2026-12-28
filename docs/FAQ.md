@@ -78,4 +78,4 @@ Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplac
 
 ## How do I turn it off?
 
-For this session, run `/model-router off`. For every session, set `routing_mode` to `off` in `/config`, or [where your app keeps the options](GUIDE.md#configuration). Your limits and the checks stop too. To leave only your own conversation alone, set `session_routing` to `off`. To unload or remove the plugin, see [install, update and uninstall](GUIDE.md#install-update-and-uninstall).
+For this conversation, run `/model-router off`. It is on again after `/clear` and in a new session. For good, set `routing_mode` to `off` in `/config`, or [where your app keeps the options](GUIDE.md#configuration). Your limits and the checks stop too. To leave only your own conversation alone, set `session_routing` to `off`. To unload or remove the plugin, see [install, update and uninstall](GUIDE.md#install-update-and-uninstall).

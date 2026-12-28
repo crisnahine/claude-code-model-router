@@ -2160,7 +2160,7 @@ test('after a rewind or a resume the command, the pane and the routing go by the
   assert.equal(await shows(), true)
   await rewind({ book: off })
   assert.equal(await shows(), false)
-  assert.match(await ask(), /^\*\*Routing is off\*\* for this session/)
+  assert.match(await ask(), /^\*\*Routing is off\*\* for this conversation/)
   assert.equal((await agent({ model: 'opus' })).sent.model, 'opus')
   await state.set('model-router.book', { ...off, switched: null }) // where nothing tells of the change
   assert.match(await ask(), /^\*\*Routing is on\*\*\. /)

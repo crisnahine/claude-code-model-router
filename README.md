@@ -161,7 +161,7 @@ A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the m
 | Keep agents off costly models | Set `max_tier` in `/config`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
 | See what your agents cost and, with `session_routing` on, which models answered you | `/model-router usage` |
-| Turn all of it off for this session | `/model-router off` |
+| Turn all of it off until the next `/clear` or session | `/model-router off` |
 | Leave your own conversations alone | Set `session_routing` to `off` |
 | Turn all of it off for good | Set `routing_mode` to `off` |
 | Remove it | In your shell: `claude plugin uninstall model-router@claude-code-model-router` |
