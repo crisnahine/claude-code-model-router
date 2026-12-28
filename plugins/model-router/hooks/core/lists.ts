@@ -217,8 +217,9 @@ export class Lists {
 
   /** Whether an allow entry opens the alias of family `name` whatever version that runs. */
   private isNamed(name: string): boolean {
-    return this.effective().some(e => this.isOpening(e, name))
+    return this.named().has(name)
   }
+  private readonly named = lazy((): ReadonlySet<string> => new Set(this.reg.names.filter(name => this.effective().some(e => this.isOpening(e, name)))))
 
   /** Whether a mode among the allow entries opens family `name`. */
   private isByMode(name: string): boolean {
@@ -258,6 +259,10 @@ export class Lists {
    *  it, or all where none does. An entry may leave out `claude-`, which no model's ID does. None where they permit the alias as it is, or the user's pin
    *  for it. */
   versionsOf(name: string): { ids: readonly string[]; opens: boolean } {
+    return this.versionsBy().get(name)!
+  }
+  private readonly versionsBy = lazy(() => new Map(this.reg.names.map(name => [name, this.findVersions(name)])))
+  private findVersions(name: string): { ids: readonly string[]; opens: boolean } {
     const [entries, pin] = [this.entriesOf(name), this.pins.get(name)]
     if (this.isNamed(name) || entries.some(e => isAlias(e, name)) || this.isByMode(name) || (pin && this.takesPin(name, pin))) return { ids: [], opens: true }
     const { all, opening } = this.versions(name)
@@ -418,7 +423,7 @@ export class Lists {
    *  the lists permit the ID it is given for (measured on 2.1.358). */
   blocks(name: string): boolean {
     const isGiven = (): boolean => [...this.ids.values()].some(to => bare(to) === bare(name))
-    return (this.allow !== null && !this.allow.some(entry => isLike(entry, name)) && !isGiven()) || this.deny.some(entry => starts(entry, name, true))
+    return (this.allow !== null && !(bare(name) && this.names(name)) && !this.allow.some(entry => isLike(entry, name)) && !isGiven()) || this.deny.some(entry => starts(entry, name, true))
   }
   /** Whether they may: no entry surely permits it, or one may deny it. */
   mayBlock(name: string): boolean {

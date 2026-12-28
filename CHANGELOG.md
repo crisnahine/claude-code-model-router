@@ -48,6 +48,7 @@
 
 ### Fixed
 
+- **A long managed list of models no longer holds up the pane and `/model-router`.** With 990 IDs in a managed `availableModels` and a `max_tier` that none of them fits, each drawing took about 1.5 seconds. It takes about 0.1 now (measured by hand on a Mac with Node.js 22).
 - **The pane and `/model-router` give the reason of the refusal where agents can't start.** The pane could say that each agent has to run on a model your limits don't know, where the model was Haiku and under your `min_tier`. The status could blame `CLAUDE_CODE_SUBAGENT_MODEL`, though its model was inside your limits and a model list was the cause.
 - **An agent that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` runs outside your limits is refused with the right reason.** The message could blame `availableModels`, a list that nobody had set. It now names `CLAUDE_CODE_SUBAGENT_MODEL`. A redo is also no longer refused there where the first run could start.
 - **A `min_tier` that your settings make impossible is now said to be.** With `min_tier` at `fable` and your own `modelOverrides` from Fable to Haiku, agents went out as Fable and ran on Haiku, and `/model-router` said "no lower than fable". They now run on the strongest model that is sure to stay nearest to the minimum, here Opus, as they did where mods are blocked. The status, the pane and `/model-router explain` say that the minimum can't be held.

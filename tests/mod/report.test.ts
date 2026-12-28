@@ -1,7 +1,7 @@
 // What the person reads: how the routing stands, the policy, a dry run and the models table.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import './load.ts'
+import { SLOWDOWN } from './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import type { Call } from '../../plugins/model-router/hooks/core/call.ts'
 import type { Tally } from '../../plugins/model-router/hooks/core/report.ts'
@@ -105,6 +105,15 @@ test('how the routing stands says that no agent can start where a project\'s set
   const closed: More = { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }, settings: { policy: { availableModels: ['opus'] } }, user: { agents: { mine: { route: false } } } }
   assert.match(says({ max_tier: 'sonnet' }, {}, closed), /^\*\*Routing is on\*\*\. An agent that no model is named for can't start: max_tier is sonnet, and availableModels [^*`]*$/, 'the reason that the refusal gives, and not the variable, which is inside')
   assert.equal(says({ max_tier: 'sonnet' }, unread, { user: { agents: { mine: { route: false } } } }), `${picks}, no higher than **sonnet**.`, 'an agent that a rule leaves alone still starts')
+})
+
+test('a managed list of a thousand IDs keeps nobody waiting for the status', () => {
+  const allow = Array.from({ length: 1000 }, (_, i) => (i % 2 ? `claude-opus-${i + 10}-1` : `other-${i}`))
+  const made = setup({ max_tier: 'sonnet' }, undefined, { settings: { policy: { availableModels: allow } } })
+  const start = performance.now()
+  assert.match(report.statusText(made, call(''), { calls: 0, changed: 0, redos: 0 }, null, true, 'config'), /No agent can start: max_tier is sonnet/)
+  const took = performance.now() - start
+  assert.ok(took < 500 * SLOWDOWN, `${took.toFixed(0)} ms`)
 })
 
 test('a switch says whether it lasts', () => {
