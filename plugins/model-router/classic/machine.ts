@@ -5,8 +5,10 @@ import { constants, createReadStream } from 'node:fs' // node:fs/promises has th
 import { access, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { CHOICES } from '../hooks/core/config'
 import { TIERS } from '../hooks/core/ids'
 import { isEffort, lowest } from '../hooks/core/levels'
+import { KEYS, keysOf } from '../hooks/core/lists'
 import type { Source } from '../hooks/core/lists'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
@@ -34,7 +36,7 @@ type Theirs = { project: Dict | null; local: Dict | null; apart: (Dict | null)[]
 type Lost = unknown[]
 
 const PLUGIN = 'model-router'
-const OPTIONS = ['routing_mode', 'max_tier', 'min_tier', 'agent_effort', 'verify_gate', 'session_family']
+const OPTIONS = Object.entries(CHOICES).filter(([, one]) => !('modOnly' in one)).map(([name]) => name)
 const SETTINGS_MAX = 2_097_152 // Claude Code ignores a larger settings file
 const LINK_MAX = 16_384 // more than a path can have on any system
 const ADDED = 1_000 // the most added folders that are looked at
@@ -42,7 +44,7 @@ const DEEP = 8 // levels to which two files are merged: nothing the router reads
 const RUN_MS = 2_000
 const DAY_MS = 86_400_000
 /** What old settings from a server would have to name to move a call. */
-const COUNTS = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/
+const COUNTS = new RegExp([...Object.keys(KEYS).filter(key => !KEYS[key]!.isUsual), 'CLAUDE_CODE_', 'ANTHROPIC_', 'policyHelper'].join('|'))
 const CONTROLS = ['managedSourcesBehavior', 'wslInheritsWindowsSettings'] // a source that holds only these sets nothing
 
 const isOf = (codes: readonly string[]) => (error: unknown): boolean => codes.includes((error as { code?: string }).code ?? '')
@@ -207,7 +209,7 @@ async function policyOf(host: Host, config: string, lost: Lost): Promise<Dict | 
 function composed(own: readonly Dict[], isMerged: boolean): Dict {
   const first = (key: string): number => own.findIndex(one => key in one)
   const [list, map] = [first('availableModels'), first('modelOverrides')]
-  const whole = ['availableModels', 'fallbackModel', 'modelOverrides'].filter(key => first(key) >= 0).map(key => [key, own[first(key)]![key]])
+  const whole = keysOf('isWhole').filter(key => first(key) >= 0).map(key => [key, own[first(key)]![key]])
   const all: Dict = isMerged ? { ...together([...own].reverse()), ...Object.fromEntries(whole) } : { ...own[0] }
   if (isMerged && list >= 0 && list < map) delete all.modelOverrides // they belong to the list of their own source
   if (isMerged && own.some(one => one.availableModelsMatch === 'exact')) all.availableModelsMatch = 'exact'

@@ -3,7 +3,7 @@
 import { unrankedText } from './claude'
 import { bare, TIERS } from './ids'
 import { byTheirs, managedPins, rankIt, unreadWhy } from './limits'
-import { LIST, MAPS, PRECEDENCE, THEIRS } from './lists'
+import { keysOf, PRECEDENCE, THEIRS } from './lists'
 import type { Source } from './lists'
 import type { Setup } from './setup'
 import { isDict, isPlain, OPTIONS } from './text'
@@ -109,7 +109,7 @@ const unreadStop = (files: readonly string[]): string =>
 export const blindStop = (settings: Partial<Record<Source, unknown>>): string | null => {
   const files = THEIRS.filter(source => {
     const read = settings[source]
-    return !isDict(read) || MAPS in read || LIST in read || (isDict(read.env) && Object.keys(read.env).some(name => /^ANTHROPIC_DEFAULT_\w+_MODEL$/i.test(name)))
+    return !isDict(read) || keysOf('isMove').some(key => key in read) || (isDict(read.env) && Object.keys(read.env).some(name => /^ANTHROPIC_DEFAULT_\w+_MODEL$/i.test(name)))
   })
   return files.length ? `Model Router: its check of this agent's next request failed or took too long, and this folder's ${files.map(source => FILES[source]).join(' and ')} may run a model outside `
     + "the max_tier or min_tier the user set, so this agent stopped. Start it again. If it goes on, ask the user to look for very long files in this folder's .claude." : null

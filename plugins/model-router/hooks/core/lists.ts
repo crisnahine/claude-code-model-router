@@ -17,6 +17,13 @@ const OPENED: Readonly<Record<string, string>> = { best: 'opus', opusplan: 'sonn
 export const LIST = 'availableModels'
 export const MAPS = 'modelOverrides'
 export const UNSET = 'the unset ANTHROPIC_DEFAULT_OPUS_MODEL' // which takes a named `opus` to the conversation's own model on a cloud provider
+/** The keys of a settings file that choose an agent's model or effort. `isMove`: a project's can run a name on another model. `isWhole`: of several managed
+ *  sources the highest that sets it counts alone. `isUsual`: it is the effort where nothing else gives one, and holds no other to it. */
+export const KEYS: Readonly<Record<string, { isMove?: true; isWhole?: true; isUsual?: true }>> = {
+  [LIST]: { isMove: true, isWhole: true }, [MAPS]: { isMove: true, isWhole: true }, fallbackModel: { isWhole: true },
+  availableModelsMatch: {}, deniedModels: {}, modelSettings: {}, maxEffortLevel: {}, lockedEffortLevel: {}, effortLevel: { isUsual: true },
+}
+export const keysOf = (kind: 'isMove' | 'isWhole' | 'isUsual'): string[] => Object.keys(KEYS).filter(key => KEYS[key]![kind])
 const [ENTRIES, CHARS] = [200, 200]
 /** The IDs of one family that modelOverrides, or a list, may name for a look at each: a repository's can name any number. */
 export const TRIED = 200

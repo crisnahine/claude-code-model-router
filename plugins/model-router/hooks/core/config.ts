@@ -13,6 +13,20 @@ const ADDED = 100 // models a project's file may add: each call looks at them al
 export const USER_FILE = 'your model-router.json'
 export const PROJECT_FILE = "the project's model-router.json"
 
+/** An option of the plugin. `takes`: its values, the default first, but for one that names a family or is on or off. `wrong`: what any other value counts as, where
+ *  that isn't the default. `modOnly`: no settings hook can do what it asks for. */
+type Option = { takes?: readonly string[]; wrong?: string; modOnly?: true }
+/** Every option that `plugin.json` declares. Where mods are blocked, each counts that isn't `modOnly`. */
+export const CHOICES = {
+  routing_mode: { takes: ['auto', 'off'] },
+  max_tier: {}, min_tier: {}, session_family: {}, verify_gate: {},
+  agent_effort: { takes: ['high', 'medium', 'session'] },
+  session_check: { takes: ['off', 'ask'], modOnly: true },
+  delegation: { takes: ['off', 'on'], modOnly: true },
+  session_routing: { takes: ['auto', 'off', 'always'], wrong: 'off', modOnly: true },
+} as const
+const byName: Readonly<Record<string, Option>> = CHOICES
+
 /** Something a project's file asked for that the registry does not apply, and why. */
 export type Dropped = { kind: 'level' | 'model' | 'rule'; name: string; reason: string }
 export type Config = {
@@ -244,7 +258,7 @@ const writtenAs = (sources: readonly unknown[], name: string): unknown[] => sour
  *  would have it. `options` is what Claude Code made of them. */
 export function isMistyped(sources: readonly unknown[], { session_routing: now = 'auto' }: Readonly<Record<string, unknown>>): boolean {
   const written = writtenAs(sources, 'session_routing')
-  return now === 'auto' && written.length > 0 && !written.some(value => ['auto', 'off', 'always'].includes(value as string))
+  return now === 'auto' && written.length > 0 && !written.some(value => (CHOICES.session_routing.takes as readonly unknown[]).includes(value))
 }
 
 /** The plugin's options that the settings give a value they don't take, so that Claude Code puts the default in its place without a word. That is so of each
@@ -254,6 +268,6 @@ export function optionsWrong(declared: unknown, sources: readonly unknown[], opt
   return Object.entries(dicts(declared)).flatMap(([name, { options: takes, default: usual }]) => {
     const written = writtenAs(sources, name)
     if (!written.length || !Array.isArray(takes) || written.some(set => takes.includes(set)) || (options[name] ?? usual) !== usual) return []
-    return [`${name} is ${isPlain(written[0]) || written[0] === '' ? `"${written[0]}"` : plain(written[0])} and takes only ${listed(takes)}, so it counts as ${name === 'session_routing' ? 'off' : usual}`]
+    return [`${name} is ${isPlain(written[0]) || written[0] === '' ? `"${written[0]}"` : plain(written[0])} and takes only ${listed(takes)}, so it counts as ${byName[name]?.wrong ?? usual}`]
   })
 }

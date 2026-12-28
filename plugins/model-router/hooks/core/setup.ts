@@ -1,5 +1,6 @@
 // What this machine and session run: the user's options, which models are usable, and which model each name really runs.
 import { placed as placedIn } from './claude'
+import { CHOICES } from './config'
 import type { Config } from './config'
 import { areaOf, bare, claudeForm, compare, familyIn, formOf, isWhole, plainly, tidy, version } from './ids'
 import { EMPTY, lazy, LIST, Lists, MODES, MAPS, overridesOf, THEIRS, TRIED, UNSET } from './lists'
@@ -21,14 +22,15 @@ export const chosen = (options: Readonly<Record<string, unknown>>, name: string)
 /** The options that take no model, which need nothing read to be known. `switched` is this session's own routing switch. */
 export function switchesOf(options: Readonly<Record<string, unknown>>, switched: string | null = null):
   Pick<Options, 'mode' | 'savedMode' | 'sessionRouting' | 'delegation' | 'sessionCheck' | 'verifyGate' | 'agentEffort'> {
-  const mode = (value: string | null): string | null => (value === 'auto' || value === 'off' ? value : null)
-  const savedMode = mode(chosen(options, 'routing_mode')) ?? 'auto'
+  const valueOf = (name: 'routing_mode' | 'session_routing' | 'delegation' | 'session_check' | 'agent_effort'): string => {
+    const set = chosen(options, name)
+    const { takes, wrong = takes[0] }: { takes: readonly [string, ...string[]]; wrong?: string } = CHOICES[name]
+    return set === null ? takes[0] : takes.includes(set) ? set : wrong
+  }
+  const savedMode = valueOf('routing_mode')
   return {
-    mode: mode(switched) ?? savedMode, savedMode,
-    sessionRouting: ['auto', 'always'].find(value => value === (chosen(options, 'session_routing') ?? 'auto')) ?? 'off',
-    delegation: chosen(options, 'delegation') === 'on' ? 'on' : 'off',
-    sessionCheck: chosen(options, 'session_check') === 'ask' ? 'ask' : 'off',
-    agentEffort: ['session', 'medium'].find(value => value === chosen(options, 'agent_effort')) ?? 'high',
+    mode: CHOICES.routing_mode.takes.find(value => value === switched) ?? savedMode, savedMode,
+    sessionRouting: valueOf('session_routing'), delegation: valueOf('delegation'), sessionCheck: valueOf('session_check'), agentEffort: valueOf('agent_effort'),
     verifyGate: !['false', '0', 'no', 'off'].includes(chosen(options, 'verify_gate') ?? ''),
   }
 }

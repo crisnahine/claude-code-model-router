@@ -242,6 +242,8 @@ Sessions and hooks write at the same time. The mod writes with a version. It tri
 
 **A new family starts in `config/models.json`.** Some lists of the families stay by hand, since they work where nothing can read that file. `families.test.ts` names each file and list that lacks one. What the guide, the sorting text and `claude.ts` say of a family is a choice for each, and no test asks for it.
 
+**A new option or settings key goes into a table.** `CHOICES` in `config.ts` has each option's values, its default, what a mistyped value counts as and whether it needs the mod. `KEYS` in `lists.ts` has each settings key that chooses an agent's model or effort. The settings hooks take from both what they look for. `keys.test.ts` names a table or a list by hand that lacks one.
+
 **The redo mark is in `description`.** The brief of work sent again is another one, while the guide has Claude keep that field and put the mark in front of it.
 
 **The step guard exists beside the spawn.** A fork, a skill and a `fallbackModel` chain all put an agent on a model with no start to route. Claude Code also forgets a changed model after each request, so the guard holds every one. With no limit set, it looks only at an agent moved off its first model. It holds that one only where a project's `fallbackModel` chain made it stronger than the session's.

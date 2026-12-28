@@ -226,6 +226,18 @@ var OPENED = { best: "opus", opusplan: "sonnet" };
 var LIST = "availableModels";
 var MAPS = "modelOverrides";
 var UNSET = "the unset ANTHROPIC_DEFAULT_OPUS_MODEL";
+var KEYS = {
+  [LIST]: { isMove: true, isWhole: true },
+  [MAPS]: { isMove: true, isWhole: true },
+  fallbackModel: { isWhole: true },
+  availableModelsMatch: {},
+  deniedModels: {},
+  modelSettings: {},
+  maxEffortLevel: {},
+  lockedEffortLevel: {},
+  effortLevel: { isUsual: true }
+};
+var keysOf = (kind) => Object.keys(KEYS).filter((key) => KEYS[key][kind]);
 var [ENTRIES, CHARS] = [200, 200];
 var TRIED = 200;
 var LEVELS_OF = { maxEffortLevel: EFFORTS, effortLevel: EFFORTS.slice(0, 4), lockedEffortLevel: EFFORTS.slice(0, 4) };
@@ -1514,19 +1526,214 @@ function forkHeld(call, isNamed4, canStart) {
   return why ? refusal(why, `change the session's model, or max_tier or min_tier in ${OPTIONS}`, facts.parent === null ? "Try again once the session's first reply is in. " : "") : null;
 }
 
+// hooks/core/config.ts
+var SCHEMA = 1;
+var ADDED = 100;
+var USER_FILE = "your model-router.json";
+var PROJECT_FILE = "the project's model-router.json";
+var CHOICES = {
+  routing_mode: { takes: ["auto", "off"] },
+  max_tier: {},
+  min_tier: {},
+  session_family: {},
+  verify_gate: {},
+  agent_effort: { takes: ["high", "medium", "session"] },
+  session_check: { takes: ["off", "ask"], modOnly: true },
+  delegation: { takes: ["off", "on"], modOnly: true },
+  session_routing: { takes: ["auto", "off", "always"], wrong: "off", modOnly: true }
+};
+var dict = (value) => new Map(isDict(value) ? Object.entries(value) : []);
+var isNumber = (value) => Number.isFinite(value);
+function clean(file, source, problems, project2 = false) {
+  const out = { models: /* @__PURE__ */ new Map(), levels: /* @__PURE__ */ new Map(), agents: /* @__PURE__ */ new Map() };
+  const override = dict(file);
+  if (!isDict(file)) problems.push(`${source} can't be read as a JSON object of at most ${project2 ? "64 KiB" : "4 MiB"}, so none of it is used`);
+  const bad = (where, why) => void problems.push(`${source}: ${where} ${why}, dropped`);
+  const known = (at, spec, keys) => {
+    if (isNewer(file)) return;
+    for (const key of spec.keys()) {
+      if (keys.split(" ").includes(key) || key.startsWith("$")) continue;
+      if (project2 && !isPlain(key)) problems.push(`${source}: a key${at && ` under ${at}`} that is not a plain name, dropped`);
+      else bad(at ? `${at}.${key}` : key, `is not a known key (${keys.split(" ").join(", ")})`);
+    }
+  };
+  function* section(name, allowed, not) {
+    const value = override.get(name) ?? null;
+    if (value !== null && !isDict(value)) bad(name, "is not an object");
+    for (const [key, spec] of dict(value)) {
+      const refused2 = allowed(key);
+      if (refused2) problems.push(`${source}: a key under ${name} that is not ${refused2}, dropped`);
+      else if (!isDict(spec) || name === "levels" && !parseLevel(key)) bad(`${name}.${key}`, not);
+      else yield [key, dict(spec)];
+    }
+  }
+  const named3 = (key) => project2 && !isPlain(key) ? "a plain name" : null;
+  if (override.has("routing_mode")) bad("routing_mode", `is set only in ${OPTIONS}`);
+  if (project2 && override.has("unnamed")) bad("unnamed", "counts only in your own file");
+  else known("unnamed", dict(override.get("unnamed")), "needs effort");
+  known("", new Map([...override].filter(([key]) => key !== "routing_mode" && !(project2 && key === "unnamed"))), `models levels agents ${project2 ? "" : "unnamed "}schema`);
+  for (const [name, spec] of section("models", named3, "is not an object")) {
+    const kept2 = {};
+    known(`models.${name}`, spec, "strength cost");
+    for (const field of ["strength", "cost"]) {
+      const value = spec.get(field) ?? null;
+      if (isNumber(value) && (field === "cost" || value >= 0)) kept2[field] = value;
+      else if (value !== null) bad(`models.${name}.${field}`, isNumber(value) ? "is below 0" : "is not a finite number");
+    }
+    out.models.set(name.toLowerCase(), kept2);
+  }
+  for (const [name, spec] of section("levels", (key) => project2 && !parseLevel(key) ? "a level" : null, "is not a level with an object")) {
+    const kept2 = {};
+    known(`levels.${name}`, spec, "needs effort");
+    const [needs, effort] = [spec.get("needs") ?? null, spec.get("effort")];
+    if (isNumber(needs)) kept2.needs = needs;
+    else if (needs !== null) bad(`levels.${name}.needs`, "is not a finite number");
+    if (effort === null || isEffort(effort)) kept2.effort = effort;
+    else if (effort !== void 0) bad(`levels.${name}.effort`, `is not one of ${EFFORTS.join(", ")}`);
+    out.levels.set(name, kept2);
+  }
+  for (const [name, spec] of section("agents", named3, "is not an object")) {
+    const kept2 = {};
+    known(`agents.${name}`, spec, "model level route");
+    const [model, level, route] = ["model", "level", "route"].map((key) => spec.get(key) ?? null);
+    if (typeof model === "string" && project2 && !isPlain(model)) problems.push(`${source}: a model under agents that is not a plain name, dropped`);
+    else if (typeof model === "string") kept2.model = model;
+    else if (model !== null) bad(`agents.${name}.model`, "is not a model name");
+    const parsed2 = parseLevel(level);
+    if (parsed2) kept2.level = parsed2;
+    else if (level !== null) bad(`agents.${name}.level`, "is not a level");
+    if (typeof route === "boolean") kept2.route = route;
+    else if (route !== null) bad(`agents.${name}.route`, "is not true or false");
+    out.agents.set(name, kept2);
+  }
+  return out;
+}
+function raisesOnly(project2, own2, held2) {
+  return new Map([...project2].map(([name, spec]) => {
+    const kept2 = { ...spec };
+    const { needs, effort } = own2.get(name);
+    if (kept2.needs !== void 0 && kept2.needs < needs) {
+      held2.push({ kind: "level", name, reason: `needs ${kept2.needs} is below ${needs}` });
+      delete kept2.needs;
+    }
+    if (kept2.effort !== void 0 && kept2.effort !== effort && step(kept2.effort ?? "") < step(effort ?? DEFAULT_EFFORT)) {
+      const why = effort ? `is below ${effort}` : `is below Claude Code's default ${DEFAULT_EFFORT}, which your file leaves this level at`;
+      held2.push({ kind: "level", name, reason: `effort ${kept2.effort ?? "unset"} ${why}` });
+      delete kept2.effort;
+    }
+    return [name, kept2];
+  }));
+}
+var levelled = (under3, over) => new Map([...under3].map(([name, spec]) => [name, { ...spec, ...over.get(name) }]));
+function rising(levels) {
+  let least = -Infinity;
+  return new Map([...levels].map(([name, { needs, effort }]) => [name, { needs: least = Math.max(needs, least), effort }]));
+}
+function rulesOf(own2, project2, held2) {
+  const rules = new Map([...own2].map(([name, { model = null, level = null, route = null }]) => [name, { model, level, route }]));
+  for (const [name, spec] of project2) {
+    const ignored = (what) => void held2.push({ kind: "rule", name, reason: `${what} is ignored: your own rule sets this agent's level or model` });
+    if (spec.route === false) {
+      held2.push({ kind: "rule", name, reason: "route false is ignored: a project can't switch routing off for an agent" });
+    }
+    const mine = rules.get(name) ?? {};
+    const taken2 = !!(mine.level || mine.model);
+    if (taken2 && spec.level) ignored(`level ${spec.level}`);
+    if (taken2 && spec.model) ignored(`model ${spec.model}`);
+    rules.set(name, { ...mine, floor: taken2 ? null : spec.level ?? null, suggested: taken2 ? null : spec.model ?? null });
+  }
+  return rules;
+}
+function unnamedOf(raw, standard, shipped, models, problems) {
+  if ((raw ?? null) === null) return standard?.needs === void 0 ? null : { ...shipped, ...standard };
+  const drop = (why) => (problems.push(`${USER_FILE}: unnamed ${why}, dropped`), null);
+  if (!isDict(raw)) return drop("must be an object with needs and effort");
+  const [needs, effort] = [dict(raw).get("needs"), dict(raw).get("effort")];
+  if (!isNumber(needs)) return drop("needs a finite needs and an effort");
+  if (!isEffort(effort)) return drop(`effort is not one of ${EFFORTS.join(", ")}`);
+  const ranked = [...models.values()].filter((m) => !m.project).sort((a, b) => a.strength - b.strength);
+  const [weakest, second, strongest] = [ranked[0], ranked.at(-2), ranked.at(-1)];
+  if (needs < weakest.strength || needs > strongest.strength) return drop(`needs ${needs} is outside the model strengths ${weakest.strength} to ${strongest.strength}`);
+  if (needs > second.strength) return drop(`needs ${needs} runs on ${strongest.name}, the strongest model, so no session is above it`);
+  return { needs, effort };
+}
+var isNewer = (file) => {
+  const schema = dict(file).get("schema");
+  return typeof schema === "number" && Number.isInteger(schema) && schema > SCHEMA;
+};
+var WORDS = ["", "none", "default", "inherit", SESSION];
+function build(shipped, user = {}, project2 = {}, named3 = []) {
+  const problems = [];
+  const held2 = [];
+  const base2 = shipped;
+  const mine = clean(user, USER_FILE, problems);
+  const theirs = clean(project2, PROJECT_FILE, problems, true);
+  const models = new Map(Object.entries(base2.models).map(([name, { twins = [], ...model }]) => [name, { name, ...model, project: false, twins }]));
+  const vouched = [...models.keys(), ...mine.models.keys(), ...[...models.values()].flatMap(({ twins }) => twins)];
+  const words2 = /* @__PURE__ */ new Set([...WORDS, ...Object.keys(base2.aliases)]);
+  for (const name of [...mine.models.keys()].filter((name2) => words2.has(name2))) {
+    problems.push(`${USER_FILE}: models.${name} is a word that names no model of its own, so it is left out`);
+    mine.models.delete(name);
+  }
+  const theirsNot = new Set([...named3, ...[...mine.agents.values()].flatMap(({ model }) => model ?? [])].map(bare));
+  const added = /* @__PURE__ */ new Map();
+  for (const [name, spec] of theirs.models) {
+    if (added.size === ADDED) {
+      problems.push(`${PROJECT_FILE} adds more than ${ADDED} models, so the others are left out`);
+      break;
+    }
+    if (vouched.some((own2) => own2.includes(name) || name.includes(own2))) {
+      held2.push({ kind: "model", name, reason: "its name overlaps a shipped or your own model's, so it is ignored" });
+    } else if (words2.has(name)) {
+      held2.push({ kind: "model", name, reason: "it is a word that names no model of its own, so it is ignored" });
+    } else if (theirsNot.has(name)) {
+      held2.push({ kind: "model", name, reason: "your session or your own settings use that name, so only your own model-router.json can rank it" });
+    } else added.set(name, spec);
+  }
+  for (const [name, spec] of [...mine.models, ...added]) {
+    const found = { name, cost: null, project: added.has(name), twins: [], ...models.get(name), ...spec };
+    const { strength } = found;
+    if (strength === void 0) problems.push(`${added.has(name) ? PROJECT_FILE : USER_FILE}: models.${name} has no strength, so it is left out`);
+    else models.set(name, { ...found, strength });
+  }
+  const strengths = [...models.values()].filter((m) => !m.project).map((m) => m.strength);
+  const [least, most] = [Math.min(...strengths), Math.max(...strengths)];
+  for (const [{ levels: levels2 }, source] of [[mine, USER_FILE], [theirs, PROJECT_FILE]]) {
+    for (const [name, spec] of levels2) {
+      if (spec.needs === void 0 || spec.needs >= least && spec.needs <= most) continue;
+      problems.push(`${source}: levels.${name}.needs ${spec.needs} is outside the model strengths ${least} to ${most}, dropped`);
+      delete spec.needs;
+    }
+  }
+  const ownLevels = levelled(new Map(LEVELS.map((level) => [level, base2.levels[level]])), mine.levels);
+  const levels = rising(levelled(ownLevels, raisesOnly(theirs.levels, ownLevels, held2)));
+  const unnamed2 = unnamedOf(dict(user).get("unnamed"), mine.levels.get("standard"), base2.levels.standard, models, problems);
+  const registry2 = new Registry({ models, levels, trustedLevels: rising(ownLevels), aliases: new Map(Object.entries(base2.aliases)), rules: rulesOf(mine.agents, theirs.agents, held2), unnamed: unnamed2 });
+  for (const [name, { model }] of mine.agents) {
+    if (model !== void 0 && !registry2.family(model)) {
+      problems.push(`${USER_FILE}: agents.${name}.model ${isPlain(model) ? model : "a value"} names no model, ignored`);
+    }
+  }
+  return { registry: registry2, problems, held: held2, session: new Map(Object.entries(base2.session).filter(([, effort]) => isEffort(effort))) };
+}
+
 // hooks/core/setup.ts
 var MANTLE = "anthropic.";
 var chosen = (options, name) => String(options[name] ?? "").trim().toLowerCase() || null;
 function switchesOf(options, switched2 = null) {
-  const mode = (value) => value === "auto" || value === "off" ? value : null;
-  const savedMode = mode(chosen(options, "routing_mode")) ?? "auto";
+  const valueOf = (name) => {
+    const set = chosen(options, name);
+    const { takes, wrong = takes[0] } = CHOICES[name];
+    return set === null ? takes[0] : takes.includes(set) ? set : wrong;
+  };
+  const savedMode = valueOf("routing_mode");
   return {
-    mode: mode(switched2) ?? savedMode,
+    mode: CHOICES.routing_mode.takes.find((value) => value === switched2) ?? savedMode,
     savedMode,
-    sessionRouting: ["auto", "always"].find((value) => value === (chosen(options, "session_routing") ?? "auto")) ?? "off",
-    delegation: chosen(options, "delegation") === "on" ? "on" : "off",
-    sessionCheck: chosen(options, "session_check") === "ask" ? "ask" : "off",
-    agentEffort: ["session", "medium"].find((value) => value === chosen(options, "agent_effort")) ?? "high",
+    sessionRouting: valueOf("session_routing"),
+    delegation: valueOf("delegation"),
+    sessionCheck: valueOf("session_check"),
+    agentEffort: valueOf("agent_effort"),
     verifyGate: !["false", "0", "no", "off"].includes(chosen(options, "verify_gate") ?? "")
   };
 }
@@ -2622,7 +2829,7 @@ var REFUSAL = new RegExp(`\\b${NO}\\b`);
 var HANGING = new RegExp(`$(?<=\\b${NOT}(?:\\s+(?:ever|(?:under|for) any \\w+))*)|(?<!\\bi )\\b(?:says?|said|told)\\b`);
 var TAKEN_BACK = new RegExp(`^(?:(?:but|and) (?:it|i|my)\\b|(?:\\S+\\s+){0,3}(?:no|wait|${NOT})\\W*$)`);
 var WORD = `(?!(?:${NO}|stop|i|we|you|they|which|why|how|whether|what|when|if|before|later|been|can|running|works?|costs?|sucks|fails|fewer|less|zero|that\\s+(?!(?:on|with)\\b))\\b)\\S+`;
-var WORDS = `(?:${WORD}\\s+){0,8}?`;
+var WORDS2 = `(?:${WORD}\\s+){0,8}?`;
 var PART = `(?!(?:is|was|be|\\w+ed)\\b)${WORD}(?!\\S)`;
 var THE = "(?:the|this|these|all|every|my|our)";
 var WANT = "(?:i (?:want|need|would like)|i['’]?d (?:like|prefer))";
@@ -2631,11 +2838,11 @@ var VERB = "(?:do(?! nothing)|redo|review|check|verify|audit|test|fix|debug|writ
 var AGENT = `(?:(?:the|an?|my|our|your|both|another|two|three|several|some|multiple|\\d+)\\s+)*(?:${WORD}\\s+)?["'\`@]?(?:(?:sub)?agent|explore|plan|scout|architect|[\\w-]+:[\\w:-]+|\\w*(?:review|implement|verifi|research|test|plann|debugg|explor)er|[\\w-]+-(?:\\w*(?:er|or|expert)|architect|scientist|specialist|pro|dev|purpose))s?["'\`]?(?:\\s+(?:sub)?agents?)?`;
 var ASKS = [
   `(?:use|try|pick|choose|run|spawn|start|launch|kick off|spin up|fan out|(?:go|stick|this time) with|but (?:on|with)|make it|put|get|ask|${WANT})`,
-  `(?!(?:write|build|make) an?\\b)${VERB}\\s+${WORDS}(?<!\\b(?:runs|\\w+ed|written|(?:the|an) (?:bug|issue|problem|error)s?)\\s+)(?:with|using)`,
-  `(?:use|launch|start|spawn|kick off|spin up|(?:review|audit|plan)\\s+${WORDS}(?:with|using))\\s+${AGENT}\\s+(?:on|with)`,
-  `(?:run(?! into)|rerun|do(?!.{0,80} run )|redo|try|(?:put|keep|have|let|make|be sure|${WANT})(?!\\s+(?:an?|me)\\b))\\s+${WORDS}(?:on|with|by|uses?)`,
-  `(?:switch|move|change|hand|give|send|delegate|leave|assign|set|upgrade|bump|escalate|offload|pass|default|limit|restrict|dispatch|stick|go)(?!.{0,80}(?:[._][a-z]|\\b(?:me|access)\\b))\\s+${WORDS}to`,
-  `${WORDS}(?:should|must|ha(?:s|ve) to|needs? to)(?:\\s+(?:be|run|use|on|by|\\w+ed(?: to)?|written|done))+`
+  `(?!(?:write|build|make) an?\\b)${VERB}\\s+${WORDS2}(?<!\\b(?:runs|\\w+ed|written|(?:the|an) (?:bug|issue|problem|error)s?)\\s+)(?:with|using)`,
+  `(?:use|launch|start|spawn|kick off|spin up|(?:review|audit|plan)\\s+${WORDS2}(?:with|using))\\s+${AGENT}\\s+(?:on|with)`,
+  `(?:run(?! into)|rerun|do(?!.{0,80} run )|redo|try|(?:put|keep|have|let|make|be sure|${WANT})(?!\\s+(?:an?|me)\\b))\\s+${WORDS2}(?:on|with|by|uses?)`,
+  `(?:switch|move|change|hand|give|send|delegate|leave|assign|set|upgrade|bump|escalate|offload|pass|default|limit|restrict|dispatch|stick|go)(?!.{0,80}(?:[._][a-z]|\\b(?:me|access)\\b))\\s+${WORDS2}to`,
+  `${WORDS2}(?:should|must|ha(?:s|ve) to|needs? to)(?:\\s+(?:be|run|use|on|by|\\w+ed(?: to)?|written|done))+`
 ].join("|");
 var AFTER = "(?=\\W*$|\\s+(?:please|pls|thanks|now|here|today|again|instead|over|before|(?:when|if)(?! i\\b)|unless|until|because|since|(?:with|at) \\w+ effort|on|it['’]?s|not|this|in (?:this|parallel)|from now|as (?:the|an?)(?! (?:last|example)\\b)|(?:only )?for(?! (?:nothing|as)\\b)|to(?! (?:be|stop)\\b))\\b)";
 function modelsIn(reg, prompt) {
@@ -3463,186 +3670,6 @@ function definitionAmong(agent, offer, folders) {
   return { ...unseen(agent, source), ...first && !fits.some(({ modelUnread, among: among2 }) => modelUnread && !among2) ? { among: models } : {} };
 }
 var definitionOf = (agent, offer, files) => definitionAmong(agent, offer, [files.map(({ path, text: text2 }) => agentIn(path, text2))]);
-
-// hooks/core/config.ts
-var SCHEMA = 1;
-var ADDED = 100;
-var USER_FILE = "your model-router.json";
-var PROJECT_FILE = "the project's model-router.json";
-var dict = (value) => new Map(isDict(value) ? Object.entries(value) : []);
-var isNumber = (value) => Number.isFinite(value);
-function clean(file, source, problems, project2 = false) {
-  const out = { models: /* @__PURE__ */ new Map(), levels: /* @__PURE__ */ new Map(), agents: /* @__PURE__ */ new Map() };
-  const override = dict(file);
-  if (!isDict(file)) problems.push(`${source} can't be read as a JSON object of at most ${project2 ? "64 KiB" : "4 MiB"}, so none of it is used`);
-  const bad = (where, why) => void problems.push(`${source}: ${where} ${why}, dropped`);
-  const known = (at, spec, keys) => {
-    if (isNewer(file)) return;
-    for (const key of spec.keys()) {
-      if (keys.split(" ").includes(key) || key.startsWith("$")) continue;
-      if (project2 && !isPlain(key)) problems.push(`${source}: a key${at && ` under ${at}`} that is not a plain name, dropped`);
-      else bad(at ? `${at}.${key}` : key, `is not a known key (${keys.split(" ").join(", ")})`);
-    }
-  };
-  function* section(name, allowed, not) {
-    const value = override.get(name) ?? null;
-    if (value !== null && !isDict(value)) bad(name, "is not an object");
-    for (const [key, spec] of dict(value)) {
-      const refused2 = allowed(key);
-      if (refused2) problems.push(`${source}: a key under ${name} that is not ${refused2}, dropped`);
-      else if (!isDict(spec) || name === "levels" && !parseLevel(key)) bad(`${name}.${key}`, not);
-      else yield [key, dict(spec)];
-    }
-  }
-  const named3 = (key) => project2 && !isPlain(key) ? "a plain name" : null;
-  if (override.has("routing_mode")) bad("routing_mode", `is set only in ${OPTIONS}`);
-  if (project2 && override.has("unnamed")) bad("unnamed", "counts only in your own file");
-  else known("unnamed", dict(override.get("unnamed")), "needs effort");
-  known("", new Map([...override].filter(([key]) => key !== "routing_mode" && !(project2 && key === "unnamed"))), `models levels agents ${project2 ? "" : "unnamed "}schema`);
-  for (const [name, spec] of section("models", named3, "is not an object")) {
-    const kept2 = {};
-    known(`models.${name}`, spec, "strength cost");
-    for (const field of ["strength", "cost"]) {
-      const value = spec.get(field) ?? null;
-      if (isNumber(value) && (field === "cost" || value >= 0)) kept2[field] = value;
-      else if (value !== null) bad(`models.${name}.${field}`, isNumber(value) ? "is below 0" : "is not a finite number");
-    }
-    out.models.set(name.toLowerCase(), kept2);
-  }
-  for (const [name, spec] of section("levels", (key) => project2 && !parseLevel(key) ? "a level" : null, "is not a level with an object")) {
-    const kept2 = {};
-    known(`levels.${name}`, spec, "needs effort");
-    const [needs, effort] = [spec.get("needs") ?? null, spec.get("effort")];
-    if (isNumber(needs)) kept2.needs = needs;
-    else if (needs !== null) bad(`levels.${name}.needs`, "is not a finite number");
-    if (effort === null || isEffort(effort)) kept2.effort = effort;
-    else if (effort !== void 0) bad(`levels.${name}.effort`, `is not one of ${EFFORTS.join(", ")}`);
-    out.levels.set(name, kept2);
-  }
-  for (const [name, spec] of section("agents", named3, "is not an object")) {
-    const kept2 = {};
-    known(`agents.${name}`, spec, "model level route");
-    const [model, level, route] = ["model", "level", "route"].map((key) => spec.get(key) ?? null);
-    if (typeof model === "string" && project2 && !isPlain(model)) problems.push(`${source}: a model under agents that is not a plain name, dropped`);
-    else if (typeof model === "string") kept2.model = model;
-    else if (model !== null) bad(`agents.${name}.model`, "is not a model name");
-    const parsed2 = parseLevel(level);
-    if (parsed2) kept2.level = parsed2;
-    else if (level !== null) bad(`agents.${name}.level`, "is not a level");
-    if (typeof route === "boolean") kept2.route = route;
-    else if (route !== null) bad(`agents.${name}.route`, "is not true or false");
-    out.agents.set(name, kept2);
-  }
-  return out;
-}
-function raisesOnly(project2, own2, held2) {
-  return new Map([...project2].map(([name, spec]) => {
-    const kept2 = { ...spec };
-    const { needs, effort } = own2.get(name);
-    if (kept2.needs !== void 0 && kept2.needs < needs) {
-      held2.push({ kind: "level", name, reason: `needs ${kept2.needs} is below ${needs}` });
-      delete kept2.needs;
-    }
-    if (kept2.effort !== void 0 && kept2.effort !== effort && step(kept2.effort ?? "") < step(effort ?? DEFAULT_EFFORT)) {
-      const why = effort ? `is below ${effort}` : `is below Claude Code's default ${DEFAULT_EFFORT}, which your file leaves this level at`;
-      held2.push({ kind: "level", name, reason: `effort ${kept2.effort ?? "unset"} ${why}` });
-      delete kept2.effort;
-    }
-    return [name, kept2];
-  }));
-}
-var levelled = (under3, over) => new Map([...under3].map(([name, spec]) => [name, { ...spec, ...over.get(name) }]));
-function rising(levels) {
-  let least = -Infinity;
-  return new Map([...levels].map(([name, { needs, effort }]) => [name, { needs: least = Math.max(needs, least), effort }]));
-}
-function rulesOf(own2, project2, held2) {
-  const rules = new Map([...own2].map(([name, { model = null, level = null, route = null }]) => [name, { model, level, route }]));
-  for (const [name, spec] of project2) {
-    const ignored = (what) => void held2.push({ kind: "rule", name, reason: `${what} is ignored: your own rule sets this agent's level or model` });
-    if (spec.route === false) {
-      held2.push({ kind: "rule", name, reason: "route false is ignored: a project can't switch routing off for an agent" });
-    }
-    const mine = rules.get(name) ?? {};
-    const taken2 = !!(mine.level || mine.model);
-    if (taken2 && spec.level) ignored(`level ${spec.level}`);
-    if (taken2 && spec.model) ignored(`model ${spec.model}`);
-    rules.set(name, { ...mine, floor: taken2 ? null : spec.level ?? null, suggested: taken2 ? null : spec.model ?? null });
-  }
-  return rules;
-}
-function unnamedOf(raw, standard, shipped, models, problems) {
-  if ((raw ?? null) === null) return standard?.needs === void 0 ? null : { ...shipped, ...standard };
-  const drop = (why) => (problems.push(`${USER_FILE}: unnamed ${why}, dropped`), null);
-  if (!isDict(raw)) return drop("must be an object with needs and effort");
-  const [needs, effort] = [dict(raw).get("needs"), dict(raw).get("effort")];
-  if (!isNumber(needs)) return drop("needs a finite needs and an effort");
-  if (!isEffort(effort)) return drop(`effort is not one of ${EFFORTS.join(", ")}`);
-  const ranked = [...models.values()].filter((m) => !m.project).sort((a, b) => a.strength - b.strength);
-  const [weakest, second, strongest] = [ranked[0], ranked.at(-2), ranked.at(-1)];
-  if (needs < weakest.strength || needs > strongest.strength) return drop(`needs ${needs} is outside the model strengths ${weakest.strength} to ${strongest.strength}`);
-  if (needs > second.strength) return drop(`needs ${needs} runs on ${strongest.name}, the strongest model, so no session is above it`);
-  return { needs, effort };
-}
-var isNewer = (file) => {
-  const schema = dict(file).get("schema");
-  return typeof schema === "number" && Number.isInteger(schema) && schema > SCHEMA;
-};
-var WORDS2 = ["", "none", "default", "inherit", SESSION];
-function build(shipped, user = {}, project2 = {}, named3 = []) {
-  const problems = [];
-  const held2 = [];
-  const base2 = shipped;
-  const mine = clean(user, USER_FILE, problems);
-  const theirs = clean(project2, PROJECT_FILE, problems, true);
-  const models = new Map(Object.entries(base2.models).map(([name, { twins = [], ...model }]) => [name, { name, ...model, project: false, twins }]));
-  const vouched = [...models.keys(), ...mine.models.keys(), ...[...models.values()].flatMap(({ twins }) => twins)];
-  const words2 = /* @__PURE__ */ new Set([...WORDS2, ...Object.keys(base2.aliases)]);
-  for (const name of [...mine.models.keys()].filter((name2) => words2.has(name2))) {
-    problems.push(`${USER_FILE}: models.${name} is a word that names no model of its own, so it is left out`);
-    mine.models.delete(name);
-  }
-  const theirsNot = new Set([...named3, ...[...mine.agents.values()].flatMap(({ model }) => model ?? [])].map(bare));
-  const added = /* @__PURE__ */ new Map();
-  for (const [name, spec] of theirs.models) {
-    if (added.size === ADDED) {
-      problems.push(`${PROJECT_FILE} adds more than ${ADDED} models, so the others are left out`);
-      break;
-    }
-    if (vouched.some((own2) => own2.includes(name) || name.includes(own2))) {
-      held2.push({ kind: "model", name, reason: "its name overlaps a shipped or your own model's, so it is ignored" });
-    } else if (words2.has(name)) {
-      held2.push({ kind: "model", name, reason: "it is a word that names no model of its own, so it is ignored" });
-    } else if (theirsNot.has(name)) {
-      held2.push({ kind: "model", name, reason: "your session or your own settings use that name, so only your own model-router.json can rank it" });
-    } else added.set(name, spec);
-  }
-  for (const [name, spec] of [...mine.models, ...added]) {
-    const found = { name, cost: null, project: added.has(name), twins: [], ...models.get(name), ...spec };
-    const { strength } = found;
-    if (strength === void 0) problems.push(`${added.has(name) ? PROJECT_FILE : USER_FILE}: models.${name} has no strength, so it is left out`);
-    else models.set(name, { ...found, strength });
-  }
-  const strengths = [...models.values()].filter((m) => !m.project).map((m) => m.strength);
-  const [least, most] = [Math.min(...strengths), Math.max(...strengths)];
-  for (const [{ levels: levels2 }, source] of [[mine, USER_FILE], [theirs, PROJECT_FILE]]) {
-    for (const [name, spec] of levels2) {
-      if (spec.needs === void 0 || spec.needs >= least && spec.needs <= most) continue;
-      problems.push(`${source}: levels.${name}.needs ${spec.needs} is outside the model strengths ${least} to ${most}, dropped`);
-      delete spec.needs;
-    }
-  }
-  const ownLevels = levelled(new Map(LEVELS.map((level) => [level, base2.levels[level]])), mine.levels);
-  const levels = rising(levelled(ownLevels, raisesOnly(theirs.levels, ownLevels, held2)));
-  const unnamed2 = unnamedOf(dict(user).get("unnamed"), mine.levels.get("standard"), base2.levels.standard, models, problems);
-  const registry2 = new Registry({ models, levels, trustedLevels: rising(ownLevels), aliases: new Map(Object.entries(base2.aliases)), rules: rulesOf(mine.agents, theirs.agents, held2), unnamed: unnamed2 });
-  for (const [name, { model }] of mine.agents) {
-    if (model !== void 0 && !registry2.family(model)) {
-      problems.push(`${USER_FILE}: agents.${name}.model ${isPlain(model) ? model : "a value"} names no model, ignored`);
-    }
-  }
-  return { registry: registry2, problems, held: held2, session: new Map(Object.entries(base2.session).filter(([, effort]) => isEffort(effort))) };
-}
 
 // hooks/core/world.ts
 var SEARCH = "CLAUDE_CODE_WEB_SEARCH_MODEL";
@@ -4576,14 +4603,14 @@ import { access, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { basename, dirname, join, resolve as resolve2 } from "node:path";
 var PLUGIN = "model-router";
-var OPTIONS2 = ["routing_mode", "max_tier", "min_tier", "agent_effort", "verify_gate", "session_family"];
+var OPTIONS2 = Object.entries(CHOICES).filter(([, one]) => !("modOnly" in one)).map(([name]) => name);
 var SETTINGS_MAX = 2097152;
 var LINK_MAX = 16384;
 var ADDED2 = 1e3;
 var DEEP2 = 8;
 var RUN_MS = 2e3;
 var DAY_MS = 864e5;
-var COUNTS2 = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/;
+var COUNTS2 = new RegExp([...Object.keys(KEYS).filter((key) => !KEYS[key].isUsual), "CLAUDE_CODE_", "ANTHROPIC_", "policyHelper"].join("|"));
 var CONTROLS = ["managedSourcesBehavior", "wslInheritsWindowsSettings"];
 var isOf2 = (codes) => (error) => codes.includes(error.code ?? "");
 var isMissing = isOf2(["ENOENT", "ENOTDIR"]);
@@ -4700,7 +4727,7 @@ async function policyOf(host2, config, lost) {
 function composed(own2, isMerged) {
   const first = (key) => own2.findIndex((one) => key in one);
   const [list, map] = [first("availableModels"), first("modelOverrides")];
-  const whole = ["availableModels", "fallbackModel", "modelOverrides"].filter((key) => first(key) >= 0).map((key) => [key, own2[first(key)][key]]);
+  const whole = keysOf("isWhole").filter((key) => first(key) >= 0).map((key) => [key, own2[first(key)][key]]);
   const all = isMerged ? { ...together([...own2].reverse()), ...Object.fromEntries(whole) } : { ...own2[0] };
   if (isMerged && list >= 0 && list < map) delete all.modelOverrides;
   if (isMerged && own2.some((one) => one.availableModelsMatch === "exact")) all.availableModelsMatch = "exact";

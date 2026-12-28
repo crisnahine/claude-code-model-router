@@ -48,6 +48,7 @@
 - `routeCall` says once what a call ends on, where it may end instead and whether the router changed it.
 - One table of machines now runs through both readers of a machine, the mod's and the settings hooks', in `tests/mod/readers.test.ts`.
 - Where a list of the model families is kept by hand, `tests/mod/families.test.ts` names its file when `config/models.json` has another one.
+- The settings hooks take the options and the settings keys they look for from two tables, and `tests/mod/keys.test.ts` names one that lacks a new entry.
 
 ## 0.3.3 - 2026-12-28
 

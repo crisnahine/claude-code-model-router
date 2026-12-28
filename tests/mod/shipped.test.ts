@@ -8,7 +8,7 @@ import shipped from '../../plugins/model-router/config/models.json' with { type:
 import manifest from '../../plugins/model-router/.claude-plugin/plugin.json' with { type: 'json' }
 
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
-const { build } = await import('../../plugins/model-router/hooks/core/config.ts')
+const { build, CHOICES } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
 const { asksIn } = await import('../../plugins/model-router/hooks/core/lean.ts')
@@ -77,6 +77,7 @@ test('each option\'s default and choices are those the router takes', () => {
   assert.deepEqual(set, none, 'what /config shows as the default is what an unset option does')
   const models = Object.keys(shipped.models)
   const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], agent_effort: ['high', 'medium', 'session'], session_check: ['off', 'ask'], delegation: ['off', 'on'], session_routing: ['off', 'auto', 'always'], session_family: ['none', ...models] }
+  for (const [name, one] of Object.entries(CHOICES)) if ('takes' in one) assert.deepEqual([one.takes[0], [...one.takes].sort()], [fields[name]?.default, [...fields[name]?.options ?? []].sort()], `hooks/core/config.ts: CHOICES.${name}`)
   assert.deepEqual(Object.keys(fields).sort(), [...Object.keys(choices), 'verify_gate'].sort())
   const reg = new Setup(world().from({ parent: null, nested: false, sessionModel: null })).reg
   assert.deepEqual(choices.agent_effort.map(most => models.map(name => reg.takesOn(name, most))), [models.map(() => 'high'), ['medium', 'medium', 'medium', 'high'], models.map(() => null)])
