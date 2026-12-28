@@ -1,4 +1,4 @@
-// The pane in the desktop app, VS Code and the phone: the count, the map, what needs the person, and a card for each agent.
+// The pane in the desktop app, VS Code and the phone: the session with its buttons, the count, the map, what needs the person, and a card for each agent.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 import { ALL, counts, countPart, ESTIMATES, isOff, isUnfolded, lineOf, moreOf, NO_AGENTS, notices, resting, runsOf, sessionParts, timeOf } from './facts'
 import type { Shown } from './facts'
@@ -145,10 +145,11 @@ export function appPane(elements: Kit, shown: Shown, surface: Surface, columns =
     ...(rests.length ? [kit.Button({ key: 'retry', label: `Retry ${rests.join(', ')}`, onPress: shown.acts.retry })] : []),
   ] })] : []
   const list = hasAgents ? [cards(kit, shown, surface, columns, isLow)] : isOff(shown) || board?.blocked ? [] : [kit.Text({ dimColor: true, wrap: 'wrap', children: NO_AGENTS })]
-  const hasSums = hasAgents && !!picture && !!shown.look.hasAppSums
-  const top = kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [...(hasSums ? [] : [counted]), session] })
+  const hasSums = hasAgents && !isLow && !!picture && !!shown.look.hasAppSums
+  // The buttons stand first, since whatever is above them is as high in one look as in the next.
+  const top = kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [session, ...(hasSums ? [] : [counted])] })
   return kit.Box({ flexDirection: 'column', rowGap: 'md', paddingX: PADDING, paddingY: 0.5, children: [
-    ...(isLow ? [counted, ...needs, ...list, session, ...map] : [top, ...map, ...needs, ...list]),
+    top, ...(isLow ? [...needs, ...list, ...map] : [...map, ...needs, ...list]),
     ...(spent ? [kit.Text({ size: 'caption', dimColor: true, children: ESTIMATES })] : []),
   ] })
 }

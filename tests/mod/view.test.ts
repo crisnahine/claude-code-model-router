@@ -588,11 +588,11 @@ test('a press opens a group in its place, and puts the failed away', async () =>
   assert.ok(!all(pane('bars', { seen: [sightOf(agents.at(-1)!)] }), 'Button').some(({ props }) => props.key === 'seen'), 'with none left there is nothing to put away')
 })
 
-test('an app that has few rows shows the agents before the map and the session, those at work and the failed first', () => {
+test('an app that has few rows shows the agents before the map, those at work and the failed first', () => {
   const agents = [...Array.from({ length: 20 }, (_, at) => agent(`d${at}`, { name: `done ${at}`, started: NOW - 90_000 + at, ms: 1000 })), FAILED, WORKING]
   const drawn = (rows?: number): string[] => said(appPane(kit(), shown({ manner: 'app', now: NOW, board: { ...BOARD, agents } }), 'vscode', 28, rows))
   const at = (rows: number | undefined, ...texts: string[]): number[] => texts.map(text => drawn(rows).findIndex(one => one.includes(text)))
-  for (const [rows, order] of [[12, ['1 working', 'fix it again', 'fix the flaky test', 'done 19', 'This session', '(Where the agents ran']], [38, ['1 working', 'This session', '(Where the agents ran', 'fix it again', 'fix the flaky test', 'done 19']]] as const) {
+  for (const [rows, order] of [[12, ['This session', '1 working', 'fix it again', 'fix the flaky test', 'done 19', '(Where the agents ran']], [38, ['This session', '1 working', '(Where the agents ran', 'fix it again', 'fix the flaky test', 'done 19']]] as const) {
     const places = at(rows, ...order)
     assert.ok(places.every((place, one) => place >= 0 && (!one || place > places[one - 1]!)), `${rows}: ${places}`)
   }
@@ -850,6 +850,17 @@ test("in the narrowest side bar the cost goes below the counts, where beside the
   const failed = { ...BOARD, agents: BOARD.agents.map(one => ({ ...one, status: 'failed' })) }
   const buttons = all(appPane(kit(), shown({ manner: 'app', board: failed }), 'vscode', 18), 'Box').filter(({ props }) => below(props.children).some(({ props }) => props?.key === 'seen')).at(-1)!
   assert.deepEqual([buttons.props.flexWrap, buttons.props.flexShrink], ['wrap', undefined], 'Seen goes below Show details')
+})
+
+test('in an app the same stands above the buttons in each look and at each size, so that a second click meets the button again', () => {
+  const many = { ...BOARD, agents: [WORKING, FAILED, DONE, ...Array.from({ length: 12 }, (_, at) => ({ ...DONE, id: `d${at}` }))] }
+  for (const surface of ['desktop', 'vscode'] as const) for (const board of [BOARD, many, { ...BOARD, agents: [] }]) for (const columns of [18, 28, 52, 120]) for (const rows of [10, 45]) {
+    const above = ['cast', 'night', 'board', 'tide', 'ladder'].map(name => {
+      const drawn = JSON.stringify(appPane(kit(), shown({ manner: 'app', look: lookNamed(name), board }), surface, columns, rows))
+      return drawn.slice(0, drawn.indexOf('"key":"route"'))
+    })
+    assert.equal(new Set(above).size, 1, `${surface}, ${board.agents.length} agents, ${columns} by ${rows}`)
+  }
 })
 
 const moves = (pane: Node): string[] => all(pane, 'Svg').map(({ props }) => props.source as string).filter(source => source.includes('prefers-reduced-motion'))
