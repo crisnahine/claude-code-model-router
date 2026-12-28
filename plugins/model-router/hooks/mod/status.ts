@@ -1,13 +1,12 @@
 // What the session shows of its routing: the status line and what the pane draws from, and the policy the route skill reads.
 import type { EngineInterface } from 'claude-code'
 import type { Call } from '../core/call'
-import { PRECEDENCE } from '../core/lists'
 import { ROLE_AGENTS, type Around } from '../core/notes'
 import { goneText, policyText } from '../core/report'
 import { running } from '../core/session'
 import type { Running } from '../core/session'
 import type { Setup } from '../core/setup'
-import { isDict, plain, unmarked } from '../core/text'
+import { plain, unmarked } from '../core/text'
 import { statusParts } from '../view/facts'
 import type { Board } from '../view/ladder'
 import { textOf } from '../view/marks'
@@ -17,6 +16,7 @@ import type { Desk } from './board'
 import { noteChange } from './effort'
 import { aroundOf, idOf, look, offerOf, ownEffort, ownOf, saidOf, sceneOf, shownEffort, staysOf } from './live'
 import type { Live } from './live'
+import { topmost } from './machine'
 import { saves } from './storage'
 
 const NOTICED = { plugin: 'model-router', key: 'noticed' } as const
@@ -62,7 +62,7 @@ export function again($: EngineInterface, desk: Desk): void {
 }
 
 /** Whether Claude Code's own setting asks for less motion, by the highest file that has it. */
-const asksForLess = ({ seen }: Live): boolean => PRECEDENCE.map(source => seen.settings[source]).map(file => (isDict(file) ? file.prefersReducedMotion : undefined)).find(value => typeof value === 'boolean') === true
+const asksForLess = ({ seen }: Live): boolean => topmost(seen, ({ prefersReducedMotion: asks }) => (typeof asks === 'boolean' ? asks : undefined)) === true
 
 /** Whether an app opened the session again and nothing told its effort since. The app tells of it nowhere then, so any level would be a guess. */
 async function isUntold($: EngineInterface, live: Live, surfaces: readonly string[]): Promise<boolean> {

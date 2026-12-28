@@ -7,6 +7,7 @@ import type { Hold } from '../core/steps'
 import { isDict } from '../core/text'
 import { look } from './live'
 import type { Live } from './live'
+import { topmost } from './machine'
 import { capOf, heldBy, hold, modelOf } from './requests'
 
 // The variable is the whole process's and outlives this load of the mod, so what it said before is kept where the next load finds it.
@@ -29,7 +30,7 @@ export function inLine<T>({ searches }: Live, change: () => Promise<T>): Promise
 export async function inSettings($: EngineInterface, live: Live, name: string): Promise<{ says: string | undefined; isKnown: boolean }> {
   await look($, live)
   const files = PRECEDENCE.map(source => live.seen.settings[source])
-  const says = files.map(file => (isDict(file) && isDict(file.env) ? file.env[name] : undefined)).find(value => value !== undefined && value !== null)
+  const says = topmost(live.seen, ({ env }) => (isDict(env) ? env[name] ?? undefined : undefined))
   return { says: says === undefined ? undefined : String(says), isKnown: files.every(isDict) }
 }
 

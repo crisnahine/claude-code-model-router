@@ -1030,6 +1030,8 @@ test('a claude that a shell command starts drops the variable it inherited, and 
   const says = async (value: string, wrote: string) => (await play({ env: { ...inherited, [QUIET]: wrote }, settings: { project: { env: { [QUIET]: value } } } })).variables
   for (const value of ['1', 'true', '0']) assert.deepEqual([(await says(value, value))[QUIET], (await says(value, '1'))[QUIET], OURS in await says(value, '1')], [value, value, false])
   assert.equal((await play({ env: { ...inherited, [OURS]: '77 0' } })).variables[QUIET], '0', 'what the other one had before')
+  const both = await play({ env: inherited, settings: { user: { env: { [QUIET]: 'low' } }, project: { env: { [QUIET]: 'high' } }, local: { env: { [QUIET]: null } } } })
+  assert.equal(both.variables[QUIET], 'high', "a project's file goes before the person's, and one that says null names nothing")
 })
 
 test('an agent at work as the limit comes counts by its own model until its next request', async () => {
