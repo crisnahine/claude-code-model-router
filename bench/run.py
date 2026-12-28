@@ -681,19 +681,24 @@ def session_dir(env: dict) -> Path:
     return Path(env["CLAUDE_CONFIG_DIR"]) / "projects" / env["CLAUDE_CODE_PROJECT_DIR_NAME"]
 
 
+def _json_lines(text: str) -> list[dict]:
+    """The JSON objects among the lines of `text`, skipping every other line."""
+    found = []
+    for line in text.split("\n"):  # not splitlines(): a message can hold U+2028
+        try:
+            found.append(json.loads(line))
+        except ValueError:
+            continue
+    return [event for event in found if isinstance(event, dict)]
+
+
 def read_stream(stdout: str) -> tuple[dict, dict, dict[str, int], list[dict]]:
     """The init event, the result, the subagents started by type and each Agent call in order, skipping a line that isn't
     a JSON object and a tool_use id seen before. An agent's report starts another turn, which ends in a result line of its
     own, so the result is the last line with every line's turns, `duration_ms` and denied calls, and `replies`, what each
     line answered. Its `work_cut` says whether background work was killed with no reply after it, so the run ended there."""
     init, results, started, calls, cut = {}, [], {}, {}, False
-    for line in stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(event, dict):
-            continue
+    for event in _json_lines(stdout):
         if event.get("type") == "system" and event.get("subtype") == "init" and not init:
             init = event
         elif event.get("type") == "result":
@@ -733,15 +738,9 @@ def api_retries(stdout: str) -> dict:
     """The requests Claude Code sent again: how many, the last one's HTTP `status`, null when no answer came, and
         whether the stream ends with one (`at_end`), so the session was still waiting on the API."""
     count, status, last = 0, None, {}
-    for line in stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(event, dict):
-            last = event
-            if event.get("subtype") == "api_retry":
-                count, status = count + 1, event.get("error_status")
+    for last in _json_lines(stdout):
+        if last.get("subtype") == "api_retry":
+            count, status = count + 1, last.get("error_status")
     return {"count": count, "status": status, "at_end": last.get("subtype") == "api_retry"}
 
 
@@ -815,15 +814,11 @@ def _transcript_messages(path: Path) -> dict[str, dict]:
     """The priced messages of one transcript by id; streamed lines repeat a message's usage, so the last line wins."""
     messages = {}
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")  # not splitlines(): a message can hold U+2028
+        events = _json_lines(path.read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return messages
-    for line in lines:
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        message = event.get("message") if isinstance(event, dict) else None
+    for event in events:
+        message = event.get("message")
         if isinstance(message, dict) and isinstance(message.get("usage"), dict) and message.get("id"):
             messages[message["id"]] = message
     return messages
@@ -871,12 +866,11 @@ def _stamped(path: Path) -> list[tuple[float, dict]]:
     """A transcript's entries that carry a timestamp, in file order, as (seconds since the epoch, entry)."""
     out = []
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")  # as in _transcript_messages
+        entries = _json_lines(path.read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return out
-    for line in lines:
+    for entry in entries:
         try:
-            entry = json.loads(line)
             out.append((datetime.datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp(), entry))
         except (ValueError, TypeError, KeyError, AttributeError):
             continue

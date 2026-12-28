@@ -5790,6 +5790,15 @@ helper.write_text("raise ValueError('another branch')")
         row, _ = self.one(env={"STUB_EVENTS": json.dumps([retry(503)])})  # it got its answer in the end
         self.assertEqual((row["api_retries"]["count"], run.set_aside(row)), (1, None))
 
+    def test_a_line_break_that_json_leaves_unescaped_loses_no_event(self):
+        for odd in ("\u0085", "\u2028", "\u2029"):
+            retry = {"type": "system", "subtype": "api_retry", "error_status": 503, "error": f"one{odd}two"}
+            result = {"type": "result", "subtype": "success", "result": f"one{odd}two", "total_cost_usd": 0.01}
+            stream = "\n".join(json.dumps(event, ensure_ascii=False) for event in (retry, result))
+            with self.subTest(character=ascii(odd)):
+                self.assertEqual(run.read_stream(stream)[1].get("replies"), [f"one{odd}two"])
+                self.assertEqual(run.api_retries(stream), {"count": 1, "status": 503, "at_end": False})
+
     def test_each_agent_call_records_what_it_named_and_what_it_ran_on(self):
         stream = "\n".join(json.dumps(e) for e in (
             {"type": "assistant", "parent_tool_use_id": None, "message": {"model": "claude-opus-5-5", "content": [
