@@ -1,6 +1,7 @@
 // What the drawings are drawn from: the routing as it stands, where each call went, and the session's agents. A drawing reads it from
 // $.state, so one is drawn again when what it shows has changed and at no other time.
 import type { EngineInterface, UiOpenResult } from 'claude-code'
+import { timeOf } from '../view/facts'
 import { endOf, isCostOpen, knownCost, modelOf } from '../view/ladder'
 import type { Agent, Board, Gone, Past, Route, Routes } from '../view/ladder'
 import { hourOf, isTrouble } from '../view/list'
@@ -205,6 +206,11 @@ export function forget(desk: Desk, listed: readonly Listed[] = []): void {
   desk.cleared = true
 }
 
+const MINUTE = 60_000
+/** The clock of the board. It stays where `prior` had it as long as each time reads the same, since a change of the board draws the pane anew. */
+const clockOf = (rows: readonly Agent[], prior: number | undefined, now: number): number =>
+  (prior !== undefined && now >= prior && now - prior < MINUTE && rows.every(row => timeOf(row, prior) === timeOf(row, now)) ? prior : now)
+
 /** The session's agents, oldest first: the ones Claude Code lists now over the ones this mod saw start, and over `prior`, the last
  *  board, which outlives a reload of the mod, as does `gone`, the agents that had no row on it any more. */
 export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'calls' | 'routing' | 'blocked' | 'on' | 'asked' | 'isCarried' | 'isQuiet' | 'stale'>, model: string | undefined,
@@ -261,7 +267,7 @@ export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'call
     return { ...rest, ...(doing ? { doing } : {}), ...(model ? { model } : {}), ...effortShown(desk, row.id, effort) }
   })
   const old = [...desk.old?.keys() ?? []].filter(id => live.has(id) && !desk.seen.has(id))
-  return { ...(model ? { model } : {}), ...(desk.on ? { on: desk.on } : {}), routing: desk.routing(), ...(desk.blocked && desk.routing() ? { blocked: desk.blocked } : {}), ...(rows.some(isWorking) ? { now } : {}), agents: rows, ...(desk.past.length ? { past: desk.past } : {}), ...(old.length ? { old } : {}) }
+  return { ...(model ? { model } : {}), ...(desk.on ? { on: desk.on } : {}), routing: desk.routing(), ...(desk.blocked && desk.routing() ? { blocked: desk.blocked } : {}), ...(rows.some(isWorking) ? { now: clockOf(rows, prior?.now, now) } : {}), agents: rows, ...(desk.past.length ? { past: desk.past } : {}), ...(old.length ? { old } : {}) }
 }
 
 /** Whether only ASCII is sure to draw: a console with no Unicode face, or a locale that is not UTF-8. */

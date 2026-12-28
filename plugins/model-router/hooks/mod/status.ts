@@ -52,7 +52,11 @@ export function again($: EngineInterface, desk: Desk): void {
   desk.isTicking = true
   $.clock.after(TICK_MS, () => {
     desk.isTicking = false
-    void snapshot($, desk).then(board => pin($, desk, board)).catch(() => {})
+    const last = desk.sent.board
+    void snapshot($, desk).then(board => {
+      if (board?.now !== undefined && desk.sent.board === last) again($, desk) // the same board draws nothing, so no drawing asks for the next beat
+      return pin($, desk, board)
+    }).catch(() => {})
   })
 }
 

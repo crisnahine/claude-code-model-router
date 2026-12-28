@@ -2120,6 +2120,19 @@ test('the clock runs only while the pane is drawn with an agent at work, one bea
   assert.equal(rested.did.timers.length, 0)
 })
 
+test('while each time in the pane reads the same, a beat draws nothing and asks for the next itself', async () => {
+  const state: Record<string, any> = { routes: VIEW }
+  const { $, did } = engine(state, { agents: [LISTED('a', { startTime: Date.now() - 2 * 3_600_000 - 5_000 })] })
+  const mine = desk()
+  const beat = async (): Promise<number> => { again($, mine); did.timers.splice(0)[0]!(); await settled(); return did.sets.filter(([key]) => key === 'board').length }
+  assert.deepEqual([await beat(), did.timers.length], [1, 0], 'the board is new, and its drawing asks for the next')
+  mine.isTicking = false
+  assert.deepEqual([await beat(), did.timers.length], [1, 1], 'an hour or more has no seconds, so nothing has changed')
+  const now = NOW + 90 * 60_000
+  const at = (more: object, prior: number, later: number): number | undefined => boardOf([LISTED('a', { startTime: NOW, ...more })], desk(), undefined, { agents: [], now: prior }, later).now
+  assert.deepEqual([at({}, now, now + 1000), at({}, now, now + 60_000), at({ startTime: now - 60_000 }, now, now + 1000)], [now, now + 60_000, now + 1000])
+})
+
 test('each beat draws the line under an app\'s prompt again where it says something new', async () => {
   const agents = [LISTED('a', { cost: { usd: 0.1 } })]
   const { $, did } = engine({}, { agents })
