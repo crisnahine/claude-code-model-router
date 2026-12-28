@@ -1,6 +1,6 @@
 // The pane in a terminal: the sign and the count, the look's picture, the agents, and what the person can do, each with the rows it takes.
 import type { Elements, RenderElement } from 'claude-code'
-import { countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf } from './facts'
+import { briefly, countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf } from './facts'
 import type { Shown } from './facts'
 import { costOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
@@ -333,6 +333,9 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
     const { free, pane } = drawn([above, below, cutRow, true])
     if (free >= (at === aboves.length - 1 ? SCROLLED : Math.max(SCROLLED, working.length + trouble.length + 2))) return pane()
   }
+  const brief = words(kit, briefly(board, manner, width), width)
+  const least = [[head, ...foot], [brief], []].find(some => room(some) > 0) ?? [] // an agent at work has to be in sight, so the counts give way
+  if (least[0] !== head) return page(kit, [...least, ...folded(kit, shown, once, width, room(least), cutRow, false).blocks()], 0).drawn
   const { blocks } = folded(kit, shown, once, width, room([head, ...foot]), cutRow, false)
   const all = agents.length + (board.past ?? []).reduce((sum, { count }) => sum + count, 0)
   const isUncounted = all > 1 && room([head, ...foot]) === COUNTED - 1

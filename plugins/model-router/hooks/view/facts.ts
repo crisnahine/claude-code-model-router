@@ -124,6 +124,9 @@ export function statusParts(board: Board, manner: Manner, room = Infinity, fits:
   return joined([answers, ...(lead.color || !states.length ? [[lead]] : []), ...facts], manner)
 }
 
+/** The counts in the one row that a low pane has for them, those that may need the person first. */
+export const briefly = (board: Board, manner: Manner, room: number): Part[] => squeezed(counts(board.agents, board.past), leadOf(board, manner), [], manner, parts => size(parts) <= room)
+
 /** What the person may want to act on. `isShort` leaves out what to do about it. */
 export function notices(shown: Shown, isShort = false): string[] {
   const [left, kept] = [resting(shown, true), resting(shown, false)]

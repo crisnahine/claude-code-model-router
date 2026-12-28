@@ -110,6 +110,19 @@ test('of the pictures of a look the pane takes the tallest that leaves its agent
   assert.deepEqual([10, 24, 30].map(at), [0, 1, 6], 'where the list scrolls, those at work and the failed stay in sight')
 })
 
+test('however low the pane is, an agent at work is in sight where one works, whatever the look', () => {
+  const off = { routing: false }, blocked = { blocked: 'CLAUDE_CODE_SUBAGENT_MODEL is empty. Take it out' }
+  for (const look of Object.values(LOOKS)) for (const manner of ['bars', 'plain'] as const) for (const [count, working] of [[1, 1], [5, 2], [45, 4], [500, 120]] as const) for (const more of [{}, off, blocked]) {
+    const { board, gone } = session(count, working)
+    for (const columns of [16, 28, 40, 60, 100]) for (let rows = 1; rows <= 24; rows++) {
+      const { children }: any = (terminalPane(kit(), shown(look, { board: { ...board, ...more }, gone, manner }), columns, rows) as any).props
+      const at = children.findIndex((one: any) => all(one, 'Button').some(({ props }) => props.key === `agent-a${count - 1}` || props.key === `agent-a${count - working}`))
+      const over = children.slice(0, at).reduce((sum: number, one: any) => sum + sizeOf(one, columns).rows, 0)
+      assert.ok(at >= 0 && over < rows, `${look.name}, ${count} agents, ${columns}x${rows}, ${manner}, ${JSON.stringify(more)}: ${over} rows stand over them`)
+    }
+  }
+})
+
 test('a look can say the counts itself and draw the list as a table of the same agents', () => {
   const { board, gone } = session(9, 2)
   const head = { head: () => text('NAME STATE'), row: (_: unknown, { name, state, model, time, cost }: any) => text([name, state, model, time, cost].join('|')) }
@@ -158,7 +171,7 @@ test('in VS Code, which draws a step of `xs` or `sm` down as none, something sta
 test('in a card of VS Code the state stands apart from the time, and the cost of all stays beside the counts', () => {
   const failed: Agent = { id: 'a', name: 'task', model: MODELS[2]!, status: 'failed', started: NOW - 60 * MINUTE, ms: 38 * MINUTE + 34_000, usd: 2.4 }
   const boxes = all(appPane(kit(), shown(LADDER, { board: { agents: [failed] }, manner: 'app' }), 'vscode', 52) as any, 'Box')
-  const [state, time] = ['failed', '38m 34s'].map(words => boxes.findLast(box => said(box).join('') === words)!.props)
+  const [state, time] = ['failed', '38m 34s'].map(words => boxes.filter(box => said(box).join('') === words).at(-1)!.props)
   assert.ok(time.width > '38m 34s'.length || state.paddingRight >= 1 || state.paddingX >= 1, 'the time fills its column')
   assert.equal(boxes.find(box => said(box).join(' ').includes('1 failed') && box.props.justifyContent === 'space-between')!.props.flexWrap, 'nowrap')
 })

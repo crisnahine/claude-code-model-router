@@ -107,6 +107,7 @@
 - In the pane, escape codes in an agent's name leave no rest such as "[31m", and a joined emoji, a flag or a keycap stays whole and counts with its real width.
 - The time of an agent in the pane is often no longer a second more than in Claude Code's own list. Both count only seconds that are over.
 - In VS Code, the word "failed" or "stopped" no longer touches the time beside it, and in a narrow side bar the cost of all agents stays at the right of the counts.
+- In a small terminal, such as one of 28 by 12, the pane shows an agent at work under its counts. The counts took every row it had.
 
 ### For contributors
 
