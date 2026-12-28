@@ -1435,7 +1435,7 @@ test('the short reason says what decided where a call ended, on any machine and 
       const setup = new Setup(world.from({ parent, nested, sessionModel }))
       return { setup, ...routeCall(setup, { ...call, definition, kind, ...world.around } as Parameters<typeof routeCall>[1]) }
     }
-    const { setup, facts, decision } = routed(options)
+    const { setup, facts, decision, ends } = routed(options)
     const { because, was, noStep, escalatedFrom } = decision
     const { reg, input: { options: { cap, floor, force, mode, subagentModel, workflowModel } } } = setup
     const why = whyOf(decision)
@@ -1461,11 +1461,12 @@ test('the short reason says what decided where a call ended, on any machine and 
     // A pin can run a model named under the floor inside it.
     const runsBelow = reg.stronger(floor, runsAs(reg, facts, decision.version ?? decision.model ?? (was === facts.parent && reg.family(parent) ? parent : was)))
     const isBelow = runsBelow || reg.stronger(floor, ended)
-    /** Without the limit the call is refused, ends elsewhere, goes out as it came or is decided another way, or something else that holds it takes the limit's place. */
+    /** Without the limit the call is refused, ends elsewhere, goes out as it came, needs no name written on it or is decided another way, or something else that holds it takes the limit's place. */
     const isHeldBy = (limit: string): boolean => {
       const free = routed({ ...options, [limit]: 'none' }).decision
       const first = ({ reason }: Decision): string => reason.split(';')[0]!
-      return !free.because || (free.model ?? free.was) !== ended || (free.action === 'keep' && decision.action === 'rewrite') || free.was !== was || first(free) !== first(decision) || ['closed', 'rests', 'moved', 'project', 'none', 'cap', 'floor', 'short', 'up', 'same'].includes(free.because.kind)
+      const isWritten = ({ reason }: Decision): boolean => reason.includes('; the router writes ')
+      return !free.because || (free.model ?? free.was) !== ended || (free.action === 'keep' && decision.action === 'rewrite') || free.was !== was || first(free) !== first(decision) || (isWritten(decision) && !isWritten(free)) || ['closed', 'rests', 'moved', 'project', 'none', 'cap', 'floor', 'short', 'up', 'same'].includes(free.because.kind)
         || (free.because.kind === 'rule' && (!!escalatedFrom || / the user set /.test(decision.reason))) // it brings the call or its redo to the same model
     }
     const holds: Record<typeof by, () => boolean> = {
@@ -1487,7 +1488,7 @@ test('the short reason says what decided where a call ended, on any machine and 
       moved: () => facts.runs.has(on) && ended !== on,
       project: () => !!decision.held || (!!escalatedFrom && !!decision.bound),
       up: () => !!escalatedFrom && !noStep && !(reg.stronger(ran, ended) && reg.stronger(ran, runs(ended))),
-      same: () => noStep && ended === ran,
+      same: () => noStep && [ended, ends, ...setup.mayRun(ended).keys()].some(way => !reg.stronger(way, ran)), // a step up is one that every setting surely lets it have
       spared: () => rule?.route === false,
       none: () => /^(?:the call names .* can place it; )?(?:availableModels and deniedModels leave no model|the settings here leave no model|no model a call can name) /.test(decision.reason),
       unplaced: () => !!named && !reg.family(named),

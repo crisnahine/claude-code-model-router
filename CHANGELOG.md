@@ -44,6 +44,8 @@
 - The tests' stand-in for Claude Code plays `/clear`, `/resume`, `/branch`, a rewind and a reload as 2.1.358 does. The type check finds an event or a field in the mod's tests that Claude Code doesn't have.
 - The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has seven new cases, such as `worktree-agents`, `stopped-answer` and `limit-set-later`.
 - The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has seven new cases, such as `worktree-agents`, `stopped-answer` and `limit-set-later`.
+- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has four new cases: `worktree-agents`, `agent-file-size`, `folder-of-a-command` and `woken-order`.
+- The test of the short reasons in the pane holds a redo to a step up only where the settings surely allow one, so it passes on other seeds too.
 - `routeCall` says what a call ends on and whether the router changed it. `known` and `ranFamily` tell which family a name counts as, and which one a run used.
 - Benchmark checks no longer fail three kinds of right answer: JSON with a byte order mark, work that prints as it exits, and a folder that a tool left behind. `bench/run.py` keeps a reply with a rare line break in it.
 - The hash of a benchmark check covers all that can change its verdict. A test compares each generated task with what its generator writes.
