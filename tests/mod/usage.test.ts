@@ -34,7 +34,7 @@ test('what an agent spends on a later day than its first count is in that day\'s
   const two = spent(spent(NO_DAY, 'a', figures(6, { m: 30, once: 5 }), first), 'b', figures(null), null)
   const { spend, models } = usageData(1, null, two)
   assert.deepEqual([spend.total_usd, spend.rows, spend.no_estimate, models], [5, [{ agent: 'a', runs: 0, usd: 5 }], ['b'], [{ model: 'm', runs: 0, run_tokens: 20 }]])
-  assert.match(usageText(1, null, two), /\| a \| 0 \| 0 \| - \| \$5\.00 \|\n[^]*\*\*\$5\.00 in all\*\*/)
+  assert.match(usageText(1, null, two), /^\*\*Agents today\*\*\n\n\*\*\$5\.00 in all\*\*[^]*\| a \| 0 \| 0 \| - \| \$5\.00 \|/)
   assert.deepEqual(usageData(2, null, together([one, spent(two, 'a', figures(null), null)])).spend.rows, [{ agent: 'a', runs: 1, usd: 6 }])
 })
 
@@ -78,13 +78,28 @@ test('the table says what was counted and what it left out', () => {
   assert.match(text, /^\*\*Agents over the last 7 days\*\* \(the record starts 2026-12-20\)\n/)
   assert.match(text, /\| a \| 1 \| 1 \| not reported x1 \| - \|/)
   assert.match(text, /\n\nSecond tries: 2\.\n/)
-  assert.match(text, /\| m \| 0 \| 1,234,567 \|\n\| not reported \| 1 \| - \|/)
+  assert.match(text, /\| not reported \| 1 \| - \|\n\| m \| 0 \| 1,234,567 \|/)
   assert.match(text, /failed with a model error: 1\.\n\nClaude Code gives no estimate for these agents, such as workflow agents: a\./)
   assert.doesNotMatch(text, /in all|subscription/)
   assert.deepEqual([usageText(7, null, NO_DAY), usageText(1, null, NO_DAY)], ['No activity recorded in the last 7 days.', 'No activity recorded today.'])
   day = spent(day, 'a', figures(2, {}, { noPrice: true, plan: true }), null)
-  assert.match(usageText(7, null, day), /\| a \| 1 \| 1 \| not reported x1 \| \$2\.00 \|\n[^]*\n\*\*\$2\.00 in all\*\*, by Claude Code's own estimate and not the bill\.\nA session in this window was on a subscription.*\n\nClaude Code priced a model with no known price at another model's rates for: a\./)
+  assert.match(usageText(7, null, day), /\n\*\*\$2\.00 in all\*\*, by Claude Code's own estimate and not the bill\.\nA session in this window was on a subscription.*\n\n[^]*\| a \| 1 \| 1 \| not reported x1 \| \$2\.00 \|\n[^]*\n\nClaude Code priced a model with no known price at another model's rates for: a\./)
   assert.doesNotMatch(usageText(7, null, calls('a')), /Second tries|model error|\| Model \|/)
+})
+
+test('the text leads with the total, then the models that ran most and the dearest agents, and counts the others in one row', () => {
+  const names = Array.from({ length: 30 }, (_, at) => `agent-${at}`)
+  const day = names.reduce((all, agent, at) => {
+    const ran = Array.from({ length: at === 29 ? 3 : 1 }).reduce<Day>(some => finished(called(some, { agent, level: null, changed: at < 5 }), agent, at % 3 ? 'claude-opus-5-6' : 'claude-haiku-5-5', null), all)
+    return at ? spent(ran, agent, figures(at, { m: 1 }), null) : ran
+  }, finished(NO_DAY, 'agent-29', 'claude-haiku-5-5', null))
+  const text = usageText(7, null, day)
+  const places = ['$435.00 in all', '| claude-opus-5-6 | 22 |', '| claude-haiku-5-5 | 11 |', '| agent-29 | 3 | 0 | claude-opus-5-6 x3, claude-haiku-5-5 x1 | $29.00 |', '| agent-20 |', '| 20 more | 20 | 5 | claude-opus-5-6 x13, claude-haiku-5-5 x7 | $190.00 |', 'usage 7 --json'].map(part => text.indexOf(part))
+  assert.ok(places.every((place, at) => place > (places[at - 1] ?? -1)), `${places}\n${text}`)
+  assert.equal(text.split('\n').filter(line => line.startsWith('| agent-')).length, 10)
+  assert.equal(usageData(7, null, day).agents.length, 30)
+  const few = names.slice(0, 12).reduce((all, agent) => called(all, { agent, level: null, changed: false }), NO_DAY)
+  assert.doesNotMatch(usageText(7, null, few), / more \||--json/)
 })
 
 test('small spend keeps the digits that show it, and none reads as none', () => {

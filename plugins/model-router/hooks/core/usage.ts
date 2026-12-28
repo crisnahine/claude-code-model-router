@@ -148,7 +148,9 @@ function dollars(usd: number): string {
   return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 const named = (names: readonly string[], more = 0): string => `${names.join(', ')}${more ? ` and ${more} more` : ''}`
-const times = (table: Counts): string => Object.entries(table).map(([name, count]) => `${name} x${count}`).join(', ') || '-'
+const times = (table: Counts): string => Object.entries(table).sort(([, a], [, b]) => b - a).map(([name, count]) => `${name} x${count}`).join(', ') || '-'
+
+const [ALL_ROWS, TOP] = [12, 10] // of more agents than the first, so many have a row of their own
 
 export function usageText(days: number, since: string | null, day: Day): string {
   const { agents, redos, models, model_errors: errors, main, sorting, spend } = usageData(days, since, day)
@@ -160,21 +162,26 @@ export function usageText(days: number, since: string | null, day: Day): string 
     ...main.map(m => `| ${m.model} | ${count(m.requests)} | ${count(m.tokens)} |`), ...sorting.flatMap(m => ['', `Their prompts were sorted by ${m.requests === 1 ? '1 request' : `${count(m.requests)} requests`}, with ${count(m.tokens)} tokens on ${m.model}.`])]
   const session = ['', "The session's own cost and plan usage are in /usage."]
   if (!agents.length) return [...own, ...session].join('\n')
-  const spent = new Map(spend.rows.map(row => [row.agent, dollars(row.usd)]))
-  const lines = [`**Agents ${over}**${record}`, '',
-    '| Agent | Calls routed | Changed or refused | Ran on | Est. cost |', '| :- | -: | -: | :- | -: |',
-    ...agents.map(a => `| ${a.agent} | ${a.calls} | ${a.routed} | ${times(a.ran_on)} | ${spent.get(a.agent) ?? '-'} |`)]
-  if (models.length) {
-    lines.push('', '| Model | Runs | Tokens |', '| :- | -: | -: |',
-      ...models.map(m => `| ${m.model} | ${m.runs} | ${m.run_tokens === null ? '-' : count(m.run_tokens)} |`))
-  }
-  if (redos) lines.push('', `Second tries: ${Object.values(redos).reduce((sum, count) => sum + count, 0)}.`)
-  if (errors) lines.push('', `Agent calls that failed with a model error: ${errors}.`)
+  const spent = new Map(spend.rows.map(row => [row.agent, row.usd]))
+  const cost = (some: typeof agents): string => (some.some(a => spent.has(a.agent)) ? dollars(some.reduce((sum, a) => sum + (spent.get(a.agent) ?? 0), 0)) : '-')
+  const row = (name: string, some: typeof agents): string =>
+    `| ${name} | ${count(some.reduce((sum, a) => sum + a.calls, 0))} | ${count(some.reduce((sum, a) => sum + a.routed, 0))} | ${times(some.reduce<Counts>((all, a) => summed(all, a.ran_on), {}))} | ${cost(some)} |`
+  const dearest = [...agents].sort((a, b) => (spent.get(b.agent) ?? -1) - (spent.get(a.agent) ?? -1)) // of as dear ones, those called most
+  const top = agents.length > ALL_ROWS ? TOP : agents.length
+  const lines = [`**Agents ${over}**${record}`]
   if (spend.rows.length) {
     lines.push('', `**${dollars(spend.total_usd)} in all**, by Claude Code's own estimate and not the bill.`)
     if (spend.subscription) lines.push("A session in this window was on a subscription: usage inside the plan isn't billed in dollars.")
-    if (spend.unknown_price.length) lines.push('', `Claude Code priced a model with no known price at another model's rates for: ${named(spend.unknown_price, spend.more?.unknown_price)}.`)
   }
+  if (models.length) {
+    lines.push('', '| Model | Runs | Tokens |', '| :- | -: | -: |',
+      ...[...models].sort((a, b) => b.runs - a.runs).map(m => `| ${m.model} | ${count(m.runs)} | ${m.run_tokens === null ? '-' : count(m.run_tokens)} |`))
+  }
+  lines.push('', '| Agent | Calls routed | Changed or refused | Ran on | Est. cost |', '| :- | -: | -: | :- | -: |', ...dearest.slice(0, top).map(a => row(a.agent, [a])))
+  if (top < agents.length) lines.push(row(`${agents.length - top} more`, dearest.slice(top)), '', `\`/model-router usage ${days} --json\` has a row for each.`)
+  if (redos) lines.push('', `Second tries: ${count(Object.values(redos).reduce((sum, count) => sum + count, 0))}.`)
+  if (errors) lines.push('', `Agent calls that failed with a model error: ${count(errors)}.`)
+  if (spend.unknown_price.length) lines.push('', `Claude Code priced a model with no known price at another model's rates for: ${named(spend.unknown_price, spend.more?.unknown_price)}.`)
   if (spend.no_estimate.length) lines.push('', `Claude Code gives no estimate for these agents, such as workflow agents: ${named(spend.no_estimate, spend.more?.no_estimate)}.`)
   return [...lines, ...(own.length ? ['', ...own] : []), ...session].join('\n')
 }
