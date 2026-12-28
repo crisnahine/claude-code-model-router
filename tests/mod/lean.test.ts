@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
-import { play } from './play.ts'
+import { breaks, play } from './play.ts'
 
 const { asksFor, asksIn, listWithout, NOTHING, ownIn, ownNames, reviews, spareIn, startsLean } = await import('../../plugins/model-router/hooks/core/lean.ts')
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
@@ -80,6 +80,7 @@ test('an agent starts without Claude Code\'s own skills, also after its conversa
 })
 
 test('the list stays whole for a brief or a CLAUDE.md that asks for a skill, a fork, a teammate, with routing off, and where nothing tells', async () => {
+  breaks(/no commands/)
   const s = await started()
   assert.deepEqual(await s.lists({ prompt: 'Do it, then /run.' }), [LIST, LIST])
   assert.deepEqual(await s.lists({ prompt: 'Do it. Run the tests.' }), [SHORT, SHORT])

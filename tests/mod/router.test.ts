@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { symlinkSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import './load.ts'
-import { firstText, handedBack, play, USUAL } from './play.ts'
+import { breaks, firstText, handedBack, play, USUAL } from './play.ts'
 const marks = await import('../../plugins/model-router/hooks/view/marks.ts')
 /** The words as a person reads them: a space that keeps two of them on one line looks like any other. */
 const textOf = (parts: Parameters<typeof marks.textOf>[0]): string => marks.textOf(parts).replaceAll('\u00a0', ' ')
@@ -509,6 +509,7 @@ test('a fork that a held agent starts runs at that agent\'s effort from its firs
 })
 
 test('an agent whose effort the router changed is summarized at that effort where the session\'s would cost the prompt cache, else by Claude Code', async () => {
+  breaks(/no answer/)
   const rows: any[] = [1, 2, 3].flatMap(n => [{ role: 'assistant', text: '', toolUses: [{ tool_use_id: `c${n}`, tool: 'Read', input: {} }], uuid: `a${n}` },
     { role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: `c${n}`, text: 'x', isError: false }], uuid: `u${n}` }])
   const answers = { isAnswered: true, text: '<summary>Its state</summary>', model: 'm', usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }
@@ -1826,6 +1827,7 @@ test('in a folder Git tracks nothing of, each file is told apart: one a tool wro
 })
 
 test('an agent in a worktree of its own brings the same line and ask, whether a tool, its shell or a commit holds its work, and once that worktree is gone', async () => {
+  breaks(/Command failed: git/)
   const now = 'sed -i s/1/2/ a.py'
   for (const at of [undefined, 'copies/one']) {
     const later = at ? `git -C ${at} commit -am done` : 'git add -A && git commit -m done'
@@ -2117,6 +2119,7 @@ test('a rule the person changes in mid-session holds from the next call on, also
 
 test('a tool that the router hears of runs once, in the conversation and in an agent', async () => {
   const s = await play({ options: { max_tier: 'sonnet' } })
+  s.write('repo/a.ts', '1')
   for (const [name, input] of [['Bash', { command: 'npm test' }], ['Write', { file_path: `${s.top}/repo/a.ts` }], ['Skill', { skill: 'go' }], ['WebSearch', { query: 'x' }]] as const) for (const agentId of [undefined, 'a1']) {
     let runs = 0
     await s.tool(name, input, { agentId, run: async () => { runs++ } })
@@ -2539,7 +2542,7 @@ test('an agent that left Claude Code\'s list before a reload counts once as a me
   assert.deepEqual(engine.agents, [])
   await reload()
   const asks = await turn(async () => {
-    engine.agents = [{ id: helper.id, type: 'general-purpose', status: 'running', taskStatus: 'running', startTime: 1 }]
+    engine.agents = [{ id: helper.id, type: 'general-purpose', description: 'd', status: 'running', taskStatus: 'running', startTime: 1 }]
     await s.resumes(helper, undefined, { model: 'sonnet' })
     await tool('Bash', { command: 'npm test' }, { agentId: helper.id, isError: true, text: '1 failing' })
     // Claude Code's figures for it are those of both runs.
@@ -2773,6 +2776,7 @@ test('the mark for the settings hooks is left at a later start where the first o
 })
 
 test('a request whose hook runs out of time is held by its model\'s name, and the main conversation\'s goes on as it is', async () => {
+  breaks(/timeout/)
   const { step } = await play({ options: { max_tier: 'sonnet' } })
   const goes = async (e: object) => (await step(e, {}, { isLate: 'before' })).sent!.model
   assert.deepEqual([await goes({ agentId: 'a1', model: 'claude-opus-5-6' }), await goes({ agentId: 'a1', model: 'claude-haiku-5-5' }), await goes({})], ['sonnet', 'claude-haiku-5-5', 'claude-opus-5-6'])
@@ -2784,6 +2788,8 @@ test('a request that got its answer isn\'t taken for one sent again, though the 
 })
 
 test('an agent\'s compaction that breaks down is skipped under a limit, not made on a model outside it', async () => {
+  breaks(/no summary/)
+  breaks(/reading 'length'/)
   const compact = async (options: object) => {
     const { fire, step } = await play({ options })
     await step({ agentId: 'a1' }, { usage: null }) // too long, so it got no answer
@@ -2817,6 +2823,7 @@ test('of an agent whose file lies among more than the router looks at Claude rea
 })
 
 test('with a user limit and a broken machine a running agent goes on inside it, and no other starts', async () => {
+  breaks(/broken/)
   const { step, $, agent } = await play({ options: { max_tier: 'haiku' } })
   $.session.info = async () => { throw new Error('broken') }
   const { sent } = await step({ agentId: 'a1', model: 'claude-opus-5-6' })
@@ -3297,6 +3304,7 @@ test('the line under a call names the model its agent runs on as soon as a reque
 })
 
 test('the pane shows what a run came to, one that a message wakes at work again, and none of them after a clear', async () => {
+  breaks(/timed out/)
   const s = await play({ isInteractive: true })
   const { id } = await s.agent({ model: 'haiku' })
   const [row] = (await drawn(s)).agents
@@ -3506,6 +3514,8 @@ test('the line goes where a wider terminal lets the waiting pane in, and else no
 })
 
 test('no line stands in claude -p, and a failure leaves the band as it was', async () => {
+  breaks(/: no$/)
+  breaks(/: Error: no$/)
   assert.equal(await wordsIn(await play()), 'nothing')
   const s = await play({ isInteractive: true })
   s.$.ui.panes = async () => { throw new Error('no') }

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { WINDOWS } from './host.ts'
 import { SLOWDOWN } from './load.ts'
-import { play } from './play.ts'
+import { breaks, play } from './play.ts'
 
 const { movesIn } = await import('../../plugins/model-router/hooks/mod/changes.ts')
 
@@ -170,6 +170,7 @@ test('on Windows an agent\'s change is noticed however the session, Git and Clau
 })
 
 test('on Windows an agent\'s work in a worktree of its own is noticed however its path is spelled, and only its own check covers it', async () => {
+  breaks(/Command failed: git/)
   for (const windows of WINDOWS) {
     for (const at of ['repo/.claude/worktrees/agent-a1', 'copies/one']) {
       for (const how of at === 'copies/one' ? ['shell', 'gone'] : ['tool', 'shell', 'commit', 'gone', 'checked']) {

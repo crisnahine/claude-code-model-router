@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import './load.ts'
 import { all, kit, said } from './drawing.ts'
 import type { Node } from './drawing.ts'
-import { play } from './play.ts'
+import { breaks, play } from './play.ts'
 
 const { CHOICES } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { lookNamed } = await import('../../plugins/model-router/hooks/view/looks/index.ts')
@@ -239,6 +239,7 @@ test('where the file that moves a picture fails, the pane goes on without it, un
 })
 
 test("a drawing that Claude Code refuses leaves the pane with its list and its buttons, in every look, and the debug log says why", async () => {
+  breaks(/timeout/)
   const { s } = await opened()
   await s.agent({ prompt: 'p', description: 'read the parser', subagentType: 'general-purpose', model: 'haiku' })
   await s.turn()

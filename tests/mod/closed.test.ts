@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { moment } from './host.ts'
-import { play } from './play.ts'
+import { breaks, play } from './play.ts'
 
 const [FABLE, OPUS, SONNET, HAIKU] = ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']
 const NAME = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
@@ -34,6 +34,7 @@ async function search({ tool, variables }: Session, agentId: string | undefined,
 }
 
 test("an agent's web search runs on a model inside max_tier, and afterwards the variable is as it was, also after one that failed or was cut off", async () => {
+  breaks(/: no$/)
   for (const [given, was] of [[{}, undefined], [PROJECT, FABLE], [{ env: { [NAME]: 'inherit' } }, 'inherit']] as const) {
     const session = await play({ options: { max_tier: 'sonnet' }, model: FABLE, ...given })
     await session.step({ agentId: 'a1', model: FABLE })
@@ -541,6 +542,7 @@ test("outside a terminal a project's advisor that comes later is held too, and o
 })
 
 test("a project's advisor stays off where the process ID can't be read, and its variable is given back also after a failure as it was set", async () => {
+  breaks(/Error: gone/)
   const opens = () => play({ options: { max_tier: 'sonnet' }, files: { [PROJECT_FILE]: { advisorModel: 'fable' } }, settings: { project: { advisorModel: 'fable' } }, begin: false })
   const cut = await opens()
   const { set } = cut.$.env
@@ -728,6 +730,7 @@ async function startedWith(line: string, { env = { CLAUDE_CODE_EXPERIMENTAL_AGEN
 }
 
 test('a teammate in a terminal pane of its own is held as an agent is, from its first request, and so are its web searches', async () => {
+  breaks(/timeout/)
   const { session } = await startedWith(PANE, { options: { max_tier: 'sonnet' } })
   assert.match((await session.step({})).sent!.model, /sonnet/)
   assert.match(String((await search(session, undefined)).at), /sonnet/)
@@ -753,6 +756,7 @@ test('a teammate in a pane that a chain moves outside the limits stops, and one 
 })
 
 test('a teammate in a pane is compacted on a model inside the limits, by the one that its pane is on now', async () => {
+  breaks(/timeout/)
   const usage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
   const exchange = (n: number) => [{ role: 'assistant', text: `step ${n}`, toolUses: [] }, { role: 'user', text: `more ${n}`, toolUses: [] }]
   const compacts = async (model: string, given: Record<string, any> = {}, { to = model, isLate = undefined as 'before' | undefined, fails = false } = {}) => {
@@ -1011,6 +1015,8 @@ test('an agent at work as the limit comes counts by its own model until its next
 })
 
 test("why a hook of the mod failed stands in the debug log, and what comes of the event hangs on no such line", async () => {
+  breaks(/no such variable/)
+  breaks(/timeout/)
   const at = async (options: object, breaks: (session: any) => void, isLate?: 'before') => {
     const session = await play({ options })
     await session.prompt('Go on.')
@@ -1022,14 +1028,14 @@ test("why a hook of the mod failed stands in the debug log, and what comes of th
     const typed = await session.fire('command.run', { command: 'model-router', args: '' }, async () => ({ text: 'none' }), { isLate })
     return { lines: [...new Set(session.seen.debug.slice(told))], isDenied: !!spawned.deny, model: sent?.model, isSkipped: !!packed.skip, text: typed.text, logs: session.seen.logs }
   }
-  const breaks = (session: any): void => { session.$.env.get = () => { throw new TypeError('no such\nvariable') } }
+  const spoil = (session: any): void => { session.$.env.get = () => { throw new TypeError('no such\nvariable') } }
   const mute = (session: any): void => { session.$.ui.log = () => { throw new Error('no log') } }
   const [line, late] = ['Model Router: a hook of the plugin failed (throw): no such variable', 'Model Router: a hook of the plugin failed (timeout)']
   for (const [options, isHeld] of [[{}, false], [{ max_tier: 'sonnet' }, true]] as const) {
-    const { lines, ...done } = await at(options, breaks)
+    const { lines, ...done } = await at(options, spoil)
     assert.deepEqual(lines, [line])
     assert.deepEqual(done, { isDenied: isHeld, model: SONNET, isSkipped: false, text: 'none', logs: [] })
-    assert.deepEqual(await at(options, session => { breaks(session); mute(session) }), { lines: [], ...done })
+    assert.deepEqual(await at(options, session => { spoil(session); mute(session) }), { lines: [], ...done })
     const { lines: said, ...left } = await at(options, () => {}, 'before')
     assert.deepEqual([said, left], [[late], { ...done, isSkipped: isHeld }])
     assert.deepEqual(await at(options, mute, 'before'), { lines: [], ...left })
@@ -1037,6 +1043,7 @@ test("why a hook of the mod failed stands in the debug log, and what comes of th
 })
 
 test("why a prompt couldn't choose the model stands in the debug log too, and the prompt goes on as it came", async () => {
+  breaks(/no rows/)
   const session = await play({ options: { session_routing: 'always' } })
   const { messages } = session.$.session
   session.$.session.messages = () => { throw new TypeError('no rows') }
@@ -1046,6 +1053,7 @@ test("why a prompt couldn't choose the model stands in the debug log too, and th
 })
 
 test("why the look at an agent's changes failed stands in the debug log too, and its edit goes on", async () => {
+  breaks(/no stat/)
   const { $, agent, tool, seen } = await play()
   const { stat } = $.fs
   $.fs.stat = (path: string, how?: object) => { if (path.endsWith('b.py')) throw new TypeError('no stat'); return stat(path, how) }
@@ -1056,6 +1064,7 @@ test("why the look at an agent's changes failed stands in the debug log too, and
 })
 
 test('under a limit a call whose check fails or takes too long is refused, and one that had gone on, a run that goes on or one with no limit is not', async () => {
+  breaks(/timeout/)
   const at = async (options: object, isLate: 'before' | 'after', more: object = {}) => {
     const session = await play({ options })
     let begun = 0
@@ -1072,6 +1081,7 @@ test('under a limit a call whose check fails or takes too long is refused, and o
 })
 
 test("a request whose check takes too long stops where a project's settings may run its name on another model, and else goes out by its name", async () => {
+  breaks(/timeout/)
   const late = async (project: object, model: string, options: object = { max_tier: 'sonnet' }, isLate: 'before' | 'after' = 'before') => {
     const session = await play({ options, settings: { project } })
     const { sent, done } = await session.step({ agentId: 'a1', model }, {}, { isLate })
