@@ -928,6 +928,7 @@ Not held:
 
 - A hook that another plugin, a skill or an agent's file brings. One of type `agent` brings a notice once it has run. One of type `prompt` brings one only from a skill, as the skill loads, and none where your organization [manages Claude Code](SECURITY.md#which-part-runs).
 - Any hook where your organization manages Claude Code. You get a notice of a project's.
+- The request that reads a web page for an agent's `WebFetch`, and those that check calls in Claude Code's auto mode. A project's settings can name a stronger model for them, and [no notice tells you](SECURITY.md#on-every-path).
 - All of this [where mods are blocked](#where-mods-are-blocked). You get a notice of what a project's settings name, and of a hook of type `agent` once it has run.
 
 ## What it can't do
