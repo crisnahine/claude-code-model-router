@@ -148,7 +148,7 @@ Your override file is `~/.claude/model-router.json`, or `model-router.json` in `
 | `levels.<level>.needs` | How strong a model the level needs: 1 is Haiku, 2 Sonnet, 3 Opus, 4 Fable. A level never needs less than the one below it, so raising one lifts those above it too. Set for `lookup`, it also moves the built-in Explore. Set for `standard`, it also stands in for `unnamed` when you have none |
 | `levels.<level>.effort` | The level's effort: `low`, `medium`, `high`, `xhigh` or `max`. `null` leaves it to Claude Code |
 | `models.<name>` | Adds or re-ranks a model, with a `strength` from 0 up and a `cost`, which are ranks and not prices. A level and `unnamed` take the model with the lowest `cost` of those strong enough. The name must be one the Agent tool accepts |
-| `unnamed` | Both `needs` and `effort`, for a call that names neither a model nor an effort, in a session on a stronger model. With one of them missing, or a `needs` that only the strongest model meets, the setting is left out. Without it, such a call runs on your session's model. It leaves out workflow stages, teammates, and the built-in agents with a model of their own, such as Explore and Plan. It also leaves out agents whose file names a model or an effort, says `inherit` or can't be found. Where its model is closed, resting or outside your limits, the setting does nothing |
+| `unnamed` | Both `needs` and `effort`, for a call that names neither a model nor an effort, in a session on a stronger model. With one of them missing, or a `needs` that only the strongest model meets, the setting is left out. Without it, such a call runs on your session's model. It leaves out workflow stages, teammates, and the built-in agents that [`CLAUDE_CODE_SUBAGENT_MODEL`](#who-decides-the-model) leaves out. It also leaves out agents whose file names a model or an effort, says `inherit` or can't be found. Where its model is closed, resting or outside your limits, the setting does nothing |
 
 A key that starts with `$`, such as `$comment`, is for your own notes. `schema` is the number of the file's format, `1` now, and you can leave it out.
 
@@ -445,7 +445,7 @@ To choose a model yourself, use one of these places. A place higher in the table
 | [Your own words](#asking-for-a-model) in a prompt | One piece of work |
 | `agents.<name>.model` in your [override file](#override-files) | One agent, in every project, but not the agent of a skill with `context: fork`. A [`level`](#the-ladder) there sets only the least it runs on |
 | `model` in the agent's own file | An agent you wrote. When Claude names a model too, the stronger one runs. `inherit` means your session's model, or that of the agent that starts it, and gives way to any model Claude names |
-| `CLAUDE_CODE_SUBAGENT_MODEL` | All agents that name no model, except the built-in ones with a model of their own, such as Explore and Plan |
+| `CLAUDE_CODE_SUBAGENT_MODEL` | All agents that name no model, except the built-in ones that Claude Code picks a model for by itself: `Explore`, `Plan`, `web-fetch`, `claude-code-guide` and `statusline-setup` |
 | `unnamed` in your [override file](#override-files) | Subagents that still have no model, in a session on a stronger one, with [some exceptions](#override-files) |
 
 With none of these, Claude picks by [the guide](#the-guide-claude-reads). An agent that nothing names a model for runs on your session's model, or on that of the agent that started it. The router never reads the brief to decide.
