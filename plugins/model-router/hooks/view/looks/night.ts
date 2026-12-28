@@ -1,8 +1,7 @@
 // The night shift: a house with a floor for each model, the strongest on top. A lit window is an agent at work, a dark one an agent that is done, and the
 // porter's lift stands where the last one started.
-import { modelMark, modelName, money, size, stateMark, styleOf } from '../marks'
+import { modelMark, modelName, money, paneLine, size, stateMark, styleOf } from '../marks'
 import type { Part } from '../marks'
-import { paneLine } from '../parts'
 import { WIDEST } from '../svg'
 import { MARKS } from './look'
 import type { Look, Picture, TerminalKit } from './look'

@@ -1,8 +1,7 @@
 // The tide: the session as a curve over time, the newest at its right edge. Its height is how many agents worked at once, with an area for each model.
 import type { RenderElement } from 'claude-code'
 import { folded } from '../ladder'
-import { modelName, styleOf } from '../marks'
-import { rowsIn } from '../parts'
+import { modelName, rowsIn, styleOf } from '../marks'
 import { MARKS } from './look'
 import type { Look, Picture, TerminalKit } from './look'
 import type { Scene } from './scene'

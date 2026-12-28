@@ -8,9 +8,9 @@ import { listOf, mostOf, sightOf, whenOf, within } from './list'
 import type { Group } from './list'
 import type { Look } from './looks/look'
 import { sceneOf } from './looks/scene'
-import { dot, foldMark, held, joined, modelName, stateColor, stateOf, textOf } from './marks'
+import { dot, foldMark, held, joined, line, modelName, stateColor, stateOf, textOf } from './marks'
 import type { Part } from './marks'
-import { effortPart, line, whyParts } from './parts'
+import { effortPart, whyParts } from './parts'
 
 type Surface = Exclude<keyof Elements, 'terminal'>
 type Kit = Elements[Surface]

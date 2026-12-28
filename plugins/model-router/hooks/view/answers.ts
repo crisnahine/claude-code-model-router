@@ -1,9 +1,8 @@
 // What /model-router answers, drawn in a terminal from the answer's own Markdown, so one in a resumed conversation looks the same.
 import type { Elements, RenderElement } from 'claude-code'
 import { bare, claudeForm, isId } from '../core/ids'
-import { chip, familyOf, modelName, ORDER, sign, size, textOf } from './marks'
+import { chip, familyOf, line, modelName, ORDER, sign, size, textOf } from './marks'
 import type { Manner, Part } from './marks'
-import { line } from './parts'
 
 type Kit = Elements['terminal']
 type Table = { kind: 'table'; head: string[]; rows: string[][]; isRight: boolean[] }

@@ -2,7 +2,7 @@
 // file on its own drawing thread. Between two events no timer runs, so a house at rest costs nothing.
 import type { ClientModule } from 'claude-code'
 import type { Manner } from '../marks'
-import { rowsIn } from '../parts'
+import { rowsIn } from '../marks'
 import { houseRows } from './night-house'
 import type { House, Light, Motion, Size } from './night-house'
 

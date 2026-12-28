@@ -10,9 +10,8 @@ import { NARROW } from './looks/look'
 import type { Line, Look } from './looks/look'
 import { sceneOf } from './looks/scene'
 import type { Scene } from './looks/scene'
-import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, money, ROUTE, rowsOf, sign, size, stateColor, stateOf, textOf, urgent } from './marks'
+import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, money, paneLine, ROUTE, rowsOf, sign, size, stateColor, stateOf, textOf, urgent } from './marks'
 import type { Part } from './marks'
-import { paneLine } from './parts'
 
 type Kit = Elements['terminal']
 /** A part of the pane and the rows it takes. What unfolded lines add to an agent's is told apart: a press on one moves nothing else. */

@@ -1,7 +1,7 @@
 // What the agents did, added up by day: how often each was called and changed, what it ran on, its tokens and its estimated cost.
 import { EFFORTS, isEffort, LEVELS } from './levels'
 import type { Level } from './levels'
-import { plain } from './text'
+import { isTelling, money, plain } from './text'
 
 type Counts = Readonly<Record<string, number>>
 type AgentDay = {
@@ -149,18 +149,6 @@ export function usageData(days: number, since: string | null, day: Days) {
   }
 }
 
-const LEAST = '<$0.001'
-const formats: { [digits: number]: Intl.NumberFormat } = {} // each made as it is first needed, since the first takes some 9 ms
-/** A cost as every text and drawing writes it. */
-export function money(cost: number): string {
-  const usd = Number(cost.toFixed(9)) // one sum for the same agents, whichever of them was added first
-  if (cost > 0 && usd < 0.001) return LEAST
-  const digits = !usd || usd >= 0.9995 ? 2 : 3 // what three decimals would round up to a dollar is written as one
-  const format = formats[digits] ??= new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
-  return `$${format.format(usd)}`
-}
-/** Whether a sum says anything of what some agents cost: one that is only the least it can be (`isOpen`) says nothing where it is under $0.001. */
-export const isTelling = (usd: number, isOpen: boolean): boolean => !!usd && !(isOpen && money(usd) === LEAST)
 /** What some agents cost, '' where nothing is known of it. */
 export const sumOf = (usd: number, isOpen: boolean): string => (isTelling(usd, isOpen) ? `${isOpen ? 'at least ' : ''}${money(usd)}` : '')
 

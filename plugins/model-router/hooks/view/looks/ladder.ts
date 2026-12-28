@@ -1,7 +1,7 @@
 // The ladder: a rung for each model, the strongest on top, with a mark for each agent on the one it runs on.
 import { ladderLines } from '../ladder'
 import type { Ladder } from '../ladder'
-import { paneLine } from '../parts'
+import { paneLine } from '../marks'
 import { mapOf, WIDEST } from '../svg'
 import { MARKS } from './look'
 import type { Look } from './look'

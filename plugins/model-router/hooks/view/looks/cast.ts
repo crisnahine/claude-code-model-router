@@ -1,9 +1,8 @@
 // The cast: a small figure for each model, the weakest on the left. One with an agent at work has its colour and moves now and then, and one with nothing to do
 // sleeps. A moved agent is a parcel that goes over their heads.
-import { BAD, chip, cut, familyOf, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, sign, size, stateColor, stateMark, styleOf } from '../marks'
+import { BAD, chip, cut, familyOf, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, paneLine, rowsIn, sign, size, stateColor, stateMark, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { folded } from '../ladder'
-import { paneLine, rowsIn } from '../parts'
 import { altOf, plays, svg } from '../svg'
 import { ASLEEP, castRows, lengthOf, moveOf, overOf, restOf } from './cast-lines'
 import type { Act, Event, Player, Stage, Stance } from './cast-lines'

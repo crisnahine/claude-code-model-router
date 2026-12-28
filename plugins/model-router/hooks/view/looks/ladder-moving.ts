@@ -4,7 +4,7 @@ import type { ClientModule } from 'claude-code'
 import { ladderLines } from '../ladder'
 import type { Ladder } from '../ladder'
 import type { Manner } from '../marks'
-import { paneLine } from '../parts'
+import { paneLine } from '../marks'
 
 const BEAT_MS = 160
 

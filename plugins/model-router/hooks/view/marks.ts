@@ -1,6 +1,7 @@
 // The words, marks and colors every drawing shares, so that a model or a state looks the same wherever it is shown.
 // Nothing here holds a model's version or price: a version shown is read from the name of the model that ran.
-export { isTelling, money } from '../core/usage'
+import type { Elements, RenderElement } from 'claude-code'
+export { isTelling, money } from '../core/text'
 
 // `bars` draws in a terminal, `plain` in one where only ASCII is sure to draw, `spoken` in one that a screen reader reads, `app` everywhere
 // else.
@@ -196,3 +197,24 @@ export function short(count: number): string {
   if (count < 1000) return String(Math.round(count))
   return count < 999_950 ? `${(count / 1000).toFixed(1)}k` : `${(count / 1e6).toFixed(1)}M`
 }
+
+export type Kit = Elements[keyof Elements]
+type Wrap = 'wrap' | 'truncate-end'
+
+/** One line of text. The parts nest in one Text, so a surface lays them out as the one line they are. */
+export function line(kit: Pick<Kit, 'Text'>, parts: readonly Part[], wrap: Wrap = 'truncate-end'): RenderElement {
+  return kit.Text({
+    wrap,
+    children: parts.length ? parts.map(({ text, color, back, dim, strong, struck }) => kit.Text({
+      ...(color ? { color } : {}), ...(back ? { backgroundColor: back } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), ...(struck ? { strikethrough: true } : {}),
+      children: text,
+    })) : ' ',
+  })
+}
+
+/** The same on the ground of a terminal's pane. That is gray in the dark ANSI theme, where only words of the color `text` or dimmed ones can be read. */
+export const paneLine = (kit: Pick<Kit, 'Text'>, parts: readonly Part[], wrap?: Wrap): RenderElement =>
+  line(kit, parts.map(part => (part.color || part.back || part.dim || !part.text.trim() ? part : { ...part, color: 'text' })), wrap)
+
+/** Rows of a picture, each a line. */
+export const rowsIn = (kit: Pick<Elements['terminal'], 'Box' | 'Text'>, rows: readonly (readonly Part[])[]): RenderElement => kit.Box({ flexDirection: 'column', children: rows.map(row => paneLine(kit, merged(row))) })

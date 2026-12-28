@@ -1,30 +1,8 @@
-// From parts of a line to a surface's own elements, and the line that says where one call went.
-import type { Elements, RenderElement } from 'claude-code'
+// The parts of the lines that say where one call went, and why.
 import { costOf, moveOf, runsOn } from './ladder'
 import type { Route } from './ladder'
-import { chip, held, joined, lasted, merged } from './marks'
+import { chip, held, joined, lasted } from './marks'
 import type { Manner, Part } from './marks'
-
-export type Kit = Elements[keyof Elements]
-type Wrap = 'wrap' | 'truncate-end'
-
-/** One line of text. The parts nest in one Text, so a surface lays them out as the one line they are. */
-export function line(kit: Pick<Kit, 'Text'>, parts: readonly Part[], wrap: Wrap = 'truncate-end'): RenderElement {
-  return kit.Text({
-    wrap,
-    children: parts.length ? parts.map(({ text, color, back, dim, strong, struck }) => kit.Text({
-      ...(color ? { color } : {}), ...(back ? { backgroundColor: back } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), ...(struck ? { strikethrough: true } : {}),
-      children: text,
-    })) : ' ',
-  })
-}
-
-/** The same on the ground of a terminal's pane. That is gray in the dark ANSI theme, where only words of the color `text` or dimmed ones can be read. */
-export const paneLine = (kit: Pick<Kit, 'Text'>, parts: readonly Part[], wrap?: Wrap): RenderElement =>
-  line(kit, parts.map(part => (part.color || part.back || part.dim || !part.text.trim() ? part : { ...part, color: 'text' })), wrap)
-
-/** Rows of a picture, each a line. */
-export const rowsIn = (kit: Pick<Elements['terminal'], 'Box' | 'Text'>, rows: readonly (readonly Part[])[]): RenderElement => kit.Box({ flexDirection: 'column', children: rows.map(row => paneLine(kit, merged(row))) })
 
 /** Why a call runs where it does, in a few words: "from Opus: it only reads". */
 export function whyParts(route: Route | undefined, manner: Manner, runs?: string): Part[] {

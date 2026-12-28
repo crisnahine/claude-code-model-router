@@ -1,7 +1,7 @@
 // The cast while something moves. Claude Code draws this file on its own drawing thread, so a movement costs no redraw of the pane. It holds still where the
 // person asked for less motion or looks at another window, and has no timer then.
 import type { ClientModule } from 'claude-code'
-import { rowsIn } from '../parts'
+import { rowsIn } from '../marks'
 import { castRows, lengthOf } from './cast-lines'
 import type { Act, Stage } from './cast-lines'
 

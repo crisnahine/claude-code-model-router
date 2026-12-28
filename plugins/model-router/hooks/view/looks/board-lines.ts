@@ -1,8 +1,7 @@
 // The board's lines in a terminal: the large numbers, the line that says what happened last, and one of the models. Pure, since `Client` draws them on its own thread.
 import type { RenderElement } from 'claude-code'
-import { cellsOf, clipped, clock, cut, lettersOf, markOf, modelMark, modelName, money, stateColor, styleOf } from '../marks'
+import { cellsOf, clipped, clock, cut, lettersOf, markOf, modelMark, modelName, money, paneLine, stateColor, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
-import { paneLine } from '../parts'
 import type { TerminalKit } from './look'
 import type { Scene } from './scene'
 
