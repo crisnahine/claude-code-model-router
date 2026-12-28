@@ -172,6 +172,7 @@ export type Live = {
   searches: Searches // the web searches of agents under way
   merged: Merged // what this mod made of Claude Code's settings
   advisor?: string | null | undefined // the project's advisor that Claude Code may have taken, null for none, unset until somebody looked
+  isUnnoted?: boolean // this mod turned the advisor off and couldn't note that
   isInteractive: boolean // a person sees the session, in a terminal or in an app
   isApps?: boolean // an app started it, which says only later that it draws it
   isTerminal: boolean

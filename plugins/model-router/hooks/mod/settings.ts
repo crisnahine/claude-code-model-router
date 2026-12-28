@@ -131,7 +131,13 @@ async function noted($: EngineInterface): Promise<{ note: string; isOurs: boolea
   const [, pid, turned, model = '-'] = /^(\d+) (on|off) (\S+)$/.exec(note) ?? []
   const isOurs = turned === 'off'
   if (!pid) return { note, isOurs }
-  return pid === (await $.process.hookEnv()).CLAUDE_PID ? { note, isOurs, ...(model === '-' ? {} : { model }) } : { note, isOurs: false, isOther: true }
+  const own = await ownId($)
+  return pid === own ? { note, isOurs, ...(model === '-' ? {} : { model }) } : { note, isOurs: false, ...(own ? { isOther: true } : {}) }
+}
+
+/** The ID of this process, null where it can't be read. */
+async function ownId($: EngineInterface): Promise<string | null> {
+  return $.process.hookEnv().then(({ CLAUDE_PID }) => CLAUDE_PID || null, () => null)
 }
 
 /** Takes the variable away again, for what stands in the settings. One that somebody set since stays. */
@@ -167,26 +173,30 @@ export function theirNotices(live: Live, { setup, world: { theirs } }: Look, off
 
 /** A session in a terminal takes the advisor from the settings files before it asks a mod about them, and where the built-in guard is on Claude Code
  *  asks none. There a variable that it reads at each request turns a project's advisor off, and on again once nothing holds it. One that the person set
- *  stays. `named` is the project's advisor as the files stand now, and with no `isOver` nothing is held. Several agents' requests come here at once. */
+ *  stays. `named` is the project's advisor as the files stand now, and with no `isOver` nothing is held. Several agents' requests come here at once.
+ *  Where the process ID can't be read there is no note, and only this load of the mod knows that the variable is its own. */
 export async function holdAdvisor($: EngineInterface, live: Live, named?: string, isOver: (model: string) => boolean = () => false): Promise<Off> {
   return inLine(live, async () => {
-    const { note, isOurs, model, isOther } = await noted($)
+    const { note, isOurs: isNoted, model, isOther } = await noted($)
+    const isOurs = isNoted || !!live.isUnnoted
     if (isOther) await dropInherited($, live, note)
     if (model) live.advisor ??= model
     take(live, named, isOver)
     const { advisor } = live
     const isOut = !!advisor && isOver(advisor) && (live.isTerminal || !live.merged.isAsked) && !!capOf(live)
     const isOff = isOut && truthy(await $.env.get('CLAUDE_CODE_DISABLE_ADVISOR_TOOL'))
-    let isNowOurs = isOurs && isOut
-    if (isOut && !isOff) {
-      if ('deny' in await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', '1')) return null
-      isNowOurs = true
-    } else if (!isOut && isOurs) await letAdvisor($, live)
+    const isNowOurs = isOut && (isOurs || !isOff)
+    if (!isOut && isOurs) await letAdvisor($, live)
     const off = !isOut ? null : isNowOurs ? 'ours' : 'theirs'
     if (!isOurs && !isNowOurs && !(advisor && capSet(live))) return off
-    const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
-    const now = `${own} ${isNowOurs ? 'off' : 'on'} ${advisor && /^\S{1,200}$/.test(advisor) ? advisor : '-'}`
+    const own = await ownId($)
+    const now = own ? `${own} ${isNowOurs ? 'off' : 'on'} ${advisor && /^\S{1,200}$/.test(advisor) ? advisor : '-'}` : note
+    // The note comes first, so that a load of the mod that ends between the two leaves nothing unnoted.
     if (now !== note) await $.env.set('MODEL_ROUTER_ADVISOR', now)
-    return off
+    live.isUnnoted = !own && isNowOurs
+    if (!isOut || isOff || !('deny' in await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', '1'))) return off
+    live.isUnnoted = false
+    if (now !== note) await $.env.set('MODEL_ROUTER_ADVISOR', isOther ? undefined : note || undefined)
+    return null
   }).catch(() => null)
 }

@@ -10,6 +10,7 @@
 
 - With `max_tier` set, the short requests on what a running agent is at could still go out above it: where `min_tier` names a stronger model than `max_tier`, and where you ranked a model anew. They are turned off there too now.
 - Where an agent's own background work woke it just as it ended, the end of one run could be put down to the next. A redo could then start from the wrong run, and a review could count for changes that it hadn't covered. What a run leaves is now filed with that run.
+- Where something failed just as the plugin turned a project's advisor off under `max_tier`, the advisor could stay off after you turned the plugin off, until you closed Claude Code. It comes back now.
 
 ### For contributors
 

@@ -547,6 +547,44 @@ test("outside a terminal a project's advisor that comes later is held too, and o
   assert.equal(asked.off(), undefined)
 })
 
+test("a project's advisor stays off where the process ID can't be read, and its variable is given back also after a failure as it was set", async () => {
+  const opens = () => play({ options: { max_tier: 'sonnet' }, files: { [PROJECT_FILE]: { advisorModel: 'fable' } }, settings: { project: { advisorModel: 'fable' } }, begin: false })
+  const cut = await opens()
+  const { set } = cut.$.env
+  cut.$.env.set = async (name: string, value?: string) => {
+    await set(name, value)
+    if (name === DISABLED) throw new Error('gone')
+    return {}
+  }
+  await starts(cut)
+  cut.$.env.set = set
+  assert.deepEqual([cut.variables[DISABLED], cut.variables[NOTE]], ['1', '4242 off fable'])
+  await cut.fire('session.end', { reason: 'unload' })
+  assert.equal(cut.variables[DISABLED], undefined)
+
+  for (const isBackSoon of [true, false]) {
+    const session = await opens()
+    const read = session.$.process.hookEnv
+    session.$.process.hookEnv = async () => { throw new Error('gone') }
+    await starts(session)
+    assert.deepEqual([session.variables[DISABLED], NOTE in session.variables], ['1', false])
+    await session.fire('session.end', { reason: 'clear' })
+    if (isBackSoon) session.$.process.hookEnv = read
+    await session.step({})
+    assert.equal(session.variables[DISABLED], '1')
+    assert.equal(session.variables[NOTE], isBackSoon ? '4242 off fable' : undefined)
+    await session.fire('session.end', { reason: 'unload' })
+    assert.equal(session.variables[DISABLED], undefined)
+  }
+
+  const denied = await advised('fable')
+  await denied.route('off')
+  const [note, allowed] = [denied.variables[NOTE], denied.$.env.set]
+  denied.$.env.set = async (name: string, value?: string) => (name === DISABLED ? { deny: 'held' } : allowed(name, value))
+  await denied.route('on')
+  assert.deepEqual([note, denied.off(), denied.variables[NOTE]], ['4242 on fable', undefined, note], 'Claude Code refused the variable')
+})
+
 test("a claude that a shell command starts drops the variable it inherited from this one's router, and keeps one that the person set", async () => {
   const inherited = { [DISABLED]: '1', [NOTE]: '77 off fable' }
   for (const options of [{}, { max_tier: 'sonnet' }]) {
@@ -632,10 +670,11 @@ test('where Claude Code refuses to set a variable, nothing says or notes that th
     return { ...session, tried }
   }
   const project = { advisorModel: 'fable' }
-  const named = await refuses({ files: { [PROJECT_FILE]: project }, settings: { project } })
+  const named = await refuses({ files: { [PROJECT_FILE]: project }, settings: { project }, env: { [NOTE]: '77 on fable' } })
   const told = named.seen.logs.filter(line => line.startsWith('The advisorModel in this project'))
   assert.deepEqual([named.tried[0], told.length], [`${DISABLED}=1`, 1])
   assert.match(told[0]!, /a subagent consults it, which the router can't hold\. Remove it/)
+  assert.equal(NOTE in named.variables, false, 'nor the note of the process that started this one')
   const agents = await refuses({})
   await asks(agents, 'a1', FABLE)
   assert.deepEqual([agents.tried, left(agents)], [[`${QUIET}=1`], []])
