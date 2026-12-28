@@ -24,7 +24,7 @@ async function opened(options: Record<string, string> = {}, more: Record<string,
   const saves: Saves = { row: { key: 'model-router.look', value: options.look ?? FIRST, isLocked: false }, set: [], answer: async () => ({}) }
   const now: Record<string, string> = { ...options }
   s.$.config = {
-    list: async () => (saves.row ? [saves.row] : []),
+    list: async () => [saves.row ?? { key: 'model-router.routing_mode' }],
     set: async ({ key, value }: { key: string; value: string }) => {
       saves.set.push([key, value])
       const answer = await saves.answer()
@@ -101,50 +101,51 @@ test('a narrow and low pane has the button too, a screen reader has none, and ea
   }
 })
 
-if (NAMES.length > 1) {
-  test('where the look can\'t be saved it holds for this session, over a load of the mod too, and one line says so once', async () => {
-    const cases: [change: (saves: Saves) => void, says: RegExp][] = [
-      [saves => { saves.answer = async () => ({ deny: 'an administrator said no' }) }, /^The pane shows the \w[\w ]* in this session only\. Claude Code didn't save it: an administrator said no$/],
-      [saves => { saves.answer = async () => { throw new Error('EACCES') } }, /^The pane shows .* in this session only\. Claude Code didn't save it\.$/],
-      [saves => { saves.row!.isLocked = true }, /^The pane shows .* in this session only\. Managed settings choose the look of new ones\.$/],
-      [saves => { saves.row = null }, /^The pane shows .* in this session only\. To keep it for new ones, .*set `?look`? to `?\w+`? in \/config( there)?\.$/],
-    ]
-    for (const [change, says] of cases) {
-      const { s, saves } = await opened()
-      change(saves)
-      await press(s)
-      await wait(SAVED)
-      assert.equal(await onIn(s), SECOND)
-      assert.equal(s.seen.toasts.length, 1)
-      assert.match(s.seen.toasts[0]!, says)
-      await s.reload({})
-      await wait(SAVED)
-      assert.equal(await onIn(s), SECOND, 'after a load of the mod')
-      await press(s)
-      await wait(SAVED)
-      assert.equal(s.seen.toasts.length, 1, 'said once')
-      assert.match(await ask(s, `look ${SECOND}`), says)
-    }
-  })
-
-  test('a press while the last one is being saved stands, and is saved next', async () => {
+test('where the look can\'t be saved it holds for this session, over a load of the mod too, and one line says so once', async () => {
+  const cases: [change: (saves: Saves) => void, says: RegExp][] = [
+    [saves => { saves.answer = async () => ({ deny: 'an administrator said no' }) }, /^The pane shows the \w[\w ]* in this session only\. Claude Code didn't save it: an administrator said no$/],
+    [saves => { saves.answer = async () => { throw new Error('EACCES') } }, /^The pane shows .* in this session only\. Claude Code didn't save it\.$/],
+    [saves => { saves.row!.isLocked = true }, /^The pane shows .* in this session only\. A setting that can't be changed here chooses the look of new ones\.$/],
+    [saves => { saves.row = null }, /^The pane shows .* in this session only\. To keep it for new ones, set `?look`? to `?\w+`? in \/config\.$/],
+  ]
+  for (const [change, says] of cases) {
     const { s, saves } = await opened()
+    change(saves)
     await press(s)
-    saves.answer = async () => { saves.answer = async () => ({}); await press(s); return {} }
     await wait(SAVED)
-    assert.equal(await onIn(s), after(FIRST, 2))
+    assert.equal(await onIn(s), SECOND)
+    assert.equal(s.seen.toasts.length, 1)
+    assert.match(s.seen.toasts[0]!, says)
+    for (const [how, goes] of Object.entries({ reload: () => s.reload({}), clear: () => s.clear(), branch: () => s.branch(), resume: () => s.resume('other') })) {
+      await goes()
+      await s.rest()
+      await wait(SAVED)
+      assert.equal(await onIn(s), SECOND, how)
+    }
+    await press(s)
     await wait(SAVED)
-    assert.deepEqual([await onIn(s), saves.row!.value], [after(FIRST, 2), after(FIRST, 2)])
-  })
+    assert.equal(s.seen.toasts.length, 1, 'said once')
+    assert.match(await ask(s, `look ${SECOND}`), says)
+  }
+})
 
-  test('what the person then sets in /config, or saves in another session, counts again', async () => {
-    const { s } = await opened()
-    await press(s)
-    await wait(SAVED)
-    await s.reload({ look: FIRST })
-    assert.equal(await onIn(s), FIRST)
-  })
-}
+test('a press while the last one is being saved stands, and is saved next', async () => {
+  const { s, saves } = await opened()
+  await press(s)
+  saves.answer = async () => { saves.answer = async () => ({}); await press(s); return {} }
+  await wait(SAVED)
+  assert.equal(await onIn(s), after(FIRST, 2))
+  await wait(SAVED)
+  assert.deepEqual([await onIn(s), saves.row!.value], [after(FIRST, 2), after(FIRST, 2)])
+})
+
+test('what the person then sets in /config, or saves in another session, counts again', async () => {
+  const { s } = await opened()
+  await press(s)
+  await wait(SAVED)
+  await s.reload({ look: FIRST })
+  assert.equal(await onIn(s), FIRST)
+})
 
 test('the command goes to the next look or to the one named and saves it, and a wrong name gets the names', async () => {
   const { s, saves } = await opened()

@@ -33,7 +33,7 @@ export async function lookOf($: EngineInterface, live: Live): Promise<Look> {
 /** Turns to the look that `to` gives for the one that is on, and says which that is. */
 async function turn($: EngineInterface, live: Live, to: (now: LookName) => LookName): Promise<LookName> {
   const option = optionOf(live)
-  const kept = await update($, LOOK, (was?: Kept) => ({ ...(was?.over.includes(option) ? was : { over: [option] }), on: to(onNow(was, option)) }))
+  const kept = live.look = await update($, LOOK, (was?: Kept) => ({ ...(was?.over.includes(option) ? was : { over: [option] }), on: to(onNow(was, option)) }))
   return named(kept.on)
 }
 
@@ -42,7 +42,7 @@ async function whyNotSaved($: EngineInterface, value: LookName): Promise<string 
   const rows = await $.config.list().catch(() => null)
   const row = rows?.find(({ key }) => key === ROW)
   if (rows && !row) return `To keep it for new ones, ${toSet(`\`look\` to \`${value}\``, await optionsAt($))}.`
-  if (row?.isLocked) return 'Managed settings choose the look of new ones.'
+  if (row?.isLocked) return "A setting that can't be changed here chooses the look of new ones."
   try {
     const { deny } = await $.config.set({ key: ROW, value })
     return deny === undefined ? null : `Claude Code didn't save it: ${deny}`
@@ -56,7 +56,7 @@ async function save($: EngineInterface, live: Live): Promise<string | null> {
   const option = optionOf(live)
   const on = onNow((await $.state.get(LOOK)).value, option)
   if (on === option) return null
-  const change = (made: (was: Kept) => Kept): Promise<unknown> => update($, LOOK, (was?: Kept) => made(was ?? { on, over: [option] }))
+  const change = (made: (was: Kept) => Kept): Promise<unknown> => update($, LOOK, (was?: Kept) => (live.look = made(was ?? { on, over: [option] })))
   await change(was => ({ ...was, over: [option, on] }))
   const why = await whyNotSaved($, on)
   if (why === null) live.options = { ...live.options, look: on }
@@ -68,11 +68,11 @@ async function save($: EngineInterface, live: Live): Promise<string | null> {
 function saveSoon($: EngineInterface, live: Live): void {
   live.lookSoon?.cancel()
   live.lookSoon = $.clock.after(SAVE_MS, () => {
-    live.lookSaved = live.lookSaved.catch(() => {}).then(async () => {
+    live.lookSaved = live.lookSaved.then(async () => {
       const { value: kept } = await $.state.get(LOOK)
       const why = await save($, live)
       if (why && !kept?.isHeld) $.ui.toast(unmarked(why))
-    })
+    }).catch(() => {})
   })
 }
 
@@ -88,18 +88,20 @@ export async function setLook($: EngineInterface, live: Live, name: string | und
   if (name !== undefined && !to) return `There is no look of that name. The looks are ${listed(NAMES.map(one => `\`${one}\``))}. \`/model-router look\` alone goes to the next one.`
   const on = await turn($, live, to ? () => to : nextTo)
   live.lookSoon?.cancel()
-  await live.lookSaved.catch(() => {})
-  return await save($, live) ?? `The pane shows ${lookNamed(on).title} now, and in new sessions too.`
+  const saved = live.lookSaved.then(() => save($, live))
+  live.lookSaved = saved.then(() => {}, () => {})
+  return await saved ?? `The pane shows ${lookNamed(on).title} now, and in new sessions too.`
 }
 
-/** After a load of the mod: what was chosen before it stands, and is saved where the load came first. A look that the person set in the option since counts
- *  in place of it. */
+/** After a load of the mod, or of another conversation, which empties $.state: what was chosen before stands, and is saved where the load came first. A look that
+ *  the person set in the option since counts in place of it. */
 export async function settleLook($: EngineInterface, live: Live): Promise<void> {
-  const { value: kept } = await $.state.get(LOOK)
+  const kept = (await $.state.get(LOOK)).value ?? live.look
   if (!kept) return
   const option = optionOf(live)
   const on = onNow(kept, option)
   const isHeld = on !== option && !!kept.isHeld
-  await $.state.set(LOOK, { on, over: [option], ...(isHeld ? { isHeld } : {}) })
+  live.look = { on, over: [option], ...(isHeld ? { isHeld } : {}) }
+  await $.state.set(LOOK, live.look)
   if (on !== option && !isHeld) saveSoon($, live)
 }

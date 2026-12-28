@@ -66,7 +66,7 @@ const known = ({ saving: _, searches: _s, lookSaved: _l, ...live }: ReturnType<t
 test('a reload of the mod and a /clear leave what each fact outlives, and start the rest over', async () => {
   const { $, live, state } = conversation()
   const ofSession = { resumed: { on: 'claude-sonnet-5-6', own: 'claude-opus-5-6' }, own: 'low', logo: 'low', typed: 'high', flagged: 'high', advisor: 'claude-opus-5-6' }
-  const ofLoad = { shellLine: { line: ONE }, skills: { text: ONE, isNamed: true }, isPicking: true, isTold: true, isMistyped: true, isUnnoted: true, isQuiet: true, unwritten: '-', isApps: true, isTerminal: true, pid: '7', lookSoon: { cancel: () => {} } }
+  const ofLoad = { shellLine: { line: ONE }, skills: { text: ONE, isNamed: true }, isPicking: true, isTold: true, isMistyped: true, isUnnoted: true, isQuiet: true, unwritten: '-', isApps: true, isTerminal: true, pid: '7', look: { on: 'ladder', over: [] as string[] }, lookSoon: { cancel: () => {} } }
   Object.assign(live, ofSession, ofLoad, { loading: Promise.resolve(), effort: 'high', unsorted: ONE, queued: { said: ONE, before: live.book, from: 1 } })
   const outlives = new Set([...Object.keys(ofSession), ...Object.keys(ofLoad), 'options', 'agentEffort', 'seen', 'reading', 'offers', 'saving', 'lookSaved', 'underWay', 'searches', 'merged', 'isInteractive', 'runsAsAgent', 'isMarked', 'ids', 'mate', 'said', 'book', 'loops', 'turn', 'loading'])
   for (const key of Object.keys(begin({}))) if (!outlives.has(key)) Object.assign(live, { [key]: 'of this conversation' })

@@ -135,6 +135,7 @@ export const register: Register = (on, options) => {
           live.unsorted = null // it told of the rows before
           keepSession($, live)
           await keepClosed($, desk)
+          await settleLook($, live)
           if (live.said?.by) await edit($, live, book => book) // what the person picked, which the record that was read may lack
           refresh($, live, desk)
           // The conversation before may have had the routing off as Claude Code merged its settings.
