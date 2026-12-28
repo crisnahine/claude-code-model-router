@@ -51,7 +51,9 @@ test('a look is given the session worked out: sums and states for each model, wh
   assert.deepEqual(agents.filter(({ isSeen }) => isSeen).map(({ id }) => id), ['a26'])
   assert.deepEqual(agents.filter(({ from }) => from !== undefined).map(({ at, from }) => `${models[from!]!.name} to ${models[at]!.name}`).at(-1), 'opus to sonnet')
   assert.deepEqual([runs.length, runs.filter(({ ended }) => ended === undefined).length], [45, 4], 'each agent once, with those that have no row')
+  assert.deepEqual(runs.flatMap(({ isSeen }, at) => (isSeen ? [at] : [])), [26], 'and which failures the person has seen')
   assert.ok(runs.every(({ at, started, ended }) => models[at] && (ended ?? NOW) > started))
+  assert.deepEqual([undefined, true as const].map(colorless => sceneOf({ view: { ...VIEW, ...(colorless ? { colorless } : {}) }, manner: 'bars' }).isColorless), [false, true])
   assert.equal(sceneOf({ view: undefined, board: undefined, manner: 'bars' }).models.length, 0)
 })
 

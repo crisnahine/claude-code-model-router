@@ -41,6 +41,7 @@ export type Desk = {
   asked: (id: string) => { models: readonly string[]; effort: string | null } | undefined // the models an agent's requests named, the latest last, and the effort it runs at
   sent: Record<string, string> // what $.state last took, as text
   plain?: boolean
+  isColorless?: boolean
   cleared?: boolean // the conversation was cleared, so the last board is another conversation's
   old?: Map<string, Pick<Agent, 'started' | 'earlier'>> // the agents of cleared conversations, which Claude Code lists for a while after they end, and since when one that works does and what it had cost
   drawing?: 'once' | 'again' // the status is being drawn, and is drawn once more after that
@@ -339,6 +340,7 @@ export async function publish($: EngineInterface, desk: Desk, given: Given): Pro
   Object.assign(desk, { blocked: given.blocked, on: plainName(given.on) })
   try {
     desk.plain ??= await plainTerminal($)
+    desk.isColorless ??= !!(await $.env.get('NO_COLOR'))
     const { value: held } = await $.state.get(ROUTES)
     // A reload of the mod starts with no routes, and what it drew before still stands.
     if (desk.sent.routes === undefined && !desk.cleared) for (const [id, route] of Object.entries(held?.routes ?? {})) if (!desk.routes.has(id)) desk.routes.set(id, route)
@@ -353,7 +355,7 @@ export async function publish($: EngineInterface, desk: Desk, given: Given): Pro
     }
     const drawn = new Set([...desk.seen.values()].map(({ call }) => call))
     const shown = [...[...desk.routes].filter(([id], at) => at >= desk.routes.size - SHOWN || drawn.has(id)), ...[...desk.stages ?? []].filter(([id]) => drawn.has(id))]
-    const view = routesOf(given, shown, desk.plain)
+    const view = { ...routesOf(given, shown, desk.plain), ...(desk.isColorless ? { colorless: true as const } : {}) }
     const text = fresh(desk, 'routes', view, held)
     if (text !== undefined) {
       await $.state.set(ROUTES, view)

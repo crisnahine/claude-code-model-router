@@ -11,6 +11,7 @@ declare module 'claude-code' {
         ignored?: string // a minimum above the limit, which doesn't hold
         session?: { model: string; effort?: string }
         plain?: true
+        colorless?: true // NO_COLOR is set, so Claude Code draws a terminal without color
         // The models from the weakest up, with the work each one gets, or why it gets none.
         rungs?: { name: string; work?: string; out?: string; retry?: true }[]
         // `why` is a few plain words, and `reason` the router's own. The rest is known once the agent has run.

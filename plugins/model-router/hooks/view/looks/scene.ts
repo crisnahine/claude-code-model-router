@@ -12,10 +12,11 @@ export type Model = Rung
 /** An agent that has a row. `at` and `from` count `models`, and `from` is there where it was moved. */
 export type Actor = Bead & { id: string; name: string; started?: number; ended?: number; isSeen?: true }
 /** An agent from its first start to its end, also one that has no row any more. `rests`: when it was idle in between, until a message woke it. */
-export type Run = { at: number; state: State; started: number; ended?: number; rests?: readonly [from: number, to: number][] }
+export type Run = { at: number; state: State; started: number; ended?: number; rests?: readonly [from: number, to: number][]; isSeen?: true }
 
-/** `models` go from the strongest to the weakest, `agents` from the first that started to the last. `isWorking`: the pane is drawn again each second. */
-export type Scene = { manner: Manner; now: number; isWorking: boolean; models: Model[]; agents: Actor[]; counts: ReturnType<typeof counts>; cost: string; runs: Run[] }
+/** `models` go from the strongest to the weakest, `agents` from the first that started to the last. `isWorking`: the pane is drawn again each second. `isColorless`: the
+ *  terminal shows no color, so shape or word has to tell what a color would. */
+export type Scene = { manner: Manner; isColorless: boolean; now: number; isWorking: boolean; models: Model[]; agents: Actor[]; counts: ReturnType<typeof counts>; cost: string; runs: Run[] }
 
 const spanOf = (agent: Agent): Pick<Actor, 'started' | 'ended'> => {
   const ended = agent.ms === undefined ? undefined : endOf(agent)
@@ -37,7 +38,7 @@ export function sceneOf(shown: Pick<Shown, 'view' | 'board' | 'gone' | 'seen' | 
     const [model, { started, ended }] = [modelOf(agent, routeOf(view, agent)), spanOf(agent)]
     if (!model || started === undefined) return []
     const idle = (agent.rests ?? []).reduce((sum, [from, to]) => sum + to - from, 0)
-    return [{ at: rungOf(rungs, model), state: stateOf(agent.status), started: started - idle, ...(ended === undefined ? {} : { ended }), ...(agent.rests ? { rests: agent.rests } : {}) }]
+    return [{ at: rungOf(rungs, model), state: stateOf(agent.status), started: started - idle, ...(ended === undefined ? {} : { ended }), ...(agent.rests ? { rests: agent.rests } : {}), ...(seen.includes(sightOf(agent)) ? { isSeen: true } : {}) }]
   })
-  return { manner, now: shown.now ?? now ?? 0, isWorking: now !== undefined, models: rungs, agents: actors, counts: counts(agents, past), cost: total(agents, past), runs }
+  return { manner, isColorless: !!view?.colorless, now: shown.now ?? now ?? 0, isWorking: now !== undefined, models: rungs, agents: actors, counts: counts(agents, past), cost: total(agents, past), runs }
 }

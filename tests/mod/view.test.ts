@@ -2195,6 +2195,14 @@ test('a terminal with no UTF-8 locale or no Unicode face is drawn in ASCII', asy
     plain({ TERM: 'dumb' }), plain({}, 'windows'), plain({ WT_SESSION: '1' }, 'windows'), plain({ TERM_PROGRAM: 'vscode' }, 'windows'), plain({ LC_CTYPE: 'en_US.UTF-8', LANG: 'C' })]), [false, false, true, true, true, true, true, false, false, false])
 })
 
+test('the drawings are told of a terminal without color', async () => {
+  for (const [env, is] of [[{ NO_COLOR: '1' }, true], [{ NO_COLOR: '' }, undefined], [{}, undefined]] as [Record<string, string>, true | undefined][]) {
+    const { $, state } = engine({}, { env })
+    await publish($, desk(), given())
+    assert.equal((state.routes as Routes).colorless, is)
+  }
+})
+
 test('only a short plain model name is drawn, and a task\'s name as one clean line', async () => {
   const { $, state } = engine()
   const odd = 'claude-opus\u001b[31m rm -rf'
