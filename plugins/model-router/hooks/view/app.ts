@@ -30,18 +30,20 @@ export const modelMark = (kit: Kit, model: string): RenderElement => kit.Svg({ s
 
 /** An agent: its name, time and cost, and under them what it runs on and why. In a narrow pane the time and the cost end that second line,
  *  since in columns of their own they would leave the name no room. VS Code wraps a row that doesn't say `nowrap`, which would put
- *  each mark on a line of its own over a long text, and lets a text that stands in a row itself be no narrower than its longest word. */
-function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number): RenderElement {
-  const [isNarrow, isTiny] = [columns < NARROW, columns < TINY]
+ *  each mark on a line of its own over a long text, and lets a text that stands in a row itself be no narrower than its longest word. A low pane
+ *  has the reason and the effort only once the agent is unfolded, since with them hardly one agent was in sight. */
+function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number, isLow: boolean): RenderElement {
+  const [isNarrow, isTiny, isOpen] = [columns < NARROW, columns < TINY, isUnfolded(agent, shown)]
   const route = routeOf(shown.view, agent)
   const [model, state] = [modelOf(agent, route), stateOf(agent.status)]
   const [color, isPlain] = [stateColor(state), state === 'done' || state === 'working'] // these two are told by their mark alone
   const small = (children: RenderChildren, look: { dimColor?: true; color?: string; weight?: 'medium' | 'semibold' } = {}): RenderElement => kit.Text({ size: 'footnote', tabular: true, ...look, children })
   const figure = (width: number, text: string, look?: { dimColor: true }): RenderElement => kit.Box({ width, flexShrink: 0, justifyContent: 'flex-end', children: small(text || ' ', look) })
-  const [time, cost] = [timeOf(agent, shown.board?.now), costOf(agent)]
+  const isBrief = isLow && !isOpen && !!model
+  const [time, cost] = [timeOf(agent, shown.board?.now).replace(isBrief ? /(?<=m)\s\d+s$/ : /$^/, ''), costOf(agent)]
   // The words of an effort, a time and a cost wrap as one, where a line has room for them.
-  const apart = [textOf(effortPart(agent.effort ?? route?.effort, 'app')), ...(isNarrow ? [time, cost] : [])].filter(Boolean).map(text => [{ text: isTiny ? text.replaceAll('\u00a0', ' ') : held(text, 'app') }])
-  const why = textOf(joined([whyParts(route, 'app', model), ...apart], 'app'))
+  const apart = [isBrief ? '' : textOf(effortPart(agent.effort ?? route?.effort, 'app')), ...(isNarrow ? [time, cost] : [])].filter(Boolean).map(text => [{ text: isTiny ? text.replaceAll('\u00a0', ' ') : held(text, 'app') }])
+  const why = textOf(joined([isBrief ? [] : whyParts(route, 'app', model), ...apart], 'app'))
   return kit.Box({ key: `card-${agent.id}`, borderStyle: 'round', borderColor: 'promptBorder', paddingX: 1, paddingY: TIGHT, columnGap: 1, flexWrap: 'nowrap', ...(isTiny ? { flexDirection: 'column' as const } : {}), hover: { backgroundColor: 'userMessageBackground' }, children: [
     kit.Svg({ source: stateIcon(state, model), alt: isPlain ? state : '', width: 18, height: 18 }),
     kit.Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: [
@@ -53,7 +55,7 @@ function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number): Rende
       ...(model ? [kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [modelMark(kit, model), kit.Box({ flexDirection: 'column', flexShrink: 1, children: kit.Text({ size: 'footnote', wrap: 'wrap', children: [
         small(modelName(model), { weight: 'medium' }), ...(why ? [small(dot('app').text + why, { dimColor: true })] : []),
       ] }) })] })] : why ? [kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: why })] : []),
-      ...(isUnfolded(agent, shown) ? moreOf(agent, shown) : []).map(text => kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: text })),
+      ...(isOpen ? moreOf(agent, shown) : []).map(text => kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: text })),
     ] }),
   ] })
 }
@@ -67,7 +69,7 @@ function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow:
   const { acts, unfolded, open, gone = [], board, now } = shown
   const { working, trouble, ended, groups } = listOf(shown, isLow ? FEW : mostOf(shown))
   const draw = (agent: Agent): RenderElement => {
-    const card = agentCard(kit, agent, shown, columns)
+    const card = agentCard(kit, agent, shown, columns, isLow)
     return surface === 'desktop' ? kit.Button({ key: `agent-${agent.id}`, plain: true, onPress: () => acts.unfold(agent.id), children: card }) : card
   }
   const drawGroup = (group: Group): RenderElement[] => {
@@ -78,12 +80,17 @@ function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow:
     return [kit.Button({ key: group.key, label: `${foldMark(isOpen, 'app')} ${label}`, onPress: () => acts.open(group.key) }), ...agents.map(draw),
       ...(more > 0 ? [kit.Text({ size: 'footnote', dimColor: true, children: `${more} more, without a line of their own` })] : [])]
   }
-  const head = (title: string, ...buttons: RenderElement[]): RenderElement => kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', children: [kit.Text({ weight: 'semibold', children: title }), ...buttons] })
-  return kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [
-    ...(surface === 'desktop' ? [] : [head('Agents', kit.Button({ key: 'details', label: unfolded === ALL ? 'Hide details' : 'Show details', onPress: () => acts.unfold(ALL) }))]),
-    ...working.map(draw),
-    ...(trouble.length && groups.length ? [head('Failed or stopped', kit.Button({ key: 'seen', label: 'Seen', onPress: () => acts.putAway(trouble.map(sightOf)) }))] : []),
-    ...trouble.map(draw), ...ended.map(draw), ...groups.flatMap(drawGroup),
+  const head = (title: string, ...buttons: RenderElement[]): RenderElement => kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', children: [kit.Text({ weight: 'semibold', children: title }),
+    ...(buttons.length > 1 ? [kit.Box({ columnGap: 'sm', flexShrink: 0, children: buttons })] : buttons)] })
+  const details = surface === 'desktop' ? [] : [kit.Button({ key: 'details', label: unfolded === ALL ? 'Hide details' : 'Show details', onPress: () => acts.unfold(ALL) })]
+  const seen = kit.Button({ key: 'seen', label: 'Seen', onPress: () => acts.putAway(trouble.map(sightOf)) })
+  const isParted = trouble.length > 0 && groups.length > 0
+  const isFirst = isParted && !working.length // then no other heading has room for the details
+  const section = (...children: RenderElement[]): RenderElement[] => (children.length ? [kit.Box({ flexDirection: 'column', rowGap: TIGHT, children })] : [])
+  return kit.Box({ flexDirection: 'column', rowGap: 'md', children: [
+    ...section(...(surface === 'desktop' || isFirst ? [] : [head('Agents', ...details)]), ...[...working, ...(isParted ? [] : [...trouble, ...ended])].map(draw)),
+    ...(isParted ? section(head('Failed or stopped', ...(isFirst ? details : []), seen), ...trouble.map(draw)) : []),
+    ...section(...(isParted ? ended : []).map(draw), ...groups.flatMap(drawGroup)),
   ] })
 }
 

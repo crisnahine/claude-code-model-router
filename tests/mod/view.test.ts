@@ -21,7 +21,7 @@ const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/a
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
 const { drawAnswer, drawCall, drawPane, drawStatus, labelled } = await import('../../plugins/model-router/hooks/view/draw.ts')
 const { goneRoutes, groupsOf, inOrder, listOf, sightOf, whenOf, within } = await import('../../plugins/model-router/hooks/view/list.ts')
-const { counts, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
+const { ALL, counts, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
 const { chip, familyOf, lasted, modelName, money, plainName, rowsOf, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
 const { default: Moving } = await import('../../plugins/model-router/hooks/view/motion.ts')
@@ -591,6 +591,24 @@ test('an app that has few rows shows the agents before the map and the session, 
   }
   assert.deepEqual([12, 38, undefined].map(rows => drawn(rows).filter(text => /^done \d/.test(text)).length), [3, 8, 8])
   assert.deepEqual(drawn(12).filter(text => /^\[▸/.test(text)).map(text => /: (\d+) done/.exec(text)![1]), ['17'])
+})
+
+test('a low pane of an app says of each agent only its model, minutes and cost, until it is unfolded', () => {
+  const drawn = (rows: number, more: Partial<Shown> = {}): string => said(appPane(kit(), shown({ look: 'app', ...more }), 'vscode', 28, rows)).join('\n')
+  const [low, high, open] = [drawn(12), drawn(38), drawn(12, { unfolded: ALL })]
+  assert.ok(low.includes('Opus 5.5 · 2m · $0.200') && !low.includes('a second try') && !low.includes('high effort'), low)
+  for (const text of [high, open]) assert.ok(text.includes('a second try, one step up') && text.includes('high effort') && text.includes('2m 31s'), text)
+})
+
+test('an app keeps the failed apart from the others that are over, and Show details at the first heading', () => {
+  const agents = [...Array.from({ length: 28 }, (_, at) => agent(`d${at}`, { name: `done ${at}`, started: NOW - 90_000 + at, ms: 1000 })), FAILED]
+  for (const [board, keys] of [[agents, [['details', 'seen']]], [[...agents, WORKING], [['details'], ['seen']]]] as const) {
+    const pane = appPane(kit(), shown({ look: 'app', now: NOW, board: { ...BOARD, agents: [...board] } }), 'vscode')
+    const buttons = all(pane, 'Box').map(one => below(one).filter(child => child?.type === 'Button').map(({ props }) => props.key)).filter(found => found.some(key => ['details', 'seen'].includes(key)))
+    assert.deepEqual(buttons, keys)
+    const section = all(pane, 'Box').filter(one => said(one).some(text => text === 'Failed or stopped')).at(-2)!
+    assert.ok(said(section).includes('fix the flaky test') && !said(section).some(text => text.startsWith('done ')), said(section).join(' | '))
+  }
 })
 
 test('a narrow pane of an app gives a name its card\'s whole width, and lets each row with a button in it wrap', () => {

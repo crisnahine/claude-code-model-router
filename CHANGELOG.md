@@ -26,7 +26,7 @@
 - Where the ladder has no room for a mark for each agent, each line shows the share of the agents that ran on that model. The marks used to run into one another, and the oldest were left out.
 - A click on an agent in the pane also shows when it ended, and how many runs it had where a message woke it.
 - `/model-router usage` starts with the cost in all and the models that ran most. The agents follow, the dearest first, and of more than 12 the others are added up in one row. In a terminal the models of an agent share a row where they fit. The total used to stand under every agent's row, in a terminal often far below its edge. `--json` still has them all, as before.
-- In an app with few rows, such as VS Code's side bar, the pane shows the agents before the ladder.
+- In an app with few rows, such as VS Code's side bar, the pane shows the agents before the ladder. Each has one line under its name, with its model, minutes and cost, so more of them are in sight.
 
 ### Fixed
 

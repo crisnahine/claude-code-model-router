@@ -347,7 +347,7 @@ Failed or stopped                                                [ seen ]
 
 So each agent has a line or is counted in one. The pane keeps lines for about 30 agents, and more while more are at work. An open hour also lists the older ones, 200 at most in a terminal and 100 in an app, and counts the rest.
 
-Where the agents need the rows, the line on your session and your limits is left out first, then the ladder, then what needs you. Where they still don't all fit, the list scrolls, with a line under it that counts the rows out of sight. An app with few rows, such as VS Code's side bar, puts the agents before the ladder.
+Where the agents need the rows, the line on your session and your limits is left out first, then the ladder, then what needs you. Where they still don't all fit, the list scrolls, with a line under it that counts the rows out of sight. An app with few rows, such as VS Code's side bar, puts the agents before the ladder. It gives only the model, the minutes and the cost of each there, until you show the details.
 
 ### Switch routing for this session
 
