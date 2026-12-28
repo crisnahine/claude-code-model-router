@@ -1,5 +1,6 @@
 // An agent is about to start: its model, its effort and the note it starts with.
 import type { AgentSpawnInput, AgentSpawnResult, ClassicResultOf, EngineInterface } from 'claude-code'
+import { ranOn } from '../core/after'
 import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
 import { meantOf, routeCall, runOf, taskOf } from '../core/call'
@@ -227,8 +228,9 @@ export function firstRun($: EngineInterface, live: Live, agentId: string, text: 
   if (want && others.every(other => other?.effort === want.effort && other?.raiseOnly === want.raiseOnly && other?.most === want.most)) void edit($, live, book => wanting(book, agentId, want))
 }
 
-/** What a run ran at, as its last request carried it, for the redo that may follow. */
-export function ranAt({ reg }: Setup, model: string | null, effort: string | null) {
-  const family = reg.family(model)
+/** What a run ran at, for the redo that may follow. An answer's name tells what ran, and `isAsked` says that `model` is what the last request asked for. */
+export function ranAt(setup: Setup, model: string | null, effort: string | null, isAsked: boolean) {
+  const { reg } = setup
+  const family = reg.family(model && isAsked ? ranOn(setup, model) : model)
   return family ? { model: family, effort, level: reg.rung(family, effort) } : null
 }

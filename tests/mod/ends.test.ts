@@ -46,6 +46,19 @@ test('an agent left on a conversation whose own ID modelOverrides moves is said 
   assert.match(await asked(plain, 'explain'), /runs on \*\*opus\*\*[^\n]*\nWhy: no model is named, so it runs on its conversation's model, opus; where nobody/)
 })
 
+test('a redo climbs from the model that modelOverrides ran the last run on', async () => {
+  const s = await play({ model: ID.opus!, ...moves('opus', 'sonnet') })
+  // Without a name on the call the last request asks for the session's own ID, which the entry then moves.
+  const how = { runs: (sent: { model?: string }) => (sent.model ? ID.sonnet! : ID.opus!) }
+  const got = []
+  for (const description of ['Fix it', 'Redo: Fix it', 'Redo: Fix it']) {
+    const { steps, context } = await s.agent({ description }, how)
+    got.push([steps[0]!.effort, context.some(text => /brings nothing new/.test(text))])
+  }
+  assert.deepEqual(got, [['medium', false], ['high', false], ['xhigh', false]])
+  assert.equal((Object.values((await s.book()).runs.done)[0] as { model: string }).model, 'sonnet')
+})
+
 test('where modelOverrides may move the alias that goes out, explain says so and the note after a redo names no model', async () => {
   const down = await play({ model: ID.fable!, options: { max_tier: 'opus' }, ...moves('opus', 'sonnet') })
   assert.match(await asked(down, 'explain'), /runs on \*\*opus\*\*[^]*; the call goes out as opus, and modelOverrides runs one version of opus on sonnet\./)
