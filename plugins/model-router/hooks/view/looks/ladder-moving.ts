@@ -1,10 +1,10 @@
 // The ladder while an agent works: Claude Code draws this file on its own drawing thread, so the light on the rails costs no redraw of
 // the pane. It holds still where the person asked for less motion or looks at another window.
 import type { ClientModule } from 'claude-code'
-import { ladderLines } from './ladder'
-import type { Ladder } from './ladder'
-import type { Manner } from './marks'
-import { line } from './parts'
+import { ladderLines } from '../ladder'
+import type { Ladder } from '../ladder'
+import type { Manner } from '../marks'
+import { line } from '../parts'
 
 const BEAT_MS = 160
 

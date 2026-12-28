@@ -1,0 +1,51 @@
+// What one look of the pane is: the picture over the list, and how it marks a model and a state. The list, its order, the buttons and the text for a
+// screen reader are the pane's own, the same under each look.
+import type { Elements, RenderElement } from 'claude-code'
+import { sign, stateColor, stateMark, styleOf } from '../marks'
+import type { Manner, Part, State } from '../marks'
+import { modelIcon, stateIcon } from '../svg'
+import type { Scene } from './scene'
+
+export type TerminalKit = Elements['terminal']
+export type AppKit = Elements[Exclude<keyof Elements, 'terminal'>]
+/** A picture and the rows it takes, whatever it shows. */
+export type Picture = { rows: number; drawn: RenderElement }
+export type Icon = { source: string; width: number; height: number }
+
+/** An agent as a line of a table says it. `isQuiet`: it is done, or the person has seen how it ended. */
+export type Line = { name: string; state: State; model?: string; time: string; cost: string; isQuiet: boolean }
+
+export type Look = {
+  title: string
+  /** In a terminal: the picture in at most `width` cells, and after it lower ones for a pane with fewer rows, down to one line. None is asked for a
+   *  screen reader. A `Client` in it has a `key` of its own, so that the timers of one look end as another is drawn. */
+  terminal: (kit: TerminalKit, scene: Scene, width: number) => readonly Picture[]
+  /** In an app: the picture, about `width` pixels wide. */
+  app: (kit: AppKit, scene: Scene, width: number) => RenderElement | undefined
+  /** Before the line under a terminal's prompt. */
+  sign: (scene: Scene) => readonly Part[]
+  /** Before an agent in the list of a terminal, one cell. */
+  mark: (state: State, model: string | undefined, manner: Manner) => Part
+  /** The same in an app. */
+  stateIcon: (state: State, model: string | undefined) => Icon
+  /** Beside a model's name in an app, in the list and under a call. */
+  modelIcon: (model: string) => Icon
+  /** The picture says the counts and the cost, so the pane leaves its own line of them out. */
+  hasSums?: true
+  /** The list as a table in a terminal: what a line for an agent shows, in one row, and the head over them. The pane makes each line a button, so no `Client`
+   *  can stand in it. A pane under 52 cells has its own lines. */
+  table?: { head: (kit: TerminalKit, width: number, manner: Manner) => RenderElement; row: (kit: TerminalKit, line: Line, width: number, manner: Manner) => RenderElement }
+  /** The picture needs `scene.runs` with the agents that have no row any more. */
+  isOverTime?: true
+}
+
+/** The marks of a look that brings none of its own. */
+export const MARKS: Pick<Look, 'sign' | 'mark' | 'stateIcon' | 'modelIcon'> = {
+  sign: ({ manner }) => sign(manner),
+  mark: (state, model, manner) => {
+    const color = stateColor(state) ?? styleOf(model)?.color
+    return { text: stateMark(state, manner), ...(color ? { color } : {}) }
+  },
+  stateIcon: (state, model) => ({ source: stateIcon(state, model), width: 18, height: 18 }),
+  modelIcon: model => ({ source: modelIcon(model), width: 14, height: 17 }),
+}

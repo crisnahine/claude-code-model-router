@@ -1,12 +1,15 @@
-// The pane in a terminal: the sign and the count, the ladder, the agents, and what the person can do, each with the rows it takes.
+// The pane in a terminal: the sign and the count, the look's picture, the agents, and what the person can do, each with the rows it takes.
 import type { Elements, RenderElement } from 'claude-code'
-import { countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf, total } from './facts'
+import { countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf } from './facts'
 import type { Shown } from './facts'
-import { costOf, ladderLines, ladderOf, modelOf, routeOf } from './ladder'
-import type { Agent, Ladder } from './ladder'
+import { costOf, modelOf, routeOf } from './ladder'
+import type { Agent } from './ladder'
 import { listOf, mostOf, sightOf, whenOf, within } from './list'
 import type { Group } from './list'
-import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, money, ROUTE, rowsOf, sign, size, stateColor, stateMark, stateOf, styleOf, textOf } from './marks'
+import type { Line, Look } from './looks/look'
+import { sceneOf } from './looks/scene'
+import type { Scene } from './looks/scene'
+import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, money, ROUTE, rowsOf, sign, size, stateColor, stateOf, textOf } from './marks'
 import type { Part } from './marks'
 import { line } from './parts'
 
@@ -20,7 +23,7 @@ const NARROW = 52 // with fewer cells than this an agent's time and cost leave t
 const TINY = 10 // no pane is counted narrower
 const SLIM = 30 // with fewer cells than this no name is cut, since little of it would be left
 const [LATEST, FEWEST] = [5, 3] // of those that are over, the rows there have to be with the whole of what stands over them, and with less
-const SCROLLED = 10 // the rows a list that scrolls has to have for the ladder to stay
+const SCROLLED = 10 // the rows a list that scrolls has to have for the picture to stay
 const OPENED = 200 // the rows of an open group
 // The list's cards keep a column at their left for the pointer's bar, and the list one at its right for the scrollbar; the rest lines up with both.
 const [LEFT, BAR, RIGHT] = [2, 1, 3]
@@ -63,11 +66,7 @@ function factParts(agent: Agent, now: number | undefined, between: readonly Part
   return [...state, ...(state.length ? [{ text: '  ' }] : []), ...between, { text: timeOf(agent, now).padStart(7), dim: true }, { text: `  ${costOf(agent).padStart(8)}` }]
 }
 
-function markPart(agent: Agent, { view, manner }: Shown): Part {
-  const state = stateOf(agent.status)
-  const color = stateColor(state) ?? styleOf(modelOf(agent, routeOf(view, agent)))?.color
-  return { text: stateMark(state, manner), ...(color ? { color } : {}) }
-}
+const markPart = (agent: Agent, { view, manner, look }: Shown): Part => look.mark(stateOf(agent.status), modelOf(agent, routeOf(view, agent)), manner)
 
 /** An agent as a press on it unfolds it. */
 const agentBlock = (kit: Kit, agent: Agent, shown: Shown, width: number, own: readonly Block[], more: readonly Block[]): Block => ({
@@ -100,8 +99,17 @@ function shortCard(kit: Kit, agent: Agent, shown: Shown, width: number): Block {
 /** The cells that the longest name of a model takes in the list. */
 const modelCells = ({ board, view, gone = [] }: Shown): number => Math.max(0, ...[...board?.agents ?? [], ...gone.map(({ row }) => row)].map(one => modelName(modelOf(one, routeOf(view, one)) ?? '').length))
 
+/** An agent as the look's table shows it, in one row. */
+function tableRow(kit: Kit, agent: Agent, shown: Sized, width: number, table: NonNullable<Look['table']>): Block {
+  const model = modelOf(agent, routeOf(shown.view, agent))
+  const said: Line = { name: agent.name, state: stateOf(agent.status), ...(model ? { model } : {}), time: timeOf(agent, shown.board?.now), cost: costOf(agent), isQuiet: stateOf(agent.status) === 'done' || !!shown.seen?.includes(sightOf(agent)) }
+  return agentBlock(kit, agent, shown, width, [{ rows: 1, drawn: table.row(kit, said, width, shown.manner) }],
+    isUnfolded(agent, shown) ? [under(kit, shown, width, [[{ text: agent.name, strong: true }]]), under(kit, shown, width, runsOf(agent, shown)), ...unfolded(kit, agent, shown, width)] : [])
+}
+
 /** An agent in one row, or in more where its name is long. `isCut`: in one row whatever the name, all of which a press shows. */
 function agentRow(kit: Kit, agent: Agent, shown: Sized, width: number, isCut = false): Block {
+  if (shown.look.table && width >= NARROW) return tableRow(kit, agent, shown, width, shown.look.table)
   const model = modelOf(agent, routeOf(shown.view, agent))
   const most = Math.min(MODEL, shown.models, width - 4) // beside the two marks and their gaps
   const [sort, name] = model ? chip(model, shown.manner) : []
@@ -230,16 +238,16 @@ function folded(kit: Kit, shown: Sized, width: number, room: number, draw: Row, 
   return { blocks, rows: Math.max(rows, Math.min(opened, COUNTED)), most: groups.length ? most : Infinity }
 }
 
-/** The pane in as many rows as it has. A few agents each have a card. Of more, the ladder and those at work stay in sight, and what has no room stands in
+/** The pane in as many rows as it has. A few agents each have a card. Of more, the picture and those at work stay in sight, and what has no room stands in
  *  a line for the hour it ended in. In a low pane the agents come first: whatever else there is shows only where they have room. */
 export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): RenderElement {
-  const { view, board = { agents: [] }, manner } = given
+  const { board = { agents: [] }, manner } = given
   const { agents } = board
   const shown: Sized = { ...given, board, models: modelCells(given) }
   const width = Math.max(TINY, columns - LEFT - RIGHT)
-  const spent = total(agents, board.past)
-  const ladder = ladderOf(view, agents, board.past)
-  const { top, rungs, sums, head, draws, end, gap } = manner === 'spoken' ? spokenParts(kit, shown, width, ladder, spent) : drawnParts(kit, shown, width, ladder, spent)
+  const scene = sceneOf(shown)
+  const { top, pictures, sums, head, draws, end, gap } = manner === 'spoken' ? spokenParts(kit, shown, width, scene) : drawnParts(kit, shown, width, scene)
+  const tallest = pictures.slice(0, 1)
   const notes = notices(shown).map((text): Block => (manner === 'spoken' ? words(kit, [{ text }], width)
     : { rows: rowsOf(text, width - 2), drawn: kit.Box({ columnGap: 1, children: [line(kit, [{ text: '!', color: ROUTE, strong: true }]), line(kit, [{ text }], 'wrap')] }) }))
   const said = notes.length ? [column(kit, notes)] : []
@@ -247,7 +255,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   if (!agents.length && !board.past?.length) {
     const none = isOff(shown) || board.blocked ? [] : [quiet(kit, NO_AGENTS, width)]
     const bare = none.length ? none : said
-    for (const [some, rowGap] of [[[top, rungs, ...said, ...none, ...end, tools], gap], [[head, rungs, ...none, ...said, tools], 0], [[head, ...none, ...said, tools], 0], [[head, ...bare, tools], 0], [[head, ...bare], 0]] as const) {
+    for (const [some, rowGap] of [[[top, ...tallest, ...said, ...none, ...end, tools], gap], ...pictures.map(picture => [[head, picture, ...none, ...said, tools], 0] as const), [[head, ...none, ...said, tools], 0], [[head, ...bare, tools], 0], [[head, ...bare], 0]] as const) {
       if (height(some, rowGap) <= rows) return page(kit, some, rowGap).drawn
     }
     // Claude Code would cut a longer text off without a sign.
@@ -256,26 +264,27 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   if (manner === 'spoken') {
     const { working, trouble, ended, groups } = listOf(shown, mostOf(shown))
     const cards = [...[...working, ...trouble, ...ended].map(agent => spokenCard(kit, agent, shown, width)), ...groups.flatMap(group => groupBlocks(kit, group, shown, width, spokenCard))]
-    return page(kit, [top, rungs, ...said, sums, scroller(kit, cards, 0, LEFT), tools], 0).drawn
+    return page(kit, [top, ...pictures, ...said, ...sums, scroller(kit, cards, 0, LEFT), tools], 0).drawn
   }
   const card = draws.at(-1)![0]
+  const heading: Block[] = shown.look.table && width >= NARROW ? [{ rows: 1, hasMargins: true, drawn: kit.Box({ paddingLeft: LEFT, paddingRight: RIGHT, children: shown.look.table.head(kit, width, manner) }) }] : []
+  const headed = (list: Block): Block => (heading.length ? together(kit, [...heading, list]) : list)
   // Each agent whole, where all have a row on the board.
   if (!board.past?.length) {
     const { working, trouble, ended } = listOf(shown, agents.length)
-    const every = (draw: typeof agentCard, rowGap: number): Block => scroller(kit, [...working, ...trouble, ...ended].map(agent => draw(kit, agent, shown, width)), rowGap, LEFT - BAR)
-    for (const whole of [...draws.map(([draw, rowGap]) => page(kit, [top, rungs, ...said, sums, every(draw, rowGap), ...end, tools], gap)), ...(width < NARROW ? [page(kit, [head, rungs, every(card, 0), ...said, tools], 0)] : [])]) {
+    const every = (draw: Row, rowGap: number): Block => scroller(kit, [...working, ...trouble, ...ended].map(agent => draw(kit, agent, shown, width)), rowGap, LEFT - BAR)
+    for (const whole of [...draws.map(([draw, rowGap]) => page(kit, [top, ...tallest, ...said, ...sums, headed(every(draw, rowGap)), ...end, tools], gap)), ...(width < NARROW ? [page(kit, [head, ...tallest, every(card, 0), ...said, tools], 0)] : [])]) {
       if (whole.rows <= rows) return whole.drawn
     }
   }
   const room = (sections: readonly Block[], rowGap = 0): number => rows - height(sections, rowGap) - rowGap
-  const wide = [top, rungs, ...said, sums, ...end, tools]
-  const roomy = folded(kit, shown, width, room(wide, gap), card, true)
-  if (roomy.rows <= room(wide, gap) && roomy.most >= LATEST) return page(kit, [top, rungs, ...said, sums, together(kit, roomy.blocks()), ...end, tools], gap).drawn
+  const wide = room([top, ...tallest, ...said, ...sums, ...end, tools], gap) - heading.length
+  const roomy = folded(kit, shown, width, wide, card, true)
+  if (roomy.rows <= wide && roomy.most >= LATEST) return page(kit, [top, ...tallest, ...said, ...sums, together(kit, [...heading, ...roomy.blocks()]), ...end, tools], gap).drawn
   const [space, foot] = [blank(kit), rows < LEAST ? [] : [buttons(kit, shown, width, true)]]
-  const [over, below] = [[head, rungs], [...said, tools]]
-  const parted = [over, below, cutRow, true] as const
+  const [over, below] = [[head, ...tallest], [...said, tools]]
   // Each with whether an empty row parts its sections. The first that shows everything is taken. Of a few agents the names stay whole before that.
-  const tight: (readonly [above: readonly Block[], below: readonly Block[], draw: Row, isApart: boolean])[] = [[over, below, card, true], [over, below, agentRow, true], ...(board.past?.length ? [] : [[over, below, agentRow, false] as const]), parted, [over, below, cutRow, false],
+  const tight: (readonly [above: readonly Block[], below: readonly Block[], draw: Row, isApart: boolean])[] = [[over, below, card, true], [over, below, agentRow, true], ...(board.past?.length ? [] : [[over, below, agentRow, false] as const]), ...[over, ...pictures.slice(1).map(picture => [head, picture])].flatMap(above => [[above, below, cutRow, true], [above, below, cutRow, false]] as const),
     [[head], below, cutRow, false], [[head], [tools], cutRow, false], [[head], [], cutRow, false]]
   const drawn = ([above, under, draw, isApart]: (typeof tight)[number]): { isWhole: boolean; pane: () => RenderElement; free: number } => {
     const [first, last] = isApart ? [[...above, space], [space, ...under]] : [above, under]
@@ -287,47 +296,53 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
     const { isWhole, pane } = drawn(one)
     if (isWhole) return pane()
   }
-  const scrolled = drawn(parted)
-  if (scrolled.free >= SCROLLED) return scrolled.pane()
+  // The list scrolls. The tallest picture stays that leaves room for those at work and for the failed.
+  const { working, trouble } = listOf(shown, 0)
+  const aboves = pictures.length ? pictures.map(picture => [head, picture]) : [[head]]
+  for (const [at, above] of aboves.entries()) {
+    const { free, pane } = drawn([above, below, cutRow, true])
+    if (free >= (at === aboves.length - 1 ? SCROLLED : Math.max(SCROLLED, working.length + trouble.length + 2))) return pane()
+  }
   const { blocks } = folded(kit, shown, width, room([head, ...foot]), cutRow, false)
   const all = agents.length + (board.past ?? []).reduce((sum, { count }) => sum + count, 0)
   const isUncounted = all > 1 && room([head, ...foot]) === COUNTED - 1
   return page(kit, [head, ...blocks(), ...(isUncounted ? [quiet(kit, `${all - 1} more`, width)] : []), ...foot], 0).drawn
 }
 
-type Draw = readonly [typeof agentCard, rowGap: number]
-/** What a pane is made of. `head` stands for the top, the ladder and the counts where there is little room, and the last of `draws` takes the fewest rows. */
-type Parts = { top: Block; rungs: Block; sums: Block; head: Block; draws: readonly Draw[]; end: Block[]; gap: number }
+type Draw = readonly [Row, rowGap: number]
+/** What a pane is made of. `pictures` has the look's, the tallest first. `head` stands for the top, the picture and the counts where there is little room, and
+ *  the last of `draws` takes the fewest rows. */
+type Parts = { top: Block; pictures: readonly Block[]; sums: Block[]; head: Block; draws: readonly Draw[]; end: Block[]; gap: number }
 
-function drawnParts(kit: Kit, shown: Shown, width: number, ladder: Ladder, spent: string): Parts {
-  const { board = { agents: [] }, manner } = shown
+function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts {
+  const { board = { agents: [] }, manner, look } = shown
+  const { cost: spent } = scene
   const { agents, past } = board
   const cost: Part[] = spent ? [{ text: held(spent, manner), strong: true }, { text: held(' est.', manner), dim: true }] : []
   const state = leadOf(board)
   const isUrgent = !!state.color // that it is off, or lets no agent start, has to show
   const [title, name] = [sign(manner), { text: 'Model Router', strong: true as const }]
   const short = [...title, ...(agents.length ? fitted(counts(agents, past), cost, manner, width - size(title) - (isUrgent ? size([state]) + 2 : 0)) : [name])]
-  const drawn = ladderLines(ladder, width, manner)
+  const pictures = look.terminal(kit, scene, width)
   return {
     top: column(kit, [ends(kit, width, [...title, name], [state]), words(kit, sessionParts(shown), width)]),
-    rungs: { rows: drawn.length, drawn: board.now === undefined ? kit.Box({ flexDirection: 'column', children: drawn.map(parts => line(kit, parts)) })
-      : kit.Client({ key: 'ladder', module: './motion.ts', props: { ladder, width, manner }, width, height: drawn.length }) },
-    sums: ends(kit, width, countParts(agents, shown), cost),
+    pictures,
+    sums: look.hasSums && pictures.length ? [] : [ends(kit, width, countParts(agents, shown), cost)],
     head: ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []),
-    draws: [[agentCard, 1], [agentCard, 0], ...(width < NARROW ? [[shortCard, 0]] as const : [])], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
+    draws: look.table && width >= NARROW ? [[agentRow, 0]] : [[agentCard, 1], [agentCard, 0], ...(width < NARROW ? [[shortCard, 0]] as const : [])], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
   }
 }
 
 /** For a screen reader: flat text that changes only as an agent does. */
-function spokenParts(kit: Kit, shown: Shown, width: number, { rungs }: Ladder, spent: string): Parts {
+function spokenParts(kit: Kit, shown: Shown, width: number, { models, cost }: Scene): Parts {
   const { board = { agents: [] }, manner } = shown
   const { agents } = board
   const says = (text: string): Block => words(kit, [{ text }], width)
   return {
     top: column(kit, [says(`Model Router, ${leadOf(board).text}`), words(kit, sessionParts(shown), width)]),
-    rungs: column(kit, rungs.map(({ name, work, out, count, usd, isShort }) =>
-      says(`${modelName(name)}: ${count ? `${count} ${count === 1 ? 'agent' : 'agents'}${usd ? `, ${isShort ? 'at least ' : ''}${money(usd)}` : ''}` : out ?? (agents.length ? 'no agent' : work ?? 'no agent')}`))),
-    sums: words(kit, joined([countParts(agents, shown), spent ? [{ text: `${spent} est.` }] : []], manner), width), head: words(kit, statusParts(board, manner), width),
+    pictures: [column(kit, models.map(({ name, work, out, count, usd, isShort }) =>
+      says(`${modelName(name)}: ${count ? `${count} ${count === 1 ? 'agent' : 'agents'}${usd ? `, ${isShort ? 'at least ' : ''}${money(usd)}` : ''}` : out ?? (agents.length ? 'no agent' : work ?? 'no agent')}`)))],
+    sums: [words(kit, joined([countParts(agents, shown), cost ? [{ text: `${cost} est.` }] : []], manner), width)], head: words(kit, statusParts(board, manner), width),
     draws: [], end: [], gap: 0,
   }
 }

@@ -12,8 +12,8 @@ export type Past = NonNullable<Board['past']>[number]
 export type Gone = PluginState['model-router']['gone'][number]
 type Listed = NonNullable<Routes['rungs']>[number]
 
-/** `usd` is 0 where nothing is known of it, and `isShort` where it is only the least it can be. */
-type Rung = { name: string; work?: string; out?: string; count: number; usd: number; isShort: boolean }
+/** `usd` is 0 where nothing is known of it, and `isShort` where it is only the least it can be. `states` counts its agents by state. */
+export type Rung = { name: string; work?: string; out?: string; count: number; usd: number; isShort: boolean; states: Partial<Record<State, number>> }
 /** `at` and `from` count the rungs from the top. `from` is set for an agent that was moved. */
 export type Bead = { state: State; at: number; from?: number }
 export type Ladder = { rungs: Rung[]; beads: Bead[] }
@@ -48,16 +48,21 @@ export const endOf = ({ started, ms }: Agent): number | undefined => (started ==
 
 const isOn = (name: string, model: string): boolean => (familyOf(model) ? familyOf(name) === familyOf(model) : model.toLowerCase().includes(name.toLowerCase()))
 
+/** The rung a model stands on, -1 where none is for it. The person can rank a second model of a family, so of its rungs the one whose name says the most
+ *  of the model's own comes first. */
+export function rungOf(rungs: readonly Pick<Rung, 'name'>[], model: string): number {
+  const fits = rungs.flatMap(({ name }, at) => (name !== OTHER && isOn(name, model) ? [{ at, said: model.toLowerCase().includes(name.toLowerCase()) ? name.length : 0 }] : []))
+  return fits.length ? fits.reduce((best, one) => (one.said > best.said ? one : best)).at : rungs.findIndex(({ name }) => name === OTHER)
+}
+
 export function ladderOf(view: Routes | undefined, agents: readonly Agent[], past: readonly Past[] = []): Ladder {
   const listed: readonly Listed[] = view?.rungs ?? []
-  const rungs: Rung[] = [...listed].reverse().map(({ name, work, out }) => ({ name, ...(work ? { work } : {}), ...(out ? { out } : {}), count: 0, usd: 0, isShort: false }))
-  /** The person can rank a second model of a family, so of its rungs the one whose name says the most of the model's own comes first. */
+  const rungs: Rung[] = [...listed].reverse().map(({ name, work, out }) => ({ name, ...(work ? { work } : {}), ...(out ? { out } : {}), count: 0, usd: 0, isShort: false, states: {} }))
   const on = (model: string): number => {
-    const fits = rungs.flatMap(({ name }, at) => (name !== OTHER && isOn(name, model) ? [{ at, said: model.toLowerCase().includes(name.toLowerCase()) ? name.length : 0 }] : []))
-    if (fits.length) return fits.reduce((best, one) => (one.said > best.said ? one : best)).at
-    const other = rungs.findIndex(({ name }) => name === OTHER)
-    return other >= 0 ? other : rungs.push({ name: OTHER, count: 0, usd: 0, isShort: false }) - 1
+    const at = rungOf(rungs, model)
+    return at >= 0 ? at : rungs.push({ name: OTHER, count: 0, usd: 0, isShort: false, states: {} }) - 1
   }
+  const add = ({ states }: Rung, status: string, count: number): void => { states[stateOf(status)] = (states[stateOf(status)] ?? 0) + count }
   const beads = agents.flatMap((agent): Bead[] => {
     const route = routeOf(view, agent)
     const model = modelOf(agent, route)
@@ -65,14 +70,16 @@ export function ladderOf(view: Routes | undefined, agents: readonly Agent[], pas
     const [at, move] = [on(model), moveOf(route, model)]
     const rung = rungs[at]!
     rung.count++
+    add(rung, agent.status, 1)
     rung.usd += knownCost(agent)
     rung.isShort ||= isCostOpen(agent)
     return [{ state: stateOf(agent.status), at, ...(move && on(move.from) !== at ? { from: on(move.from) } : {}) }]
   })
-  for (const { model, count, usd, isOpen } of past) {
+  for (const { model, status, count, usd, isOpen } of past) {
     if (!model) continue
     const rung = rungs[on(model)]!
     Object.assign(rung, { count: rung.count + count, usd: rung.usd + usd, isShort: rung.isShort || !!isOpen })
+    add(rung, status, count)
   }
   return { rungs: rungs.map(rung => (isTelling(rung.usd, rung.isShort) ? rung : { ...rung, usd: 0 })), beads }
 }

@@ -9,6 +9,8 @@ import type { Desk, Given } from '../../plugins/model-router/hooks/mod/board.ts'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent, Board, Gone, Past, Route, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Manner, Part } from '../../plugins/model-router/hooks/view/marks.ts'
+import { all, below, kit, listed, past, plainly, raw, rooms, said, sizeOf } from './drawing.ts'
+import type { Node } from './drawing.ts'
 import { play } from './play.ts'
 import type { Marks } from '../../plugins/model-router/hooks/core/records.ts'
 import type { Decision } from '../../plugins/model-router/hooks/core/types.ts'
@@ -24,9 +26,10 @@ const { goneRoutes, groupsOf, inOrder, listOf, sightOf, whenOf, within } = await
 const { ALL, counts, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
 const { chip, cut, familyOf, lasted, modelName, money, plainName, rowsOf, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
-const { default: Moving } = await import('../../plugins/model-router/hooks/view/motion.ts')
+const { default: Moving } = await import('../../plugins/model-router/hooks/view/looks/ladder-moving.ts')
 const { callParts, line } = await import('../../plugins/model-router/hooks/view/parts.ts')
 const { mapOf, modelIcon, stateIcon } = await import('../../plugins/model-router/hooks/view/svg.ts')
+const { lookNamed } = await import('../../plugins/model-router/hooks/view/looks/index.ts')
 const { terminalPane } = await import('../../plugins/model-router/hooks/view/terminal.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { runsAs } = await import('../../plugins/model-router/hooks/core/claude.ts')
@@ -36,8 +39,6 @@ const { tried } = await import('../../plugins/model-router/hooks/core/report.ts'
 const { blockOf, rungsOf, whyOf } = await import('../../plugins/model-router/hooks/view/why.ts')
 const { aroundOf, begin } = await import('../../plugins/model-router/hooks/mod/live.ts')
 
-/** The words as a person reads them: a space that keeps two of them on one line looks like any other. */
-const plainly = (text: string): string => text.replaceAll('\u00a0', ' ')
 const textOf = (parts: readonly Part[]): string => plainly(written(parts))
 const NOW = 1_800_000_000_000
 const ASCII = /^[\x20-\x7e]*$/
@@ -57,24 +58,9 @@ const FAILED = agent('a2', { name: 'fix the flaky test', call: 't2', model: 'cla
 const WORKING = agent('a3', { name: 'fix it again', call: 't3', model: 'claude-opus-5-5', status: 'running', usd: 0.2, started: NOW - 151_000, doing: 'Reading the fixtures', type: 'general-purpose', tokens: 21_900 })
 const BOARD: Board = { model: 'claude-opus-5-5', routing: true, now: NOW, agents: [DONE, FAILED, WORKING] }
 const none = async (): Promise<void> => {}
-const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, board: BOARD, manner: 'bars', acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none }, ...more })
+const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, board: BOARD, manner: 'bars', look: lookNamed('ladder'), acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none }, ...more })
 const lines = (parts: readonly (readonly Part[])[]): string[] => parts.map(textOf)
 
-// What a surface builds from the constructors: the tree as plain objects.
-type Node = { type: string; props: Record<string, any> }
-const kit = (): any => Object.fromEntries(['Box', 'Text', 'Button', 'Svg', 'Client', 'Markdown'].map(type => [type, (props: object): Node => ({ type, props: props as Record<string, any> })]))
-const below = (node: any): any[] => (Array.isArray(node) ? node : node?.props ? [node.props.children].flat() : []).filter(Boolean)
-const all = (node: any, type: string): Node[] => [...(node?.type === type ? [node] : []), ...below(node).flatMap(one => all(one, type))]
-/** Every line of text, and the words of every button and picture, top to bottom, with the spaces that keep two words on one line. */
-function raw(node: any): string[] {
-  if (typeof node === 'string') return [node]
-  if (node?.type === 'Text') return [below(node).flatMap(raw).join('')]
-  if (node?.type === 'Client') return ladderLines(node.props.props.ladder, node.props.props.width, node.props.props.manner).map(written)
-  if (node?.type === 'Markdown') return [node.props.text]
-  return [...(node?.props?.label ? [`[${node.props.label}]`] : []), ...(node?.props?.alt ? [`(${node.props.alt})`] : []), ...below(node).flatMap(raw)]
-}
-/** The same as a person reads it. */
-const said = (node: any): string[] => raw(node).map(plainly)
 const inTerminal = (more: Partial<Shown> = {}, columns = 100, rows = 40): string[] => said(terminalPane(kit(), shown(more), columns, rows))
 const inApp = (more: Partial<Shown> = {}, surface: 'desktop' | 'vscode' | 'mobile' = 'desktop'): string[] => said(appPane(kit(), shown({ manner: 'app', ...more }), surface, 52))
 
@@ -950,42 +936,6 @@ test('in a pane with rows enough the counts wrap where they have no room beside 
   assert.deepEqual([said(row).at(-1), all(row, 'Text').find(({ props }) => props.wrap)!.props.wrap], ['$0.265 est.', 'wrap'])
 })
 
-// How Claude Code lays the pane out, written apart from the pane's own count of its rows: a text wraps at its spaces, a row's last part keeps its width.
-const breaks: RegExp[] = []
-const wrapped = (text: string, room: number): number => (text.match(breaks[room] ??= new RegExp(`\\S{${room}}|(?! ).{0,${room - 1}}\\S(?= |$)`, 'g')) ?? ['']).length
-type Size = { rows: number; cells: number }
-const sizes = new WeakMap<object, Map<number, Size>>()
-function sizeOf(node: any, room = Infinity): Size {
-  if (!sizes.has(node)) sizes.set(node, new Map())
-  const known = sizes.get(node)!
-  if (!known.has(room)) known.set(room, measured(node, room))
-  return known.get(room)!
-}
-function measured(node: any, room: number): Size {
-  if (node.type === 'Text') {
-    const [text] = raw(node) as [string]
-    return { rows: node.props.wrap === 'wrap' && room < Infinity ? wrapped(text, room) : 1, cells: Math.min(room, text.length) }
-  }
-  if (node.type === 'Client') return { rows: node.props.height, cells: node.props.width }
-  if (node.type === 'Button') return node.props.label ? { rows: 1, cells: node.props.label.length + 4 } : sizeOf(node.props.children, room)
-  const { flexDirection, flexWrap, rowGap = 0, columnGap = 0, paddingLeft = 0, paddingRight = 0, width = room } = node.props
-  const [inner, inside] = [Math.min(width, room) - paddingLeft - paddingRight, below(node)]
-  if (flexDirection === 'column') return { rows: inside.reduce((sum, one) => sum + sizeOf(one, inner).rows, rowGap * Math.max(0, inside.length - 1)), cells: Math.max(0, ...inside.map(one => sizeOf(one).cells)) }
-  const cells = inside.map(one => sizeOf(one).cells)
-  if (flexWrap) return { rows: cells.reduce(([rows, end], one) => (end && end + one > inner ? [rows + 1, one + columnGap] : [rows, end + one + columnGap]), [1, 0])[0]!, cells: inner }
-  const whole = cells.reduce((sum, one) => sum + one, columnGap * (inside.length - 1))
-  const gives = inside.findIndex(one => one.props.flexShrink !== 0 && one.props.wrap !== undefined || one.props.flexShrink === 1)
-  return { rows: Math.max(...inside.map((one, at) => sizeOf(one, at === gives ? inner - whole + cells[at]! : undefined).rows)), cells: whole }
-}
-
-/** The agents a pane has a row for, and how many its groups count. */
-function listed(pane: any, agents: readonly Agent[]): { own: string[]; grouped: number } {
-  const keys = all(pane, 'Button').map(({ props }) => String(props.key))
-  const groups = all(pane, 'Button').filter(({ props }) => /^(?:hour|day)-|^before$/.test(props.key))
-  const grouped = groups.flatMap(group => said(group)).reduce((sum, text) => sum + [...text.matchAll(/(\d+) (?:done|failed|stopped|ended|waiting)/g)].reduce((all, [, count]) => all + Number(count), 0), 0)
-  return { own: agents.map(({ id }) => id).filter(id => keys.includes(`agent-${id}`)), grouped }
-}
-
 test('in a pane of any size each agent has a row or is counted in a group, and those at work stand first', () => {
   const names = ['port it', 'fix the flaky test in the payment module', 'map', 'a very long description of the work that this one agent has to do, longer than any pane is wide']
   const many = Array.from({ length: 30 }, (_, at) => agent(`m${at}`, { name: names[at % 4]!, call: `t${at % 3 + 1}`, model: ['haiku', 'opus'][at % 2]!, status: at === 2 ? 'running' : at % 5 ? 'completed' : 'failed', usd: at / 9, started: NOW - (40 - at) * 900_000, ms: at * 7000 }))
@@ -1029,28 +979,6 @@ test('where each agent is one line, the models stand in a column, with the state
   assert.equal(new Set(facts.map(line => line.length - line.search(/[▁▃▅▇]/))).size, 1)
 })
 
-/** Each text of a pane that wraps, with the cells it has where Claude Code lays it out. */
-function rooms(node: any, room: number): [text: string, room: number][] {
-  if (node.type === 'Text') return node.props.wrap === 'wrap' ? [[raw(node)[0]!, room]] : []
-  if (node.type === 'Client' || node.props.label) return []
-  if (node.type === 'Button') return rooms(node.props.children, room)
-  const { flexDirection, flexWrap, columnGap = 0, paddingLeft = 0, paddingRight = 0, width = room } = node.props
-  const [inner, inside] = [Math.min(width, room) - paddingLeft - paddingRight, below(node)]
-  if (flexDirection === 'column' || flexWrap) return inside.flatMap(one => rooms(one, inner))
-  const cells = inside.map(one => sizeOf(one).cells)
-  const over = Math.max(0, cells.reduce((sum, one) => sum + one, columnGap * (inside.length - 1)) - inner)
-  const gives = inside.findIndex(one => one.props.flexShrink !== 0)
-  return inside.flatMap((one, at) => rooms(one, cells[at]! - (at === gives ? over : 0)))
-}
-/** The most cells by which a part of a pane that can't give way stands past its edge. */
-function past(node: any, room: number): number {
-  if (node.type === 'Text' || node.type === 'Client' || node.props.label) return 0
-  if (node.type === 'Button') return past(node.props.children, room)
-  const { flexDirection, flexWrap, columnGap = 0, paddingLeft = 0, paddingRight = 0, width = room } = node.props
-  const [inner, inside] = [Math.min(width, room) - paddingLeft - paddingRight, below(node)]
-  const stiff = flexDirection === 'column' || flexWrap ? 0 : inside.filter(one => one.props.flexShrink === 0 || one.props.wrap !== 'wrap' && one.type === 'Text').reduce((sum, one) => sum + sizeOf(one).cells, columnGap * (inside.length - 1))
-  return Math.max(width - room, stiff - inner, ...inside.map(one => past(one, inner)))
-}
 const NAMES = ['Review the retry design in the payment module', 'Find every caller of parseConfig', 'Fix the flaky checkout test', 'Port the settings page to the new form']
 const FOUR = NAMES.map((name, at) => agent(`n${at}`, { name, call: `t${at % 3 + 1}`, model: `claude-${['haiku-5-5', 'sonnet-5-6', 'opus-5-6'][at % 3]!}`, status: ['killed', 'failed', 'completed', 'waiting'][at]!, usd: 1.24, ms: 754_000 }))
 

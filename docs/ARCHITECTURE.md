@@ -76,9 +76,20 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `board.ts`, `status.ts` | What the drawings are drawn from, and how the pane opens and closes |
 | `offer.ts` | When the line above the prompt offers the pane, and the sentence for a screen reader in its place |
 
-`hooks/view` draws what `board.ts` and `status.ts` left in `$.state`, and its drawings decide nothing. `draw.ts` is its entry. `terminal.ts` draws the pane for a terminal and `app.ts` for the desktop app, VS Code and the phone, which the mod types name as a surface. `answers.ts` draws what `/model-router` answers in a terminal. `motion.ts` moves the light on the ladder. Claude Code loads it by its path and draws it on its own thread. `list.ts` says which agents the pane lists, in what order and in which groups, and draws nothing. `facts.ts`, `ladder.ts`, `marks.ts`, `parts.ts` and `svg.ts` hold what the drawings share.
+`hooks/view` draws what `board.ts` and `status.ts` left in `$.state`, and its drawings decide nothing. `draw.ts` is its entry. `terminal.ts` draws the pane for a terminal and `app.ts` for the desktop app, VS Code and the phone, which the mod types name as a surface. `answers.ts` draws what `/model-router` answers in a terminal. `list.ts` says which agents the pane lists, in what order and in which groups, and draws nothing. `facts.ts`, `ladder.ts`, `marks.ts`, `parts.ts` and `svg.ts` hold what the drawings share.
 
 `why.ts` is the exception, since `spawns.ts` and `status.ts` call it and no drawing does. It has the few words for each reason, so a new kind of reason in core needs a line there. It also says what work each model gets, and tries calls out through `routeCall` to see which models still take one.
+
+### `hooks/view/looks`: the looks of the pane
+
+A look brings a picture, its marks for a model and a state, and a sign for the line under the prompt. What the pane lists, its buttons and its text for a screen reader are the same under each. `look.ts` says what a look is, and `index.ts` has the table that the drawings ask, so none of them knows a look by name. `scene.ts` works out what a look draws from: the models with their sums, the agents, and each run from start to end. No look reads the board itself. A look that throws draws nothing, and the list stays.
+
+To add a look:
+
+1. Write `looks/<name>.ts`, which exports one `Look`. Spread `MARKS` into it for each mark that it doesn't bring.
+2. Return the terminal's pictures from the tallest to one line. The pane takes the tallest that leaves the agents room.
+3. Put what moves in `looks/<name>-moving.ts`, and name that file in a `Client` with a key of its own. Claude Code draws it on its own thread. Use one timer that runs only while there is something to move.
+4. Add a row to the table in `index.ts`.
 
 ### `classic`: the adapter to files
 

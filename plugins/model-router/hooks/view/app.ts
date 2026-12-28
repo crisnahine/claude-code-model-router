@@ -1,15 +1,16 @@
 // The pane in the desktop app, VS Code and the phone: the count, the map, what needs the person, and a card for each agent.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
-import { ALL, counts, countPart, ESTIMATES, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, sessionParts, timeOf, total } from './facts'
+import { ALL, counts, countPart, ESTIMATES, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, sessionParts, timeOf } from './facts'
 import type { Shown } from './facts'
-import { costOf, ladderOf, modelOf, routeOf } from './ladder'
+import { costOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
 import { listOf, mostOf, sightOf, whenOf, within } from './list'
 import type { Group } from './list'
+import type { Look } from './looks/look'
+import { sceneOf } from './looks/scene'
 import { dot, foldMark, held, joined, modelName, stateColor, stateOf, textOf } from './marks'
 import type { Part } from './marks'
 import { effortPart, line, whyParts } from './parts'
-import { mapOf, modelIcon, stateIcon } from './svg'
 
 type Surface = Exclude<keyof Elements, 'terminal'>
 type Kit = Elements[Surface]
@@ -25,8 +26,8 @@ const TIGHT = 0.3 // of a row. VS Code draws no step this small under its name
  *  them. A dot stays with its word. */
 const loosened = (parts: readonly Part[], isTiny: boolean): Part[] => parts.map(part => (isTiny ? { ...part, text: part.text.replace(/\u00a0(?!·)/g, ' ') } : part))
 
-/** A model's bars, for beside its name: a reader that can't see them has the name. */
-export const modelMark = (kit: Kit, model: string): RenderElement => kit.Svg({ source: modelIcon(model), alt: '', width: 14, height: 17 })
+/** A model's mark, for beside its name: a reader that can't see it has the name. */
+export const modelMark = (kit: Kit, look: Look, model: string): RenderElement => kit.Svg({ ...look.modelIcon(model), alt: '' })
 
 /** An agent: its name, time and cost, and under them what it runs on and why. In a narrow pane the time and the cost end that second line,
  *  since in columns of their own they would leave the name no room. VS Code wraps a row that doesn't say `nowrap`, which would put
@@ -45,14 +46,14 @@ function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number, isLow:
   const apart = [isBrief ? '' : textOf(effortPart(agent.effort ?? route?.effort, 'app')), ...(isNarrow ? [time, cost] : [])].filter(Boolean).map(text => [{ text: isTiny ? text.replaceAll('\u00a0', ' ') : held(text, 'app') }])
   const why = textOf(joined([isBrief ? [] : whyParts(route, 'app', model), ...apart], 'app'))
   return kit.Box({ key: `card-${agent.id}`, borderStyle: 'round', borderColor: 'promptBorder', paddingX: 1, paddingY: TIGHT, columnGap: 1, flexWrap: 'nowrap', ...(isTiny ? { flexDirection: 'column' as const } : {}), hover: { backgroundColor: 'userMessageBackground' }, children: [
-    kit.Svg({ source: stateIcon(state, model), alt: isPlain ? state : '', width: 18, height: 18 }),
+    kit.Svg({ ...shown.look.stateIcon(state, model), alt: isPlain ? state : '' }),
     kit.Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: [
       kit.Box({ alignItems: 'center', flexWrap: isTiny ? 'wrap' : 'nowrap', children: [
         kit.Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: kit.Text({ weight: 'semibold', wrap: 'wrap', children: agent.name }) }),
         ...(isPlain ? [] : [kit.Box({ paddingLeft: isTiny ? 0 : 1, flexShrink: 0, children: small(state, { weight: 'semibold', ...(color ? { color } : { dimColor: true }) }) })]),
         ...(isNarrow ? [] : [figure(7, time, { dimColor: true }), figure(8, cost)]),
       ] }),
-      ...(model ? [kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [modelMark(kit, model), kit.Box({ flexDirection: 'column', flexShrink: 1, children: kit.Text({ size: 'footnote', wrap: 'wrap', children: [
+      ...(model ? [kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [modelMark(kit, shown.look, model), kit.Box({ flexDirection: 'column', flexShrink: 1, children: kit.Text({ size: 'footnote', wrap: 'wrap', children: [
         small(modelName(model), { weight: 'medium' }), ...(why ? [small(dot('app').text + why, { dimColor: true })] : []),
       ] }) })] })] : why ? [kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: why })] : []),
       ...(isOpen ? moreOf(agent, shown) : []).map(text => kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: text })),
@@ -95,11 +96,11 @@ function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow:
 }
 
 export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, rows = Infinity): RenderElement {
-  const { view, board } = shown
+  const { board } = shown
   const agents = board?.agents ?? []
-  const [spent, rests] = [total(agents, board?.past), resting(shown)]
+  const scene = sceneOf(shown)
+  const [spent, rests] = [scene.cost, resting(shown)]
   const width = Math.round(Math.min(MOST, Math.max(LEAST, (columns - 2 * PADDING) * CELL)) / STEP) * STEP
-  const ladder = ladderOf(view, agents, board?.past)
   const said = notices(shown)
   const hasAgents = agents.length > 0 || !!board?.past?.length
   const isLow = hasAgents && rows < LOW
@@ -112,8 +113,8 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, 
     kit.Box({ flexDirection: 'column', width: 20, flexGrow: 1, flexShrink: 1, children: line(kit, loosened(sessionParts(shown), columns < TINY), 'wrap') }),
     kit.Button({ key: 'route', label: isOff(shown) ? 'Turn routing on' : 'Turn routing off', ...(isOff(shown) ? { variant: 'primary' as const } : {}), onPress: () => shown.acts.route(isOff(shown) ? 'auto' : 'off') }),
   ] })
-  // An app shrinks the map to the pane's own width, which no count of columns tells to the pixel.
-  const map = ladder.rungs.length ? [kit.Svg({ ...mapOf(ladder, width), width: MOST })] : []
+  const picture = shown.look.app(kit, scene, width)
+  const map = picture ? [picture] : []
   const needs = said.length ? [kit.Box({ borderStyle: 'round', borderColor: 'warning', paddingX: 1, paddingY: TIGHT, columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', children: [
     kit.Box({ flexDirection: 'column', flexShrink: 1, children: said.map(text => kit.Text({ wrap: 'wrap', children: text })) }),
     ...(rests.length ? [kit.Button({ key: 'retry', label: `Retry ${rests.join(', ')}`, onPress: shown.acts.retry })] : []),
