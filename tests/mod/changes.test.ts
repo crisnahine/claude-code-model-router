@@ -96,6 +96,36 @@ test('what an agent changes in a copy of another repository is no work on this p
   }
 })
 
+test('code that an agent edits while its own long command and a check go on still waits for a check, also over a /clear and in a worktree of its own', async () => {
+  const pause = (): Promise<void> => new Promise(done => setTimeout(done, 30))
+  for (const isApart of [false, true]) {
+    const s = await play()
+    const said = await s.turn(() => s.agent({}, { background: true, work: async (agentId: string) => {
+      const at = isApart ? s.isolate(agentId).path.slice(s.top.length + 1) : 'repo'
+      let [wrote, edited] = [(): void => {}, (): void => {}]
+      const [hasWritten, hasEdited] = [new Promise<void>(done => { wrote = done }), new Promise<void>(done => { edited = done })]
+      const command = s.tool('Bash', { command: './gen.sh' }, { agentId, run: async () => {
+        s.write(`${at}/b.ts`, '1')
+        s.engine.changes = [{ path: 'b.ts', state: 'untracked' }]
+        wrote()
+        await hasEdited
+      } })
+      await hasWritten
+      await pause()
+      await s.tool('Bash', { command: 'npm test' }, { agentId, run: async () => {
+        await pause()
+        await s.tool('Edit', { file_path: `${s.top}/${at}/a.ts` }, { agentId, run: async () => s.write(`${at}/a.ts`, '1') })
+        edited()
+        await command
+      } })
+      await s.rest()
+      if (isApart) await s.tool('Bash', { command: 'npm test' })
+      else await s.clear()
+    } }))
+    assert.ok(said.some(line => line.includes(ASKS)), isApart ? 'in a worktree' : 'over a /clear')
+  }
+})
+
 test('code that an agent\'s command committed is noticed whatever the command is called, and among hundreds of other changes', async () => {
   const lives: [string, boolean, (put: (path: string) => void, git: (...args: string[]) => string) => void][] = [
     ['git cherry-pick feat', true, (put, git) => { put('a.py'); git('add', '-A'); git('commit', '-qm', 'done') }],

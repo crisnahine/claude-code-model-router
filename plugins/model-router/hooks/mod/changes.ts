@@ -55,7 +55,11 @@ async function placeOf($: EngineInterface, agentId: string | undefined): Promise
 }
 
 /** Keeps when an agent changed code with its run as well: the record stays behind where the conversation is cleared before that run ends. */
-const changedCode = (loop: Loop, at: number, copy: string | undefined): Loop => Object.assign(loop, copy === undefined ? { codeAt: at } : { apart: { copy, at } })
+function changedCode(loop: Loop, at: number, copy: string | undefined): void {
+  // A long command can end after a later edit of its agent.
+  if (copy === undefined) loop.codeAt = Math.max(loop.codeAt ?? 0, at)
+  else loop.apart = { copy, at: Math.max(loop.apart?.copy === copy ? loop.apart.at : 0, at) }
+}
 
 /** A check that started at `startedAt` settles what it covers: all of the project, or what was changed in `copy`, a worktree of an agent's own. */
 function settle($: EngineInterface, live: Live, startedAt: number, copy: string | undefined): Promise<void> {
