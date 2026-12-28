@@ -21,9 +21,13 @@ export async function offer($: EngineInterface, live: Live): Promise<void> {
   else $.ui.invalidate('ui.render')
 }
 
-/** The pane is drawn. Where a wider terminal let it in, nothing else tells the band that its line has to go. */
+/** The pane is drawn. Where a wider terminal let it in, nothing else tells the band that its line has to go. While Claude Code has the pane off the screen
+ *  the line stays, and to draw both again would go round for ever. */
 export function withdraw($: EngineInterface, desk: Desk): void {
   if (!desk.isOffered) return
-  desk.isOffered = false
-  $.clock.after(0, () => { $.ui.invalidate('ui.render') })
+  $.clock.after(0, async () => {
+    if (!desk.isOffered || !await isUp($)) return
+    desk.isOffered = false
+    $.ui.invalidate('ui.render')
+  })
 }

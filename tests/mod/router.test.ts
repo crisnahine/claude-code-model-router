@@ -3493,6 +3493,9 @@ test('the line goes where a wider terminal lets the waiting pane in, and else no
   await s.agent({ model: 'haiku' })
   await s.rest()
   assert.ok(!s.seen.stale.includes('ui.render'))
+  await buttonOf(s, 'close')
+  await s.rest()
+  assert.ok(!s.seen.stale.includes('ui.render'), 'nor does a pane that is drawn while Claude Code has it off the screen, or the two would go round for ever')
   s.engine.panes[0]!.isPlaced = true
   for (const times of [1, 1]) {
     await buttonOf(s, 'close')
