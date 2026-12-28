@@ -38,6 +38,10 @@ class RoundOnAgents(unittest.TestCase):
         cls.said = subprocess.run([sys.executable, "-B", str(ROUND / "recount.py")], capture_output=True, text=True, encoding="utf-8", check=True).stdout
         cls.page = PAGE.read_text(encoding="utf-8")
 
+    def line(self, start: str) -> str:
+        """What the recount says behind these words."""
+        return re.search(rf"^  {re.escape(start)}(.+)$", self.said, re.M)[1]
+
     def test_the_page_has_each_sentence_of_the_rule_as_the_records_give_it(self):
         sentences = re.findall(r"^(?:VERDICT|QUALITY|COST|SOLVED|ALWAYS) +(.+)$", self.said, re.M)
         self.assertGreaterEqual(len(sentences), 8)
@@ -49,6 +53,36 @@ class RoundOnAgents(unittest.TestCase):
         want = {task: [usd + (" (not solved)" if x == "x" else "") for usd, x in zip(rest[::2], rest[1::2])] for task, *rest in found}
         part = self.page.split("\n## Every task\n", 1)[1].split("\n## ", 1)[0]
         self.assertEqual({m[1]: m[2].split(" | ") for m in re.finditer(r"^\| `([\w-]+)`[^|]* \| [^|]+ \| (.+) \|$", part, re.M)}, want)
+
+    def test_the_pages_other_tables_and_counts_are_as_the_records_give_them(self):
+        line, lines = self.line, []
+        cost, solved = (re.findall(r"with(?:out)?: (\S+?)(?:,|$)", line(start)) for start in ("cost until solved, 20 tasks: ", "runs solved: "))
+        for n, session in enumerate(("Fable 5.2", "Opus 5.6")):
+            of = [f"{one} of 21" for one in solved[2 * n:2 * n + 2]]
+            lines.append(" | ".join([f"| {session}", *cost[2 * n:2 * n + 2], *line(f"{session}, by what was spent alone: ").split(", "), *of]) + " |")
+            for side in ("without", "with"):
+                main, agents, usd, ran = re.match(r"main (\S+), (\d+) agents (\S+): (.+)", line(f"{session}, {side}: ")).groups()
+                lines.append(f"| {session} {side} | {main} | {agents} | {usd} | {ran} |")
+        for kind, tasks, usd in re.findall(r"^  ([A-Z][a-z ]+), (\d+) tasks: (\$.+)$", self.said, re.M):
+            lines.append(f"| {kind} | {tasks} | {usd.replace(', ', ' | ')} |")
+        self.assertEqual(len(lines), 10)
+        lines += [f"{runs} runs of `{step}` cost {usd}" for step, runs, usd in re.findall(r"^  (gate|main): (\d+) runs that count, (\S+)$", self.said, re.M)]
+        lines += [f"In the Fable session {line('Fable 5.2: ').split(' tasks')[0].replace('of', 'of the')} tasks", f"in the Opus session {line('Opus 5.6: ').split(' of')[0]}."]
+        self.assertEqual([one for one in lines if one not in self.page], [])
+
+    def test_the_pages_sentences_on_doubts_have_the_counts_of_the_records(self):
+        want = []
+        for start, words in (("with a session ended by its time: ", "By its time: "), ("refused tool calls: ", "Claude Code refused some: "),
+                             ("begun or ended on an overloaded machine: ", "By session: ")):
+            counts = re.findall(r"(\w+ [\d.]+), (with(?:out)?): (\d+)", self.line(start))
+            self.assertEqual(len(counts), 4)
+            want.append(words + ", ".join(f"{n} in {session} {side}" for session, side, n in counts if n != "0") + ".")
+        aside, usd = re.match(r"(\d+) runs, (\S+)$", self.line("set aside, killed: ")).groups()
+        ratio, low, high = (round(100 - 100 * float(x)) for x in re.match(r"(\S+) times \((\S+) to (\S+)\)", self.line("Opus 5.6, by what was spent alone: ")).groups())
+        gap = self.line("the most by which a price differs from Claude Code's own total: ")
+        want += [f"**{aside} runs were set aside as no result,**", f"The {usd} that was reserved for them", f"cost {ratio}% less with the plugin (95% range {high}% to {low}%)",
+                 f"differs from it by {gap} at most"]
+        self.assertEqual([one for one in want if one not in self.page], [])
 
     def test_the_page_says_nothing_that_the_rule_forbids(self):
         self.assertNotRegex(self.page, r"(?i)same quality|\bequal|\bup to\b")
