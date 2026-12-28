@@ -2,7 +2,7 @@
 // screen reader are the pane's own, the same under each look.
 import type { Elements, RenderElement } from 'claude-code'
 import type { LookName } from '../../core/config'
-import { markOf, sign } from '../marks'
+import { markOf, modelName, sign } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { modelIcon, stateIcon } from '../svg'
 import type { Model, Scene } from './scene'
@@ -56,6 +56,12 @@ export const linesFor = (kit: AppKit, models: readonly Model[], iconOf: (name: s
   // Numbers, since down a column VS Code draws the steps `xs` and `sm` as none.
   kit.Box({ flexDirection: 'column', rowGap: 0.5, children: models.map(model => kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [
     kit.Svg({ ...iconOf(model.name), alt: '' }), kit.Box({ flexDirection: 'column', flexShrink: 1, children: smallText(kit, says(model)) })] })) })
+
+/** With less of an app's room than this, in pixels, two columns of words don't fit beside each other, nor does a picture with words keep them readable. */
+export const SLIM = 176
+/** Before the first agent: which work each model gets. */
+export const workLines = (kit: AppKit, models: readonly Model[]): RenderElement =>
+  linesFor(kit, models, MARKS.modelIcon, ({ name, work, out }) => [{ text: modelName(name), strong: true }, { text: `\u00a0· ${out ?? work ?? 'no agent'}`, dim: true }])
 
 /** The marks of a look that brings none of its own. */
 export const MARKS: Pick<Look, 'sign' | 'mark' | 'stateIcon' | 'modelIcon'> = {

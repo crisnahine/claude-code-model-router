@@ -5,6 +5,7 @@ import { cut, familyOf, modelName, money } from '../marks'
 import type { State } from '../marks'
 import { LESS, modelIcon, svg } from '../svg'
 import { faceOf, PAIRS } from './board-lines'
+import { SLIM, workLines } from './look'
 import type { AppKit, Line } from './look'
 import type { Scene } from './scene'
 
@@ -47,9 +48,10 @@ const APART = 1.6 // columns. A number, since VS Code draws a named step as none
 const LETTER = 8 // about, of the words beside them
 
 /** The large numbers and a line of the models. With no agent yet, what each model is for. */
-export function appBoard(kit: AppKit, scene: Scene, width: number): RenderElement | undefined {
+export function appBoard(kit: AppKit, scene: Scene, width: number, room = width): RenderElement | undefined {
   const { models, cost, whole } = scene
   if (!models.length) return undefined
+  if (!scene.counts.length && room < SLIM) return workLines(kit, models)
   const mark = (name: string): RenderElement => kit.Svg({ source: modelIcon(name), width: 14, height: 17, alt: '' })
   if (!scene.counts.length) {
     return kit.Box({ flexDirection: 'column', rowGap: 0.3, children: models.map(({ name, work, out }) => kit.Box({ columnGap: 0.6, alignItems: 'flex-start', flexWrap: 'nowrap', children: [mark(name),

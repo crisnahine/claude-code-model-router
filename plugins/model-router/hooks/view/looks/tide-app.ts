@@ -24,7 +24,7 @@ const STRIPES = `<pattern id="s" width="5" height="5" patternUnits="userSpaceOnU
 const fillOf = (name: string): string => (isStriped(name) ? 'url(#s)' : colorOf(name))
 
 const swatch = (name: string, isOn: boolean): string =>
-  svg(12, 12, `<defs>${isStriped(name) ? STRIPES : ''}</defs><rect x="1" y="1" width="10" height="10" rx="2.5" ${isOn ? `fill="${fillOf(name)}"` : `fill="none" stroke="${NEUTRAL}"`}/>`)
+  svg(12, 17, `<defs>${isStriped(name) ? STRIPES : ''}</defs><rect x="1" y="3.5" width="10" height="10" rx="2.5" ${isOn ? `fill="${fillOf(name)}"` : `fill="none" stroke="${NEUTRAL}"`}/>`)
 
 type Change = { kind: 'start' | 'end' | 'failed'; at: number; from?: number }
 /** What happened in the last moment, for which the picture moves once. */
@@ -112,9 +112,9 @@ function toldOf(tide: Tide, { models, runs }: Scene): string {
 const small = (kit: AppKit, parts: readonly Part[]): RenderElement => kit.Text({ size: 'footnote', tabular: true, wrap: 'wrap', children: parts.map(({ text, dim, strong }) => kit.Text({ ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), children: text })) })
 const quiet = (kit: AppKit, text: string): RenderElement => small(kit, [{ text, dim: true }])
 
-/** One model with its swatch. */
-const keyed = (kit: AppKit, name: string, isOn: boolean, parts: readonly Part[]): RenderElement => kit.Box({ alignItems: 'center', columnGap: 0.6, flexWrap: 'nowrap', children: [
-  kit.Svg({ source: swatch(name, isOn), alt: '', width: 12, height: 12 }), kit.Box({ flexShrink: 1, children: small(kit, parts) }),
+/** One model with its swatch, which is as tall as the first line of its words. */
+const keyed = (kit: AppKit, name: string, isOn: boolean, parts: readonly Part[]): RenderElement => kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [
+  kit.Svg({ source: swatch(name, isOn), alt: '', width: 12, height: 17 }), kit.Box({ flexShrink: 1, children: small(kit, parts) }),
 ] })
 
 export function tidePicture(kit: AppKit, scene: Scene, width: number): RenderElement | undefined {

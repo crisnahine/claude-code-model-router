@@ -321,3 +321,14 @@ test('beside a chat of 120 columns the board and the tide name each model, also 
     assert.ok(drawn.some(line => ['Haiku 50', 'Sonnet 50', 'Opus 50', 'Fable 50'].every(one => line.includes(one))), `${look.name}\n${drawn.slice(0, 14).join('\n')}`)
   }
 })
+
+test("before the first agent the narrowest pane of an app has each look's words in lines of their own, with the mark on the first", () => {
+  const rungs = FAMILIES.map(name => ({ name, work: `work for ${name}` }))
+  for (const look of Object.values(LOOKS)) {
+    const drawn = look.app(kit(), sceneOf({ view: { ...VIEW, rungs }, board: { agents: [] }, manner: 'app' }), 220, 104) as any
+    const lines = all(drawn, 'Box').filter(({ props }) => props.flexWrap === 'nowrap')
+    assert.deepEqual(lines.map(one => said(one).join('').replace(/\s*·?\s+(?=work)/, ': ').trim()), [...FAMILIES].reverse().map(name => `${name[0]!.toUpperCase()}${name.slice(1)}: work for ${name}`), look.name)
+    assert.ok(lines.every(({ props }) => props.alignItems === 'flex-start' && all(props.children, 'Box').every(one => typeof one.props.width !== 'number')), `${look.name}: no column of a fixed width takes the room`)
+    assert.ok(all(drawn, 'Svg').every(({ props }) => !props.source.includes('<text')), `${look.name}: no picture shrinks its words`)
+  }
+})

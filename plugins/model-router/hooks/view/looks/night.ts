@@ -4,7 +4,7 @@ import { ladderLines, shortSumOf } from '../ladder'
 import { isBad, markOf, modelMark, modelName, paneLine, size, styleOf } from '../marks'
 import type { Part } from '../marks'
 import { WIDEST } from '../svg'
-import { linesFor, MARKS } from './look'
+import { MARKS, workLines } from './look'
 import type { Look, Picture, TerminalKit } from './look'
 import { floorSum, glyphsOf, houseRows } from './night-house'
 import type { Floor, House, Light, Size } from './night-house'
@@ -83,7 +83,7 @@ export const night: Look = {
     const picture = nightOf(houseOf(scene), scene, width)
     if (picture) return kit.Svg({ ...picture, width: WIDEST })
     // With no agent there is no line of windows either, so each model has its work beside its mark.
-    return scene.counts.length ? undefined : linesFor(kit, scene.models, MARKS.modelIcon, ({ name, work, out }) => [{ text: modelName(name), strong: true }, { text: `\u00a0· ${out ?? work ?? 'no agent'}`, dim: true }])
+    return scene.counts.length ? undefined : workLines(kit, scene.models)
   },
   sign,
   stateIcon: (state, model) => ({ source: iconOf(state, model), width: 18, height: 18 }),
