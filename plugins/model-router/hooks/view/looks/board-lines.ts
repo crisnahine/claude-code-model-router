@@ -1,6 +1,6 @@
 // The board's lines in a terminal: the large numbers, the line that says what happened last, and one of the models. Pure, since `Client` draws them on its own thread.
 import type { RenderElement } from 'claude-code'
-import { shortSumOf } from '../ladder'
+import { OTHER, shortSumOf } from '../ladder'
 import { cellsOf, clipped, clock, cut, dollars, lettersOf, markOf, modelMark, modelName, money, paneLine, stateColor, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import type { TerminalKit } from './look'
@@ -31,11 +31,9 @@ export function faceOf({ agents, models, counts, cost }: Scene): Face {
   })
   const news = all.reduce<News | undefined>((last, one) => (last && last.at > one.at ? last : one), undefined)
   const tallies = models.map(({ name, count, usd, isShort, states, out }): Tally => ({ name, count, usd, isShort, isWorking: !!states.working, isOut: !!out && !count }))
-  const ranked = tallies.filter(({ name }) => name !== 'other').reverse()
-  return { counts: Object.fromEntries(counts.map(({ state, count }) => [state, count])), spent: cost, models: [...ranked, ...tallies.filter(({ name }) => name === 'other')], ...(news ? { news } : {}) }
+  const ranked = tallies.filter(({ name }) => name !== OTHER).reverse()
+  return { counts: Object.fromEntries(counts.map(({ state, count }) => [state, count])), spent: cost, models: [...ranked, ...tallies.filter(({ name }) => name === OTHER)], ...(news ? { news } : {}) }
 }
-
-// ---- the large numbers
 
 const [BARS, PLAIN] = [
   { 0: ['▛▜', '▌▐', '▙▟'], 1: ['▗▌', ' ▌', '▗▙'], 2: ['▀▜', '▛▀', '▙▄'], 3: ['▀▜', '▝▜', '▄▟'], 4: ['▌▐', '▀▜', ' ▐'], 5: ['▛▀', '▀▜', '▄▟'], 6: ['▛▀', '▛▜', '▙▟'], 7: ['▀▜', ' ▞', ' ▌'], 8: ['▛▜', '▛▜', '▙▟'], 9: ['▛▜', '▀▜', '▄▟'], '.': [' ', ' ', '▖'], ',': [' ', ' ', '▞'] },
@@ -112,8 +110,6 @@ function numbers(face: Face, width: number, manner: Manner, turn?: Turn): Cell[]
   return undefined
 }
 
-// ---- the models
-
 const roughly = (usd: number): string => (usd < 10 ? money(usd) : dollars(usd))
 /** One line of the models, the weakest first, each with its agents and their cost as far as there is room. */
 function modelsLine({ models }: Face, width: number, manner: Manner): Cell[] {
@@ -133,8 +129,6 @@ function modelsLine({ models }: Face, width: number, manner: Manner): Cell[] {
   }
   return []
 }
-
-// ---- the line that flips
 
 const [MARKED, WORD] = [9, 7]
 export const SLIM = 60 // with fewer cells than this a state has its word alone
@@ -198,8 +192,6 @@ function newsLine(news: News, width: number, manner: Manner, turn?: Turn): Cell[
 /** The lines as elements. What stands on tiles keeps its columns whatever letters it has. */
 export const drawnLines = (kit: Pick<TerminalKit, 'Box' | 'Text'>, lines: readonly (readonly Cell[])[]): RenderElement => kit.Box({ flexDirection: 'column', children: lines.map(cells => (cells.some(({ isTile }) => isTile)
   ? kit.Box({ children: cells.map(({ isTile, ...part }) => tile(kit, part, cellsOf(part.text), isTile)) }) : paneLine(kit, cells))) })
-
-// ---- together
 
 const isSame = (one: News | undefined, two: News | undefined): boolean => one?.id === two?.id && one?.word === two?.word
 export const isTurned = (was: Said, is: Said): boolean => !isSame(was.news, is.news) || PAIRS.flat().some(state => (was.counts[state] ?? 0) !== (is.counts[state] ?? 0))

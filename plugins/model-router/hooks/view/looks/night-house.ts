@@ -19,7 +19,8 @@ export type Motion = { lift: number; isRiding: boolean; way?: readonly [from: nu
 export type Size = 'tall' | 'low'
 
 // Its own ground, so that it is night on a light page too. In 16 colors a terminal keeps the walls and the dark windows apart from it.
-export const [NIGHT, WALL, DARK, LAMP, FAILED, STOPPED, PORTER, SAID] = ['#1C1F2B', '#5F6A96', '#6A76A6', '#D9DEEA', '#FF6B70', '#FFC94D', '#E0A02E', '#AEB8D4']
+export const [NIGHT, WALL, DARK, STOPPED, PORTER, SAID] = ['#1C1F2B', '#5F6A96', '#6A76A6', '#FFC94D', '#E0A02E', '#AEB8D4']
+const [LAMP, FAILED] = ['#D9DEEA', '#FF6B70']
 const INK = '#000000'
 const MOST = 20 // windows of a floor, however wide the pane is
 const LEAST = 8 // cells for windows. With fewer there is no house

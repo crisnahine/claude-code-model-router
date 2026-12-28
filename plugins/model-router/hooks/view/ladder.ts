@@ -19,7 +19,7 @@ export type Bead = { state: State; at: number; from?: number }
 export type Ladder = { rungs: Rung[]; beads: Bead[] }
 
 const [WIDEST, LEAST] = [4, 2] // the cells a bead takes where there is room, and those it needs to stand apart from the next
-const OTHER = 'other'
+export const OTHER = 'other'
 
 export const runsOn = (route: Route | undefined): string | undefined => route?.ran ?? route?.model ?? route?.was
 export const modelOf = (agent: Agent, route: Route | undefined): string | undefined => agent.model ?? runsOn(route)

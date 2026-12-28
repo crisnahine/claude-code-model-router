@@ -17,7 +17,7 @@ const dayOf = (at: number): number => new Date(at).setHours(0, 0, 0, 0)
 export const sightOf = ({ id, ms }: Agent): string => `${id} ${ms ?? '-'}`
 export const isTrouble = ({ status }: Pick<Agent, 'status'>): boolean => isBad(stateOf(status))
 
-export type Sorted = { working: Agent[]; trouble: Agent[]; ended: Agent[] }
+type Sorted = { working: Agent[]; trouble: Agent[]; ended: Agent[] }
 /** `working` has those that wait for a message too, after the ones at work. */
 export function sortedOut(agents: readonly Agent[], seen: readonly string[] = []): Sorted {
   const latest = [...agents].reverse()
