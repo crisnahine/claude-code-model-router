@@ -25,6 +25,7 @@
 
 - The option [`look`](docs/GUIDE.md#the-looks), which says what the pane draws over its list. A button in the pane goes to the next look at once, and so does `/model-router look`. Both save it.
 - The look [`night`](docs/GUIDE.md#the-night-shift): a house at night with a floor for each model and a window for each agent. A lit one works, a dark one is done, and a porter in the lift takes a moved agent to its floor.
+- **The look `board`**: large numbers for the agents at work, the failed and the done and for the cost, and the agents as a table under them. The numbers, and a line that says what happened last, flip where an agent starts, is moved, ends or fails, for less than a second. In an app the tile with an agent's state turns over.
 
 ### Changed
 

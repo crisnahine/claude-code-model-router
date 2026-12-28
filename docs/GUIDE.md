@@ -109,7 +109,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. Session routing goes to none below it either, so with `opus` no prompt goes to Sonnet. If `max_tier` is weaker, `max_tier` wins |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes, the checks and [session routing](#session-routing) stop too |
-| `look` | `ladder`, `night` | [What the pane draws](#the-looks) over its list of agents |
+| `look` | `ladder`, `night`, `board` | [What the pane draws](#the-looks) over its list of agents |
 
 To set options in a file, put them in `~/.claude/settings.json` under the plugin's name:
 
@@ -335,6 +335,7 @@ A look is what the pane draws over its list. The list, its order and its buttons
 | :- | :- |
 | `ladder` | A line for each model, the strongest on top, with a mark for each agent on the one it runs on |
 | `night` | The night shift: a house with a floor for each model, the strongest on top. [Its windows](#the-night-shift) are the agents |
+| `board` | Large numbers for what works, failed, is done and what it cost, then each model's sums and what happened last. What changed flips for less than a second. In a terminal of 57 columns or more, and in an app of 40, the list is a table |
 
 The button **look** names the one that is on, and a press goes to the next. It changes at once, also while agents work. An hour that you opened stays open. `/model-router look` does the same where no pane is open, and with a name it goes to that one. Either saves the option [`look`](#options), so your next sessions start with it, and other open ones follow once they read the settings again. Where the option can't be saved, the look holds for this session alone, and a line says why.
 
