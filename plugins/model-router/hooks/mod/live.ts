@@ -407,7 +407,7 @@ export function edit($: EngineInterface, live: Live, change: (book: Book) => Boo
     // Null where it couldn't be written.
     const kept = await update($, BOOK, was => change(bookOf(live, was)), { lasts: 'transcript' }).then(bookIn, () => null)
     pending.shift()
-    return kept
+    return pending.length ? null : kept // `live.book` has those that wait already, and the last of them brings what stands by then
   })
 }
 

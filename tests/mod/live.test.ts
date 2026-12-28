@@ -5,9 +5,11 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import './load.ts'
 import { table } from './host.ts'
-import { play } from './play.ts'
+import type { Start } from '../../plugins/model-router/hooks/mod/live.ts'
+import { firstText, play } from './play.ts'
 
 const { begin, edit, forgetSession, keepSession, load, takeSession, tell } = await import('../../plugins/model-router/hooks/mod/live.ts')
+const { firstRun } = await import('../../plugins/model-router/hooks/mod/spawns.ts')
 const { later } = await import('../../plugins/model-router/hooks/core/book.ts')
 const { ROLE_AGENTS } = await import('../../plugins/model-router/hooks/core/notes.ts')
 type Book = Parameters<Parameters<typeof edit>[2]>[0]
@@ -48,6 +50,35 @@ test('two at once: each line goes to one of them', async () => {
   void edit($, live, book => later(book, ONE))
   const [first, second] = [tell($, live, saying), edit($, live, book => later(book, TWO)).then(() => tell($, live, saying))]
   assert.deepEqual([await first, await second], [[ONE], [TWO]])
+})
+
+test('a change runs once as it comes and once as it is written, however many wait with it', async () => {
+  const { $, live, lines, write } = conversation()
+  const runs = async (many: number): Promise<number> => {
+    let count = 0
+    const all = Array.from({ length: many }, (_, n) => edit($, live, book => { count++; return n ? book : later(book, ONE) }))
+    await write([TWO]) // by an older load of the mod, before any of these is written
+    await Promise.all(all)
+    return count
+  }
+  assert.deepEqual([await runs(10), await runs(200)], [20, 400])
+  assert.deepEqual([live.book.lines, await lines()], [[TWO, ONE], [TWO, ONE]])
+})
+
+test('an agent whose brief is its first text is found with no look at the others that start', () => {
+  const { $, live } = conversation()
+  let looked = 0
+  live.waiting = new class extends Map<string, Start[]> {
+    override * keys() { for (const key of super.keys()) { looked++; yield key } return undefined }
+  }()
+  const asksFor = (n: number) => ({ all: false, names: [`skill-${n}`], topics: [] })
+  const briefs = Array.from({ length: 50 }, (_, n) => `do part ${n}`)
+  for (const [n, brief] of briefs.entries()) live.waiting.set(brief, [{ want: null, asks: asksFor(n) }])
+  for (const [n, brief] of briefs.entries()) firstRun($, live, `a${n}`, brief)
+  assert.equal(looked, 0)
+  assert.deepEqual(live.loops.get('a7')!.asks, asksFor(7))
+  firstRun($, live, 'of a workflow', firstText('do part 49', { workflow: {} }))
+  assert.deepEqual([looked, live.loops.get('of a workflow')!.asks], [50, asksFor(49)])
 })
 
 test('a change still to be written when another conversation begins stays out of it', async () => {

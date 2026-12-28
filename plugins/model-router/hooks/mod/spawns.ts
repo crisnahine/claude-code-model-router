@@ -210,9 +210,12 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
 /** What the spawns under way with the prompt an agent's first text holds got. A workflow's agent and a teammate get theirs inside a text of
  *  Claude Code's own, with its lines indented or not. Of several that the text holds, the longest is its own. */
 function waitingFor(live: Live, text: string): Start[] {
+  const own = live.waiting.get(text)
+  if (own) return own
   const plain = (words: string): string => words.replace(/^[ \t]+/gm, '')
-  const held = [...live.waiting.keys()].filter(prompt => prompt.trim() && plain(text).includes(plain(prompt)))
-  return live.waiting.get(text) ?? live.waiting.get(held.sort((a, b) => b.length - a.length)[0] ?? text) ?? []
+  const said = plain(text)
+  const held = [...live.waiting.keys()].filter(prompt => prompt.trim() && said.includes(plain(prompt)))
+  return live.waiting.get(held.sort((a, b) => b.length - a.length)[0] ?? text) ?? []
 }
 
 /** What holds for an agent whose first run starts before its spawn has said its id: what its prompt finds, where every spawn with it got the same. */
