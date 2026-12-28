@@ -59,6 +59,20 @@ function wayOf({ at, from, state }: Bead, x: number, y: (row: number) => number)
     + `<circle cx="${x}" cy="${y(from)}" r="3.5" fill="${GROUND}" stroke="${ROUTE}" stroke-width="2"/>`
 }
 
+/** What a picture of the session says, for a reader that can't see it. What each model cost joins it once every agent has rested. */
+export function altOf({ rungs, beads }: Ladder): string {
+  const isAtRest = beads.every(({ state }) => state !== 'working')
+  const told = rungs.map(({ name, work, out, count, usd, isShort }, row) => {
+    const here = beads.filter(({ at }) => at === row)
+    const each = (of: readonly string[]): [string, number][] => [...new Set(of)].map(one => [one, of.filter(other => other === one).length])
+    const facts = count ? [...each(here.map(({ state }) => state)).map(([state, n]) => `${n} ${state}`), ...(count > here.length ? [`${count - here.length} earlier`] : []),
+      ...each(here.flatMap(({ from }) => (from === undefined ? [] : [modelName(rungs[from]!.name)]))).map(([from, n]) => `${n} moved from ${from}`),
+      ...(isAtRest && usd ? [`${isShort ? 'at least ' : ''}${money(usd)}`] : [])] : [out ?? (beads.length ? undefined : work) ?? 'no agent']
+    return `${modelName(name)}: ${facts.join(', ')}`
+  })
+  return `${beads.length ? 'Where the agents ran' : 'The models, the strongest first'}. ${told.join('. ')}.`
+}
+
 /** The ladder as a map, `width` pixels wide. What each model cost joins it once every agent has rested, so that it isn't drawn anew each second. */
 export function mapOf({ rungs, beads }: Ladder, width: number): { source: string; alt: string } {
   const isAtRest = beads.every(({ state }) => state !== 'working')
@@ -100,15 +114,6 @@ export function mapOf({ rungs, beads }: Ladder, width: number): { source: string
   }).join('')
   const body = drawn.map((bead, at) => wayOf(bead, x(at), y)).join('')
     + drawn.map(({ state, at }, column) => `<g transform="translate(${x(column)} ${y(at)})">${shape(state, state === 'failed' ? FAILED : state === 'stopped' ? ROUTE : color(at), GROUND)}</g>`).join('')
-  // What the drawing says, for a reader that can't see it.
-  const told = rungs.map(({ name, work, out, count, usd, isShort }, row) => {
-    const here = beads.filter(({ at }) => at === row)
-    const each = (of: readonly string[]): [string, number][] => [...new Set(of)].map(one => [one, of.filter(other => other === one).length])
-    const facts = count ? [...each(here.map(({ state }) => state)).map(([state, n]) => `${n} ${state}`), ...(count > here.length ? [`${count - here.length} earlier`] : []),
-      ...each(here.flatMap(({ from }) => (from === undefined ? [] : [modelName(rungs[from]!.name)]))).map(([from, n]) => `${n} moved from ${from}`),
-      ...(isAtRest && usd ? [`${isShort ? 'at least ' : ''}${money(usd)}`] : [])] : [out ?? (beads.length ? undefined : work) ?? 'no agent']
-    return `${modelName(name)}: ${facts.join(', ')}`
-  })
-  return { alt: `${beads.length ? 'Where the agents ran' : 'The models, the strongest first'}. ${told.join('. ')}.`,
+  return { alt: altOf({ rungs, beads }),
     source: svg(width, height, `${isAtRest ? '' : MOTION}<rect x=".5" y=".5" width="${width - 1}" height="${height - 1}" rx="12" fill="${GROUND}" stroke="${EDGE}"/><g ${FACE}>${lines.join('')}</g>${parts}${body}`) }
 }
