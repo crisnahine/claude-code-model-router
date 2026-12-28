@@ -30,9 +30,11 @@ const kept = <T extends object>(value: unknown, none: T): T =>
 /** `row` with nothing but numbers in its tables of counts. */
 const counted = <T extends object>(row: T, ...tables: (keyof T)[]): T =>
   ({ ...row, ...Object.fromEntries(tables.map(name => [name, Object.fromEntries(Object.entries(row[name] as object).filter(([, count]) => typeof count === 'number'))])) })
+/** What a row lacks. One from before a sum said which part was worked out at another model's rates counts as all of that, where a part was. */
+const guessedOf = ({ usd }: Partial<typeof NO_AGENT>, isUnpriced: boolean): typeof NO_AGENT => ({ ...NO_AGENT, guessed: isUnpriced && typeof usd === 'number' ? usd : 0 })
 /** A day whose rows of agents are whole: a damaged one, as an edit by hand can leave, loses what is wrong in it, or goes. */
 const whole = (day: Day): Day => counted({ ...day, agents: Object.fromEntries(Object.entries(day.agents).flatMap(([name, row]) =>
-  (isDict(row) ? [[name, counted(kept(row, NO_AGENT), 'levels', 'efforts', 'ranOn')]] : []))) }, 'runs', 'tokens', 'redos', 'main', 'mainTokens', 'sorts', 'sortTokens')
+  (isDict(row) ? [[name, counted(kept(row, guessedOf(row, day.noPrice.includes(name))), 'levels', 'efforts', 'ranOn')]] : []))) }, 'runs', 'tokens', 'redos', 'main', 'mainTokens', 'sorts', 'sortTokens')
 
 let underWay = 0 // writes, before which Claude Code answers no read of the store
 let refused: string | null = null // why the last write failed, where that wasn't since other sessions were writing

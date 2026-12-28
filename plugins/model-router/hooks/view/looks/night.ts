@@ -12,7 +12,8 @@ import type { Actor, Model, Scene } from './scene'
 const WIDEST = 2000 // pixels. An app shrinks the picture to the pane's own width
 
 const lightOf = ({ state, isSeen }: Pick<Actor, 'state' | 'isSeen'>): Light => (state === 'done' || state === 'ended' || isSeen ? 'dark' : state)
-const costOf = ({ usd, isShort }: Model): string => (usd ? `${isShort ? '>' : ''}${money(usd)}` : '')
+/** From $1,000 on with no cents, so that a floor keeps its width. */
+const costOf = ({ usd, isShort }: Model): string => (usd ? `${isShort ? '>' : ''}${usd < 1000 ? money(usd) : money(Math.round(usd)).replace(/\.\d+$/, '')}` : '')
 
 export function houseOf({ models, agents }: Scene): House {
   const isEmpty = models.every(({ count }) => !count)

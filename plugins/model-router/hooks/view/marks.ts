@@ -1,5 +1,6 @@
 // The words, marks and colors every drawing shares, so that a model or a state looks the same wherever it is shown.
 // Nothing here holds a model's version or price: a version shown is read from the name of the model that ran.
+export { isTelling, money } from '../core/usage'
 
 // `bars` draws in a terminal, `plain` in one where only ASCII is sure to draw, `spoken` in one that a screen reader reads, `app` everywhere
 // else.
@@ -143,15 +144,6 @@ export function rowsOf(text: string, room: number): number {
   }
   return rows
 }
-
-const LEAST = '<$0.001'
-export function money(cost: number): string {
-  const usd = Number(cost.toFixed(9)) // one sum for the same agents, whichever of them was added first
-  if (cost > 0 && usd < 0.001) return LEAST
-  return `$${usd.toFixed(usd >= 0.9995 ? 2 : 3)}` // what three decimals would round up to a dollar is written as one
-}
-/** Whether a sum says anything of what some agents cost: one that is only the least it can be (`isOpen`) says nothing where it is under $0.001. */
-export const isTelling = (usd: number, isOpen: boolean): boolean => !!usd && !(isOpen && money(usd) === LEAST)
 
 export function lasted(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000))

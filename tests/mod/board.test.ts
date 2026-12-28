@@ -120,7 +120,7 @@ test('the table has the agents of the pane\'s own list in the same order, and it
     for (const cell of row.props.children) assert.ok(raw(cell).reduce((sum: number, text: string) => sum + cellsOf(text), 0) <= cell.props.width, raw(cell).join(''))
   }
   const costs = rows.map(row => raw(row).at(-1)!.trim())
-  assert.deepEqual(new Set(costs), new Set(['<$0.001', '$0.420', '$5400.00', '$99.99', '', '$1272.04', '$12.00']))
+  assert.deepEqual(new Set(costs), new Set(['<$0.001', '$0.420', '$5,400.00', '$99.99', '', '$1,272.04', '$12.00']))
 })
 
 test('a pane with no room for the table keeps its own list and says the counts once', () => {

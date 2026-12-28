@@ -1,9 +1,10 @@
 // What the pane says, in words and numbers, for whichever surface draws it.
 import { listed, toPerson, unmarked } from '../core/text'
+import { sumOf } from '../core/usage'
 import { endOf, isCostOpen, knownCost, modelOf, routeOf } from './ladder'
 import type { Agent, Board, Gone, Past, Routes } from './ladder'
 import type { Look } from './looks/look'
-import { chip, clock, held, isTelling, joined, lasted, modelName, money, short, size, stateColor, stateOf } from './marks'
+import { chip, clock, held, joined, lasted, modelName, short, size, stateColor, stateOf } from './marks'
 import type { Manner, Part, State } from './marks'
 import { effortPart, whyParts } from './parts'
 
@@ -37,7 +38,7 @@ export function countPart(state: State, count: number, manner: Manner): Part[] {
 export function total(agents: readonly Agent[], past: readonly Past[] = []): string {
   const usd = agents.reduce((sum, agent) => sum + knownCost(agent), 0) + past.reduce((sum, one) => sum + one.usd, 0)
   const isLeast = agents.some(isCostOpen) || past.some(({ isOpen }) => isOpen)
-  return isTelling(usd, isLeast) ? `${isLeast ? 'at least ' : ''}${money(usd)}` : ''
+  return sumOf(usd, isLeast)
 }
 
 /** How long an agent has worked, or did. */

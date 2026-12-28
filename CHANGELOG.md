@@ -83,6 +83,7 @@
 - The guide's "Your first session" now says that your first prompt is sorted on the default settings, and where an ordinary one then runs.
 - The pages no longer give Opus 5.6 as Claude Code's default on every account. [The guide](docs/GUIDE.md#session-routing) says which accounts start on another model, where `auto` does nothing.
 - The guide names all five built-in agents that `CLAUDE_CODE_SUBAGENT_MODEL` alone doesn't move, and says more of [the limits where mods are blocked](docs/GUIDE.md#with-nodejs).
+- The pane, the line under the prompt and `/model-router usage` now give one sum for the same agents. For a model that Claude Code has no price for, `usage` added a cost at another model's rates, and the other two left it out. It is in no sum now, and such a sum says "at least". Costs also have the same digits everywhere, and a comma from $1,000 on.
 
 ### For contributors
 

@@ -145,6 +145,10 @@ test('what is damaged in a record counts for nothing and is written over, and th
     await count($, NOW, day => ({ ...day, errors: day.errors + 1 }))
     assert.deepEqual(await store.get(key), { ...whole, errors: errors + 1 })
   }
+  // Kept before a sum said which part of it was worked out at another model's rates.
+  const { guessed: _none, ...old } = { ...row, usd: 3 }
+  await store.set(key, { ...whole, noPrice: ['Explore'], agents: { Explore: old, Plan: old } })
+  assert.deepEqual(Object.values((await usageOf($, NOW, 1))[0]![1].agents).map(({ usd, guessed }) => [usd, guessed]), [[3, 3], [3, 0]])
   await store.set('health', 5)
   assert.deepEqual(await marksIn($), {})
 })

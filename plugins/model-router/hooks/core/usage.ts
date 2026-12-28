@@ -12,6 +12,7 @@ type AgentDay = {
   ranOn: Counts
   priced: number // runs Claude Code gave an estimate for
   usd: number
+  guessed: number // the part of it that Claude Code worked out at another model's rates
 }
 export type Day = {
   agents: Readonly<Record<string, AgentDay>>
@@ -29,7 +30,7 @@ export type Asked = { main: Counts; mainTokens: Counts; sorts: Counts; sortToken
 export const NO_ASKED: Asked = { main: {}, mainTokens: {}, sorts: {}, sortTokens: {} }
 export const NO_DAY: Day = { agents: {}, runs: {}, tokens: {}, redos: {}, errors: 0, held: {}, noPrice: [], noEstimate: [], plan: false, ...NO_ASKED }
 
-export const NO_AGENT: AgentDay = { calls: 0, changed: 0, levels: {}, efforts: {}, ranOn: {}, priced: 0, usd: 0 }
+export const NO_AGENT: AgentDay = { calls: 0, changed: 0, levels: {}, efforts: {}, ranOn: {}, priced: 0, usd: 0, guessed: 0 }
 const NAMES = 100 // agents or models kept for one day: their names come from files a repository can ship
 const OTHERS = 'others'
 const UNREPORTED = 'not reported'
@@ -74,7 +75,9 @@ export function spent(day: Day, agent: string, now: Spent, before: Spent | null)
   const name = plain(agent)
   if (now.usd === null) return { ...day, tokens, noEstimate: withName(day.noEstimate, name) }
   const [usd, isFirst] = [Math.max(0, now.usd - (before?.usd ?? 0)), (before?.usd ?? null) === null]
-  const next = forAgent(day, agent, was => ({ usd: was.usd + usd, priced: was.priced + Number(isFirst) }))
+  const guess = (one: Spent | null): number => (one?.noPrice ? one.usd ?? 0 : 0) // of an agent with one such model Claude Code gives a single sum
+  const guessed = Math.max(0, guess(now) - guess(before))
+  const next = forAgent(day, agent, was => ({ usd: was.usd + usd, guessed: was.guessed + guessed, priced: was.priced + Number(isFirst) }))
   return { ...next, tokens, noPrice: now.noPrice ? withName(day.noPrice, name) : day.noPrice, plan: day.plan || now.plan }
 }
 
@@ -95,7 +98,7 @@ const isPriced = (day: Day, agent: string): boolean => {
 /** Two days as one, but for the lists of names, which `together` bounds. */
 function joined(a: Day, b: Day): Day {
   const { agents } = Object.entries(b.agents).reduce((all, [name, more]) => forAgent(all, name, was => ({
-    calls: was.calls + more.calls, changed: was.changed + more.changed, priced: was.priced + more.priced, usd: was.usd + more.usd,
+    calls: was.calls + more.calls, changed: was.changed + more.changed, priced: was.priced + more.priced, usd: was.usd + more.usd, guessed: was.guessed + more.guessed,
     levels: summed(was.levels, more.levels), efforts: summed(was.efforts, more.efforts), ranOn: summed(was.ranOn, more.ranOn) })), a)
   return { ...withAsked(a, b), agents, runs: summed(a.runs, b.runs), tokens: summed(a.tokens, b.tokens), redos: summed(a.redos, b.redos), errors: a.errors + b.errors,
     held: { ...a.held, ...b.held }, noPrice: [], noEstimate: [], plan: a.plan || b.plan }
@@ -124,7 +127,9 @@ export const USAGE_SCHEMA = 'model-router.usage/2'
 /** The shape of that name. A new key keeps the version; removing or renaming one raises it. */
 export function usageData(days: number, since: string | null, day: Days) {
   const agents = Object.entries(day.agents).sort(([, a], [, b]) => b.calls - a.calls)
-  const rows = agents.filter(([agent]) => isPriced(day, agent)).sort(([, a], [, b]) => b.usd - a.usd).map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd }))
+  const rows = agents.filter(([agent]) => isPriced(day, agent)).sort(([, a], [, b]) => b.usd - a.usd)
+    .map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd, ...(a.guessed ? { other_rates_usd: a.guessed } : {}) }))
+  const guessed = rows.reduce((sum, { other_rates_usd: usd = 0 }) => sum + usd, 0)
   const redos = ordered(day.redos, LEVELS)
   const { noPrice = 0, noEstimate = 0 } = day.more ?? {}
   const asked = (requests: Counts, tokens: Counts) => ordered(requests).map(([model, count]) => ({ model, requests: count, tokens: at(tokens, model) ?? 0 }))
@@ -136,17 +141,25 @@ export function usageData(days: number, since: string | null, day: Days) {
     models: [...new Set([...Object.keys(day.runs), ...Object.keys(day.tokens)])].sort()
       .map(model => ({ model, runs: at(day.runs, model) ?? 0, run_tokens: at(day.tokens, model) ?? null })),
     model_errors: day.errors, main: asked(day.main, day.mainTokens), sorting: asked(day.sorts, day.sortTokens),
-    spend: { total_usd: rows.reduce((sum, row) => sum + row.usd, 0), rows, unknown_price: [...day.noPrice].sort(),
+    spend: { total_usd: rows.reduce((sum, row) => sum + row.usd, 0), ...(guessed ? { other_rates_usd: guessed } : {}), rows, unknown_price: [...day.noPrice].sort(),
       no_estimate: day.noEstimate.filter(name => !isPriced(day, name)).sort(), subscription: day.plan,
       ...(noPrice || noEstimate ? { more: { unknown_price: noPrice, no_estimate: noEstimate } } : {}) },
   }
 }
 
-/** Two decimals, or three for spend that two would round to nothing. */
-function dollars(usd: number): string {
-  if (usd > 0 && usd < 0.005) return usd < 0.001 ? '<$0.001' : `$${usd.toFixed(3)}`
-  return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const LEAST = '<$0.001'
+/** A cost as every text and drawing writes it. */
+export function money(cost: number): string {
+  const usd = Number(cost.toFixed(9)) // one sum for the same agents, whichever of them was added first
+  if (cost > 0 && usd < 0.001) return LEAST
+  const digits = !usd || usd >= 0.9995 ? 2 : 3 // what three decimals would round up to a dollar is written as one
+  return `$${usd.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
 }
+/** Whether a sum says anything of what some agents cost: one that is only the least it can be (`isOpen`) says nothing where it is under $0.001. */
+export const isTelling = (usd: number, isOpen: boolean): boolean => !!usd && !(isOpen && money(usd) === LEAST)
+/** What some agents cost, '' where nothing is known of it. */
+export const sumOf = (usd: number, isOpen: boolean): string => (isTelling(usd, isOpen) ? `${isOpen ? 'at least ' : ''}${money(usd)}` : '')
+
 const named = (names: readonly string[], more = 0): string => `${names.join(', ')}${more ? ` and ${more} more` : ''}`
 const times = (table: Counts): string => Object.entries(table).sort(([, a], [, b]) => b - a).map(([name, count]) => `${name} x${count}`).join(', ') || '-'
 
@@ -162,16 +175,22 @@ export function usageText(days: number, since: string | null, day: Day): string 
     ...main.map(m => `| ${m.model} | ${count(m.requests)} | ${count(m.tokens)} |`), ...sorting.flatMap(m => ['', `Their prompts were sorted by ${m.requests === 1 ? '1 request' : `${count(m.requests)} requests`}, with ${count(m.tokens)} tokens on ${m.model}.`])]
   const session = ['', "The session's own cost and plan usage are in /usage."]
   if (!agents.length) return [...own, ...session].join('\n')
-  const spent = new Map(spend.rows.map(row => [row.agent, row.usd]))
-  const cost = (some: typeof agents): string => (some.some(a => spent.has(a.agent)) ? dollars(some.reduce((sum, a) => sum + (spent.get(a.agent) ?? 0), 0)) : '-')
+  const [spent, unpriced] = [new Map(spend.rows.map(row => [row.agent, row.usd - (row.other_rates_usd ?? 0)])), new Set(day.noPrice)]
+  const costOf = (some: readonly string[]): string => {
+    const [usd, isGuessed] = [some.reduce((sum, agent) => sum + (spent.get(agent) ?? 0), 0), some.some(agent => unpriced.has(agent))]
+    const isOpen = isGuessed || some.some(agent => !spent.has(agent) && day.noEstimate.includes(agent))
+    return sumOf(usd, isOpen) || (isGuessed ? 'no price' : some.some(agent => spent.has(agent)) && !isOpen ? money(usd) : '-')
+  }
+  const cost = (some: typeof agents): string => costOf(some.map(a => a.agent))
   const row = (name: string, some: typeof agents): string =>
     `| ${name} | ${count(some.reduce((sum, a) => sum + a.calls, 0))} | ${count(some.reduce((sum, a) => sum + a.routed, 0))} | ${times(some.reduce<Counts>((all, a) => summed(all, a.ran_on), {}))} | ${cost(some)} |`
   const dearest = [...agents].sort((a, b) => (spent.get(b.agent) ?? -1) - (spent.get(a.agent) ?? -1)) // of as dear ones, those called most
   const top = agents.length > ALL_ROWS ? TOP : agents.length
   const [calls, changed] = [agents.reduce((sum, a) => sum + a.calls, 0), agents.reduce((sum, a) => sum + a.routed, 0)]
   const lines = [`**Agents ${over}**${record}`]
-  if (spend.rows.length) {
-    lines.push('', `**${dollars(spend.total_usd)} in all**, by Claude Code's own estimate and not the bill.`)
+  const all = costOf([...spent.keys(), ...spend.no_estimate])
+  if (all.includes('$')) {
+    lines.push('', `**${all.replace(/^a/, 'A')} in all**, by Claude Code's own estimate and not the bill.`)
     if (spend.subscription) lines.push("A session in this window was on a subscription: usage inside the plan isn't billed in dollars.")
   }
   lines.push('', `${calls === 1 ? '1 call' : `${count(calls)} calls`}, ${count(changed)} of them changed or refused.`)
@@ -183,7 +202,7 @@ export function usageText(days: number, since: string | null, day: Day): string 
   if (top < agents.length) lines.push(row(`${agents.length - top} more`, dearest.slice(top)), '', `\`/model-router usage ${days} --json\` has a row for each.`)
   if (redos) lines.push('', `Second tries: ${count(Object.values(redos).reduce((sum, count) => sum + count, 0))}.`)
   if (errors) lines.push('', `Agent calls that failed with a model error: ${count(errors)}.`)
-  if (spend.unknown_price.length) lines.push('', `Claude Code priced a model with no known price at another model's rates for: ${named(spend.unknown_price, spend.more?.unknown_price)}.`)
+  if (spend.unknown_price.length) lines.push('', `Claude Code has no price for a model that these agents used, so no cost here counts it: ${named(spend.unknown_price, spend.more?.unknown_price)}.`)
   if (spend.no_estimate.length) lines.push('', `Claude Code gives no estimate for these agents, such as workflow agents: ${named(spend.no_estimate, spend.more?.no_estimate)}.`)
   return [...lines, ...(own.length ? ['', ...own] : []), ...session].join('\n')
 }
