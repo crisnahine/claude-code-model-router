@@ -1,17 +1,14 @@
 // What a mod reads this machine through, as Claude Code answers it: real files under a temporary folder, with settings, variables and
 // a store the test sets.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, lstatSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join, win32 } from 'node:path'
+import { readdirSync, readFileSync, realpathSync, statSync, lstatSync } from 'node:fs'
+import { join, win32 } from 'node:path'
+import { disk as machine } from './disk.ts'
 import { ROOT, SLOWDOWN } from './load.ts'
 
 const { slashed } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const PLUGIN = join(ROOT, 'plugins/model-router')
-
-const made: string[] = []
-process.on('exit', () => { for (const folder of made) rmSync(folder, { recursive: true, force: true }) })
 
 /** A versioned table, as `$.store` and `$.state` keep one. */
 export function table() {
@@ -81,8 +78,8 @@ const SPELLED = /^c:\/users\/(?:runner~1|runneradmin)\/w(?=\/|$)/i
 
 export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = true, theirs = false, windows }:
   { files?: Record<string, string | object>; at?: string; env?: Record<string, string>; settings?: Record<string, unknown>; git?: boolean; theirs?: boolean; windows?: Windows } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'mr-host-')))
-  made.push(base)
+  const { base, write: put } = machine(files, [at])
+  const write = (path: string, text: string | object): void => void put(path, text)
   const top = windows?.session ?? base
   /** Where a path that the mod or Claude Code names lies on this machine. */
   const disk = (path: string): string => {
@@ -92,14 +89,7 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
   }
   const place = (path: string): string => (windows ? win32 : { join }).join(top, path)
   const landed = (path: string): string => (!windows ? realpathSync(path) : windows.real ? win32.join(windows.real, realpathSync(disk(path)).slice(base.length)) : win32.resolve(path))
-  const write = (path: string, text: string | object): void => {
-    mkdirSync(dirname(join(base, path)), { recursive: true })
-    writeFileSync(join(base, path), typeof text === 'string' ? text : JSON.stringify(text))
-  }
-  mkdirSync(join(base, 'home/.claude'), { recursive: true })
-  mkdirSync(join(base, at), { recursive: true })
   if (git) execFileSync('git', ['init', '-q', '-b', 'main', join(base, 'repo')])
-  for (const [path, text] of Object.entries(files)) write(path, text)
   const reads: string[] = []
   const store = table()
   const info = (path: string, resolved = false) => {

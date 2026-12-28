@@ -32,8 +32,9 @@ On a busy machine a test with a time limit can fail with nothing wrong. `MODEL_R
 
 ## Where the tests are
 
-- `tests/mod/` holds the tests of `hooks/core`, the mod and the settings hooks. `load.ts` lets Node.js run the source as it is, `host.ts` stands in for the machine, and `play.ts` plays a session over it, with its `/clear`, `/resume`, `/branch` and rewind and a reload of the mod.
+- `tests/mod/` holds the tests of `hooks/core`, the mod and the settings hooks. `load.ts` lets Node.js run the source as it is, `disk.ts` makes a machine's files, and `host.ts` stands in for Claude Code on it. `play.ts` plays a session over that, with its `/clear`, `/resume`, `/branch` and rewind and a reload of the mod.
 - `invariants.test.ts` there checks random calls on random machines against the limits. `classic.test.ts` runs each settings hook with real files.
+- `readers.test.ts` there is one table of machines for both readers, the mod's and the settings hooks'. A row says what they make of it, and why where they differ. A new thing that both read gets a row.
 - `asks.test.ts` there has one table of what agents and Claude run and change, with whether Claude is then asked for a check. The mod and the settings hooks both play it, and a row says where the two differ on purpose.
 - `won.test.ts` there plays sessions and compares what each [protected part](STRATEGY.md#what-may-not-change-without-a-new-won-round) does with `bench/won.json`. `tests/test_won.py` covers the tool that keeps this record.
 - `tests/test_guard.py` covers `hook.sh` and `guard.sh`, and the plugin's own `hooks/view.test.ts` the drawings.

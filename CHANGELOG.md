@@ -43,6 +43,7 @@
 - The plugin's own agents are listed once, as `ROLE_AGENTS` in `hooks/core/notes.ts`.
 - Claude Code's order of efforts is written once.
 - `routeCall` says once what a call ends on, where it may end instead and whether the router changed it.
+- One table of machines now runs through both readers of a machine, the mod's and the settings hooks', in `tests/mod/readers.test.ts`.
 
 ## 0.3.3 - 2026-12-28
 

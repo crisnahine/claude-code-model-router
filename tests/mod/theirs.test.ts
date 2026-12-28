@@ -1,10 +1,10 @@
 // What a project's files say of models under a limit, on both of the router's paths: they can take something away, and never make a start certain.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { after, test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { DATA, disk, hooksOn } from './disk.ts'
 import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
@@ -48,26 +48,15 @@ function mod(at: Machine) {
   }
 }
 
-const top = realpathSync.native(mkdtempSync(join(tmpdir(), 'theirs-')))
-after(() => rmSync(top, { recursive: true, force: true }))
-let made = 0
 /** The settings hooks' answers, over real files: to an Agent call, and to a skill that starts an agent. */
 function hooks(at: Machine) {
-  const root = join(top, String(made++))
-  const write = (path: string, content: unknown): void => {
-    mkdirSync(dirname(join(root, path)), { recursive: true })
-    writeFileSync(join(root, path), typeof content === 'string' ? content : JSON.stringify(content))
-  }
   const { limits, session, user = {}, managed, project, local, above, file } = at
-  const [data, work] = ['home/.claude/plugins/data/model-router-x', above ? 'repo/part' : 'repo']
-  for (const folder of [data, 'repo/.git', 'managed', work]) mkdirSync(join(root, folder), { recursive: true })
+  const work = above ? 'repo/part' : 'repo'
+  const { base: root, write } = disk({}, [DATA, 'repo/.git', 'managed', work])
   write('home/.claude/settings.json', { ...user, pluginConfigs: { 'model-router@x': { options: limits } } })
   for (const [path, content] of [['managed/managed-settings.json', managed], [`${work}/.claude/settings.json`, project], [`${work}/.claude/settings.local.json`, local], ['repo/.claude/settings.local.json', above]] as const) if (content) write(path, content)
   write(`${work}/.claude/agents/helper.md`, `---\nname: helper\ndescription: d\n${file ? `model: ${file}\n` : ''}---\nx`)
-  const host = {
-    env: { CLAUDE_PLUGIN_DATA: join(root, data), CLAUDE_PROJECT_DIR: join(root, work), ...envOf(at), ...Object.fromEntries(Object.entries(limits).map(([name, value]) => [`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`, value])) },
-    platform: 'linux', uid: process.getuid?.() ?? null, plugin: fileURLToPath(new URL(PLUGIN, import.meta.url).href), managed: join(root, 'managed'), home: join(root, 'home'),
-  }
+  const host = hooksOn(root, { at: work, env: envOf(at), options: limits })
   const send = async (event: string, input: Dict) =>
     (await answer(event, { session_id: 's1', cwd: join(root, work), prompt_id: 'p1', transcript_path: join(root, 'main.jsonl'), model: session, effort: { level: 'medium' }, tool_use_id: 't1', ...input }, host, Date.now()))?.hookSpecificOutput
   return {

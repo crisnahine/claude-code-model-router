@@ -1,16 +1,17 @@
 // The router where a company blocks mods: each settings hook, with real files in place of a machine.
 import assert from 'node:assert/strict'
 import childProcess, { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
-import fs, { appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
-import { tmpdir, userInfo } from 'node:os'
+import { userInfo } from 'node:os'
 import { delimiter, dirname, join, posix, win32 } from 'node:path'
-import { after, mock, test } from 'node:test'
+import { mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { DATA, disk, hooksOn, linkTree, nextBase, PLUGIN } from './disk.ts'
 import { filesUnder, SLOWDOWN } from './load.ts'
 import { handedBack } from './play.ts'
-import type { Host, Place } from '../../plugins/model-router/classic/machine.ts'
+import type { Place } from '../../plugins/model-router/classic/machine.ts'
 
 const HOOKS = '../../plugins/model-router/hooks'
 const { finder } = await import(`${HOOKS}/../classic/agents.ts`)
@@ -29,33 +30,15 @@ const { Setup } = await import(`${HOOKS}/core/setup.ts`)
 const { serverOf, worldOf } = await import(`${HOOKS}/core/world.ts`)
 
 type Dict = Record<string, any>
-const PLUGIN = fileURLToPath(new URL('../../plugins/model-router', import.meta.url).href)
 const NOW = Date.now()
-const top = realpathSync.native(mkdtempSync(join(tmpdir(), 'classic-'))) // on Windows the temporary folder can come by its short name, and the router goes by the long one
-after(() => rmSync(top, { recursive: true, force: true }))
-let made = 0
 /** The event each hook is asked under, by the word hooks.json hands the script. Claude Code takes an answer under that name alone. */
 const ASKED: Dict = Object.fromEntries(Object.entries<Dict[]>(JSON.parse(readFileSync(join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks)
   .flatMap(([name, groups]) => groups.flatMap(({ hooks }) => hooks.map(({ args }: Dict) => [args.at(-1), name]))))
 
 /** A machine in a folder of its own: `files` by path under it, with home/, repo/ (a Git copy) and managed/. */
 function machine({ files = {}, env = {}, options = {}, at = 'repo', uid }: { files?: Dict; env?: Dict; options?: Dict; at?: string; uid?: number } = {}) {
-  const root = join(top, String(made++))
-  const write = (path: string, content: unknown) => {
-    mkdirSync(dirname(join(root, path)), { recursive: true })
-    // JSON.stringify has no form for the number a file can hold as 1e400.
-    const text = typeof content === 'string' ? content : JSON.stringify(content, (_, value) => (value === Infinity ? '<inf>' : value)).replaceAll('"<inf>"', '1e400')
-    writeFileSync(join(root, path), text)
-    return join(root, path)
-  }
-  for (const folder of ['home/.claude/plugins/data/model-router-x', 'repo/.git', 'managed', at]) mkdirSync(join(root, folder), { recursive: true })
-  for (const [path, content] of Object.entries(files)) write(path, content)
-  const data = join(root, 'home/.claude/plugins/data/model-router-x')
-  const host: Host = {
-    env: { CLAUDE_PLUGIN_DATA: data, CLAUDE_PROJECT_DIR: join(root, at), ...env,
-      ...Object.fromEntries(Object.entries(options).map(([name, value]) => [`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`, value])) },
-    platform: 'linux', uid: uid ?? process.getuid?.() ?? null, plugin: PLUGIN, managed: join(root, 'managed'), home: join(root, 'home'),
-  }
+  const { base: root, write } = disk(files, [DATA, 'repo/.git', 'managed', at])
+  const [data, host] = [join(root, DATA), hooksOn(root, { at, env, options, uid })]
   const common = { session_id: 's1', cwd: join(root, at), prompt_id: 'p1', transcript_path: join(root, 'main.jsonl') }
   const send = async (event: string, input: Dict = {}, now = NOW): Promise<Dict | null> => {
     const out = await answer(event, { ...common, ...input }, host, now)
@@ -289,8 +272,8 @@ test('a user\'s or a project\'s file that isn\'t JSON sets nothing, and one that
 test('the local settings lie at the repository\'s root too, in the main copy of a linked worktree', async () => {
   const m = machine({ at: 'repo/a', files: { 'repo/.claude/settings.local.json': { model: 'root' }, 'repo/a/.claude/settings.local.json': { model: 'near', effortLevel: 'low' }, 'repo/a/.claude/settings.json': { model: 'x' } } })
   assert.deepEqual((await readMachine(m.host, await m.place())).settings.local, { model: 'root', effortLevel: 'low' })
-  const linked = machine({ at: 'tree', files: { 'repo/.git/worktrees/tree/commondir': '../..\n', 'repo/.claude/settings.local.json': { model: 'main' } } })
-  linked.write('tree/.git', `gitdir: ${linked.root}/repo/.git/worktrees/tree\n`)
+  const linked = machine({ at: 'tree', files: { 'repo/.claude/settings.local.json': { model: 'main' } } })
+  linkTree(linked)
   const place = await linked.place()
   assert.equal(place.main, join(linked.root, 'repo'))
   assert.deepEqual((await readMachine(linked.host, place)).settings.local, { model: 'main' })
@@ -403,9 +386,9 @@ test('the agent file that runs is the managed one, then the nearest project one,
   const m = machine({ files: { 'plug/agents/deep/dev.md': file('opus') } })
   m.write('home/.claude/plugins/installed_plugins.json', { plugins: { 'lab@x': [{ installPath: join(m.root, 'plug') }] } })
   assert.equal((await finder(m.host, await m.place()).define('lab:deep:dev')).model, 'opus')
-  const linked = machine({ at: 'tree', files: { 'repo/.git/worktrees/tree/commondir': '../..\n', 'repo/.claude/agents/dev.md': file('haiku'),
+  const linked = machine({ at: 'tree', files: { 'repo/.claude/agents/dev.md': file('haiku'),
     'repo/.claude/skills/kit/.claude-plugin/plugin.json': { name: 'kit' }, 'repo/.claude/skills/kit/agents/dev.md': file('sonnet') } })
-  linked.write('tree/.git', `gitdir: ${linked.root}/repo/.git/worktrees/tree\n`)
+  linkTree(linked)
   const { define } = finder(linked.host, await linked.place())
   assert.deepEqual([(await define('dev')).model, (await define('dev')).source, (await define('kit:dev')).model], ['haiku', 'project', 'sonnet'], 'those of a worktree\'s main copy')
 })
@@ -882,15 +865,6 @@ test('settings are read as Claude Code reads them: UTF-16 with its mark, a blank
   assert.deepEqual([await cap(''), await cap(' \n'), await cap(text.padEnd(2_097_153)), await cap(text.padEnd(2_097_152))], [{}, {}, {}, { maxEffortLevel: 'low' }])
 })
 
-test('the person\'s own model-router.json is read up to 4 MiB, as the mod reads it, and a project\'s up to 64 KiB', async () => {
-  const read = async (folder: 'home' | 'repo', size: number) => {
-    const m = machine({ files: { [`${folder}/.claude/model-router.json`]: '{"schema":1}'.padEnd(size) } })
-    return (await readMachine(m.host, await m.place())).files[folder === 'home' ? 'user' : 'project']
-  }
-  assert.deepEqual([await read('home', 4 * 1024 * 1024), await read('home', 4 * 1024 * 1024 + 1)], [{ schema: 1 }, undefined])
-  assert.deepEqual([await read('repo', 64 * 1024), await read('repo', 64 * 1024 + 1)], [{ schema: 1 }, undefined])
-})
-
 test('an agent that changed a file brings the ask for a check once, and a check of its own or of the conversation settles it', async () => {
   const edit: Did = ['Edit', { file_path: 'src/a.ts' }, 100, 200]
   const full = (m: Machine): Did => [edit[0], { file_path: join(m.root, 'repo/src/a.ts') }, 100, 200]
@@ -953,10 +927,10 @@ test('a check that failed for the agent that made the change settles nothing, an
   assert.equal(await stop([starts(), ['Bash', { command: 'tail -5 /t/b1.output' }, 500, 510, '# fail 0\n\n[exited with code 0]']]), '')
   for (const steps of [[starts()], [starts(), reads('1\t# pass 1\n2\t# fail 0')], [starts(), reads('1\t# fail 1\n2\t[exited with code 1]')], [starts('npm test | tail'), reads('1\t# fail 1\n2\t[exited with code 0]')],
     [starts(), reads(passed, '/t/b2.output')]]) assert.equal(await stop(steps), ASK, JSON.stringify(steps))
-  assert.equal(await stop([starts(), ['Edit', { file_path: join(top, String(made), 'repo/a.ts') }, 400, 410], reads(passed)]), ASK, 'the code changed after it began')
+  assert.equal(await stop([starts(), ['Edit', { file_path: join(nextBase(), 'repo/a.ts') }, 400, 410], reads(passed)]), ASK, 'the code changed after it began')
   assert.equal(await stop([], { other: [failed(300)] }), '')
   assert.equal(await stop([], { own: [failed(3000)] }), '')
-  const memory: Did = ['Write', { file_path: join(top, String(made), 'repo/.claude/agent-memory/verifier/notes.py') }, 100, 200]
+  const memory: Did = ['Write', { file_path: join(nextBase(), 'repo/.claude/agent-memory/verifier/notes.py') }, 100, 200]
   assert.equal(await stop([], { other: [memory, failed(300)] }), '', 'its own memory is no work of the project\'s')
 })
 
@@ -978,7 +952,7 @@ test('a check in the background counts once its agent has read that it passed, i
   }
   assert.deepEqual([await stop(['v1', [starts!]]), await stop(['v1', [starts!, reads!]])], [ASK, ''], 'another agent\'s')
   assert.deepEqual([await stop(['a1', [starts!]], ['a1', []]), await stop(['a1', [starts!]], ['a1', [reads!]]), await stop(['a1', [starts!]], ['a1', []], ['a1', [reads!]])], [ASK, '', ''], 'its own, read in a later run')
-  assert.equal(await stop(['a1', [starts!]], ['v1', [['Edit', { file_path: join(top, String(made), 'repo/a.ts') }, 100, 200]]], ['a1', [reads!]]), ASK, 'changed after it began')
+  assert.equal(await stop(['a1', [starts!]], ['v1', [['Edit', { file_path: join(nextBase(), 'repo/a.ts') }, 100, 200]]], ['a1', [reads!]]), ASK, 'changed after it began')
   assert.equal(await stop(['a1', [['Bash', { command: `npm test ${'x'.repeat(5000)}` }, 300, 310, AWAY]]], ['a1', [reads!]]), ASK, 'a line too long to keep')
   // Claude has only the word of the agent whose work it is, in a later run as in the first.
   assert.deepEqual([await stop(['a1', [fails!]]), await stop(['a1', []], ['a1', [fails!]]), await stop(['v1', [fails!]])], [ASK, ASK, ''])
@@ -3955,7 +3929,7 @@ const RANK: Dict = { haiku: 1, sonnet: 2, opus: 3, fable: 4 }
 /** A copy of the plugin whose built file takes any computer for the stand-in one: Linux, with the managed folder that `MANAGED` names. As it
  *  ships it would read what this computer's organization set. */
 async function builtFile(): Promise<string> {
-  const folder = join(top, 'plugin')
+  const folder = join(disk().base, 'plugin')
   await cp(PLUGIN, folder, { recursive: true })
   const path = join(folder, 'scripts/router.mjs')
   const swaps = [['platform: process.platform,', 'platform: "linux",'], ['managed: managedFolder(process.platform),', 'managed: process.env.MANAGED,']] as const
@@ -4111,11 +4085,6 @@ test('a managed option stands over the person\'s where a project sets it too', a
   const saved = (min_tier: string) => ({ pluginConfigs: { 'model-router@market': { options: { min_tier } } } })
   const m = machine({ options: { min_tier: 'opus' }, files: { 'managed/managed-settings.json': saved('sonnet'), 'home/.claude/settings.json': saved('haiku'), 'repo/.claude/settings.json': { env: { CLAUDE_PLUGIN_OPTION_MIN_TIER: 'opus' } } } })
   assert.equal((await readMachine(m.host, await m.place())).options.min_tier, 'sonnet')
-})
-
-test('a home folder that is a Git copy is no project of the folders below it', async () => {
-  const m = machine({ at: 'home/notes', files: { 'home/.git/HEAD': 'x' } })
-  assert.deepEqual((await m.place()).near, [join(m.root, 'home/notes')])
 })
 
 test('a skill is found however its name is cased, and one whose name can\'t be read may be the one called', async () => {

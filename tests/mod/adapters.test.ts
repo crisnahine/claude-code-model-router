@@ -43,11 +43,6 @@ test('no more of a file is read than counts, whatever size Claude Code tells for
   assert.deepEqual(asked.filter(length => length === undefined).length, 1, 'only of its own list of models, which comes with the mod')
 })
 
-test('a session started in the home folder has the user\'s file alone', async () => {
-  const { $ } = host({ files: { 'home/.claude/model-router.json': { agents: {} } }, at: 'home' })
-  assert.deepEqual(Object.keys((await readMachine($, nothingSeen(), {})).files), ['shipped', 'user'])
-})
-
 test('a settings source that fails counts as unread, and a file is read again only once it changed', async () => {
   const { $, settings, reads, write } = host({ files: { 'home/.claude/model-router.json': { agents: {} } }, settings: { user: { model: 'opus' }, local: new Error('no') } })
   const seen = nothingSeen()
