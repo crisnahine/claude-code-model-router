@@ -3197,6 +3197,22 @@ test('a failure in the view loses nothing of what a redo climbs from', async () 
   assert.deepEqual([Object.keys(live.book.runs.out), Object.values(live.book.runs.done).map(({ model }) => model)], [[], ['sonnet']])
 })
 
+test('a fork names the limit that holds it, and the model it comes from, by what modelOverrides runs its conversation on', async () => {
+  const says = async (options: Record<string, string>, model: string, runs: string, whose: 'user' | 'project' = 'user'): Promise<unknown[]> => {
+    const given = { modelOverrides: { [model]: runs } }
+    const s = await play({ isInteractive: true, options, model, settings: { [whose]: given }, ...(whose === 'project' ? { files: { 'repo/.claude/settings.json': given } } : {}) })
+    await s.agent({ subagent_type: 'fork' })
+    await s.rest()
+    const [route] = Object.values((await s.state.get('model-router.routes') as any).routes) as any[]
+    return [textOf(callParts(route, 'app')).replace(/ · medium effort.*/, ''), route.reason.replace(/^.*, and /, '')]
+  }
+  const [each, both] = ['holds each of its requests', { max_tier: 'opus', min_tier: 'sonnet' }]
+  for (const options of [{ max_tier: 'opus' }, both] as Record<string, string>[]) assert.deepEqual(await says(options, 'claude-sonnet-5-6', 'claude-fable-5-2'), ['Opus · from Fable: your limit is Opus', `max_tier, opus, ${each}`])
+  assert.deepEqual(await says(both, 'claude-opus-5-6', 'claude-haiku-5-5'), ['Sonnet · from Haiku: your minimum is Sonnet', `min_tier, sonnet, ${each}`])
+  // Nobody can tell which model that name stands for.
+  assert.deepEqual(await says({ max_tier: 'sonnet' }, 'claude-sonnet-5-6', 'team-x', 'project'), ['Haiku · from Sonnet: your limit is Sonnet', `max_tier, sonnet, ${each}`])
+})
+
 test('a fork that a limit moves says so under its call and in the pane, and one that none moves runs on the model of its conversation', async () => {
   const says = async (options: Record<string, string>, model?: string, env: Record<string, string> = {}, parentModel = model): Promise<unknown[]> => {
     const s = await play({ isInteractive: true, options, env, ...(model ? { model } : {}) })

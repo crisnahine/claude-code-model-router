@@ -5,6 +5,7 @@ import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
 import { meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
+import { bare } from '../core/ids'
 import { asksIn, startsLean, together } from '../core/lean'
 import type { Asks } from '../core/lean'
 import { ROLE_AGENTS, skillsNote, startNote } from '../core/notes'
@@ -77,16 +78,15 @@ function shows(desk: Desk, e: AgentSpawnInput, done: Spawned, now: number): void
  *  answered with why it stops, it doesn't start. */
 async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<Route | { deny: string }> {
   const { found: { setup, world }, from: { parent: model } } = await lookFrom($, live, e)
-  const { reg, input: { options: { cap, floor } } } = setup
+  const { cap, floor } = setup.input.options
   const reason = saidOf(live, setup, "a fork runs on its conversation's model")
   const held = holdStep(setup, world, { model, first: null, sent: null, again: false })
   if (held && 'answer' in held) return { deny: held.answer.replace('this agent stopped', "a fork can't start") }
   if (!held) return { model, why: saidOf(live, setup, whyOf({ because: { kind: 'caller' } })!), reason }
-  // Only a setting can tell which family a name such as a cloud deployment's is of.
-  const own = setup.known(model)
-  const isRaised = !cap || (!!own && reg.stronger(reg.family(held.model), own))
-  const [kind, on, name] = isRaised ? ['floor', floor, 'min_tier'] as const : ['cap', cap, 'max_tier'] as const
-  return { model: held.model, was: own ?? model, why: whyOf({ because: { kind, on: on! } }), reason: `${reason}, and ${name}, ${on}, holds each of its requests` }
+  // A name whose model nobody can tell stands for the family that it says itself, if any.
+  const ran = setup.byVariable().unranked.has(bare(model)) ? null : setup.requested(model)
+  const [kind, on, name] = held.isOver ? ['cap', cap, 'max_tier'] as const : ['floor', floor, 'min_tier'] as const
+  return { model: held.model, was: ran ?? setup.known(model) ?? model, why: whyOf({ because: { kind, on: on! } }), reason: `${reason}, and ${name}, ${on}, holds each of its requests` }
 }
 
 /** The effort the agent's requests are to go out at, null where they go out as they are. What it takes over shows in each request, so there it is held. */

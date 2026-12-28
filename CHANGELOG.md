@@ -16,6 +16,7 @@
 - With the mod, a check of another agent's that began after a long command had written code now covers that code. It used to count only where the command had ended by then, so Claude was asked for a check once more.
 - Where a variable or `modelOverrides` runs a model's name on another family, `explain`, the policy, the status, the pane, the offer after a failed call and the note after a redo name the model that really runs. So they do for an agent that stays on your conversation's own model where an entry moves that one.
 - Where `modelOverrides` may run a named model on a weaker family, `explain` says so, and the note after a redo names no model.
+- Where `modelOverrides` runs your conversation's model on another family, the line under a fork's call and the pane name the limit that holds the fork, and the family it comes from. They could name the other limit, or one you hadn't set.
 - With the mod, a redo climbs from the model that `modelOverrides` ran the last run on. Before, one that did get more effort was told that it got nothing new.
 - A call that goes out at the model and effort it had no longer counts as changed. One whose model the router can't place, and replaces, now does.
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
