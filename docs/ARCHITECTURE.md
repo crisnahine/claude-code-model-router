@@ -83,7 +83,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 
 ### `hooks/view/looks`: the looks of the pane
 
-A look brings a picture, its marks for a model and a state, and a sign for the line under the prompt. What the pane lists, its buttons and its text for a screen reader are the same under each. `look.ts` says what a look is, and `index.ts` has the table that the drawings ask, so none of them knows a look by name. `scene.ts` works out what a look draws from: the models with their sums, the agents, and each run from start to end. No look reads the board itself. A look that throws draws nothing, and the list stays.
+A look brings a picture, its marks for a model and a state, and a sign for the line under the prompt. What the pane lists, its buttons and its text for a screen reader are the same under each. `look.ts` says what a look is, and `index.ts` has the table that the drawings ask, so none of them knows a look by name. `figures.ts` has the four figures of the look `cast` as plain rows of pixels, with their moves, for a terminal and as an SVG. `scene.ts` works out what a look draws from: the models with their sums, the agents, and each run from start to end. No look reads the board itself. A look that throws draws nothing, and the list stays.
 
 To add a look:
 

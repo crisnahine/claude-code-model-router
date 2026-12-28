@@ -9,7 +9,7 @@ import type { Desk, Given } from '../../plugins/model-router/hooks/mod/board.ts'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent, Board, Gone, Past, Route, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Manner, Part } from '../../plugins/model-router/hooks/view/marks.ts'
-import { all, below, kit, listed, past, plainly, raw, rooms, said, sizeOf } from './drawing.ts'
+import { all, below, kit, listed, past, plainly, raw, rooms, said, sizeOf, stillOf } from './drawing.ts'
 import type { Node } from './drawing.ts'
 import { play } from './play.ts'
 import type { Marks } from '../../plugins/model-router/hooks/core/records.ts'
@@ -29,6 +29,8 @@ const { chip, cut, familyOf, lasted, modelName, money, plainName, rowsOf, short,
 const { default: Moving } = await import('../../plugins/model-router/hooks/view/looks/ladder-moving.ts')
 const { callParts, line } = await import('../../plugins/model-router/hooks/view/parts.ts')
 const { mapOf, modelIcon, stateIcon } = await import('../../plugins/model-router/hooks/view/svg.ts')
+const { figureOf, INK } = await import('../../plugins/model-router/hooks/view/looks/figures.ts')
+const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/scene.ts')
 const { lookNamed } = await import('../../plugins/model-router/hooks/view/looks/index.ts')
 const { terminalPane } = await import('../../plugins/model-router/hooks/view/terminal.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
@@ -59,6 +61,7 @@ const FAILED = agent('a2', { name: 'fix the flaky test', call: 't2', model: 'cla
 const WORKING = agent('a3', { name: 'fix it again', call: 't3', model: 'claude-opus-5-5', status: 'running', usd: 0.2, started: NOW - 151_000, doing: 'Reading the fixtures', type: 'general-purpose', tokens: 21_900 })
 const BOARD: Board = { model: 'claude-opus-5-5', routing: true, now: NOW, agents: [DONE, FAILED, WORKING] }
 const LADDER = lookNamed('ladder')
+const FIRST = lookNamed(undefined)
 const drawCall = ($: any, e: any, row: any) => draws.drawCall($, e, row, LADDER)
 const drawPane = ($: any, e: any, acts: any, again: () => void) => draws.drawPane($, e, acts, again, LADDER)
 const drawStatus = ($: any, e: any, own: any) => draws.drawStatus($, e, own, LADDER)
@@ -1425,22 +1428,28 @@ test('why a call runs where it does, in a few words that hold for how the router
 })
 
 test('the picture of a terminal on the site is what the plugin draws of the same calls', () => {
-  const HUES: Record<string, string> = { planMode: 'h', suggestion: 's', claude: 'o', autoAccept: 'f', warning: 'w', subtle: 'q' } // the classes of the page
+  const HUES: Record<string, string> = { planMode: 'h', suggestion: 's', claude: 'o', autoAccept: 'f', inactive: 'z', ...Object.fromEntries(FAMILIES.map((name, at) => [figureOf(name).body, 'HSOF'[at]])) } // the classes of the page
+  const QUARTERS = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█' // the first has none of its four quarters filled, the last has all
   type Run = [look: string, text: string]
   const lookOf = ({ color, dim, dimColor, strong, weight }: Record<string, any>): string => (color ? HUES[color]! : dim || dimColor ? 'd' : '') + (strong || weight ? 'b' : '')
+  /** The cells around an eye: what of them is the figure, and the rest is the eye. */
+  const eyed = ({ color, backgroundColor: back, children }: Record<string, any>): Run => (color === INK ? [`${HUES[back]} e`, [...children].map(cell => QUARTERS[15 - QUARTERS.indexOf(cell)] ?? cell).join('')] : [`${HUES[color]} e`, children])
   const runsOf = (node: any, look = ''): Run[] => {
     if (typeof node === 'string') return [[look, node]]
-    if (node.type === 'Client') return ladderLines(node.props.props.ladder, node.props.props.width, 'bars', 2).flat().map(part => [lookOf(part), part.text])
+    if (node.type === 'Client') return runsOf(stillOf(node))
+    if (node.props.backgroundColor) return [eyed(node.props)]
     return node.props.label ? [['', `[ ${node.props.label} ]`]] : below(node).flatMap(one => runsOf(one, lookOf(node.props) || look))
   }
-  const CELLS: Record<string, string> = { k1: '▁', k2: '▃', k3: '▅', k4: '▇', n: '─', 'n m': '━', 'n t': '┬', v: '│' }
+  const CELLS: Record<string, string> = { k1: '▁', k2: '▃', k3: '▅', k4: '▇', lid: '─' }
   const onPage = (html: string): Run[] => {
     const looks = ['']
     return [...html.matchAll(/<span class="([^"]*)">|(<\/span>)|<i class="([^"]*)"(?: style="width:(\d+)ch")?>(.?)<\/i>|<[^>]+>|([^<]+)/g)].flatMap(([, opens, closes, cell, width = 1, mark, text]): Run[] => {
       if (opens !== undefined) looks.push(opens === 'wide' ? looks.at(-1)! : opens.replace(' ', ''))
       if (closes) looks.pop()
-      const words = cell === undefined ? text : mark || CELLS[cell]!.repeat(Number(width))
-      return words ? [[looks.at(-1)!, words]] : []
+      const parts = cell?.startsWith('x ') ? cell.split(' ') : undefined
+      if (parts) return [[`${looks.at(-1)}${parts.includes('eye') ? ' e' : ''}`, QUARTERS[['nw', 'ne', 'sw', 'se'].reduce((sum, part, bit) => sum + (parts.includes(part) ? 1 << bit : 0), 0)]!.repeat(Number(width))]]
+      const words = cell === undefined ? text : mark || CELLS[cell]!
+      return words ? [[`${looks.at(-1)}${cell === 'lid' ? ' e' : ''}`, words]] : []
     })
   }
   /** The words in their colors. The spaces go, since a line of the page breaks where the terminal's wraps. */
@@ -1460,20 +1469,19 @@ test('the picture of a terminal on the site is what the plugin draws of the same
   assert.deepEqual([...page.matchAll(/<div class="said">(.*?)<\/div>/g)].map(([, said]) => inked(onPage(said!))),
     calls.map(({ route, ms, usd, isWorking }) => inked(callParts({ ...route, ...(isWorking ? {} : { ms, usd }) }, 'bars').map(part => [lookOf(part), part.text]))))
   for (const [columns, html] of [[62, partOf('<div class="pane big">\n', '</div>\n</div>')], [44, partOf('<div class="pane small">\n', '</div>\n</div>')]] as const) {
-    const [pane, rows] = [terminalPane(kit(), shown({ view, board }), columns, 80), html.split('\n')]
+    const [pane, rows] = [terminalPane(kit(), shown({ view, board, look: FIRST }), columns, 80), html.split('\n')]
     assert.deepEqual(inked(onPage(html)), inked(runsOf(pane)), `${columns} columns`)
     assert.equal(rows.length, sizeOf(pane, columns).rows)
     for (const row of rows) assert.ok(onPage(row).map(([, text]) => text).join('').length <= columns - 3, row)
   }
   const status = partOf('<div class="status">', '</div>')
   for (const [columns, html] of [[120, status], [48, status.replace(/<span class="wide">.*?<\/span>/, '')]] as const) {
-    assert.deepEqual(inked(onPage(html)), inked([...sign('bars'), ...statusParts(board, 'bars', columns - 9)].map(part => [lookOf(part), part.text])), `${columns} columns`)
+    assert.deepEqual(inked(onPage(html)), inked([...FIRST.sign(sceneOf({ view, board, now: NOW, manner: 'bars' })), ...statusParts(board, 'bars', columns - 9)].map(part => [lookOf(part), part.text])), `${columns} columns`)
   }
 })
 
 test('the pane in the guide, and the line that opens it, are what the plugin draws of the same calls', async () => {
-  const wordsOf = (node: any): string => (typeof node === 'string' ? node : node.type === 'Client' ? ladderLines(node.props.props.ladder, node.props.props.width, 'bars').map(written).join('')
-    : node.props.label ? `[ ${node.props.label} ]` : below(node).map(wordsOf).join(''))
+  const wordsOf = (node: any): string => (typeof node === 'string' ? node : node.type === 'Client' ? wordsOf(stillOf(node)) : node.props.label ? `[ ${node.props.label} ]` : below(node).map(wordsOf).join(''))
   const opus = 'claude-opus-5-6'
   const calls = ([['find the webhook endpoint', 'claude-haiku-5-5', 21, 0.004, { agent: 'Explore' }], ['fix the flaky webhook test', 'claude-sonnet-5-6', 97, 0.061, { model: 'sonnet' }], ['review the retry design', opus, 263, 0.412, {}]] as const)
     .map(([name, model, seconds, usd, call], at) => ({ row: agent(`c${at}`, { name, call: `c${at}`, model, usd, ms: seconds * 1000 }), route: { ...routed(opus, {}, call), ran: model, effort: 'medium' } }))
@@ -1482,7 +1490,7 @@ test('the pane in the guide, and the line that opens it, are what the plugin dra
   const page = readFileSync(fileURLToPath(new URL('../../docs/GUIDE.md', import.meta.url).href), 'utf8').replace(/\r/g, '')
   const [line, drawn] = [...page.matchAll(/```text\n(▁▃▅▇ Model Router[^]*?)```/g)].map(([, block]) => block!) as [string, string]
   assert.equal(line.replace(/\s/g, ''), wordsOf(await drawOffer(engine().$, { surface: 'terminal', viewport: { isFullscreen: false }, props: {} } as any, false, none, { type: 'engine', ref: 1 } as any)).replace(/\s/g, ''))
-  const pane = terminalPane(kit(), shown({ view, board: { ...rest, model: opus, agents: calls.map(({ row }) => row) } }), Math.max(...drawn.split('\n').map(line => line.length)) + 5, 80)
+  const pane = terminalPane(kit(), shown({ view, look: FIRST, board: { ...rest, model: opus, agents: calls.map(({ row }) => row) } }), Math.max(...drawn.split('\n').map(line => line.length)) + 5, 80)
   assert.equal(drawn.replace(/\s/g, ''), wordsOf(pane).replace(/\s/g, ''))
 })
 

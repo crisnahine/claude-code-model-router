@@ -26,17 +26,18 @@
 - The option [`look`](docs/GUIDE.md#the-looks), which says what the pane draws over its list. A button in the pane goes to the next look at once, and so does `/model-router look`. Both save it.
 - The look [`night`](docs/GUIDE.md#the-night-shift): a house at night with a floor for each model and a window for each agent. A lit one works, a dark one is done, and a porter in the lift takes a moved agent to its floor.
 - **The look `board`**: large numbers for the agents at work, the failed and the done and for the cost, and the agents as a table under them. The numbers, and a line that says what happened last, flip where an agent starts, is moved, ends or fails, for less than a second. In an app the tile with an agent's state turns over.
+- **The pane now shows four small figures, one for each model.** One is awake and in color while an agent works on its model, and sleeps when none does. A moved agent goes over their heads as a parcel. This look is `cast`, the default, and [the guide](docs/GUIDE.md#the-cast) says what each move means. The lines that stood there before are the look `ladder`.
 
 ### Changed
 
 - **The pane stays readable after many agents.** Those at work stand on top and stay in sight. Those that failed or were stopped come next, until you press **seen**. The others are listed by when they ended, and what has no room folds into a line for its hour or its day, which a click opens. The pane used to leave out all but 30 agents without a word, also those that failed. [The guide](docs/GUIDE.md#many-agents) shows it.
 - **Each new session opens the pane again, also after you closed it in another one.** Closing it now counts for that window alone, where it stays closed over a `/clear` and a `/resume`. Before, all new sessions started without it.
 - **While the pane isn't on the screen, a line above the prompt has a button that opens it.** So it also comes back in a terminal too narrow for it to open by itself. [The guide](docs/GUIDE.md#the-routing-pane) names the keys.
-- Where the ladder has no room for a mark for each agent, each line shows the share of the agents that ran on that model. The marks used to run into one another, and the oldest were left out.
+- Where the look `ladder` has no room for a mark for each agent, each line shows the share of the agents that ran on that model. The marks used to run into one another, and the oldest were left out.
 - A click on an agent in the pane also shows when it ended, and how many runs it had where a message woke it.
 - `/model-router usage` starts with the cost in all and the models that ran most. The agents follow, the dearest first, and of more than 12 the others are added up in one row. In a terminal the models of an agent share a row where they fit. The total used to stand under every agent's row, in a terminal often far below its edge. `--json` still has them all, as before.
 - The pane builds each of its rows once for a picture, where it built them anew for each layout that it tried. With 31 agents a picture took a fourth of the time or less, measured by hand in Claude Code 2.1.358.
-- In an app with few rows, such as VS Code's side bar, the pane shows the agents before the ladder. Each has one line under its name, with its model, minutes and cost, so more of them are in sight.
+- In an app with few rows, such as VS Code's side bar, the pane shows the agents before the models. Each has one line under its name, with its model, minutes and cost, so more of them are in sight.
 
 ### Fixed
 

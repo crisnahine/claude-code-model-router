@@ -38,7 +38,7 @@ What the project's own words mean, as these pages use them.
 
 **Held**: kept inside a limit. A held effort is at most what `agent_effort` allows. A held value of a project's file is one the router didn't apply.
 
-**Ladder**: the levels in order, each with its model and effort. The pane draws the models as one, the strongest on top.
+**Ladder**: the levels in order, each with its model and effort. The pane's look `ladder` draws the models as one, the strongest on top.
 
 **Level**: a model with an effort: lookup, standard, complex, hardest or frontier. A rule can lift an agent to one.
 

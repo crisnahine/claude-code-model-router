@@ -2,12 +2,13 @@
 import { CHOICES } from '../../core/config'
 import type { LookName } from '../../core/config'
 import { board } from './board'
+import { cast } from './cast'
 import { ladder } from './ladder'
 import { MARKS } from './look'
 import type { Look } from './look'
 import { night } from './night'
 
-export const LOOKS: Readonly<Record<LookName, Look>> = { night, board, ladder }
+export const LOOKS: Readonly<Record<LookName, Look>> = { cast, night, board, ladder }
 
 /** The same look, where what throws draws nothing or the usual mark in its place, so that the list stays as it is. */
 export function safe(look: Look): Look {

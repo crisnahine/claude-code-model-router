@@ -5,7 +5,7 @@ import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent, Board, Gone, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Look } from '../../plugins/model-router/hooks/view/looks/look.ts'
 import type { Manner } from '../../plugins/model-router/hooks/view/marks.ts'
-import { all, kit, listed, said, sizeOf } from './drawing.ts'
+import { all, kit, listed, MOVING, raw, said, sizeOf, stillOf } from './drawing.ts'
 import type { Node } from './drawing.ts'
 
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
@@ -56,7 +56,7 @@ test('a look is given the session worked out: sums and states for each model, wh
 })
 
 test('a name that no look has gets the first, and each has a name for people', () => {
-  for (const name of [undefined, null, 7, '', 'no such look', 'toString', '__proto__']) assert.equal(lookNamed(name).title, 'the ladder', String(name))
+  for (const name of [undefined, null, 7, '', 'no such look', 'toString', '__proto__']) assert.equal(lookNamed(name).title, 'the cast', String(name))
   assert.equal(new Set(Object.values(LOOKS).map(({ title }) => title)).size, Object.keys(LOOKS).length)
 })
 
@@ -141,4 +141,60 @@ test('a screen reader hears the same whatever the look', () => {
   const { board, gone } = session(45, 4)
   const heard = [LADDER, steps].map(look => said(terminalPane(kit(), shown(look, { board, gone, manner: 'spoken' as Manner }), 100, Infinity)))
   assert.deepEqual(heard[1], heard[0])
+})
+
+/** The rows that a picture is drawn in, moving parts at rest. */
+const rowsIn = (node: any): string[] => {
+  if (node.type === 'Client') return rowsIn(stillOf(node))
+  if (node.type === 'Text') return [raw(node).join('')]
+  const parts = [node.props.children].flat().map(rowsIn)
+  return node.props.flexDirection === 'column' ? parts.flat() : Array.from({ length: Math.max(...parts.map(one => one.length)) }, (_, row) => parts.map(one => one[row] ?? '').join(''))
+}
+/** Every picture that a moving part draws in its first `beats`, and how many timers it leaves. */
+function playedOut({ props }: Node, beats: number): { drawn: any[]; timers: number } {
+  const timers = new Map<number, () => void>()
+  let [state, next, drawn] = [undefined as unknown, 0, [] as any[]]
+  const surface = { elements: kit(), isWindowFocused: true, isMotionReduced: false, get state() { return state }, setState: (to: unknown) => { state = to }, every: (_: number, tick: () => void) => { const id = next++; timers.set(id, tick); return () => { timers.delete(id) } } }
+  for (let beat = 0; beat < beats; beat++) {
+    drawn.push(MOVING[props.module]!(props.props, surface))
+    for (const tick of [...timers.values()]) tick()
+  }
+  return { drawn, timers: timers.size }
+}
+const SIZES = [[28, 12], [40, 24], [56, 48], [80, 24], [100, 30], [160, 50], [200, 60]] as const
+const odd = (board: Board): Board => ({ ...board, agents: board.agents.map((one, at) => (at % 3 ? one : at % 2 ? { ...one, model: 'a-gateway/with-a-model-of-its-own' } : (({ usd: _, ...rest }) => rest)(one))) })
+test('each look draws none to 500 agents in each size, whole, in its room and the same for all, also with a model or a price that nobody knows', () => {
+  for (const look of Object.values(LOOKS)) {
+    for (const [count, working] of [[0, 0], [1, 1], [5, 2], [45, 0], [45, 4], [200, 8], [500, 20]] as const) {
+      const { board: plain, gone } = session(count, working)
+      for (const board of [plain, odd(plain)]) {
+        for (const manner of ['bars', 'plain'] as const) {
+          const scene = sceneOf({ view: VIEW, board, gone, now: NOW, manner })
+          for (const [columns, rows] of SIZES) {
+            const say = `${look.name}, ${count} agents, ${columns}x${rows}, ${manner}`
+            const pictures = look.terminal(kit(), scene, columns - 5)
+            for (const { rows: high, drawn } of pictures) {
+              const lines = rowsIn(drawn)
+              assert.equal(lines.length, high, say)
+              for (const line of lines) assert.ok(line.length <= columns - 5, `${say}: ${line}`)
+              if (manner === 'plain') assert.match(lines.join('\n'), /^[\x20-\x7e\n]*$/, say)
+              for (const moving of all(drawn, 'Client')) for (const one of playedOut(moving, 30).drawn) assert.equal(rowsIn(one).length, moving.props.height, say)
+            }
+            if (count && pictures.length && look.name !== 'ladder') assert.equal(pictures.at(-1)!.rows, 1, say) // the ladder has no lower picture, and with no agent there is nothing to count in one
+            const pane: any = terminalPane(kit(), shown(look, { board, gone, manner }), columns, rows)
+            if (rows > 12) assert.ok(isAll(pane, board), say)
+            const [is, was] = [look, LADDER].map(one => listed(terminalPane(kit(), shown(one, { board, gone, manner }), columns, 200), board.agents))
+            assert.deepEqual(is, was, say)
+          }
+        }
+        for (const columns of [20, 28, 45, 60, 120]) {
+          for (const surface of ['desktop', 'vscode'] as const) {
+            const [is, was] = [look, LADDER].map(one => listed(appPane(kit(), shown(one, { board, gone, manner: 'app' }), surface, columns), board.agents))
+            assert.deepEqual(is, was, `${look.name}, ${count} agents, ${surface} ${columns}`)
+          }
+        }
+      }
+    }
+    assert.doesNotThrow(() => look.terminal(kit(), sceneOf({ manner: 'bars' }), 50), 'before anything is known')
+  }
 })
