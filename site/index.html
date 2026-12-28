@@ -253,6 +253,8 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 15px; border-top:
 footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; justify-content: space-between; }
 footer nav { display: flex; flex-wrap: wrap; gap: 0 10px; }
 footer nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+/* Forced colors drop backgrounds: the box keeps an edge, and the terminal drawing keeps its own colors. */
+@media (forced-colors: active) { .install, .install button { border: 1px solid transparent; } .term { forced-color-adjust: none; } }
 </style>
 </head>
 <body id="top">
