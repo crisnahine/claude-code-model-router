@@ -8,7 +8,7 @@ import { chosen } from '../core/setup'
 import { listed, unmarked } from '../core/text'
 import { lookNamed } from '../view/looks/index'
 import type { Look } from '../view/looks/look'
-import { focusOn } from './board'
+import { focusOn, isUp } from './board'
 import { optionsAt } from './live'
 import type { Live } from './live'
 
@@ -92,7 +92,8 @@ export async function setLook($: EngineInterface, live: Live, name: string | und
   live.lookSoon?.cancel()
   const saved = live.lookSaved.then(() => save($, live))
   live.lookSaved = saved.then(() => {}, () => {})
-  return await saved ?? `The pane shows ${lookNamed(on).title} now, and in new sessions too.`
+  const { title } = lookNamed(on)
+  return await saved ?? (await isUp($).catch(() => true) ? `The pane shows ${title} now, and in new sessions too.` : `The pane isn't open. It shows ${title} once it is, and in new sessions too.`)
 }
 
 /** After a load of the mod, or of another conversation, which empties $.state: what was chosen before stands, and is saved where the load came first. A look that

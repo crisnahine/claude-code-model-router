@@ -173,12 +173,18 @@ test('what the person then sets in /config, or saves in another session, counts 
 
 test('the command goes to the next look or to the one named and saves it, and a wrong name gets the names', async () => {
   const { s, saves } = await opened()
+  s.engine.hasRoom = true
+  await ask(s, 'view')
   assert.equal(await ask(s, 'look'), `The pane shows ${lookNamed(SECOND).title} now, and in new sessions too.`)
   assert.equal(await onIn(s), SECOND)
   for (const name of NAMES) {
     assert.equal(await ask(s, `look ${name}`), `The pane shows ${lookNamed(name).title} now, and in new sessions too.`)
     assert.deepEqual([await onIn(s), saves.row!.value], [name, name])
   }
+  await ask(s, 'view')
+  assert.equal(await ask(s, `look ${SECOND}`), `The pane isn't open. It shows ${lookNamed(SECOND).title} once it is, and in new sessions too.`)
+  await ask(s, 'view')
+  assert.equal(await onIn(s), SECOND)
   const before = await onIn(s)
   const no = await ask(s, 'look moonrise')
   for (const name of NAMES) assert.ok(no.includes(`\`${name}\``), no)
