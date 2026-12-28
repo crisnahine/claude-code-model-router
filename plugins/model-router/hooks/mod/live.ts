@@ -66,20 +66,28 @@ export type Picked = {
   at: number // when the request went out
   effort: string | null // null until Claude Code tells
 }
+/** One run of a subagent. */
+export type Run = {
+  turnId?: string
+  startedAt: number
+  models: string[] // those its requests and replies named, in order
+  hasRead: boolean // it looked at something
+  isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
+  isToldMoved?: boolean // Claude is told that it left the user's limits
+  isFiled?: boolean // its end is on the record
+  effort?: string | null // what its last request ran at, once the next run began
+}
 /** What one subagent's requests showed. */
 export type Loop = {
   agent: string | null // its type, for one this mod saw start
   first: string | null // the model of its first request
-  models: string[] // those its requests and replies named, in order
+  run: Run // its latest
+  past: Run[] // those before it, whose end can still be on its way
   effort: string | null // what its last request asked for, which the agents it starts take over
   own: string | null // what Claude Code gave that request
   picked?: Picked | undefined // that request, where it may run at another
   count: number | null // the messages of a request that hasn't been answered
   sent: string | null // the model a hold sent its first request on
-  startedAt: number // its latest run's
-  turnId?: string // that run's
-  hasRead: boolean // that run looked at something
-  isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
   hasChanged: boolean // it changed a project file, or may have before this load of the mod
   isOld?: boolean // it was at work before this load of the mod
   startedOn?: string // the model that its spawn answered
@@ -87,7 +95,6 @@ export type Loop = {
   isUntold?: boolean // it began with no spawn, so no start note stands in its brief, nor was it told of one since
   codeAt?: number | undefined // when it last changed code of the project's copy
   apart?: { copy: string; at: number; isBack?: true } | undefined // the same in a worktree of its own, while no check there has covered it. `isBack`: it reached the project then, as the run ended
-  isToldMoved?: boolean // Claude is told that this run left the user's limits
   heard?: Set<string> // the models of the requests this mod heard of it, and those Claude is told of
   wrote: Set<string> // the files its shell changed
   checks: Map<string, Started> // those it runs in the background, by the id that names the output file
@@ -223,6 +230,7 @@ export function leaveWay({ turn }: Live): void {
   Object.assign(turn, { way: undefined, ahead: undefined })
 }
 
+export const newRun = (): Run => ({ startedAt: 0, models: [], hasRead: false })
 export function loopOf(live: Live, agentId: string): Loop {
   const { loops } = live
   const known = loops.get(agentId)
@@ -230,7 +238,7 @@ export function loopOf(live: Live, agentId: string): Loop {
   // One whose agent still works is never dropped.
   const old = loops.size >= AGENTS ? [...loops].find(([, { isWorking }]) => !isWorking) : undefined
   if (old) loops.delete(old[0])
-  const loop: Loop = { agent: null, first: null, models: [], effort: null, own: null, count: null, sent: null, startedAt: 0, hasRead: false, hasChanged: false, wrote: new Set(), checks: new Map(), spent: null, isCounted: false, isWorking: false,
+  const loop: Loop = { agent: null, first: null, run: newRun(), past: [], effort: null, own: null, count: null, sent: null, hasChanged: false, wrote: new Set(), checks: new Map(), spent: null, isCounted: false, isWorking: false,
     held: undefined, isLeft: false, summaries: null }
   loops.set(agentId, loop)
   return loop

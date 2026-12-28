@@ -53,7 +53,7 @@ export async function afterAgent($: EngineInterface, live: Live, { id, isMain }:
   if (done.isError) return sent ? afterFailure($, live, sent, done.text ?? '') : []
   const { status, agentId, resolvedModel, modelsUsed } = recordOf(done)
   // Claude Code names every model a request asked for, also one that the router kept the agent off.
-  const { models: went = [], isStopped = false } = (typeof agentId === 'string' && live.loops.get(agentId)) || {}
+  const { models: went = [], isStopped = false } = (typeof agentId === 'string' && live.loops.get(agentId)?.run) || {}
   const { setup: { reg } } = await look($, live)
   const family = (name: string): string | null => reg.family(name)
   // It names none where it switched none itself. Then a name with no family in it, such as an ARN, is the model that answered to it.
@@ -75,7 +75,7 @@ export async function afterReport($: EngineInterface, live: Live, text: string):
   if (!report || !call || !sent) return []
   live.sent.delete(call)
   if (report.error !== null) return afterFailure($, live, sent, report.error)
-  const { models, isStopped } = loopOf(live, sent.agentId ?? report.agent)
+  const { models, isStopped } = loopOf(live, sent.agentId ?? report.agent).run
   if (!report.isDone || !sent.ranAs || isStopped) return []
   // Claude Code can have fallen back to another version than the one its call named as it started. A request with no reply leaves an alias here.
   const { setup } = await look($, live)

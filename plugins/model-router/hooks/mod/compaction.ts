@@ -124,7 +124,7 @@ async function compactOn($: EngineInterface, loop: Compacted, { agentId, message
         if (!loop.isLeft) throw error
         return fromText()
       }))
-      loop.summaries = { model: reply.model ?? model ?? loop.models!.at(-1)!, ...added(loop.summaries ?? null, reply.usage) }
+      loop.summaries = { model: reply.model ?? model ?? loop.run!.models.at(-1)!, ...added(loop.summaries ?? null, reply.usage) }
       if (reply.isAnswered || reply.reason === 'empty-reply') {
         const summary = reply.isAnswered ? summaryIn(reply.text) : null
         if (!summary) return 'the model gave no summary'
@@ -143,7 +143,7 @@ async function compactOn($: EngineInterface, loop: Compacted, { agentId, message
 /** Whether Claude Code's own summary would find none of the agent's conversation in the prompt cache, since the router changed the effort of its
  *  requests. Else that one is as good or better. So it is where the person has a hook on compactions, which hears of that one alone. */
 async function losesCache($: EngineInterface, live: Live, loop: Compacted): Promise<boolean> {
-  const [effort, model] = [effortNow(loop as Loop), loop.models?.at(-1)]
+  const [effort, model] = [effortNow(loop as Loop), loop.run?.models.at(-1)]
   if (!effort || !model || effort === loop.own) return false
   const { setup: { reg } } = await look($, live)
   if (Object.values(live.seen.settings).some(source => isDict(source) && isDict(source.hooks) && source.hooks.PreCompact)) return false

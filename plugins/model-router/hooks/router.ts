@@ -69,7 +69,7 @@ export const register: Register = (on, options) => {
   const counter = new Counter()
   const asked: Desk['asked'] = id => {
     const loop = live.loops.get(id)
-    return loop && { models: loop.models, effort: effortNow(loop) }
+    return loop && { models: loop.run.models, effort: effortNow(loop) }
   }
   const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, own: model => ownOf(live, model), sent: {}, isQuiet: () => !!live.isQuiet }
 

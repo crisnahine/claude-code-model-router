@@ -328,7 +328,7 @@ export async function afterTool($: EngineInterface, live: Live, e: Ran, done: Do
   try {
     if (e.agentId !== undefined && LOOKS.includes(e.tool)) {
       const loop = loopOf(live, e.agentId)
-      if (!done.isError) loop.hasRead = true
+      if (!done.isError) loop.run.hasRead = true
       await afterLook($, live, e, done, loop)
     }
     if (SHELLS.includes(e.tool)) await afterShell($, live, e, done, startedAt, before)

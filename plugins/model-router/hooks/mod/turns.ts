@@ -15,7 +15,7 @@ import type { Counter } from './delegation'
 import { askedBy, callsOf, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
-import { edit, effortNow, keepSession, load, look, loopOf, noteChosen, noteRun, optionsAt, switches, tell, unheld, wantFor } from './live'
+import { edit, effortNow, keepSession, load, look, loopOf, noteChosen, noteRun, newRun, optionsAt, switches, tell, unheld, wantFor } from './live'
 import type { Chosen, Held, Live, Loop, Picked } from './live'
 import { commandLine } from './machine'
 import { holdProgress } from './progress'
@@ -28,6 +28,7 @@ import { notice, policyOf, refresh } from './status'
 import { sweep } from './storage'
 
 const ROUTE = 'model-router:route'
+const PAST = 3 // the runs of an agent whose ends can still be on their way
 const PERSONS: readonly string[] = ['composer', 'bridge', 'sdk']
 
 /** Holds a child open that Claude Code ends with this mod, however that goes: hook.sh works again once it is gone. */
@@ -187,8 +188,13 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
 
 export function agentTurn($: EngineInterface, live: Live, agentId: string, { text, turnId }: TurnStartInput): void {
   const loop = loopOf(live, agentId)
-  if (!loop.startedAt) firstRun($, live, agentId, text)
-  Object.assign(loop, { turnId, models: [], startedAt: Date.now(), hasRead: false, isStopped: false, isToldMoved: false })
+  const { run } = loop
+  if (!run.startedAt) firstRun($, live, agentId, text)
+  if (run.startedAt || run.models.length) {
+    run.effort = effortNow(loop)
+    loop.past = [...loop.past, run].slice(-PAST)
+  }
+  loop.run = { ...newRun(), turnId, startedAt: Date.now() }
   void beforeShell($, live, agentId)
 }
 
@@ -287,8 +293,9 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, ask
   const e = { ...asked, model: await forkedOn($, live, desk, asked) }
   const held = await holdRequest($, live, e)
   const loop = loopOf(live, e.agentId)
+  const { run } = loop
   if (held && 'answer' in held) {
-    loop.isStopped = true
+    run.isStopped = true
     return yield* answered(e, held.answer)
   }
   const current = isEffort(e.effort) ? e.effort : null
@@ -309,16 +316,16 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, ask
   const isLater = e.index > 0
   const isSure = (model === e.model || !!effort) && (!isLater || (effort ?? current) === shown)
   const isLike = was?.like === asks
-  const picked = isSure ? undefined : { like: isLater && !isLike ? '' : asks, at: Date.now(), effort: isLater ? (loop.models.includes(model) ? shown : null) : isLike ? was.effort : null }
+  const picked = isSure ? undefined : { like: isLater && !isLike ? '' : asks, at: Date.now(), effort: isLater ? (run.models.includes(model) ? shown : null) : isLike ? was.effort : null }
   Object.assign(loop, { effort: effort ?? current, own: current, picked })
-  if (loop.models.at(-1) !== model || effortNow(loop) !== shown) refresh($, live, desk)
-  loop.models.push(model)
+  if (run.models.at(-1) !== model || effortNow(loop) !== shown) refresh($, live, desk)
+  run.models.push(model)
   loop.heard = (loop.heard ?? new Set()).add(model)
   const reply = next({ ...e, model, ...(effort ? { effort } : {}) } as TurnStepInput)
   const done = yield* picked ? streamed(reply, () => { void notePick($, live, desk, e.agentId, picked) }) : reply
   const ran = done.usage?.model // another one where Claude Code fell back
   if (ran) {
-    loop.models.push(ran)
+    run.models.push(ran)
     loop.heard.add(ran)
     if (ran !== model) refresh($, live, desk)
   }
