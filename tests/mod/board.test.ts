@@ -239,6 +239,14 @@ test('an app has the same figures and the same rows, each state a tile that turn
   assert.ok(narrow.includes('task 29'), 'a narrow one keeps its cards')
 })
 
+test("beside a large number of an app its own word comes first, and what waits or was stopped after it, at each width", () => {
+  const board = ends(session(5), { status: 'killed' })
+  for (const columns of [34, 48, 90]) {
+    const words = said(inApp(board, {}, columns)).join(' ')
+    assert.match(words, /failed.{0,3}1 stopped/, String(columns))
+  }
+})
+
 test('no name of an agent or a model gets into a picture of an app', () => {
   const evil = '"/><script>x</script>'
   const drawn = inApp({ ...session(0), now: NOW, agents: [{ id: 'e', name: evil, model: evil, status: 'running', started: NOW }] })

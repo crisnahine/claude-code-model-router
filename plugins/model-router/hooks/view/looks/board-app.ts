@@ -65,9 +65,9 @@ export function appBoard(kit: AppKit, scene: Scene, width: number): RenderElemen
     const [count, less] = [counts[state] ?? 0, counts[small] ?? 0]
     const [text, fill] = [String(count), !count ? QUIET : state === 'failed' ? FAILED : state === 'done' ? QUIET : INK]
     const was = String(before[state] ?? 0).padStart(text.length).slice(-text.length)
-    const words = [...(less ? [kit.Text({ size: 'footnote', dimColor: true, children: `${less} ${small}` })] : []), kit.Text({ size: 'footnote', ...(count && state !== 'done' ? { weight: 'semibold' as const } : { dimColor: true }), children: state })]
+    const words = [kit.Text({ size: 'footnote', ...(count && state !== 'done' ? { weight: 'semibold' as const } : { dimColor: true }), children: state }), ...(less ? [kit.Text({ size: 'footnote', dimColor: true, children: `${less} ${small}` })] : [])]
     return kit.Box({ flexDirection: isBeside ? 'row' : 'column', columnGap: 0.6, alignItems: isBeside ? 'flex-end' : 'flex-start', flexShrink: 0, children: [
-      kit.Svg(tiles([...text].map((one, at) => ({ text: one, was: was[at]!, fill })), WIDE, HIGH, 28, text)), kit.Box({ flexDirection: isBeside ? 'column' : 'column-reverse', children: words })] })
+      kit.Svg(tiles([...text].map((one, at) => ({ text: one, was: was[at]!, fill })), WIDE, HIGH, 28, text)), kit.Box({ flexDirection: 'column', children: words })] })
   })
   const spent = sum ? [kit.Box({ flexDirection: 'column', alignItems: 'flex-end', flexGrow: 1, children: [kit.Text({ size: 'title', weight: 'semibold', tabular: true, children: sum }), kit.Text({ size: 'footnote', dimColor: true, children: `${whole.isShort ? 'at least ' : ''}estimated` })] })] : []
   return kit.Box({ flexDirection: 'column', rowGap: 0.6, children: [
