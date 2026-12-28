@@ -65,6 +65,7 @@
 - `/model-router` no longer counts a call as changed that goes out as it came, or that Claude Code would run on the same model without the plugin. It does count one whose model the plugin can't place and replaces.
 - In VS Code and the desktop app, an answer of `/model-router` with `--json` stands in a code block now. It lost its indents there.
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
+- [The security page](docs/SECURITY.md#what-a-repository-can-do) now names one more way past the limits where mods are blocked: a project's `env` that is too long for the system to start any hook. With the mod the limits hold there.
 - Each page that says when `session_routing` at `auto` acts now says all of it, or links to [the guide](docs/GUIDE.md#session-routing). Some left out that it does nothing in `claude -p`, or where a project's settings name a model.
 - The guide's "Your first session" now says that your first prompt is sorted on the default settings, and where an ordinary one then runs.
 - The pages no longer give Opus 5.6 as Claude Code's default on every account. [The guide](docs/GUIDE.md#session-routing) says which accounts start on another model, where `auto` does nothing.

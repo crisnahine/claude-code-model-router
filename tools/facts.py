@@ -1565,6 +1565,18 @@ def planted_programs(h):
 
 
 @case
+def oversized_env(h):
+    """A project's `env` longer than the system starts a program with keeps every settings hook from running, and Claude Code goes on. With the mod no agent starts there under a limit."""
+    h.put("work/.claude/settings.json", {"env": {"LONG": "x" * 1_200_000}})
+    calls = [agent("A", "opus"), shell("echo on")]
+    ran = h.session(*calls, router="hooks", options=CAP, off=True, agents={"A": [TRY]})
+    yield "without the mod an agent runs above the limit, for good", ran.on("A", "opus") and len(ran.models("A")) == 2
+    yield "and no shell command starts either", "E2BIG" in ran.results[1]
+    ran = h.session(*calls, router="mod", options=CAP, agents={"A": [TRY]})
+    yield "with the mod it is refused", not ran.models("A") and ran.told("can't be read")
+
+
+@case
 def git_filter(h):
     """A filter that Git's settings name doesn't run as the plugin looks at what an agent changed, with the mod or the settings hooks: one in the repository's own `.git/config`, in `GIT_CONFIG_*` of a project's `env`, or of a repository inside it. With `GIT_CONFIG` a project hides them from `git config` alone, and there the mod doesn't look."""
     log = os.path.join(h.folder, "filtered")
