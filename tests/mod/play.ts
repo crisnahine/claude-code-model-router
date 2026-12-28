@@ -3,6 +3,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { host, moment, table, watched } from './host.ts'
+import type { EventName, EventOf } from 'claude-code'
 import { register } from './load.ts'
 
 const { serverOf, slashed } = await import('../../plugins/model-router/hooks/core/world.ts')
@@ -10,6 +11,8 @@ const { dayOf } = await import('../../plugins/model-router/hooks/mod/storage.ts'
 
 type Hook = { matcher: any; run: (...args: any[]) => any; caught?: (...args: any[]) => any }
 type Input = Record<string, any>
+/** An event's fields as Claude Code names them, each of any type and none required. `tool.call` takes any name, since each tool has arguments of its own. */
+type Fields<E extends EventName> = { [K in EventOf[E] extends infer One ? One extends unknown ? keyof One : never : never]?: any }
 /** What a conversation's transcript holds: its rows, what a write to `$.state` said `lasts`, the turns, and what they cost. */
 type Kept = { rows: Input[]; state: Input; turns: number; usd: number }
 /** The list of agents as Claude Code has it, which the rule for choosing a model stands under. */
@@ -128,7 +131,8 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const given = <T>(e: T): T => frozen(structuredClone(e))
   /** Fires one event through the mod down to `core`, as Claude Code answers it. With `isLate` the hook ran out of its time before or after it went on, so
    *  its `.catch` is asked. */
-  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = new AbortController().signal, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
+  const fire = async <E extends EventName>(event: E, fields: Fields<E>, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = new AbortController().signal, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
+    const e: Input = fields
     if (event === 'turn.start' && e.agentId) underWay.set(e.agentId, { index: 0, effort: '', isOpen: true })
     const hook = hooks.get(event)?.find(({ matcher }) => fits(matcher, e))
     if (!hook) return core(e)

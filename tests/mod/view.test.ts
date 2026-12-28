@@ -1934,7 +1934,7 @@ test('a workflow\'s agent that can have ended while the plugin was off has ended
 
 test('an agent whose next run starts before the end of the last one is heard stays at work', async () => {
   const s = await play({ isInteractive: true })
-  const turn = (event: string, agentId: string, turnId: string) => s.fire(event, { agentId, turnId, text: '<task-notification>', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+  const turn = (event: 'turn.start' | 'turn.complete', agentId: string, turnId: string) => s.fire(event, { agentId, turnId, text: '<task-notification>', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
   const status = async (): Promise<string> => {
     await s.rest()
     return ((await s.state.get('model-router.board')) as any).agents[0].status
