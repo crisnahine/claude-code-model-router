@@ -32,7 +32,7 @@ The built-in Explore runs on `haiku`, so give it nothing of the last row and no 
 While routing is on:
 
 - It keeps the model a call names, inside the user's limits. The user's own rule for the agent comes before that name, and so does a stronger model in the agent's own file, unless the user's own words asked for the model.
-- With no model on the call, the agent runs on its file's model, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on this session's own. That variable leaves out the built-in Explore and Plan. Explore, which only finds, runs on `haiku` where that is a current one.
+- With no model on the call, the agent runs on its file's model, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on this session's own. That variable leaves out the built-in Explore, Plan, web-fetch, claude-code-guide and statusline-setup. Explore, which only finds, runs on `haiku` where that is a current one.
 - It sets an effort only on a redo and by what `model-router.json` says. Where nobody chose one, an agent takes over at most `high` from the session, or what `agent_effort` in the user's `model-router.json` says. It never reads the brief to choose a model or an effort.
 - Under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` every agent runs on one model, whatever a call names.
 
