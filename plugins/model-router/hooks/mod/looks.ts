@@ -21,7 +21,9 @@ const LOOK = { plugin: 'model-router', key: 'look' } as const
 const ROW = 'model-router.look' // the option's /config row
 const SAVE_MS = 400 // after the last press, so that quick ones are saved once. A press while the mod loads again is lost
 const ENDED_MS = 1000 // a session that can still do something this long after a save was refused wasn't ending, which refuses each
-const UNSAVED = 'look-unsaved' // in the store: what a press chose, until it is saved. A session that ends before leaves it to the next one
+// In the store: what the person chose, until it is saved. A session that ends before leaves it to the next one. Where Claude Code has no row for the option,
+// as in both apps, it stays there, and each new session starts with it.
+const UNSAVED = 'look-unsaved'
 const NAMES: readonly LookName[] = CHOICES.look.takes
 
 const named = (name: string | null): LookName => NAMES.find(one => one === name) ?? NAMES[0]!
@@ -41,9 +43,13 @@ async function turn($: EngineInterface, live: Live, to: (now: LookName) => LookN
   return named(kept.on)
 }
 
+/** Whether what the person chose is in the store, for new sessions. */
+function isLeft($: EngineInterface, chosen: Kept): Promise<boolean> {
+  return saves(() => $.store.set(UNSAVED, chosen))
+}
+
 /** Writes the option. Null once it is saved, else why it isn't and what can be done. */
-async function whyNotSaved($: EngineInterface, value: LookName): Promise<string | null> {
-  const rows = await $.config.list().catch(() => null)
+async function whyNotSaved($: EngineInterface, value: LookName, rows: Awaited<ReturnType<EngineInterface['config']['list']>> | null): Promise<string | null> {
   const row = rows?.find(({ key }) => key === ROW)
   if (rows && !row) return `To keep it for new ones, ${toSet(`\`look\` to \`${value}\``, await optionsAt($))}.`
   if (row?.isLocked) return 'A locked setting names the look of new ones.'
@@ -59,10 +65,15 @@ async function whyNotSaved($: EngineInterface, value: LookName): Promise<string 
 async function save($: EngineInterface, live: Live): Promise<string | null> {
   const option = optionOf(live)
   const on = onNow((await $.state.get(LOOK)).value, option)
-  if (on === option) return null
+  if (on === option) {
+    await saves(() => $.store.delete(UNSAVED))
+    return null
+  }
+  const rows = await $.config.list().catch(() => null)
+  if (rows && !rows.some(({ key }) => key === ROW) && await isLeft($, { on, over: [option] })) return null
   const change = (made: (was: Kept) => Kept): Promise<unknown> => update($, LOOK, (was?: Kept) => (live.look = made(was ?? { on, over: [option] })))
   await change(was => ({ ...was, over: [option, on] }))
-  const why = await whyNotSaved($, on)
+  const why = await whyNotSaved($, on, rows)
   if (why === null) live.options = { ...live.options, look: on }
   await change(was => (why === null ? { on: was.on, over: [on] } : { ...was, over: [option], isHeld: true }))
   if (why !== null) $.clock.after(ENDED_MS, () => { void saves(() => $.store.delete(UNSAVED)) })
@@ -86,7 +97,7 @@ function saveSoon($: EngineInterface, live: Live, isUnnamed = false): void {
 /** The pane's own button: the next look, at once. */
 export async function nextLook($: EngineInterface, live: Live, isUnnamed?: boolean): Promise<void> {
   const on = await turn($, live, nextTo)
-  if (!live.look?.isHeld) void saves(() => $.store.set(UNSAVED, live.look))
+  if (live.look && !live.look.isHeld) void isLeft($, live.look)
   saveSoon($, live, isUnnamed)
   focusOn($, `look-${on}`)
 }

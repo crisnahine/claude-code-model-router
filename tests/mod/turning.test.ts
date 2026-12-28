@@ -129,15 +129,16 @@ test('a narrow and low pane has the button too', async () => {
 })
 
 test('where the look can\'t be saved it holds for this session, over a load of the mod too, and one line says so once', async () => {
-  const cases: [change: (saves: Saves) => void, says: RegExp][] = [
+  const cases: [change: (saves: Saves, s: Session) => void, says: RegExp][] = [
     [saves => { saves.answer = async () => ({ deny: 'an administrator said no' }) }, /^Only this session shows the \w[\w ]*\. Claude Code didn't save it: an administrator said no$/],
     [saves => { saves.answer = async () => { throw new Error('EACCES') } }, /^Only this session shows .*\. Claude Code didn't save it\.$/],
     [saves => { saves.row!.isLocked = true }, /^Only this session shows .*\. A locked setting names the look of new ones\.$/],
-    [saves => { saves.row = null }, /^Only this session shows .*\. To keep it for new ones, set `?look`? to `?\w+`? in \/config\.$/],
+    [(saves, s) => { saves.row = null; const { set } = s.$.store; s.$.store.set = (key: string, value: unknown) => (key.startsWith('look') ? Promise.reject(new Error('ENOSPC')) : set(key, value)) },
+      /^Only this session shows .*\. To keep it for new ones, set `?look`? to `?\w+`? in \/config\.$/],
   ]
   for (const [change, says] of cases) {
     const { s, saves } = await opened()
-    change(saves)
+    change(saves, s)
     await press(s)
     await wait(SAVED)
     assert.equal(await onIn(s), SECOND)
@@ -180,15 +181,44 @@ test('a press while the last one is being saved stands, and is saved next', asyn
   assert.deepEqual([await onIn(s), saves.row!.value], [after(FIRST, 2), after(FIRST, 2)])
 })
 
-test('a look pressed right before the window closes is the one of the next session, which saves it', async () => {
-  /** The next session on the machine, with what the one before left in the store. */
-  const nextAfter = async (one: Session, options = {}, isInteractive = true) => {
-    const next = await opened(options, { begin: false, isInteractive })
-    for (const key of await one.store.keys()) await next.s.store.set(key, await one.store.get(key))
-    await next.s.starts()
-    await next.s.rest()
-    return next
+/** The next session on the machine, with what the one before left in the store. `hasRow`: Claude Code has the option's row there, which neither app's has. */
+const nextAfter = async (one: Session, options = {}, { isInteractive = true, hasRow = true } = {}) => {
+  const next = await opened(options, { begin: false, isInteractive })
+  if (!hasRow) next.saves.row = null
+  for (const key of await one.store.keys()) await next.s.store.set(key, await one.store.get(key))
+  await next.s.starts()
+  await next.s.rest()
+  return next
+}
+
+test('where Claude Code has no row for the option, as in both apps, new sessions start with the look that was chosen last', async () => {
+  const chosen = async (s: Session, saves: Saves, to: string): Promise<void> => {
+    saves.row = null
+    assert.equal(await ask(s, `look ${to}`), `The pane isn't open. It shows ${lookNamed(to).title} once it is, and in new sessions too.`)
   }
+  const { s, saves } = await opened()
+  saves.row = null
+  await press(s)
+  await wait(1500)
+  assert.deepEqual([await onIn(s), saves.set, s.seen.toasts], [SECOND, [], []], 'nothing is refused, so nothing is said')
+  const next = await nextAfter(s, {}, { hasRow: false })
+  await wait(1500)
+  assert.deepEqual([await onIn(next.s), next.s.seen.toasts], [SECOND, []])
+  const third = await nextAfter(next.s, {}, { hasRow: false })
+  assert.equal(await onIn(third.s), SECOND, 'and the one after it too')
+  await chosen(third.s, third.saves, after(FIRST, 3))
+  const fourth = await nextAfter(third.s, {}, { hasRow: false })
+  assert.equal(await onIn(fourth.s), after(FIRST, 3))
+  assert.equal(await onIn((await nextAfter(third.s, { look: after(FIRST, 4) }, { hasRow: false })).s), after(FIRST, 4), 'an option that was set since counts')
+  const terminal = await nextAfter(third.s)
+  await wait(SAVED)
+  assert.deepEqual([await onIn(terminal.s), terminal.saves.set], [after(FIRST, 3), [['model-router.look', after(FIRST, 3)]]], 'a session that can save it does')
+  assert.deepEqual(await waiting(terminal.s), [])
+  await chosen(fourth.s, fourth.saves, FIRST)
+  assert.deepEqual([await onIn((await nextAfter(fourth.s, {}, { hasRow: false })).s), await waiting(fourth.s)], [FIRST, []], 'back at the option itself nothing is kept')
+})
+
+test('a look pressed right before the window closes is the one of the next session, which saves it', async () => {
   const { s, saves } = await opened()
   await press(s)
   assert.deepEqual(saves.set, [], 'the window closes before the look is saved, or right then')
@@ -201,7 +231,7 @@ test('a look pressed right before the window closes is the one of the next sessi
   assert.equal(await onIn((await nextAfter(next.s, { look: FIRST })).s), FIRST, 'what is saved is no longer kept beside the option')
   const third = after(FIRST, 2)
   assert.equal(await onIn((await nextAfter(s, { look: third })).s), third, 'an option that was set since counts')
-  const printed = await nextAfter(s, {}, false)
+  const printed = await nextAfter(s, {}, { isInteractive: false })
   await wait(SAVED)
   assert.deepEqual(printed.saves.set, [], 'a run that nobody sees writes no setting')
   assert.deepEqual(await waiting(next.s), [])

@@ -23,7 +23,7 @@
 ### Added
 
 - **The pane now shows four small figures, one for each model.** One is awake and in color while an agent works on its model, and sleeps when none does. A moved agent goes over their heads as a parcel. [The guide](docs/GUIDE.md#the-cast) says what each move means.
-- **Five looks to choose from.** A button in the pane goes to the next one at once, and so does `/model-router look`. Your choice is saved as the option [`look`](docs/GUIDE.md#the-looks), and new sessions start with it.
+- **Five looks to choose from.** A button in the pane goes to the next one at once, and so does `/model-router look`. Your choice is saved as the option [`look`](docs/GUIDE.md#the-looks), or by the plugin itself in the desktop app and VS Code, and new sessions start with it.
   - `cast`, the default: the four figures.
   - [`night`](docs/GUIDE.md#the-night-shift): a house at night with a floor for each model and a window for each agent. A lit one works, a dark one is done, and a porter in the lift takes a moved agent to its floor.
   - `board`: large numbers for the agents at work, the failed and the done and for the cost, and the agents as a table under them. What changed flips for less than a second.
