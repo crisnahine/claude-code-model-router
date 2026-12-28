@@ -80,6 +80,7 @@ No gate starts a session with a person at the prompt. Before a release, try thes
 | Start on Haiku (`--model haiku`) | The pane is open beside the conversation |
 | Press **close** in the pane, then **open the pane** above the prompt | The line comes as the pane goes, and goes as it comes back |
 | Close the pane, then start a second session in another window | The pane is open there |
+| Press **look** in the pane five times, then `/model-router look tide`, and start a new session | Each press draws the next look at once, and the button names it. The new session opens with `tide` |
 | Start in a terminal of 100 columns | The line above the prompt offers the pane, and Ctrl+X, Tab, Enter opens it |
 | Have Claude start an agent from an Opus session, to find where one setting is read | The call names `haiku`. The line under it names the model, the effort, the time and the cost. In the pane Haiku's figure is awake while the agent works, and the status line counts the agent |
 | Ask for a review by an agent from the same session | The call names no model, and the agent runs on Opus |
