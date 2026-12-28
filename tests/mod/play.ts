@@ -178,7 +178,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   /** One request, which the hook hears, and as `sent` what goes out; one that `isLate` ran out of its time before or after it went on, so its `.catch` is asked. Where a hook moves
    *  it to another model and leaves the effort as it was, it goes out at what `engine.efforts` has for that model. `waits` holds the reply back, and
    *  `moved` is what a later mod, `other`, makes of the request. */
-  const step = async (e: Input, reply: Input = {}, { isLate = undefined as 'before' | 'after' | undefined, waits = async () => {}, moved = undefined as ((e: Input) => Input) | undefined, signal = new AbortController().signal, replies = [] as Input[] } = {}): Promise<Input> => {
+  const step = async (e: Input, reply: Input = {}, { isLate = undefined as 'before' | 'after' | undefined, waits = async () => {}, moved = undefined as ((e: Input) => Input) | undefined, signal = new AbortController().signal, replies = [] as Input[], isCut = false } = {}): Promise<Input> => {
     if (e.agentId === undefined && !engine.messages.some(({ role }) => role === 'assistant')) await described('Agent')
     let sent: Input | undefined
     const went: string[] = [] // the models it went out on, more than one where a hook sent it again
@@ -212,6 +212,12 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     next.signal = signal
     const event = { turnId: 't', index: at ? at.index++ : 0, model: engine.model, effort: engine.effort, messageCount: count += 2, ...e }
     const drive = async (steps: AsyncGenerator<any, any>): Promise<any> => { for (;;) { const { done, value } = await steps.next(); if (done) return value } }
+    if (isCut) { // no answer came: Claude Code closes the hook there, with nothing returned and nothing thrown (seen live on 2.1.358)
+      const steps = hook.run(heard, given(event), next)
+      await steps.next()
+      await steps.return(undefined)
+      return { sent, went }
+    }
     const late = async (): Promise<never> => { throw new Error('timeout') }
     const done = await (isLate === 'before' ? late() : drive(hook.run(heard, given(event), next)).then(done => (isLate ? late() : done))).catch(error => { isCaught = true; return drive(hook.caught!(heard, given(event), Object.assign(next, { error: failure(error) }))) })
     if (e.agentId === undefined && done.usage !== null) engine.messages.push({ role: 'assistant', text: done.answer, toolUses: [] })
@@ -229,9 +235,10 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
 
   /** One Agent call: its spawn, its run with `work`, and its answer. `runs` is the model it resolves to; a `background` one answers as it starts,
    *  also where it `fails` later, and its `report` is the prompt that comes once it ended. `moved` is what a later mod makes of the spawn.
-   *  `says` is its last text, none where it ran out of turns. `unheard` are the models of requests of its that no mod hears of. `isLate`: another mod holds the end of its turn, which `completes` then tells of. */
+   *  `says` is its last text, none where it ran out of turns. `unheard` are the models of requests of its that no mod hears of. `isLate`: another mod holds the end of its turn, which `completes` then tells of.
+   *  `fallsTo` is the model it falls back to, with no answer to its first request. */
   const agent = async (input: Input, { runs = (sent: Input) => sent.model ?? sent.parentModel, work = async (_: string) => {}, waits, from, background = false, fails, reason = fails ? 'error' : 'answer', by,
-    result = {}, workflow, kind = {}, moved, isLate = false, says = 'done', unheard = [] }: any = {}): Promise<Played> => {
+    result = {}, workflow, kind = {}, moved, isLate = false, says = 'done', unheard = [], fallsTo }: any = {}): Promise<Played> => {
     const [tool_use_id, id] = [`toolu_${++ids}`, `a${ids}`]
     const played: any = { sent: null, steps: [], id, context: [] }
     const own = input.effort ?? engine.given[from]
@@ -245,7 +252,8 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       await fire('turn.start', { text: firstText(text, { workflow, ...kind.spawn }), turnId: id, agentId: id })
     }
     const life = async (sent: Input): Promise<void> => {
-      const model = runs(sent)
+      const model = fallsTo ?? runs(sent)
+      if (fallsTo) await step({ agentId: id, model: runs(sent), effort: engine.given[id] ?? engine.effort }, { usage: null }, { isCut: true })
       const { sent: out } = await step({ agentId: id, model, effort: engine.given[id] ?? engine.effort }, fails ? { answer: '', stopReason: null, usage: null } : {}, { waits })
       if (out) played.steps.push(out)
       await work(id)
@@ -282,7 +290,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       if (background) return { result: { status: 'async_launched', agentId: id, resolvedModel: runs(played.sent), ...result }, text: 'started' }
       await ending
       if (fails) return { isError: true, result: fails, text: fails }
-      return { result: { status: 'completed', agentId: id, resolvedModel: runs(played.sent), ...result }, text: 'done' }
+      return { result: { status: 'completed', agentId: id, resolvedModel: runs(played.sent), ...(fallsTo ? { modelsUsed: [runs(played.sent), fallsTo] } : {}), ...result }, text: 'done' }
     }
     const done = workflow ? await start(input) : await fire('tool.call', { tool: 'Agent', tool_use_id, ...input, ...(from ? { agentId: from } : {}) }, start, { by })
     Object.assign(played, { context: done.context ?? [], deny: done.deny ?? (played.sent ? undefined : done.isError ? done.text : undefined), result: done, ending,

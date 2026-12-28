@@ -40,6 +40,12 @@ export function offerAfter(setup: Setup, call: Call, asked: string): string | nu
  *  an alias took it from there (measured on 2.1.358 and 2.1.355). The name itself where nothing places it. */
 export const ranOn = (setup: Setup, model: string): string => setup.requested(model) ?? model
 
+/** Whether two names are of one family, whatever their versions. */
+export function isOfOne(setup: Setup, one: string, other: string): boolean {
+  const family = setup.ranFamily(one)
+  return !!family && family === setup.ranFamily(other)
+}
+
 /** Whether a setting that sends a request for `asked` on to another model tells why `ran` answered it, so that nothing switched. Nothing here tells which ID an
  *  alias stands for, so each entry for one of its family counts, and the one after it. */
 export function isSentOn(setup: Setup, asked: string, ran: string): boolean {

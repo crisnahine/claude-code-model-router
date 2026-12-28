@@ -47,6 +47,7 @@
 - With the mod, running a script that another agent had changed didn't count as a check where the agent that ran it had a failed check before. Claude was asked for one more there too.
 - With the mod, a redo now climbs from the model that `modelOverrides` ran the last run on. Before, each redo could run at the same effort again, in a session on a full model ID such as `claude-opus-5-6` that an entry moves.
 - With the mod, an agent that only `modelOverrides` sent on to another model is no longer told as one that switched models mid-run. That came in a session on such an ID, with two entries one behind the other, and with a fork that `max_tier` moves.
+- With the mod, an agent is no longer told as one that switched models where your provider doesn't know the newest version of its model. Claude Code then runs the version before from the start. `/model-router models` now names that version under "Last ran as". Before, it said that no run had finished.
 - Where a variable or `modelOverrides` runs a model's name on another family, `/model-router`, the pane and the notes to Claude now name the model that really runs. Where the plugin can't be sure of it, `/model-router explain` says so.
 - On Amazon Bedrock, where `availableModels` names a model in a form that doesn't open it there, Claude could be told after a failed call to try a model that led back to the one which had just failed.
 - With `modelOverrides` on your conversation's model, the line under a fork's call could name the wrong limit, or one that you hadn't set.
@@ -75,6 +76,7 @@
 - The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has four new cases: `worktree-agents`, `agent-file-size`, `folder-of-a-command` and `woken-order`.
 - The test of the short reasons in the pane holds a redo to a step up only where the settings surely allow one, so it passes on other seeds too.
 - The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has five new cases: `worktree-agents`, `agent-file-size`, `folder-of-a-command`, `woken-order` and `answer-names`.
+- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has six new cases: `worktree-agents`, `agent-file-size`, `folder-of-a-command`, `woken-order`, `answer-names` and `version-before`.
 - `routeCall` says what a call ends on and whether the router changed it. `known` and `ranFamily` tell which family a name counts as, and which one a run used.
 - Benchmark checks no longer fail three kinds of right answer: JSON with a byte order mark, work that prints as it exits, and a folder that a tool left behind. `bench/run.py` keeps a reply with a rare line break in it.
 - The hash of a benchmark check covers all that can change its verdict. A test compares each generated task with what its generator writes.

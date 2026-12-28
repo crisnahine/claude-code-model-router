@@ -70,7 +70,8 @@ export type Run = {
   turnId?: string
   startedAt: number
   models: string[] // those its requests and replies named, in order
-  went: string[] // the same, but without each that a setting alone sent on to the one that answered
+  went: string[] // the same, but without each that a setting alone sent on to the one that answered, or that another version of it took over from with no answer
+  unanswered?: string // the model of its last request, until the answer names one
   hasRead: boolean // it looked at something
   failed?: { at: number; changed: ReadonlySet<string> } // its failed check that settled the work before it: when that started, and the files changed by then
   isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits

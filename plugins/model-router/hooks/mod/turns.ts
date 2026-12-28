@@ -1,6 +1,6 @@
 // The main conversation's prompts and turns, and each agent's requests.
 import type { ApiMessage, ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, SkillPromptInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
-import { isSentOn } from '../core/after'
+import { isOfOne, isSentOn } from '../core/after'
 import { asking, atGuide, atStop, heldEffort, limitsIn, owed, unread } from '../core/book'
 import type { Book, Want } from '../core/book'
 import { isId } from '../core/ids'
@@ -8,6 +8,7 @@ import { isEffort } from '../core/levels'
 import { hookNotice, moverText, notices } from '../core/notes'
 import { isHandBack } from '../core/records'
 import { hasUltrathink, modelsIn } from '../core/request'
+import type { Setup } from '../core/setup'
 import { given, isPlain, truthy } from '../core/text'
 import { ASK, atEnd, isUnchecked } from '../core/work'
 import { hookModels } from '../core/world'
@@ -288,6 +289,11 @@ async function tellMover($: EngineInterface, live: Live, sent: string, trace: Se
   if (at > 0 && closedRequest(live, trace.at(-1)!.received.model ?? sent)) await notice($, live, [moverText(trace[at - 1]!.plugin, !live.merged.isAsked)])
 }
 
+/** What this machine's settings say of the models of a run; no where they can't be read. */
+function isSo($: EngineInterface, live: Live, asks: (setup: Setup) => boolean): Promise<boolean> {
+  return look($, live).then(({ setup }) => asks(setup), () => false)
+}
+
 /** A request of an agent, held to the limits and to the effort its call was given. */
 export async function* agentStep($: EngineInterface, live: Live, desk: Desk, asked: AgentStep, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const e = { ...asked, model: await forkedOn($, live, desk, asked) }
@@ -319,14 +325,18 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, ask
   const picked = isSure ? undefined : { like: isLater && !isLike ? '' : asks, at: Date.now(), effort: isLater ? (run.models.includes(model) ? shown : null) : isLike ? was.effort : null }
   Object.assign(loop, { effort: effort ?? current, own: current, picked })
   if (run.models.at(-1) !== model || effortNow(loop) !== shown) refresh($, live, desk)
+  const before = run.unanswered
+  if (before && before !== model && await isSo($, live, setup => isOfOne(setup, before, model))) run.went.pop()
   run.models.push(model)
   run.went.push(model)
+  run.unanswered = model
   loop.heard = (loop.heard ?? new Set()).add(model)
   const reply = next({ ...e, model, ...(effort ? { effort } : {}) } as TurnStepInput)
   const done = yield* picked ? streamed(reply, () => { void notePick($, live, desk, e.agentId, picked) }) : reply
   const ran = done.usage?.model // another one where Claude Code fell back
   if (ran) {
-    const isOn = ran !== model && (isId(model) || !ran.includes(model)) && await look($, live).then(({ setup }) => isSentOn(setup, model, ran), () => false)
+    const isOn = ran !== model && (isId(model) || !ran.includes(model)) && await isSo($, live, setup => isSentOn(setup, model, ran))
+    run.unanswered = undefined
     run.models.push(ran)
     if (isOn) run.went.pop()
     run.went.push(ran)

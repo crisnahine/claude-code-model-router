@@ -2048,6 +2048,31 @@ def fallback_chain(h):
 
 
 @case
+def version_before(h):
+    """Where the API doesn't know the version an alias stands for, Claude Code asks the version before it, with no answer in between. It closes the `turn.step` hook of the first request there, which gets no reply and no error."""
+    seer = h.mod("seer", """export const register = on => {
+  on('turn.step', async function* ($, e, next) {
+    let end = 'closed'
+    try {
+      const done = yield* next(e)
+      end = 'answered'
+      return done
+    } catch (error) {
+      end = 'failed'
+      throw error
+    } finally {
+      if (e.agentId) $.ui.log(`ENDED ${e.model} ${end}.`, { to: 'debug' })
+    }
+  })
+}
+""")
+    ran = h.session(agent("A", "sonnet"), router="mod", fails=("claude-sonnet-5-6",), args=seer)
+    yield "the agent runs on the version before", ran.models("A") == ["claude-sonnet-5-6", "claude-sonnet-5-5"]
+    yield "and the hook of the first request is closed", re.findall(r"ENDED (\S+) (\w+)\.", ran.log) == [("claude-sonnet-5-6", "closed"), ("claude-sonnet-5-5", "answered")]
+    yield "with the mod Claude reads of no switch", "switched models mid-run" not in said_in(ran.rows[-1])
+
+
+@case
 def odd_fork(h):
     """Claude Code reads a fork's name in full-width letters too, which the shell guard doesn't, so that one gets a request past it."""
     call = tool("Agent", subagent_type="ｆｏｒｋ", description="Do a part", prompt="Do your part.", model="opus")

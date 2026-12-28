@@ -95,6 +95,31 @@ test('an agent whose requests a setting alone sends on to another model is not s
   }
 })
 
+test('an agent whose first request got no answer and that fell back to another version switched nothing, and shows that the one that answered works', async () => {
+  const older = 'claude-sonnet-5-5'
+  for (const background of [false, true]) {
+    const s = await play()
+    const { context, report } = await s.agent({ description: 'Fix it', model: 'sonnet' }, { runs: () => ID.sonnet, fallsTo: older, background })
+    await report()
+    await s.rest()
+    assert.doesNotMatch(context.join('\n'), /switched models/)
+    const [marks] = Object.values(await s.store.get('health') ?? {}) as Record<string, { ranAs?: string }>[]
+    assert.equal(marks?.sonnet?.ranAs, older, `background: ${background}`)
+  }
+})
+
+test('one that fell back to another model, or after an answer, is said to have switched', async () => {
+  const older = 'claude-sonnet-5-5'
+  const other = await (await play()).agent({ model: 'sonnet' }, { runs: () => ID.sonnet, fallsTo: ID.haiku })
+  assert.match(other.context.join('\n'), /switched models mid-run \(claude-sonnet-5-6 to claude-haiku-5-5\)/)
+  const s = await play()
+  const later = await s.agent({ model: 'sonnet' }, { runs: () => ID.sonnet, work: async (agentId: string) => {
+    await s.step({ agentId, model: ID.sonnet }, { usage: null }, { isCut: true })
+    await s.step({ agentId, model: older })
+  } })
+  assert.match(later.context.join('\n'), /switched models mid-run \(claude-sonnet-5-6 to claude-sonnet-5-5\)/)
+})
+
 test('where modelOverrides may move the alias that goes out, explain says so and the note after a redo names no model', async () => {
   const down = await play({ model: ID.fable!, options: { max_tier: 'opus' }, ...moves('opus', 'sonnet') })
   assert.match(await asked(down, 'explain'), /runs on \*\*opus\*\*[^]*; the call goes out as opus, and modelOverrides runs one version of opus on sonnet\./)
