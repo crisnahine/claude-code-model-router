@@ -90,7 +90,7 @@ test('ten quick presses while agents start and end change the look alone', async
   assert.deepEqual(await agents(s, () => press(s)), await agents(still.s, async () => {}))
   assert.equal(await onIn(s), after(FIRST, 10))
   await wait(SAVED)
-  assert.ok(saves.set.length <= 1, 'one write for all ten')
+  assert.equal(saves.set.length, 0, 'ten presses over five looks end on the one that is saved')
   assert.deepEqual(all(await draw(s), 'Button').filter(({ props }) => String(props.key).startsWith('agent-')).length, 5, 'and all are listed after the load that it brings')
   assert.deepEqual([s.seen.sorted, s.seen.prompts], [still.s.seen.sorted, still.s.seen.prompts])
 })

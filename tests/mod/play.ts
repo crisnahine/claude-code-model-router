@@ -1,5 +1,5 @@
 // A session of Claude Code as the mod hears it: its events in the order Claude Code sends them and with what it lists of an agent by then
-// (both seen live on 2.1.357), over the machine of host.ts. A test plays prompts, tool calls and agents, and reads what reached Claude Code and Claude.
+// (both seen live on 2.1.358), over the machine of host.ts. A test plays prompts, tool calls and agents, and reads what reached Claude Code and Claude.
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -23,7 +23,7 @@ const USUAL_IDS: Record<string, string> = { haiku: 'claude-haiku-5-5', sonnet: '
 export const LIST = 'Available agent types for the Agent tool:\n- claude: Does it. (Tools: *)'
 /** Where the health record keeps what a session with no address of its own sees. */
 export const USUAL = serverOf({ env: new Map(), settings: {} })
-export type Played = { sent: Input; steps: Input[]; id: string; context: string[]; deny?: string; result: Input; report: (how?: Input) => Promise<string[]>; completes: () => Promise<unknown> }
+type Played = { sent: Input; steps: Input[]; id: string; context: string[]; deny?: string; result: Input; report: (how?: Input) => Promise<string[]>; completes: () => Promise<unknown> }
 
 /** An agent's report as auto mode brings it: a message from the agent's id, or from the name its call gave it, under what a `review` said of it. */
 export const handedBack = (from: string, report = 'Done.', review = ''): string => `<agent-message from="${from}">\n${review && `  ${review}\n`}[Subagent hand-back] The text below is the final report of a `
