@@ -19,7 +19,7 @@ The sorting won both our rounds, of single requests to `claude -p`. Sessions at 
 
 ### What agents are told
 
-Every agent now starts with one sentence: "For AI models, clear instructions are the exact key to unlocking their potential." Your own conversation reads it with its first agent, together with what a good brief needs. No run of ours measured a change in results from it.
+Every agent now starts with one sentence: "For AI models, clear instructions are the exact key to unlocking their potential." Your own conversation reads it with its first agent, together with what a good brief needs. No run of ours showed better results from it. In a trial on six hard tasks, where the main conversation read it from the start, 9 of 24 runs were solved with it and 12 of 24 without. That can be chance.
 
 - **Every agent reads the sentence as it starts.** That holds for one of Claude Code's own, of yours, of another plugin or of a workflow, and for the agent that a skill with `context: fork` runs in. Until now only the plugin's own five agents had it. A fork gets none, since it has its conversation.
 - **Claude is told once what a brief needs:** the goal, the files, what done means, the check to run and how long a report to send back. It reads that with its first agent or workflow, and again after a compaction. Until now only `delegation` at `on` said so.
