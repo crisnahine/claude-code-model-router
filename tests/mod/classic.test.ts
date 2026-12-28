@@ -2787,6 +2787,17 @@ test('a message to an agent that ran to its end outside the limits with no tool 
   }
 })
 
+test('a teammate whose type the person left out of the routing goes on, under whatever name', async () => {
+  const at = async (type: string) => {
+    const m = machine({ options: { max_tier: 'sonnet' }, env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' }, files: { 'home/.claude/model-router.json': { agents: { mine: { route: false } } }, 'home/.claude/agents/mine.md': '---\nname: mine\ndescription: d\n---\nx' } })
+    await m.agent({ name: 'mate', subagent_type: type })
+    await m.send('answered', report('amate-1', { tool_input: { subagent_type: type, name: 'mate' }, tool_response: { status: 'teammate_spawned', agentId: 'amate-1', name: 'mate' } }))
+    await m.send('started', { agent_id: 'amate-1', agent_type: 'mate' })
+    return isStopped(await steps(m, 'amate-1', 'claude-opus-5-6', { agent_type: 'mate' }))
+  }
+  assert.deepEqual([await at('mine'), await at('general-purpose')], [false, true])
+})
+
 test('a teammate that may read no message can still be asked to end', async () => {
   const m = machine({ options: { max_tier: 'sonnet' }, env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' } })
   await m.agent({ name: 'mate', model: 'sonnet' })
@@ -3065,6 +3076,7 @@ test('a skill that starts an agent runs only inside the limits, called or typed,
   const call = async (name: string, on = m) => (await on.send('skill', { tool_name: 'Skill', tool_input: { skill: name }, model: 'claude-opus-5-6' }))?.hookSpecificOutput.permissionDecisionReason
   assert.match(await call('fork'), /starts an agent of its own on opus, above the max_tier you set \(sonnet\)/)
   assert.match(await call('deep:by-agent'), /on fable, above/)
+  assert.match(await call('/fork'), /on opus, above/, 'Claude Code starts it with the slash too (measured on 2.1.358)')
   assert.deepEqual([await call('small'), await call('nowhere'), await call('../x'), await call('fork', machine({ files }))], [undefined, undefined, undefined, undefined])
   assert.match((await m.send('command', { command_name: 'fork' }))!.reason, /on opus, above/)
   assert.equal((await m.send('command', { command_name: 'fork' }))!.decision, 'block')
