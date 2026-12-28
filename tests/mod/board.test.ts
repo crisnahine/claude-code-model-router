@@ -9,6 +9,7 @@ import type { Node } from './drawing.ts'
 
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
 const { terminalPane } = await import('../../plugins/model-router/hooks/view/terminal.ts')
+const { sumOf } = await import('../../plugins/model-router/hooks/core/usage.ts')
 const { lookNamed } = await import('../../plugins/model-router/hooks/view/looks/index.ts')
 const { cellsOf } = await import('../../plugins/model-router/hooks/view/marks.ts')
 const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/scene.ts')
@@ -73,6 +74,13 @@ test('the large figures are the counts and the cost of the session, however many
       const failed = [...Array(Math.min(30, count) - 3).keys()].filter(at => at % 11 === 4).length
       assert.deepEqual(read(boardLines(props.face, 'airy', 110, manner), manner), { working: '3', failed: `${failed}`, done: `${count - 3 - failed}`, cost: (count * 1.27).toFixed(2) }, `${count} as ${manner}`)
     }
+  }
+})
+
+test('the board reads each sum as `sumOf` writes it, one that is only the least too', () => {
+  for (const usd of [0.42, 12, 1285.57]) for (const isOpen of [false, true]) {
+    const lines = boardLines({ counts: { working: 3 }, spent: sumOf(usd, isOpen), models: [] }, 'airy', 110, 'bars')
+    assert.deepEqual([Number(read(lines, 'bars').cost?.replace(',', '')), lines.flat().some(({ text }) => text === 'at least')], [usd, isOpen])
   }
 })
 
