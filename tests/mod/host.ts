@@ -15,7 +15,7 @@ process.on('exit', () => { for (const folder of made) rmSync(folder, { recursive
 
 /** A versioned table, as `$.store` and `$.state` keep one. */
 export function table() {
-  const held = new Map<string, { value: unknown; version: number }>()
+  const held = new Map<string, { value: unknown; version: number; lasts?: string }>()
   const plain = (value: unknown): unknown => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
   return {
     held,
@@ -23,10 +23,10 @@ export function table() {
       const { value, version } = held.get(key) ?? { value: undefined, version: 0 }
       return how?.isVersioned ? { value: plain(value), version } : plain(value)
     },
-    set: async (key: string, value: unknown, how?: { ifVersion?: number }) => {
+    set: async (key: string, value: unknown, how?: { ifVersion?: number; lasts?: string }) => {
       const version = held.get(key)?.version ?? 0
       if (how?.ifVersion !== undefined && how.ifVersion !== version) return { isSet: false, version }
-      held.set(key, { value: plain(value), version: version + 1 })
+      held.set(key, { value: plain(value), version: version + 1, lasts: how?.lasts })
       return { isSet: true, version: version + 1 }
     },
     delete: async (key: string) => { held.delete(key) },

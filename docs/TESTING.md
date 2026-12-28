@@ -32,7 +32,7 @@ On a busy machine a test with a time limit can fail with nothing wrong. `MODEL_R
 
 ## Where the tests are
 
-- `tests/mod/` holds the tests of `hooks/core`, the mod and the settings hooks. `load.ts` lets Node.js run the source as it is, `host.ts` stands in for the machine, and `play.ts` plays a session over it.
+- `tests/mod/` holds the tests of `hooks/core`, the mod and the settings hooks. `load.ts` lets Node.js run the source as it is, `host.ts` stands in for the machine, and `play.ts` plays a session over it, with its `/clear`, `/resume`, `/branch` and rewind and a reload of the mod.
 - `invariants.test.ts` there checks random calls on random machines against the limits. `classic.test.ts` runs each settings hook with real files.
 - `asks.test.ts` there has one table of what agents and Claude run and change, with whether Claude is then asked for a check. The mod and the settings hooks both play it, and a row says where the two differ on purpose.
 - `won.test.ts` there plays sessions and compares what each [protected part](STRATEGY.md#what-may-not-change-without-a-new-won-round) does with `bench/won.json`. `tests/test_won.py` covers the tool that keeps this record.

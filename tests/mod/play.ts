@@ -10,6 +10,8 @@ const { dayOf } = await import('../../plugins/model-router/hooks/mod/storage.ts'
 
 type Hook = { matcher: any; run: (...args: any[]) => any; caught?: (...args: any[]) => any }
 type Input = Record<string, any>
+/** What a conversation's transcript holds: its rows, what a write to `$.state` said `lasts`, the turns, and what they cost. */
+type Kept = { rows: Input[]; state: Input; turns: number; usd: number }
 /** The list of agents as Claude Code has it, which the rule for choosing a model stands under. */
 export const LIST = 'Available agent types for the Agent tool:\n- claude: Does it. (Tools: *)'
 /** Where the health record keeps what a session with no address of its own sees. */
@@ -40,8 +42,8 @@ function frozen<T>(value: T): T {
   return Object.freeze(value)
 }
 
-export async function play({ options = {}, model = 'claude-opus-5-6', effort = 'medium', guard = false, isInteractive = false, begin = true, ...machine }:
-  Parameters<typeof host>[0] & { options?: Record<string, any>; model?: string; effort?: string; guard?: boolean; isInteractive?: boolean; begin?: boolean } = {}) {
+export async function play({ options = {}, model = 'claude-opus-5-6', effort = 'medium', guard = false, isInteractive = false, begin = true, mod = register, ...machine }:
+  Parameters<typeof host>[0] & { options?: Record<string, any>; model?: string; effort?: string; guard?: boolean; isInteractive?: boolean; begin?: boolean; mod?: (on: any, options: any) => unknown } = {}) {
   const world = host(machine)
   const { $, top, base, disk } = world
   const { $: heard, rest } = watched($)
@@ -118,7 +120,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       hooks.set(event, [...hooks.get(event) ?? [], hook])
       return { catch: (caught: Hook['run']) => { hook.caught = caught } }
     }
-    register(on as any, now as any)
+    mod(on, now)
   }
   /** What Claude Code tells a `.catch` of why its hook failed. */
   const failure = (error: unknown): Input => ((error as Error).message === 'timeout' ? { kind: 'timeout', budget: 1_000 } : { kind: 'throw', message: (error as Error).message, budget: 1_000 })
@@ -126,7 +128,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const given = <T>(e: T): T => frozen(structuredClone(e))
   /** Fires one event through the mod down to `core`, as Claude Code answers it. With `isLate` the hook ran out of its time before or after it went on, so
    *  its `.catch` is asked. */
-  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = new AbortController().signal, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
+  const fire = async (event: string, e: Input, core: (e: Input) => any = async e => { if (event === 'session.end' && e.reason === 'clear') engine.id += '+'; return e }, { by = 'engine', moved = (e: Input) => e, signal = new AbortController().signal, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
     if (event === 'turn.start' && e.agentId) underWay.set(e.agentId, { index: 0, effort: '', isOpen: true })
     const hook = hooks.get(event)?.find(({ matcher }) => fits(matcher, e))
     if (!hook) return core(e)
@@ -135,7 +137,6 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     const next: any = (sent: Input) => {
       next.called = true
       trace.push({ plugin: 'engine', received: moved(sent) })
-      if (event === 'session.end' && sent.reason === 'clear') engine.id += '+' // another session
       // Each call runs what is below again, but for a spawn, which gives the same agent (seen live on 2.1.358), and for a `.catch`.
       return answer = answer && (isCaught || event === 'agent.spawn') ? answer : core(sent)
     }
@@ -269,6 +270,53 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     return played
   }
 
+  /** What the mod hears as the session begins, and again after each load of it. */
+  const starts = () => fire('session.start', { cwd: `${top}/repo`, surface: isInteractive ? 'terminal' : null, isInteractive })
+  /** The mod loads again, as after an option changed: the conversation and all of `$.state` stay. */
+  const reload = (options?: Record<string, any>): Promise<unknown> => { load(options); return starts() }
+  // How another conversation takes this one's place in the same process, seen live on 2.1.358. No `session.start` follows any of these.
+  const left = new Map<string, Kept>() // what each conversation left holds in its transcript, by its ID
+  const lasting = () => [...state.held].filter(([, { lasts }]) => lasts)
+  const kept = (): Kept => ({ rows: [...engine.messages], state: Object.fromEntries(lasting().map(([key, { value }]) => [key, value])), turns: engine.turns, usd: engine.usd })
+  const brings = async ({ rows, state: values, turns, usd }: Kept): Promise<void> => {
+    engine.messages.splice(0, Infinity, ...rows)
+    Object.assign(engine, { turns, usd })
+    for (const [key, value] of Object.entries(values)) await state.set(key, value, { lasts: 'transcript' })
+  }
+  /** The ID and the state stay the old ones until every hook of `session.end` is done, with what `below` does under the mod's. Then only Claude Code's own values are left of
+   *  `$.state`, and what the next conversation wrote with `lasts` comes back. Each agent goes on, with its figures at nothing. */
+  const swap = (e: Input, reason: string, next: () => Kept, { below, on, isHeard = !engine.guard }: { below?: () => unknown; on?: string; isHeard?: boolean } = {}): Promise<Input> => fire('session.load', e, async () => {
+    let isCut = false // a hook that fails or takes too long there stops nothing
+    await fire('session.end', { reason, sessionId: engine.id, resume: { id: engine.id } }, async ({ sessionId }) => {
+      try { await below?.() } catch (error) { isCut = true; throw error }
+      return { sessionId }
+    }).catch(error => { if (!isCut) throw error })
+    const coming = next()
+    left.set(engine.id, kept())
+    if (e.id) engine.id = e.id
+    else do engine.id += '+'; while (left.has(engine.id))
+    for (const key of state.held.keys()) if (!key.startsWith('engine.')) state.held.delete(key)
+    for (const row of engine.agents) Object.assign(row, { usage: undefined, cost: { usd: 0 } })
+    await brings(coming)
+    if (on && on !== engine.model) {
+      const from = engine.model
+      engine.model = on
+      if (isHeard) await fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'resume', requested_model: on, from_model: from, to_model: on }, async () => ({}))
+    }
+    return { id: engine.id }
+  })
+  const clear = (below?: () => unknown): Promise<Input> => swap({ messages: [] }, 'clear', () => ({ rows: [], state: {}, turns: 0, usd: 0 }), { below })
+  /** The same conversation goes on under another ID. */
+  const branch = (): Promise<Input> => swap({ messages: [...engine.messages] }, 'resume', () => ({ ...kept(), usd: 0 }))
+  /** One that this process left comes back as it was. Of another, `book` is the record. `on` is the model of its last answer, where Claude Code puts the session on that. */
+  const resume = (id: string, { book, ...how }: { book?: unknown; on?: string; isHeard?: boolean } = {}): Promise<Input> => swap({ id }, 'resume', () => left.get(id)
+    ?? { rows: [{ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] }], state: book === undefined ? {} : { 'model-router.book': book }, turns: 1, usd: 0 }, how)
+  /** The same conversation goes on from where it had `rows` and the record `book`: no `session.end` comes, and what no write said `lasts` stays. */
+  const rewind = ({ rows = [], book }: { rows?: Input[]; book?: unknown } = {}): Promise<Input> => fire('session.load', { id: engine.id, messages: rows }, async () => {
+    for (const [key] of lasting()) state.held.delete(key)
+    await brings({ rows, state: book === undefined ? {} : { 'model-router.book': book }, turns: rows.filter(({ role }) => role === 'user').length, usd: engine.usd })
+    return { id: engine.id }
+  })
   /** What Claude reads beside what a person writes: Claude Code tells of it only where it is asked for the conversation as the model gets it. */
   const beside = (text: string): void => {
     const rows = Object.getOwnPropertyDescriptor(engine, 'messages')!.value // a test can put something else there
@@ -336,6 +384,6 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const day = async (): Promise<any> => world.store.get(`usage:${dayOf(Date.now())}`)
 
   load()
-  if (begin) await fire('session.start', { cwd: `${top}/repo`, surface: null, isInteractive })
-  return { ...world, rest, engine, isolate, seen, state, load, fire, step, tool, agent, prompt, turn, picks, loads, typed, resumes, described, attached, listed, unguarded, book, day }
+  if (begin) await starts()
+  return { ...world, rest, engine, isolate, seen, state, load, starts, reload, clear, branch, resume, rewind, fire, step, tool, agent, prompt, turn, picks, loads, typed, resumes, described, attached, listed, unguarded, book, day }
 }

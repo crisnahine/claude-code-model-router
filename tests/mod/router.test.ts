@@ -2625,19 +2625,8 @@ test('an agent\'s request between two conversations leaves the unchecked code of
   const open = async () => { await s.book(); return Object.keys(await s.store.get('open') as object).length }
   await edits('2')
   assert.equal(await open(), 1)
-  await s.fire('session.load', { messages: [] }, async () => {
-    // Another mod's hook takes its time as the session ends, and an agent goes on meanwhile.
-    await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }, async e => {
-      const now = s.engine.id
-      s.engine.id = 's1'
-      await s.step({ agentId: 'other', index: 0 })
-      await s.rest()
-      s.engine.id = now
-      return e
-    })
-    s.state.held.clear()
-    return { id: s.engine.id }
-  })
+  // Another mod's hook takes its time as the session ends, and an agent goes on meanwhile.
+  await s.clear(async () => { await s.step({ agentId: 'other', index: 0 }); await s.rest() })
   assert.equal(await open(), 1, 'the first conversation can be resumed')
   await edits('3')
   assert.equal(await open(), 2)
