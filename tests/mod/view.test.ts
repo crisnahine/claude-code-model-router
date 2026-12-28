@@ -1302,6 +1302,20 @@ test('an app draws an answer with its own Markdown, line for line, and JSON in a
   assert.deepEqual([await draw('model-router: {"a": 1}', 'terminal'), await draw('model-router: broke', 'terminal', true), await draw('model-router: broke', 'desktop', true)], [undefined, undefined, undefined])
 })
 
+test('an answer calls a model by its name on every surface, and lists the models from the weakest to the strongest', async () => {
+  const { $ } = engine({ routes: VIEW })
+  const rows = (first: string) => `| ${first} | Runs |\n| :- | -: |\n| claude-opus-5-6 | 9 |\n| not reported | 1 |\n| us.anthropic.claude-haiku-5-5-v1:0 | 2 |\n| claude-sonnet-5-6 | 9 |`
+  const text = `Sorted with 901 tokens on claude-sonnet-5-6. Type \`claude --model claude-opus-5-6\`, not claude-opus-next.\n\n${rows('Model')}\n\n${rows('Agent')}\n`
+  const draw = async (surface: string): Promise<string[]> => said(await drawAnswer($, { surface, viewport: { columns: 120 }, props: { text } } as any))
+  for (const surface of ['desktop', 'vscode', 'mobile']) {
+    assert.deepEqual(await draw(surface), ['Sorted with 901 tokens on Sonnet 5.6. Type `claude --model claude-opus-5-6`, not claude-opus-next.\n\n'
+      + '| Model | Runs |\n| :- | -: |\n| Haiku 5.5 | 2 |\n| Sonnet 5.6 | 9 |\n| Opus 5.6 | 9 |\n| not reported | 1 |\n\n| Agent | Runs |\n| :- | -: |\n| Opus 5.6 | 9 |\n| not reported | 1 |\n| Haiku 5.5 | 2 |\n| Sonnet 5.6 | 9 |\n'])
+  }
+  const [, words, model, , ...table] = await draw('terminal')
+  assert.equal(words, 'Sorted with 901 tokens on Sonnet 5.6. Type claude --model claude-opus-5-6, not claude-opus-next.')
+  assert.deepEqual([model, ...table.slice(0, 8)], ['Model', '▁ Haiku 5.5', '2', '▃ Sonnet 5.6', '9', '▅ Opus 5.6', '9', 'not reported', '1'])
+})
+
 test('the session is shown with its model, its effort where one is known, and the limits', () => {
   assert.equal(textOf(sessionParts(shown({ view: { ...VIEW, session: { model: 'opus' } } }))), 'This session: ▅ Opus 5.5')
   assert.equal(textOf(sessionParts(shown({ view: { ...VIEW, cap: 'opus', floor: 'sonnet' } }))), 'This session: ▅ Opus 5.5, medium effort · limit ▅ Opus · minimum ▃ Sonnet')

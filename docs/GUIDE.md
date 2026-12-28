@@ -452,7 +452,7 @@ The effort in that answer is an estimate until the next request shows it. Claude
 claude -p "/model-router models --json" | sed '1s/^model-router: //'
 ```
 
-Each answer has a `schema` key. It can also have an `ignored` list, with each word the command didn't take, such as a misspelled one.
+With or without `--json`, an answer there names a model by its full ID, such as `claude-opus-5-6`. Each JSON answer has a `schema` key. It can also have an `ignored` list, with each word the command didn't take, such as a misspelled one.
 
 - **`usage`** (`model-router.usage/2`): `calls` counts the calls routed and `routed` those of them that it changed or refused. `failed_runs` counts the runs that the pane shows as failed, and `model_errors` the calls for a model that isn't available to you. `main` and `sorting` have the requests and tokens of your own conversations where session routing acted, and of the sorting, for each model. `unknown_price` and `no_estimate` name 100 agents at most, sorted by name. Where several days have more, those called most are kept, and `spend.more` counts the rest. `total_usd` and each `usd` have what Claude Code worked out at another model's rates in them, and `other_rates_usd` beside them says how much that is.
 - **`models`** (`model-router.models/4`): `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. `likely_mistakes` has the rules whose model looks misspelt. The rows of `held_back` with `within_days` name 100 agents at most too, and `held_back_more` counts the rest.

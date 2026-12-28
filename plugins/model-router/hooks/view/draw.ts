@@ -1,6 +1,6 @@
 // The hooks' own side of each drawing: what is read for it, and what stands where nothing can be drawn.
 import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
-import { terminalAnswer } from './answers'
+import { inOrder, named, terminalAnswer } from './answers'
 import { appPane, modelMark } from './app'
 import { statusParts } from './facts'
 import type { Acts } from './facts'
@@ -68,9 +68,9 @@ export async function drawAnswer($: EngineInterface, e: RenderInput<'CommandOutp
   const text = e.props.text.replace(SPOKEN, '')
   const isJson = text.startsWith('{')
   if (e.props.isErrored || (isJson && e.surface === 'terminal')) return undefined
-  if (e.surface !== 'terminal') return $.ui.resolve(e).Markdown({ text: isJson ? `\`\`\`json\n${text}\n\`\`\`` : text.replace(ONE_LINE, '$&  ') })
+  if (e.surface !== 'terminal') return $.ui.resolve(e).Markdown({ text: isJson ? `\`\`\`json\n${text}\n\`\`\`` : named(inOrder(text)).replace(ONE_LINE, '$&  ') })
   const view = (await $.state.get(ROUTES)).value
-  return terminalAnswer($.ui.resolve(e as RenderInput<'CommandOutput'> & { surface: 'terminal' }), text, await mannerOf($, e.surface, view), e.viewport?.columns ?? 80)
+  return terminalAnswer($.ui.resolve(e as RenderInput<'CommandOutput'> & { surface: 'terminal' }), inOrder(text), await mannerOf($, e.surface, view), e.viewport?.columns ?? 80)
 }
 
 /** The line under a terminal's prompt, below the person's own. */

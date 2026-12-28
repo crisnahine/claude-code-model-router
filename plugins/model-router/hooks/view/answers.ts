@@ -1,6 +1,7 @@
 // What /model-router answers, drawn in a terminal from the answer's own Markdown, so one in a resumed conversation looks the same.
 import type { Elements, RenderElement } from 'claude-code'
-import { chip, familyOf, sign, size, textOf } from './marks'
+import { bare, claudeForm, isId } from '../core/ids'
+import { chip, familyOf, modelName, ORDER, sign, size, textOf } from './marks'
 import type { Manner, Part } from './marks'
 import { line } from './parts'
 
@@ -14,6 +15,22 @@ const RUNS = /^(\S+|not reported|not a plain name)( x\d+)?$/ // a model alone in
 const [GAP, WIDEST] = [2, 100]
 
 const cellsOf = (row: string): string[] => row.replace(/^\||\|$/g, '').split('|').map(cell => cell.trim())
+
+const TABLE = /^\|.*\n\|[\s:|-]+\|\n(?:\|.*(?:\n|$))+/gm
+/** An answer with the rows of each table of models from the weakest to the strongest, and a name that is no model's last. */
+export const inOrder = (text: string): string => text.replace(TABLE, table => {
+  const [head, line, ...rows] = table.trimEnd().split('\n') as [string, string, ...string[]]
+  const placeOf = (row: string): number => { const family = familyOf(cellsOf(row)[0]); return family ? ORDER.indexOf(family) : ORDER.length }
+  return cellsOf(head)[0] !== 'Model' ? table : [head, line, ...rows.sort((a, b) => placeOf(a) - placeOf(b))].join('\n') + (table.endsWith('\n') ? '\n' : '')
+})
+
+const WORDS = /`[^`\n]*`|[\w.:@/-]+/g
+/** A text with each whole ID of a model as the pane names it. One in code is there to be typed. */
+export const named = (text: string): string => text.replace(WORDS, found => {
+  const [word] = found.includes('claude-') ? /^.*\w/.exec(found)! : [found] // with no full stop behind it
+  const id = claudeForm(bare(word))
+  return isId(id) ? modelName(id) + found.slice(word.length) : found
+})
 
 function blocksOf(text: string): Block[] {
   const lines = text.split('\n')
@@ -37,12 +54,12 @@ function inline(text: string, manner: Manner): Part[] {
   const parts: Part[] = []
   let from = 0
   for (const found of text.matchAll(INLINE)) {
-    if (found.index > from) parts.push({ text: text.slice(from, found.index) })
+    if (found.index > from) parts.push({ text: named(text.slice(from, found.index)) })
     const [whole, bold, code] = found
     parts.push(...(bold === undefined ? [{ text: code!, color: 'suggestion' }] : RUNS.test(bold) && familyOf(bold) ? chip(bold, manner) : [{ text: bold, strong: true as const }]))
     from = found.index + whole.length
   }
-  return from < text.length ? [...parts, { text: text.slice(from) }] : parts
+  return from < text.length ? [...parts, { text: named(text.slice(from)) }] : parts
 }
 
 /** What a cell says: `pieces` is its text, or where it names models one for each, drawn as it is drawn everywhere. `least` is the width

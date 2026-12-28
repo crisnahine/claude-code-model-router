@@ -87,6 +87,7 @@
 - In a terminal only a model's mark has its color now, and its name is plain text. "failed", "stopped", "routing off" and "no agent can start" stand out in bold in place of a color. With an ANSI theme, "failed" and "Opus" had the same faint red on the pane's gray ground, so a finished agent on Opus looked like a failed one.
 - `/model-router models` names a rule's model that looks misspelt, such as `opuss`. Nothing told of it before, and the agent was started on a model that doesn't exist.
 - `/model-router usage` says how many runs failed. Before, it named only those whose model isn't available, so the pane could show three failed agents and `usage` one.
+- `/model-router usage` names each model as the pane does, such as Sonnet 5.6, also in the sentence on sorted prompts and in the apps. Its models stand from the weakest to the strongest, as in `/model-router models`.
 
 ### For contributors
 
