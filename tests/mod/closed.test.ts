@@ -570,6 +570,16 @@ test("a project's advisor stays off where the process ID can't be read, and its 
     assert.equal(session.variables[DISABLED], undefined)
   }
 
+  for (const reads of [async () => { throw new Error('gone') }, async () => ({})]) {
+    const session = await opens()
+    await starts(session)
+    assert.deepEqual([session.variables[DISABLED], session.variables[NOTE]], ['1', '4242 off fable'])
+    session.$.process.hookEnv = reads
+    await session.clear()
+    await session.fire('session.end', { reason: 'unload' })
+    assert.equal(session.variables[DISABLED], undefined, `the ID that was read before counts: ${reads}`)
+  }
+
   const denied = await advised('fable')
   await denied.route('off')
   const [note, allowed] = [denied.variables[NOTE], denied.$.env.set]

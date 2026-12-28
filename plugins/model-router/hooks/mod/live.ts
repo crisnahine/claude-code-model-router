@@ -187,6 +187,7 @@ export type Live = {
   noticed: Set<string> // the notices the person got in this session
   mate?: Held | undefined // this session is a teammate in a terminal pane of its own, whose requests are held as an agent's
   isCompacted: boolean // the conversation was, and the list of agents that Claude Code gives again after that is still to come
+  pid: string | null // the ID of this process, once it was read
   isMarked: boolean // the settings hooks were told that this load of the mod does their work
   // What the last prompt typed over a turn carries, until Claude Code hands it over, and how many messages the conversation had by then.
   queued?: { said: string; before: Book; from: number } | undefined
@@ -229,7 +230,7 @@ const ofConversation = () => facts({
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
-  options, isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, ids: new Map(), isPicking: undefined, skills: undefined, isTold: undefined,
+  options, isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, ids: new Map(), isPicking: undefined, skills: undefined, isTold: undefined,
 })
 /** Those that a reload leaves too: `keepSession` keeps them. */
 const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined })

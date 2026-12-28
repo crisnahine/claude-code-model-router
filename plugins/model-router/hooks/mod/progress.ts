@@ -36,7 +36,7 @@ export async function holdProgress($: EngineInterface, live: Live, isLast = fals
   await inLine(live, async () => {
     const [note, isHeld] = [await $.env.get('MODEL_ROUTER_PROGRESS') || live.unwritten, !isLast && await isAnyHeld($, live)]
     if (!note && !isHeld) return
-    const own = await ownId($)
+    const own = await ownId($, live)
     const [writer, was] = note?.split(/ (.*)/s) ?? []
     const isOurs = !!note && (note === live.unwritten || writer === own)
     if (note && !(isHeld && isOurs)) {

@@ -72,7 +72,7 @@ export async function heldSettings($: EngineInterface, live: Live, layers: Layer
   if (!cap) return value
   // A new load reads what the last one noted. Where the session opened before Claude Code asked, the variable has done its work.
   if (isFirst) await (live.loading ?? takeSession($, live))
-  if (isFirst && live.advisor === undefined) await noted($).then(({ model }) => { live.advisor = model }, () => {})
+  if (isFirst && live.advisor === undefined) await noted($, live).then(({ model }) => { live.advisor = model }, () => {})
   else if (isFirst && !live.isTerminal) await holdAdvisor($, live)
   try {
     const from = (source: string): Settings => layers.find(one => one.source === source)?.settings ?? {}
@@ -126,18 +126,18 @@ function take(live: Live, named: string | undefined, isOver: (model: string) => 
 
 /** What this process noted of a project's advisor: its model, and whether the variable that turns it off is this mod's. The note is a variable too, to
  *  last as long as that one and as the advisor do: over /clear, a resume and a reload of the mod. One that another process wrote tells nothing. */
-async function noted($: EngineInterface): Promise<{ note: string; isOurs: boolean; model?: string; isOther?: boolean }> {
+async function noted($: EngineInterface, live: Live): Promise<{ note: string; isOurs: boolean; model?: string; isOther?: boolean }> {
   const note = await $.env.get('MODEL_ROUTER_ADVISOR') ?? ''
   const [, pid, turned, model = '-'] = /^(\d+) (on|off) (\S+)$/.exec(note) ?? []
   const isOurs = turned === 'off'
   if (!pid) return { note, isOurs }
-  const own = await ownId($)
+  const own = await ownId($, live)
   return pid === own ? { note, isOurs, ...(model === '-' ? {} : { model }) } : { note, isOurs: false, ...(own ? { isOther: true } : {}) }
 }
 
-/** The ID of this process, null where it can't be read. */
-export async function ownId($: EngineInterface): Promise<string | null> {
-  return $.process.hookEnv().then(({ CLAUDE_PID }) => CLAUDE_PID || null, () => null)
+/** The ID of this process, null where it couldn't be read yet. */
+export async function ownId($: EngineInterface, live: Live): Promise<string | null> {
+  return live.pid ??= await $.process.hookEnv().then(({ CLAUDE_PID }) => CLAUDE_PID || null, () => null)
 }
 
 /** Takes the variable away again, for what stands in the settings. One that somebody set since stays. */
@@ -177,7 +177,7 @@ export function theirNotices(live: Live, { setup, world: { theirs } }: Look, off
  *  Where the process ID can't be read there is no note, and only this load of the mod knows that the variable is its own. */
 export async function holdAdvisor($: EngineInterface, live: Live, named?: string, isOver: (model: string) => boolean = () => false): Promise<Off> {
   return inLine(live, async () => {
-    const { note, isOurs: isNoted, model, isOther } = await noted($)
+    const { note, isOurs: isNoted, model, isOther } = await noted($, live)
     const isOurs = isNoted || !!live.isUnnoted
     if (isOther) await dropInherited($, live, note)
     if (model) live.advisor ??= model
@@ -189,7 +189,7 @@ export async function holdAdvisor($: EngineInterface, live: Live, named?: string
     if (!isOut && isOurs) await letAdvisor($, live)
     const off = !isOut ? null : isNowOurs ? 'ours' : 'theirs'
     if (!isOurs && !isNowOurs && !(advisor && capSet(live))) return off
-    const own = await ownId($)
+    const own = await ownId($, live)
     const now = own ? `${own} ${isNowOurs ? 'off' : 'on'} ${advisor && /^\S{1,200}$/.test(advisor) ? advisor : '-'}` : note
     // The note comes first, so that a load of the mod that ends between the two leaves nothing unnoted.
     if (now !== note) await $.env.set('MODEL_ROUTER_ADVISOR', now)
