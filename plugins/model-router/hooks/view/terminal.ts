@@ -191,11 +191,11 @@ function buttons(kit: Kit, shown: Shown, width: number, trouble: readonly Agent[
 }
 
 /** The list, the only part that scrolls. */
-function scroller(kit: Kit, rowsOf: readonly Block[], rowGap: number, paddingLeft: number): Block {
-  const rows = height(rowsOf, rowGap)
-  const open = rows + rowsOf.reduce((sum, { unfolded = 0 }) => sum + unfolded, 0)
+function scroller(kit: Kit, blocks: readonly Block[], rowGap: number, paddingLeft: number): Block {
+  const rows = height(blocks, rowGap)
+  const open = rows + blocks.reduce((sum, { unfolded = 0 }) => sum + unfolded, 0)
   // What a press opens scrolls the list and moves nothing else, so the list needs the rows to count what it holds.
-  return { hasMargins: true, rows: Math.max(rows, Math.min(open, COUNTED)), drawn: kit.Box({ key: 'agents', flexDirection: 'column', overflowY: 'scroll', paddingRight: RIGHT, paddingLeft, rowGap, children: rowsOf.map(({ drawn }) => drawn) }) }
+  return { hasMargins: true, rows: Math.max(rows, Math.min(open, COUNTED)), drawn: kit.Box({ key: 'agents', flexDirection: 'column', overflowY: 'scroll', paddingRight: RIGHT, paddingLeft, rowGap, children: blocks.map(({ drawn }) => drawn) }) }
 }
 
 /** The sections of a pane, one under the other. The agents bring their own margins. */

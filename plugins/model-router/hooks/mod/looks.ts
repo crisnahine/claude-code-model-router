@@ -43,9 +43,9 @@ async function turn($: EngineInterface, live: Live, to: (now: LookName) => LookN
   return named(kept.on)
 }
 
-/** Whether what the person chose is in the store, for new sessions. */
-function isLeft($: EngineInterface, chosen: Kept): Promise<boolean> {
-  return saves(() => $.store.set(UNSAVED, chosen))
+/** Puts what the person chose into the store, for new sessions, and says whether that worked. */
+function leave($: EngineInterface, kept: Kept): Promise<boolean> {
+  return saves(() => $.store.set(UNSAVED, kept))
 }
 
 /** Writes the option. Null once it is saved, else why it isn't and what can be done. */
@@ -71,7 +71,7 @@ async function save($: EngineInterface, live: Live, isNew = true): Promise<strin
     return null
   }
   const rows = await $.config.list().catch(() => null)
-  if (rows && !rows.some(({ key }) => key === ROW) && (!isNew || await isLeft($, { on, over: [option] }))) return null
+  if (rows && !rows.some(({ key }) => key === ROW) && (!isNew || await leave($, { on, over: [option] }))) return null
   const change = (made: (was: Kept) => Kept): Promise<unknown> => update($, LOOK, (was?: Kept) => (live.look = made(was ?? { on, over: [option] })))
   await change(was => ({ ...was, over: [option, on] }))
   const why = await whyNotSaved($, on, rows)
@@ -98,7 +98,7 @@ function saveSoon($: EngineInterface, live: Live, { isUnnamed = false, isNew = t
 /** The pane's own button: the next look, at once. */
 export async function nextLook($: EngineInterface, live: Live, isUnnamed?: boolean): Promise<void> {
   const on = await turn($, live, nextTo)
-  if (live.look && !live.look.isHeld) void isLeft($, live.look)
+  if (live.look && !live.look.isHeld) void leave($, live.look)
   saveSoon($, live, { isUnnamed })
   focusOn($, `look-${on}`)
 }
