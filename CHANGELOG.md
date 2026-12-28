@@ -42,6 +42,7 @@
 - With `opusplan` and `session_routing` at `always`, turning plan mode on or off counted as picking a model, so no prompt was sorted from then on.
 - The line that tells once what `session_routing` at `auto` does was lost for good if you pressed Escape before the first answer. It now comes again with your next prompt.
 - With `max_tier` set, a project's advisor could stay off after you turned the plugin off, until you closed Claude Code. That took a failure at the moment the plugin turned it off.
+- With the mod, a background agent that switched models could count as proof that the model of its call works again. That took Claude waking the agent before it read the report.
 - With `max_tier` set, a project's advisor could stay off after you turned the plugin off, until you closed Claude Code. That took a failure as the plugin turned the advisor off, or later as it gave the advisor back.
 - An effort set on the slider of `/effort` in a terminal was forgotten where an option of the plugin changed before your next prompt was done. The pane showed the old effort, and `session_routing` at `auto` went by it.
 - With the mod, a check that began while another agent's long command was still running didn't count for the code which that command had already written. So Claude was asked for one check too many.

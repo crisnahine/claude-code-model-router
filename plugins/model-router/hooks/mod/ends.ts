@@ -187,6 +187,7 @@ export async function reports($: EngineInterface, live: Live, { agentId, status,
   const loop = loopOf(live, agentId)
   // Nothing tells which run it is of, but one that has sent no request has nothing to report.
   const run = loop.run.models.length || loop.run.isStopped ? loop.run : loop.past.at(-1) ?? loop.run
+  loop.reported ??= run
   const [{ setup }] = await Promise.all([look($, live), keepRow($, live, agentId)])
   void settle($, live, agentId, { setup, run, agent: loop.row, text: status === 'completed' ? text : null })
 }

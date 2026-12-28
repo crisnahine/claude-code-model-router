@@ -85,6 +85,7 @@ export type Loop = {
   first: string | null // the model of its first request
   run: Run // its latest
   past: Run[] // those before it, whose end can still be on its way
+  reported?: Run // the one that its call's report tells of, the first it reported on
   effort: string | null // what its last request asked for, which the agents it starts take over
   own: string | null // what Claude Code gave that request
   picked?: Picked | undefined // that request, where it may run at another

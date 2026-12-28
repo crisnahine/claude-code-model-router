@@ -102,6 +102,25 @@ test('a report that is worked through while the agent wakes, or heard before the
   }
 })
 
+test('a report that Claude reads only once the agent was woken shows of the models what the run it is of did', async () => {
+  for (const wakes of [0, 1, 2]) for (const isMixed of [true, false]) {
+    const s = await session()
+    const fails = async () => (Object.values(await s.store.get('health') as Record<string, any>)[0].sonnet.fails)
+    await s.agent({ model: 'sonnet', description: 'x' }, { fails: 'not_found_error' })
+    assert.equal(await fails(), 1)
+    const { id, report } = await s.agent({ model: 'sonnet' }, { background: true, runs: () => SONNET, work: async (agentId: string) => { if (isMixed) await s.step({ agentId, model: OPUS }) } })
+    for (let run = 1; run <= wakes; run++) {
+      const turnId = `${id}-${run}`
+      await s.fire('turn.start', { text: 'more', turnId, agentId: id })
+      await s.step({ agentId: id, turnId, model: isMixed ? SONNET : OPUS })
+      if (run < wakes) await s.fire('agent.report', { agentId: id, subagentType: 'general-purpose', status: 'completed', text: 'done' }, async e => ({ text: e.text }))
+    }
+    await report()
+    await s.rest()
+    assert.equal(await fails(), isMixed ? 1 : 0, `woken ${wakes} times, ${isMixed ? 'two models' : 'Sonnet alone'} before that`)
+  }
+})
+
 test('the end of a run that has reported leaves what a redo of its task put on record since', async () => {
   const s = await session()
   const its = await agent(s)

@@ -79,7 +79,8 @@ export async function afterReport($: EngineInterface, live: Live, text: string):
   if (!report || !call || !sent) return []
   live.sent.delete(call)
   if (report.error !== null) return afterFailure($, live, sent, report.error)
-  const { models, isStopped } = loopOf(live, sent.agentId ?? report.agent).run
+  const loop = loopOf(live, sent.agentId ?? report.agent)
+  const { models, isStopped } = loop.reported ?? loop.run
   if (!report.isDone || !sent.ranAs || isStopped) return []
   await judge($, live, sent, [sent.ranAs, ...models])
   return []
