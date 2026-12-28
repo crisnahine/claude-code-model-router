@@ -3,7 +3,7 @@
 import type { RenderElement } from 'claude-code'
 import { BAD, FAMILIES, familyOf, HALTED, modelName, NEUTRAL } from '../marks'
 import type { Part } from '../marks'
-import { sumOf } from '../ladder'
+import { shortSumOf } from '../ladder'
 import { plays, svg, WIDEST } from '../svg'
 import { endsOf, longOf, tideOf } from './tide-curve'
 import type { Column, Tide } from './tide-curve'
@@ -134,6 +134,6 @@ export function tidePicture(kit: AppKit, scene: Scene, width: number): RenderEle
       kit.Box({ justifyContent: 'space-between', columnGap: 1, flexWrap: 'wrap', children: [first, middle, last].map(text => quiet(kit, text)) }),
     ] : []),
     kit.Box({ columnGap: 1.6, rowGap: 0.2, flexWrap: 'wrap', children: models.map(({ name, count, usd, isShort, out }) => keyed(kit, name, count > 0, [{ text: modelName(name), ...(count ? { strong: true as const } : { dim: true as const }) },
-      { text: ` ${count || (out ? 'out' : 0)}`, ...(count ? {} : { dim: true as const }) }, ...(usd ? [{ text: `  ${sumOf({ usd, isShort })}`, dim: true as const }] : [])])) }),
+      { text: ` ${count || (out ? 'out' : 0)}`, ...(count ? {} : { dim: true as const }) }, ...(usd ? [{ text: `  ${shortSumOf({ usd, isShort })}`, dim: true as const }] : [])])) }),
   ] })
 }

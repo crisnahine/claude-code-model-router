@@ -1,6 +1,6 @@
 // The drawings an app shows as pictures. The map keeps its own dark ground, like the plugin's logo, so it reads the same on a light page
 // and a dark one; the small marks use one shade that reads on both. A picture changes only when an agent starts, ends or moves.
-import { crosses, folded, sharesOf, sumOf } from './ladder'
+import { crosses, wrapped, sharesOf, shortSumOf } from './ladder'
 import type { Bead, Ladder } from './ladder'
 import { BAD, cut, FAMILIES, HALTED, MODEL, modelName, money, NEUTRAL, ORDER, styleOf } from './marks'
 import type { State } from './marks'
@@ -96,7 +96,7 @@ export function mapOf({ rungs, beads }: Ladder, width: number): { source: string
   const color = (row: number): string => styleOf(rungs[row]!.name)?.dark ?? FAINT
   const texts = rungs.map(({ work, out, count }, row) => {
     const said = out ?? (beads.length ? undefined : work)
-    return said && !count && !drawn.some(bead => crosses(bead, row)) ? folded(said, Math.floor((width - LEFT - rails) / LETTER)) : []
+    return said && !count && !drawn.some(bead => crosses(bead, row)) ? wrapped(said, Math.floor((width - LEFT - rails) / LETTER)) : []
   })
   const high = Math.max(ROW, 6 + 14 * Math.max(0, ...texts.map(({ length }) => length))) // so that no row's words stand on the next one's
   const y = (row: number): number => high / 2 + 8 + row * high
@@ -106,7 +106,7 @@ export function mapOf({ rungs, beads }: Ladder, width: number): { source: string
       : `<path d="M${rails} ${y(row)}H${end}" stroke="${RAIL}" stroke-width="2" stroke-linecap="round"${out ? ' stroke-dasharray="2 6"' : ''}/>`
     return `<g${out ? ' opacity=".7"' : ''}>${bars(name, LEFT, y(row) - 6, 'dark')}${words(cut(modelName(name), Math.floor((rails - names) / 8), 'app'), LEFT + 22, y(row) + 4.5, STRONG)}</g>${rail}`
       + (count ? words(String(count), end + tally, y(row) + 4.5, STRONG + AT_END) : '')
-      + (hasCosts && usd ? words(sumOf({ usd, isShort }), width - LEFT, y(row) + 4.5, QUIET + AT_END) : '')
+      + (hasCosts && usd ? words(shortSumOf({ usd, isShort }), width - LEFT, y(row) + 4.5, QUIET + AT_END) : '')
   })
   const height = rungs.length * high + 16
   const parts = (shares ?? []).map(({ share, working }, row) => {

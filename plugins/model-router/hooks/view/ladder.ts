@@ -108,10 +108,10 @@ function markAt(ladder: Ladder, bead: Bead, row: number, manner: Manner): Part |
 }
 
 /** What a model's agents cost. `>`: it is the least that it can be. */
-export const sumOf = ({ usd, isShort }: Pick<Rung, 'usd' | 'isShort'>): string => (usd ? `${isShort ? '>' : ''}${money(usd)}` : '')
+export const shortSumOf = ({ usd, isShort }: Pick<Rung, 'usd' | 'isShort'>): string => (usd ? `${isShort ? '>' : ''}${money(usd)}` : '')
 
 /** The words of `text` in lines of `room` cells, each as full as it gets. */
-export function folded(text: string, room: number): string[] {
+export function wrapped(text: string, room: number): string[] {
   const lines = ['']
   for (const word of text.split(' ')) {
     const last = lines.at(-1)!
@@ -136,7 +136,7 @@ function shareCells(name: string, { share, working }: { share: number; working: 
 export function ladderLines(ladder: Ladder, width: number, manner: Manner, frame?: number): Part[][] {
   const { rungs, beads } = ladder
   const names = Math.min(MODEL, Math.max(0, ...rungs.map(({ name }) => modelName(name).length)))
-  const tallies = rungs.map(({ count, usd, isShort }) => ({ count: count ? String(count) : '', cost: sumOf({ usd, isShort }) }))
+  const tallies = rungs.map(({ count, usd, isShort }) => ({ count: count ? String(count) : '', cost: shortSumOf({ usd, isShort }) }))
   const [counts, costs] = [Math.max(0, ...tallies.map(one => one.count.length)), Math.max(0, ...tallies.map(one => one.cost.length))]
   const isWide = width >= 44
   const right = beads.length ? 2 + counts + (isWide && costs ? 2 + costs : 0) : 0
@@ -150,7 +150,7 @@ export function ladderLines(ladder: Ladder, width: number, manner: Manner, frame
     const head: Part[] = [mark!, { ...name!, text: `${cut(name!.text, names, manner).padEnd(names)}  ` }]
     const said = rung.out ?? (beads.length ? undefined : rung.work)
     if (said && !rung.count && !shown.some(bead => crosses(bead, row))) {
-      return folded(said, width - size(head)).map((text, at) => [...(at ? [{ text: ' '.repeat(size(head)) }] : head), { text, dim: true }])
+      return wrapped(said, width - size(head)).map((text, at) => [...(at ? [{ text: ' '.repeat(size(head)) }] : head), { text, dim: true }])
     }
     const bare: Part = { text: rung.out ? gap : rail, dim: true }
     const cells = shown.flatMap((bead): Part[] => {

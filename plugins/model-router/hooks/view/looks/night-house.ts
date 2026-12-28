@@ -1,6 +1,6 @@
 // The house of the night shift in a terminal's cells: a floor for each model, a window for each agent, and the porter in the lift. The moving part draws
 // it too, so nothing here asks for more than what it is given.
-import { folded } from '../ladder'
+import { wrapped } from '../ladder'
 import { chip, cut, dollars, MODEL, modelName, money, styleOf } from '../marks'
 import type { Manner, Part } from '../marks'
 
@@ -88,7 +88,7 @@ export function houseRows({ floors, lift }: House, width: number, size: Size, ma
   const { names, left, shaft, room, counts, costs } = plan
   const { rail, gap, wall } = glyphsOf(manner)
   const [inner, end, isTall] = [left + shaft + 2, left + shaft + 2 + room, size === 'tall']
-  const words = floors.map(({ said }) => (said ? folded(said, room - 2) : []))
+  const words = floors.map(({ said }) => (said ? wrapped(said, room - 2) : []))
   const highs = words.map(({ length }) => Math.max(1, length) + (isTall ? 1 : 0))
   const [top, tops] = [isTall ? 1 : 0, highs.map((_, at) => highs.slice(0, at).reduce((sum, one) => sum + one, 0))]
   const rows = top + highs.reduce((sum, one) => sum + one, 0) + (isTall ? 1 : 0)

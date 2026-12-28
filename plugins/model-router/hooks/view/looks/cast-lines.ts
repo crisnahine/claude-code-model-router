@@ -2,7 +2,7 @@
 // `cast-moving.ts` while something moves.
 import { markOf, ROUTE } from '../marks'
 import type { Part } from '../marks'
-import { acrossOf, cellsOf, figureOf, INK, NAP, REST, SORRY } from './figures'
+import { acrossOf, gridOf, figureOf, INK, NAP, REST, SORRY } from './figures'
 import type { Eyes, Step } from './figures'
 
 /** One figure. `x` is where it stands, `says` what is written beside it or under it, and `isLit` whether it has its colour. */
@@ -72,7 +72,7 @@ export function castRows({ players, isUnder }: Stage, acts: readonly Act[] = [])
     const { step, eyes } = move ?? restOf(own)
     const { body } = figureOf(name)
     const isAwake = isLit || !!move
-    for (const [row, cells] of cellsOf(name, step, eyes).entries()) {
+    for (const [row, cells] of gridOf(name, step, eyes).entries()) {
       for (const [cell, { text, ink }] of cells.entries()) {
         if (text === ' ' && !ink) continue
         rows[row]!.push({ x: x + cell, text, ...(!isAwake ? ASLEEP : ink === 'over' ? { color: INK, back: body } : ink ? { color: body, back: INK } : { color: body }) })

@@ -30,7 +30,7 @@ import { toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
 import { drawAnswer, drawCall, drawOffer, drawPane, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
-import { bare } from './view/looks/index'
+import { plainLook } from './view/looks/index'
 
 /** The `.catch` of a hook that holds no limit: the event goes on as it came. */
 function passed<E, R>($: EngineInterface, e: E, next: ((e: E) => R) & Caught): R {
@@ -325,11 +325,11 @@ export const register: Register = (on, options) => {
     if (e.surface === 'desktop') watchModel($, live, desk)
     withdraw($, desk)
     const look = await lookOf($, live)
-    return drawPane($, e, actsOf($, live, desk), () => again($, desk), look.name === desk.faulted ? bare(look) : look)
+    return drawPane($, e, actsOf($, live, desk), () => again($, desk), look.name === desk.faulted ? plainLook(look) : look)
   })
     .catch(async ($, e, next) => {
       noteFailure($, next.error)
-      return drawPane($, e, actsOf($, live, desk), () => again($, desk), bare(await lookOf($, live)))
+      return drawPane($, e, actsOf($, live, desk), () => again($, desk), plainLook(await lookOf($, live)))
     })
   // What moves a picture runs apart from the mod, so no `.catch` hears of its failure. Claude Code draws the pane again after this.
   on('ui.fault', async ($, e, next) => {

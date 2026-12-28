@@ -1,7 +1,7 @@
 // The tide in a terminal, line by line. Both the pane and the file that moves it draw from this.
 import { cut, FAMILIES, familyOf, MODEL, modelMark, modelName, ROUTE, size, stateColor, stateMark } from '../marks'
 import type { Part } from '../marks'
-import { sumOf } from '../ladder'
+import { shortSumOf } from '../ladder'
 import { endsOf, longOf } from './tide-curve'
 import type { Column, Tide } from './tide-curve'
 import type { Scene } from './scene'
@@ -150,7 +150,7 @@ function keyLine(drawing: Drawing, row: number, { way }: Moment = {}): Part[] {
 }
 
 export const keysOf = ({ models }: Pick<Scene, 'models'>): Key[] =>
-  models.map(({ name, count, usd, isShort, out }) => ({ name, count: count ? String(count) : out ? 'out' : '0', cost: sumOf({ usd, isShort }), isOn: count > 0 }))
+  models.map(({ name, count, usd, isShort, out }) => ({ name, count: count ? String(count) : out ? 'out' : '0', cost: shortSumOf({ usd, isShort }), isOn: count > 0 }))
 
 export const isBeside = (keys: readonly Key[], width: number): boolean => width - keysWide(keys) >= SIDE
 

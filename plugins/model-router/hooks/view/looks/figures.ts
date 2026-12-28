@@ -95,7 +95,7 @@ export type Cell = { text: string; ink?: 'behind' | 'over' }
 const QUADS = [' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█']
 
 /** The cells of a step, two pixels by two in each. Without color the eyes are gaps in the body, flat ones where they are shut, and crossed ones are letters. */
-export function cellsOf(model: string, step: Step, eyes: Eyes): Cell[][] {
+export function gridOf(model: string, step: Step, eyes: Eyes): Cell[][] {
   const pixels = pixelsOf(model, step)
   return Array.from({ length: DEEP / 2 }, (_, row) => {
     const [over, under] = [pixels[row * 2]!, pixels[row * 2 + 1]!]

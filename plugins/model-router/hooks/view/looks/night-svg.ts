@@ -1,6 +1,6 @@
 // The night shift as a picture for an app. It has its own night sky, so its words read the same on a light page and a dark one. What moves in it plays once,
 // as the picture of an agent that has just started or ended is shown, and the picture then stands as it would without.
-import { folded } from '../ladder'
+import { wrapped } from '../ladder'
 import { cut, MODEL, modelName } from '../marks'
 import type { State } from '../marks'
 import { bars, EDGE, FACE, FAILED, FAINT, GROUND, INK, plays, shadeOf, svg, words } from '../svg'
@@ -103,7 +103,7 @@ export function nightOf(house: House, scene: Scene, width: number): { source: st
     const [y, { name, count, said, isOut }] = [ROOF + at * FLOOR, floor]
     const { rooms, more } = windowsOf(floor, 2 * across, text => Math.ceil((text.length * 7 + 4) / PITCH))
     const spot = (step: number): [number, number] => [inner + 8 + (step % across) * PITCH, y + 8 + Math.floor(step / across) * LINE]
-    const lines = said ? folded(said, Math.floor((across * PITCH) / SMALL)) : []
+    const lines = said ? wrapped(said, Math.floor((across * PITCH) / SMALL)) : []
     const told = lines.length > LINES ? [...lines.slice(0, LINES - 1), `${lines[LINES - 1]}…`] : lines
     const [stands, isLit] = standsOf(floor, scene.models[at]!.states.working ?? 0)
     return (at ? `<path d="M${inner} ${y}H${right}" stroke="${WALL}"${isOut ? ' stroke-dasharray="2 4"' : ''}/>` : '')

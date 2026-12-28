@@ -2,7 +2,7 @@
 // sleeps. A moved agent is a parcel that goes over their heads.
 import { BAD, chip, cut, dollars, familyOf, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, paneLine, rowsIn, sign, size, stateColor, stateMark, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
-import { folded } from '../ladder'
+import { wrapped } from '../ladder'
 import { altOf, plays, svg } from '../svg'
 import { ASLEEP, castRows, lengthOf, moveOf, overOf, restOf } from './cast-lines'
 import type { Act, Event, Player, Stage, Stance } from './cast-lines'
@@ -97,7 +97,7 @@ function linesOf({ models, manner, counts }: Scene, width: number): Part[][] {
     const [mark, title] = chip(name, manner, !states.working)
     const head: Part[] = [mark!, { ...title!, text: `${cut(title!.text, names, manner).padEnd(names)}  ` }]
     const said = out ?? (counts.length ? NONE : work)
-    if (!count) return folded(said ?? NONE, Math.max(WORDS, width - size(head))).map((text, n) => [...(n ? [{ text: ' '.repeat(size(head)) }] : head), { text, dim: true }])
+    if (!count) return wrapped(said ?? NONE, Math.max(WORDS, width - size(head))).map((text, n) => [...(n ? [{ text: ' '.repeat(size(head)) }] : head), { text, dim: true }])
     const sums: Part[] = [{ text: `  ${tallies[at]!.count.padStart(most)}` }, ...(costs && width >= 44 ? [{ text: `  ${tallies[at]!.cost.padStart(costs)}`, dim: true as const }] : [])]
     const room = width - size(head) - size(sums)
     const told = statesIn(model, manner)

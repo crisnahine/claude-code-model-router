@@ -29,7 +29,7 @@ export function safe(look: Look): Look {
 }
 
 /** What the pane is drawn with where Claude Code refused the look's drawing, which only shows once it has the whole of it: the list, with the usual marks. */
-export const bare = ({ name, title }: Look): Look => ({ name, title, ...MARKS, terminal: () => [], app: () => undefined })
+export const plainLook = ({ name, title }: Look): Look => ({ name, title, ...MARKS, terminal: () => [], app: () => undefined })
 
 const SAFE = Object.fromEntries(Object.entries(LOOKS).map(([name, look]) => [name, safe(look)]))
 /** The look of that name. One that nobody knows gets the first. */

@@ -1,6 +1,6 @@
 // The tide: the session as a curve over time, the newest at its right edge. Its height is how many agents worked at once, with an area for each model.
 import type { RenderElement } from 'claude-code'
-import { folded } from '../ladder'
+import { wrapped } from '../ladder'
 import { modelName, rowsIn, styleOf } from '../marks'
 import { MARKS } from './look'
 import type { Look, Picture, TerminalKit } from './look'
@@ -28,7 +28,7 @@ function newsOf({ runs, agents, now }: Scene): News {
 /** Before the first agent: what each model is for, over still water. */
 function stillWater(kit: TerminalKit, scene: Scene, width: number): Picture {
   const names = Math.max(0, ...scene.models.map(({ name }) => modelName(name).length))
-  const lines = scene.models.flatMap(({ name, work, out }) => folded(out ?? work ?? '', width - names - 2).map((said, at) =>
+  const lines = scene.models.flatMap(({ name, work, out }) => wrapped(out ?? work ?? '', width - names - 2).map((said, at) =>
     [{ text: `${at ? '' : modelName(name)}`.padEnd(names + 2), ...(out ? { dim: true as const } : {}) }, { text: said, dim: true as const }]))
   return { rows: lines.length + 1, drawn: rowsIn(kit, [...lines, [{ text: (scene.manner === 'plain' ? '_' : '▁').repeat(width), color: styleOf('haiku')!.color }]]) }
 }

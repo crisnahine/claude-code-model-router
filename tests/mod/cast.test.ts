@@ -7,7 +7,7 @@ import { all, kit, MOVING, said } from './drawing.ts'
 
 const { cast } = await import('../../plugins/model-router/hooks/view/looks/cast.ts')
 const { castRows, lengthOf } = await import('../../plugins/model-router/hooks/view/looks/cast-lines.ts')
-const { cellsOf, figureOf, NAP, pixelsOf, REST, SORRY } = await import('../../plugins/model-router/hooks/view/looks/figures.ts')
+const { gridOf, figureOf, NAP, pixelsOf, REST, SORRY } = await import('../../plugins/model-router/hooks/view/looks/figures.ts')
 const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/scene.ts')
 
 const NOW = 1_798_000_000_000
@@ -58,7 +58,7 @@ test('the figures differ by their outline alone, and each pose stands on the gro
       }
     }
     assert.deepEqual([works.at(-1), gives.at(-1), glad.at(-1)], [REST, REST, REST], `${one} ends at rest`)
-    assert.ok(new Set(['open', 'shut', 'cross'].map(eyes => JSON.stringify(cellsOf(one, REST, eyes as 'open').flat().map(({ text }) => text)))).size === 3, 'the eyes tell the states apart without color')
+    assert.ok(new Set(['open', 'shut', 'cross'].map(eyes => JSON.stringify(gridOf(one, REST, eyes as 'open').flat().map(({ text }) => text)))).size === 3, 'the eyes tell the states apart without color')
   }
 })
 
@@ -155,7 +155,7 @@ test('who sleeps is dimmed with no color of its own, and the shut eyes are gaps,
   const [awake, asleep] = [at(working), at({})]
   assert.ok(awake.every(({ color, dim }) => color && !dim))
   assert.ok(asleep.every(({ color, back, dim }) => dim && !color && !back), JSON.stringify(asleep))
-  for (const name of [...FAMILIES, 'a-gateway/one']) assert.equal(cellsOf(name, NAP, 'shut').map(row => row.map(({ text }) => text).join('')).join('\n').match(/(?<=[^ ▆])▆(?=[^ ▆])/g)?.length, 2, `${name}: two eyes, each with some of the face around it`)
+  for (const name of [...FAMILIES, 'a-gateway/one']) assert.equal(gridOf(name, NAP, 'shut').map(row => row.map(({ text }) => text).join('')).join('\n').match(/(?<=[^ ▆])▆(?=[^ ▆])/g)?.length, 2, `${name}: two eyes, each with some of the face around it`)
 })
 
 test('an app\'s picture moves only while an agent works or has just ended, and rests with less motion', () => {
