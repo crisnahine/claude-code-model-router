@@ -48,6 +48,7 @@ test('an agent moved outside the limits is named once, on the last such model', 
   assert.match(movedOutside(made({ min_tier: 'sonnet' }).setup, 'a b', ['claude-sonnet-5-6', 'claude-haiku-5-5'])!, /^Model Router: an agent switched .* below the user's min_tier \(sonnet\)/)
   assert.equal(movedOutside(setup, 'x', ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5']), null)
   assert.equal(movedOutside(setup, 'x', []), null)
+  assert.match(movedOutside(setup, 'x', ['my deployment', 'claude-opus-5-6'])!, /^Model Router: agent `x` was sent to a deployment and answered as opus, /, 'a name that isn\'t plain is not repeated')
 })
 
 test('only a model the agent moved to counts, by its family', () => {
