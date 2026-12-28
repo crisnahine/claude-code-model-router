@@ -48,11 +48,23 @@ const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
 const WORD = /^[a-z]{1,12}$/
 export const plainName = (value: unknown): string | undefined => typeof value === 'string' && PLAIN_NAME.test(value) ? value : undefined
 export const word = (value: unknown): string | undefined => typeof value === 'string' && WORD.test(value) ? value : undefined
-/** A task's name is the model's own text: one line of it, with no control character, and no bidi or zero-width one to reorder or hide it. A
- *  long one ends in `…`. */
+// A terminal's escape codes: a string up to its end, one of a color or the cursor, or a short one.
+const ESCAPES = /\u001b[\]PX^_][^\u0007\u001b]*(?:\u0007|\u001b\\)|(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|\u001b[ -/]*[0-~]/g
+/** What the eye takes for one letter: a flag, an emoji with its color and those joined to it, a keycap, or a letter with its accents. */
+const LETTERS = /\p{RI}{2}|\p{Extended_Pictographic}[\ufe0f\p{EMod}]?(?:\u200d\p{Extended_Pictographic}[\ufe0f\p{EMod}]?){0,4}|[0-9#*]\ufe0f\u20e3|\P{M}\p{M}{0,4}|\p{M}/gsu
+export const lettersOf = (text: string): readonly string[] => text.match(LETTERS) ?? []
+/** A task's name is the model's own text: one line of it, with no control character, and no bidi or zero-width one to reorder or hide it, but for the one
+ *  that joins two emoji. A long one ends in `…`. */
 export function tidy(text: string, most = 120): string {
-  const all = [...text.replace(/\p{Cf}+/gu, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()]
-  return all.length > most ? `${all.slice(0, most - 1).join('').trimEnd()}…` : all.join('')
+  const all = text.replace(ESCAPES, '\u001b').replace(/ ?(?:\u001b ?)+/g, codes => (codes.includes(' ') ? ' ' : ''))
+    .replace(/(?!(?<=\p{Extended_Pictographic}[\ufe0f\p{EMod}]?)\u200d(?=\p{Extended_Pictographic}))\p{Cf}/gu, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()
+  if ([...all].length <= most) return all
+  let [kept, length] = ['', 1]
+  for (const letter of lettersOf(all)) {
+    if ((length += [...letter].length) > most) break
+    kept += letter
+  }
+  return `${kept.trimEnd()}…`
 }
 
 const titled = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
@@ -118,15 +130,15 @@ export const joined = (groups: readonly (readonly Part[])[], manner: Manner): Pa
 export const size = (parts: readonly Part[]): number => parts.reduce((sum, part) => sum + part.text.length, 0)
 export const textOf = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
 
-// Letters of two cells: Chinese, Japanese, Korean and emoji.
-const WIDE = /[\u1100-\u115f\u2e80-\ud7ff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3ffff}]|\p{Emoji_Presentation}/u
-export const cellsOf = (text: string): number => [...text].reduce((sum, letter) => sum + (WIDE.test(letter) ? 2 : 1), 0)
+// Letters of two cells: Chinese, Japanese, Korean, emoji, and a sign that is drawn as one.
+const WIDE = /[\u1100-\u115f\u2e80-\ud7ff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3ffff}]|\p{Emoji_Presentation}|\p{Extended_Pictographic}[\ufe0f\u200d]|\ufe0f\u20e3/u
+export const cellsOf = (text: string): number => lettersOf(text).reduce((sum, letter) => sum + (WIDE.test(letter) ? 2 : 1), 0)
 /** A text in `most` cells. Of a longer one its start, and a sign that it goes on. */
 export function clipped(text: string, most: number, manner: Manner): string {
   if (cellsOf(text) <= most) return text
   const gone = manner === 'plain' ? '...' : '…'
   let [kept, cells] = ['', gone.length]
-  for (const letter of text) {
+  for (const letter of lettersOf(text)) {
     if ((cells += cellsOf(letter)) > most) break
     kept += letter
   }
@@ -143,7 +155,7 @@ export function rowsOf(text: string, room: number): number {
     if (cells <= room) put(cells)
     else {
       if (Math.ceil(cells / room) <= Math.ceil((cells - (room - end)) / room)) end = room
-      for (const letter of word) put(cellsOf(letter))
+      for (const letter of lettersOf(word)) put(cellsOf(letter))
     }
   }
   return rows

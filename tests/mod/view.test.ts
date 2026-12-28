@@ -25,7 +25,7 @@ const draws = await import('../../plugins/model-router/hooks/view/draw.ts')
 const { goneRoutes, groupsOf, listOf, sightOf, sortedOut, whenOf, within } = await import('../../plugins/model-router/hooks/view/list.ts')
 const { ALL, counts, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
-const { chip, cut, familyOf, lasted, modelName, money, plainName, rowsOf, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
+const { cellsOf, chip, clipped, cut, familyOf, lasted, modelName, money, plainName, rowsOf, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
 const { default: Moving } = await import('../../plugins/model-router/hooks/view/looks/ladder-moving.ts')
 const { callParts, line } = await import('../../plugins/model-router/hooks/view/parts.ts')
 const { mapOf, modelIcon, stateIcon } = await import('../../plugins/model-router/hooks/view/svg.ts')
@@ -2189,8 +2189,17 @@ test('only a short plain model name is drawn, and a task\'s name as one clean li
   // Bidi and zero-width characters could reorder or hide part of a row on a terminal that honors them.
   start(mine, 'c', undefined, 'fix \u202Eredli\u2066f\u2069 the\u200B\u200Dparser\uFEFF')
   const { agents } = boardOf([LISTED('b', { model: odd, description: 'tab\there', effort: 7 })], mine, undefined, undefined, NOW)
-  assert.deepEqual(agents.map(one => [one.name, one.model, one.effort]), [['first line second [2J line', undefined, undefined], ['fix redlif theparser', undefined, undefined], ['tab here', undefined, undefined]])
+  assert.deepEqual(agents.map(one => [one.name, one.model, one.effort]), [['first line second line', undefined, undefined], ['fix redlif theparser', undefined, undefined], ['tab here', undefined, undefined]])
   assert.deepEqual([tidy('x'.repeat(120)), tidy('x'.repeat(121)), tidy('a \u{1F680}'.repeat(60), 6)], ['x'.repeat(120), `${'x'.repeat(119)}…`, 'a \u{1F680}a…'])
+  const [family, flag, heart, thumb] = ['\u{1F468}\u200d\u{1F469}\u200d\u{1F467}', '\u{1F1F5}\u{1F1ED}', '\u2764\ufe0f', '\u{1F44D}\u{1F3FD}']
+  // A code for a color, one that sets the window's title, one that moves the cursor, and one that has no end.
+  assert.deepEqual(['red \x1b[31mALERT\x1b[0m \x1b]0;title\x07 end', '\x1b[2J\x1b[1;1Hall new', 'a\x9b31mb', 'a \x1bPq#0\x1b\\ b', 'is \x1b]open', 'lone \x1b'].map(text => tidy(text)), ['red ALERT end', 'all new', 'ab', 'a b', 'is open', 'lone'])
+  // A joined emoji stays whole, also where the text is cut, and what hides or turns text goes.
+  for (const one of [family, flag, heart, thumb, '\u2764\ufe0f\u200d\u{1F525}', '1\ufe0f\u20e3']) assert.deepEqual([tidy(`a ${one} b`), cellsOf(one), clipped(`${one}abc`, 4, 'bars'), clipped(`abc${one}`, 4, 'bars')], [`a ${one} b`, 2, `${one}a…`, 'abc…'], one)
+  assert.equal(tidy(`x${family}yz`, 6), 'x…')
+  assert.deepEqual(['pay\u200dpal', '\u202eevil\u2066', 'a\u200d\u{1F525}', '\u{1F525}\u200db'].map(text => tidy(text)), ['paypal', 'evil', 'a\u{1F525}', '\u{1F525}b'])
+  assert.equal(rowsOf(`${family}${family}${family}`, 4), 2)
+  assert.ok(tidy(`e${'\u0301'.repeat(500)}`).length <= 120)
   const view = { ...VIEW, routes: { t1: { ...VIEW.routes.t1!, reason: tidy('so '.repeat(200), 400) } } }
   assert.match(moreOf(DONE, shown({ view })).join(), /^So so .*so…$/)
 })

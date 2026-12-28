@@ -268,7 +268,7 @@ test('words it does not take get the list of those it does', async () => {
   assert.match(help, /^`\/model-router` alone says how the routing stands\./)
   assert.match(help, /\| `view` \| opens or closes the pane \|\n\| `look \[name\]` \| the next look of the pane,/)
   for (const words of ['chekc', 'check on', 'on now', 'policy --json', 'why did it use haiku?', 'on now, please', 'co\u00fbt *total* | a/b?']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
-  assert.equal(await run('what `is\u001b[2J` this'), `There is no \`/model-router what 'is [2J' this\`.\n\n${help}`, 'with no mark or control letter that would draw it otherwise')
+  assert.equal(await run('what `is\u001b[2J` this'), `There is no \`/model-router what 'is' this\`.\n\n${help}`, 'with no mark or control letter that would draw it otherwise')
   assert.match(await run(`tell me ${'more '.repeat(60)}`), /^There is no `\/model-router tell me (?:more )+[mor]*\u2026`\.\n/)
   for (const word of ARGUMENTS.slice(1, -1).split(' | ')) assert.ok(help.includes(word), word)
 })

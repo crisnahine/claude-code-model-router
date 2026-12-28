@@ -33,6 +33,8 @@ export const said = (node: any): string[] => raw(node).map(plainly)
 // How Claude Code lays the pane out, written apart from the pane's own count of its rows: a text wraps at its spaces, a row's last part keeps its width.
 const breaks: RegExp[] = []
 const wrapped = (text: string, room: number): number => (text.match(breaks[room] ??= new RegExp(`\\S{${room}}|(?! ).{0,${room - 1}}\\S(?= |$)`, 'g')) ?? ['']).length
+const LETTERS = new Intl.Segmenter()
+const across = (text: string): number => (/^[ -~]*$/.test(text) ? text.length : [...LETTERS.segment(text)].reduce((sum, { segment }) => sum + (/[\u2e80-\u9fff]|\ufe0f|\p{Emoji_Presentation}/u.test(segment) ? 2 : 1), 0))
 type Size = { rows: number; cells: number }
 const sizes = new WeakMap<object, Map<number, Size>>()
 export function sizeOf(node: any, room = Infinity): Size {
@@ -44,7 +46,7 @@ export function sizeOf(node: any, room = Infinity): Size {
 function measured(node: any, room: number): Size {
   if (node.type === 'Text') {
     const [text] = raw(node) as [string]
-    return { rows: node.props.wrap === 'wrap' && room < Infinity ? wrapped(text, room) : 1, cells: Math.min(room, text.length) }
+    return { rows: node.props.wrap === 'wrap' && room < Infinity ? wrapped(text, room) : 1, cells: Math.min(room, across(text)) }
   }
   if (node.type === 'Client') return { rows: node.props.height, cells: node.props.width }
   if (node.type === 'Button') return node.props.label ? { rows: 1, cells: node.props.label.length + 4 } : sizeOf(node.props.children, room)

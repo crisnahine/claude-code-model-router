@@ -1,6 +1,6 @@
 // The board's lines in a terminal: the large numbers, the line that says what happened last, and one of the models. Pure, since `Client` draws them on its own thread.
 import type { RenderElement } from 'claude-code'
-import { cellsOf, clipped, clock, cut, modelMark, modelName, money, stateColor, stateMark, styleOf } from '../marks'
+import { cellsOf, clipped, clock, cut, lettersOf, modelMark, modelName, money, stateColor, stateMark, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { line } from '../parts'
 import type { TerminalKit } from './look'
@@ -170,7 +170,7 @@ const LETTERS = 'AEHKNRSTUXZ4279'
 const [RUN, SPREAD] = [4, 8] // the letters a cell runs through, and the beats until the last cell begins
 export const BEATS = RUN + SPREAD
 /** A text's letters by cell. After a letter of two cells stands an empty one. */
-const cells = (text: string): string[] => [...text].flatMap(letter => (cellsOf(letter) === 2 ? [letter, ''] : [letter]))
+const cells = (text: string): string[] => lettersOf(text).flatMap(letter => (cellsOf(letter) === 2 ? [letter, ''] : [letter]))
 /** The cells of one line as it turns into another, from the left. Half of a letter of two cells is never drawn. */
 function flipped(was: string, is: string, beat: number): string[] {
   const [old, next] = [cells(was), cells(is)]
