@@ -64,6 +64,8 @@ test('where windows run out, those at work and those that failed keep theirs, an
   assert.deepEqual([kept.map(({ id }) => id), more], [['d0', 'd1', 'd2', 'd3', 'bad', 'old'], 84])
   const crowd = [...Array.from({ length: 40 }, (_, at) => ({ id: `w${at}`, light: 'working' as const })), { id: 'bad', light: 'failed' as const }]
   assert.ok(windowsOf({ rooms: crowd, count: 41 }, 10, () => 2).rooms.some(({ id }) => id === 'bad'), 'a failure is in sight on a floor full of work')
+  const mixed = [{ id: 'old', light: 'stopped' as const }, { id: 'late', light: 'stopped' as const }, { id: 'bad', light: 'failed' as const }, { id: 'w', light: 'working' as const }]
+  assert.deepEqual([1, 2].map(slots => windowsOf({ rooms: mixed, count: 160 }, slots, () => 0).rooms.map(({ id }) => id)), [['bad'], ['bad', 'w']], 'a stopped agent takes no window from a failed one')
   assert.deepEqual(windowsOf({ rooms: rooms.slice(0, 3), count: 3 }, 8, () => 2).more, 0)
 })
 

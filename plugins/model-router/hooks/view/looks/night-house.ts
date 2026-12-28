@@ -29,11 +29,12 @@ const [COUNT, COST] = [3, 8] // the cells of a floor's sums from the start, so t
 export const lampOf = (model: string): string => styleOf(model)?.dark ?? LAMP
 
 /** The windows for `count` agents in `slots`, and how many agents have none. What is dark gives way first, the oldest before the others. Where not even the
- *  others have room, those at work and those that ended badly share it. `wide`: the slots that a text takes. */
+ *  others have room, those at work and those that ended badly share it, a failed one before a stopped one. `wide`: the slots that a text takes. */
 export function windowsOf({ rooms, count }: Pick<Floor, 'rooms' | 'count'>, slots: number, wide: (text: string) => number): { rooms: Room[]; more: number } {
   let most = Math.min(count, slots)
   while (most > 0 && most < count && most + wide(`+${count - most}`) > slots) most--
-  const [bad, busy] = [rooms.filter(({ light }) => light === 'failed' || light === 'stopped'), rooms.filter(({ light }) => light === 'working' || light === 'waiting')]
+  const having = (...lights: Light[]): Room[] => rooms.filter(({ light }) => lights.includes(light))
+  const [bad, busy] = [[...having('failed'), ...having('stopped')], having('working', 'waiting')]
   const bads = Math.min(bad.length, Math.max(most - busy.length, Math.ceil(most / 3)))
   const kept = new Set([...bad.slice(0, bads), ...busy.slice(0, most - bads)])
   for (const room of rooms) if (kept.size < most) kept.add(room)
