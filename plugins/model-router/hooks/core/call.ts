@@ -222,7 +222,7 @@ const caseOf = (setup: Setup, facts: Facts): Case => ({ facts, reg: setup.reg, s
  *  The settings hooks can't tell whether somebody chose the calling agent's, which it hands on only then, so there the call may run without it too, at the turn's. */
 function getsMore(setup: Setup, facts: Facts, call: Call, decision: Decision, earlier: Earlier): boolean | null {
   const { reg, input: { isAliasOnly } } = setup
-  const efforts = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map(at => runsAt(decision.effort, at, facts.definition, setup.settings()))
+  const efforts = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map(at => runsAt(decision.effort, at, setup.settings()))
   const effort = !decision.isHeld && efforts.every(isEffort) ? lowest(efforts) : null
   const [goes, ran] = [goesAs(setup, facts, decision), reg.family(earlier.model)]
   const [ends, isLeft] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION]
@@ -239,7 +239,7 @@ function mainOn({ reg, input: { parent } }: Setup, facts: Facts): string | null 
 
 /** The effort a call runs at as far as the router can tell: one that somebody chose, else what the agent takes over on the session's own model. */
 function effortAt(setup: Setup, facts: Facts, effort: string | null, model: string | null): string | null {
-  return runsAt(effort, facts, facts.definition, setup.settings()) ?? takenOver(facts, model) ?? null
+  return runsAt(effort, facts, setup.settings()) ?? takenOver(facts, model) ?? null
 }
 
 /** The model that a call decided so goes out naming, null for none. */

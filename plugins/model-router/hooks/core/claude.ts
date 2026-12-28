@@ -166,15 +166,17 @@ export function meantBy(reg: Registry, facts: Facts, settings: Settings, model: 
   return { asked, version: asked && alias !== asked ? name : null, ...(facts.policyUnread ? { isUnsure: true } : {}) }
 }
 
-/** The effort a call runs at as far as anyone here can tell, in Claude Code's order; null when none is set. */
-export function runsAt(effort: string | null, facts: Pick<Facts, 'toolInput' | 'teammate' | 'spawnerEffort' | 'turnEffort'>,
-                       definition: Definition | null, settings: Settings): string | null {
+/** What may set the effort of a call that the router names none for, in Claude Code's order. */
+export function effortsOf({ toolInput, definition, teammate, spawnerEffort, turnEffort }: Facts, settings: Settings): string[] {
+  const around = teammate ? [] : [spawnerEffort, turnEffort ?? settings.subagentEffort?.toLowerCase()]
+  return [toolInput.effort, definition?.effort, ...around].filter(given).map(String)
+}
+
+/** The effort a call runs at as far as anyone here can tell; null when none is set. */
+export function runsAt(effort: string | null, facts: Facts, settings: Settings): string | null {
   const env = (settings.effortLevel ?? '').toLowerCase()
   if (env) return isEffort(env) ? env : null // auto or unset sends no effort
-  const mate = facts.teammate
-  const chosen = [effort, facts.toolInput.effort, definition?.effort, mate ? null : facts.spawnerEffort,
-    mate ? null : facts.turnEffort, mate ? null : settings.subagentEffort]
-  return chosen.filter(given).map(value => String(value).toLowerCase()).find(isEffort) ?? null
+  return [...(effort ? [effort] : []), ...effortsOf(facts, settings)].map(value => value.toLowerCase()).find(isEffort) ?? null
 }
 
 /** What an agent on `model` takes over of its conversation's effort where it names none: null where nothing tells that effort, and undefined on

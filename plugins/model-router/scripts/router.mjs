@@ -192,19 +192,14 @@ function meantBy(reg, facts, settings, model) {
   const alias = name.toLowerCase() === "best" ? "opus" : name.toLowerCase();
   return { asked, version: asked && alias !== asked ? name : null, ...facts.policyUnread ? { isUnsure: true } : {} };
 }
-function runsAt(effort, facts, definition, settings) {
+function effortsOf({ toolInput, definition, teammate, spawnerEffort, turnEffort }, settings) {
+  const around2 = teammate ? [] : [spawnerEffort, turnEffort ?? settings.subagentEffort?.toLowerCase()];
+  return [toolInput.effort, definition?.effort, ...around2].filter(given).map(String);
+}
+function runsAt(effort, facts, settings) {
   const env = (settings.effortLevel ?? "").toLowerCase();
   if (env) return isEffort(env) ? env : null;
-  const mate = facts.teammate;
-  const chosen2 = [
-    effort,
-    facts.toolInput.effort,
-    definition?.effort,
-    mate ? null : facts.spawnerEffort,
-    mate ? null : facts.turnEffort,
-    mate ? null : settings.subagentEffort
-  ];
-  return chosen2.filter(given).map((value) => String(value).toLowerCase()).find(isEffort) ?? null;
+  return [...effort ? [effort] : [], ...effortsOf(facts, settings)].map((value) => value.toLowerCase()).find(isEffort) ?? null;
 }
 function takenOver({ parent, sessionEffort, takes, isOtherVersion }, model) {
   if (!model || model !== parent || isOtherVersion) return void 0;
@@ -1339,8 +1334,7 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable2], final, settings.cap ?? out.bound, settings.floor);
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final);
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded;
-  const others = [facts.toolInput.effort, facts.definition?.effort, facts.spawnerEffort, facts.turnEffort ?? settings.subagentEffort?.toLowerCase()].filter(given).map(String);
-  const kept2 = keeps2 && final === ran2 && !done.noEffort && !others.every((one) => above(one, before)) ? before : null;
+  const kept2 = keeps2 && final === ran2 && !done.noEffort && !effortsOf(facts, settings).every((one) => above(one, before)) ? before : null;
   const [last, changed] = effortOn(free2 ? effort : kept2, final, facts);
   out.noStep = final === ran2 && !(last && above(last, before));
   const definition = facts.definition;
@@ -2283,7 +2277,7 @@ var turnOf = ({ sessionEffort, turnEffort }) => turnEffort && [sessionEffort, tu
 var caseOf = (setup, facts) => ({ facts, reg: setup.reg, settings: setup.settings() });
 function getsMore(setup, facts, call, decision, earlier) {
   const { reg, input: { isAliasOnly } } = setup;
-  const efforts2 = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map((at2) => runsAt(decision.effort, at2, facts.definition, setup.settings()));
+  const efforts2 = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map((at2) => runsAt(decision.effort, at2, setup.settings()));
   const effort = !decision.isHeld && efforts2.every(isEffort) ? lowest(efforts2) : null;
   const [goes, ran2] = [goesAs(setup, facts, decision), reg.family(earlier.model)];
   const [ends2, isLeft2] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION];
@@ -2296,7 +2290,7 @@ function mainOn({ reg, input: { parent } }, facts) {
   return !reg.has(bare(parent)) && facts.runs.get(bare(parent)) || facts.parent;
 }
 function effortAt(setup, facts, effort, model) {
-  return runsAt(effort, facts, facts.definition, setup.settings()) ?? takenOver(facts, model) ?? null;
+  return runsAt(effort, facts, setup.settings()) ?? takenOver(facts, model) ?? null;
 }
 function goesAs(setup, facts, decision) {
   const { action, model, version: version2, noModel: noModel2 } = decision;

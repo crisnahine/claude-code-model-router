@@ -41,6 +41,7 @@
 - Where `modelOverrides` may run a named model on a weaker family, `explain` says so, and the note after a redo names no model.
 - One method tells which family a name counts as, and one which family a run used.
 - The plugin's own agents are listed once, as `ROLE_AGENTS` in `hooks/core/notes.ts`.
+- Claude Code's order of efforts is written once.
 - `routeCall` says once what a call ends on, where it may end instead and whether the router changed it.
 
 ## 0.3.3 - 2026-12-28
