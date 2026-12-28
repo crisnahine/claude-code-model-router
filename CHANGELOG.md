@@ -23,7 +23,7 @@
 
 ### Fixed
 
-- **`max_tier` now holds an agent on a Claude model of a newer family where mods are blocked too.** The plugin had no rank for such a family there and let the agent go on. It now counts as the strongest, and the agent stops at its next tool call. Your session's own model stays, and so does one that a variable of yours forces on agents.
+- **`max_tier` now holds an agent on a Claude model of a newer family where mods are blocked too.** The plugin had no rank for such a family there and let the agent go on. It now counts as the strongest, the agent stops at its next tool call, and with Node.js no message wakes it there. Your session's own model stays, and so does one that a variable of yours forces on agents.
 - **`max_tier` now always holds the short requests on what a running agent is at.** They could still go out above it in three cases: with a `min_tier` above `max_tier`, with a model whose rank you changed, or where the plugin couldn't read the process ID of Claude Code.
 - **An agent file over 1 MiB no longer counts.** Claude Code skips it and runs the next agent of that name, but the mod chose the model and effort by the file it skips.
 - **A linked worktree with a `.claude/agents` folder of its own no longer gets the agents of its main copy.** Claude Code has none of them there, but the mod still chose by their files.

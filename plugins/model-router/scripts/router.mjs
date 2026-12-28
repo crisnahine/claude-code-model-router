@@ -3122,8 +3122,8 @@ function shellNote(agentIds, files) {
   const shown2 = files.filter((file) => PLAIN_PATH.test(file)).slice(0, SHOWN);
   const more = files.length - shown2.length;
   const listed5 = shown2.length ? shown2.map((file) => `\`${file}\``).join(", ") + (more ? ` and ${more} more` : "") : `${more} whose names can't be shown here`;
-  const isOne = agentIds.length === 1;
-  return `Model Router: while ${whose(agentIds)} ran shell commands, these project files changed, and not through a file tool: ${listed5}. ${isOne ? "Its report" : "Their reports"} may leave them out, so count them among what changed and look at any ${isOne ? "its brief" : "the briefs"} didn't ask for.`;
+  const isOne2 = agentIds.length === 1;
+  return `Model Router: while ${whose(agentIds)} ran shell commands, these project files changed, and not through a file tool: ${listed5}. ${isOne2 ? "Its report" : "Their reports"} may leave them out, so count them among what changed and look at any ${isOne2 ? "its brief" : "the briefs"} didn't ask for.`;
 }
 function shellLine(waits, agentId, changed) {
   const files = [...changed];
@@ -3608,12 +3608,12 @@ var isTaken = (entry) => sound(entry) && (!/^[[{]/.test(entry.value) || isFlow([
 var isWhole2 = (keys) => !!keys && [...keys.values()].every((entry) => entry.value ? entry.value.startsWith(UNSURE) || isTaken(entry) : !entry.below.length || areWhole(entry.below));
 function areWhole(below2) {
   const isAlone = (item) => item.length === 1 && !KEY.test(item[0].trim());
-  const isOne = (value, more = []) => isTaken({ value, below: more }) && !needsQuotes(value);
+  const isOne2 = (value, more = []) => isTaken({ value, below: more }) && !needsQuotes(value);
   const isTextBelow = ([line = "", ...more]) => {
     const [first, value] = [line.trim(), uncommented(line.trim())];
-    return !KEY.test(first) && !/^[|>]/.test(first) && (!more.length || value === first) && isOne(value, more);
+    return !KEY.test(first) && !/^[|>]/.test(first) && (!more.length || value === first) && isOne2(value, more);
   };
-  return itemsOf(below2)?.every((item) => isAlone(item) ? isOne(uncommented(item[0].trim())) : isWhole2(inner(item))) ?? (isTextBelow(below2) || isWhole2(inner(below2)));
+  return itemsOf(below2)?.every((item) => isAlone(item) ? isOne2(uncommented(item[0].trim())) : isWhole2(inner(item))) ?? (isTextBelow(below2) || isWhole2(inner(below2)));
 }
 var HOOKS = new Map(Object.entries({ command: ["command"], prompt: ["prompt"], agent: ["prompt"], http: ["url"], mcp_tool: ["server", "tool"] }));
 var isWritten = (entry) => isText(entry) === true || /^(?:""|'')$/.test(entry?.value ?? "");
@@ -5629,6 +5629,10 @@ async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, de
   return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where;
 }
 var ranIn = (setup, { models }) => models.map(({ name, isAsked }) => isAsked ? ranOn2(setup, name) : setup.ranFamily(name) ?? name);
+function isOne(setup, name, own2) {
+  const newer = /claude-(?:\d{1,2}-)*([a-z]+)/.exec(bare(own2))?.[1];
+  return isSame(name, own2, (one) => setup.ranFamily(one) ?? (newer && bare(one).includes(newer) ? newer : null));
+}
 var startedOn = ({ sent }, agentId) => Object.values(sent).find((one) => one.agentId === agentId)?.ranAs ?? null;
 async function onStep(hook) {
   const { agentId, model, input: { agent_type: called } } = hook;
@@ -5732,7 +5736,7 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const ranOut = strayed && ranText(name, strayed);
   const outside3 = stopped ?? moved;
   const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name ?? null;
-  const isFirst = (!last || last.stays) && [from, ...models].every((one) => one === null || one === (on && ranOn2(setup, on)));
+  const isFirst = (!last || last.stays) && [from, ...models].every((one) => !one || !!on && isOne(setup, one, ranOn2(setup, on)));
   const stays = isFirst && (stopped || strayed || last?.stays) ? on : null;
   const family = reg.family(model ? ranOn2(setup, model) : models.at(-1));
   const at = log.effort ?? effort;
@@ -6629,12 +6633,12 @@ function knownEnd(setup, call, end) {
   if (input.parent || input.sessionModel) return end;
   const ends2 = reg.names.map((model) => new Setup({ ...input, parent: model, sessionModel: model })).map((one) => endOf2(one, call, routeCall(one, call)));
   const [first] = ends2;
-  const [isOne, isOwn2] = [ends2.every(({ model }) => model === first.model), ends2.every(({ model }, n) => model === reg.names[n])];
+  const [isOne2, isOwn2] = [ends2.every(({ model }) => model === first.model), ends2.every(({ model }, n) => model === reg.names[n])];
   const isLevel = ends2.every(({ effort, isLeast }) => effort === first.effort && isLeast === first.isLeast);
   return {
     ...ends2.every(({ action }) => action === "deny") ? first : end,
-    model: isOne ? first.model : null,
-    isOpen: !isOne && !isOwn2,
+    model: isOne2 ? first.model : null,
+    isOpen: !isOne2 && !isOwn2,
     effort: isLevel ? first.effort : null,
     isLeast: isLevel && first.isLeast,
     isEffortOpen: !isLevel

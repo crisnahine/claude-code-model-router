@@ -2638,6 +2638,21 @@ test('a message to a stopped agent that never ran inside the limits is refused, 
   assert.equal(await send(m, 'a1', {}, NOW + 5000), null)
 })
 
+test('a message to a stopped agent on a Claude model of a newer family is refused, however the answer spells its ID', async () => {
+  const titan = 'claude-titan-1-0'
+  for (const [asked, answered, goes] of [[titan, titan], [`${titan}[1m]`, titan], [titan, `${titan}-20270101`], [titan, `${titan}@20270101`], [titan, 'claude-titan-1.0'], [titan, `anthropic/${titan}`], [titan, 'titan-prod'],
+    [`us.anthropic.${titan}-v1:0`, titan], [titan, `us.anthropic.${titan}-20270101-v1:0`], ['claude-titan-1', 'claude-titan-1-20270101'], ['claude-1-titan', 'claude-1-titan-20270101'],
+    // A fallback took it there, and it wakes on its own model.
+    ['claude-haiku-5-5', titan, true], [titan, 'claude-haiku-5-5', true]] as [string, string, boolean?][]) {
+    const m = machine({ options: { max_tier: 'opus' } })
+    const did = transcript([['Read', { file_path: 'x' }, 1, 2]], { model: asked }).replace(`"message":{"model":${JSON.stringify(asked)}`, `"message":{"model":${JSON.stringify(answered)}`)
+    m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose' })
+    m.write('main/subagents/agent-a1.jsonl', did)
+    assert.ok(isStopped(await m.send('step', { agent_id: 'a1', agent_type: 'general-purpose', model: asked.includes('haiku') ? titan : asked, tool_name: 'Read', tool_input: {} }, NOW + 900)), asked)
+    assert.equal(await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 2000) === null, !!goes, `${asked} answered as ${answered}`)
+  }
+})
+
 test('a message goes to an agent whose first request failed over, since it wakes on the model it was started on', async () => {
   const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
   const message = (m: Machine) => m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 2000)

@@ -8,6 +8,7 @@ import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import { sawPass, settles, verdictOn } from '../hooks/core/checks'
 import type { Verdict } from '../hooks/core/checks'
+import { bare, isSame as isSameModel } from '../hooks/core/ids'
 import { hookNotice, skillsNote, startNote } from '../hooks/core/notes'
 import { taskOf } from '../hooks/core/call'
 import { lazy } from '../hooks/core/lists'
@@ -266,6 +267,12 @@ async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, defin
 /** What the requests of a transcript ran on, by family where one is known. An answer names that itself, so no override moves it on. */
 const ranIn = (setup: Setup, { models }: Log): string[] => models.map(({ name, isAsked }) => (isAsked ? ranOn(setup, name) : setup.ranFamily(name) ?? name))
 
+/** Whether two names from `ranIn` say one model. A family that nothing here knows has only its ID, which an answer can spell otherwise than the request did. */
+function isOne(setup: Setup, name: string, own: string): boolean {
+  const newer = /claude-(?:\d{1,2}-)*([a-z]+)/.exec(bare(own))?.[1]
+  return isSameModel(name, own, one => setup.ranFamily(one) ?? (newer && bare(one).includes(newer) ? newer : null))
+}
+
 /** The model that a call in the background said its agent would run on, null where nothing did. */
 const startedOn = ({ sent }: Session, agentId: string): string | null => Object.values(sent).find(one => one.agentId === agentId)?.ranAs ?? null
 
@@ -407,7 +414,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const outside = stopped ?? moved
   // One that never ran inside the limits. For a call that Claude waited for, only its answer tells of a first request that failed.
   const on = model ?? log.models.filter(one => one.isAsked).at(-1)?.name ?? null
-  const isFirst = (!last || last.stays) && [from, ...models].every(one => one === null || one === (on && ranOn(setup, on)))
+  const isFirst = (!last || last.stays) && [from, ...models].every(one => !one || (!!on && isOne(setup, one, ranOn(setup, on))))
   const stays = isFirst && (stopped || strayed || last?.stays) ? on : null
 
   const family = reg.family(model ? ranOn(setup, model) : models.at(-1))
