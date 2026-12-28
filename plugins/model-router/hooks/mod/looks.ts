@@ -61,8 +61,9 @@ async function whyNotSaved($: EngineInterface, value: LookName, rows: Awaited<Re
   }
 }
 
-/** Saves the look that is on where the option names another. What it gives is for the person: why it stays in this session alone. */
-async function save($: EngineInterface, live: Live): Promise<string | null> {
+/** Saves the look that is on where the option names another. What it gives is for the person: why it stays in this session alone. `isNew`: the person chose it
+ *  just now. One from before is in the store already, or another window has put a later one there. */
+async function save($: EngineInterface, live: Live, isNew = true): Promise<string | null> {
   const option = optionOf(live)
   const on = onNow((await $.state.get(LOOK)).value, option)
   if (on === option) {
@@ -70,7 +71,7 @@ async function save($: EngineInterface, live: Live): Promise<string | null> {
     return null
   }
   const rows = await $.config.list().catch(() => null)
-  if (rows && !rows.some(({ key }) => key === ROW) && await isLeft($, { on, over: [option] })) return null
+  if (rows && !rows.some(({ key }) => key === ROW) && (!isNew || await isLeft($, { on, over: [option] }))) return null
   const change = (made: (was: Kept) => Kept): Promise<unknown> => update($, LOOK, (was?: Kept) => (live.look = made(was ?? { on, over: [option] })))
   await change(was => ({ ...was, over: [option, on] }))
   const why = await whyNotSaved($, on, rows)
@@ -82,13 +83,13 @@ async function save($: EngineInterface, live: Live): Promise<string | null> {
 
 /** Saves once no other press came for a moment, one save after the other. Where it can't, the person is told once. `isUnnamed`: nothing in the pane names
  *  the look, so a line does. */
-function saveSoon($: EngineInterface, live: Live, isUnnamed = false): void {
+function saveSoon($: EngineInterface, live: Live, { isUnnamed = false, isNew = true } = {}): void {
   live.lookSoon?.cancel()
   live.lookSoon = $.clock.after(SAVE_MS, () => {
     live.lookSaved = live.lookSaved.then(async () => {
       const { value: kept } = await $.state.get(LOOK)
       if (isUnnamed && kept) $.ui.toast(`The pane shows ${lookNamed(kept.on).title} now.`)
-      const why = await save($, live)
+      const why = await save($, live, isNew)
       if (why && !kept?.isHeld) $.ui.toast(unmarked(why))
     }).catch(() => {})
   })
@@ -98,7 +99,7 @@ function saveSoon($: EngineInterface, live: Live, isUnnamed = false): void {
 export async function nextLook($: EngineInterface, live: Live, isUnnamed?: boolean): Promise<void> {
   const on = await turn($, live, nextTo)
   if (live.look && !live.look.isHeld) void isLeft($, live.look)
-  saveSoon($, live, isUnnamed)
+  saveSoon($, live, { isUnnamed })
   focusOn($, `look-${on}`)
 }
 
@@ -124,7 +125,7 @@ export async function settleLook($: EngineInterface, live: Live): Promise<void> 
   const isHeld = on !== option && !!kept.isHeld
   live.look = { on, over: [option], ...(isHeld ? { isHeld } : {}) }
   await $.state.set(LOOK, live.look)
-  if (on !== option && !isHeld) saveSoon($, live)
+  if (on !== option && !isHeld) saveSoon($, live, { isNew: false })
 }
 
 /** At each load of the mod. A session takes up what one that ended too soon left unsaved. It is dropped only once the option was loaded with it, since
@@ -136,5 +137,7 @@ export async function takeUnsaved($: EngineInterface, live: Live): Promise<void>
     live.look = left
     await settleLook($, live)
   }
-  if (live.look.isHeld || live.look.on === optionOf(live)) await saves(() => $.store.delete(UNSAVED))
+  const option = optionOf(live)
+  // Another window can have put a later one there.
+  if (onNow(left, option) === option || (live.look.isHeld && live.look.on === left.on)) await saves(() => $.store.delete(UNSAVED))
 }

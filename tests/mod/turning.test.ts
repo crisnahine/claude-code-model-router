@@ -218,6 +218,30 @@ test('where Claude Code has no row for the option, as in both apps, new sessions
   assert.deepEqual([await onIn((await nextAfter(fourth.s, {}, { hasRow: false })).s), await waiting(fourth.s)], [FIRST, []], 'back at the option itself nothing is kept')
 })
 
+test('of two windows of an app new sessions get the look chosen last, whatever the other one does after', async () => {
+  const goesOn: Record<string, (s: Session) => Promise<unknown>> = { clear: s => s.clear(), rewind: s => s.rewind(), branch: s => s.branch(), reload: s => s.reload() }
+  for (const [name, does] of Object.entries(goesOn)) for (const last of [after(FIRST, 2), FIRST]) {
+    const { s, saves } = await opened()
+    saves.row = null
+    await ask(s, `look ${SECOND}`)
+    const other = await nextAfter(s, {}, { hasRow: false })
+    other.s.$.store = s.$.store
+    await wait(SAVED)
+    await ask(other.s, `look ${last}`)
+    await does(s)
+    await wait(SAVED)
+    assert.equal(await onIn(s), SECOND, `${name}: the window itself keeps its own`)
+    assert.equal(((await s.store.get('look-unsaved')) as { on: string } | undefined)?.on ?? FIRST, last, name)
+  }
+  const { s, saves } = await opened()
+  saves.row = null
+  await ask(s, `look ${SECOND}`)
+  await ask(s, `look ${FIRST}`)
+  await s.store.set('look-unsaved', { on: after(FIRST, 2), over: [FIRST] })
+  await s.reload()
+  assert.equal(((await s.store.get('look-unsaved')) as { on: string } | undefined)?.on, after(FIRST, 2), 'one that went back to the option takes nothing away either')
+})
+
 test('a look pressed right before the window closes is the one of the next session, which saves it', async () => {
   const { s, saves } = await opened()
   await press(s)
