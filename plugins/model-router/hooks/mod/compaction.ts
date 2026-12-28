@@ -156,9 +156,8 @@ async function losesCache($: EngineInterface, live: Live, loop: Compacted): Prom
 export const notCompacted = (why: string): string =>
   `Model Router did not compact this agent's conversation, since Claude Code would do it on a model outside max_tier or min_tier and no summary could be made inside them: ${why}.`
 
-/** Compacts an agent's conversation. One this mod saw no request of, as a fork that starts long or after a reload of the mod, is judged
- *  by the model it is listed on, and one that isn't, as a workflow's, counts as the strongest under `max_tier`. So is a teammate in a pane of its own,
- *  since /model can have moved that since its last request. A skip ends the agent. */
+/** Compacts an agent's conversation. One that was heard of by no request, or a teammate, which /model can have moved since, is judged by the model that it is
+ *  listed on. One that isn't listed, as a workflow's, counts as the strongest under `max_tier`. A skip ends the agent. */
 export async function compactAgent($: EngineInterface, live: Live, e: SessionCompactInput,
   next: (e: SessionCompactInput) => Promise<SessionCompactResult>): Promise<SessionCompactResult> {
   const [loop, isMate] = [heldBy(live, e.agentId), e.agentId === undefined]

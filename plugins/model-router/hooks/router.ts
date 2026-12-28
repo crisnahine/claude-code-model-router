@@ -113,9 +113,8 @@ export const register: Register = (on, options) => {
       await written()
       return next(e)
     }
-    // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs. The store's writes go on by
-    // themselves.
-    // Claude Code never lists a workflow's agent, so after a reload only its kept type tells of one that may still be at work.
+    // Before the others hear it, since nothing runs after one that takes longer than Claude Code waits. The store's writes go on by themselves. Claude Code
+    // never lists a workflow's agent, so after a reload only its kept type tells of one that may still be at work.
     forgetSession(live, e.reason === 'clear', (id, { isWorking, isOld, agent, isCounted }) => isWorking || waits(listed, id) || (!!isOld && !!agent && !isCounted))
     forget(desk, listed)
     const done = await next(e)

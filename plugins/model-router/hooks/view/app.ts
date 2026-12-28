@@ -20,8 +20,8 @@ const [CELL, MOST, LEAST, STEP] = [8, 2000, 220, 20] // pixels: a column, about,
 // Columns: at each side of the pane, with fewer than these a name gets its card's whole width, and with fewer than these no words are held together.
 // No app counts below 20, and VS Code's side bar can be narrower still.
 const [PADDING, NARROW, TINY] = [1, 40, 24]
-// Columns: the least for the words on the session, and the room of the look's button. With the width of its label it went to another line at some
-// presses, and the next click was on the button that turns routing off.
+// Columns: the least for the words on the session, and the room of the look's button. That is the same for every label, so no press moves the button and
+// brings the one that turns routing off under the pointer.
 const [SESSION, LOOK] = [18, 12]
 const RECENT_MS = 2_000 // for as long a change of an agent's state is new
 const [LOW, FEW] = [20, 3] // in a pane with fewer rows than this the agents come before the map, with so many of those that are over

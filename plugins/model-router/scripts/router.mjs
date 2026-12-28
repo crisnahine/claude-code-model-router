@@ -2276,9 +2276,8 @@ var Setup = class {
     ];
     return new Map(given2.filter(([, to]) => !this.told(to)).map(([by, to]) => [bare(to), by]));
   });
-  /** The one of `ends` that a name counts as where it may run as each: the strongest, but under a limit first one over the cap, then one under the floor.
-   *  With the mod, which holds each request, that goes only for a request (`isSent`), where a project's settings have a say, and for the floor where no
-   *  model is sure to run from it up. */
+  /** The one of `ends` that a name counts as where it may run as each: the strongest, but under a limit first one over the cap, then one under the floor. With
+   *  the mod, which holds each request, that goes only for a request (`isSent`), where a project's settings have a say, and for the floor where `isShort`. */
   worst(ends2, isSent = false) {
     const { reg, isLimited: isLimited2, input: { isAliasOnly, options: { cap, floor } } } = this;
     const all = [...ends2.keys()];
