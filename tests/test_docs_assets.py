@@ -45,6 +45,33 @@ def anchors(text: str) -> set:
     return found
 
 
+# What docs/ARCHITECTURE.md names that no code of the plugin holds, and why.
+NOT_IN_CODE = {
+    "clear-words": "a case of tools/facts.py, which spells it with `_`",
+    "clear-words-later": "the same",
+    "ultrathink": "a word of the person's, which the code has in patterns alone",
+}
+
+
+def strip_words(code: str) -> str:
+    """TypeScript without its comments and without the words of a text that has more than one."""
+    def left(found: re.Match) -> str:
+        text = found[0]
+        if text.startswith("/"):
+            return " "
+        return text if " " not in text else " ".join(re.findall(r"\$\{([^}]*)\}", text)) if text.startswith("`") else "''"
+    return re.sub(r"/\*.*?\*/|//[^\n]*|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\\n])*`", left, code, flags=re.S)
+
+
+def code_of(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    return strip_words(text) if path.suffix == ".ts" else re.sub(r"(?m)^\s*#.*$", "", text)
+
+
+def stands(name: str, code: str) -> bool:
+    return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", code) is not None
+
+
 class DocsAssets(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -128,11 +155,26 @@ class DocsAssets(unittest.TestCase):
         self.assertEqual({path.name for path in (ROOT / "bench").glob("*.*")} - set(re.findall(r"`([\w.]+)`", told)), {"README.md"})
 
     def test_each_function_that_the_architecture_page_places_in_a_file_is_there(self):
-        page, plugin = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8"), ROOT / "plugins/model-router"
+        page = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
         placed = re.findall(r"`([A-Za-z]+)` in `(\w+\.ts)`", page)
         self.assertGreater(len(placed), 10)
-        self.assertEqual([f"{name} in {file}" for name, file in placed
-                          if not any(re.search(rf"\b{name}\b", path.read_text(encoding="utf-8")) for path in plugin.rglob(file))], [])
+        self.assertEqual([f"{name} in {file}" for name, file in placed if not any(stands(name, code_of(path)) for path in PLUGIN.rglob(file))], [])
+
+    def test_each_name_on_the_architecture_page_stands_in_the_source(self):
+        """A single word in backticks is a file here, or stands in the plugin's code outside of comments and sentences."""
+        page = without_fences((ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8"))
+        names = {name.replace("()", "").lstrip("/") for name in re.findall(r"`([^`\s<]+)`", page)}
+        self.assertGreater(len(names), 250)
+        code = "\n".join(code_of(path) for path in sorted(PLUGIN.rglob("*")) if path.suffix in (".ts", ".sh", ".json") and ".test." not in path.name and "evals" not in path.parts)
+        files = [path.relative_to(ROOT).parts for path in [*ROOT.glob("*"), *ROOT.glob("tools/*"), *ROOT.glob("tests/mod/*"), *ROOT.glob("plugins/*"), *PLUGIN.rglob("*")]]
+        paths = {"/".join(parts[at:]) for parts in files for at in range(len(parts))}
+        gone = {name for name in names if not stands(name, code) and name.rstrip("/") not in paths}
+        self.assertEqual(sorted(gone - {*NOT_IN_CODE}), [], "docs/ARCHITECTURE.md names what the source doesn't have")
+        self.assertEqual(sorted({*NOT_IN_CODE} - gone), [], "NOT_IN_CODE lists a name that the page or the source took up again")
+
+    def test_a_name_in_a_comment_or_a_sentence_is_none_of_the_code(self):
+        code = strip_words("/** Calls `gone`. */\nconst kept = 'a-key' // gone\nconst url = 'http://x' + \"it's gone\" + `${told} gone`\n/* gone\n gone */ type Kind = { field: 1 }\n")
+        self.assertEqual([name for name in ("gone", "kept", "a-key", "told", "Kind", "field", "kep") if stands(name, code)], ["kept", "a-key", "told", "Kind", "field"])
 
     def test_the_performance_page_counts_the_hooks_of_a_tool_call(self):
         hooks = json.loads((ROOT / "plugins/model-router/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
