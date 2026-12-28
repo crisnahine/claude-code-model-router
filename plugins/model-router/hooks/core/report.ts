@@ -89,16 +89,18 @@ function picksText(setup: Setup, about: About): string {
 
 /** Where the person can set this plugin's options: in the session's own /config, in the desktop app's settings, in VS Code's list of plugins, or only in a terminal. */
 export type Place = 'config' | 'settings' | 'plugins' | 'terminal'
-/** How the person sets an option for good. */
-export const toSet = (option: string, place: Place): string => ({
+/** How the person sets an option for good, by its name and value, since a row's title says neither. */
+const toSet = (option: string, place: Place): string => ({
   config: `set ${option} in /config`,
   settings: `open Plugins in the app's settings, choose Model Router, and set ${option} under its own Settings`,
   plugins: `open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set ${option} there`,
   terminal: `run \`claude\` in a terminal and set ${option} in /config there`,
 })[place]
+/** The same for the routing itself. */
+export const toSwitch = (to: 'on' | 'off', place: Place): string => toSet(`\`routing_mode\` to \`${to === 'on' ? 'auto' : 'off'}\``, place)
 
 /** What the person reads in the first session whose model `session_routing: auto` chooses. */
-export const autoText = (own: string, place: Place): string => `Model Router chooses the model of this conversation by the work your prompts ask for, up to ${titled(own)}, the session's own. "Use ${own} for this." in a prompt gets a stronger model. Another model that you pick with /model stands. To turn this off, ${toSet('Session routing', place)}.`
+export const autoText = (own: string, place: Place): string => `Model Router chooses the model of this conversation by the work your prompts ask for, up to ${titled(own)}, the session's own. "Use ${own} for this." in a prompt gets a stronger model. Another model that you pick with /model stands. To turn this off, ${toSet('`session_routing` to `off`', place)}.`
 
 /** The options that are gone, each with the value that did something and what to do instead. */
 const GONE = {
@@ -112,11 +114,11 @@ export const goneText = (options: Readonly<Record<string, unknown>>): Map<string
 /** The answer to a bare /model-router. `isSeen`: the latest request shows the effort, where else it is an estimate. `routing` says how `session_routing` stands. */
 export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, routing: string | null = null): string {
   const { options, options: { mode, savedMode } } = setup.input
-  const [state, other] = mode === 'auto' ? ['on', 'off'] : ['off', 'on']
+  const [state, other] = mode === 'auto' ? ['on', 'off'] as const : ['off', 'on'] as const
   const counts = [`${many(calls, 'call')} routed`, changed && `${changed} changed or refused`, redos && (redos === 1 ? '1 second try' : `${redos} second tries`)].filter(part => !!part).join(', ')
   const session = running && `This session runs on **${running.model}**${running.effort ? ` at ${running.effort} effort` : ''}${isSeen ? '' : ', estimated until the next request'}`
     + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}\n`
-  const forGood = mode === savedMode ? ` To turn it ${other} for good, ${toSet('Routing mode', place)}.` : ''
+  const forGood = mode === savedMode ? ` To turn it ${other} for good, ${toSwitch(other, place)}.` : ''
   return [
     `**Routing is ${state}**${mode === savedMode ? '' : ' for this session'}.${mode === 'auto' ? ` ${picksText(setup, about)}` : unheld(options)}`,
     `${session ?? ''}${routing ? `${routing}\n` : ''}So far: ${counts}.`,
@@ -128,8 +130,8 @@ export function statusText(setup: Setup, about: About, { calls, changed, redos }
 export function switchedText(options: Options, place: Place): string {
   const { mode, savedMode } = options
   const state = mode === 'auto' ? 'on' : 'off'
-  return mode === savedMode ? `Routing is ${state}, as the option Routing mode sets it.${unheld(options)}`
-    : `Routing is ${state} for this session.${unheld(options)} To keep it ${state}, ${toSet('Routing mode', place)}.`
+  return mode === savedMode ? `Routing is ${state}, as \`routing_mode\` has it.${unheld(options)}`
+    : `Routing is ${state} for this session.${unheld(options)} To keep it ${state}, ${toSwitch(state, place)}.`
 }
 
 /** What a switch of the routing changes only later, as `what` names it: Claude Code merges its settings again once one changed. */

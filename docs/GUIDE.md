@@ -80,7 +80,7 @@ To see what is going on, run `/model-router`. [Commands](#commands) lists what e
 
 ## Configuration
 
-Find your task here. Options are set in `/config`: type the option's name, such as `max_tier`, in the search there. The row shows a longer title. In VS Code, open `/plugins` and choose **Configure options** in the plugin's row: a gear icon, or an entry under **⋯**. In the desktop app, open **Plugins** in its settings, choose **Model Router** and then **Settings**. What you save in the desktop app counts in new sessions.
+Find your task here. Options are set in `/config`: type the option's name, such as `max_tier`, in the search there. The row shows a title in words. In VS Code, open `/plugins` and choose **Configure options** in the plugin's row: a gear icon, or an entry under **⋯**. In the desktop app, open **Plugins** in its settings, choose **Model Router** and then **Settings**. What you save in the desktop app counts in new sessions.
 
 | You want to | Do this |
 | :- | :- |
@@ -104,11 +104,11 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 
 | Option | Values, the default first | What it does |
 | :- | :- | :- |
-| `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes, the checks and [session routing](#session-routing) stop too |
-| `max_tier` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The strongest model an agent may run on. A stronger one is lowered to it. With the mod it also holds [hooks that ask a model](#what-max_tier-holds-beside-agents) |
-| `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. If `max_tier` is weaker, `max_tier` wins |
+| `session_routing` | `auto`, `always`, `off` | Which model [your own conversation](#session-routing) runs on. `always` chooses it by the work your prompts ask for. `auto` does so only in an Opus 5.6 session at `medium` effort or below for which nothing names a model, and not in `claude -p`. `off` never changes it |
+| `max_tier` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The strongest model an agent may run on. A stronger one is lowered to it. Your own conversation may still run on a stronger one, but only on the model you chose for your session. With the mod it also holds [hooks that ask a model](#what-max_tier-holds-beside-agents) |
+| `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. Session routing goes to none below it either, so with `opus` no prompt goes to Sonnet. If `max_tier` is weaker, `max_tier` wins |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
-| `session_routing` | `auto`, `off`, `always` | Which model [your own conversation](#session-routing) runs on. `always` chooses it by the work your prompts ask for, and `auto` only in an Opus 5.6 session at `medium` effort or below for which nothing names a model, and not in `claude -p` |
+| `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes, the checks and [session routing](#session-routing) stop too |
 
 To set options in a file, put them in `~/.claude/settings.json` under the plugin's name:
 

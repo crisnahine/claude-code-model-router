@@ -20,7 +20,7 @@ type Option = { takes?: readonly string[]; wrong?: string; modOnly?: true }
 export const CHOICES = {
   routing_mode: { takes: ['auto', 'off'] },
   max_tier: {}, min_tier: {}, verify_gate: {},
-  session_routing: { takes: ['auto', 'off', 'always'], wrong: 'off', modOnly: true },
+  session_routing: { takes: ['auto', 'always', 'off'], wrong: 'off', modOnly: true },
 } as const
 const byName: Readonly<Record<string, Option>> = CHOICES
 /** What only the person's own file sets, since the second bears on a limit. A value that somebody saved while these were options counts where that file has none:

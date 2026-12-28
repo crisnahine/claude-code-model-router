@@ -452,7 +452,7 @@ test('a pick outlasts /clear, a compaction, a rewind, a reload of the mod and a 
 test('/model-router on gives the choice back, and so does the default in /model', async () => {
   const FREE = 'Your next prompt chooses the model of this conversation again.'
   const says = async (s: Awaited<ReturnType<typeof talk>>, args: string) => (await s.fire('command.run', { command: 'model-router', args })).text as string
-  const on = async (s: Awaited<ReturnType<typeof talk>>) => assert.equal(await says(s, 'on'), `Routing is on, as the option Routing mode sets it. ${FREE}`)
+  const on = async (s: Awaited<ReturnType<typeof talk>>) => assert.equal(await says(s, 'on'), `Routing is on, as \`routing_mode\` has it. ${FREE}`)
   for (const options of [always, auto]) for (const [args, back] of [['claude --model opus', on], ['', on], ['', s => s.picks('Opus 5.6 (default)')], ['', s => s.picks('Opus 5.6 (default)', { isHeard: false })]] as [string, (s: Awaited<ReturnType<typeof talk>>) => Promise<void>][]) {
     const settings: Dict = {}
     const s = await talk({ options, answers: { list: 'sonnet', design: 'opus' }, isInteractive: true, settings })
@@ -533,7 +533,7 @@ test('/model-router on gives the choice back, and so does the default in /model'
   await none.picks('Opus 5.6 (default)')
   assert.deepEqual(await none.says('list it'), [OPUS])
   // Without the option, and without a pick, the answer says nothing of it.
-  for (const options of [{}, always]) assert.equal(await says(await talk({ options }), 'on'), 'Routing is on, as the option Routing mode sets it.')
+  for (const options of [{}, always]) assert.equal(await says(await talk({ options }), 'on'), 'Routing is on, as `routing_mode` has it.')
 })
 
 test('only an answer uses the free choice up: any after a compaction, and that to a prompt of theirs where the person gave it back', async () => {
@@ -584,7 +584,7 @@ test('only an answer uses the free choice up: any after a compaction, and that t
 })
 
 test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 session at medium effort or below', async () => {
-  const TOLD = "Model Router chooses the model of this conversation by the work your prompts ask for, up to Opus, the session's own. \"Use opus for this.\" in a prompt gets a stronger model. Another model that you pick with /model stands. To turn this off, set Session routing in /config."
+  const TOLD = "Model Router chooses the model of this conversation by the work your prompts ask for, up to Opus, the session's own. \"Use opus for this.\" in a prompt gets a stronger model. Another model that you pick with /model stands. To turn this off, set session_routing to off in /config."
   const goes = async (how: Dict = {}, args = 'claude') => {
     const s = await talk({ options: auto, answers: { list: 'sonnet' }, isInteractive: true, begin: false, ...how })
     s.engine.args = args

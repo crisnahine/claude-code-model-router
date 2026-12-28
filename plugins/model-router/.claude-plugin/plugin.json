@@ -29,20 +29,21 @@
   },
   "types": "./types/index.d.ts",
   "userConfig": {
-    "routing_mode": {
+    "session_routing": {
       "type": "string",
-      "title": "Routing mode",
-      "description": "auto: Claude gets a short guide for choosing each agent's model, and Model Router keeps that choice inside your limits. An agent whose call names none runs on its file's model or your session's own. The built-in Explore, which only finds, runs on Haiku where that is 5.5 or later. off: every call is left as it is. Your limits, the notes, the checks and the routing of your own conversation stop too.",
+      "title": "Model for your own conversation",
+      "description": "auto: ordinary work runs on a cheaper model and hard work stays on yours. auto acts only in an Opus 5.6 session at medium effort or below where nothing names a model, and not in claude -p. always: the same in every session, also with a model you saved. off: your model never changes. With auto and always, a small request to Sonnet sorts your prompts.",
       "default": "auto",
       "options": [
         "auto",
+        "always",
         "off"
       ]
     },
     "max_tier": {
       "type": "string",
-      "title": "Strongest model allowed",
-      "description": "The strongest model an agent may run on. A stronger one is lowered to it, whoever named it. An agent that can't be lowered, such as one a CLAUDE_CODE_SUBAGENT_MODEL_FORCE variable pins, doesn't start. What your organization's managed settings pin stays. Where mods run, this also holds an agent's web searches, a project's advisor and the hooks of type agent or prompt that settings give a model. Under managed settings or a Team or Enterprise login those hooks stay as they are. Where your organization blocks mods, forks that Claude starts and skills that start an agent are refused unless their model is known to be inside. An agent that runs above it all the same is stopped at its next tool call. It doesn't hold the main conversation. none: Claude's choice stands, and a redo or a project's rule goes no higher than your session's own model.",
+      "title": "Strongest model for agents",
+      "description": "No agent runs on a stronger model than this. It doesn't stop the model you chose for yourself. A second try of failed work may go up to this model. haiku also keeps your own ordinary work off Sonnet, so most of it runs on your model. none: no limit, but a second try stops at your session's model.",
       "default": "none",
       "options": [
         "none",
@@ -54,8 +55,8 @@
     },
     "min_tier": {
       "type": "string",
-      "title": "Weakest model allowed",
-      "description": "The weakest model an agent may run on. A weaker one is raised to it, or doesn't start where a setting keeps it weaker. Where availableModels or deniedModels close every model from this one up, the strongest open one below runs. If the strongest model allowed is weaker than this, that one wins. none: no model is too weak.",
+      "title": "Weakest model for agents",
+      "description": "No agent runs on a weaker model than this: sonnet keeps them off Haiku. opus also keeps your own ordinary work off Sonnet. If the strongest model for agents is weaker than this, that one wins. none: no limit.",
       "default": "none",
       "options": [
         "none",
@@ -66,19 +67,18 @@
     },
     "verify_gate": {
       "type": "boolean",
-      "title": "Check before finishing",
-      "description": "When an agent changed code and no test, linter or type checker has run on it since, Claude is asked once, before its turn ends, to run one. Where none covers it, a risky change goes to a review. Claude is also told which files an agent's shell changed. The ask costs one more turn. Claude's own edits bring none. false: none of this.",
+      "title": "Check agents' code",
+      "description": "true: when an agent changed code and nothing has checked it, Claude is asked once to run a test before it finishes. That costs one more turn. false: nobody asks.",
       "default": true
     },
-    "session_routing": {
+    "routing_mode": {
       "type": "string",
-      "title": "Session routing",
-      "description": "Which model your own conversation runs on. off: your session's model. auto: a small request to Sonnet sorts your prompt by its work, and the conversation runs on the weakest model for that, never above your session's own. Designs, open research, causes nobody has found, security, and what threads or machines share stay on Opus or your own. The first prompt chooses, also after /clear or a compaction. A later one only moves to a stronger model. If the sorting fails, your own model runs. auto acts only where nothing names a model, not even a project's settings, in an Opus 5.6 session at medium effort or below, and not in claude -p. always: the same in every session but one that runs as an agent (claude --agent), also with a model saved in your settings. Another model that you pick in a session, or that a skill names, stands in both. /model-router on gives the choice back. It needs the plugin's mod and Sonnet, and picks no model outside max_tier or min_tier but your session's own.",
+      "title": "Model Router on or off",
+      "description": "auto: on. off: Model Router changes nothing, so your limits and the check end too.",
       "default": "auto",
       "options": [
-        "off",
         "auto",
-        "always"
+        "off"
       ]
     }
   }
