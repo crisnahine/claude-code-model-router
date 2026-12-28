@@ -1096,6 +1096,9 @@ class Hook(Guarded):
         self.assertEqual(stopped("claude-titan-1-0", **{CAP: "fable"}) + stopped("claude-titan-1-0", **{CAP: "none", FLOOR: "opus"}), "", "it counts as the strongest")
         for told in ("my-titan", "corp/claude-titan-1-0", "claude-titan-team"):
             self.assertEqual(stopped(told), "", "a gateway's own name says nothing of its model")
+        ranks = self.write(self.home / ".claude/model-router.json", {"models": {"titan": {"strength": 1.5, "cost": 1}}})
+        self.assertIn(said.format("claude-titan-1-0"), stopped("claude-titan-1-0"), "the guard reads no rank of the person's")
+        ranks.unlink()
         talk = {"transcript_path": str(self.write(self.top / "talk.jsonl", '{"type":"assistant","requestedModel":"claude-titan-1-0[1m]"}\n'))}
         self.assertEqual(stopped("claude-titan-1-0", talk), "", "the session's own")
         self.assertIn(said.format("claude-titan-2-0"), stopped("claude-titan-2-0", talk))
