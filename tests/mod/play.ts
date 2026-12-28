@@ -15,6 +15,8 @@ type Input = Record<string, any>
 type Fields<E extends EventName> = { [K in EventOf[E] extends infer One ? One extends unknown ? keyof One : never : never]?: any }
 /** What a conversation's transcript holds: its rows, what a write to `$.state` said `lasts`, the turns, and what they cost. */
 type Kept = { rows: Input[]; state: Input; turns: number; usd: number }
+/** The ID that each alias stands for on 2.1.358. */
+const USUAL_IDS: Record<string, string> = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6', fable: 'claude-fable-5-2' }
 /** The list of agents as Claude Code has it, which the rule for choosing a model stands under. */
 export const LIST = 'Available agent types for the Agent tool:\n- claude: Does it. (Tools: *)'
 /** Where the health record keeps what a session with no address of its own sees. */
@@ -62,6 +64,13 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   // agent runs a skill that sets another (seen live on 2.1.358).
   const underWay = new Map<string, { index: number; effort: string; isOpen: boolean }>()
   const ranAt = new Map<string, { model: string; effort: string }>() // each agent's last request: the model the agents it starts take, where nothing else says. Their effort is what was set for it, else the session's (tools/facts.py, handed-effort)
+  /** The model that a request for `name` goes out on, by which its answer and the list of agents name it: `modelOverrides` moves an ID by one entry. An
+   *  alias stands for what its variable names, else for what the entry of its usual ID gives (tools/facts.py, answer-names). */
+  const wired = (name: string): string => {
+    const moves: Record<string, string> = Object.assign({}, ...['user', 'project', 'local', 'flag', 'policy'].map(source => (world.settings[source] as Input | undefined)?.modelOverrides))
+    const stands = USUAL_IDS[name] ? world.variables[`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`] ?? moves[USUAL_IDS[name]!] ?? name : name
+    return moves[stands.toLowerCase().replace('[1m]', '')] ?? stands
+  }
   const key = ({ plugin, key }: { plugin: string; key: string }): string => `${plugin}.${key}`
   Object.assign($.session, {
     surfaces: async () => (isInteractive ? ['terminal'] : []), model: async () => engine.model, cwd: async () => engine.copies.get(caller.getStore() ?? '') ?? $.session.root(), id: async () => engine.id, turns: async () => engine.turns, usage: async () => ({ rateLimits: [], cost: { usd: engine.usd } }),
@@ -188,9 +197,9 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       if (at) Object.assign(at, { effort, isOpen: false })
       sent = { ...e, effort }
       went.push(e.model)
-      if (row && reply.usage !== null) Object.assign(row, { model: event.model, lastRequest: { at: since, model: e.model, effort } }) // listed once the reply begins, its own model too where a hook moved the request
+      if (row && reply.usage !== null) Object.assign(row, { model: event.model, lastRequest: { at: since, model: wired(e.model), effort } }) // listed once the reply begins, its own model too where a hook moved the request
       if (e.agentId !== undefined) ranAt.set(e.agentId, { model: e.model, effort })
-      return { answer: 'ok', stopReason: 'end_turn', usage: { model: e.model, input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...(replies.shift() ?? reply) }
+      return { answer: 'ok', stopReason: 'end_turn', usage: { model: wired(e.model), input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...(replies.shift() ?? reply) }
     }
     const hook = hooks.get('turn.step')![0]!
     let [first, isCaught] = [undefined as ReturnType<typeof run> | undefined, false]
@@ -240,7 +249,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       const { sent: out } = await step({ agentId: id, model, effort: engine.given[id] ?? engine.effort }, fails ? { answer: '', stopReason: null, usage: null } : {}, { waits })
       if (out) played.steps.push(out)
       await work(id)
-      const usage = fails ? undefined : { model: out?.model ?? model, input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+      const usage = fails ? undefined : { model: wired(out?.model ?? model), input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
       if (usage) Object.assign(row, { usage: [usage, ...unheard.map((model: string) => ({ ...usage, model }))], cost: { usd: 0.01 } })
       const [status, report] = ({ answer: ['completed', 'completed'], aborted: ['killed', 'stopped'] } as Record<string, string[]>)[reason] ?? ['failed', 'failed']
       const over = { status, taskStatus: status }

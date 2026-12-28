@@ -51,17 +51,25 @@ test('a refused call is said to run on nothing', async () => {
   assert.match(await asked(s, 'explain'), /^The router refuses this call [^\n]*\nWhy: max_tier is haiku, [^\n]* in availableModels or deniedModels\.\n/)
 })
 
-test('a redo climbs from the model that modelOverrides ran the last run on', async () => {
-  const s = await play({ model: ID.opus!, ...moves('opus', 'sonnet') })
-  // Without a name on the call the last request asks for the session's own ID, which the entry then moves.
-  const how = { runs: (sent: { model?: string }) => (sent.model ? ID.sonnet! : ID.opus!) }
+/** Entries of `modelOverrides`, by family or ID, as the person set them. */
+const entries = (moved: Record<string, string>) => ({ settings: { user: { modelOverrides: Object.fromEntries(Object.entries(moved).map(([from, to]) => [ID[from] ?? from, ID[to] ?? to])) } } })
+
+test('a redo climbs from the model that modelOverrides ran the last run on, in a session on an ID that an entry moves', async () => {
+  // Only one entry counts for that ID, though the model it gives has one of its own.
+  for (const moved of [{ opus: 'sonnet' }, { opus: 'sonnet', sonnet: 'haiku' }] as Record<string, string>[]) {
+    const s = await play({ model: ID.opus!, ...entries(moved) })
+    const { steps } = await s.agent({ description: 'Fix it' })
+    assert.equal(steps[0]!.model, ID.opus, 'the mod is told of the ID as it stood before the entry')
+    const [run] = Object.values((await s.book()).runs.done) as { model: string; effort: string }[]
+    assert.deepEqual([run?.model, run?.effort], ['sonnet', 'medium'])
+  }
+  const s = await play({ model: ID.opus!, ...entries({ opus: 'sonnet' }) })
   const got = []
-  for (const description of ['Fix it', 'Redo: Fix it', 'Redo: Fix it']) {
-    const { steps, context } = await s.agent({ description }, how)
+  for (const description of ['Fix it', 'Redo: Fix it', 'Redo: Fix it', 'Redo: Fix it']) {
+    const { steps, context } = await s.agent({ description })
     got.push([steps[0]!.effort, context.some(text => /brings nothing new/.test(text))])
   }
-  assert.deepEqual(got, [['medium', false], ['high', false], ['xhigh', false]])
-  assert.equal((Object.values((await s.book()).runs.done)[0] as { model: string }).model, 'sonnet')
+  assert.deepEqual(got, [['medium', false], ['high', false], ['xhigh', false], ['max', false]])
 })
 
 test('where modelOverrides may move the alias that goes out, explain says so and the note after a redo names no model', async () => {

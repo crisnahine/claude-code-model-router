@@ -1,7 +1,9 @@
 // The main conversation's prompts and turns, and each agent's requests.
 import type { ApiMessage, ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, SkillPromptInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
+import { isSentOn } from '../core/after'
 import { asking, atGuide, atStop, heldEffort, limitsIn, owed, unread } from '../core/book'
 import type { Book, Want } from '../core/book'
+import { isId } from '../core/ids'
 import { isEffort } from '../core/levels'
 import { hookNotice, moverText, notices } from '../core/notes'
 import { isHandBack } from '../core/records'
@@ -318,12 +320,16 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, ask
   Object.assign(loop, { effort: effort ?? current, own: current, picked })
   if (run.models.at(-1) !== model || effortNow(loop) !== shown) refresh($, live, desk)
   run.models.push(model)
+  run.went.push(model)
   loop.heard = (loop.heard ?? new Set()).add(model)
   const reply = next({ ...e, model, ...(effort ? { effort } : {}) } as TurnStepInput)
   const done = yield* picked ? streamed(reply, () => { void notePick($, live, desk, e.agentId, picked) }) : reply
   const ran = done.usage?.model // another one where Claude Code fell back
   if (ran) {
+    const isOn = ran !== model && (isId(model) || !ran.includes(model)) && await look($, live).then(({ setup }) => isSentOn(setup, model, ran), () => false)
     run.models.push(ran)
+    if (isOn) run.went.pop()
+    run.went.push(ran)
     loop.heard.add(ran)
     if (ran !== model) refresh($, live, desk)
   }

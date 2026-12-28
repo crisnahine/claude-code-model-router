@@ -70,6 +70,7 @@ export type Run = {
   turnId?: string
   startedAt: number
   models: string[] // those its requests and replies named, in order
+  went: string[] // the same, but without each that a setting alone sent on to the one that answered
   hasRead: boolean // it looked at something
   failed?: { at: number; changed: ReadonlySet<string> } // its failed check that settled the work before it: when that started, and the files changed by then
   isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
@@ -250,7 +251,7 @@ export function leaveWay({ turn }: Live): void {
   Object.assign(turn, { way: undefined, ahead: undefined })
 }
 
-export const newRun = (): Run => ({ startedAt: 0, models: [], hasRead: false })
+export const newRun = (): Run => ({ startedAt: 0, models: [], went: [], hasRead: false })
 export function loopOf(live: Live, agentId: string): Loop {
   const { loops } = live
   const known = loops.get(agentId)

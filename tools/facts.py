@@ -491,6 +491,44 @@ def moved_twice(h):
 
 
 @case
+def answer_names(h):
+    """A `turn.step` hook gets the model as it stands before the entry of `modelOverrides` for that very ID. The request goes out on what the entry gives, by which its answer and `lastRequest` in the list of agents name it. An alias on a call or of the session is settled first, by the entry for its usual ID."""
+    seer = h.mod("seer", """export const register = on => {
+  on('turn.step', async function* ($, e, next) {
+    const done = yield* next(e)
+    const row = e.agentId && (await $.agent.list()).find(one => one.id === e.agentId)
+    $.ui.log('NAMES ' + JSON.stringify([e.agentId ? 'agent' : 'main', e.model, done.usage.model, row ? row.lastRequest.model : null]), { to: 'debug' })
+    return done
+  })
+}
+""")
+    opus, sonnet, haiku = "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"
+    one, two = ({"modelOverrides": moved} for moved in ({opus: sonnet}, {opus: sonnet, sonnet: haiku}))
+    redo = tool("Agent", subagent_type="general-purpose", description="Redo: Task A", prompt="Say PROBE-R-BODY.", run_in_background=False)
+
+    def names(ran) -> list:
+        found = [json.JSONDecoder().raw_decode(line)[0] for line in ran.log.split("NAMES ")[1:]]
+        if not found:
+            raise Broken("the probe's mod heard no request")
+        return [given for index, given in enumerate(found) if given not in found[:index]]
+
+    ran = h.session(agent("A"), model=opus, settings=one, args=seer)
+    yield "in a session on a full ID a hook gets that ID, and the answer and the list name what the entry gives", names(ran) == [["main", opus, sonnet, None], ["agent", opus, sonnet, sonnet]] and ran.on("A", sonnet)
+    ran = h.session(agent("A"), settings=one, args=seer)
+    yield "in one on the alias all of them name what the entry gives", names(ran) == [["main", sonnet, sonnet, None], ["agent", sonnet, sonnet, sonnet]] and ran.on("A", sonnet)
+    ran = h.session(agent("A", "opus"), model="fable", settings=two, args=seer)
+    yield "of two entries for an alias a hook gets what the first one gives", ["agent", sonnet, haiku, haiku] in names(ran) and ran.on("A", haiku)
+    held = h.session(tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part.", run_in_background=False), router="mod", options={"max_tier": "opus"}, model="fable", settings=one, args=seer)
+    yield "a fork that max_tier holds goes out as the alias, and its answer names what the entry gives", ["agent", "opus", sonnet, sonnet] in names(held)
+    ran = h.session(agent("A"), redo, redo, router="mod", model=opus, settings=one)
+    yield "redos climb from the model that answered, one effort level each", [(row["model"], row["effort"]) for row in ran.rows if row["who"] in ("A", "R")] == [(sonnet, effort) for effort in ("medium", "high", "xhigh")]
+    yield "and Claude reads of no redo that brought nothing", "brings nothing new" not in said_in(ran.rows[-1])
+    h.put("config/settings.json", {"modelOverrides": {sonnet: haiku}})
+    moved, = h.chat(f"{GO} list", sorts={"list": "sonnet"})
+    yield "a conversation that session_routing moves to Sonnet goes out on what the entry for Sonnet gives, as does the request that sorts", moved.on("main", haiku) and moved.on("sorter", haiku)
+
+
+@case
 def odd_session(h):
     """An alias whose family's name stands in the session's own model name may run on that one, and under a limit no hook lets it, where a project gave the name."""
     h.trust("work")

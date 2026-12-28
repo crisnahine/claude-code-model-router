@@ -134,11 +134,11 @@ function record($: EngineInterface, live: Live, id: string, name: string, now: n
 }
 
 /** What a run ran as and at, by Claude Code's own list where it has one, which tells of the agent's last request alone. */
-function ranOn(loop: Loop, run: Run, agent: AgentInfo | undefined, used?: string): { name: string | null; model: string | null; isAsked: boolean; effort: string | null } {
+function ranOn(loop: Loop, run: Run, agent: AgentInfo | undefined, used?: string): { name: string | null; model: string | null; effort: string | null } {
   const isLatest = run === loop.run
   const last = isLatest || !loop.run.models.length ? agent?.lastRequest : undefined
   return {
-    name: loop.agent ?? agent?.type ?? null, model: last?.model ?? run.models.at(-1) ?? used ?? null, isAsked: !!last?.model,
+    name: loop.agent ?? agent?.type ?? null, model: last?.model ?? run.models.at(-1) ?? used ?? null,
     effort: last ? (typeof last.effort === 'string' ? last.effort : null) : isLatest ? effortNow(loop) : run.effort ?? null,
   }
 }
@@ -147,10 +147,10 @@ function ranOn(loop: Loop, run: Run, agent: AgentInfo | undefined, used?: string
  *  twice, so its report and its end each bring what is still left. `text` is its answer, null for a run that came to none. */
 function settle($: EngineInterface, live: Live, agentId: string, { setup, run, agent, used, text }: { setup: Setup; run: Run; agent: AgentInfo | undefined; used?: string; text: string | null }): Promise<void> {
   const [loop, now] = [loopOf(live, agentId), Date.now()]
-  const { name, model, isAsked, effort } = ranOn(loop, run, agent, used)
+  const { name, model, effort } = ranOn(loop, run, agent, used)
   const familyOf = (model: string): string => setup.ranFamily(model) ?? model
-  const oneModel = new Set(run.models.map(familyOf)).size <= 1
-  const at = ranAt(setup, model, effort, isAsked)
+  const oneModel = new Set(run.went.map(familyOf)).size <= 1
+  const at = ranAt(setup, model, effort)
   const { mode, cap, floor } = setup.input.options
   const waiting = live.shellLine && live.book.lines.includes(live.shellLine.line) ? live.shellLine : null
   const shell = mode === 'auto' && switches(live).verifyGate ? shellLine(waiting, agentId, loop.wrote) : null

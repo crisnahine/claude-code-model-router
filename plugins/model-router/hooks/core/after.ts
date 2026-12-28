@@ -1,7 +1,7 @@
 // What Claude reads after an agent call failed on its model, or after an agent was moved outside the user's limits mid-run.
 import { type Call, routeCall } from './call'
 import { unrankedText } from './claude'
-import { bare, isId } from './ids'
+import { bare, isId, isSame } from './ids'
 import { bounds, FORCE, managedPins, VARIABLE } from './limits'
 import { overridesOf, THEIRS } from './lists'
 import type { Setup } from './setup'
@@ -39,6 +39,16 @@ export function offerAfter(setup: Setup, call: Call, asked: string): string | nu
 /** The family that a request ran on which asked for `model`, as Claude Code tells a hook of it: it applies `modelOverrides` once more to that name, also where
  *  an alias took it from there (measured on 2.1.358 and 2.1.355). The name itself where nothing places it. */
 export const ranOn = (setup: Setup, model: string): string => setup.requested(model) ?? model
+
+/** Whether a setting that sends a request for `asked` on to another model tells why `ran` answered it, so that nothing switched. Nothing here tells which ID an
+ *  alias stands for, so each entry for one of its family counts, and the one after it. */
+export function isSentOn(setup: Setup, asked: string, ran: string): boolean {
+  const { reg, lists: { ids } } = setup
+  const familyOf = (name: string): string | null => setup.ranFamily(name)
+  const [own, to] = [ids.get(bare(asked)), ranOn(setup, asked)]
+  const entries = own ? [own] : reg.has(bare(asked)) ? [...ids].filter(([id]) => reg.family(id) === bare(asked)).flatMap(([, to]) => [to, ids.get(bare(to)) ?? to]) : []
+  return [...entries, ...(to === familyOf(asked) ? [] : [to])].some(to => isSame(to, ran, familyOf))
+}
 
 /** Whether managed settings pin agents to `family`, or may, which outranks the user's limits. */
 const isManaged = (setup: Setup, around: World['around'], family: string): boolean =>
