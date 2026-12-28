@@ -16,10 +16,11 @@ test('a model is routed around on its second model error, for a day', () => {
   assert.equal(healthOf(once, NOW).healthy('opus'), true)
   const twice = failed(once, 'opus', 'not_found_error', NOW + MINUTE)
   assert.equal(healthOf(twice, NOW + MINUTE).healthy('opus'), false)
-  assert.equal(whyOut(twice, 'opus', NOW + MINUTE), 'not_found_error') // the rest of the error is never kept
+  assert.equal(whyOut(twice, 'opus', NOW + MINUTE), "it doesn't exist, or your account can't use it (not_found_error)") // the rest of the error is never kept
   assert.equal(healthOf(twice, NOW + MINUTE + DAY).healthy('opus'), true)
   assert.equal(healthOf(ran(twice, { asked: 'opus', version: null, was: null }, 'claude-opus-5-6', 'opus', NOW + MINUTE), NOW + MINUTE).healthy('opus'), true)
   assert.equal(JSON.stringify(twice).includes('secret-name'), false)
+  assert.equal(whyOut({ opus: { until: NOW + 1, why: 'claude_code_version_too_old' } }, 'opus', NOW), 'it needs a newer Claude Code (claude_code_version_too_old)')
 })
 
 test('a model that ran as another twice is routed around and says so, and one that ran as itself again changes nothing on record', () => {

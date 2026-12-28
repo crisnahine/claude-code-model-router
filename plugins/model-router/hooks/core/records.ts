@@ -49,8 +49,13 @@ export const healthOf = (marks: Marks, now: number): Health => ({ healthy: name 
 export const settled = (marks: Marks, now: number): Marks => Object.fromEntries(Object.entries(marks).filter(([, mark]) => isDict(mark))
   .map(([name, mark]) => [name, (mark.until ?? 0) > now + DAY ? { ...mark, until: 0 } : mark]))
 
+/** What each kind of error in `MODEL_ERROR` means. */
+const NOT_THERE = "it doesn't exist, or your account can't use it"
+const MEANS: Readonly<Record<string, string>> = { not_found_error: NOT_THERE, model_not_found: NOT_THERE, claude_code_version_too_old: 'it needs a newer Claude Code' }
+
+const inWords = (why: string): string => (Object.hasOwn(MEANS, why) ? `${MEANS[why]} (${why})` : why)
 export const whyOut = (marks: Marks, name: string, now: number): string | null =>
-  (outAt(marks[name], now) ? marks[name]!.why ?? 'calls failed with a model error' : null)
+  (outAt(marks[name], now) ? inWords(marks[name]!.why ?? 'calls failed with a model error') : null)
 
 /** Parallel failures of one outage must not stretch it or change its cause. */
 const around = (mark: Mark, why: string, now: number): Mark => (outAt(mark, now) ? mark : { ...mark, until: now + DAY, why })

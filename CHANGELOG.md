@@ -88,6 +88,7 @@
 - `/model-router models` names a rule's model that looks misspelt, such as `opuss`. Nothing told of it before, and the agent was started on a model that doesn't exist.
 - `/model-router usage` says how many runs failed. Before, it named only those whose model isn't available, so the pane could show three failed agents and `usage` one.
 - `/model-router usage` names each model as the pane does, such as Sonnet 5.6, also in the sentence on sorted prompts and in the apps. Its models stand from the weakest to the strongest, as in `/model-router models`.
+- `/model-router models` says in words why a model rests, with the error's code behind them, and names the button in the pane that tries it again now.
 
 ### For contributors
 

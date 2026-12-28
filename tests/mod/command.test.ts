@@ -379,7 +379,7 @@ test('models shows what each last ran as, and reset clears it and names what is 
   assert.match(await run('models reset'), /^Cleared what earlier runs showed about each model\. No model was resting\.\n[^]*\| haiku \| - \| open, no finished run on record \|/)
   const out = { fails: 2, until: Date.now() + DAY / 2, why: 'not_found_error' }
   await store.set('health', { [USUAL]: { sonnet: out, 'claude-opus-5-6': out }, 'bedrock:x': { haiku: out, sonnet: out } })
-  assert.match(await run('models'), /\| sonnet \| - \| resting until it is tried again \(not_found_error\) \|[^]*`\/model-router models reset`/)
+  assert.match(await run('models'), /\| sonnet \| - \| resting until it is tried again: it doesn't exist, or your account can't use it \(not_found_error\) \|[^]*`\/model-router models reset`/)
   assert.deepEqual(JSON.parse(await run('models reset --json')).cleared, 'Cleared what earlier runs showed about each model. sonnet, claude-opus-5-6 and haiku are no longer resting.', 'on each server')
   assert.equal(JSON.parse(await run('models --json')).cleared, undefined)
   await store.set('health', { opus: out })

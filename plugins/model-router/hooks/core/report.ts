@@ -311,7 +311,7 @@ export function stateOf(setup: Setup, marks: Marks, name: string, now: number): 
   if (cap && reg.stronger(ran, cap)) return ['above_cap', `${moved}above your limit`]
   if (floor && reg.stronger(floor, ran) && !setup.usable().includes(name)) return ['below_floor', `${moved}below your minimum`]
   if (!setup.permitted().has(name)) return ['not_permitted', 'not permitted by the availableModels or deniedModels setting']
-  if (why) return ['routed_around', `resting until it is tried again (${why})`]
+  if (why) return ['routed_around', `resting until it is tried again: ${why}`]
   if (marks[name]?.ranAs) return ['working', 'open, and has run']
   return ['not_used', setup.isReached(name) ? 'open, no finished run on record' : 'open, but availableModels or deniedModels may close the version it runs here']
 }
@@ -355,9 +355,10 @@ export function modelsText(options: Options, data: ReturnType<typeof modelsData>
   const lines = [...(options.mode === 'auto' ? [] : ['Routing is off, so every call is left as it is. This is what holds once it is on again:', '']),
     `${limitsText(options)} Strongest one in use: **${data.strongest_in_use ?? 'none'}**.`,
     '', '| Model | Last ran as | Status |', '| :- | :- | :- |', ...data.models.map(m => `| ${m.model} | ${m.last_ran_as ?? '-'} | ${m.detail} |`)]
-  if (data.models.some(m => m.status === 'routed_around')) {
+  const resting = data.models.filter(m => m.status === 'routed_around').map(m => titled(m.model))
+  if (resting.length) {
     lines.push('', "A call for a resting model goes to the next stronger one in use, up to the session's own, or else to the strongest one below. The model is tried again after a day. "
-      + '`/model-router models reset` tries it again now.')
+      + `To try it now, press the button "retry ${resting.join(', ')}" in the pane, or type \`/model-router models reset\`.`)
   }
   if (data.config_problems.length) lines.push('', `Mistakes in a model-router.json file, left out until they are corrected: ${data.config_problems.join('; ')}.`)
   if (data.likely_mistakes.length) {
