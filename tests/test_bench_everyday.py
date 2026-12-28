@@ -82,6 +82,8 @@ class LateAnswers(unittest.TestCase):
         self.assertEqual(len(tasks), 10)
         rows = re.findall(r"^\| `([\w-]+)` \| [^|]+ \| ([^|]+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$", page, re.M)
         self.assertEqual([(t, a, c, b, d) for t, a, b, c, d in tasks], sorted(rows))
+        solved, usd = zip(*re.findall(r"^(?:sonnet|opus): (\d+ of \d+) solved, (\$[\d.]+),", said, re.M))
+        self.assertIn(f"\n| All | | {' | '.join(solved + usd)} |\n", page)
 
 
 if __name__ == "__main__":
