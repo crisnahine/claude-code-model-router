@@ -25,6 +25,8 @@ const [PADDING, NARROW, TINY] = [1, 40, 24]
 const [SESSION, LOOK] = [18, 12]
 const RECENT_MS = 2_000 // for as long a change of an agent's state is new
 const [LOW, FEW] = [20, 3] // in a pane with fewer rows than this the agents come before the map, with so many of those that are over
+// Rows: as high as the pane can be above VS Code's prompt. It stands on its lower edge there, so in a look with less to say the buttons would stand lower.
+const HIGH = 14.08
 const TIGHT = 0.3 // of a row. VS Code draws no step this small under its name
 const LIVELY = 8 // with more agents at work than this the marks of their cards stand still: 45 that moved took a quarter of a core in VS Code
 
@@ -148,7 +150,7 @@ export function appPane(elements: Kit, shown: Shown, surface: Surface, columns =
   const hasSums = hasAgents && !isLow && !!picture && !!shown.look.hasAppSums
   // The buttons stand first, since whatever is above them is as high in one look as in the next.
   const top = kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [session, ...(hasSums ? [] : [counted])] })
-  return kit.Box({ flexDirection: 'column', rowGap: 'md', paddingX: PADDING, paddingY: 0.5, children: [
+  return kit.Box({ flexDirection: 'column', rowGap: 'md', paddingX: PADDING, paddingY: 0.5, ...(surface === 'vscode' ? { minHeight: HIGH } : {}), children: [
     top, ...(isLow ? [...needs, ...list, ...map] : [...map, ...needs, ...list]),
     ...(spent ? [kit.Text({ size: 'caption', dimColor: true, children: ESTIMATES })] : []),
   ] })

@@ -866,6 +866,15 @@ test('in an app the same stands above the buttons in each look and at each size,
   }
 })
 
+test("above VS Code's prompt the pane is as high as it can be there in each look, since it stands on its lower edge and a lower one would move the buttons", () => {
+  const [HIGHEST, ROW] = [273, 19.4] // pixels, measured in VS Code: the most that the pane has there, and a row
+  for (const name of ['cast', 'night', 'board', 'tide', 'ladder']) for (const board of [BOARD, { ...BOARD, agents: [] }]) {
+    const least = appPane(kit(), shown({ manner: 'app', look: lookNamed(name), board }), 'vscode', 90, 14).props.minHeight * ROW
+    assert.ok(least >= HIGHEST && least < HIGHEST + 0.5, `${name}: ${least}, and with more the pane would scroll for nothing`)
+    assert.equal((appPane(kit(), shown({ manner: 'app', look: lookNamed(name), board }), 'desktop', 90, 14) as any).props.minHeight, undefined, 'the desktop app has it beside the chat')
+  }
+})
+
 const moves = (pane: Node): string[] => all(pane, 'Svg').map(({ props }) => props.source as string).filter(source => source.includes('prefers-reduced-motion'))
 
 test('in an app nothing moves for a person who asked Claude Code for less motion, under each look', () => {
