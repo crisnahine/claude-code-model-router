@@ -169,3 +169,13 @@ test('one more failure of a model that is routed around makes that no longer', (
   const twice = failed(failed({}, 'opus', 'not_found_error', NOW), 'opus', 'not_found_error', NOW)
   assert.equal(healthOf(failed(twice, 'opus', 'not_found_error', NOW + DAY / 2), NOW + DAY).healthy('opus'), true)
 })
+
+test('a mark that says no cause is given one in words', () => {
+  assert.equal(whyOut({ opus: { until: NOW + 1 } }, 'opus', NOW), 'calls failed with a model error')
+  assert.equal(whyOut({ opus: { until: NOW - 1 } }, 'opus', NOW), null)
+})
+
+test('a run whose call named no model leaves the record as it is', () => {
+  const marks = { opus: { fails: 1 } }
+  assert.equal(ran(marks, { asked: null, version: null, was: null } as never, 'claude-opus-5-6', 'opus', NOW), marks)
+})
