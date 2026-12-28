@@ -21,7 +21,10 @@ export const CHOICES = {
   routing_mode: { takes: ['auto', 'off'] },
   max_tier: {}, min_tier: {}, verify_gate: {},
   session_routing: { takes: ['auto', 'always', 'off'], wrong: 'off', modOnly: true },
+  look: { takes: ['ladder'], modOnly: true },
 } as const
+/** The looks of the pane, in the order that its button goes through. `hooks/view/looks` draws them. */
+export type LookName = (typeof CHOICES.look.takes)[number]
 const byName: Readonly<Record<string, Option>> = CHOICES
 /** What only the person's own file sets, since the second bears on a limit. A value that somebody saved while these were options counts where that file has none:
  *  Claude Code goes on giving it (measured on 2.1.358). */

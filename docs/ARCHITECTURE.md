@@ -75,6 +75,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `effort.ts`, `command.ts`, `actions.ts` | What tells the main conversation's effort between its requests, `/model-router`, and what the pane's buttons do |
 | `board.ts`, `status.ts` | What the drawings are drawn from, and how the pane opens and closes |
 | `offer.ts` | When the line above the prompt offers the pane, and the sentence for a screen reader in its place |
+| `looks.ts` | The look of the pane: the option's, or the one chosen since in the pane or by the command, and saving that |
 
 `hooks/view` draws what `board.ts` and `status.ts` left in `$.state`, and its drawings decide nothing. `draw.ts` is its entry. `terminal.ts` draws the pane for a terminal and `app.ts` for the desktop app, VS Code and the phone, which the mod types name as a surface. `answers.ts` draws what `/model-router` answers in a terminal. `list.ts` says which agents the pane lists, in what order and in which groups, and draws nothing. `facts.ts`, `ladder.ts`, `marks.ts`, `parts.ts` and `svg.ts` hold what the drawings share.
 
@@ -89,7 +90,7 @@ To add a look:
 1. Write `looks/<name>.ts`, which exports one `Look`. Spread `MARKS` into it for each mark that it doesn't bring.
 2. Return the terminal's pictures from the tallest to one line. The pane takes the tallest that leaves the agents room.
 3. Put what moves in `looks/<name>-moving.ts`, and name that file in a `Client` with a key of its own. Claude Code draws it on its own thread. Use one timer that runs only while there is something to move.
-4. Add a row to the table in `index.ts`.
+4. Add its name to `CHOICES.look` in `hooks/core/config.ts`, its row to the table in `index.ts`, its value to the option `look` in `plugin.json`, and a row to [the guide](GUIDE.md#the-looks). The type check or a test fails where one is missing. The button goes through the looks in the order of `CHOICES`.
 
 ### `classic`: the adapter to files
 

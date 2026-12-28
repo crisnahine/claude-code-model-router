@@ -33,7 +33,7 @@ On a busy machine a test with a time limit can fail with nothing wrong. `MODEL_R
 ## Where the tests are
 
 - `tests/mod/` holds the tests of `hooks/core`, the mod and the settings hooks. `load.ts` lets Node.js run the source as it is, `disk.ts` makes a machine's files, and `host.ts` stands in for Claude Code on it. `play.ts` plays a session over that, with its `/clear`, `/resume`, `/branch` and rewind and a reload of the mod.
-- `drawing.ts` there builds a drawing as plain objects, says its words, and works out its rows and columns as Claude Code would. `view.test.ts` uses it for the pane, and `looks.test.ts` for its looks.
+- `drawing.ts` there builds a drawing as plain objects, says its words, and works out its rows and columns as Claude Code would. `view.test.ts` uses it for the pane, and `looks.test.ts` for its looks. `turning.test.ts` goes from one look to another in a session that is open.
 - `invariants.test.ts` there checks random calls on random machines against the limits. `classic.test.ts` runs each settings hook with real files.
 - `readers.test.ts` there is one table of machines for both readers, the mod's and the settings hooks'. A row says what they make of it, and why where they differ. A new thing that both read gets a row.
 - `asks.test.ts` there has one table of what agents and Claude run and change, with whether Claude is then asked for a check. The mod and the settings hooks both play it, and a row says where the two differ on purpose.

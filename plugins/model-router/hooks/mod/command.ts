@@ -13,19 +13,21 @@ import type { Desk } from './board'
 import { noteWords, routingOf } from './conversation'
 import { aroundOf, look, optionsAt, saidOf, sceneOf, switches } from './live'
 import type { Live } from './live'
+import { setLook } from './looks'
 import { readMachine } from './machine'
 import { dryCall, policyOf, standingOf } from './status'
 import { dayOf, usageOf, whyUnkept, whyUnread, wordsOf } from './storage'
 
 export const COMMAND = 'model-router'
 export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this session"
-export const ARGUMENTS = '[on | off | view | models | usage | explain | policy]'
+export const ARGUMENTS = '[on | off | view | look | models | usage | explain | policy]'
 const HELP = `\`/model-router\` alone says how the routing stands. With one of these it does more:
 
 | | |
 | :- | :- |
 | \`on\`, \`off\` | routing for this session. With \`session_routing\` at \`auto\` or \`always\`, \`on\` also lets your prompts choose its model again after you picked one |
 | \`view\` | opens or closes the view |
+| \`look [name]\` | the next look of the view, or the one you name |
 | \`usage [days]\` | what the agents did and cost, over 7 days or the number given |
 | \`models [reset]\` | the models in use; reset clears what earlier runs showed of them |
 | \`explain\` | what one agent call would run on, and why: \`--agent NAME\`, \`--model MODEL\` and \`--effort EFFORT\` say which call |
@@ -128,6 +130,7 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   if (word === 'usage') return says(await usage($, rest, isJson))
   if (word === 'explain') return says(await explain($, live, rest, isJson))
   const noSuch = `There is no ${typed([`/${COMMAND}`, first, ...more])}.\n\n${HELP}`
+  if (word === 'look' && rest.length < 2) return says(await setLook($, live, rest[0]?.toLowerCase()))
   if (more.length) return says(noSuch)
   if (word === 'on' || word === 'off') return says((await switchTo($, live, desk, word === 'on' ? 'auto' : 'off')).text, true)
   if (word === 'policy') return says(await policyOf($, live))

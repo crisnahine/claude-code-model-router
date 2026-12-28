@@ -90,7 +90,7 @@ function picksText(setup: Setup, about: About): string {
 /** Where the person can set this plugin's options: in the session's own /config, in the desktop app's settings, in VS Code's list of plugins, or only in a terminal. */
 export type Place = 'config' | 'settings' | 'plugins' | 'terminal'
 /** How the person sets an option for good, by its name and value, since a row's title says neither. */
-const toSet = (option: string, place: Place): string => ({
+export const toSet = (option: string, place: Place): string => ({
   config: `set ${option} in /config`,
   settings: `open Plugins in the app's settings, choose Model Router, and set ${option} under its own Settings`,
   plugins: `open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set ${option} there`,

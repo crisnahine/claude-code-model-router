@@ -66,6 +66,8 @@ declare module 'claude-code' {
       unfolded: { id: string | null; group?: string | null; seen?: string[] }
       // Whether the person closed the pane in this window.
       closed: { isClosed: boolean }
+      // The look of the pane that the person chose in this session, over which values of the option, and whether it could not be saved there.
+      look: { on: string; over: string[]; isHeld?: true }
     }
   }
 }

@@ -1,0 +1,162 @@
+// Going from one look of the pane to another in an open session: at once, saved once, and with nothing else changed by it.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import './load.ts'
+import { all, kit, said } from './drawing.ts'
+import type { Node } from './drawing.ts'
+import { play } from './play.ts'
+
+const { CHOICES } = await import('../../plugins/model-router/hooks/core/config.ts')
+const { lookNamed } = await import('../../plugins/model-router/hooks/view/looks/index.ts')
+
+type Session = Awaited<ReturnType<typeof play>>
+type Saves = { row: { key: string; value: unknown; isLocked: boolean } | null; set: unknown[]; answer: () => Promise<object> }
+const NAMES: readonly string[] = CHOICES.look.takes
+const [FIRST, SECOND] = [NAMES[0]!, NAMES[1 % NAMES.length]!]
+/** The one that `presses` go to from `from`. */
+const after = (from: string, presses: number): string => NAMES[(NAMES.indexOf(from) + presses) % NAMES.length]!
+const SAVED = 500 // past the wait after a press
+const wait = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
+
+/** A session whose settings can be written. As in Claude Code, a value that is written loads the mod again. */
+async function opened(options: Record<string, string> = {}, more: Record<string, unknown> = {}) {
+  const s = await play({ isInteractive: true, options, ...more })
+  const saves: Saves = { row: { key: 'model-router.look', value: options.look ?? FIRST, isLocked: false }, set: [], answer: async () => ({}) }
+  const now: Record<string, string> = { ...options }
+  s.$.config = {
+    list: async () => (saves.row ? [saves.row] : []),
+    set: async ({ key, value }: { key: string; value: string }) => {
+      saves.set.push([key, value])
+      const answer = await saves.answer()
+      if (!('deny' in answer)) { now.look = value; saves.row!.value = value; await s.reload(now) }
+      return { value, ...answer }
+    },
+  }
+  s.$.ui.resolve = () => kit()
+  return { s, saves, options: now }
+}
+const draw = (s: Session, surface = 'terminal', columns = 100, rows = 40): Promise<Node> =>
+  s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface, viewport: { columns: 200 }, props: { placement: 'dock', bodyColumns: columns, scroll: { offset: 0, bodyRows: rows }, view: {} } }) as Promise<Node>
+const button = (pane: Node): any => all(pane, 'Button').find(({ props }) => props.key === 'look')?.props
+const onIn = async (s: Session): Promise<string> => button(await draw(s)).label.replace('look: ', '')
+const press = async (s: Session): Promise<void> => { await button(await draw(s)).onPress() }
+const ask = async (s: Session, args: string): Promise<string> => (await s.fire('command.run', { command: 'model-router', args })).text
+
+test('the pane starts with the look of the option, a value that no look has counts as the first, and a change of it there takes hold at once', async () => {
+  for (const [look, on] of [[SECOND, SECOND], ['none such', FIRST], ['', FIRST]] as const) assert.equal(await onIn((await opened({ look })).s), on, look)
+  const { s } = await opened()
+  assert.equal(await onIn(s), FIRST)
+  await s.reload({ look: SECOND })
+  assert.equal(await onIn(s), SECOND)
+})
+
+test('each press goes to the next look at once and round again, in a terminal and in both apps, and the last one alone is saved', async () => {
+  const { s, saves } = await opened()
+  for (const n of NAMES.keys()) {
+    for (const surface of ['desktop', 'vscode']) assert.equal(button(await draw(s, surface, 45)).label, `Look: ${after(FIRST, n)}`, surface)
+    await press(s)
+    assert.equal(await onIn(s), after(FIRST, n + 1))
+  }
+  await press(s)
+  assert.deepEqual(saves.set, [], 'nothing is written while the presses go on')
+  await wait(SAVED)
+  assert.deepEqual(saves.set, SECOND === FIRST ? [] : [['model-router.look', SECOND]])
+  assert.equal(await onIn(s), SECOND)
+  assert.deepEqual(s.seen.toasts, [])
+})
+
+test('ten quick presses while agents start and end change the look alone', async () => {
+  const [{ s, saves }, still] = [await opened(), await opened()]
+  const agents = async (one: Session, between: () => Promise<void>): Promise<string[]> => {
+    await one.turn()
+    for (const [n, model] of ['haiku', 'sonnet', 'opus', 'haiku', 'sonnet'].entries()) {
+      await one.agent({ description: `task ${n}`, model }, { background: n % 2 === 0, work: between, ...(n === 3 ? { fails: { status: 500 } } : {}) })
+      await between()
+    }
+    return all(await draw(one), 'Button').map(({ props }) => String(props.key)).filter(key => key.startsWith('agent-'))
+  }
+  assert.deepEqual(await agents(s, () => press(s)), await agents(still.s, async () => {}))
+  assert.equal(await onIn(s), after(FIRST, 10))
+  await wait(SAVED)
+  assert.ok(saves.set.length <= 1, 'one write for all ten')
+  assert.deepEqual(all(await draw(s), 'Button').filter(({ props }) => String(props.key).startsWith('agent-')).length, 5, 'and all are listed after the load that it brings')
+  assert.deepEqual([s.seen.sorted, s.seen.prompts], [still.s.seen.sorted, still.s.seen.prompts])
+})
+
+test('a press while an hour is open leaves it open, and what the person has seen as well', async () => {
+  const { s } = await opened()
+  await s.$.state.set({ plugin: 'model-router', key: 'unfolded' }, { id: 'a1', group: 'hour-1', seen: ['a2 5'] })
+  await press(s)
+  await wait(SAVED)
+  assert.deepEqual((await s.$.state.get({ plugin: 'model-router', key: 'unfolded' })).value, { id: 'a1', group: 'hour-1', seen: ['a2 5'] })
+})
+
+test('a narrow and low pane has the button too, a screen reader has none, and each keeps its key', async () => {
+  const { s } = await opened()
+  await s.turn()
+  for (let n = 0; n < 12; n++) await s.agent({ description: `a task with a long name ${n}`, model: 'haiku' }, {})
+  for (const [columns, rows] of [[28, 12], [80, 24], [200, 60]] as const) {
+    assert.ok(button(await draw(s, 'terminal', columns, rows)), `${columns}x${rows}`)
+    for (const surface of ['desktop', 'vscode']) assert.ok(button(await draw(s, surface, columns, rows)), `${surface} ${columns}x${rows}`)
+  }
+})
+
+if (NAMES.length > 1) {
+  test('where the look can\'t be saved it holds for this session, over a load of the mod too, and one line says so once', async () => {
+    const cases: [change: (saves: Saves) => void, says: RegExp][] = [
+      [saves => { saves.answer = async () => ({ deny: 'an administrator said no' }) }, /^The pane shows the \w[\w ]* in this session only\. Claude Code didn't save it: an administrator said no$/],
+      [saves => { saves.answer = async () => { throw new Error('EACCES') } }, /^The pane shows .* in this session only\. Claude Code didn't save it\.$/],
+      [saves => { saves.row!.isLocked = true }, /^The pane shows .* in this session only\. Managed settings choose the look of new ones\.$/],
+      [saves => { saves.row = null }, /^The pane shows .* in this session only\. To keep it for new ones, set `?look`? to `?\w+`? in \/config\.$/],
+    ]
+    for (const [change, says] of cases) {
+      const { s, saves } = await opened()
+      change(saves)
+      await press(s)
+      await wait(SAVED)
+      assert.equal(await onIn(s), SECOND)
+      assert.equal(s.seen.toasts.length, 1)
+      assert.match(s.seen.toasts[0]!, says)
+      await s.reload({})
+      await wait(SAVED)
+      assert.equal(await onIn(s), SECOND, 'after a load of the mod')
+      await press(s)
+      await wait(SAVED)
+      assert.equal(s.seen.toasts.length, 1, 'said once')
+      assert.match(await ask(s, `look ${SECOND}`), says)
+    }
+  })
+
+  test('a press while the last one is being saved stands, and is saved next', async () => {
+    const { s, saves } = await opened()
+    await press(s)
+    saves.answer = async () => { saves.answer = async () => ({}); await press(s); return {} }
+    await wait(SAVED)
+    assert.equal(await onIn(s), after(FIRST, 2))
+    await wait(SAVED)
+    assert.deepEqual([await onIn(s), saves.row!.value], [after(FIRST, 2), after(FIRST, 2)])
+  })
+
+  test('what the person then sets in /config, or saves in another session, counts again', async () => {
+    const { s } = await opened()
+    await press(s)
+    await wait(SAVED)
+    await s.reload({ look: FIRST })
+    assert.equal(await onIn(s), FIRST)
+  })
+}
+
+test('the command goes to the next look or to the one named and saves it, and a wrong name gets the names', async () => {
+  const { s, saves } = await opened()
+  assert.equal(await ask(s, 'look'), `The pane shows ${lookNamed(SECOND).title} now, and in new sessions too.`)
+  assert.equal(await onIn(s), SECOND)
+  for (const name of NAMES) {
+    assert.equal(await ask(s, `look ${name}`), `The pane shows ${lookNamed(name).title} now, and in new sessions too.`)
+    assert.deepEqual([await onIn(s), saves.row!.value], [name, name])
+  }
+  const before = await onIn(s)
+  const no = await ask(s, 'look moonrise')
+  for (const name of NAMES) assert.ok(no.includes(`\`${name}\``), no)
+  assert.equal(await onIn(s), before)
+  assert.ok(said(await draw(s)).length)
+})

@@ -18,6 +18,7 @@ type Kit = Elements['terminal']
 type Block = { rows: number; drawn: RenderElement; unfolded?: number; hasMargins?: true }
 
 const LEAST = 9 // where not all agents have room, a pane with fewer rows than this has no buttons
+const ROOMY = 12 // with fewer rows than this its buttons keep to one
 const COUNTED = 3 // with fewer rows than this, Claude Code draws no line under a list that says how much more it holds
 const NARROW = 52 // with fewer cells than this an agent's time and cost leave the row of its name
 const TINY = 10 // no pane is counted narrower
@@ -155,28 +156,32 @@ function spokenCard(kit: Kit, agent: Agent, shown: Shown, width: number): Block 
   return agentBlock(kit, agent, shown, width, [words(kit, parts, width)], more)
 }
 
-const HOW = 'Ctrl+X, then Tab to a button' // a click works at any time
+const HOW = ['Ctrl+X, then Tab to a button', 'Ctrl+X, then Tab'] // the longest that has room. A click works at any time
 const [BRACKETS, APART] = [4, 3] // the cells around a button's words, and between two buttons
 
+type Made = { key: string; label: string; onPress: () => Promise<unknown> }
+const wide = (made: readonly Made[]): number => made.reduce((sum, { label }) => sum + label.length + BRACKETS + APART, 0)
+
 /** With no letter as a hotkey: once a click has put the focus in the pane, it would take the first letter of the next prompt for a press.
- *  `isRow`: only those that have room in one row. */
-function buttons(kit: Kit, shown: Shown, width: number, isRow = false): Block {
-  const { acts } = shown
+ *  `most`: in a pane of so many rows only those that have room in one row. The one for the look stays longest beside the routing's, and gets a row
+ *  of its own where there are enough. A screen reader hears the same under each look, so it has none. */
+function buttons(kit: Kit, shown: Shown, width: number, most = Infinity): Block {
+  const { acts, look, manner } = shown
   const rests = resting(shown)
-  const made = [
-    { key: 'route', label: isOff(shown) ? 'turn routing on' : 'turn routing off', onPress: () => acts.route(isOff(shown) ? 'auto' : 'off') },
-    ...(rests.length ? [{ key: 'retry', label: `retry ${rests.join(', ')}`, onPress: acts.retry }] : []),
-    { key: 'close', label: 'close', onPress: acts.close },
-  ]
-  const wide = (words: readonly string[]): number => words.reduce((sum, { length }) => sum + length + BRACKETS + APART, 0)
-  while (isRow && made.length > 1 && wide(made.map(({ label }) => label)) - APART > width) made.pop()
+  const route: Made = { key: 'route', label: isOff(shown) ? 'turn routing on' : 'turn routing off', onPress: () => acts.route(isOff(shown) ? 'auto' : 'off') }
+  const retry: Made[] = rests.length ? [{ key: 'retry', label: `retry ${rests.join(', ')}`, onPress: acts.retry }] : []
+  const looks: Made[] = manner === 'spoken' ? [] : [{ key: 'look', label: `look: ${look.name}`, onPress: acts.look }]
+  const short = looks.map(one => ({ ...one, label: 'look' }))
+  const close: Made = { key: 'close', label: 'close', onPress: acts.close }
+  const all = [route, ...retry, ...looks, close]
+  const made = most === Infinity ? all : [all, [route, ...retry, ...looks], [route, ...retry, ...short], [route, ...short]].find(some => wide(some) - APART <= width) ?? (most < ROOMY ? [route] : [route, ...short, close])
   let [rows, end] = [0, width]
   for (const { label } of made) {
     if (end + label.length + BRACKETS > width) [rows, end] = [rows + rowsOf(`[ ${label} ]`, width), 0]
     end += label.length + BRACKETS + APART
   }
-  const hasRoom = wide(made.map(({ label }) => label)) + HOW.length <= width
-  return { rows, drawn: kit.Box({ columnGap: APART, flexWrap: 'wrap', children: [...made.map(one => kit.Button(one)), ...(hasRoom ? [line(kit, [{ text: HOW, dim: true }], 'wrap')] : [])] }) }
+  const how = HOW.find(({ length }) => wide(made) + length <= width)
+  return { rows, drawn: kit.Box({ columnGap: APART, flexWrap: 'wrap', children: [...made.map(one => kit.Button(one)), ...(how ? [line(kit, [{ text: how, dim: true }], 'wrap')] : [])] }) }
 }
 
 /** The list, the only part that scrolls. */
@@ -259,7 +264,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
       if (height(some, rowGap) <= rows) return page(kit, some, rowGap).drawn
     }
     // Claude Code would cut a longer text off without a sign.
-    return page(kit, [head, quiet(kit, nothingYet(shown), width), ...(rows < LEAST ? [] : [buttons(kit, shown, width, true)])], 0).drawn
+    return page(kit, [head, quiet(kit, nothingYet(shown), width), ...(rows < LEAST ? [] : [buttons(kit, shown, width, rows)])], 0).drawn
   }
   if (manner === 'spoken') {
     const { working, trouble, ended, groups } = listOf(shown, mostOf(shown))
@@ -281,7 +286,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const wide = room([top, ...tallest, ...said, ...sums, ...end, tools], gap) - heading.length
   const roomy = folded(kit, shown, width, wide, card, true)
   if (roomy.rows <= wide && roomy.most >= LATEST) return page(kit, [top, ...tallest, ...said, ...sums, together(kit, [...heading, ...roomy.blocks()]), ...end, tools], gap).drawn
-  const [space, foot] = [blank(kit), rows < LEAST ? [] : [buttons(kit, shown, width, true)]]
+  const [space, foot] = [blank(kit), rows < LEAST ? [] : [buttons(kit, shown, width, rows)]]
   const [over, below] = [[head, ...tallest], [...said, tools]]
   // Each with whether an empty row parts its sections. The first that shows everything is taken. Of a few agents the names stay whole before that.
   const tight: (readonly [above: readonly Block[], below: readonly Block[], draw: Row, isApart: boolean])[] = [[over, below, card, true], [over, below, agentRow, true], ...(board.past?.length ? [] : [[over, below, agentRow, false] as const]), ...[over, ...pictures.slice(1).map(picture => [head, picture])].flatMap(above => [[above, below, cutRow, true], [above, below, cutRow, false]] as const),

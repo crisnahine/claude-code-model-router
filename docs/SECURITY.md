@@ -97,6 +97,7 @@ What gets installed is source code, the two shell scripts that the hooks run and
 | `health.json` in the same folder (settings hooks) | The same model health, and when you were last told that the mod isn't running | Until replaced |
 | `sessions/<id>.guard` in the same folder (shell guard) | Nothing: an empty file that marks the session as told | Removed by a later session: after a day where Node.js runs, else after about 3 days |
 | `sessions/<id>.<agent's id>.guard` in the same folder (`hook.sh`) | Nothing: an empty file, which says that the router failed at this agent's last tool call under a limit | Until the router answers at one of its calls, else as the file above. The next failure at a call also removes those older than about 3 days: `test_a_failed_step_clears_away_the_marks_of_agents_long_gone` |
+| `pluginConfigs` in `~/.claude/settings.json` (mod) | The option `look`, and only when you press the pane's button for it or run `/model-router look` | Until you change it |
 
 What backs this:
 

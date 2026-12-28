@@ -163,6 +163,8 @@ export type Live = {
   id: string | null // the session's, once its record was read
   open: number | null // since when the store has its work as open
   saving: Promise<void> // the reads and writes of the record, one at a time
+  lookSoon?: { cancel: () => void } | undefined // the save of the pane's look that waits for the last press
+  lookSaved: Promise<void> // those under way, one at a time
   pending: ((book: Book) => Book)[] // the changes not written yet; another conversation starts another list
   named: Map<string, unknown> // the effort each Agent call names, which its spawn doesn't carry, by tool_use_id
   sent: Map<string, Sent> // by tool_use_id
@@ -231,7 +233,7 @@ const ofConversation = () => facts({
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
-  options, isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, ids: new Map(), isPicking: undefined, skills: undefined, isTold: undefined,
+  options, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, ids: new Map(), isPicking: undefined, skills: undefined, isTold: undefined,
 })
 /** Those that a reload leaves too: `keepSession` keeps them. */
 const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined })

@@ -1,11 +1,11 @@
-// The looks of the pane, by the value of the option `look`. A look that is added needs its file, a row here and its value in plugin.json.
+// The looks of the pane, by the value of the option `look`. A look that is added needs its file, a row here, and its value in `CHOICES` and in plugin.json.
+import { CHOICES } from '../../core/config'
+import type { LookName } from '../../core/config'
 import { ladder } from './ladder'
 import { MARKS } from './look'
 import type { Look } from './look'
 
-export const LOOKS = { ladder } as const satisfies Record<string, Look>
-export type LookName = keyof typeof LOOKS
-const FIRST: LookName = 'ladder'
+export const LOOKS: Readonly<Record<LookName, Look>> = { ladder }
 
 /** The same look, where what throws draws nothing or the usual mark in its place, so that the list stays as it is. */
 export function safe(look: Look): Look {
@@ -25,4 +25,4 @@ export function safe(look: Look): Look {
 
 const SAFE = Object.fromEntries(Object.entries(LOOKS).map(([name, look]) => [name, safe(look)]))
 /** The look of that name. One that nobody knows gets the first. */
-export const lookNamed = (name: unknown): Look => (typeof name === 'string' && Object.hasOwn(SAFE, name) ? SAFE[name]! : SAFE[FIRST]!)
+export const lookNamed = (name: unknown): Look => (typeof name === 'string' && Object.hasOwn(SAFE, name) ? SAFE[name]! : SAFE[CHOICES.look.takes[0]]!)

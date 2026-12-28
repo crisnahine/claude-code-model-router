@@ -13,7 +13,8 @@ const ladderIn = ({ models, agents }: Scene): Ladder => ({ rungs: models, beads:
 
 export const ladder: Look = {
   ...MARKS,
-  title: 'The ladder',
+  name: 'ladder',
+  title: 'the ladder',
   terminal: (kit, scene, width) => {
     const [ladder, { manner }] = [ladderIn(scene), scene]
     const lines = ladderLines(ladder, width, manner)

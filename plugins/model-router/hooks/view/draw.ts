@@ -7,7 +7,7 @@ import type { Acts } from './facts'
 import { modelOf, routeOf, runsOn } from './ladder'
 import type { Routes } from './ladder'
 import { goneRoutes } from './list'
-import { lookNamed } from './looks/index'
+import type { Look } from './looks/look'
 import { sceneOf } from './looks/scene'
 import { chip, dot, plainName, rowsOf, sign, size, textOf } from './marks'
 import type { Manner } from './marks'
@@ -20,8 +20,6 @@ const BOARD = { plugin: 'model-router', key: 'board' } as const
 const GONE = { plugin: 'model-router', key: 'gone' } as const
 const UNFOLDED = { plugin: 'model-router', key: 'unfolded' } as const
 
-const LOOK = lookNamed(undefined)
-
 /** How a surface is drawn. The person can turn the screen reader mode on at any time, so it is read for each drawing. */
 async function mannerOf($: EngineInterface, surface: string | undefined, view: Pick<Routes, 'plain'> | undefined): Promise<Manner> {
   if (surface !== undefined && surface !== 'terminal') return 'app'
@@ -30,7 +28,7 @@ async function mannerOf($: EngineInterface, surface: string | undefined, view: P
 }
 
 /** An Agent call's own row with the line under it that says where the call went; the row alone when no route is known. */
-export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>, row: RenderElement): Promise<RenderElement> {
+export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>, row: RenderElement, look: Look): Promise<RenderElement> {
   const view = (await $.state.get(ROUTES)).value
   const route = view?.routes[e.props.tool_use_id]
   const parts = callParts(route, await mannerOf($, e.surface, view))
@@ -38,11 +36,11 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>, ro
   const kit = $.ui.resolve(e)
   const said = line(kit, parts, 'wrap')
   // A phone draws the line as one quiet row, which a picture would break up.
-  const marked = e.surface === 'desktop' || e.surface === 'vscode' ? [modelMark($.ui.resolve(e as typeof e & { surface: 'vscode' }), LOOK, runsOn(route)!), kit.Box({ flexDirection: 'column', flexShrink: 1, children: said })] : [said]
+  const marked = e.surface === 'desktop' || e.surface === 'vscode' ? [modelMark($.ui.resolve(e as typeof e & { surface: 'vscode' }), look, runsOn(route)!), kit.Box({ flexDirection: 'column', flexShrink: 1, children: said })] : [said]
   return kit.Box({ flexDirection: 'column', children: [row, kit.Box({ paddingLeft: 2, columnGap: 'xs', alignItems: 'flex-start', flexWrap: 'nowrap', children: marked })] })
 }
 
-export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>, acts: Acts, again: () => void): Promise<RenderElement> {
+export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>, acts: Acts, again: () => void, look: Look): Promise<RenderElement> {
   const [{ value: view }, { value: board }, { value: unfolded }] = await Promise.all([$.state.get(ROUTES), $.state.get(BOARD), $.state.get(UNFOLDED)])
   const manner = await mannerOf($, e.surface, view)
   // The clock would have a screen reader read the pane out each second.
@@ -50,9 +48,9 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>, acts:
   // A minimized pane of the desktop app is read at a glance, and a click may not reach it.
   if (e.props.placement === 'widget') return line($.ui.resolve(e), statusParts(board ?? { agents: [] }, manner), 'wrap')
   // Only an open group lists agents that have no row on the board, and only a look over time draws them.
-  const gone = unfolded?.group || LOOK.isOverTime ? (await $.state.get(GONE)).value ?? [] : []
+  const gone = unfolded?.group || look.isOverTime ? (await $.state.get(GONE)).value ?? [] : []
   const routes = gone.length && view ? { ...view, routes: { ...goneRoutes(gone), ...view.routes } } : view
-  const shown = { view: routes, board, gone, unfolded: unfolded?.id, open: unfolded?.group, seen: unfolded?.seen, now: Date.now(), manner, look: LOOK, acts }
+  const shown = { view: routes, board, gone, unfolded: unfolded?.id, open: unfolded?.group, seen: unfolded?.seen, now: Date.now(), manner, look, acts }
   const columns = e.props.bodyColumns ?? e.viewport?.columns
   if (e.surface !== 'terminal') return appPane($.ui.resolve(e as typeof e & { surface: 'desktop' }), shown, e.surface, columns, e.props.scroll?.bodyRows)
   // For a screen reader Claude Code always prints every row of the pane, whatever room it has.
@@ -76,14 +74,14 @@ export async function drawAnswer($: EngineInterface, e: RenderInput<'CommandOutp
 }
 
 /** The line under a terminal's prompt, below the person's own. */
-export async function drawStatus($: EngineInterface, e: RenderInput<'StatusLine'>, own: RenderElement): Promise<RenderElement> {
+export async function drawStatus($: EngineInterface, e: RenderInput<'StatusLine'>, own: RenderElement, look: Look): Promise<RenderElement> {
   const [{ value: view }, { value: board }] = await Promise.all([$.state.get(ROUTES), $.state.get(BOARD)])
   const rows = e.props.maxRows - (e.props.text?.split('\n').length ?? 0)
   if (!board || rows <= 0) return own
   const kit = $.ui.resolve(e)
   const manner = await mannerOf($, e.surface, view)
-  const gone = LOOK.isOverTime ? (await $.state.get(GONE)).value ?? [] : []
-  const mark = LOOK.sign(sceneOf({ view, board, gone, manner }))
+  const gone = look.isOverTime ? (await $.state.get(GONE)).value ?? [] : []
+  const mark = look.sign(sceneOf({ view, board, gone, manner }))
   const room = e.props.columns - ASIDE
   const parts = statusParts(board, manner, room - size(mark), some => rowsOf(textOf([...mark, ...some]), room) <= rows)
   return kit.Box({ flexDirection: 'column', children: [...(e.props.text ? [own] : []), line(kit, [...mark, ...parts], 'wrap')] })

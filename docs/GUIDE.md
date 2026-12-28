@@ -109,6 +109,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. Session routing goes to none below it either, so with `opus` no prompt goes to Sonnet. If `max_tier` is weaker, `max_tier` wins |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes, the checks and [session routing](#session-routing) stop too |
+| `look` | `ladder` | [What the pane draws](#the-looks) over its list of agents |
 
 To set options in a file, put them in `~/.claude/settings.json` under the plugin's name:
 
@@ -307,7 +308,7 @@ This session: ▅ Opus 5.6, medium effort
 
 Costs are Claude Code's own estimates.
 
-[ turn routing off ]   [ close ]   Ctrl+X, then Tab to a button
+[ turn routing off ]   [ look: ladder ]   [ close ]
 ```
 
 | Part | Shows |
@@ -316,7 +317,7 @@ Costs are Claude Code's own estimates.
 | The ladder | A line for each model, the strongest on top. Agents on any other model share the line Other. A long name is cut. Before the first agent it says what work each model gets, unless routing is off or no agent can start. Then it has a mark for each agent on the one it runs on. An agent that was moved hangs from the model it would have had. Where the marks have no room, each line shows as a heavy bar the share of the agents that ran there, with a mark at its end for each at work. At the right stand the number of agents and their cost. A narrow pane leaves the cost out, and so does an app while an agent works. A model out of use says why in place of its line. Once an agent ran on it, or was moved off or past it, its line is dashed. "Not used while a limit is set" is said of one that [only a project's file adds](#override-files) |
 | What needs you | Routing being off, no agent being able to start, or a model that rests after failed calls |
 | The agents | State, task, time, cost, model, reason and effort. [How the list folds](#many-agents) says which come first and what a low window leaves out. A click, or Enter, shows the full reason, what the agent is doing, its type, when it ended, how many runs it had and its tokens in use. VS Code has one **Show details** button for all |
-| Buttons | Turn routing on or off, try a resting model again, and in a terminal close the pane. A low pane there has only those that fit, or none |
+| Buttons | Turn routing on or off, go to the next [look](#the-looks), try a resting model again, and in a terminal close the pane. A low pane there has only those that fit, or none |
 
 In a terminal, press Ctrl+X, then Tab until the agent or the button is marked, then Enter. A click works too in fullscreen rendering (`/tui fullscreen`), but not in the classic one, which draws the pane above the prompt. Shift+Tab goes the other way, and Escape goes back to the prompt. Minimized in the desktop app, the pane is one line, with the counts and the cost and no button.
 
@@ -325,6 +326,16 @@ The marks are `●` working, `✓` done, `✗` failed, `■` stopped, and `○` 
 In Claude Code's screen reader mode (`claude --ax-screen-reader`) the pane, the lines and the answers are plain text, with a word for each state, each value of a table after its head, and nothing that moves. The pane is read out whole, however low the window is. In place of the line above the prompt you hear once in a session that the pane is closed and what opens it.
 
 Costs are Claude Code's own estimates and not your bill. "At least", or `>` on the ladder, means that the cost of one agent or more isn't known. "No price" means Claude Code has none for that model. After a resume or a restart of the desktop app the pane starts empty, and after `/clear` it lists only agents that still work. `/model-router usage` still counts the agents from before.
+
+#### The looks
+
+A look is what the pane draws over its list. The list, its order and its buttons are the same in each. So is what the desktop app shows of a minimized pane, and what a screen reader reads.
+
+| Look | What it draws |
+| :- | :- |
+| `ladder` | A line for each model, the strongest on top, with a mark for each agent on the one it runs on |
+
+The button **look** names the one that is on, and a press goes to the next. It changes at once, also while agents work. An hour that you opened stays open. `/model-router look` does the same where no pane is open, and with a name it goes to that one. Either saves the option [`look`](#options), so your next sessions start with it, and other open ones follow once they read the settings again. Where the option can't be saved, the look holds for this session alone, and a line says why.
 
 #### Many agents
 
@@ -372,6 +383,7 @@ Where the agents need the rows, the line on your session and your limits is left
 | `/model-router` | Routing on or off, your limits, the session's model and effort, how `session_routing` stands for this conversation where it is on, and this session's calls |
 | `/model-router on`, `off` | [Switches routing](#switch-routing-for-this-session) for this session |
 | `/model-router view` | Opens or closes [the pane](#the-routing-pane) |
+| `/model-router look [name]` | Goes to the next [look](#the-looks) of the pane, or to the one you name, and saves it |
 | `/model-router usage [days]` | The estimated cost in all, the runs and tokens of each model, and for each agent its calls, those of them changed or refused, its models and its cost, over 7 days or the number you give. Of more than 12 agents the 10 dearest have a row each, and one row adds up the others. Where [session routing](#session-routing) acted, also the requests and tokens of your own conversations for each model, and of the requests that sorted your prompts. It goes back 180 days. After the first 100 agents on record, one row, `others`, adds up the rest, also with `--json` |
 | `/model-router models` | Each model: open, outside your limits, blocked, or resting. Also what an override file or an option has wrong |
 | `/model-router models reset` | Clears model health for every provider and address, so a resting model is tried again |

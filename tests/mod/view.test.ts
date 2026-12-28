@@ -21,7 +21,7 @@ const { began, boardOf, labelNow, forget, leaveStages, noted, openAtStart, openG
 const { again } = await import('../../plugins/model-router/hooks/mod/status.ts')
 const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/answers.ts')
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
-const { drawAnswer, drawCall, drawOffer, drawPane, drawStatus, labelled } = await import('../../plugins/model-router/hooks/view/draw.ts')
+const draws = await import('../../plugins/model-router/hooks/view/draw.ts')
 const { goneRoutes, groupsOf, inOrder, listOf, sightOf, whenOf, within } = await import('../../plugins/model-router/hooks/view/list.ts')
 const { ALL, counts, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
@@ -32,6 +32,7 @@ const { mapOf, modelIcon, stateIcon } = await import('../../plugins/model-router
 const { lookNamed } = await import('../../plugins/model-router/hooks/view/looks/index.ts')
 const { terminalPane } = await import('../../plugins/model-router/hooks/view/terminal.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
+const { drawAnswer, drawOffer, labelled } = draws
 const { runsAs } = await import('../../plugins/model-router/hooks/core/claude.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
@@ -57,8 +58,12 @@ const DONE = agent('a1', { name: 'map the module', call: 't1', model: 'claude-ha
 const FAILED = agent('a2', { name: 'fix the flaky test', call: 't2', model: 'claude-sonnet-5-5', status: 'failed', usd: 0.061, ms: 97_000 })
 const WORKING = agent('a3', { name: 'fix it again', call: 't3', model: 'claude-opus-5-5', status: 'running', usd: 0.2, started: NOW - 151_000, doing: 'Reading the fixtures', type: 'general-purpose', tokens: 21_900 })
 const BOARD: Board = { model: 'claude-opus-5-5', routing: true, now: NOW, agents: [DONE, FAILED, WORKING] }
+const LADDER = lookNamed('ladder')
+const drawCall = ($: any, e: any, row: any) => draws.drawCall($, e, row, LADDER)
+const drawPane = ($: any, e: any, acts: any, again: () => void) => draws.drawPane($, e, acts, again, LADDER)
+const drawStatus = ($: any, e: any, own: any) => draws.drawStatus($, e, own, LADDER)
 const none = async (): Promise<void> => {}
-const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, board: BOARD, manner: 'bars', look: lookNamed('ladder'), acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none }, ...more })
+const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, board: BOARD, manner: 'bars', look: LADDER, acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }, ...more })
 const lines = (parts: readonly (readonly Part[])[]): string[] => parts.map(textOf)
 
 const inTerminal = (more: Partial<Shown> = {}, columns = 100, rows = 40): string[] => said(terminalPane(kit(), shown(more), columns, rows))
@@ -817,7 +822,7 @@ test('the button of an app that turns routing off stays where it is pressed, so 
     const [on, off] = [true, false].map(routing => all(appPane(kit(), shown({ manner: 'app', view, board: { ...BOARD, routing } }), surface, columns), 'Box').find(one => below(one).some(child => child.props?.key === 'route'))!)
     // A row wraps by the full length of its text, so the line starts small and grows into the room beside the button.
     for (const { props } of [on!, off!]) assert.deepEqual([props.flexWrap, props.children[0].props.width, props.children[0].props.flexGrow, props.children[0].props.flexShrink], ['wrap', 20, 1, 1])
-    assert.deepEqual([on, off].map(said), ['off', 'on'].map(to => ['This session: Opus 5.5, medium effort · limit Opus · minimum Sonnet', `[Turn routing ${to}]`]), 'as long as before')
+    assert.deepEqual([on, off].map(said), ['off', 'on'].map(to => ['This session: Opus 5.5, medium effort · limit Opus · minimum Sonnet', `[Turn routing ${to}]`, '[Look: ladder]']), 'as long as before')
     const struck = (row: any): string => all(row, 'Text').filter(({ props }) => props.strikethrough).flatMap(said).join('')
     assert.deepEqual([on, off].map(struck), ['', 'limit Opusminimum Sonnet'], 'and none reads as one that holds')
   }
@@ -909,12 +914,12 @@ test('a model that failed is said to rest only where its calls go to others, and
 })
 
 test('a pane with room for it says how its buttons are reached, and none of them takes a letter that is meant for the prompt', () => {
-  const how = 'Ctrl+X, then Tab to a button'
-  assert.deepEqual([inTerminal({}, 68).includes(how), inTerminal({}, 67).includes(how)], [true, false])
+  const howIn = (columns: number): string | undefined => inTerminal({}, columns).find(text => text.startsWith('Ctrl+X'))
+  assert.deepEqual([87, 86, 75, 74].map(howIn), ['Ctrl+X, then Tab to a button', 'Ctrl+X, then Tab', 'Ctrl+X, then Tab', undefined])
   const view = { ...VIEW, rungs: [RUNGS[0]!, { name: 'sonnet', out: 'resting after failed calls', retry: true as const }] }
   for (const manner of ['bars', 'plain', 'spoken'] as const) for (const rows of [12, 40]) {
     const buttons = all(terminalPane(kit(), shown({ manner, view }), 80, rows), 'Button')
-    assert.equal(buttons.length, 6)
+    assert.equal(buttons.length, manner === 'spoken' ? 6 : 7)
     assert.deepEqual(buttons.filter(({ props }) => props.hotkey || props.action || props.autoFocus), [])
   }
 })
@@ -1034,7 +1039,7 @@ test('the rows of a name are counted as Claude Code wraps it, whatever letters i
 test('where not all agents have room, a pane of fewer than 9 rows has no buttons', () => {
   const agents = Array.from({ length: 30 }, (_, at) => ({ ...FAILED, id: `f${at}` }))
   const keys = (rows: number): string[] => all(terminalPane(kit(), shown({ board: { ...BOARD, agents } }), 100, rows), 'Button').map(({ props }) => props.key).filter(key => !key.startsWith('agent-'))
-  assert.deepEqual([keys(6), keys(8), keys(9)], [[], [], ['route', 'close']])
+  assert.deepEqual([keys(6), keys(8), keys(9)], [[], [], ['route', 'look', 'close']])
 })
 
 test('in a narrow pane an agent\'s time and cost end its second line, so its name has the row and all four have their reasons', () => {

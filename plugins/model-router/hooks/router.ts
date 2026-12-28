@@ -16,6 +16,7 @@ import { attached, offered } from './mod/lean'
 import { begin, edit, effortNow, forgetSession, keepSession, load, ownOf, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
 import { noteFailure } from './mod/machine'
+import { lookOf, nextLook, settleLook } from './mod/looks'
 import { signed, told } from './mod/names'
 import { isOffered, offer, withdraw } from './mod/offer'
 import { holdProgress } from './mod/progress'
@@ -64,6 +65,7 @@ function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
     unfold: id => unfold($, id),
     open: key => openGroup($, key),
     putAway: sights => putAway($, sights),
+    look: () => nextLook($, live),
   }
 }
 
@@ -78,6 +80,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const done = await next(e)
     await wake($, live)
+    await settleLook($, live).catch(() => {})
     // Not `immediate`: Claude reads the answer of a command that ran during its turn.
     await $.command.register({ name: COMMAND, description: DESCRIPTION, argumentHint: ARGUMENTS }).catch(() => {})
     await opened($, live, e)
@@ -313,12 +316,12 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch(passed)
   // Drawn for the person only.
-  on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => drawCall($, e, await next(e)))
+  on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => drawCall($, e, await next(e), await lookOf($, live)))
     .catch(passed)
-  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     if (e.surface === 'desktop') watchModel($, live, desk)
     withdraw($, desk)
-    return drawPane($, e, actsOf($, live, desk), () => again($, desk))
+    return drawPane($, e, actsOf($, live, desk), () => again($, desk), await lookOf($, live))
   })
     .catch(passed)
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -326,7 +329,7 @@ export const register: Register = (on, options) => {
     return await isOffered($, desk, e.props) ? drawOffer($, e, desk.plain, () => bringBack($, desk), under) : under
   })
     .catch(passed)
-  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => drawStatus($, e, await next(e)))
+  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => drawStatus($, e, await next(e), await lookOf($, live)))
     .catch(passed)
   on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
     const props = { ...e.props, label: labelNow(desk, e.props) }

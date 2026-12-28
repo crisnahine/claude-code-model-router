@@ -31,7 +31,7 @@ function session(count: number, working: number): { board: Board; gone: Gone[] }
   return { board: { model: 'claude-opus-5-6', routing: true, ...(working ? { now: NOW } : {}), agents: agents.slice(-30), ...(gone.length ? { past: gone.map(({ past }) => past) } : {}) }, gone }
 }
 const none = async (): Promise<void> => {}
-const shown = (look: Look, more: Partial<Shown> = {}): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look, acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none }, ...more })
+const shown = (look: Look, more: Partial<Shown> = {}): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look, acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }, ...more })
 const buttons = (pane: Node): string[] => all(pane, 'Button').map(({ props }) => String(props.key))
 const text = (words: string): any => kit().Text({ children: words })
 const LADDER = lookNamed('ladder')
@@ -56,13 +56,13 @@ test('a look is given the session worked out: sums and states for each model, wh
 })
 
 test('a name that no look has gets the first, and each has a name for people', () => {
-  for (const name of [undefined, null, 7, '', 'no such look', 'toString', '__proto__']) assert.equal(lookNamed(name).title, 'The ladder', String(name))
+  for (const name of [undefined, null, 7, '', 'no such look', 'toString', '__proto__']) assert.equal(lookNamed(name).title, 'the ladder', String(name))
   assert.equal(new Set(Object.values(LOOKS).map(({ title }) => title)).size, Object.keys(LOOKS).length)
 })
 
 const throws = (): never => { throw new Error('a fault in the look') }
 test('a look that throws leaves the list, the buttons and the marks as they are', () => {
-  const broken = safe({ title: 'broken', terminal: throws, app: throws, sign: throws, mark: throws, stateIcon: throws, modelIcon: throws })
+  const broken = safe({ name: 'ladder', title: 'broken', terminal: throws, app: throws, sign: throws, mark: throws, stateIcon: throws, modelIcon: throws })
   const tabled = safe({ ...broken, table: { head: throws, row: throws } })
   assert.deepEqual(said(terminalPane(kit(), shown(tabled, session(2, 1)), 80, 40)).filter(line => line.startsWith('task')), ['task 1', 'task 0'])
   for (const count of [0, 5, 45]) {

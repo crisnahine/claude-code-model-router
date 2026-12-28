@@ -1,6 +1,7 @@
 // What one look of the pane is: the picture over the list, and how it marks a model and a state. The list, its order, the buttons and the text for a
 // screen reader are the pane's own, the same under each look.
 import type { Elements, RenderElement } from 'claude-code'
+import type { LookName } from '../../core/config'
 import { sign, stateColor, stateMark, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { modelIcon, stateIcon } from '../svg'
@@ -16,6 +17,8 @@ export type Icon = { source: string; width: number; height: number }
 export type Line = { name: string; state: State; model?: string; time: string; cost: string; isQuiet: boolean }
 
 export type Look = {
+  name: LookName
+  /** For people, as part of a sentence. */
   title: string
   /** In a terminal: the picture in at most `width` cells, and after it lower ones for a pane with fewer rows, down to one line. None is asked for a
    *  screen reader. A `Client` in it has a `key` of its own, so that the timers of one look end as another is drawn. */

@@ -16,10 +16,14 @@
 ### Fewer options
 
 - **`/config` shows five rows in place of nine**, the one for your own conversation first, each with a new title and a short text. Their keys, values and defaults are the same. Where `/model-router` tells you to set an option, it now names the key and the value.
-- **The option `session_check` is gone**, with its question at a session's start and `/model-router check`. `/model-router` still says where your session runs below the setups that suit planning, and `/model` and `/effort` change that. The plugin now runs no command of Claude Code for you, and writes none of its options.
+- **The option `session_check` is gone**, with its question at a session's start and `/model-router check`. `/model-router` still says where your session runs below the setups that suit planning, and `/model` and `/effort` change that. The plugin now runs no command of Claude Code for you.
 - **The option `delegation` is gone**, with the note on long work that told Claude what agents are good for. To have agents, ask for them in your prompt or in your `CLAUDE.md`. Claude still reads which model fits which work, and with its first agent what a brief needs.
 - **`agent_effort` and `session_family` left `/config`.** Set them in your own `~/.claude/model-router.json`, such as `{"agent_effort": "session"}`. What you saved for them goes on counting, with the mod, with the settings hooks and without Node.js, until that file has the key. A project's `model-router.json` can't set either.
 - Whoever had `session_check` at `ask` or `delegation` at `on` reads once, at a session's start, that it is gone and what to do instead.
+
+### Added
+
+- The option [`look`](docs/GUIDE.md#the-looks), which says what the pane draws over its list. A button in the pane goes to the next look at once, and so does `/model-router look`. Both save it.
 
 ### Changed
 

@@ -80,6 +80,15 @@
         "auto",
         "off"
       ]
+    },
+    "look": {
+      "type": "string",
+      "title": "Look of the pane",
+      "description": "What the pane draws over its list of agents. Its button named look goes to the next one, and saves it here. ladder: a line for each model, with a mark for each agent on the one it runs on.",
+      "default": "ladder",
+      "options": [
+        "ladder"
+      ]
     }
   }
 }
