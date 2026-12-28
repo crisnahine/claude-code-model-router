@@ -44,6 +44,13 @@ export function stateOf(status: string): State {
 export const foldMark = (isOpen: boolean, manner: Manner): string => (manner === 'plain' ? (isOpen ? '-' : '+') : isOpen ? '▾' : '▸')
 export const stateMark = (state: State, manner: Manner): string => STATES[state][manner === 'plain' ? 'plain' : 'mark']
 export const stateColor = (state: State): string | undefined => STATES[state].color
+/** An agent's mark in a terminal, with the color of its state, or of its model while it goes on. One that is over has none, since some themes give Opus the
+ *  red of a failure. */
+export function markOf(state: State, model: string | undefined, manner: Manner): Part {
+  const [text, isOver] = [stateMark(state, manner), state === 'done' || state === 'ended']
+  const color = stateColor(state) ?? (isOver ? undefined : styleOf(model)?.color)
+  return { text, ...(color ? { color } : isOver ? { dim: true } : {}) }
+}
 
 // A model's name can come from a repository's settings, so only a short plain one is drawn.
 const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/

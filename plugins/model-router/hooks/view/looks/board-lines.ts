@@ -1,8 +1,8 @@
 // The board's lines in a terminal: the large numbers, the line that says what happened last, and one of the models. Pure, since `Client` draws them on its own thread.
 import type { RenderElement } from 'claude-code'
-import { cellsOf, clipped, clock, cut, lettersOf, modelMark, modelName, money, stateColor, stateMark, styleOf } from '../marks'
+import { cellsOf, clipped, clock, cut, lettersOf, markOf, modelMark, modelName, money, stateColor, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
-import { line } from '../parts'
+import { paneLine } from '../parts'
 import type { TerminalKit } from './look'
 import type { Scene } from './scene'
 
@@ -68,15 +68,15 @@ export const PAIRS: readonly (readonly [State, State])[] = [['working', 'waiting
 
 function numberOf([state, small]: readonly [State, State], { counts }: Face, manner: Manner, isLarge: boolean, turn?: Turn): Block {
   const [count, less] = [counts[state] ?? 0, counts[small] ?? 0]
-  const color = count ? stateColor(state) : undefined
   const isQuiet = !count || state === 'done'
-  const [figure, word] = [{ ...(color ? { color } : {}), ...(isQuiet ? { dim: true as const } : { strong: true as const }) }, { ...(isQuiet ? { dim: true as const } : { strong: true as const }) }]
-  const tint = stateColor(small)
-  const above: Cell[] = less ? [{ text: `${stateMark(small, manner)} `, ...(tint ? { color: tint } : { dim: true }) }, { text: `${less} ${small}` }] : []
-  const said = even([above, [], [...(isLarge ? [] : [{ text: `${count} `, ...word }]), { text: state, ...word }]])
+  const word = isQuiet ? { dim: true as const } : { strong: true as const }
+  // A color stands on the marks alone: in some themes it is too faint for a number to be read.
+  const marked = (one: State): Cell[] => { const mark = markOf(one, undefined, manner); return [{ ...mark, text: `${mark.text} ` }] }
+  const above: Cell[] = less ? [...marked(small), { text: `${less} ${small}` }] : []
+  const said = even([above, [], [...(isLarge ? [] : [{ text: `${count} `, ...word }]), ...(count && stateColor(state) ? marked(state) : []), { text: state, ...word }]])
   if (!isLarge) return said
   const rows = large(String(count), manner, turn && String(turn.from.counts[state] ?? 0), turn?.beat)
-  return beside([rows.map(text => [{ text, ...figure }]), said], 1)
+  return beside([rows.map(text => [{ text, ...word }]), said], 1)
 }
 
 const LARGE = /^(at least )?\$([\d,]+(?:\.\d+)?)$/
@@ -148,18 +148,17 @@ export function columnsOf(width: number): { state: number; name: number; model: 
 const TILE = 'userMessageBackground'
 /** A text on a ground of its own, in just so many cells. */
 export const tile = (kit: Pick<TerminalKit, 'Box' | 'Text'>, part: Part, width: number, isTile = true, isRight = false): RenderElement =>
-  kit.Box({ width, flexShrink: 0, ...(isRight ? { justifyContent: 'flex-end' as const } : {}), ...(isTile ? { backgroundColor: TILE } : {}), children: line(kit, [part]) })
+  kit.Box({ width, flexShrink: 0, ...(isRight ? { justifyContent: 'flex-end' as const } : {}), ...(isTile ? { backgroundColor: TILE } : {}), children: paneLine(kit, [part]) })
 
 const padded = (text: string, cells: number, isRight = false): string => (isRight ? ' '.repeat(Math.max(0, cells - cellsOf(text))) + text : text + ' '.repeat(Math.max(0, cells - cellsOf(text))))
 /** The line as the columns of the table: what happened, to which agent, on which model, and from which one and when. */
 function newsColumns({ word, state, name, model, from, at }: News, width: number, manner: Manner): Cell[] {
   const columns = columnsOf(width)
   const last = columns.time + 1 + columns.cost
-  const color = stateColor(state) ?? styleOf(model)?.color
-  const time = clock(at)
+  const [mark, time] = [markOf(state, model, manner), clock(at)]
   const source = from ? `from ${cut(modelName(from), last - 11, manner)}` : ''
   return [
-    ...(columns.state === MARKED ? [{ text: `${stateMark(state, manner)} `, ...(color ? { color } : {}), isTile: true as const }] : []),
+    ...(columns.state === MARKED ? [{ ...mark, text: `${mark.text} `, isTile: true as const }] : []),
     { text: padded(word, WORD), strong: true, isTile: true }, blank(1), { text: padded(clipped(name, columns.name, manner), columns.name), strong: true, isTile: true }, blank(1),
     { text: padded(cut(modelName(model), columns.model, manner), columns.model), isTile: true }, blank(1),
     { text: source + padded(time, last - cellsOf(source), true), isTile: true },
@@ -197,7 +196,7 @@ function newsLine(news: News, width: number, manner: Manner, turn?: Turn): Cell[
 
 /** The lines as elements. What stands on tiles keeps its columns whatever letters it has. */
 export const drawnLines = (kit: Pick<TerminalKit, 'Box' | 'Text'>, lines: readonly (readonly Cell[])[]): RenderElement => kit.Box({ flexDirection: 'column', children: lines.map(cells => (cells.some(({ isTile }) => isTile)
-  ? kit.Box({ children: cells.map(({ isTile, ...part }) => tile(kit, part, cellsOf(part.text), isTile)) }) : line(kit, cells))) })
+  ? kit.Box({ children: cells.map(({ isTile, ...part }) => tile(kit, part, cellsOf(part.text), isTile)) }) : paneLine(kit, cells))) })
 
 // ---- together
 

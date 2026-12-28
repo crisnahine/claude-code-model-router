@@ -57,10 +57,11 @@ function figures(rows: readonly string[], manner: 'bars' | 'plain'): string {
 function read(lines: readonly { text: string }[][], manner: 'bars' | 'plain'): Record<string, string> {
   const found: Record<string, string> = {}
   const parts = lines.slice(0, 3)
+  const before = (at: number): number => at - (parts[2]![at - 1]!.text === ' ' ? 2 : 3) // a failure has its mark before the word
   parts[2]!.forEach(({ text }, at) => {
     if (!['working', 'failed', 'done'].includes(text)) return
-    const start = parts[2]!.slice(0, at - 2).reduce((sum, one) => sum + one.text.length, 0)
-    found[text] = figures(parts.map(row => row.map(one => one.text).join('').slice(start, start + parts[2]![at - 2]!.text.length)), manner)
+    const start = parts[2]!.slice(0, before(at)).reduce((sum, one) => sum + one.text.length, 0)
+    found[text] = figures(parts.map(row => row.map(one => one.text).join('').slice(start, start + parts[2]![before(at)]!.text.length)), manner)
   })
   const [last] = parts[2]!.slice(-1)
   const end = parts.map(row => row.map(one => one.text).join(''))

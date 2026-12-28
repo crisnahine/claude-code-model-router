@@ -2,7 +2,7 @@
 // screen reader are the pane's own, the same under each look.
 import type { Elements, RenderElement } from 'claude-code'
 import type { LookName } from '../../core/config'
-import { sign, stateColor, stateMark, styleOf } from '../marks'
+import { markOf, sign } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { modelIcon, stateIcon } from '../svg'
 import type { Scene } from './scene'
@@ -50,10 +50,7 @@ export type Look = {
 /** The marks of a look that brings none of its own. */
 export const MARKS: Pick<Look, 'sign' | 'mark' | 'stateIcon' | 'modelIcon'> = {
   sign: ({ manner }) => sign(manner),
-  mark: (state, model, manner) => {
-    const color = stateColor(state) ?? styleOf(model)?.color
-    return { text: stateMark(state, manner), ...(color ? { color } : {}) }
-  },
+  mark: markOf,
   stateIcon: (state, model) => ({ source: stateIcon(state, model), width: 18, height: 18 }),
   modelIcon: model => ({ source: modelIcon(model), width: 14, height: 17 }),
 }

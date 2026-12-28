@@ -1,6 +1,6 @@
 // The cast in a terminal as rows of cells: who stands where, what each says of itself, and how one step of a movement looks. `cast.ts` draws it at rest, and
 // `cast-moving.ts` while something moves.
-import { ROUTE, stateColor, stateMark } from '../marks'
+import { markOf, ROUTE } from '../marks'
 import type { Part } from '../marks'
 import { acrossOf, cellsOf, figureOf, INK, NAP, REST, SORRY } from './figures'
 import type { Eyes, Step } from './figures'
@@ -63,7 +63,7 @@ export function castRows({ players, isUnder }: Stage, acts: readonly Act[] = [])
     const [shows, player, start] = [overOf(act), players[act.at], players[act.from ?? act.at]]
     if (!shows || !player || !start) return []
     if (typeof shows === 'object') return [{ x: Math.round(middle(start) + (middle(player) - middle(start)) * shows.way), text: '▪', color: ROUTE, strong: true }]
-    return [{ x: player.x + acrossOf(player.name) / 2, text: stateMark(shows, 'bars'), color: stateColor(shows) ?? figureOf(player.name).body, strong: true }]
+    return [{ x: player.x + acrossOf(player.name) / 2, ...markOf(shows, undefined, 'bars'), strong: true }]
   })
   const rows: Spot[][] = [over, [], [], []]
   for (const [at, player] of players.entries()) {

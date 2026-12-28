@@ -1,7 +1,7 @@
 // The ladder: a rung for each model, the strongest on top, and on it a bead for each agent that ran there, in the order they started.
 // An agent that was moved hangs from the rung it would have run on. Where the beads have no room, each rung shows its share of the agents.
 import type { PluginState } from 'claude-code'
-import { chip, cut, familyOf, isTelling, MODEL, merged, modelName, money, ROUTE, size, stateColor, stateMark, stateOf, styleOf } from './marks'
+import { chip, cut, familyOf, isTelling, MODEL, markOf, merged, modelName, money, ROUTE, size, stateMark, stateOf, styleOf } from './marks'
 import type { Manner, Part, State } from './marks'
 
 export type Routes = PluginState['model-router']['routes']
@@ -99,8 +99,8 @@ export function sharesOf({ rungs, beads }: Ladder, most: number): { share: numbe
 function markAt(ladder: Ladder, bead: Bead, row: number, manner: Manner): Part | undefined {
   const isPlain = manner === 'plain'
   if (row === bead.at) {
-    const color = stateColor(bead.state) ?? styleOf(ladder.rungs[row]!.name)?.color
-    return { text: stateMark(bead.state, manner), ...(color ? { color } : {}), strong: true }
+    const mark = markOf(bead.state, ladder.rungs[row]!.name, manner)
+    return mark.dim ? mark : { ...mark, strong: true }
   }
   if (bead.from === undefined) return undefined
   if (row === bead.from) return { text: isPlain ? '+' : bead.from < bead.at ? '┬' : '┴', color: ROUTE }

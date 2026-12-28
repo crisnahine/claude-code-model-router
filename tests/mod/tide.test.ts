@@ -139,9 +139,9 @@ test('without color each model has a texture of its own, in the curve as beside 
   assert.ok(lines(given).some(line => line.includes('▒▒▒')), 'Fable has one with color too, since it looks like Sonnet to many')
 })
 
-test('the names stand in the default color, and each row beside the curve names a model with its count', () => {
+test('the names stand in the color of text, and each row beside the curve names a model with its count', () => {
   const drawn = pictures(FIVE.slice(0, 3))[0].drawn
-  for (const { props } of all(drawn, 'Text')) if (typeof props.children === 'string' && /[A-Za-z0-9]/.test(props.children)) assert.equal(props.color, undefined, props.children)
+  for (const { props } of all(drawn, 'Text')) if (typeof props.children === 'string' && /[A-Za-z0-9]/.test(props.children)) assert.ok(props.dimColor || props.color === 'text', props.children)
   assert.match(said(drawn).join('\n'), /Fable +0[\s\S]*Opus +1 +\$0.250[\s\S]*Sonnet +1[\s\S]*Haiku +1/)
 })
 

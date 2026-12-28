@@ -137,7 +137,7 @@ test('only marks and figures have a color, and the sign shows which models have 
   for (const width of [30, 45, 57, 90]) {
     for (const { drawn } of cast.terminal(kit(), scene(agents), width)) {
       const shown = drawn as any
-      const colored = [...all(shown, 'Text'), ...all(shown, 'Client').flatMap(({ props }) => all(playing(props.props).surface && MOVING[props.module]!(props.props, playing(props.props).surface), 'Text'))].filter(({ props }) => props.color && typeof props.children === 'string')
+      const colored = [...all(shown, 'Text'), ...all(shown, 'Client').flatMap(({ props }) => all(playing(props.props).surface && MOVING[props.module]!(props.props, playing(props.props).surface), 'Text'))].filter(({ props }) => props.color && props.color !== 'text' && typeof props.children === 'string')
       for (const { props } of colored) if (/\d/.test(props.children)) assert.fail(`${width}: ${props.children}`)
     }
   }

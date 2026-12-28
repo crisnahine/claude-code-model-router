@@ -123,6 +123,21 @@ test('however low the pane is, an agent at work is in sight where one works, wha
   }
 })
 
+test('in a terminal a word is dimmed or has the color of text, and a finished agent never has the color of a failed one, whatever the look', () => {
+  const { board } = session(45, 4)
+  const marks = (node: Node): Node[] => all(node, 'Text').filter(({ props }) => typeof props.children === 'string' && props.children.trim())
+  for (const look of Object.values(LOOKS)) {
+    for (const [columns, rows] of [[28, 24], [80, 24], [100, 60]] as const) {
+      const pane = terminalPane(kit(), shown(look, { board }), columns, rows) as any
+      for (const { props } of [pane, ...all(pane, 'Client').map(stillOf)].flatMap(marks)) {
+        const where = `${look.name} at ${columns}: ${props.children}`
+        if (/[\p{L}\p{N}]/u.test(props.children)) assert.ok(props.dimColor ? !props.color : props.color === 'text', where)
+        if (/[✓□]/.test(props.children)) assert.ok(!['error', 'warning', 'claude', 'planMode', 'suggestion', 'autoAccept'].includes(props.color), where)
+      }
+    }
+  }
+})
+
 test('a look can say the counts itself and draw the list as a table of the same agents', () => {
   const { board, gone } = session(9, 2)
   const head = { head: () => text('NAME STATE'), row: (_: unknown, { name, state, model, time, cost }: any) => text([name, state, model, time, cost].join('|')) }

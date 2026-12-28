@@ -19,8 +19,12 @@ export function line(kit: Pick<Kit, 'Text'>, parts: readonly Part[], wrap: Wrap 
   })
 }
 
+/** The same on the ground of a terminal's pane. That is gray in the dark ANSI theme, where only words of the color `text` or dimmed ones can be read. */
+export const paneLine = (kit: Pick<Kit, 'Text'>, parts: readonly Part[], wrap?: Wrap): RenderElement =>
+  line(kit, parts.map(part => (part.color || part.back || part.dim || !part.text.trim() ? part : { ...part, color: 'text' })), wrap)
+
 /** Rows of a picture, each a line. */
-export const rowsIn = (kit: Pick<Elements['terminal'], 'Box' | 'Text'>, rows: readonly (readonly Part[])[]): RenderElement => kit.Box({ flexDirection: 'column', children: rows.map(row => line(kit, merged(row))) })
+export const rowsIn = (kit: Pick<Elements['terminal'], 'Box' | 'Text'>, rows: readonly (readonly Part[])[]): RenderElement => kit.Box({ flexDirection: 'column', children: rows.map(row => paneLine(kit, merged(row))) })
 
 /** Why a call runs where it does, in a few words: "from Opus: it only reads". */
 export function whyParts(route: Route | undefined, manner: Manner, runs?: string): Part[] {

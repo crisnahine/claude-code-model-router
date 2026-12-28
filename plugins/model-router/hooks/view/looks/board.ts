@@ -1,6 +1,6 @@
 // The board: large numbers on top, under them what happened last and the models, and the agents as a table.
 import { ladderLines } from '../ladder'
-import { cellsOf, clipped, cut, modelName, stateColor, stateMark, styleOf } from '../marks'
+import { cellsOf, clipped, cut, markOf, modelName } from '../marks'
 import type { Manner, Part } from '../marks'
 import { appBoard, appRow } from './board-app'
 import { boardLines, columnsOf, faceOf, SIZES, SLIM, tile } from './board-lines'
@@ -12,11 +12,10 @@ const APART = 1
 /** An agent in one row of the table. What needs nobody any more is quiet. */
 function row(kit: TerminalKit, { name, state, model, time, cost, isQuiet }: Line, width: number, manner: Manner): ReturnType<TerminalKit['Box']> {
   const columns = columnsOf(width)
-  const color = stateColor(state) ?? styleOf(model)?.color
   const [loud, plain]: [Omit<Part, 'text'>, Omit<Part, 'text'>] = isQuiet ? [{ dim: true }, { dim: true }] : [{ strong: true }, {}]
   const word = tile(kit, { text: state, ...loud }, columns.state - (width < SLIM ? 0 : 2))
   return kit.Box({ width, columnGap: APART, children: [
-    width < SLIM ? word : kit.Box({ width: columns.state, flexShrink: 0, children: [tile(kit, { text: stateMark(state, manner), ...(color ? { color } : {}) }, 2), word] }),
+    width < SLIM ? word : kit.Box({ width: columns.state, flexShrink: 0, children: [tile(kit, markOf(state, model, manner), 2), word] }),
     tile(kit, { text: clipped(name, columns.name, manner), ...loud }, columns.name),
     tile(kit, { text: model ? cut(modelName(model), columns.model, manner) : ' ', ...plain }, columns.model),
     tile(kit, { text: cellsOf(time) > columns.time ? time.split(' ')[0]! : time || ' ', dim: true }, columns.time, true, true),

@@ -320,7 +320,7 @@ Costs are Claude Code's own estimates.
 
 In a terminal, press Ctrl+X, then Tab until the agent or the button is marked, then Enter. A click works too in fullscreen rendering (`/tui fullscreen`), but not in the classic one, which draws the pane above the prompt. Shift+Tab goes the other way, and Escape goes back to the prompt. Minimized in the desktop app, the pane is one line, with the counts and the cost and no button.
 
-The marks are `●` working, `✓` done, `✗` failed, `■` stopped, and `○` waiting, or its end isn't known. Where Haiku's mark is `.`, they are `*`, `v`, `x`, `#` and `~`. Failed and stopped have a color of their own, and the others their model's, but a done one in the look `night` has none. In a terminal only the marks and the lines have a color, since some themes have shades that can't be read as words on the pane's ground.
+The marks are `●` working, `✓` done, `✗` failed, `■` stopped, and `○` waiting, or its end isn't known. Where Haiku's mark is `.`, they are `*`, `v`, `x`, `#` and `~`. Failed and stopped have a color of their own, and working and waiting their model's. A done one has none in a terminal, since some themes give Opus the red of a failure. Words have no color there either, as some shades can't be read on the pane's ground.
 
 In Claude Code's screen reader mode (`claude --ax-screen-reader`) the pane, the lines and the answers are plain text, with a word for each state, each value of a table after its head, and nothing that moves. The pane is read out whole, however low the window is. In place of the line above the prompt you hear once in a session that the pane is closed and what opens it.
 

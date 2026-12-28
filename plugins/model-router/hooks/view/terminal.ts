@@ -12,7 +12,7 @@ import { sceneOf } from './looks/scene'
 import type { Scene } from './looks/scene'
 import { cellsOf, chip, clipped, cut, foldMark, held, joined, MODEL, modelName, money, ROUTE, rowsOf, sign, size, stateColor, stateOf, textOf, urgent } from './marks'
 import type { Part } from './marks'
-import { line } from './parts'
+import { paneLine } from './parts'
 
 type Kit = Elements['terminal']
 /** A part of the pane and the rows it takes. What unfolded lines add to an agent's is told apart: a press on one moves nothing else. */
@@ -30,7 +30,7 @@ const OPENED = 200 // the rows of an open group
 const [LEFT, BAR, RIGHT] = [2, 1, 3]
 
 const longest = (text: string): number => Math.max(...text.split(' ').map(cellsOf))
-const words = (kit: Kit, parts: readonly Part[], room: number): Block => ({ rows: rowsOf(textOf(parts), room), drawn: line(kit, parts, 'wrap') })
+const words = (kit: Kit, parts: readonly Part[], room: number): Block => ({ rows: rowsOf(textOf(parts), room), drawn: paneLine(kit, parts, 'wrap') })
 const quiet = (kit: Kit, text: string, room: number): Block => words(kit, [{ text, dim: true }], room)
 const height = (blocks: readonly Block[], rowGap = 0): number => blocks.reduce((sum, { rows }) => sum + rows, rowGap * Math.max(0, blocks.length - 1))
 const column = (kit: Kit, blocks: readonly Block[], paddingLeft = 0): Block => ({ rows: height(blocks), drawn: kit.Box({ flexDirection: 'column', paddingLeft, children: blocks.map(({ drawn }) => drawn) }) })
@@ -40,16 +40,16 @@ const column = (kit: Kit, blocks: readonly Block[], paddingLeft = 0): Block => (
 function ends(kit: Kit, width: number, left: readonly Part[], right: readonly Part[], mark?: Part): Block {
   const start = (room: number): Block => {
     const said = words(kit, left, room)
-    return { rows: said.rows, drawn: kit.Box({ flexShrink: 1, columnGap: 1, children: [...(mark ? [kit.Box({ flexShrink: 0, children: line(kit, [mark]) })] : []), kit.Box({ flexShrink: 1, children: said.drawn })] }) }
+    return { rows: said.rows, drawn: kit.Box({ flexShrink: 1, columnGap: 1, children: [...(mark ? [kit.Box({ flexShrink: 0, children: paneLine(kit, [mark]) })] : []), kit.Box({ flexShrink: 1, children: said.drawn })] }) }
   }
   const whole = width - (mark ? size([mark]) + 1 : 0)
   const room = whole - 2 - size(right)
   const alone = start(whole)
   if (!right.length) return alone
-  const apart = column(kit, [alone, mark ? { rows: 1, drawn: kit.Box({ justifyContent: 'flex-end', children: line(kit, right) }) } : words(kit, right, width)])
+  const apart = column(kit, [alone, mark ? { rows: 1, drawn: kit.Box({ justifyContent: 'flex-end', children: paneLine(kit, right) }) } : words(kit, right, width)])
   const beside = room > 0 ? rowsOf(textOf(left), room) : Infinity
   if (apart.rows < beside || (apart.rows === beside && longest(textOf(left)) >= room)) return apart
-  return { rows: beside, drawn: kit.Box({ justifyContent: 'space-between', columnGap: 2, children: [start(room).drawn, kit.Box({ flexShrink: 0, children: line(kit, right) })] }) }
+  return { rows: beside, drawn: kit.Box({ justifyContent: 'space-between', columnGap: 2, children: [start(room).drawn, kit.Box({ flexShrink: 0, children: paneLine(kit, right) })] }) }
 }
 
 const countParts = (agents: readonly Agent[], shown: Shown): Part[] => joined(counts(agents, shown.board?.past).map(({ state, count }) => countPart(state, count, shown.manner)), shown.manner)
@@ -122,7 +122,7 @@ function agentRow(kit: Kit, agent: Agent, shown: Sized, width: number, isCut = f
   const facts = width < NARROW ? [...on, room] : factParts(agent, shown.board?.now, [...on, room, { text: '  ' }])
   const mark = markPart(agent, shown)
   const said = isCut ? clipped(agent.name, Math.max(1, width - size([mark]) - 3 - size(facts)), shown.manner) : agent.name
-  const row = isCut ? { rows: 1, drawn: kit.Box({ justifyContent: 'space-between', columnGap: 2, children: [line(kit, [mark, { text: ` ${said}` }]), kit.Box({ flexShrink: 0, children: line(kit, facts) })] }) }
+  const row = isCut ? { rows: 1, drawn: kit.Box({ justifyContent: 'space-between', columnGap: 2, children: [paneLine(kit, [mark, { text: ` ${said}` }]), kit.Box({ flexShrink: 0, children: paneLine(kit, facts) })] }) }
     : ends(kit, width, [{ text: said }], facts, mark)
   return agentBlock(kit, agent, shown, width, [row], isUnfolded(agent, shown)
     ? [...(said === agent.name ? [] : [under(kit, shown, width, [[{ text: agent.name, strong: true }]])]), under(kit, shown, width, [...runsOf(agent, shown), ...figures(agent, shown, width)]), ...unfolded(kit, agent, shown, width)] : [])
@@ -131,7 +131,7 @@ const cutRow = (kit: Kit, agent: Agent, shown: Sized, width: number): Block => a
 
 /** The line over those that failed or were stopped, with the button that puts them among the others that are over. */
 const troubleHead = (kit: Kit, trouble: readonly Agent[], shown: Shown): Block => ({ rows: 1, drawn: kit.Box({ paddingLeft: BAR, justifyContent: 'space-between', columnGap: 2, children: [
-  line(kit, [{ text: 'Failed or stopped', strong: true }]), kit.Button({ key: 'seen', label: 'seen', onPress: () => shown.acts.putAway(trouble.map(sightOf)) }),
+  paneLine(kit, [{ text: 'Failed or stopped', strong: true }]), kit.Button({ key: 'seen', label: 'seen', onPress: () => shown.acts.putAway(trouble.map(sightOf)) }),
 ] }) })
 
 /** A group as a press on it opens it: when its agents ended, how, and what they cost. */
@@ -183,7 +183,7 @@ function buttons(kit: Kit, shown: Shown, width: number, most = Infinity): Block 
     end += label.length + BRACKETS + APART
   }
   const how = HOW.find(({ length }) => wide(made) + length <= width)
-  return { rows, drawn: kit.Box({ columnGap: APART, flexWrap: 'wrap', children: [...made.map(one => kit.Button(one)), ...(how ? [line(kit, [{ text: how, dim: true }], 'wrap')] : [])] }) }
+  return { rows, drawn: kit.Box({ columnGap: APART, flexWrap: 'wrap', children: [...made.map(one => kit.Button(one)), ...(how ? [paneLine(kit, [{ text: how, dim: true }], 'wrap')] : [])] }) }
 }
 
 /** The list, the only part that scrolls. */
@@ -200,7 +200,7 @@ const page = (kit: Kit, sections: readonly Block[], rowGap: number): Block => ({
 
 /** Sections that keep together in a page with gaps between its own. */
 const together = (kit: Kit, sections: readonly Block[]): Block => ({ ...page(kit, sections, 0), hasMargins: true })
-const blank = (kit: Kit): Block => ({ rows: 1, drawn: line(kit, []) })
+const blank = (kit: Kit): Block => ({ rows: 1, drawn: paneLine(kit, []) })
 /** Blocks in one column, with an empty row between each two of the sections that hold any. */
 const apart = (kit: Kit, sections: readonly (readonly Block[])[], isApart: boolean): Block[] =>
   sections.filter(({ length }) => length).flatMap((some, at) => (at && isApart ? [blank(kit), ...some] : [...some]))
@@ -258,7 +258,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const headed = ([picture]: readonly Block[]): Block[] => (!picture?.hasSums ? [head, ...(picture ? [picture] : [])] : [title, ...(picture === pictures[0] ? [blank(kit)] : []), picture])
   const noted = (isShort = false): Block[] => {
     const notes = notices(shown, isShort).map((text): Block => (manner === 'spoken' ? words(kit, [{ text }], width)
-      : { rows: rowsOf(text, width - 2), drawn: kit.Box({ columnGap: 1, children: [line(kit, [{ text: '!', color: ROUTE, strong: true }]), line(kit, [{ text }], 'wrap')] }) }))
+      : { rows: rowsOf(text, width - 2), drawn: kit.Box({ columnGap: 1, children: [paneLine(kit, [{ text: '!', color: ROUTE, strong: true }]), paneLine(kit, [{ text }], 'wrap')] }) }))
     return notes.length ? [column(kit, notes)] : []
   }
   const said = noted()

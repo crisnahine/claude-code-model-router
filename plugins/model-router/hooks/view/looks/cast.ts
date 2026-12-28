@@ -3,7 +3,7 @@
 import { BAD, chip, cut, familyOf, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, sign, size, stateColor, stateMark, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { folded } from '../ladder'
-import { line, rowsIn } from '../parts'
+import { paneLine, rowsIn } from '../parts'
 import { altOf, plays, svg } from '../svg'
 import { ASLEEP, castRows, lengthOf, moveOf, overOf, restOf } from './cast-lines'
 import type { Act, Event, Player, Stage, Stance } from './cast-lines'
@@ -218,7 +218,7 @@ export const cast: Look = {
     // It stays a `Client` once nothing works, so that the last end is seen too. At rest that has no timer.
     const figures = counts.length ? kit.Client({ key: 'cast', module: './cast-moving.ts', props: stage, width, height: rows.length }) : rowsIn(kit, rows)
     // Before the first agent the lines say what work each figure gets.
-    return [counts.length ? { rows: rows.length, drawn: figures } : { rows: rows.length + 1 + lines.length, drawn: kit.Box({ flexDirection: 'column', children: [figures, line(kit, []), picture(lines).drawn] }) }, ...small]
+    return [counts.length ? { rows: rows.length, drawn: figures } : { rows: rows.length + 1 + lines.length, drawn: kit.Box({ flexDirection: 'column', children: [figures, paneLine(kit, []), picture(lines).drawn] }) }, ...small]
   },
   app: (kit, scene, width) => {
     const all = [...scene.models].reverse()

@@ -4,7 +4,7 @@ import type { ClientModule } from 'claude-code'
 import { ladderLines } from '../ladder'
 import type { Ladder } from '../ladder'
 import type { Manner } from '../marks'
-import { line } from '../parts'
+import { paneLine } from '../parts'
 
 const BEAT_MS = 160
 
@@ -18,7 +18,7 @@ const Moving: ClientModule<{ ladder: Ladder; width: number; manner: Manner }, nu
   }
   const { Box, Text } = surface.elements
   const frame = surface.isMotionReduced ? undefined : surface.state ?? 0
-  return Box({ flexDirection: 'column', children: ladderLines(ladder, width, manner, frame).map(parts => line({ Text }, parts)) })
+  return Box({ flexDirection: 'column', children: ladderLines(ladder, width, manner, frame).map(parts => paneLine({ Text }, parts)) })
 }
 
 export default Moving

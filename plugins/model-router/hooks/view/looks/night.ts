@@ -2,7 +2,7 @@
 // porter's lift stands where the last one started.
 import { modelMark, modelName, money, size, stateMark, styleOf } from '../marks'
 import type { Part } from '../marks'
-import { line } from '../parts'
+import { paneLine } from '../parts'
 import { WIDEST } from '../svg'
 import { MARKS } from './look'
 import type { Look, Picture, TerminalKit } from './look'
@@ -54,7 +54,7 @@ function terminal(kit: TerminalKit, scene: Scene, width: number): Picture[] {
     return [{ rows: rows.length, drawn: kit.Client({ key: 'night', module: './night-moving.ts', props: { house, width, size, manner }, width, height: rows.length }) }]
   })
   const parts = lineOf(scene, width)
-  return [...houses, ...(parts ? [{ rows: 1, drawn: line(kit, parts) }] : [])]
+  return [...houses, ...(parts ? [{ rows: 1, drawn: paneLine(kit, parts) }] : [])]
 }
 
 const SIGNED = 6 // windows in the sign, before the words that count them
@@ -78,7 +78,5 @@ export const night: Look = {
     return picture && kit.Svg({ ...picture, width: WIDEST })
   },
   sign,
-  // What is done has no color, so that no model's red stands beside a failure's.
-  mark: (state, model, manner) => (state === 'done' ? { text: stateMark(state, manner), dim: true } : MARKS.mark(state, model, manner)),
   stateIcon: (state, model) => ({ source: iconOf(state, model), width: 18, height: 18 }),
 }

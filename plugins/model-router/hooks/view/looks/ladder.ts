@@ -1,7 +1,7 @@
 // The ladder: a rung for each model, the strongest on top, with a mark for each agent on the one it runs on.
 import { ladderLines } from '../ladder'
 import type { Ladder } from '../ladder'
-import { line } from '../parts'
+import { paneLine } from '../parts'
 import { mapOf, WIDEST } from '../svg'
 import { MARKS } from './look'
 import type { Look } from './look'
@@ -17,7 +17,7 @@ export const ladder: Look = {
     const [ladder, { manner }] = [ladderIn(scene), scene]
     const lines = ladderLines(ladder, width, manner)
     return [{ rows: lines.length, drawn: scene.isWorking ? kit.Client({ key: 'ladder', module: './ladder-moving.ts', props: { ladder, width, manner }, width, height: lines.length })
-      : kit.Box({ flexDirection: 'column', children: lines.map(parts => line(kit, parts)) }) }]
+      : kit.Box({ flexDirection: 'column', children: lines.map(parts => paneLine(kit, parts)) }) }]
   },
   app: (kit, scene, width) => (scene.models.length ? kit.Svg({ ...mapOf(ladderIn(scene), width), width: WIDEST }) : undefined),
 }
