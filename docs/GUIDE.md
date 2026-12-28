@@ -283,7 +283,7 @@ While the pane isn't on the screen, a line above the prompt brings it back:
 ▁▃▅▇ Model Router  [ open the pane ]  Ctrl+X, Tab, Enter
 ```
 
-Click the button, or press Ctrl+X, then Tab, then Enter. The line names these keys only in a terminal without fullscreen rendering, where a click doesn't reach the button. It goes as the pane comes. In a terminal, Ctrl+X, then Ctrl+A folds away what plugins show above the prompt, and brings it back.
+Click the button, or press Ctrl+X, then Tab, then Enter. The line names these keys only in a terminal without fullscreen rendering, where a click doesn't reach the button. It goes as the pane comes. In a terminal, Ctrl+X, then Ctrl+A folds away what plugins show above the prompt, and brings it back. In a low terminal the line can go while agents work, since Claude Code needs the rows for its own list of them. `/model-router view` works then too (measured by hand on 2.1.358, with four agents at 80 by 24).
 
 The pane looks like this, with figures that are made up:
 
