@@ -1,6 +1,6 @@
 // The file behind an agent: Claude Code names where the definition it uses comes from, and this reads the files that source may hold.
 import type { EngineInterface, FsEntry } from 'claude-code'
-import { agentIn, definitionAmong, isOf, LARGEST } from '../core/agents'
+import { agentIn, definitionAmong, HEAD, isOf, LARGEST } from '../core/agents'
 import type { AgentFile, Offer } from '../core/agents'
 import { unseen } from '../core/claude'
 import { ANYTHING, asksIn, together } from '../core/lean'
@@ -10,7 +10,6 @@ import { parsed, slashed } from '../core/world'
 import { foldersOf, homes, madeOf, textOf } from './machine'
 import type { Seen } from './machine'
 
-const HEAD = 24_000 // how much of an agent file is read
 // The entries looked at for one source, and of a project's the folders and the frontmatter in all: a repository can hold any number, and long ones take a moment
 // each. So many files are read at once.
 const [MOST, PLACES, TEXT, ONCE] = [5_000, 1_000, 4_000_000, 50]

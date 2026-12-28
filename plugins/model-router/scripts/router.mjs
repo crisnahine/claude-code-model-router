@@ -3451,6 +3451,7 @@ import { readdir as readdir5, readFile as readFile3, realpath as realpath3, stat
 import { basename as basename4, dirname as dirname4, join as join6, resolve as resolve4 } from "node:path";
 
 // hooks/core/agents.ts
+var HEAD2 = 24e3;
 var LARGEST = 1048576;
 var OPENER = /^\ufeff?---[^\S\n]*\n/;
 var KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/;
@@ -5145,7 +5146,6 @@ function partsOf({ path: root, manifest, told: told2 }, kind) {
 }
 
 // classic/agents.ts
-var HEAD2 = 24e3;
 var MOST = 5e3;
 var AT_ONCE2 = 100;
 var builtIn = ({ env }) => truthy(env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS) && env.CLAUDE_CODE_ENTRYPOINT?.startsWith("sdk") ? [] : truthy(env.CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS) ? BUILT_IN.filter((name) => name !== "Explore" && name !== "Plan") : BUILT_IN;
