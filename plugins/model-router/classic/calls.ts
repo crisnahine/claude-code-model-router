@@ -1,5 +1,5 @@
 // An Agent call: its model and effort as it starts, and what its result or its failure shows of the models.
-import { movedOutside, offerAfter, ranOn, swapped } from '../hooks/core/after'
+import { isOfOne, movedOutside, offerAfter, ranOn, swapped } from '../hooks/core/after'
 import { atBrief, counted, later, owed } from '../hooks/core/book'
 import { markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
 import type { Call, Routed } from '../hooks/core/call'
@@ -142,10 +142,14 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
   if (mode !== 'auto') return null
   const sent = found.session.sent[call]
   const familyOf = (model: string): string | null => found.setup.ranFamily(model)
-  const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [], familyOf)
+  const used = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [], familyOf)
+  const { by } = found.session.ends[String(result.agentId)] ?? {}
+  // A version that took over before any answer did all the work, though the result names the one that was asked first too.
+  const isTakenOver = !!by && used.length > 0 && used.every(one => isOfOne(found.setup, one, by))
+  const models = isTakenOver ? [] : used
   // It names the model of a first request that failed too, which the agent's transcript doesn't.
   const outside = movedOutside(found.setup, String(result.agentType ?? ''), models)
-  const ranAs = typeof result.resolvedModel === 'string' ? result.resolvedModel : undefined
+  const ranAs = isTakenOver ? by : typeof result.resolvedModel === 'string' ? result.resolvedModel : undefined
   const own = [...(models.length ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs)
   const refused = isBack && !caller && verifyGate ? await neverStarted(hook, found.session) : []

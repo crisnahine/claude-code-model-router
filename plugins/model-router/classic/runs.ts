@@ -13,7 +13,7 @@ import { hookNotice, skillsNote, startNote } from '../hooks/core/notes'
 import { taskOf } from '../hooks/core/call'
 import { lazy } from '../hooks/core/lists'
 import { leftAlone } from '../hooks/core/pick'
-import { ended, requested, started, without } from '../hooks/core/records'
+import { ended, requested, started, switched, without } from '../hooks/core/records'
 import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, noPrograms, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
 import type { Work } from '../hooks/core/work'
 import { isDict } from '../hooks/core/text'
@@ -421,8 +421,10 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const family = reg.family(model ? ranOn(setup, model) : models.at(-1))
   const at = log.effort ?? effort
   const isOneModel = new Set(models).size <= 1
+  const answers = log.models.filter(one => !one.isAsked).map(one => one.name)
+  const by = switched(answers, name => setup.ranFamily(name)).length ? undefined : answers.at(-1)
   const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: isBack && isOneModel,
-    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(stays ? { stays } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(sent?.asked && sent.cap && reg.stronger(sent.asked, sent.cap) ? { sent: { asked: sent.asked, cap: sent.cap } } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
+    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(stays ? { stays } : {}), ...(by ? { by } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(sent?.asked && sent.cap && reg.stronger(sent.asked, sent.cap) ? { sent: { asked: sent.asked, cap: sent.cap } } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work
     for (const { path, at } of [...edits, ...changed]) work = wrote(work, path, at, at, false)

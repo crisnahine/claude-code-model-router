@@ -2745,6 +2745,10 @@ function offerAfter(setup, call, asked) {
   return offer ? `The '${asked}' model looks unavailable here. This agent call re-issued with model: "${offer}" runs on a usable model.` + (setup.rests(asked) ? " Model Router will route around it for up to a day." : "") : null;
 }
 var ranOn2 = (setup, model) => setup.requested(model) ?? model;
+function isOfOne(setup, one, other) {
+  const family = setup.ranFamily(one);
+  return !!family && family === setup.ranFamily(other);
+}
 var isManaged = (setup, around2, family) => managedPins(setup.input.options, around2).some((name) => [setup.known(name), setup.requested(name)].includes(family));
 function strayedTo(setup, { around: around2 }, model) {
   const { reg, input: { options } } = setup;
@@ -5783,6 +5787,8 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const family = reg.family(model ? ranOn2(setup, model) : models.at(-1));
   const at = log.effort ?? effort;
   const isOneModel = new Set(models).size <= 1;
+  const answers = log.models.filter((one) => !one.isAsked).map((one) => one.name);
+  const by = switched(answers, (name2) => setup.ranFamily(name2)).length ? void 0 : answers.at(-1);
   const end = {
     at: now,
     ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null,
@@ -5792,6 +5798,7 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
     ...outside3 ? { isToldMoved: true } : {},
     ...stopped ? { stopped } : {},
     ...stays ? { stays } : {},
+    ...by ? { by } : {},
     ...ranOut || last?.strayed ? { strayed: ranOut || last.strayed } : {},
     ...sent?.asked && sent.cap && reg.stronger(sent.asked, sent.cap) ? { sent: { asked: sent.asked, cap: sent.cap } } : {},
     ...Object.keys(open3).length ? { away: open3 } : {}
@@ -5918,9 +5925,12 @@ async function afterAgent(hook) {
   if (mode !== "auto") return null;
   const sent = found.session.sent[call];
   const familyOf = (model) => found.setup.ranFamily(model);
-  const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [], familyOf);
+  const used = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [], familyOf);
+  const { by } = found.session.ends[String(result.agentId)] ?? {};
+  const isTakenOver = !!by && used.length > 0 && used.every((one) => isOfOne(found.setup, one, by));
+  const models = isTakenOver ? [] : used;
   const outside3 = movedOutside(found.setup, String(result.agentType ?? ""), models);
-  const ranAs = typeof result.resolvedModel === "string" ? result.resolvedModel : void 0;
+  const ranAs = isTakenOver ? by : typeof result.resolvedModel === "string" ? result.resolvedModel : void 0;
   const own2 = [...models.length ? [swapped(models)] : [], ...sent?.note ? [sent.note] : []];
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs);
   const refused2 = isBack && !caller && verifyGate ? await neverStarted(hook, found.session) : [];

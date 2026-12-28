@@ -2026,6 +2026,19 @@ test('a run on another model than its alias counts against it, and one that swit
   assert.equal(existsSync(join(m.data, 'health.json')), false)
 })
 
+test('a run whose every answer came from the version before its model switched none, and one that moved after an answer did', async () => {
+  const [now, before, haiku] = ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+  for (const [answers, told] of [[[before], null], [[before, before], null], [[now, before], `${now} to ${before}`], [[haiku], `${now} to ${haiku}`]] as [string[], string | null][]) {
+    const m = machine()
+    await m.agent({ model: 'sonnet' })
+    const rows = answers.map((model, n) => transcript([['Read', {}, 1, 2]], { model, from: NOW + n * 10 })).join('\n')
+    await stops(m, 'a1', [], { agent_transcript_path: m.write('run.jsonl', rows), model: answers.at(-1) })
+    const said = await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: now, modelsUsed: [now, answers.at(-1)] } }), NOW + 1000)
+    assert.equal(/switched models mid-run \((.*?)\)/.exec(said)?.[1] ?? null, told, answers.join())
+    if (!told) assert.equal(marksOf(m).sonnet.ranAs, before)
+  }
+})
+
 test('a run that was answered under another name of its model switched none, and shows that the model works', async () => {
   for (const [names, env, options] of [[['prod-sonnet', 'claude-sonnet-5-6'], {}, {}], [['sonnet', 'claude-sonnet-5-6'], {}, {}], [['corp-llm', 'claude-sonnet-5-6'], { ANTHROPIC_DEFAULT_SONNET_MODEL: 'corp-llm' }, {}],
     [['corp-own', 'claude-sonnet-5-6'], {}, { session_family: 'sonnet' }]] as [string[], Dict, Dict][]) {

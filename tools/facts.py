@@ -2116,6 +2116,8 @@ def version_before(h):
     yield "the agent runs on the version before", ran.models("A") == ["claude-sonnet-5-6", "claude-sonnet-5-5"]
     yield "and the hook of the first request is closed", re.findall(r"ENDED (\S+) (\w+)\.", ran.log) == [("claude-sonnet-5-6", "closed"), ("claude-sonnet-5-5", "answered")]
     yield "with the mod Claude reads of no switch", "switched models mid-run" not in said_in(ran.rows[-1])
+    ran = h.session(agent("A", "sonnet"), router="hooks", fails=("claude-sonnet-5-6",))
+    yield "nor without it", ran.models("A") == ["claude-sonnet-5-6", "claude-sonnet-5-5"] and "switched models mid-run" not in said_in(ran.rows[-1])
 
 
 @case
