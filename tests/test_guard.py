@@ -1047,6 +1047,27 @@ class Hook(Guarded):
             self.write(theirs, given)
             self.assertIsNone(self.hook("step", self.step("team-x"), **{CAP: "opus"}), given)
 
+    def test_without_node_an_agent_on_a_claude_model_of_a_newer_family_stops_under_max_tier(self):
+        own, said = self.home / ".claude/settings.json", "this agent ran on {}, of a family that nothing here knows, which counts as above the max_tier the user set (opus)"
+        stopped = lambda told, given=None, **env: (self.hook("step", {**(given or {}), **self.step(told)}, **{CAP: "opus", **env}) or {}).get("stopReason", "")  # noqa: E731
+        for told in ("claude-titan-1-0", "claude-titan-1", "claude-titan-1-0-20270101", "us.anthropic.claude-titan-1-0-v1:0"):
+            self.assertIn(said.format(told), stopped(told), told)
+            self.assertIn(said.format(told), stopped(f"{told}[1m]"), told)
+        self.assertEqual(stopped("claude-titan-1-0", **{CAP: "fable"}) + stopped("claude-titan-1-0", **{CAP: "none", FLOOR: "opus"}), "", "it counts as the strongest")
+        for told in ("my-titan", "corp/claude-titan-1-0", "claude-titan-team"):
+            self.assertEqual(stopped(told), "", "a gateway's own name says nothing of its model")
+        talk = {"transcript_path": str(self.write(self.top / "talk.jsonl", '{"type":"assistant","requestedModel":"claude-titan-1-0[1m]"}\n'))}
+        self.assertEqual(stopped("claude-titan-1-0", talk), "", "the session's own")
+        self.assertIn(said.format("claude-titan-2-0"), stopped("claude-titan-2-0", talk))
+        self.assertEqual(stopped("claude-titan-1-0", CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-titan-1-0"), "", "managed settings can pin it")
+        self.assertIn(said.format("claude-titan-1-0"), stopped("claude-titan-1-0", CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="corp-llm"))
+        self.write(own, {"modelOverrides": {"claude-sonnet-5-6": "claude-titan-1-0"}})
+        self.assertEqual(stopped("claude-titan-1-0"), "", "the person's own settings say what it is")
+        self.write(own, {"modelOverrides": {"claude-titan-1-0": "claude-sonnet-5-6"}})
+        self.assertEqual(stopped("claude-titan-1-0"), "", "it runs on another one")
+        self.write(own, {"modelOverrides": {"claude-sonnet-5-6": "claude-titan-2-0", "claude-haiku-5-5": "corp-llm"}})
+        self.assertEqual(stopped("claude-sonnet-5-6"), "")
+
     def test_node_starts_for_each_name_that_is_no_whole_id_of_a_model_inside(self):
         node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "sonnet"}
         for model in ("claude-haiku-5-5", "claude-haiku-5", "claude-sonnet-5-6[1m]", "claude-haiku-4-5-20251001", "claude-haiku-4-5@20251001", "anthropic.claude-sonnet-5-6", "us.anthropic.claude-haiku-4-5-20251001-v1:0", "us-gov.anthropic.claude-haiku-4-5-v1"):

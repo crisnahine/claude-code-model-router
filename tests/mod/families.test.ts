@@ -37,7 +37,6 @@ const lists: Record<string, [found: readonly string[], wanted?: readonly string[
   'scripts/guard.sh: family': [words(body(guard, 'family'), /for tier in ([a-z ]+);/)],
   'scripts/guard.sh: sets': [words(guard, /anthropic_default_\(([a-z|]+)\)/)],
   'scripts/guard.sh: gather': [all(body(guard, 'gather'), /"([a-z]+)=\$\{ANTHROPIC_DEFAULT_([A-Z]+)_MODEL-\}"/g), families.map(name => `${name} ${name.toUpperCase()}`)],
-  'scripts/guard.sh: the names that odd takes for sure': [words(body(guard, 'odd'), /\)\?\|([a-z|]+)\)\$'/)],
   'scripts/guard.sh: the models that a refused call may name': [words(guard, /inside=\n +for tier in ([a-z ]+);/)],
   'scripts/guard.sh: the alias of a call': [all(guard, /alias=\$\{ANTHROPIC_DEFAULT_([A-Z]+)_MODEL-\}/g).map(name => name.toLowerCase())],
 }

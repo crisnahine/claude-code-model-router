@@ -23,6 +23,7 @@
 - Without the mod, an agent whose request and answer name one model in two ways, such as `opus` and `claude-opus-5-6`, is no longer told as one that switched models. Its run counts as proof that the model works.
 - **An agent file over 1 MiB no longer counts.** Claude Code skips such a file and runs the next one of that name. The mod went by the one it skips, so it chose by the wrong model and effort.
 - **A linked worktree with agents of its own no longer gets those of its main copy.** Claude Code has none of them there, while the mod still read their files.
+- **Without Node.js, an agent on a Claude model of a newer family stops under `max_tier`.** The shell guard let it go on, since it knew no rank for that family. It now counts as the strongest, as with the mod, but for your session's own model.
 
 ### For contributors
 

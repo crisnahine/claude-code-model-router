@@ -206,6 +206,14 @@ gather() {
 # the limits before the others. The name counts as it is written, and only one that nobody wrote so goes by its other form, with [1m] or without.
 # Else the session's own model is what `session_family` says. That one is the last that its transcript names.
 latest=
+# Sets `latest` to the session's own model, behind a `=`, once.
+own_model() {
+  [ -z "$latest" ] || return 0
+  talk=$(strings 's/"tool_input".*//' | given transcript_path | tr '?' '/')
+  [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o '"requestedModel":"[^"]*"' | tail -n 1 | sed -e 's/"$//' -e 's/.*"//' | names)
+  latest="=${latest%"[1m]"}"
+}
+said=
 stands() {
   family "$1"
   [ -z "$family" ] && [ -n "$1" ] || return 0
@@ -219,10 +227,8 @@ stands() {
   done
   unset IFS
   if [ -z "$found" ] && [ -n "${CLAUDE_PLUGIN_OPTION_SESSION_FAMILY-}" ]; then
-    if [ -z "$latest" ]; then
-      talk=$(strings 's/"tool_input".*//' | given transcript_path | tr '?' '/')
-      [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o '"requestedModel":"[^"]*"' | tail -n 1 | sed -e 's/"$//' -e 's/.*"//' | names)
-      latest="=${latest%"[1m]"}"
+    own_model
+    if [ -z "$said" ]; then
       # That it isn't above max_tier takes the person's own settings, as above. One under min_tier would keep an agent running too.
       said=$(plain "$CLAUDE_PLUGIN_OPTION_SESSION_FAMILY"); rank "$said"
       if { [ "$cap" = 0 ] || [ "$rank" -le "$cap" ]; } && theirs_set SESSION_FAMILY; then said=$(plain "$(saved session_family)"); fi
@@ -230,6 +236,11 @@ stands() {
     [ "$latest" != "=$short" ] || found=$said
   fi
   family=$found
+}
+# Whether the model $1 is one of Claude's by its whole ID.
+whole() {
+  printf '%s\n' "${1%"[1m]"}" |
+    grep -q -E '^(([a-z-]+\.)?anthropic\.)?claude-([a-z]+-[0-9]{1,2}(-[0-9]{1,2})?|[0-9]{1,2}(-[0-9]{1,2})?-[a-z]+)([-@]20[0-9]{6})?(-v[0-9]+(:[0-9]+)?)?$'
 }
 # Whether nobody but a project says what the model $1 is: its files give that name, or one that can't be read here, to an ID or a family, the person's
 # own settings don't, and it is no whole ID. One that a project gives every agent counts as the same name does in its agent files.
@@ -242,8 +253,7 @@ odd() {
     *) return 1 ;;
   esac
   family "$1"; rank "$family"
-  [ "$rank" = 0 ] || ! printf '%s\n' "$short" |
-    grep -q -E '^((([a-z-]+\.)?anthropic\.)?claude-([a-z]+-[0-9]{1,2}(-[0-9]{1,2})?|[0-9]{1,2}(-[0-9]{1,2})?-[a-z]+)([-@]20[0-9]{6})?(-v[0-9]+(:[0-9]+)?)?|haiku|sonnet|opus|fable)$'
+  [ "$rank" = 0 ] || ! { [ "$short" = "$family" ] || whole "$1"; }
 }
 # Sets `family` to what an agent on the model $1 is sure to count as, before it starts.
 judge() { if odd "$1"; then family=; else stands "$1"; fi; }
@@ -256,7 +266,12 @@ if [ "$event" = step ]; then
   gather
   case ${input%%'"tool_input"'*} in *'"model":"'[!\"]*) [ -n "$told" ] || exit 1 ;; esac
   most=0 ran= open= unranked= isMoved= moves=0
-  count() { stands "$1"; rank "$family"; if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi; }
+  # A whole ID in none of the families here is of a newer one, and nothing shows that it is inside. The session's own stays, as any name nobody can place.
+  count() {
+    stands "$1"; rank "$family"
+    if [ "$rank" = 0 ] && [ -n "$1" ] && { whole "$1" || [ "$?" != 1 ]; }; then own_model; [ "$latest" = "=${1%"[1m]"}" ] || family=${1%"[1m]"} rank=9; fi
+    if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi
+  }
   # The request ran on what modelOverrides give for the name told, once, by a key that spells it whole (measured on 2.1.358). A project's may not have
   # been loaded, so the strongest it could be counts, and it could be any where nobody can read a file or what a project's gives.
   IFS=$nl
@@ -274,11 +289,13 @@ if [ "$event" = step ]; then
   if [ "$most" -le "$cap" ] && [ -z "$open$unranked" ]; then exit 0; fi
   case $(plain "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE-}") in 1|true|yes|on) forced=${CLAUDE_CODE_SUBAGENT_MODEL-} ;; *) forced= ;; esac
   for pair in "subagent=$forced" "workflow_subagent=${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}"; do
-    stands "$(printf '%s' "${pair#*=}" | names)"
-    if [ -z "$open$unranked" ] && [ "$family" = "$ran" ]; then case $project in *"${nl}claude_code_${pair%%=*}_model"*) ;; *) exit 0 ;; esac; fi
+    name=$(printf '%s' "${pair#*=}" | names)
+    stands "$name"
+    if [ -z "$open$unranked" ] && [ "${family:-${name%"[1m]"}}" = "$ran" ]; then case $project in *"${nl}claude_code_${pair%%=*}_model"*) ;; *) exit 0 ;; esac; fi
   done
   where="ran on $ran, above the max_tier the user set"
   if [ -n "$unranked" ]; then where="ran on a name nobody can rank that this folder's settings may give, which counts as above the max_tier the user set"
+  elif [ "$most" = 9 ]; then where="ran on $ran, of a family that nothing here knows, which counts as above the max_tier the user set"
   elif [ "$most" -le "$cap" ]; then where="may run on any model by the modelOverrides of a settings file, also above the max_tier the user set"; fi
   reason="Model Router: this agent $where ($(plain "$CLAUDE_PLUGIN_OPTION_MAX_TIER")), so it was stopped before its next tool call and its work isn't done. Start the work another way, on a model inside them, or ask the user to change them in Model Router's options (/config in a terminal)."
   stops='"continue":false,"stopReason":"'"$reason"'",'
