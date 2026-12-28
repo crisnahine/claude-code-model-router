@@ -62,7 +62,7 @@ test('each state has a window of its own without color, and a failure that was s
   for (const manner of ['bars', 'plain'] as const) {
     const rooms = (['working', 'waiting', 'failed', 'stopped', 'dark'] as const).map(light => ({ id: light, light }))
     const row = houseRows({ floors: [{ name: 'opus', isOut: false, count: 5, cost: '', rooms }], lift: 0, from: {} }, 60, 'tall', manner)![1]!.map(({ text }) => text).join('')
-    assert.equal(new Set(manner === 'bars' ? row.match(/[▆▂✗▬□]/g) : /[*ox#.]( [*ox#.]){4}/.exec(row)?.[0].split(' ')).size, 5, row)
+    assert.equal(new Set(manner === 'bars' ? row.match(/[▆▂✗▬□]/g) : /[*~x#.]( [*~x#.]){4}/.exec(row)?.[0].split(' ')).size, 5, row)
   }
   const lights = (seen?: string[]): string[] => houseOf(scene(45, 'bars', 3, seen)).floors.flatMap(({ rooms }) => rooms.filter(({ light }) => light === 'failed').map(({ id }) => id!))
   const [first] = lights()

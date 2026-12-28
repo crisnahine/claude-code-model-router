@@ -7,8 +7,9 @@ import { ladder } from './ladder'
 import { MARKS } from './look'
 import type { Look } from './look'
 import { night } from './night'
+import { tide } from './tide'
 
-export const LOOKS: Readonly<Record<LookName, Look>> = { cast, night, board, ladder }
+export const LOOKS: Readonly<Record<LookName, Look>> = { cast, night, board, tide, ladder }
 
 /** The same look, where what throws draws nothing or the usual mark in its place, so that the list stays as it is. */
 export function safe(look: Look): Look {

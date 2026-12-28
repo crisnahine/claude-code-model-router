@@ -58,7 +58,7 @@ type Glyphs = { rail: string; gap: string; wall: string; windows: Readonly<Recor
 // Each window has a shape of its own. The list's mark for what was stopped, a filled square, would look like a lit one here.
 const GLYPHS: Readonly<Record<'bars' | 'plain', Glyphs>> = {
   bars: { rail: '─', gap: '╌', wall: '│', windows: { working: '▆', waiting: '▂', failed: '✗', stopped: '▬', dark: '□' }, up: ['▂', '▄', '▆'] },
-  plain: { rail: '-', gap: '.', wall: '|', windows: { working: '*', waiting: 'o', failed: 'x', stopped: '#', dark: '.' }, up: ['.', ':', '*'] },
+  plain: { rail: '-', gap: '.', wall: '|', windows: { working: '*', waiting: '~', failed: 'x', stopped: '#', dark: '.' }, up: ['.', ':', '*'] },
 }
 export const glyphsOf = (manner: Manner): Glyphs => GLYPHS[manner === 'plain' ? 'plain' : 'bars']
 

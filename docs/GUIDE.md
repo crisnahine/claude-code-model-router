@@ -109,7 +109,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. Session routing goes to none below it either, so with `opus` no prompt goes to Sonnet. If `max_tier` is weaker, `max_tier` wins, and a line at the start says so |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes, the checks and [session routing](#session-routing) stop too |
-| `look` | `cast`, `night`, `board`, `ladder` | [What the pane draws](#the-looks) over its list of agents |
+| `look` | `cast`, `night`, `board`, `tide`, `ladder` | [What the pane draws](#the-looks) over its list of agents |
 
 To set options in a file, put them in `~/.claude/settings.json` under the plugin's name:
 
@@ -335,6 +335,7 @@ A look is what the pane draws over its list. The list, its order and its buttons
 | `cast` | Four small figures, one for each model, the weakest on the left. [What they do](#the-cast) says how your agents are |
 | `night` | The night shift: a house with a floor for each model, the strongest on top. [Its windows](#the-night-shift) are the agents |
 | `board` | Large numbers for what works, failed, is done and what it cost, then each model's sums and what happened last. What changed flips for less than a second. In a terminal of 57 columns or more, and in an app of 40, the list is a table |
+| `tide` | [The tide](#the-tide): the session as a curve over time, the newest at the right. It is as high as agents worked at once, with an area for each model |
 | `ladder` | [A line for each model](#the-ladder-look), the strongest on top, with a mark for each agent on the one it runs on |
 
 The button **look** names the one that is on, and a press goes to the next. It changes at once, also while agents work. An hour that you opened stays open. `/model-router look` does the same where no pane is open, and with a name it goes to that one. Either saves the option [`look`](#options), so your next sessions start with it, and other open ones follow once they read the settings again. Where the option can't be saved, the look holds for this session alone, and a line says why.
@@ -368,10 +369,33 @@ The house looks like this, with made-up figures:
         ──────────────────────────────────────────
 ```
 
-- Each window is one agent, the one that started last at the left. A lit one works. A dark one is done, or you have pressed **seen** for it. `✗` failed, `▬` was stopped, and `▂` waits. Without Unicode they are `*`, `.`, `x`, `#` and `o`.
+- Each window is one agent, the one that started last at the left. A lit one works. A dark one is done, or you have pressed **seen** for it. `✗` failed, `▬` was stopped, and `▂` waits. Without Unicode they are `*`, `.`, `x`, `#` and `~`.
 - The house keeps its size. Where a floor has more agents than windows, those at work and those that failed keep theirs as far as they fit. `+28` counts the agents that have none.
 - As an agent starts, the porter's lift rides to its floor and its window lights up. For an agent that was moved, he first goes to the floor its call would have run on, and a line shows the way. The light goes out when the agent ends, and flickers when it fails. Then nothing moves, and nothing does with less motion set or while the terminal isn't in front.
 - With fewer rows, each floor has one. With still fewer, the house is one line that counts each model's windows by kind. An app shows the same house, or in a narrow pane a line with each model's agents.
+
+##### The tide
+
+A session of three days looks like this, with made-up figures:
+
+```text
+At most 3 agents at once
+                    ┊   ✗ ■         ┊
+      ✗■  ██ ✗ █■   ┊  ▒▒ ███  ▒ ✗  ┊    ✗ ■         ▒▒ Fable    5   $45.00
+   ▃▃▃▃▃▃▃██▃▃▃█▃ ▃▃┊ ▃▒▒▃███▃▃▒▃▃  ┊ ▃▃▃▃▃▃ ▃ ▃ ▃▃  ██ Opus    53  $212.00
+   █▒▒███████████ ██┊ ████████████  ┊ ██████ █ █ ▒▒  ██ Sonnet  21    $6.30
+  ▅▅██▅▅████▅██▅▅▅██┊▅▅█████▅██▅▅█▅▅┊▅▅██▅██▅▅▅▅ ██  ██ Haiku   11   $0.220
+  ███████████████▒██┊███████████████┊███████████▁██
+  26 Dec 09:02  16h idle        16h idle        now
+```
+
+- The line on top gives the scale of the height, the line under the curve that of the time. Each column is as high as its busiest moment.
+- A pause in which nothing ran is left out where it would take the room of the rest. A thin line stands for it, with its length under it where that fits.
+- `✗` is a failed agent and `■` a stopped one, over the time when it ended. Where two share a column, the one that you haven't seen counts, and a failed one before a stopped one. Once you press **seen** they turn gray.
+- Fable's area has a pattern of its own, since its color is near Sonnet's. Where `NO_COLOR` is set, each model has one, and without Unicode each has a letter.
+- The router knows when an agent ran only while it has the agent on record. The top line counts those that are missing, and the curve begins where the record does.
+- As an agent starts, ends or fails, the right edge goes to its new height and a small wave runs back from it. For an agent that was moved, a line beside the names shows from which model to which. Then nothing moves, and nothing does with less motion set or while the terminal isn't in front.
+- With fewer rows the curve is lower, then one line. An app draws the same curve as a picture.
 
 ##### The ladder look
 

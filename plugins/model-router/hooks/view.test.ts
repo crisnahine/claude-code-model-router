@@ -171,6 +171,32 @@ test('each look draws on every surface, with none to many agents, in a wide and 
   }
 })
 
+test('the tide draws on every surface with a night left out, failed and stopped agents, and one that has just started, ended or failed', async ($, on) => {
+  const [now, minute, hour] = [Date.now(), 60_000, 3_600_000]
+  const ended = (id: string, model: string, ago: number, ms: number, status = 'completed') => ({ ...DONE, id, name: `task ${id}`, model, status, started: now - ago, ms })
+  const old = [ended('b1', 'claude-opus-5-6', 30 * hour, 5 * hour), ended('b2', 'claude-fable-5-2', 28 * hour, hour, 'failed'), ended('b3', 'claude-haiku-5-5', 27 * hour, hour, 'killed'), ended('b4', 'claude-opus-5-6', 2 * hour, hour)]
+  const works = { ...WORKING, id: 'b5', model: 'claude-sonnet-5-6', call: undefined, started: now - 20 * minute }
+  const last = { rest: works, start: { ...WORKING, id: 'b6', started: now - 100 }, end: ended('b7', 'claude-opus-5-6', minute, minute - 100), fail: ended('b8', 'claude-opus-5-6', minute, minute - 100, 'failed') }
+  const state: Record<string, unknown> = { look: { on: 'tide', over: [FIRST] } }
+  holding(on, state)
+  for (const colorless of [undefined, true]) {
+    state.routes = { ...ROUTES, ...(colorless ? { colorless } : {}) }
+    for (const one of Object.values(last)) {
+      state.board = { ...BOARD, now, agents: [...old, works, ...(one === works ? [] : [one])] }
+      for (const surface of SURFACES) {
+        for (const [bodyColumns, bodyRows] of [[28, 60], [60, 40], [110, 60]] as const) {
+          const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns, scroll: { offset: 0, bodyRows } } })
+          const words = await wordsOf(ui)
+          expect(words).toContain('working')
+          if (surface === 'terminal') expect(await ui.findAll({ type: 'Client' })).toHaveLength(1)
+          else expect(words).toContain('At most 2 agents at once')
+          await ui.unmount()
+        }
+      }
+    }
+  }
+})
+
 test('the ladder moves while an agent works, and stands still under reduced motion', async ($, on) => {
   holding(on, { routes: ROUTES, board: BOARD, look: LADDER })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
