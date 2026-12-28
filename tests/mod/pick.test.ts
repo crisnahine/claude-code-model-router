@@ -714,6 +714,20 @@ test('where no model is sure to run from the minimum up, the strongest one under
   }
 })
 
+test('a refusal under the force variable names what takes the agent outside, and no list that nobody set', () => {
+  const FORCE = { [`${AGENTS}_FORCE`]: '1' }
+  const mapped = { min_tier: 'sonnet' }
+  const at = (machine: Machine) => call({ session: NOW.opus, options: mapped, ...machine }).deny ?? 'starts'
+  const said = at({ mine: { [AGENTS]: 'haiku', ...FORCE }, user: { modelOverrides: { [NOW.haiku]: NOW.opus } } })
+  assert.match(said, /^Model Router: CLAUDE_CODE_SUBAGENT_MODEL may run general-purpose on haiku, below the min_tier the user set \(sonnet\), so it can't start\. Ask the user to change CLAUDE_CODE_SUBAGENT_MODEL,/)
+  assert.match(at({ mine: { [AGENTS]: 'gpt-5', ...FORCE }, session: NOW.haiku, policy: { availableModels: ['opus'] } }), /^Model Router: availableModels may run general-purpose on haiku/, 'a list that closes the name still is')
+})
+
+test('a redo under the force variable starts wherever the first run did', () => {
+  const machine: Machine = { session: 'opus', options: { min_tier: 'sonnet' }, mine: { [AGENTS]: 'fable', [`${AGENTS}_FORCE`]: '1' } }
+  assert.deepEqual([runs(machine), runs(machine, { description: REDO, last: { level: 'frontier', model: 'fable', effort: 'high' } })], ['fable', 'fable xhigh'])
+})
+
 test('a model above the limit that is forced on every agent stops the call, unless managed settings may have set all of it', () => {
   const [variable, force] = ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE']
   const both = { [variable]: 'opus', [force]: '1' }

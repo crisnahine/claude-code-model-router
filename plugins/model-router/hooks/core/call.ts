@@ -3,7 +3,7 @@ import { blind, claudeRuns, isFork, isShut, mainOn, meantBy, runsAs, runsAt, sen
 import type { Meant } from './claude'
 import { bare, compare, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
-import { bounds, byTheirs, denied, ownToo, VARIABLE } from './limits'
+import { bounds, byTheirs, denied, ownToo, VARIABLE, WORKFLOW } from './limits'
 import { LIST, MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
@@ -311,14 +311,14 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
   if (!ran || (bounds(reg, settings, ran) && ((cap && reg.stronger(ran, cap)) || facts.managed.size))) return decision
   const isLeft = surelyDecided(reg, facts, settings, goes)?.ran === SESSION
   // The person's own variable that puts every agent or stage on a model may go past the session's: what a project's would was held before.
-  const isForced = ['force', 'stage'].includes(decision.because?.kind ?? '')
-  const bound = cap ? null : isForced ? reg.strongest([facts.bound, ran]) : decision.bound || facts.bound
+  const pin = settings.force ? VARIABLE : decision.because?.kind === 'stage' ? WORKFLOW : null
+  const bound = cap ? null : pin ? reg.strongest([facts.bound, ran]) : decision.bound || facts.bound
   // What its conversation really runs on is no step past the bound: where that is the session, or the call stays on it.
   const top = bound && (isLeft || bound === facts.parent) ? reg.strongest([bound, mainOn(reg, facts)]) : bound
   /** Where an agent may end outside that goes out naming `name`, and the setting that takes it there. */
   const outside = (name: unknown, most = top): readonly [string, string] | null => {
     const [end, way] = [...mayEnd(setup, facts, name) ?? []].find(([end, { isShort }]) => (bounds(reg, settings, end) && !(isShort && reg.stronger(floor, end))) || (!!most && reg.stronger(end, most))) ?? []
-    return end ? [end, way!.by || LIST] : null
+    return end ? [end, way!.by || (pin ?? LIST)] : null
   }
   const past = outside(goes, isLeft ? null : top) // the bound isn't for one that stays on its conversation's model
   // The settings hooks can't tell either whether Claude Code loaded the person's own file, one wrong value in which drops it too. That matters to no call that

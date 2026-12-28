@@ -2593,12 +2593,12 @@ function settled(setup, facts, decision) {
   const ran2 = surely(reg, facts, settings, goes);
   if (!ran2 || bounds(reg, settings, ran2) && (cap && reg.stronger(ran2, cap) || facts.managed.size)) return decision;
   const isLeft2 = surelyDecided(reg, facts, settings, goes)?.ran === SESSION;
-  const isForced = ["force", "stage"].includes(decision.because?.kind ?? "");
-  const bound = cap ? null : isForced ? reg.strongest([facts.bound, ran2]) : decision.bound || facts.bound;
+  const pin = settings.force ? VARIABLE : decision.because?.kind === "stage" ? WORKFLOW : null;
+  const bound = cap ? null : pin ? reg.strongest([facts.bound, ran2]) : decision.bound || facts.bound;
   const top = bound && (isLeft2 || bound === facts.parent) ? reg.strongest([bound, mainOn(reg, facts)]) : bound;
   const outside3 = (name, most = top) => {
     const [end2, way] = [...mayEnd(setup, facts, name) ?? []].find(([end3, { isShort: isShort3 }]) => bounds(reg, settings, end3) && !(isShort3 && reg.stronger(floor, end3)) || !!most && reg.stronger(end3, most)) ?? [];
-    return end2 ? [end2, way.by || LIST] : null;
+    return end2 ? [end2, way.by || (pin ?? LIST)] : null;
   };
   const past2 = outside3(goes, isLeft2 ? null : top);
   if (!past2 && !(isAliasOnly && isLeft2 && !(facts.isOwnName && !goes))) return decision;
