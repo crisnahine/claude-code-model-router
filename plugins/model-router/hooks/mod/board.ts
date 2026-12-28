@@ -1,6 +1,6 @@
 // What the drawings are drawn from: the routing as it stands, where each call went, and the session's agents. A drawing reads it from
 // $.state, so one is drawn again when what it shows has changed and at no other time.
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, UiOpenResult } from 'claude-code'
 import { endOf, isCostOpen, knownCost, modelOf } from '../view/ladder'
 import type { Agent, Board, Gone, Past, Route, Routes } from '../view/ladder'
 import { hourOf, isTrouble } from '../view/list'
@@ -46,6 +46,8 @@ export type Desk = {
   isTicking?: boolean // the agents are read again within a second
   model?: string | null // the session's model as it was drawn last
   isWatching?: boolean // that is compared again within two seconds
+  isOpened?: true // the pane had its turn as the session began, so where it isn't on the screen it is offered
+  isOffered?: boolean // the line above the prompt stood there as it was drawn last
   isClosed?: boolean // the person closed the pane in this window, or opened it again
   isQuiet?: () => boolean // this mod has Claude Code's summaries of what agents are at turned off
   stale?: Map<string, string> // the one that each agent had then, which stands until the next
@@ -365,8 +367,9 @@ export async function openAtStart($: EngineInterface, desk: Desk): Promise<void>
       await $.ui.open({ id: PANE, title: TITLE })
       await snapshot($, desk)
     }
-    if (await $.store.get(FOR_ALL) !== undefined) await saves(() => $.store.delete(FOR_ALL))
   } catch {}
+  desk.isOpened = true
+  if (await $.store.get(FOR_ALL).catch(() => {}) !== undefined) await saves(() => $.store.delete(FOR_ALL))
 }
 
 /** Whether the person has the pane closed. It holds for this window alone: `$.state` has it for the next load of the mod, and gets it again once
@@ -402,22 +405,40 @@ export async function shut($: EngineInterface, desk: Desk): Promise<void> {
   await keepClosed($, desk, true)
 }
 
+/** Whether the pane is on the screen. One that waits undrawn on a narrow terminal is not. */
+export async function isUp($: EngineInterface): Promise<boolean> {
+  return (await $.ui.panes()).some(({ id, isPlaced }) => id === PANE && isPlaced)
+}
+
+/** Opens the pane for the person, at any width. */
+async function show($: EngineInterface, desk: Desk): Promise<UiOpenResult> {
+  const opened = await $.ui.open({ id: PANE, title: TITLE })
+  await snapshot($, desk)
+  await keepClosed($, desk, false)
+  $.ui.invalidate('ui.render') // an app can show a pane from its own memory, which draws nothing
+  return opened
+}
+
+const NO_PANE = "The view can't open here."
+/** Opens the pane for the button above the prompt. */
+export async function bringBack($: EngineInterface, desk: Desk): Promise<void> {
+  await show($, desk).catch(() => { $.ui.toast(NO_PANE) })
+}
+
 /** /model-router view: closes the pane when it is drawn, else opens it, which draws one that waits. Answers the line the person reads. */
 export async function toggle($: EngineInterface, desk: Desk): Promise<string> {
   try {
-    // One that waits undrawn on a narrow terminal has `isPlaced` false.
-    if ((await $.ui.panes()).some(({ id, isPlaced }) => id === PANE && isPlaced)) {
+    if (await isUp($)) {
       await $.ui.close({ id: PANE })
       await keepClosed($, desk, true)
+      $.ui.invalidate('ui.render')
       return 'The view is closed. `/model-router view` opens it again.'
     }
-    const opened = await $.ui.open({ id: PANE, title: TITLE })
-    await snapshot($, desk)
-    await keepClosed($, desk, false)
+    const opened = await show($, desk)
     return opened.isPlaced ? 'The view is open. `/model-router view` closes it.'
       : opened.reason.startsWith('no-surface') ? 'There is nothing here to draw the view in, as in a `claude -p` run. It shows in a terminal or an app.'
         : `The view is open and waits for room to draw: ${opened.reason}`
   } catch {
-    return "The view can't open here."
+    return NO_PANE
   }
 }

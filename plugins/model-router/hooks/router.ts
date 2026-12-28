@@ -4,7 +4,7 @@ import type { Caught, EngineInterface, Register } from 'claude-code'
 import { unmarked } from './core/text'
 import { reset, switchTo } from './mod/actions'
 import type { Outcome } from './mod/actions'
-import { forget, keepClosed, labelNow, leaveStages, openAtStart, openGroup, PANE, putAway, shut, unfold, woke } from './mod/board'
+import { bringBack, forget, keepClosed, labelNow, leaveStages, openAtStart, openGroup, PANE, putAway, shut, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
@@ -17,6 +17,7 @@ import { begin, edit, effortNow, forgetSession, keepSession, load, ownOf, switch
 import type { Live } from './mod/live'
 import { noteFailure } from './mod/machine'
 import { signed, told } from './mod/names'
+import { isOffered, offer, withdraw } from './mod/offer'
 import { holdProgress } from './mod/progress'
 import { answered, blindHold, isLimited } from './mod/requests'
 import { giveBack } from './mod/searches'
@@ -26,7 +27,7 @@ import { again, notice, refresh, tellGone, watchModel } from './mod/status'
 import { written } from './mod/storage'
 import { toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
-import { drawAnswer, drawCall, drawPane, drawStatus, labelled } from './view/draw'
+import { drawAnswer, drawCall, drawOffer, drawPane, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
 
 /** The `.catch` of a hook that holds no limit: the event goes on as it came. */
@@ -43,7 +44,7 @@ function afterwards($: EngineInterface, task: () => Promise<unknown>): void {
 /** What a person at the prompt gets as the session opens: the status line and the view. */
 async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   refresh($, live, desk)
-  await openAtStart($, desk)
+  await openAtStart($, desk).then(() => offer($, live))
   await tellGone($, live)
 }
 
@@ -59,7 +60,7 @@ function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
   return {
     route: to => pressed($, live, desk, switchTo($, live, desk, to)),
     retry: () => pressed($, live, desk, reset($)),
-    close: () => shut($, desk),
+    close: () => shut($, desk).then(() => offer($, live)),
     unfold: id => unfold($, id),
     open: key => openGroup($, key),
     putAway: sights => putAway($, sights),
@@ -316,7 +317,13 @@ export const register: Register = (on, options) => {
     .catch(passed)
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
     if (e.surface === 'desktop') watchModel($, live, desk)
+    withdraw($, desk)
     return drawPane($, e, actsOf($, live, desk), () => again($, desk))
+  })
+    .catch(passed)
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const under = await next(e)
+    return await isOffered($, desk, e.props) ? drawOffer($, e, desk.plain, () => bringBack($, desk), under) : under
   })
     .catch(passed)
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => drawStatus($, e, await next(e)))
@@ -330,7 +337,7 @@ export const register: Register = (on, options) => {
     .catch(passed)
   on('ui.close', async ($, e, next) => {
     const done = await next(e)
-    if (e.id === PANE && e.origin.kind === 'person') afterwards($, () => keepClosed($, desk, true))
+    if (e.id === PANE && e.origin.kind === 'person') afterwards($, () => keepClosed($, desk, true).then(() => offer($, live)))
     return done
   }).catch(passed)
 }

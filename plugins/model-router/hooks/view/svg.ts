@@ -2,7 +2,7 @@
 // and a dark one; the small marks use one shade that reads on both. A picture changes only when an agent starts, ends or moves.
 import { crosses, folded, sharesOf } from './ladder'
 import type { Bead, Ladder } from './ladder'
-import { cut, MODEL, modelName, money, styleOf } from './marks'
+import { cut, FAMILIES, MODEL, modelName, money, ORDER, styleOf } from './marks'
 import type { State } from './marks'
 
 const [GROUND, EDGE, RAIL, INK, FAINT, ROUTE, FAILED] = ['#0F1828', '#22304B', '#2C3E60', '#E7EDF6', '#9BA9BD', '#FFB23E', '#FF8088']
@@ -31,6 +31,9 @@ function bars(model: string, x: number, y: number, shade: 'mid' | 'dark'): strin
 
 /** The bars beside a model's name, as tall as the line of text they lead. */
 export const modelIcon = (model: string): string => svg(14, 17, bars(model, 0, 2, 'mid'))
+
+/** The plugin's own sign: each model's bar in its own color. */
+export const signIcon = (): string => svg(14, 17, ORDER.map((family, at) => `<rect x="${at * 3.75}" y="${11 - at * 3}" width="2.75" height="${3 + at * 3}" rx="1" fill="${FAMILIES[family].mid}"/>`).join(''))
 
 /** What marks a state by its shape, at 0,0 and about 13 wide. `ink` is what the shape is cut out in. */
 function shape(state: State, color: string, ink: string): string {

@@ -73,7 +73,8 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `searches.ts`, `progress.ts`, `settings.ts` | What no `turn.step` hears, held to `max_tier`: an agent's web searches, the summaries of what it is at, and the hooks and the advisor that Claude Code's settings name a model for |
 | `changes.ts` | The files agents changed, with the checks that ran |
 | `effort.ts`, `command.ts`, `actions.ts` | What tells the main conversation's effort between its requests, `/model-router`, and what the pane's buttons do |
-| `board.ts`, `status.ts` | What the drawings are drawn from |
+| `board.ts`, `status.ts` | What the drawings are drawn from, and how the pane opens and closes |
+| `offer.ts` | When the line above the prompt offers the pane, and the sentence for a screen reader in its place |
 
 `hooks/view` draws what `board.ts` and `status.ts` left in `$.state`, and its drawings decide nothing. `draw.ts` is its entry. `terminal.ts` draws the pane for a terminal and `app.ts` for the desktop app, VS Code and the phone, which the mod types name as a surface. `answers.ts` draws what `/model-router` answers in a terminal. `motion.ts` moves the light on the ladder. Claude Code loads it by its path and draws it on its own thread. `list.ts` says which agents the pane lists, in what order and in which groups, and draws nothing. `facts.ts`, `ladder.ts`, `marks.ts`, `parts.ts` and `svg.ts` hold what the drawings share.
 

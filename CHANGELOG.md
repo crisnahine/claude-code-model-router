@@ -24,6 +24,7 @@
 
 - **The pane stays readable after many agents.** Those at work stand on top and stay in sight. Those that failed or were stopped come next, until you press **seen**. The others are listed by when they ended, and what has no room folds into a line for its hour or its day, which a click opens. The pane used to leave out all but 30 agents without a word, also those that failed. [The guide](docs/GUIDE.md#many-agents) shows it.
 - **Each new session opens the pane again, also after you closed it in another one.** Closing it now counts for that window alone, where it stays closed over a `/clear` and a `/resume`. Before, all new sessions started without it.
+- **While the pane isn't on the screen, a line above the prompt has a button that opens it.** So it also comes back in a terminal too narrow for it to open by itself. [The guide](docs/GUIDE.md#the-routing-pane) names the keys.
 - Where the ladder has no room for a mark for each agent, each line shows the share of the agents that ran on that model. The marks used to run into one another, and the oldest were left out.
 - A click on an agent in the pane also shows when it ended, and how many runs it had where a message woke it.
 - `/model-router usage` starts with the cost in all and the models that ran most. The agents follow, the dearest first, and of more than 12 the others are added up in one row. In a terminal the models of an agent share a row where they fit. The total used to stand under every agent's row, in a terminal often far below its edge. `--json` still has them all, as before.

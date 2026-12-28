@@ -10,6 +10,7 @@ import { goneRoutes } from './list'
 import { chip, dot, plainName, rowsOf, sign, size, textOf } from './marks'
 import type { Look } from './marks'
 import { callParts, line } from './parts'
+import { signIcon } from './svg'
 import { terminalPane } from './terminal'
 
 const ROUTES = { plugin: 'model-router', key: 'routes' } as const
@@ -18,7 +19,7 @@ const GONE = { plugin: 'model-router', key: 'gone' } as const
 const UNFOLDED = { plugin: 'model-router', key: 'unfolded' } as const
 
 /** How a surface is drawn. The person can turn the screen reader mode on at any time, so it is read for each drawing. */
-async function lookOf($: EngineInterface, surface: string | undefined, view: Routes | undefined): Promise<Look> {
+async function lookOf($: EngineInterface, surface: string | undefined, view: Pick<Routes, 'plain'> | undefined): Promise<Look> {
   if (surface !== undefined && surface !== 'terminal') return 'app'
   const isSpoken = await $.session.info().then(({ isScreenReader }) => !!isScreenReader, () => false)
   return isSpoken ? 'spoken' : view?.plain ? 'plain' : 'bars'
@@ -81,6 +82,23 @@ export async function drawStatus($: EngineInterface, e: RenderInput<'StatusLine'
   const room = e.props.columns - ASIDE
   const parts = statusParts(board, look, room - size(mark), some => rowsOf(textOf([...mark, ...some]), room) <= rows)
   return kit.Box({ flexDirection: 'column', children: [...(e.props.text ? [own] : []), line(kit, [...mark, ...parts], 'wrap')] })
+}
+
+const KEYS = 'Ctrl+X, Tab, Enter' // the first two bring the keyboard to the button
+
+/** The line above the prompt that opens the pane. In a terminal without fullscreen rendering a click reaches no button, so there it names the keys. No
+ *  hotkey stands on it, since a digit would be taken from the prompt. */
+export async function drawOffer($: EngineInterface, e: RenderInput<'AbovePrompt'>, isPlain: boolean | undefined, open: () => Promise<unknown>, under: RenderElement): Promise<RenderElement> {
+  const kit = $.ui.resolve(e)
+  const look = await lookOf($, e.surface, isPlain ? { plain: true } : undefined)
+  const isTerminal = e.surface === 'terminal'
+  const mark = e.surface === 'desktop' || e.surface === 'vscode' ? [$.ui.resolve(e as typeof e & { surface: 'vscode' }).Svg({ source: signIcon(), alt: '', width: 14, height: 17 })] : []
+  const drawn = kit.Box({ ...(isTerminal ? { paddingLeft: 2, columnGap: 2 } : { columnGap: 'sm' }), alignItems: 'center', flexWrap: 'wrap', children: [
+    ...mark, line(kit, [...sign(look), { text: 'Model Router', strong: true }]),
+    kit.Button({ key: 'view', label: isTerminal ? 'open the pane' : 'Open the pane', autoFocus: true, onPress: open }),
+    ...(isTerminal && e.viewport?.isFullscreen === false ? [line(kit, [{ text: KEYS, dim: true }])] : []),
+  ] })
+  return under.type === 'engine' ? drawn : kit.Box({ flexDirection: 'column', children: [under, drawn] })
 }
 
 /** An agent's row in Claude Code's own list, with the model that the pane shows for it before what it does. Claude Code's own field goes on naming the

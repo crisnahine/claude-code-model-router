@@ -78,8 +78,8 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
         engine.panes = [...engine.panes.filter(one => one.id !== id), { id, isPlaced: engine.hasRoom }]
         return engine.hasRoom ? { isPlaced: true } : { isPlaced: false, reason: 'no room' }
       },
-      // Each close brings the event, also one of the mod's own (seen live on 2.1.358).
-      close: async ({ id }: Input) => closes(id, 'plugin') },
+      // Of a close of its own the mod mostly gets no event (seen live on 2.1.358).
+      close: async ({ id }: Input) => { goes(id) } },
     agent: { list: async () => structuredClone(engine.agents) }, // as they stand at that moment: a row a hook kept never fills in later
     tool: { list: async () => engine.tools.map(name => ({ name })), check: async () => ({ decision: engine.check }) },
     model: { complete: async (e: Input) => { seen.sorted.push(e); return engine.sorts(e) } },
@@ -162,8 +162,9 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     }
   }
 
-  /** A pane goes, by a call of a mod's or by the person's hand. */
-  const closes = (id: string, kind: 'plugin' | 'person'): Promise<Input> => fire('ui.close', { id, origin: { kind } }, async () => { engine.panes = engine.panes.filter(one => one.id !== id) })
+  const goes = (id: string): void => { engine.panes = engine.panes.filter(one => one.id !== id) }
+  /** The person closes a pane by hand. */
+  const closes = (id: string): Promise<Input> => fire('ui.close', { id, origin: { kind: 'person' } }, async () => goes(id))
 
   /** One request, which the hook hears, and as `sent` what goes out; one that `isLate` ran out of its time before or after it went on, so its `.catch` is asked. Where a hook moves
    *  it to another model and leaves the effort as it was, it goes out at what `engine.efforts` has for that model. `waits` holds the reply back, and

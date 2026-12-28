@@ -3355,7 +3355,7 @@ test('each session with a person at the prompt opens the pane, whatever an earli
   await s.rest()
   assert.deepEqual(up(s), [true])
   assert.deepEqual((await s.store.keys()).filter((key: string) => key.startsWith('view')), [], 'what 0.3.3 kept is gone')
-  await s.closes('model-router', 'person')
+  await s.closes('model-router')
   await s.rest()
   assert.deepEqual((await s.store.keys()).filter((key: string) => key.startsWith('view')), [], 'and a close is kept for no other session')
   const printed = await play()
@@ -3369,7 +3369,7 @@ test('a pane that the person closed stays closed in that window: over a reload o
   const after = async (what: () => Promise<unknown>): Promise<boolean[]> => { await what(); await s.rest(); return up(s) }
   const view = (): Promise<unknown> => s.fire('command.run', { command: 'model-router', args: 'view' })
   assert.deepEqual(await after(view), [true])
-  for (const [by, close] of Object.entries({ hand: () => s.closes('model-router', 'person'), command: view, button: () => pressClose(s) })) {
+  for (const [by, close] of Object.entries({ hand: () => s.closes('model-router'), command: view, button: () => pressClose(s) })) {
     assert.deepEqual(await after(close), [], by)
     assert.deepEqual(await after(() => s.reload()), [], `${by}: reload`)
     assert.deepEqual(await after(() => s.clear()), [], `${by}: clear`)
@@ -3390,6 +3390,104 @@ test('a pane of another mod, or one that went with the mod, counts as no close',
     await s.reload()
     await s.rest()
     assert.deepEqual(up(s), [true], `${id} ${kind}`)
+  }
+})
+
+/** The band above the prompt as the mod answers it: the engine's own, or the words and the button of the line. */
+async function band(s: Awaited<ReturnType<typeof play>>, props: object = {}): Promise<{ words: string; open: () => Promise<void> } | 'nothing'> {
+  s.$.ui.resolve = () => Object.fromEntries(['Box', 'Text', 'Button'].map(type => [type, (of: object) => ({ type, props: of })]))
+  const own = { type: 'engine', ref: 1 }
+  const drawn = await s.fire('ui.render', { component: 'AbovePrompt', plugin: 'model-router', surface: 'terminal', viewport: { columns: 100, rows: 30, isFullscreen: true },
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 95, scroll: { offset: 0, bodyRows: 9 }, view: {}, ...props } }, async () => own)
+  if (drawn === own) return 'nothing'
+  const all = (node: any): any[] => (Array.isArray(node) ? node.flatMap(all) : node?.props ? [node, ...all(node.props.children)] : [node])
+  const button = all(drawn).find(node => node?.type === 'Button').props
+  return { words: [...all(drawn).filter(node => typeof node === 'string'), `[${button.label}]`].join(''), open: () => button.onPress() }
+}
+const LINE = '▁▃▅▇ Model Router[open the pane]'
+const wordsIn = async (s: Awaited<ReturnType<typeof play>>, props?: object): Promise<string> => {
+  await s.rest()
+  const drawn = await band(s, props)
+  return drawn === 'nothing' ? drawn : drawn.words
+}
+
+test('while the pane is off the screen a line above the prompt opens it, and the line goes as the pane comes', async () => {
+  const s = await play({ isInteractive: true, begin: false })
+  assert.equal(await wordsIn(s), 'nothing', 'before the pane had its turn, the line would only flash')
+  const view = (): Promise<unknown> => s.fire('command.run', { command: 'model-router', args: 'view' })
+  const anew = async (what: () => Promise<unknown>): Promise<string> => {
+    s.seen.stale.length = 0
+    await what()
+    await s.rest()
+    assert.ok(s.seen.stale.includes('ui.render'), 'the band is asked again')
+    return wordsIn(s)
+  }
+  assert.equal(await anew(() => s.starts()), LINE, 'the pane waits for a wider terminal')
+  s.engine.hasRoom = true // Claude Code places one that the person asks for at any width
+  const press = async (): Promise<void> => { const line = await band(s); assert.ok(line !== 'nothing'); await line.open() }
+  assert.equal(await anew(press), 'nothing')
+  assert.deepEqual(up(s), [true])
+  for (const close of [() => s.closes('model-router'), () => pressClose(s), view]) {
+    assert.equal(await anew(close), LINE)
+    assert.equal(await anew(press), 'nothing')
+  }
+  await s.closes('model-router')
+  assert.equal(await anew(view), 'nothing')
+  assert.equal(await wordsIn(s), await wordsIn(s, { hasSurvey: true }))
+  await s.closes('model-router')
+  assert.equal(await wordsIn(s, { hasSurvey: true }), 'nothing', 'a survey has the band to itself')
+  await s.reload()
+  assert.equal(await wordsIn(s), LINE)
+})
+
+test('the line goes where a wider terminal lets the waiting pane in, and else nothing asks for a new drawing', async () => {
+  const s = await play({ isInteractive: true })
+  assert.equal(await wordsIn(s), LINE)
+  s.seen.stale.length = 0
+  await s.turn()
+  await s.agent({ model: 'haiku' })
+  await s.rest()
+  assert.ok(!s.seen.stale.includes('ui.render'))
+  s.engine.panes[0]!.isPlaced = true
+  for (const times of [1, 1]) {
+    await buttonOf(s, 'close')
+    await s.rest()
+    assert.equal(s.seen.stale.filter(event => event === 'ui.render').length, times, 'once for each line')
+    assert.equal(await wordsIn(s), 'nothing')
+  }
+})
+
+test('no line stands in claude -p, and a failure leaves the band as it was', async () => {
+  assert.equal(await wordsIn(await play()), 'nothing')
+  const s = await play({ isInteractive: true })
+  s.$.ui.panes = async () => { throw new Error('no') }
+  assert.equal(await wordsIn(s), 'nothing')
+  const stuck = await play({ isInteractive: true })
+  stuck.$.ui.open = async () => { throw new Error('no panes here') }
+  await stuck.rest()
+  const line = await band(stuck)
+  assert.ok(line !== 'nothing')
+  await line.open()
+  assert.deepEqual(stuck.seen.toasts, ["The view can't open here."])
+})
+
+test('a screen reader reads one sentence in place of the line, once in a session, and none where the command said it', async () => {
+  const s = await play({ isInteractive: true, begin: false })
+  s.$.session.info = async () => ({ transcriptPath: '', platform: 'macos', isScreenReader: true })
+  const told = async (): Promise<string[]> => { assert.equal(await wordsIn(s), 'nothing'); return s.seen.logs.filter(line => line.includes('/model-router view')) }
+  const once = ['The pane is closed. /model-router view opens it.']
+  s.engine.hasRoom = true
+  await s.starts()
+  assert.deepEqual(await told(), [], 'the pane is there')
+  for (const _ of ['closed', 'opened', 'closed']) await s.fire('command.run', { command: 'model-router', args: 'view' })
+  assert.deepEqual(await told(), [])
+  for (const _ of [1, 2]) {
+    await s.$.ui.open({ id: 'model-router' })
+    await s.closes('model-router')
+    assert.deepEqual(await told(), once)
+    await s.$.ui.open({ id: 'model-router' })
+    await pressClose(s)
+    assert.deepEqual(await told(), once)
   }
 })
 

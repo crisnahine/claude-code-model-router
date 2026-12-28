@@ -52,7 +52,7 @@ With `--scope project`, commit `.claude/settings.json`. Each teammate then runs 
 
 ## Your first session
 
-You can work as you did before. The status line and [the pane](#the-routing-pane) open with the session, the pane where your terminal is wide enough.
+You can work as you did before. The status line and [the pane](#the-routing-pane) open with the session. In a narrow terminal a button above the prompt opens the pane.
 
 **Your first prompt is sorted**, where you never changed Claude Code's default and it is Opus 5.6 at `medium` effort ([not on every account](#session-routing)). Sonnet reads it first. An ordinary one then runs on Sonnet, and a line in the chat says so. ([Session routing](#session-routing))
 
@@ -198,7 +198,7 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 | `haiku` runs an older Haiku | Your cloud provider's alias does that. [Set the version](#third-party-providers) |
 | `session_routing` is on, and your conversation stays on your session's model | Type `/model-router`. The line "Session routing is" says why, and without that line the option or the routing is off. A conversation that had an answer before the option acted, as when you had just installed or updated the plugin, stays there until you type `/clear`. `auto` acts only [where nothing names a model](#session-routing), on Opus 5.6 at `medium` effort or below: for other sessions set `always`. If you picked a model for this session, type `/model-router on`. |
 | Your conversation runs on Sonnet, and you want your session's model | [`session_routing`](#session-routing) took your prompt for ordinary work. Name your model in the next prompt, in a sentence of its own: "Use opus for this." `/model-router off` works too, but it also ends your limits for this session. In a terminal or VS Code you can also type `/model opus`. Choosing your session's model in an app's picker [changes nothing](#what-comes-before-session-routing). To end session routing for good, set the option to `off` |
-| The pane doesn't show | The terminal is narrower than 144 columns, or you closed it in this window. Run `/model-router view` |
+| The pane doesn't show | The terminal is narrower than 144 columns, or you closed it in this window. Press **open the pane** above the prompt, or run `/model-router view` |
 | `/model-router` runs `/model-router:route`, or Claude answers it as a prompt | The mod isn't loaded. See [Where mods are blocked](#where-mods-are-blocked) |
 | "Model Router is off in this session", or "Model Router's check failed at this prompt" | Mods are blocked and Node.js is missing or too old. [Install Node.js 18 or later](#without-nodejs). With one that is new enough, the second message means that this check failed or took too long. If new sessions show it too, the log of `claude --debug` says why |
 | Nothing works in one repository | Its settings [turn the plugin off](#a-repository-can-turn-it-off) |
@@ -273,7 +273,17 @@ When Claude Code folds several background agents into one row, the line is missi
 
 ### The routing pane
 
-The pane opens with each session that has you at the prompt, a new one or one you resume. In a terminal Claude Code shows it on its own only from 144 columns on, or from 110 once you have opened it yourself, until you close it by hand. `/model-router view` opens or closes it. Closing it counts for that window alone, where it stays closed over a `/clear`, a compaction and a `/resume`. It looks like this, with figures that are made up:
+The pane opens with each session that has you at the prompt, a new one or one you resume. In a terminal Claude Code shows it on its own only from 144 columns on, or from 110 once you have opened it yourself, until you close it by hand. `/model-router view` opens or closes it. Closing it counts for that window alone, where it stays closed over a `/clear`, a compaction and a `/resume`.
+
+While the pane isn't on the screen, a line above the prompt brings it back:
+
+```text
+▁▃▅▇ Model Router  [ open the pane ]  Ctrl+X, Tab, Enter
+```
+
+Click the button, or press Ctrl+X, then Tab, then Enter. The line names these keys only in a terminal without fullscreen rendering, where a click doesn't reach the button. It goes as the pane comes. In a terminal, Ctrl+X, then Ctrl+A folds away what plugins show above the prompt, and brings it back.
+
+The pane looks like this, with figures that are made up:
 
 ```text
 ▁▃▅▇ Model Router                                          routing on
@@ -312,7 +322,7 @@ In a terminal, press Ctrl+X, then Tab until the agent or the button is marked, t
 
 The marks are `●` working, `✓` done, `✗` failed, `■` stopped, and `○` waiting, or its end isn't known. Where Haiku's mark is `.`, they are `*`, `v`, `x`, `#` and `o`. Failed and stopped have a color of their own, and the others their model's.
 
-In Claude Code's screen reader mode (`claude --ax-screen-reader`) the pane, the lines and the answers are plain text, with a word for each state, each value of a table after its head, and nothing that moves. The pane is read out whole, however low the window is.
+In Claude Code's screen reader mode (`claude --ax-screen-reader`) the pane, the lines and the answers are plain text, with a word for each state, each value of a table after its head, and nothing that moves. The pane is read out whole, however low the window is. In place of the line above the prompt you hear once in a session that the pane is closed and what opens it.
 
 Costs are Claude Code's own estimates and not your bill. "At least", or `>` on the ladder, means that the cost of one agent or more isn't known. "No price" means Claude Code has none for that model. After a resume or a restart of the desktop app the pane starts empty, and after `/clear` it lists only agents that still work. `/model-router usage` still counts the agents from before.
 

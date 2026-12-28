@@ -10,13 +10,13 @@ export type Part = { text: string; color?: string; dim?: true; strong?: true; st
 // drawings, which no theme color reaches: `mid` reads on a light page and a dark one, `dark` on the map's own dark ground.
 type Family = 'haiku' | 'sonnet' | 'opus' | 'fable'
 type Style = { name: string; color: string; bar: string; plain: string; bars: number; mid: string; dark: string }
-const FAMILIES: Readonly<Record<Family, Style>> = {
+export const FAMILIES: Readonly<Record<Family, Style>> = {
   haiku: { name: 'Haiku', color: 'planMode', bar: '▁', plain: '.', bars: 1, mid: '#1F9A84', dark: '#23A48C' },
   sonnet: { name: 'Sonnet', color: 'suggestion', bar: '▃', plain: 'o', bars: 2, mid: '#6B7CF5', dark: '#7E90FA' },
   opus: { name: 'Opus', color: 'claude', bar: '▅', plain: 'O', bars: 3, mid: '#D06A45', dark: '#D97757' },
   fable: { name: 'Fable', color: 'autoAccept', bar: '▇', plain: '@', bars: 4, mid: '#9A5FF0', dark: '#A872F5' },
 }
-const ORDER = Object.keys(FAMILIES) as Family[]
+export const ORDER = Object.keys(FAMILIES) as Family[]
 export const ROUTE = 'warning' // the way from the model a call would have run on to the one it runs on
 
 export type State = 'working' | 'done' | 'failed' | 'stopped' | 'waiting' | 'ended'

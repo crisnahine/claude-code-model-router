@@ -19,7 +19,7 @@ const { began, boardOf, labelNow, forget, leaveStages, noted, openAtStart, openG
 const { again } = await import('../../plugins/model-router/hooks/mod/status.ts')
 const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/answers.ts')
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
-const { drawAnswer, drawCall, drawPane, drawStatus, labelled } = await import('../../plugins/model-router/hooks/view/draw.ts')
+const { drawAnswer, drawCall, drawOffer, drawPane, drawStatus, labelled } = await import('../../plugins/model-router/hooks/view/draw.ts')
 const { goneRoutes, groupsOf, inOrder, listOf, sightOf, whenOf, within } = await import('../../plugins/model-router/hooks/view/list.ts')
 const { ALL, counts, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
@@ -158,7 +158,7 @@ function engine(state: Record<string, unknown> = {}, { agents = [], panes = [], 
       set: async ({ key }: { key: string }, value: unknown) => { state[key] = value; did.sets.push([key, value]) },
     },
     ui: {
-      scroll: async (to: object) => { did.scrolled.push(to); return {} }, resolve: kit, panes: async () => panes, close: async () => { did.closed++; panes.splice(0) },
+      scroll: async (to: object) => { did.scrolled.push(to); return {} }, invalidate: () => {}, resolve: kit, panes: async () => panes, close: async () => { did.closed++; panes.splice(0) },
       open: async ({ id }: { id: string }) => { did.opened++; panes.splice(0, panes.length, { id, isPlaced: true }); return { isPlaced: true } },
     },
     agent: { list: async () => { did.lists++; return agents } },
@@ -1530,7 +1530,7 @@ test('the picture of a terminal on the site is what the plugin draws of the same
   }
 })
 
-test('the pane in the guide is what the plugin draws of the same calls', () => {
+test('the pane in the guide, and the line that opens it, are what the plugin draws of the same calls', async () => {
   const wordsOf = (node: any): string => (typeof node === 'string' ? node : node.type === 'Client' ? ladderLines(node.props.props.ladder, node.props.props.width, 'bars').map(written).join('')
     : node.props.label ? `[ ${node.props.label} ]` : below(node).map(wordsOf).join(''))
   const opus = 'claude-opus-5-6'
@@ -1539,7 +1539,8 @@ test('the pane in the guide is what the plugin draws of the same calls', () => {
   const view = { ...VIEW, routes: Object.fromEntries(calls.map(({ route }, at) => [`c${at}`, route])) }
   const { now: _, ...rest } = BOARD
   const page = readFileSync(fileURLToPath(new URL('../../docs/GUIDE.md', import.meta.url).href), 'utf8').replace(/\r/g, '')
-  const drawn = /```text\n(▁▃▅▇ Model Router[^]*?)```/.exec(page)![1]!
+  const [line, drawn] = [...page.matchAll(/```text\n(▁▃▅▇ Model Router[^]*?)```/g)].map(([, block]) => block!) as [string, string]
+  assert.equal(line.replace(/\s/g, ''), wordsOf(await drawOffer(engine().$, { surface: 'terminal', viewport: { isFullscreen: false }, props: {} } as any, false, none, { type: 'engine', ref: 1 } as any)).replace(/\s/g, ''))
   const pane = terminalPane(kit(), shown({ view, board: { ...rest, model: opus, agents: calls.map(({ row }) => row) } }), Math.max(...drawn.split('\n').map(line => line.length)) + 5, 80)
   assert.equal(drawn.replace(/\s/g, ''), wordsOf(pane).replace(/\s/g, ''))
 })
@@ -2146,6 +2147,21 @@ test('a store or a state that fails keeps no pane from opening or closing', asyn
   $.agent.list = broken
   assert.equal(await snapshot($, desk()), undefined)
   assert.deepEqual(did.sets, [], 'the last board stays up')
+})
+
+test('the line above the prompt has the sign, the name and a button on every surface, and names the keys where no click reaches it', async () => {
+  const { $ } = engine()
+  const drawn = async (surface: string, viewport?: object, plain = false, under: any = { type: 'engine', ref: 1 }): Promise<any> => drawOffer($, { surface, viewport, props: { bodyColumns: 95 } } as any, plain, none, under)
+  assert.deepEqual(said(await drawn('terminal', { isFullscreen: true })), ['▁▃▅▇ Model Router', '[open the pane]'])
+  assert.deepEqual(said(await drawn('terminal')), ['▁▃▅▇ Model Router', '[open the pane]'], 'not measured yet')
+  assert.deepEqual(said(await drawn('terminal', { isFullscreen: false }, true)), ['.oO@ Model Router', '[open the pane]', 'Ctrl+X, Tab, Enter'])
+  for (const surface of ['desktop', 'vscode', 'mobile']) {
+    const line = await drawn(surface, { isFullscreen: false })
+    assert.deepEqual(said(line), ['Model Router', '[Open the pane]'])
+    assert.deepEqual(all(line, 'Svg').map(({ props }) => props.alt), surface === 'mobile' ? [] : [''], 'the name says it all to a reader')
+  }
+  for (const surface of ['terminal', 'desktop']) assert.deepEqual(all(await drawn(surface), 'Button').map(({ props }) => [props.autoFocus, props.hotkey, props.action]), [[true, undefined, undefined]], 'it takes no key from the prompt')
+  assert.deepEqual(said(await drawn('terminal', undefined, false, ROW)), ['Agent(map the module)', '▁▃▅▇ Model Router', '[open the pane]'], 'what another mod drew in its place stays above it')
 })
 
 test('a press unfolds an agent, and another folds it', async () => {

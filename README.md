@@ -148,7 +148,7 @@ When nothing names a model for an agent, it runs on your session's, in an Opus s
 - **A second try gets more:** your session's model, more effort, or a stronger model that you allow.
 - **Five agents come with it.** `scout` and `verifier` run on Haiku, `implementer` on Sonnet, and `architect` and `reviewer` on Opus.
 
-A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the model it ran on, why, and what it cost. It opens by itself in a wide terminal, and elsewhere with `/model-router view`.
+A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the model it ran on, why, and what it cost. It opens by itself with each session in a wide terminal, and elsewhere with the button above the prompt.
 
 ## Change it, or turn it off
 

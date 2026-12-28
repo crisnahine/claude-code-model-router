@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 // Run with `claude plugin test plugins/model-router`: Claude Code loads the mod and draws each surface's tree, and refuses one it can't draw.
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
@@ -177,4 +177,33 @@ test('the status line, an agent\'s row and an answer draw', async ($, on) => {
     if (surface === 'terminal') expect((await ui.find({ type: 'Text', text: /Opus/ }))?.text).toBe('▅\u00a0Opus')
     await ui.unmount()
   }
+})
+
+test('the line above the prompt offers the pane on every surface once a person is there, and its button opens it', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  on('session.attach', () => ({ clientId: 'one' }) as any)
+  on('session.info', () => ({ value: { isInteractive: true, isScreenReader: false } }) as any)
+  for (const event of ['state.get', 'state.set', 'ui.log', 'ui.invalidate'] as const) on(event, () => ({ value: { version: 1 } }) as any)
+  const panes: { id: string; isPlaced: boolean }[] = []
+  on('ui.panes', () => ({ value: panes }) as any)
+  let opened = 0
+  on('ui.open', (_: unknown, e: { id: string }) => {
+    opened += 1
+    panes.splice(0, 1, { id: e.id, isPlaced: opened > 1 })
+    return { value: opened > 1 ? { isPlaced: true } : { isPlaced: false, reason: 'unasked below 144 columns (100 now)' } }
+  })
+  const band = (surface: typeof SURFACES[number]) => $.ui.mount({ plugin: 'model-router', component: 'AbovePrompt', surface, viewport: { columns: 100, rows: 30, isFullscreen: false },
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 95, scroll: { offset: 0, bodyRows: 10 }, view: {} } } as any)
+  await $.session.attach({} as any)
+  await clock.advance(1)
+  for (const surface of SURFACES) {
+    const ui = await band(surface)
+    expect(await wordsOf(ui)).toContain('Model Router')
+    expect((await ui.find({ type: 'Button', key: 'view' }))?.text).toBe(surface === 'terminal' ? 'open the pane' : 'Open the pane')
+    expect((await wordsOf(ui)).includes('Ctrl+X, Tab, Enter')).toBe(surface === 'terminal')
+    if (surface === 'mobile') await ui.press({ key: 'view' })
+    await ui.unmount()
+  }
+  expect(opened).toBe(2)
 })

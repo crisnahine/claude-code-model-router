@@ -13,7 +13,7 @@ Every change passes these gates, all but the last, before it is merged into `mai
 | Bundle | `sh tools/bundle.sh --check` | `scripts/router.mjs` is what `classic/` builds to |
 | Type check | `sh tests/mod/typecheck.sh` | The mod, the settings hooks and their tests against Claude Code's published mod types, pinned to a commit. A second pass checks the settings hooks against the types of Node.js 18.0, the oldest they run on |
 | Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, with warnings as errors |
-| Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.358 in CI's `validate` job |
+| Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the line that opens it, the status line, the agent rows and the command's answer. They are drawn by Claude Code's own test kit on Claude Code 2.1.358 in CI's `validate` job |
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
 | Release | `python3 tools/won.py --release origin/main` | Each [protected part](STRATEGY.md#what-may-not-change-without-a-new-won-round) of a new version does what the build of its won round did, or for the option defaults what the maintainer decided. The [latest results](#latest-results) are of the same plugin, no page has a place left to fill, and the changelog has nothing unreleased. With no new version, only a changed `bench/won.json` is checked |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
@@ -76,6 +76,9 @@ No gate starts a session with a person at the prompt. Before a release, try thes
 | Do this | Expect |
 | :- | :- |
 | Start on Haiku (`--model haiku`) | The pane is open beside the conversation |
+| Press **close** in the pane, then **open the pane** above the prompt | The line comes as the pane goes, and goes as it comes back |
+| Close the pane, then start a second session in another window | The pane is open there |
+| Start in a terminal of 100 columns | The line above the prompt offers the pane, and Ctrl+X, Tab, Enter opens it |
 | Have Claude start an agent from an Opus session, to find where one setting is read | The call names `haiku`. The line under it names the model, the effort, the time and the cost. The pane puts a mark on that model's rung, and the status line counts the agent |
 | Ask for a review by an agent from the same session | The call names no model, and the agent runs on Opus |
 | Ask for the review again with "Redo:" in front of its description | The agent runs on Opus one effort step higher |
