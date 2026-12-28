@@ -1,5 +1,6 @@
 // What Claude Code's settings name a model for and no `turn.step` hears: a hook of type `agent` or `prompt`, and the advisor.
 import type { EngineInterface, Settings } from 'claude-code'
+import type { Layer } from '../core/lists'
 import { hookNotice, isAbove, notices } from '../core/notes'
 import { lateText } from '../core/report'
 import { Setup } from '../core/setup'
@@ -44,12 +45,17 @@ function theirAdvisor(from: (source: string) => Settings, { advisorModel }: Sett
   return taken === advisorModel || (from('local').advisorModel ?? from('project').advisorModel) === advisorModel ? advisorModel : null
 }
 
+/** The settings without `availableModels`, which Claude Code holds no hook to, while it does hold them to `deniedModels` (measured on 2.1.358). */
+const unlisted = ({ allow: _, ...rest }: Layer): Layer => rest
+
 /** What each model above the cap is to be, by the hook's type, null where nothing inside is sure to run. A hook of type `prompt` sends the name as it
  *  stands, and with none it can run on the session's model (measured on 2.1.355 and 2.1.358), so it needs an ID. */
 async function insideOf($: EngineInterface, live: Live): Promise<{ isVast: boolean; inside: (model: string, type?: unknown) => { isOver: boolean; to: string | null } }> {
   const { setup: found, world } = await look($, live)
   if (world.theirs.vast) return { isVast: true, inside: () => ({ isOver: true, to: null }) }
-  const setup = new Setup({ ...found.input, options: { ...found.input.options, floor: null } }) // min_tier holds agents alone
+  const { options, layers, files } = found.input
+  const open = Object.fromEntries(Object.entries(layers).map(([source, layer]) => [source, unlisted(layer)]))
+  const setup = new Setup({ ...found.input, layers: open, files: files.map(unlisted), options: { ...options, floor: null } }) // min_tier holds agents alone
   const held = (model: string) => holdStep(setup, { ...world, around: { ...world.around, unread: [] } }, { model, first: null, sent: null, again: false })
   const inside = (model: string, type: unknown = 'agent'): { isOver: boolean; to: string | null } => {
     const hold = held(model)

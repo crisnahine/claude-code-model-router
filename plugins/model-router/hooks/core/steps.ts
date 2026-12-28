@@ -14,6 +14,10 @@ const SETTING = 'availableModels, deniedModels, an ANTHROPIC_DEFAULT_*_MODEL var
 const nowhere = (isOver: boolean, most: string | null): string => `Model Router: no model is sure to run ${isOver ? 'at or under max_tier' : `from min_tier up to ${most}`} here, because of ${SETTING}, `
   + `so this agent stopped. Ask the user to change that setting or ${isOver ? 'max_tier' : 'min_tier'} in ${OPTIONS}.`
 
+/** What Claude reads where no model inside the cap is open to an agent's web search. */
+export const noSearch = (cap: string): string => `Model Router: max_tier is ${cap}, and no model at or under it is open to this agent here, because of ${SETTING}, so this search didn't run. `
+  + `Go on without it, or ask the user to change that setting or max_tier in ${OPTIONS}.`
+
 /** The model to send a request on, with whether the one it asked for is above the cap, or the text that answers it with no request; null leaves it as it is. */
 export type Hold = { model: string; isOver: boolean } | { answer: string } | null
 /** One request: its model, that of the agent's first request, what a hold sent before, and whether the last request got no answer. */

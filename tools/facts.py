@@ -1766,6 +1766,9 @@ def hook_models(h):
         yield f"{'in the next' if kind == 'prompt' else 'under max_tier sonnet'} on Sonnet", runs_on(ran, "sonnet") and told not in h.debug()
         ran = h.session(agent("A", "fable"), router="hooks", options=CAP)
         yield "without the mod on Fable, while the agent of the session is held", runs_on(ran, "fable") and ran.on("A", "sonnet")
+    h.put(settings, {**hook("agent", "claude-fable-5-2"), "availableModels": ["fable"]})
+    yield "a list holds no hook, so under max_tier opus it runs on Opus beside one that names Fable alone", runs_on(h.session(router="mod", options={"max_tier": "opus"}), "opus")
+    h.put(settings, hook("agent", "claude-fable-5-2"))
     yield "under managed settings on Fable, and the person reads of it", runs_on(h.session(router="mod", options=CAP, managed={"availableModels": ["opus", "sonnet", "fable"]}), "fable") and told in h.debug()
     os.remove(os.path.join(h.folder, settings))
     h.put("config/settings.json", hook("agent", "claude-fable-5-2"))
@@ -1815,6 +1818,8 @@ def search_model(h):
     capped = searched(h.session(agent("A", "sonnet"), agent("B", "haiku"), web, options=CAP, **calls))
     yield "under max_tier sonnet the agents search on Sonnet, and the main conversation on Fable", len(capped) == 3 and all("sonnet" in one for one in capped[:2]) and "fable" in capped[2]
     yield "without the mod nothing holds it", all_on(h.session(agent("A", "sonnet"), router="hooks", options=CAP, agents={"A": [web]}, args=allow), "fable", 1)
+    h.put("work/.claude/settings.json", {"env": {"CLAUDE_CODE_WEB_SEARCH_MODEL": "claude-fable-5-2"}, "availableModels": ["fable"]})
+    yield "where a list leaves no model inside open, an agent on the session's Opus searches on it", all_on(h.session(agent("A"), options={"max_tier": "opus"}, **calls), "opus", 1)
 
 
 @case

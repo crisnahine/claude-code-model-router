@@ -71,6 +71,24 @@ test("where the variable says inherit, the search of an agent inside max_tier ru
   assert.equal((await search(session, 'a1')).at, 'inherit')
 })
 
+test("a list that leaves no model open inside max_tier lets no agent's search go past it, whoever wrote the list", async () => {
+  for (const source of ['project', 'user']) {
+    const session = await play({ options: { max_tier: 'opus' }, model: OPUS, settings: { [source]: { availableModels: ['fable'], env: { [NAME]: FABLE } } }, env: { [NAME]: FABLE } })
+    await session.step({ agentId: 'a1', model: OPUS })
+    const one = await search(session, 'a1')
+    assert.equal(one.at, 'inherit', `${source}: the agent's own model is inside`)
+    await one.ends()
+    assert.equal(session.variables[NAME], FABLE)
+  }
+  // The limit came while this one worked, so no request of its own was held yet.
+  const late = await play({ options: { max_tier: 'opus' }, model: OPUS, settings: { project: { availableModels: ['fable'] } } })
+  late.engine.agents = [{ id: 'a1', model: FABLE }]
+  let isRun = false
+  const { deny } = await late.tool('WebSearch', { query: 'q' }, { agentId: 'a1', run: async () => { isRun = true } })
+  assert.deepEqual([isRun, late.variables[NAME]], [false, undefined])
+  assert.match(deny, /^Model Router: .* so this search didn't run\./)
+})
+
 test('of two agents held to different models that search at once, each runs inside the limits and the last one to end puts the variable back', async () => {
   for (const isFirstOut of [true, false]) {
     for (const [given, was] of [[{}, undefined], [PROJECT, FABLE]] as const) {
@@ -247,6 +265,10 @@ test('under max_tier a hook that settings name runs inside it, whoever named it,
   assert.deepEqual((await merge(session, { user: { hooks } })).hooks.Stop[1], group('prompt', SONNET), 'the ID that an agent ran on')
   const small = await play({ options: { max_tier: 'opus' }, model: HAIKU })
   assert.deepEqual((await merge(small, { user: { hooks } })).hooks.Stop[1], group('prompt', HAIKU), 'the ID of the session, whose model is below the limit')
+  for (const source of ['project', 'user']) {
+    const listed = await play({ options: { max_tier: 'opus' }, settings: { [source]: { availableModels: ['fable'] } } })
+    assert.deepEqual((await merge(listed, { project: { hooks: { Stop: [group('agent', FABLE)] } } })).hooks.Stop, [group('agent', 'opus')], `${source}: Claude Code holds no hook to availableModels`)
+  }
   const moved = await play({ options: { max_tier: 'opus' }, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: FABLE } })
   assert.notDeepEqual((await merge(moved, { user: { hooks } })).hooks.PreToolUse, hooks.PreToolUse, 'an alias that a variable runs on a stronger model')
 })
