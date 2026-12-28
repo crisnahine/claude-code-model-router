@@ -552,6 +552,7 @@ test('what has no row stands in a group for its hour, or for its day where that 
     ['28 December, before 05:00', '3 done', '$2.00'], ['27 December', '3 stopped', '$1.00'], ['Earlier', '1 done 1 ended', said.at(-1)![2]],
   ])
   assert.equal(whenOf(groupsOf([over('b', at(15, 10))], [], now, at(15, 40))[0]!), '15:00 to 15:40', 'the others of that hour have rows')
+  assert.equal(whenOf(groupsOf([over('b', at(15))], [], now, at(15) + 20_000)[0]!), '15:00', 'one minute is no span')
   assert.equal(new Set(groups.map(({ key }) => key)).size, groups.length)
   assert.equal(groups.reduce((sum, { count }) => sum + count, 0), 16)
 })

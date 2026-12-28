@@ -76,7 +76,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 /** When a group's agents ended, in words. */
 export function whenOf({ from, to, isDay }: Pick<Group, 'from' | 'to' | 'isDay'>): string {
   if (from === undefined || to === undefined) return 'Earlier'
-  if (!isDay) return `${clock(from)} to ${clock(to)}`
+  if (!isDay) return clock(from) === clock(to) ? clock(from) : `${clock(from)} to ${clock(to)}`
   const date = new Date(from)
   const day = `${date.getDate()} ${MONTHS[date.getMonth()]}`
   return to < new Date(from).setHours(24) ? `${day}, before ${clock(to)}` : day
