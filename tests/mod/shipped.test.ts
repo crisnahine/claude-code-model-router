@@ -103,7 +103,7 @@ test('the user guide lists each option, command, key of an override file, level 
   assert.deepEqual(rows('| Option | Values, the default first | What it does |').map(([name, values]) => [words(name)[0], words(values)]), options)
   assert.deepEqual(rows('| Look | What it draws |').map(([look]) => words(look)[0]), [...CHOICES.look.takes])
   const commands = rows('| Command | What it does |').flatMap(([command]) => /^`\/model-router( \w+)?/.exec(command!)![1]?.trim() ?? [])
-  assert.deepEqual([...new Set(commands)].sort(), ['help', ...new Set(ARGUMENTS.match(/\w+/g)!.filter(word => word !== 'off'))].sort())
+  assert.deepEqual([...new Set(commands)].sort(), [...new Set(ARGUMENTS.match(/\w+/g)!.filter(word => word !== 'off'))].sort())
   // The code names the keys it takes where it meets one it doesn't.
   const x = { x: 1 }
   const { problems } = build(shipped, { ...x, agents: { a: x }, levels: { lookup: x }, models: { m: x }, unnamed: x })

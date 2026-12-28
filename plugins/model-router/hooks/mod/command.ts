@@ -20,7 +20,7 @@ import { dayOf, usageOf, whyUnkept, whyUnread, wordsOf } from './storage'
 
 export const COMMAND = 'model-router'
 export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this conversation"
-export const ARGUMENTS = '[on | off | view | look | models | usage | explain | policy]'
+export const ARGUMENTS = '[on | off | view | look | models | usage | explain | policy | help]'
 const HELP = `\`/model-router\` alone says how the routing stands. With one of these it does more:
 
 | | |
@@ -32,6 +32,7 @@ const HELP = `\`/model-router\` alone says how the routing stands. With one of t
 | \`models [reset]\` | the models in use; reset clears what earlier runs showed of them |
 | \`explain\` | what one agent call would run on, and why: \`--agent NAME\`, \`--model MODEL\` and \`--effort EFFORT\` say which call |
 | \`policy\` | the limits, what each agent runs on, and the guide Claude chooses a model by |
+| \`help\` | this list |
 
 usage, models and explain also take \`--json\`.`
 
