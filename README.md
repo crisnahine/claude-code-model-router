@@ -2,7 +2,7 @@
 
 <p align="center"><b>Opus for the hard work. Sonnet for the rest. No typing <code>/model</code> all day.</b></p>
 
-Model Router is a free Claude Code plugin that switches models for you. With one option on, ordinary requests in an Opus session run on Sonnet, which costs half as much per token.
+Model Router is a free Claude Code plugin that switches models for you. On Claude Code's default, Opus 5.6 at `medium` effort, ordinary requests run on Sonnet, which costs half as much per token.
 
 **It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone**, run by `claude -p` in a sandbox at <!--f effort-->medium<!--/f--> effort. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost **<!--f saved-->25% less<!--/f-->** on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: [why not use that?](#why-not-just-use-sonnet)
 
@@ -12,7 +12,7 @@ Model Router is a free Claude Code plugin that switches models for you. With one
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-**Then turn on `session_routing`** in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). Set it to `auto` if you never changed Claude Code's default, Opus 5.6 at `medium` effort. Set it to `always` if you saved a model or an effort, or have another default. Neither goes above your session's own model. Sonnet works at its own effort, also where yours is higher. Then type `/clear`, or start a new session. The option is a prototype.
+**Nothing to set if you never changed Claude Code's default**, Opus 5.6 at `medium` effort. There `session_routing`, which is at `auto`, sorts your prompts. If you saved a model or an effort above `medium`, or have another default, set it to `always` in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). In a conversation that is already open, type `/clear` first. No setting goes above your session's own model. Sonnet works at its own effort, also where yours is higher. With `off` your own conversations stay as they are.
 
 <!--block chart-saving-->
 
@@ -68,7 +68,7 @@ These five together cost <!--f requests_saved-->4% less<!--/f-->. Your mix of wo
 
 ## If your session runs on Fable
 
-**Work with agents cost <!--f agents_fable-->50% less<!--/f--> there, without any option on.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, and with it on Opus and Sonnet. The round of <!--f agents_month-->December 2026<!--/f--> had <!--f agents_of-->20<!--/f--> tasks at `medium` effort, each set off by a command that starts agents:
+**Work with agents cost <!--f agents_fable-->50% less<!--/f--> there, with no option changed.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, and with it on Opus and Sonnet. The round of <!--f agents_month-->December 2026<!--/f--> had <!--f agents_of-->20<!--/f--> tasks at `medium` effort, each set off by a command that starts agents:
 
 | Your session | A task with Model Router, on average | All <!--f agents_of-->20<!--/f--> tasks | Solved, one run each |
 | :- | :- | :- | :- |
@@ -135,7 +135,7 @@ Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per tas
 - **It can sort wrongly**, and it doesn't check the answers.
 - **A repository's settings can turn it off.** The plugin can't see that, so it can't warn you. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
 
-With `session_routing` on, your prompts go to Sonnet at your own provider to be sorted, with the end of Claude's last answer, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
+Where `session_routing` acts, your prompts go to Sonnet at your own provider to be sorted, with the end of Claude's last answer, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
 
 ## It routes agents too
 
@@ -189,7 +189,7 @@ This version was checked on 2.1.358, the newest Claude Code in the terminal, VS 
 Found a bug, or have a question? Open a [GitHub issue](https://github.com/crisnahine/claude-code-model-router/issues).
 
 <p>
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="24" alt="version 0.3.2"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="24" alt="version 0.3.3"></a>
   <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="24" alt="Claude Code 2.1.355 or later"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="24" alt="license: Apache-2.0"></a>
 </p>

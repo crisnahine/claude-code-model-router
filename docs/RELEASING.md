@@ -40,7 +40,7 @@ Work the steps in order, and tick each one only once it is checked.
 7. Run the gates in [TESTING.md](TESTING.md). If routing or delegation changed since the last release, run the [live evals](TESTING.md#live-evals) too. Run the gates on a real model and by hand first, and fill in their rows: while a page has a place to fill, the unit tests fail here and in CI. `gh workflow run ci.yml --ref <branch>` runs CI on a branch with no pull request, without the `version` and `live` jobs.
    - Fill in the latest results on that page, with the commit that CI ran at. A later change to the plugin needs new results.
    - Commit that, then run `python3 tools/won.py --release origin/main`. It fails while one of these is so:
-     - A protected part has no won round, or does something else than the build that its round measured. The check plays that build again, so it needs Node.js 22.15 or later, and the build's commit in the history.
+     - A protected part has no won round (for the option defaults the maintainer's decision will do), or does something else than the build that its round measured. The check plays that build again, so it needs Node.js 22.15 or later, and the build's commit in the history.
      - The plugin isn't the one that CI ran at.
      - A page has a place marked `<!-- to fill: ... -->`, or the changelog still has `## Unreleased`.
 

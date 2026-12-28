@@ -717,7 +717,7 @@ def llms_line(hand: dict, s: dict) -> str:
 
 def llms_fable_line(s: dict, page: str) -> str:
     """The line below it, on the round in a Fable session."""
-    return (f"- Benchmark in a Fable session: on {s['fable_tasks']} tasks that a command starting agents set off, in a {s['fable']} session, the work cost {s['fable_medium']} per task with Model Router at medium effort (95% range {s['fable_medium_range']}) and {s['fable_xhigh']} at xhigh ({s['fable_xhigh_range']}), as installed and without any option on. "
+    return (f"- Benchmark in a Fable session: on {s['fable_tasks']} tasks that a command starting agents set off, in a {s['fable']} session, the work cost {s['fable_medium']} per task with Model Router at medium effort (95% range {s['fable_medium_range']}) and {s['fable_xhigh']} at xhigh ({s['fable_xhigh_range']}), as installed and with no option changed. "
             f"Without the plugin the agents ran on Fable too, and with it on Opus and Sonnet. With Model Router at xhigh the work cost {s['fable_cross']} as much as without it at medium (95% range {s['fable_cross_range']}). A plain {s['opus']} session solved the same tasks for less than a Fable session with Model Router, so the round doesn't show that they need Fable. That was in {s['fable_month']}, with an earlier version of the plugin. "
             f"What to know before quoting it: https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/{page}")
 

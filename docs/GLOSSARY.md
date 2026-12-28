@@ -72,7 +72,7 @@ What the project's own words mean, as these pages use them.
 
 **Session check**: the question a new session asks when it runs below the recommended setups. It is off unless the `session_check` option is `ask`.
 
-**Session routing**: what the option `session_routing` turns on, off by default. The mod then chooses the model of your own conversation by the work your prompts ask for, and never one above your session's ([more](GUIDE.md#session-routing)).
+**Session routing**: what the option `session_routing` does. The mod then chooses the model of your own conversation by the work your prompts ask for, and never one above your session's. By default it does so only in the sessions that [`auto`](GUIDE.md#session-routing) is for.
 
 **Session's model**: the model you chose for the session, which the main conversation runs on. With `session_routing` on the conversation can run on a weaker one, and this word still means yours.
 
@@ -80,7 +80,7 @@ What the project's own words mean, as these pages use them.
 
 **Shell guard**: the script that keeps to the limits where neither the mod nor Node.js runs, or where the router fails. It routes nothing. It refuses a call it can't tell is inside, and stops an agent that runs above the cap.
 
-**Start note**: the lines the router adds for an agent of the type `general-purpose` or `claude` as it starts, such as what counts as a real check. `Plan` gets only the one on what it assumed. No other agent gets any, nor does a fork or the agent of a skill with `context: fork`.
+**Start note**: what the router adds for an agent as it starts. It opens with one sentence on clear instructions. An agent of the type `general-purpose` or `claude` also reads what counts as a real check. Those two and `Plan` are asked to report what they assumed. A fork gets none, nor do the plugin's own five agents, which have the sentence in their files.
 
 **Step guard**: the part of the mod that holds each request of a running agent to the limits, whatever started the agent. Where mods are blocked, a settings hook stops an agent outside them at its next tool call instead.
 

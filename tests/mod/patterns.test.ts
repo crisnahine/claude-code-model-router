@@ -114,15 +114,16 @@ function slowFor({ source, flags }: RegExp): [head: string, piece: string][] {
   return [...rows.values()]
 }
 
-/** The milliseconds that one look takes, the least of so many `tries`, each over so many `rounds`. */
-const spent = (one: RegExp, text: string, tries = 1, rounds = 1): number => Math.min(...Array.from({ length: tries }, () => {
+/** The milliseconds that one look takes, the least of so many `tries`, each over as many rounds as fill `least` milliseconds. */
+const spent = (one: RegExp, text: string, tries = 1, least = 0): number => Math.min(...Array.from({ length: tries }, () => {
   const start = process.cpuUsage()
-  for (let round = 0; round < rounds; round++) {
+  for (let rounds = 1; ; rounds++) {
     one.lastIndex = 0
     if (one.global) for (const _ of text.matchAll(one));
     else one.test(text)
+    const ms = process.cpuUsage(start).user / 1000
+    if (ms >= least) return ms / rounds
   }
-  return process.cpuUsage(start).user / 1000 / rounds
 }))
 /** The first text over which the pattern's time grows by more than the length does, null for none. A busy machine slows both lengths alike. What takes long
  *  over a short text can double with each piece more, so the lengths go up in small steps and end there. */
@@ -134,8 +135,8 @@ function slowed(one: RegExp): string | null {
     for (const short of [of(14), of(18), of(22), of(26), text(1_000)]) if (spent(one, short) > 5 && spent(one, short, 3) > 5) return slow(spent(one, short), short)
     if (spent(one, text(10_000)) < 1.5) continue
     const [short, long] = [spent(one, text(10_000), 2), spent(one, text(40_000), 2)]
-    // Windows counts this time in steps of 15.6 ms, so a short one can read 0. Before a pattern is called slow, it is measured over several rounds.
-    if (long > 25 && long > 9 * short && spent(one, text(40_000), 2, 2) > 9 * spent(one, text(10_000), 2, 8)) return slow(long, text(40_000))
+    // Windows counts this time in steps of 15.6 ms, each for whichever process runs as it ends, so a short one can read 0. Before a pattern is called slow, it is measured over many of them.
+    if (long > 25 && long > 9 * short && spent(one, text(40_000), 2, 400) > 9 * spent(one, text(10_000), 2, 400)) return slow(long, text(40_000))
   }
   return null
 }
@@ -151,7 +152,8 @@ test('no pattern takes a time that grows by the square of the text, whatever a r
 })
 
 test('and one that does is found', () => {
-  for (const one of [/(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/, /^(?:\W*|Result: )(?:OK|PASS)(?: \(.*\))?\W*$/, /<(\/\s*)?(?:command-[\w-]+|(?<=\/\s*)terminal)(?![\w-])[^<>]*>?/g, /^(?:\[a\]|[^\w]|a\b)*?1/]) assert.ok(slowed(one), String(one))
+  // Each is slow on Node.js 22 and on 24, which looks behind faster. So a pattern of the plugin can pass above on 24 and be slow on 22: CI runs both.
+  for (const one of [/(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/, /^(?:\W*|Result: )(?:OK|PASS)(?: \(.*\))?\W*$/, /<(\/\s*)?(?:command-[\w-]+|\s*terminal)(?![\w-])[^<>]*>?/g, /^(?:\[a\]|[^\w]|a\b)*?1/]) assert.ok(slowed(one), String(one))
   assert.deepEqual([/^\s+x/, /(?<!\s)\s+$/, /[^<>]*>?/g].map(slowed), [null, null, null])
   assert.deepEqual(patternsIn("const a = b / c / d, e = `it's ${f.replace(/x'/g, '/y/')} /z/`; // /w/\nreturn /[/`]/.test(g)"), ["/x'/g", '/[/`]/'])
 })

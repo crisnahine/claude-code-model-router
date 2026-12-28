@@ -9,13 +9,13 @@ Every change passes these gates, all but the last, before it is merged into `mai
 | Gate | Command | What it checks |
 | :- | :- | :- |
 | Unit tests | `python3 -m unittest discover -s tests` | The shell guard, the benchmark, the eval cases offline, the repository's tools, the docs and each figure on them (`python3 tools/headline.py --check`). CI: Python 3.9 on macOS, 3.13 on Linux and Windows, and 3.15 on Linux. It also runs those of the shell guard under `dash` and BusyBox |
-| Mod tests | `node --experimental-strip-types --test "tests/mod/*.test.ts"` | The router's decisions, the texts Claude reads, the mod, the drawings and the settings hooks, with a stand-in for Claude Code. CI: Node.js 22 on the three systems |
+| Mod tests | `node --experimental-strip-types --test "tests/mod/*.test.ts"` | The router's decisions, the texts Claude reads, the mod, the drawings and the settings hooks, with a stand-in for Claude Code. CI: Node.js 22 on the three systems, and 24 on Linux |
 | Bundle | `sh tools/bundle.sh --check` | `scripts/router.mjs` is what `classic/` builds to |
 | Type check | `sh tests/mod/typecheck.sh` | The mod, the settings hooks and their tests against Claude Code's published mod types, pinned to a commit. A second pass checks the settings hooks against the types of Node.js 18.0, the oldest they run on |
 | Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, with warnings as errors |
 | Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.358 in CI's `validate` job |
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
-| Release | `python3 tools/won.py --release origin/main` | Each [protected part](STRATEGY.md#what-may-not-change-without-a-new-won-round) of a new version does what the build of its won round did. The [latest results](#latest-results) are of the same plugin, no page has a place left to fill, and the changelog has nothing unreleased. With no new version, only a changed `bench/won.json` is checked |
+| Release | `python3 tools/won.py --release origin/main` | Each [protected part](STRATEGY.md#what-may-not-change-without-a-new-won-round) of a new version does what the build of its won round did, or for the option defaults what the maintainer decided. The [latest results](#latest-results) are of the same plugin, no page has a place left to fill, and the changelog has nothing unreleased. With no new version, only a changed `bench/won.json` is checked |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` is the page that the rows in `bench/results/` give, or that none give |
 | Live probe | `python3 tools/live_probe.py` | The mod in real sessions. In the first an agent writes a file: its model and effort, what is recorded, what Claude is told, and the [guide](GLOSSARY.md#the-plugin) under the list of agents, the same on each request. In the second, with `delegation` at `on`, the note comes once and stops nothing. In the third each agent whose call names no model runs on its author's, `Explore` on Haiku, and one with none on the session's. The fourth is the same at `xhigh`, where an agent on the session's model goes out at `high`. In the fifth, `max_tier` at `sonnet` holds a fork and the summary of its full conversation. On Windows and where `pwsh` is installed, one more repeats the first with PowerShell |
@@ -52,7 +52,7 @@ claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools 
 Run them after a change to routing or delegation, and before a release that holds one. `--no-publish` keeps the results on your machine. `--ablation none` leaves out the runs without the plugin, which would double the cost. `--runs 1` runs each case once. Without it a case runs as often as its `runs` says, or three times where it has none.
 
 - `Bash` runs in Claude Code's sandbox, which native Windows lacks. Use macOS, or Linux or WSL2 with `bubblewrap` and `socat` installed.
-- The cases run on the plugin's defaults, so `delegation` and `session_routing` are `off`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell. So no eval checks how Sonnet sorts prompts. [The benchmark on Opus 5.6](BENCHMARK_OPUS_5.6.md) had it sort 192. In the case `conversation-model` of `tools/facts.py` a script plays Sonnet.
+- The cases run on the plugin's defaults, so `delegation` is `off`. `session_routing` is at `auto`, which does nothing in `claude -p`, and an eval runs there. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell. So no eval checks how Sonnet sorts prompts. [The benchmark on Opus 5.6](BENCHMARK_OPUS_5.6.md) had it sort 192. In the case `conversation-model` of `tools/facts.py` a script plays Sonnet.
 - Every case runs in an Opus session. So no eval checks whether Claude follows the guide's line for Fable sessions, which hands designs, reviews, research and other builds to Opus. In [the round on work with agents](BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md) 25 of the 27 reviewing agents of such sessions ran on Opus.
 - No case makes an agent leave changed code unchecked. So nothing live checks yet whether Claude runs the check the router then asks for. `tools/live_probe.py` covers only the ask.
 - An eval passes most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables. Use a shell that exports none that sets a model or an effort.
@@ -95,20 +95,20 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Those of 0.3.2, on 2026-12-28. CI ran at `565be57c`, on the plugin that is released. All of these gates pass:
+Those of 0.3.3, on 2026-12-28. CI ran at `2ef8c403`, on the plugin that is released. All of these gates pass. At that commit two jobs still fell short. On Windows a test that measures time failed, since it measured too briefly for a busy machine. For the probes on 2.1.355 GitHub had no Mac. The test has been mended, and both passed in CI on the release itself.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 805 on macOS and on Linux. One doesn't run on macOS and two don't on Linux. On Windows 247 pass, and the others don't run there |
-| Mod tests | 1,332. All run on macOS, all but one on Linux and all but 17 on Windows |
+| Unit tests | 813. All run on macOS and all but one on Linux. On Windows 255 pass, and the others don't run there |
+| Mod tests | 1,335. All run on macOS, all but one on Linux and all but 17 on Windows. On Linux also with Node.js 24 |
 | Bundle, type check, benchmarks page | Pass |
 | Plugin validate, render tests | Pass, with 8 of 8 render tests, on 2.1.358 |
 | Live probe | 58 of 58 checks pass on macOS, Linux and Windows, on 2.1.358 and on 2.1.355 |
 | Skill probe | 31 of 31 pass there too, and on Node.js 18.0.0 |
 | Live check, scripted | 5 of 5 pass there too |
-| Facts | 74 of 74 hold on 2.1.358. Nobody has run them on 2.1.355 for 0.3.2 |
+| Facts | 77 of 77 hold on 2.1.358. Nobody has run them on 2.1.355 for 0.3.3 |
 
-These run on a real model or by hand. All three last ran at `654d1144`, on 2.1.358:
+These run on a real model or by hand. All three last ran at `654d1144`, on 2.1.358, so not on 0.3.3. In the evals its new default does nothing, but an agent reads one sentence more and Claude is told what a brief needs:
 
 | Gate | Result |
 | :- | :- |

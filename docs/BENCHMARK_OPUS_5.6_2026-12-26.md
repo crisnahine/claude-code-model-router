@@ -6,7 +6,7 @@
 
 **Model Router won: with its option [`session_routing`](GUIDE.md#session-routing) at `auto`, a task cost <!--f saved-->22% less<!--/f--> on average than on <!--f opus-->Opus 5.6<!--/f--> alone (95% range <!--f saved_range-->14% to 29%<!--/f-->). All <!--f tasks-->40<!--/f--> tasks together cost <!--f saved_all-->14% less<!--/f-->. It solved <!--f solved-->233 of 240<!--/f--> runs, and Opus alone <!--f solved_opus-->237<!--/f-->.** Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->47% less<!--/f--> and solved <!--f solved_sonnet-->234<!--/f-->.
 
-"Won" is by [a rule fixed before any paid run][rule]: cost less than Opus alone, and solve at most <!--f allowed-->10 in 100<!--/f--> fewer, also with bad luck. By the same rule plain Sonnet would have won too, and by more. The option is a prototype, and **off by default**. What ran was [an earlier build](#how-it-ran), which left all reviews on Opus.
+"Won" is by [a rule fixed before any paid run][rule]: cost less than Opus alone, and solve at most <!--f allowed-->10 in 100<!--/f--> fewer, also with bad luck. By the same rule plain Sonnet would have won too, and by more. By default the option is at `auto`, which [does nothing in `claude -p`](GUIDE.md#session-routing). What ran was [an earlier build](#how-it-ran), which left all reviews on Opus.
 
 <!--block chart-bill-->
 

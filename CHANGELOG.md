@@ -4,6 +4,32 @@
 
 # Changelog
 
+## 0.3.3 - 2026-12-28
+
+**[Session routing](docs/GUIDE.md#session-routing) is now on by default, at `auto`.** In an Opus 5.6 session at `medium` effort or below, your ordinary requests run on Sonnet and hard work stays on Opus. A line in the chat says so the first time, and each time your conversation runs on another model than your session's.
+
+### What to do
+
+- **You saved a model or an effort above `medium`, or use another default:** `auto` leaves your conversations alone. To have your prompts sorted there too, set `session_routing` to `always`.
+- **You don't want it:** set `session_routing` to `off` in `/config`. A value that already stands in your settings stays as it is.
+- **You have a conversation open:** one that already had an answer stays on Opus until you type `/clear` or it is compacted.
+- **Know what it sends and costs:** Sonnet at your own provider reads each prompt to sort it, with the end of Claude's last answer, until the conversation is on Opus. Each time that costs about a quarter of a cent and most of a second. A move to Opus pays for the whole text again.
+
+The sorting won both our rounds, of single requests to `claude -p`. Sessions at a terminal or in an app and conversations with many prompts weren't measured, so [read this](docs/GUIDE.md#what-to-know-before-you-rely-on-it) if your work is often hard.
+
+### What agents are told
+
+Every agent now starts with one sentence: "For AI models, clear instructions are the exact key to unlocking their potential." Your own conversation reads it with its first agent, together with what a good brief needs. No run of ours showed better results from it. In a trial on six hard tasks, where the main conversation read it from the start, 9 of 24 runs were solved with it and 12 of 24 without. That can be chance.
+
+- **Every agent reads the sentence as it starts.** That holds for one of Claude Code's own, of yours, of another plugin or of a workflow, and for the agent that a skill with `context: fork` runs in. Until now only the plugin's own five agents had it. A fork gets none, since it has its conversation.
+- **Claude is told once what a brief needs:** the goal, the files, what done means, the check to run and how long a report to send back. It reads that with its first agent or workflow, and again after a compaction. Until now only `delegation` at `on` said so.
+- **The request for the summary of an agent's conversation** has the sentence too, where the plugin makes that summary.
+- **Where your organization manages Claude Code**, the agent of a skill doesn't get the sentence, and Claude isn't told again after a compaction. Claude Code doesn't tell the plugin of either there.
+
+### For contributors
+
+- The plugin's tests also pass on Node.js 24, and CI runs them there too ([#57](https://github.com/crisnahine/claude-code-model-router/issues/57)). One of them failed there, since a pattern it expects to be slow is fast on 24. The plugin itself wasn't affected.
+
 ## 0.3.2 - 2026-12-28
 
 This release brings the option [`session_routing`](docs/GUIDE.md#session-routing), which also chooses the model of your own conversation. The option is off by default, so your conversation stays on your session's model until you turn it on. The release also starts agents with less to read, lets a session share the prompt cache of sessions without the plugin, and mends faults in the limits, the checks and the view.

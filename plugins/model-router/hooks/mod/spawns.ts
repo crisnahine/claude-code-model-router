@@ -1,5 +1,5 @@
 // An agent is about to start: its model, its effort and the note it starts with.
-import type { AgentSpawnInput, AgentSpawnResult, EngineInterface } from 'claude-code'
+import type { AgentSpawnInput, AgentSpawnResult, ClassicResultOf, EngineInterface } from 'claude-code'
 import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
 import { endsOn, isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
@@ -7,7 +7,7 @@ import type { Call, Routed } from '../core/call'
 import { bare } from '../core/ids'
 import { asksIn, startsLean, together } from '../core/lean'
 import type { Asks } from '../core/lean'
-import { startNote } from '../core/notes'
+import { skillsNote, startNote } from '../core/notes'
 import { stageLeast } from '../core/pick'
 import { lastRun, started } from '../core/records'
 import { Setup } from '../core/setup'
@@ -111,6 +111,14 @@ async function startAt(live: Live, prompt: string, want: Want | null, start: () 
   }
 }
 
+/** What an agent reads as it starts that no `agent.spawn` told of, since a skill runs in it. Its first turn begins before this event (measured on 2.1.358). */
+export function withSkillsNote(live: Live, { agent_id, agent_type }: { agent_id: string; agent_type: string }, done: ClassicResultOf['classic.SubagentStart']): ClassicResultOf['classic.SubagentStart'] {
+  const loop = live.loops.get(agent_id)
+  const note = loop?.isUntold && switches(live).mode === 'auto' ? skillsNote(agent_type) : null
+  if (loop) loop.isUntold = false
+  return note ? { ...done, additionalContext: [...(done.additionalContext ?? []), note] } : done
+}
+
 /** Starts the agent on the model the router picks. A fork runs on its conversation's model and a resumed run on its first run's, whatever
  *  a hook sends, so both go through as they are, and each request of theirs is held on its own. */
 export async function spawn($: EngineInterface, live: Live, desk: Desk, e: AgentSpawnInput, next: Next): Promise<Spawned> {
@@ -119,6 +127,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     // ended, has no call. With `-p` it runs at that of the turn that started it, and in a terminal at the session's (measured on 2.1.355 and 2.1.358).
     const { agentId } = e.resume
     const turn = e.tool_use_id ? live.turn : live.loops.get(agentId)?.turn
+    loopOf(live, agentId).isUntold = false // its first run read what there was to read
     noteRun($, live, agentId, !!turn && turn.chosen !== 'no')
     const done = await next(e)
     // A redo of its task climbs from this run too, once its last request tells what it ran at.
@@ -211,6 +220,8 @@ function waitingFor(live: Live, text: string): Start[] {
 /** What holds for an agent whose first run starts before its spawn has said its id: what its prompt finds, where every spawn with it got the same. */
 export function firstRun($: EngineInterface, live: Live, agentId: string, text: string): void {
   const starts = waitingFor(live, text)
+  const loop = loopOf(live, agentId)
+  loop.isUntold ??= !starts.length && !loop.isOld
   const asks = starts.flatMap(({ asks }) => asks ?? [])
   if (asks.length && asks.length === starts.length) loopOf(live, agentId).asks = together(asks)
   const [want, ...others] = live.book.wants[agentId] ? [] : starts.map(({ want }) => want)

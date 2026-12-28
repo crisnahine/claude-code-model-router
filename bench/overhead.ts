@@ -7,7 +7,7 @@ import { LIST, play } from '../tests/mod/play.ts'
 
 const PLUGIN = resolve(import.meta.dirname, '../plugins/model-router')
 const { answer } = await import(`${PLUGIN}/classic/events.ts`)
-const { handOff, startNote } = await import(`${PLUGIN}/hooks/core/notes.ts`)
+const { BRIEFS, handOff, startNote } = await import(`${PLUGIN}/hooks/core/notes.ts`)
 const { ASK, EARLY, shellLine } = await import(`${PLUGIN}/hooks/core/work.ts`)
 const [runs, calls] = process.argv.slice(2).map(Number) as [number, number]
 const top = realpathSync(mkdtempSync(join(tmpdir(), 'mr-overhead-')))
@@ -115,6 +115,9 @@ const texts = {
   'the line on scripts, in the Workflow tool\'s description': await added('Workflow'),
   'start note, general-purpose': startNote('general-purpose', true).length,
   'start note, general-purpose with verify_gate off': startNote('general-purpose', false).length,
+  'start note, Plan': startNote('Plan', true).length,
+  'start note, any other agent': startNote('Explore', true).length,
+  'what a brief needs': BRIEFS.length,
   'delegation note': handOff(false).length,
   'ask for a check': ASK.length,
   'no check has passed': EARLY.length,

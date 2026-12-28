@@ -4,6 +4,7 @@
 // conversation is that session's own, which has no agent's id.
 import type { EngineInterface, ModelEffort, SessionCompactInput, SessionCompactResult, SessionMessage } from 'claude-code'
 import { hasOneEffort } from '../core/ids'
+import { PRINCIPLE } from '../core/notes'
 import { isDict, truthy } from '../core/text'
 import { effortNow, look } from './live'
 import type { Live, Loop } from './live'
@@ -19,7 +20,7 @@ type Compacted = ReturnType<typeof heldBy>
 function summaryPrompt(instructions: string | undefined): string {
   const told = instructions?.trim()
   const more = told ? `\n\nAdditional instructions:\n${told}` : ''
-  return `Answer with text only and call no tool: this reply is your one turn, and a tool call would waste it.
+  return `Answer with text only and call no tool: this reply is your one turn, and a tool call would waste it. ${PRINCIPLE} Your summary is what the work goes on from, so keep the instructions in it clear.
 
 Write a detailed summary of the conversation so far. It replaces the messages above, so whoever goes on with this work knows only what you write here. Be exact about file names, code, commands, numbers and decisions.
 

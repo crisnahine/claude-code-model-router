@@ -14,6 +14,7 @@ const { runParts } = await import('../../plugins/model-router/hooks/view/facts.t
 const { begin } = await import('../../plugins/model-router/hooks/mod/live.ts')
 const { runEnded } = await import('../../plugins/model-router/hooks/mod/ends.ts')
 const { spawn } = await import('../../plugins/model-router/hooks/mod/spawns.ts')
+const { BRIEFS, PRINCIPLE } = await import('../../plugins/model-router/hooks/core/notes.ts')
 
 const AGENT = (text: string, front = ''): string => `---\nname: ${text}\ndescription: x\n${front}---\nWork.\n`
 /** The user's own rules for these agents. */
@@ -44,8 +45,8 @@ test('an effort the call names is kept, and the caller sees no change of its bri
   const under = await play(ruled({ 'general-purpose': { level: 'complex' } }))
   await under.step({})
   assert.equal((await under.agent({ model: 'opus', effort: 'low' })).steps[0]!.effort, 'low', 'also under a rule with a level of its own')
-  assert.match(sent.prompt, /^List the files\.\n\nCode you change is done only once/)
-  assert.equal((await agent({ subagent_type: 'Explore', prompt: 'Find it.' })).sent.prompt, 'Find it.', 'one that changes no file')
+  assert.match(sent.prompt, /^List the files\.\n\nFor AI models, clear instructions are the exact key to unlocking their potential\. Code you change is done only once/)
+  assert.equal((await agent({ subagent_type: 'Explore', prompt: 'Find it.' })).sent.prompt, `Find it.\n\n${PRINCIPLE}`, 'one that changes no file')
   const description = 'Finds a file, a symbol or a setting when that takes more than a few searches. Not for a list that must be complete. Writes nothing.'
   const own = await agent({ subagent_type: 'model-router:scout', prompt: 'Look.' }, { kind: { offer: { source: 'plugin', description, provider: { plugin: 'model-router@inline' } } } })
   assert.equal(own.sent.prompt, 'Look.')
@@ -521,6 +522,7 @@ test('an agent whose effort the router changed is summarized at that effort wher
     for (const call of calls) await s.agent(call, { work, runs: (sent: any) => (sent.model ? how!.model : sent.parentModel) })
     if (done === 'own') return ['own', asked.length]
     assert.match(done.messages[0].text, /Its state/)
+    assert.ok(asked.every(request => JSON.stringify(request).split(PRINCIPLE).length === 2), 'the request for the summary has the principle')
     assert.deepEqual(done.messages.slice(1), rows.slice(4))
     return asked.map(({ model, effort, from }) => [model, effort, from.upTo])
   }
@@ -953,7 +955,7 @@ test('the Agent tool\'s own description holds the rule for choosing a model, and
   assert.equal(await described('Bash'), 'What Bash does.')
   engine.tools = engine.tools.filter(name => name !== 'Agent')
   assert.equal(await described('Workflow'), 'What Workflow does.', 'with no Agent tool, nothing to point at')
-  assert.deepEqual((await agent({ model: 'haiku' })).context, [])
+  assert.deepEqual((await agent({ model: 'haiku' })).context, [BRIEFS])
 })
 
 test('the rule goes by the session\'s model and the limits, and stays away where Claude has nothing to choose', async () => {
@@ -1729,7 +1731,7 @@ test('what changes once an agent\'s command has ended isn\'t laid to it, however
     engine.changes = [{ path: 'later.ts', state: 'untracked' }]
     return status(how)
   }
-  assert.deepEqual((await agent({}, { work: (id: string) => tool('Bash', { command: './gen.sh' }, { agentId: id }) })).context, [])
+  assert.deepEqual((await agent({}, { work: (id: string) => tool('Bash', { command: './gen.sh' }, { agentId: id }) })).context, [BRIEFS])
 })
 
 test('what the shells of two dozen agents changed waits in one line, and what was said isn\'t said again', async () => {
@@ -3079,10 +3081,74 @@ test('the ask comes for a notebook, for a project under a link, and while only a
   assert.ok(said(await turn(edits('Edit', { file_path: `${top}/link/a.ts` })), 'no check has passed on it since'))
 })
 
+test('the agent that a skill runs in, which no spawn tells of, reads the principle, and no agent reads it twice', async () => {
+  const { fire, agent, prompt } = await play()
+  const begins = (agentId: string, text = 'The text of a skill.') => fire('turn.start', { text, turnId: agentId, agentId })
+  const starts = async (agent_id: string, agent_type = 'general-purpose') => (await fire('classic.SubagentStart', { hook_event_name: 'SubagentStart', agent_id, agent_type }, async () => ({ additionalContext: ['x'] }))).additionalContext
+  await begins('s1')
+  assert.deepEqual([await starts('s1'), await starts('s1')], [['x', PRINCIPLE], ['x']], 'and once, though a message continues it')
+  await begins('s2')
+  assert.deepEqual(await starts('s2', 'model-router:scout'), ['x'], 'whose file has it')
+  let during: unknown
+  let beside: unknown
+  const { sent } = await agent({ prompt: 'Look.' }, { work: async (id: string) => {
+    during = await starts(id)
+    await begins('s4')
+    beside = await starts('s4')
+  } })
+  assert.equal(sent.prompt.split(PRINCIPLE).length, 2)
+  assert.deepEqual([during, beside], [['x'], ['x', PRINCIPLE]], 'one that a call started has it in its brief, and one of a skill beside it does not')
+  await fire('command.run', { command: 'model-router', args: 'off' })
+  await prompt('go on')
+  await begins('s3')
+  assert.deepEqual(await starts('s3'), ['x'], 'with routing off')
+  // One that a message continues before this load of the mod saw it, with its first run long over.
+  const late = await play()
+  const began = (agentId: string) => late.fire('turn.start', { text: 'more', turnId: `${agentId}-2`, agentId })
+  await late.fire('agent.spawn', { tool_use_id: 't1', prompt: 'more', description: 'd', subagentType: 'Explore', parentModel: 'claude-opus-5-6', fork: false, background: true, resume: { agentId: 'o1' } }, async () => { await began('o1'); return { agentId: 'o1' } })
+  assert.equal(await late.fire('classic.SubagentStart', { hook_event_name: 'SubagentStart', agent_id: 'o1', agent_type: 'Explore' }, async () => ({})).then((done: any) => done.additionalContext), undefined, 'one that goes on')
+  // Nor does a teammate at its next task, which it had begun before this load of the mod.
+  let after: unknown
+  await late.agent({ prompt: 'Look.' }, { work: async (id: string) => {
+    late.load()
+    await late.fire('session.start', { cwd: `${late.top}/repo`, surface: null, isInteractive: false })
+    await began(id)
+    after = (await late.fire('classic.SubagentStart', { hook_event_name: 'SubagentStart', agent_id: id, agent_type: 'general-purpose' }, async () => ({}))).additionalContext
+  } })
+  assert.equal(after, undefined, 'one at work before a reload of the mod')
+})
+
+test('what a brief needs is told once, with the first agent or workflow, and again after a compaction', async () => {
+  const s = await play()
+  const told = async () => (await s.agent({})).context.filter((line: string) => line === BRIEFS).length
+  assert.deepEqual([await told(), await told()], [1, 0])
+  await s.fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
+  assert.deepEqual([await told(), await told()], [1, 0])
+  await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
+  s.state.held.clear() // the record stands in the transcript, and a /clear begins another
+  assert.deepEqual([await told(), await told()], [1, 0], 'and in the conversation after a /clear')
+  const flow = await play()
+  const runs = async () => (await flow.tool('Workflow', { script: 'x' })).context?.filter((line: string) => line === BRIEFS).length ?? 0
+  assert.deepEqual([await runs(), await runs()], [1, 0], 'with a workflow too')
+  const long = await play({ options: { delegation: 'on' } })
+  await long.turn(async () => assert.deepEqual(noted(await reads(long, 80)), [24]))
+  assert.deepEqual((await long.agent({})).context, [], 'the delegation note said it')
+  const early = await play({ options: { delegation: 'on' } })
+  await early.agent({})
+  await early.turn(async () => {
+    const said = (await reads(early, 80)).flatMap(({ context }: any) => context ?? []).filter((line: string) => /no agent started/.test(line))
+    assert.deepEqual([said.length, said.join().includes(BRIEFS.slice(-60))], [1, false], 'and that note leaves out what Claude has read')
+  })
+  const inside = await play()
+  let own: unknown
+  await inside.agent({}, { work: async (id: string) => { own = (await inside.tool('Workflow', { script: 'x' }, { agentId: id })).context } })
+  assert.deepEqual(own ?? [], [], 'an agent whose own workflow answered')
+})
+
 test('no file is laid to an agent\'s command that only read', async () => {
   const { agent, tool, write, engine } = await play()
   const { context } = await agent({}, { work: (id: string) => tool('Bash', { command: 'ls' }, { agentId: id, isReadOnly: true, run: async () => { write('repo/a.ts', '1'); engine.changes = [{ path: 'a.ts', state: 'modified' }] } }) })
-  assert.deepEqual(context, [])
+  assert.deepEqual(context, [BRIEFS])
 })
 
 test('delegation on: a refused spawn, a fork, a page read by an agent and an agent\'s own agent start no count over', async () => {
@@ -3433,7 +3499,7 @@ test('the pane\'s buttons turn the routing off and on, let a model that rests be
   assert.equal(await s.store.get('view-closed'), undefined)
   await press('close')
   assert.equal(await s.store.get('view-closed'), true)
-  assert.deepEqual(s.seen.toasts, [], 'the pane shows each of these')
+  assert.deepEqual(s.seen.toasts, ['Your next prompt chooses the model of this conversation again.'], 'the pane shows all else')
 })
 
 test('the pane stays closed only where the person closed it', async () => {

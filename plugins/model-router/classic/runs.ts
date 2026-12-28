@@ -7,7 +7,7 @@ import { loose } from '../hooks/core/agents'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
-import { hookNotice, startNote } from '../hooks/core/notes'
+import { hookNotice, skillsNote, startNote } from '../hooks/core/notes'
 import { taskOf } from '../hooks/core/call'
 import { lazy } from '../hooks/core/lists'
 import { leftAlone } from '../hooks/core/pick'
@@ -69,7 +69,7 @@ export async function agentStarts(hook: Hook): Promise<Answer> {
   // where nothing tells of its end, `Stop` looks for its work.
   const isSkills = session.forks && type === null && !isContinued && !await isCalled(hook, session, name)
   if (isSkills) await store.edit(was => ({ ...was, forks: false, book: { ...was.book, runs: started(was.book.runs, agentId!, { task: null }) } }))
-  const note = mode === 'auto' && name !== 'fork' && !isSkills && !isContinued ? startNote(type ?? name, verifyGate) : null
+  const note = mode !== 'auto' || name === 'fork' || isContinued ? null : isSkills ? skillsNote(name) : startNote(type ?? name, verifyGate)
   return note ? { said: [note] } : null
 }
 

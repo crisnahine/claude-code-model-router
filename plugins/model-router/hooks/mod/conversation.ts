@@ -243,7 +243,7 @@ export function countAsked($: EngineInterface, live: Live): void {
 type Asked = { asks: string; words: string; last: string; own: string; from: string | null; least: string | null }
 /** Has a prompt sorted. Null where that fails, takes too long or brings no clear answer. */
 async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, own, from, least }: Asked, signal: AbortSignal): Promise<string | null> {
-  if (switches(live).sessionRouting === 'auto') await tellFirst($, live, own)
+  if (switches(live).sessionRouting === 'auto' && !setup.isClosed(SORTER)) await tellFirst($, live, own) // blocked, it sorts nothing
   const [choices, began] = [choicesOf(setup, least), Date.now()]
   const reply = await $.model.complete({ model: SORTER, system: sortingText(setup, choices, own, from), prompt: toSort(asks, last), maxTokens: WORDS, effort: 'low', timeoutMs: TIMEOUT }, { signal }).catch(() => null)
   if (reply?.isAnswered) {
@@ -434,7 +434,8 @@ export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e
   if (isAlone && isIdle(live) && live.book.stay?.isFree) await edit($, live, book => (book.stay ? { ...book, stay: { on: book.stay.on, own: book.stay.own } } : book))
   if (isAlone) return done
   await noteAnswer($, live, done.usage.model)
-  if (!isOff(live)) noteAsked(live, 'main', done.usage.model, done.usage)
+  // `auto` leaves many a conversation alone, and those aren't counted.
+  if (!isOff(live) && (live.book.stay || switches(live).sessionRouting === 'always')) noteAsked(live, 'main', done.usage.model, done.usage)
   return done
 }
 

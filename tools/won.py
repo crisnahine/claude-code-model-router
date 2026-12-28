@@ -3,6 +3,7 @@ docs/STRATEGY.md says which parts those are and why. tests/mod/won.ts takes the 
 python3 tools/won.py                                   says how each part stands
 python3 tools/won.py --renew docs/BENCHMARK_<model>.md   puts the parts that the build of that round had on record as what it won with
 python3 tools/won.py --pending "what is tried"         puts the parts that changed on record as waiting for a round, which holds up a release
+python3 tools/won.py --decided "why"                   puts changed option defaults on record as the maintainer's decision, which no round judged
 python3 tools/won.py --release origin/main             fails where a release has such a part or a record that isn't true, or where a page isn't ready for it
 """
 from __future__ import annotations
@@ -20,6 +21,8 @@ from plugin_version import MANIFEST, PLUGIN
 ROOT = Path(__file__).resolve().parent.parent
 RECORD = "bench/won.json"
 PENDING = "pending"
+# The maintainer may ship other defaults without a round. The record, the release and the pages then say so. No other part can go out like that.
+DECIDED, DEFAULTS = "decided", "option defaults"
 # The two sentences for the verdict in bench/everyday/RULES.md, where they were fixed before the first paid run.
 WON, LOST = "Model Router won this benchmark", "Model Router didn't win this benchmark"
 # The line on a round's page that says for which of the parts it counts.
@@ -117,6 +120,18 @@ def pend(why: str, root: Path = ROOT) -> str:
     return f"{RECORD}: waiting for a round: {', '.join(other)}. No release goes out with that." if other else "No part changed, so the record stays as it is."
 
 
+def decide(why: str, root: Path = ROOT) -> str:
+    """Puts the option defaults on record as what the maintainer decided. Only on their word: no round has judged them."""
+    why, record, now = why.strip(), read(root), fingerprints(root)
+    if not why:
+        raise SystemExit('Say who decided and why, as in --decided "by the maintainer on 2026-12-28: ...".')
+    if record["parts"].get(DEFAULTS, {}).get("fingerprint") == now[DEFAULTS]:
+        return f"The {DEFAULTS} are as on record, so the record stays as it is."
+    record["parts"][DEFAULTS] = {"fingerprint": now[DEFAULTS], "round": DECIDED, "why": why}
+    write(record, root)
+    return f"{RECORD}: the {DEFAULTS} are on record as decided, and not as won: {why}"
+
+
 def places(root: Path = ROOT) -> list[tuple[str, int, str]]:
     """Each place in a page that is marked as still to fill: the page, the line and what goes there. A mark in backticks only speaks of one."""
     out = []
@@ -143,7 +158,8 @@ def untrue(base: str, root: Path = ROOT) -> list[str]:
     What `base` has on record was looked at as it went in, and an old build may not run any more in the sessions that the tests play now."""
     parts, now, out = read(root)["parts"], fingerprints(root), []
     before = json.loads(at(base, RECORD, root) or '{"parts": {}}')["parts"]
-    fresh = {name for name, part in parts.items() if part["round"] != PENDING and part != before.get(name)}
+    fresh = {name for name, part in parts.items() if part["round"] not in (PENDING, DECIDED) and part != before.get(name)}
+    out += [f'::error file={RECORD}::"{name}" can\'t go out by a decision, only by a won round' for name, part in parts.items() if part["round"] == DECIDED and name != DEFAULTS]
     builds = {page: build_of(page, root) for page in sorted({parts[name]["round"] for name in fresh})}
     then = {page: measured(build, root) for page, build in builds.items()}
     for name, print_ in now.items():
@@ -189,12 +205,14 @@ def release(base: str, root: Path = ROOT) -> str:
     found = [*waiting(root), *untrue(base, root), *unready(root)]
     if found:
         raise SystemExit("\n".join([*found, f"Version {new} can't go out like this. docs/STRATEGY.md says what a protected part needs, and docs/RELEASING.md what a release does."]))
-    return f"Version {new} can go out: each protected part is as its won round measured it, the latest results are of this plugin, and no page has a place left to fill."
+    chosen = read(root)["parts"].get(DEFAULTS, {})
+    but = f", but for the {DEFAULTS}, which no round judged ({chosen['why']})" if chosen.get("round") == DECIDED else ""
+    return f"Version {new} can go out: each protected part is as its won round measured it{but}, the latest results are of this plugin, and no page has a place left to fill."
 
 
 def state(root: Path = ROOT) -> str:
     parts, now = read(root)["parts"], fingerprints(root)
-    rows = [(name, "as on record" if now.get(name) == part["fingerprint"] else "CHANGED", f"{PENDING}: {part.get('why', '')}" if part["round"] == PENDING else part["round"])
+    rows = [(name, "as on record" if now.get(name) == part["fingerprint"] else "CHANGED", f"{part['round']}: {part.get('why', '')}" if part["round"] in (PENDING, DECIDED) else part["round"])
             for name, part in parts.items()]
     return "\n".join(f"{name:<22}{stands:<14}{round_}" for name, stands, round_ in rows)
 
@@ -204,12 +222,15 @@ def main(args: list[str] | None = None) -> None:
     one = parser.add_mutually_exclusive_group()
     one.add_argument("--renew", metavar="PAGE", help="the result page of the round that won")
     one.add_argument("--pending", metavar="WHY", help="what is tried, in a few words")
+    one.add_argument("--decided", metavar="WHY", help="who decided on other option defaults, and why")
     one.add_argument("--release", metavar="BASE", help="the branch the release merges into, such as origin/main")
     asked = parser.parse_args(args)
     if asked.renew is not None:
         print(renew(asked.renew))
     elif asked.pending is not None:
         print(pend(asked.pending))
+    elif asked.decided is not None:
+        print(decide(asked.decided))
     elif asked.release is not None:
         print(release(asked.release))
     else:

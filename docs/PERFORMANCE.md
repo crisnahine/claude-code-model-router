@@ -6,7 +6,7 @@
 
 What Model Router costs in time, disk and context. The times and sizes come from `python3 bench/overhead.py`, which needs Node.js 22.15 or later and Git, calls no model and works in throwaway folders. `--json` prints JSON.
 
-Times measured on 2026-12-25 at commit `926e7cb0`, before 0.3.1: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Nobody has timed 0.3.2 yet. The sizes and lengths are of 0.3.2, taken on 2026-12-27. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.6 as it began and 3.7 as it ended.
+Times measured on 2026-12-25 at commit `926e7cb0`, before 0.3.1: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Nobody has timed 0.3.2 or 0.3.3 yet. The sizes and lengths are of 0.3.3, taken on 2026-12-28. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.6 as it began and 3.7 as it ended.
 
 These times leave out Claude Code's own part, so they aren't what a person waits in a real session. Nobody has measured that on this version yet.
 
@@ -21,7 +21,7 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 | `tool.describe`, for the `Agent` tool, once until a compaction | 0.1 |
 | `prompt.submit`, at a prompt of yours | 0.1 |
 | `agent.spawn`, as an agent starts | 0.6 |
-| `turn.step`, at a request of the main conversation | 0.003 |
+| `turn.step`, at a request of the main conversation, timed before `session_routing` existed | 0.003 |
 | `turn.step`, at a request of an agent under `max_tier` | 0.2 |
 | `tool.call`, at a Read of the main conversation | 0.002 |
 | `tool.call`, at a shell command of an agent | 10 |
@@ -107,11 +107,11 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 
 | What | Bytes | Kept |
 | :- | -: | :- |
-| The session's record, one copy (mod) | 7,006 | with the transcript |
+| The session's record, one copy (mod) | 7,023 | with the transcript |
 | One day's counts, in the plugin's store (mod) | 13,651 | 180 days, 100 names a day |
-| `sessions/<id>.json` (settings hooks) | 17,832 | 14 days, 100 calls and 100 agents |
+| `sessions/<id>.json` (settings hooks) | 17,849 | 14 days, 100 calls and 100 agents |
 
-Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,656 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes. With `session_routing` on, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
+Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 481,356 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes. With `session_routing` on, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
 
 [SECURITY.md](SECURITY.md) says what each one holds.
 
@@ -130,7 +130,8 @@ A guide that `/model`, an install or an update changed stands under the list of 
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 948 |
 | The [guide](GLOSSARY.md#the-plugin) for choosing a model | under the list of agents. Without the mod, as a note at the first prompt and after a compaction | 1,713, or 1,378 to 1,745 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod, only where your organization manages Claude Code) | 103 |
-| Start note, read by the agent | as an agent starts | 445 for `general-purpose` and `claude` (59 with `verify_gate` off), 59 for `Plan`, none for any other |
+| Start note, read by the agent | as an agent starts | 527 for `general-purpose` and `claude` (141 with `verify_gate` off), 141 for `Plan`, 81 for any other but the plugin's own five and forks |
+| What a brief needs | once in a conversation, and again after a compaction, beside the answer to its first agent or workflow | 262 |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522, or 707 where nobody watches, as in `claude -p` (not in the script) |
 | No check has passed | once for each batch, beside the agent's report | 161 |
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |

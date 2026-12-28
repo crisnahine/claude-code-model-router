@@ -236,15 +236,24 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
   return { registry, problems, held, session: new Map(Object.entries(base.session).filter(([, effort]) => isEffort(effort))) }
 }
 
+/** What the first of these settings that has the option gives it: one value for each marketplace the plugin stands under there, none where no settings have it. */
+const writtenAs = (sources: readonly unknown[], name: string): unknown[] => sources.map(one => Object.entries(dicts(isDict(one) ? one.pluginConfigs : null))
+  .filter(([id]) => id.split('@')[0] === 'model-router').map(([, { options: set }]) => (isDict(set) ? set[name] ?? null : null)).filter(value => value !== null)).find(values => values.length) ?? []
+
+/** Whether the settings give `session_routing` only a value it doesn't take, such as "Off", so that Claude Code put the default in its place. That one is on, and whoever tried to turn it off
+ *  would have it. `options` is what Claude Code made of them. */
+export function isMistyped(sources: readonly unknown[], { session_routing: now = 'auto' }: Readonly<Record<string, unknown>>): boolean {
+  const written = writtenAs(sources, 'session_routing')
+  return now === 'auto' && written.length > 0 && !written.some(value => ['auto', 'off', 'always'].includes(value as string))
+}
+
 /** The plugin's options that the settings give a value they don't take, so that Claude Code puts the default in its place without a word. That is so of each
  *  that lists its values. A `verify_gate` that is no boolean keeps the whole mod from loading, so nothing here sees one (measured on 2.1.358). `declared` is the
  *  plugin's own `userConfig`, `sources` the settings that can set one, the first that does deciding, and `options` what Claude Code made of them. */
 export function optionsWrong(declared: unknown, sources: readonly unknown[], options: Readonly<Record<string, unknown>>): string[] {
-  const written = sources.flatMap(one => Object.entries(dicts(isDict(one) ? one.pluginConfigs : null)))
-    .filter(([id]) => id.split('@')[0] === 'model-router').map(([, { options: set }]) => set).filter(isDict)
   return Object.entries(dicts(declared)).flatMap(([name, { options: takes, default: usual }]) => {
-    const set = written.map(one => one[name] ?? null).find(value => value !== null)
-    if (set === undefined || !Array.isArray(takes) || takes.includes(set) || (options[name] ?? usual) !== usual) return []
-    return [`${name} is ${isPlain(set) || set === '' ? `"${set}"` : plain(set)} and takes only ${listed(takes)}, so it counts as ${usual}`]
+    const written = writtenAs(sources, name)
+    if (!written.length || !Array.isArray(takes) || written.some(set => takes.includes(set)) || (options[name] ?? usual) !== usual) return []
+    return [`${name} is ${isPlain(written[0]) || written[0] === '' ? `"${written[0]}"` : plain(written[0])} and takes only ${listed(takes)}, so it counts as ${name === 'session_routing' ? 'off' : usual}`]
   })
 }

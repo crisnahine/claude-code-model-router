@@ -27,8 +27,9 @@ class Record(unittest.TestCase):
         for name, part in parts.items():
             with self.subTest(name):
                 self.assertRegex(part["fingerprint"], r"^[0-9a-f]{16}$")
-                if part["round"] == won.PENDING:
+                if part["round"] in (won.PENDING, won.DECIDED):
                     self.assertTrue(part["why"])
+                    self.assertIn(name, parts if part["round"] == won.PENDING else [won.DEFAULTS])
                 else:
                     self.assertEqual(won.build_of(part["round"]), part["build"])
                     self.assertTrue(won.judged(part["round"], name))
@@ -39,7 +40,7 @@ class Record(unittest.TestCase):
         won_in = {part["round"] for name, part in won.read()["parts"].items() if not name.startswith("guide ")}
         if won.LOST in " ".join((ROOT / told["page"]).read_text(encoding="utf-8").split()):
             return  # a round that wasn't won is told as that, and what won before it stays on record
-        self.assertLessEqual(won_in - {won.PENDING}, {told["page"]})
+        self.assertLessEqual(won_in - {won.PENDING, won.DECIDED}, {told["page"]})
         if won.PENDING not in won_in:
             self.assertNotIn("an earlier version of the plugin", told["ran"], "bench/README.md says what `ran` in bench/headline.json has to be then")
 
@@ -173,6 +174,27 @@ class Tool(unittest.TestCase):
         self.now["sorting text"] = "a3"
         won.pend("a shorter list", self.root)
         self.assertEqual(won.read(self.root)["parts"]["sorting text"], {"fingerprint": "a3", "round": "pending", "why": "a new line; a shorter list"})
+
+    def test_the_maintainer_can_decide_the_option_defaults_without_a_round_and_nothing_else(self):
+        self.now["option defaults"] = self.then["option defaults"] = "c1"
+        self.git("init", "-q", "-b", "main")
+        won.renew("docs/BENCHMARK_1.0.0.md", self.root)
+        self.commit("1.0.0")
+        self.assertIn("as on record", won.decide("why", self.root))
+        self.now.update({"option defaults": "c2"})
+        self.refuses("Say who decided", lambda: won.decide(" ", self.root))
+        self.commit("1.0.1")
+        self.refuses('"option defaults" isn\'t what is on record', lambda: won.release("HEAD~1", self.root))
+        self.assertIn("decided, and not as won", won.decide("the owner wants it on", self.root))
+        self.assertEqual(won.read(self.root)["parts"]["option defaults"], {"fingerprint": "c2", "round": "decided", "why": "the owner wants it on"})
+        self.assertIn("which no round judged (the owner wants it on)", won.release("HEAD~1", self.root))
+        self.assertIn("decided: the owner wants it on", won.state(self.root))
+        # Another part that changed is still held up, also where somebody writes it into the record as decided.
+        self.now["sorting text"] = "a2"
+        self.assertIn("as on record", won.decide("this too", self.root))
+        self.refuses('"sorting text" isn\'t what is on record', lambda: won.release("HEAD~1", self.root))
+        self.put({**won.read(self.root)["parts"], "sorting text": {"fingerprint": "a2", "round": "decided", "why": "x"}})
+        self.refuses('"sorting text" can\'t go out by a decision', lambda: won.release("HEAD~1", self.root))
 
     def test_a_part_that_is_no_longer_played_stays_on_record(self):
         """So it can't go unseen: tests/mod/won.test.ts fails while the record names another part than won.ts."""

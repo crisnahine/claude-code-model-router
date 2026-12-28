@@ -21,6 +21,7 @@ const unseen = (text: string): Outcome => ({ text, unseen: text })
 
 /** Whether the person had picked the session's model, and gives that choice back to the router. */
 async function takeBack($: EngineInterface, live: Live, desk: Desk): Promise<boolean> {
+  await look($, live).catch(() => {}) // the settings as they stand now say what `session_routing` counts as
   if (switches(live).sessionRouting === 'off') return false
   await noteWords($, live, desk)
   if (live.book.choice?.by !== 'person') return false

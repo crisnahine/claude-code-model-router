@@ -31,7 +31,7 @@ function session({ options = {}, model, ...more }: { options?: Record<string, st
 }
 
 test('with no words it says what the routing is and what the session runs on', async () => {
-  const { run, live } = session({ options: { max_tier: 'opus' } })
+  const { run, live } = session({ options: { max_tier: 'opus', session_routing: 'off' } })
   assert.match(await run(), /^\*\*Routing is on\*\*\. .*, no higher than \*\*opus\*\*\.\n\nThis session runs on \*\*opus\*\* at medium effort, estimated until the next request\.\nSo far: 0 calls routed\.\n/)
   Object.assign(live, { effort: 'low', isShown: true })
   assert.match(await run('  '), /\nThis session runs on \*\*opus\*\* at low effort, below the recommended setups \(Opus or Fable at medium effort or higher, Sonnet at high or higher\)\.\n/)

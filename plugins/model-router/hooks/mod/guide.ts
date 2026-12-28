@@ -1,7 +1,7 @@
 // The rule for choosing a model, where Claude reads it: under the list of the agents it can start, and in a note once it changed. Every request opens with
 // the tools and the system prompt. Those stay as they are, so a session finds them in the prompt cache that all sessions without a mod share.
 import type { EngineInterface, PromptAttachmentInput, PromptAttachmentResult, ToolDescribeResult } from 'claude-code'
-import { freed, ruled } from '../core/book'
+import { freed, ruled, unbriefed } from '../core/book'
 import { guideNote, guideOf, HEAD, ruleIn, ruleOf, stagesGuide } from '../core/guide'
 import type { Setup } from '../core/setup'
 import { edit, leaveWay, look, wake } from './live'
@@ -97,5 +97,5 @@ export async function compacted($: EngineInterface, live: Live): Promise<void> {
   await wake($, live)
   leaveWay(live)
   live.isCompacted = true
-  await edit($, live, ({ rule: _, ...book }) => freed(book))
+  await edit($, live, ({ rule: _, ...book }) => freed(unbriefed(book)))
 }

@@ -6,7 +6,7 @@
 
 **Late in a long conversation, Sonnet 5.6 solved 20 of 20 ordinary prompts at the first answer. So did Opus 5.6.** That rules out a failure rate above 13.9% (95%, one-sided), and no lower one.
 
-The option [`session_routing`](GUIDE.md#session-routing), off by default, can keep a conversation on Sonnet while it grows. Our earlier runs had one prompt each, in a fresh session. So we asked: is Sonnet still right when the conversation is long?
+The option [`session_routing`](GUIDE.md#session-routing) can keep a conversation on Sonnet while it grows. Our earlier runs had one prompt each, in a fresh session. So we asked: is Sonnet still right when the conversation is long?
 
 ## How it was done
 
