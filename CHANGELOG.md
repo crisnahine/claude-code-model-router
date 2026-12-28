@@ -10,11 +10,12 @@
 
 ### What to do
 
-- **You saved a model or an effort, or use another default:** `auto` leaves your conversations alone. To have your prompts sorted there too, set `session_routing` to `always`.
+- **You saved a model or an effort above `medium`, or use another default:** `auto` leaves your conversations alone. To have your prompts sorted there too, set `session_routing` to `always`.
 - **You don't want it:** set `session_routing` to `off` in `/config`. If you had set it to `off`, `auto` or `always` yourself, that stays.
-- **Know what it sends:** where it acts, Sonnet reads each prompt to sort it, with the end of Claude's last answer, at your own provider. That costs about a quarter of a cent and most of a second.
+- **You have a conversation open:** one that already had an answer stays on Opus until you type `/clear` or it is compacted.
+- **Know what it sends and costs:** Sonnet at your own provider reads each prompt to sort it, with the end of Claude's last answer, until the conversation is on Opus. Each time that costs about a quarter of a cent and most of a second. A move to Opus pays for the whole text again.
 
-It won both our rounds, which had one request in each session. Conversations with many prompts weren't measured, so [read this](docs/GUIDE.md#what-to-know-before-you-rely-on-it) if your work is often hard.
+The sorting won both our rounds, of single requests to `claude -p`. Sessions at a terminal or in an app and conversations with many prompts weren't measured, so [read this](docs/GUIDE.md#what-to-know-before-you-rely-on-it) if your work is often hard.
 
 ### What agents are told
 

@@ -24,7 +24,7 @@
     "option defaults": {
       "fingerprint": "4ce629afe5ca7359",
       "round": "decided",
-      "why": "by the maintainer on 2026-12-28: session_routing at auto, the option that won its rounds, in the sessions it was measured for"
+      "why": "by the maintainer on 2026-12-28: session_routing at auto, which sorts as the build that won did, on the model it was measured on"
     },
     "guide text": {
       "fingerprint": "419b0174d873cf64",

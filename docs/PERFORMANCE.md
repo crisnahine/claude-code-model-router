@@ -21,7 +21,7 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 | `tool.describe`, for the `Agent` tool, once until a compaction | 0.1 |
 | `prompt.submit`, at a prompt of yours | 0.1 |
 | `agent.spawn`, as an agent starts | 0.6 |
-| `turn.step`, at a request of the main conversation | 0.003 |
+| `turn.step`, at a request of the main conversation, timed before `session_routing` existed | 0.003 |
 | `turn.step`, at a request of an agent under `max_tier` | 0.2 |
 | `tool.call`, at a Read of the main conversation | 0.002 |
 | `tool.call`, at a shell command of an agent | 10 |

@@ -13,7 +13,7 @@ This free Claude Code plugin sorts what you ask for in an Opus session, with its
 **Then look at `session_routing`** in `/config`, or [where VS Code and the desktop app keep it](https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration):
 
 - `auto`, the default, is for you if you never changed Claude Code's default, Opus 5.6 at `medium` effort. It acts only on that model, at `medium` effort or below, and not in `claude -p`.
-- Set it to `always` if you saved a model or an effort, or if your default is another one. It acts in every session but one that runs as an agent (`claude --agent`), unless you pick a model for it.
+- Set it to `always` if you saved a model or an effort above `medium`, or if your default is another one. It acts in every session but one that runs as an agent (`claude --agent`), unless you pick a model for it.
 - Set it to `off` to leave your own conversations alone.
 
 None goes above your session's own model or its effort. In a Fable session hard work goes to Opus. On another model your conversation runs at that one's effort, `medium` unless you saved one for it. Then type `/clear`, or start a new session: a conversation that already had an answer stays on your model. Write "Use opus for this." in a prompt to get a stronger model. A model that you pick with `/model` stands for that session, until you type `/model-router on`. In an app, choosing the model that your session already has is no pick. In a terminal `/model` also saves it for new sessions, and `auto` leaves those alone until you choose the default there. In the desktop app a model that you chose before the first prompt is no pick: name it in that prompt.
