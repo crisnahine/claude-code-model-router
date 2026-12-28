@@ -54,7 +54,7 @@ export const listed = (items: readonly string[]): string =>
   items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
 
 const LEAST = '<$0.001'
-const formats: { [digits: number]: Intl.NumberFormat } = {} // each made as it is first needed, since the first takes some 9 ms
+const formats: { [digits: number]: Intl.NumberFormat } = {} // each made as it is first needed, since that is slow
 /** A cost as every text and drawing writes it. */
 export function money(cost: number): string {
   const usd = Number(cost.toFixed(9)) // one sum for the same agents, whichever of them was added first
