@@ -131,7 +131,7 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   if (word === 'usage') return says(await usage($, rest, isJson))
   if (word === 'explain') return says(await explain($, live, rest, isJson))
   const noSuch = `There is no ${typed([`/${COMMAND}`, first, ...more])}.\n\n${HELP}`
-  if (word === 'look' && rest.length < 2) return says(await setLook($, live, rest[0]?.toLowerCase()))
+  if (word === 'look' && more.length < 2 && !isJson) return says(await setLook($, live, rest[0]?.toLowerCase()))
   if (more.length) return says(noSuch)
   if (word === 'on' || word === 'off') return says((await switchTo($, live, desk, word === 'on' ? 'auto' : 'off')).text, true)
   if (word === 'policy') return says(await policyOf($, live))
