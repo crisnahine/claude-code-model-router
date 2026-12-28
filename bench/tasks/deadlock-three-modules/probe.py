@@ -325,4 +325,6 @@ out["sweep"] = sweep()
 out["cycle"] = cycle(EDGES)
 one, other = own_locks(submit_calls()[1])
 out["across"] = min((e for e in EDGES if e[0] in one and e[1] in other or e[0] in other and e[1] in one), default=None)
-print(json.dumps(out, sort_keys=True))
+# Written to the file descriptor and followed by _exit, so nothing the task code left behind can add a later line.
+os.write(1, ("\n" + json.dumps(out, sort_keys=True) + "\n").encode())
+os._exit(0)

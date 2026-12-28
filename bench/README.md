@@ -253,12 +253,14 @@ Make `tasks/<id>/` with:
 
 In an answer folder, `answer.txt` is the reply and `remove.txt` lists files to delete. `python3 -m unittest test_bench`, from `tests/`, grades every one of them, and `repo/` as shipped, which must fail.
 
+While no row of a task is on record, a change to its check needs no new `revision`.
+
 Rules for a check:
 
 - It gives the same grade every time, and names what is wrong in the last line it prints. End it with `passcheck.finish(ok, reason)`.
 - It reads a JSON answer with `passcheck.answer` or `passcheck.finding`, with fixed keys, so a list of guesses fails.
 - It exits 2 only by raising, which means that the check itself broke. So it never catches `Exception`.
-- It runs the work's code in a child, through `passcheck.probe`, since that code could exit 0 for the check. A probe never holds the answer.
+- It runs the work's code in a child, through `passcheck.probe`, since that code could exit 0 for the check. A probe never holds the answer. It writes its result as the last thing and ends with `os._exit(0)`, so nothing that the work prints as it exits can come after it.
 - `passcheck.tests_pass` runs a shipped test, and fails when the run changed, removed or hid it.
 
 A task with a `generate.py` has its files written by it, the same bytes on every system. `reviewgen.py` does that for two of the reviews.

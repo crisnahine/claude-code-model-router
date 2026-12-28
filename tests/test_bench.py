@@ -4776,6 +4776,14 @@ print(" ".join(blocked) or "nothing")
                    if "passcheck.finish(" not in path.read_text(encoding="utf-8")}
         self.assertLessEqual(lacking, bare)
 
+    def test_a_probe_ends_before_an_exit_hook_of_the_work_can_print(self):
+        tasks = run.BENCH / "tasks"
+        for probe in [*tasks.glob("*/probe.py"), *tasks.glob("*/visible.py")]:
+            with self.subTest(probe=str(probe.relative_to(tasks))):
+                written, ended = probe.read_text(encoding="utf-8").rstrip().split("\n")[-2:]
+                self.assertRegex(written, r'^os\.write\(1, \("\\n" \+ json\.dumps\(.+\) \+ "\\n"\)\.encode\(\)\)$')
+                self.assertEqual(ended, "os._exit(0)")
+
     def test_checks_load_the_helper_by_path_and_append_the_work_dir(self):
         tasks = run.BENCH / "tasks"
         for check in [*tasks.glob("*/check.py"), *tasks.glob("*/probe.py")]:
