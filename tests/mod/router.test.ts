@@ -3106,6 +3106,27 @@ test('a failure in the view loses nothing of what a redo climbs from', async () 
   assert.deepEqual([Object.keys(live.book.runs.out), Object.values(live.book.runs.done).map(({ model }) => model)], [[], ['sonnet']])
 })
 
+test('the agent of a skill, which no call starts, names the limit that holds it too, also after a reload', async () => {
+  const says = async (options: Record<string, string>): Promise<unknown[]> => {
+    const s = await play({ isInteractive: true, options, model: 'claude-opus-5-6' })
+    s.engine.agents.push({ id: 'a1', type: 'general-purpose', description: '/deep', label: '/deep', model: 'claude-opus-5-6', status: 'running', taskStatus: 'running', kind: 'local_agent', startTime: 1, tokenCount: 0, cost: { usd: 0 } })
+    await s.fire('turn.start', { text: 'Look deeply.', turnId: 'a1', agentId: 'a1' })
+    const why = async (): Promise<unknown> => {
+      await s.step({ agentId: 'a1', model: 'claude-opus-5-6' })
+      await s.rest()
+      const { call } = (await drawn(s)).agents.find(({ id }: any) => id === 'a1')
+      const route = call && ((await s.state.get('model-router.routes')) as any).routes[call]
+      return route && [textOf(callParts(route, 'app')).replace(/ · medium effort.*/, ''), route.reason]
+    }
+    const first = await why()
+    await s.reload(options)
+    return [first, await why()]
+  }
+  const held = ['Sonnet · from Opus: your limit is Sonnet', 'no Agent call started it, and max_tier, sonnet, holds each of its requests']
+  assert.deepEqual(await says({ max_tier: 'sonnet' }), [held, held])
+  assert.deepEqual(await says({ max_tier: 'opus' }), [undefined, undefined])
+})
+
 test('a fork names the limit that holds it, and the model it comes from, by what modelOverrides runs its conversation on', async () => {
   const says = async (options: Record<string, string>, model: string, runs: string, whose: 'user' | 'project' = 'user'): Promise<unknown[]> => {
     const given = { modelOverrides: { [model]: runs } }

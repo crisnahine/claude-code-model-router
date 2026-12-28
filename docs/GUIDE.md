@@ -253,7 +253,7 @@ It gives the model, why, the effort, and once the agent has run, its time and co
 | your session's model | It runs on that one, though [`session_routing`](#session-routing) has your conversation on a weaker one |
 | its file wasn't read: too many agent files | It runs there too, since the project has more agent files than [Model Router looks at](#who-decides-the-model). The file may name another model. If you want that one, have the call name it |
 | Claude Code's own choice | Explore in a Fable session, where `haiku` is an older version. Claude Code runs it on Opus or on Fable, by how you connect |
-| your limit is Opus, your minimum is Sonnet | `max_tier` or `min_tier` moved the call there, or the requests of a fork or of an agent that a rule leaves alone |
+| your limit is Opus, your minimum is Sonnet | `max_tier` or `min_tier` moved the call there, or the requests of a fork, of a skill's agent or of an agent that a rule leaves alone |
 | not allowed here | `availableModels` or `deniedModels` closes that model |
 | your minimum can't be held here | No model from `min_tier` up is open to this agent, or [none is sure to run](#organization-allowlists) as itself |
 | no other model is allowed here | Model lists, limits and settings leave no model that this call can name, so the agent runs on its conversation's. One with `route: false` is stopped instead |

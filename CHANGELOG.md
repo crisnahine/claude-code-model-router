@@ -77,6 +77,7 @@
 - `/model-router models` says in words why a model rests, with the error's code behind them, and names the button in the pane that tries it again now.
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
 - With `modelOverrides` on your conversation's model, the line under a fork's call could name the wrong limit, or one that you hadn't set.
+- The pane now also says why a skill's agent runs on another model than the skill names, such as "from Opus: your limit is Sonnet". It gave the model alone.
 - The time of an agent in the pane is often no longer a second more than in Claude Code's own list. Both count only seconds that are over.
 - In the pane, escape codes in an agent's name leave no rest such as "[31m", and a joined emoji, a flag or a keycap stays whole and counts with its real width.
 - **A long managed list of models no longer holds up the pane and `/model-router`.** With 990 IDs in a managed `availableModels` and a `max_tier` that none of them fits, each drawing took about 1.5 seconds. It takes about 0.1 now (measured by hand on a Mac with Node.js 22).

@@ -73,19 +73,35 @@ function shows(desk: Desk, e: AgentSpawnInput, done: Spawned, now: number): void
   began(desk, agentId, e.workflow ? agentId : e.tool_use_id, { name: e.description, type: e.subagentType, model, now })
 }
 
-/** Where a fork goes: to its conversation's model, or to the one that the limits send its requests on in place of that. Where its first request would only be
- *  answered with why it stops, it doesn't start. */
-async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<Route | { deny: string }> {
-  const { found: { setup, world }, from: { parent: model } } = await lookFrom($, live, e)
+/** What the pane says of an agent that starts on `model`, and whose requests a limit sends on another one. */
+function heldRoute(setup: Setup, model: string, held: { model: string; isOver: boolean }, reason: string): Route {
   const { cap, floor } = setup.input.options
-  const reason = saidOf(live, setup, "a fork runs on its conversation's model")
-  const held = holdStep(setup, world, { model, first: null, sent: null, again: false })
-  if (held && 'answer' in held) return { deny: held.answer.replace('this agent stopped', "a fork can't start") }
-  if (!held) return { model, why: saidOf(live, setup, whyOf({ because: { kind: 'caller' } })!), reason }
   // A name whose model nobody can tell stands for the family that it says itself, if any.
   const ran = setup.byVariable().unranked.has(bare(model)) ? null : setup.requested(model)
   const [kind, on, name] = held.isOver ? ['cap', cap, 'max_tier'] as const : ['floor', floor, 'min_tier'] as const
   return { model: held.model, was: ran ?? setup.known(model) ?? model, why: whyOf({ because: { kind, on: on! } }), reason: `${reason}, and ${name}, ${on}, holds each of its requests` }
+}
+
+/** The same for one that no call started, such as the agent of a skill. Never throws. */
+export async function noteHeld($: EngineInterface, live: Live, desk: Desk, id: string, model: string, held: { model: string; isOver: boolean }): Promise<void> {
+  if (desk.calls.has(id) || desk.seen.get(id)?.call) return
+  try {
+    const { setup } = await look($, live)
+    const call = `held ${id}`
+    remember(desk.routes, call, heldRoute(setup, model, held, 'no Agent call started it'))
+    remember(desk.calls, id, call)
+  } catch {}
+}
+
+/** Where a fork goes: to its conversation's model, or to the one that the limits send its requests on in place of that. Where its first request would only be
+ *  answered with why it stops, it doesn't start. */
+async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<Route | { deny: string }> {
+  const { found: { setup, world }, from: { parent: model } } = await lookFrom($, live, e)
+  const reason = saidOf(live, setup, "a fork runs on its conversation's model")
+  const held = holdStep(setup, world, { model, first: null, sent: null, again: false })
+  if (held && 'answer' in held) return { deny: held.answer.replace('this agent stopped', "a fork can't start") }
+  if (!held) return { model, why: saidOf(live, setup, whyOf({ because: { kind: 'caller' } })!), reason }
+  return heldRoute(setup, model, held, reason)
 }
 
 /** The effort the agent's requests are to go out at, null where they go out as they are. What it takes over shows in each request, so there it is held. */

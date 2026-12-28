@@ -23,7 +23,7 @@ import { commandLine } from './machine'
 import { holdProgress } from './progress'
 import { answered, capOf, closedRequest, hasLimits, holdRequest, requestDone } from './requests'
 import { afterReport } from './results'
-import { firstRun } from './spawns'
+import { firstRun, noteHeld } from './spawns'
 import { giveBackLast } from './searches'
 import { holdTheirs, theirNotices } from './settings'
 import { notice, policyOf, refresh } from './status'
@@ -304,6 +304,7 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, ask
     run.isStopped = true
     return yield* answered(e, held.answer)
   }
+  if (held && !loop.startedOn) await noteHeld($, live, desk, e.agentId, e.model, held)
   const current = isEffort(e.effort) ? e.effort : null
   loop.isWorking = true
   if (loop.isOver || live.isQuiet) await holdProgress($, live)
