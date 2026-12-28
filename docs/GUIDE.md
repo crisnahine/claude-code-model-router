@@ -346,7 +346,7 @@ Each look holds still where you asked Claude Code (**Reduce motion** in `/config
 ##### The cast
 
 - **Awake, in color:** an agent works on that model. Now and then the figure makes a small move.
-- **Asleep, in gray:** no agent works or waits there. After one was stopped, the figure keeps its color.
+- **Asleep, in gray:** no agent works or waits there. After one was stopped, the figure keeps its color until you press **seen**.
 - **Bent, with crossed eyes:** an agent failed there. The figure stands up while another agent works on that model, and then bends again. The button **seen** ends that. It is there as soon as [an agent failed or was stopped](#many-agents): over those agents, beside the counts or among the other buttons.
 - **A small parcel over their heads:** the router moved an agent. The parcel goes from the model it would have had to the one it got.
 - **A hop:** an agent started there or ended well.
