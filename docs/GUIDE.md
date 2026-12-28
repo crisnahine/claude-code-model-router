@@ -362,11 +362,11 @@ Failed or stopped                                                [ seen ]
 ```
 
 - Agents at work stand on top, and stay there while you scroll the rest. Where they leave the rest too little room, they scroll too.
-- Agents that failed or were stopped come next, and stay until you press **seen**. That button is there once some agents are folded.
+- Agents that failed or were stopped come next, and stay until you press **seen**. That button is there once some agents are folded. Of many, the last 10 or so stay, and the older ones fold with the rest.
 - Then come the others, the one that ended last first. As many as fit have a line each, with a long task cut. A click shows all of it.
 - What has no room is folded into a line for the hour it ended in, or for the day where that is over 11 hours ago. The line counts how those agents ended and what they cost. A click opens it and brings it into view.
 
-So each agent has a line or is counted in one. The pane keeps lines for about 30 agents, and more while more are at work. An open hour also lists the older ones, 200 at most in a terminal and 100 in an app, and counts the rest.
+So each agent has a line or is counted in one. The pane keeps lines for about 30 agents, and more while more than 15 are at work. An open hour also lists the older ones, 200 at most in a terminal and 100 in an app, and counts the rest.
 
 Where the agents need the rows, the line on your session and your limits is left out first, then the ladder, then what needs you. Where they still don't all fit, the list scrolls, with a line under it that counts the rows out of sight. An app with few rows, such as VS Code's side bar, puts the agents before the ladder. It gives only the model, the minutes and the cost of each there, until you show the details.
 

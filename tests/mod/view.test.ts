@@ -1867,10 +1867,22 @@ test('the row that goes is the one that ended first, and what failed keeps its r
   assert.deepEqual(['bad', 'slow', 't0'].map(id => mine.seen.has(id)), [true, true, false])
   for (let one = 0; one < 40; one++) end(`f${one}`, 'failed', NOW + 6 * HOUR + one)
   const kept = [...mine.seen.values()].filter(({ status }) => status === 'failed')
-  assert.deepEqual([mine.seen.size, kept.length, kept.some(({ id }) => id === 'f39')], [30, 16, true])
+  assert.deepEqual([mine.seen.size, kept.length, kept.some(({ id }) => id === 'f39')], [30, 11, true])
   const { agents, past } = boardOf([], mine, undefined, undefined, NOW + 7 * HOUR)
   assert.equal(textOf(statusParts({ routing: true, agents, past }, 'bars')), 'routing on · 41 failed · 30 done · $7.10 est.')
   assert.ok(past!.every(one => one.at === new Date(one.at!).setMinutes(0, 0, 0)))
+})
+
+test('however many are at work, the last failed ones and the latest others keep their rows', () => {
+  const mine = desk()
+  for (let one = 0; one < 20; one++) {
+    start(mine, `t${one}`)
+    noted(mine, `t${one}`, { status: one === 3 ? 'failed' : 'completed', now: NOW + one })
+  }
+  for (let one = 0; one < 40; one++) start(mine, `w${one}`)
+  const rows = [...mine.seen.values()]
+  assert.deepEqual([rows.filter(({ status }) => status === 'running').length, rows.length], [40, 55])
+  assert.deepEqual(['t3', 't19', 't0'].map(id => mine.seen.has(id)), [true, true, false])
 })
 
 test('an agent that a message wakes says how many runs it had', () => {

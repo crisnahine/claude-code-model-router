@@ -18,7 +18,8 @@ const CLOSED = { plugin: 'model-router', key: 'closed' } as const
 const FOR_ALL = 'view-closed' // in the store of 0.3.3, where a close held for every new session
 const SHOWN = 50 // the newest calls a drawing gets, with those of the agents in the pane
 const KEPT_AGENTS = 30
-const KEPT_TROUBLE = 15 // of those, that failed or were stopped, for as long as others can go in their place
+const KEPT_OVER = 15 // of those, that are over, however many are at work
+const KEPT_TROUBLE = 10 // of these, that failed or were stopped, for as long as others can go in their place
 const KEPT_SEEN = 200
 const KEPT_OLD = 500
 
@@ -111,10 +112,10 @@ function spare(rows: readonly Agent[]): Agent | undefined {
   return (from.length ? from : waits).reduce<Agent | undefined>((first, row) => (first && (endOf(first) ?? 0) <= (endOf(row) ?? 0) ? first : row), undefined)
 }
 
-/** Keeps the rows that ended last and each whose agent still works. One that goes stays in the counts and the cost. */
+/** Keeps the rows that ended last, some of them also where those at work alone would fill the list, and each whose agent still works. One that goes stays in the counts and the cost. */
 function keep(desk: Rows, row: Agent): void {
   desk.seen.set(row.id, row)
-  while (desk.seen.size > KEPT_AGENTS) {
+  while (desk.seen.size > KEPT_AGENTS && [...desk.seen.values()].filter(one => !isWorking(one)).length > KEPT_OVER) {
     const old = spare([...desk.seen.values()])
     if (!old) break
     desk.seen.delete(old.id)
