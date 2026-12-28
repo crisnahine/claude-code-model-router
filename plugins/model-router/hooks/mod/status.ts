@@ -64,13 +64,26 @@ export function again($: EngineInterface, desk: Desk): void {
 /** Whether Claude Code's own setting asks for less motion, by the highest file that has it. */
 const asksForLess = ({ seen }: Live): boolean => PRECEDENCE.map(source => seen.settings[source]).map(file => (isDict(file) ? file.prefersReducedMotion : undefined)).find(value => typeof value === 'boolean') === true
 
+/** Whether an app opened the session again and nothing told its effort since. The app tells of it nowhere then, so any level would be a guess. */
+async function isUntold($: EngineInterface, live: Live, surfaces: readonly string[]): Promise<boolean> {
+  if (surfaces.includes('terminal') || (live.effort ?? live.own ?? live.logo ?? live.typed)) return false
+  try {
+    const rows = await $.session.messages({ last: 2 })
+    return Array.isArray(rows) && rows.some(({ role }) => role === 'assistant')
+  } catch {
+    return false
+  }
+}
+
 async function draw($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   const { setup, running, on, rungs, blocked } = await standingOf($, live)
   const { sessionModel, options: { cap, floor, floorIgnored } } = setup.input
   desk.model = sessionModel
-  const board = await publish($, desk, { cap, floor, floorIgnored, session: { model: running?.model ?? null, effort: running?.effort ?? null }, on: on && idOf(live, setup, on), rungs, blocked, isStill: asksForLess(live) })
+  const surfaces = await $.session.surfaces()
+  const effort = await isUntold($, live, surfaces) ? null : running?.effort ?? null
+  const board = await publish($, desk, { cap, floor, floorIgnored, session: { model: running?.model ?? null, effort }, on: on && idOf(live, setup, on), rungs, blocked, isStill: asksForLess(live) })
   await pin($, desk, board)
-  if ((await $.session.surfaces()).includes('desktop')) watchModel($, live, desk)
+  if (surfaces.includes('desktop')) watchModel($, live, desk)
 }
 
 async function drawAll($: EngineInterface, live: Live, desk: Desk): Promise<void> {

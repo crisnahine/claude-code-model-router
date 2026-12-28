@@ -313,7 +313,7 @@ Costs are Claude Code's own estimates.
 
 | Part | Shows |
 | :- | :- |
-| The top | Whether routing is on, your session's model and effort, and your limits. With routing off a terminal leaves the limits out, and an app strikes them through |
+| The top | Whether routing is on, your session's model and effort, and your limits. An app that opens a session again tells no plugin its effort, so there the pane leaves it out until your next prompt. With routing off a terminal leaves the limits out, and an app strikes them through |
 | The models | How your agents are spread over the models, in the [look](#the-looks) you chose. Beside each figure, or at the end of each line, stand the number of agents and their cost. Agents on any other model share the name Other. A model out of use says why in place of that. "Not used while a limit is set", or "a minimum", is said of one that [only a project's file adds](#override-files) |
 | What needs you | Routing being off, no agent being able to start, a `min_tier` stronger than your `max_tier`, or a model that rests after failed calls |
 | The agents | State, task, time, cost, model, reason and effort. [How the list folds](#many-agents) says which come first and what a low window leaves out. A click, or Enter, shows the full reason, what the agent is doing, its type, when it ended, how many runs it had and its tokens in use. VS Code has one **Show details** button for all |

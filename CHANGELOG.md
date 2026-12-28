@@ -63,6 +63,7 @@
 
 #### The pane and the answers
 
+- In the desktop app and in VS Code, a session that you opened again could have `medium effort` in the pane while it ran at another. The app tells a plugin nothing of the effort there, so the pane now leaves it out until your next prompt shows it.
 - In a terminal only a model's mark has its color now, and its name is plain text. "failed", "stopped", "routing off" and "no agent can start" stand out in bold in place of a color. With an ANSI theme, "failed" and "Opus" had the same faint red on the pane's gray ground, so a finished agent on Opus looked like a failed one. The mark of a finished agent has no color now, and in the dark ANSI theme all words of the pane can be read on that ground.
 - The pane, the line under the prompt and `/model-router usage` now give one sum for the same agents. For a model that Claude Code has no price for, `usage` added a cost at another model's rates, and the other two left it out. It is in no sum there now, and such a sum says "at least". With `--json`, `total_usd` still holds it, and `other_rates_usd` says how much of it that is. Costs also have the same digits everywhere, and a comma from $1,000 on.
 - **Where no agent can start, the pane says why and what to do about it, and `/model-router` gives the same reason.** The pane could say that each agent has to run on a model your limits don't know, where the model was Haiku and under your `min_tier`. The status could blame `CLAUDE_CODE_SUBAGENT_MODEL`, though its model was inside your limits and a model list was the cause.

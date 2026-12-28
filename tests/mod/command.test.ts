@@ -99,6 +99,28 @@ test("the drawings are told that Claude Code's own setting asks for less motion,
     [undefined, true, undefined, true, undefined])
 })
 
+test('a session opened again in an app names no effort in the pane until a request or the person shows it, since the app tells of none', async () => {
+  const ANSWERED = [{ role: 'user', text: 'hello' }, { role: 'assistant', text: 'ok', toolUses: [] }]
+  for (const [surface, rows, before] of [['desktop', ANSWERED, undefined], ['vscode', ANSWERED, undefined], ['terminal', ANSWERED, 'medium'], ['desktop', [], 'medium'], ['vscode', ANSWERED.slice(0, 1), 'medium']] as const) {
+    const s = await play({ isInteractive: true })
+    s.engine.messages.push(...rows)
+    s.$.session.surfaces = async () => [surface]
+    const shows = async (): Promise<unknown> => {
+      await s.fire('command.run', { command: 'model-router', args: '' })
+      await s.fire('session.attach', { surface })
+      await s.rest()
+      const { model, effort } = (await s.state.get('model-router.routes') as any).session
+      assert.equal(model, 'opus')
+      return effort ?? undefined
+    }
+    assert.equal(await shows(), before, `${surface}, ${rows.length}`)
+    await s.step({ effort: 'high' })
+    assert.equal(await shows(), 'high')
+    await s.fire('command.run', { command: 'effort', args: 'low' })
+    assert.equal(await shows(), 'low')
+  }
+})
+
 test('in the desktop app, which tells the mod of no typed /model, the open pane names the new one within two seconds and is drawn for nothing else', async () => {
   const s = await play({ effort: 'high', settings: { user: { modelSettings: { 'claude-sonnet-5-6': { effortLevel: 'low' } } } } })
   await s.fire('session.attach', { surface: 'desktop' })
