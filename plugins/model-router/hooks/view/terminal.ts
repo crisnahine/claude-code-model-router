@@ -4,8 +4,8 @@ import { countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, moreOf
 import type { Shown } from './facts'
 import { costOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
-import { listOf, mostOf, sightOf, whenOf, within } from './list'
-import type { Group } from './list'
+import { listOf, mostOf, sightOf, sortedOut, whenOf, within } from './list'
+import type { Group, Listing } from './list'
 import type { Line, Look } from './looks/look'
 import { sceneOf } from './looks/scene'
 import type { Scene } from './looks/scene'
@@ -74,8 +74,10 @@ const agentBlock = (kit: Kit, agent: Agent, shown: Shown, width: number, own: re
   rows: height(own), unfolded: height(more), drawn: kit.Button({ key: `agent-${agent.id}`, onPress: () => shown.acts.unfold(agent.id), children: kit.Box({ flexDirection: 'column', width, children: [...own, ...more].map(({ drawn }) => drawn) }) }),
 })
 const INSET = 2
-/** The pane's own copy of what it draws: `models` is what `modelCells` says. */
+/** What a pane draws. It tries several layouts, and makes each row and each fold once for all of them: `rowOf` and `foldAt`. */
 type Sized = Shown & { models: number }
+type Once = { rowOf: (draw: Row, agent: Agent) => Block; foldAt: (most: number) => Fold }
+type Fold = Listing & { rows: number } // the rows of its groups, shut
 type Row = (kit: Kit, agent: Agent, shown: Sized, width: number) => Block
 /** A line under an agent's name. */
 const under = (kit: Kit, { manner }: Shown, width: number, facts: readonly Part[][]): Block => column(kit, [words(kit, joined(facts, manner), width - INSET)], INSET)
@@ -207,29 +209,28 @@ type Folded = { blocks: () => Block[]; rows: number; most: number }
 /** The agents in `room` rows: those at work, which stand over the list where they leave it room, the failed and the stopped, as many of the others as fit
  *  and the rest by when they ended. `rows` is what they take, which can be more than there are, and `most` counts those others. `blocks` draws them,
  *  which an open group makes the costly part. */
-function folded(kit: Kit, shown: Sized, width: number, room: number, draw: Row, isApart: boolean): Folded {
-  const { working, trouble, ended } = listOf(shown, shown.board!.agents.length)
-  const works = working.map(agent => draw(kit, agent, shown, width))
-  let over = ended.map(agent => agentRow(kit, agent, shown, width))
+function folded(kit: Kit, shown: Sized, { rowOf, foldAt }: Once, width: number, room: number, draw: Row, isApart: boolean): Folded {
+  const { working, trouble, ended } = foldAt(Infinity)
+  const works = working.map(agent => rowOf(draw, agent))
+  const drawEnded = (row: Row): Block[] => ended.map(agent => rowOf(row, agent))
   const drawTrouble = (row: Row, { length }: readonly Group[]): Block[] =>
-    [...(isApart && trouble.length && length && width >= SLIM ? [troubleHead(kit, trouble, shown)] : []), ...trouble.map(agent => row(kit, agent, shown, width))]
-  const shut = { ...shown, open: null } // what a press opens takes no rows
-  const sized = (most: number, row: Row): number => {
-    const { groups } = listOf(shown, most)
-    const sections = [height(works), height(drawTrouble(row, groups)), height(over.slice(0, most)), height(groups.flatMap(group => groupBlocks(kit, group, shut, width, cutRow)))].filter(Boolean)
+    [...(isApart && trouble.length && length && width >= SLIM ? [troubleHead(kit, trouble, shown)] : []), ...trouble.map(agent => rowOf(row, agent))]
+  const sized = (most: number, row: Row, over: readonly Block[]): number => {
+    const { groups, rows } = foldAt(most)
+    const sections = [height(works), height(drawTrouble(row, groups)), height(over.slice(0, most)), rows].filter(Boolean)
     return sections.reduce((sum, rows) => sum + rows, isApart ? sections.length - 1 : 0)
   }
-  const isWhole = !shown.board!.past?.length && sized(over.length, agentRow) <= room
-  if (!isWhole) over = ended.map(agent => cutRow(kit, agent, shown, width))
-  const row = isWhole || sized(Math.min(FEWEST, over.length), agentRow) <= room ? agentRow : cutRow
+  const isWhole = !shown.board!.past?.length && sized(ended.length, agentRow, drawEnded(agentRow)) <= room
+  const over = drawEnded(isWhole ? agentRow : cutRow)
+  const row = isWhole || sized(Math.min(FEWEST, over.length), agentRow, over) <= room ? agentRow : cutRow
   let [most, top] = [Math.min(FEWEST, over.length), over.length]
   while (most < top) {
     const more = Math.ceil((most + top) / 2)
-    if (sized(more, row) <= room) most = more
+    if (sized(more, row, over) <= room) most = more
     else top = more - 1
   }
-  const { groups } = listOf(shown, most)
-  const rows = sized(most, row)
+  const { groups } = foldAt(most)
+  const rows = sized(most, row, over)
   const blocks = (): Block[] => {
     const others = [drawTrouble(row, groups), over.slice(0, most), groups.flatMap(group => groupBlocks(kit, group, shown, width, cutRow))]
     const above = works.reduce((sum, one) => sum + one.rows + (one.unfolded ?? 0), 0)
@@ -274,6 +275,24 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const card = draws.at(-1)![0]
   const heading: Block[] = shown.look.table && width >= NARROW ? [{ rows: 1, hasMargins: true, drawn: kit.Box({ paddingLeft: LEFT, paddingRight: RIGHT, children: shown.look.table.head(kit, width, manner) }) }] : []
   const headed = (list: Block): Block => (heading.length ? together(kit, [...heading, list]) : list)
+  const [rowsDrawn, folds, sorted] = [new Map<Row, Map<string, Block>>(), new Map<number, Fold>(), sortedOut(agents, shown.seen)]
+  const shut = { ...shown, open: null } // what a press opens takes no rows
+  const once: Once = {
+    rowOf: (draw, agent) => {
+      const drawn = rowsDrawn.get(draw) ?? new Map<string, Block>()
+      if (!drawn.has(agent.id)) drawn.set(agent.id, draw(kit, agent, shown, width))
+      rowsDrawn.set(draw, drawn)
+      return drawn.get(agent.id)!
+    },
+    foldAt: most => {
+      const at = Math.min(most, sorted.ended.length)
+      if (!folds.has(at)) {
+        const fold = listOf(shown, at, sorted)
+        folds.set(at, { ...fold, rows: height(fold.groups.flatMap(group => groupBlocks(kit, group, shut, width, cutRow))) })
+      }
+      return folds.get(at)!
+    },
+  }
   // Each agent whole, where all have a row on the board.
   if (!board.past?.length) {
     const { working, trouble, ended } = listOf(shown, agents.length)
@@ -284,7 +303,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   }
   const room = (sections: readonly Block[], rowGap = 0): number => rows - height(sections, rowGap) - rowGap
   const wide = room([top, ...tallest, ...said, ...sums, ...end, tools], gap) - heading.length
-  const roomy = folded(kit, shown, width, wide, card, true)
+  const roomy = folded(kit, shown, once, width, wide, card, true)
   if (roomy.rows <= wide && roomy.most >= LATEST) return page(kit, [top, ...tallest, ...said, ...sums, together(kit, [...heading, ...roomy.blocks()]), ...end, tools], gap).drawn
   const [space, foot] = [blank(kit), rows < LEAST ? [] : [buttons(kit, shown, width, rows)]]
   const [over, below] = [[head, ...tallest], [...said, tools]]
@@ -294,7 +313,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const drawn = ([above, under, draw, isApart]: (typeof tight)[number]): { isWhole: boolean; pane: () => RenderElement; free: number } => {
     const [first, last] = isApart ? [[...above, space], [space, ...under]] : [above, under]
     const free = room([...first, ...last])
-    const some = folded(kit, shown, width, free, draw, isApart)
+    const some = folded(kit, shown, once, width, free, draw, isApart)
     return { isWhole: some.rows <= free, free, pane: () => page(kit, [...first, ...some.blocks(), ...last], 0).drawn }
   }
   for (const one of tight) {
@@ -302,13 +321,13 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
     if (isWhole) return pane()
   }
   // The list scrolls. The tallest picture stays that leaves room for those at work and for the failed.
-  const { working, trouble } = listOf(shown, 0)
+  const { working, trouble } = sorted
   const aboves = pictures.length ? pictures.map(picture => [head, picture]) : [[head]]
   for (const [at, above] of aboves.entries()) {
     const { free, pane } = drawn([above, below, cutRow, true])
     if (free >= (at === aboves.length - 1 ? SCROLLED : Math.max(SCROLLED, working.length + trouble.length + 2))) return pane()
   }
-  const { blocks } = folded(kit, shown, width, room([head, ...foot]), cutRow, false)
+  const { blocks } = folded(kit, shown, once, width, room([head, ...foot]), cutRow, false)
   const all = agents.length + (board.past ?? []).reduce((sum, { count }) => sum + count, 0)
   const isUncounted = all > 1 && room([head, ...foot]) === COUNTED - 1
   return page(kit, [head, ...blocks(), ...(isUncounted ? [quiet(kit, `${all - 1} more`, width)] : []), ...foot], 0).drawn

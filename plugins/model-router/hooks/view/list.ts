@@ -87,11 +87,11 @@ export function whenOf({ from, to, isDay }: Pick<Group, 'from' | 'to' | 'isDay'>
 
 export type Listing = Sorted & { groups: Group[] }
 /** What the pane lists with room for `most` of those that are over: `ended` has the latest of them, and `groups` the rest. */
-export function listOf({ board, seen, now }: Pick<Shown, 'board' | 'seen' | 'now'>, most: number): Listing {
-  const { working, trouble, ended } = sortedOut(board?.agents ?? [], seen)
+export function listOf({ board, seen, now }: Pick<Shown, 'board' | 'seen' | 'now'>, most: number, sorted = sortedOut(board?.agents ?? [], seen)): Listing {
+  const { ended } = sorted
   const [shown, rest] = [ended.slice(0, most), ended.slice(most)]
   const at = now ?? board?.now ?? Math.max(0, ...ended.map(agent => endOf(agent) ?? 0), ...(board?.past ?? []).map(one => one.at ?? 0))
-  return { working, trouble, ended: shown, groups: groupsOf(rest, board?.past ?? [], at, shown.length ? endOf(shown.at(-1)!) : undefined) }
+  return { ...sorted, ended: shown, groups: groupsOf(rest, board?.past ?? [], at, shown.length ? endOf(shown.at(-1)!) : undefined) }
 }
 
 const [FEW, LATEST] = [12, 8]
