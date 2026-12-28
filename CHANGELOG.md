@@ -48,6 +48,7 @@
 
 ### Fixed
 
+- The guide now says that a model name the router can't place stays on a call against your own rule, where no limit is set. It also says how far up a closed model gives way for a call that an agent makes: as far as that agent's model.
 - **A long managed list of models no longer holds up the pane and `/model-router`.** With 990 IDs in a managed `availableModels` and a `max_tier` that none of them fits, each drawing took about 1.5 seconds. It takes about 0.1 now (measured by hand on a Mac with Node.js 22).
 - **A reason names the model on the call once.** It could say "the router writes sonnet on the call; the router writes opus on the call", of which only the second was right, and repeat that a rule sets the effort.
 - **The pane and `/model-router` give the reason of the refusal where agents can't start.** The pane could say that each agent has to run on a model your limits don't know, where the model was Haiku and under your `min_tier`. The status could blame `CLAUDE_CODE_SUBAGENT_MODEL`, though its model was inside your limits and a model list was the cause.
