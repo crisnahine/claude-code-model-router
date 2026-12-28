@@ -233,6 +233,11 @@ class DocsAssets(unittest.TestCase):
         left = [path.name for path in (ROOT / "docs/assets").glob("bench-*.svg") if f"assets/{path.name}" not in pages]
         self.assertEqual(left, [], "the first page shows this chart of the newest round alone, so take the older one out")
 
+    def test_no_file_among_the_assets_is_left_over(self):
+        places = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "plugins/model-router/README.md", *(ROOT / "docs").glob("*.md"), ROOT / "site/index.html", *(ROOT / "tools").glob("docs_*.py")]
+        text = "\n".join(path.read_text(encoding="utf-8") for path in places)
+        self.assertEqual([path.name for path in sorted((ROOT / "docs/assets").iterdir()) if path.name not in text], [])
+
     def test_no_flag_that_a_reader_types_from_the_site_breaks_after_its_hyphens(self):
         page = (ROOT / "site/index.html").read_text(encoding="utf-8")
         self.assertIn("\n.whole { white-space: nowrap; }", page)
