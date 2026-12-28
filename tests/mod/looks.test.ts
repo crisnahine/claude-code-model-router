@@ -147,6 +147,14 @@ test('a look can draw the list of an app in rows, and is told what an agent was 
   assert.match(draw(52, {}, 14).join('\n'), /2 working/, 'a low one its counts on top')
 })
 
+test('in VS Code, which draws a step of `xs` or `sm` down as none, something stands between the parts of the pane whatever the look', () => {
+  const { board } = session(9, 2)
+  for (const look of Object.values(LOOKS)) for (const some of [session(0, 0).board, board]) for (const columns of [20, 28, 52]) {
+    const pane: any = appPane(kit(), shown(look, { board: some, manner: 'app' }), 'vscode', columns)
+    for (const { props } of all(pane, 'Box')) assert.ok(!['xs', 'sm'].includes(props.rowGap), `${look.name} at ${columns}: ${said(props.children).join(' / ')}`)
+  }
+})
+
 test('a screen reader hears the same whatever the look', () => {
   const { board, gone } = session(45, 4)
   const heard = [LADDER, steps].map(look => said(terminalPane(kit(), shown(look, { board, gone, manner: 'spoken' as Manner }), 100, Infinity)))

@@ -227,9 +227,10 @@ export const cast: Look = {
     const isNew = !scene.counts.length
     const room = Math.floor(width / all.length / 6.5)
     if (width / all.length < PIXELS || isNew) {
-      const lines = kit.Box({ flexDirection: 'column', rowGap: 'xs', children: scene.models.map(({ name, work, out, count }) => kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [kit.Svg({ ...face('working', name), alt: '' }),
+      // Numbers, since down a column VS Code draws the steps `xs` and `sm` as none.
+      const lines = kit.Box({ flexDirection: 'column', rowGap: 0.5, children: scene.models.map(({ name, work, out, count }) => kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [kit.Svg({ ...face('working', name), alt: '' }),
         kit.Box({ flexDirection: 'column', flexShrink: 1, children: text([{ text: modelName(name), strong: true }, { text: ` · ${out ?? (count ? `${count} in all` : isNew ? work ?? NONE : NONE)}`, dim: true }]) })] })) })
-      return width / all.length < PIXELS ? lines : kit.Box({ flexDirection: 'column', rowGap: 'sm', children: [kit.Svg(pictureOf(scene, width)), lines] })
+      return width / all.length < PIXELS ? lines : kit.Box({ flexDirection: 'column', rowGap: 0.8, children: [kit.Svg(pictureOf(scene, width)), lines] })
     }
     return kit.Box({ flexDirection: 'column', children: [kit.Svg(pictureOf(scene, width)), kit.Box({ flexWrap: 'nowrap', alignItems: 'flex-start', children: all.map((model, spot) =>
       kit.Box({ flexDirection: 'column', alignItems: 'center', width: `${Math.floor(100 / all.length)}%`, flexShrink: 1, children: saysOf(model, faceOf(scene, scene.models.length - 1 - spot).isLit, room, 'app', false).map(text) })) })] })
