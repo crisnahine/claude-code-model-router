@@ -1,7 +1,7 @@
 // What the session shows of its routing: the status line and what the view draws from, and the policy the route skill reads.
 import type { EngineInterface } from 'claude-code'
 import type { Call } from '../core/call'
-import type { Around } from '../core/notes'
+import { ROLE_AGENTS, type Around } from '../core/notes'
 import { policyText } from '../core/report'
 import { running } from '../core/session'
 import type { Running } from '../core/session'
@@ -14,7 +14,7 @@ import { blockOf, rungsOf } from '../view/why'
 import { PANE, publish, snapshot } from './board'
 import type { Desk } from './board'
 import { noteChange } from './check'
-import { aroundOf, idOf, look, offerOf, ownEffort, ownOf, OWN, saidOf, sceneOf, shownEffort, staysOf } from './live'
+import { aroundOf, idOf, look, offerOf, ownEffort, ownOf, saidOf, sceneOf, shownEffort, staysOf } from './live'
 import type { Live } from './live'
 
 const NOTICED = { plugin: 'model-router', key: 'noticed' } as const
@@ -116,7 +116,7 @@ export function dryCall({ define, ...around }: Around, agent: string, toolInput:
 
 /** The routing as it stands here. */
 export async function policyOf($: EngineInterface, live: Live): Promise<string> {
-  const names = ['general-purpose', 'Explore', ...OWN].filter(agent => offerOf(live, agent))
+  const names = ['general-purpose', 'Explore', ...ROLE_AGENTS].filter(agent => offerOf(live, agent))
   const { setup, around } = await sceneOf($, live, names)
   return saidOf(live, setup, policyText(setup, around, [...new Set([...names, ...setup.reg.data.rules.keys()])].map(agent => dryCall(around, agent))))
 }

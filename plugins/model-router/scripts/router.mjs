@@ -2690,6 +2690,7 @@ var stayIn = (raw) => isDict(raw) && isPlain(raw.on) && isPlain(raw.own) ? { sta
 var choiceIn = (raw) => isDict(raw) ? { choice: { ...raw.by === "person" || raw.by === "router" ? { by: raw.by } : {}, ...isPlain(raw.row) ? { row: raw.row } : {}, ...isPlain(raw.pid) ? { pid: raw.pid } : {} } } : {};
 
 // hooks/core/notes.ts
+var ROLE_AGENTS = ["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`);
 var PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential.";
 var CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to.";
 var ASSUMED = "Report what you assumed where the brief left a choice open.";
@@ -6634,7 +6635,7 @@ function policyText(setup, about, agents) {
 // classic/turns.ts
 var WEEK = 7 * 864e5;
 var ROUTE = "model-router:route";
-var AGENTS = ["general-purpose", "Explore", ...["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`)];
+var AGENTS = ["general-purpose", "Explore", ...ROLE_AGENTS];
 var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. An agent that runs outside your limits is stopped before its next tool call, after one request there. Only the mod holds every request. The pane, `/model-router`, the session check, `session_routing`, the note about agents, and your rules for workflow agents need it too.";
 var UNKEPT = "Model Router can't write to its data folder, so it keeps no record of this session: a redo starts as any other agent, and nothing asks for a check before finishing.";
 var DELIVERED = /^\s*Another Claude session sent a message:\s*<(?:teammate|cross-session)-message/;

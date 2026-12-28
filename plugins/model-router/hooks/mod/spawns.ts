@@ -7,7 +7,7 @@ import { meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
 import { asksIn, startsLean, together } from '../core/lean'
 import type { Asks } from '../core/lean'
-import { skillsNote, startNote } from '../core/notes'
+import { ROLE_AGENTS, skillsNote, startNote } from '../core/notes'
 import { stageLeast } from '../core/pick'
 import { lastRun, started } from '../core/records'
 import { Setup } from '../core/setup'
@@ -19,7 +19,7 @@ import { whyOf } from '../view/why'
 import { definitionFor } from './agents'
 import { began } from './board'
 import type { Desk } from './board'
-import { aroundOf, edit, look, loopOf, noteRun, offerOf, ownOf, OWN, remember, saidOf, switches, wantFor } from './live'
+import { aroundOf, edit, look, loopOf, noteRun, offerOf, ownOf, remember, saidOf, switches, wantFor } from './live'
 import type { Live, Look, Sent, Start } from './live'
 import { forkNote } from './names'
 import { count } from './storage'
@@ -60,7 +60,7 @@ async function callOf($: EngineInterface, live: Live, e: AgentSpawnInput): Promi
   const inherits = kind === 'workflow' && e.model?.toLowerCase() === 'inherit' // the session's model, whatever the variable for agents says (measured on 2.1.358)
   const toolInput = { subagent_type: agent, prompt: e.prompt, description: e.description, ...(e.model && !inherits ? { model: e.model } : {}), ...(effort ? { effort } : {}) }
   // A workflow stage and a teammate can have a role no file defines.
-  const own = kind === 'subagent' || live.offers.has(agent) || OWN.includes(agent) ? await definitionFor($, live.seen, agent, offerOf(live, agent)) : null
+  const own = kind === 'subagent' || live.offers.has(agent) || ROLE_AGENTS.includes(agent) ? await definitionFor($, live.seen, agent, offerOf(live, agent)) : null
   const definition = inherits ? { ...own, model: null, modelUnread: false, inherits } : own
   return { found, from, call: { agent, toolInput, definition, kind, ...aroundOf(live, found.world, e.parentAgentId), last: lastRun(live.book.runs, taskOf(agent, toolInput), found.now) } }
 }

@@ -16,7 +16,7 @@ import { bare, isTested } from '../core/ids'
 import { NOTHING } from '../core/lean'
 import type { Asks } from '../core/lean'
 import { above, isEffort } from '../core/levels'
-import type { Around } from '../core/notes'
+import { ROLE_AGENTS, type Around } from '../core/notes'
 import type { Place } from '../core/report'
 import { startEffort, sureEffort } from '../core/session'
 import { healthOf, marksAt, settled } from '../core/records'
@@ -44,7 +44,6 @@ const SESSION = { plugin: 'model-router', key: 'session' } as const
 const KEPT = 500
 /** The agents whose figures are kept: a message can wake any of them, and one that is forgotten counts its earlier work again. */
 export const AGENTS = 2_000
-export const OWN: readonly string[] = ['scout', 'implementer', 'verifier', 'architect', 'reviewer'].map(name => `model-router:${name}`)
 
 /** An Agent call the router let start, as its result is judged. */
 export type Sent = Meant & {
@@ -486,14 +485,14 @@ export function aroundOf(live: Live, world: World, from?: string): Omit<Call, 'a
 
 /** Where `agent` comes from. Claude Code offers its agents before the first request lists them, so until then its own are taken for its own. */
 export const offerOf = (live: Live, agent: string): Offered | undefined => live.offers.get(agent)
-  ?? (OWN.includes(agent) ? { source: 'plugin', description: null, plugin: 'model-router' }
+  ?? (ROLE_AGENTS.includes(agent) ? { source: 'plugin', description: null, plugin: 'model-router' }
     : agent === 'general-purpose' || (agent === 'Explore' && !live.offers.size) ? { source: 'built-in', description: null, plugin: 'engine' } : undefined)
 
 /** What an agent runs by, for a dry run and for a skill's own agent. Claude Code names its agents only with the first request, so before that the files of a project's and the
  *  person's own tell, in the order in which it takes them, one that can't be read too, and then the names of its built-in ones, which such a
  *  file stands over. */
 export async function likely($: EngineInterface, live: Live, name: string): Promise<Definition> {
-  if (live.offers.size || OWN.includes(name)) return definitionFor($, live.seen, name, offerOf(live, name))
+  if (live.offers.size || ROLE_AGENTS.includes(name)) return definitionFor($, live.seen, name, offerOf(live, name))
   for (const source of ['projectSettings', 'userSettings']) {
     const found = await likelyFrom($, live.seen, name, source)
     if (found) return { ...found, isLost: true, ...(found.unread ? { modelUnread: true } : {}) }

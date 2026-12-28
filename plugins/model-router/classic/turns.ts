@@ -2,7 +2,7 @@
 import { asking, atRule, atStop, limitsIn, owed, ruled, startedAs, unbriefed } from '../hooks/core/book'
 import type { Book, Said } from '../hooks/core/book'
 import { guideNote, guideOf, ruleOf } from '../hooks/core/guide'
-import { notices } from '../hooks/core/notes'
+import { notices, ROLE_AGENTS } from '../hooks/core/notes'
 import { isHandBack, without } from '../hooks/core/records'
 import { policyText } from '../hooks/core/report'
 import type { Setup } from '../hooks/core/setup'
@@ -22,7 +22,7 @@ import type { Session } from './store'
 const WEEK = 7 * 86_400_000
 const ROUTE = 'model-router:route'
 /** The agents the policy names, beside those the person's rules do. */
-const AGENTS = ['general-purpose', 'Explore', ...['scout', 'implementer', 'verifier', 'architect', 'reviewer'].map(name => `model-router:${name}`)]
+const AGENTS = ['general-purpose', 'Explore', ...ROLE_AGENTS]
 const MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check "
   + 'before finishing work as usual. An agent that runs outside your limits is stopped before its next tool call, after one request there. Only the mod holds every request. The pane, `/model-router`, the session check, `session_routing`, the note about agents, and your rules for workflow agents need it too.'
 const UNKEPT = "Model Router can't write to its data folder, so it keeps no record of this session: a redo starts as any other agent, and nothing asks for a check before finishing."

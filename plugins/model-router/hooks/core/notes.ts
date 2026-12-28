@@ -9,6 +9,9 @@ import type { Definition } from './types'
 /** What a call has whatever it asks for, and the definition of each agent. */
 export type Around = Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> & { define: (agent: string) => Definition | null }
 
+/** The plugin's five agents, by the names that Claude Code starts them under. */
+export const ROLE_AGENTS: readonly string[] = ['scout', 'implementer', 'verifier', 'architect', 'reviewer'].map(name => `model-router:${name}`)
+
 /** The sentence that every text for an agent has, by the owner's decision: each agent's file, the skill, the start note and what the main conversation reads of briefs. */
 export const PRINCIPLE = 'For AI models, clear instructions are the exact key to unlocking their potential.'
 
