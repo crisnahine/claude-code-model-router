@@ -292,7 +292,7 @@ The pane looks like this, with figures that are made up:
 This session: ▅ Opus 5.6, medium effort
 
 ▗▄ ▄▖ Haiku             Sonnet     ▀▜██▛▜ Opus         ▗▄█▘  Fable
- ▄█▄  resting    ▐▙▄▄▟▌ resting     ████▝ resting    ▄▄███▄▄ no agent
+ ▄█▄  asleep     ▐▙▄▄▟▌ asleep      ████▝ asleep     ▄▄███▄▄ no agent
 ▐▆█▆▌ 1 $0.004   ▐▆██▆▌ 1 $0.061   ▐▆██▆▌ 1 $0.412    ▐▆█▆▌
 
 3 done                                                    $0.477 est.
@@ -414,7 +414,7 @@ After a long session the pane looks like this, with made-up figures again:
 ▁▃▅▇ 1 working · 1 failed · 43 done · $259.61 est.          routing on
 
 ▗▄ ▄▖ Haiku             Sonnet     ▀▜██▛▜ Opus         ▗▄█▘  Fable
- ▄█▄  resting    ▐▙▄▄▟▌ resting     █▜▛█▝ ● 1 ✗ 1    ▄▄███▄▄ no agent
+ ▄█▄  asleep     ▐▙▄▄▟▌ asleep      █▜▛█▝ ● 1 ✗ 1    ▄▄███▄▄ no agent
 ▐▆█▆▌ 4 $0.382   ▐▆██▆▌ 3 $2.13    ▗████▖ 38 $257     ▐▆█▆▌
 
 ● review the retry design                               17m 45s     $8.91

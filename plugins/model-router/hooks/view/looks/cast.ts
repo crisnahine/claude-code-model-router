@@ -16,6 +16,7 @@ const LATELY = 3000 // an event this old is over. The pane is drawn once a secon
 const TOGETHER = 500 // events of an app that are no further apart play at once
 const [WORDS, MOST] = [8, 16] // the cells beside a figure
 const NONE = 'no agent'
+const IDLE = 'asleep' // a model that rests is one that failed calls
 const TOLD: readonly State[] = ['working', 'failed', 'stopped', 'waiting']
 
 /** A sum in full, then in fewer letters: "$14.51", "$15". */
@@ -63,7 +64,7 @@ function saysOf(model: Model, isLit: boolean, room: number, manner: Manner, isNe
   const title: Part = { text: cut(modelName(name), Math.min(MODEL, room), manner), ...(isLit ? { strong: true } : dim) }
   if (isNew && !out) return [[title]]
   const states = statesIn(model, manner)
-  const quiet = (out ? [out, 'not used'] : [count ? 'resting' : NONE]).map((text): Part[] => [{ text, ...dim }])
+  const quiet = (out ? [out, 'not used'] : [count ? IDLE : NONE]).map((text): Part[] => [{ text, ...dim }])
   const sums = costsOf(model).map((cost): Part[] => [{ text: String(count) }, ...(cost ? [{ text: ` ${cost}`, ...dim }] : [])])
   return [[title], first(states.length ? states : quiet, room, manner), ...(count ? [first([...sums, [{ text: String(count) }]], room, manner)] : [])]
 }
@@ -101,7 +102,7 @@ function linesOf({ models, manner, counts }: Scene, width: number): Part[][] {
     const sums: Part[] = [{ text: `  ${tallies[at]!.count.padStart(most)}` }, ...(costs && width >= 44 ? [{ text: `  ${tallies[at]!.cost.padStart(costs)}`, dim: true as const }] : [])]
     const room = width - size(head) - size(sums)
     const told = statesIn(model, manner)
-    const does = first(told.length ? told : [[{ text: 'resting', dim: true as const }]], Math.max(0, room), manner)
+    const does = first(told.length ? told : [[{ text: IDLE, dim: true as const }]], Math.max(0, room), manner)
     return [[...head, ...does, { text: ' '.repeat(Math.max(0, room - size(does))) }, ...sums]]
   })
 }

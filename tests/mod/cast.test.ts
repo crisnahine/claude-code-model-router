@@ -184,3 +184,10 @@ test('an app plays an event once, also where another comes while it is still in 
   })
   assert.equal([...new Set(pictures)].filter(one => one.includes('<rect') && one.includes('class="w')).length, 1)
 })
+
+test('a model with nothing to do is asleep, and only one that failed calls is said to rest', () => {
+  const rungs = VIEW.rungs.map(one => (one.name === 'sonnet' ? { ...one, out: 'resting after failed calls' } : one))
+  const pictures = [57, 30].flatMap(width => cast.terminal(kit(), scene([agent('one', 'haiku')], { view: { ...VIEW, rungs } }), width).map(({ drawn }) => said(drawn).join('\n')))
+  assert.ok(pictures.filter(text => text.includes('asleep')).length > 1, pictures.join('\n'))
+  for (const text of pictures) assert.doesNotMatch(text, /resting(?! after failed)/)
+})
