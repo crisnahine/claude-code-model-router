@@ -33,6 +33,18 @@ const LIVELY = 8 // with more agents at work than this the marks of their cards 
 /** The same elements, whose pictures don't move. */
 const still = (kit: Kit): Kit => Object.create(kit, { Svg: { value: (props: Parameters<Kit['Svg']>[0]) => kit.Svg({ ...props, source: stilled(props.source) }) } }) as Kit
 
+const [COLUMN, LINE] = [8.81, 20] // pixels in the desktop app
+const upTo = (count: number): number => Math.ceil(count * 100 - 1e-6) / 100
+
+/** The same elements, each picture in a box of its own size. While a button of the pane has the focus, the desktop app takes the pictures out at each new
+ *  drawing and at each scroll, and puts them back a moment later. Without the box the rows moved up in between, and the app moved the pane with them. */
+const steady = (kit: Kit, columns: number): Kit => Object.create(kit, { Svg: { value: (props: Parameters<Kit['Svg']>[0]) => {
+  const [, own = 0, high = 0] = (/width="([\d.]+)" height="([\d.]+)"/.exec(props.source) ?? []).map(Number)
+  const isWhole = own > 0 && (props.width === undefined || props.width > own) // it is drawn as wide as the pane, which can be up to a column wider than it says
+  return kit.Box({ flexDirection: 'column', minHeight: upTo(high * (isWhole ? (columns + 1 - 2 * PADDING) * COLUMN / own : 1) / LINE),
+    ...(isWhole ? {} : { minWidth: upTo(own / COLUMN), flexShrink: 0, justifyContent: 'center' as const }), children: kit.Svg(props) })
+} } }) as Kit
+
 /** The parts of a line with no words held together where the pane is too narrow for them: a browser would break those anywhere, also before the comma after
  *  them. A dot stays with its word. */
 const loosened = (parts: readonly Part[], isTiny: boolean): Part[] => parts.map(part => (isTiny ? { ...part, text: part.text.replace(/\u00a0(?!·)/g, ' ') } : part))
@@ -118,7 +130,8 @@ function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow:
 }
 
 export function appPane(elements: Kit, shown: Shown, surface: Surface, columns = 48, rows = Infinity): RenderElement {
-  const kit = shown.view?.still ? still(elements) : elements
+  const boxed = surface === 'desktop' ? steady(elements, columns) : elements
+  const kit = shown.view?.still ? still(boxed) : boxed
   const { board } = shown
   const agents = board?.agents ?? []
   const scene = sceneOf(shown)

@@ -266,7 +266,8 @@ test('a mark stays beside its text in VS Code, which wraps each row that doesn\'
   for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
     const call: any = await drawCall($, { surface, props: { tool_use_id: 't2' } } as any, ROW)
     const rows = [call, appPane(kit(), shown({ manner: 'app' }), surface)].flatMap(tree => all(tree, 'Box')).filter(({ props }) => props.flexDirection !== 'column')
-    const marked = rows.filter(row => below(row).some(one => one.type === 'Svg'))
+    const markOf = (one: any): any => (one.type === 'Box' && below(one)[0]?.type === 'Svg' ? below(one)[0] : one) // the desktop app's stand in a box
+    const marked = rows.filter(row => below(row).some(one => markOf(one).type === 'Svg'))
     assert.equal(marked.length, surface === 'mobile' ? 6 : 7, 'the call, and each of three cards with its model')
     for (const row of [...marked, ...rows.filter(row => below(row).length > 1 && said(row)[0] === 'fix it again')]) {
       assert.equal(row.props.flexWrap, 'nowrap', JSON.stringify(said(row)))
@@ -274,7 +275,7 @@ test('a mark stays beside its text in VS Code, which wraps each row that doesn\'
       if (surface !== 'mobile') assert.ok(!below(row).some(one => one.type === 'Text' && one.props.wrap === 'wrap'), JSON.stringify(said(row)))
     }
     // The desktop app would put a model's bars halfway down a text of several lines.
-    for (const row of marked.filter(row => below(row)[0].props.width === 14)) assert.equal(row.props.alignItems, 'flex-start')
+    for (const row of marked.filter(row => markOf(below(row)[0]).props.width === 14)) assert.equal(row.props.alignItems, 'flex-start')
   }
 })
 

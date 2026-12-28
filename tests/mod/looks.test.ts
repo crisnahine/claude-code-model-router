@@ -194,6 +194,26 @@ test('a look can draw the list of an app in rows, and is told what an agent was 
   assert.match(draw(52, {}, 14).join('\n'), /2 working/, 'a low one its counts on top')
 })
 
+test('in the desktop app each picture stands in a box of its size, so that the pane keeps its place while the app takes the pictures out and puts them back', () => {
+  const [WIDE, HIGH] = [8.81, 20] // pixels of a column and of a line there
+  const heldIn = (node: any): [Node, Node][] => below(node).flatMap(one => [...(one.type === 'Svg' ? [[node, one] as [Node, Node]] : []), ...heldIn(one)])
+  for (const look of Object.values(LOOKS)) for (const [count, working] of [[0, 0], [9, 2], [45, 4]] as const) for (const columns of [28, 36, 50, 64, 120]) {
+    const given = shown(look, { ...session(count, working), manner: 'app' })
+    const held = heldIn(appPane(kit(), given, 'desktop', columns))
+    assert.ok(held.length, look.name)
+    for (const [{ type, props }, { props: { source, width } }] of held) {
+      const [, own, high] = /width="([\d.]+)" height="([\d.]+)"/.exec(source)!.map(Number) as [number, number, number]
+      const isWhole = width === undefined || width > own // it is drawn as wide as the pane
+      const drawn = (part: number): number => high * (isWhole ? (columns + part - 2) * WIDE / own : 1)
+      const where = `${look.name}, ${count} agents, ${columns} columns: ${props.minHeight} for ${own}x${high}`
+      assert.ok(type === 'Box' && props.minHeight * HIGH >= drawn(1) - 0.01 && props.minHeight * HIGH <= drawn(1) + 1, where)
+      if (!isWhole) assert.ok(props.minWidth * WIDE >= own - 0.01 && props.flexShrink === 0, where)
+    }
+    const inCode = appPane(kit(), given, 'vscode', columns) as any
+    assert.ok(heldIn(inCode).every(([box]) => box === inCode || box.props.minHeight === undefined), look.name)
+  }
+})
+
 test('in VS Code, which draws a step of `xs` or `sm` down as none, something stands between the parts of the pane whatever the look', () => {
   const { board } = session(9, 2)
   for (const look of Object.values(LOOKS)) for (const some of [session(0, 0).board, board]) for (const columns of [20, 28, 52]) {
