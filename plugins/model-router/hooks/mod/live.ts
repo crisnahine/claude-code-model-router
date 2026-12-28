@@ -271,10 +271,14 @@ export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesO
 export const isPersons = (live: Live): boolean => !live.mate && !live.runsAsAgent
 /** The effort of the person's own model where the session showed `effort`: after a resume Claude Code sends what it has for the model it put the session on, unless the
  *  person set one. */
-export function homeEffort({ resumed, typed }: Live, setup: Setup, effort: string | null): string | null {
+function homeEffort({ resumed, typed }: Live, setup: Setup, effort: string | null): string | null {
   const { sessionModel: own } = setup.input
   return resumed && !typed && own && effort === startEffort(setup, resumed.on) ? startEffort(setup, own) : effort
 }
+/** The effort that the session itself runs at on `model`, whatever one turn runs at. An estimate until a request shows it. */
+export const ownEffort = (live: Live, setup: Setup, model: string): string | null => homeEffort(live, setup, live.own ?? live.logo ?? startEffort(setup, model, live.typed))
+/** The one that the latest request ran at, which tells nothing of the next one's once `isShown` is off. */
+export const shownEffort = (live: Live, setup: Setup): string | null => homeEffort(live, setup, live.effort)
 const MOST = 'medium' // the effort of a session up to which `session_routing: auto` was tested
 /** Why the prompts of the main conversation don't choose its model, null where they do, and `by` says who does. `auto` leaves every session alone but one at a person's
  *  prompt for which nobody named a model, on what it was tested on. */
@@ -287,7 +291,7 @@ export function leftBy(live: Live, setup: Setup, by = live.book.choice?.by): Lef
   if (!(live.isInteractive || live.isApps)) return 'print'
   if (isNamed && by !== 'router') return 'named'
   if (!own || !isTested(own)) return 'model'
-  const effort = homeEffort(live, setup, live.own ?? live.logo ?? startEffort(setup, own, live.typed)) // the session's, whatever one turn runs at
+  const effort = ownEffort(live, setup, own)
   return isEffort(effort) && !above(effort, MOST) ? null : 'effort'
 }
 export const isRouted = (live: Live, setup: Setup, by = live.book.choice?.by): boolean => leftBy(live, setup, by) === null
@@ -518,7 +522,6 @@ export async function sceneOf($: EngineInterface, live: Live, names: readonly st
   const known = await definitionsOf($, live, ['general-purpose', ...names, ...found.setup.reg.data.rules.keys()])
   const { setup, world } = found
   const model = setup.input.sessionModel
-  // Its latest request tells nothing of the next one's effort once another was set.
-  const sessionEffort = live.isShown ? homeEffort(live, setup, live.effort) : model ? sureEffort(setup, model, live.logo ?? live.typed) : null
+  const sessionEffort = live.isShown ? shownEffort(live, setup) : model ? sureEffort(setup, model, live.logo ?? live.typed) : null
   return { ...found, around: { ...aroundOf(live, world), sessionEffort, define: name => known.get(name) ?? null } }
 }

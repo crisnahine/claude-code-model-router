@@ -19,6 +19,7 @@
 - The tools that run the real Claude Code against a local endpoint share one module for it, `tools/local_session.py`. A session at a terminal or with several prompts now also counts for nothing where the mod didn't load.
 - A case of `tools/facts.py` gets the requests of one agent with `ran.of("A")` and their efforts with `ran.efforts("A")`.
 - Each fact that the mod knows of a session says in one place whether it outlives a `/clear` (`live.ts`), and the type check fails for one that doesn't.
+- The effort of the session itself, and the one that a request showed, are each worked out in one place (`live.ts`).
 
 ## 0.3.3 - 2026-12-28
 
