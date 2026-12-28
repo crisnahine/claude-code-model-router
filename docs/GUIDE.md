@@ -553,7 +553,7 @@ The router finds the last run by its agent and description, once it has answered
 
 ## The check before a turn ends
 
-![The check before a turn ends.](assets/stop-checks.svg)
+![The check before a turn ends: where an agent changed code and no check ran after that, Claude is asked once to run the project's own. Documents, data and Claude's own edits bring no ask.](assets/stop-checks.svg)
 
 When an agent changed code and no check has run on it since, Claude is asked once, before the turn ends, to run the project's own check that covers it. Where none does, a change to security, data, a public API or concurrency goes to `model-router:reviewer`, and for any other Claude tells you that it is unchecked. The ask costs the check and one more answer.
 
