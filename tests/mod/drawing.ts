@@ -16,7 +16,13 @@ export const plainly = (text: string): string => text.replaceAll('\u00a0', ' ')
 
 // What a surface builds from the constructors: the tree as plain objects.
 export type Node = { type: string; props: Record<string, any> }
-export const kit = (): any => Object.fromEntries(['Box', 'Text', 'Button', 'Svg', 'Client', 'Markdown'].map(type => [type, (props: object): Node => ({ type, props: props as Record<string, any> })]))
+export const kit = (): any => ({ ...Object.fromEntries(['Box', 'Text', 'Button', 'Svg', 'Markdown'].map(type => [type, (props: object): Node => ({ type, props: props as Record<string, any> })])), Client: moving })
+/** Claude Code refuses the whole pane over a `Client` whose props hold undefined, or more than 100,000 letters. */
+function moving(props: any): Node {
+  const text = JSON.stringify(props.props, (key, value) => { if (value === undefined) throw new Error(`Client "${props.key}" props holds undefined at ${key}`); return value })
+  if (text.length > 100_000) throw new Error(`Client "${props.key}" has too many props`)
+  return { type: 'Client', props }
+}
 export const below = (node: any): any[] => (Array.isArray(node) ? node : node?.props ? [node.props.children].flat() : []).filter(Boolean)
 export const all = (node: any, type: string): Node[] => [...(node?.type === type ? [node] : []), ...below(node).flatMap(one => all(one, type))]
 /** Every line of text, and the words of every button and picture, top to bottom, with the spaces that keep two words on one line. */
