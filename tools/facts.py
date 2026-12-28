@@ -678,6 +678,9 @@ def blocked_alias(h):
         ran = h.session(call, agent("ZERO", kind="zero"), managed={"availableModels": ["opus", entry]})
         yield f"{entry} in the list opens {'later versions too' if model == 'sonnet' else 'no later one'}", ran.on("A", model) and not ran.on("A", "sonnet-5-0")
         yield "and that very ID", ran.on("ZERO", "claude-sonnet-5-0")
+    h.put("config/settings.json", {"availableModels": ["opus", "claude-sonnet-5-6"]})
+    ran = h.session(agent("A", "opus"), agent("AGAIN", "sonnet"), router="hooks", env=env, fails=("opus",))
+    yield "on Bedrock with the settings hooks a failed Opus leads to no offer, whether the call named it or a Sonnet that the list doesn't open", ran.on("AGAIN", "opus") and not ran.told("re-issued with model")
 
 
 @case

@@ -389,9 +389,9 @@ type Answer = {
   effort: string | null
   note?: string // what Claude reads after the result
 }
-/** Where the call ends: on `ends`, null where it is refused or nobody here can tell. `orElse` is where it may run instead: on another family, since
- *  modelOverrides moves one version of the alias, or on SESSION, since the lists may close the version that it runs. */
-type Outcome = { ends: string | null; orElse?: string }
+/** Where the call ends: on `ends`, null where it is refused or nobody here can tell. `orElse` is another family that it may run on, since modelOverrides
+ *  moves one version of the alias. Where it `mayStay`, that is its conversation's, since the lists may close the version that it runs, and null where nothing tells it. */
+type Outcome = { ends: string | null; orElse?: string | null; mayStay?: true }
 /** `isChanged`: the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. What only the
  *  agent's requests show is in neither. */
 export type Routed = Outcome & { facts: Facts; decision: Decision; answer: Answer | null; isChanged: boolean }
@@ -431,7 +431,7 @@ function outcomeOf(setup: Setup, facts: Facts, decision: Decision, sent: unknown
   const found = surelyDecided(reg, facts, setup.settings(), goes)
   if (found?.name === SESSION) return { ends: mainOn(setup, facts) ?? family }
   const name = bare(found?.name)
-  if (name === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family)) return { ends: family, orElse: SESSION }
+  if (name === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family)) return { ends: family, orElse: mainOn(setup, facts), mayStay: true }
   const other = reg.has(name) && [goes, facts.definition?.model].includes(found!.name) ? setup.mayMove(name) : null
   if (other) return { ends: name, orElse: other.end }
   const isWritten = decision.action === 'rewrite' || goes !== facts.toolInput.model
@@ -477,7 +477,7 @@ function wideId({ reg, lists, input: { parent } }: Setup, { action, model }: Dec
 function redoNote({ reg }: Setup, { earlier, effortCaps, effortLock }: Facts, { noStep, effort, model, was, because, reason }: Decision, { ends, orElse }: Outcome): string | null {
   if (!noStep) return null
   if (because?.kind === 'settings') return `This redo got no step up: ${reason}.`
-  const [on, ran] = [model || was, `This redo ran on ${(!orElse && ends) || 'its model'}${effort ? ` at ${effort}` : ''}`]
+  const [on, ran] = [model || was, `This redo ran on ${(orElse === undefined && ends) || 'its model'}${effort ? ` at ${effort}` : ''}`]
   // A limit that came since can put it on a weaker model, where a next one still gets more effort.
   const isLess = !!on && !!effort && reg.stronger(earlier?.model, on) && above(capped('max', effortCaps.get(on), effortLock)[0], effort)
   return isLess ? `${ran}, which is less than the last run got.` : `${ran}. The settings here and the models the user named allow no more, so the same call again brings nothing new.`
@@ -496,8 +496,11 @@ export function meantOf(setup: Setup, { facts }: Routed, goes: unknown): Meant {
   const { asked } = meant
   // An alias that the lists close, or that no agent reaches, runs its conversation's model. And which version one runs isn't always known here, while modelOverrides may run
   // that one on another family.
-  const isUnsure = !!asked && (!setup.permitted().has(asked) || !setup.isReached(asked) || lists.idsOf(asked).some(([, to]) => (reg.family(to) ?? asked) !== asked))
-  return isUnsure ? { ...meant, isUnsure } : meant
+  const isLeft = !!asked && (!setup.permitted().has(asked) || !setup.isReached(asked))
+  const isUnsure = isLeft || (!!asked && lists.idsOf(asked).some(([, to]) => (reg.family(to) ?? asked) !== asked))
+  // What fails then may be the conversation's own model.
+  const version = isLeft && asked !== facts.parent ? asked : meant.version
+  return isUnsure ? { ...meant, version, isUnsure } : meant
 }
 
 /** The model and effort a run goes on record with, for the redo that may follow. */

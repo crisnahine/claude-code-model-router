@@ -152,9 +152,9 @@ export function surely(reg: Registry, facts: Facts, settings: Settings, model: u
 }
 
 /** What a run of a call shows of a model. `asked` is the family Claude Code gives the call. `version` is the name that decides it where that is
- *  another than the family's own: an exact ID, a name that a setting moves, `opusplan`, whose version can be another, or `default`, which can run several
- *  families. Its failure, or a run elsewhere, says nothing of the family. `isUnsure`: a run elsewhere says nothing either, since the call goes by its conversation's
- *  model, or by settings that may run it there. */
+ *  another than the family's own: an exact ID, a name that a setting moves, `opusplan`, whose version can be another, `default`, which can run several
+ *  families, or an alias that may run the conversation's model here. Its failure, or a run elsewhere, says nothing of the family. `isUnsure`: a run
+ *  elsewhere says nothing either, since the call goes by its conversation's model, or by settings that may run it there. */
 export type Meant = { asked: string | null; version: string | null; isUnsure?: true }
 
 /** What a call shows that goes out naming `model`, or none: nothing where it isn't sure which family Claude Code gives it. */

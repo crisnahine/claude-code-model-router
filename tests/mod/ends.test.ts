@@ -113,12 +113,12 @@ test('on both paths a call that goes out by a name ends where Claude Code runs t
     const setup = new Setup({ ...world.from({ parent, nested, sessionModel }), isAliasOnly })
     const call = { ...drawn, kind: 'subagent', ...world.around } as unknown as Call
     const routed = routeCall(setup, call)
-    const { facts, decision, answer, ends, orElse, isChanged } = routed
+    const { facts, decision, answer, ends, orElse, mayStay, isChanged } = routed
     if (world.options.mode !== 'auto') { assert.equal(isChanged, false); continue }
     if (answer?.deny !== undefined) { seen.refused!++; assert.deepEqual([ends, isChanged], [null, true]); continue }
     const said = /^This redo ran on (its model|[\w-]+)/.exec(answer?.note ?? '')?.[1]
     if (said) seen.noted!++
-    if (said && said !== ((!orElse && ends) || 'its model')) wrong.push({ n, isAliasOnly, said, ends, orElse })
+    if (said && said !== ((orElse === undefined && ends) || 'its model')) wrong.push({ n, isAliasOnly, said, ends, orElse })
     const wrote = rewritten(setup, routed)
     const goes = isAliasOnly ? (wrote ?? call.toolInput).model : answer?.dropModel ? null : answer?.model ?? call.toolInput.model
     if (isChanged && (isAliasOnly ? !wrote : !answer?.dropModel && [undefined, call.toolInput.model].includes(answer?.model) && [null, call.toolInput.effort].includes(answer!.effort))) wrong.push({ n, isAliasOnly, what: 'nothing goes out changed', answer })
@@ -126,7 +126,7 @@ test('on both paths a call that goes out by a name ends where Claude Code runs t
     const sure = surelyDecided(reg, facts, setup.settings(), goes)
     if (!goes || !sure || sure.ran === SESSION || !reg.family(sure.ran) || /opusplan/i.test(sure.name) || !ends) continue
     seen.calls!++
-    if (orElse === SESSION) seen.may!++
+    if (mayStay) seen.may!++
     else if (orElse) seen.unsure!++
     if (ends !== (decision.model || decision.was)) seen.moved!++
     if (![ends, orElse].includes(sure.ran)) wrong.push({ n, isAliasOnly, goes, ends, orElse, ran: sure.ran })

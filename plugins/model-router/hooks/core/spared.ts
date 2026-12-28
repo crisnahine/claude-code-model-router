@@ -52,11 +52,11 @@ export type End = Pick<Decision, 'level' | 'model' | 'effort' | 'reason'> & {
 }
 
 /** What moves the call off the model that the decision names, as the end of its reason; '' where nothing does. */
-function wayOf(setup: Setup, { facts, decision: { action }, answer, ends, orElse }: Routed): string {
+function wayOf(setup: Setup, { facts, decision: { action }, answer, ends, orElse, mayStay }: Routed): string {
   if (action === 'deny') return ''
   const { reg, named, input: { parent } } = setup
   const goes = action === 'rewrite' && answer?.model
-  const other = orElse && orElse !== SESSION ? setup.mayMove(ends!) : null
+  const other = orElse && !mayStay ? setup.mayMove(ends!) : null
   if (other) {
     const to = other.to === undefined ? other.end : `${unrankedText(reg, other.to)}${named().runs.has(ends!) ? `, counted as ${other.end}` : ''}`
     return `; ${goes ? `the call goes out as ${goes}, and ` : ''}modelOverrides runs one version of ${ends} on ${to}`
@@ -67,11 +67,11 @@ function wayOf(setup: Setup, { facts, decision: { action }, answer, ends, orElse
 }
 
 function oneEnd(setup: Setup, call: Call, routed: Routed): End {
-  const { decision, answer, ends, orElse } = routed
+  const { decision, answer, ends, mayStay } = routed
   const { action, level, effort } = decision
   const [spared, most, top] = [sparedRun(setup, call, routed), mayHold(setup, call, routed), mayRise(setup, call, routed)]
   const listed = action === 'keep' && answer?.model
-  const lost = orElse === SESSION && !spared ? decision.model || decision.was : null
+  const lost = mayStay && !spared ? decision.model || decision.was : null
   const [goes, closed] = [answer?.model, closedName(setup, routed)]
   const moved = spared ? '' : wayOf(setup, routed)
   const why = closed ? `${decision.reason.replace(`; the router writes ${goes} on the call`, '')}; availableModels or deniedModels closes ${plain(closed)} here, so the router sends ${goes}` : spared?.reason ?? decision.reason

@@ -1866,6 +1866,20 @@ test('a background agent whose model fails gets another with its report, and the
   assert.deepEqual(stopped.session().book.runs, { out: {}, done: {} }, 'one that was stopped is no first try')
 })
 
+test('a failed model isn\'t offered under the name of one that an agent can\'t start on here', async () => {
+  // On Bedrock a plain ID opens no alias, so an agent called for `sonnet` runs on its conversation's Opus.
+  const listed = (...more: string[]) => machine({ env: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1' }, files: { 'home/.claude/settings.json': { availableModels: ['opus', 'claude-sonnet-5-6', ...more] } } })
+  const failure = async (m: Machine, model: string): Promise<string> => {
+    await m.agent({ model })
+    return m.said('failed', { tool_use_id: 't1', tool_input: { subagent_type: 'general-purpose', description: 'Fix it', prompt: 'x', model }, error: 'API Error: 404 not_found_error' })
+  }
+  assert.doesNotMatch(await failure(listed(), 'opus'), /re-issued/)
+  assert.match(await failure(listed('haiku'), 'opus'), /re-issued with model: "haiku"/)
+  const named = listed('haiku')
+  assert.doesNotMatch(await failure(named, 'sonnet'), /unavailable/, 'it was Opus that failed')
+  assert.ok(!existsSync(join(named.data, 'health.json')), 'so nothing goes around Sonnet')
+})
+
 test('a redo whose model fails is offered one the redo doesn\'t climb back from, in the background too', async () => {
   const failsOn = async (isBack: boolean): Promise<string> => {
     const m = machine()
