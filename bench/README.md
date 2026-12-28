@@ -72,6 +72,33 @@ For a new round:
    - on the other pages, the links that `grep -rn BENCHMARK_ README.md docs plugins site` finds
    - in `.gitattributes`, the two lines on `everyday/`, which a new folder needs too
 
+The `loop.py` of a round starts its sessions with `run.py`. Copy one from an older round and take the underscore off seven names: `message_usd`, `transcript_messages`, `stamped`, `uncopyable`, `LIMIT_MESSAGE`, `NETWORK_MESSAGE` and `ACCOUNT_MESSAGE`. `run.py` keeps the old names for the rounds on record.
+
+What `tools/headline.py` asks of a round's `recount.py` depends on the kind of round.
+
+**On work with agents** it runs `recount.py json`, as `agents/recount.py` has it. That prints one JSON object, worked out by the round's own rule, with at least these keys:
+
+| Key | What it holds |
+| :-- | :-- |
+| `base`, `of`, `least` | The tasks that count for the cost, how many were planned, and the fewest that the rule needs. |
+| `whole` | All tasks with a run on every side, those too that never count for the cost. |
+| `why` | The reasons why the round isn't won, and empty for one that is. The tool looks for `too few`, `fewer in fable` and `fewer in opus`. |
+| `said` | The sentences of the reading by their first word. The first under `VERDICT` goes on the pages. |
+| `solved`, `until` | For each side, the runs solved, and the dollars until each task was solved. |
+| `costs` | For `fable`, `opus` and `cross`: the `word` of the rule, and `ratio` and `dollars`, each as the mean with its lower and upper limit. `ratio` is null where fewer than two tasks count. |
+
+**On single requests** it reads `runs.csv` by itself and imports `recount.py` for the rule. So that file must give these names, as `always/recount.py` does. Without a `compare` in it, all but `reading` are taken from `rule.py`.
+
+| Name | What it is |
+| :-- | :-- |
+| `until_solved(usd, solved, plain)` | What a run counts for, where a failed one pays for a run on Opus too. |
+| `compare(pairs)` | From two costs for each task, the one to compare with first: `ratio` and `dollars` as above, `all` for the sums, and `word`. |
+| `quality(tasks)` | From two lists of solved or not for each task: `worse`, the most that the second side may solve less often, and `word`. |
+| `most(hits, of)`, `limits(values)` | The upper limit of a share, and a mean with its two limits. |
+| `LESS`, `LEAST`, `WORST`, `_word(pairs)` | The word for a lower cost, the fewest tasks, the most that a side may solve less often, and the word for some pairs alone. |
+| `reading()` | The reading as text. Its lines that start with `VERDICT`, `COST`, `QUALITY` or `ALWAYS` go on the round's page. |
+| `difference(tasks)`, `MORE` | Only if the rule has them: the difference in solved runs with its limits, and the word for a higher cost. |
+
 The figures of [the round in a Fable session](#the-round-in-a-fable-session) have names that start with `fable`. They come from `fable/runs.csv`, and `hand.fable` names that round. Those of [the round on work with agents](#the-round-on-work-with-agents) start with `agents`. They come from `agents/recount.py`, and `hand.agents` has the round and its words.
 
 ## What a run is

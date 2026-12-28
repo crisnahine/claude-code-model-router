@@ -409,27 +409,27 @@ LIMIT_RETRIES = 5
 LIMIT_PAUSE = 60  # seconds before the first retry; each later pause is twice as long
 API_ERROR_STOP = 3  # account errors, in a row, that stop the bench: the key or the account is wrong
 # The messages Claude Code prints when the API refuses for a limit (https://code.claude.com/docs/en/errors.md).
-_LIMIT_MESSAGE = (r"API Error: (?:Repeated )?(?:429|529)\b|Request rejected \(429\)|"
-                  r"Server is temporarily limiting requests|You've hit your (?:session|weekly|Opus|Sonnet) limit|"
-                  r"API Error: Server error mid-response")
+LIMIT_MESSAGE = (r"API Error: (?:Repeated )?(?:429|529)\b|Request rejected \(429\)|"
+                 r"Server is temporarily limiting requests|You've hit your (?:session|weekly|Opus|Sonnet) limit|"
+                 r"API Error: Server error mid-response")
 
 
 # What Claude Code prints when the network goes away: an API Error naming a network code, or a response cut off or never begun.
-_NETWORK_MESSAGE = (r"API Error: [^\n]*\((?:ENOTFOUND|ENETUNREACH|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN)\)|"
-                    r"API Error: (?:Can't reach the API server|No internet route|Unable to connect to API\b(?!:)|"
-                    r"Connection (?:lost|refused|dropped)|Your computer went to sleep|"
-                    r"The response (?:stopped arriving|stalled|stream was malformed)|Part of the response never arrived|"
-                    r"No response from API|Stream idle timeout|Request timed out)|Connection lost|Request timed out(?:\.|\s*$)")
+NETWORK_MESSAGE = (r"API Error: [^\n]*\((?:ENOTFOUND|ENETUNREACH|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN)\)|"
+                   r"API Error: (?:Can't reach the API server|No internet route|Unable to connect to API\b(?!:)|"
+                   r"Connection (?:lost|refused|dropped)|Your computer went to sleep|"
+                   r"The response (?:stopped arriving|stalled|stream was malformed)|Part of the response never arrived|"
+                   r"No response from API|Stream idle timeout|Request timed out)|Connection lost|Request timed out(?:\.|\s*$)")
 
 
 # What ends a run when the account can't pay or may not use the model, before or part-way through the task
 # (https://code.claude.com/docs/en/errors.md, https://platform.claude.com/docs/en/api/errors.md).
-_ACCOUNT_MESSAGE = (r"(?:API Error: \d{3}\b[^\n]*?)?(?:Credit balance (?:is )?too low|Usage credits ran out|"
-                    r"You've hit your [^\n·]*?(?:spend limit|usage limit|shared budget)|"
-                    r"You have reached your (?:specified )?(?:workspace )?API usage limits|Invalid API key|"
-                    r"Failed to authenticate|OAuth token (?:revoked|has expired)|Your account is on hold|"
-                    r"Your ANTHROPIC_API_KEY belongs to a disabled organization|This organization has been disabled|"
-                    r"Your organization has disabled|There's an issue with the selected model|Model '[^'\n]*' not found)")
+ACCOUNT_MESSAGE = (r"(?:API Error: \d{3}\b[^\n]*?)?(?:Credit balance (?:is )?too low|Usage credits ran out|"
+                   r"You've hit your [^\n·]*?(?:spend limit|usage limit|shared budget)|"
+                   r"You have reached your (?:specified )?(?:workspace )?API usage limits|Invalid API key|"
+                   r"Failed to authenticate|OAuth token (?:revoked|has expired)|Your account is on hold|"
+                   r"Your ANTHROPIC_API_KEY belongs to a disabled organization|This organization has been disabled|"
+                   r"Your organization has disabled|There's an issue with the selected model|Model '[^'\n]*' not found)")
 
 
 def refusal(row: dict) -> str | None:
@@ -448,7 +448,7 @@ def refusal(row: dict) -> str | None:
     if row.get("api_error_status") in (401, 402, 403):  # authentication, billing, permission
         return "api_error"
     answer, stderr = str(row.get("answer") or ""), str(row.get("stderr") or "")
-    for reason, message in (("limit", _LIMIT_MESSAGE), ("network", _NETWORK_MESSAGE), ("api_error", _ACCOUNT_MESSAGE)):
+    for reason, message in (("limit", LIMIT_MESSAGE), ("network", NETWORK_MESSAGE), ("api_error", ACCOUNT_MESSAGE)):
         if re.match(rf"\s*(?:{message})", answer) or re.search(message, stderr):
             return reason
     # Claude Code 2.1.357 reports a rejected 400 as subtype success, is_error, cost 0, 1 turn; a later turn is real work.
@@ -528,7 +528,7 @@ def _last_line(data: bytes) -> str:
     return lines[-1][:300] if lines else ""
 
 
-def _uncopyable(folder: str, names: list[str]) -> list[str]:
+def uncopyable(folder: str, names: list[str]) -> list[str]:
     """The entries a check couldn't read anyway (a socket, a pipe, a file or folder the run made unreadable), left out
         of the copy so they read as missing and fail the run instead of breaking the check."""
     out = []
@@ -608,7 +608,7 @@ def keep_copy(source: Path, target: Path) -> Path | None:
             return names
         rel = b"" if rel == os.curdir else os.fsencode(rel) + os.fsencode(os.sep)
         room = limit - max(map(len, roots)) - len(rel) - 1  # the separator before the name
-        return [*_uncopyable(folder, names), *(n for n in names if len(os.fsencode(n)) >= room)]
+        return [*uncopyable(folder, names), *(n for n in names if len(os.fsencode(n)) >= room)]
 
     try:
         shutil.copytree(source, target, symlinks=True, ignore=ignore)
@@ -654,7 +654,7 @@ def grade(check: Path, work: Path, answer: Path, timeout: int = GRADE_TIMEOUT) -
         copy = scratch / "work"
         if not os.access(work, os.R_OK | os.X_OK):  # the ignore callback never sees the root, and the harness owns it
             os.chmod(work, stat.S_IRWXU)
-        shutil.copytree(work, copy, symlinks=True, ignore=_uncopyable)
+        shutil.copytree(work, copy, symlinks=True, ignore=uncopyable)
         res = subprocess.run([*jail, sys.executable, "-I", "-c", _LAUNCH, str(check), str(copy), str(answer)],
                              capture_output=True, cwd=scratch,
                              env={**grading_env(dict(os.environ)), "TMPDIR": str(scratch)}, timeout=timeout)
@@ -802,7 +802,7 @@ def list_cost(model_id: str, tokens: dict) -> float | None:
     return round(total / 1_000_000, 6)
 
 
-def _message_usd(message: dict) -> float | None:
+def message_usd(message: dict) -> float | None:
     """One transcript message's list-price cost, the five-minute and one-hour cache writes priced apart; None for a
     model with no price, and 0 for a message with no tokens, like an error notice."""
     usage = message["usage"]
@@ -812,7 +812,7 @@ def _message_usd(message: dict) -> float | None:
     return 0.0 if cost is None and not any(tokens.values()) else cost
 
 
-def _transcript_messages(path: Path) -> dict[str, dict]:
+def transcript_messages(path: Path) -> dict[str, dict]:
     """The priced messages of one transcript by id; streamed lines repeat a message's usage, so the last line wins."""
     messages = {}
     try:
@@ -846,8 +846,8 @@ def transcript_spend(folder: Path) -> dict | None:
     for path in sorted(folder.rglob("*.jsonl")):
         sub = path.parent.name == "subagents" and path.name.startswith("agent-")
         total = 0.0
-        for mid, message in _transcript_messages(path).items():
-            cost = _message_usd(message)
+        for mid, message in transcript_messages(path).items():
+            cost = message_usd(message)
             if cost is None:
                 return None
             total += cost
@@ -864,7 +864,7 @@ def transcript_spend(folder: Path) -> dict | None:
     return {"main": main, "agents": {k: round(v, 6) for k, v in agents.items()}, "overlap": round(overlap, 6)}
 
 
-def _stamped(path: Path) -> list[tuple[float, dict]]:
+def stamped(path: Path) -> list[tuple[float, dict]]:
     """A transcript's entries that carry a timestamp, in file order, as (seconds since the epoch, entry)."""
     out = []
     try:
@@ -906,8 +906,8 @@ def wakeup_wait(folder: Path, ended: float) -> int | None:
         return None
     total = 0.0
     for main in mains:
-        entries, pending = _stamped(main), False
-        subs = [_stamped(p) for p in sorted(main.with_suffix("").rglob("*.jsonl"))]
+        entries, pending = stamped(main), False
+        subs = [stamped(p) for p in sorted(main.with_suffix("").rglob("*.jsonl"))]
 
         def idle(until: float) -> float:
             # A queued prompt is stamped when the wakeup fires, so it is no sign of work.
@@ -1745,6 +1745,11 @@ def _round(argv: list[str] | None) -> int:
             shutil.rmtree(folder, ignore_errors=True)
         if writer:
             writer.close()
+
+
+# The scripts of the rounds on record know these by their old names.
+_LIMIT_MESSAGE, _NETWORK_MESSAGE, _ACCOUNT_MESSAGE = LIMIT_MESSAGE, NETWORK_MESSAGE, ACCOUNT_MESSAGE
+_uncopyable, _message_usd, _transcript_messages, _stamped = uncopyable, message_usd, transcript_messages, stamped
 
 
 if __name__ == "__main__":

@@ -3933,7 +3933,7 @@ class TranscriptSpend(unittest.TestCase):
         entry["message"]["content"] = [{"type": "text", "text": "one\u2028two\u2029three\x85four"}]
         path.write_text(json.dumps(entry, ensure_ascii=False) + "\n", encoding="utf-8")
         self.assertEqual(run.transcript_cost(self.folder), plain)
-        self.assertEqual(len(run._stamped(path)), 1)
+        self.assertEqual(len(run.stamped(path)), 1)
 
     def test_a_message_in_the_main_and_a_subagent_transcript_is_priced_in_each_and_the_overlap_is_the_gap(self):
         usage = {"input_tokens": 0, "output_tokens": 1000000}
@@ -5391,6 +5391,16 @@ if "--version" in sys.argv:
 print("Error: sandbox required but unavailable", file=sys.stderr)
 sys.exit(1)
 '''
+
+
+class RoundNames(unittest.TestCase):
+    def test_run_has_each_name_that_the_loop_of_a_round_uses_and_a_public_one_for_each_private(self):
+        for loop in sorted(run.BENCH.glob("*/loop.py")):
+            names = set(re.findall(r"(?<![\w./])run\.([A-Za-z]\w*|_[a-zA-Z]\w*)", loop.read_text(encoding="utf-8"))) - {"py"}
+            with self.subTest(loop=loop.parent.name):
+                self.assertGreater(len(names), 20)
+                self.assertEqual({n for n in names if not hasattr(run, n)}, set())
+                self.assertEqual({n for n in names if n.startswith("_") and getattr(run, n) is not getattr(run, n[1:], None)}, set())
 
 
 class Harness(unittest.TestCase):
