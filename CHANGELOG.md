@@ -73,6 +73,7 @@
 - In VS Code, a long name and the word "failed" or "stopped" no longer touch the time beside them, and in a narrow side bar the cost of all agents stays at the right of the counts.
 - In VS Code and the desktop app, an answer of `/model-router` with `--json` stands in a code block now. It lost its indents there.
 - `/model-router usage` says how many runs failed. Before, it named only those whose model isn't available, so the pane could show three failed agents and `usage` one.
+- `/model-router usage` counts a workflow's agent also where the plugin was updated or an option changed, and a `/clear` followed before that agent's next request. The agent was missing there.
 - `/model-router models` names a rule's model that looks misspelt, such as `opuss`. Nothing told of it before, and the agent was started on a model that doesn't exist.
 - **A reason names the model on the call once.** It could say "the router writes sonnet on the call; the router writes opus on the call", of which only the second was right, and repeat that a rule sets the effort.
 - Where a variable or `modelOverrides` runs a model's name on another family, `/model-router`, the pane and the notes to Claude now name the model that really runs. Where the plugin can't be sure of it, `/model-router explain` says so.

@@ -2573,6 +2573,13 @@ test('a workflow\'s agent at work as the mod loads again counts under its own ty
   }
 })
 
+test('a workflow\'s agent counts also where the mod loads again and a clear comes, both within one request of its', async () => {
+  const { agent, clear, reload, day } = await play()
+  await agent({ model: 'haiku', subagent_type: 'Explore' }, { workflow: true, waits: async () => { await reload(); await clear() } })
+  const { agents, tokens } = await day()
+  assert.deepEqual([tokens, agents.Explore?.ranOn], [{ haiku: 110 }, { haiku: 1 }])
+})
+
 test('an agent\'s request between two conversations leaves the unchecked code of each under its own session', async () => {
   const s = await play({ files: { 'repo/a.ts': '1' } })
   const edits = (text: string) => s.agent({}, { work: async (id: string) => { s.write('repo/a.ts', text); await s.tool('Edit', { file_path: `${s.top}/repo/a.ts` }, { agentId: id }) } })

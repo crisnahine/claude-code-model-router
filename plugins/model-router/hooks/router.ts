@@ -115,7 +115,8 @@ export const register: Register = (on, options) => {
     }
     // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs. The store's writes go on by
     // themselves.
-    forgetSession(live, e.reason === 'clear', (id, { isWorking }) => isWorking || waits(listed, id))
+    // Claude Code never lists a workflow's agent, so after a reload only its kept type tells of one that may still be at work.
+    forgetSession(live, e.reason === 'clear', (id, { isWorking, isOld, agent, isCounted }) => isWorking || waits(listed, id) || (!!isOld && !!agent && !isCounted))
     forget(desk, listed)
     const done = await next(e)
     refresh($, live, desk)
