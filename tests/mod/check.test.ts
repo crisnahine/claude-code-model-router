@@ -218,8 +218,7 @@ test('an effort that the logo names anew holds over a reload of the mod', async 
   await session.fire('ui.render', { component: 'Welcome', props: { model: 'Opus 5.6 with high effort', agent: null, isLive: true } })
   const before = await says()
   await session.rest()
-  session.load()
-  await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: true })
+  await session.reload()
   assert.deepEqual([before, await says()], ['high', 'high'])
 })
 

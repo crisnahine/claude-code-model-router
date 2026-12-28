@@ -46,7 +46,7 @@ const ROWS: Row[] = [
   { when: 'its check fails', life: [['agent', saves('a.ts'), fails]], asks: true },
   { when: 'its check fails and then passes', life: [['agent', saves('a.ts'), fails, runs('npm run lint')]], asks: false, settledBy: 'npm run lint' },
   { when: 'it changes the code again after its check', life: [['agent', saves('a.ts'), passes, saves('a.ts')]], asks: true, settledBy: 'npm test' },
-  { when: 'its check never began', life: [['agent', saves('a.ts'), runs('npm test', MISSING)]], asks: true },
+  { when: "another agent's check of it never began", life: [open, ['agent', runs('npm test', MISSING)]], asks: true },
   { when: 'its check fails behind a pipe', life: [['agent', saves('a.ts'), runs('npm test | tail', '1 failing')]], asks: true },
   { when: 'Claude runs the check', life: [open, ['Claude', passes]], asks: false, settledBy: 'npm test' },
   { when: "Claude's check fails", life: [open, ['Claude', fails]], asks: false, settledBy: 'npm test' },

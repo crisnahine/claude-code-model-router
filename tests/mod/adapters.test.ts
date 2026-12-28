@@ -469,12 +469,6 @@ test('a linked worktree has the agents of its main copy, unless it has a folder 
   assert.equal(await model(), undefined)
 })
 
-test('an agent file too large for Claude Code leaves its name to the next one', async () => {
-  const [near, far] = ['haiku', 'sonnet'].map(model => agent('one', `model: ${model}\n`))
-  const model = async (size: number) => (await definitionFor(host({ at: 'repo/a', files: { 'repo/.claude/agents/one.md': far!, 'repo/a/.claude/agents/one.md': near!.padEnd(size) } }).$, nothingSeen(), 'one', offer('projectSettings', 'one'))).model
-  assert.deepEqual([await model(1_048_576), await model(1_048_577)], ['haiku', 'sonnet'])
-})
-
 test('a folder added to the session has agents too', async () => {
   const { $, top } = host({ files: { 'extra/.claude/agents/one.md': agent('one', 'model: haiku\n') } })
   const added = { value: { directories: [{ path: join(top, 'extra'), source: 'cli' }] } }

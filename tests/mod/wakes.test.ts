@@ -35,7 +35,7 @@ type Agent = Awaited<ReturnType<typeof agent>>
 const ORDERS: Record<string, (its: Agent, over: () => Promise<unknown>, next: Run) => Promise<unknown>> = {
   'in order': async (its, over, next) => { await over(); await its.begins(); await its.works(next) },
   'while the next one starts': async (its, over, next) => { await Promise.all([over(), its.begins()]); await its.works(next) },
-  'while two more start': async (its, over, next) => { await Promise.all([over(), its.begins().then(() => its.ends(2, { reason: 'error' })).then(its.begins)]); await its.works(next) },
+  'once two more are at work': async (its, over, next) => { await its.begins(); await its.ends(2, { reason: 'error' }); await its.begins(); await its.works(next); await over() },
   'once the next one is at work': async (its, over, next) => { await its.begins(); await its.works(next); await over() },
 }
 

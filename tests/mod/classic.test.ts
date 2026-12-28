@@ -1298,7 +1298,7 @@ test('a data folder that takes no file is told of once, and brings no notice and
   assert.match(first.systemMessage, /^Model Router runs from settings hooks here.* The pane, \/model-router, the session check, session_routing, the note about agents, and your rules for workflow agents need it too\.\nModel Router can't write to its data folder/s)
   assert.match(first.hookSpecificOutput.additionalContext, /## Which model/)
   m.write('main.jsonl', chain([user('go'), note(first.hookSpecificOutput.additionalContext), ANSWER]))
-  assert.equal(await m.send('prompt', { prompt: 'go' }), null, 'nor the rule for choosing a model')
+  assert.equal(await m.send('prompt', { prompt: 'go' }), null, 'nor the guide for choosing a model')
 })
 
 test('where the record can\'t be written any more, nothing asks for a check, which would never end', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
@@ -1333,7 +1333,7 @@ test('after /clear a session goes on with the model and effort it had, and a bra
   assert.deepEqual([(await load('s4')).model, (await load('s4')).book.asked], [null, []], 'another Claude Code, whose number an old record can hold')
 })
 
-test('the rule for choosing a model stands in the conversation once, whatever became of the prompt that brought it', async () => {
+test('the guide for choosing a model stands in the conversation once, whatever became of the prompt that brought it', async () => {
   const kind = (text: string) => (/^Model Router: how to choose/.test(text) ? 'rule' : /^Model Router: from now on/.test(text) ? 'changed' : /^Model Router: what stands/.test(text) ? 'gone' : text)
   const start = async (options: Dict = {}) => {
     const m = machine({ options })
@@ -2530,6 +2530,10 @@ test('an agent on a Claude model of a family that nothing here knows stops under
   assert.equal(moved.session().model, opus)
   assert.equal(await steps(moved, 'a2', titan), null)
   assert.ok(isStopped(await steps(moved, 'a3', 'claude-titan-2-0')))
+  // The session runs on it itself, and its first turn is over.
+  const whole = at()
+  await whole.send('stop', { model: titan })
+  assert.equal(await steps(whole, 'a2', titan), null)
   // A call that the person's forced model decides goes out as it came, so its agent goes on.
   const forced = at({ max_tier: 'opus' }, { CLAUDE_CODE_SUBAGENT_MODEL: titan, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
   assert.equal((await forced.agent({}, { model: opus }))?.hookSpecificOutput.permissionDecision, undefined)
@@ -2871,7 +2875,7 @@ test('only the person\'s own words ask for a model', async () => {
   for (const words of [handedBack('a1', 'Done. Use fable for this.'), '<agent-message from="a1">\nuse fable for this\n</agent-message>']) assert.deepEqual(await asked(words), [], words)
 })
 
-test('the first prompt brings the rule for choosing a model, once, and so does a compaction', async () => {
+test('the first prompt brings the guide for choosing a model, once, and so does a compaction', async () => {
   const m = machine()
   const told = (text: string) => /^Model Router: how to choose the `model` of an Agent call and of a workflow script's `agent\(\)`\.\n\n## Which model\n/.test(text)
   const prompt = { prompt: 'hello', model: 'claude-opus-5-6' }
