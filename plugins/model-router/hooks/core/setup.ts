@@ -611,12 +611,14 @@ export class Setup {
   })
 
   /** The one of `ends` that a name counts as where it may run as each: the strongest, but under a limit first one over the cap, then one under the floor.
-   *  With the mod, which holds each request, that goes only for a request (`isSent`) and where a project's settings have a say. */
+   *  With the mod, which holds each request, that goes only for a request (`isSent`), where a project's settings have a say, and for the floor where no model is
+   *  sure to run from it up. */
   private worst(ends: Ends, isSent = false): string | null {
     const { reg, isLimited, input: { isAliasOnly, options: { cap, floor } } } = this
     const all = [...ends.keys()]
     const strict = isLimited && (isAliasOnly || isSent || all.some(family => ends.get(family)!.isTheirs)) ? all : []
-    return strict.find(family => past(reg, family, cap)) ?? strict.find(family => reg.stronger(floor, family)) ?? reg.strongest(all)
+    const low = isLimited && this.isShort() ? all : strict
+    return strict.find(family => past(reg, family, cap)) ?? low.find(family => reg.stronger(floor, family)) ?? reg.strongest(all)
   }
 
   /** The families a named `opus` may run as where it runs the conversation's own model: on a cloud provider, with no pin for it, where Claude Code

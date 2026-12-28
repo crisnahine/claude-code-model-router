@@ -9,7 +9,7 @@ const { routeCall } = await import('../../plugins/model-router/hooks/core/call.t
 const { claudeRuns } = await import('../../plugins/model-router/hooks/core/claude.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
-const { explainData } = await import('../../plugins/model-router/hooks/core/report.ts')
+const { explainData, statusText } = await import('../../plugins/model-router/hooks/core/report.ts')
 
 type Machine = {
   session?: string | null; parent?: string; effort?: string; asked?: string; options?: object; down?: string[]
@@ -693,6 +693,24 @@ test('a call is left on its conversation\'s model only where that is inside the 
     assert.doesNotMatch(at({ ...under, isAliasOnly }, { model: 'haiku' }), /none|on (?:haiku|sonnet)/)
     const own: Machine = { session: NOW.fable, options: { min_tier: 'fable' }, user: { modelOverrides: { 'claude-opus-5-5': NOW.fable } }, mine: { ANTHROPIC_DEFAULT_FABLE_MODEL: NOW.haiku }, isAliasOnly }
     assert.equal(at(own, {}), 'none on fable', 'and there it stays, since its alias runs a model outside them')
+  }
+})
+
+test('where no model is sure to run from the minimum up, the strongest one under it runs on both paths, and every text says so', () => {
+  const to = (...from: string[]) => ({ modelOverrides: Object.fromEntries(from.map(id => [id, NOW.haiku])) })
+  const [short, held] = [/could not be held/, /no lower than/]
+  const rows: [string, Machine, string, boolean][] = [
+    ['Fable runs on Haiku', { session: NOW.opus, options: { min_tier: 'fable' }, user: to(NOW.fable) }, 'opus', true],
+    ['by managed settings', { session: NOW.opus, options: { min_tier: 'fable' }, policy: to(NOW.fable) }, 'opus', true],
+    ['both from Opus up do', { session: NOW.sonnet, options: { min_tier: 'opus' }, user: to(NOW.opus, NOW.fable) }, 'sonnet', true],
+    ['the lists close it', { session: NOW.opus, options: { min_tier: 'fable' }, policy: { deniedModels: ['fable'] } }, 'opus', true],
+    ['only Opus does', { session: NOW.sonnet, options: { min_tier: 'opus' }, user: to(NOW.opus) }, 'fable', false],
+    ['the session runs under it', { session: NOW.fable, options: { min_tier: 'fable' }, user: { modelOverrides: { [NOW.fable]: NOW.opus } } }, 'opus', true],
+  ]
+  for (const [label, machine, ends, isShort] of rows) for (const isAliasOnly of [false, true]) {
+    const { setup, asks, reason, decision, ...found } = call({ ...machine, isAliasOnly })
+    const status = statusText(setup, asks, { calls: 0, changed: 0, redos: 0 }, null, true, 'config')
+    assert.deepEqual([found.ends, short.test(reason!), decision.because?.kind === 'short', !held.test(status), /No model that a call can name is sure to run at \*\*/.test(status)], [ends, isShort, isShort, isShort, isShort], `${label} ${isAliasOnly}\n${reason}\n${status}`)
   }
 })
 
@@ -1934,7 +1952,8 @@ test('the reason names each thing that had a say, in the words that fit the case
 test('explain says too where the call goes past the model it names, and what holds it then', () => {
   const moved = { [NOW.haiku]: NOW.sonnet, [NOW.opus]: NOW.haiku }
   const rows: [Machine, Ask, string][] = [
-    [{ session: NOW.opus, effort: 'high', options: { min_tier: 'fable' }, user: { modelOverrides: { [NOW.fable]: NOW.haiku } } }, {}, 'the call goes out as fable, and modelOverrides runs one version of fable on haiku.'],
+    [{ session: NOW.opus, effort: 'high', options: { min_tier: 'fable' }, user: { modelOverrides: { [NOW.fable]: NOW.haiku } } }, {}, 'the floor the user set (fable) could not be held; the router writes opus on the call.'],
+    [{ session: NOW.opus, effort: 'high', user: { modelOverrides: { [NOW.fable]: NOW.haiku } } }, { model: 'fable' }, 'the call names a model; modelOverrides runs one version of fable on haiku.'],
     [{ session: NOW.opus, effort: 'high', isAliasOnly: true, user: { modelOverrides: { [NOW.sonnet]: NOW.opus } } }, { model: 'sonnet' }, 'modelOverrides runs one version of sonnet on opus.'],
     [{ session: NOW.opus, effort: 'max', options: { max_tier: 'sonnet' }, policy: { modelOverrides: moved } }, {}, 'where nobody chose its effort, it runs at high at most, as agent_effort says.'],
     [{ session: NOW.opus, effort: 'high', parent: NOW.opus, options: { max_tier: 'sonnet', min_tier: 'sonnet' }, own: { agents: { worker: { route: false } } } }, { agent: 'worker' }, 'a rule in model-router.json leaves this agent alone, and max_tier, sonnet, holds each of its requests.'],
