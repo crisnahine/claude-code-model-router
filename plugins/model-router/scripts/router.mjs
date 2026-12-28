@@ -3074,7 +3074,7 @@ function sentFor({ agent, call }, sent) {
   return call ?? [...sent].find(([, { agentId, name }]) => agentId !== void 0 && (agentId === agent || name === agent))?.[0] ?? null;
 }
 function failed(marks, name, error, now) {
-  const cause = MODEL_ERROR.exec(error)?.[0] ?? (NO_ACCESS.test(error) ? "this account has no access to it" : "a model error");
+  const cause = MODEL_ERROR.exec(error)?.[0] ?? "this account has no access to it";
   const fails = (marks[name]?.fails ?? 0) + 1;
   const mark = { ...marks[name], fails };
   return { ...marks, [name]: fails >= 2 ? around(mark, cause, now) : mark };

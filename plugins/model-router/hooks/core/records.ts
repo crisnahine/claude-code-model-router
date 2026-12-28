@@ -92,7 +92,7 @@ export function sentFor({ agent, call }: Report, sent: Iterable<readonly [string
 /** A call failed in a way that points at the model itself: the second time it is routed around, and after an outage one more is enough. */
 export function failed(marks: Marks, name: string, error: string, now: number): Marks {
   // The rest of an error is display text, which can quote a model ID a repository's settings chose.
-  const cause = MODEL_ERROR.exec(error)?.[0] ?? (NO_ACCESS.test(error) ? 'this account has no access to it' : 'a model error')
+  const cause = MODEL_ERROR.exec(error)?.[0] ?? 'this account has no access to it'
   const fails = (marks[name]?.fails ?? 0) + 1
   const mark = { ...marks[name], fails }
   return { ...marks, [name]: fails >= 2 ? around(mark, cause, now) : mark }
