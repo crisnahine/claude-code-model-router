@@ -235,8 +235,12 @@ export const cast: Look = {
     const isNarrow = Math.min(width, room) / all.length < PIXELS
     if (isNarrow || isNew) {
       // Numbers, since down a column VS Code draws the steps `xs` and `sm` as none.
-      const lines = kit.Box({ flexDirection: 'column', rowGap: 0.5, children: scene.models.map(({ name, work, out, count }) => kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [kit.Svg({ ...face('working', name), alt: '' }),
-        kit.Box({ flexDirection: 'column', flexShrink: 1, children: text([{ text: modelName(name), strong: true }, { text: ` · ${out ?? (count ? `${count} in all` : isNew ? work ?? NONE : NONE)}`, dim: true }]) })] })) })
+      const lines = kit.Box({ flexDirection: 'column', rowGap: 0.5, children: scene.models.map(model => {
+        const [{ name, work, out, count }, [, told]] = [model, statesIn(model, 'app')]
+        const rest = out ?? (count ? `${count} in all` : isNew ? work ?? NONE : NONE)
+        return kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [kit.Svg({ ...face('working', name), alt: '' }),
+          kit.Box({ flexDirection: 'column', flexShrink: 1, children: text([{ text: modelName(name), strong: true }, ...(told ? [{ text: ' ' }, ...told] : []), { text: ` · ${rest}`, dim: true }]) })] })
+      }) })
       return isNarrow ? lines : kit.Box({ flexDirection: 'column', rowGap: 0.8, children: [kit.Svg(pictureOf(scene, width)), lines] })
     }
     return kit.Box({ flexDirection: 'column', children: [kit.Svg(pictureOf(scene, width)), kit.Box({ flexWrap: 'nowrap', alignItems: 'flex-start', children: all.map((model, spot) =>

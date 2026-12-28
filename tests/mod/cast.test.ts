@@ -167,6 +167,9 @@ test("in the narrowest side bar each model has a line, since words under four fi
   const columns = (width: number, room: number): any[] => all(cast.app(kit(), scene(agents, { manner: 'app' }), width, room) as any, 'Box').filter(({ props }) => /%$/.test(String(props.width)))
   assert.equal(columns(220, 112).length, 0)
   assert.equal(columns(220, 220).length, 4)
+  const mixed = [agent('a', 'opus', working), agent('b', 'opus', { status: 'failed' }), agent('c', 'opus')]
+  const said = JSON.stringify(cast.app(kit(), scene(mixed, { manner: 'app' }), 220, 100)).replace(/[^]*"Opus"/, '')
+  for (const word of ['1"', 'error"', ' · 3 in all"']) assert.ok(said.includes(`"${word}`), `${word}: ${said.slice(0, 600)}`)
 })
 
 test('a model with nothing to do is asleep in each width, since resting is what one does after failed calls', () => {
