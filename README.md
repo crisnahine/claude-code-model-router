@@ -12,7 +12,7 @@ Model Router is a free Claude Code plugin that switches models for you. On Opus 
 
 In a terminal, if you paste it, press `y`, then Enter on **Install for you**. VS Code asks the same two things. If the install ends by asking for `/reload-plugins`, run that. In the desktop app you [install it another way](docs/GUIDE.md#install-update-and-uninstall).
 
-**2. Nothing to set if you never changed Claude Code's default** and it is Opus 5.6 at `medium` effort ([not on every account](docs/GUIDE.md#session-routing)). If you saved a model or an effort above `medium`, or have another default, set `session_routing` to `always` in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)).
+**2. Nothing to set if you never changed Claude Code's default** and it is Opus 5.6 at `medium` effort ([not on every account](docs/GUIDE.md#session-routing)). If you saved a model or an effort above `medium`, or have another default, set `session_routing` to `always` in `/config`: type its name in the search there ([VS Code, desktop app](docs/GUIDE.md#configuration)).
 
 **3. See it work.** Type `/clear`, since a conversation that already had an answer keeps your model. Then ask for something ordinary, such as "List every TODO in this project." A line in the chat says: "This conversation runs on Sonnet: ordinary work." If none comes, `/model-router` says why.
 
