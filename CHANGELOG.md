@@ -26,6 +26,7 @@
 - `/model-router` no longer counts a call as changed that goes out as it came. It does count one whose model the plugin can't place and replaces.
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
 - Each page that says when `session_routing` at `auto` acts now says all of it, or links to [the guide](docs/GUIDE.md#session-routing). Some left out that it does nothing in `claude -p`, or where a project's settings name a model.
+- The guide's "Your first session" now says that your first prompt is sorted on the default settings, and where an ordinary one then runs.
 - The guide names all five built-in agents that `CLAUDE_CODE_SUBAGENT_MODEL` alone doesn't move, and says more of [the limits where mods are blocked](docs/GUIDE.md#with-nodejs).
 
 ### For contributors

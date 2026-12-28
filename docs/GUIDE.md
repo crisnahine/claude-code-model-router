@@ -52,7 +52,9 @@ With `--scope project`, commit `.claude/settings.json`. Each teammate then runs 
 
 ## Your first session
 
-You can work as you did before. The status line and [the pane](#the-routing-pane) open with the session, the pane where your terminal is wide enough. The rest starts with Claude's first agent:
+You can work as you did before. The status line and [the pane](#the-routing-pane) open with the session, the pane where your terminal is wide enough. **Your first prompt is sorted**, where you never changed Claude Code's default, Opus 5.6 at `medium` effort. Sonnet reads it first. An ordinary one then runs on Sonnet, and a line in the chat says so. ([Session routing](#session-routing))
+
+The rest starts with Claude's first agent:
 
 1. **Claude picks the agent's model**, by the guide below.
 2. **A line under the agent call** says which model it runs on and why. ([In a session](#in-a-session))
