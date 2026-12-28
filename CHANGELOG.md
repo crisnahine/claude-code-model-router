@@ -25,7 +25,7 @@
 - **The pane stays readable after many agents.** Those at work stand on top and stay in sight. Those that failed or were stopped come next, until you press **seen**. The others are listed by when they ended, and what has no room folds into a line for its hour or its day, which a click opens. The pane used to leave out all but 30 agents without a word, also those that failed. [The guide](docs/GUIDE.md#many-agents) shows it.
 - Where the ladder has no room for a mark for each agent, each line shows the share of the agents that ran on that model. The marks used to run into one another, and the oldest were left out.
 - A click on an agent in the pane also shows when it ended, and how many runs it had where a message woke it.
-- `/model-router usage` starts with the cost in all and the models that ran most. The agents follow, the dearest first, and of more than 12 the others are added up in one row. The total used to stand under every agent's row, in a terminal often far below its edge. `--json` still has them all, as before.
+- `/model-router usage` starts with the cost in all and the models that ran most. The agents follow, the dearest first, and of more than 12 the others are added up in one row. In a terminal the models of an agent share a row where they fit. The total used to stand under every agent's row, in a terminal often far below its edge. `--json` still has them all, as before.
 - In an app with few rows, such as VS Code's side bar, the pane shows the agents before the ladder.
 
 ### Fixed

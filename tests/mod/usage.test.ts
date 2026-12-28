@@ -74,7 +74,7 @@ test('the table says what was counted and what it left out', () => {
   const redone = called(calls('b'), { agent: 'b', level: 'complex', changed: false, redoes: 'standard' })
   let day = failedOnce(spent(finished(called(redone, { agent: 'a', level: 'standard', changed: true, redoes: 'lookup' }), 'a', null, null), 'a', figures(null, { m: 1234567 }), null))
   const text = usageText(7, '2026-12-20', day)
-  assert.match(text, /\n\| Agent \| Calls routed \| Changed or refused \| Ran on \| Est\. cost \|\n/)
+  assert.match(text, /\n\| Agent \| Calls \| Changed \| Ran on \| Est\. cost \|\n/)
   assert.match(text, /^\*\*Agents over the last 7 days\*\* \(the record starts 2026-12-20\)\n/)
   assert.match(text, /\| a \| 1 \| 1 \| not reported x1 \| - \|/)
   assert.match(text, /\n\nSecond tries: 2\.\n/)
@@ -94,7 +94,7 @@ test('the text leads with the total, then the models that ran most and the deare
     return at ? spent(ran, agent, figures(at, { m: 1 }), null) : ran
   }, finished(NO_DAY, 'agent-29', 'claude-haiku-5-5', null))
   const text = usageText(7, null, day)
-  const places = ['$435.00 in all', '| claude-opus-5-6 | 22 |', '| claude-haiku-5-5 | 11 |', '| agent-29 | 3 | 0 | claude-opus-5-6 x3, claude-haiku-5-5 x1 | $29.00 |', '| agent-20 |', '| 20 more | 20 | 5 | claude-opus-5-6 x13, claude-haiku-5-5 x7 | $190.00 |', 'usage 7 --json'].map(part => text.indexOf(part))
+  const places = ['$435.00 in all', '32 calls, 5 of them changed or refused.', '| claude-opus-5-6 | 22 |', '| claude-haiku-5-5 | 11 |', '| agent-29 | 3 | 0 | claude-opus-5-6 x3, claude-haiku-5-5 x1 | $29.00 |', '| agent-20 |', '| 20 more | 20 | 5 | claude-opus-5-6 x13, claude-haiku-5-5 x7 | $190.00 |', 'usage 7 --json'].map(part => text.indexOf(part))
   assert.ok(places.every((place, at) => place > (places[at - 1] ?? -1)), `${places}\n${text}`)
   assert.equal(text.split('\n').filter(line => line.startsWith('| agent-')).length, 10)
   assert.equal(usageData(7, null, day).agents.length, 30)

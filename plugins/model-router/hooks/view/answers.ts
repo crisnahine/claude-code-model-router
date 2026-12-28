@@ -61,6 +61,17 @@ function cellOf(cell: string, look: Look): Cell {
 
 const inOne = ({ pieces }: Cell): Part[] => pieces.flatMap((piece, at) => (at ? [{ text: ', ' }, ...piece] : piece))
 
+/** The models of a cell in as few rows as hold them, with none of them broken. */
+function flowed({ pieces }: Cell, width: number): Part[][] {
+  const rows: Part[][] = []
+  for (const piece of pieces) {
+    const last = rows.at(-1)
+    if (last && size(last) + 2 + size(piece) <= width) last.push({ text: ', ' }, ...piece)
+    else rows.push([...piece])
+  }
+  return rows
+}
+
 /** The columns' widths: what each holds, with the widest giving way until the row fits. None where a word would have to break. */
 function widths(rows: readonly (readonly Cell[])[], room: number): number[] | undefined {
   const most = (of: (cell: Cell) => number): number[] => rows[0]!.map((_, at) => longest(rows.map(row => of(row[at]!))))
@@ -80,7 +91,7 @@ function tableOf(kit: Kit, { head, rows, isRight }: Table, look: Look, room: num
   const drawn = [...(head.some(Boolean) ? [titles] : []), ...cells]
   const wide = look === 'spoken' ? undefined : widths(drawn, room)
   const inside = (cell: Cell, width: number): RenderElement => (cell.pieces.length < 2 || size(inOne(cell)) <= width ? line(kit, inOne(cell), 'wrap')
-    : kit.Box({ flexDirection: 'column', children: cell.pieces.map(piece => line(kit, piece, 'wrap')) }))
+    : kit.Box({ flexDirection: 'column', children: flowed(cell, width).map(row => line(kit, row, 'wrap')) }))
   if (wide) {
     return kit.Box({ flexDirection: 'column', children: drawn.map(row => kit.Box({ columnGap: GAP, children: row.map((cell, at) =>
       kit.Box({ width: wide[at]!, flexShrink: 0, ...(isRight[at] ? { justifyContent: 'flex-end' as const } : {}), children: inside(cell, wide[at]!) })) })) })

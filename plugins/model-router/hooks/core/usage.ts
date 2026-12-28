@@ -168,16 +168,18 @@ export function usageText(days: number, since: string | null, day: Day): string 
     `| ${name} | ${count(some.reduce((sum, a) => sum + a.calls, 0))} | ${count(some.reduce((sum, a) => sum + a.routed, 0))} | ${times(some.reduce<Counts>((all, a) => summed(all, a.ran_on), {}))} | ${cost(some)} |`
   const dearest = [...agents].sort((a, b) => (spent.get(b.agent) ?? -1) - (spent.get(a.agent) ?? -1)) // of as dear ones, those called most
   const top = agents.length > ALL_ROWS ? TOP : agents.length
+  const [calls, changed] = [agents.reduce((sum, a) => sum + a.calls, 0), agents.reduce((sum, a) => sum + a.routed, 0)]
   const lines = [`**Agents ${over}**${record}`]
   if (spend.rows.length) {
     lines.push('', `**${dollars(spend.total_usd)} in all**, by Claude Code's own estimate and not the bill.`)
     if (spend.subscription) lines.push("A session in this window was on a subscription: usage inside the plan isn't billed in dollars.")
   }
+  lines.push('', `${calls === 1 ? '1 call' : `${count(calls)} calls`}, ${count(changed)} of them changed or refused.`)
   if (models.length) {
     lines.push('', '| Model | Runs | Tokens |', '| :- | -: | -: |',
       ...[...models].sort((a, b) => b.runs - a.runs).map(m => `| ${m.model} | ${count(m.runs)} | ${m.run_tokens === null ? '-' : count(m.run_tokens)} |`))
   }
-  lines.push('', '| Agent | Calls routed | Changed or refused | Ran on | Est. cost |', '| :- | -: | -: | :- | -: |', ...dearest.slice(0, top).map(a => row(a.agent, [a])))
+  lines.push('', '| Agent | Calls | Changed | Ran on | Est. cost |', '| :- | -: | -: | :- | -: |', ...dearest.slice(0, top).map(a => row(a.agent, [a])))
   if (top < agents.length) lines.push(row(`${agents.length - top} more`, dearest.slice(top)), '', `\`/model-router usage ${days} --json\` has a row for each.`)
   if (redos) lines.push('', `Second tries: ${count(Object.values(redos).reduce((sum, count) => sum + count, 0))}.`)
   if (errors) lines.push('', `Agent calls that failed with a model error: ${count(errors)}.`)

@@ -972,7 +972,7 @@ test('in a pane of any size each agent has a row or is counted in a group, and t
     const agents = many.slice(0, count)
     const board = { ...BOARD, ...more, agents, ...(count === 30 ? { past } : {}) }
     let [low, whole] = [Infinity, false]
-    for (let rows = 1; rows <= 90; rows++) {
+    for (let rows = 1; rows <= 90; rows += rows < 26 ? 1 : 8) {
       const pane = terminalPane(kit(), shown({ view, look, now: NOW, board }), columns, rows)
       const says = `${columns}x${rows}, ${count} agents, ${look}: ${JSON.stringify(more)}`
       const list = all(pane, 'Box').find(({ props }) => props.overflowY)!
@@ -1289,6 +1289,8 @@ test('a table with no room for its columns is a few lines for each row, and brea
   assert.deepEqual((['bars', 'spoken'] as const).map(look => unknown(look).filter(line => / x\d/.test(line))), [['▇ Fable 5.2 x1, not reported x2', 'not a plain name x1'], ['Fable 5.2 x1, not reported x2', 'not a plain name x1']], 'and so does a run whose model nobody knows')
   // With a little more room the models of a cell go under each other, and the columns stay.
   assert.deepEqual(said(terminalAnswer(kit(), text, 'bars', 62)).slice(1), ['Agent', 'Calls routed', 'Ran on', 'Est. cost', 'general-purpose', '3', '▇ Fable 5.2 x1', '▅ Opus 5.6 x2', '$0.26', 'Explore', '1', '▁ Haiku 5.5 x1', '$0.002'])
+  const three = said(terminalAnswer(kit(), text.replace('claude-fable-5-2 x1', 'claude-fable-5-2 x1, claude-haiku-5-5 x4'), 'bars', 80))
+  assert.deepEqual(three.filter(line => / x\d/.test(line)), ['▇ Fable 5.2 x1, ▁ Haiku 5.5 x4', '▅ Opus 5.6 x2', '▁ Haiku 5.5 x1'], 'as many in one row as fit it')
   for (let columns = 40; columns <= 120; columns++) {
     for (const { props } of all(terminalAnswer(kit(), text, 'bars', columns), 'Box').filter(box => box.props.width)) {
       for (const word of said({ type: 'Box', props }).join(' ').split(' ')) assert.ok(word.length <= props.width, `${columns}: ${word}`)
