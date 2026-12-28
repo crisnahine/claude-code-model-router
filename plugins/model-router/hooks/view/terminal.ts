@@ -130,12 +130,11 @@ const cutRow = (kit: Kit, agent: Agent, shown: Sized, width: number): Block => a
 type Made = { key: string; label: string; onPress: () => Promise<unknown> }
 /** Puts the failed and the stopped among the others that are over. */
 const seenOf = (trouble: readonly Agent[], { acts, manner }: Shown): Made => ({ key: 'seen', label: manner === 'spoken' ? 'mark failed and stopped agents as seen' : 'seen', onPress: () => acts.putAway(trouble.map(sightOf)) })
-const lookOf = ({ look, acts }: Shown): Made => ({ key: `look-${look.name}`, label: 'look', onPress: acts.look })
-/** A line that ends with buttons, and the cells that they take with the two before each. */
-const withButtons = (kit: Kit, parts: readonly Part[], made: readonly Made[], paddingLeft = 0): Block => ({ rows: 1, drawn: kit.Box({ paddingLeft, justifyContent: 'space-between', columnGap: 2, children: [
+const turnOf = ({ look, acts }: Shown): Made => ({ key: `look-${look.name}`, label: 'look', onPress: acts.look })
+/** A line that ends with buttons, `NEAR` cells before each. */
+const withButtons = (kit: Kit, parts: readonly Part[], made: readonly Made[], paddingLeft = 0): Block => ({ rows: 1, drawn: kit.Box({ paddingLeft, justifyContent: 'space-between', columnGap: NEAR, children: [
   paneLine(kit, parts), ...made.map(one => kit.Button(one)),
 ] }) })
-const cellsFor = (made: readonly Made[]): number => made.reduce((sum, { label }) => sum + label.length + BRACKETS + 2, 0)
 
 /** A group as a press on it opens it: when its agents ended, how, and what they cost. */
 function groupBlocks(kit: Kit, group: Group, shown: Sized, width: number, draw: Row): Block[] {
@@ -161,9 +160,10 @@ function spokenCard(kit: Kit, agent: Agent, shown: Shown, width: number): Block 
 }
 
 const HOW = ['Ctrl+X, then Tab to a button', 'Ctrl+X, then Tab'] // the longest that has room. A click works at any time
-const [BRACKETS, APART] = [4, 3] // the cells around a button's words, and between two buttons
+const [BRACKETS, APART, NEAR] = [4, 3, 2] // the cells around a button's words, between two in their own row, and before one that ends a line
 
-const wide = (made: readonly Made[]): number => made.reduce((sum, { label }) => sum + label.length + BRACKETS + APART, 0)
+/** The cells that buttons take with `gap` beside each. */
+const cellsFor = (made: readonly Made[], gap = APART): number => made.reduce((sum, { label }) => sum + label.length + BRACKETS + gap, 0)
 
 /** None has a letter as a hotkey, which would take the first letter of the next prompt once a click has put the focus in the pane. `trouble`: those that no
  *  line of the list has the button for. In a pane of `most` rows or fewer the buttons keep to one row. */
@@ -174,18 +174,18 @@ function buttons(kit: Kit, shown: Shown, width: number, trouble: readonly Agent[
   const route: Made = { key: `route-${turned}`, label: `turn routing ${isOff(shown) ? 'on' : 'off'}`, onPress: () => acts.route(turned) }
   const seen = trouble.length ? [seenOf(trouble, shown)] : []
   const retry: Made[] = rests.length ? [{ key: 'retry', label: `retry ${rests.join(', ')}`, onPress: acts.retry }] : []
-  const short: Made[] = manner === 'spoken' ? [] : [lookOf(shown)] // a screen reader hears the same under each look
+  const short: Made[] = manner === 'spoken' ? [] : [turnOf(shown)] // a screen reader hears the same under each look
   const looks = short.map(one => ({ ...one, label: `look: ${look.name}` }))
   const close: Made = { key: 'close', label: 'close', onPress: acts.close }
   // Right after the routing's button, the one for the look keeps its place from look to look, so that a second click meets it again.
   const all = [route, ...looks, ...seen, ...retry, close]
-  const made = most === Infinity ? all : [all, [route, ...looks, ...seen, ...retry], [route, ...short, ...seen, ...retry], [route, ...short, ...seen], [route, ...seen]].find(some => wide(some) - APART <= width) ?? (most < ROOMY ? [route] : [route, ...short, ...seen, close])
+  const made = most === Infinity ? all : [all, [route, ...looks, ...seen, ...retry], [route, ...short, ...seen, ...retry], [route, ...short, ...seen], [route, ...seen]].find(some => cellsFor(some) - APART <= width) ?? (most < ROOMY ? [route] : [route, ...short, ...seen, close])
   let [rows, end] = [0, width]
   for (const { label } of made) {
     if (end + label.length + BRACKETS > width) [rows, end] = [rows + rowsOf(`[ ${label} ]`, width), 0]
     end += label.length + BRACKETS + APART
   }
-  const fits = HOW.find(({ length }) => wide(made) + length <= width)
+  const fits = HOW.find(({ length }) => cellsFor(made) + length <= width)
   const how = fits ?? (manner === 'spoken' ? HOW[0] : undefined) // a screen reader says it whatever room there is
   return { rows: rows + (how && !fits ? rowsOf(how, width) : 0), drawn: kit.Box({ columnGap: APART, flexWrap: 'wrap', children: [...made.map(one => kit.Button(one)), ...(how ? [paneLine(kit, [{ text: how, dim: true }], 'wrap')] : [])] }) }
 }
@@ -254,7 +254,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const shown: Sized = { ...given, board, models: modelCells(given) }
   const width = Math.max(TINY, columns - LEFT - RIGHT)
   const scene = sceneOf(shown)
-  const { top, pictures, sums, head, title = head, tally, low: lowHead, bare, draws, end, gap } = manner === 'spoken' ? spokenParts(kit, shown, width, scene) : drawnParts(kit, shown, width, scene)
+  const { top, pictures, sums, head, title = head, tally, low: lowHead, only, draws, end, gap } = manner === 'spoken' ? spokenParts(kit, shown, width, scene) : drawnParts(kit, shown, width, scene)
   const tallest = pictures.slice(0, 1)
   /** A picture under the head. One that says the counts has the title over it, and the tallest an empty row between them. */
   const headed = ([picture]: readonly Block[]): Block[] => (!picture?.hasSums ? [head, ...(picture ? [picture] : [])] : [title, ...(picture === pictures[0] ? [blank(kit)] : []), picture])
@@ -318,7 +318,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const roomy = folded(kit, shown, once, width, wide, card, true)
   if (roomy.rows <= wide && roomy.most >= LATEST) return page(kit, [top, ...tallest, ...said, ...sums, together(kit, [...heading, ...roomy.blocks()]), ...end, apartTools], gap).drawn
   const [low, lowTrouble] = lowHead ? [lowHead, []] : [head, sorted.trouble]
-  const alone = bare ?? low
+  const alone = only ?? low
   const [space, foot, lowTools] = [blank(kit), rows < LEAST ? [] : [buttons(kit, shown, width, lowTrouble, rows)], buttons(kit, shown, width, lowTrouble)]
   const [over, below, apartBelow] = [headed(tallest), [...said, tools], [...said, apartTools]]
   // The line with each count and the cost of all stands over the largest picture that it has room for, then the head alone does.
@@ -362,10 +362,10 @@ type Parts = {
   pictures: readonly Block[] // the look's, the tallest first
   sums: Block[]
   head: Block // stands for the top, the picture and the counts where there is little room
-  title?: Block // stands for the head over a picture that says the counts
-  tally?: Block // the same, wrapped to say each count and the cost
+  title?: Block // stands for the head over a picture that says the counts itself
+  tally?: Block // stands for the head over any other, with each count and the cost, on as many rows as they take
   low?: Block // the head alone over the list, with the button of the failed
-  bare?: Block // the head with the button for the look too, for a pane with no row of buttons
+  only?: Block // the head with the button for the look too, for a pane with no row of buttons
   draws: readonly Draw[] // the last takes the fewest rows
   end: Block[]
   gap: number
@@ -386,12 +386,12 @@ function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts 
   /** The head with these buttons at its end, where they leave its words the room. The one of the failed needs the word it speaks of, and no count gives
    *  way to the one for the look. */
   const headWith = (made: readonly Made[], isForLook = false): Block | undefined => {
-    const room = width - cellsFor(made)
+    const room = width - cellsFor(made, NEAR)
     const ways = [isUrgent ? joined([inHead(room - size([state]) - 3), [state]], manner) : inHead(room), ...(isForLook ? [] : [briefly(board, manner, room)])]
     const parts = ways.find(some => size(some) <= room && (!seen.length || some.some(({ text }) => /failed|stopped/.test(text))))
     return parts && withButtons(kit, parts, made)
   }
-  const [low, bare] = [seen.length ? headWith(seen) : undefined, headWith([...seen, lookOf(shown)], true)]
+  const [low, only] = [seen.length ? headWith(seen) : undefined, headWith([...seen, turnOf(shown)], true)]
   const pictures = look.terminal(kit, scene, width)
   return {
     top: column(kit, [ends(kit, width, [...title, name], [state]), words(kit, sessionParts(shown), width)]),
@@ -400,7 +400,7 @@ function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts 
     head: ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []),
     title: ends(kit, width, [...title, name], [state]),
     ...(spent && !pictures[0]?.hasSums ? { tally: ends(kit, width, [...title, ...joined([isUrgent ? [state] : [], countParts(agents, shown)], manner)], cost) } : {}),
-    ...(low ? { low } : {}), ...(bare ? { bare } : {}),
+    ...(low ? { low } : {}), ...(only ? { only } : {}),
     draws: look.table && width >= NARROW ? [[agentRow, 0]] : [[agentCard, 1], [agentCard, 0], ...(width < NARROW ? [[shortCard, 0]] as const : [])], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
   }
 }

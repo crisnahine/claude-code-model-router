@@ -1017,10 +1017,10 @@ test('an agent at work as the limit comes counts by its own model until its next
 test("why a hook of the mod failed stands in the debug log, and what comes of the event hangs on no such line", async () => {
   breaks(/no such variable/)
   breaks(/timeout/)
-  const at = async (options: object, breaks: (session: any) => void, isLate?: 'before') => {
+  const at = async (options: object, change: (session: any) => void, isLate?: 'before') => {
     const session = await play({ options })
     await session.prompt('Go on.')
-    breaks(session)
+    change(session)
     const told = session.seen.debug.length
     const spawned = await session.fire('agent.spawn', { tool_use_id: 't1', prompt: 'p', description: 'd', subagentType: 'general-purpose', model: 'sonnet', parentModel: OPUS, background: false, fork: false, provider: { plugin: 'engine' } }, async () => ({ model: SONNET, agentId: 'a1' }), { isLate })
     const { sent } = await session.step({ agentId: 'a2', model: SONNET }, {}, { isLate })
