@@ -992,6 +992,16 @@ class Analysis(unittest.TestCase):
             code = analyze.main([*map(str, args), "--check"])
         return code, err.getvalue()
 
+    def test_a_file_or_an_out_folder_that_isnt_there_is_named_in_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows, missing = Path(tmp) / "a.jsonl", Path(tmp) / "none" / "page.md"
+            write_rows(rows, [full_row()])
+            for argv, name in (([str(Path(tmp) / "b.jsonl"), "--out", str(Path(tmp) / "page.md")], "b.jsonl"),
+                               ([str(rows), "--out", str(missing)], "page.md")):
+                with self.subTest(name=name), self.assertRaises(SystemExit) as caught:
+                    analyze.main(argv)
+                self.assertIn(name, str(caught.exception))
+
     def test_check_fails_on_a_stale_page_and_passes_on_a_fresh_one(self):
         with tempfile.TemporaryDirectory() as tmp:
             path, out = self.page_args(tmp)
@@ -2527,6 +2537,17 @@ class RoundArms(unittest.TestCase):
         self.assertEqual(caught.exception.code, 2)
         self.assertIn("--extra-configs needs --configs", err.getvalue())
 
+    def test_a_claude_that_cant_start_or_an_extra_file_of_texts_is_refused_in_one_line(self):
+        arm = {"id": "d-plain", "plugin": False, "prompt": "plain"}
+        for arms, argv, said in ((self.arms(arm), ["--claude", str(self.dir / "no-claude")], "can't start --claude"),
+                                 (None, [], "is not a list of configurations")):
+            if arms is None:
+                arms = self.arms("d-plain")
+            with self.subTest(said=said):
+                code, rows, err, _, left = self.main(arms, ["d-plain"], *argv)
+                self.assertEqual((code, rows, left), (2, [], []), err)
+                self.assertIn(said, err)
+
     def test_a_round_runs_the_extra_arms_and_each_row_names_its_arms_keys(self):
         arms = self.arms({"id": "p-plain", "plugin": True, "prompt": "plain", "effort": "low", "model": "claude-sonnet-5-5"},
                          {"id": "d-plain", "plugin": False, "prompt": "plain"})
@@ -2730,6 +2751,14 @@ class Overhead(unittest.TestCase):
         self.assertGreater(len(report["state"]), 2)
         self.assertGreater(report["transcript"]["bytes"], report["state"][0]["bytes_after"])
         self.assertGreater(min(report["texts"].values()), 0, report["texts"])
+
+    def test_without_node_on_the_path_the_timing_says_so_in_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            done = subprocess.run([sys.executable, str(ROOT / "bench" / "overhead.py"), "--runs", "1"], env={**os.environ, "PATH": tmp},
+                                  capture_output=True, text=True, timeout=60 * SLOWDOWN)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("no node on PATH", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
 
     def test_a_timing_is_in_milliseconds_and_a_command_that_fails_gives_none(self):
         self.assertGreaterEqual(overhead.timed([sys.executable, "-c", "import time; time.sleep(0.05)"]), 50)

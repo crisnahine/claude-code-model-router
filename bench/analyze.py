@@ -1043,7 +1043,7 @@ def _jsonl(paths) -> list[dict]:
                                          f"on model `{key[0]}`, revision {key[2]}; the first is at {seen[key]}")
                     seen[key] = f"{p}:{number}"
             found += rows
-    except rowfile.RowError as exc:
+    except (OSError, rowfile.RowError) as exc:
         raise SystemExit(str(exc)) from None
     return found
 
@@ -1582,7 +1582,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.router and ran and args.router not in ran:
         raise SystemExit(f"--router {args.router}: these results have no run of it, only of {', '.join(sorted(ran))}")
     if not args.check:
-        args.out.write_text(build_page(results, args.router, current), encoding="utf-8")
+        page = build_page(results, args.router, current)
+        try:
+            args.out.write_text(page, encoding="utf-8")
+        except OSError as exc:
+            raise SystemExit(f"can't write the page: {exc}") from None
         return 0
     problems = check(results, args.out, current, args.router)
     for problem in problems:

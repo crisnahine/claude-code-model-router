@@ -373,6 +373,14 @@ class BrokenInputs(unittest.TestCase):
                    "docs/README.md", docs_assets.CARDS_END)
 
 
+    def test_an_input_that_isnt_there(self):
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(docs_assets, "ROOT", Path(tmp)), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(docs_assets.main(["--check"]), 1)
+        self.assertEqual(err.getvalue().count("\n"), 1, err.getvalue())
+        self.assertIn("plugin.json", err.getvalue())
+
+
 def cited_tests(page: str) -> set:
     """The tests a page names: a Python one by its name in code, a Node.js one as Node "its title"."""
     return ({t.rsplit(".", 1)[-1] for t in re.findall(r"`([\w.]+)`", page) if t.rsplit(".", 1)[-1].startswith("test_")}

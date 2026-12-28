@@ -149,7 +149,7 @@ def load_configs(extra: Path | None = None) -> list[dict]:
     configs = json.loads((BENCH / "configs.json").read_text(encoding="utf-8"))
     if extra:
         added = json.loads(Path(extra).read_text(encoding="utf-8"))
-        if not isinstance(added, list):
+        if not isinstance(added, list) or not all(isinstance(config, dict) for config in added):
             raise ValueError(f"{extra} is not a list of configurations")
         configs += added
         for config in added:
@@ -1553,7 +1553,10 @@ def _round(argv: list[str] | None) -> int:
     batch = args.batch or f"{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%SZ}-{seed}"
     # The file the installer's symlink names now: an update during the round moves the link, never this.
     claude = [os.path.realpath(shutil.which(args.claude[0]) or args.claude[0]), *args.claude[1:]]
-    version = subprocess.run([*claude, "--version"], capture_output=True, text=True).stdout.strip()
+    try:
+        version = subprocess.run([*claude, "--version"], capture_output=True, text=True).stdout.strip()
+    except OSError as exc:
+        parser.error(f"can't start --claude: {exc}")
     copies, writer, frozen_tasks = {patch_key({}): freeze_plugin()}, None, None
     try:
         # One copy per distinct patch; one that doesn't match exactly once stops the round before any run.

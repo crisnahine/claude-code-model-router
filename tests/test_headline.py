@@ -131,6 +131,16 @@ class Copies(unittest.TestCase):
             self.assertIn(f"README.md: typed by hand, so put it between marks: {figure}\n", done.stderr)
         self.assertIn(f"docs/GUIDE.md: typed by hand, so put it between marks: {SAID['solved']}", done.stderr)
 
+    def test_a_broken_number_in_a_record_is_said_in_one_line(self):
+        records = self.root / NEWEST["records"]
+        lines = records.read_text(encoding="utf-8").splitlines(keepends=True)
+        cells = lines[1].split(",")
+        cells[lines[0].strip().split(",").index("usd")] = "twelve"
+        records.write_text("".join([lines[0], ",".join(cells), *lines[2:]]), encoding="utf-8")
+        done = check(self.root, "--check")
+        self.assertEqual((done.returncode, done.stderr.count("\n")), (1, 1), done.stderr)
+        self.assertIn("twelve", done.stderr)
+
     def test_a_line_that_starts_with_a_mark_is_refused(self):
         line = re.search(r"^.*(?=<!--f requests_saved-->)", (self.root / "README.md").read_text(encoding="utf-8"), re.M)[0]
         self.change("README.md", line + "<!--f requests_saved-->", "<!--f requests_saved-->")

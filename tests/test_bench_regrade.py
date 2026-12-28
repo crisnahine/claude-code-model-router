@@ -163,6 +163,17 @@ class Rows(unittest.TestCase):
                 self.assertEqual(regrade.main(argv), 0)
         self.assertTrue(all(rowfile.read(path)[0]["passed"] for path in paths))
 
+    def test_a_wrong_path_or_a_broken_line_ends_in_one_sentence_and_no_lock_is_left_for_a_path(self):
+        broken = self.tmp / "r.jsonl"
+        broken.write_text("{\n", encoding="utf-8")
+        for path, said in ((self.tmp / "none.jsonl", "no such results file"), (broken, "r.jsonl:1: not a JSON line")):
+            with self.subTest(said=said), unittest.mock.patch.object(run, "load_tasks", lambda: [self.task]), \
+                    contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as refused:
+                regrade.main([str(path), "--tasks", "t"])
+            self.assertEqual(refused.exception.code, 2)
+            self.assertIn(said, err.getvalue())
+        self.assertFalse((self.tmp / "none.jsonl.lock").exists())
+
     def test_a_stop_as_the_new_rows_go_in_leaves_the_paid_ones_whole(self):
         path = self.tmp / "r.jsonl"
         rowfile.append(path, self.row())

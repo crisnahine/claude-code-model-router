@@ -35,7 +35,10 @@ PAGES = ("*.md", "docs/**/*.md", "bench/*.md", "bench/*/*.md", f"{PLUGIN}/**/*.m
 
 def fingerprints(root: Path = ROOT) -> dict[str, str]:
     """Each protected part of the plugin under `root`, as it behaves in the sessions that tests/mod/won.ts plays."""
-    done = subprocess.run([shutil.which("node") or "node", "--no-warnings", "--experimental-strip-types", str(root / "tests/mod/won.ts")],
+    node = shutil.which("node")
+    if not node:
+        raise SystemExit("no node on PATH: tools/won.py needs Node.js 22.15 or later")
+    done = subprocess.run([node, "--no-warnings", "--experimental-strip-types", str(root / "tests/mod/won.ts")],
                           capture_output=True, encoding="utf-8")
     if done.returncode:
         raise SystemExit(f"tests/mod/won.ts failed. It needs Node.js 22.15 or later.\n{done.stderr}")
@@ -54,7 +57,12 @@ def measured(build: str, root: Path = ROOT) -> dict[str, str]:
 
 
 def read(root: Path = ROOT) -> dict:
-    return json.loads((root / RECORD).read_text(encoding="utf-8"))
+    try:
+        record = json.loads((root / RECORD).read_text(encoding="utf-8"))
+        record["parts"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise SystemExit(f"{RECORD} can't be read: {exc!r}") from None
+    return record
 
 
 def write(record: dict, root: Path = ROOT) -> None:

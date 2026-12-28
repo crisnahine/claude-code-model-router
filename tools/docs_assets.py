@@ -535,7 +535,12 @@ def main(argv: list) -> int:
         # Anything else, `--help` included, would otherwise write every file.
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    problems = palette_problems() + sync(build(snapshot()), bool(argv))
+    try:
+        inputs = snapshot()
+    except (OSError, ValueError) as exc:
+        print(f"can't read what the pages are built from: {exc}", file=sys.stderr)
+        return 1
+    problems = palette_problems() + sync(build(inputs), bool(argv))
     for p in problems:
         print(p, file=sys.stderr)
     return 1 if problems else 0

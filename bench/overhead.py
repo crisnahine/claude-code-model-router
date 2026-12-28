@@ -201,6 +201,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.runs < 1 or args.calls < 1:
         parser.error("--runs and --calls must be at least 1")
+    if not shutil.which("node"):
+        parser.error("no node on PATH: the timings need Node.js 22.15 or later")
     with tempfile.TemporaryDirectory(prefix="model-router-bench-") as tmp:
         base = Path(tmp)
         report = {"machine": machine(), "runs": args.runs, "calls": args.calls, "floors": floors(base, args.runs),

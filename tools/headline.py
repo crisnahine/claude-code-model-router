@@ -773,7 +773,11 @@ def main(argv: list) -> int:
     if argv not in ([], ["--check"]):
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    want, wrong = build()
+    try:
+        want, wrong = build()
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"can't read the pages or the records of a round: {exc}", file=sys.stderr)
+        return 1
     for path, text in want.items():
         target = ROOT / path
         if not target.is_file() or target.read_text(encoding="utf-8") != text:
