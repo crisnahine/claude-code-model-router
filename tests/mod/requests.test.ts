@@ -31,7 +31,10 @@ function agent(options: Record<string, string> = { max_tier: 'sonnet' }, setting
   $.fs.exists = async (path: string) => on.files.includes(path)
   return {
     $, live, on, seen, reads,
-    ask: (messageCount: number, model: string = OPUS) => holdRequest($, live, { agentId: 'a1', model, messageCount }),
+    ask: async (messageCount: number, model: string = OPUS) => {
+      const held = await holdRequest($, live, { agentId: 'a1', model, messageCount })
+      return held && 'model' in held ? { model: held.model } : held
+    },
     done: (stopReason: string | null = 'tool_use', usage: object | null = TOKENS) => requestDone(live, 'a1', { stopReason, usage } as any),
     compact: (messages = exchanges(4), more: object = {}): Promise<any> => {
       on.rows ??= messages.map((row, i) => ({ ...row, uuid: `row${i}` }))
@@ -119,7 +122,7 @@ test('where the machine can\'t be read a limit holds by the request\'s own name'
   $.session.root = async () => { throw new Error('gone') }
   assert.deepEqual(await ask(1), { model: 'sonnet' })
   assert.equal(await ask(3, HAIKU), null)
-  assert.deepEqual(closedRequest(live, 'gpt-5'), { model: 'sonnet' })
+  assert.deepEqual(closedRequest(live, 'gpt-5'), { model: 'sonnet', isOver: true })
 })
 
 test('where the machine can\'t be read, a request stops if a project\'s settings may run its name on another model', async () => {

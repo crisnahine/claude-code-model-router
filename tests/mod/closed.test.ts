@@ -838,6 +838,25 @@ test('the summaries of what agents are at are off while an agent runs whose own 
   assert.equal(variables[QUIET], '1', "after a merge of the settings that wrote a project's value over it")
 })
 
+test('the summaries go by max_tier alone, also beside a stronger min_tier, for a model that the person ranked anew and where nothing can be read', async () => {
+  for (const [options, model] of [[{ max_tier: 'sonnet', min_tier: 'fable' }, OPUS], [{ max_tier: 'haiku', min_tier: 'opus' }, SONNET]] as const) {
+    const session = await play({ options })
+    await asks(session, 'a1', model)
+    assert.equal(session.variables[QUIET], '1', JSON.stringify(options))
+    await ends(session, 'a1')
+    assert.deepEqual(left(session), [], JSON.stringify(options))
+  }
+  const ranked = await play({ options: { max_tier: 'opus', min_tier: 'sonnet' }, files: { 'home/.claude/model-router.json': { models: { haiku: { strength: 9 } } } } })
+  await asks(ranked, 'a1', HAIKU)
+  assert.equal(ranked.variables[QUIET], '1', 'a haiku that the person ranks above the cap')
+  for (const [model, isOff] of [[HAIKU, false], [FABLE, true]] as const) {
+    const blind = await play({ options: { max_tier: 'opus', min_tier: 'sonnet' } })
+    blind.$.session.root = async () => { throw new Error('gone') }
+    await asks(blind, 'a1', model)
+    assert.equal(blind.variables[QUIET] === '1', isOff, `nothing read, ${model}`)
+  }
+})
+
 test("an agent whose end nothing told of, or that Claude Code doesn't list, as a workflow's, turns no summaries off", async () => {
   const session = await play({ options: { max_tier: 'sonnet' } })
   const { variables, step, engine, fire } = session

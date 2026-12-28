@@ -4597,7 +4597,7 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   };
   if (!isMoved) {
     const model2 = open3(goes.to);
-    if (model2) return { model: model2 };
+    if (model2) return { model: model2, isOver: goes.isOver };
     const own3 = tiers.find((name) => setup.permitted().has(name) && (goes.isOver ? under3(name) && runs2.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name))));
     const [to, by] = [unranked, movedBy].map((found) => found.get(own3 ?? ""));
     if (!own3 || !to && goes.isOver) return goes.isOver || !setup.isShort() ? { answer: nowhere(goes.isOver, most) } : null;
@@ -4607,7 +4607,7 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const began = step2.first ?? step2.model;
   const spent = [placed4(began), placed4(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
   const model = open3([...new Set(chain.map(placed4))].filter((name) => !!name && !spent.includes(name) && fits(name)));
-  return model ? { model } : { answer: movedText2(step2.model, isByChain) };
+  return model ? { model, isOver: goes.isOver } : { answer: movedText2(step2.model, isByChain) };
 }
 var unreadStop = (files) => `Model Router: ${unreadWhy(files)}, and this agent stopped. Start it again, or where that doesn't help, ask the user to look at the file.`;
 var TIERS = ["haiku", "sonnet", "opus", "fable"];

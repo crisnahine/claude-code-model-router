@@ -14,8 +14,8 @@ const SETTING = 'availableModels, deniedModels, an ANTHROPIC_DEFAULT_*_MODEL var
 const nowhere = (isOver: boolean, most: string | null): string => `Model Router: no model is sure to run ${isOver ? 'at or under max_tier' : `from min_tier up to ${most}`} here, because of ${SETTING}, `
   + `so this agent stopped. Ask the user to change that setting or ${isOver ? 'max_tier' : 'min_tier'} in ${OPTIONS}.`
 
-/** The model to send a request on, or the text that answers it with no request; null leaves it as it is. */
-export type Hold = { model: string } | { answer: string } | null
+/** The model to send a request on, with whether the one it asked for is above the cap, or the text that answers it with no request; null leaves it as it is. */
+export type Hold = { model: string; isOver: boolean } | { answer: string } | null
 /** One request: its model, that of the agent's first request, what a hold sent before, and whether the last request got no answer. */
 export type Request = { model: string; first: string | null; sent: string | null; again: boolean }
 
@@ -86,7 +86,7 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   }
   if (!isMoved) {
     const model = open(goes.to)
-    if (model) return { model }
+    if (model) return { model, isOver: goes.isOver }
     // The weakest tier inside that a setting moves shows what the person can change, as for a call.
     const own = tiers.find(name => setup.permitted().has(name) && (goes.isOver ? under(name) && runs.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name)!)))
     const [to, by] = [unranked, movedBy].map(found => found.get(own ?? ''))
@@ -101,7 +101,7 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   const began = step.first ?? step.model
   const spent = [placed(began), placed(step.sent) ?? (isByChain ? null : aim(began)?.to[0])]
   const model = open([...new Set(chain.map(placed))].filter((name): name is string => !!name && !spent.includes(name) && fits(name)))
-  return model ? { model } : { answer: movedText(step.model, isByChain) }
+  return model ? { model, isOver: goes.isOver } : { answer: movedText(step.model, isByChain) }
 }
 
 /** The stop of an agent whose next request may go out on any model, since nothing tells what a project's settings make of a name. */
@@ -119,10 +119,10 @@ export const blindStop = (settings: Partial<Record<Source, unknown>>): string | 
     + "the max_tier or min_tier the user set, so this agent stopped. Start it again. If it goes on, ask the user to look for very long files in this folder's .claude." : null
 }
 /** The hold by the request's own name alone, for when nothing else can be read: a name inside the limits, or one that makes it so. */
-export function closedStep(model: string, cap: string | null, floor: string | null): { model: string } | null {
+export function closedStep(model: string, cap: string | null, floor: string | null): { model: string; isOver: boolean } | null {
   const [most, least] = [TIERS.indexOf(cap ?? ''), TIERS.indexOf(floor ?? '')]
   const name = model.toLowerCase().replace('mythos', 'fable')
   const at = TIERS.map(tier => name.includes(tier)).lastIndexOf(true) // of several, the strongest counts
-  if (most >= 0 && (at < 0 || at > most)) return { model: TIERS[most]! }
-  return at >= 0 && at < least && (most < 0 || least <= most) ? { model: TIERS[least]! } : null
+  if (most >= 0 && (at < 0 || at > most)) return { model: TIERS[most]!, isOver: true }
+  return at >= 0 && at < least && (most < 0 || least <= most) ? { model: TIERS[least]!, isOver: false } : null
 }

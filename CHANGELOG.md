@@ -6,6 +6,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- With `max_tier` set, the short requests on what a running agent is at could still go out above it: where `min_tier` names a stronger model than `max_tier`, and where you ranked a model anew. They are turned off there too now.
+
 ### For contributors
 
 - `tools/facts.py` ends a session with several prompts or at a terminal as it ends any other: with all that it started, and at the time limit also where a process still holds its output.

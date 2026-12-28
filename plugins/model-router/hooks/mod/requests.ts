@@ -26,7 +26,7 @@ export const capSet = (live: Live): string | null => limitsOf(live).cap
 export const capOf = (live: Live): string | null => (switches(live).mode === 'auto' ? limitsOf(live).cap : null)
 
 /** The hold for a request by its own name alone, where nothing else can be read. */
-export function closedRequest(live: Live, model: string): { model: string } | null {
+export function closedRequest(live: Live, model: string): ReturnType<typeof closedStep> {
   const { cap, floor } = limitsOf(live)
   return switches(live).mode === 'auto' ? closedStep(model, cap, floor) : null
 }
@@ -74,9 +74,8 @@ export async function holdRequest($: EngineInterface, live: Live, { agentId, mod
   const held = await hold($, live, step)
   if (held && 'model' in held && !step.again && loop.first === model) loop.sent = held.model
   loop.held = switches(live).mode === 'auto' ? held : undefined
-  const { floor } = limitsOf(live)
-  // Not one that min_tier raised. It stays so on a fallback chain's other model, since the agent's own is the same.
-  loop.isOver = capOf(live) ? loop.isOver || (!!held && 'model' in held && !(floor && closedStep(model, null, floor))) : undefined
+  // It stays so on a fallback chain's other model, since the agent's own is the same.
+  loop.isOver = capOf(live) ? loop.isOver || (!!held && 'model' in held && held.isOver) : undefined
   return held
 }
 
