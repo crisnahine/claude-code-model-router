@@ -11,7 +11,7 @@ import type { Stay } from '../core/conversation'
 
 const TRIES = 8
 const PAUSE = 25 // ms at most before the second try, and as much more before each later one
-const DAYS = 180 // how long a day's usage and a session's open work are kept
+export const KEPT_DAYS = 180 // how long a day's usage and a session's open work are kept
 const SESSIONS = 50 // with open work, and as many whose conversation was moved
 const HEALTH = 'health'
 const USAGE = 'usage:'
@@ -180,9 +180,9 @@ export async function whyUnkept($: EngineInterface): Promise<string | null> {
 /** Drops the days past what is kept, and the sessions that had open work before those. */
 export async function sweep($: EngineInterface, now: number): Promise<void> {
   await change<Open>($, OPEN, {}, all => {
-    const left = Object.entries(all).filter(([, at]) => at >= now - DAYS * 86_400_000)
+    const left = Object.entries(all).filter(([, at]) => at >= now - KEPT_DAYS * 86_400_000)
     return left.length === Object.keys(all).length ? all : Object.fromEntries(left)
   })
-  const oldest = USAGE + dayOf(now, DAYS)
+  const oldest = USAGE + dayOf(now, KEPT_DAYS)
   for (const key of await $.store.keys().catch(() => [])) if (key.startsWith(USAGE) && key < oldest && !await saves(() => $.store.delete(key))) return
 }

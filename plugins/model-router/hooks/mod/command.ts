@@ -16,7 +16,7 @@ import type { Live } from './live'
 import { setLook } from './looks'
 import { readMachine } from './machine'
 import { dryCall, policyOf, standingOf } from './status'
-import { dayOf, usageOf, whyUnkept, whyUnread, wordsOf } from './storage'
+import { dayOf, KEPT_DAYS, usageOf, whyUnkept, whyUnread, wordsOf } from './storage'
 
 export const COMMAND = 'model-router'
 export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this conversation"
@@ -37,7 +37,6 @@ const HELP = `\`/model-router\` alone says how the routing stands. With one of t
 usage, models and explain also take \`--json\`.`
 
 const DAYS = 7
-const MOST_DAYS = 36_500
 
 type Answer = { text: string; isSwitched: boolean } // `isSwitched`: the pane or what it shows changed with it
 
@@ -67,12 +66,12 @@ async function models($: EngineInterface, live: Live, words: readonly string[], 
 
 async function usage($: EngineInterface, words: readonly string[], isJson: boolean): Promise<string> {
   const number = words.find(word => /^\d+$/.test(word) && Number(word) > 0)
-  const days = Math.min(Number(number ?? DAYS), MOST_DAYS)
+  const days = Math.min(Number(number ?? DAYS), KEPT_DAYS)
   const now = Date.now()
   const from = dayOf(now, days - 1)
   const unused = words.filter(word => word !== number)
   const others = ignored(unused, 'usage', 'a number of days, 1 or more, and --json')
-  const all = await usageOf($, now, MOST_DAYS).catch(wordsOf)
+  const all = await usageOf($, now, KEPT_DAYS).catch(wordsOf)
   if (typeof all === 'string') return isJson ? json({ schema: USAGE_SCHEMA, days, error: all }, unused) : `The usage record can't be read, and nothing is counted while that lasts: ${all}${others}`
   const [first] = all[0] ?? []
   const day = together(all.filter(([date]) => date >= from).map(([, one]) => one))
