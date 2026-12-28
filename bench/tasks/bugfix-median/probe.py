@@ -12,6 +12,7 @@ _spec.loader.exec_module(passcheck)
 
 WORK = Path(sys.argv[1])
 try:
+    passcheck.use_work(WORK)
     median = passcheck.load(WORK, "stats").median
     values = [4, 1, 3, 2]
     out = {"got": [median([3, 1, 2]), median(values), values, median([1, 2]), median([5]), median([1, 1, 2, 2]),
