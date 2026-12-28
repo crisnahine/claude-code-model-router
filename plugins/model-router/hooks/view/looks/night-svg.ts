@@ -1,9 +1,9 @@
 // The night shift as a picture for an app. It has its own night sky, so its words read the same on a light page and a dark one. What moves in it plays once,
 // as the picture of an agent that has just started or ended is shown, and the picture then stands as it would without.
 import { folded } from '../ladder'
-import { cut, MODEL, modelName, styleOf } from '../marks'
+import { cut, MODEL, modelName } from '../marks'
 import type { State } from '../marks'
-import { bars, EDGE, FACE, FAILED, FAINT, GROUND, INK, svg, words } from '../svg'
+import { bars, EDGE, FACE, FAILED, FAINT, GROUND, INK, plays, shadeOf, svg, words } from '../svg'
 import { DARK, lampOf, NIGHT, PORTER, STOPPED, WALL, windowsOf } from './night-house'
 import type { Floor, House, Light } from './night-house'
 import type { Actor, Scene } from './scene'
@@ -122,9 +122,9 @@ export function nightOf(house: House, scene: Scene, width: number): { source: st
   const [here, by] = [scene.agents.at(-2)?.at ?? floors.length - 1, rides ? from[last!] : undefined]
   const off = (floor: number): string => `transform:translateY(${(floor - lift) * FLOOR}px)`
   const isRide = rides && (here !== lift || by !== undefined)
-  const style = !event ? '' : `<style>.up{animation:up 1.7s both}.over{animation:over 1.2s both}.fail{animation:fail 1.3s both}.lift{animation:ride 1.2s ease-in-out both}.way{animation:way 2.4s both}`
+  const style = !event ? '' : plays(`.up{animation:up 1.7s both}.over{animation:over 1.2s both}.fail{animation:fail 1.3s both}.lift{animation:ride 1.2s ease-in-out both}.way{animation:way 2.4s both}`
     + `@keyframes up{0%,70%{opacity:0}}@keyframes over{from{opacity:1}}@keyframes fail{0%,20%,50%{opacity:1}25%,45%,70%{opacity:0}}@keyframes way{0%,70%{opacity:1}}`
-    + (isRide ? `@keyframes ride{from{${off(here)}}${by === undefined ? '' : `40%{${off(by)}}`}}` : '') + '@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>'
+    + (isRide ? `@keyframes ride{from{${off(here)}}${by === undefined ? '' : `40%{${off(by)}}`}}` : '') )
   const y = ROOF + lift * FLOOR
   const cabin = `<g${isRide ? ' class="lift"' : ''}><path d="M${left + SHAFT / 2} ${y - floors.length * FLOOR}V${y + 6}" stroke="${WALL}"/>${rect(left + 3.5, y + 6.5, SHAFT - 7, FLOOR - 7, '#262B3D', ` stroke="${WALL}"`)}${porter(left + 5, y + FLOOR - 25)}</g>`
   const body = `${style}<defs><clipPath id="s">${rect(left, ROOF, SHAFT, FLOOR * floors.length, INK)}</clipPath></defs>${sky(height)}${stars}${moon}${behind}`
@@ -137,7 +137,7 @@ export function nightOf(house: House, scene: Scene, width: number): { source: st
 
 /** An agent's state beside its name in the list. Nothing in it moves, since the house shows what happens. */
 export function iconOf(state: State, model: string | undefined): string {
-  const color = state === 'failed' ? '#D9505C' : state === 'stopped' ? '#B97D12' : styleOf(model)?.mid ?? '#8A8F98'
+  const color = shadeOf(state, model)
   const drawn = state === 'working' ? `<circle r="5.5" fill="${color}"/>` : state === 'done' ? `<circle r="6.3" fill="none" stroke="${color}" stroke-width="1.4"/><path d="M-2.8 .2l2 2 3.8-4.2" fill="none" stroke="${color}" stroke-width="1.7"/>`
     : state === 'failed' ? `<circle r="6.5" fill="${color}"/><path d="M-2.3-2.3l4.6 4.6m0-4.6l-4.6 4.6" stroke="#FFFFFF" stroke-width="1.8"/>`
       : state === 'stopped' ? rect(-5.5, -5.5, 11, 11, color, ' rx="2.5"') : `<circle r="5.25" fill="none" stroke="${color}" stroke-width="1.8"/>`

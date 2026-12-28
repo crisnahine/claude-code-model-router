@@ -2,12 +2,10 @@
 import { ladderLines } from '../ladder'
 import type { Ladder } from '../ladder'
 import { line } from '../parts'
-import { mapOf } from '../svg'
+import { mapOf, WIDEST } from '../svg'
 import { MARKS } from './look'
 import type { Look } from './look'
 import type { Scene } from './scene'
-
-const WIDEST = 2000 // pixels. An app shrinks the map to the pane's own width, which no count of columns tells to the pixel
 
 const ladderIn = ({ models, agents }: Scene): Ladder => ({ rungs: models, beads: agents.map(({ state, at, from }) => ({ state, at, ...(from === undefined ? {} : { from }) })) })
 

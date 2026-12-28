@@ -1,15 +1,13 @@
 // The house of the night shift in a terminal's cells: a floor for each model, a window for each agent, and the porter in the lift. The moving part draws
 // it too, so nothing here asks for more than what it is given.
-import type { RenderElement } from 'claude-code'
 import { folded } from '../ladder'
 import { chip, cut, MODEL, modelName, styleOf } from '../marks'
 import type { Manner, Part } from '../marks'
-import type { TerminalKit } from './look'
 
 /** What a window shows. `dark`: the agent is over, or the person has seen how it ended. */
 export type Light = 'working' | 'waiting' | 'failed' | 'stopped' | 'dark'
 /** An agent at its window. One that has no row any more has no name here. */
-export type Room = { id?: string; light: Light }
+type Room = { id?: string; light: Light }
 /** `rooms` has the agent that started last first. `count` counts those too that have no row any more. */
 export type Floor = { name: string; isOut: boolean; said?: string; count: number; cost: string; rooms: Room[] }
 /** Floors are counted from the top. `lift`: where the last agent that has a row started, and `last` names it. `from`: for an agent that was moved, the floor of
@@ -18,7 +16,6 @@ export type House = { floors: Floor[]; lift: number; last?: string; from: Record
 /** What moves now. `lift` is on the way to a floor, `way` goes from the floor of the model a call would have run on. `lights` has how far a window's light is up,
  *  from 0 to 2, or -1 for one that fails. */
 export type Motion = { lift: number; isRiding: boolean; way?: readonly [from: number, to: number]; lights: Readonly<Record<string, number>> }
-export type Cell = Part & { ground?: string }
 export type Size = 'tall' | 'low'
 
 // Its own ground, so that it is night on a light page too. In 16 colors a terminal keeps the walls and the dark windows apart from it.
@@ -63,7 +60,7 @@ const GLYPHS: Readonly<Record<'bars' | 'plain', Glyphs>> = {
 export const glyphsOf = (manner: Manner): Glyphs => GLYPHS[manner === 'plain' ? 'plain' : 'bars']
 
 /** One window. `up` says how far its light is, where that changes now. */
-function windowCell({ light }: Room, model: string, manner: Manner, up?: number): Cell {
+function windowCell({ light }: Room, model: string, manner: Manner, up?: number): Part {
   const { windows, up: steps } = glyphsOf(manner)
   if (up === undefined ? light === 'dark' : up < 0) return { text: windows.dark, color: DARK }
   if (up !== undefined) return { text: steps[Math.min(up, 2)]!, color: lampOf(model) }
@@ -73,16 +70,16 @@ function windowCell({ light }: Room, model: string, manner: Manner, up?: number)
 // He looks ahead, or to the side as he rides. `eyes`: the cells of his lower row with a black eye in them.
 const [WAITS, RIDES] = [{ rows: ['▗▟█▙▖', '▗▙█▟▖'], eyes: [1, 3] }, { rows: ['▗▟█▙▖', '▗█▟▙▖'], eyes: [2, 3] }]
 /** The porter, two rows of five cells, or one of three in a low house. */
-function porter(size: Size, isLooking: boolean, manner: Manner): Cell[][] {
-  const eye = (text: string): Cell => ({ text, color: INK, ground: PORTER })
+function porter(size: Size, isLooking: boolean, manner: Manner): Part[][] {
+  const eye = (text: string): Part => ({ text, color: INK, back: PORTER })
   if (size === 'low') return [[...(manner === 'plain' ? 'o o' : isLooking ? ' ••' : '• •')].map(eye)]
   if (manner === 'plain') return [[...' /-\\ '].map(text => ({ text, color: PORTER })), [...'|o o|'].map(text => ({ text, color: PORTER }))]
   const { rows, eyes } = isLooking ? RIDES : WAITS
-  return rows.map((row, down) => [...row].map((text, at): Cell => ({ text, color: PORTER, ...(down && eyes.includes(at) ? { ground: INK } : {}) })))
+  return rows.map((row, down) => [...row].map((text, at): Part => ({ text, color: PORTER, ...(down && eyes.includes(at) ? { back: INK } : {}) })))
 }
 
 /** The house in cells, `width` at most, or undefined where it has no room. */
-export function houseRows({ floors, lift }: House, width: number, size: Size, manner: Manner, motion?: Motion): Cell[][] | undefined {
+export function houseRows({ floors, lift }: House, width: number, size: Size, manner: Manner, motion?: Motion): Part[][] | undefined {
   const plan = planOf(floors, width, size)
   if (!plan) return undefined
   const { names, left, shaft, room, counts, costs } = plan
@@ -92,16 +89,16 @@ export function houseRows({ floors, lift }: House, width: number, size: Size, ma
   const highs = words.map(({ length }) => Math.max(1, length) + (isTall ? 1 : 0))
   const [top, tops] = [isTall ? 1 : 0, highs.map((_, at) => highs.slice(0, at).reduce((sum, one) => sum + one, 0))]
   const rows = top + highs.reduce((sum, one) => sum + one, 0) + (isTall ? 1 : 0)
-  const grid = Array.from({ length: rows }, (): Cell[] => Array.from({ length: width }, () => ({ text: ' ' })))
-  const put = (row: number, from: number, cells: readonly Cell[]): void => cells.forEach((cell, at) => {
+  const grid = Array.from({ length: rows }, (): Part[] => Array.from({ length: width }, () => ({ text: ' ' })))
+  const put = (row: number, from: number, cells: readonly Part[]): void => cells.forEach((cell, at) => {
     const old = grid[row]?.[from + at]
-    if (old) grid[row]![from + at] = { ...(old.ground ? { ground: old.ground } : {}), ...cell }
+    if (old) grid[row]![from + at] = { ...(old.back ? { back: old.back } : {}), ...cell }
   })
-  const write = (row: number, from: number, text: string, look: Omit<Cell, 'text'>): void => put(row, from, [...text].map(letter => ({ text: letter, ...look })))
+  const write = (row: number, from: number, text: string, look: Omit<Part, 'text'>): void => put(row, from, [...text].map(letter => ({ text: letter, ...look })))
   const line = { color: WALL }
   if (isTall) for (const row of [0, rows - 1]) write(row, left - 1, rail.repeat(end - left + 3), line)
   for (let row = top; row < rows - top; row++) {
-    write(row, left, ' '.repeat(end - left + 1), { ground: NIGHT })
+    write(row, left, ' '.repeat(end - left + 1), { back: NIGHT })
     for (const at of [left, left + shaft + 1, end]) write(row, at, wall, line)
   }
   for (const [at, { name, isOut, count, cost, rooms }] of floors.entries()) {
@@ -134,15 +131,4 @@ export function houseRows({ floors, lift }: House, width: number, size: Size, ma
   }
   porter(size, isRiding && car % 2 === 1, manner).forEach((cells, down) => put(car + down, left + 1 + (isTall ? 1 : 0), cells))
   return grid
-}
-
-const isLike = (a: Cell, b: Cell): boolean => a.color === b.color && a.ground === b.ground && a.dim === b.dim && a.strong === b.strong
-/** Rows of cells as a terminal's own elements, with neighbors that look the same in one. */
-export function drawnRows(kit: Pick<TerminalKit, 'Box' | 'Text'>, rows: readonly (readonly Cell[])[]): RenderElement {
-  return kit.Box({ flexDirection: 'column', children: rows.map(cells => {
-    const runs = cells.reduce<Cell[]>((all, cell) => (all.length && isLike(all.at(-1)!, cell) ? [...all.slice(0, -1), { ...cell, text: all.at(-1)!.text + cell.text }] : [...all, cell]), [])
-    return kit.Text({ wrap: 'truncate-end', children: runs.map(({ text, color, ground, dim, strong }) => kit.Text({
-      ...(color ? { color } : {}), ...(ground ? { backgroundColor: ground } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), children: text,
-    })) })
-  }) })
 }

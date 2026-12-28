@@ -1,21 +1,21 @@
 // The tide in an app: the curve as a picture with no ground and no words of its own, since an app doesn't say whether its page is dark, and around it the words
 // in the app's own text. The picture is the same until the curve changes.
 import type { RenderElement } from 'claude-code'
-import { FAMILIES, familyOf, modelName, money } from '../marks'
+import { BAD, FAMILIES, familyOf, HALTED, modelName, NEUTRAL } from '../marks'
 import type { Part } from '../marks'
+import { sumOf } from '../ladder'
+import { plays, svg, WIDEST } from '../svg'
 import { endsOf, longOf, tideOf } from './tide-curve'
 import type { Column, Tide } from './tide-curve'
 import { scaleOf } from './tide-drawn'
 import type { AppKit } from './look'
 import type { Scene } from './scene'
 
-const WIDEST = 2000 // pixels. An app shrinks the picture to the pane's own width
 const [COLUMN, HIGH, FOOT] = [6, 112, 110] // pixels: a column, about, the picture and the ground in it
 const TOP = 20 // free over the highest column, for a mark
 const LOWEST = 3 // agents. A curve of one agent doesn't fill the picture
-const [NEUTRAL, FAILED, STOPPED, ROUTE] = ['#8A8F98', '#D9505C', '#B97D12', '#C98A1B'] // each reads on a light page and a dark one
+const ROUTE = '#C98A1B' // it reads on a light page and a dark one
 const EVENT_MS = 1000 // the pane is drawn again after a second, and what moved is over by then
-const SVG = 'xmlns="http://www.w3.org/2000/svg"'
 
 const colorOf = (name: string): string => { const family = familyOf(name); return family ? FAMILIES[family].mid : NEUTRAL }
 // Fable's area has stripes: its color is too near Sonnet's to be told apart.
@@ -24,7 +24,7 @@ const STRIPES = `<pattern id="s" width="5" height="5" patternUnits="userSpaceOnU
 const fillOf = (name: string): string => (isStriped(name) ? 'url(#s)' : colorOf(name))
 
 const swatch = (name: string, isOn: boolean): string =>
-  `<svg ${SVG} width="12" height="12" viewBox="0 0 12 12"><defs>${isStriped(name) ? STRIPES : ''}</defs><rect x="1" y="1" width="10" height="10" rx="2.5" ${isOn ? `fill="${fillOf(name)}"` : `fill="none" stroke="${NEUTRAL}"`}/></svg>`
+  svg(12, 12, `<defs>${isStriped(name) ? STRIPES : ''}</defs><rect x="1" y="1" width="10" height="10" rx="2.5" ${isOn ? `fill="${fillOf(name)}"` : `fill="none" stroke="${NEUTRAL}"`}/>`)
 
 type Change = { kind: 'start' | 'end' | 'failed'; at: number; from?: number }
 /** What happened in the last moment, for which the picture moves once. */
@@ -55,8 +55,8 @@ function areasOf(columns: readonly NonNullable<Column>[], models: number, x: num
 
 /** A mark with its sign cut out of it, so that it needs no color of the page. */
 const MARK = {
-  failed: `<path fill-rule="evenodd" fill="${FAILED}" d="M-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0zM-3.4-2.2l1.2-1.2L0-1.2l2.2-2.2 1.2 1.2L1.2 0l2.2 2.2-1.2 1.2L0 1.2l-2.2 2.2-1.2-1.2L-1.2 0z"/>`,
-  stopped: `<path fill-rule="evenodd" fill="${STOPPED}" d="M-4-6.5h8a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5h-8a2.5 2.5 0 0 1-2.5-2.5v-8a2.5 2.5 0 0 1 2.5-2.5zM-2.5-2.5v5h5v-5z"/>`,
+  failed: `<path fill-rule="evenodd" fill="${BAD}" d="M-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0zM-3.4-2.2l1.2-1.2L0-1.2l2.2-2.2 1.2 1.2L1.2 0l2.2 2.2-1.2 1.2L0 1.2l-2.2 2.2-1.2-1.2L-1.2 0z"/>`,
+  stopped: `<path fill-rule="evenodd" fill="${HALTED}" d="M-4-6.5h8a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5h-8a2.5 2.5 0 0 1-2.5-2.5v-8a2.5 2.5 0 0 1 2.5-2.5zM-2.5-2.5v5h5v-5z"/>`,
 }
 
 function curveOf(tide: Tide, names: readonly string[], width: number, change: Change | undefined): string {
@@ -98,8 +98,8 @@ function curveOf(tide: Tide, names: readonly string[], width: number, change: Ch
     styles.push(`@keyframes way{from{transform:translateY(${round(from - to)}px);opacity:1}70%{transform:none;opacity:1}to{opacity:0}}`)
     way = `<circle cx="${width - 6}" cy="${round(to)}" r="4" fill="${ROUTE}" opacity="0" style="animation:way .9s ease-in-out"/>`
   }
-  return `<svg ${SVG} width="${width}" height="${HIGH}" viewBox="0 0 ${width} ${HIGH}">${styles.length ? `<style>${styles.join('')}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>` : ''}<defs>${names.some(isStriped) ? STRIPES : ''}</defs>`
-    + `${body}<path d="${ground}" stroke="${NEUTRAL}" opacity=".6"/><path d="${breaks}" stroke="${NEUTRAL}" stroke-width="1.5" fill="none"/>${marks}${way}</svg>`
+  return svg(width, HIGH, `${styles.length ? plays(styles.join('')) : ''}<defs>${names.some(isStriped) ? STRIPES : ''}</defs>`
+    + `${body}<path d="${ground}" stroke="${NEUTRAL}" opacity=".6"/><path d="${breaks}" stroke="${NEUTRAL}" stroke-width="1.5" fill="none"/>${marks}${way}`)
 }
 
 /** What the picture says, for a reader that can't see it. */
@@ -134,6 +134,6 @@ export function tidePicture(kit: AppKit, scene: Scene, width: number): RenderEle
       kit.Box({ justifyContent: 'space-between', columnGap: 1, flexWrap: 'wrap', children: [first, middle, last].map(text => quiet(kit, text)) }),
     ] : []),
     kit.Box({ columnGap: 1.6, rowGap: 0.2, flexWrap: 'wrap', children: models.map(({ name, count, usd, isShort, out }) => keyed(kit, name, count > 0, [{ text: modelName(name), ...(count ? { strong: true as const } : { dim: true as const }) },
-      { text: ` ${count || (out ? 'out' : 0)}`, ...(count ? {} : { dim: true as const }) }, ...(usd ? [{ text: `  ${isShort ? '>' : ''}${money(usd)}`, dim: true as const }] : [])])) }),
+      { text: ` ${count || (out ? 'out' : 0)}`, ...(count ? {} : { dim: true as const }) }, ...(usd ? [{ text: `  ${sumOf({ usd, isShort })}`, dim: true as const }] : [])])) }),
   ] })
 }

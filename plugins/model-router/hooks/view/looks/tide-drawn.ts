@@ -1,12 +1,11 @@
 // The tide in a terminal, line by line. Both the pane and the file that moves it draw from this.
-import type { Elements, RenderElement } from 'claude-code'
-import { cut, FAMILIES, familyOf, MODEL, modelMark, modelName, money, ROUTE, stateColor, stateMark } from '../marks'
+import { cut, FAMILIES, familyOf, MODEL, modelMark, modelName, ROUTE, size, stateColor, stateMark } from '../marks'
 import type { Part } from '../marks'
+import { sumOf } from '../ladder'
 import { endsOf, longOf } from './tide-curve'
 import type { Column, Tide } from './tide-curve'
 import type { Scene } from './scene'
 
-type Cell = Part & { back?: string }
 /** What stands beside the curve for one model, the strongest first. */
 type Key = { name: string; count: string; cost: string; isOn: boolean }
 /** `rows` are those of the curve alone. */
@@ -43,23 +42,23 @@ function topsOf(counts: readonly number[], each: number): number[] {
 }
 
 /** One cell of a column whose areas reach `tops`, `base` units over the ground. */
-function cellAt(tops: readonly number[], fills: readonly Fill[], base: number): Cell | undefined {
+function cellAt(tops: readonly number[], fills: readonly Fill[], base: number): Part | undefined {
   const parts = tops.map((top, at) => ({ fill: fills[at]!, size: Math.max(0, Math.min(8, top - base) - Math.max(0, (tops[at - 1] ?? 0) - base)) })).filter(({ size }) => size > 0)
   const full = parts.reduce((sum, { size }) => sum + size, 0)
   if (!parts.length) return undefined
   const [most, next] = [...parts].sort((a, b) => b.size - a.size)
-  const tint = ({ color }: Fill): Partial<Cell> => (color ? { color } : {})
+  const tint = ({ color }: Fill): Partial<Part> => (color ? { color } : {})
   if (full < 8) return { text: EIGHTHS[full]!, ...tint(most!.fill) }
   if (!next || !most!.fill.isSolid || !next.fill.isSolid) return { text: most!.fill.texture, ...tint(most!.fill) }
   const [low, high] = parts.indexOf(most!) < parts.indexOf(next) ? [most!, next] : [next, most!]
   return { text: EIGHTHS[Math.min(7, Math.max(1, Math.round(low.size / (low.size + high.size) * 8)))]!, ...tint(low.fill), ...(high.fill.color ? { back: high.fill.color } : {}) }
 }
 
-const markAt = ({ mark, isSeen }: NonNullable<Column>, isPlain: boolean): Cell =>
+const markAt = ({ mark, isSeen }: NonNullable<Column>, isPlain: boolean): Part =>
   ({ text: stateMark(mark!, isPlain ? 'plain' : 'bars'), ...(isSeen ? { dim: true } : { color: stateColor(mark!)!, strong: true }) })
 
 /** The curve as rows of cells, the lowest last, with what failed or was stopped over the place where it ended. */
-function curveOf({ tide, keys, rows, isPlain, isColorless }: Drawing, width: number, { works, wave, fall = 0 }: Moment = {}): Cell[][] {
+function curveOf({ tide, keys, rows, isPlain, isColorless }: Drawing, width: number, { works, wave, fall = 0 }: Moment = {}): Part[][] {
   const { columns, most, isLive } = tide
   // In one row the height tells more than whose area it is.
   const isBare = rows === 1 && !isPlain
@@ -70,14 +69,14 @@ function curveOf({ tide, keys, rows, isPlain, isColorless }: Drawing, width: num
   const cells = Math.floor(top / high)
   const each = top - cells * high < 2 ? cells * unit || top * unit / high : top * unit / high // whole cells where they nearly fill it, since a part of one can't have a texture
   const newest = columns.reduce((last, column, at) => (column?.mark && !column.isSeen ? at : last), -1)
-  const drawn = columns.map((column, at): (Cell | undefined)[] => {
+  const drawn = columns.map((column, at): (Part | undefined)[] => {
     if (!column) return Array.from({ length: rows }, () => ({ text: isPlain ? ':' : '┊', color: 'subtle' }))
     const isEdge = isLive && at === columns.length - 1
     const tops = topsOf(isEdge && works ? works : column.counts, each)
     const crest = wave === undefined || isWhole ? 0 : Math.max(0, 2 - Math.abs(columns.length - 1 - wave - at))
     const top = tops.at(-1)!
     if (crest && top) for (let one = tops.length - 1; one >= 0 && tops[one] === top; one--) tops[one] = Math.min(rows * 8, top + crest)
-    const cells = Array.from({ length: rows }, (_, row): Cell | undefined => {
+    const cells = Array.from({ length: rows }, (_, row): Part | undefined => {
       const base = (rows - 1 - row) * unit
       if (!isWhole) return cellAt(tops, fills, base)
       const here = tops.findIndex(one => one > base)
@@ -96,6 +95,7 @@ function curveOf({ tide, keys, rows, isPlain, isColorless }: Drawing, width: num
 
 /** When the curve begins and ends, how long it is, and how long each pause is that it leaves out, each under its place. */
 function axisOf(tide: Tide, width: number): Part[] {
+  if (!tide.columns.length) return []
   const [first, last] = endsOf(tide)
   const [text, before] = [Array<string>(width).fill(' '), width - tide.columns.length]
   const put = (said: string, at: number): boolean => {
@@ -122,7 +122,6 @@ export function scaleOf({ most, missing }: Tide, width = Infinity): string {
   return [...gone.map(one => `${said}. ${one}`), ...gone.map(one => `${short}. ${one}`), said, short].find(({ length }) => length <= width) ?? short.slice(0, width)
 }
 
-const size = (cells: readonly Cell[]): number => cells.reduce((sum, { text }) => sum + text.length, 0)
 const wayAt = (row: number, { from, at, rows }: NonNullable<Moment['way']>, isPlain: boolean): string => {
   const [low, high] = [Math.min(from, at), Math.max(from, at)]
   if (row < low || row > high || Math.abs(row - from) >= rows) return ' '
@@ -130,86 +129,68 @@ const wayAt = (row: number, { from, at, rows }: NonNullable<Moment['way']>, isPl
   return row === at ? (isPlain ? '>' : '▸') : isPlain ? '|' : '│'
 }
 
-const swatch = (name: string, isOn: boolean, drawing: Drawing): Cell => {
+const swatch = (name: string, isOn: boolean, drawing: Drawing): Part => {
   const { color, texture } = fillOf(name, drawing)
   return { text: (isOn ? texture : ' ').repeat(2), ...(isOn && color ? { color } : {}) }
 }
-const keyCells = (keys: readonly Key[]): number[] => [Math.min(MODEL, Math.max(...keys.map(({ name }) => modelName(name).length))), Math.max(...keys.map(({ count }) => count.length)), Math.max(...keys.map(({ cost }) => cost.length))]
+const keyParts = (keys: readonly Key[]): number[] => [Math.min(MODEL, Math.max(...keys.map(({ name }) => modelName(name).length))), Math.max(...keys.map(({ count }) => count.length)), Math.max(...keys.map(({ cost }) => cost.length))]
 /** What the keys take beside the curve: the way of a moved agent, the swatch, the name, how many agents, and their cost. */
-export const keysWide = (keys: readonly Key[]): number => keyCells(keys).reduce((sum, one) => sum + (one ? one + 2 : 0), 4)
+export const keysWide = (keys: readonly Key[]): number => keyParts(keys).reduce((sum, one) => sum + (one ? one + 2 : 0), 4)
 
 /** One model's line beside the curve. The one with agents at work stands out. */
-function keyLine(drawing: Drawing, row: number, { way }: Moment = {}): Cell[] {
+function keyLine(drawing: Drawing, row: number, { way }: Moment = {}): Part[] {
   const { keys, isPlain, tide } = drawing
   const key = keys[row]
   if (!key) return []
-  const [names, counts, costs] = keyCells(keys) as [number, number, number]
+  const [names, counts, costs] = keyParts(keys) as [number, number, number]
   const isWorking = !!tide.works[row]
-  const look: Partial<Cell> = isWorking ? { strong: true } : key.isOn ? {} : { dim: true }
+  const look: Partial<Part> = isWorking ? { strong: true } : key.isOn ? {} : { dim: true }
   return [{ text: `${way ? wayAt(row, way, isPlain) : ' '} `, color: ROUTE }, swatch(key.name, key.isOn, drawing), { text: ` ${cut(modelName(key.name), names, isPlain ? 'plain' : 'bars').padEnd(names)}`, ...look },
     { text: `  ${key.count.padStart(counts)}`, ...look }, ...(costs ? [{ text: `  ${key.cost.padStart(costs)}`, dim: true as const }] : [])]
 }
 
 export const keysOf = ({ models }: Pick<Scene, 'models'>): Key[] =>
-  models.map(({ name, count, usd, isShort, out }) => ({ name, count: count ? String(count) : out ? 'out' : '0', cost: usd ? `${isShort ? '>' : ''}${money(usd)}` : '', isOn: count > 0 }))
+  models.map(({ name, count, usd, isShort, out }) => ({ name, count: count ? String(count) : out ? 'out' : '0', cost: sumOf({ usd, isShort }), isOn: count > 0 }))
 
 export const isBeside = (keys: readonly Key[], width: number): boolean => width - keysWide(keys) >= SIDE
 
 /** The models in a line under the curve, by their names where those have room, and else by one mark each. */
-function keysUnder(drawing: Drawing): Cell[] {
+function keysUnder(drawing: Drawing): Part[] {
   const { keys, width, isPlain, isColorless } = drawing
-  const quiet = ({ isOn }: Key): Partial<Cell> => (isOn ? {} : { dim: true })
-  const named = (key: Key): Cell[] => [swatch(key.name, key.isOn, drawing), { text: ` ${modelName(key.name)}`, ...quiet(key) }]
+  const quiet = ({ isOn }: Key): Partial<Part> => (isOn ? {} : { dim: true })
+  const named = (key: Key): Part[] => [swatch(key.name, key.isOn, drawing), { text: ` ${modelName(key.name)}`, ...quiet(key) }]
   // The mark is the one that the list has, but for a terminal without color, where the curve has nothing else to be known by.
-  const marked = (key: Key): Cell[] => [{ ...fillOf(key.name, drawing).color && key.isOn ? { color: fillOf(key.name, drawing).color! } : {}, ...quiet(key), text: isColorless ? fillOf(key.name, drawing).texture : modelMark(key.name, isPlain ? 'plain' : 'bars') }]
-  const lined = (some: readonly Key[], lead: (key: Key) => Cell[], gap: number, space = ' '): Cell[] =>
-    some.flatMap((key, at): Cell[] => [{ text: at ? ' '.repeat(gap) : '' }, ...lead(key), { text: `${space}${key.count}`, ...quiet(key) }])
+  const marked = (key: Key): Part[] => [{ ...fillOf(key.name, drawing).color && key.isOn ? { color: fillOf(key.name, drawing).color! } : {}, ...quiet(key), text: isColorless ? fillOf(key.name, drawing).texture : modelMark(key.name, isPlain ? 'plain' : 'bars') }]
+  const lined = (some: readonly Key[], lead: (key: Key) => Part[], gap: number, space = ' '): Part[] =>
+    some.flatMap((key, at): Part[] => [{ text: at ? ' '.repeat(gap) : '' }, ...lead(key), { text: `${space}${key.count}`, ...quiet(key) }])
   const used = keys.filter(({ isOn }) => isOn)
   const all = [lined(keys, named, 2), lined(keys, marked, 2), lined(used, marked, 2), lined(used, marked, 1), lined(used, marked, 1, '')]
   return all.find(cells => size(cells) <= width) ?? all.at(-1)!
 }
 
 /** The whole picture: the scale of the count, the curve, the time under it, and the models beside it or, in a narrow pane, in a line under it. */
-export function tideLines(drawing: Drawing, moment?: Moment): Cell[][] {
+export function tideLines(drawing: Drawing, moment?: Moment): Part[][] {
   const { tide, keys, width } = drawing
   const hasSide = isBeside(keys, width)
   const wide = width - (hasSide ? keysWide(keys) : 0)
-  const left: Cell[][] = [[{ text: scaleOf(tide, width).padEnd(wide), dim: true }], ...curveOf(drawing, wide, moment), axisOf(tide, wide)]
+  const left: Part[][] = [[{ text: scaleOf(tide, width).padEnd(wide), dim: true }], ...curveOf(drawing, wide, moment), axisOf(tide, wide)]
   if (!hasSide) return [...left, keysUnder(drawing)]
   const top = Math.max(1, Math.floor((left.length - keys.length) / 2)) // under the scale, whose words can be longer than the curve
   return left.map((cells, row) => [...cells, ...(row >= top ? keyLine(drawing, row - top, moment) : [])])
 }
 
 /** The curve in one row, with a mark in place of a column where something failed. */
-export function sparkLine(drawing: Omit<Drawing, 'rows'>, width: number): Cell[] {
-  const [row] = curveOf({ ...drawing, rows: 1 }, width) as [Cell[]]
+export function sparkLine(drawing: Omit<Drawing, 'rows'>, width: number): Part[] {
+  const [row] = curveOf({ ...drawing, rows: 1 }, width) as [Part[]]
   return row
 }
 
 /** The whole tide in one line. `tideIn` works it out for as many columns as the words leave. */
-export function tideLine(drawing: Omit<Drawing, 'tide' | 'rows'>, tideIn: (width: number) => Tide): Cell[] {
+export function tideLine(drawing: Omit<Drawing, 'tide' | 'rows'>, tideIn: (width: number) => Tide): Part[] {
   const { width } = drawing
   const whole = tideIn(width)
   const [first, last] = endsOf(whole)
-  const words = [`${first} to ${last}. ${scaleOf(whole)}`, `${first} to ${last}, at most ${whole.most} at once`, `at most ${whole.most} at once`, `most: ${whole.most}`].find(({ length }) => width - length - GAP >= SPARK) ?? ''
+  const words = (whole.columns.length ? [`${first} to ${last}. ${scaleOf(whole)}`, `${first} to ${last}, at most ${whole.most} at once`, `at most ${whole.most} at once`, `most: ${whole.most}`] : [scaleOf(whole), scaleOf(whole, width - GAP - SPARK)]).find(({ length }) => width - length - GAP >= SPARK) ?? ''
   const room = words ? Math.min(MOST_SPARK, width - words.length - GAP) : width
   return [...sparkLine({ ...drawing, tide: tideIn(room) }, room), ...(words ? [{ text: ' '.repeat(GAP) }, { text: words, dim: true as const }] : [])]
 }
-
-/** Neighbors that look the same become one part, so that a row is a few nodes. */
-export function joinedUp(cells: readonly Cell[]): Cell[] {
-  const out: Cell[] = []
-  for (const cell of cells) {
-    const last = out.at(-1)
-    if (last && last.color === cell.color && last.back === cell.back && last.dim === cell.dim && last.strong === cell.strong) out[out.length - 1] = { ...last, text: last.text + cell.text }
-    else if (cell.text) out.push(cell)
-  }
-  return out
-}
-
-type Kit = Pick<Elements['terminal'], 'Box' | 'Text'>
-export const drawn = (kit: Kit, lines: readonly (readonly Cell[])[]): RenderElement => kit.Box({ flexDirection: 'column', children: lines.map(cells => kit.Text({
-  wrap: 'truncate-end', children: size(cells) ? joinedUp(cells).map(({ text, color, back, dim, strong }) => kit.Text({
-    ...(color ? { color } : {}), ...(back ? { backgroundColor: back } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), children: text,
-  })) : ' ',
-})) })

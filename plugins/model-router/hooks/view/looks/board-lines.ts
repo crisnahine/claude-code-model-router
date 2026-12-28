@@ -64,7 +64,7 @@ const even = (rows: readonly (readonly Cell[])[], isRight = false): Block => {
 const beside = (blocks: readonly Block[], gap: number): Block => Array.from({ length: HIGH }, (_, row) => blocks.flatMap((block, at) => [...(at ? [blank(gap)] : []), ...block[row]!]))
 
 /** The state that a large number counts, with the one that is small above its name. */
-const PAIRS: readonly (readonly [State, State])[] = [['working', 'waiting'], ['failed', 'stopped'], ['done', 'ended']]
+export const PAIRS: readonly (readonly [State, State])[] = [['working', 'waiting'], ['failed', 'stopped'], ['done', 'ended']]
 
 function numberOf([state, small]: readonly [State, State], { counts }: Face, manner: Manner, isLarge: boolean, turn?: Turn): Block {
   const [count, less] = [counts[state] ?? 0, counts[small] ?? 0]
@@ -136,12 +136,12 @@ function modelsLine({ models }: Face, width: number, manner: Manner): Cell[] {
 // ---- the line that flips
 
 const [MARKED, WORD] = [9, 7]
-export const NARROW = 60 // with fewer cells than this a state has its word alone
+export const SLIM = 60 // with fewer cells than this a state has its word alone
 const ROOMY = 75 // with as many, a model's name has the room of the pane's own lists
 const [TIME, COST] = [7, 9]
 /** The cells of each column of the table, with one between two of them. The name takes what the others leave. */
 export function columnsOf(width: number): { state: number; name: number; model: number; time: number; cost: number } {
-  const [state, model] = [width < NARROW ? WORD : MARKED, width < ROOMY ? 10 : 12]
+  const [state, model] = [width < SLIM ? WORD : MARKED, width < ROOMY ? 10 : 12]
   return { state, name: width - state - model - TIME - COST - 4, model, time: TIME, cost: COST }
 }
 
@@ -157,7 +157,7 @@ function newsColumns({ word, state, name, model, from, at }: News, width: number
   const last = columns.time + 1 + columns.cost
   const color = stateColor(state) ?? styleOf(model)?.color
   const time = clock(at)
-  const source = from ? `from ${cut(modelName(from), last - 11 - 1, manner)}` : ''
+  const source = from ? `from ${cut(modelName(from), last - 11, manner)}` : ''
   return [
     ...(columns.state === MARKED ? [{ text: `${stateMark(state, manner)} `, ...(color ? { color } : {}), isTile: true as const }] : []),
     { text: padded(word, WORD), strong: true, isTile: true }, blank(1), { text: padded(clipped(name, columns.name, manner), columns.name), strong: true, isTile: true }, blank(1),

@@ -2,8 +2,8 @@
 import type { RenderElement } from 'claude-code'
 import { cut, familyOf, modelName, money } from '../marks'
 import type { State } from '../marks'
-import { modelIcon } from '../svg'
-import { faceOf } from './board-lines'
+import { modelIcon, svg } from '../svg'
+import { faceOf, PAIRS } from './board-lines'
 import type { AppKit, Line } from './look'
 import type { Scene } from './scene'
 
@@ -31,8 +31,7 @@ function tiles(all: readonly Tile[], width: number, height: number, size: number
   }).join('')
   const whole = all.length * (width + 2) - 2
   const isTurning = all.some(({ text, was = text }) => was !== text)
-  return { alt, width: whole, height, source: `<svg xmlns="http://www.w3.org/2000/svg" width="${whole}" height="${height}" viewBox="0 0 ${whole} ${height}">`
-    + (isTurning ? `${TURN}<defs><clipPath id="t"><rect width="${whole}" height="${mid}"/></clipPath><clipPath id="l"><rect y="${mid}" width="${whole}" height="${mid}"/></clipPath></defs>` : '') + `<g ${FACE}>${body}</g></svg>` }
+  return { alt, width: whole, height, source: svg(whole, height, (isTurning ? `${TURN}<defs><clipPath id="t"><rect width="${whole}" height="${mid}"/></clipPath><clipPath id="l"><rect y="${mid}" width="${whole}" height="${mid}"/></clipPath></defs>` : '') + `<g ${FACE}>${body}</g>`) }
 }
 
 /** The counts as they were before the newest change, where that is only a moment ago. */
@@ -45,7 +44,6 @@ function countsBefore(scene: Scene, counts: Partial<Record<State, number>>): Par
 const [WIDE, HIGH] = [26, 40] // pixels, of a large figure's tile
 const APART = 1.6 // columns. A number, since VS Code draws a named step as none
 const LETTER = 8 // about, of the words beside them
-const PAIRS = [['working', 'waiting'], ['failed', 'stopped'], ['done', 'ended']] as const
 
 /** The large numbers and a line of the models. With no agent yet, what each model is for. */
 export function appBoard(kit: AppKit, scene: Scene, width: number): RenderElement | undefined {

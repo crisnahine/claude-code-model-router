@@ -1,6 +1,6 @@
 // The four figures of the cast, one for each family, and a fifth for a model that no family places. A pixel is half a cell wide and half a cell high, so
 // about twice as high as wide. `#` is the body and `o` an eye. A cell has two colors, so the four pixels around an eye have no gap.
-import { familyOf } from '../marks'
+import { familyOf, NEUTRAL } from '../marks'
 
 export type Eyes = 'open' | 'shut' | 'cross'
 /** A pose, how many pixels it is off the ground, and how bright the end of the tassel is. */
@@ -10,7 +10,6 @@ type Moves = { works: readonly Step[]; gives: readonly Step[]; glad: readonly St
 type Figure = Moves & { body: string; poses: Record<string, readonly string[]> }
 
 export const INK = '#000000'
-export const GREY = '#8A8F98' // of an app's figure with nothing to do. It shows on a light page and a dark one
 export const REST: Step = ['sit']
 export const SORRY: Step = ['low']
 const GIVES: readonly Step[] = [['low'], ['sit', 1], ['sit', 1], REST]
@@ -63,7 +62,7 @@ const fable: Figure = {
   glad: GLAD,
 }
 const guest: Figure = {
-  body: GREY,
+  body: NEUTRAL,
   poses: {
     sit: ['............', '....####....', '..########..', '.##o####o##.', '..########..', '....####....'],
     low: ['............', '............', '..########..', '.##o####o##.', '.##########.', '...######...'],

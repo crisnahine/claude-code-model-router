@@ -8,6 +8,8 @@ import type { Manner } from '../../plugins/model-router/hooks/view/marks.ts'
 import { kit, MOVING, past, raw, sizeOf } from './drawing.ts'
 
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
+const { drawStatus } = await import('../../plugins/model-router/hooks/view/draw.ts')
+const { sightOf } = await import('../../plugins/model-router/hooks/view/list.ts')
 const { terminalPane } = await import('../../plugins/model-router/hooks/view/terminal.ts')
 const { GROUND } = await import('../../plugins/model-router/hooks/view/svg.ts')
 const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/scene.ts')
@@ -238,4 +240,18 @@ test('the sign has a lit window for each agent at work, a mark for each failure,
   assert.match(sign(20, 9), /^▌{6}[✗■]{1,3} $/)
   assert.match(sign(20, 9, 'plain'), /^[\x20-\x7e]+$/)
   assert.deepEqual(['app', 'spoken'].map(manner => sign(5, 2, manner as Manner)), ['', ''])
+})
+
+test('a failure that the person has seen leaves the line under the prompt, and is a dark window in the house of one line too', async () => {
+  const failed = { ...session(1, 0).board.agents[0]!, status: 'failed' }
+  const seen = [sightOf(failed)]
+  const under = async (unfolded?: { id: null; seen: string[] }): Promise<string> => {
+    const state: Record<string, unknown> = { routes: VIEW, board: { routing: true, agents: [failed] }, unfolded }
+    const $ = { state: { get: async ({ key }: { key: string }) => ({ value: state[key] }) }, session: { info: async () => ({}) }, ui: { resolve: () => kit() } }
+    return raw(await drawStatus($ as any, { surface: 'terminal', props: { text: null, maxRows: 3, columns: 100 } } as any, null as any, night) as any).join('')
+  }
+  assert.match(await under(), /^✗ /)
+  assert.match(await under({ id: null, seen }), /^□ /)
+  const line = (more: object): string => raw(night.terminal(kit(), sceneOf({ view: VIEW, board: { routing: true, agents: [failed] }, now: NOW, manner: 'bars', ...more }), 60).at(-1)!.drawn as any).join('')
+  assert.deepEqual([line({}), line({ seen })], ['Haiku ✗1', 'Haiku □1'])
 })

@@ -1,7 +1,8 @@
 // The cast while something moves. Claude Code draws this file on its own drawing thread, so a movement costs no redraw of the pane. It holds still where the
 // person asked for less motion or looks at another window, and has no timer then.
 import type { ClientModule } from 'claude-code'
-import { castRows, drawnRows, lengthOf } from './cast-lines'
+import { rowsIn } from '../parts'
+import { castRows, lengthOf } from './cast-lines'
 import type { Act, Stage } from './cast-lines'
 
 const BEAT_MS = 120
@@ -42,7 +43,7 @@ const Cast: ClientModule<Stage, { kept: Kept }> = (stage, surface) => {
   if (!surface.state) surface.setState({ kept })
   const rows = castRows(stage, kept.acts)
   kept.drawn = JSON.stringify(rows)
-  return drawnRows(surface.elements, rows)
+  return rowsIn(surface.elements, rows)
 }
 
 export default Cast

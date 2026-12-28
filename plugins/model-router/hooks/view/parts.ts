@@ -2,7 +2,7 @@
 import type { Elements, RenderElement } from 'claude-code'
 import { costOf, moveOf, runsOn } from './ladder'
 import type { Route } from './ladder'
-import { chip, held, joined, lasted } from './marks'
+import { chip, held, joined, lasted, merged } from './marks'
 import type { Manner, Part } from './marks'
 
 export type Kit = Elements[keyof Elements]
@@ -12,12 +12,15 @@ type Wrap = 'wrap' | 'truncate-end'
 export function line(kit: Pick<Kit, 'Text'>, parts: readonly Part[], wrap: Wrap = 'truncate-end'): RenderElement {
   return kit.Text({
     wrap,
-    children: parts.length ? parts.map(({ text, color, dim, strong, struck }) => kit.Text({
-      ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), ...(struck ? { strikethrough: true } : {}),
+    children: parts.length ? parts.map(({ text, color, back, dim, strong, struck }) => kit.Text({
+      ...(color ? { color } : {}), ...(back ? { backgroundColor: back } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), ...(struck ? { strikethrough: true } : {}),
       children: text,
     })) : ' ',
   })
 }
+
+/** Rows of a picture, each a line. */
+export const rowsIn = (kit: Pick<Elements['terminal'], 'Box' | 'Text'>, rows: readonly (readonly Part[])[]): RenderElement => kit.Box({ flexDirection: 'column', children: rows.map(row => line(kit, merged(row))) })
 
 /** Why a call runs where it does, in a few words: "from Opus: it only reads". */
 export function whyParts(route: Route | undefined, manner: Manner, runs?: string): Part[] {

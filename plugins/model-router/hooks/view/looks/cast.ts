@@ -1,19 +1,20 @@
 // The cast: a small figure for each model, the weakest on the left. One with an agent at work has its colour and moves now and then, and one with nothing to do
 // sleeps. A moved agent is a parcel that goes over their heads.
-import { chip, cut, familyOf, MODEL, modelMark, modelName, money, ORDER, sign, size, stateColor, stateMark, styleOf } from '../marks'
+import { BAD, chip, cut, familyOf, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, sign, size, stateColor, stateMark, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { folded } from '../ladder'
-import { line } from '../parts'
-import { altOf, svg } from '../svg'
-import { ASLEEP, castRows, drawnRows, lengthOf, moveOf, overOf, restOf } from './cast-lines'
-import type { Act, Event, Player, Stage, Stance, Word } from './cast-lines'
-import { acrossOf, figureOf, GREY, REST, shapesOf, sizeOf, SORRY } from './figures'
+import { line, rowsIn } from '../parts'
+import { altOf, plays, svg } from '../svg'
+import { ASLEEP, castRows, lengthOf, moveOf, overOf, restOf } from './cast-lines'
+import type { Act, Event, Player, Stage, Stance } from './cast-lines'
+import { acrossOf, figureOf, REST, shapesOf, sizeOf, SORRY } from './figures'
 import type { Eyes } from './figures'
 import { MARKS } from './look'
 import type { Icon, Look, Picture } from './look'
 import type { Model, Scene } from './scene'
 
 const LATELY = 3000 // an event this old is over. The pane is drawn once a second
+const TOGETHER = 500 // events of an app that are no further apart play at once
 const [WORDS, MOST] = [8, 16] // the cells beside a figure
 const NONE = 'no agent'
 const TOLD: readonly State[] = ['working', 'failed', 'stopped', 'waiting']
@@ -46,17 +47,18 @@ function faceOf(scene: Scene, at: number): { isLit: boolean; isBusy: boolean; ey
   return { isBusy, isLit: isBusy || hasFailed || unseen(scene, at, 'stopped'), eyes: isBusy ? 'open' : hasFailed ? 'cross' : states.waiting ? 'open' : 'shut' }
 }
 
-/** What happened in the last moments, for the figures from left to right. */
-function eventsIn({ models, agents, now }: Scene): Event[] {
+/** What happened since a moment, for the figures from left to right. */
+function eventsIn({ models, agents, now }: Scene, since = now - LATELY): Event[] {
   const spot = (at: number): number => models.length - 1 - at
+  const isNew = (time: number | undefined): boolean => time !== undefined && time > since && time <= now
   return agents.flatMap(({ id, at, from, state, started, ended }): Event[] => {
-    if (started !== undefined && ended === undefined && now - started < LATELY) return [{ id: `${id} ${started}`, at: spot(at), kind: 'start', ...(from === undefined ? {} : { from: spot(from) }) }]
-    return ended !== undefined && now - ended < LATELY && (state === 'done' || state === 'failed') ? [{ id: `${id} ${ended}`, at: spot(at), kind: state }] : []
+    if (ended === undefined && isNew(started)) return [{ id: `${id} ${started}`, at: spot(at), kind: 'start', ...(from === undefined ? {} : { from: spot(from) }) }]
+    return isNew(ended) && (state === 'done' || state === 'failed') ? [{ id: `${id} ${ended}`, at: spot(at), kind: state }] : []
   })
 }
 
 /** What stands beside a figure: the name, how its agents do, and how many there were at what cost. */
-function saysOf(model: Model, isLit: boolean, room: number, manner: Manner, isNew: boolean): Word[][] {
+function saysOf(model: Model, isLit: boolean, room: number, manner: Manner, isNew: boolean): Part[][] {
   const { name, count, out } = model
   const dim = { dim: true } as const
   const title: Part = { text: cut(modelName(name), Math.min(MODEL, room), manner), ...(isLit ? { strong: true } : dim) }
@@ -153,7 +155,9 @@ function pictureOf(scene: Scene, width: number): { source: string; alt: string }
   const [part, { height }] = [width / all.length, sizeOf('haiku')]
   const busy = all.filter(({ model }) => model.states.working)
   const middle = (spot: number): number => Math.round(part * (spot + 0.5))
-  const events = eventsIn(scene)
+  // Each picture plays from its start, so an older event would play again as a newer one comes in or goes.
+  const newest = Math.max(...scene.agents.map(({ started, ended }) => ended ?? started ?? 0))
+  const events = scene.now - newest < LATELY ? eventsIn(scene, newest - TOGETHER) : []
   const beats = Math.max(0, ...events.map(event => lengthOf({ ...event, beat: 0 })))
   const actsAt = (beat: number): Act[] => events.map(event => ({ ...event, beat })).filter(act => beat < lengthOf(act))
   const styles: string[] = []
@@ -162,7 +166,7 @@ function pictureOf(scene: Scene, width: number): { source: string; alt: string }
     const rest = { stance: restOf(eyes), isLit }
     const once = Array.from({ length: beats }, (_, beat): Shown | undefined => { const stance = moveOf(name, spot, actsAt(beat)); return stance && { stance, isLit: true } })
     const loop = isBusy ? figureOf(name).works.map((step): Shown => ({ stance: { step, eyes: 'open' }, isLit: true })) : []
-    const draw = ({ stance: { step, eyes }, isLit }: Shown): string => `<g${isLit ? '' : ' opacity=".55"'}>${shapesOf(name, step, eyes, isLit ? figureOf(name).body : GREY)}</g>`
+    const draw = ({ stance: { step, eyes }, isLit }: Shown): string => `<g${isLit ? '' : ' opacity=".55"'}>${shapesOf(name, step, eyes, isLit ? figureOf(name).body : NEUTRAL)}</g>`
     const moves = loop.length || once.some(Boolean) ? movingFigure(`f${spot}x`, rest, once, loop, busy.findIndex(one => one.at === at), busy.length, draw) : undefined
     if (moves) styles.push(moves.style)
     return `<g transform="translate(${middle(spot) - sizeOf(name).width / 2} 0)">${moves?.drawn ?? draw(rest)}</g>`
@@ -180,20 +184,20 @@ function pictureOf(scene: Scene, width: number): { source: string; alt: string }
     styles.push(`${blink(`w${n}`, shows.length, EVENT, beat => !!shows[beat])}.w${n}{opacity:0;animation:w${n} ${EVENT}s step-end}`)
     return `<path class="w${n}" transform="translate(${x + sizeOf(all[at]!.model.name).width / 2 - 4} 8)" d="${kind === 'done' ? TICK : CROSS}" fill="none" stroke="${kind === 'done' ? figureOf(all[at]!.model.name).body : BADGE.failed}" stroke-width="2.6"/>`
   }).join('')
-  const style = styles.length ? `<style>${styles.join('')}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>` : ''
+  const style = styles.length ? plays(styles.join('')) : ''
   return { alt: altOf({ rungs: scene.models, beads: scene.agents }),
-    source: svg(width, height + GROUND, `${style}<path d="M0 ${height + 1}H${width}" stroke="${GREY}" stroke-opacity=".5" stroke-width="1.5"/>${figures.join('')}${signs}`) }
+    source: svg(width, height + GROUND, `${style}<path d="M0 ${height + 1}H${width}" stroke="${NEUTRAL}" stroke-opacity=".5" stroke-width="1.5"/>${figures.join('')}${signs}`) }
 }
 
 const FACE = { width: 22, height: 18 }
-const BADGE = { failed: '#D9505C', stopped: '#E0A21B' } as const
+const BADGE = { failed: BAD, stopped: '#E0A21B' } as const
 /** A figure's face before an agent of an app: awake at work, asleep once done, and with a badge where it failed or was stopped. */
 function face(state: State, model: string | undefined): Icon {
   const name = model ?? ''
   const { width, height } = sizeOf(name)
   const isLit = state === 'working' || state === 'failed' || state === 'stopped'
   const scale = FACE.height / (height - 16)
-  const drawn = shapesOf(name, state === 'failed' ? SORRY : REST, state === 'failed' ? 'cross' : state === 'working' || state === 'waiting' ? 'open' : 'shut', isLit ? figureOf(name).body : GREY)
+  const drawn = shapesOf(name, state === 'failed' ? SORRY : REST, state === 'failed' ? 'cross' : state === 'working' || state === 'waiting' ? 'open' : 'shut', isLit ? figureOf(name).body : NEUTRAL)
   const badge = state === 'failed' ? `<circle cx="18" cy="4" r="4" fill="${BADGE.failed}"/><path d="M16.4 2.4l3.2 3.2m0-3.2l-3.2 3.2" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round"/>`
     : state === 'stopped' ? `<circle cx="18" cy="4" r="4" fill="${BADGE.stopped}"/><rect x="16.5" y="2.5" width="3" height="3" fill="#000000"/>` : ''
   return { ...FACE, source: svg(FACE.width, FACE.height, `<g transform="translate(${((FACE.width - width * scale) / 2).toFixed(2)} ${(-16 * scale).toFixed(2)}) scale(${scale.toFixed(4)})"${isLit ? '' : ' opacity=".6"'}>${drawn}</g>${badge}`) }
@@ -206,13 +210,13 @@ export const cast: Look = {
   terminal: (kit, scene, width) => {
     const { models, manner, counts } = scene
     if (!models.length) return []
-    const picture = (rows: readonly Part[][]): Picture => ({ rows: rows.length, drawn: kit.Box({ flexDirection: 'column', children: rows.map(parts => line(kit, parts)) }) })
+    const picture = (rows: readonly Part[][]): Picture => ({ rows: rows.length, drawn: rowsIn(kit, rows) })
     const [stage, lines] = [manner === 'bars' ? stageOf(scene, width) : undefined, linesOf(scene, width)]
     const small = [...(stage && counts.length ? [] : [picture(lines)]), picture([lineOf(scene, width)])]
     if (!stage) return small
     const rows = castRows(stage)
     // It stays a `Client` once nothing works, so that the last end is seen too. At rest that has no timer.
-    const figures = counts.length ? kit.Client({ key: 'cast', module: './cast-moving.ts', props: stage, width, height: rows.length }) : drawnRows(kit, rows)
+    const figures = counts.length ? kit.Client({ key: 'cast', module: './cast-moving.ts', props: stage, width, height: rows.length }) : rowsIn(kit, rows)
     // Before the first agent the lines say what work each figure gets.
     return [counts.length ? { rows: rows.length, drawn: figures } : { rows: rows.length + 1 + lines.length, drawn: kit.Box({ flexDirection: 'column', children: [figures, line(kit, []), picture(lines).drawn] }) }, ...small]
   },

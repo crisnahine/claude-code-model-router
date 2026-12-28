@@ -2,14 +2,14 @@
 // porter's lift stands where the last one started.
 import { modelMark, modelName, money, size, stateMark, styleOf } from '../marks'
 import type { Part } from '../marks'
+import { line } from '../parts'
+import { WIDEST } from '../svg'
 import { MARKS } from './look'
 import type { Look, Picture, TerminalKit } from './look'
-import { drawnRows, glyphsOf, houseRows } from './night-house'
+import { glyphsOf, houseRows } from './night-house'
 import type { Floor, House, Light, Size } from './night-house'
 import { iconOf, nightOf } from './night-svg'
 import type { Actor, Model, Scene } from './scene'
-
-const WIDEST = 2000 // pixels. An app shrinks the picture to the pane's own width
 
 const lightOf = ({ state, isSeen }: Pick<Actor, 'state' | 'isSeen'>): Light => (state === 'done' || state === 'ended' || isSeen ? 'dark' : state)
 /** From $1,000 on with no cents, so that a floor keeps its width. */
@@ -26,14 +26,15 @@ export function houseOf({ models, agents }: Scene): House {
   return { floors, lift: last?.at ?? Math.max(0, models.length - 1), ...(last ? { last: last.id } : {}), from: Object.fromEntries(agents.flatMap(({ id, from }) => (from === undefined ? [] : [[id, from]]))) }
 }
 
-/** The house as one line: each model that has agents, with how many work, failed, were stopped and are over. Where that has no room, with how many it has. */
-function lineOf({ models, manner }: Scene, width: number): Part[] | undefined {
+/** The house as one line: each model that has agents, with how many of its windows are of each kind. Where that has no room, with how many agents it has. */
+function lineOf({ models, agents, manner }: Scene, width: number): Part[] | undefined {
   const used = models.filter(({ count }) => count)
   const tint = (name: string): Pick<Part, 'color'> => (styleOf(name) ? { color: styleOf(name)!.color } : {})
   const mark = ({ name }: Model): Part => ({ text: `${modelMark(name, manner)} `, ...tint(name) })
   const { windows } = glyphsOf(manner)
-  const told = ({ name, count, states }: Model): Part[] => {
-    const at = (state: 'working' | 'waiting' | 'failed' | 'stopped', look: Omit<Part, 'text'>): [Part, number] => [{ text: windows[state], ...look }, states[state] ?? 0]
+  const told = (model: Model): Part[] => {
+    const { name, count } = model
+    const at = (light: Light, look: Omit<Part, 'text'>): [Part, number] => [{ text: windows[light], ...look }, agents.filter(one => models[one.at] === model && lightOf(one) === light).length]
     const open = [at('working', tint(name)), at('waiting', tint(name)), at('failed', { color: 'error', strong: true }), at('stopped', { color: 'warning', strong: true })]
     const some = [...open, [{ text: windows.dark, dim: true as const }, count - open.reduce((sum, [, n]) => sum + n, 0)] as [Part, number]]
     return some.filter(([, n]) => n).flatMap(([part, n]) => [{ ...part, text: ` ${part.text}` }, { text: String(n), ...(part.dim ? { dim: true as const } : {}) }])
@@ -53,7 +54,7 @@ function terminal(kit: TerminalKit, scene: Scene, width: number): Picture[] {
     return [{ rows: rows.length, drawn: kit.Client({ key: 'night', module: './night-moving.ts', props: { house, width, size, manner }, width, height: rows.length }) }]
   })
   const parts = lineOf(scene, width)
-  return [...houses, ...(parts ? [{ rows: 1, drawn: drawnRows(kit, [parts]) }] : [])]
+  return [...houses, ...(parts ? [{ rows: 1, drawn: line(kit, parts) }] : [])]
 }
 
 const SIGNED = 6 // windows in the sign, before the words that count them

@@ -1,13 +1,12 @@
 // The cast in a terminal as rows of cells: who stands where, what each says of itself, and how one step of a movement looks. `cast.ts` draws it at rest, and
 // `cast-moving.ts` while something moves.
-import type { ClientElements, RenderElement } from 'claude-code'
 import { ROUTE, stateColor, stateMark } from '../marks'
+import type { Part } from '../marks'
 import { acrossOf, cellsOf, figureOf, INK, REST, SORRY } from './figures'
 import type { Eyes, Step } from './figures'
 
-export type Word = { text: string; color?: string; dim?: true; strong?: true }
 /** One figure. `x` is where it stands, `says` what is written beside it or under it, and `isLit` whether it has its colour. */
-export type Player = { name: string; x: number; isLit: boolean; isBusy: boolean; eyes: Eyes; says: Word[][] }
+export type Player = { name: string; x: number; isLit: boolean; isBusy: boolean; eyes: Eyes; says: Part[][] }
 /** What happened lately: an agent started on the figure `at`, was moved there `from` another, ended or failed. */
 export type Event = { id: string; at: number; from?: number; kind: 'start' | 'done' | 'failed' }
 /** `isUnder`: the words stand under the figures. */
@@ -43,28 +42,21 @@ export function overOf({ kind, from, beat }: Act): { way: number } | 'done' | 'f
 
 export const ASLEEP = 'inactive' // a terminal of 16 colors draws `subtle` in the color of the pane's own ground
 
-type Run = Word & { back?: string }
-type Spot = Run & { x: number }
-/** Spots from left to right as one row of runs, the same beside the same in one. */
-function rowOf(spots: readonly Spot[]): Run[] {
-  const [runs, sorted] = [[] as Run[], [...spots].sort((a, b) => a.x - b.x)]
+type Spot = Part & { x: number }
+/** Spots from left to right as one row, with the gaps between them. */
+function rowOf(spots: readonly Spot[]): Part[] {
+  const [runs, sorted] = [[] as Part[], [...spots].sort((a, b) => a.x - b.x)]
   let end = 0
   for (const { x, ...run } of sorted) {
     if (x < end) continue
-    const last = runs.at(-1)
-    const gap = ' '.repeat(x - end)
-    if (last && !last.back && gap) last.text += gap
-    else if (gap) runs.push({ text: gap })
-    const before = runs.at(-1)
-    if (before && before.color === run.color && before.back === run.back && before.dim === run.dim && before.strong === run.strong) before.text += run.text
-    else runs.push({ ...run })
+    runs.push({ text: ' '.repeat(x - end) }, run)
     end = x + run.text.length
   }
   return runs
 }
 
 /** The rows of the stage. Over the heads there is one for a hop, for an agent on its way, and for the mark of one that ended. */
-export function castRows({ players, isUnder }: Stage, acts: readonly Act[] = []): Run[][] {
+export function castRows({ players, isUnder }: Stage, acts: readonly Act[] = []): Part[][] {
   const middle = (one: Player): number => one.x + Math.floor(acrossOf(one.name) / 4)
   const over = acts.flatMap((act): Spot[] => {
     const [shows, player, start] = [overOf(act), players[act.at], players[act.from ?? act.at]]
@@ -96,8 +88,3 @@ export function castRows({ players, isUnder }: Stage, acts: readonly Act[] = [])
   }
   return rows.map(rowOf)
 }
-
-/** The rows as text of a terminal. */
-export const drawnRows = ({ Box, Text }: Pick<ClientElements, 'Box' | 'Text'>, rows: readonly Run[][]): RenderElement =>
-  Box({ flexDirection: 'column', children: rows.map(runs => Text({ wrap: 'truncate-end', children: runs.length ? runs.map(({ text, color, back, dim, strong }) =>
-    Text({ ...(color ? { color } : {}), ...(back ? { backgroundColor: back } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), children: text })) : ' ' })) })

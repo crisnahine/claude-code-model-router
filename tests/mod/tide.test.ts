@@ -261,3 +261,8 @@ test('a model that nobody knows and an agent with no price or start are drawn as
   assert.equal(curve(given).missing, 1)
   assert.doesNotThrow(() => app(given))
 })
+
+test('where no agent has a time on record, no picture gives one', () => {
+  const none: Given[] = [[OPUS, HOUR, undefined, 'ended'], [HAIKU, HOUR, undefined, 'idle']]
+  for (const width of [30, 60, 100]) for (const { drawn } of pictures(none, width)) assert.doesNotMatch(said(drawn).join('\n'), /\d:\d\d|\bnow\b/)
+})

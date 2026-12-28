@@ -2,7 +2,8 @@
 // file on its own drawing thread. Between two events no timer runs, so a house at rest costs nothing.
 import type { ClientModule } from 'claude-code'
 import type { Manner } from '../marks'
-import { drawnRows, houseRows } from './night-house'
+import { rowsIn } from '../parts'
+import { houseRows } from './night-house'
 import type { House, Light, Motion, Size } from './night-house'
 
 const BEAT_MS = 120
@@ -77,7 +78,7 @@ const Moving: ClientModule<{ house: House; width: number; size: Size; manner: Ma
     shift.stop?.()
     shift.stop = undefined
   }
-  return drawnRows(surface.elements, houseRows(house, width, size, manner, motion) ?? [])
+  return rowsIn(surface.elements, houseRows(house, width, size, manner, motion) ?? [])
 }
 
 export default Moving

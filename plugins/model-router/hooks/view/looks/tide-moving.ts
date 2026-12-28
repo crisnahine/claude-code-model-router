@@ -1,7 +1,8 @@
 // The tide while an agent works. Claude Code draws this file on its own drawing thread, so what moves costs no redraw of the pane. The water moves
 // for a moment as an agent starts, is moved, ends or fails, and then rests with no timer.
 import type { ClientModule } from 'claude-code'
-import { drawn, tideLines } from './tide-drawn'
+import { rowsIn } from '../parts'
+import { tideLines } from './tide-drawn'
 import type { Drawing, Moment } from './tide-drawn'
 
 /** The newest agent at work, how many failed or were stopped, and whether that agent began a moment ago. */
@@ -50,7 +51,7 @@ const Water: ClientModule<{ drawing: Drawing; news: News }, Moving> = ({ drawing
     }
     surface.setState(now)
   }
-  return drawn(surface.elements, tideLines(drawing, surface.isMotionReduced ? undefined : momentOf(now!, works, news)))
+  return rowsIn(surface.elements, tideLines(drawing, surface.isMotionReduced ? undefined : momentOf(now!, works, news)))
 }
 
 export default Water

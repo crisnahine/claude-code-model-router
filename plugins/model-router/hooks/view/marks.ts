@@ -5,10 +5,12 @@ export { isTelling, money } from '../core/usage'
 // `bars` draws in a terminal, `plain` in one where only ASCII is sure to draw, `spoken` in one that a screen reader reads, `app` everywhere
 // else.
 export type Manner = 'bars' | 'plain' | 'spoken' | 'app'
-export type Part = { text: string; color?: string; dim?: true; strong?: true; struck?: true }
+/** `back` is the ground behind the text, in a terminal. */
+export type Part = { text: string; color?: string; back?: string; dim?: true; strong?: true; struck?: true }
 
 // One color and one mark per family. The name always sits beside them. The hexes are for an app's
 // drawings, which no theme color reaches: `mid` reads on a light page and a dark one, `dark` on the map's own dark ground.
+export const [NEUTRAL, BAD, HALTED] = ['#8A8F98', '#D9505C', '#B97D12'] // each reads on a light page and a dark one
 type Family = 'haiku' | 'sonnet' | 'opus' | 'fable'
 type Style = { name: string; color: string; bar: string; plain: string; bars: number; mid: string; dark: string }
 export const FAMILIES: Readonly<Record<Family, Style>> = {
@@ -128,6 +130,16 @@ export const dot = (manner: Manner): Part => ({ text: manner === 'plain' ? ' - '
 export const joined = (groups: readonly (readonly Part[])[], manner: Manner): Part[] =>
   groups.filter(group => group.length).flatMap((group, at) => (at ? [dot(manner), ...group] : [...group]))
 export const size = (parts: readonly Part[]): number => parts.reduce((sum, part) => sum + part.text.length, 0)
+/** Neighbors that look the same become one part, so that a row of cells is a few nodes. */
+export function merged(parts: readonly Part[]): Part[] {
+  const out: Part[] = []
+  for (const part of parts) {
+    const last = out.at(-1)
+    if (last && last.color === part.color && last.back === part.back && last.dim === part.dim && last.strong === part.strong) out[out.length - 1] = { ...last, text: last.text + part.text }
+    else if (part.text) out.push(part)
+  }
+  return out
+}
 export const textOf = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
 
 // Letters of two cells: Chinese, Japanese, Korean, emoji, and a sign that is drawn as one.

@@ -147,25 +147,24 @@ test('the pane draws in 40 columns, in 6 rows, and in ASCII', async ($, on) => {
   }
 })
 
-test('each look draws on every surface, with none to many agents, in a wide and a narrow pane', async ($, on) => {
+// A test has five seconds, which one for all the looks can take on a slow machine.
+for (const name of Object.keys(LOOKS)) test(`the look ${name} draws on every surface, with none to many agents, in a wide and a narrow pane`, async ($, on) => {
   const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2', 'claude-nova-7-1']
   const board = (count: number): object => ({ ...BOARD, agents: Array.from({ length: count }, (_, at) => ({ ...(at % 3 ? DONE : at % 2 ? FAILED : WORKING), id: `a${at}`, name: `task ${at}`, model: MODELS[at % 5], call: at % 4 ? undefined : 't1' })) })
   const state: Record<string, unknown> = { routes: ROUTES }
   const failures: string[] = [] // the pane then has the list alone, with nothing missing that is asked for below
   on('ui.log', (_, { text }) => { failures.push(text); return { value: undefined } })
   holding(on, state)
-  for (const name of Object.keys(LOOKS)) {
-    state.look = { on: name, over: [FIRST] }
-    for (const count of [0, 1, 5, 25]) {
-      state.board = board(count)
-      for (const surface of SURFACES) {
-        for (const [bodyColumns, bodyRows] of [[28, 12], [60, 40], [110, 60]] as const) {
-          const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns, scroll: { offset: 0, bodyRows } } })
-          expect((await ui.findAll({ type: 'Button' })).map(({ key }: { key?: string }) => key)).toContain('look')
-          expect(await wordsOf(ui)).toContain(count ? 'working' : 'No agent')
-          expect([name, count, surface, bodyColumns, failures.splice(0)]).toEqual([name, count, surface, bodyColumns, []])
-          await ui.unmount()
-        }
+  state.look = { on: name, over: [FIRST] }
+  for (const count of [0, 1, 5, 25]) {
+    state.board = board(count)
+    for (const surface of SURFACES) {
+      for (const [bodyColumns, bodyRows] of [[28, 12], [60, 40], [110, 60]] as const) {
+        const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns, scroll: { offset: 0, bodyRows } } })
+        expect((await ui.findAll({ type: 'Button' })).map(({ key }: { key?: string }) => key)).toContain('look')
+        expect(await wordsOf(ui)).toContain(count ? 'working' : 'No agent')
+        expect([name, count, surface, bodyColumns, failures.splice(0)]).toEqual([name, count, surface, bodyColumns, []])
+        await ui.unmount()
       }
     }
   }

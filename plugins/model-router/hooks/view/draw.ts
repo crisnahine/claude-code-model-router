@@ -75,13 +75,13 @@ export async function drawAnswer($: EngineInterface, e: RenderInput<'CommandOutp
 
 /** The line under a terminal's prompt, below the person's own. */
 export async function drawStatus($: EngineInterface, e: RenderInput<'StatusLine'>, own: RenderElement, look: Look): Promise<RenderElement> {
-  const [{ value: view }, { value: board }] = await Promise.all([$.state.get(ROUTES), $.state.get(BOARD)])
+  const [{ value: view }, { value: board }, { value: unfolded }] = await Promise.all([$.state.get(ROUTES), $.state.get(BOARD), $.state.get(UNFOLDED)])
   const rows = e.props.maxRows - (e.props.text?.split('\n').length ?? 0)
   if (!board || rows <= 0) return own
   const kit = $.ui.resolve(e)
   const manner = await mannerOf($, e.surface, view)
   const gone = look.isOverTime ? (await $.state.get(GONE)).value ?? [] : []
-  const mark = look.sign(sceneOf({ view, board, gone, manner }))
+  const mark = look.sign(sceneOf({ view, board, gone, seen: unfolded?.seen, manner }))
   const room = e.props.columns - ASIDE
   const parts = statusParts(board, manner, room - size(mark), some => rowsOf(textOf([...mark, ...some]), room) <= rows)
   return kit.Box({ flexDirection: 'column', children: [...(e.props.text ? [own] : []), line(kit, [...mark, ...parts], 'wrap')] })

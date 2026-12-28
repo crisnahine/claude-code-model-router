@@ -162,3 +162,13 @@ test('an app\'s picture moves only while an agent works or has just ended, and r
   assert.equal(new Set(icons).size, 4)
   assert.equal(new Set(FAMILIES.map(name => cast.stateIcon('done', name).source)).size, 4)
 })
+
+test('an app plays an event once, also where another comes while it is still in sight', () => {
+  const [moved, next] = [NOW, NOW + 1500]
+  const pictures = [0, 1, 1.5, 2, 3, 4, 5].map(seconds => {
+    const now = NOW + seconds * 1000
+    const agents = [agent('a', 'haiku', { ...working, started: moved, call: 'moved' }), ...(now >= next ? [agent('b', 'sonnet', { ...working, started: next })] : [])]
+    return all(cast.app(kit(), { ...scene(agents, { manner: 'app' }), now }, 400) as any, 'Svg')[0]!.props.source as string
+  })
+  assert.equal([...new Set(pictures)].filter(one => one.includes('<rect') && one.includes('class="w')).length, 1)
+})

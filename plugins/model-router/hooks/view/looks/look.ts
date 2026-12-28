@@ -13,6 +13,8 @@ export type AppKit = Elements[Exclude<keyof Elements, 'terminal'>]
 export type Picture = { rows: number; drawn: RenderElement; hasSums?: true }
 export type Icon = { source: string; width: number; height: number }
 
+export const NARROW = 52 // with fewer cells than this an agent's time and cost leave the row of its name, and no list is a table
+
 /** An agent as a line of a table says it. `isQuiet`: it is done, or the person has seen how it ended. */
 export type Line = { name: string; state: State; model?: string; time: string; cost: string; isQuiet: boolean }
 
@@ -36,8 +38,8 @@ export type Look = {
   /** The picture in an app says the counts and the cost of the agents. */
   hasAppSums?: true
   /** The list as a table in a terminal: what a line for an agent shows, in one row, and the head over them. The pane makes each line a button, so no `Client`
-   *  can stand in it. A pane under 52 cells has its own lines. */
-  table?: { head: (kit: TerminalKit, width: number, manner: Manner) => RenderElement; row: (kit: TerminalKit, line: Line, width: number, manner: Manner) => RenderElement }
+   *  can stand in it. A pane under `NARROW` cells has its own lines. */
+  table?: { head: (kit: TerminalKit, width: number) => RenderElement; row: (kit: TerminalKit, line: Line, width: number, manner: Manner) => RenderElement }
   /** The same in an app: an agent in one row of about `columns`, in place of a card. A pane under 40 columns keeps the cards. `was`: the state it had until
    *  a moment ago, where that is known. */
   appRow?: (kit: AppKit, line: Line & { was?: State | 'none' }, columns: number) => RenderElement

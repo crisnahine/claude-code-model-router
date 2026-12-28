@@ -1,12 +1,12 @@
 // The drawings an app shows as pictures. The map keeps its own dark ground, like the plugin's logo, so it reads the same on a light page
 // and a dark one; the small marks use one shade that reads on both. A picture changes only when an agent starts, ends or moves.
-import { crosses, folded, sharesOf } from './ladder'
+import { crosses, folded, sharesOf, sumOf } from './ladder'
 import type { Bead, Ladder } from './ladder'
-import { cut, FAMILIES, MODEL, modelName, money, ORDER, styleOf } from './marks'
+import { BAD, cut, FAMILIES, HALTED, MODEL, modelName, money, NEUTRAL, ORDER, styleOf } from './marks'
 import type { State } from './marks'
 
 export const [GROUND, EDGE, RAIL, INK, FAINT, ROUTE, FAILED] = ['#0F1828', '#22304B', '#2C3E60', '#E7EDF6', '#9BA9BD', '#FFB23E', '#FF8088']
-const NEUTRAL = '#8A8F98'
+export const WIDEST = 2000 // pixels. An app shrinks a picture to the pane's own width, which no count of columns tells to the pixel
 const ROW = 34
 const LEFT = 16
 const COSTS = 62
@@ -21,6 +21,10 @@ const [STRONG, QUIET, AT_END] = [`font-size="13" font-weight="600" fill="${INK}"
 export const words = (text: string, x: number, y: number, look: string): string => `<text x="${x}" y="${y}" ${look}>${safe(text)}</text>`
 export const svg = (width: number, height: number, body: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`
+
+/** The styles of what plays in a picture, and that nothing does for a person who asked for less motion. */
+export const plays = (styles: string): string => `<style>${styles}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>`
+export const shadeOf = (state: State, model: string | undefined): string => (state === 'failed' ? BAD : state === 'stopped' ? HALTED : styleOf(model)?.mid ?? NEUTRAL)
 
 /** Four bars of rising height, as many of them filled as the family is strong; a diamond for a family not known here. */
 export function bars(model: string, x: number, y: number, shade: 'mid' | 'dark'): string {
@@ -50,7 +54,7 @@ const MOTION = '<style>.halo{animation:h 1.8s ease-out infinite;transform-origin
   + '@media (prefers-reduced-motion:reduce){.halo,.way{animation:none}}</style>'
 
 export const stateIcon = (state: State, model: string | undefined): string =>
-  svg(18, 18, `${state === 'working' ? MOTION : ''}<g transform="translate(9 9)">${shape(state, state === 'failed' ? '#D9505C' : state === 'stopped' ? '#B97D12' : styleOf(model)?.mid ?? NEUTRAL, state === 'done' || state === 'failed' ? '#FFFFFF' : 'none')}</g>`)
+  svg(18, 18, `${state === 'working' ? MOTION : ''}<g transform="translate(9 9)">${shape(state, shadeOf(state, model), state === 'done' || state === 'failed' ? '#FFFFFF' : 'none')}</g>`)
 
 function wayOf({ at, from, state }: Bead, x: number, y: (row: number) => number): string {
   if (from === undefined) return ''
@@ -102,7 +106,7 @@ export function mapOf({ rungs, beads }: Ladder, width: number): { source: string
       : `<path d="M${rails} ${y(row)}H${end}" stroke="${RAIL}" stroke-width="2" stroke-linecap="round"${out ? ' stroke-dasharray="2 6"' : ''}/>`
     return `<g${out ? ' opacity=".7"' : ''}>${bars(name, LEFT, y(row) - 6, 'dark')}${words(cut(modelName(name), Math.floor((rails - names) / 8), 'app'), LEFT + 22, y(row) + 4.5, STRONG)}</g>${rail}`
       + (count ? words(String(count), end + tally, y(row) + 4.5, STRONG + AT_END) : '')
-      + (hasCosts && usd ? words(`${isShort ? '>' : ''}${money(usd)}`, width - LEFT, y(row) + 4.5, QUIET + AT_END) : '')
+      + (hasCosts && usd ? words(sumOf({ usd, isShort }), width - LEFT, y(row) + 4.5, QUIET + AT_END) : '')
   })
   const height = rungs.length * high + 16
   const parts = (shares ?? []).map(({ share, working }, row) => {

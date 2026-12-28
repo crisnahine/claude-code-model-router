@@ -334,7 +334,7 @@ A look is what the pane draws over its list. The list, its order and its buttons
 | :- | :- |
 | `cast` | Four small figures, one for each model, the weakest on the left. [What they do](#the-cast) says how your agents are |
 | `night` | The night shift: a house with a floor for each model, the strongest on top. [Its windows](#the-night-shift) are the agents |
-| `board` | Large numbers for what works, failed, is done and what it cost, then each model's sums and what happened last. What changed flips for less than a second. In a terminal of 57 columns or more, and in an app of 40, the list is a table |
+| `board` | Large numbers for what works, failed, is done and what it cost, then each model's sums, and in a terminal what happened last. What changed flips for less than a second. In a terminal of 57 columns or more, and in an app of 40, the list is a table |
 | `tide` | [The tide](#the-tide): the session as a curve over time, the newest at the right. It is as high as agents worked at once, with an area for each model |
 | `ladder` | [A line for each model](#the-ladder-look), the strongest on top, with a mark for each agent on the one it runs on |
 
@@ -346,11 +346,11 @@ The button **look** names the one that is on, and a press goes to the next. It c
 - **Asleep, in gray:** no agent works there.
 - **Bent, with crossed eyes:** an agent failed there. It stays so until you press **seen**, or until another agent works on that model.
 - **A small parcel over their heads:** the router moved an agent. The parcel goes from the model it would have had to the one it got.
-- **A hop:** an agent ended well, or the figure got a parcel.
+- **A hop:** an agent started there or ended well.
 
-The figures move for a moment when an agent starts, is moved, ends or fails, and else only while one works. They hold still where you asked Claude Code or your system for less motion, and a terminal also holds them still while its window isn't in front. Four bars stand for the models in one line, as in `▅ Opus`. In the pane's top line and under the prompt those of the models at work have color.
+The figures move for a moment when an agent starts, is moved, ends or fails, and else only while one works. They hold still where you asked Claude Code or your system for less motion, and a terminal also holds them still while its window isn't in front. Four bars stand for the models in one line, as in `▅ Opus`. Under the prompt only those of the models at work have color.
 
-Beside each figure stand its agents at work, failed, stopped and waiting, then their number and cost. A pane with little width has these words under the figures. One with few rows has each model as a line, or all in one. So has a terminal without color marks, where Haiku's mark is `.`.
+Beside each figure stand its agents at work, failed, stopped and waiting, then their number and cost. A pane with little width has these words under the figures. One with few rows has each model as a line, or all in one. So has a terminal without Unicode, where Haiku's mark is `.`.
 
 ##### The night shift
 
@@ -360,7 +360,7 @@ The house looks like this, with made-up figures:
         ──────────────────────────────────────────
 ▇ Fable  │   │   │ no agent                     │
          │   │   │──────────────────────────────│
-▅ Opus   │   │   │ ▆ ▆ □ □ □ □ □ □ □ ✗ +28      │   38   $257.10
+▅ Opus   │   │   │ ▆ ▆ □ □ □ □ □ □ □ ✗ □ □ +26  │   38   $257.10
          │   │   │──────────────────────────────│
 ▃ Sonnet │   │   │ □ □ □                        │    3     $2.13
          │   │   │──────────────────────────────│
@@ -370,7 +370,7 @@ The house looks like this, with made-up figures:
 ```
 
 - Each window is one agent, the one that started last at the left. A lit one works. A dark one is done, or you have pressed **seen** for it. `✗` failed, `▬` was stopped, and `▂` waits. Without Unicode they are `*`, `.`, `x`, `#` and `~`.
-- The house keeps its size. Where a floor has more agents than windows, those at work and those that failed keep theirs as far as they fit. `+28` counts the agents that have none.
+- The house keeps its size. Where a floor has more agents than windows, those at work and those that failed keep theirs as far as they fit. `+26` counts the agents that have none.
 - As an agent starts, the porter's lift rides to its floor and its window lights up. For an agent that was moved, he first goes to the floor its call would have run on, and a line shows the way. The light goes out when the agent ends, and flickers when it fails. Then nothing moves, and nothing does with less motion set or while the terminal isn't in front.
 - With fewer rows, each floor has one. With still fewer, the house is one line that counts each model's windows by kind. An app shows the same house, or in a narrow pane a line with each model's agents.
 
@@ -392,7 +392,7 @@ At most 3 agents at once
 - The line on top gives the scale of the height, the line under the curve that of the time. Each column is as high as its busiest moment.
 - A pause in which nothing ran is left out where it would take the room of the rest. A thin line stands for it, with its length under it where that fits.
 - `✗` is a failed agent and `■` a stopped one, over the time when it ended. Where two share a column, the one that you haven't seen counts, and a failed one before a stopped one. Once you press **seen** they turn gray.
-- Fable's area has a pattern of its own, since its color is near Sonnet's. Where `NO_COLOR` is set, each model has one, and without Unicode each has a letter.
+- Fable's area has a pattern of its own, since its color is near Sonnet's. Where `NO_COLOR` is set, each model has one, and without Unicode each has its mark.
 - The router knows when an agent ran only while it has the agent on record. The top line counts those that are missing, and the curve begins where the record does.
 - As an agent starts, ends or fails, the right edge goes to its new height and a small wave runs back from it. For an agent that was moved, a line beside the names shows from which model to which. Then nothing moves, and nothing does with less motion set or while the terminal isn't in front.
 - With fewer rows the curve is lower, then one line. An app draws the same curve as a picture.

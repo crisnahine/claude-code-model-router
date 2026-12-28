@@ -2,12 +2,13 @@
 import type { RenderElement } from 'claude-code'
 import { folded } from '../ladder'
 import { modelName, styleOf } from '../marks'
+import { rowsIn } from '../parts'
 import { MARKS } from './look'
 import type { Look, Picture, TerminalKit } from './look'
 import type { Scene } from './scene'
 import { tidePicture } from './tide-app'
 import { tideOf } from './tide-curve'
-import { drawn, isBeside, keysOf, keysWide, sparkLine, tideLine, tideLines } from './tide-drawn'
+import { isBeside, keysOf, keysWide, sparkLine, tideLine, tideLines } from './tide-drawn'
 import type { Drawing } from './tide-drawn'
 import type { News } from './tide-moving'
 
@@ -30,7 +31,7 @@ function stillWater(kit: TerminalKit, scene: Scene, width: number): Picture {
   const names = Math.max(0, ...scene.models.map(({ name }) => modelName(name).length))
   const lines = scene.models.flatMap(({ name, work, out }) => folded(out ?? work ?? '', width - names - 2).map((said, at) =>
     [{ text: `${at ? '' : modelName(name)}`.padEnd(names + 2), ...(out ? { dim: true as const } : {}) }, { text: said, dim: true as const }]))
-  return { rows: lines.length + 1, drawn: drawn(kit, [...lines, [{ text: (scene.manner === 'plain' ? '_' : '▁').repeat(width), color: styleOf('haiku')!.color }]]) }
+  return { rows: lines.length + 1, drawn: rowsIn(kit, [...lines, [{ text: (scene.manner === 'plain' ? '_' : '▁').repeat(width), color: styleOf('haiku')!.color }]]) }
 }
 
 export const tide: Look = {
@@ -51,9 +52,9 @@ export const tide: Look = {
     const picture = (rows: number): Picture => {
       const drawing: Drawing = { tide: curve, keys, width, rows: Math.max(rows, least), ...style }
       const lines = tideLines(drawing)
-      return { rows: lines.length, drawn: moves ? kit.Client({ key: 'tide', module: './tide-moving.ts', props: { drawing, news }, width, height: lines.length }) : drawn(kit, lines) }
+      return { rows: lines.length, drawn: moves ? kit.Client({ key: 'tide', module: './tide-moving.ts', props: { drawing, news }, width, height: lines.length }) : rowsIn(kit, lines) }
     }
-    return [picture(TALL), picture(LOW), { rows: 1, drawn: drawn(kit, [tideLine({ keys, width, ...style }, room => tideOf(scene, room))]) }]
+    return [picture(TALL), picture(LOW), { rows: 1, drawn: rowsIn(kit, [tideLine({ keys, width, ...style }, room => tideOf(scene, room))]) }]
   },
   app: (kit, scene, width): RenderElement | undefined => tidePicture(kit, scene, width),
   sign: scene => {

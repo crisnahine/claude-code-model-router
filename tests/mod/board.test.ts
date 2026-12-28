@@ -11,7 +11,8 @@ const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
 const { terminalPane } = await import('../../plugins/model-router/hooks/view/terminal.ts')
 const { lookNamed } = await import('../../plugins/model-router/hooks/view/looks/index.ts')
 const { cellsOf } = await import('../../plugins/model-router/hooks/view/marks.ts')
-const { boardLines } = await import('../../plugins/model-router/hooks/view/looks/board-lines.ts')
+const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/scene.ts')
+const { boardLines, faceOf } = await import('../../plugins/model-router/hooks/view/looks/board-lines.ts')
 const [BOARD, LADDER] = [lookNamed('board'), lookNamed('ladder')]
 const Moving = MOVING['./board-moving.ts']!
 
@@ -227,4 +228,12 @@ test('no name of an agent or a model gets into a picture of an app', () => {
   const evil = '"/><script>x</script>'
   const drawn = inApp({ ...session(0), now: NOW, agents: [{ id: 'e', name: evil, model: evil, status: 'running', started: NOW }] })
   for (const { source } of pictures(drawn)) assert.doesNotMatch(source, /script/)
+})
+
+test('the last line names the model that an agent was moved from in full', () => {
+  for (const [was, name] of [['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']] as const) {
+    const agents: Agent[] = [{ id: 'a', name: 'find it', model: MODELS[0]!, call: 't0', status: 'running', started: NOW }]
+    const face = faceOf(sceneOf({ view: { ...VIEW, routes: { t0: { model: 'haiku', was, why: 'it only finds' } } }, board: { routing: true, now: NOW, agents }, now: NOW, manner: 'bars' }))
+    assert.ok(boardLines(face, 'tight', 60, 'bars').some(cells => new RegExp(`from ${name} +15:20$`).test(cells.map(({ text }) => text).join(''))), name)
+  }
 })

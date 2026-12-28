@@ -1,7 +1,7 @@
 // The ladder: a rung for each model, the strongest on top, and on it a bead for each agent that ran there, in the order they started.
 // An agent that was moved hangs from the rung it would have run on. Where the beads have no room, each rung shows its share of the agents.
 import type { PluginState } from 'claude-code'
-import { chip, cut, familyOf, isTelling, MODEL, modelName, money, ROUTE, size, stateColor, stateMark, stateOf, styleOf } from './marks'
+import { chip, cut, familyOf, isTelling, MODEL, merged, modelName, money, ROUTE, size, stateColor, stateMark, stateOf, styleOf } from './marks'
 import type { Manner, Part, State } from './marks'
 
 export type Routes = PluginState['model-router']['routes']
@@ -107,16 +107,8 @@ function markAt(ladder: Ladder, bead: Bead, row: number, manner: Manner): Part |
   return row > Math.min(bead.at, bead.from) && row < Math.max(bead.at, bead.from) ? { text: isPlain ? '|' : '│', color: ROUTE } : undefined
 }
 
-/** Neighbors that look the same become one part, so a rail is a few nodes and not one for each cell. */
-function merged(parts: readonly Part[]): Part[] {
-  const out: Part[] = []
-  for (const part of parts) {
-    const last = out.at(-1)
-    if (last && last.color === part.color && last.dim === part.dim && last.strong === part.strong) out[out.length - 1] = { ...last, text: last.text + part.text }
-    else out.push(part)
-  }
-  return out
-}
+/** What a model's agents cost. `>`: it is the least that it can be. */
+export const sumOf = ({ usd, isShort }: Pick<Rung, 'usd' | 'isShort'>): string => (usd ? `${isShort ? '>' : ''}${money(usd)}` : '')
 
 /** The words of `text` in lines of `room` cells, each as full as it gets. */
 export function folded(text: string, room: number): string[] {
@@ -144,7 +136,7 @@ function shareCells(name: string, { share, working }: { share: number; working: 
 export function ladderLines(ladder: Ladder, width: number, manner: Manner, frame?: number): Part[][] {
   const { rungs, beads } = ladder
   const names = Math.min(MODEL, Math.max(0, ...rungs.map(({ name }) => modelName(name).length)))
-  const tallies = rungs.map(({ count, usd, isShort }) => ({ count: count ? String(count) : '', cost: usd ? `${isShort ? '>' : ''}${money(usd)}` : '' }))
+  const tallies = rungs.map(({ count, usd, isShort }) => ({ count: count ? String(count) : '', cost: sumOf({ usd, isShort }) }))
   const [counts, costs] = [Math.max(0, ...tallies.map(one => one.count.length)), Math.max(0, ...tallies.map(one => one.cost.length))]
   const isWide = width >= 44
   const right = beads.length ? 2 + counts + (isWide && costs ? 2 + costs : 0) : 0

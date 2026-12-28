@@ -6,6 +6,7 @@ import { costOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
 import { listOf, mostOf, sightOf, sortedOut, whenOf, within } from './list'
 import type { Group, Listing } from './list'
+import { NARROW } from './looks/look'
 import type { Line, Look } from './looks/look'
 import { sceneOf } from './looks/scene'
 import type { Scene } from './looks/scene'
@@ -20,7 +21,6 @@ type Block = { rows: number; drawn: RenderElement; unfolded?: number; hasMargins
 const LEAST = 9 // where not all agents have room, a pane with fewer rows than this has no buttons
 const ROOMY = 12 // with fewer rows than this its buttons keep to one
 const COUNTED = 3 // with fewer rows than this, Claude Code draws no line under a list that says how much more it holds
-const NARROW = 52 // with fewer cells than this an agent's time and cost leave the row of its name
 const TINY = 10 // no pane is counted narrower
 const SLIM = 30 // with fewer cells than this no name is cut, since little of it would be left
 const [LATEST, FEWEST] = [5, 3] // of those that are over, the rows there have to be with the whole of what stands over them, and with less
@@ -279,7 +279,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
     return page(kit, [top, ...pictures, ...said, ...sums, scroller(kit, cards, 0, LEFT), tools], 0).drawn
   }
   const card = draws.at(-1)![0]
-  const heading: Block[] = shown.look.table && width >= NARROW ? [{ rows: 1, hasMargins: true, drawn: kit.Box({ paddingLeft: LEFT, paddingRight: RIGHT, children: shown.look.table.head(kit, width, manner) }) }] : []
+  const heading: Block[] = shown.look.table && width >= NARROW ? [{ rows: 1, hasMargins: true, drawn: kit.Box({ paddingLeft: LEFT, paddingRight: RIGHT, children: shown.look.table.head(kit, width) }) }] : []
   const listed = (list: Block): Block => (heading.length ? together(kit, [...heading, list]) : list)
   const [rowsDrawn, folds, sorted] = [new Map<Row, Map<string, Block>>(), new Map<number, Fold>(), sortedOut(agents, shown.seen)]
   const shut = { ...shown, open: null } // what a press opens takes no rows
