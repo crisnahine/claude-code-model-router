@@ -78,6 +78,7 @@ class Docs(unittest.TestCase):
                 if not re.search(r"\bauto\b", text) or not re.search(r"\b(?:acts|does it) only\b|\bonly in \[?(?:an Opus|the sessions)\b|\bnever changed\b", text):
                     continue
                 found[name] = found.get(name, 0) + 1
+                self.assertNotRegex(text, r"\bmedium\b.{0,20} or (?:above|higher|more)", f"{name} turns the condition on the effort round")
                 # A link on the option's own name doesn't say that the guide has more on when it acts.
                 to_guide = [words for words in re.findall(r"\[([^\]]+)\]\((?:GUIDE\.md|docs/GUIDE\.md)?#session-routing\)|<a href=\"[^\"]*GUIDE\.md#session-routing\">(.*?)</a>", passage)
                             if re.sub(r"<[^>]+>|`", "", "".join(words)) != "session_routing"]
