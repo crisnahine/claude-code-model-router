@@ -269,6 +269,11 @@ test('under max_tier a hook that settings name runs inside it, whoever named it,
     const listed = await play({ options: { max_tier: 'opus' }, settings: { [source]: { availableModels: ['fable'] } } })
     assert.deepEqual((await merge(listed, { project: { hooks: { Stop: [group('agent', FABLE)] } } })).hooks.Stop, [group('agent', 'opus')], `${source}: Claude Code holds no hook to availableModels`)
   }
+  const nowhere = await play({ options: { max_tier: 'opus' }, model: OPUS, settings: { project: { modelOverrides: { [OPUS]: FABLE, [SONNET]: FABLE, [HAIKU]: FABLE } } } })
+  await starts(nowhere)
+  assert.deepEqual((await merge(nowhere, { project: { hooks: { Stop: [group('agent', 'fable')] } } })).hooks.Stop, [group('agent', 'fable')], 'where no name is sure to run inside, it stays')
+  await nowhere.fire('command.run', { command: 'model-router', args: 'on' })
+  assert.match(nowhere.seen.logs.join('\n'), /A hook in .* fable/i, 'and the person is told')
   const moved = await play({ options: { max_tier: 'opus' }, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: FABLE } })
   assert.notDeepEqual((await merge(moved, { user: { hooks } })).hooks.PreToolUse, hooks.PreToolUse, 'an alias that a variable runs on a stronger model')
 })
