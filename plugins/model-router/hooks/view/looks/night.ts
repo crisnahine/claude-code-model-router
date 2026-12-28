@@ -1,7 +1,7 @@
 // The night shift: a house with a floor for each model, the strongest on top. A lit window is an agent at work, a dark one an agent that is done, and the
 // porter's lift stands where the last one started.
 import { ladderLines } from '../ladder'
-import { dollars, modelMark, modelName, money, paneLine, size, stateMark, styleOf } from '../marks'
+import { dollars, markOf, modelMark, modelName, money, paneLine, size, styleOf } from '../marks'
 import type { Part } from '../marks'
 import { WIDEST } from '../svg'
 import { MARKS } from './look'
@@ -70,7 +70,7 @@ function sign({ agents, models, manner }: Scene): Part[] {
   if (manner === 'app' || manner === 'spoken') return []
   const latest = [...agents].reverse()
   const lit = latest.filter(({ state }) => state === 'working').map(({ at }): Part => ({ text: manner === 'plain' ? '*' : '▌', ...(styleOf(models[at]!.name) ? { color: styleOf(models[at]!.name)!.color } : {}) }))
-  const bad = latest.filter(one => ['failed', 'stopped'].includes(lightOf(one))).map(({ state }): Part => ({ text: stateMark(state, manner), color: state === 'failed' ? 'error' : 'warning', strong: true }))
+  const bad = latest.filter(one => ['failed', 'stopped'].includes(lightOf(one))).map(({ state }): Part => ({ ...markOf(state, undefined, manner), strong: true }))
   const shown = [...lit.slice(0, SIGNED), ...bad.slice(0, SIGNED / 2)]
   return [...(shown.length ? shown : [{ text: glyphsOf(manner).windows.dark, dim: true as const }]), { text: ' ' }]
 }

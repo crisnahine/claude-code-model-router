@@ -100,7 +100,8 @@ function linesOf({ models, manner, counts }: Scene, width: number): Part[][] {
     if (!count) return folded(said ?? NONE, Math.max(WORDS, width - size(head))).map((text, n) => [...(n ? [{ text: ' '.repeat(size(head)) }] : head), { text, dim: true }])
     const sums: Part[] = [{ text: `  ${tallies[at]!.count.padStart(most)}` }, ...(costs && width >= 44 ? [{ text: `  ${tallies[at]!.cost.padStart(costs)}`, dim: true as const }] : [])]
     const room = width - size(head) - size(sums)
-    const does = first(states.working || states.failed || states.stopped || states.waiting ? statesIn(model, manner) : [[{ text: 'resting', dim: true as const }]], Math.max(0, room), manner)
+    const told = statesIn(model, manner)
+    const does = first(told.length ? told : [[{ text: 'resting', dim: true as const }]], Math.max(0, room), manner)
     return [[...head, ...does, { text: ' '.repeat(Math.max(0, room - size(does))) }, ...sums]]
   })
 }

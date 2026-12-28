@@ -1,6 +1,6 @@
 // The pane in the desktop app, VS Code and the phone: the count, the map, what needs the person, and a card for each agent.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
-import { ALL, counts, countPart, ESTIMATES, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, sessionParts, timeOf } from './facts'
+import { ALL, counts, countPart, ESTIMATES, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, runsOf, sessionParts, timeOf } from './facts'
 import type { Shown } from './facts'
 import { costOf, endOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
@@ -71,11 +71,10 @@ function agentRow(kit: Kit, agent: Agent, shown: Shown, columns: number, draw: N
   const was = state === 'working' ? (isNew(agent.started) ? 'none' as const : undefined) : isNew(endOf(agent)) ? 'working' as const : undefined
   const isQuiet = state === 'done' || !!shown.seen?.includes(sightOf(agent))
   const row = draw(kit, { name: agent.name, state, ...(model ? { model } : {}), ...(was ? { was } : {}), time: timeOf(agent, shown.board?.now), cost: costOf(agent), isQuiet }, columns)
-  const why = textOf(joined([whyParts(route, 'app', model), effortPart(agent.effort ?? route?.effort, 'app')], 'app'))
-  const more = isUnfolded(agent, shown) ? [why, ...moreOf(agent, shown)].filter(Boolean) : []
-  return kit.Box({ key: `card-${agent.id}`, flexDirection: 'column', hover: { backgroundColor: 'userMessageBackground' }, children: [row, ...(isUnfolded(agent, shown) ? [
-    kit.Box({ flexDirection: 'column', paddingLeft: 1, paddingY: TIGHT, children: [kit.Text({ weight: 'semibold', wrap: 'wrap', children: agent.name }), ...more.map(text => kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: text }))] }),
-  ] : [])] })
+  const [, why, effort] = runsOf(agent, shown)
+  const more = [textOf(joined([why, effort], 'app')), ...moreOf(agent, shown)].filter(Boolean).map(text => kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: text }))
+  const opened = kit.Box({ flexDirection: 'column', paddingLeft: 1, paddingY: TIGHT, children: [kit.Text({ weight: 'semibold', wrap: 'wrap', children: agent.name }), ...more] })
+  return kit.Box({ key: `card-${agent.id}`, flexDirection: 'column', hover: { backgroundColor: 'userMessageBackground' }, children: isUnfolded(agent, shown) ? [row, opened] : [row] })
 }
 
 const OPENED = 100 // the cards of an open group
