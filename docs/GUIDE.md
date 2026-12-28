@@ -462,6 +462,8 @@ The first answer also says where your session runs below the setups that suit pl
 
 The effort in that answer is an estimate until the next request shows it. Claude Code names its agents only with a session's first request. Until then `explain` goes by the model and the effort in an agent's file of yours or the project's, as it stands on disk. It leaves out what no such file names, as for a plugin's agent, and what it can't read there, and says which of the two it did. It can't tell yet whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) will hold an agent's effort, it names the most the agent can get.
 
+An agent can have more runs than calls there. `usage` counts as calls only those that the router chose for. A fork, a skill's agent and an agent that started while the routing was off have runs, tokens and a cost, and no call.
+
 `usage` leaves out:
 
 - a workflow's agent that still works as you quit
