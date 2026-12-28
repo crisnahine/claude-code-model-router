@@ -8,7 +8,7 @@ import { guideOf } from './guide'
 import { bare, claudeForm, isId } from './ids'
 import { capped, isEffort, LEVELS } from './levels'
 import type { Level } from './levels'
-import { FORCE, VARIABLE, WORKFLOW } from './limits'
+import { FORCE, VARIABLE, WORKFLOW, WRITTEN } from './limits'
 import { whyOut } from './records'
 import type { Marks } from './records'
 import { isPinned, setupsText, titled } from './session'
@@ -251,8 +251,6 @@ export function policyText(setup: Setup, about: About, agents: readonly Call[]):
     ...(guide ? ['', 'What Claude reads as it chooses a model:', '', guide.replace(/^## .*\n\n/, '')] : []),
   ].join('\n')
 }
-
-const WRITTEN = /(?:; the router writes \S+ on the call)+/
 
 /** What one call would run on here, and why, in the `model-router.explain/1` shape. */
 export function explainData(setup: Setup, call: Call, end = endOf(setup, call, routeCall(setup, call))) {

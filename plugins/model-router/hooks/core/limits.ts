@@ -8,6 +8,10 @@ import type { Registry } from './registry'
 import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Decision, Facts, Settings } from './types'
 
+/** The part of a reason that says where the effort is from. */
+export const RULED = '; a rule in model-router.json sets its effort'
+/** The half of a reason that names the model the router writes. */
+export const WRITTEN = /; the router writes \S+ on the call/
 export const FORCE = 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE'
 export const VARIABLE = 'CLAUDE_CODE_SUBAGENT_MODEL'
 export const WORKFLOW = 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL'
@@ -192,7 +196,7 @@ export function pinned(out: Decision, pin: Pin, model: string | null, effort: st
   if (!effort) return out
   const [final, held] = effortOn(effort, model, facts, !redo)
   return Object.assign(out, { action: 'rewrite', effort: final, source: 'router', isFloor: !!final && !redo,
-    reason: `${out.reason}${redo || '; a rule in model-router.json sets its effort'}${held}` })
+    reason: `${out.reason}${redo || RULED}${held}` })
 }
 
 /** Why a subagent that runs on the session's model can't start under the limits; '' where it is inside both, also without what a project's

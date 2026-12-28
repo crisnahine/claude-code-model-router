@@ -4,7 +4,7 @@ import { bare } from './ids'
 import { above, below, capped, DEFAULT_EFFORT, highest, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
 import { blank, bounds, boundText, byTheirs, denied, FORCE, keptBy, movedWhy, onSession, outside, pinned as pinnedTo, projectAbove, rankIt, refused,
-  effortOn, sessionLine, unknownForce, unplacedForce, VARIABLE, WORKFLOW } from './limits'
+  effortOn, RULED, sessionLine, unknownForce, unplacedForce, VARIABLE, WORKFLOW } from './limits'
 import type { Pin } from './limits'
 import { lower } from './registry'
 import type { Registry } from './registry'
@@ -125,7 +125,7 @@ export function leveled(out: Decision, facts: Facts, reg: Registry, settings: Se
   if (!level || !models.some(model => isUnder(reg, facts, asked, level, model))) return out
   const [most, why] = models.map(model => effortOn(ruledEffort(reg, asked), model, facts, true)).reduce((a, b) => (above(b[0], a[0]) ? b : a))
   const [effort] = capped(most, facts.effortCaps.get(models[0] ?? ''), facts.effortLock)
-  return effort ? { ...out, action: 'rewrite', effort, isFloor: true, reason: `${out.reason}; a rule in model-router.json sets its effort${why}` } : out
+  return effort ? { ...out, action: 'rewrite', effort, isFloor: true, reason: `${out.reason}${RULED}${why}` } : out
 }
 
 /** The least effort of a workflow stage whose model is at the user's level already, where the decision sets none: its script can name a lower one, which

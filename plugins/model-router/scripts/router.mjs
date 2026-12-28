@@ -636,6 +636,8 @@ var Lists = class {
 };
 
 // hooks/core/limits.ts
+var RULED = "; a rule in model-router.json sets its effort";
+var WRITTEN = /; the router writes \S+ on the call/;
 var FORCE = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE";
 var VARIABLE = "CLAUDE_CODE_SUBAGENT_MODEL";
 var WORKFLOW = "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL";
@@ -779,7 +781,7 @@ function pinned(out, pin, model, effort, facts, because, redo = "", kept2 = "") 
     effort: final,
     source: "router",
     isFloor: !!final && !redo,
-    reason: `${out.reason}${redo || "; a rule in model-router.json sets its effort"}${held2}`
+    reason: `${out.reason}${redo || RULED}${held2}`
   });
 }
 function sessionLine(reg, facts, settings, model) {
@@ -966,7 +968,7 @@ function leveled(out, facts, reg, settings, ...models) {
   if (!level || !models.some((model) => isUnder(reg, facts, asked, level, model))) return out;
   const [most, why] = models.map((model) => effortOn(ruledEffort(reg, asked), model, facts, true)).reduce((a, b) => above(b[0], a[0]) ? b : a);
   const [effort] = capped(most, facts.effortCaps.get(models[0] ?? ""), facts.effortLock);
-  return effort ? { ...out, action: "rewrite", effort, isFloor: true, reason: `${out.reason}; a rule in model-router.json sets its effort${why}` } : out;
+  return effort ? { ...out, action: "rewrite", effort, isFloor: true, reason: `${out.reason}${RULED}${why}` } : out;
 }
 function nothingUsable(out, facts, reg, settings) {
   const isShut3 = reg.names.every((n) => facts.closed.has(n));
@@ -2616,9 +2618,10 @@ function settled(setup, facts, decision) {
   if (isIn(other)) {
     const [end2] = past2 ?? [];
     const because = !end2 || !bounds(reg, settings, end2) ? decision.because : cap && reg.stronger(end2, cap) ? { kind: "cap", on: cap } : { kind: "floor", on: floor };
-    const written2 = { ...decision, action: "rewrite", model: other, version: null, noModel: false, because, reason: `${decision.reason}; the router writes ${other} on the call` };
+    const [before, writes] = [decision.reason.replace(WRITTEN, ""), `; the router writes ${other} on the call`];
+    const written2 = { ...decision, action: "rewrite", model: other, version: null, noModel: false, because, reason: `${before}${writes}` };
     if (other === decision.model || decision.effort && !decision.isFloor) return written2;
-    return leveled({ ...written2, effort: null, isFloor: false }, facts, reg, settings, other, ...mayEnd(setup, facts, other)?.keys() ?? []);
+    return leveled({ ...written2, reason: `${before.split(RULED)[0]}${writes}`, effort: null, isFloor: false }, facts, reg, settings, other, ...mayEnd(setup, facts, other)?.keys() ?? []);
   }
   const [end, by] = past2;
   return denied({ ...decision }, `${byTheirs(facts, by)} may run ${agentName(facts.agent)} on ${end}, ${bounds(reg, settings, end) || `past ${top}`}, so it can't start. Ask the user ${ownToo(facts, by)}, or to change max_tier or min_tier in ${OPTIONS}.`, { was: end });
@@ -3511,7 +3514,7 @@ function entries(text2, isInner = false) {
 var ends = (quote, line) => (quote === '"' ? /^(?:[^"\\]|\\.)*"/ : /^(?:[^']|'')*'(?!')/).test(line);
 function sound({ value, below: below2 }) {
   if (BREAKS.test(value)) return false;
-  if (/^["']/.test(value)) return WRITTEN.test([value, ...below2].join("\n"));
+  if (/^["']/.test(value)) return WRITTEN2.test([value, ...below2].join("\n"));
   if (/^[[{]/.test(value)) return !below2.length || isFlow([value, ...below2].join("\n"));
   if (/^[|>]/.test(value)) return /^.(?:[+-]?[1-9]?|[1-9][+-])$/.test(value);
   if (value) return !below2.some((line, n) => NESTED.test(line) || !line.startsWith(" ") || /[ \t]#/.test(line) && n < below2.length - 1);
@@ -3521,14 +3524,14 @@ function sound({ value, below: below2 }) {
 var indent = (line) => line.search(/[^ ]/);
 var needsQuotes = (value) => /^[*@`%]/.test(value) || (/^[[{]/.test(value) ? !isFlow(value) : !/^["']/.test(value) && NESTED.test(value));
 var STRING = /"(?:[^"\\]|\\(?:[0abt\tnvfre "/\\N_LP\n]|x[\da-fA-F]{2}|u(?![dD][89a-fA-F])[\da-fA-F]{4}|u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2}))*"|'(?:[^']|'')*'/;
-var WRITTEN = new RegExp(`^(?:${STRING.source})(?:[ \\t]+#.*)?$`);
+var WRITTEN2 = new RegExp(`^(?:${STRING.source})(?:[ \\t]+#.*)?$`);
 var QUOTED = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|'(?:[^']|'')*'/g;
 var ITEM = String.raw`(?:"" *|(?:[\w$/.~(]|-(?=[\w-]))(?:[^\0,:#[\]{}"']|:(?=[\w*/]))*)`;
 var PAIR = String.raw`(?:"" *:|[\w-]+ *:(?= )) *${ITEM}`;
 var FLOW = new RegExp(String.raw`\[ *(?:${ITEM}(?:, *${ITEM})*(?:, *)?)?\]|\{ *(?:${PAIR}(?:, *${PAIR})*(?:, *)?)?\}`, "g");
 var DEEP = 12;
 function isFlow(text2) {
-  let now = text2.replace(QUOTED, (own2) => WRITTEN.test(own2) && !/\n[^ \n]/.test(own2) ? '""' : "?").replace(/(^|[ \t\n])#.*/g, "$1\0").replace(/[ \t\n]+/g, " ").replace(/(?:\0 ?)+/g, "\0").replace(/([,[{] ?)\0|\0(?=[,\]}]|$)/g, "$1").replace(/ $/, "");
+  let now = text2.replace(QUOTED, (own2) => WRITTEN2.test(own2) && !/\n[^ \n]/.test(own2) ? '""' : "?").replace(/(^|[ \t\n])#.*/g, "$1\0").replace(/[ \t\n]+/g, " ").replace(/(?:\0 ?)+/g, "\0").replace(/([,[{] ?)\0|\0(?=[,\]}]|$)/g, "$1").replace(/ $/, "");
   for (let n = 0; n < DEEP && now !== '""'; n++) now = now.replace(FLOW, '""');
   return now === '""';
 }
@@ -3639,7 +3642,7 @@ function isText(entry) {
     const first = uncommented(below2[0].trim());
     const isQuoted = /^["']/.test(first);
     if (/^(?:[-?](?:\s|$)|[[{])/.test(first) || (isQuoted ? KEY : NESTED).test(first)) return false;
-    if (below2.length === 1) return BREAKS.test(first) || isQuoted && !WRITTEN.test(first) ? void 0 : isText({ ...entry, value: first, below: [] });
+    if (below2.length === 1) return BREAKS.test(first) || isQuoted && !WRITTEN2.test(first) ? void 0 : isText({ ...entry, value: first, below: [] });
     if (below2.some((line) => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return void 0;
   }
   if (value === UNSURE) return void 0;

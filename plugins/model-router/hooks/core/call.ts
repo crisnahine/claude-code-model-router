@@ -3,7 +3,7 @@ import { blind, claudeRuns, isFork, isShut, mainOn, meantBy, runsAs, runsAt, sen
 import type { Meant } from './claude'
 import { bare, compare, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
-import { bounds, byTheirs, denied, ownToo, VARIABLE, WORKFLOW } from './limits'
+import { bounds, byTheirs, denied, ownToo, RULED, VARIABLE, WORKFLOW, WRITTEN } from './limits'
 import { LIST, MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
@@ -335,9 +335,10 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
   if (isIn(other)) {
     const [end] = past ?? []
     const because: Because | null = !end || !bounds(reg, settings, end) ? decision.because : cap && reg.stronger(end, cap) ? { kind: 'cap', on: cap } : { kind: 'floor', on: floor! }
-    const written: Decision = { ...decision, action: 'rewrite', model: other, version: null, noModel: false, because, reason: `${decision.reason}; the router writes ${other} on the call` }
+    const [before, writes] = [decision.reason.replace(WRITTEN, ''), `; the router writes ${other} on the call`]
+    const written: Decision = { ...decision, action: 'rewrite', model: other, version: null, noModel: false, because, reason: `${before}${writes}` }
     if (other === decision.model || (decision.effort && !decision.isFloor)) return written
-    return leveled({ ...written, effort: null, isFloor: false }, facts, reg, settings, other, ...mayEnd(setup, facts, other)?.keys() ?? []) // the user's level is weighed again on another model
+    return leveled({ ...written, reason: `${before.split(RULED)[0]}${writes}`, effort: null, isFloor: false }, facts, reg, settings, other, ...mayEnd(setup, facts, other)?.keys() ?? []) // the user's level is weighed again on another model
   }
   const [end, by] = past!
   return denied({ ...decision }, `${byTheirs(facts, by)} may run ${agentName(facts.agent)} on ${end}, ${bounds(reg, settings, end) || `past ${top}`}, so it can't start. Ask the user ${ownToo(facts, by)}, `

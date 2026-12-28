@@ -696,6 +696,20 @@ test('a call is left on its conversation\'s model only where that is inside the 
   }
 })
 
+test('a reason says once which model the router writes, and once that a rule sets the effort', () => {
+  const setup: Ask = { agent: 'statusline-setup', file: { source: 'builtin' } }
+  const rows: [string, Machine, Ask, string][] = [
+    ['with the mod', { session: NOW.opus, options: { min_tier: 'opus' }, project: { availableModels: [NOW.sonnet] } }, setup, 'opus'],
+    ['with the settings hooks', { session: NOW.haiku, options: { min_tier: 'sonnet' }, project: { availableModels: ['haiku'] }, isAliasOnly: true }, {}, 'sonnet'],
+    ['with a rule\'s level', { session: NOW.opus, options: { min_tier: 'sonnet' }, mine: { [`${AGENTS}_FORCE`]: '1' }, policy: { deniedModels: ['haiku'] }, own: { agents: { worker: { level: 'frontier' } } }, isAliasOnly: true }, { agent: 'worker', file: { source: 'builtin' } }, 'opus'],
+  ]
+  for (const [what, machine, ask, ends] of rows) {
+    const { reason, answer } = call(machine, ask)
+    assert.deepEqual([answer?.model, reason!.match(/the router writes \S+/g)], [ends, [`the router writes ${ends}`]], `${what}: ${reason}`)
+    assert.ok(reason!.split('sets its effort').length <= 2, `${what}: ${reason}`)
+  }
+})
+
 test('where no model is sure to run from the minimum up, the strongest one under it runs on both paths, and every text says so', () => {
   const to = (...from: string[]) => ({ modelOverrides: Object.fromEntries(from.map(id => [id, NOW.haiku])) })
   const [short, held] = [/could not be held/, /no lower than/]
