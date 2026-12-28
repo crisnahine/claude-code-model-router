@@ -1943,6 +1943,22 @@ test('an agent that a message wakes says how many runs it had', () => {
   assert.deepEqual([row.runs, moreOf(row, shown()).some(text => /ended at \d\d:\d\d, 3 runs/.test(text))], [3, true])
 })
 
+test('an agent that a message wakes keeps when it was idle, but not where its own work held it, and of many times the latest', () => {
+  const mine = desk()
+  start(mine, 'a')
+  const round = (from: number, to: number, text = 'more'): unknown => {
+    noted(mine, 'a', { status: 'completed', now: NOW + from })
+    woke(mine, 'a', text, NOW + to)
+    return mine.seen.get('a')!.rests
+  }
+  assert.deepEqual(round(1000, 5000), [[NOW + 1000, NOW + 5000]])
+  assert.deepEqual(round(6000, 7000, '<task-notification>'), [[NOW + 1000, NOW + 5000]], 'its own agent held it')
+  assert.deepEqual(round(8000, 9000), [[NOW + 1000, NOW + 5000], [NOW + 8000, NOW + 9000]])
+  assert.equal(mine.seen.get('a')!.started, NOW + 5000, 'later than its first start by what it was idle')
+  for (let n = 10; n < 60; n++) round(n * 1000, n * 1000 + 500)
+  assert.deepEqual([mine.seen.get('a')!.rests!.length, mine.seen.get('a')!.rests!.at(-1)], [20, [NOW + 59_000, NOW + 59_500]])
+})
+
 test('nothing is written, so nothing is drawn again, until something changed', async () => {
   const { $, did, state } = engine()
   const mine = desk()

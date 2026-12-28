@@ -22,6 +22,7 @@ const KEPT_OVER = 15 // of those, that are over, however many are at work
 const KEPT_TROUBLE = 10 // of these, that failed or were stopped, for as long as others can go in their place
 const KEPT_SEEN = 200
 const KEPT_OLD = 500
+const KEPT_RESTS = 20 // of the times that an agent was idle, the latest
 
 type Listed = Awaited<ReturnType<EngineInterface['agent']['list']>>[number]
 /** What the mod keeps between draws. */
@@ -147,7 +148,9 @@ export function woke(desk: Rows, id: string, text: string, now: number): void {
   if (!before && desk.old?.has(id) && !text.includes(REPORT)) desk.old.set(id, { started: now })
   if (!before) return
   const { ms = 0, ...rest } = before
-  keep(desk, { ...rest, ...(before.ms === undefined ? {} : { runs: (before.runs ?? 1) + 1 }), status: 'running', ...(isWorking(before) || text.includes(REPORT) ? {} : { started: now - ms }) })
+  const [end, isHeld] = [before.ms === undefined ? undefined : endOf(before), isWorking(before) || text.includes(REPORT)]
+  const rests = isHeld || end === undefined || end >= now ? before.rests : [...before.rests ?? [], [end, now] as [number, number]].slice(-KEPT_RESTS)
+  keep(desk, { ...rest, ...(before.ms === undefined ? {} : { runs: (before.runs ?? 1) + 1 }), ...(rests ? { rests } : {}), status: 'running', ...(isHeld ? {} : { started: now - ms }) })
 }
 
 /** The model an agent's latest request names, or `shown` where none is known: Claude Code lists what the latest answer came from, and not what

@@ -107,6 +107,7 @@
 - The test of the short reasons in the pane holds a redo to a step up only where the settings surely allow one, so it passes on other seeds too.
 - The pane asks one table for its look: the picture over the list, the marks and the sign. [The architecture page](docs/ARCHITECTURE.md#hooksviewlooks-the-looks-of-the-pane) says how a look is added.
 - A picture of a look can say the counts for the pane, and a look can draw the list in an app as rows.
+- A look that draws agents over time is told when an agent was idle, before a message woke it.
 - `routeCall` says what a call ends on and whether the router changed it. `known` and `ranFamily` tell which family a name counts as, and which one a run used.
 - Benchmark checks no longer fail three kinds of right answer: JSON with a byte order mark, work that prints as it exits, and a folder that a tool left behind. `bench/run.py` keeps a reply with a rare line break in it.
 - The probes and `tools/facts.py` end their Claude Code session also where the terminal is closed. It went on running.

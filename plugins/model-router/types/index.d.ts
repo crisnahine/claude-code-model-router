@@ -39,6 +39,7 @@ declare module 'claude-code' {
           started?: number
           ms?: number // how long its runs took
           runs?: number // how many, where a message woke it
+          rests?: [from: number, to: number][] // when it was idle between them. `started` is later than its first start by that long
         }[]
         // The agents that ended before those, by the hour they ended in, what they ran on and how they ended.
         past?: { at?: number; status: string; model?: string; count: number; usd: number; isOpen?: true }[]

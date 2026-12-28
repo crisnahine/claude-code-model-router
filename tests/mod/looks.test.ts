@@ -55,6 +55,14 @@ test('a look is given the session worked out: sums and states for each model, wh
   assert.equal(sceneOf({ view: undefined, board: undefined, manner: 'bars' }).models.length, 0)
 })
 
+test('a run that a message went on with is given from its first start, with when the agent was idle', () => {
+  const [first, idle] = [NOW - 60 * MINUTE, 20 * MINUTE]
+  const row: Agent = { id: 'a', name: 'task', model: MODELS[2]!, status: 'completed', started: first + idle, ms: 15 * MINUTE, runs: 2, rests: [[first + 10 * MINUTE, first + 30 * MINUTE]] }
+  const { runs, agents } = sceneOf({ view: VIEW, board: { agents: [row] }, manner: 'bars' })
+  assert.deepEqual(runs, [{ at: 1, state: 'done', started: first, ended: first + 35 * MINUTE, rests: row.rests }])
+  assert.deepEqual([agents[0]!.started, agents[0]!.ended], [first + idle, first + 35 * MINUTE], 'a row says how long it worked')
+})
+
 test('a name that no look has gets the first, and each has a name for people', () => {
   for (const name of [undefined, null, 7, '', 'no such look', 'toString', '__proto__']) assert.equal(lookNamed(name).title, 'the cast', String(name))
   assert.equal(new Set(Object.values(LOOKS).map(({ title }) => title)).size, Object.keys(LOOKS).length)
