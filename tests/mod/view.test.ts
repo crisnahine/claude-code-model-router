@@ -21,6 +21,7 @@ const { began, boardOf, labelNow, forget, leaveStages, noted, openAtStart, openG
 const { again } = await import('../../plugins/model-router/hooks/mod/status.ts')
 const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/answers.ts')
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
+const { CHOICES } = await import('../../plugins/model-router/hooks/core/config.ts')
 const draws = await import('../../plugins/model-router/hooks/view/draw.ts')
 const { goneRoutes, groupsOf, listOf, sortedOut, whenOf, within } = await import('../../plugins/model-router/hooks/view/list.ts')
 const { ALL, counts, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
@@ -856,7 +857,7 @@ test("in the narrowest side bar the cost goes below the counts, where beside the
 test('in an app the same stands above the buttons in each look and at each size, so that a second click meets the button again', () => {
   const many = { ...BOARD, agents: [WORKING, FAILED, DONE, ...Array.from({ length: 12 }, (_, at) => ({ ...DONE, id: `d${at}` }))] }
   for (const surface of ['desktop', 'vscode'] as const) for (const board of [BOARD, many, { ...BOARD, agents: [] }]) for (const columns of [18, 28, 52, 120]) for (const rows of [10, 45]) {
-    const above = ['cast', 'night', 'board', 'tide', 'ladder'].map(name => {
+    const above = CHOICES.look.takes.map(name => {
       const drawn = JSON.stringify(appPane(kit(), shown({ manner: 'app', look: lookNamed(name), board }), surface, columns, rows))
       return drawn.slice(0, drawn.indexOf('"key":"route"'))
     })
@@ -868,7 +869,7 @@ const moves = (pane: Node): string[] => all(pane, 'Svg').map(({ props }) => prop
 
 test('in an app nothing moves for a person who asked Claude Code for less motion, under each look', () => {
   const board = { ...BOARD, now: NOW, agents: [{ ...WORKING, started: NOW - 100 }, FAILED, DONE] }
-  for (const name of ['cast', 'night', 'board', 'tide', 'ladder']) for (const surface of ['desktop', 'vscode'] as const) {
+  for (const name of CHOICES.look.takes) for (const surface of ['desktop', 'vscode'] as const) {
     const pane = (more: Partial<Routes> = {}): Node => appPane(kit(), shown({ manner: 'app', look: lookNamed(name), view: { ...VIEW, ...more }, board }), surface, 52) as any
     assert.ok(moves(pane()).length, `${name} moves for others`)
     assert.deepEqual(moves(pane({ still: true })), [], name)
