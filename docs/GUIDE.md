@@ -711,6 +711,7 @@ A check that failed counts too, since Claude then knows. So does one that failed
 
 - a failed check of an agent that had changed something in the project with an earlier command or edit, even only a document. Claude hears of that failure only from the agent's report
 - a check that an agent left in the background, until that agent has read the end of its output file and it passed. It can read it in a later run too, once Claude has sent it a message. A notice that the run is over isn't enough. One that the shell's own `&` sends off counts only where a `wait` follows in the same command
+- a check that ran through the tool `Monitor`, which answers before its command is done
 - a check that was refused, never started, was interrupted or found no tests, as far as its output says so
 - a run of pytest, unittest, Jest, Vitest, Mocha, `node --test`, RSpec or Minitest that skipped all its tests. With Jest, Vitest and `node --test`, one with only `todo` tests doesn't count either. With most other tools, such as `go test`, Cargo or Playwright, a run that skipped everything counts as passed
 - a dry run, a syntax check such as `php -l`, or a command that only lists, prints or builds, as `./gradlew build -x test` does
@@ -732,7 +733,7 @@ They are found through Git. A file that you, your editor or another session chan
 
 - any in a folder that is no Git working copy
 - any outside the project, also those that an agent made with a file tool
-- what a command changes after it went to the background
+- what a command changes after it went to the background, or while it runs through the tool `Monitor`
 - code that a command changes after its own check passed, as in `pytest -q; sed -i … src/app.py`. Where the check fails, an ask comes if the command names the file
 - files Git ignores, and build or install folders such as `node_modules` and `dist`
 - a file that was copied with its old time, as by `cp -p`, or moved into the project
