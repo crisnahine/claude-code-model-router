@@ -912,6 +912,23 @@ def worktree_agents(h):
 
 
 @case
+def worktree_file(h):
+    """A linked worktree has the local settings of its main copy also where its `.git` file is written another way than Git does. Without the mod `max_tier` holds a stage there too."""
+    git = ["git", "-C", h.work, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+    subprocess.run([*git, "worktree", "add", "-q", "--detach", os.path.join(h.folder, "tree")], check=True)
+    h.put("work/.claude/settings.local.json", {"modelOverrides": {"claude-haiku-5-5": "claude-fable-5-2"}})
+    calls = [tool("Workflow", script=stage("hidden", ", { model: ['claude-haiku-5-5'][0] }")), shell("sleep 1")]
+    link = f"{h.work}/.git/worktrees/tree"
+    for label, text in (("as Git writes it", f"gitdir: {link}\n"), ("with no blank", f"gitdir:{link}\n"), ("with a line ahead and a path to tidy", f"\ngitdir: {link}/../tree/\n")):
+        h.put("tree/.git", text)
+        yield f"{label} its settings count", h.session(*calls, model="sonnet", below="../tree").on("STAGE", "fable")
+        for router in ("hooks", "guard"):
+            ran = h.session(*calls, router=router, options=CAP, model="sonnet", agents={"STAGE": [TRY, TRY]}, below="../tree")
+            yield f"and a stage stops after one request with the {router}", ran.stopped("STAGE", "fable")
+
+
+@case
 def bundled_reviews(h):
     """Claude Code's own `code-review` and `review` start an agent on the conversation's model, which the mod holds at each request."""
     def forks(ran) -> list:

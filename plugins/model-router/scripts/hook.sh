@@ -32,6 +32,17 @@ ended() {
 }
 case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in step-none|step-fable) ;; step-*) trap ended EXIT ;; esac
 [ -n "$input" ] || input=$(cat)
+# Sets `main` to the main copy of the linked worktree $1 by the text $2 of its `.git` file, and to nothing for any other. Answers 1 for a text that Git
+# writes for none: Claude Code trims it and tidies its path (measured on 2.1.358), and this can't. guard.sh and hook.sh have the same lines.
+main_of() {
+  main='' link=${2#'gitdir: '} from=$1/
+  [ "$link" != "$2" ] && [ "${#link}" -lt 1000 ] || return 1
+  case $link in *//*|[!A-Za-z0-9/._]*) return 1 ;; /*) from='' ;; [A-Za-z]:/*) [ ! -e "$1/${link%%/*}" ] || return 1; from='' ;; esac
+  while case $link in ../*) ;; *) false ;; esac; do link=${link#../} from=$from../; done
+  tree=/$link tree=${tree##*/worktrees/}
+  case $link in *\\*|*/|*/.|*/.[!A-Za-z0-9_-]*) return 1 ;; */*) ;; *) case $1/ in */worktrees[/\\]*) return 1 ;; esac ;; esac
+  case $tree in "/$link") ;; */[!A-Za-z0-9_.-]*) return 1 ;; */*) ;; *) main=$from${link%"worktrees/$tree"} main=${main%/} main=${main%/.git} ;; esac
+}
 # `step` comes before each tool call where the person set a limit, which the hook's own command looks at first. Most need no more than this: they
 # are the main conversation's, or of an agent whose model shows by its name that it is inside. The input names the model of the agent's last
 # request ahead of the call. A quote inside a text has a backslash before it there.
@@ -62,13 +73,10 @@ if [ "$1" = step ]; then
     set --
     while :; do
       set -- "$@" "$d/.claude/settings.json" "$d/.claude/settings.local.json"
-      link=
-      if [ -f "$d/.git" ] && [ -r "$d/.git" ]; then link=$(head -c 4096 <"$d/.git"); fi
-      case $link in 'gitdir: '*/worktrees/*) # a linked worktree, which takes the local settings of its main copy too
-        link=${link#'gitdir: '} link=${link%/worktrees/*} link=${link%/.git}
-        case $link in /*|[A-Za-z]:*) ;; *) link=$d/$link ;; esac
-        set -- "$@" "$link/.claude/settings.local.json" ;;
-      esac
+      if [ -f "$d/.git" ] && [ -r "$d/.git" ]; then
+        main_of "$d" "$(head -c 4096 <"$d/.git")" || return 0
+        [ -z "$main" ] || set -- "$@" "$main/.claude/settings.local.json" # which a linked worktree takes from its main copy too
+      fi
       case $d in *[/\\]*) d=${d%[/\\]*} ;; *) break ;; esac
     done
     # The person's folder, by each name it can go by here, since a project's settings can set the second for a hook.

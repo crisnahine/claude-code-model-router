@@ -296,6 +296,23 @@ test('the local settings lie at the repository\'s root too, in the main copy of 
   assert.deepEqual((await theirs.place()).near, [join(theirs.root, 'repo/a')], 'a repository of another user')
 })
 
+test('a worktree\'s .git file is read as Claude Code reads it, blanks and all', async () => {
+  const m = machine({ at: 'tree' })
+  linkTree(m)
+  const link = join(m.root, 'repo/.git/worktrees/tree')
+  const main = async (text: string) => {
+    m.write('tree/.git', text)
+    return (await m.place()).main
+  }
+  // Each as measured on 2.1.358.
+  for (const text of [`gitdir: ${link}\n`, `gitdir:${link}`, `gitdir:\n${link}\n`, ` gitdir: ${link}`, `\n\ngitdir: ${link}`, `\u00a0gitdir:\u00a0${link}\u00a0`, `\ufeffgitdir: ${link}\r\n`, `gitdir: ${link}/`, `gitdir: ${link}/x/..`,
+    'gitdir: ../repo/.git/worktrees/../worktrees/./tree', `${' '.repeat(70_000)}gitdir: ${link}`]) assert.equal(await main(text), join(m.root, 'repo'), text.trim())
+  for (const text of ['', 'gitdir:', `GITDIR: ${link}`, `x\ngitdir: ${link}`, `gitdir: ${link}\nx`, `gitdir: /nowhere\ngitdir: ${link}`, `gitdir: "${link}"`, `${' '.repeat(1_100_000)}gitdir: ${link}`]) assert.equal(await main(text), null, text.trim())
+  await main(`gitdir: ${link}`)
+  m.write('repo/.git/worktrees/tree/commondir', `\n${' '.repeat(20_000)}../..\n`)
+  assert.equal((await m.place()).main, join(m.root, 'repo'), 'the other file too')
+})
+
 test('started in the home folder, a session has the user\'s files alone', async () => {
   const m = machine({ at: 'home', files: { 'home/.claude/settings.json': { model: 'opus' }, 'home/.claude/model-router.json': { schema: 1 } } })
   const { settings, files } = await readMachine(m.host, await m.place())

@@ -663,6 +663,13 @@ class Skills(Guarded):
         self.write(tree / ".claude/commands/x.md", self.PLAIN)
         self.assertEqual(both(), [False, False])
 
+    def test_a_git_file_nobody_can_judge_lets_no_skill_through_without_node(self):
+        self.write(self.home / ".claude/skills/go/SKILL.md", self.PLAIN)
+        (self.repo / ".git").rmdir()
+        for text, runs in (("gitdir: ../main/.git/worktrees/one\n", True), ("gitdir:../main/.git/worktrees/one\n", False)):
+            self.write(self.repo / ".git", text)
+            self.assertIs(self.runs("go"), runs, text)
+
     def test_a_plugins_skill_runs_only_from_the_copy_claude_code_made_of_it(self):
         lab = self.installed()
         manifest = lab / ".claude-plugin/plugin.json"
@@ -970,6 +977,36 @@ class Hook(Guarded):
             self.assertEqual(self.hook("step", given, node, **held), {"ran": True}, more)
             self.assertIn("stopReason", self.guard("step", given, **held) or {}, more)
 
+    def test_a_worktrees_git_file_counts_however_it_is_written(self):
+        node, tree, link = "cat >/dev/null; echo '{\"ran\":true}'", self.top / "é/tree", f"{self.top}/main/.git/worktrees/one"
+        held, given = {CAP: "opus", "CLAUDE_PROJECT_DIR": str(tree)}, self.step("claude-opus-5-5")
+
+        def judged(text: str, at: Path = tree) -> list:
+            """Whether hook.sh asks Node.js, and whether guard.sh stops the agent."""
+            self.write(at / ".git", text)
+            env = {**held, "CLAUDE_PROJECT_DIR": str(at)}
+            return [self.hook("step", given, node, **env) is not None, "stopReason" in (self.guard("step", given, **env) or {})]
+        # As Git writes it, for a worktree, a submodule and a folder of Git's elsewhere, it leads to the main copy alone, which holds nothing yet.
+        usual = (f"gitdir: {link}\n", "gitdir: ../../main/.git/worktrees/one\n", "gitdir: ../.git/modules/a/b\n", f"gitdir: {self.top}/é b/.git/modules/worktrees/é\n", f"gitdir: {self.top}/é.git\n", "gitdir: ./.bare\n", "gitdir: .bare\n")
+        for text in usual:
+            self.assertEqual(judged(text), [False, False], text)
+        self.write(self.top / "main/.claude/settings.local.json", '{"modelOverrides":{"claude-opus-5-5":"claude-fable-5-2"}}')
+        self.assertEqual([judged(text) for text in usual], [[True, True]] * 2 + [[False, False]] * 5)
+        # Claude Code takes each of these for the same worktree (measured on 2.1.358).
+        far = "../../main/.git/worktrees"
+        for text in (f"gitdir:{link}\n", f"gitdir:  {link}\n", f"gitdir:\t{link}\n", f"gitdir:\f{link}\n", f"gitdir:\u00a0{link}\n", f"gitdir:\n{link}\n", f"\ngitdir: {link}\n", f" gitdir: {link}\n", f"\u00a0gitdir: {link}\n", f"\ufeffgitdir: {link}\n",
+                     f"gitdir: {link}\r\n", f"gitdir: {link}/\n", f"gitdir: {link}/ \n", f"gitdir: {link}/\u00a0\n", f"gitdir: {link}/.\n", f"gitdir: {link}/.\t\n", f"gitdir: {link}/x/..\n", f"gitdir: {link}/x/..\u00a0\n", f"gitdir: {self.top}/main/.git//worktrees/one\n",
+                     f"gitdir: {self.top}/main/.git/worktrees/../worktrees/one\n", f"gitdir: {far}/./one\n", f"gitdir: ./{far}/one\n", " " * 5000 + f"gitdir: {link}\n", "\n" * 5000 + f"gitdir: {link}\n", "gitdir:" + " " * 5000 + f"{link}\n", "gitdir: " + "x" * 5000 + f"/../{far}/one\n"):
+            self.assertEqual(judged(text), [True, True], text[:300])
+        # A folder that is itself called so, or has the name of a drive, says nothing of the text's own path.
+        self.assertEqual(judged("gitdir: ../one\n", self.top / "main/.git/worktrees/two"), [True, True])
+        (tree / "C:").mkdir()
+        self.assertEqual(judged("gitdir: C:/main/.git/worktrees/one\n"), [True, True])
+
+    def test_the_two_scripts_read_a_git_file_by_the_same_lines(self):
+        rules = {re.search(r"(?ms)^main_of\(\) \{\n.*?^\}\n", (self.scripts / name).read_text(encoding="utf-8"))[0] for name in ("hook.sh", "guard.sh")}
+        self.assertEqual(len(rules), 1)
+
     def test_a_model_that_settings_may_run_on_another_is_not_judged_by_its_name(self):
         node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "opus"}
         old, text = self.step("claude-opus-5-5"), '{"modelOverrides":{"claude-opus-5-5":"claude-fable-5-2"}}'
@@ -1248,7 +1285,7 @@ class Hook(Guarded):
         self.assertEqual(look(), {"ran": True})
         self.write(self.repo / ".git", "gitdir: " + "x" * 40_000_000)
         began = time.monotonic()
-        self.assertIsNone(look())
+        self.assertEqual(look(), {"ran": True}, "Git writes none like this, so Node.js judges it")
         self.assertLess(time.monotonic() - began, 3 * SLOWDOWN * len(SHELLS))
 
     def test_a_machine_without_the_tools_to_search_with_starts_node_for_each_agent(self):

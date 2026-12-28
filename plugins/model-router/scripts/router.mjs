@@ -4625,7 +4625,7 @@ import { basename, dirname, join, resolve as resolve2 } from "node:path";
 var PLUGIN = "model-router";
 var OPTIONS2 = [...Object.entries(CHOICES).filter(([, one]) => !("modOnly" in one)).map(([name]) => name), ...Object.keys(OWN_KEYS)];
 var SETTINGS_MAX = 2097152;
-var LINK_MAX = 16384;
+var LINK_MAX = 1048576;
 var ADDED2 = 1e3;
 var DEEP2 = 8;
 var RUN_MS = 2e3;
@@ -4761,7 +4761,8 @@ async function isOwn(host2, folder) {
   return owners.every((uid) => uid === host2.uid);
 }
 async function mainOf(top) {
-  const link = /^gitdir:(.*)$/m.exec(await textOf2(join(top, ".git"), LINK_MAX).catch(() => null) ?? "")?.[1]?.trim();
+  const text2 = (await textOf2(join(top, ".git"), LINK_MAX).catch(() => null))?.trim() ?? "";
+  const link = text2.startsWith("gitdir:") && text2.slice("gitdir:".length).trim();
   if (!link) return null;
   const folder = resolve2(top, link);
   const shared = resolve2(folder, (await textOf2(join(folder, "commondir"), LINK_MAX).catch(() => null) ?? "").trim());

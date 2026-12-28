@@ -38,7 +38,7 @@ type Lost = unknown[]
 const PLUGIN = 'model-router'
 const OPTIONS = [...Object.entries(CHOICES).filter(([, one]) => !('modOnly' in one)).map(([name]) => name), ...Object.keys(OWN_KEYS)]
 const SETTINGS_MAX = 2_097_152 // Claude Code ignores a larger settings file
-const LINK_MAX = 16_384 // more than a path can have on any system
+const LINK_MAX = 1_048_576 // Claude Code takes a `.git` file of 1.0 MB and none of 1.1 MB (measured on 2.1.358)
 const ADDED = 1_000 // the most added folders that are looked at
 const DEEP = 8 // levels to which two files are merged: nothing the router reads lies further in, and a repository's file can be nested deeper than the stack
 const RUN_MS = 2_000
@@ -228,7 +228,8 @@ async function isOwn(host: Host, folder: string): Promise<boolean> {
 
 /** The main copy of the linked worktree at `top`, by the two files Git links them with. */
 async function mainOf(top: string): Promise<string | null> {
-  const link = /^gitdir:(.*)$/m.exec(await textOf(join(top, '.git'), LINK_MAX).catch(() => null) ?? '')?.[1]?.trim()
+  const text = (await textOf(join(top, '.git'), LINK_MAX).catch(() => null))?.trim() ?? ''
+  const link = text.startsWith('gitdir:') && text.slice('gitdir:'.length).trim()
   if (!link) return null
   const folder = resolve(top, link)
   const shared = resolve(folder, (await textOf(join(folder, 'commondir'), LINK_MAX).catch(() => null) ?? '').trim())

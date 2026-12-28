@@ -51,10 +51,23 @@ if [ "$plugins" = "$usual/plugins" ] || [ "$plugins" != "${moved%/}" ]; then
   case $plugins in */plugins) config=${plugins%/plugins} ;; *\\plugins) config=${plugins%\\plugins} ;; esac
 fi
 
+# Sets `main` to the main copy of the linked worktree $1 by the text $2 of its `.git` file, and to nothing for any other. Answers 1 for a text that Git
+# writes for none: Claude Code trims it and tidies its path (measured on 2.1.358), and this can't. guard.sh and hook.sh have the same lines.
+main_of() {
+  main='' link=${2#'gitdir: '} from=$1/
+  [ "$link" != "$2" ] && [ "${#link}" -lt 1000 ] || return 1
+  case $link in *//*|[!A-Za-z0-9/._]*) return 1 ;; /*) from='' ;; [A-Za-z]:/*) [ ! -e "$1/${link%%/*}" ] || return 1; from='' ;; esac
+  while case $link in ../*) ;; *) false ;; esac; do link=${link#../} from=$from../; done
+  tree=/$link tree=${tree##*/worktrees/}
+  case $link in *\\*|*/|*/.|*/.[!A-Za-z0-9_-]*) return 1 ;; */*) ;; *) case $1/ in */worktrees[/\\]*) return 1 ;; esac ;; esac
+  case $tree in "/$link") ;; */[!A-Za-z0-9_.-]*) return 1 ;; */*) ;; *) main=$from${link%"worktrees/$tree"} main=${main%/} main=${main%/.git} ;; esac
+}
 # The folders a project's files lie in, one to a line: from the start folder up to the repository's root, and the main copy of a
 # linked worktree. The home folder is no project, and its .claude is the user's own, with the local settings of a session started there.
-# `kinds` lists their folders of skills and of commands, where a worktree takes from the main copy the one it hasn't.
+# `kinds` lists their folders of skills and of commands, where a worktree takes from the main copy the one it hasn't. `lost` says that nothing here tells
+# where that copy is.
 folders=
+lost=
 kinds=
 home=
 d=${CLAUDE_PROJECT_DIR:-$PWD}
@@ -62,12 +75,12 @@ case $d in *\\*) d=$(cd "$d" 2>/dev/null && pwd) || d=$PWD ;; esac
 [ "$d/.claude" -ef "$config" ] && home=$config/settings.local.json
 while [ -n "$d" ] && { [ -z "$folders" ] || ! [ "$d" -ef "${HOME-}" ]; } && ! [ "$d/.claude" -ef "$config" ]; do
   folders="$folders$d/.claude$nl"
-  main=$d
-  if [ -f "$d/.git" ]; then
-    link=$(head -c 4096 2>/dev/null <"$d/.git" | sed -n 's/^gitdir: *//p')
-    case $link in ''|/*|[A-Za-z]:*) ;; *) link=$d/$link ;; esac
-    case ${link##*/worktrees/} in "$link"|*/*) ;; *) main=${link%/worktrees/*} main=${main%/.git} folders="$folders$main/.claude$nl" ;; esac
+  main=
+  if [ -f "$d/.git" ] && [ -r "$d/.git" ]; then
+    main_of "$d" "$(head -c 4096 2>/dev/null <"$d/.git" | tr -d '\000')" || lost=1
+    [ -z "$main" ] || folders="$folders$main/.claude$nl"
   fi
+  main=${main:-$d}
   for kind in skills commands; do
     if [ -e "$d/.claude/$kind" ]; then kinds="$kinds$d/.claude/$kind$nl"; else kinds="$kinds$main/.claude/$kind$nl"; fi
   done
@@ -96,7 +109,7 @@ for folder in $folders; do
   for file in "$folder/settings.json" "$folder/settings.local.json"; do theirs="$theirs$(flat "$file")$nl"; done
 done
 # A repository can hold one of these in every folder, and all of them together take longer than Claude Code waits.
-[ "${#theirs}" -lt 600000 ] || theirs=unread-file$nl
+[ -z "$lost" ] && [ "${#theirs}" -lt 600000 ] || theirs=unread-file$nl
 for file in "$config/settings.json" "$home" "$config/remote-settings.json"; do own="$own$(flat "$file")$nl"; done
 for folder in $managed; do
   managed_kinds="$managed_kinds$folder/.claude/skills$nl$folder/.claude/commands$nl"
@@ -381,6 +394,7 @@ closed="$need, so under the user's max_tier and min_tier a skill or a command ru
 name=${name#/}
 case $from in builtin|bundled) case $name in code-review|review) refuse "$closed" ;; esac; exit 0 ;; esac
 [ "$(strings '' | given expansion_type)" != mcp_prompt ] || exit 0
+[ -z "$lost" ] || refuse "$closed"
 case $name in ''|*[][*?\\/]*) refuse "$closed" ;; esac
 [ "${#name}" -lt 255 ] || refuse "$closed" # which takes a search in it long, as in a model's
 
