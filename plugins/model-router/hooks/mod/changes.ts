@@ -255,13 +255,18 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const { work } = live.book
   const byShells = [...live.byShells].filter(([, at]) => at > (work.settled ?? 0)).map(([path]) => path)
   const early = await Promise.all([...live.early].filter(([, at]) => at > (work.settled ?? 0)).map(([path]) => fileAt($, path)))
-  const changed = new Set([...[...unsettled(work), ...byShells].map(path => joined(root, path)), ...early])
+  const isMain = agentId === undefined
+  // A failed check shows nothing of a changed script, so for its agent a run of that one stays a check, until another check settles the work.
+  const failed = isMain ? undefined : loopOf(live, agentId).run.failed
+  const changed = new Set([...[...unsettled(work), ...byShells].map(path => joined(root, path)), ...early, ...(failed && failed.at === work.settled ? failed.changed : [])])
   const where = { cwd: slashed(cwd), root, home, changed }
   const verdict = verdictOn(line, { tool, output: text, isError }, where)
   const copy = isApart ? own : undefined
-  const isMain = agentId === undefined
   if (verdict?.away && !isMain) loopOf(live, agentId).checks.set(verdict.away, { check: verdict.check, startedAt, copy })
-  if (verdict && (isMain || settles(verdict, loopOf(live, agentId).hasChanged))) await settle($, live, startedAt, copy)
+  if (verdict && (isMain || settles(verdict, loopOf(live, agentId).hasChanged))) {
+    await settle($, live, startedAt, copy)
+    if (!isMain && !verdict.isPassed) loopOf(live, agentId).run.failed = { at: startedAt, changed }
+  }
   const was = isMain ? await live.listed.get(own) ?? { revision: undefined, branch: undefined, moved: undefined, changes: new Map() } : before?.listed ?? null
   if (isMain && !isReadOnly) live.listed.clear()
   if (isReadOnly || !isCopy || (isMain && ![...live.underWay].some(one => one.agentId !== undefined && one.command !== undefined))) return

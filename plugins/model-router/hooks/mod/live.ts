@@ -71,6 +71,7 @@ export type Run = {
   startedAt: number
   models: string[] // those its requests and replies named, in order
   hasRead: boolean // it looked at something
+  failed?: { at: number; changed: ReadonlySet<string> } // its failed check that settled the work before it: when that started, and the files changed by then
   isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
   isToldMoved?: boolean // Claude is told that it left the user's limits
   isFiled?: boolean // its end is on the record
