@@ -64,7 +64,7 @@
 #### The pane and the answers
 
 - In a terminal only a model's mark has its color now, and its name is plain text. "failed", "stopped", "routing off" and "no agent can start" stand out in bold in place of a color. With an ANSI theme, "failed" and "Opus" had the same faint red on the pane's gray ground, so a finished agent on Opus looked like a failed one. The mark of a finished agent has no color now, and in the dark ANSI theme all words of the pane can be read on that ground.
-- The pane, the line under the prompt and `/model-router usage` now give one sum for the same agents. For a model that Claude Code has no price for, `usage` added a cost at another model's rates, and the other two left it out. It is in no sum now, and such a sum says "at least". Costs also have the same digits everywhere, and a comma from $1,000 on.
+- The pane, the line under the prompt and `/model-router usage` now give one sum for the same agents. For a model that Claude Code has no price for, `usage` added a cost at another model's rates, and the other two left it out. It is in no sum there now, and such a sum says "at least". With `--json`, `total_usd` still holds it, and `other_rates_usd` says how much of it that is. Costs also have the same digits everywhere, and a comma from $1,000 on.
 - **Where no agent can start, the pane says why and what to do about it, and `/model-router` gives the same reason.** The pane could say that each agent has to run on a model your limits don't know, where the model was Haiku and under your `min_tier`. The status could blame `CLAUDE_CODE_SUBAGENT_MODEL`, though its model was inside your limits and a model list was the cause.
 - In a small terminal, such as one of 28 by 12, the pane shows an agent at work under its counts. The counts took every row it had.
 - Where the line under the prompt has no room for every count, its last number holds all the agents that it doesn't name. It left out those that are done, so `2 failed · 8 more` could stand for 22 agents.
@@ -72,9 +72,9 @@
 - In a terminal with 16 colors the pane's four lines, on which the marks of the agents stand, can be seen. They had the color of the pane's ground.
 - In VS Code, a long name and the word "failed" or "stopped" no longer touch the time beside them, and in a narrow side bar the cost of all agents stays at the right of the counts.
 - In VS Code and the desktop app, an answer of `/model-router` with `--json` stands in a code block now. It lost its indents there.
-- `/model-router usage` says how many runs failed. Before, it named only those whose model isn't available, so the pane could show three failed agents and `usage` one.
+- `/model-router usage` says how many runs failed, with `--json` as `failed_runs`. Before, it named only those whose model isn't available, so the pane could show three failed agents and `usage` one.
 - `/model-router usage` counts a workflow's agent also where the plugin was updated or an option changed, and a `/clear` followed before that agent's next request. The agent was missing there.
-- `/model-router models` names a rule's model that looks misspelt, such as `opuss`. Nothing told of it before, and the agent was started on a model that doesn't exist.
+- `/model-router models` names a rule's model that looks misspelt, such as `opuss`. Nothing told of it before, and the agent was started on a model that doesn't exist. With `--json` they stand in `likely_mistakes`.
 - **A reason names the model on the call once.** It could say "the router writes sonnet on the call; the router writes opus on the call", of which only the second was right, and repeat that a rule sets the effort.
 - Where a variable or `modelOverrides` runs a model's name on another family, `/model-router`, the pane and the notes to Claude now name the model that really runs. Where the plugin can't be sure of it, `/model-router explain` says so.
 - `/model-router` no longer counts a call as changed that goes out as it came, or that Claude Code would run on the same model without the plugin. It does count one whose model the plugin can't place and replaces.
