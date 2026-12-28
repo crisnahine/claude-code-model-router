@@ -264,6 +264,8 @@ test('a file Claude Code skips for its hooks, or for YAML it can\'t take further
   // On YAML's first try the list is sound and this is a comment, and on the second it would be text.
   assert.equal(defines('---\nname: dev\ndescription: #12\nx: {k:1}\n---\n', 'dev', true), undefined)
   assert.deepEqual(['0b1', '"\\ud83d\\ude80 go"', 'Use it: when asked', 'Use it # so:'].filter(value => about(value) !== true), [])
+  const of = (lines: string) => defines(`---\nname: dev\n${lines}\n---\n`, 'dev', true)
+  assert.deepEqual(['description: |', 'description: |+', 'description: >+\n  x'].map(of), [false, undefined, true], 'an empty text, one that may hold blank lines, and one with words')
   assert.deepEqual([256, 257].map(length => defines(`---\nname: ${'a'.repeat(length)}\ndescription: x\n---\n`, 'a'.repeat(length), true)), [true, false], 'the longest name')
   assert.deepEqual(['dev\u00a0', '\u00a0dev', 'dev\u2003', 'dev\v'].filter(value => name(value) === true), [], 'blanks that belong to the name')
 })

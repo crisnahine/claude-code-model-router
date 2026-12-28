@@ -67,6 +67,8 @@ test('the busiest agent comes first, the dearest first in the spend, and levels 
     [[['lookup', 2], ['standard', 2], ['complex', 1], ['frontier', 1]], [['low', 2], ['xhigh', 1], ['unset', 1]], [['a-model', 1], ['b-model', 3]]])
   assert.deepEqual(Object.keys(redos!), ['lookup', 'complex', 'frontier'])
   assert.deepEqual(models.map(({ model }) => model), ['a-model', 'b-model'])
+  const alike = ['zeta', 'alpha', 'beta'].reduce((sum, model) => finished(sum, 'busy', model, null), calls('busy'))
+  assert.deepEqual(Object.keys(usageData(1, null, alike).agents[0]!.ran_on), ['alpha', 'beta', 'zeta'], 'models by their names')
   assert.deepEqual([spend.rows.map(({ agent }) => agent), spend.total_usd, spend.unknown_price, spend.no_estimate], [['quiet', 'busy'], 6, ['busy', 'quiet'], ['another', 'never', 'unlisted']])
 })
 

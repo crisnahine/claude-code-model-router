@@ -1288,6 +1288,9 @@ test('an answer is drawn from its Markdown: bold, code, models and tables, with 
   const wide = `| A | B |\n| - | - |\n| ${'word '.repeat(30)}| b |`
   const columns = all(terminalAnswer(kit(), wide, 'bars', 40), 'Box').filter(({ props }) => props.width).slice(1, 3).map(({ props }) => props.width)
   assert.ok(columns[0] + columns[1] + 2 <= 40, columns.join())
+  const [head] = said(terminalAnswer(kit(), '', 'bars', 80))
+  const odd = [['Now **3 calls**', ['Now 3 calls']], ['a\n| b |', ['a', '| b |']], ['| A | B |\n| - | - |\n| only |', ['A', 'B', 'only']], ['| | |\n| - | - |\n| a | b |', ['a', 'b']]] as const
+  for (const [text, lines] of odd) assert.deepEqual(said(terminalAnswer(kit(), text, 'bars', 80)).filter(words => words.trim()), [head, ...lines], text)
 })
 
 test('an agent named after a model keeps its own name in an answer, in every layout', () => {

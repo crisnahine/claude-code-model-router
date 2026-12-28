@@ -5,7 +5,7 @@ import { SLOWDOWN } from './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
-const { folderOf, isSame, joined, overrideOf, parsed, pathIn, serverOf, slashed, under, upTo, worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { folderOf, hookModels, isSame, joined, overrideOf, parsed, pathIn, serverOf, slashed, under, upTo, worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 
@@ -255,4 +255,11 @@ test('what a project\'s files hold is weighed in linear time, however much it is
     for (const end of ['x', '\n x']) serverOf({ env: new Map([['ANTHROPIC_BASE_URL', `http://x${part.repeat(200_000 / part.length)}${end}`]]), settings: EMPTY })
     assert.ok(process.cpuUsage(start).user < 500_000 * SLOWDOWN, `a server of ${part}`)
   }
+})
+
+test('the models that hooks of a settings file name are found, whatever else stands there', () => {
+  const agent = { type: 'agent', model: 'opus' }
+  assert.deepEqual(hookModels({ Stop: [{ hooks: [agent, { type: 'prompt', model: 'haiku' }, { type: 'command', model: 'fable' }, { type: 'agent' }] }] }), ['opus', 'haiku'])
+  assert.deepEqual(hookModels({ Stop: 'x', PreToolUse: [{ hooks: agent }, null, { hooks: [null, agent] }] }), ['opus'])
+  for (const odd of [null, 'x', [agent], { Stop: agent }]) assert.deepEqual(hookModels(odd), [])
 })
