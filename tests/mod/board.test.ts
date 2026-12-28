@@ -238,3 +238,10 @@ test('the last line names the model that an agent was moved from in full', () =>
     assert.ok(boardLines(face, 'tight', 60, 'bars').some(cells => new RegExp(`from ${name} +15:20$`).test(cells.map(({ text }) => text).join(''))), name)
   }
 })
+
+test('a sum too small for large figures stands beside the counts, so that nothing under them moves once it has grown', () => {
+  const lines = (spent: string): string[] => boardLines({ ...faceOf(sceneOf({ view: VIEW, board: session(5), now: NOW, manner: 'bars' })), spent }, 'airy', 81, 'bars').map(cells => cells.map(({ text }) => text).join(''))
+  const [small, large] = ['<$0.001', '$12.00'].map(lines) as [string[], string[]]
+  assert.match(small[2]!, /done .*<\$0\.001 est\.$/)
+  assert.deepEqual(small.slice(3), large.slice(3))
+})

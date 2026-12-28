@@ -91,7 +91,9 @@ function costOf(spent: string, manner: Manner, hasCents: boolean): Block | undef
  *  have room. */
 function numbers(face: Face, width: number, manner: Manner, turn?: Turn): Cell[][] | undefined {
   const countsOf = (isDoneLarge: boolean): Block[] => PAIRS.map((pair, at) => numberOf(pair, face, manner, at < 2 || isDoneLarge, turn))
-  const costs = [true, false].map(hasCents => costOf(face.spent, manner, hasCents))
+  const small: Cell[] = [{ text: face.spent, strong: true }, { text: ' est.', dim: true }]
+  // A sum that has no large figures, such as one under $0.001, stands small in the same rows, so that nothing moves once it has them.
+  const costs = [...[true, false].map(hasCents => costOf(face.spent, manner, hasCents)), even([[], [], small], true)]
   for (const blocks of [countsOf(true), countsOf(false)]) {
     const least = blocks.reduce((sum, block) => sum + wide(block), GAP * (blocks.length - 1))
     if (least > width) continue
@@ -104,7 +106,6 @@ function numbers(face: Face, width: number, manner: Manner, turn?: Turn): Cell[]
     if (!face.spent) return put()
     const cost = costs.find(one => one && least + GAP + wide(one) <= width)
     if (cost) return put(cost)
-    const small: Cell[] = [{ text: face.spent, strong: true }, { text: ' est.', dim: true }]
     if (widthOf(small) <= width) return [...put(), [blank(width - widthOf(small)), ...small]]
   }
   return undefined
