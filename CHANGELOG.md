@@ -126,6 +126,7 @@
 #### The pages
 
 - The guide says all of when `session_routing` at `auto` acts, which accounts start on another model than Opus 5.6, and what becomes of a model name that the router can't place. It also names all five built-in agents that `CLAUDE_CODE_SUBAGENT_MODEL` alone doesn't move, and more of [the limits where mods are blocked](docs/GUIDE.md#with-nodejs).
+- The guide and the questions page say how to turn the plugin off in one project, and the guide why `usage` can count more runs than calls.
 - [The security page](docs/SECURITY.md#what-a-repository-can-do) names one more case in which a project can get past the limits where mods are blocked. With the mod they hold there.
 
 ### For contributors

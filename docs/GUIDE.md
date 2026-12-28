@@ -97,6 +97,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | Run a subagent on Sonnet when its call names no model | `{"unnamed": {"needs": 2, "effort": "medium"}}` in your override file |
 | Do the same for workflow stages and teammates too | Set `CLAUDE_CODE_SUBAGENT_MODEL` to `sonnet`, under `env` in `~/.claude/settings.json`. Claude then gets no guide |
 | Turn routing off for one conversation | Run `/model-router off`. `/model-router on` turns it back on, and so does `/clear` |
+| Turn the plugin off in one project | In your shell, in that project's folder: `claude plugin disable model-router@claude-code-model-router --scope local` |
 | Turn routing off everywhere | Set `routing_mode` to `off` |
 | Choose which version `haiku` or `sonnet` runs | See [Third-party providers](#third-party-providers) |
 
