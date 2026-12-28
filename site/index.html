@@ -284,7 +284,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
       <p class="first"><b>Install it</b> in Claude Code, in a terminal or VS Code:</p>
       <div class="install">
         <code id="cmd">/plugin install <span class="whole">model-router</span> <span class="whole">--marketplace</span> crisnahine/claude-code-model-router</code>
-        <button type="button" id="copy" aria-label="Copy the install command">Copy</button>
+        <button type="button" id="copy" aria-label="Copy the install command" hidden>Copy</button>
         <span class="spoken" role="status" id="copied"></span>
       </div>
       <p class="then"><b>Nothing to set if you never changed Claude Code's default</b>, Opus 5.6 at <code>medium</code> effort. There <code>session_routing</code>, which is at <code>auto</code>, sorts your prompts <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">at a terminal or in an app</a>. If you saved a model or an effort above <code>medium</code>, or have another default, set it to <code>always</code> in <code>/config</code> (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration">VS Code, desktop app</a>). In a conversation that is already open, type <code>/clear</code> first. No setting goes above your session's own model. Sonnet works at its own effort, also where yours is higher. With <code>off</code> your own conversations stay as they are.</p>
@@ -596,6 +596,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
   </div>
 </footer>
 <script>
+document.getElementById("copy").hidden = false;
 document.getElementById("copy").addEventListener("click", function () {
   var button = this, text = document.getElementById("cmd").textContent;
   var spoken = document.getElementById("copied");
