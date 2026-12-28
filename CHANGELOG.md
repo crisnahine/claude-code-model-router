@@ -15,7 +15,7 @@
 
 ### Fewer options
 
-- **`/config` shows five rows in place of nine**, the one for your own conversation first, each with a new title and a short text. Their keys, values and defaults are the same. Where `/model-router` tells you to set an option, it now names the key and the value.
+- **`/config` shows six rows in place of nine**, the one for your own conversation first, each with a new title and a short text. The five that stay have the same keys, values and defaults. The sixth is the new [`look`](docs/GUIDE.md#the-looks). Where `/model-router` tells you to set an option, it now names the key and the value.
 - **The option `session_check` is gone**, with its question at a session's start and `/model-router check`. `/model-router` still says where your session runs below the setups that suit planning, and `/model` and `/effort` change that. The plugin now runs no command of Claude Code for you.
 - **The option `delegation` is gone**, with the note on long work that told Claude what agents are good for. To have agents, ask for them in your prompt or in your `CLAUDE.md`. Claude still reads which model fits which work, and with its first agent what a brief needs.
 - **`agent_effort` and `session_family` left `/config`.** Set them in your own `~/.claude/model-router.json`, such as `{"agent_effort": "session"}`. What you saved for them goes on counting, with the mod, with the settings hooks and without Node.js, until that file has the key. A project's `model-router.json` can't set either.
@@ -23,12 +23,14 @@
 
 ### Added
 
-- The option [`look`](docs/GUIDE.md#the-looks), which says what the pane draws over its list. A button in the pane goes to the next look at once, and so does `/model-router look`. Both save it.
-- The look [`night`](docs/GUIDE.md#the-night-shift): a house at night with a floor for each model and a window for each agent. A lit one works, a dark one is done, and a porter in the lift takes a moved agent to its floor.
-- **The look `board`**: large numbers for the agents at work, the failed and the done and for the cost, and the agents as a table under them. The numbers, and a line that says what happened last, flip where an agent starts, is moved, ends or fails, for less than a second. In an app the tile with an agent's state turns over.
-- **The pane now shows four small figures, one for each model.** One is awake and in color while an agent works on its model, and sleeps when none does. A moved agent goes over their heads as a parcel. This look is `cast`, the default, and [the guide](docs/GUIDE.md#the-cast) says what each move means. The lines that stood there before are the look `ladder`.
+- **The pane now shows four small figures, one for each model.** One is awake and in color while an agent works on its model, and sleeps when none does. A moved agent goes over their heads as a parcel. [The guide](docs/GUIDE.md#the-cast) says what each move means.
+- **Five looks to choose from.** A button in the pane goes to the next one at once, and so does `/model-router look`. Your choice is saved as the option [`look`](docs/GUIDE.md#the-looks), and new sessions start with it.
+  - `cast`, the default: the four figures.
+  - [`night`](docs/GUIDE.md#the-night-shift): a house at night with a floor for each model and a window for each agent. A lit one works, a dark one is done, and a porter in the lift takes a moved agent to its floor.
+  - `board`: large numbers for the agents at work, the failed and the done and for the cost, and the agents as a table under them. What changed flips for less than a second.
+  - [`tide`](docs/GUIDE.md#the-tide): the session as a curve over time, with an area for each model. It is as high as agents worked at once, marks each failed or stopped one, and leaves out nights in which nothing ran.
+  - `ladder`: the lines that stood there before.
 - A `min_tier` above the `max_tier` is said as a session opens, in the answer of `/model-router` and in the pane. Only `max_tier` holds then, as before, and until now `models` and `policy` alone told it.
-- The look [`tide`](docs/GUIDE.md#the-tide): the session as a curve over time, with an area for each model. It is as high as agents worked at once, marks each failed or stopped one, and leaves out nights in which nothing ran.
 
 ### Changed
 
@@ -40,7 +42,6 @@
 - `/model-router usage` starts with the cost in all and the models that ran most. The agents follow, the dearest first, and of more than 12 the others are added up in one row. In a terminal the models of an agent share a row where they fit. The total used to stand under every agent's row, in a terminal often far below its edge. `--json` still has them all, as before.
 - The pane builds each of its rows once for a picture, where it built them anew for each layout that it tried. With 31 agents a picture took a fourth of the time or less, measured by hand in Claude Code 2.1.358.
 - In an app with few rows, such as VS Code's side bar, the pane shows the agents before the models. Each has one line under its name, with its model, minutes and cost, so more of them are in sight.
-- In an app with few rows, such as VS Code's side bar, the pane shows the agents before the ladder. Each has one line under its name, with its model, minutes and cost, so more of them are in sight.
 - The answers of `/model-router` call the pane "the pane", as the guide does, and no longer "the view". The command stays `/model-router view`. `models` and `policy` name each limit with the key of its option, `max_tier` or `min_tier`.
 - `/model-router` says in plain words what it counts, such as "3 agent calls went through the router in this conversation". What the router doesn't choose is "left to Claude Code" in `policy`.
 - Where the pane has only ASCII signs, an agent that waits has `~`, since `o` is Sonnet's sign.
@@ -57,6 +58,7 @@
 - **A linked worktree with a `.claude/agents` folder of its own no longer gets the agents of its main copy.** Claude Code has none of them there, but the mod still chose by their files.
 - **A failed check of an agent that wrote a document by a shell command no longer counts for the code of other agents.** With the mod, Claude wasn't asked to check that code then.
 - **What an agent's run leaves now stays with that run, also where the agent is woken just as it ends.** In rare cases the next run got it. A redo could then start from the wrong model, and a review could count for changes that it hadn't seen.
+- **With `session_routing`, a conversation whose window you closed in its first turn goes on from your own model.** Continued later, as with `claude --continue`, it stayed on Sonnet for good, also for hard prompts and for agents with no model of their own.
 - **With `session_routing`, your conversation no longer ends up on an older model after a safety classifier stopped the chosen one.** Claude Code asked Sonnet 5.6 twice and then put the session on Sonnet 5, or ended the prompt with an error. The conversation, its agents and all later prompts stayed on Sonnet 5. Now [the second try goes to your session's own model](docs/GUIDE.md#when-a-safety-classifier-stops-an-answer), and the conversation goes on there. A line says so.
 - With `opusplan` and `session_routing` at `always`, turning plan mode on or off counted as picking a model, so no prompt was sorted from then on.
 - The line that tells once what `session_routing` at `auto` does was lost for good if you pressed Escape before the first answer. It now comes again with your next prompt.

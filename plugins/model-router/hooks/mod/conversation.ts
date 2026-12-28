@@ -19,7 +19,7 @@ import type { Doing, Fork, Live, To, Turn } from './live'
 import { commandLine, noteFailure } from './machine'
 import { notice, refresh } from './status'
 import { total } from './requests'
-import { count, saves } from './storage'
+import { count, keepMoved, movedIn, saves } from './storage'
 
 const [TIMEOUT, WORDS] = [4_000, 20] // ms and tokens for an answer of one word
 const OTHERS = 50 // prompts nobody typed that may still wait for their turn
@@ -178,8 +178,12 @@ export async function noteSwitch($: EngineInterface, live: Live, desk: Desk, { s
 /** The same as a session opens or /resume brings another conversation, where Claude Code's guard keeps that switch from the mod: the record tells of the person's own
  *  model, and the command line that no other was named for this session. Never throws. */
 export async function findResumed($: EngineInterface, live: Live): Promise<void> {
+  if (!isPersons(live)) return
+  // Claude Code stores the record only as a turn ends, so a session killed in its first one has none. Any other has a `choice`, and what it says stands.
+  const kept = live.book.stay || live.book.choice ? undefined : await $.session.id().then(id => movedIn($, id))
+  if (kept) await edit($, live, book => ({ ...book, stay: book.stay ?? kept }))
   const { stay } = live.book
-  if (!stay || !isPersons(live)) return
+  if (!stay) return
   const { reg, input: { sessionModel: on, ownNames } } = (await look($, live)).setup
   // Where the person's settings or variables name that model, the session is on it by their own choice.
   if (!on || reg.family(on) !== stay.on || bare(on) === bare(stay.own) || [...ownNames].some(name => reg.family(name) === stay.on)) return
@@ -193,6 +197,7 @@ function settle($: EngineInterface, live: Live, stay: Stay, said: string | null 
   const { turn, turn: { undo }, book: { stay: was } } = live
   if (JSON.stringify(stay) === JSON.stringify(was)) return
   void edit($, live, book => ({ ...book, stay }))
+  if (!was && live.id !== null && !bare(stay.own).includes(stay.on)) void keepMoved($, live.id, stay)
   turn.undo = () => {
     // What the person said of the model since stands, and so does a compaction.
     if (JSON.stringify(live.book.stay) === JSON.stringify(stay)) {

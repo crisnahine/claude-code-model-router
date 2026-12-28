@@ -6,14 +6,17 @@ import { NO_AGENT, NO_DAY } from '../core/usage'
 import type { Day } from '../core/usage'
 import { markedAt, newest } from '../core/records'
 import type { Marks, Servers } from '../core/records'
+import { stayIn } from '../core/conversation'
+import type { Stay } from '../core/conversation'
 
 const TRIES = 8
 const PAUSE = 25 // ms at most before the second try, and as much more before each later one
 const DAYS = 180 // how long a day's usage and a session's open work are kept
-const SESSIONS = 50 // with open work
+const SESSIONS = 50 // with open work, and as many whose conversation was moved
 const HEALTH = 'health'
 const USAGE = 'usage:'
 const OPEN = 'open'
+const MOVED = 'moved'
 
 /** The person's own date at `at`, or `back` days before it, as in 2026-03-29. */
 export function dayOf(at: number, back = 0): string {
@@ -157,6 +160,15 @@ export async function openIn($: EngineInterface, id: string): Promise<number | n
  *  alone. */
 export async function keepOpen($: EngineInterface, id: string, at: number | null): Promise<void> {
   await change<Open>($, OPEN, {}, ({ [id]: _, ...others }) => (at === null ? others : newest(others, id, at, SESSIONS)))
+}
+
+/** Where the session's conversation was moved first, for one that was killed in that turn. */
+export async function movedIn($: EngineInterface, id: string): Promise<Stay | undefined> {
+  return stayIn((await read<Record<string, unknown>>($, MOVED, {}))[id]).stay
+}
+
+export async function keepMoved($: EngineInterface, id: string, stay: Stay): Promise<void> {
+  await change<Readonly<Record<string, Stay>>>($, MOVED, {}, all => newest(all, id, stay, SESSIONS))
 }
 
 /** Why the store keeps nothing, as Claude Code says it, or null where it does. A write that changes nothing tells, since this session may have made none. */

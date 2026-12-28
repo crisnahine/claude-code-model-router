@@ -1727,6 +1727,38 @@ async function resumed({ options = always, model = SONNET, isHeard = true, args 
   return s
 }
 
+test('a conversation whose session was killed in its first turn goes on from the person\'s own model', async () => {
+  for (const isHeard of [true, false]) for (const [text, goes] of [['list more', SONNET], ['design it', OPUS]] as const) {
+    const s = await talk({ answers })
+    await s.prompt('list it')
+    await s.fire('turn.start', { text: 'list it', turnId: 'x' })
+    await s.asks({ index: 0, turnId: 'x' })
+    await s.rest()
+    // Its record goes with the turn, and what stands in the store stays.
+    const next = await talk({ answers, begin: false, model: SONNET, guard: !isHeard })
+    next.engine.messages.push({ role: 'user', text: 'list it', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] })
+    await next.store.set('moved', await s.store.get('moved'))
+    next.engine.args = 'claude --continue'
+    if (isHeard) await next.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', from_model: OPUS, to_model: SONNET, source: 'resume' }, async () => ({}))
+    await next.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+    assert.deepEqual([await next.says(text), (await next.agent({ prompt: 'review it' })).sent.model, (await next.stay())?.own], [[goes], OPUS, OPUS], `${isHeard} ${text}`)
+  }
+})
+
+test('and where the person gave up on that turn and picked the same model, it stays theirs', async () => {
+  const s = await talk({ answers, guard: true })
+  await s.says('list it', { reply: { usage: null, stopReason: null }, reason: 'aborted' })
+  await s.picks('Sonnet 5.6', { to: SONNET })
+  await s.says('design it')
+  const next = await talk({ answers, begin: false, model: SONNET, guard: true })
+  next.engine.args = 'claude --continue'
+  next.engine.messages.push(...s.engine.messages)
+  await next.state.set('model-router.book', await s.book())
+  await next.store.set('moved', await s.store.get('moved'))
+  await next.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+  assert.deepEqual(await next.says('design it'), [SONNET])
+})
+
 test('with the option off again, a resumed conversation goes back to the person\'s own model, and so do its agents and the next one', async () => {
   for (const options of [{}, { ...always, routing_mode: 'off' }]) {
     const s = await resumed({ options })
