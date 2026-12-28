@@ -4,7 +4,7 @@
 
 # Security
 
-This page is for whoever decides whether Model Router may run in a company. It says what the plugin reads, runs, stores and sends, and what a repository can do to it. It also says how `max_tier` and `min_tier` are held on each path, and every known way past them. The [glossary](GLOSSARY.md) has the plugin's words, and [ARCHITECTURE.md](ARCHITECTURE.md) shows how the parts work together. What it says of Claude Code was last read against Claude Code's docs on 2026-12-25.
+This page is for whoever decides whether Model Router may run in a company. It says what the plugin reads, runs, stores and sends, and what a repository can do to it. It also says how `max_tier` and `min_tier` are held on each path, and every known way past them. The [glossary](GLOSSARY.md) has the plugin's words, and [ARCHITECTURE.md](ARCHITECTURE.md) shows how the parts work together. What it says of Claude Code was last read against Claude Code's docs on 2026-12-29.
 
 Each claim says what backs it:
 
@@ -18,7 +18,7 @@ Two probes also run the real Claude Code against such a local program. CI runs b
 
 - The plugin opens no network connection of its own and has no telemetry. Through Claude Code it can ask your model provider for the summary of an agent's conversation ([what it sends](#what-it-sends)).
 - It approves no tool call. Of an Agent call it changes the model and the effort alone, adds a note after the brief, or refuses the call. The mod also adds a text under the list of agents that Claude reads, or to the descriptions of the `Agent` and `Workflow` tools where your organization [manages Claude Code](#which-part-runs). It shows most agents neither the tool `ReportFindings` nor most of Claude Code's own skills ([which ones](GUIDE.md#the-skills-an-agent-hears-of)). Where mods are blocked, the plugin can also refuse a skill, a workflow or a message to an agent. On both paths it stops an agent that it can't keep inside your limits.
-- With [`session_routing`](GUIDE.md#session-routing), which is at `auto` by default, it also chooses the model of your own conversation. `auto` acts only in an Opus 5.6 session at `medium` effort or below for which nothing names a model, and not in `claude -p`. `off` stops it everywhere. For that it has Sonnet read your prompts, in requests of its own through Claude Code ([what it sends](#what-it-sends)).
+- With [`session_routing`](GUIDE.md#session-routing), which is at `auto` by default, it also chooses the model of your own conversation. `auto` acts only in an Opus 5.6 session at `medium` effort or below for which nothing names a model, and not in `claude -p`. It [can't see](GUIDE.md#session-routing) a default that your organization set, so it acts where that is Opus 5.6. `off` stops it everywhere. For that it has Sonnet read your prompts, in requests of its own through Claude Code ([what it sends](#what-it-sends)).
 - It stores no brief, prompt or report. It does store the short `description` of each Agent call, in plain text ([how long](#the-description-of-an-agent-call)).
 - The limits hold a repository's settings and Claude's own calls. They are no sandbox. A repository whose settings Claude Code applies can run its own hooks as you, and can [turn the plugin off](#what-a-repository-can-do).
 - Where mods are blocked, the limits are weaker. [Known ways past a limit](#known-ways-past-a-limit) lists each gap, and [how to close them](#how-to-close-them).
