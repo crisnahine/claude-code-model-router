@@ -275,7 +275,7 @@ class LongTurnVerdicts(unittest.TestCase):
     def checks(self, back=None, agent=True, notes=1, guides=(GUIDE,), kept=("note", "work")):
         back = ["x" * 400] * live_probe.FULL + [live_probe.PAST, ""] if back is None else back
         rows = [{"who": "main", "result": text, "notes": notes if i >= live_probe.FULL - 1 else 0, "guide": guides[i % len(guides)]} for i, text in enumerate(back)]
-        return list(live_probe.long_checks(rows, {"calls": 1} if agent else {}, list(kept)).values())
+        return list(live_probe.long_checks(Ran(rows), {"calls": 1} if agent else {}, list(kept)).values())
 
     def test_a_session_that_got_its_note_and_went_on_passes_all_six(self):
         self.assertEqual(self.checks(), [True] * 6)
@@ -303,7 +303,7 @@ class HeldVerdicts(unittest.TestCase):
         outside = {"model": "claude-opus-5-6"}
         for rows, passed in (([fork, summary], [True] * 3), ([fork, {**summary, **outside}], [True, False, True]), ([fork, summary, summary], [True, False, True]),
                              ([fork, {**fork, **outside}, summary], [False, True, True]), ([{**fork, "said": ""}, summary], [True, True, False]), ([], [False] * 3)):
-            self.assertEqual(list(live_probe.held_checks(rows).values()), passed, rows)
+            self.assertEqual(list(live_probe.held_checks(Ran(rows)).values()), passed, rows)
 
 
 class LiveCheck(unittest.TestCase):

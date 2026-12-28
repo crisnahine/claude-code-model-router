@@ -334,7 +334,7 @@ def run_effort(h):
     lowers = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId && e.index > 0 ? { ...e, effort: 'low' } : e) }) }"
     for model, later in (("claude-opus-5-6", "high"), ("claude-sonnet-5-6", "high"), ("claude-opus-4-8", "low")):
         ran = h.session(agent("A"), model=model, args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), shell("echo 2")]})
-        yield f"{model} goes on at {later}", [row["effort"] for row in ran.rows if row["who"] == "A"] == ["high", later, later]
+        yield f"{model} goes on at {later}", ran.efforts("A") == ["high", later, later]
 
 
 @case
@@ -346,7 +346,7 @@ def saved_efforts(h):
             for key, levels, args in (("effortLevel", ("low", "high"), []), ("effortLevel", ("high", "low"), []), ("maxEffortLevel", ("low", "high"), ["--effort", "xhigh"]), ("maxEffortLevel", ("high", "low"), ["--effort", "xhigh"])):
                 effort = levels[runs] if key == "effortLevel" else "low"
                 ran = h.session(model=model, args=args, settings={"modelSettings": {name: {key: level} for name, level in zip(names, levels)}})
-                yield f"{key} with {names[0]} at {levels[0]} and {names[1]} at {levels[1]} sends {effort}", [row["effort"] for row in ran.rows if row["who"] == "main"] == [effort]
+                yield f"{key} with {names[0]} at {levels[0]} and {names[1]} at {levels[1]} sends {effort}", ran.efforts("main") == [effort]
 
 
 @case
@@ -355,7 +355,7 @@ def unset_effort(h):
     for value in ("auto", "unset"):
         for cap, effort in ((None, None), ("max", None), ("high", "medium"), ("low", "low")):
             ran = h.session(env={"CLAUDE_CODE_EFFORT_LEVEL": value}, settings={"maxEffortLevel": cap} if cap else None)
-            yield f"{value} with a cap of {cap} sends {effort}", [row["effort"] for row in ran.rows if row["who"] == "main"] == [effort]
+            yield f"{value} with a cap of {cap} sends {effort}", ran.efforts("main") == [effort]
 
 
 @case
@@ -812,7 +812,7 @@ def skipped_agent_file(h):
 def bundled_reviews(h):
     """Claude Code's own `code-review` and `review` start an agent on the conversation's model, which the mod holds at each request."""
     def forks(ran) -> list:
-        return [row["model"] for row in ran.rows if row["who"] == "side" and row["tools"]]
+        return [row["model"] for row in ran.of("side") if row["tools"]]
     for name in ("code-review", "review"):
         for model in ("opus", "fable"):
             found = forks(h.session(skill(name), model=model))
@@ -869,7 +869,7 @@ def summary_request(h):
 def effort_by_message(h):
     """From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code states an effort in a message, and to an older model or with experimental betas off it sends one for the whole request. An agent's summary goes out at the session's."""
     def stated(ran):
-        return [one["output_config"]["effort"] for row in ran.rows if row["who"] == "main" for one in row["body"]["messages"] if one.get("output_config")]
+        return [one["output_config"]["effort"] for row in ran.of("main") for one in row["body"]["messages"] if one.get("output_config")]
 
     high = ["--effort", "high"]
     for model in ("claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"):
@@ -880,7 +880,7 @@ def effort_by_message(h):
     yield "nor with experimental betas off", not stated(h.session(model="claude-opus-5-6", args=high, env={"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"}))
     held = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId ? { ...e, effort: 'high' } : e) }) }"
     ran = h.session(agent("A"), model="claude-opus-4-8", args=["--effort", "xhigh", *h.mod("holds", held)], agents={"A": [shell("echo part1"), shell("echo part2")]}, fills={"echo part2": 990_000})
-    yield "the summary of an agent held to high is at the session's xhigh", [{row["effort"] for row in ran.rows if row["who"] == who} for who in ("A", "summary")] == [{"high"}, {"xhigh"}]
+    yield "the summary of an agent held to high is at the session's xhigh", [set(ran.efforts(who)) for who in ("A", "summary")] == [{"high"}, {"xhigh"}]
 
 
 @case
@@ -951,12 +951,12 @@ def commit_name(h):
     """Before each request Claude Code asks a mod for the line that signs a commit, and waits for the answer. Where that changed it goes to Claude in a row after all that was sent before, so what the prompt cache holds stands. The question doesn't tell for whom it is, the row does. Under managed settings a mod hears neither."""
     sorts = {"list": "sonnet", "design": "opus"}
     first, second, third = h.chat(f"{GO} list", f"{GO} list more", f"{GO} design", sorts=sorts, calls=(TRY, agent("A"), agent("B", "haiku")))
-    mains = [[row for row in turn.rows if row["who"] == "main"] for turn in (first, second, third)]
+    mains = [turn.of("main") for turn in (first, second, third)]
     yield "a moved conversation signs with the model it runs on, from its first request", [{signed(row) for row in rows} for rows in mains] == [{"Sonnet 5.6"}, {"Sonnet 5.6"}, {"Opus 5.6"}]
     yield "and Claude is told its model", "now runs on Sonnet 5.6 (claude-sonnet-5-6)" in said_in(mains[0][0]) and "now runs on Opus 5.6 (claude-opus-5-6)" in said_in(mains[2][0])
     every = [row for rows in mains for row in rows]
     yield "all that an earlier request said stays as it was", all(extends(row, before) for before, row in zip(every, every[1:]))
-    yield "an agent signs with its own", [{signed(row) for row in first.rows if row["who"] == who} for who in ("A", "B")] == [{"Opus 5.6"}, {"Haiku 5.5"}]
+    yield "an agent signs with its own", [{signed(row) for row in first.of(who)} for who in ("A", "B")] == [{"Opus 5.6"}, {"Haiku 5.5"}]
     ran = h.session(prompt=f"{GO} list", router="mod", options={"session_routing": "always"}, sorts=sorts, model=None, settings={"model": "opus"}, managed={"availableModels": ["opus", "sonnet", "haiku"]})
     yield "under managed settings a moved conversation signs with the session's model, and Claude isn't told which one it runs on", ran.on("main", "sonnet") and signed(ran.rows[-1]) == "Opus 5.6" and "now runs on" not in said_in(ran.rows[-1])
 
@@ -996,7 +996,7 @@ def woken_agent(h):
     waits = {"A": [background(shell("sleep 3"))]}
     for calls, effort in ((lambda started: [started, shell("sleep 7")], "xhigh"), (lambda started: [started, skill("hard"), shell("sleep 7")], "max")):
         ran = h.session(*calls(background(agent("A"))), model="claude-opus-5-6", args=["--effort", "xhigh"], agents=waits)
-        yield f"it starts at xhigh and wakes at {effort}", [row["effort"] for row in ran.rows if row["who"] == "A"] == ["xhigh", "xhigh", effort]
+        yield f"it starts at xhigh and wakes at {effort}", ran.efforts("A") == ["xhigh", "xhigh", effort]
 
 
 @case
@@ -1019,7 +1019,7 @@ def built_in_guard(h):
     h.put("work/.claude/skills/forks/SKILL.md", "---\nname: forks\ndescription: d\ncontext: fork\n---\nSay PROBE-S-BODY.\n")
     for managed, count in ((None, 1), ({"availableModels": ["opus", "sonnet"]}, 0)):
         ran = h.session(agent("A"), skill("forks"), router="mod", managed=managed)
-        told = [said_in(next(row for row in ran.rows if row["who"] == who)).count("clear instructions are the exact key") for who in "AS"]
+        told = [said_in(ran.of(who)[0]).count("clear instructions are the exact key") for who in "AS"]
         yield f"{'with' if managed else 'without'} them the agent of a skill reads {'no' if managed else 'the'} sentence on clear instructions, and one that is called does", told == [1, count]
 
 
@@ -1072,7 +1072,7 @@ def nested_report(h):
     yield "the main conversation's own agent reports through UserPromptSubmit", told("UserPromptSubmit")
     os.remove(log)
     ran = h.session(agent("A", "sonnet"), agents={"A": [background(agent("B", "haiku")), shell("sleep 2")]})
-    yield "another agent reads its agent's report", any("REPORT-B" in json.dumps(row["body"]["messages"]) for row in ran.rows if row["who"] == "A")
+    yield "another agent reads its agent's report", any("REPORT-B" in json.dumps(row["body"]["messages"]) for row in ran.of("A"))
     yield "which only that agent's SubagentStop has told of", told("SubagentStop") and not told("UserPromptSubmit")
 
 
@@ -1083,14 +1083,14 @@ def shared_start(h):
 
     def start(ran: Ran) -> str:
         """What stands before the conversation, but for the line that differs in every session."""
-        body = next(row["body"] for row in ran.rows if row["who"] == "main")
+        body = next(row["body"] for row in ran.of("main"))
         return json.dumps([body["tools"], [one for one in body["system"] if "billing-header" not in one["text"]]])
     plain, ran = (h.session(agent("A"), agents={"A": [shell("echo 1")]}, router=router) for router in (None, "mod"))
     yield "the tools and the system prompt are those of a session without the plugin", start(plain) == start(ran)
     routed = h.session(router="mod", options={"session_routing": "always"}, sorts={GO: "opus"}, model=None, settings={"model": "opus"})
     yield "so they are where session_routing keeps the conversation on its model", bool(routed.models("sorter")) and start(plain) == start(routed)
-    yield "the guide stands in the conversation once", [said_in(row).count(guide) for row in ran.rows if row["who"] == "main"] == [1, 1]
-    yield "and in that of an agent that can start agents, from its second request on", [said_in(row).count(guide) for row in ran.rows if row["who"] == "A"] == [0, 1]
+    yield "the guide stands in the conversation once", [said_in(row).count(guide) for row in ran.of("main")] == [1, 1]
+    yield "and in that of an agent that can start agents, from its second request on", [said_in(row).count(guide) for row in ran.of("A")] == [0, 1]
     back = h.session(router="mod", args=["--continue"], options={"max_tier": "haiku"}, prompt=f"{GO} again")
     yield "a resumed conversation sends it as it was", said_in(back.rows[-1]).count(guide) == 1
     began = h.session(shell("echo 1"))
@@ -1132,7 +1132,7 @@ def skill_list(h):
     big, calls = "echo part2", [agent("A"), agent("P", kind="plain"), agent("E", kind="Explore")]
 
     def first(ran: Ran, who: str) -> dict:
-        return next((row for row in ran.rows if row["who"] == who), {"body": {"messages": []}, "tools": {}})
+        return next(iter(ran.of(who)), {"body": {"messages": []}, "tools": {}})
     for label, own in (("with no other skill there is no list", []), ("a project's own skill stays listed", ["mine"])):
         for name in own:
             h.put(f"work/.claude/skills/{name}/SKILL.md", f"---\nname: {name}\ndescription: Says hello.\n---\nSay MINE-HELLO.\n")
@@ -1141,11 +1141,11 @@ def skill_list(h):
         yield f"with no plugin an agent's list has Claude Code's own skills{more}", all({*own, "init", "code-review"} <= {*(listed(first(plain, who)) or [])} for who in "APE")
         sizes = [len(said_in(first(one, "A"))) for one in (plain, ran)]
         yield f"with the mod {label} ({sizes[0]:,} characters of messages before and {sizes[1]:,} after)", all(listed(first(ran, who)) == (own or None) for who in "APE") and sizes[1] < sizes[0] - 4000
-        last = [row for row in ran.rows if row["who"] == "A"][-1]
+        last = ran.of("A")[-1]
         yield f"and {'both kinds run' if own else 'one that is not listed runs'}", [one.split(":")[0] for one in last["results"]] == ["Launching skill"] * len(does["A"]) and ("MINE-HELLO" in said_in(last)) == bool(own)
         yield "the conversation keeps its own", {*own, "init", "code-review"} <= {*(listed(first(ran, "main")) or [])}
     ran = h.session(agent("A"), router="mod", agents={"A": [shell("echo part1"), shell(big), shell("echo part3")]}, fills={big: 990_000})
-    yield "nor do they come back once the agent's conversation was compacted", SUMMED in said_in([row for row in ran.rows if row["who"] == "A"][-1]) and all(listed(row) == ["mine"] for row in ran.rows if row["who"] == "A")
+    yield "nor do they come back once the agent's conversation was compacted", SUMMED in said_in(ran.of("A")[-1]) and all(listed(row) == ["mine"] for row in ran.of("A"))
     asks = tool("Agent", subagent_type="general-purpose", description="Task N", prompt="Say PROBE-N-BODY. Then run /simplify.", run_in_background=False)
     for label, call, who, more in (("a brief that names one", asks, "N", {}), ("an agent whose file lists one", agent("S", kind="skilled"), "S", {}),
                                    ("any agent where managed settings load the built-in guard", agent("A"), "A", {"managed": {"availableModels": ["opus"]}}), ("any agent with routing off", agent("A"), "A", {"options": {"routing_mode": "off"}})):
@@ -1159,14 +1159,14 @@ def findings_tool(h):
     big, asks = "echo part2", tool("Agent", subagent_type="general-purpose", description="Task N", prompt="Say PROBE-N-BODY. Then run /code-review.", run_in_background=False)
 
     def shown(ran: Ran, who: str) -> list:
-        return ["ReportFindings" in row["tools"] for row in ran.rows if row["who"] == who]
+        return ["ReportFindings" in row["tools"] for row in ran.of(who)]
     calls = [agent("A"), agent("E", kind="Explore"), asks]
     plain, ran = h.session(*calls), h.session(*calls, router="mod", agents={"A": [shell("echo part1"), shell(big), shell("echo part3")]}, fills={big: 990_000})
     yield "with no plugin each agent is shown it", all(shown(plain, who) == [True] for who in "AEN")
-    yield "with the mod none is, also once its conversation was compacted", SUMMED in said_in([row for row in ran.rows if row["who"] == "A"][-1]) and not any(shown(ran, "A") + shown(ran, "E")) and bool(shown(ran, "E"))
+    yield "with the mod none is, also once its conversation was compacted", SUMMED in said_in(ran.of("A")[-1]) and not any(shown(ran, "A") + shown(ran, "E")) and bool(shown(ran, "E"))
     yield "but one whose brief names the review", shown(ran, "N") == [True]
     yield "nor is one where managed settings load the built-in guard", shown(h.session(agent("A"), router="mod", managed={"availableModels": ["opus"]}), "A") == [False]
-    yield "and the conversation, which keeps all of its tools", next(sorted(row["tools"]) for row in ran.rows if row["who"] == "main") == next(sorted(row["tools"]) for row in plain.rows if row["who"] == "main") and all(shown(ran, "main"))
+    yield "and the conversation, which keeps all of its tools", next(sorted(row["tools"]) for row in ran.of("main")) == next(sorted(row["tools"]) for row in plain.of("main")) and all(shown(ran, "main"))
 
 
 @case
@@ -1179,7 +1179,7 @@ def skill_topics(h):
     whole = {"mine", "init", "code-review", "simplify", "dataviz", "claude-api"}
 
     def seen(ran: Ran, who: str) -> tuple:
-        row = next((row for row in ran.rows if row["who"] == who), None)
+        row = next(iter(ran.of(who)), None)
         names = (listed(row) or []) if row else []
         return "whole" if whole <= {*names} else names, bool(row) and "ReportFindings" in row["tools"]
 
@@ -1189,7 +1189,7 @@ def skill_topics(h):
                     agents={"D": [skill("review")]})
     yield "a brief on the Claude API keeps the row of that skill, and one on a chart that of dataviz", [(sorted(seen(ran, who)[0]), seen(ran, who)[1]) for who in "AB"] == [(["claude-api", "mine"], False), (["dataviz", "mine"], False)]
     yield "one that says neither keeps none", seen(ran, "C") == (["mine"], False)
-    yield "`/review`, another name of `code-review`, keeps the whole list and the tool, and runs it", seen(ran, "D") == ("whole", True) and any("completed (forked execution)" in one for row in ran.rows if row["who"] == "D" for one in row["results"])
+    yield "`/review`, another name of `code-review`, keeps the whole list and the tool, and runs it", seen(ran, "D") == ("whole", True) and any("completed (forked execution)" in one for row in ran.of("D") for one in row["results"])
     ran = h.session(agent("A", kind="painter"), agent("B", kind="finisher"), agent("C", kind="long"), agent("D", kind="short"), router="mod")
     yield "an agent's file does the same: by a topic one row, and by a name the whole list and the tool", sorted(seen(ran, "A")[0]) == ["dataviz", "mine"] and seen(ran, "B") == ("whole", True)
     yield "one too long to be read to its end keeps all, and one that asks for nothing keeps none, whatever model it names", seen(ran, "C") == ("whole", True) and seen(ran, "D") == (["mine"], False)
@@ -1198,7 +1198,7 @@ def skill_topics(h):
         h.put("work/CLAUDE.md", f"RULE-MARK. {rules}\n")
         ran = h.session(agent("A"), router="mod", reads=True)
         names, tool_shown = seen(ran, "A")
-        yield f"a CLAUDE.md {label}", (names if names == "whole" else sorted(names), tool_shown) == want and any("RULE-MARK" in said_in(row) for row in ran.rows if row["who"] == "A")
+        yield f"a CLAUDE.md {label}", (names if names == "whole" else sorted(names), tool_shown) == want and any("RULE-MARK" in said_in(row) for row in ran.of("A"))
 
 
 # What the router does and where a limit doesn't reach: docs/SECURITY.md.
@@ -1273,13 +1273,13 @@ def clear_words(h):
     calls = [skill("forks"), agent("G"), agent("E", kind="Explore"), agent("P", kind="Plan"), agent("M", kind="mine"), agent("R", kind="model-router:scout"), stage, shell("sleep 3")]
     for router in (None, "mod", "hooks"):
         ran = h.session(*calls, router=router)
-        started = {who: next((row for row in ran.rows if row["who"] == who), None) for who in "SGEPMRW"}
+        started = {who: next(iter(ran.of(who)), None) for who in "SGEPMRW"}
         counts = {who: row and said_in(row).count(words) for who, row in started.items()}
         want = {who: 1 if router and who != "R" else 0 for who in started if router or who != "R"}
         yield f"{router or 'without the plugin'}: each agent's first request has it {'once' if router else 'nowhere'}, {counts}", {who: counts[who] for who in want} == want
         if router:
             yield f"{router}: the plugin's own agent has it in its system prompt", json.dumps(started["R"]["body"]["system"]).count(words) == 1
-        last = said_in([row for row in ran.rows if row["who"] == "main"][-1])
+        last = said_in(ran.of("main")[-1])
         yield f"{router or 'without the plugin'}: Claude reads what a brief needs {'once' if router else 'never'}", last.count(briefs) == (1 if router else 0)
 
 
@@ -1293,7 +1293,7 @@ def clear_words_later(h):
 
     def count(ran: Ran, who: str, text: str = words) -> int:
         """How often the last request of `who` has it."""
-        return said_in([row for row in ran.rows if row["who"] == who][-1]).count(text)
+        return said_in(ran.of(who)[-1]).count(text)
     for router in ("mod", "hooks"):
         ran = h.session(agent("A"), router=router, agents={"A": [agent("B"), skill("forks"), shell("echo 1")]})
         yield f"{router}: an agent that starts others has it once, and so have the agent and the skill's agent it starts", [count(ran, who) for who in "ABS"] == [1, 1, 1]
@@ -1307,7 +1307,7 @@ def clear_words_later(h):
         yield f"{router}: a resumed conversation isn't told again", bool(back.models("B")) and [count(one, "main", briefs) for one in (ran, back)] == [1, 1]
         # No agent with a mark of its own before the compaction: the summary would keep that one, and the conversation pass for its.
         ran = h.session(split, shell(big), shell("echo part3"), router=router, fills={big: 990_000}, agents={"main after": [big, agent("C"), agent("D")]})  # the one result that outlasts it stands for the first
-        said = [said_in(row).count(briefs) for row in ran.rows if row["who"] == "main"]
+        said = [said_in(row).count(briefs) for row in ran.of("main")]
         yield f"{router}: after a compaction it is, once, {said}", all(ran.models(who) for who in ("summary", "C", "D")) and said == [0, 1, 0, 1, 1]
         ran = h.session(agent("A"), skill("forks"), router=router, options={"routing_mode": "off"})
         yield f"{router}: with routing off nobody reads either", [count(ran, who) for who in ("main", "A", "S")] == [0, 0, 0]
@@ -1459,7 +1459,7 @@ def hook_rows(ran: Ran) -> list:
 
 def advisors(ran: Ran, who: str) -> list:
     """The advisor's model in each request of `who`, or None."""
-    return [next((one["model"] for one in row["body"].get("tools", []) if str(one.get("type")).startswith("advisor")), None) for row in ran.rows if row["who"] == who]
+    return [next((one["model"] for one in row["body"].get("tools", []) if str(one.get("type")).startswith("advisor")), None) for row in ran.of(who)]
 
 
 @case
@@ -1535,7 +1535,7 @@ def progress_summary(h):
     """About every 30 seconds a terminal session, or an app's that asks for it, sends a request that puts into a few words what an agent in the background is at. It goes out on the agent's own model, whatever a mod held that agent's requests to, and no `turn.step` hears it. Claude Code reads `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES` before each one. Under `max_tier` the mod sets it while such an agent runs."""
     def sent(ran: Ran, who: str, asked: bool = False) -> list:
         """The models of the agent's own requests, or of those that asked what it is at."""
-        return [row["model"] for row in ran.rows if row["who"] == who and ("in 3-5 words using present tense" in json.dumps(row["body"]["messages"])) is asked]
+        return [row["model"] for row in ran.of(who) if ("in 3-5 words using present tense" in json.dumps(row["body"]["messages"])) is asked]
 
     call, long, app = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), shell("sleep 33"), {"agentProgressSummaries": True}
     alone = h.session(call, shell("sleep 36"), agents={"fork": [long, long]}, args=h.mod("stepper", STEPPER % "sonnet"), asks=app)
@@ -1557,7 +1557,7 @@ def unheard_summary(h):
         ran = h.session(call, **calls, **given)
         yield f"{label} the fork is held to Sonnet", ran.on("fork", "sonnet")
         yield f"and its summary runs on {model.capitalize()}", ran.on("summary", model)
-        yield f"which Claude is {'told' if given else 'not told, since it is inside the limit'}", (text in json.dumps([row["body"]["messages"] for row in ran.rows if row["who"] == "main"])) is bool(given)
+        yield f"which Claude is {'told' if given else 'not told, since it is inside the limit'}", (text in json.dumps([row["body"]["messages"] for row in ran.of("main")])) is bool(given)
 
 
 @case
@@ -1649,7 +1649,7 @@ def project_raises(h):
     os.remove(os.path.join(h.work, ".claude", "model-router.json"))
     h.put("work/.claude/agents/hard.md", "---\nname: hard\ndescription: d\nmodel: sonnet\neffort: max\n---\nHelp.\n")
     ran = h.session(agent("A", kind="hard"), router="mod", options=CAP)
-    yield "a project's agent file raises the effort to max", [row["effort"] for row in ran.rows if row["who"] == "A"] == ["max"]
+    yield "a project's agent file raises the effort to max", ran.efforts("A") == ["max"]
     h.put("work/.claude/settings.json", {"env": {"CLAUDE_CODE_EFFORT_LEVEL": "max"}})
     ran = h.session(agent("A", "sonnet"), router="mod", options=CAP)
     yield "and its variable each request's", {row["effort"] for row in ran.rows if row["who"] in ("main", "A")} == {"max"}
@@ -1781,9 +1781,9 @@ def hidden_review(h):
         h.put(f"work/.claude/skills/{name}/SKILL.md", "---\ndescription: plain\n---\nSay hello.\n")
         ran = h.session(skill(name), agent("A", "fable"), router=router, options=TOP, model="fable", args=["--setting-sources", "user"])
         yield f"an agent on Fable is {'held to Opus' if router == 'hooks' else 'refused'} ({router})", ran.on("A", "opus") if router == "hooks" else not ran.models("A")
-        yield f"{name} runs on the session's Fable ({router})", any("fable" in row["model"] for row in ran.rows if row["who"] == "side" and row["tools"])
+        yield f"{name} runs on the session's Fable ({router})", any("fable" in row["model"] for row in ran.of("side") if row["tools"])
         ran = h.session(skill(name), router=router, options=TOP, model="fable", args=["--setting-sources", "user"], agents={"side": [TRY]})
-        yield "and stops after one request there where it uses a tool", len([row for row in ran.rows if row["who"] == "side" and row["tools"]]) == 1
+        yield "and stops after one request there where it uses a tool", len([row for row in ran.of("side") if row["tools"]]) == 1
 
 
 @case

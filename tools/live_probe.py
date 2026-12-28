@@ -21,7 +21,7 @@ from pathlib import Path
 
 import record
 from headless import VERSION_TIMEOUT, run_limited, sigterm_exits, throwaway, versions
-from local_session import FORKED, PLUGIN, ROOT, LocalEndpoint, asks_summary, events, one_prompt, results, router_options, says, session, serving, start, tool, verdict
+from local_session import FORKED, PLUGIN, ROOT, LocalEndpoint, Ran, asks_summary, events, one_prompt, results, router_options, says, session, serving, start, tool, verdict
 
 MARK = "SUBTASK-MARKER-7731"
 TOLD_MAIN, ASKED_MAIN = "these project files changed, and not through a file tool", "an agent changed code and no check has passed on it since"
@@ -102,10 +102,10 @@ def guide_in(body: dict) -> str:
     return "".join(text[text.index(GUIDE):].split("\n\nThe following skills are available")[0] for text in texts)
 
 
-def guided(rows: list) -> bool:
+def guided(ran: Ran) -> bool:
     """Whether each request of the main conversation carried the rule once, word for word the same, since a change would cost the prompt
     cache, and with the two models an Opus session hands work down to."""
-    held = {row["guide"] for row in rows if row["who"] == "main"}
+    held = {row["guide"] for row in ran.of("main")}
     return len(held) == 1 and all(one.count(GUIDE) == 1 and "- `haiku`: " in one and "- `sonnet`: " in one for one in held)
 
 
@@ -164,13 +164,13 @@ def run_pass(claude: str, given: dict, shell: str, long: bool = False) -> int:
         told = record.told(record.books(config))
         wrote = os.path.exists(os.path.join(work, MADE))
         planted = None if long else planted_set(out)
-    main, agent = ([row for row in ran.rows if row["who"] == who] for who in ("main", "agent"))
-    checks = long_checks(ran.rows, counts, told) if long else {
+    main, agent = ran.of("main"), ran.of("agent")
+    checks = long_checks(ran, counts, told) if long else {
         f"the agent's {shell} wrote the file": wrote,
         "the agent ran on Sonnet at medium": bool(agent) and "sonnet" in agent[0]["model"] and agent[0]["effort"] == "medium",
         "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
         "the plugin's store counts the call at standard": counts.get("levels") == {"standard": 1},
-        "the list of agents gave Claude the rule for choosing a model, once and the same on each request": guided(ran.rows),
+        "the list of agents gave Claude the rule for choosing a model, once and the same on each request": guided(ran),
         "the conversation held nothing of the router but that rule before the agent started": bool(main) and "Model Router" not in main[0]["said"].replace(OPENS, "", 1),
         "the main conversation was told which file the agent's shell changed": any(row["named"] for row in main),
         "the agent reported once and was not sent back": len(agent) == 2 and not any(row["told"] for row in agent),
@@ -209,7 +209,7 @@ def run_crew(claude: str, given: dict, effort: str | None = None) -> int:
                          SESSION_TIMEOUT, cwd=work, env=env)
     crew = {row["who"]: (row["model"], row["effort"]) for row in ran.rows if row["who"] in CREW_RUNS}
     return verdict(f"Crew pass{f' at {effort}' if effort else ''}", ran, {
-        **({f"the conversation ran at {effort}": {row["effort"] for row in ran.rows if row["who"] == "main"} == {effort}} if effort else {}),
+        **({f"the conversation ran at {effort}": set(ran.efforts("main")) == {effort}} if effort else {}),
         **{f"{name} ran on {model} at {level}": name in crew and model in crew[name][0] and crew[name][1] == level
            for name, (model, level) in (CREW_OVER if effort else CREW_RUNS).items()}}, f"ran: {crew}")
 
@@ -220,12 +220,12 @@ def run_held(claude: str, given: dict) -> int:
     with throwaway({**given, "CLAUDE_CODE_FORK_SUBAGENT": "1"}) as (_, work, env):
         ran = one_prompt(session(claude, HELD, "--allowedTools", "Agent", "Bash", "PowerShell", "--plugin-dir", PLUGIN, "--settings", HOLD),
                          SESSION_TIMEOUT, cwd=work, env=env)
-    return verdict("Held pass", ran, held_checks(ran.rows), f"requests: {[(row['who'], row['model']) for row in ran.rows]}")
+    return verdict("Held pass", ran, held_checks(ran), f"requests: {[(row['who'], row['model']) for row in ran.rows]}")
 
 
-def held_checks(rows: list) -> dict:
+def held_checks(ran: Ran) -> dict:
     """What the held pass must show, from the model of each request the endpoint got."""
-    fork, summaries = ([row for row in rows if row["who"] == who] for who in ("fork", "summary"))
+    fork, summaries = ran.of("fork"), ran.of("summary")
     return {
         "each request of a fork went out on Sonnet, the most max_tier allows": bool(fork) and all("sonnet" in row["model"] for row in fork),
         "so did the one request for the summary of its full conversation": len(summaries) == 1 and "sonnet" in summaries[0]["model"],
@@ -233,10 +233,10 @@ def held_checks(rows: list) -> dict:
     }
 
 
-def long_checks(rows: list, counts: dict, told: list) -> dict:
+def long_checks(ran: Ran, counts: dict, told: list) -> dict:
     """What the long-turn pass must show: the session's results as the scripted model was sent them, and what the plugin
     counted and says it told."""
-    main = [row for row in rows if row["who"] == "main"]
+    main = ran.of("main")
     back = [row["result"] for row in main]
     return {
         f"the main conversation's {FULL} shell calls of 4,000 characters each ran": sum("xxxxxxxx" in text for text in back) >= FULL,
@@ -245,7 +245,7 @@ def long_checks(rows: list, counts: dict, told: list) -> dict:
         "the conversation's record has the hand-off note": "note" in told,
         # A request carries the whole conversation, so the most any one carries is how many times each was given.
         "the delegation note reached the main conversation once": max((row["notes"] for row in main), default=0) == 1,
-        "the rule for choosing a model stayed the same on each request": guided(rows),
+        "the rule for choosing a model stayed the same on each request": guided(ran),
     }
 
 

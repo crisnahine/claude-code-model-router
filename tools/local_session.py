@@ -146,14 +146,22 @@ class Ran:
         """Why the session shows nothing, empty where it counts."""
         return self.why or ("sent no request" if not self.rows else "loaded no mod" if "failed to load" in self.log else "")
 
+    def of(self, who: str) -> list:
+        """The requests that `who` made, in order."""
+        return [row for row in self.rows if row["who"] == who]
+
     @property
     def results(self) -> list:
         """What the main conversation's tool calls gave back, in order."""
-        return max((row["results"] for row in self.rows if row["who"] == "main"), key=len, default=[])
+        return max((row["results"] for row in self.of("main")), key=len, default=[])
 
     def models(self, who: str = "main") -> list:
         """The model of each request `who` made, in order."""
-        return [str(row["model"]) for row in self.rows if row["who"] == who]
+        return [str(row["model"]) for row in self.of(who)]
+
+    def efforts(self, who: str) -> list:
+        """The effort of each, None where a request names none."""
+        return [row["effort"] for row in self.of(who)]
 
     def on(self, who: str, model: str) -> bool:
         """Whether `who` made a request, and each was on a model with `model` in its name."""
@@ -165,7 +173,7 @@ class Ran:
 
     def told(self, text: str) -> bool:
         """Whether Claude read `text` in the main conversation."""
-        return text in json.dumps([row["body"]["messages"] for row in self.rows if row["who"] == "main"][-1:])
+        return text in json.dumps([row["body"]["messages"] for row in self.of("main")][-1:])
 
 
 class Stopped(Exception):
