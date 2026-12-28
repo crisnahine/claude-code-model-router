@@ -20,13 +20,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zlib
 from pathlib import Path
 from urllib.parse import unquote
 
 from headless import run_limited, session_env, sigterm_exits, versions
-from local_session import (FORKED, PLUGIN, STREAMED, LocalEndpoint, Ran, asks_summary, at_a_terminal, events, fork, message, one_prompt, results, router_options, says,
+from local_session import (FORKED, PLUGIN, STREAMED, LocalEndpoint, Ran, asks_summary, at_a_terminal, events, fork, message, one_prompt, results, router_options, says, seen,
                            serving, several_prompts, tool, without_mod, without_node)
 
 GO, SUMMED = "FACTS-GO", "SUMMED-UP"
@@ -117,6 +118,9 @@ class Broken(Exception):
     """A session that shows nothing: Claude Code failed or loaded no mod, or what the session needs isn't there."""
 
 
+AT_WORK = {"effortLevel": "medium", "permissions": {"defaultMode": "acceptEdits", "allow": ["Agent", "Bash"]}}  # the settings of a session at a terminal, where nobody answers a question
+
+
 class Home:
     """A throwaway home with a project in it, for the sessions of one case."""
 
@@ -192,11 +196,11 @@ class Home:
             raise Broken(f"session {len(self.ran)} ran none of the settings hooks")
         return ran
 
-    def terminal(self, *steps: str | dict, options: dict | None = None, sorts: dict) -> list:
+    def terminal(self, *steps: str | dict, options: dict | None = None, sorts: dict, calls: tuple = (), agents: dict | None = None) -> list:
         """One session at a terminal with the mod, on Claude Code's own model at medium effort. Each step is a prompt, a command, or the plugin's options from then on. The models that each prompt
         led to, as (who, model)."""
-        script.update(calls={}, fails=(), fills={}, gone=(), sorts=sorts)
-        sets = lambda given: self.put("config/settings.json", {"effortLevel": "medium", **router_options(given)})
+        script.update(calls={"main": list(calls), **(agents or {})}, fails=(), fills={}, gone=(), sorts=sorts)
+        sets = lambda given: self.put("config/settings.json", {**AT_WORK, **router_options(given)})
         sets(options)
         self.put("config/.claude.json", {"hasCompletedOnboarding": True, "theme": "dark", "customApiKeyResponses": {"approved": [self.given["ANTHROPIC_API_KEY"][-20:]], "rejected": []},
                                          "projects": {self.work: {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}}})
@@ -940,6 +944,25 @@ def session_routing_as_installed(h):
     typed, mended = h.terminal(f"{GO} list", "/clear", {}, f"{GO} list", options={"session_routing": "Off"}, sorts=sorts)
     yield "a misspelled `Off` turns it off", typed == own
     yield "and once that is taken out it sorts again", mended == moved
+
+
+@case
+def limit_set_later(h):
+    """At a terminal Claude Code hands a mod an option that is set in the settings file while an agent works. From its next request on the agent is held to a `max_tier` that came so."""
+    if os.name == "nt":
+        return
+    given = {**AT_WORK, **router_options({"max_tier": "sonnet"})}
+
+    def sets() -> None:
+        while not any(row["who"] == "A" for row in seen) and time.monotonic() < end:
+            time.sleep(0.1)
+        h.put("config/settings.json", given)
+    for label, sent, models in (("at work with no limit stays there", None, {"claude-fable-5-2"}), ("goes on inside a limit that comes meanwhile", sets, {"claude-fable-5-2", "claude-sonnet-5-6"})):
+        end = time.monotonic() + SESSION_TIMEOUT
+        start = [] if sent is None else [threading.Thread(target=sent, daemon=True).start]
+        h.terminal(*start, GO, sorts={}, calls=(agent("A", "fable"),), agents={"A": [shell("sleep 12"), TRY]})
+        ran = h.ran[-1].models("A")
+        yield f"an agent on Fable {label}", len(ran) == 3 and ran[0] == "claude-fable-5-2" and set(ran) == models and ran[1] == ran[2]
 
 
 @case
