@@ -1143,131 +1143,188 @@ test('where the chosen model gives no answer, the session\'s own gets the reques
   assert.deepEqual([third.model, third.effort], [OPUS, 'high'])
 })
 
-const [SONNET_5, OPUS_48] = ['claude-sonnet-5', 'claude-opus-4-8']
-/** A prompt whose answer a safety classifier stops in the middle, and the next try too, after which Claude Code puts the session on `to` and asks once more, as seen live on
- *  2.1.358. At a terminal `$.session.model()` names that one only after the event, here `late` reads later, a hook of the person's can hold the event for longer than the next
- *  request waits, and under managed settings no mod hears of it. Gives what went out last. */
-async function stopped(s: Awaited<ReturnType<typeof talk>>, text: string, { to = SONNET_5, how = 'at once', late = 0, reply = {}, replies = [], calls = 0 }: Dict = {}): Promise<Dict> {
+const OPUS_48 = 'claude-opus-4-8'
+const STOP = { answer: 'HALF', stopReason: 'refusal' }
+const NONE = { answer: '', stopReason: null, usage: null } // also of an answer that is stopped before its first word
+/** A prompt whose answer a safety classifier stops, after `calls` requests that were answered. Claude Code then asks once more on the model it named before, unless `isOnce`.
+ *  Where `to` is set it stops that one too: Claude Code closes the hook, puts the session on `to` and asks there, all as seen live on 2.1.358. At a terminal
+ *  `$.session.model()` names that one only `late` reads later, and under managed settings no mod hears of it. `between` runs before each request that follows a stop.
+ *  `isLeft`: the turn ends before that last one. Gives the models of each request. */
+async function stopped(s: Awaited<ReturnType<typeof talk>>, text: string, { to, isHeard = true, late = 0, first = STOP, calls = 0, isOnce = false, isLeft = false, between = async () => {}, waits, reason = 'answer' }: Dict = {}): Promise<string[][]> {
   const [turnId, from] = [`stopped ${text}`, s.engine.model]
   await s.prompt(text)
   s.engine.messages.push({ role: 'user', text, toolUses: [] })
   await s.fire('turn.start', { text, turnId })
   for (let index = 0; index < calls; index++) await s.asks({ index, turnId })
-  await s.asks({ index: calls, turnId, messageCount: 101 }, { answer: 'HALF', stopReason: 'refusal' })
-  void s.asks({ index: calls + 1, turnId, messageCount: 103 }, {}, { waits: () => new Promise(() => {}) })
-  await s.rest()
-  if (how !== 'terminal') s.engine.model = to
-  const told = how === 'unheard' ? null : s.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'auto', requested_model: null, from_model: from, to_model: to },
-    async () => { if (how === 'held') await new Promise(done => setTimeout(done, 50)); return {} })
-  const put = (value: string) => Object.defineProperty(s.engine, 'model', { value, writable: true, enumerable: true, configurable: true })
-  Object.defineProperty(s.engine, 'model', { get: () => (late-- > 0 ? from : to), set: put, configurable: true })
-  const last = await s.asks({ index: calls + 2, turnId, messageCount: 103, model: to }, reply, { replies })
-  await told
-  await s.ends(turnId, reply.usage === null ? 'error' : 'answer')
-  return last
+  const went = [(await s.asks({ index: calls, turnId, messageCount: 101 }, first, { waits })).went]
+  await between()
+  if (to) {
+    await s.asks({ index: calls + 1, turnId, messageCount: 103 }, {}, { isCut: true })
+    const told = isHeard ? s.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'auto', requested_model: null, from_model: from, to_model: to }, async () => ({})) : null
+    const put = (value: string) => Object.defineProperty(s.engine, 'model', { value, writable: true, enumerable: true, configurable: true })
+    Object.defineProperty(s.engine, 'model', { get: () => (late-- > 0 ? from : to), set: put, configurable: true })
+    await between()
+    if (!isLeft) went.push((await s.asks({ index: calls + 2, turnId, messageCount: 103, model: to })).went)
+    await told
+  } else if (!isOnce) went.push((await s.asks({ index: calls + 1, turnId, messageCount: 103 })).went)
+  await s.ends(turnId, reason)
+  return went
 }
-const STOPPED = "Sonnet's answer was stopped, and Claude Code put the session on Sonnet 5. This conversation now runs on Opus, your own model."
+const [RAN, LEFT] = ['This conversation runs on Sonnet: ordinary work.', "Sonnet's answer was stopped. This conversation now runs on Opus, the session's own model."]
+const answers = { list: 'sonnet', design: 'opus' }
+const picksOf = (s: { seen: { logs: string[] } }): string[] => s.seen.logs.filter(line => line.startsWith('You picked'))
 
-test('where a safety classifier stops the chosen model in its answer, the conversation goes on with the person\'s own, whatever Claude Code put the session on', async () => {
-  const ways: Dict[] = ['at once', 'terminal', 'held', 'unheard'].flatMap(how => [0, 1].map(calls => ({ how, calls })))
-  for (const way of [...ways, ...['terminal', 'unheard'].flatMap(how => Array.from({ length: 12 }, (_, reads) => ({ how, late: reads + 1 })))]) {
-    const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
-    const [last, { how, late }] = [await stopped(s, 'list it', way), way]
-    const name = JSON.stringify(way)
-    assert.deepEqual([last.went, await s.stay(), (await s.book()).choice?.by], [[OPUS], { on: 'opus', own: OPUS }, undefined], name)
-    // Where nothing tells of the change before the answer is there, it reads as any other failure.
-    const lines = [STOPPED, ...(how === 'unheard' && late ? ["Sonnet gave no answer. This conversation now runs on Opus, the session's own model."] : [])]
-    assert.deepEqual([s.seen.logs[0], lines.includes(s.seen.logs[1]!), s.seen.logs.length], ['This conversation runs on Sonnet: ordinary work.', true, 2], name)
-    assert.deepEqual([await s.says('list more', { count: 2 }), await s.says('design it'), s.seen.sorted.length], [[OPUS, OPUS], [OPUS], 1], name)
-    // An agent with no model would run on the older one.
+test('where a safety classifier stops the chosen model in its answer, the conversation goes on with the person\'s own', async () => {
+  for (const guard of [false, true]) for (const how of [{}, { calls: 1 }, { isOnce: true, reason: 'error' }, { isOnce: true, reason: 'aborted' }]) {
+    const name = JSON.stringify([guard, how])
+    const s = await talk({ answers, guard })
+    assert.deepEqual([await stopped(s, 'list it', how), await s.stay(), (await s.book()).choice?.by], [[['sonnet'], ...('isOnce' in how ? [] : [[OPUS]])], { on: 'opus', own: OPUS }, undefined], name)
+    assert.deepEqual(s.seen.logs, [RAN, LEFT], name)
+    assert.deepEqual([await s.says('list more', { count: 2 }), s.seen.sorted.length], [[OPUS, OPUS], 1], name)
     assert.equal((await s.agent({ prompt: 'review it' })).steps[0]!.model, OPUS, name)
-    assert.match((await s.fire('command.run', { command: 'model-router', args: '' })).text, /^This session runs on \*\*opus\*\*/m, name)
   }
 })
 
-test('after that a compaction gives no new choice but /clear does, and the person\'s own model outlasts a reload, /clear, a rewind, a resume and the option', async () => {
-  const answers = { list: 'sonnet', design: 'opus' }
-  const fallen = async (how: Dict = {}) => { const s = await talk({ answers, ...how }); await stopped(s, 'list it'); return s }
-  const s = await fallen()
-  await s.fire('session.compact', { trigger: 'manual' }, async () => ({ messages: [] }))
-  assert.deepEqual([await s.says('list it'), await s.says('list more'), s.seen.sorted.length], [[OPUS], [OPUS], 1])
-  // Claude Code puts the session back on its own model then.
-  await s.clear()
-  s.engine.model = OPUS
-  await s.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'auto', requested_model: null, from_model: SONNET_5, to_model: OPUS }, async () => ({}))
-  assert.deepEqual([await s.says('list it'), await s.says('design it')], [['sonnet'], [OPUS]])
-  for (const how of ['reload', 'clear', 'branch', 'off', 'resume'] as const) {
-    const next = await fallen()
-    if (how === 'reload') await next.reload()
-    if (how === 'off') await next.reload({ session_routing: 'off' })
-    if (how === 'clear') await next.clear()
-    if (how === 'branch') { await next.branch(); await next.rest() }
-    const book = await next.book()
-    if (how === 'resume') await next.resume('s2', { on: SONNET_5, book })
-    assert.deepEqual([await next.says('design it'), (await next.agent({ prompt: 'review it' })).steps[0]!.model, (await next.book()).choice?.by], [[OPUS], OPUS, undefined], how)
-  }
-  const kept = await talk({ answers })
-  await kept.says('list it')
-  const was = { rows: [...kept.engine.messages], book: await kept.book() }
-  await kept.says('design it')
-  await kept.clear()
-  await stopped(kept, 'list it')
-  await kept.rewind(was)
-  assert.deepEqual([await kept.says('list more'), await kept.says('design it')], [[OPUS], [OPUS]])
-})
-
-test('a model that the person picks after that is theirs', async () => {
-  for (const [said, model, goes] of [['Sonnet 5.6', SONNET, SONNET], ['Opus 5.6', OPUS, OPUS], ['Haiku 5.5', HAIKU, HAIKU], ['Sonnet 5', null, SONNET_5]] as const) {
-    const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
-    await stopped(s, 'list it')
-    await s.picks(said, model ? { to: model } : {})
-    assert.deepEqual([await s.says('design it'), (await s.book()).choice?.by], [[goes], 'person'], said)
-  }
-})
-
-test('where the person\'s own model is stopped, the conversation goes where Claude Code sends it', async () => {
-  for (const way of [{ how: 'at once' }, { how: 'held' }, ...['terminal', 'unheard'].flatMap(how => Array.from({ length: 12 }, (_, late) => ({ how, late })))]) {
-    const how = JSON.stringify(way)
-    const s = await talk({ answers: { list: 'sonnet', design: 'opus' } })
-    const last = await stopped(s, 'design it', { to: OPUS_48, ...way })
-    assert.deepEqual([last.went, await s.says('list it'), await s.stay()], [[OPUS_48], [OPUS_48], { on: 'opus', own: OPUS_48 }], how)
-    assert.deepEqual([s.seen.logs, (await s.book()).choice?.by], [[], undefined], how)
-  }
-  // Claude Code has Opus 4.8 for Haiku.
-  const s = await talk({ answers: { find: 'haiku' } })
-  assert.deepEqual([(await stopped(s, 'find it', { to: OPUS_48 })).went, await s.says('find more'), await s.stay()], [[OPUS], [OPUS], { on: 'opus', own: OPUS }])
-  assert.equal(s.seen.logs.at(-1), "Haiku's answer was stopped, and Claude Code put the session on Opus 4.8. This conversation now runs on Opus, your own model.")
-})
-
-test('where the person\'s own model fails after the chosen one, the model that Claude Code put the session on answers', async () => {
-  const told = 'where Claude Code put the session.'
-  // [what Opus gives, the line, where the next prompt goes]
-  for (const [reply, line, goes] of [
-    [{ answer: 'HALF', stopReason: 'refusal' }, `Opus's answer was stopped too. This conversation now runs on Sonnet 5, ${told}`, SONNET_5],
-    [{ answer: '', stopReason: null, usage: null }, `Opus gave no answer. This one is from Sonnet 5, ${told}`, OPUS],
+test('so it goes from each chosen model to the session\'s own, whatever that is, and also above max_tier', async () => {
+  for (const [model, options, text, from, name, own] of [
+    [OPUS, { ...always, max_tier: 'sonnet' }, 'list it', 'sonnet', 'Sonnet', 'Opus'], [FABLE, always, 'list it', 'sonnet', 'Sonnet', 'Fable'],
+    [FABLE, always, 'design it', 'opus', 'Opus', 'Fable'], [OPUS, always, 'find it', 'haiku', 'Haiku', 'Opus'],
   ] as const) {
-    const s = await talk({ answers: { list: 'sonnet' } })
-    const last = await stopped(s, 'list it', { replies: [reply] })
-    assert.deepEqual([last.went, s.seen.logs.slice(1), await s.says('list more'), s.seen.sorted.length], [[OPUS, SONNET_5], [STOPPED, line], [goes], 1], line)
+    const s = await talk({ answers: { ...answers, find: 'haiku' }, model, options })
+    assert.deepEqual([await stopped(s, text), await s.says(`${text} again`)], [[[from], [model]], [model]], `${model} ${text}`)
+    assert.equal(s.seen.logs.at(-1), `${name}'s answer was stopped. This conversation now runs on ${own}, the session's own model.`)
   }
-  // Where that one gives none either, the next prompt tries Opus again.
-  const s = await talk({ answers: { list: 'sonnet' } })
-  const lost = { answer: '', stopReason: null, usage: null }
-  assert.deepEqual([(await stopped(s, 'list it', { reply: lost })).went, await s.stay(), await s.says('list more')], [[OPUS, SONNET_5], { on: 'opus', own: OPUS }, [OPUS]])
+  // At `auto` too, and on a session's own model with none to choose below it nothing is said.
+  const s = await talk({ answers, options: auto, isInteractive: true, effort: 'medium' })
+  assert.deepEqual([await stopped(s, 'list it'), await s.says('list more')], [[['sonnet'], [OPUS]], [OPUS]])
+  const least = await talk({ answers, model: HAIKU })
+  assert.deepEqual([await stopped(least, 'list it'), least.seen.logs], [[[HAIKU], [HAIKU]], []])
+  // The pane says so before the next request.
+  const shown = await talk({ answers, isInteractive: true })
+  const shows = (on?: string) => async () => assert.deepEqual(await drawn(shown), [OPUS, on])
+  await stopped(shown, 'list it', { waits: shows(SONNET), between: shows() })
 })
 
-test('after that the person\'s own model runs at its own effort, also where Claude Code sends the one it has for the other', async () => {
-  const modelSettings = { [OPUS]: { effortLevel: 'low' }, [SONNET_5]: { effortLevel: 'high' } }
-  const next = async (s: Awaited<ReturnType<typeof talk>>, effort: string) => {
-    await s.fire('turn.start', { text: 'more', turnId: effort })
-    return (await s.asks({ index: 0, turnId: effort, effort })).sent!.effort
+test('a stopped answer counts in the usage of the day', async () => {
+  const s = await talk({ answers })
+  await stopped(s, 'list it')
+  await s.rest()
+  assert.deepEqual((await s.day()).main, { sonnet: 1, [OPUS]: 1 })
+})
+
+test('a stopped answer is given back at once, so that no tool call in it has the time to run', async () => {
+  for (const [text, options] of [['list it', always], ['design it', always], ['go on', {}]] as const) {
+    const s = await talk({ answers, options })
+    // With the option off a compaction is on record until the next answer.
+    if (text === 'go on') { await s.says('go'); await s.fire('session.compact', { trigger: 'manual' }, async () => ({ messages: [] })) }
+    let [open, isBack] = [() => {}, false]
+    const gate = new Promise<void>(done => { open = done })
+    // From the moment that the request is out, Claude Code answers nothing that the mod asks.
+    const waits = async (): Promise<void> => {
+      for (const space of Object.values(s.$) as Dict[]) for (const [name, its] of Object.entries(space && typeof space === 'object' ? space : {})) {
+        if (typeof its === 'function') space[name] = (...args: unknown[]) => { const said = its(...args); return said instanceof Promise ? gate.then(() => said) : said }
+      }
+    }
+    await s.prompt(text)
+    await s.fire('turn.start', { text, turnId: 'x' })
+    const asked = s.asks({ index: 0, turnId: 'x' }, STOP, { waits }).then(() => { isBack = true })
+    for (let left = 200; left && !isBack; left--) await new Promise(done => setTimeout(done, 10))
+    assert.equal(isBack, true, text)
+    open()
+    await asked
   }
-  // It goes on with that of the stopped request, but not where only that turn had it (docs, model-config).
-  for (const word of ['', ' ultrathink']) {
-    const s = await talk({ answers: { list: 'sonnet' }, effort: 'low', settings: { user: { modelSettings } } })
-    assert.deepEqual([(await stopped(s, `list it${word}`)).sent.effort, await next(s, word ? 'high' : 'low')], ['low', 'low'], word)
-    await s.fire('command.run', { command: 'effort', args: 'high' }, async () => ({ text: '' }))
-    assert.equal(await next(s, 'high'), 'high', word)
+})
+
+test('where the person\'s own model is stopped, also after the chosen one, the conversation goes where Claude Code sends it', async () => {
+  for (const [text, first, reply] of [['design it', [OPUS]], ['list it', ['sonnet']], ['design it', [OPUS], NONE], ['list it', ['sonnet', OPUS], NONE]] as const) for (const isHeard of [true, false]) for (let late = 0; late < 24; late++) {
+    const name = JSON.stringify({ text, reply, isHeard, late })
+    const s = await talk({ answers })
+    // An agent's request in between has the mod look where the conversation is.
+    const between = late < 12 ? undefined : async () => { await s.signs({ agentId: 'other' }) }
+    assert.deepEqual([await stopped(s, text, { to: OPUS_48, isHeard, late: late % 12, between, ...(reply ? { first: reply } : {}) }), await s.says('list more'), await s.stay()], [[first, [OPUS_48]], [OPUS_48], { on: 'opus', own: OPUS_48 }], name)
+    assert.deepEqual([picksOf(s), (await s.book()).choice?.by], [[], undefined], name)
+  }
+  // The turn can end before that request, and only the event tells of the change then.
+  const s = await talk({ answers })
+  await stopped(s, 'list it', { to: OPUS_48, isLeft: true, reason: 'aborted' })
+  assert.deepEqual([await s.says('list more'), picksOf(s)], [[OPUS_48], []])
+  // Once they picked another, the model that it fell back to is one to pick like any.
+  for (const model of [OPUS, OPUS_48, OPUS]) {
+    if (model === OPUS && !picksOf(s).length) await s.picks('Opus 5.6', { to: OPUS })
+    else s.engine.model = model
+    assert.deepEqual([await s.says('list more'), (await s.book()).choice?.by], [[model], 'person'], model)
+    await s.fire('command.run', { command: 'model-router', args: 'on' })
+  }
+})
+
+test('after a stop a reload, a resume, a branch and the option off and on leave the conversation there, and a compaction, /clear and a rewind let a prompt choose again', async () => {
+  const [stays, chooses] = [['reload', 'resume', 'branch', 'off'], ['compact', 'clear', 'rewind']]
+  for (const how of [...stays, ...chooses]) {
+    const s = await talk({ answers })
+    const was = { rows: [...s.engine.messages], book: await s.book() }
+    await stopped(s, 'list it')
+    const id = s.engine.id
+    if (how === 'reload') await s.reload()
+    if (how === 'resume') { await s.clear(); await s.resume(id) }
+    if (how === 'branch') { await s.branch(); await s.rest() }
+    if (how === 'off') { await s.reload({ session_routing: 'off' }); await s.says('go'); await s.reload(always) }
+    if (how === 'compact') await s.fire('session.compact', { trigger: 'manual' }, async () => ({ messages: [] }))
+    if (how === 'clear') await s.clear()
+    if (how === 'rewind') await s.rewind(was)
+    assert.deepEqual([await s.says('list more'), (await s.agent({ prompt: 'review it' })).steps[0]!.model, picksOf(s)], [[stays.includes(how) ? OPUS : 'sonnet'], OPUS, []], how)
+  }
+})
+
+test('stopped after a resume on the chosen model, the conversation goes to the person\'s own at that one\'s effort', async () => {
+  const settings = { user: { modelSettings: { [OPUS]: { effortLevel: 'low' }, [SONNET]: { effortLevel: 'high' } } } }
+  const s = await resumed({ answers, settings, effort: 'high' })
+  await s.prompt('list it')
+  await s.fire('turn.start', { text: 'list it', turnId: 'x' })
+  const first = await s.asks({ index: 0, turnId: 'x', messageCount: 5 }, STOP)
+  const second = await s.asks({ index: 1, turnId: 'x', messageCount: 7 })
+  assert.deepEqual([first.went, second.went, second.sent!.effort, await s.stay()], [[SONNET], [OPUS], 'low', { on: 'opus', own: OPUS }])
+  // Their own that is stopped leaves nothing.
+  const own = await resumed({ answers })
+  assert.deepEqual([await stopped(own, 'design it'), own.seen.logs.filter(line => line.includes('stopped'))], [[[OPUS], [OPUS]], []])
+})
+
+test('a model that the person picks is theirs, while the chosen one is asked and after a stop, also where nothing tells of it', async () => {
+  for (const guard of [false, true]) for (const first of [NONE, STOP]) {
+    const name = JSON.stringify([guard, first])
+    const s = await talk({ answers, guard })
+    let isFirst = true
+    const picks = async () => { if (isFirst) s.engine.model = HAIKU; isFirst = false }
+    await s.prompt('list it')
+    s.engine.messages.push({ role: 'user', text: 'list it', toolUses: [] })
+    await s.fire('turn.start', { text: 'list it', turnId: 'x' })
+    const { went } = await s.asks({ index: 0, turnId: 'x' }, {}, { replies: [first], waits: picks })
+    assert.deepEqual(went, ['sonnet', ...(first === NONE ? [HAIKU] : [])], name)
+    if (first === STOP) assert.deepEqual((await s.asks({ index: 1, turnId: 'x' })).went, [HAIKU], name)
+    await s.ends('x')
+    assert.deepEqual([await s.says('design it'), s.seen.logs[1]], [[HAIKU], first === STOP ? LEFT : "Sonnet gave no answer. This conversation now runs on Haiku, the session's own model."], name)
+  }
+  // So it is where an event tells of it while that request is out, and a choice that they give back then is for their next prompt.
+  for (const isBack of [false, true]) {
+    const s = await talk({ answers })
+    const waits = async () => {
+      await s.picks('Haiku 5.5', { to: HAIKU })
+      if (isBack) { await s.picks('Opus 5.6', { to: OPUS }); await s.fire('command.run', { command: 'model-router', args: 'on' }) }
+    }
+    assert.deepEqual([await stopped(s, 'list it', { waits }), await s.says('list more'), s.seen.logs.includes(LEFT)], [[['sonnet'], [isBack ? OPUS : HAIKU]], [isBack ? 'sonnet' : HAIKU], false], `${isBack}`)
+  }
+  // After an answer a change that nothing tells of is a pick, also in the same turn.
+  const s = await talk({ answers })
+  await s.prompt('list it')
+  await s.fire('turn.start', { text: 'list it', turnId: 'x' })
+  await s.asks({ index: 0, turnId: 'x' })
+  s.engine.model = HAIKU
+  await s.asks({ index: 1, turnId: 'x' })
+  assert.deepEqual([(await s.book()).choice?.by, picksOf(s).length], ['person', 1])
+  for (const guard of [false, true]) for (const [said, model] of [['Sonnet 5.6', SONNET], ['Opus 5.6', OPUS], ['Haiku 5.5', HAIKU]] as const) {
+    const s = await talk({ answers, guard })
+    await stopped(s, 'list it')
+    await s.picks(said, { to: model })
+    assert.deepEqual([await s.says('design it'), (await s.book()).choice?.by], [[model], 'person'], said)
   }
 })
 

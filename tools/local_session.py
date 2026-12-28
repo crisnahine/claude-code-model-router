@@ -269,8 +269,9 @@ def message(prompt: str) -> dict:
     return {"type": "user", "message": {"role": "user", "content": prompt}}
 
 
-def several_prompts(argv: list, timeout: int, prompts: tuple, *, cwd: str, env: dict) -> Ran:
-    """A session of `claude -p` that gets each prompt once the one before it was answered. Each of its `turns` has the result that Claude Code gave."""
+def several_prompts(argv: list, timeout: int, prompts: tuple, meanwhile=lambda live: None, *, cwd: str, env: dict) -> Ran:
+    """A session of `claude -p` that gets each prompt once the one before it was answered. Each of its `turns` has the result that Claude Code gave. `meanwhile` is given
+    the session as each prompt has been sent."""
     def talk(live: Live):
         at = 0
 
@@ -284,6 +285,7 @@ def several_prompts(argv: list, timeout: int, prompts: tuple, *, cwd: str, env: 
         for prompt in prompts:
             first = len(seen)
             live.tells(json.dumps(message(prompt)) + "\n")
+            meanwhile(live)
             done = live.waits(answered)
             yield Ran(seen[first:], done=done)
         live.input.close()

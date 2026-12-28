@@ -446,7 +446,7 @@ The prompt cache belongs to one model, so a conversation that changes its model 
 - On your session's own model it stays.
 - A prompt that you stop before any answer, or that no model answers, moves nothing.
 
-A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The status line, the answer of `/model-router` and the pane say it too. Where no prompt chooses the model, `/model-router` says why. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. After [a stopped answer](#when-a-safety-classifier-stops-an-answer) it shows the one Claude Code fell back to. `/usage` prices each request by the model it ran on.
+A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The status line, the answer of `/model-router` and the pane say it too. Where no prompt chooses the model, `/model-router` says why. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. `/usage` prices each request by the model it ran on.
 
 ### What comes before session routing
 
@@ -462,7 +462,7 @@ A line tells you when the conversation runs on another model than your session's
 - Your prompt goes to Sonnet at your own provider, with the text of a skill you typed, and over 8,000 characters without its middle. The end of Claude's last answer goes with it. Each prompt waits for this, until the conversation is on your session's model. It costs about <!--f sort_usd-->a quarter of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f--> each time.
 - On the chosen model the conversation runs at the effort your settings save for that model under `modelSettings`, else at that model's own default, and never above your session's. An effort for one turn holds on any model, as with `ultrathink` or a skill that sets one. Back on your session's model, its own effort is back too.
 - Your agents don't change. One that runs "on your session's model" gets that model, and not the one the conversation is on. So does the agent of a skill, unless the skill or the agent's file names a model.
-- A fork, a web search and the summary of a compaction run on your session's own model. The fork and the summary read the conversation there without its prompt cache. In a conversation you resumed, all three run on the model it was moved to. After [a stopped answer](#when-a-safety-classifier-stops-an-answer) the search and the summary run on the one Claude Code fell back to.
+- A fork, a web search and the summary of a compaction run on your session's own model. The fork and the summary read the conversation there without its prompt cache. In a conversation you resumed, all three run on the model it was moved to.
 - Claude Code resumes a conversation on the model of its last answer. Model Router goes on from your own model, also once you turn the option off. Without the plugin nothing does that. So the first time you resume such a conversation without it, name your model, as in `claude --continue --model opus`.
 - While the chosen model is overloaded, Claude Code tries it again for up to a few minutes before your session's own gets the request. A model that [rests](#fix-a-surprise) is left out for agents only, so a prompt can still go to it.
 - Claude learns which model a moved conversation runs on, and names that one as the co-author of a commit. Claude is told this beside the co-author line that Claude Code has it write. If you turned that line off or wrote your own, Claude isn't told, and still takes your session's model for its own. Where your organization [manages Claude Code](SECURITY.md#which-part-runs), Claude isn't told either, and a commit names your session's model. A Team or Enterprise login alone counts as managed.
@@ -473,10 +473,12 @@ A line tells you when the conversation runs on another model than your session's
 
 ### When a safety classifier stops an answer
 
-A safety classifier can stop Claude in the middle of an answer. Claude Code then asks the same model once more. If that is stopped too, Claude Code [puts your session on an older model](https://code.claude.com/docs/en/model-config#automatic-model-fallback), such as Sonnet 5 after Sonnet 5.6. It does so at once, or asks you first.
+A safety classifier can stop Claude in the middle of an answer. Claude Code then asks once more. If that is stopped too, it [puts your session on another model](https://code.claude.com/docs/en/model-config#automatic-model-fallback), such as Opus 4.8 after Opus 5.6. It does so at once, or asks you first. For some models and some kinds of request it has none, and your prompt ends with an error.
 
-- **On a model that a prompt chose,** the conversation goes on with your session's own model instead, and so do your agents. A line says so. No prompt chooses a weaker model again until `/clear`. `/model` names the older one all the same, and a model you pick there stands as always.
-- **On your session's own model,** the older one takes over, as it does without the plugin. So it is too where your own model is stopped after the chosen one. The start of the stopped answer can then stand above the new one.
+- **Where a prompt chose the model that was stopped,** the second try goes to your session's own model, and the conversation goes on there. You read "Sonnet's answer was stopped. This conversation now runs on Opus, the session's own model." The start of the stopped answer can stand above the new one. Claude Code's own line about the stop can name Opus there, though Sonnet was stopped.
+- **It stays there** until `/clear`, a compaction or a `/rewind` to before the stop, also after you resume it. Your next prompt then chooses again, and its answer can be stopped again. Where your organization [manages Claude Code](SECURITY.md#which-part-runs), a compaction leaves it there. A model that you pick with `/model` stands as always.
+- **Where your session's own model is stopped,** on the first try or the second, Claude Code does what it does without the plugin. If it goes on with another model, your session stays on that until `/clear`, or until you pick yours again with `/model`.
+- **After such a change and a compaction,** Claude Code may not ask a second time. A prompt that is stopped on the model it chose then ends with an error, and your next one goes to your session's model.
 
 ## Who decides the model
 

@@ -85,9 +85,9 @@ def frames(stream: bytes) -> bytes:
     return out
 
 
-def stopped(model: str, number: int) -> bytes:
-    """An answer that a safety classifier stops in the middle, as the Messages API streams it."""
-    head, _, _ = events(model, says("HALF"), number).decode().partition("event: message_delta")
+def stopped(model: str, number: int, block: dict) -> bytes:
+    """An answer that a safety classifier stops after `block`, as the Messages API streams it."""
+    head, _, _ = events(model, block, number).decode().partition("event: message_delta")
     rows = ({"type": "message_delta", "delta": {"stop_reason": "refusal", "stop_sequence": None, "stop_details": {"type": "refusal", "category": "cyber", "explanation": "Flagged."}},
              "usage": {"output_tokens": 1}}, {"type": "message_stop"})
     return (head + "".join(f"event: {row['type']}\ndata: {json.dumps(row)}\n\n" for row in rows)).encode()
@@ -103,10 +103,12 @@ class Endpoint(LocalEndpoint):
         model, who = unquote((cloud or vertex)[1]) if cloud or vertex else body["model"], who_asks(body)
         back = results(body)
         number = self.noted(who, body, model=model, tools={one["name"]: str(one.get("description")) for one in body.get("tools", [])})
+        if who == "main" and script.get("picked"):
+            script["picked"].wait(SESSION_TIMEOUT)
         if any(name in model for name in script.get("gone", ()) if who != "sorter") or any(name in (f"main {model}" if who == "main" else model) for name in script["fails"] if who != "main" or name.startswith("main ")):
             return self.send(json.dumps({"type": "error", "error": {"type": "not_found_error", "message": f"model: {model}"}}).encode(), "application/json", 404)
         if who == "main" and any(name in model for name in script.get("stops", ())):
-            return self.send(stopped(model, number))
+            return self.send(stopped(model, number, script.get("half") or says("HALF")))
         said = json.dumps(body["messages"])
         calls = script["calls"].get(f"{who} after" if SUMMED in said else who, [])  # those after a compaction are a list of their own
         text = f"REPORT-{who}"
@@ -221,13 +223,23 @@ class Home:
                                        cwd=self.work, env=session_env(self.folder, self.config, self.given)))
         return [[(row["who"], row["model"]) for row in turn.rows if row["who"] in ("main", "sorter")] for turn in ran.turns]
 
-    def chat(self, *prompts: str, sorts: dict, calls: tuple = (), agents: dict | None = None, fails: tuple = (), gone: tuple = (), stops: tuple = ()) -> list:
+    def chat(self, *prompts: str, sorts: dict, calls: tuple = (), agents: dict | None = None, fails: tuple = (), gone: tuple = (), stops: tuple = (), half: dict | None = None,
+             picks: str | None = None, managed: dict | None = None) -> list:
         """One session with the mod and session_routing on that gets each prompt once the one before it was answered, and what each led to: its requests
-        and the result Claude Code gives. `sorts` has the small model's answer to a prompt by a word in it."""
-        script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills={}, gone=gone, sorts=sorts, stops=stops)
+        and the result Claude Code gives. `sorts` has the small model's answer to a prompt by a word in it. An answer that is stopped has `half` in it. `picks` is
+        the model that an app sets while the first request has no answer yet."""
+        picked = threading.Event()
+        script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills={}, gone=gone, sorts=sorts, stops=stops, half=half, picked=picks and picked)
+
+        def meanwhile(live) -> None:
+            if picks and not picked.is_set():
+                live.waits(lambda: any(row["who"] == "main" for row in seen))
+                live.tells(json.dumps({"type": "control_request", "request_id": "pick", "request": {"subtype": "set_model", "model": picks}}) + "\n")
+                live.waits(lambda: b'"control_response"' in live.said)
+                picked.set()
         argv = [self.claude, "-p", "--permission-mode", "dontAsk", "--allowedTools", "Agent", "Bash", "--plugin-dir", PLUGIN,
-                "--settings", json.dumps({"model": "opus", **router_options({"session_routing": "always"})})]
-        return self.shown(several_prompts(argv, SESSION_TIMEOUT, prompts, cwd=self.work, env=session_env(self.folder, self.config, self.given))).turns
+                "--settings", json.dumps({"model": "opus", **router_options({"session_routing": "always"})}), *(["--managed-settings", json.dumps(managed)] if managed else [])]
+        return self.shown(several_prompts(argv, SESSION_TIMEOUT, prompts, meanwhile, cwd=self.work, env=session_env(self.folder, self.config, self.given))).turns
 
     def debug(self) -> str:
         """The debug log of the last session."""
@@ -1106,26 +1118,30 @@ def conversation_model(h):
 
 @case
 def stopped_answer(h):
-    """Where a safety classifier stops an answer in the middle, Claude Code asks once more on the same model. Where it stops that too, Claude Code puts the session on a fallback model for good: Sonnet 5 after Sonnet 5.6, Opus 4.8 after Opus 5.6. A prompt that `session_routing` had moved goes on with the session's own model, and so do the prompts after it. Where that is stopped as well, the fallback model answers."""
-    sorts, moved, own, older = {"list": "sonnet", "design": "opus"}, "claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-5"
+    """Where a safety classifier stops an answer in the middle, Claude Code asks once more on the same model. Where it stops that too, Claude Code puts the session on a fallback model for good: Sonnet 5 after Sonnet 5.6, Opus 4.8 after Opus 5.6. Of a prompt that `session_routing` had moved, the second try goes to the session's own model, and so do the prompts after it. Where that is stopped as well, its fallback model answers. A command right before the stop doesn't run. A model that an app sets while the moved request has no answer, and that then fails, is the person's pick, also under managed settings."""
+    sorts, moved, own, older, last = {"list": "sonnet", "design": "opus"}, "claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-5", "claude-opus-4-8"
     ran = h.session(prompt=f"{GO} list", model="sonnet", stops=(moved,))
     yield "without the plugin the fallback model answers", ran.models() == [moved, moved, older]
     first, second = h.chat(f"{GO} list", f"{GO} list more", sorts=sorts, calls=(agent("A"),), stops=(moved,))
-    yield "a moved prompt goes on with the session's own model", first.models()[:3] == [moved, moved, own] and not first.done["is_error"]
+    yield "a moved prompt goes on with the session's own model", first.models()[:2] == [moved, own] and not first.done["is_error"]
     yield "an agent with no model runs on that one too", first.on("A", "opus") and own in first.models("A")
     yield "and the next prompt goes there, with nothing sorted", second.models() == [own] and not second.models("sorter")
     routed = {"router": "mod", "options": {"session_routing": "always"}, "sorts": sorts, "model": None, "settings": {"model": "opus"}}
     ran = h.session(prompt=f"{GO} list again", args=["--continue"], **routed)
     yield "resumed, the conversation goes on there", ran.models() == [own]
-    ran = h.session(prompt=f"{GO} list", managed={"availableModels": ["opus", "sonnet", "haiku"]}, stops=(moved,), **routed)
-    yield "also under managed settings, where no mod hears of the change", ran.models() == [moved, moved, own]
-    first, second = h.chat(f"{GO} list", f"{GO} list more", sorts=sorts, stops=(moved, own))
-    yield "where the session's own is stopped too, the fallback model answers and keeps the conversation", first.models() == [moved, moved, own, older] and second.models() == [older] and not first.done["is_error"]
+    managed = {"availableModels": ["opus", "sonnet", "haiku"]}
+    for where, how in (("", {}), (" under managed settings", {"managed": managed})):
+        ran = os.path.join(h.folder, "ran")
+        first, second = h.chat(f"{GO} list", f"{GO} list more", sorts=sorts, stops=(moved, own), half=shell(f"echo ran >> {shlex.quote(ran)}"), **how)
+        yield f"where the session's own is stopped too, its fallback model answers and keeps the conversation{where}", first.models() == [moved, own, last] and second.models() == [last] and not first.done["is_error"]
+        yield f"and no tool call of a stopped answer runs{where}", not lines(ran) and "Interrupted: the response that made this tool call was stopped" in said_in(first.of("main")[1])
+        first, second = h.chat(f"{GO} list", f"{GO} design", sorts=sorts, gone=(moved,), picks="haiku", **how)
+        yield f"a model that is picked while the moved request fails is the person's{where}", set(second.models()) == {"claude-haiku-5-5"} and not second.models("sorter") and "answer was stopped" not in h.ran[-1].out
     first, second = h.chat(f"{GO} design", f"{GO} list", sorts=sorts, stops=(own,))
-    yield "where only the session's own was asked, the conversation goes where Claude Code sends it", first.models() == [own, own, "claude-opus-4-8"] and second.models() == ["claude-opus-4-8"]
-    first, second = h.terminal(f"{GO} list", "/compact", f"{GO} list more", options={"session_routing": "always"}, sorts=sorts, stops=(moved,))
-    yield "at a terminal a moved prompt goes on with the session's own too", [model for who, model in first if who == "main"] == [moved, moved, own]
-    yield "and a compaction gives no new choice then", second == [("main", own)]
+    yield "where only the session's own was asked, the conversation goes where Claude Code sends it", first.models() == [own, own, last] and second.models() == [last]
+    first, second, third = h.terminal(f"{GO} list", "/compact", f"{GO} list more", "/clear", f"{GO} list again", options={"session_routing": "always"}, sorts=sorts, stops=(moved,))
+    yield "at a terminal a moved prompt goes on with the session's own too", first == [("sorter", moved), ("main", moved), ("main", own)]
+    yield "and a compaction and /clear each let the next prompt choose again", second == third == first
 
 
 @case

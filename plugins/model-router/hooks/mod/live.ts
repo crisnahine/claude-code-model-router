@@ -136,14 +136,14 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   isOver?: boolean // it ended, or none has begun since this load of the mod or a /clear
   isFreed?: boolean // the person gave the choice of the model back in it
   undo?: (() => void) | undefined // takes back what its prompt chose, there until an answer came
+  isLost?: boolean // its last request brought no answer, or one that a safety classifier stopped
   isPlanned?: boolean // plan mode began in it, and its requests were moved for that
   tells?: boolean // the person reads in it what `auto` does
   way?: Way | undefined
-  open?: { from: string; to: string | null } | undefined // a request of it that has no answer yet: the model Claude Code named, and the one that the router sent it on, null for that
   ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out
 /** Where a request goes, null for the model Claude Code sends it on, and at what effort where nobody chose one for the turn: at no more than `most`, and at the second of
- *  `efforts` where it asks for the first. */
-export type To = { to: string | null; most?: string | null; efforts?: readonly [string | null, string | null] }
+ *  `efforts` where it asks for the first. `own` is the session's own family, there where it goes to a weaker one. */
+export type To = { to: string | null; own?: string; most?: string | null; efforts?: readonly [string | null, string | null] }
 /** Where the requests go that Claude Code sends on `from`. `count` is the messages of one that hasn't been answered there. */
 export type Way = To & { from: string; count?: number | undefined }
 /** The tracked files of a working copy that differ from its commit, each with the agent that alone changed it, or null for the person's own work,
@@ -214,9 +214,8 @@ export type Live = {
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   unsorted: string | null // why the conversation stays on the session's own model though no prompt was found to need it, null where nothing here tells
   isTold?: boolean | undefined // whether the person read what `auto` does and got an answer, undefined before the store was asked
-  // The model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell. `isFallen`: it did so as an answer was stopped that the router had moved.
-  resumed?: { on: string; own?: string; isFallen?: boolean } | undefined
-  fell?: { on: string; to: string | null; isHeard?: boolean } | undefined // the model Claude Code put the session on by itself, until its model shows that, and where the request before had been sent
+  resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
+  fell?: string | undefined // the model Claude Code last put the session on by itself
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
 
@@ -248,7 +247,7 @@ export function remember<V>(map: Map<string, V>, key: string, value: V, most = K
 
 /** The model behind a family's name, or that name where nothing tells. */
 export function idOf({ ids, resumed }: Live, setup: Setup, family: string): string {
-  return ids.get(family) ?? (resumed && !resumed.isFallen && setup.reg.family(resumed.on) === family ? resumed.on : setup.runsAs(family)) ?? family
+  return ids.get(family) ?? (resumed && setup.reg.family(resumed.on) === family ? resumed.on : setup.runsAs(family)) ?? family
 }
 
 /** What the turn's next request goes out on is asked anew. */
