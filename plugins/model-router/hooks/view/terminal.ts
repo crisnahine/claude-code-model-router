@@ -165,21 +165,21 @@ const [BRACKETS, APART] = [4, 3] // the cells around a button's words, and betwe
 
 const wide = (made: readonly Made[]): number => made.reduce((sum, { label }) => sum + label.length + BRACKETS + APART, 0)
 
-/** With no letter as a hotkey: once a click has put the focus in the pane, it would take the first letter of the next prompt for a press.
- *  `most`: in a pane of so many rows only those that have room in one row. The one for the look stays longest beside the routing's, and gets a row
- *  of its own where there are enough. A screen reader hears the same under each look, so it has none. `trouble`: the failed and the stopped that no
- *  line of the list has the button for. */
+/** No button has a letter as a hotkey, which would take the first letter of the next prompt once a click has put the focus in the pane. The one for the look
+ *  comes right after the routing's, so that a second click meets it again. `trouble`: those that no line of the list has the button for.
+ *  `most`: the rows of a low pane, where the buttons keep to one row. */
 function buttons(kit: Kit, shown: Shown, width: number, trouble: readonly Agent[], most = Infinity): Block {
   const { acts, look, manner } = shown
   const rests = resting(shown)
   const turned = isOff(shown) ? 'auto' : 'off'
-  const route: Made[] = [{ key: `route-${turned}`, label: `turn routing ${isOff(shown) ? 'on' : 'off'}`, onPress: () => acts.route(turned) }, ...(trouble.length ? [seenOf(trouble, shown)] : [])]
+  const route: Made = { key: `route-${turned}`, label: `turn routing ${isOff(shown) ? 'on' : 'off'}`, onPress: () => acts.route(turned) }
+  const seen = trouble.length ? [seenOf(trouble, shown)] : []
   const retry: Made[] = rests.length ? [{ key: 'retry', label: `retry ${rests.join(', ')}`, onPress: acts.retry }] : []
   const short: Made[] = manner === 'spoken' ? [] : [lookOf(shown)]
   const looks = short.map(one => ({ ...one, label: `look: ${look.name}` }))
   const close: Made = { key: 'close', label: 'close', onPress: acts.close }
-  const all = [...route, ...retry, ...looks, close]
-  const made = most === Infinity ? all : [all, [...route, ...retry, ...looks], [...route, ...retry, ...short], [...route, ...short], route].find(some => wide(some) - APART <= width) ?? (most < ROOMY ? route.slice(0, 1) : [...route, ...short, close])
+  const all = [route, ...looks, ...seen, ...retry, close]
+  const made = most === Infinity ? all : [all, [route, ...looks, ...seen, ...retry], [route, ...short, ...seen, ...retry], [route, ...short, ...seen], [route, ...seen]].find(some => wide(some) - APART <= width) ?? (most < ROOMY ? [route] : [route, ...short, ...seen, close])
   let [rows, end] = [0, width]
   for (const { label } of made) {
     if (end + label.length + BRACKETS > width) [rows, end] = [rows + rowsOf(`[ ${label} ]`, width), 0]
@@ -270,12 +270,14 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   if (!agents.length && !board.past?.length) {
     const none = isOff(shown) || board.blocked ? [] : [quiet(kit, NO_AGENTS, width)]
     const bare = none.length ? none : said
-    for (const [some, rowGap] of [[[top, ...tallest, ...said, ...none, ...end, tools], gap], ...pictures.map(picture => [[...headed([picture]), ...none, ...said, tools], 0] as const), [[head, ...none, ...said, tools], 0], [[head, ...bare, tools], 0], [[head, ...bare], 0],
-      ...(board.blocked ? [[[head, ...noted(true), tools], 0], [[head, ...noted(true)], 0]] as const : [])] as const) {
+    // The list is there already and takes the rows that are left, so the buttons stand where they do with agents, and in one place under each look.
+    const foot = manner === 'spoken' ? tools : together(kit, [scroller(kit, [], 0, LEFT), tools])
+    for (const [some, rowGap] of [[[top, ...tallest, ...said, ...none, ...end, foot], gap], ...pictures.map(picture => [[...headed([picture]), ...none, ...said, foot], 0] as const), [[head, ...none, ...said, foot], 0], [[head, ...bare, foot], 0], [[head, ...bare], 0],
+      ...(board.blocked ? [[[head, ...noted(true), foot], 0], [[head, ...noted(true)], 0]] as const : [])] as const) {
       if (height(some, rowGap) <= rows) return page(kit, some, rowGap).drawn
     }
     // Claude Code would cut a longer text off without a sign.
-    return page(kit, [head, quiet(kit, nothingYet(shown), width), ...(rows < LEAST ? [] : [buttons(kit, shown, width, [], rows)])], 0).drawn
+    return page(kit, [head, quiet(kit, nothingYet(shown), width), ...(rows < LEAST ? [] : [together(kit, [scroller(kit, [], 0, LEFT), buttons(kit, shown, width, [], rows)])])], 0).drawn
   }
   if (manner === 'spoken') {
     const { working, trouble, ended, groups } = listOf(shown, mostOf(shown))

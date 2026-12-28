@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent, Board, Gone, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Look } from '../../plugins/model-router/hooks/view/looks/look.ts'
-import { ACTS, all, kit, listed, MINUTE, MOVING, NOW, raw, said, sizeOf, stillOf } from './drawing.ts'
+import { ACTS, all, below, kit, listed, MINUTE, MOVING, NOW, raw, said, sizeOf, stillOf } from './drawing.ts'
 import type { Node } from './drawing.ts'
 
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
@@ -294,6 +294,23 @@ test('beside a chat of 120 columns the pane says how many are done and what all 
       assert.ok(drawn.includes(` ${sceneOf({ view: VIEW, ...calm, now: NOW, manner: 'bars' }).cost} `) && /\d+ done/.test(drawn), `${look.name}, ${count}, ${working} at ${rows}: ${drawn.slice(0, 200)}`)
       assert.ok(isAll(pane, calm.board), `${look.name}, ${count} at ${rows}`)
     }
+  }
+})
+
+test('the buttons of a pane with no agent yet stand at its end as they do under a list, so in one place under each look', () => {
+  for (const look of Object.values(LOOKS)) for (const [columns, rows] of [[45, 34], [80, 40], [100, 24], [45, 14]] as const) for (const more of [{}, { routing: false }]) {
+    const pane: any = terminalPane(kit(), shown(look, { board: { routing: true, agents: [], ...more } }), columns, rows)
+    const [grows, end] = all(pane, 'Box').find(one => below(one).length === 2 && below(one)[0].props?.overflowY)?.props.children ?? []
+    assert.deepEqual([below(grows).length, all(end, 'Button').length], [0, buttons(pane).length], `${look.name}, ${columns} by ${rows}`)
+    assert.ok(sizeOf(pane, columns).rows <= rows)
+  }
+})
+
+test('the button for the look comes right after the first one under each look, so a second click in its place puts no failure away', () => {
+  for (const look of Object.values(LOOKS)) for (const [count, working] of [[5, 2], [45, 4], [200, 4]] as const) for (const columns of [44, 49, 80]) for (const rows of [24, 34, 50]) {
+    const pane: any = terminalPane(kit(), shown(look, session(count, working)), columns, rows)
+    const keys = buttons(pane)
+    assert.deepEqual(keys.slice(keys.indexOf('route-off')).slice(0, 2), ['route-off', `look-${look.name}`], `${look.name}, ${count}, ${columns} by ${rows}`)
   }
 })
 
