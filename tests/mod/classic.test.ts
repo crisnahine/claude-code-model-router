@@ -2944,6 +2944,17 @@ test('a skill that starts an agent runs only inside the limits, called or typed,
   assert.deepEqual(['general-purpose', 'Explore', 'scout', 'implementer', 'verifier', 'architect', 'reviewer', 'my-agent'].filter(name => !policy.includes(name)), [])
 })
 
+test('under a limit a skill\'s agent is refused on a model outside it, also where managed settings force that model', async () => {
+  const forced = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  const files = { 'managed/managed-settings.json': { env: forced }, 'repo/.claude/skills/go/SKILL.md': '---\nname: go\ndescription: x\ncontext: fork\nmodel: haiku\n---\nGo.\n' }
+  for (const max_tier of ['sonnet', 'opus']) {
+    const m = machine({ options: { max_tier }, env: forced, files })
+    const answer = await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'go' }, model: 'claude-opus-5-6' })
+    if (max_tier === 'opus') assert.equal(answer, null)
+    else assert.match(answer!.hookSpecificOutput.permissionDecisionReason, /on opus, above the max_tier you set \(sonnet\)/)
+  }
+})
+
 test('an agent takes over at most high where it is certain that nobody chose its effort, and all of it in the prompt of a skill that did or may have', async () => {
   const skill = (more: string) => `---\nname: s\ndescription: x\n${more}---\nGo.\n`
   const files = { ...Object.fromEntries(Object.entries({ plain: '', same: 'effort: xhigh\n', number: 'effort: 90\n', odd: 'effort: [a]\n', apart: 'context: fork\neffort: max\n' }).map(([name, more]) => [`repo/.claude/skills/${name}/SKILL.md`, skill(more)])),

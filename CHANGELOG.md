@@ -25,6 +25,7 @@
 - **A linked worktree with agents of its own no longer gets those of its main copy.** Claude Code has none of them there, while the mod still read their files.
 - **Without Node.js, an agent on a Claude model of a newer family stops under `max_tier`.** The shell guard let it go on, since it knew no rank for that family. It now counts as the strongest, as with the mod, but for your session's own model.
 - **Every page that says when `session_routing: auto` acts now says all of it,** or links to [the guide](docs/GUIDE.md#session-routing). Four pages left out that it does nothing in `claude -p`, or where a project's settings name a model.
+- The guide and the security page say two more things of [sessions where mods are blocked](docs/GUIDE.md#with-nodejs). Under `min_tier` an agent stays on its model where every one from `min_tier` up is closed, also when one between the two is open. And a skill with `context: fork` is refused on a model outside your limits, also where managed settings force that model.
 
 ### For contributors
 
