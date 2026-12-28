@@ -55,7 +55,7 @@
 - Where mods are blocked, a redo now climbs step by step also where `--settings` gives the entry of `modelOverrides` that moves your session's full model ID. From the second redo on, each ran at the same effort.
 - With the mod, an agent that only `modelOverrides` sent on to another model is no longer told as one that switched models mid-run. That came in a session on such an ID, with two entries one behind the other, and with a fork that `max_tier` moves.
 - With the mod, an agent is no longer told as one that switched models where your provider doesn't know the newest version of its model. Claude Code then runs the version before from the start. `/model-router models` now names that version under "Last ran as". Before, it said that no run had finished.
-- Where mods are blocked, Claude isn't told of a switch there any more either.
+- Where mods are blocked, Claude is no longer told of such a switch either.
 - Where a variable or `modelOverrides` runs a model's name on another family, `/model-router`, the pane and the notes to Claude now name the model that really runs. Where the plugin can't be sure of it, `/model-router explain` says so.
 - On Amazon Bedrock, where `availableModels` names a model in a form that doesn't open it there, Claude could be told after a failed call to try a model that led back to the one which had just failed.
 - A file's name in a project could stand like a sentence of its own in the summary that the mod writes for an agent whose conversation is full. Such a name is now in quotes, and one with hidden characters is left out.

@@ -2,7 +2,7 @@
 // An agent that was moved hangs from the rung it would have run on. Where the beads have no room, each rung shows its share of the agents.
 import type { PluginState } from 'claude-code'
 import { chip, cut, familyOf, isTelling, MODEL, modelName, money, ROUTE, size, stateColor, stateMark, stateOf, styleOf } from './marks'
-import type { Look, Part, State } from './marks'
+import type { Manner, Part, State } from './marks'
 
 export type Routes = PluginState['model-router']['routes']
 export type Route = Routes['routes'][string]
@@ -89,18 +89,18 @@ export function sharesOf({ rungs, beads }: Ladder, most: number): { share: numbe
 }
 
 /** One cell of a rung for one bead: the bead, the way past it, or the bare rail. */
-function markAt(ladder: Ladder, bead: Bead, row: number, look: Look): Part | undefined {
-  const isPlain = look === 'plain'
+function markAt(ladder: Ladder, bead: Bead, row: number, manner: Manner): Part | undefined {
+  const isPlain = manner === 'plain'
   if (row === bead.at) {
     const color = stateColor(bead.state) ?? styleOf(ladder.rungs[row]!.name)?.color
-    return { text: stateMark(bead.state, look), ...(color ? { color } : {}), strong: true }
+    return { text: stateMark(bead.state, manner), ...(color ? { color } : {}), strong: true }
   }
   if (bead.from === undefined) return undefined
   if (row === bead.from) return { text: isPlain ? '+' : bead.from < bead.at ? '┬' : '┴', color: ROUTE }
   return row > Math.min(bead.at, bead.from) && row < Math.max(bead.at, bead.from) ? { text: isPlain ? '|' : '│', color: ROUTE } : undefined
 }
 
-/** Runs of the same look become one part, so a rail is a few nodes and not one for each cell. */
+/** Neighbors that look the same become one part, so a rail is a few nodes and not one for each cell. */
 function merged(parts: readonly Part[]): Part[] {
   const out: Part[] = []
   for (const part of parts) {
@@ -123,18 +123,18 @@ export function folded(text: string, room: number): string[] {
 }
 
 /** A rung's share of the agents as a heavy rail of that length, with a mark at its end for each at work. The light is a gap that runs to them. */
-function shareCells(name: string, { share, working }: { share: number; working: number }, room: number, look: Look, frame?: number): Part[] {
+function shareCells(name: string, { share, working }: { share: number; working: number }, room: number, manner: Manner, frame?: number): Part[] {
   const color = styleOf(name)?.color
   const tint = color ? { color } : {}
-  const [heavy, rail] = look === 'plain' ? ['=', '-'] : ['━', '─']
+  const [heavy, rail] = manner === 'plain' ? ['=', '-'] : ['━', '─']
   const marks = Math.min(working, room - 1)
   const length = Math.max(1, Math.min(room - marks, Math.round(share * room) - marks))
   const lit = working && frame !== undefined ? frame % (length + 1) : -1
-  return [...Array.from({ length }, (_, at): Part => ({ text: at === lit ? rail : heavy, ...tint })), ...Array.from({ length: marks }, (): Part => ({ text: stateMark('working', look), ...tint, strong: true }))]
+  return [...Array.from({ length }, (_, at): Part => ({ text: at === lit ? rail : heavy, ...tint })), ...Array.from({ length: marks }, (): Part => ({ text: stateMark('working', manner), ...tint, strong: true }))]
 }
 
 /** The ladder's lines in a terminal, each `width` cells: one for each model, or more where its words need them. `frame` moves a light along the rail to each agent at work; without one it is still. */
-export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: number): Part[][] {
+export function ladderLines(ladder: Ladder, width: number, manner: Manner, frame?: number): Part[][] {
   const { rungs, beads } = ladder
   const names = Math.min(MODEL, Math.max(0, ...rungs.map(({ name }) => modelName(name).length)))
   const tallies = rungs.map(({ count, usd, isShort }) => ({ count: count ? String(count) : '', cost: usd ? `${isShort ? '>' : ''}${money(usd)}` : '' }))
@@ -145,10 +145,10 @@ export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: n
   const step = Math.max(LEAST, Math.min(WIDEST, Math.floor((room - 1) / Math.max(1, beads.length))))
   const shares = sharesOf(ladder, Math.floor((room - 1) / step))
   const shown = shares ? [] : beads
-  const [rail, light, gap] = look === 'plain' ? ['-', '=', '.'] : ['─', '━', '╌']
+  const [rail, light, gap] = manner === 'plain' ? ['-', '=', '.'] : ['─', '━', '╌']
   return rungs.flatMap((rung, row): Part[][] => {
-    const [mark, name] = chip(rung.name, look, !!rung.out)
-    const head: Part[] = [mark!, { ...name!, text: `${cut(name!.text, names, look).padEnd(names)}  ` }]
+    const [mark, name] = chip(rung.name, manner, !!rung.out)
+    const head: Part[] = [mark!, { ...name!, text: `${cut(name!.text, names, manner).padEnd(names)}  ` }]
     const said = rung.out ?? (beads.length ? undefined : rung.work)
     if (said && !rung.count && !shown.some(bead => crosses(bead, row))) {
       return folded(said, width - size(head)).map((text, at) => [...(at ? [{ text: ' '.repeat(size(head)) }] : head), { text, dim: true }])
@@ -158,9 +158,9 @@ export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: n
       const isLit = bead.state === 'working' && bead.at === row && frame !== undefined
       const color = styleOf(rung.name)?.color
       const lead = Array.from({ length: step - 1 }, (_, at): Part => (isLit && frame % (step + 1) === at ? { text: light, ...(color ? { color } : {}) } : bare))
-      return [...lead, markAt(ladder, bead, row, look) ?? bare]
+      return [...lead, markAt(ladder, bead, row, manner) ?? bare]
     })
-    if (shares && rung.count) cells.push(...shareCells(rung.name, shares[row]!, room, look, frame))
+    if (shares && rung.count) cells.push(...shareCells(rung.name, shares[row]!, room, manner, frame))
     const tail: Part = { ...bare, text: bare.text.repeat(Math.max(0, room - size(cells))) }
     const tally = tallies[row]!
     const sums: Part[] = right ? [{ text: `  ${tally.count.padStart(counts)}` }, ...(isWide && costs ? [{ text: `  ${tally.cost.padStart(costs)}`, dim: true as const }] : [])] : []

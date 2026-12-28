@@ -3,12 +3,12 @@
 import type { ClientModule } from 'claude-code'
 import { ladderLines } from './ladder'
 import type { Ladder } from './ladder'
-import type { Look } from './marks'
+import type { Manner } from './marks'
 import { line } from './parts'
 
 const BEAT_MS = 160
 
-const Moving: ClientModule<{ ladder: Ladder; width: number; look: Look }, number> = ({ ladder, width, look }, surface) => {
+const Moving: ClientModule<{ ladder: Ladder; width: number; manner: Manner }, number> = ({ ladder, width, manner }, surface) => {
   if (surface.state === undefined) {
     let beat = 0
     surface.setState(beat)
@@ -18,7 +18,7 @@ const Moving: ClientModule<{ ladder: Ladder; width: number; look: Look }, number
   }
   const { Box, Text } = surface.elements
   const frame = surface.isMotionReduced ? undefined : surface.state ?? 0
-  return Box({ flexDirection: 'column', children: ladderLines(ladder, width, look, frame).map(parts => line({ Text }, parts)) })
+  return Box({ flexDirection: 'column', children: ladderLines(ladder, width, manner, frame).map(parts => line({ Text }, parts)) })
 }
 
 export default Moving

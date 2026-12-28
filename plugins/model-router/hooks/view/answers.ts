@@ -1,7 +1,7 @@
 // What /model-router answers, drawn in a terminal from the answer's own Markdown, so one in a resumed conversation looks the same.
 import type { Elements, RenderElement } from 'claude-code'
 import { chip, familyOf, sign, size, textOf } from './marks'
-import type { Look, Part } from './marks'
+import type { Manner, Part } from './marks'
 import { line } from './parts'
 
 type Kit = Elements['terminal']
@@ -33,13 +33,13 @@ function blocksOf(text: string): Block[] {
 }
 
 /** Text with its bold and code told apart, the marks around them gone. A model in bold is drawn as it is drawn everywhere. */
-function inline(text: string, look: Look): Part[] {
+function inline(text: string, manner: Manner): Part[] {
   const parts: Part[] = []
   let from = 0
   for (const found of text.matchAll(INLINE)) {
     if (found.index > from) parts.push({ text: text.slice(from, found.index) })
     const [whole, bold, code] = found
-    parts.push(...(bold === undefined ? [{ text: code!, color: 'suggestion' }] : RUNS.test(bold) && familyOf(bold) ? chip(bold, look) : [{ text: bold, strong: true as const }]))
+    parts.push(...(bold === undefined ? [{ text: code!, color: 'suggestion' }] : RUNS.test(bold) && familyOf(bold) ? chip(bold, manner) : [{ text: bold, strong: true as const }]))
     from = found.index + whole.length
   }
   return from < text.length ? [...parts, { text: text.slice(from) }] : parts
@@ -52,10 +52,10 @@ type Cell = { pieces: Part[][]; least: number }
 const longest = (of: readonly number[]): number => Math.max(0, ...of)
 const textCell = (parts: Part[]): Cell => ({ pieces: [parts], least: longest(textOf(parts).split(' ').map(word => word.length)) })
 
-function cellOf(cell: string, look: Look): Cell {
+function cellOf(cell: string, manner: Manner): Cell {
   const runs = cell.split(', ').map(one => RUNS.exec(one))
-  if (!runs.every(run => run && (familyOf(run[1]) || run[2]))) return textCell(inline(cell, look))
-  const pieces = runs.map(run => [...(run![1]!.includes(' ') ? [{ text: run![1]! }] : chip(run![1]!, look)), ...(run![2] ? [{ text: run![2], dim: true as const }] : [])])
+  if (!runs.every(run => run && (familyOf(run[1]) || run[2]))) return textCell(inline(cell, manner))
+  const pieces = runs.map(run => [...(run![1]!.includes(' ') ? [{ text: run![1]! }] : chip(run![1]!, manner)), ...(run![2] ? [{ text: run![2], dim: true as const }] : [])])
   return { pieces, least: longest(pieces.map(size)) }
 }
 
@@ -84,12 +84,12 @@ function widths(rows: readonly (readonly Cell[])[], room: number): number[] | un
   return wide
 }
 
-function tableOf(kit: Kit, { head, rows, isRight }: Table, look: Look, room: number): RenderElement {
+function tableOf(kit: Kit, { head, rows, isRight }: Table, manner: Manner, room: number): RenderElement {
   const titles = head.map(text => textCell([{ text, dim: true }]))
   // The first column names an agent or a level, but where its head says otherwise, and an agent can be named after a model.
-  const cells = rows.map(row => head.map((_, at) => (at || head[0] === 'Model' ? cellOf(row[at] ?? '', look) : textCell(inline(row[0] ?? '', look)))))
+  const cells = rows.map(row => head.map((_, at) => (at || head[0] === 'Model' ? cellOf(row[at] ?? '', manner) : textCell(inline(row[0] ?? '', manner)))))
   const drawn = [...(head.some(Boolean) ? [titles] : []), ...cells]
-  const wide = look === 'spoken' ? undefined : widths(drawn, room)
+  const wide = manner === 'spoken' ? undefined : widths(drawn, room)
   const inside = (cell: Cell, width: number): RenderElement => (cell.pieces.length < 2 || size(inOne(cell)) <= width ? line(kit, inOne(cell), 'wrap')
     : kit.Box({ flexDirection: 'column', children: flowed(cell, width).map(row => line(kit, row, 'wrap')) }))
   if (wide) {
@@ -108,12 +108,12 @@ function tableOf(kit: Kit, { head, rows, isRight }: Table, look: Look, room: num
   ] })) })
 }
 
-export function terminalAnswer(kit: Kit, text: string, look: Look, columns: number): RenderElement {
+export function terminalAnswer(kit: Kit, text: string, manner: Manner, columns: number): RenderElement {
   const room = Math.min(WIDEST, Math.max(12, columns - 6))
   return kit.Box({ flexDirection: 'column', width: room + 2, paddingLeft: 2, rowGap: 0, children: [
-    line(kit, [...sign(look), { text: 'Model Router', strong: true }]),
-    ...blocksOf(text).map(block => kit.Box({ marginTop: block.isApart ? 1 : 0, children: block.kind === 'table' ? tableOf(kit, block, look, room)
-      : block.kind === 'item' ? kit.Box({ columnGap: 1, children: [line(kit, [{ text: look === 'bars' ? '·' : '-', dim: true }]), line(kit, inline(block.text, look), 'wrap')] })
-        : line(kit, inline(block.text, look), 'wrap') })),
+    line(kit, [...sign(manner), { text: 'Model Router', strong: true }]),
+    ...blocksOf(text).map(block => kit.Box({ marginTop: block.isApart ? 1 : 0, children: block.kind === 'table' ? tableOf(kit, block, manner, room)
+      : block.kind === 'item' ? kit.Box({ columnGap: 1, children: [line(kit, [{ text: manner === 'bars' ? '·' : '-', dim: true }]), line(kit, inline(block.text, manner), 'wrap')] })
+        : line(kit, inline(block.text, manner), 'wrap') })),
   ] })
 }

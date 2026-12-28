@@ -3,13 +3,13 @@ import { listed, toPerson, unmarked } from '../core/text'
 import { endOf, isCostOpen, knownCost, modelOf, routeOf } from './ladder'
 import type { Agent, Board, Gone, Past, Routes } from './ladder'
 import { chip, clock, held, isTelling, joined, lasted, modelName, money, short, size, stateColor, stateOf } from './marks'
-import type { Look, Part, State } from './marks'
+import type { Manner, Part, State } from './marks'
 import { effortPart, whyParts } from './parts'
 
 /** What a press runs. */
 export type Acts = { route: (to: 'auto' | 'off') => Promise<unknown>; retry: () => Promise<unknown>; close: () => Promise<unknown>; unfold: (id: string) => Promise<unknown>; open: (group: string) => Promise<unknown>; putAway: (sights: readonly string[]) => Promise<unknown> }
 /** `gone`: the agents with no row on the board, read where the person opened a group (`open`). `seen`: the failures they put away. */
-export type Shown = { view?: Routes; board?: Board; gone?: readonly Gone[]; unfolded?: string | null; open?: string | null; seen?: readonly string[]; now?: number; look: Look; acts: Acts }
+export type Shown = { view?: Routes; board?: Board; gone?: readonly Gone[]; unfolded?: string | null; open?: string | null; seen?: readonly string[]; now?: number; manner: Manner; acts: Acts }
 
 export const NO_AGENTS = 'No agent has started since this session was opened. When Claude starts one, it shows here with the model it runs on.'
 const IS_OFF = 'Routing is off: the router leaves the model of each agent as it is.'
@@ -27,9 +27,9 @@ export function counts(agents: readonly Agent[], past: readonly Past[] = []): { 
   return SHOWN.map(state => ({ state, count: all.reduce((sum, { status, count }) => sum + (stateOf(status) === state ? count : 0), 0) })).filter(({ count }) => count)
 }
 
-export function countPart(state: State, count: number, look: Look): Part[] {
+export function countPart(state: State, count: number, manner: Manner): Part[] {
   const color = stateColor(state)
-  return [{ text: held(`${count} ${state}`, look), ...(color ? { color } : state === 'working' ? { strong: true } : { dim: true }) }]
+  return [{ text: held(`${count} ${state}`, manner), ...(color ? { color } : state === 'working' ? { strong: true } : { dim: true }) }]
 }
 
 /** What all the agents cost so far, or '' where nothing is known of it. */
@@ -48,24 +48,24 @@ export function timeOf({ status, started, ms }: Agent, now: number | undefined):
 /** What this session runs on, and the person's own limits. With routing off none holds: an app strikes them out, since without their words
  *  the button that turns it on would move away from under the pointer that turned it off. */
 export function sessionParts(shown: Shown): Part[] {
-  const { view, board, look } = shown
-  const { cap, floor } = !view || (isOff(shown) && look !== 'app') ? {} : view
-  const limit = (text: string, name?: string): Part[] => (name ? [{ text, dim: true as const }, ...chip(name, look)].map(part => (isOff(shown) ? { ...part, struck: true as const } : part)) : [])
+  const { view, board, manner } = shown
+  const { cap, floor } = !view || (isOff(shown) && manner !== 'app') ? {} : view
+  const limit = (text: string, name?: string): Part[] => (name ? [{ text, dim: true as const }, ...chip(name, manner)].map(part => (isOff(shown) ? { ...part, struck: true as const } : part)) : [])
   const [model, effort, on] = [board?.model ?? view?.session?.model, view?.session?.effort, board?.on]
   return joined([
-    model ? [{ text: 'This session: ', dim: true }, ...chip(model, look), ...(effort ? [{ text: `, ${held(`${effort} effort`, look)}`, dim: true as const }] : []),
-      ...(on ? [{ text: ', this conversation: ', dim: true as const }, ...chip(on, look)] : [])] : [],
+    model ? [{ text: 'This session: ', dim: true }, ...chip(model, manner), ...(effort ? [{ text: `, ${held(`${effort} effort`, manner)}`, dim: true as const }] : []),
+      ...(on ? [{ text: ', this conversation: ', dim: true as const }, ...chip(on, manner)] : [])] : [],
     limit('limit ', cap), limit('minimum ', floor),
-  ], look)
+  ], manner)
 }
 
 /** What an agent runs on, why there, and at what effort. */
-export function runsOf(agent: Agent, { view, look }: Shown): [model: Part[], why: Part[], effort: Part[]] {
+export function runsOf(agent: Agent, { view, manner }: Shown): [model: Part[], why: Part[], effort: Part[]] {
   const route = routeOf(view, agent)
   const model = modelOf(agent, route)
-  return [model ? chip(model, look) : [], whyParts(route, look, model), effortPart(agent.effort ?? route?.effort, look)]
+  return [model ? chip(model, manner) : [], whyParts(route, manner, model), effortPart(agent.effort ?? route?.effort, manner)]
 }
-export const runParts = (agent: Agent, shown: Shown): Part[] => joined(runsOf(agent, shown), shown.look)
+export const runParts = (agent: Agent, shown: Shown): Part[] => joined(runsOf(agent, shown), shown.manner)
 
 export const ALL = 'all' // unfolds every agent at once
 export const isUnfolded = ({ id }: Agent, { unfolded }: Shown): boolean => unfolded === id || unfolded === ALL
@@ -79,10 +79,10 @@ export function moreOf(agent: Agent, { view }: Shown): string[] {
 }
 
 /** The counts and the cost as far as `room` takes them: those that are done give way first, then the cost. */
-export function fitted(states: ReturnType<typeof counts>, cost: Part[], look: Look, room: number, lead: Part[][] = []): Part[] {
+export function fitted(states: ReturnType<typeof counts>, cost: Part[], manner: Manner, room: number, lead: Part[][] = []): Part[] {
   const open = states.filter(({ state }) => state !== 'done')
   const ways = ([[states, cost], [open, cost], [open.length ? open : states, []]] as const)
-    .map(([some, sum]) => joined([...lead, ...some.map(({ state, count }) => countPart(state, count, look)), sum], look))
+    .map(([some, sum]) => joined([...lead, ...some.map(({ state, count }) => countPart(state, count, manner)), sum], manner))
   return ways.find(parts => size(parts) <= room) ?? ways.at(-1)!
 }
 
@@ -92,33 +92,33 @@ export const leadOf = ({ routing, blocked }: Board): Part => (routing === false 
 
 type Fits = (parts: readonly Part[]) => boolean
 /** What is left of the line where even that has no room: the model that answers, the states that may need the person first, and how many more agents there are. */
-function squeezed(states: ReturnType<typeof counts>, lead: Part, answers: Part[], look: Look, fits: Fits): Part[] {
+function squeezed(states: ReturnType<typeof counts>, lead: Part, answers: Part[], manner: Manner, fits: Fits): Part[] {
   const sum = (some: typeof states): number => some.reduce((all, { count }) => all + count, 0)
   const open = [...states.filter(({ state }) => state !== 'working' && state !== 'done'), ...states.filter(({ state }) => state === 'working')]
   const some = open.length ? open : states
   const ways = Array.from({ length: some.length + 1 }, (_, out): Part[] => {
     const kept = some.slice(0, some.length - out)
     const more = !out ? '' : kept.length ? `${sum(some.slice(kept.length))} more` : `${sum(states)} ${sum(states) === 1 ? 'agent' : 'agents'}`
-    return joined([lead.color ? [lead] : [], answers, ...kept.map(({ state, count }) => countPart(state, count, look)), more ? [{ text: held(more, look), dim: true }] : []], look)
+    return joined([lead.color ? [lead] : [], answers, ...kept.map(({ state, count }) => countPart(state, count, manner)), more ? [{ text: held(more, manner), dim: true }] : []], manner)
   })
-  return [...ways, joined([lead.color ? [lead] : [], answers], look)].find(parts => parts.length && fits(parts)) ?? (answers.length ? answers : [lead])
+  return [...ways, joined([lead.color ? [lead] : [], answers], manner)].find(parts => parts.length && fits(parts)) ?? (answers.length ? answers : [lead])
 }
 
 /** How the routing and its agents stand, in one line. An app can cut it anywhere, so there what the person needs comes first. A terminal cuts
  *  what goes past its last row, so there the line keeps to those it has, as `fits` tells. */
-export function statusParts(board: Board, look: Look, room = Infinity, fits: Fits = () => true): Part[] {
+export function statusParts(board: Board, manner: Manner, room = Infinity, fits: Fits = () => true): Part[] {
   const { agents, past, on } = board
   const spent = total(agents, past)
   const lead = leadOf(board)
-  const answers: Part[] = on ? [...chip(on, look), { text: held(' answers', look) }] : [] // where that isn't the session's own model
-  const [states, cost] = [counts(agents, past).filter(({ state }) => state !== 'ended'), spent ? [{ text: held(`${spent} est.`, look), dim: true as const }] : []]
-  if (look !== 'app') {
-    const parts = fitted(states, cost, look, room, [[lead], answers])
-    return fits(parts) ? parts : squeezed(states, lead, answers, look, fits)
+  const answers: Part[] = on ? [...chip(on, manner), { text: held(' answers', manner) }] : [] // where that isn't the session's own model
+  const [states, cost] = [counts(agents, past).filter(({ state }) => state !== 'ended'), spent ? [{ text: held(`${spent} est.`, manner), dim: true as const }] : []]
+  if (manner !== 'app') {
+    const parts = fitted(states, cost, manner, room, [[lead], answers])
+    return fits(parts) ? parts : squeezed(states, lead, answers, manner, fits)
   }
-  const some = (is: (state: State) => boolean): Part[][] => states.filter(({ state }) => is(state)).map(({ state, count }) => countPart(state, count, look))
+  const some = (is: (state: State) => boolean): Part[][] => states.filter(({ state }) => is(state)).map(({ state, count }) => countPart(state, count, manner))
   const facts = [...some(state => state === 'failed'), ...some(state => state !== 'failed' && state !== 'done'), cost, ...some(state => state === 'done')]
-  return joined([answers, ...(lead.color || !states.length ? [[lead]] : []), ...facts], look)
+  return joined([answers, ...(lead.color || !states.length ? [[lead]] : []), ...facts], manner)
 }
 
 /** What the person may want to act on. */

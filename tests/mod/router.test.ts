@@ -3118,7 +3118,7 @@ test('a fork that a limit moves says so under its call and in the pane, and one 
     const view = await s.state.get('model-router.routes') as any
     assert.deepEqual([agent.id, agent.name], [id, 'go on'])
     const line = textOf(callParts(view.routes[agent.call], 'app'))
-    return [line.replace(/ · \S+s · .*/, ''), textOf(runParts(agent, { view, look: 'app' } as any)), view.routes[agent.call].reason]
+    return [line.replace(/ · \S+s · .*/, ''), textOf(runParts(agent, { view, manner: 'app' } as any)), view.routes[agent.call].reason]
   }
   const [mine, each] = ["a fork runs on its conversation's model", 'holds each of its requests']
   assert.deepEqual(await says({ max_tier: 'haiku' }), [...Array(2).fill('Haiku · from Opus: your limit is Haiku · medium effort'), `${mine}, and max_tier, haiku, ${each}`])

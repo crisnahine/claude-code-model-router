@@ -3,7 +3,7 @@
 
 // `bars` draws in a terminal, `plain` in one where only ASCII is sure to draw, `spoken` in one that a screen reader reads, `app` everywhere
 // else.
-export type Look = 'bars' | 'plain' | 'spoken' | 'app'
+export type Manner = 'bars' | 'plain' | 'spoken' | 'app'
 export type Part = { text: string; color?: string; dim?: true; strong?: true; struck?: true }
 
 // One color and one mark per family. The name always sits beside them. The hexes are for an app's
@@ -38,8 +38,8 @@ export function stateOf(status: string): State {
 }
 
 /** Before a group that a press opens, and one that is open. */
-export const foldMark = (isOpen: boolean, look: Look): string => (look === 'plain' ? (isOpen ? '-' : '+') : isOpen ? '▾' : '▸')
-export const stateMark = (state: State, look: Look): string => STATES[state][look === 'plain' ? 'plain' : 'mark']
+export const foldMark = (isOpen: boolean, manner: Manner): string => (manner === 'plain' ? (isOpen ? '-' : '+') : isOpen ? '▾' : '▸')
+export const stateMark = (state: State, manner: Manner): string => STATES[state][manner === 'plain' ? 'plain' : 'mark']
 export const stateColor = (state: State): string | undefined => STATES[state].color
 
 // A model's name can come from a repository's settings, so only a short plain one is drawn.
@@ -80,36 +80,36 @@ export function modelName(model: string): string {
 
 export const MODEL = 12 // the most cells a model's name takes where others stand under it. Claude's own take 10
 /** A name in `most` cells. Of a longer one, such as a gateway's, the last part tells the most. */
-export function cut(name: string, most: number, look: Look): string {
+export function cut(name: string, most: number, manner: Manner): string {
   if (name.length <= most) return name
-  const [gone, last] = [look === 'plain' ? '...' : '…', name.split('/').at(-1) || name]
+  const [gone, last] = [manner === 'plain' ? '...' : '…', name.split('/').at(-1) || name]
   return last !== name && `${gone}/${last}`.length <= most ? `${gone}/${last}` : last.slice(0, most - gone.length) + gone
 }
 
-export const modelMark = (model: string | undefined, look: Look): string => {
+export const modelMark = (model: string | undefined, manner: Manner): string => {
   const style = styleOf(model)
-  return style ? (look === 'plain' ? style.plain : style.bar) : look === 'plain' ? '?' : '◆'
+  return style ? (manner === 'plain' ? style.plain : style.bar) : manner === 'plain' ? '?' : '◆'
 }
 
-const hasMarks = (look: Look): boolean => look === 'bars' || look === 'plain'
+const hasMarks = (manner: Manner): boolean => manner === 'bars' || manner === 'plain'
 
 /** A model's mark and name, the mark held to the name's first word. Only the terminal's marks are characters: an app draws its own beside the name, and a screen reader would read them
  *  out. An app's name has no color, since its themes' shades of some are too faint to read as text. */
-export function chip(model: string, look: Look, dim = false): Part[] {
-  const color = look === 'app' ? undefined : styleOf(model)?.color
+export function chip(model: string, manner: Manner, dim = false): Part[] {
+  const color = manner === 'app' ? undefined : styleOf(model)?.color
   const tint = { ...(color ? { color } : {}), ...(dim ? { dim: true as const } : {}) }
-  return [...(!hasMarks(look) ? [] : [{ text: held(`${modelMark(model, look)} `, look), ...tint }]), { text: modelName(model), ...tint }]
+  return [...(!hasMarks(manner) ? [] : [{ text: held(`${modelMark(model, manner)} `, manner), ...tint }]), { text: modelName(model), ...tint }]
 }
 
 /** The four marks in order, weakest first: the plugin's own sign, with a gap after it. */
-export const sign = (look: Look): Part[] => (hasMarks(look) ? [...ORDER.map(family => ({ text: modelMark(family, look), color: FAMILIES[family].color })), { text: ' ' }] : [])
+export const sign = (manner: Manner): Part[] => (hasMarks(manner) ? [...ORDER.map(family => ({ text: modelMark(family, manner), color: FAMILIES[family].color })), { text: ' ' }] : [])
 
 /** Words that stay on one line. The space for it is not ASCII, and a screen reader needs none. */
-export const held = (text: string, look: Look): string => (look === 'plain' || look === 'spoken' ? text : text.replaceAll(' ', '\u00a0'))
+export const held = (text: string, manner: Manner): string => (manner === 'plain' || manner === 'spoken' ? text : text.replaceAll(' ', '\u00a0'))
 // No line starts with a dot.
-export const dot = (look: Look): Part => ({ text: look === 'plain' ? ' - ' : look === 'spoken' ? ', ' : '\u00a0· ', dim: true })
-export const joined = (groups: readonly (readonly Part[])[], look: Look): Part[] =>
-  groups.filter(group => group.length).flatMap((group, at) => (at ? [dot(look), ...group] : [...group]))
+export const dot = (manner: Manner): Part => ({ text: manner === 'plain' ? ' - ' : manner === 'spoken' ? ', ' : '\u00a0· ', dim: true })
+export const joined = (groups: readonly (readonly Part[])[], manner: Manner): Part[] =>
+  groups.filter(group => group.length).flatMap((group, at) => (at ? [dot(manner), ...group] : [...group]))
 export const size = (parts: readonly Part[]): number => parts.reduce((sum, part) => sum + part.text.length, 0)
 export const textOf = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
 
@@ -117,9 +117,9 @@ export const textOf = (parts: readonly Part[]): string => parts.map(part => part
 const WIDE = /[\u1100-\u115f\u2e80-\ud7ff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3ffff}]|\p{Emoji_Presentation}/u
 export const cellsOf = (text: string): number => [...text].reduce((sum, letter) => sum + (WIDE.test(letter) ? 2 : 1), 0)
 /** A text in `most` cells. Of a longer one its start, and a sign that it goes on. */
-export function clipped(text: string, most: number, look: Look): string {
+export function clipped(text: string, most: number, manner: Manner): string {
   if (cellsOf(text) <= most) return text
-  const gone = look === 'plain' ? '...' : '…'
+  const gone = manner === 'plain' ? '...' : '…'
   let [kept, cells] = ['', gone.length]
   for (const letter of text) {
     if ((cells += cellsOf(letter)) > most) break

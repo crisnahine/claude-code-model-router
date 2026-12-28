@@ -48,7 +48,7 @@ function ends(kit: Kit, width: number, left: readonly Part[], right: readonly Pa
   return { rows: beside, drawn: kit.Box({ justifyContent: 'space-between', columnGap: 2, children: [start(room).drawn, kit.Box({ flexShrink: 0, children: line(kit, right) })] }) }
 }
 
-const countParts = (agents: readonly Agent[], shown: Shown): Part[] => joined(counts(agents, shown.board?.past).map(({ state, count }) => countPart(state, count, shown.look)), shown.look)
+const countParts = (agents: readonly Agent[], shown: Shown): Part[] => joined(counts(agents, shown.board?.past).map(({ state, count }) => countPart(state, count, shown.manner)), shown.manner)
 
 /** An agent's state in a word, where the mark alone would not say it. */
 function statePart({ status }: Agent): Part[] {
@@ -63,10 +63,10 @@ function factParts(agent: Agent, now: number | undefined, between: readonly Part
   return [...state, ...(state.length ? [{ text: '  ' }] : []), ...between, { text: timeOf(agent, now).padStart(7), dim: true }, { text: `  ${costOf(agent).padStart(8)}` }]
 }
 
-function markPart(agent: Agent, { view, look }: Shown): Part {
+function markPart(agent: Agent, { view, manner }: Shown): Part {
   const state = stateOf(agent.status)
   const color = stateColor(state) ?? styleOf(modelOf(agent, routeOf(view, agent)))?.color
-  return { text: stateMark(state, look), ...(color ? { color } : {}) }
+  return { text: stateMark(state, manner), ...(color ? { color } : {}) }
 }
 
 /** An agent as a press on it unfolds it. */
@@ -78,10 +78,10 @@ const INSET = 2
 type Sized = Shown & { models: number }
 type Row = (kit: Kit, agent: Agent, shown: Sized, width: number) => Block
 /** A line under an agent's name. */
-const under = (kit: Kit, { look }: Shown, width: number, facts: readonly Part[][]): Block => column(kit, [words(kit, joined(facts, look), width - INSET)], INSET)
+const under = (kit: Kit, { manner }: Shown, width: number, facts: readonly Part[][]): Block => column(kit, [words(kit, joined(facts, manner), width - INSET)], INSET)
 /** In a narrow pane an agent's time and cost end that line, since beside its name they would leave the name no room. */
-const figures = (agent: Agent, { board, look }: Shown, width: number): Part[][] =>
-  (width < NARROW ? [timeOf(agent, board?.now), costOf(agent)].filter(Boolean).map(text => [{ text: held(text, look), dim: true }]) : [])
+const figures = (agent: Agent, { board, manner }: Shown, width: number): Part[][] =>
+  (width < NARROW ? [timeOf(agent, board?.now), costOf(agent)].filter(Boolean).map(text => [{ text: held(text, manner), dim: true }]) : [])
 const unfolded = (kit: Kit, agent: Agent, shown: Shown, width: number, inset = INSET): Block[] => (isUnfolded(agent, shown) ? moreOf(agent, shown).map(text => column(kit, [quiet(kit, text, width - inset)], inset)) : [])
 
 const nameOf = (kit: Kit, agent: Agent, shown: Shown, width: number): Block =>
@@ -104,13 +104,13 @@ const modelCells = ({ board, view, gone = [] }: Shown): number => Math.max(0, ..
 function agentRow(kit: Kit, agent: Agent, shown: Sized, width: number, isCut = false): Block {
   const model = modelOf(agent, routeOf(shown.view, agent))
   const most = Math.min(MODEL, shown.models, width - 4) // beside the two marks and their gaps
-  const [sort, name] = model ? chip(model, shown.look) : []
-  const on = name ? [sort!, { ...name, text: cut(name.text, most, shown.look) }] : []
+  const [sort, name] = model ? chip(model, shown.manner) : []
+  const on = name ? [sort!, { ...name, text: cut(name.text, most, shown.manner) }] : []
   const room = { text: ' '.repeat(Math.max(0, most + 2 - size(on))) }
   // The state comes first, so that each model stands under the next.
   const facts = width < NARROW ? [...on, room] : factParts(agent, shown.board?.now, [...on, room, { text: '  ' }])
   const mark = markPart(agent, shown)
-  const said = isCut ? clipped(agent.name, Math.max(1, width - size([mark]) - 3 - size(facts)), shown.look) : agent.name
+  const said = isCut ? clipped(agent.name, Math.max(1, width - size([mark]) - 3 - size(facts)), shown.manner) : agent.name
   const row = isCut ? { rows: 1, drawn: kit.Box({ justifyContent: 'space-between', columnGap: 2, children: [line(kit, [mark, { text: ` ${said}` }]), kit.Box({ flexShrink: 0, children: line(kit, facts) })] }) }
     : ends(kit, width, [{ text: said }], facts, mark)
   return agentBlock(kit, agent, shown, width, [row], isUnfolded(agent, shown)
@@ -125,12 +125,12 @@ const troubleHead = (kit: Kit, trouble: readonly Agent[], shown: Shown): Block =
 
 /** A group as a press on it opens it: when its agents ended, how, and what they cost. */
 function groupBlocks(kit: Kit, group: Group, shown: Sized, width: number, draw: Row): Block[] {
-  const { look, gone = [], board, now } = shown
+  const { manner, gone = [], board, now } = shown
   const isOpen = shown.open === group.key
-  const parts = joined(group.states.map(({ state, count }) => countPart(state, count, look)), look)
-  const [when, cost] = [[{ text: whenOf(group) }, { text: look === 'spoken' ? ': ' : '  ' }], group.cost ? [{ text: group.cost }] : []]
-  const mark = look === 'spoken' ? undefined : { text: foldMark(isOpen, look), dim: true as const }
-  const row = look === 'spoken' ? words(kit, joined([[...when, ...parts], cost], look), width) : ends(kit, width, [...when, ...parts], cost, mark)
+  const parts = joined(group.states.map(({ state, count }) => countPart(state, count, manner)), manner)
+  const [when, cost] = [[{ text: whenOf(group) }, { text: manner === 'spoken' ? ': ' : '  ' }], group.cost ? [{ text: group.cost }] : []]
+  const mark = manner === 'spoken' ? undefined : { text: foldMark(isOpen, manner), dim: true as const }
+  const row = manner === 'spoken' ? words(kit, joined([[...when, ...parts], cost], manner), width) : ends(kit, width, [...when, ...parts], cost, mark)
   const head = { rows: row.rows, drawn: kit.Button({ key: group.key, onPress: () => shown.acts.open(group.key), children: kit.Box({ flexDirection: 'column', width, children: row.drawn }) }) }
   if (!isOpen) return [head]
   const agents = within(group, gone, now ?? board?.now ?? 0).slice(0, OPENED)
@@ -143,7 +143,7 @@ function groupBlocks(kit: Kit, group: Group, shown: Sized, width: number, draw: 
 function spokenCard(kit: Kit, agent: Agent, shown: Shown, width: number): Block {
   const facts = [stateOf(agent.status), timeOf(agent, undefined), costOf(agent)].filter(Boolean).map((text): Part[] => [{ text }])
   const more = unfolded(kit, agent, shown, width, 0)
-  const parts = [...joined([[{ text: agent.name, strong: true }], ...facts, runParts(agent, shown)], shown.look), ...(more.length ? [{ text: '.' }] : [])]
+  const parts = [...joined([[{ text: agent.name, strong: true }], ...facts, runParts(agent, shown)], shown.manner), ...(more.length ? [{ text: '.' }] : [])]
   return agentBlock(kit, agent, shown, width, [words(kit, parts, width)], more)
 }
 
@@ -233,14 +233,14 @@ function folded(kit: Kit, shown: Sized, width: number, room: number, draw: Row, 
 /** The pane in as many rows as it has. A few agents each have a card. Of more, the ladder and those at work stay in sight, and what has no room stands in
  *  a line for the hour it ended in. In a low pane the agents come first: whatever else there is shows only where they have room. */
 export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): RenderElement {
-  const { view, board = { agents: [] }, look } = given
+  const { view, board = { agents: [] }, manner } = given
   const { agents } = board
   const shown: Sized = { ...given, board, models: modelCells(given) }
   const width = Math.max(TINY, columns - LEFT - RIGHT)
   const spent = total(agents, board.past)
   const ladder = ladderOf(view, agents, board.past)
-  const { top, rungs, sums, head, draws, end, gap } = look === 'spoken' ? spokenParts(kit, shown, width, ladder, spent) : drawnParts(kit, shown, width, ladder, spent)
-  const notes = notices(shown).map((text): Block => (look === 'spoken' ? words(kit, [{ text }], width)
+  const { top, rungs, sums, head, draws, end, gap } = manner === 'spoken' ? spokenParts(kit, shown, width, ladder, spent) : drawnParts(kit, shown, width, ladder, spent)
+  const notes = notices(shown).map((text): Block => (manner === 'spoken' ? words(kit, [{ text }], width)
     : { rows: rowsOf(text, width - 2), drawn: kit.Box({ columnGap: 1, children: [line(kit, [{ text: '!', color: ROUTE, strong: true }]), line(kit, [{ text }], 'wrap')] }) }))
   const said = notes.length ? [column(kit, notes)] : []
   const tools = buttons(kit, shown, width)
@@ -253,7 +253,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
     // Claude Code would cut a longer text off without a sign.
     return page(kit, [head, quiet(kit, nothingYet(shown), width), ...(rows < LEAST ? [] : [buttons(kit, shown, width, true)])], 0).drawn
   }
-  if (look === 'spoken') {
+  if (manner === 'spoken') {
     const { working, trouble, ended, groups } = listOf(shown, mostOf(shown))
     const cards = [...[...working, ...trouble, ...ended].map(agent => spokenCard(kit, agent, shown, width)), ...groups.flatMap(group => groupBlocks(kit, group, shown, width, spokenCard))]
     return page(kit, [top, rungs, ...said, sums, scroller(kit, cards, 0, LEFT), tools], 0).drawn
@@ -300,18 +300,18 @@ type Draw = readonly [typeof agentCard, rowGap: number]
 type Parts = { top: Block; rungs: Block; sums: Block; head: Block; draws: readonly Draw[]; end: Block[]; gap: number }
 
 function drawnParts(kit: Kit, shown: Shown, width: number, ladder: Ladder, spent: string): Parts {
-  const { board = { agents: [] }, look } = shown
+  const { board = { agents: [] }, manner } = shown
   const { agents, past } = board
-  const cost: Part[] = spent ? [{ text: held(spent, look), strong: true }, { text: held(' est.', look), dim: true }] : []
+  const cost: Part[] = spent ? [{ text: held(spent, manner), strong: true }, { text: held(' est.', manner), dim: true }] : []
   const state = leadOf(board)
   const isUrgent = !!state.color // that it is off, or lets no agent start, has to show
-  const [title, name] = [sign(look), { text: 'Model Router', strong: true as const }]
-  const short = [...title, ...(agents.length ? fitted(counts(agents, past), cost, look, width - size(title) - (isUrgent ? size([state]) + 2 : 0)) : [name])]
-  const drawn = ladderLines(ladder, width, look)
+  const [title, name] = [sign(manner), { text: 'Model Router', strong: true as const }]
+  const short = [...title, ...(agents.length ? fitted(counts(agents, past), cost, manner, width - size(title) - (isUrgent ? size([state]) + 2 : 0)) : [name])]
+  const drawn = ladderLines(ladder, width, manner)
   return {
     top: column(kit, [ends(kit, width, [...title, name], [state]), words(kit, sessionParts(shown), width)]),
     rungs: { rows: drawn.length, drawn: board.now === undefined ? kit.Box({ flexDirection: 'column', children: drawn.map(parts => line(kit, parts)) })
-      : kit.Client({ key: 'ladder', module: './motion.ts', props: { ladder, width, look }, width, height: drawn.length }) },
+      : kit.Client({ key: 'ladder', module: './motion.ts', props: { ladder, width, manner }, width, height: drawn.length }) },
     sums: ends(kit, width, countParts(agents, shown), cost),
     head: ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []),
     draws: [[agentCard, 1], [agentCard, 0], ...(width < NARROW ? [[shortCard, 0]] as const : [])], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
@@ -320,14 +320,14 @@ function drawnParts(kit: Kit, shown: Shown, width: number, ladder: Ladder, spent
 
 /** For a screen reader: flat text that changes only as an agent does. */
 function spokenParts(kit: Kit, shown: Shown, width: number, { rungs }: Ladder, spent: string): Parts {
-  const { board = { agents: [] }, look } = shown
+  const { board = { agents: [] }, manner } = shown
   const { agents } = board
   const says = (text: string): Block => words(kit, [{ text }], width)
   return {
     top: column(kit, [says(`Model Router, ${leadOf(board).text}`), words(kit, sessionParts(shown), width)]),
     rungs: column(kit, rungs.map(({ name, work, out, count, usd, isShort }) =>
       says(`${modelName(name)}: ${count ? `${count} ${count === 1 ? 'agent' : 'agents'}${usd ? `, ${isShort ? 'at least ' : ''}${money(usd)}` : ''}` : out ?? (agents.length ? 'no agent' : work ?? 'no agent')}`))),
-    sums: words(kit, joined([countParts(agents, shown), spent ? [{ text: `${spent} est.` }] : []], look), width), head: words(kit, statusParts(board, look), width),
+    sums: words(kit, joined([countParts(agents, shown), spent ? [{ text: `${spent} est.` }] : []], manner), width), head: words(kit, statusParts(board, manner), width),
     draws: [], end: [], gap: 0,
   }
 }
