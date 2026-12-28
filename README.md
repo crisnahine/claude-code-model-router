@@ -2,7 +2,7 @@
 
 <p align="center"><b>Opus for the hard work. Sonnet for the rest. No typing <code>/model</code> all day.</b></p>
 
-Model Router is a free Claude Code plugin. With one option on, ordinary requests in an Opus session run on Sonnet, which costs half as much per token.
+Model Router is a free Claude Code plugin that switches models for you. With one option on, ordinary requests in an Opus session run on Sonnet, which costs half as much per token.
 
 **It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone**, run by `claude -p` in a sandbox at <!--f effort-->medium<!--/f--> effort. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost **<!--f saved-->25% less<!--/f-->** on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: [why not use that?](#why-not-just-use-sonnet)
 
