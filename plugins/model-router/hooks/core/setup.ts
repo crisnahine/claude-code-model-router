@@ -618,7 +618,8 @@ export class Setup {
   })
 
   /** The one of `ends` that a name counts as where it may run as each: the strongest, but under a limit first one over the cap, then one under the floor.
-   *  With the mod, which holds each request, that goes only for a request (`isSent`) and where a project's settings have a say. */
+   *  With the mod, which holds each request, that goes only for a request (`isSent`), where a project's settings have a say, and for the floor where no
+   *  model is sure to run from it up. */
   private worst(ends: Ends, isSent = false): string | null {
     const { reg, isLimited, input: { isAliasOnly, options: { cap, floor } } } = this
     const all = [...ends.keys()]

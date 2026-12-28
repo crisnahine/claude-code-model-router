@@ -44,7 +44,7 @@ export type End = {
   isToldMoved?: true // Claude is told that it moved outside the limits
   stopped?: string // what Claude reads where the router stopped it for that
   stays?: string // the model of one that never ran inside them, on which a message would wake it
-  strayed?: string // the one it ran on to its end where that is outside
+  strayed?: string // what Claude reads where it ran outside them to its end
   by?: string // the one model, by its version, that every answer of that run came from
   sent?: Pick<Sent, 'asked' | 'cap'> // what its call went out with, where that was above the cap
   away?: Away

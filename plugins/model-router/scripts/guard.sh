@@ -62,7 +62,8 @@ main_of() {
   case $link in *\\*|*/|*/.|*/.[!A-Za-z0-9_-]*) return 1 ;; */*) ;; *) case $1/ in */worktrees[/\\]*) return 1 ;; esac ;; esac
   case $tree in "/$link") ;; */[!A-Za-z0-9_.-]*) return 1 ;; */*) ;; *) main=$from${link%"worktrees/$tree"} main=${main%/} main=${main%/.git} ;; esac
 }
-# The .claude folders of a project, one to a line, from the start folder up to the repository's root. The home folder's is the person's own.
+# The .claude folders of a project, one to a line, from the start folder up to the repository's root, each with that of a linked worktree's main copy. The
+# home folder's is the person's own.
 folders=
 lost= # set where nothing tells where a worktree's main copy is
 kinds= # their folders of skills and commands, where a worktree takes from its main copy the one it hasn't
