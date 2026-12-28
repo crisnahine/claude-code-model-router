@@ -181,7 +181,6 @@ export async function compactAgent($: EngineInterface, live: Live, e: SessionCom
     loop.count = null
     return made
   }
-  const text = notCompacted(made)
-  $.ui.toast(text)
-  return { skip: text }
+  $.ui.toast(`${isMate ? 'This conversation got' : 'An agent stops: its full conversation got'} no summary inside your limits (${made}).`)
+  return { skip: notCompacted(made) }
 }

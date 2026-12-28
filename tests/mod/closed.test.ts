@@ -778,7 +778,7 @@ test('a teammate in a pane is compacted on a model inside the limits, by the one
     assert.deepEqual([free.own, free.asked], [1, []], JSON.stringify([model, given, more]))
   }
   const failed = await compacts(FABLE, {}, { fails: true })
-  assert.deepEqual([failed.own, failed.toasts], [0, [failed.done.skip]])
+  assert.deepEqual([failed.own, failed.toasts], [0, ['This conversation got no summary inside your limits (the request failed with status 529).']], 'its pane goes on, so nothing is said to stop')
   const late = await compacts(FABLE, {}, { isLate: 'before' })
   assert.match(late.done.skip, /since .* on a model outside max_tier or min_tier .*: the plugin failed\.$/)
   const person = await play({ options: { max_tier: 'sonnet' }, model: FABLE })

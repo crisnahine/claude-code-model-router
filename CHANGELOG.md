@@ -88,6 +88,7 @@
 - In the pane, escape codes in an agent's name leave no rest such as "[31m", and a joined emoji, a flag or a keycap stays whole and counts with its real width.
 - **A long managed list of models no longer holds up the pane and `/model-router`.** With 990 IDs in a managed `availableModels` and a `max_tier` that none of them fits, each drawing took about 1.5 seconds. It takes about 0.1 now (measured by hand on a Mac with Node.js 22).
 - **Many agents that start at one moment no longer hold up Claude Code.** 200 took over 6 seconds of processor time in the mod's bookkeeping, and now take under one (measured by hand on a Mac with Node.js 22).
+- Where an agent's full conversation gets no summary inside your limits, the notice in a terminal shows whole. Its end, with the reason, was cut off.
 
 #### `max_tier` and `min_tier`
 

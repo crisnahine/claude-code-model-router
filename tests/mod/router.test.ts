@@ -522,6 +522,7 @@ test('an agent whose effort the router changed is summarized at that effort wher
     const work = async (agentId: string) => { asked.length = 0; if (isBroken) s.$.env.get = () => { throw new Error('no answer') }; done = await s.fire('session.compact', { trigger: 'auto', agentId, messages: rows }, async () => 'own') }
     for (const call of calls) await s.agent(call, { work, runs: (sent: any) => (sent.model ? how!.model : sent.parentModel) })
     if (done === 'own') return ['own', asked.length]
+    if (done.skip) return [done.skip, s.seen.toasts]
     assert.match(done.messages[0].text, /Its state/)
     assert.ok(asked.every(request => JSON.stringify(request).split(PRINCIPLE).length === 2), 'the request for the summary has the principle')
     assert.deepEqual(done.messages.slice(1), rows.slice(4))
@@ -540,6 +541,9 @@ test('an agent whose effort the router changed is summarized at that effort wher
   assert.deepEqual(await summary({ ...old, options: { max_tier: 'opus' } }, [{}], { isBroken: true }), own, 'inside a limit it is never skipped')
   assert.deepEqual(await summary(old, [{}], { seen: { deny: 'no agent of that id' } }), own, 'its text alone would find no cache either')
   assert.deepEqual(await summary({ model: 'claude-fable-5', options: { max_tier: 'opus' } }, [{ subagent_type: 'fork' }]), [['opus', 'xhigh', 'u2']], 'under a limit too it goes out as the agent\'s requests did')
+  const [skip, toasts] = await summary({ model: 'claude-fable-5', options: { max_tier: 'opus' } }, [{ subagent_type: 'fork' }], { reply: { isAnswered: false, reason: 'api-error', status: 529, usage: answers.usage } }) as [string, string[]]
+  assert.match(skip, /did not compact this agent's conversation, .*: the request failed with status 529\.$/)
+  assert.deepEqual(toasts, ['An agent stops: its full conversation got no summary inside your limits (the request failed with status 529).'], 'a terminal shows three lines of 40 columns')
 })
 
 test('a number that a call names as its effort is somebody\'s too, so the line under the call tells of no hold', async () => {

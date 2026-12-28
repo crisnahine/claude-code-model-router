@@ -249,7 +249,9 @@ test('a summary that can\'t be made skips the compaction and tells the person wh
     const done = await its.compact()
     assert.match(done.skip, why)
     assert.match(done.skip, /^Model Router [^\n]*max_tier[^\n]*$/)
-    assert.deepEqual([its.seen.toasts, its.seen.own], [[done.skip], []])
+    const short = `An agent stops: its full conversation got no summary inside your limits (${/inside them: (.*)\.$/.exec(done.skip)![1]}).`
+    assert.deepEqual([its.seen.toasts, its.seen.own], [[short], []])
+    assert.ok(short.length <= 120, 'a terminal shows three lines of 40 columns')
   }
 })
 
