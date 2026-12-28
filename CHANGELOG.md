@@ -24,6 +24,7 @@
 ### Added
 
 - The option [`look`](docs/GUIDE.md#the-looks), which says what the pane draws over its list. A button in the pane goes to the next look at once, and so does `/model-router look`. Both save it.
+- The look [`night`](docs/GUIDE.md#the-night-shift): a house at night with a floor for each model and a window for each agent. A lit one works, a dark one is done, and a porter in the lift takes a moved agent to its floor.
 
 ### Changed
 

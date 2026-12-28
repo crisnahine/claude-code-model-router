@@ -109,7 +109,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. Session routing goes to none below it either, so with `opus` no prompt goes to Sonnet. If `max_tier` is weaker, `max_tier` wins |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes, the checks and [session routing](#session-routing) stop too |
-| `look` | `ladder` | [What the pane draws](#the-looks) over its list of agents |
+| `look` | `ladder`, `night` | [What the pane draws](#the-looks) over its list of agents |
 
 To set options in a file, put them in `~/.claude/settings.json` under the plugin's name:
 
@@ -334,8 +334,31 @@ A look is what the pane draws over its list. The list, its order and its buttons
 | Look | What it draws |
 | :- | :- |
 | `ladder` | A line for each model, the strongest on top, with a mark for each agent on the one it runs on |
+| `night` | The night shift: a house with a floor for each model, the strongest on top. [Its windows](#the-night-shift) are the agents |
 
 The button **look** names the one that is on, and a press goes to the next. It changes at once, also while agents work. An hour that you opened stays open. `/model-router look` does the same where no pane is open, and with a name it goes to that one. Either saves the option [`look`](#options), so your next sessions start with it, and other open ones follow once they read the settings again. Where the option can't be saved, the look holds for this session alone, and a line says why.
+
+#### The night shift
+
+The house looks like this, with made-up figures:
+
+```text
+        ──────────────────────────────────────────
+▇ Fable  │   │   │ no agent                     │
+         │   │   │──────────────────────────────│
+▅ Opus   │   │   │ ▆ ▆ □ □ □ □ □ □ □ ✗ +28      │   38   $257.10
+         │   │   │──────────────────────────────│
+▃ Sonnet │   │   │ □ □ □                        │    3     $2.13
+         │   │   │──────────────────────────────│
+▁ Haiku  │ ▗▟█▙▖ │ ▆ □ □ □                      │    4    $0.382
+         │ ▗▙█▟▖ │                              │
+        ──────────────────────────────────────────
+```
+
+- Each window is one agent, the one that started last at the left. A lit one works. A dark one is done, or you have pressed **seen** for it. `✗` failed, `▬` was stopped, and `▂` waits. Without Unicode they are `*`, `.`, `x`, `#` and `o`.
+- The house keeps its size. Where a floor has more agents than windows, those at work and those that failed keep theirs as far as they fit. `+28` counts the agents that have none.
+- As an agent starts, the porter's lift rides to its floor and its window lights up. For an agent that was moved, he first goes to the floor its call would have run on, and a line shows the way. The light goes out when the agent ends, and flickers when it fails. Then nothing moves, and nothing does with less motion set or while the terminal isn't in front.
+- With fewer rows, each floor has one. With still fewer, the house is one line that counts each model's windows by kind. An app shows the same house, or in a narrow pane a line with each model's agents.
 
 #### Many agents
 

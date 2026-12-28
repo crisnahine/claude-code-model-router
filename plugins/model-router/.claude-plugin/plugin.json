@@ -84,10 +84,11 @@
     "look": {
       "type": "string",
       "title": "Look of the pane",
-      "description": "What the pane draws over its list of agents. Its button named look goes to the next one, and saves it here. ladder: a line for each model, with a mark for each agent on the one it runs on.",
+      "description": "What the pane draws over its list of agents. Its button named look goes to the next one, and saves it here. ladder: a line for each model, with a mark for each agent on the one it runs on. night: a house at night with a floor for each model, and a lit window for each agent that works.",
       "default": "ladder",
       "options": [
-        "ladder"
+        "ladder",
+        "night"
       ]
     }
   }

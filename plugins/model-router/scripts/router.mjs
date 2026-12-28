@@ -1560,7 +1560,7 @@ var CHOICES = {
   min_tier: {},
   verify_gate: {},
   session_routing: { takes: ["auto", "always", "off"], wrong: "off", modOnly: true },
-  look: { takes: ["ladder"], modOnly: true }
+  look: { takes: ["ladder", "night"], modOnly: true }
 };
 var OWN_KEYS = { agent_effort: { takes: ["high", "medium", "session"] }, session_family: {} };
 var dict = (value) => new Map(isDict(value) ? Object.entries(value) : []);
