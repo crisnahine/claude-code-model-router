@@ -4,7 +4,6 @@ import { test } from 'node:test'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent, Board, Gone, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Look } from '../../plugins/model-router/hooks/view/looks/look.ts'
-import type { Manner } from '../../plugins/model-router/hooks/view/marks.ts'
 import { ACTS, all, kit, listed, MINUTE, MOVING, NOW, raw, said, sizeOf, stillOf } from './drawing.ts'
 import type { Node } from './drawing.ts'
 
@@ -138,7 +137,7 @@ test('in a terminal a word is dimmed or has the color of text, no line has that 
 })
 
 test('one failed agent of a short session has the button that puts it away in each pane with room for it, and it costs no agent its row', () => {
-  const [{ board }] = [session(5, 2)]
+  const { board } = session(5, 2)
   const agents = board.agents.map((row, at) => (at === 1 ? { ...row, status: 'failed' as const } : row))
   const failed = agents[1]!
   for (const look of Object.values(LOOKS)) {
@@ -212,8 +211,8 @@ test('in a card of VS Code the name and the state stand apart from the time, and
 
 test('a screen reader hears the same whatever the look', () => {
   const { board, gone } = session(45, 4)
-  const heard = [LADDER, steps].map(look => said(terminalPane(kit(), shown(look, { board, gone, manner: 'spoken' as Manner }), 100, Infinity)))
-  assert.deepEqual(heard[1], heard[0])
+  const heard = [...Object.values(LOOKS), steps].map(look => said(terminalPane(kit(), shown(look, { board, gone, manner: 'spoken' }), 100, Infinity)))
+  for (const lines of heard) assert.deepEqual(lines, heard[0])
 })
 
 /** The rows that a picture is drawn in, moving parts at rest. */

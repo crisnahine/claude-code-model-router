@@ -71,7 +71,7 @@ test('the large figures are the counts and the cost of the session, however many
     for (const count of [5, 45, 200, 500]) {
       const { props } = clientOf(pane(session(count, 1.27), 160, 60, { manner }))!.props
       const failed = [...Array(Math.min(30, count) - 3).keys()].filter(at => at % 11 === 4).length
-      assert.deepEqual(read(boardLines(props.face, 'airy', 110, manner), manner), { working: '3', ...(failed ? { failed: `${failed}` } : { failed: '0' }), done: `${count - 3 - failed}`, cost: (count * 1.27).toFixed(2) }, `${count} as ${manner}`)
+      assert.deepEqual(read(boardLines(props.face, 'airy', 110, manner), manner), { working: '3', failed: `${failed}`, done: `${count - 3 - failed}`, cost: (count * 1.27).toFixed(2) }, `${count} as ${manner}`)
     }
   }
 })
@@ -171,7 +171,7 @@ test('it flips when an agent starts, ends or fails, for less than a second, and 
     assert.equal(frames.at(-1), still)
     assert.notEqual(old, still)
     assert.ok(new Set(frames).size > 8, 'it turns in steps')
-    const [set] = [surface.set]
+    const { set } = surface
     for (let n = 0; n < 5; n++) Moving(props, surface)
     assert.deepEqual([surface.set, surface.timers.size], [set, 0], 'and rests')
   }

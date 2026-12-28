@@ -5,13 +5,13 @@ import { ROOT } from './load.ts'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent } from '../../plugins/model-router/hooks/view/ladder.ts'
 
-// The files that Claude Code draws on a thread of their own, by the name that a look gives a `Client`.
 export const NOW = new Date(2026, 11, 28, 15, 20).getTime()
 export const MINUTE = 60_000
 const none = async (): Promise<void> => {}
 /** The buttons of a pane, none of which does a thing. */
 export const ACTS: Shown['acts'] = { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }
 
+// The files that Claude Code draws on a thread of their own, by the name that a look gives a `Client`.
 const LOOKS = join(ROOT, 'plugins/model-router/hooks/view/looks')
 export const MOVING: Record<string, (props: any, surface: any) => any> = Object.fromEntries(await Promise.all(readdirSync(LOOKS).filter(name => name.endsWith('-moving.ts'))
   .map(async name => [`./${name}`, (await import(`../../plugins/model-router/hooks/view/looks/${name}`)).default])))

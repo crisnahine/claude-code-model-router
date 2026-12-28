@@ -100,7 +100,8 @@ test('a start, a move and an end each play once, then the figures rest, with one
 
   const last = playing(stageOf([agent('a', 'opus', { started: NOW - 31_000 })]))
   const rest = playing(stageOf([agent('a', 'opus')])).draw()
-  assert.deepEqual([last.draw(), last.every()], [last.draw(), [120]], 'the last end is still seen')
+  last.draw()
+  assert.deepEqual(last.every(), [120], 'the last end is still seen')
   const seen = new Set<string>()
   for (let beat = 0; beat < 20; beat++) { last.tick(); seen.add(last.draw()) }
   assert.ok([...seen].some(one => one.includes('✓')))
@@ -137,7 +138,7 @@ test('only marks and figures have a color, and the sign shows which models have 
   for (const width of [30, 45, 57, 90]) {
     for (const { drawn } of cast.terminal(kit(), scene(agents), width)) {
       const shown = drawn as any
-      const colored = [...all(shown, 'Text'), ...all(shown, 'Client').flatMap(({ props }) => all(playing(props.props).surface && MOVING[props.module]!(props.props, playing(props.props).surface), 'Text'))].filter(({ props }) => props.color && props.color !== 'text' && typeof props.children === 'string')
+      const colored = [...all(shown, 'Text'), ...all(shown, 'Client').flatMap(({ props }) => all(MOVING[props.module]!(props.props, playing(props.props).surface), 'Text'))].filter(({ props }) => props.color && props.color !== 'text' && typeof props.children === 'string')
       for (const { props } of colored) if (/\d/.test(props.children)) assert.fail(`${width}: ${props.children}`)
     }
   }

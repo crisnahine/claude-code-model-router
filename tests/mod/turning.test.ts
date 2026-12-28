@@ -12,7 +12,7 @@ const { lookNamed } = await import('../../plugins/model-router/hooks/view/looks/
 type Session = Awaited<ReturnType<typeof play>>
 type Saves = { row: { key: string; value: unknown; isLocked: boolean } | null; set: unknown[]; answer: () => Promise<object> }
 const NAMES: readonly string[] = CHOICES.look.takes
-const [FIRST, SECOND] = [NAMES[0]!, NAMES[1 % NAMES.length]!]
+const [FIRST, SECOND] = NAMES as [string, string]
 /** The one that `presses` go to from `from`. */
 const after = (from: string, presses: number): string => NAMES[(NAMES.indexOf(from) + presses) % NAMES.length]!
 const SAVED = 500 // past the wait after a press
@@ -71,7 +71,7 @@ test('each press goes to the next look at once and round again, in a terminal an
   await press(s)
   assert.deepEqual(saves.set, [], 'nothing is written while the presses go on')
   await wait(SAVED)
-  assert.deepEqual(saves.set, SECOND === FIRST ? [] : [['model-router.look', SECOND]])
+  assert.deepEqual(saves.set, [['model-router.look', SECOND]])
   assert.equal(await onIn(s), SECOND)
   assert.deepEqual(s.seen.toasts, [])
 })
@@ -102,7 +102,7 @@ test('a press while an hour is open leaves it open, and what the person has seen
   assert.deepEqual((await s.$.state.get({ plugin: 'model-router', key: 'unfolded' })).value, { id: 'a1', group: 'hour-1', seen: ['a2 5'] })
 })
 
-test('a narrow and low pane has the button too, a screen reader has none, and each keeps its key', async () => {
+test('a narrow and low pane has the button too', async () => {
   const { s } = await opened()
   await s.turn()
   for (let n = 0; n < 12; n++) await s.agent({ description: `a task with a long name ${n}`, model: 'haiku' }, {})
