@@ -72,6 +72,29 @@ test('a redo climbs from the model that modelOverrides ran the last run on, in a
   assert.deepEqual(got, [['medium', false], ['high', false], ['xhigh', false], ['max', false]])
 })
 
+test('an agent whose requests a setting alone sends on to another model is not said to have switched, and one that did switch is', async () => {
+  const [old, older] = ['claude-opus-5-5', 'claude-sonnet-4-6']
+  const fork = { call: { subagent_type: 'fork' }, model: ID.fable!, options: { max_tier: 'opus' } }
+  const cases: { when: string; model?: string; options?: object; env?: Record<string, string>; moved: Record<string, string>; call?: object; on?: string; then?: string; told: string | null }[] = [
+    { when: 'one entry for the ID of the session', moved: { opus: 'sonnet' }, told: null },
+    { when: 'one for the ID in a file', moved: { [old]: 'haiku' }, on: old, told: null },
+    { when: 'one from a version to a newer one', moved: { 'claude-sonnet-5': 'claude-sonnet-5-5' }, on: 'claude-sonnet-5', told: null },
+    { when: 'a second one for what the alias of the call stands for', model: ID.fable!, moved: { opus: old, [old]: 'sonnet' }, call: { model: 'opus' }, on: old, told: null },
+    { when: 'a second one to another version', moved: { sonnet: 'claude-sonnet-5-5', 'claude-sonnet-5-5': older }, call: { model: 'sonnet' }, on: 'claude-sonnet-5-5', told: null },
+    { when: 'a fork that max_tier holds to an alias with an entry', ...fork, moved: { opus: 'sonnet' }, told: null },
+    { when: 'to one with two', ...fork, moved: { opus: 'sonnet', sonnet: 'haiku' }, told: null },
+    { when: 'to one with a variable', ...fork, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: ID.sonnet! }, moved: {}, told: null },
+    { when: 'a later request on a third model', moved: { opus: 'sonnet' }, then: ID.haiku!, told: `${ID.sonnet} to ${ID.haiku}` },
+    { when: 'a later request on the version before', moved: {}, then: old, told: `${ID.opus} to ${old}` },
+  ]
+  for (const { when, model = ID.opus!, options = {}, env = {}, moved, call = {}, on, then, told } of cases) {
+    const s = await play({ model, options, env, ...entries(moved) })
+    const { context } = await s.agent({ description: 'Fix it', ...call }, { ...(on ? { runs: () => on } : {}), work: async (id: string) => { if (then) await s.step({ agentId: id, model: then }) } })
+    assert.equal(/switched models mid-run \((.*?)\)/.exec(context.join('\n'))?.[1] ?? null, told, when)
+    if (!told) assert.deepEqual(Object.values(await s.store.get('health') ?? {}).flatMap(marks => Object.keys(marks as object)).filter(name => name === 'opus'), [], `${when}: nothing shows that Opus answers`)
+  }
+})
+
 test('where modelOverrides may move the alias that goes out, explain says so and the note after a redo names no model', async () => {
   const down = await play({ model: ID.fable!, options: { max_tier: 'opus' }, ...moves('opus', 'sonnet') })
   assert.match(await asked(down, 'explain'), /runs on \*\*opus\*\*[^]*; the call goes out as opus, and modelOverrides runs one version of opus on sonnet\./)

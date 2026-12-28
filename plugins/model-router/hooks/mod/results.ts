@@ -53,13 +53,13 @@ export async function afterAgent($: EngineInterface, live: Live, { id, isMain }:
   if (done.isError) return sent ? afterFailure($, live, sent, done.text ?? '') : []
   const { status, agentId, resolvedModel, modelsUsed } = recordOf(done)
   // Claude Code names every model a request asked for, also one that the router kept the agent off.
-  const { models: went = [], isStopped = false } = (typeof agentId === 'string' && live.loops.get(agentId)?.run) || {}
+  const { models: named = [], went = [], isStopped = false } = (typeof agentId === 'string' && live.loops.get(agentId)?.run) || {}
   const { setup } = await look($, live)
   // It names none where it switched none itself. Then a name with no family in it, such as an ARN, is the model that answered to it.
   const models = switched(!Array.isArray(modelsUsed) ? went.filter(name => setup.reg.family(name)) : went.length ? went : modelsUsed, name => setup.ranFamily(name))
   const ranAs = typeof resolvedModel === 'string' ? resolvedModel : undefined
   if (sent && status === 'async_launched') remember(live.sent, id, { ...sent, ...(typeof agentId === 'string' ? { agentId } : {}), ...(ranAs ? { ranAs } : {}) })
-  else if (sent && ranAs && status === 'completed' && !models.length && !isStopped) await judge($, live, sent, ranAs)
+  else if (sent && ranAs && status === 'completed' && !models.length && !isStopped) await judge($, live, sent, ranAs, named)
   const own = [...(models.length && !isStopped ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
   if (!isMain) return own
   // A background agent's call answers as it starts, and a teammate's as it joins.

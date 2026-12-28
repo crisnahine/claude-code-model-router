@@ -520,9 +520,10 @@ def answer_names(h):
     yield "of two entries for an alias a hook gets what the first one gives", ["agent", sonnet, haiku, haiku] in names(ran) and ran.on("A", haiku)
     held = h.session(tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part.", run_in_background=False), router="mod", options={"max_tier": "opus"}, model="fable", settings=one, args=seer)
     yield "a fork that max_tier holds goes out as the alias, and its answer names what the entry gives", ["agent", "opus", sonnet, sonnet] in names(held)
+    yield "and Claude isn't told that it switched models", "switched models mid-run" not in said_in(held.rows[-1])
     ran = h.session(agent("A"), redo, redo, router="mod", model=opus, settings=one)
     yield "redos climb from the model that answered, one effort level each", [(row["model"], row["effort"]) for row in ran.rows if row["who"] in ("A", "R")] == [(sonnet, effort) for effort in ("medium", "high", "xhigh")]
-    yield "and Claude reads of no redo that brought nothing", "brings nothing new" not in said_in(ran.rows[-1])
+    yield "and Claude reads of no switch and of no redo that brought nothing", not re.search("switched models mid-run|brings nothing new", said_in(ran.rows[-1]))
     h.put("config/settings.json", {"modelOverrides": {sonnet: haiku}})
     moved, = h.chat(f"{GO} list", sorts={"list": "sonnet"})
     yield "a conversation that session_routing moves to Sonnet goes out on what the entry for Sonnet gives, as does the request that sorts", moved.on("main", haiku) and moved.on("sorter", haiku)

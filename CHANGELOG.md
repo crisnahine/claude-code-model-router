@@ -46,6 +46,7 @@
 - With the mod, a check that began while another agent's long command was still running didn't count for the code which that command had already written. So Claude was asked for one check too many.
 - With the mod, running a script that another agent had changed didn't count as a check where the agent that ran it had a failed check before. Claude was asked for one more there too.
 - With the mod, a redo now climbs from the model that `modelOverrides` ran the last run on. Before, each redo could run at the same effort again, in a session on a full model ID such as `claude-opus-5-6` that an entry moves.
+- With the mod, an agent that only `modelOverrides` sent on to another model is no longer told as one that switched models mid-run. That came in a session on such an ID, with two entries one behind the other, and with a fork that `max_tier` moves.
 - Where a variable or `modelOverrides` runs a model's name on another family, `/model-router`, the pane and the notes to Claude now name the model that really runs. Where the plugin can't be sure of it, `/model-router explain` says so.
 - On Amazon Bedrock, where `availableModels` names a model in a form that doesn't open it there, Claude could be told after a failed call to try a model that led back to the one which had just failed.
 - With `modelOverrides` on your conversation's model, the line under a fork's call could name the wrong limit, or one that you hadn't set.
