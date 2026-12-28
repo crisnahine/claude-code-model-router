@@ -25,6 +25,10 @@ Every agent now starts with one sentence: "For AI models, clear instructions are
 - **The request for the summary of an agent's conversation** has the sentence too, where the plugin makes that summary.
 - **Where your organization manages Claude Code**, the agent of a skill doesn't get the sentence, and Claude isn't told again after a compaction. Claude Code doesn't tell the plugin of either there.
 
+### For contributors
+
+- The plugin's tests also pass on Node.js 24, and CI runs them there too ([#57](https://github.com/crisnahine/claude-code-model-router/issues/57)). One of them failed there, since a pattern it expects to be slow is fast on 24. The plugin itself wasn't affected.
+
 ## 0.3.2 - 2026-12-28
 
 This release brings the option [`session_routing`](docs/GUIDE.md#session-routing), which also chooses the model of your own conversation. The option is off by default, so your conversation stays on your session's model until you turn it on. The release also starts agents with less to read, lets a session share the prompt cache of sessions without the plugin, and mends faults in the limits, the checks and the view.

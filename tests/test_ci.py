@@ -141,7 +141,7 @@ SYSTEMS = "os: [ubuntu-latest, macos-latest, windows-latest]\n"
 MATRICES = {
     "test": "include:\n" + "".join(f'  - os: {system}\n    python: "{python}"\n' for system, python in (
         ("macos-latest", "3.9"), ("ubuntu-latest", "3.13"), ("windows-latest", "3.13"), ("ubuntu-latest", "3.15"))),
-    "mod": SYSTEMS,
+    "mod": SYSTEMS + 'node: ["22"]\ninclude:\n  - os: ubuntu-latest\n    node: "24"\n',
     "probe": SYSTEMS + "claude: [newest, oldest]\n",
 }
 
@@ -203,10 +203,11 @@ class Workflows(unittest.TestCase):
         systems = {name: re.findall(r"^    runs-on: (.*)$", text, re.M) for name, text in jobs.items() if name not in MATRICES}
         self.assertEqual({name: found for name, found in systems.items() if found != ["ubuntu-latest"]}, {"facts": ["macos-latest"], "live": ["windows-latest"]})
         self.assertEqual(re.findall(r"python-version: (.*)", jobs["test"]), ["${{ matrix.python }}"])
+        self.assertEqual(re.findall(r"node-version: (.*)", jobs["mod"]), ["${{ matrix.node }}"])
         nodes = {(name, job): re.findall(r'node-version: "(.*)"', text) for name in self.workflows() for job, text in self.jobs(name).items()}
         # A test that needs Node.js is skipped without a word where there is none, or an older one. So each job either brings its own or is named here.
         self.assertEqual({where: found for where, found in nodes.items() if found != ["22"]},
-                         {("ci.yml", "node18"): ["18.0.0"], ("ci.yml", "all"): [], ("pages.yml", "build"): [], ("pages.yml", "deploy"): [], ("upstream-watch.yml", "check"): []})
+                         {("ci.yml", "mod"): [], ("ci.yml", "node18"): ["18.0.0"], ("ci.yml", "all"): [], ("pages.yml", "build"): [], ("pages.yml", "deploy"): [], ("upstream-watch.yml", "check"): []})
 
     def test_the_version_job_sees_every_commit_and_the_branch_that_a_pull_request_goes_to(self):
         job = self.jobs()["version"]

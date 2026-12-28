@@ -151,7 +151,8 @@ test('no pattern takes a time that grows by the square of the text, whatever a r
 })
 
 test('and one that does is found', () => {
-  for (const one of [/(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/, /^(?:\W*|Result: )(?:OK|PASS)(?: \(.*\))?\W*$/, /<(\/\s*)?(?:command-[\w-]+|(?<=\/\s*)terminal)(?![\w-])[^<>]*>?/g, /^(?:\[a\]|[^\w]|a\b)*?1/]) assert.ok(slowed(one), String(one))
+  // Each is slow on Node.js 22 and on 24, which looks behind faster. So a pattern of the plugin can pass above on 24 and be slow on 22: CI runs both.
+  for (const one of [/(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/, /^(?:\W*|Result: )(?:OK|PASS)(?: \(.*\))?\W*$/, /<(\/\s*)?(?:command-[\w-]+|\s*terminal)(?![\w-])[^<>]*>?/g, /^(?:\[a\]|[^\w]|a\b)*?1/]) assert.ok(slowed(one), String(one))
   assert.deepEqual([/^\s+x/, /(?<!\s)\s+$/, /[^<>]*>?/g].map(slowed), [null, null, null])
   assert.deepEqual(patternsIn("const a = b / c / d, e = `it's ${f.replace(/x'/g, '/y/')} /z/`; // /w/\nreturn /[/`]/.test(g)"), ["/x'/g", '/[/`]/'])
 })
