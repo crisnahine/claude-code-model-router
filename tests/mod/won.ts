@@ -91,11 +91,6 @@ async function sorter(): Promise<unknown> {
 
 /** The models alone of what `says` gives. */
 const models = (went: string[][]): string[][] => went.map(row => row.slice(0, -1))
-const clears = async (s: Session): Promise<void> => {
-  await s.fire('session.end', { reason: 'clear' })
-  s.engine.messages.splice(0)
-  s.state.held.delete('model-router.book')
-}
 const compacts = (s: Session): Promise<unknown> => s.fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
 const NOTHING = { answer: '', stopReason: null, usage: null }
 
@@ -109,7 +104,7 @@ async function answering(): Promise<unknown> {
   for (const [setup, how] of Object.entries(SETUPS)) for (const word of words.slice(0, 4)) out.push([setup, word, models(await (await open(how)).says(word))])
   const cases: Record<string, (s: Awaited<ReturnType<typeof open>>) => Promise<unknown>> = {
     'the prompt names a stronger model': async s => [await s.says('haiku', 'Use sonnet for this'), await s.says('sonnet', 'Use opus for this')],
-    'after /clear the prompt chooses freely': async s => [await s.says('opus'), await clears(s), await s.says('sonnet')],
+    'after /clear the prompt chooses freely': async s => [await s.says('opus'), await s.clear(), await s.says('sonnet')],
     'and after a compaction': async s => [await s.says('opus'), await compacts(s), await s.says('sonnet')],
     'the chosen model gives no answer': async s => [await s.says('sonnet', 'do it', { reply: NOTHING }), await s.says('sonnet')],
     'plan mode': async s => [await s.state.set('engine.mode', 'plan'), await s.says('sonnet')],
@@ -126,7 +121,7 @@ async function answering(): Promise<unknown> {
       for (const word of ['sonnet', ...Array<string>(40).fill('haiku'), 'opus', ...Array<string>(40).fill('sonnet')]) went.push(await s.says(word))
       return went
     },
-    'a model that the person picked outlasts /clear and a compaction': async s => [await s.picks('Opus 5.6'), await clears(s), await s.says('sonnet'), await compacts(s), await s.says('sonnet')],
+    'a model that the person picked outlasts /clear and a compaction': async s => [await s.picks('Opus 5.6'), await s.clear(), await s.says('sonnet'), await compacts(s), await s.says('sonnet')],
     'Claude Code names another model than the session\'s': async s => [await s.says('haiku', 'do it', { on: { model: SONNET } })],
     'the chosen model fails, and Claude Code asks again': async s => {
       await s.says('sonnet')

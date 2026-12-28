@@ -27,6 +27,7 @@
 - The mod and the settings hooks ask one function what a finished command says of the check in it. Before, each put the same six together by itself.
 - `tools/facts.py` has the case `folder-of-a-command`: a mod reads the folder that a command began in, also once a `cd` in it is done.
 - The tests' stand-in for Claude Code now plays `/clear`, `/resume`, `/branch`, a rewind and a reload of the mod as Claude Code 2.1.358 does.
+- The tests that clear, resume or reload a session let that stand-in do it. Four of them sent a `session.start` after a clear, which Claude Code doesn't.
 
 ## 0.3.3 - 2026-12-28
 

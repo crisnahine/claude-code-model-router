@@ -1898,7 +1898,7 @@ test('a workflow\'s agent is shown also with routing off, and goes on after a cl
   await s.agent(stage, { workflow: true })
   await s.agent(stage, { workflow: true, work: async () => {
     assert.deepEqual(await statuses(), ['completed', 'running'])
-    await s.fire('session.end', { reason: 'clear' })
+    await s.clear()
     assert.deepEqual(await statuses(), ['running'])
   } })
   assert.deepEqual(await statuses(), ['completed'])
@@ -1916,8 +1916,7 @@ test('a workflow\'s agent that can have ended while the plugin was off has ended
   await s.agent({ subagent_type: 'workflow-subagent' }, { workflow: true, work: async (id: string) => {
     during.push(await statuses())
     await s.fire('session.end', { reason: 'unload' })
-    s.load()
-    await s.fire('session.start', { cwd: '/', surface: 'terminal', isInteractive: true })
+    await s.reload()
     during.push(await statuses())
     await s.step({ agentId: id })
     during.push(await statuses())

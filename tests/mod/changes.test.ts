@@ -18,12 +18,12 @@ const says = async ({ fire }: Awaited<ReturnType<typeof play>>): Promise<string>
 
 test('in an app an effort that /effort set holds until /effort names another', async () => {
   const session = await play({ isInteractive: true })
-  const { fire, step, engine } = session
+  const { clear, fire, step, engine } = session
   const effort = (args: string) => fire('command.run', { command: 'effort', args })
   await effort('max')
   await step({ effort: 'max' })
   assert.equal(await says(session), 'max')
-  for (const change of [() => effort(''), () => effort('nonsense'), () => { engine.model = 'claude-sonnet-5-6'; return fire('classic.PostModelSwitch', {}) }, () => fire('session.end', { reason: 'clear' })]) {
+  for (const change of [() => effort(''), () => effort('nonsense'), () => { engine.model = 'claude-sonnet-5-6'; return fire('classic.PostModelSwitch', {}) }, clear]) {
     await change()
     assert.equal(await says(session), 'max, estimated', change.toString())
     await step({ effort: 'max' })
@@ -57,11 +57,10 @@ test('an agent whose last answer comes as the session closes counts once', async
 
 test('an agent on its first run as the plugin is turned off and on again counts once', async () => {
   const session = await play()
-  const { load, fire, engine, day } = session
+  const { reload, fire, engine, day } = session
   await atWork(session, async used => {
     await fire('session.end', { reason: 'unload', sessionId: 's1', resume: {} })
-    load()
-    await fire('session.start', { cwd: '/', surface: null, isInteractive: false })
+    await reload()
     used(100)
     const { id } = engine.agents[0]!
     await fire('turn.complete', { agentId: id, turnId: id, reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
