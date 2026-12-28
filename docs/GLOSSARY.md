@@ -44,13 +44,15 @@ What the project's own words mean, as these pages use them.
 
 **Limits**: the cap and the floor together. They hold agents, and not your session's own model. [Session routing](GUIDE.md#session-routing) stays inside them too, except that it can always use your session's own model.
 
+**Look**: what the [pane](GUIDE.md#the-looks) draws over its list of agents, one of five. The option `look` sets it, and so does the button of that name.
+
 **Mod**: plugin code that runs inside Claude Code. Model Router's mod does the whole job where Claude Code loads it.
 
 **Model health**: what earlier runs showed of each model on the server they ran on: whether it was available, and whether Claude Code ran another one in its place.
 
 **Override file**: `model-router.json`, in your `~/.claude` folder or in a project's `.claude` folder. It changes models, levels and rules. A project's `model-router.json` can only raise a call.
 
-**Pane**: what `/model-router view` opens beside the chat, with the models and the agents that ran on each.
+**Pane**: the view beside the chat with the models and the agents that ran on each. It opens with each session, and `/model-router view` opens or closes it.
 
 **Pick**: the model a call runs on once your rules and limits are applied, and the effort where the router sets one.
 

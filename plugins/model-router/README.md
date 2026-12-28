@@ -28,7 +28,7 @@ The install command is for a terminal or VS Code. The [guide](https://github.com
 
 **What you set.** All options, with the default in brackets: `session_routing` (`auto`), `max_tier` (`none`), `min_tier` (`none`), `verify_gate` (`true`), `routing_mode` (`auto`) and `look` (`cast`). Where `session_routing` acts, your own conversation runs on a cheaper model where that suits the work. A short request to Sonnet sorts your prompts until your own conversation is on your session's model. There it stays until `/clear` or a compaction.
 
-**What you type.** `/model-router` shows how routing stands, and `/model-router help` lists the rest: on and off, the pane, usage, models, a dry run of one call, and the rules that count here. `/model-router:route` asks Claude which model fits a task.
+**What you type.** `/model-router` shows how routing stands, and `/model-router help` lists the rest: on and off, the pane and its look, usage, models, a dry run of one call, and the rules that count here. `/model-router:route` asks Claude which model fits a task.
 
 **What it adds.** Five agents: `model-router:scout` and `model-router:verifier` on Haiku, `model-router:implementer` on Sonnet, and `model-router:architect` and `model-router:reviewer` on Opus. Claude reads their descriptions in each session, and the guide for choosing a model.
 

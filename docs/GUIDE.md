@@ -313,14 +313,14 @@ Costs are Claude Code's own estimates.
 | Part | Shows |
 | :- | :- |
 | The top | Whether routing is on, your session's model and effort, and your limits. With routing off a terminal leaves the limits out, and an app strikes them through |
-| The models | How your agents are spread over the models, in the [look](#the-looks) you chose. Beside each figure, or at the end of each line, stand the number of agents and their cost. Agents on any other model share the name Other. A model out of use says why in place of that. "Not used while a limit is set" is said of one that [only a project's file adds](#override-files) |
-| What needs you | Routing being off, no agent being able to start, or a model that rests after failed calls |
+| The models | How your agents are spread over the models, in the [look](#the-looks) you chose. Beside each figure, or at the end of each line, stand the number of agents and their cost. Agents on any other model share the name Other. A model out of use says why in place of that. "Not used while a limit is set", or "a minimum", is said of one that [only a project's file adds](#override-files) |
+| What needs you | Routing being off, no agent being able to start, a `min_tier` stronger than your `max_tier`, or a model that rests after failed calls |
 | The agents | State, task, time, cost, model, reason and effort. [How the list folds](#many-agents) says which come first and what a low window leaves out. A click, or Enter, shows the full reason, what the agent is doing, its type, when it ended, how many runs it had and its tokens in use. VS Code has one **Show details** button for all |
 | Buttons | Turn routing on or off, go to the next [look](#the-looks), try a resting model again, and in a terminal close the pane. A low pane there has only those that fit, or none |
 
 In a terminal, press Ctrl+X, then Tab until the agent or the button is marked, then Enter. A click works too in fullscreen rendering (`/tui fullscreen`), but not in the classic one, which draws the pane above the prompt. Shift+Tab goes the other way, and Escape goes back to the prompt. Minimized in the desktop app, the pane is one line, with the counts and the cost and no button.
 
-The marks are `●` working, `✓` done, `✗` failed, `■` stopped, and `○` waiting, or its end isn't known. Where Haiku's mark is `.`, they are `*`, `v`, `x`, `#` and `~`. Failed and stopped have a color of their own, and the others their model's. In a terminal only the marks and the lines have a color, since some themes have shades that can't be read as words on the pane's ground.
+The marks are `●` working, `✓` done, `✗` failed, `■` stopped, and `○` waiting, or its end isn't known. Where Haiku's mark is `.`, they are `*`, `v`, `x`, `#` and `~`. Failed and stopped have a color of their own, and the others their model's, but a done one in the look `night` has none. In a terminal only the marks and the lines have a color, since some themes have shades that can't be read as words on the pane's ground.
 
 In Claude Code's screen reader mode (`claude --ax-screen-reader`) the pane, the lines and the answers are plain text, with a word for each state, each value of a table after its head, and nothing that moves. The pane is read out whole, however low the window is. In place of the line above the prompt you hear once in a session that the pane is closed and what opens it.
 
@@ -328,27 +328,29 @@ Costs are Claude Code's own estimates and not your bill. "At least", or `>` befo
 
 #### The looks
 
-A look is what the pane draws over its list. The list, its order and its buttons are the same in each. So is what the desktop app shows of a minimized pane, and what a screen reader reads.
+A look is what the pane draws over its list. The agents in the list, their order and the buttons are the same in each. So is what the desktop app shows of a minimized pane, and what a screen reader reads. The marks before the agents can differ. So can the start of the line under a terminal's prompt: `night` has its lit windows there, and `tide` a small curve.
 
 | Look | What it draws |
 | :- | :- |
 | `cast` | Four small figures, one for each model, the weakest on the left. [What they do](#the-cast) says how your agents are |
 | `night` | The night shift: a house with a floor for each model, the strongest on top. [Its windows](#the-night-shift) are the agents |
-| `board` | Large numbers for what works, failed, is done and what it cost, then each model's sums, and in a terminal what happened last. What changed flips for less than a second. In a terminal of 57 columns or more, and in an app of 40, the list is a table |
+| `board` | Large numbers for what works, failed, is done and what it cost, then each model's sums. In a terminal it also says what happened last. What changed flips for less than a second. In a terminal of 57 columns or more, and in an app of 40, the list is a table |
 | `tide` | [The tide](#the-tide): the session as a curve over time, the newest at the right. It is as high as agents worked at once, with an area for each model |
 | `ladder` | [A line for each model](#the-ladder-look), the strongest on top, with a mark for each agent on the one it runs on |
 
 The button **look** names the one that is on, and a press goes to the next. It changes at once, also while agents work. An hour that you opened stays open. `/model-router look` does the same where no pane is open, and with a name it goes to that one. Either saves the option [`look`](#options), so your next sessions start with it, and other open ones follow once they read the settings again. Where the option can't be saved, the look holds for this session alone, and a line says why.
 
+Each look holds still where you asked Claude Code or your system for less motion. A terminal also holds it still while its window isn't in front.
+
 ##### The cast
 
 - **Awake, in color:** an agent works on that model. Now and then the figure makes a small move.
-- **Asleep, in gray:** no agent works there.
-- **Bent, with crossed eyes:** an agent failed there. It stays so until you press **seen**, or until another agent works on that model.
+- **Asleep, in gray:** no agent works or waits there. After one was stopped, the figure keeps its color.
+- **Bent, with crossed eyes:** an agent failed there. The figure stands up while another agent works on that model, and then bends again. The button **seen** ends that, once [the list](#many-agents) has it.
 - **A small parcel over their heads:** the router moved an agent. The parcel goes from the model it would have had to the one it got.
 - **A hop:** an agent started there or ended well.
 
-The figures move for a moment when an agent starts, is moved, ends or fails, and else only while one works. They hold still where you asked Claude Code or your system for less motion, and a terminal also holds them still while its window isn't in front. Four bars stand for the models in one line, as in `▅ Opus`. Under the prompt only those of the models at work have color.
+The figures move for a moment when an agent starts, is moved, ends or fails, and else only while one works. Four bars stand for the models in one line, as in `▅ Opus`. Under a terminal's prompt those of the models at work have color, and the others are gray.
 
 Beside each figure stand its agents at work, failed, stopped and waiting, then their number and cost. A pane with little width has these words under the figures. One with few rows has each model as a line, or all in one. So has a terminal without Unicode, where Haiku's mark is `.`.
 
@@ -371,7 +373,7 @@ The house looks like this, with made-up figures:
 
 - Each window is one agent, the one that started last at the left. A lit one works. A dark one is done, or you have pressed **seen** for it. `✗` failed, `▬` was stopped, and `▂` waits. Without Unicode they are `*`, `.`, `x`, `#` and `~`.
 - The house keeps its size. Where a floor has more agents than windows, those at work and those that failed keep theirs as far as they fit. `+26` counts the agents that have none.
-- As an agent starts, the porter's lift rides to its floor and its window lights up. For an agent that was moved, he first goes to the floor its call would have run on, and a line shows the way. The light goes out when the agent ends, and flickers when it fails. Then nothing moves, and nothing does with less motion set or while the terminal isn't in front.
+- As an agent starts, the porter's lift rides to its floor and its window lights up. For an agent that was moved, he first goes to the floor its call would have run on, and a line shows the way. The light goes out when the agent ends, and flickers when it fails. Then nothing moves.
 - With fewer rows, each floor has one. With still fewer, the house is one line that counts each model's windows by kind. An app shows the same house, or in a narrow pane a line with each model's agents.
 
 ##### The tide
@@ -394,7 +396,7 @@ At most 3 agents at once
 - `✗` is a failed agent and `■` a stopped one, over the time when it ended. Where two share a column, the one that you haven't seen counts, and a failed one before a stopped one. Once you press **seen** they turn gray.
 - Fable's area has a pattern of its own, since its color is near Sonnet's. Where `NO_COLOR` is set, each model has one, and without Unicode each has its mark.
 - The router knows when an agent ran only while it has the agent on record. The top line counts those that are missing, and the curve begins where the record does.
-- As an agent starts, ends or fails, the right edge goes to its new height and a small wave runs back from it. For an agent that was moved, a line beside the names shows from which model to which. Then nothing moves, and nothing does with less motion set or while the terminal isn't in front.
+- As an agent starts, ends or fails, the right edge goes to its new height and a small wave runs back from it. For an agent that was moved, a line beside the names shows from which model to which. Then nothing moves.
 - With fewer rows the curve is lower, then one line. An app draws the same curve as a picture.
 
 ##### The ladder look
@@ -451,7 +453,7 @@ Where the agents need the rows, the line on your session and your limits is left
 | `/model-router usage [days]` | The estimated cost in all, the runs and tokens of each model, and for each agent its calls, those of them changed or refused, its models and its cost, over 7 days or the number you give. Of more than 12 agents the 10 dearest have a row each, and one row adds up the others. Where [session routing](#session-routing) acted, also the requests and tokens of your own conversations for each model, and of the requests that sorted your prompts. It goes back 180 days. After the first 100 agents on record, one row, `others`, adds up the rest, also with `--json` |
 | `/model-router models` | Each model: open, outside your limits, blocked, or resting. Also what an override file or an option has wrong |
 | `/model-router models reset` | Clears model health for every provider and address, so a resting model is tried again |
-| `/model-router explain` | What one call would run on, and why. Add `--agent NAME`, `--model MODEL` or `--effort EFFORT`. Put a name with a blank in quotes. The answers write such a name as `not a plain name`, since a repository can put any text there, and `usage` counts all of them in one row |
+| `/model-router explain` | What one call would run on, and why. Add `--agent NAME`, `--model MODEL` or `--effort EFFORT`. Without the first it takes `general-purpose`. Put a name with a blank in quotes. The answers write such a name as `not a plain name`, since a repository can put any text there, and `usage` counts all of them in one row |
 | `/model-router policy` | What an agent runs on when its call names no model, what a rule's level lifts a call to, and the guide Claude reads. With routing off, that every call is left as it is |
 | `/model-router help` | Lists these commands |
 | `/model-router:route [task]` | A skill, so it takes a model turn: Claude says which model fits the task, or hands it out. Only you can start it |
