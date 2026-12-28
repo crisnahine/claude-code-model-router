@@ -100,12 +100,7 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
   const variables: Record<string, string> = { [windows ? 'USERPROFILE' : 'HOME']: place('home'), ...env }
   const $: any = {
     plugin: { root: PLUGIN },
-    clock: { after: (ms: number, run: () => void) => {
-      const id = setTimeout(run, ms)
-      // The look at the model goes on as long as the pane is open, and must not keep the tests from ending.
-      if (ms >= 1_000) id.unref()
-      return { cancel: () => clearTimeout(id) }
-    }, sleep: (ms: number) => new Promise<void>(done => setTimeout(done, ms)) },
+    clock: { after: (ms: number, run: () => void) => { const id = setTimeout(run, ms); return { cancel: () => clearTimeout(id) } }, sleep: (ms: number) => new Promise<void>(done => setTimeout(done, ms)) },
     env: { get: async (name: string) => variables[name] },
     settings: { read: async ({ source }: { source: string }) => {
       if (settings[source] instanceof Error) throw settings[source]

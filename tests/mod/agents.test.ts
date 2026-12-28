@@ -258,3 +258,13 @@ test('a file Claude Code skips for its hooks, or for YAML it can\'t take further
   assert.deepEqual(['0b1', '"\\ud83d\\ude80 go"', 'Use it: when asked', 'Use it # so:'].filter(value => about(value) !== true), [])
   assert.deepEqual(['dev\u00a0', '\u00a0dev', 'dev\u2003', 'dev\v'].filter(value => name(value) === true), [], 'blanks that belong to the name')
 })
+
+test('the map or list of a hook reads the same on lines of its own as on one line', () => {
+  const is = (lines: string) => defines(`---\nname: dev\ndescription: x\nhooks:\n  PreToolUse:\n    - hooks:\n        - ${lines.replaceAll('\n', '\n          ')}\n---\n`, 'dev', true)
+  const [http, tool] = [(more: string) => is(`type: http\nurl: https://x.invalid/\n${more}`), (more: string) => is(`type: mcp_tool\nserver: a\ntool: b\n${more}`)]
+  for (const headers of ['headers: {A: b}', 'headers:\n  A: b', 'headers: {}']) assert.equal(http(headers), true, headers)
+  for (const list of ['allowedEnvVars: [A, B]', 'allowedEnvVars:\n  - A\n  - B', 'allowedEnvVars: []']) assert.equal(http(list), true, list)
+  for (const input of ['input: {a: b}', 'input:\n  a: b']) assert.equal(tool(input), true, input)
+  for (const wrong of ['headers: 3', 'headers:\n  - A', 'headers: {A: {b: c}}', 'allowedEnvVars:\n  A: b', 'allowedEnvVars:\n  - a: b']) assert.equal(http(wrong), undefined, wrong)
+  for (const wrong of ['input: abc', 'input:\n  - a']) assert.equal(tool(wrong), undefined, wrong)
+})
