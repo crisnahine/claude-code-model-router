@@ -335,7 +335,7 @@ A look is what the pane draws over its list. The agents in the list, their order
 | :- | :- |
 | `cast` | Four small figures, one for each model, the weakest on the left. [What they do](#the-cast) says how your agents are |
 | `night` | The night shift: a house with a floor for each model, the strongest on top. [Its windows](#the-night-shift) are the agents |
-| `board` | Large numbers for what works, failed, is done and what it cost, then each model's sums. In a terminal it also says what happened last. What changed flips for less than a second. Its list is a table. In a terminal the numbers and the table need a pane of 57 columns, which stands beside your conversation in a window of 132 or more. In an app the table needs 40 |
+| `board` | Large numbers for what works, failed, is done and what it cost, then each model's sums. In a terminal it also says what happened last. What changed flips for less than a second. Its list is a table. In a terminal the numbers and the table need a pane of 57 columns, which stands beside your conversation in a window of 129 or more. In an app the table needs 40 |
 | `tide` | [The tide](#the-tide): the session as a curve over time, the newest at the right. It is as high as agents worked at once, with an area for each model |
 | `ladder` | [A line for each model](#the-ladder-look), the strongest on top, with a mark for each agent on the one it runs on |
 
