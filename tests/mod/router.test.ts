@@ -3499,7 +3499,7 @@ test('the pane\'s buttons turn the routing off and on, let a model that rests be
   assert.equal(await s.store.get('view-closed'), undefined)
   await press('close')
   assert.equal(await s.store.get('view-closed'), true)
-  assert.deepEqual(s.seen.toasts, [], 'the pane shows each of these')
+  assert.deepEqual(s.seen.toasts, ['Your next prompt chooses the model of this conversation again.'], 'the pane shows all else')
 })
 
 test('the pane stays closed only where the person closed it', async () => {

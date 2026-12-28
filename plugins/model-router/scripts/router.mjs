@@ -1528,7 +1528,7 @@ function switchesOf(options, switched2 = null) {
   return {
     mode: mode(switched2) ?? savedMode,
     savedMode,
-    sessionRouting: ["auto", "always"].find((value) => value === chosen(options, "session_routing")) ?? "off",
+    sessionRouting: ["auto", "always"].find((value) => value === (chosen(options, "session_routing") ?? "auto")) ?? "off",
     delegation: chosen(options, "delegation") === "on" ? "on" : "off",
     sessionCheck: chosen(options, "session_check") === "ask" ? "ask" : "off",
     agentEffort: ["session", "medium"].find((value) => value === chosen(options, "agent_effort")) ?? "high",

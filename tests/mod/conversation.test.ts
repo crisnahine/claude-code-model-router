@@ -212,9 +212,9 @@ test('an answer of /model tells of a pick, and its default of none', () => {
   assert.ok([OPUS, SONNET].every(model => isFor(setupOn(OPUS), said('Opus in plan mode, else Sonnet'), model)), 'opusplan')
 })
 
-test('off, which is the default, asks nothing and moves nothing', async () => {
-  for (const options of [{}, { session_routing: 'off' }, { ...always, routing_mode: 'off' }]) {
-    const { says, seen, stay } = await talk({ options, answers: { list: 'sonnet' } })
+test('off asks nothing and moves nothing', async () => {
+  for (const options of [{ session_routing: 'off' }, { session_routing: 'of' }, { ...always, routing_mode: 'off' }]) {
+    const { says, seen, stay } = await talk({ options, answers: { list: 'sonnet' }, isInteractive: true })
     assert.deepEqual(await says('list it'), [OPUS])
     assert.deepEqual([seen.sorted, seen.logs, await stay()], [[], [], undefined])
   }
@@ -618,6 +618,8 @@ test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 
   }
   const RUNS = 'This conversation runs on Sonnet: ordinary work.'
   assert.deepEqual(await goes(), ['sonnet', 1, [TOLD, RUNS]])
+  assert.deepEqual(await goes({ options: {} }), ['sonnet', 1, [TOLD, RUNS]], 'also where nobody set the option')
+  assert.deepEqual([await goes({ options: {}, isInteractive: false }), await goes({ options: {}, settings: { user: { model: 'opus' } } })], [[OPUS, 0, []], [OPUS, 0, []]])
   for (const how of [{ effort: 'low' }, { model: `${OPUS}[1m]` }, { settings: { user: { effortLevel: 'high' } } }]) assert.deepEqual((await goes(how)).slice(0, 2), ['sonnet', 1], JSON.stringify(how))
   const stays: Dict[] = [{ effort: 'high' }, { model: FABLE }, { model: SONNET }, { model: 'claude-opus-5-5' }, { isInteractive: false }, { env: { ANTHROPIC_MODEL: 'opus' } }, { env: { ANTHROPIC_DEFAULT_MODEL: 'opus' } }, { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: OPUS } },
     ...['user', 'project', 'local', 'flag', 'policy'].flatMap(source => [{ settings: { [source]: { model: 'opus' } } }, { settings: { [source]: { env: { ANTHROPIC_MODEL: 'opus' } } } }])]
@@ -927,11 +929,11 @@ test('usage counts the conversation by model and the requests that sorted its pr
   await cut.step({ index: 1 }, { usage: null, stopReason: null }, { signal: AbortSignal.abort() })
   await cut.fire('session.end', { reason: 'clear' })
   assert.match(await usage(cut), /\| sonnet \| 1 \| 11 \|/)
-  const off = await talk({ options: {} })
+  const off = await talk({ options: { session_routing: 'off' } })
   await off.says('list it')
   assert.equal(await usage(off), 'No activity recorded in the last 7 days.', 'without the option nothing is counted')
   // Nor once it is off again. The command line is read only while the conversation is on another model.
-  for (const ends of [async (one: typeof s) => { one.load({}); await one.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false }) }, (one: typeof s) => one.fire('command.run', { command: 'model-router', args: 'off' })]) {
+  for (const ends of [async (one: typeof s) => { one.load({ session_routing: 'off' }); await one.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false }) }, (one: typeof s) => one.fire('command.run', { command: 'model-router', args: 'off' })]) {
     const once = await talk({ answers: { list: 'sonnet' } })
     await once.says('list it')
     await ends(once)
@@ -939,7 +941,7 @@ test('usage counts the conversation by model and the requests that sorted its pr
     await once.rest()
     assert.deepEqual(Object.keys((await once.day()).main), ['sonnet'])
   }
-  const left = await talk({ options: {} })
+  const left = await talk({ options: { session_routing: 'off' } })
   await left.state.set('model-router.book', { stay: { on: 'opus', own: OPUS } })
   const { run } = left.$.process
   left.$.process.run = async (argv: string[]) => { assert.notEqual(argv[0], 'sh', 'the command line is read'); return run(argv) }
@@ -1343,7 +1345,8 @@ test('/model-router says how the option stands for this conversation, and why wh
   const answers = { list: 'sonnet', design: 'opus', odd: 'perhaps' }
   const [NEXT, STAYS, LATE] = ['. Your next prompt chooses the model of this conversation.', '. This conversation stays on Opus. After `/clear` your next prompt is sorted.',
     '. This conversation had an answer before any prompt was sorted, so it stays on Opus. After `/clear` your next prompt is sorted.']
-  for (const options of [{}, { ...always, routing_mode: 'off' }]) assert.equal(await line(await talk({ options })), undefined)
+  for (const options of [{ session_routing: 'off' }, { ...always, routing_mode: 'off' }]) assert.equal(await line(await talk({ options })), undefined)
+  assert.match((await line(await talk({ options: {} })))!, /^, which acts only in a terminal or an app/, '`auto` where nobody set it')
   const s = await talk({ answers })
   const after = async (text: string) => { await s.says(text); return line(s) }
   assert.deepEqual([await line(s), await after('list it'), await after('design it')], [NEXT, '. This conversation runs on Sonnet: ordinary work.', STAYS])
@@ -1445,7 +1448,7 @@ test('after a resume the view names the person\'s own model as the session\'s, a
     assert.deepEqual(await drawnOf(how, s => s.says('list it')), [OPUS, SONNET])
     assert.deepEqual(await drawnOf(how, s => s.says('design it')), [OPUS, undefined])
     assert.deepEqual(await drawnOf(how, s => s.picks('Sonnet 5.6')), [SONNET, undefined], 'a pick of the one it is on')
-    assert.deepEqual([await drawnOf({ ...how, options: {} }), await drawnOf({ ...how, options: {} }, s => s.says('list it'))], [[OPUS, undefined], [OPUS, undefined]], 'with the option off again')
+    assert.deepEqual([await drawnOf({ ...how, options: { session_routing: 'off' } }), await drawnOf({ ...how, options: { session_routing: 'off' } }, s => s.says('list it'))], [[OPUS, undefined], [OPUS, undefined]], 'with the option off again')
   }
   const app = await talk({ answers: { list: 'sonnet' }, isInteractive: true })
   app.$.session.surfaces = async () => ['desktop']

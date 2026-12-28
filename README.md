@@ -12,7 +12,7 @@ Model Router is a free Claude Code plugin that switches models for you. With one
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-**Then turn on `session_routing`** in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). Set it to `auto` if you never changed Claude Code's default, Opus 5.6 at `medium` effort. Set it to `always` if you saved a model or an effort, or have another default. Neither goes above your session's own model. Sonnet works at its own effort, also where yours is higher. Then type `/clear`, or start a new session. The option is a prototype.
+**Nothing to set if you never changed Claude Code's default**, Opus 5.6 at `medium` effort. There `session_routing`, which is at `auto`, sorts your prompts. If you saved a model or an effort, or have another default, set it to `always` in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). Then type `/clear`, or start a new session. Neither goes above your session's own model. Sonnet works at its own effort, also where yours is higher. With `off` your own conversations stay as they are.
 
 <!--block chart-saving-->
 
@@ -68,7 +68,7 @@ These five together cost <!--f requests_saved-->4% less<!--/f-->. Your mix of wo
 
 ## If your session runs on Fable
 
-**Work with agents cost <!--f agents_fable-->50% less<!--/f--> there, without any option on.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, and with it on Opus and Sonnet. The round of <!--f agents_month-->December 2026<!--/f--> had <!--f agents_of-->20<!--/f--> tasks at `medium` effort, each set off by a command that starts agents:
+**Work with agents cost <!--f agents_fable-->50% less<!--/f--> there, with no option changed.** Agents are helpers that Claude starts for parts of the work. Without the plugin they ran on Fable too, and with it on Opus and Sonnet. The round of <!--f agents_month-->December 2026<!--/f--> had <!--f agents_of-->20<!--/f--> tasks at `medium` effort, each set off by a command that starts agents:
 
 | Your session | A task with Model Router, on average | All <!--f agents_of-->20<!--/f--> tasks | Solved, one run each |
 | :- | :- | :- | :- |
@@ -135,7 +135,7 @@ Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per tas
 - **It can sort wrongly**, and it doesn't check the answers.
 - **A repository's settings can turn it off.** The plugin can't see that, so it can't warn you. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
 
-With `session_routing` on, your prompts go to Sonnet at your own provider to be sorted, with the end of Claude's last answer, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
+Where `session_routing` acts, your prompts go to Sonnet at your own provider to be sorted, with the end of Claude's last answer, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
 
 ## It routes agents too
 

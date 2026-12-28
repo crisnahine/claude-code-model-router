@@ -6,7 +6,7 @@
 
 **Model Router won.** Its option [`session_routing`](GUIDE.md#session-routing) stood at <!--f setting-->`always`<!--/f-->. A task cost **<!--f saved-->25% less<!--/f-->** on average, against <!--f opus-->Opus 5.6<!--/f--> alone (95% range <!--f saved_range-->18% to 31%<!--/f-->). All <!--f tasks-->48<!--/f--> tasks together cost <!--f saved_all-->16% less<!--/f-->. It solved **<!--f solved-->184 of 192<!--/f-->** runs, and Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->.
 
-"Won" is by [a rule fixed before any paid run][rule], which [stood on GitHub](https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116) before the first one began. It asks that Model Router costs less than Opus alone, on the average task and in dollars. And it may solve at most <!--f allowed-->10 in 100<!--/f--> fewer, also with bad luck. The option is a prototype, and **off by default**. <!--f ran-->The measured build sorted prompts as this version does. `auto` sorts the same way where it acts.<!--/f-->
+"Won" is by [a rule fixed before any paid run][rule], which [stood on GitHub](https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116) before the first one began. It asks that Model Router costs less than Opus alone, on the average task and in dollars. And it may solve at most <!--f allowed-->10 in 100<!--/f--> fewer, also with bad luck. By default the option is at `auto`, which [does nothing in `claude -p`](GUIDE.md#session-routing). <!--f ran-->The measured build sorted prompts as this version does. `auto` sorts the same way where it acts.<!--/f-->
 
 <!--block chart-bill-->
 

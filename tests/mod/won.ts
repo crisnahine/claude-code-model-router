@@ -154,11 +154,11 @@ async function answering(): Promise<unknown> {
   await resumed.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', from_model: OPUS, to_model: SONNET, source: 'resume' }, async () => ({}))
   await resumed.starts()
   out.push(['resumed', models(await resumed.says('sonnet')), models(await resumed.says('opus'))])
-  // Which sessions `auto` acts in, and that nothing is sorted where the option is off or not set.
+  // Which sessions `auto` acts in, and that nothing is sorted where the option is off. What it does where it isn't set is one of the defaults.
   const sessions: Dict[] = [...MODELS.map(model => ({ model })), { model: 'claude-opus-5-5' }, { model: 'claude-opus-5-7' }, { model: 'claude-opus-6' }, ...EFFORTS.map(effort => ({ effort })), { isInteractive: false },
     { isInteractive: false, args: 'claude', env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } }, { agentType: 'x' }, { env: { ANTHROPIC_MODEL: 'opus' } }, { settings: { user: { model: 'opus' } } }, { settings: { project: { model: 'opus' } } }]
   for (const how of sessions) out.push(['auto', how, models(await (await open({ isInteractive: true, options: AUTO, ...how })).says('sonnet'))])
-  for (const options of [{ session_routing: 'off' }, { session_routing: undefined }, { routing_mode: 'off' }]) {
+  for (const options of [{ session_routing: 'off' }, { routing_mode: 'off' }]) {
     const s = await open({ isInteractive: true, options })
     out.push([Object.keys(options), Object.values(options).map(String), models(await s.says('sonnet')), s.seen.sorted.length])
   }
@@ -178,7 +178,7 @@ async function movedEffort(): Promise<unknown> {
   return [...out, await asked.says('sonnet', 'do it, ultrathink', { on: { effort: 'xhigh' }, count: 2 })]
 }
 
-/** Of the options the ones that are on as shipped. So a new one that is off leaves the design as it is. */
+/** Of the options the ones that are on as shipped. So a new one that is off leaves the design as it is. tests/mod/shipped.test.ts checks that an option nobody set does the same. */
 async function defaults(): Promise<unknown> {
   return Object.entries(userConfig).map(([name, option]) => [name, option.default ?? null]).filter(([, value]) => !['off', 'none', false].includes(value as string | false)).sort()
 }

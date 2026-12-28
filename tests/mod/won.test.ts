@@ -11,7 +11,7 @@ const { parts } = JSON.parse(readFileSync(join(ROOT, 'bench/won.json'), 'utf8'))
 
 /** What somebody reads who changed a part: which one, what won with it, and the ways on. */
 const changed = (name: string, now: string, { fingerprint: was, round, why }: Part): string => `The protected part "${name}" isn't what bench/won.json has on record.
-On record: ${was}, ${round === 'pending' ? `which still waits for its round (${why})` : `which won in ${round}`}. Now: ${now}.
+On record: ${was}, ${round === 'pending' ? `which still waits for its round (${why})` : round === 'decided' ? `which the maintainer decided (${why})` : `which won in ${round}`}. Now: ${now}.
 docs/STRATEGY.md says why this part is protected. Read it before you go on.
 - You didn't mean to change what it does: undo that. This prints what is compared, so run it with your change and without, and compare the two:
   node --experimental-strip-types tests/mod/won.ts "${name}"

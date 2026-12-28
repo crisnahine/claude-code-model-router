@@ -10,6 +10,7 @@
 
 - **[Session routing](GUIDE.md#session-routing) won [its newest round, of <!--f month-->December 2026<!--/f-->](BENCHMARK_OPUS_5.6.md)** against <!--f opus-->Opus 5.6<!--/f--> alone, on <!--f tasks-->48<!--/f--> tasks, <!--f each-->4<!--/f--> runs a side. With the option at <!--f setting-->`always`<!--/f--> a task cost <!--f saved-->25% less<!--/f--> on average (95% range <!--f saved_range-->18% to 31%<!--/f-->). It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->.
 - **It had won [the round before](BENCHMARK_OPUS_5.6_2026-12-26.md) too,** with an earlier build at `auto`, on other tasks.
+- **So it is on by default, at `auto`.** The maintainer decided that on 28 December 2026. `auto` sorts as `always` does, but acts only on the model and up to the effort that were measured, and where a person chose no model. No round has compared the two defaults, or measured conversations of many prompts ([still open](#still-open)).
 - **Plain <!--f sonnet-->Sonnet 5.6<!--/f--> was the cheapest:** <!--f sonnet_saved-->44% less<!--/f-->, with <!--f solved_sonnet-->181<!--/f--> solved. Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per task with Model Router, and <!--f over_sonnet_all-->43% more<!--/f--> in dollars. It solved <!--f router_to_sonnet_apart-->1.6 runs in 100 more<!--/f--> (95% range <!--f router_to_sonnet_apart_range-->1.9 in 100 fewer to 5.1 in 100 more<!--/f-->).
 - **Only work that leaves Opus can save.** What always stayed there cost <!--f never_more-->1% more<!--/f--> on average ([read this before you quote it](BENCHMARK_OPUS_5.6.md#before-you-quote-this)).
 - **In a Fable session choosing models for agents cost less** (December 2026, an earlier version, <!--f fable_tasks-->20<!--/f--> tasks that start agents): <!--f fable_medium_times-->0.56 times<!--/f--> at `medium` and <!--f fable_xhigh_times-->0.30 times<!--/f--> at `xhigh`. With Model Router at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->), and plain Opus 5.6 did the tasks [for less](BENCHMARK_FABLE_5.2.md#before-you-quote-this).
@@ -25,6 +26,7 @@
 
 ## Still open
 
+- **Session routing in conversations of many prompts.** Both rounds had one request in each session. In [a simulation](GUIDE.md#what-to-know-before-you-rely-on-it), which isn't published, it saved over a third where no prompt was hard, and cost about 2% more where one in four was. A round with real conversations is planned.
 - **The guide for agents on this build.** Its line for Sonnet and its place changed after the two earlier rounds with work that starts agents. The six live evals on that choice passed all of 36 runs. [The round of <!--f agents_month-->December 2026<!--/f-->](BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md) on it [was won](#what-won). It can't tell whether anything is saved in an Opus session, what each of the changes does, or what the choosing adds over every agent on Opus.
 
 ## Tried and dropped
@@ -49,11 +51,11 @@ Paths start at `plugins/model-router/`.
 | **Who sorts** | `hooks/core/conversation.ts`, `hooks/mod/conversation.ts` | Sonnet, low effort, 20 tokens, 4 seconds. A weaker sorter sends hard work too low |
 | **Which model answers** | `hooks/core/conversation.ts`, `hooks/mod/conversation.ts`, `hooks/mod/live.ts` | Only up, and `auto` only on the model that was tested, at its effort or below |
 | **Effort after a move** | `hooks/mod/conversation.ts`, `hooks/core/session.ts` | More effort can eat up what the cheaper model saves |
-| **Option defaults** | `.claude-plugin/plugin.json` | They are what a new user gets |
+| **Option defaults** | `.claude-plugin/plugin.json` | They are what a new user gets. Only here the maintainer may decide without a round (`--decided`), and the record, the release and this page then say so |
 | **Guide text** | `hooks/core/guide.ts` | Claude chooses each agent's model by it |
 | **Guide place** | `hooks/mod/guide.ts` | In the tools or the system prompt it would cost each session the prompt cache that all sessions share |
 
-`bench/won.json` has a fingerprint of what each part does, and the round that won with it or `pending`. `python3 tools/won.py` prints how each part stands. `tests/mod/won.test.ts` fails when a part does something else in the sessions that it plays, and tidying the code changes nothing there. It doesn't play every case: a change that makes you edit `tests/mod/conversation.test.ts` touches a protected part too. A new session in `tests/mod/won.ts` changes fingerprints as well. After one, run `--renew` with the page of the last won round of each kind: it puts back each part that the measured build did the same way, and leaves the others.
+`bench/won.json` has a fingerprint of what each part does, and the round that won with it, `pending`, or for the option defaults `decided`. `python3 tools/won.py` prints how each part stands. `tests/mod/won.test.ts` fails when a part does something else in the sessions that it plays, and tidying the code changes nothing there. It doesn't play every case: a change that makes you edit `tests/mod/conversation.test.ts` touches a protected part too. A new session in `tests/mod/won.ts` changes fingerprints as well. After one, run `--renew` with the page of the last won round of each kind: it puts back each part that the measured build did the same way, and leaves the others.
 
 **All else may change freely**, with its tests and pages: the drawings, what a person reads, the limits, the path without mods, support for a newer Claude Code, and a new option that is off as shipped. Where it adds text to every session, measure with `python3 bench/overhead.py`.
 

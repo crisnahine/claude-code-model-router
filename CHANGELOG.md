@@ -6,7 +6,19 @@
 
 ## 0.3.3 - 2026-12-28
 
-Every agent now starts with one sentence: "For AI models, clear instructions are the exact key to unlocking their potential." Your own conversation reads it with its first agent, together with what a good brief needs. No run of ours measured a change in results from it. Which model does which work stays as it was, and so do all options and their defaults. There is nothing for you to do.
+**[Session routing](docs/GUIDE.md#session-routing) is now on by default, at `auto`.** In an Opus 5.6 session at `medium` effort or below, your ordinary requests run on Sonnet and hard work stays on Opus. A line in the chat says so the first time, and each time your conversation runs on another model than your session's.
+
+### What to do
+
+- **You saved a model or an effort, or use another default:** `auto` leaves your conversations alone. To have your prompts sorted there too, set `session_routing` to `always`.
+- **You don't want it:** set `session_routing` to `off` in `/config`. If you had set it to `off`, `auto` or `always` yourself, that stays.
+- **Know what it sends:** where it acts, Sonnet reads each prompt to sort it, with the end of Claude's last answer, at your own provider. That costs about a quarter of a cent and most of a second.
+
+It won both our rounds, which had one request in each session. Conversations with many prompts weren't measured, so [read this](docs/GUIDE.md#what-to-know-before-you-rely-on-it) if your work is often hard.
+
+### What agents are told
+
+Every agent now starts with one sentence: "For AI models, clear instructions are the exact key to unlocking their potential." Your own conversation reads it with its first agent, together with what a good brief needs. No run of ours measured a change in results from it.
 
 - **Every agent reads the sentence as it starts.** That holds for one of Claude Code's own, of yours, of another plugin or of a workflow, and for the agent that a skill with `context: fork` runs in. Until now only the plugin's own five agents had it. A fork gets none, since it has its conversation.
 - **Claude is told once what a brief needs:** the goal, the files, what done means, the check to run and how long a report to send back. It reads that with its first agent or workflow, and again after a compaction. Until now only `delegation` at `on` said so.
