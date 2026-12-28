@@ -59,7 +59,7 @@ That one command counts the newest round's records by the round's own rule and w
 
 For a new round:
 
-1. Put its `runs.csv`, `RULES.md`, `FROZEN.json`, `rule.py`, `read.py`, `conf.py` and `recount.py` in a folder like `everyday/`. `tools/won.py` stops where no `FROZEN.json` has the commit that the round's page names. No script here writes `runs.csv`: [its fields](#the-everyday-round) come from `rows/` and `aside/` in the round's results folder.
+1. Put its `runs.csv`, `RULES.md`, `FROZEN.json`, `rule.py`, `read.py`, `conf.py` and `recount.py` in a folder like `everyday/`. `tools/won.py` stops where no `FROZEN.json` has the commit that the round's page names. Its [fields](#the-everyday-round) come from `rows/` and `aside/` in the round's results folder. Of the scripts that wrote a `runs.csv` only `agents/publish.py` is here, and it fits that round alone.
 2. Give it a page of its own like [the newest round's][bench], with the same marks, and add it to `PAGES` in `tools/docs_pages.py`. Its name has the model of the sessions and no version of the plugin, such as `docs/BENCHMARK_OPUS_5.6.md`. Where a page has that name already, the day the round ran goes behind it, as in [the first one on Opus 5.6](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md). The page of the round before keeps its name, its figures and its charts.
 3. Change `hand` in `bench/headline.json`: the round, its kinds of work, the words for the requests on the first page, and the figures that no record gives. `setting` is the value of `session_routing` that ran, as the round's `RULES.md` has it. `ran` is what every page says of the build that ran. Once the round is on record as won for the sorting that goes out (`python3 tools/won.py --renew <its page>`), that build is no longer an earlier version, and `tests/test_won.py` fails until `ran` says so. Then write: "The measured build sorted prompts as this version does." If the round ran at `always`, add: "`auto` sorts the same way where it acts." `rule_public` is where the rule stood before the first paid run, and since when. `in_short` has short names for requests on the first page, for the sentence on those that no side solved.
 4. Add a row for the round before to the table in `bench/all_rounds.py`. Older rounds are typed there by hand.
@@ -272,7 +272,7 @@ This rebuilds each run's work from its row and runs today's check on it, in ever
 
 Make `tasks/<id>/` with:
 
-- `task.json`: `class` (one of `run.CLASSES`), `brief` and `revision`. Raise `revision` whenever a change could change a run's outcome. A stricter check alone may keep it, once every row on record at that revision was graded again with the new check and kept its result.
+- `task.json`: `class`, `brief` and `revision`. The class is one of `run.CLASSES`. The tasks of the everyday and always rounds have three more, `build`, `debugging` and `review`, so a copy of one in `tasks/` needs another. Raise `revision` whenever a change could change a run's outcome. A stricter check alone may keep it, once every row on record at that revision was graded again with the new check and kept its result.
 - `repo/`: the files the run starts from.
 - `check.py <workdir> <answer-file>`: exits 0 when solved and 1 when not.
 - `solution/`: the right answer, laid over `repo/`.

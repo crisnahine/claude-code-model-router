@@ -63,6 +63,7 @@
 - **A test looks up every name on the architecture page in the source,** so the page can't go on naming a function, a file, a key or a type that is gone.
 - The architecture page says where an agent's requests go out, where the options are read and what the key `session` holds.
 - A chart that no page shows any more fails a test. Two of the round of 26 December are gone.
+- The page of the bench says which script writes a round's `runs.csv`, and which classes its tasks have.
 
 ## 0.3.3 - 2026-12-28
 
