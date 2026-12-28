@@ -973,6 +973,17 @@ class Hook(Guarded):
         (self.bin / "grep").unlink()
         self.assertEqual(self.hook("step", old, node, **held), {"ran": True})
 
+    def test_a_model_that_the_persons_own_file_ranks_is_not_judged_by_its_name(self):
+        node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "opus"}
+        away = self.top / "a config"
+        for folder, env in ((self.home / ".claude", {}), (away, {"CLAUDE_CONFIG_DIR": str(away)}), (away, {"HOME": "/nowhere", "CLAUDE_PLUGIN_DATA": f"{away}/plugins/data/model-router-x"})):
+            for written, runs in (('{"models":{"sonnet":{"strength":3.5}}}', True), ('{"models":{"sonnet":{"\\u0073trength" : 3.5}}}', True), ('{"agents":{"general-purpose":{"model":"sonnet"}}}', False)):
+                path = self.write(folder / "model-router.json", written)
+                self.assertEqual(self.hook("step", self.step("claude-sonnet-5-6"), node, **held, **env), {"ran": True} if runs else None, (path, written))
+            path.unlink()
+        self.write(self.repo / ".claude/model-router.json", '{"models":{"sonnet":{"strength":3.5}}}')
+        self.assertIsNone(self.hook("step", self.step("claude-sonnet-5-6"), node, **held), "a project's file ranks none of the four")
+
     def test_without_node_an_agent_that_an_override_runs_outside_the_limits_stops_too(self):
         theirs, own = self.repo / ".claude/settings.json", self.home / ".claude/settings.json"
 

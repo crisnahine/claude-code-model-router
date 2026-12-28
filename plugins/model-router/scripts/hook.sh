@@ -52,9 +52,9 @@ if [ "$1" = step ]; then
   case ${version#[a-z]*-} in [0-9]|[0-9][0-9]|[0-9]-[0-9]|[0-9]-[0-9][0-9]|[0-9][0-9]-[0-9]|[0-9][0-9]-[0-9][0-9]) ;; *) version= ;; esac
   place "$version" 9
   # An agent that was given an exact ID runs on what `modelOverrides` gives for that, and the input names the ID all the same (measured on 2.1.358).
-  # So the name shows nothing where a settings file may hold any, in which an escape can spell each letter. They are searched together, once, without
-  # the zeros of UTF-16, and as one line, since `grep` takes long over many. Claude Code reads none over 2 MB (measured on 2.1.357), and a hook that
-  # takes 10 seconds lets the call through.
+  # So the name shows nothing where a settings file may hold any, in which an escape can spell each letter, or where the person's model-router.json
+  # ranks a model. They are searched together, once, without the zeros of UTF-16, and as one line, since `grep` takes long over many. Claude Code
+  # reads none over 2 MB (measured on 2.1.357), and a hook that takes 10 seconds lets the call through.
   moved() {
     d=${CLAUDE_PROJECT_DIR:-$PWD}
     set --
@@ -70,7 +70,7 @@ if [ "$1" = step ]; then
       case $d in *[/\\]*) d=${d%[/\\]*} ;; *) break ;; esac
     done
     # The person's folder, by each name it can go by here, since a project's settings can set the second for a hook.
-    for d in "$HOME/.claude" "$CLAUDE_CONFIG_DIR" "${CLAUDE_PLUGIN_DATA%[/\\]plugins[/\\]data[/\\]*}"; do set -- "$@" "$d/settings.json" "$d/remote-settings.json"; done
+    for d in "$HOME/.claude" "$CLAUDE_CONFIG_DIR" "${CLAUDE_PLUGIN_DATA%[/\\]plugins[/\\]data[/\\]*}"; do set -- "$@" "$d/settings.json" "$d/remote-settings.json" "$d/model-router.json"; done
     for d in '/Library/Application Support/ClaudeCode' /etc/claude-code 'C:/Program Files/ClaudeCode'; do set -- "$@" "$d/managed-settings.json" "$d/managed-settings.d"/*.json; done
     set -- "$@" '/Library/Managed Preferences/com.anthropic.claudecode.plist' '/Library/Managed Preferences'/*/com.anthropic.claudecode.plist
     for d in "$@"; do
@@ -79,7 +79,7 @@ if [ "$1" = step ]; then
     done
     [ "$#" != 0 ] || return 1
     command -v head >/dev/null && command -v tr >/dev/null || return 0
-    head -c 2097152 -- "$@" 2>/dev/null | LC_ALL=C tr -d '\000\n' | LC_ALL=C GREP_OPTIONS='' grep -q -e modelOverrides -e '\\u00[4-7]' 2>/dev/null
+    head -c 2097152 -- "$@" 2>/dev/null | LC_ALL=C tr -d '\000\n' | LC_ALL=C GREP_OPTIONS='' grep -q -e modelOverrides -e '"strength"' -e '\\u00[4-7]' 2>/dev/null
     [ "$?" != 1 ]
   }
   [ "$at" -gt "$most" ] || [ "$at" -lt "$least" ] || moved || exit 0

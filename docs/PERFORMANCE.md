@@ -43,7 +43,7 @@ Claude Code still starts the settings hooks beside the mod. Each sees that the m
 
 With Git's `usr\bin` first on the `PATH`, Windows takes 18.9 ms for an `sh` that does nothing, and 34.4 ms in the last row.
 
-An agent's own call takes longer there. A `head`, a `tr` and a `grep` look for `modelOverrides` in the settings files. Node.js starts too where the agent's model may be outside your limits: its name doesn't show that it is inside, or one of those files has such an entry. Medians of 100 calls of an agent inside the limit, in ms, from another run on GitHub's machines that day:
+An agent's own call takes longer there. A `head`, a `tr` and a `grep` look for `modelOverrides` in the settings files. Node.js starts too where the agent's model may be outside your limits: its name doesn't show that it is inside, one of those files has such an entry, or your `model-router.json` ranks a model. Medians of 100 calls of an agent inside the limit, in ms, from another run on GitHub's machines that day:
 
 | | Windows | macOS | Linux |
 | :- | -: | -: | -: |
