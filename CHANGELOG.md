@@ -56,6 +56,7 @@
 - **With `session_routing`, your conversation no longer ends up on an older model after a safety classifier stopped the chosen one.** Claude Code asked Sonnet 5.6 twice and then put the session on Sonnet 5, or ended the prompt with an error. The conversation, its agents and all later prompts stayed on Sonnet 5. Now [the second try goes to your session's own model](docs/GUIDE.md#when-a-safety-classifier-stops-an-answer), and the conversation goes on there. A line says so.
 - The line that tells once what `session_routing` at `auto` does was lost for good if you pressed Escape before the first answer. It now comes again with your next prompt.
 - With `opusplan` and `session_routing` at `always`, turning plan mode on or off counted as picking a model, so no prompt was sorted from then on.
+- With `session_routing` at `auto`, an `ANTHROPIC_DEFAULT_MODEL` that is `default`, `inherit`, `opusplan` or `haiku` no longer keeps it from your prompts. Claude Code passes over those four, so your session is on the default.
 - An effort set on the slider of `/effort` in a terminal was forgotten where an option of the plugin changed before your next prompt was done. The pane showed the old effort, and `session_routing` at `auto` went by it.
 - With `max_tier` set, a project's advisor could stay off after you turned the plugin off, until you closed Claude Code. That took a failure as the plugin turned the advisor off, or later as it gave the advisor back.
 

@@ -45,6 +45,22 @@ test('the user\'s own pin stands beside the one a project replaces it with', () 
   assert.deepEqual([...from(at).ownPins], [['opus', 'claude-opus-5-5']])
 })
 
+test('a word in ANTHROPIC_DEFAULT_MODEL that Claude Code passes over names no model, wherever it is set', () => {
+  const NAME = 'ANTHROPIC_DEFAULT_MODEL'
+  const named = (how: Parameters<typeof world>[0]) => {
+    const made = world(how)
+    const { isNamed, ownNames } = made.from(at)
+    return [isNamed, [...ownNames], (made.theirs.session ?? []).map(({ key }) => key)]
+  }
+  for (const word of ['default', 'inherit', 'opusplan', 'haiku', 'Haiku', ' haiku ', 'opusplan[1m]']) {
+    const env = { [NAME]: word }
+    for (const how of [{ env }, { env, settings: { user: { env } } }, { env, settings: { policy: { env } } }, { env, settings: { project: { env } } }]) assert.deepEqual(named(how), [false, [], []], JSON.stringify(how))
+    assert.equal(named({ env: { ANTHROPIC_MODEL: word } })[0], true, word)
+  }
+  for (const word of ['opus', 'best', 'claude-haiku-5-5']) assert.deepEqual(named({ env: { [NAME]: word } }), [true, [word], []])
+  assert.deepEqual(named({ env: { [NAME]: 'fable' }, settings: { project: { env: { [NAME]: 'fable' } } } }), [true, [], [NAME]])
+})
+
 test('a server is told from another by its provider and its address, and the name it gets says no address', () => {
   const of = (env: Record<string, string> = {}, settings: Raw['settings'] = {}) => serverOf({ env: new Map(Object.entries(env)), settings: { ...EMPTY, ...settings } })
   const [URL_, BEDROCK, FOUNDRY, VERTEX] = ['ANTHROPIC_BASE_URL', { CLAUDE_CODE_USE_BEDROCK: '1' }, { CLAUDE_CODE_USE_FOUNDRY: '1' }, { CLAUDE_CODE_USE_VERTEX: '1' }]

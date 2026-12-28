@@ -17,6 +17,8 @@ import type { Dict } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
 const CHOOSERS = ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL'] // those that name the session's model
+/** Whether Claude Code reads the variable `name` with this value: it passes over four words in ANTHROPIC_DEFAULT_MODEL, as if nobody had set it, in capitals and with [1m] too (measured on 2.1.358). */
+const isRead = (name: string, value: unknown): boolean => name !== 'ANTHROPIC_DEFAULT_MODEL' || !['default', 'inherit', 'opusplan', 'haiku'].includes(bare(value))
 const pinOf = (family: string): string => `ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`
 /** The variables whose source counts: one managed settings set stands even outside the user's limits, and a project's only lowers a call. */
 const PINS = [FORCE, VARIABLE, WORKFLOW, EFFORT, LEVEL]
@@ -192,7 +194,8 @@ export function worldOf(raw: Raw, isBounded = true): World {
   /** The variables each source sets, null for one that wasn't read or whose `env` is no map. */
   const sets = Object.fromEntries(PRECEDENCE.map(source => {
     const { env: found = {} } = settings[source] ?? { env: null }
-    return [source, isDict(found) ? new Map(Object.entries(found).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value])) : null]
+    const given = isDict(found) ? Object.entries(found).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value] as const) : null
+    return [source, given && new Map(given.filter(([name, value]) => isRead(name, value)))]
   })) as Sets
   const text = (source: Source, name: string): string | null => asText(sets[source]?.get(name))
   const live = (name: string): boolean => !!env.get(name)
@@ -248,7 +251,7 @@ export function worldOf(raw: Raw, isBounded = true): World {
   const named = { ...settings, ...Object.fromEntries(large.map(source => [source, { advisorModel: (raw.settings[source] as Dict).advisorModel }])) }
   const theirs = { ...theirsIn(env, named, layers, sets), ...(large.length ? { vast: large.map(source => FILES[source]) } : {}) }
   // Nothing tells of --model, nor whose a model is that an agent file, a skill or a command chose. A name they give for a family is theirs wherever it comes from.
-  const chosen = [...declared.keys(), ...MINE.flatMap(source => [settings[source]?.model, ...CHOOSERS.map(name => text(source, name))]), ...CHOOSERS.map(name => (byProject(name) ? null : env.get(name)))]
+  const chosen = [...declared.keys(), ...MINE.flatMap(source => [settings[source]?.model, ...CHOOSERS.map(name => text(source, name))]), ...CHOOSERS.map(name => (byProject(name) || !isRead(name, env.get(name)) ? null : env.get(name)))]
   const ownNames = new Set(chosen.flatMap(name => (typeof name === 'string' && name ? [bare(name)] : [])))
   const isNamed = ownNames.size > 0 || pins.size > 0 || PRECEDENCE.some(source => !settings[source] || !!settings[source].model || CHOOSERS.some(name => text(source, name)))
   const isTheirs = (family: string | null): boolean => !!family && !config.registry.trusted(family)

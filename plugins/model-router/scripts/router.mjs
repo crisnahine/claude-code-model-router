@@ -3776,6 +3776,7 @@ var definitionOf = (agent, offer, files) => definitionAmong(agent, offer, [files
 // hooks/core/world.ts
 var SEARCH = "CLAUDE_CODE_WEB_SEARCH_MODEL";
 var CHOOSERS = ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL"];
+var isRead = (name, value) => name !== "ANTHROPIC_DEFAULT_MODEL" || !["default", "inherit", "opusplan", "haiku"].includes(bare(value));
 var pinOf = (family) => `ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`;
 var PINS = [FORCE, VARIABLE, WORKFLOW, EFFORT, LEVEL];
 var OWN_FORM = ["BEDROCK", "MANTLE"].map((name) => `CLAUDE_CODE_USE_${name}`);
@@ -3875,7 +3876,8 @@ function worldOf(raw, isBounded = true) {
   const settings = Object.fromEntries(Object.entries(raw.settings).filter(([source, read3]) => isDict(read3) && !large.includes(source)));
   const sets = Object.fromEntries(PRECEDENCE.map((source) => {
     const { env: found = {} } = settings[source] ?? { env: null };
-    return [source, isDict(found) ? new Map(Object.entries(found).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value])) : null];
+    const given2 = isDict(found) ? Object.entries(found).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value]) : null;
+    return [source, given2 && new Map(given2.filter(([name, value]) => isRead(name, value)))];
   }));
   const text2 = (source, name) => asText(sets[source]?.get(name));
   const live = (name) => !!env.get(name);
@@ -3920,7 +3922,7 @@ function worldOf(raw, isBounded = true) {
   }));
   const named3 = { ...settings, ...Object.fromEntries(large.map((source) => [source, { advisorModel: raw.settings[source].advisorModel }])) };
   const theirs = { ...theirsIn(env, named3, layers, sets), ...large.length ? { vast: large.map((source) => FILES[source]) } : {} };
-  const chosen2 = [...declared.keys(), ...MINE.flatMap((source) => [settings[source]?.model, ...CHOOSERS.map((name) => text2(source, name))]), ...CHOOSERS.map((name) => byProject(name) ? null : env.get(name))];
+  const chosen2 = [...declared.keys(), ...MINE.flatMap((source) => [settings[source]?.model, ...CHOOSERS.map((name) => text2(source, name))]), ...CHOOSERS.map((name) => byProject(name) || !isRead(name, env.get(name)) ? null : env.get(name))];
   const ownNames = new Set(chosen2.flatMap((name) => typeof name === "string" && name ? [bare(name)] : []));
   const isNamed4 = ownNames.size > 0 || pins.size > 0 || PRECEDENCE.some((source) => !settings[source] || !!settings[source].model || CHOOSERS.some((name) => text2(source, name)));
   const isTheirs = (family) => !!family && !config.registry.trusted(family);
@@ -5415,10 +5417,10 @@ async function update(path, shape, change) {
   });
   return alone(path, async () => {
     const until = Date.now() + HELD2;
-    const { raw, isRead } = await read(path, until).then((raw2) => ({ raw: raw2, isRead: true }), () => ({ raw: void 0, isRead: false }));
+    const { raw, isRead: isRead2 } = await read(path, until).then((raw2) => ({ raw: raw2, isRead: true }), () => ({ raw: void 0, isRead: false }));
     const was = shape(raw);
     const now = change(was);
-    if (now === was || !isRead) return { now, isKept: isRead };
+    if (now === was || !isRead2) return { now, isKept: isRead2 };
     const part = `${path}.${process.pid}.tmp`;
     const isKept = await writeFile(part, JSON.stringify(now), { mode: 384 }).then(() => patiently(() => rename(part, path), until)).then(() => true, () => unlink(part).then(() => false, () => false));
     return { now, isKept };
