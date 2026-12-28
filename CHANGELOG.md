@@ -39,7 +39,8 @@
 - Where the look `ladder` has no room for a mark for each agent, each line shows the share of the agents that ran on that model. The marks used to run into one another, and the oldest were left out.
 - A click on an agent in the pane also shows when it ended, and how many runs it had where a message woke it.
 - `/model-router usage` starts with the cost in all and the models that ran most. The agents follow, the dearest first, and of more than 12 the others are added up in one row. In a terminal the models of an agent share a row where they fit. The total used to stand under every agent's row, in a terminal often far below its edge. `--json` still has them all, as before.
-- The pane builds each of its rows once for a picture, where it built them anew for each layout that it tried. With 31 agents a picture took a fourth of the time or less, measured by hand in Claude Code 2.1.358.
+- The pane builds each of its rows once for a picture, where it built them anew for each layout that it tried. With 31 agents a picture takes a third to a half of the time, measured by hand in Claude Code 2.1.358.
+- A session's start waits some 55 ms longer for the mod, which has four more looks to load. It was 124 ms before and is about 180 now, measured by hand in Claude Code 2.1.358.
 - In an app with few rows, such as VS Code's side bar, the pane shows the agents before the models. Each has one line under its name, with its model, minutes and cost, so more of them are in sight.
 - The answers of `/model-router` call the pane "the pane", as the guide does, and no longer "the view". The command stays `/model-router view`. `models` and `policy` name each limit with the key of its option, `max_tier` or `min_tier`.
 - `/model-router` says in plain words what it counts, such as "3 agent calls went through the router in this conversation". What the router doesn't choose is "left to Claude Code" in `policy`.
@@ -48,6 +49,7 @@
 ### Fixed
 
 - **A long managed list of models no longer holds up the pane and `/model-router`.** With 990 IDs in a managed `availableModels` and a `max_tier` that none of them fits, each drawing took about 1.5 seconds. It takes about 0.1 now (measured by hand on a Mac with Node.js 22).
+- **Many agents that start at one moment no longer hold up Claude Code.** 200 took over 6 seconds of processor time in the mod's bookkeeping, and now take under one, measured by hand in Node.js.
 - **A reason names the model on the call once.** It could say "the router writes sonnet on the call; the router writes opus on the call", of which only the second was right, and repeat that a rule sets the effort.
 - **The pane and `/model-router` give the reason of the refusal where agents can't start.** The pane could say that each agent has to run on a model your limits don't know, where the model was Haiku and under your `min_tier`. The status could blame `CLAUDE_CODE_SUBAGENT_MODEL`, though its model was inside your limits and a model list was the cause.
 - **An agent that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` runs outside your limits is refused with the right reason.** The message could blame `availableModels`, a list that nobody had set. It now names `CLAUDE_CODE_SUBAGENT_MODEL`. A redo is also no longer refused there where the first run could start.
