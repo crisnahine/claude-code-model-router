@@ -138,6 +138,27 @@ test('in a terminal a word is dimmed or has the color of text, and a finished ag
   }
 })
 
+test('one failed agent of a short session has the button that puts it away in each pane with room for it, and it costs no agent its row', () => {
+  const [{ board }] = [session(5, 2)]
+  const agents = board.agents.map((row, at) => (at === 1 ? { ...row, status: 'failed' as const } : row))
+  const failed = agents[1]!
+  for (const look of Object.values(LOOKS)) {
+    const pressed: (readonly string[])[] = []
+    const given = (seen?: string[]): Shown => { const some = shown(look, { board: { ...board, agents }, ...(seen ? { seen } : {}) }); return { ...some, acts: { ...some.acts, putAway: async sights => void pressed.push(sights) } } }
+    const sizes = [[28, 24], [34, 5], [40, 12], [40, 24], [52, 24], [60, 20], [74, 6], [80, 12], [80, 24], [100, 60]] as const
+    const panes = (seen?: string[]): [string, any][] => [...sizes.map(([columns, rows]): [string, any] => [`${look.name} at ${columns}x${rows}`, terminalPane(kit(), given(seen), columns, rows)]),
+      ...(['desktop', 'vscode'] as const).flatMap(surface => [12, 60].map((rows): [string, any] => [`${look.name} in ${surface}, ${rows} rows`, appPane(kit(), { ...given(seen), manner: 'app' }, surface, 40, rows)]))]
+    const before = panes([`${failed.id} ${failed.ms}`])
+    for (const [at, [where, pane]] of panes().entries()) {
+      assert.equal(buttons(pane).filter(key => key === 'seen').length, 1, where)
+      assert.ok(!buttons(before[at]![1]).includes('seen'), `${where}: put away`)
+      assert.ok(listed(pane, agents).own.length >= listed(before[at]![1], agents).own.length, where)
+      all(pane, 'Button').find(({ props }) => props.key === 'seen')!.props.onPress()
+    }
+    assert.ok(pressed.every(sights => sights.join() === `${failed.id} ${failed.ms}`), JSON.stringify(pressed[0]))
+  }
+})
+
 test('a look can say the counts itself and draw the list as a table of the same agents', () => {
   const { board, gone } = session(9, 2)
   const head = { head: () => text('NAME STATE'), row: (_: unknown, { name, state, model, time, cost }: any) => text([name, state, model, time, cost].join('|')) }

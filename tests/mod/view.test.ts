@@ -941,12 +941,12 @@ test('a model that failed is said to rest only where its calls go to others, and
 })
 
 test('a pane with room for it says how its buttons are reached, and none of them takes a letter that is meant for the prompt', () => {
-  const howIn = (columns: number): string | undefined => inTerminal({}, columns).find(text => text.startsWith('Ctrl+X'))
+  const howIn = (columns: number): string | undefined => inTerminal({ board: { ...BOARD, agents: [DONE, WORKING] } }, columns).find(text => text.startsWith('Ctrl+X'))
   assert.deepEqual([87, 86, 75, 74].map(howIn), ['Ctrl+X, then Tab to a button', 'Ctrl+X, then Tab', 'Ctrl+X, then Tab', undefined])
   const view = { ...VIEW, rungs: [RUNGS[0]!, { name: 'sonnet', out: 'resting after failed calls', retry: true as const }] }
   for (const manner of ['bars', 'plain', 'spoken'] as const) for (const rows of [12, 40]) {
     const buttons = all(terminalPane(kit(), shown({ manner, view }), 80, rows), 'Button')
-    assert.equal(buttons.length, manner === 'spoken' ? 6 : 7)
+    assert.equal(buttons.length, manner === 'spoken' ? 6 : 8)
     assert.deepEqual(buttons.filter(({ props }) => props.hotkey || props.action || props.autoFocus), [])
   }
 })
@@ -959,7 +959,7 @@ test('under a ladder that leaves the list a few rows, each agent is one line, an
   assert.ok(inTerminal({ unfolded: 'a2' }, 60, 18).includes(run), 'a press still shows why')
   const seven = Array.from({ length: 7 }, (_, at) => ({ ...FAILED, id: `f${at}`, name: 'port it' })) // as cards they would take 14 rows
   const list = all(terminalPane(kit(), shown({ board: { ...BOARD, now: undefined, agents: seven } }), 60, 18), 'Box').find(({ props }) => props.overflowY)!
-  assert.deepEqual([below(list).length, sizeOf(list, 60).rows], [7, 7])
+  assert.deepEqual([below(list).length, sizeOf(list, 60).rows, said(list)[0]], [8, 8, 'Failed or stopped'])
 })
 
 test('in a pane with rows enough the counts wrap where they have no room beside the cost, so none is lost', () => {
@@ -1063,10 +1063,10 @@ test('the rows of a name are counted as Claude Code wraps it, whatever letters i
   assert.deepEqual(Object.fromEntries(Object.keys(drawn).map(name => [name, least(name) - least('x') + 1])), drawn)
 })
 
-test('where not all agents have room, a pane of fewer than 9 rows has no buttons', () => {
+test('where not all agents have room, a pane of fewer than 9 rows has no row of buttons', () => {
   const agents = Array.from({ length: 30 }, (_, at) => ({ ...FAILED, id: `f${at}` }))
   const keys = (rows: number): string[] => all(terminalPane(kit(), shown({ board: { ...BOARD, agents } }), 100, rows), 'Button').map(({ props }) => props.key).filter(key => !key.startsWith('agent-'))
-  assert.deepEqual([keys(6), keys(8), keys(9)], [[], [], ['route', 'look', 'close']])
+  assert.deepEqual([keys(6), keys(8), keys(9)], [['seen'], ['seen'], ['seen', 'route', 'look', 'close']])
 })
 
 test('in a narrow pane an agent\'s time and cost end its second line, so its name has the row and all four have their reasons', () => {
@@ -1084,11 +1084,11 @@ test('in a narrow pane an agent\'s time and cost end its second line, so its nam
 test('a pane of 4 rows is the count and one line for each agent, and a narrow one drops what is done before what needs the person', () => {
   const short = inTerminal({}, 100, 4)
   assert.equal(short[0], '▁▃▅▇ 1 working · 1 failed · 1 done · $0.265 est.')
-  assert.ok(!short.some(line => line.startsWith('[')), 'no buttons')
+  assert.deepEqual(short.filter(line => line.startsWith('[')), ['[seen]'], 'no button that would take a row')
   assert.ok(short.includes('fix the flaky test') && short.includes('failed  ▃ Sonnet 5.5   1m 37s    $0.061'))
   assert.ok(inTerminal({}, 40, 6).includes('▃ Sonnet 5.5'), 'a narrow one leaves the figures out')
   assert.equal(inTerminal({}, 40, 6)[0], '▁▃▅▇ 1 working · 1 failed')
-  assert.deepEqual(inTerminal({ board: { ...BOARD, routing: false } }, 60, 6).slice(0, 2), ['▁▃▅▇ 1 working · 1 failed · $0.265 est.', 'routing off'])
+  assert.deepEqual(inTerminal({ board: { ...BOARD, routing: false } }, 60, 6).slice(0, 2), ['▁▃▅▇ 1 working · 1 failed · routing off', '[seen]'])
   assert.ok(inTerminal({}, 40, 12).includes('[turn routing off]'))
   assert.ok(!short.some(line => line.includes('your limit')))
   const open = inTerminal({ unfolded: 'a2' }, 80, 6)

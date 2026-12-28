@@ -102,11 +102,11 @@ function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow:
     ...(buttons.length > 1 ? [kit.Box({ columnGap: 'sm', flexShrink: 0, children: buttons })] : buttons)] })
   const details = surface === 'desktop' ? [] : [kit.Button({ key: 'details', label: unfolded === ALL ? 'Hide details' : 'Show details', onPress: () => acts.unfold(ALL) })]
   const seen = kit.Button({ key: 'seen', label: 'Seen', onPress: () => acts.putAway(trouble.map(sightOf)) })
-  const isParted = trouble.length > 0 && groups.length > 0
+  const isParted = trouble.length > 0
   const isFirst = isParted && !working.length // then no other heading has room for the details
   const section = (...children: RenderElement[]): RenderElement[] => (children.length ? [kit.Box({ flexDirection: 'column', rowGap: TIGHT, children })] : [])
   return kit.Box({ flexDirection: 'column', rowGap: 'md', children: [
-    ...section(...(surface === 'desktop' || isFirst ? [] : [head('Agents', ...details)]), ...[...working, ...(isParted ? [] : [...trouble, ...ended])].map(draw)),
+    ...section(...(surface === 'desktop' || isFirst ? [] : [head('Agents', ...details)]), ...[...working, ...(isParted ? [] : ended)].map(draw)),
     ...(isParted ? section(head('Failed or stopped', ...(isFirst ? details : []), seen), ...trouble.map(draw)) : []),
     ...section(...(isParted ? ended : []).map(draw), ...groups.flatMap(drawGroup)),
   ] })

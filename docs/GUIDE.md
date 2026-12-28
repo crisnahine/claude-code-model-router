@@ -346,7 +346,7 @@ Each look holds still where you asked Claude Code or your system for less motion
 
 - **Awake, in color:** an agent works on that model. Now and then the figure makes a small move.
 - **Asleep, in gray:** no agent works or waits there. After one was stopped, the figure keeps its color.
-- **Bent, with crossed eyes:** an agent failed there. The figure stands up while another agent works on that model, and then bends again. The button **seen** ends that, once [the list](#many-agents) has it.
+- **Bent, with crossed eyes:** an agent failed there. The figure stands up while another agent works on that model, and then bends again. The button **seen** ends that. It is there as soon as [an agent failed or was stopped](#many-agents): over those agents, beside the counts or among the other buttons.
 - **A small parcel over their heads:** the router moved an agent. The parcel goes from the model it would have had to the one it got.
 - **A hop:** an agent started there or ended well.
 
@@ -428,7 +428,7 @@ Failed or stopped                                                [ seen ]
 ```
 
 - Agents at work stand on top, and stay there while you scroll the rest. Where they leave the rest too little room, they scroll too.
-- Agents that failed or were stopped come next, and stay until you press **seen**. That button is there once some agents are folded. Of many, the last 10 or so stay, and the older ones fold with the rest.
+- Agents that failed or were stopped come next, and stay until you press **seen**. That button is there as soon as there is one, but in a very small terminal. Of many, the last 10 or so stay, and the older ones fold with the rest.
 - Then come the others, the one that ended last first. As many as fit have a line each, with a long task cut. A click shows all of it.
 - What has no room is folded into a line for the hour it ended in, or for the day where that is over 11 hours ago. The line counts how those agents ended and what they cost. A click opens it and brings it into view.
 
