@@ -43,10 +43,10 @@ export type End = {
   hasChanged?: true // that run or one before it changed the project's files
   isToldMoved?: true // Claude is told that it moved outside the limits
   stopped?: string // what Claude reads where the router stopped it for that
-  stays?: string // the model of one that never ran inside them, on which a message would wake it
+  names?: readonly string[] // the models its runs were on, that of the last one behind the others: a message wakes it on one of them
   strayed?: string // what Claude reads where it ran outside them to its end
   by?: string // the one model, by its version, that every answer of that run came from
-  sent?: Pick<Sent, 'asked' | 'cap'> // what its call went out with, where that was above the cap
+  sent?: Pick<Sent, 'asked' | 'cap'> // what its call went out with, where that was outside them
   away?: Away
 }
 /** A teammate, by the type it was started as. Claude Code lists it as running also while it waits for work. */

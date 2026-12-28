@@ -35,6 +35,7 @@ const MOST = 200 // changed files of one run that are kept
 const LOOKED = 20_000 // files whose time is read for that, which takes a tenth of a second
 const SIBLINGS = 20 // other agents' transcripts looked at
 const FOLDERS = 1_000 // folders of transcripts looked through, of which each workflow has one
+const NAMES = 8 // models of an agent's runs that are kept
 const LINE = 4_000 // characters of a check in the background that is kept for the agent's next run
 const SLACK = 20 // ms a file's time and a transcript's may lie apart
 const LONGEST = 120_000 // ms that Claude Code lets a command run which names no time of its own
@@ -305,25 +306,29 @@ export async function onStep(hook: Hook): Promise<Answer> {
   return { deny: line }
 }
 
-/** A message is about to go to an agent. One that never ran inside the limits would wake on the same model, for one to three requests more, so the
- *  message is refused, whether it was stopped or had ended. One that a fallback had moved wakes on its own model and goes on there, also where that
- *  was its first request (all measured on 2.1.358). A request to a teammate, such as the one that ends it, is no text and always goes. */
+/** A message is about to go to an agent. One that was on no model inside the limits as they are now would wake outside them, so the message is refused,
+ *  whether it was stopped or had ended. One that a fallback had moved wakes on its own model and goes on there, also where that was its first request
+ *  (measured on 2.1.358). A request to a teammate, such as the one that ends it, is no text and always goes. */
 export async function beforeMessage(hook: Hook): Promise<Answer> {
   const given = hook.input.tool_input
   if (!isDict(given) || typeof given.to !== 'string' || isDict(given.message)) return null
   const found = await look(hook)
   const { session, session: { ends } } = found
-  if (!Object.values(ends).some(({ stays }) => stays)) return null
+  if (!Object.values(ends).some(({ names }) => names?.length)) return null
   const folder = agentsIn(hook)
   // Of two agents with one name nothing here tells which gets it.
   const ids = Object.hasOwn(ends, given.to) ? [given.to] : await agentsWith(folder, 'name', given.to)
   const [agentId] = ids
-  const stays = ids.length === 1 ? ends[agentId!]?.stays : null
-  if (!stays) return null
+  const names = ids.length === 1 ? ends[agentId!]?.names : null
+  const last = names?.at(-1)
+  if (!names || !last) return null
   const called = String((await aboutAgent(folder, agentId!))?.agentType ?? '')
   const name = mateType(session, agentId!, called) ?? called
-  const where = await strayOf({ ...hook, agentId: agentId! }, found, name, stays, async () => null)
-  return where ? { deny: wakesText(name, where, !!ends[agentId!]!.stopped) } : null
+  const whereOf = (model: string): Promise<string | null> => strayOf({ ...hook, agentId: agentId! }, found, name, model, async () => null)
+  const where = await whereOf(last)
+  if (!where) return null
+  const isOutside = await Promise.all(names.map(async one => isOne(found.setup, one, ranOn(found.setup, last)) || !!await whereOf(one)))
+  return isOutside.every(Boolean) ? { deny: wakesText(name, where, !!ends[agentId!]!.stopped) } : null
 }
 
 /** Puts a run on record that no SubagentStop told of: that of an agent which failed, was stopped or ran out of turns (measured on 2.1.358). It
@@ -412,11 +417,11 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const strayed = isNew ? await strayOf(hook, seen, name, model, about) : null
   const ranOut = strayed && ranText(name, strayed)
   const outside = stopped ?? moved
-  // One that never ran inside the limits. For a call that Claude waited for, only its answer tells of a first request that failed.
-  const on = model ?? log.models.filter(one => one.isAsked).at(-1)?.name ?? null
-  const isOutside = async (one: string): Promise<boolean> => isOne(setup, one, ranOn(setup, on!)) || !!await strayOf(hook, seen, name, one, about)
-  const mayStay = on && (last ? last.stays : stopped || strayed) ? new Set([...(startedAs ? [startedAs] : []), ...log.models.map(one => one.name)]) : null
-  const stays = mayStay && (await Promise.all([...mayStay].map(isOutside))).every(Boolean) ? on : null
+  // For a call that Claude waited for, only its answer tells of a first request that failed.
+  const on = model ?? log.models.filter(one => one.isAsked).at(-1)?.name
+  const earlier = [...(last?.names ?? []), ...(startedAs ? [startedAs] : []), ...log.models.map(({ name }) => name)].filter(one => one !== on)
+  const names = [...new Set([...earlier, ...(on ? [on] : [])])].slice(-NAMES)
+  const isLet = !!sent?.asked && !!toldOutside(asOn(setup, setup.input.sessionModel), seen.world, sent.asked, session.other)
 
   const at = log.effort ?? effort
   const isOneModel = new Set(models).size <= 1
@@ -427,7 +432,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const isMoved = !isOneModel && !!by && !!setup.ranFamily(by) && asked.size === 1
   const family = isMoved ? setup.ranFamily(by) : reg.family(model ? ranOn(setup, model) : models.at(-1))
   const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at), ...(isMoved ? { isMoved } : {}) } : null, answered: isBack && (isOneModel || isMoved),
-    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(stays ? { stays } : {}), ...(by ? { by } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(sent?.asked && sent.cap && reg.stronger(sent.asked, sent.cap) ? { sent: { asked: sent.asked, cap: sent.cap } } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
+    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(names.length ? { names } : {}), ...(by ? { by } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(isLet ? { sent: { asked: sent.asked, ...(sent.cap ? { cap: sent.cap } : {}) } } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work
     for (const { path, at } of [...edits, ...changed]) work = wrote(work, path, at, at, false)

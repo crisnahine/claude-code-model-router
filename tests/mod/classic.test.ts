@@ -2186,6 +2186,12 @@ test('an agent may stay on a model outside the limits where the router let it ou
       await ends(now + 200)
     }
   }
+  // The same under a floor: one that the call let out there gets its messages, also after its answer took the call off the record.
+  const low = machine({ options: { min_tier: 'opus' }, env: force, files: managed(force) })
+  await low.agent({}, { model: haiku })
+  await low.send('stopped', { agent_id: 'a1', agent_type: 'general-purpose', model: haiku, last_assistant_message: 'Done.', agent_transcript_path: (low.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', toolUseId: 't1' }), low.write('main/subagents/agent-a1.jsonl', transcript([['Read', {}, 1, 2]], { model: haiku }))) }, NOW + 1000)
+  await low.send('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: haiku } }), NOW + 1100)
+  assert.equal(await low.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 2000), null)
   // Under the floor, where nothing from there up is open.
   const lists = (deniedModels: string[]) => machine({ options: { min_tier: 'opus' }, files: { 'managed/managed-settings.json': { deniedModels } } })
   assert.equal(await steps(lists(['opus', 'fable']), 'a1', haiku), null)
@@ -2784,6 +2790,30 @@ test('a message to an agent that ran to its end outside the limits with no tool 
     const other = machine({ options: { max_tier: 'sonnet' } })
     for (const [n, models] of runs.entries()) await ran(other, models, NOW + 900 + n * 4000)
     assert.equal(await send(other, NOW + 9000), null, JSON.stringify(runs))
+  }
+})
+
+test('a message to an agent that ended before the limit that it is outside of was set is refused, also once something else woke it', async () => {
+  const [sonnet, opus, haiku] = ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5']
+  for (const [was, set, models, isHeld] of [
+    [{}, { MAX_TIER: 'sonnet' }, [opus], true], [{ max_tier: 'opus' }, { MAX_TIER: 'sonnet' }, [opus], true], [{}, { MIN_TIER: 'sonnet' }, [haiku], true],
+    [{ routing_mode: 'off', max_tier: 'sonnet' }, { ROUTING_MODE: 'auto' }, [opus], true],
+    [{}, { MAX_TIER: 'sonnet' }, [sonnet], false], [{}, { MAX_TIER: 'sonnet' }, [sonnet, opus], false], [{}, { MAX_TIER: 'opus' }, [opus], false],
+  ] as const) {
+    const m = machine({ options: was })
+    const ran = async (now: number) => {
+      m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', name: 'worker', toolUseId: 't1' })
+      const log = models.map(model => `${transcript([], { from: now - 900 })}\n${JSON.stringify({ type: 'assistant', timestamp: new Date(now - 100).toISOString(), message: { model, usage: {}, content: [] } })}`).join('\n')
+      await stops(m, 'a1', [], { model: models.at(-1), agent_transcript_path: m.write('main/subagents/agent-a1.jsonl', log) }, now)
+    }
+    const send = async (now: number) => (await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'worker', message: 'Go on.' } }, now))?.hookSpecificOutput.permissionDecisionReason ?? null
+    const about = JSON.stringify([was, set, models])
+    await ran(NOW + 900)
+    assert.equal(await send(NOW + 1000), null, about)
+    for (const [key, value] of Object.entries(set)) (m.host.env as Dict)[`CLAUDE_PLUGIN_OPTION_${key}`] = value
+    assert.equal(/^Model Router: agent `general-purpose` ran on \w+, (above|below) the (max|min)_tier the user set/.test(await send(NOW + 2000) ?? ''), isHeld, about)
+    await ran(NOW + 5000)
+    assert.equal(!!await send(NOW + 6000), isHeld, `${about}, woken by something else`)
   }
 })
 

@@ -5571,6 +5571,7 @@ var MOST2 = 200;
 var LOOKED = 2e4;
 var SIBLINGS = 20;
 var FOLDERS = 1e3;
+var NAMES = 8;
 var LINE3 = 4e3;
 var SLACK = 20;
 var LONGEST = 12e4;
@@ -5767,16 +5768,20 @@ async function beforeMessage(hook) {
   if (!isDict(given2) || typeof given2.to !== "string" || isDict(given2.message)) return null;
   const found = await look(hook);
   const { session, session: { ends: ends2 } } = found;
-  if (!Object.values(ends2).some(({ stays: stays2 }) => stays2)) return null;
+  if (!Object.values(ends2).some(({ names: names2 }) => names2?.length)) return null;
   const folder = agentsIn2(hook);
   const ids = Object.hasOwn(ends2, given2.to) ? [given2.to] : await agentsWith(folder, "name", given2.to);
   const [agentId] = ids;
-  const stays = ids.length === 1 ? ends2[agentId]?.stays : null;
-  if (!stays) return null;
+  const names = ids.length === 1 ? ends2[agentId]?.names : null;
+  const last = names?.at(-1);
+  if (!names || !last) return null;
   const called = String((await aboutAgent(folder, agentId))?.agentType ?? "");
   const name = mateType(session, agentId, called) ?? called;
-  const where = await strayOf({ ...hook, agentId }, found, name, stays, async () => null);
-  return where ? { deny: wakesText(name, where, !!ends2[agentId].stopped) } : null;
+  const whereOf = (model) => strayOf({ ...hook, agentId }, found, name, model, async () => null);
+  const where = await whereOf(last);
+  if (!where) return null;
+  const isOutside = await Promise.all(names.map(async (one) => isOne(found.setup, one, ranOn2(found.setup, last)) || !!await whereOf(one)));
+  return isOutside.every(Boolean) ? { deny: wakesText(name, where, !!ends2[agentId].stopped) } : null;
 }
 async function endsUntold(hook, { agentId, call, isBack, calls }) {
   const folder = agentsIn2(hook);
@@ -5842,10 +5847,10 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const strayed = isNew ? await strayOf(hook, seen2, name, model, about) : null;
   const ranOut = strayed && ranText(name, strayed);
   const outside3 = stopped ?? moved;
-  const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name ?? null;
-  const isOutside = async (one) => isOne(setup, one, ranOn2(setup, on)) || !!await strayOf(hook, seen2, name, one, about);
-  const mayStay = on && (last ? last.stays : stopped || strayed) ? /* @__PURE__ */ new Set([...startedAs2 ? [startedAs2] : [], ...log.models.map((one) => one.name)]) : null;
-  const stays = mayStay && (await Promise.all([...mayStay].map(isOutside))).every(Boolean) ? on : null;
+  const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name;
+  const earlier = [...last?.names ?? [], ...startedAs2 ? [startedAs2] : [], ...log.models.map(({ name: name2 }) => name2)].filter((one) => one !== on);
+  const names = [.../* @__PURE__ */ new Set([...earlier, ...on ? [on] : []])].slice(-NAMES);
+  const isLet = !!sent?.asked && !!toldOutside(under2(setup, setup.input.sessionModel), seen2.world, sent.asked, session.other);
   const at = log.effort ?? effort;
   const isOneModel = new Set(models).size <= 1;
   const answers = log.models.filter((one) => !one.isAsked).map((one) => one.name);
@@ -5861,10 +5866,10 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
     ...last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {},
     ...outside3 ? { isToldMoved: true } : {},
     ...stopped ? { stopped } : {},
-    ...stays ? { stays } : {},
+    ...names.length ? { names } : {},
     ...by ? { by } : {},
     ...ranOut || last?.strayed ? { strayed: ranOut || last.strayed } : {},
-    ...sent?.asked && sent.cap && reg.stronger(sent.asked, sent.cap) ? { sent: { asked: sent.asked, cap: sent.cap } } : {},
+    ...isLet ? { sent: { asked: sent.asked, ...sent.cap ? { cap: sent.cap } : {} } } : {},
     ...Object.keys(open3).length ? { away: open3 } : {}
   };
   await store.edit((was) => {
@@ -5999,15 +6004,13 @@ async function afterAgent(hook) {
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs);
   const refused2 = isBack && !caller && verifyGate ? await neverStarted(hook, found.session) : [];
   const isMate = result.status === "teammate_spawned";
-  const itsId = String(result.agentId);
-  const wakesInside = !!found.session.ends[itsId]?.stays && !!ranAs && !await strayOf({ ...hook, agentId: itsId }, found, String(result.agentType ?? ""), ranAs, async () => ({ toolUseId: call }));
   const type = isMate ? await found.nameOf(agentOf(isDict(tool_input) ? tool_input : {})) : "";
   let said = [];
   await store.edit((was) => {
     const { [call]: _, ...rest } = was.sent;
     const agentId = typeof result.agentId === "string" ? result.agentId : call;
     const end = was.ends[agentId];
-    const ends2 = wakesInside && end ? { ...was.ends, [agentId]: { ...end, stays: void 0 } } : was.ends;
+    const ends2 = ranAs && end && !end.names?.includes(ranAs) ? { ...was.ends, [agentId]: { ...end, names: [ranAs, ...end.names ?? []] } } : was.ends;
     const { lines } = was.book;
     const isTold = end?.isToldMoved || !!end?.strayed && !lines.includes(end.strayed);
     const next = { ...was.book, lines: outside3 ? lines.filter((line) => line !== end?.strayed) : lines, runs: settle(without(was.book.runs, refused2), call, agentId, end, isBack, now) };
