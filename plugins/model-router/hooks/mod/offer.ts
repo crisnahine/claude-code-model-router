@@ -1,15 +1,12 @@
 // The way back to the pane while it isn't on the screen: a line above the prompt with a button, or for a screen reader one sentence.
 import type { EngineInterface } from 'claude-code'
+import { isSpoken } from '../view/draw'
 import { isUp } from './board'
 import type { Desk } from './board'
 import type { Live } from './live'
 import { notice } from './status'
 
 const SENTENCE = 'The pane is closed. /model-router view opens it.'
-
-async function isSpoken($: EngineInterface): Promise<boolean> {
-  return $.session.info().then(({ isScreenReader }) => !!isScreenReader, () => false)
-}
 
 /** Whether the line stands above the prompt. A survey has that place to itself. Claude Code reads what stands there out again at each turn, so for a
  *  screen reader there is no line. */

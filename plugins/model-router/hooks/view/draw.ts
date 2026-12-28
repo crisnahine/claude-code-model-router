@@ -20,11 +20,15 @@ const BOARD = { plugin: 'model-router', key: 'board' } as const
 const GONE = { plugin: 'model-router', key: 'gone' } as const
 const UNFOLDED = { plugin: 'model-router', key: 'unfolded' } as const
 
-/** How a surface is drawn. The person can turn the screen reader mode on at any time, so it is read for each drawing. */
+/** Whether a screen reader reads the terminal. The person can turn that on at any time, so it is read for each drawing. */
+export async function isSpoken($: EngineInterface): Promise<boolean> {
+  return $.session.info().then(({ isScreenReader }) => !!isScreenReader, () => false)
+}
+
+/** How a surface is drawn. */
 async function mannerOf($: EngineInterface, surface: string | undefined, view: Pick<Routes, 'plain'> | undefined): Promise<Manner> {
   if (surface !== undefined && surface !== 'terminal') return 'app'
-  const isSpoken = await $.session.info().then(({ isScreenReader }) => !!isScreenReader, () => false)
-  return isSpoken ? 'spoken' : view?.plain ? 'plain' : 'bars'
+  return await isSpoken($) ? 'spoken' : view?.plain ? 'plain' : 'bars'
 }
 
 /** An Agent call's own row with the line under it that says where the call went; the row alone when no route is known. */
