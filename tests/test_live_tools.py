@@ -139,13 +139,13 @@ class SkillProbe(unittest.TestCase):
                 {"who": "agent:PROBE-NEAR-BODY", "model": "claude-haiku-5-5"},
                 {"who": "agent:PROBE-FABLE-BODY", "model": "claude-opus-5-6"}]
         verdicts = skill_probe.checked(Ran(rows), calls)
-        self.assertEqual(list(verdicts.values()), [True] * 5)
-        bad = [{"who": "main", "results": ["hello", refusal, "Done.", "Launching skill: simplify", refusal, "Done."]},
+        self.assertEqual(list(verdicts.values()), [True] * 6)
+        bad = [{"who": "main", "results": ["no such file", refusal, "Done.", "Launching skill: simplify", refusal, "Done."]},
                {"who": "agent:PROBE-LIGHT-BODY", "model": "claude-opus-5-6"},
                {"who": "agent:PROBE-HEAVY-BODY", "model": "claude-opus-5-6"},
                {"who": "agent:PROBE-SIMPLIFY-NESTED-BODY", "model": "claude-fable-5-2"},
                {"who": "agent:PROBE-FABLE-BODY", "model": "claude-fable-5-2"}]
-        self.assertEqual(list(skill_probe.checked(Ran(bad), calls).values()), [False] * 5)
+        self.assertEqual(list(skill_probe.checked(Ran(bad), calls).values()), [False] * 6)
         # A call that came back with another text, or never did, was not refused by the router.
         for results in (["Unknown skill"], []):
             back = Ran([{"who": "main", "results": results}])

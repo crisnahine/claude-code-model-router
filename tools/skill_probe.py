@@ -95,9 +95,10 @@ def checked(did: Ran, calls: list) -> dict:
     """Each call's line and whether it held: the main conversation's tool results in order, and the agents' requests."""
     lines = {}
     for n, (name, outcome) in enumerate(calls):
-        if outcome == "read":
-            continue
         result = did.results[n] if n < len(did.results) else None
+        if outcome == "read":
+            lines["the file beside the nested skills was read"] = result is not None and "hello" in result
+            continue
         mark = f"agent:PROBE-{name.split(':')[-1].upper()}-"
         ran = [row for row in did.rows if row["who"].startswith(mark)]
         refused = result is not None and REFUSED in result
