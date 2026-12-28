@@ -52,7 +52,9 @@ With `--scope project`, commit `.claude/settings.json`. Each teammate then runs 
 
 ## Your first session
 
-You can work as you did before. The status line and [the pane](#the-routing-pane) open with the session, the pane where your terminal is wide enough. **Your first prompt is sorted**, where you never changed Claude Code's default, Opus 5.6 at `medium` effort. Sonnet reads it first. An ordinary one then runs on Sonnet, and a line in the chat says so. ([Session routing](#session-routing))
+You can work as you did before. The status line and [the pane](#the-routing-pane) open with the session, the pane where your terminal is wide enough.
+
+**Your first prompt is sorted**, where you never changed Claude Code's default and it is Opus 5.6 at `medium` effort ([not on every account](#session-routing)). Sonnet reads it first. An ordinary one then runs on Sonnet, and a line in the chat says so. ([Session routing](#session-routing))
 
 The rest starts with Claude's first agent:
 
@@ -88,7 +90,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | Use a certain model for one piece of work | Say so in your prompt: "Use opus for the review." ([More](#asking-for-a-model)) |
 | Have Claude told what agents are good for, on long work | Set `delegation` to `on` |
 | Leave the built-in Explore on the model Claude Code gives it: your session's own, or from Fable mostly Opus | `{"agents": {"Explore": {"route": false}}}` in your [override file](#override-files) |
-| Have ordinary requests of your own run on Sonnet | Nothing to set if you never changed Claude Code's default, Opus 5.6 at `medium` effort: `session_routing` is at `auto`. If you saved a model or an effort above `medium`, or your default is another one, set it to `always` ([more](#session-routing)) |
+| Have ordinary requests of your own run on Sonnet | Nothing to set if you never changed Claude Code's default and it is Opus 5.6 at `medium` effort ([not on every account](#session-routing)): `session_routing` is at `auto`. If you saved a model or an effort above `medium`, or your default is another one, set it to `always` ([more](#session-routing)) |
 | Skip the check at the end of a turn | Set `verify_gate` to `false` |
 | Be asked when a session starts on a weak setup | In a terminal, run `/model-router check on`. In an app the question [mostly doesn't come](#the-session-check) |
 | Fix one agent's model | In your override file: `{"agents": {"my-agent": {"model": "opus"}}}` |
@@ -392,8 +394,10 @@ The note stays away where the session can't start an agent or runs as one itself
 
 With `session_routing` on, Model Router also chooses the model of your own conversation, and never one above your session's. So in a Sonnet session hard work stays on Sonnet. Set it in [`/config`](#configuration), where `off` leaves all your conversations alone. It has two ways to be on:
 
-- **`auto`**, the default, is for you if you never changed Claude Code's default, Opus 5.6 at `medium` effort. It acts only on that model at `medium` or below, in a session opened at a terminal or in an app, where nothing names a model. That means no settings file, no variable, no `--model` and no pick. In every other session, and in `claude -p`, it does nothing. It also does nothing if you opened the app from inside a Claude Code session. On a newer Opus it waits for an update of the plugin. The desktop app doesn't tell the plugin which effort you chose before your first prompt. At `high` that prompt can still go to Sonnet, and the next one comes back to Opus. Our benchmark had that model at `medium` too. In the first session where it acts, a line says so. The picker of `/model` also saves your pick for new sessions, so `auto` then leaves those alone too, until you choose the default there.
+- **`auto`**, the default, is for you if you never changed Claude Code's default and it is Opus 5.6 at `medium` effort. It acts only on that model at `medium` or below, in a session opened at a terminal or in an app, where nothing names a model. That means no settings file, no variable, no `--model` and no pick. In every other session, and in `claude -p`, it does nothing. It also does nothing if you opened the app from inside a Claude Code session. On a newer Opus it waits for an update of the plugin. The desktop app doesn't tell the plugin which effort you chose before your first prompt. At `high` that prompt can still go to Sonnet, and the next one comes back to Opus. Our benchmark had that model at `medium` too. In the first session where it acts, a line says so. The picker of `/model` also saves your pick for new sessions, so `auto` then leaves those alone too, until you choose the default there.
 - **`always`** is for you if you saved a model or an effort above `medium`, or if your default is another model. It acts in every session but one that runs as an agent (`claude --agent`), also in `claude -p`, unless you [pick a model for that session](#what-comes-before-session-routing). A model that only a settings file or a variable names doesn't stop it.
+
+**Some accounts start on another model**, and `auto` does nothing there. By [Claude Code's docs](https://code.claude.com/docs/en/model-config#default-model-setting), Claude Enterprise starts on Opus 5.5. Microsoft Foundry starts on Sonnet 5.6, and so does a `claude setup-token` token on a machine with no saved login. Some Bedrock setups start on an earlier Opus, and a gateway or your organization can set another model. To have your prompts sorted there, set `always`. On a cloud provider, a weaker model also needs [a variable or a list that names it](#what-comes-before-session-routing).
 
 As you send a prompt, a short request to Sonnet sorts it by the work it asks for. The prompt goes to the model for that work:
 

@@ -2,7 +2,7 @@
 
 <p align="center"><b>Opus for the hard work. Sonnet for the rest. No typing <code>/model</code> all day.</b></p>
 
-Model Router is a free Claude Code plugin that switches models for you. On Claude Code's default, Opus 5.6 at `medium` effort (how much Claude thinks), ordinary requests run on Sonnet, which costs half as much per token.
+Model Router is a free Claude Code plugin that switches models for you. On Opus 5.6 at `medium` effort (how much Claude thinks), Claude Code's default on [most accounts](docs/GUIDE.md#session-routing), ordinary requests run on Sonnet, which costs half as much per token.
 
 **It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone**, run by `claude -p` (one request, no chat) in a sandbox at <!--f effort-->medium<!--/f--> effort. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost **<!--f saved-->25% less<!--/f-->** on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: [why not use that?](#why-not-just-use-sonnet)
 
@@ -14,7 +14,7 @@ Model Router is a free Claude Code plugin that switches models for you. On Claud
 
 **In a session that is already open**, run `/reload-plugins` if the install ends by asking for it. A conversation that already had an answer keeps your model until you type `/clear`.
 
-**Nothing to set if you never changed Claude Code's default**, Opus 5.6 at `medium` effort. There `session_routing`, which is at `auto`, sorts your prompts [at a terminal or in an app](docs/GUIDE.md#session-routing). If you saved a model or an effort above `medium`, or have another default, set `session_routing` to `always` in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). After that change, type `/clear` in a conversation that is already open. No setting goes above the model of your session, which is your current run of Claude Code. Work on Sonnet uses Sonnet's own effort, even if you set yours higher. With `off` your own conversations stay as they are.
+**Nothing to set if you never changed Claude Code's default** and it is Opus 5.6 at `medium` effort ([not on every account](docs/GUIDE.md#session-routing)). There `session_routing`, which is at `auto`, sorts your prompts [at a terminal or in an app](docs/GUIDE.md#session-routing). If you saved a model or an effort above `medium`, or have another default, set `session_routing` to `always` in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). After that change, type `/clear` in a conversation that is already open. No setting goes above the model of your session, which is your current run of Claude Code. Work on Sonnet uses Sonnet's own effort, even if you set yours higher. With `off` your own conversations stay as they are.
 
 <!--block chart-saving-->
 
