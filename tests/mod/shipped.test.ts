@@ -176,3 +176,14 @@ test('the diagram of a redo shows what the router does in an Opus session', () =
   })]
   assert.deepEqual(drawn, ran.map(run => run.join(', ')))
 })
+
+test('each model-router.json on the guide is taken whole', () => {
+  const files = [...read('docs/GUIDE.md').matchAll(/^ *```json\n(.*?)^ *```|`(\{[^`]*\})`/gms)].map(([, block, inline]) => JSON.parse((block ?? inline)!) as Record<string, unknown>)
+    .filter(file => 'agents' in file || 'levels' in file || 'unnamed' in file)
+  assert.ok(files.length > 4)
+  for (const file of files) {
+    const { problems, held, registry } = build(shipped, file)
+    assert.deepEqual([problems, held], [[], []], JSON.stringify(file))
+    if ('unnamed' in file) assert.deepEqual(registry.data.unnamed, file.unnamed)
+  }
+})
