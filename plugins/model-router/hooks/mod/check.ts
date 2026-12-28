@@ -21,13 +21,14 @@ const UNCONFIRMED = "Model Router could not read this session's model, so it cou
 
 /** Keeps the effort Claude Code's logo names after the model, as in "with high effort": it does where --effort or a saved level sets one,
  *  and nothing else shows --effort before the first request. True where the logo names another than it did. */
-export function noteLogo(live: Live, { model, agent, isLive }: { model: string; agent: string | null; isLive: boolean }): boolean {
+export function noteLogo($: EngineInterface, live: Live, { model, agent, isLive }: { model: string; agent: string | null; isLive: boolean }): boolean {
   if (!isLive || agent !== null || !model) return false
   const [was, named] = [live.logo, / with (\w+) effort$/.exec(model)?.[1]]
   live.logo = isEffort(named) ? named : null
   if (live.logo === was) return false
   live.own = undefined
   if (live.logo !== live.effort) live.isShown = false
+  keepSession($, live)
   return true
 }
 

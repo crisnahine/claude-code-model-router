@@ -309,7 +309,7 @@ export const register: Register = (on, options) => {
   }).catch(passed)
 
   on('ui.render', { component: 'Welcome' }, ($, e, next) => {
-    if (noteLogo(live, e.props)) refresh($, live, desk)
+    if (noteLogo($, live, e.props)) refresh($, live, desk)
     return next(e)
   }).catch(passed)
   // Drawn for the person only.

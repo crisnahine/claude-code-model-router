@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
 import { host, person } from './host.ts'
+import { play } from './play.ts'
 import type { Desk } from '../../plugins/model-router/hooks/mod/board.ts'
 
 const { askAtStart, noteLogo, setCheck, startsAt } = await import('../../plugins/model-router/hooks/mod/check.ts')
@@ -16,7 +17,7 @@ async function open({ options = {}, settings, env, logo, ...more }: Setting = {}
   $.clock.sleep = async () => {}
   const did = person($, { model: 'claude-haiku-5-5', ...more })
   const live = begin({ ...ON, ...options })
-  if (logo) noteLogo(live, { model: logo, agent: null, isLive: true })
+  if (logo) noteLogo($, live, { model: logo, agent: null, isLive: true })
   const desk: Pick<Desk, 'asking'> = {}
   change({ $, live, did, desk })
   await askAtStart($, live, desk)
@@ -199,14 +200,27 @@ test('no effort is said to hold on an older version of the picked model, whose e
 })
 
 test('only the logo of the main conversation counts, and one that names no effort takes back the last', () => {
-  const live = begin(ON)
-  noteLogo(live, { model: 'Opus 5.6 with xhigh effort', agent: null, isLive: true })
-  noteLogo(live, { model: 'Opus 5.6 with low effort', agent: null, isLive: false })
-  noteLogo(live, { model: 'Opus 5.6 with low effort', agent: 'scout', isLive: true })
-  noteLogo(live, { model: '', agent: null, isLive: true })
+  const [{ $ }, live] = [host({}), begin(ON)]
+  noteLogo($, live, { model: 'Opus 5.6 with xhigh effort', agent: null, isLive: true })
+  noteLogo($, live, { model: 'Opus 5.6 with low effort', agent: null, isLive: false })
+  noteLogo($, live, { model: 'Opus 5.6 with low effort', agent: 'scout', isLive: true })
+  noteLogo($, live, { model: '', agent: null, isLive: true })
   assert.equal(live.logo, 'xhigh')
-  noteLogo(live, { model: 'Opus 5.6', agent: null, isLive: true })
+  noteLogo($, live, { model: 'Opus 5.6', agent: null, isLive: true })
   assert.equal(live.logo, null)
+})
+
+test('an effort that the logo names anew holds over a reload of the mod', async () => {
+  const session = await play({ isInteractive: true })
+  const says = async () => { const { text } = await session.fire('command.run', { command: 'model-router', args: '' }); return / at (\w+) effort/.exec(text)![1] }
+  await session.turn(async () => { await session.step({ effort: 'medium' }) }, { text: session.typed('go') })
+  // The slider of /effort moved.
+  await session.fire('ui.render', { component: 'Welcome', props: { model: 'Opus 5.6 with high effort', agent: null, isLive: true } })
+  const before = await says()
+  await session.rest()
+  session.load()
+  await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: true })
+  assert.deepEqual([before, await says()], ['high', 'high'])
 })
 
 test("staying and then not asking again turns the check off, which managed settings can't be asked for", async () => {
