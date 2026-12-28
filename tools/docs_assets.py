@@ -387,7 +387,7 @@ def diagram_stop_checks() -> str:
 @dataclasses.dataclass(frozen=True)
 class Snapshot:
     """Everything `build` reads, taken once: the plugin's version, its release date and its Claude Code floor, the
-    rule Claude reads for choosing a model, and the text of every page it rewrites."""
+    guide Claude reads for choosing a model, and the text of every page it rewrites."""
     version: str
     released: str
     claude_code: str

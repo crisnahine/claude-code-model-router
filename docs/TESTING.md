@@ -71,7 +71,7 @@ The 17 cases are in `plugins/model-router/evals`. Each one's `prompt.md` says wh
 
 ## The interactive features by hand
 
-No gate starts a session with a person at the prompt. Before a release, try these in a terminal with `claude --plugin-dir ./plugins/model-router` and an empty `CLAUDE_CONFIG_DIR` for each case. The rows from "Pick Opus" to `--continue` need the session check. For them, run `/model-router check on` with that folder first, then start a new session:
+No gate starts a session with a person at the prompt. Before a release, try these in a terminal with `claude --plugin-dir ./plugins/model-router` and an empty `CLAUDE_CONFIG_DIR` for each case. The rows from "Pick Opus" to `dontAsk` need the session check. For them, run `/model-router check on` with that folder first, then start a new session:
 
 | Do this | Expect |
 | :- | :- |
@@ -89,7 +89,7 @@ No gate starts a session with a person at the prompt. Before a release, try thes
 | Ask for a review by an agent from the same session | The call names no model, and the agent runs on Opus |
 | Ask for the review again with "Redo:" in front of its description | The agent runs on Opus one effort step higher |
 | `/model-router off`, `/model-router check on`, `/model-router view` | Each answers with no model turn. The status line says `routing off`, and the pane closes |
-| Set `session_routing` to `auto`, start on Opus 5.6 at `medium` with no model named, and ask for a small change | A notice says once what the option does. Then: "This conversation runs on Sonnet: ordinary work." The status line names Sonnet |
+| With `session_routing` at `auto`, its default, start on Opus 5.6 at `medium` with no model named, and ask for a small change | A notice says once what the option does. Then: "This conversation runs on Sonnet: ordinary work." The status line names Sonnet |
 | Type `/model opus` there, and ask for another small change | It runs on Opus, and a notice says that no prompt changes the model |
 | Type `/model-router on` there, and ask for one more | It runs on Sonnet again |
 

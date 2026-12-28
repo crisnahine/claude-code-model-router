@@ -65,6 +65,7 @@
 - The architecture page says where an agent's requests go out, where the options are read and what the key `session` holds.
 - A chart that no page shows any more fails a test. Two of the round of 26 December are gone.
 - The page of the bench says which script writes a round's `runs.csv`, and which classes its tasks have.
+- The table of checks by hand names every row that needs the session check, and starts from `auto` as the default.
 
 ## 0.3.3 - 2026-12-28
 
