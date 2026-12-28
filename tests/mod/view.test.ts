@@ -1322,12 +1322,13 @@ test('an answer keeps inside its window, is never wider than 100 columns, and br
   }
 })
 
-test('an app draws an answer with its own Markdown, line for line, and JSON or an error stays as Claude Code draws it', async () => {
+test('an app draws an answer with its own Markdown, line for line, and JSON in a code block. JSON in a terminal and an error stay as Claude Code draws them', async () => {
   const { $ } = engine({ routes: VIEW })
   const draw = (text: string, surface = 'desktop', isErrored = false) => drawAnswer($, { surface, props: { text, isErrored } } as any)
   assert.deepEqual(said(await draw('model-router: one\ntwo\n\n| a |\n| - |')), ['one  \ntwo\n\n| a |\n| - |'])
   assert.equal(said(await draw('model-router: one', 'terminal'))[0], '▁▃▅▇ Model Router')
-  assert.deepEqual([await draw('model-router: {"a": 1}'), await draw('model-router: broke', 'terminal', true)], [undefined, undefined])
+  for (const surface of ['desktop', 'vscode', 'mobile']) assert.deepEqual(said(await draw('model-router: {\n  "a": 1\n}', surface)), ['```json\n{\n  "a": 1\n}\n```'])
+  assert.deepEqual([await draw('model-router: {"a": 1}', 'terminal'), await draw('model-router: broke', 'terminal', true), await draw('model-router: broke', 'desktop', true)], [undefined, undefined, undefined])
 })
 
 test('the session is shown with its model, its effort where one is known, and the limits', () => {

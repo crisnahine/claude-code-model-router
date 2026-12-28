@@ -59,12 +59,14 @@ const SPOKEN = /^model-router: / // Claude Code puts the plugin's name before wh
 const ASIDE = 4 // the columns Claude Code keeps free beside a status line
 const ONE_LINE = /^[^|\n].*(?=\n[^|\n-])/gm // a line of text over another, which Markdown would run into one
 
-/** What /model-router answered. An app has a Markdown of its own; JSON and an error stay as Claude Code draws them. */
+/** What /model-router answered. An app draws it as Markdown, and JSON there needs a code block to keep its indents. A terminal keeps
+ *  Claude Code's own drawing of JSON, and each keeps that of an error. */
 export async function drawAnswer($: EngineInterface, e: RenderInput<'CommandOutput'>): Promise<RenderElement | undefined> {
   const text = e.props.text.replace(SPOKEN, '')
-  if (e.props.isErrored || text.startsWith('{')) return undefined
+  const isJson = text.startsWith('{')
+  if (e.props.isErrored || (isJson && e.surface === 'terminal')) return undefined
+  if (e.surface !== 'terminal') return $.ui.resolve(e).Markdown({ text: isJson ? `\`\`\`json\n${text}\n\`\`\`` : text.replace(ONE_LINE, '$&  ') })
   const view = (await $.state.get(ROUTES)).value
-  if (e.surface !== 'terminal') return $.ui.resolve(e).Markdown({ text: text.replace(ONE_LINE, '$&  ') })
   return terminalAnswer($.ui.resolve(e as RenderInput<'CommandOutput'> & { surface: 'terminal' }), text, await lookOf($, e.surface, view), e.viewport?.columns ?? 80)
 }
 
