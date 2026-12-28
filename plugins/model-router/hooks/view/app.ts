@@ -26,6 +26,7 @@ const [SESSION, LOOK] = [18, 12]
 const RECENT_MS = 2_000 // for as long a change of an agent's state is new
 const [LOW, FEW] = [20, 3] // in a pane with fewer rows than this the agents come before the map, with so many of those that are over
 const TIGHT = 0.3 // of a row. VS Code draws no step this small under its name
+const LIVELY = 8 // with more agents at work than this the marks of their cards stand still: 45 that moved took a quarter of a core in VS Code
 
 /** The same elements, whose pictures don't move. */
 const still = (kit: Kit): Kit => Object.create(kit, { Svg: { value: (props: Parameters<Kit['Svg']>[0]) => kit.Svg({ ...props, source: stilled(props.source) }) } }) as Kit
@@ -87,9 +88,10 @@ const OPENED = 100 // the cards of an open group
 function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow: boolean): RenderElement {
   const { acts, unfolded, open, gone = [], now } = shown
   const { working, trouble, ended, groups } = listOf(shown, isLow ? FEW : mostOf(shown))
+  const calm = working.length > LIVELY ? still(kit) : kit
   const draw = (agent: Agent): RenderElement => {
     const { appRow } = shown.look
-    const card = appRow && columns >= NARROW ? agentRow(kit, agent, shown, columns, appRow) : agentCard(kit, agent, shown, columns, isLow)
+    const card = appRow && columns >= NARROW ? agentRow(kit, agent, shown, columns, appRow) : agentCard(calm, agent, shown, columns, isLow)
     return surface === 'desktop' ? kit.Button({ key: `agent-${agent.id}`, plain: true, onPress: () => acts.unfold(agent.id), children: card }) : card
   }
   const drawGroup = (group: Group): RenderElement[] => {

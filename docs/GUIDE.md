@@ -341,7 +341,7 @@ A look is what the pane draws over its list. The agents in the list, their order
 
 The button **look** names the one that is on, and a press goes to the next. In a low pane with no room for the name, a notice says which look you came to. It changes at once, also while agents work. After Enter the focus stays on the button, so you can press Enter again. An hour that you opened stays open. `/model-router look` does the same where no pane is open, and with a name it goes to that one. Either saves the option [`look`](#options), so your next sessions start with it, also where you close the window right after the press. Other open ones follow once they read the settings again. The desktop app and VS Code don't let a plugin save an option, so there `look` goes on naming the old one. Model Router keeps your choice itself instead, and it counts in new sessions until you give `look` another value. Where the look can't be kept either way, it holds for this session alone, and a line says why.
 
-Each look holds still where you asked Claude Code (**Reduce motion** in `/config`) or your system for less motion. VS Code's own setting for that doesn't reach a plugin's pictures. A terminal also holds a look still while its window isn't in front.
+Each look holds still where you asked Claude Code (**Reduce motion** in `/config`) or your system for less motion. VS Code's own setting for that doesn't reach a plugin's pictures. A terminal also holds a look still while its window isn't in front. In an app the marks beside the agents stand still while more than eight work.
 
 ##### The cast
 
