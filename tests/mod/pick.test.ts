@@ -1911,3 +1911,33 @@ test('explain says too where the call goes past the model it names, and what hol
     assert.ok(reason.endsWith(end), `${end}\n${reason}`)
   }
 })
+
+test('the pane and the counts get the cause and the level of a call as they are', () => {
+  const [Redo, last, FORCE] = ['Redo: fix it', (model: string, level: string, effort: string) => ({ level, model, effort }) as NonNullable<Ask['last']>, { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }]
+  const plugin = (model: string | null = null) => ({ agent: 'worker', file: { source: 'plugin', model } })
+  const rows: [Machine, Ask, string][] = [
+    [{ session: NOW.opus, parent: NOW.haiku, isAliasOnly: true, options: { min_tier: 'opus' }, project: { availableModels: ['haiku'] } }, plugin(), 'floor opus, lookup'],
+    [{ session: NOW.opus, parent: NOW.fable, effort: 'max', isAliasOnly: true, options: { min_tier: 'fable' }, project: { availableModels: [] } }, plugin(), 'none, null'],
+    [{ session: NOW.opus, options: { min_tier: 'fable' }, repo: { agents: { 'web-fetch': { model: NOW.sonnet } } } }, { agent: 'web-fetch', file: { source: 'builtin' } }, 'floor fable, standard'],
+    [{ session: NOW.opus, options: { min_tier: 'fable' } }, { agent: 'web-fetch', file: { source: 'builtin' }, model: 'gpt-5' }, 'floor fable, lookup'],
+    [{ session: NOW.opus, effort: 'max' }, plugin('gpt-5'), 'agent, null'],
+    [{ session: NOW.opus, own: { agents: { worker: { model: `${NOW.opus}[1m]`, level: 'complex' } } } }, plugin('sonnet'), 'rule, complex'],
+    [{ session: NOW.opus, parent: NOW.opus, effort: 'max', isAliasOnly: true, own: { agents: { worker: { level: 'complex' } } } }, { agent: 'worker', file: { source: 'project', inherits: true } }, 'rule, complex'],
+    [{ session: NOW.opus, own: { agents: { worker: { model: NOW.sonnet } } } }, { agent: 'worker', model: NOW.sonnet }, 'call, standard'],
+    [{ session: NOW.opus, effort: 'low' }, { ...plugin('haiku'), model: 'fable' }, 'call, frontier'],
+    [{ session: 'corp-max' }, { agent: 'worker' }, 'unknown, null'],
+    [{ session: NOW.opus, mine: { ...FORCE, ANTHROPIC_DEFAULT_FABLE_MODEL: NOW.haiku }, theirs: { CLAUDE_CODE_SUBAGENT_MODEL: 'fable' } }, {}, 'none, lookup'],
+    [{ session: NOW.opus, isAliasOnly: true, mine: FORCE }, { ...plugin(), description: Redo }, 'up, hardest'],
+    [{ session: NOW.opus, mine: FORCE }, { description: Redo, last: last('fable', 'frontier', 'max') }, 'force, hardest'],
+    [{ session: 'claude-mythos-5-2', options: { min_tier: 'sonnet' }, mine: FORCE }, { agent: 'worker', description: Redo, last: last('opus', 'complex', 'high') }, 'force, frontier'],
+    [{ session: NOW.opus, effort: 'max', options: { min_tier: 'fable' } }, { ...FORK, description: Redo }, 'up, frontier'],
+    [{ session: NOW.opus, effort: 'max' }, { ...FORK, description: Redo }, 'same, hardest'],
+    [{ session: NOW.opus, parent: NOW.haiku, own: { agents: { worker: { model: 'haiku' } } } }, { ...plugin(), description: Redo }, 'up, standard'],
+    [{ session: NOW.opus, mine: { CLAUDE_CODE_EFFORT_LEVEL: 'max' } }, { description: Redo, last: last('fable', 'frontier', 'high') }, 'up, frontier'],
+    [{ session: NOW.opus, isAliasOnly: true }, { agent: 'worker', file: { source: 'project', model: 'fable' }, description: Redo }, 'project, hardest'],
+  ]
+  for (const [machine, ask, expected] of rows) {
+    const { because, level } = call({ effort: 'high', ...machine }, ask).decision
+    assert.equal(`${because?.kind}${because && 'on' in because ? ` ${because.on}` : ''}, ${level}`, expected, JSON.stringify([machine, ask]))
+  }
+})
