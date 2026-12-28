@@ -96,7 +96,7 @@ function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow:
       ...(more > 0 ? [kit.Text({ size: 'footnote', dimColor: true, children: `${more} more, without a line of their own` })] : [])]
   }
   const head = (title: string, ...buttons: RenderElement[]): RenderElement => kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', children: [kit.Text({ weight: 'semibold', children: title }),
-    ...(buttons.length > 1 ? [kit.Box({ columnGap: 'sm', flexShrink: 0, children: buttons })] : buttons)] })
+    ...(buttons.length > 1 ? [kit.Box({ columnGap: 'sm', rowGap: TIGHT, flexWrap: 'wrap', children: buttons })] : buttons)] })
   const details = surface === 'desktop' ? [] : [kit.Button({ key: 'details', label: unfolded === ALL ? 'Hide details' : 'Show details', onPress: () => acts.unfold(ALL) })]
   const seen = kit.Button({ key: 'seen', label: 'Seen', onPress: () => acts.putAway(trouble.map(sightOf)) })
   const isParted = trouble.length > 0

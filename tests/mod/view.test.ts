@@ -847,6 +847,9 @@ test('no agent is said to be able to start only where the router refuses every c
 test("in the narrowest side bar the cost goes below the counts, where beside them it would be cut", () => {
   const wrapOf = (columns: number): unknown => all(appPane(kit(), shown({ manner: 'app' }), 'vscode', columns), 'Box').find(({ props }) => props.alignItems === 'flex-end' && props.justifyContent === 'space-between')!.props.flexWrap
   assert.deepEqual([18, 23, 24, 52].map(wrapOf), ['wrap', 'wrap', 'nowrap', 'nowrap'])
+  const failed = { ...BOARD, agents: BOARD.agents.map(one => ({ ...one, status: 'failed' })) }
+  const buttons = all(appPane(kit(), shown({ manner: 'app', board: failed }), 'vscode', 18), 'Box').filter(({ props }) => below(props.children).some(({ props }) => props?.key === 'seen')).at(-1)!
+  assert.deepEqual([buttons.props.flexWrap, buttons.props.flexShrink], ['wrap', undefined], 'Seen goes below Show details')
 })
 
 test('the button of an app that turns routing off stays where it is pressed, so a second press turns it on again', () => {

@@ -239,7 +239,7 @@ export const cast: Look = {
         const [{ name, work, out, count }, [, told]] = [model, statesIn(model, 'app')]
         const rest = out ?? (count ? `${count} in all` : isNew ? work ?? NONE : NONE)
         return kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [kit.Svg({ ...face('working', name), alt: '' }),
-          kit.Box({ flexDirection: 'column', flexShrink: 1, children: text([{ text: modelName(name), strong: true }, ...(told ? [{ text: ' ' }, ...told] : []), { text: ` · ${rest}`, dim: true }]) })] })
+          kit.Box({ flexDirection: 'column', flexShrink: 1, children: text([{ text: modelName(name), strong: true }, ...(told ? [{ text: ' ' }, ...told] : []), { text: `\u00a0· ${rest}`, dim: true }]) })] })
       }) })
       return isNarrow ? lines : kit.Box({ flexDirection: 'column', rowGap: 0.8, children: [kit.Svg(pictureOf(scene, width)), lines] })
     }

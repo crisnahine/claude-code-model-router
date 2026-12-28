@@ -72,7 +72,7 @@ export function appBoard(kit: AppKit, scene: Scene, width: number): RenderElemen
   const spent = sum ? [kit.Box({ flexDirection: 'column', alignItems: 'flex-end', flexGrow: 1, children: [kit.Text({ size: 'title', weight: 'semibold', tabular: true, children: sum }), kit.Text({ size: 'footnote', dimColor: true, children: `${whole.isShort ? 'at least ' : ''}estimated` })] })] : []
   return kit.Box({ flexDirection: 'column', rowGap: 0.6, children: [
     kit.Box({ alignItems: 'flex-start', columnGap: APART, rowGap: 0.5, flexWrap: 'wrap', children: [...numbers, ...spent] }),
-    kit.Box({ alignItems: 'center', columnGap: APART, rowGap: 0.3, flexWrap: 'wrap', children: models.map(({ name, count, usd, isShort, out, states }) => kit.Box({ alignItems: 'center', columnGap: 0.6, flexWrap: 'nowrap', flexShrink: 0, children: [mark(name),
+    kit.Box({ alignItems: 'center', columnGap: APART, rowGap: 0.3, flexWrap: 'wrap', children: models.map(({ name, count, usd, isShort, out, states }) => kit.Box({ alignItems: 'center', columnGap: 0.6, flexWrap: 'nowrap', children: [mark(name),
       kit.Text({ size: 'footnote', tabular: true, children: [kit.Text({ ...(states.working ? { weight: 'semibold' as const } : {}), children: cut(modelName(name), 14, 'app') }), kit.Text({ dimColor: true, children: ` ${out && !count ? 'out' : count}${usd ? ` ${sumOf(usd, isShort)}` : ''}` })] })] })) }),
   ] })
 }
