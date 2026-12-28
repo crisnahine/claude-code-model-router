@@ -9,6 +9,7 @@ import type { Call } from '../core/call'
 import type { Check } from '../core/checks'
 import { BUILT_IN } from '../core/claude'
 import type { Meant } from '../core/claude'
+import { isMistyped } from '../core/config'
 import { PICKED, stayText } from '../core/conversation'
 import type { Choice, Left } from '../core/conversation'
 import { bare, isTested } from '../core/ids'
@@ -408,11 +409,13 @@ export type Look = { world: World; setup: Setup; server: string; marks: Marks; n
  *  main one's. */
 export async function look($: EngineInterface, live: Live, { parent, isNested = false }: { parent?: string; isNested?: boolean } = {}): Promise<Look> {
   const [machine, all, named] = await readTogether($, live)
+  const { settings: { policy, flag, user } } = machine
+  if (isMistyped([policy, flag, user])) live.options = { ...live.options, session_routing: 'off' }
   const sessionModel = ownOf(live, named)
   const now = Date.now()
   const server = serverOf(machine)
   const marks = settled(marksAt(all, server), now)
-  const world = worldOf({ ...machine, marks, now, switched: live.book.switched, sessionModel })
+  const world = worldOf({ ...machine, options: live.options, marks, now, switched: live.book.switched, sessionModel })
   return { world, setup: new Setup(world.from({ parent: parent || (isNested ? null : sessionModel), nested: isNested, sessionModel })), server, marks, now }
 }
 

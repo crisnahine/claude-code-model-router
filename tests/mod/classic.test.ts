@@ -2861,6 +2861,10 @@ test('the first prompt brings the rule for choosing a model, once, and so does a
   refusing(fs.promises, 'writeFile', 'EPERM', path => path.startsWith(bare.data))
   try {
     for (const event of [{ tool_name: 'Workflow' }, { tool_name: 'Workflow' }]) assert.equal(await bare.said('workflow', { ...event, model: 'claude-opus-5-6' }), '', 'a folder that takes no record')
+    for (const tool_use_id of ['t1', 't2']) {
+      await bare.agent({}, { tool_use_id })
+      assert.ok(!(await bare.said('answered', { tool_use_id, tool_name: 'Agent', tool_input: { description: 'Fix it', prompt: 'x' }, tool_response: { status: 'completed', agentId: 'a1' }, model: 'claude-opus-5-6' })).includes(BRIEFS), 'nor beside an agent')
+    }
   } finally { allowing() }
   const before = m.session()
   assert.equal(await m.send('compacted', { source: 'compact', model: 'claude-sonnet-5-6', agent_id: 'a1' }), null, 'an agent\'s conversation')

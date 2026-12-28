@@ -619,6 +619,12 @@ test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 
   const RUNS = 'This conversation runs on Sonnet: ordinary work.'
   assert.deepEqual(await goes(), ['sonnet', 1, [TOLD, RUNS]])
   assert.deepEqual(await goes({ options: {} }), ['sonnet', 1, [TOLD, RUNS]], 'also where nobody set the option')
+  // Claude Code puts the default in place of a value that the option doesn't take, and whoever typed that one didn't ask for it.
+  const typed = (value: unknown) => ({ options: { session_routing: 'auto' }, settings: { user: { pluginConfigs: { 'model-router@claude-code-model-router': { options: { session_routing: value } } } } } })
+  assert.deepEqual([await goes(typed('Off')), await goes(typed(false)), (await goes(typed('auto'))).slice(0, 2)], [[OPUS, 0, []], [OPUS, 0, []], ['sonnet', 1]])
+  // Where Sonnet is blocked nothing can be sorted, so nothing tells of it.
+  const blocked = await talk({ options: auto, isInteractive: true, settings: { policy: { deniedModels: ['sonnet'] } } })
+  assert.deepEqual([await blocked.says('list it'), blocked.seen.logs], [[OPUS], []])
   assert.deepEqual([await goes({ options: {}, isInteractive: false }), await goes({ options: {}, settings: { user: { model: 'opus' } } })], [[OPUS, 0, []], [OPUS, 0, []]])
   for (const how of [{ effort: 'low' }, { model: `${OPUS}[1m]` }, { settings: { user: { effortLevel: 'high' } } }]) assert.deepEqual((await goes(how)).slice(0, 2), ['sonnet', 1], JSON.stringify(how))
   const stays: Dict[] = [{ effort: 'high' }, { model: FABLE }, { model: SONNET }, { model: 'claude-opus-5-5' }, { isInteractive: false }, { env: { ANTHROPIC_MODEL: 'opus' } }, { env: { ANTHROPIC_DEFAULT_MODEL: 'opus' } }, { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: OPUS } },
@@ -628,6 +634,7 @@ test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 
   // An app says that it draws a session only after its first prompt, and what runs in there has its variables.
   const app = { isInteractive: false, env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } }
   assert.deepEqual([(await goes(app)).slice(0, 2), (await goes(app, 'claude -p list it')).slice(0, 2)], [['sonnet', 1], [OPUS, 0]])
+  assert.deepEqual((await goes({ ...app, env: { ...app.env, CLAUDECODE: '1' } })).slice(0, 2), [OPUS, 0], 'a run of the Agent SDK that something in there started')
   // It draws no logo, so only its command line tells of an effort that it starts with, also once the mod is loaded again.
   for (const [args, on] of [['--effort high', OPUS], ['--effort=xhigh --verbose', OPUS], ['--effort medium', 'sonnet'], ['--effort loud', 'sonnet']] as const) {
     const effort = /high|xhigh/.exec(args)?.[0] ?? 'medium'
@@ -932,6 +939,11 @@ test('usage counts the conversation by model and the requests that sorted its pr
   const off = await talk({ options: { session_routing: 'off' } })
   await off.says('list it')
   assert.equal(await usage(off), 'No activity recorded in the last 7 days.', 'without the option nothing is counted')
+  for (const how of [{}, { isInteractive: true, model: FABLE }, { isInteractive: true, settings: { user: { model: 'opus' } } }]) {
+    const alone = await talk({ options: {}, ...how })
+    await alone.says('list it')
+    assert.equal(await usage(alone), 'No activity recorded in the last 7 days.', `nor where \`auto\` leaves it alone: ${JSON.stringify(how)}`)
+  }
   // Nor once it is off again. The command line is read only while the conversation is on another model.
   for (const ends of [async (one: typeof s) => { one.load({ session_routing: 'off' }); await one.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false }) }, (one: typeof s) => one.fire('command.run', { command: 'model-router', args: 'off' })]) {
     const once = await talk({ answers: { list: 'sonnet' } })
@@ -946,6 +958,18 @@ test('usage counts the conversation by model and the requests that sorted its pr
   const { run } = left.$.process
   left.$.process.run = async (argv: string[]) => { assert.notEqual(argv[0], 'sh', 'the command line is read'); return run(argv) }
   assert.deepEqual([await left.says('list it'), await usage(left)], [[OPUS], 'No activity recorded in the last 7 days.'])
+  // One that Claude Code resumes on the model it was moved to goes back to the session's own, and isn't counted either.
+  const back = await talk({ options: { session_routing: 'off' }, model: SONNET, begin: false })
+  back.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] })
+  await back.state.set('model-router.book', { stay: { on: 'sonnet', own: OPUS } })
+  await back.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', from_model: OPUS, to_model: SONNET, source: 'resume' }, async () => ({}))
+  await back.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+  assert.deepEqual([await back.says('list it'), await usage(back)], [[OPUS], 'No activity recorded in the last 7 days.'])
+  // With `always` one whose model the person picked is counted too.
+  const picked = await talk({ answers: { list: 'sonnet' } })
+  await picked.picks('Opus 5.6')
+  await picked.says('list it')
+  assert.match(await usage(picked), /\| claude-opus-5-6 \| 1 \| 11 \|/)
 })
 
 test('a prompt that is stopped before any answer moves nothing, also while it is sorted', async () => {

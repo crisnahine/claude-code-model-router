@@ -958,7 +958,7 @@ def conversation_model(h):
     ran = h.session(prompt=f"{GO} design", args=["--continue"], **auto)
     yield "and a harder prompt goes to that one", ran.on("main", "opus")
     h.session(prompt=f"{GO} list", **auto)
-    ran = h.session(agent("A"), prompt=f"{GO} list more", args=["--continue"], **{**auto, "options": None})
+    ran = h.session(agent("A"), prompt=f"{GO} list more", args=["--continue"], **{**auto, "options": {"session_routing": "off"}})
     yield "with the option off again a resumed one goes back to the session's own, and so does its agent", ran.on("main", "opus") and ran.on("A", "opus") and not ran.models("sorter")
     ran = h.session(prompt=f"{GO} list", env={"CLAUDE_CODE_MAX_RETRIES": "2"}, **{**auto, "settings": {"model": "opus", "fallbackModel": ["claude-fable-5-2"]}, "fails": ("main claude-sonnet", "main claude-opus")})
     yield "where the chosen and the session's own model fail, the person's fallback model answers", {"claude-sonnet-5-6", "claude-opus-5-6"} <= set(ran.models()) and "claude-fable" in ran.models()[-1] and "REPORT-main" in ran.out
@@ -968,7 +968,7 @@ def conversation_model(h):
     yield "also under managed settings, where no mod hears of that switch", ran.on("main", "sonnet") and ran.on("A", "opus")
     ran = h.session(prompt=f"{GO} design", args=["--continue"], **lists)
     yield "and there a harder prompt goes to the session's own too", ran.on("main", "opus")
-    for label, how in (("without the option", {"options": None}), ("with `--model`", {"model": "opus"}), ("at `auto`, which leaves `claude -p` alone,", {"options": {"session_routing": "auto"}, "settings": None})):
+    for label, how in (("with the option off", {"options": {"session_routing": "off"}}), ("as installed", {"options": None}), ("with `--model`", {"model": "opus"}), ("at `auto`, which leaves `claude -p` alone,", {"options": {"session_routing": "auto"}, "settings": None})):
         ran = h.session(prompt=f"{GO} list", **{**auto, **how})
         yield f"{label} nothing is sorted or moved", ran.on("main", "opus") and not ran.models("sorter")
     first, second, third = h.chat("/model opus", f"{GO} list", f"{GO} list more", sorts=sorts)

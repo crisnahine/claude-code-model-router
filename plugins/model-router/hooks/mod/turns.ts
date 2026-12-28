@@ -59,9 +59,10 @@ async function readStart($: EngineInterface, live: Live, canBeMate: boolean): Pr
   live.mate = canBeMate && MATE.test(started) ? unheld() : undefined
 }
 
-/** Whether an app started this session for a person, which it says only later. What runs in such a session has the same variables, a `claude -p` too. */
+/** Whether an app started this session for a person, which it says only later. What runs in such a session has the same variables, a `claude -p` too, and CLAUDECODE besides
+ *  (measured on 2.1.358). */
 async function isApps($: EngineInterface, live: Live): Promise<boolean> {
-  if (!['settings', 'plugins'].includes(await optionsAt($))) return false
+  if (!['settings', 'plugins'].includes(await optionsAt($)) || truthy(await $.env.get('CLAUDECODE'))) return false
   const started = `${await commandLine($)} `
   const effort = / --effort[= ](\S+) /.exec(started)?.[1]
   if (live.typed === undefined && isEffort(effort)) live.typed = effort // an app draws no logo that names it
@@ -78,8 +79,8 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   await giveBackLast($, live)
   $.ui.invalidate('tool.describe') // the answer of a load before this one
   live.runsAsAgent = await $.session.info().then(({ agentType }) => !!agentType, () => false)
-  if (hasLimits(live)) { // also with the routing off, which /model-router on can turn on
-    const canBeMate = isInteractive && truthy(await $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS').catch(() => undefined))
+  const canBeMate = isInteractive && truthy(await $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS').catch(() => undefined)) // whose prompts choose no model
+  if (hasLimits(live) || (canBeMate && switches(live).sessionRouting !== 'off')) { // also with the routing off, which /model-router on can turn on
     const read = readStart($, live, canBeMate).catch(() => {})
     if (canBeMate) await read // its first request is held too
   }
