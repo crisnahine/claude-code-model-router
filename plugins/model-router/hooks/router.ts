@@ -263,6 +263,13 @@ export const register: Register = (on, options) => {
     return done
   }).catch(passed)
 
+  // A setting changed while the session is open counts in the pane at once, such as the one for less motion.
+  on('classic.ConfigChange', async ($, e, next) => {
+    const done = await next(e)
+    refresh($, live, desk)
+    return done
+  }).catch(passed)
+
   // `agent.spawn` tells of every agent but one that a skill runs in.
   on('classic.SubagentStart', async ($, e, next) => {
     await wake($, live)

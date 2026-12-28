@@ -99,6 +99,21 @@ test("the drawings are told that Claude Code's own setting asks for less motion,
     [undefined, true, undefined, true, undefined])
 })
 
+test('a setting for less motion that changes while the session is open reaches the pane without a prompt', async () => {
+  const user: Record<string, unknown> = {}
+  const s = await play({ isInteractive: true, settings: { user } })
+  await s.fire('command.run', { command: 'model-router', args: '' })
+  await s.rest()
+  const told: unknown[] = []
+  for (const value of [true, false]) {
+    user.prefersReducedMotion = value
+    await s.fire('classic.ConfigChange', { hook_event_name: 'ConfigChange', source: 'user_settings' }, async () => ({}))
+    await s.rest()
+    told.push((await s.state.get('model-router.routes') as any).still)
+  }
+  assert.deepEqual(told, [true, undefined])
+})
+
 test('a session opened again in an app names no effort in the pane until a request or the person shows it, since the app tells of none', async () => {
   const ANSWERED = [{ role: 'user', text: 'hello' }, { role: 'assistant', text: 'ok', toolUses: [] }]
   for (const [surface, rows, before] of [['desktop', ANSWERED, undefined], ['vscode', ANSWERED, undefined], ['terminal', ANSWERED, 'medium'], ['desktop', [], 'medium'], ['vscode', ANSWERED.slice(0, 1), 'medium']] as const) {

@@ -69,7 +69,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `prompt.submit`, `session.append`, `skill.prompt`, `classic.Stop` | A prompt, a row beside it, a skill that was loaded, and that the turn is about to end |
 | `agent.offer`, `tool.describe`, `tool.offer`, `prompt.attachment`, `attribution.text` | What Claude or an agent is about to read: the types of agents, the tools, the lists beside a prompt, and the line that signs a commit |
 | `tool.call`, `agent.spawn`, `classic.SubagentStart`, `turn.start`, `turn.step`, `session.compact`, `agent.report`, `turn.complete` | A tool call, and an agent from its start to its report |
-| `classic.PostModelSwitch`, `settings.read`, `command.run` | A change of the model or of a setting, and `/model-router` or `/effort` typed |
+| `classic.PostModelSwitch`, `classic.ConfigChange`, `settings.read`, `command.run` | A change of the model or of a setting, and `/model-router` or `/effort` typed |
 | `ui.render`, `ui.fault`, `ui.close` | A drawing is due, a file that moves a picture failed, and the person closed the pane |
 
 | Files | Own |
