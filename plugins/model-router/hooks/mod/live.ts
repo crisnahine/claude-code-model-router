@@ -110,6 +110,7 @@ export type Loop = {
   isListed?: boolean // Claude Code's list was asked whether somebody set its effort
   row?: AgentInfo // how Claude Code listed it after its latest answer or report
   held: Hold | undefined // what its last request was held to; undefined for one this mod saw no request of
+  ownHeld?: Hold | undefined // the same of its last one on the model that it begins each run on
   isOver?: boolean | undefined // its own model is above max_tier, unset until a request showed that
   isLeft: boolean // its last compaction left the conversation as it was, since no summary could be asked for
   summaries: (ModelUsage & { model: string }) | null // the tokens of the summaries made for it here

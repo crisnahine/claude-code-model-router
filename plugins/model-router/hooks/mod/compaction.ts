@@ -8,7 +8,7 @@ import { PRINCIPLE } from '../core/notes'
 import { isDict, truthy } from '../core/text'
 import { effortNow, look } from './live'
 import type { Live, Loop } from './live'
-import { added, heldBy, hold, modelOf } from './requests'
+import { added, capOf, heldBy, hold, modelOf } from './requests'
 
 const TIMEOUT = 600_000 // a provider ends a request at ten minutes
 const FILES = 20 // the files a summary names
@@ -157,13 +157,13 @@ export const notCompacted = (why: string): string =>
   `Model Router did not compact this agent's conversation, since Claude Code would do it on a model outside max_tier or min_tier and no summary could be made inside them: ${why}.`
 
 /** Compacts an agent's conversation. One this mod saw no request of, as a fork that starts long or after a reload of the mod, is judged
- *  by the model it is listed on, else by the session's. So is a teammate in a pane of its own, since /model can have moved that since its last request. A skip
- *  ends the agent. */
+ *  by the model it is listed on, and one that isn't, as a workflow's, counts as the strongest under `max_tier`. So is a teammate in a pane of its own,
+ *  since /model can have moved that since its last request. A skip ends the agent. */
 export async function compactAgent($: EngineInterface, live: Live, e: SessionCompactInput,
   next: (e: SessionCompactInput) => Promise<SessionCompactResult>): Promise<SessionCompactResult> {
   const [loop, isMate] = [heldBy(live, e.agentId), e.agentId === undefined]
   const isUnseen = !isMate && loop.held === undefined
-  const held = isMate || isUnseen ? await hold($, live, { model: await modelOf($, e.agentId) ?? await $.session.model(), first: null, sent: null, again: false }) : loop.held
+  const held = isMate || isUnseen ? await hold($, live, { model: await modelOf($, e.agentId) ?? (capOf(live) ? '' : await $.session.model()), first: null, sent: null, again: false }) : loop.held
   if (!held) {
     const made = await losesCache($, live, loop).catch(() => false) ? await compactOn($, loop, e) : ''
     return typeof made === 'string' ? next(e) : made

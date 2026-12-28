@@ -74,8 +74,10 @@ export async function holdRequest($: EngineInterface, live: Live, { agentId, mod
   loop.first ??= model
   loop.count = messageCount
   const held = await hold($, live, step)
-  if (held && 'model' in held && !step.again && loop.first === model) loop.sent = held.model
+  const isOwn = !step.again && loop.first === model
+  if (held && 'model' in held && isOwn) loop.sent = held.model
   loop.held = switches(live).mode === 'auto' ? held : undefined
+  if (isOwn) loop.ownHeld = loop.held
   // It stays so on a fallback chain's other model, since the agent's own is the same.
   loop.isOver = capOf(live) ? loop.isOver || (!!held && 'model' in held && held.isOver) : undefined
   return held

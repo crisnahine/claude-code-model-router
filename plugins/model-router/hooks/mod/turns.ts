@@ -194,6 +194,7 @@ export function agentTurn($: EngineInterface, live: Live, agentId: string, { tex
     loop.past = [...loop.past, run].slice(-PAST)
   }
   loop.run = { ...newRun(), turnId, startedAt: Date.now() }
+  loop.held = loop.ownHeld // a chain's model was for the last run alone
   void beforeShell($, live, agentId)
 }
 
