@@ -48,7 +48,7 @@ WINDOW = 990_000
 LONG, BIG, PAST = "LONG-TURN-PASS-4417", "echo " + "x" * 4500, "past-the-line"
 FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the note comes
 OPENS = "Model Router: how to choose the `model`"  # how the rule stands under the list of agents
-GUIDE, NOTE = "## Which model", "Some of what is left may go better to agents"  # how the rule for choosing a model and the hand-off note open
+GUIDE, NOTE = "## Which model", "Some of what is left may go better to agents"  # how the guide for agents and the hand-off note open
 SESSION_TIMEOUT = 300  # seconds for one session
 PLANTED = ("CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "HOME", "USERPROFILE",
            "HOMEDRIVE", "HOMEPATH")
@@ -95,7 +95,7 @@ def answer(body: dict) -> tuple[str, dict]:
 
 
 def guide_in(body: dict) -> str:
-    """The rule for choosing a model as it stands under the list of agents, every time it stands in a request. None where a tool's description has it."""
+    """The guide for agents as it stands under the list of agents, every time it stands in a request. None where a tool's description has it."""
     if any(GUIDE in tool["description"] for tool in body["tools"]):
         return ""
     texts = [text for message in body["messages"] for part in ([{"text": message["content"]}] if isinstance(message["content"], str) else message["content"]) if GUIDE in (text := part.get("text", ""))]

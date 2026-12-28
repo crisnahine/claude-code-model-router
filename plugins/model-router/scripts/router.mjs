@@ -903,12 +903,12 @@ function withoutProject(reg, facts, settings) {
 function topOf(reg, facts, settings, { rule, ownModel, pinned: pinned2, requested: requested2, envDefault }) {
   if (!facts.bound) return null;
   const mine = unmoved(facts);
-  const ruled2 = reg.family(rule.model) && runsAs(reg, mine, rule.model);
+  const ruled = reg.family(rule.model) && runsAs(reg, mine, rule.model);
   return reg.strongest([
     facts.bound,
     withoutProject(reg, facts, settings),
     runsAs(reg, mine, facts.toolInput.model),
-    ruled2,
+    ruled,
     reg.trustedModel(rule.level),
     pinned2 && facts.definition?.source !== "project" ? runsAs(reg, mine, ownModel) : null,
     envDefault && !(requested2 || pinned2 || facts.projectPins.has(VARIABLE)) ? runsAs(reg, inVariable(mine), settings.subagentModel) : null
@@ -2806,7 +2806,7 @@ function guideNote(setup, isChange = false) {
 
 ${guide}`;
 }
-function ruleOf(setup) {
+function guideMark(setup) {
   const guide = guideOf(setup);
   return guide ? hashOf(guide) : null;
 }
@@ -3153,10 +3153,10 @@ var asking = (book, reg, text2) => ({ ...book, asked: [.../* @__PURE__ */ new Se
 var counted = (book, changed, isRedo) => ({ ...book, tally: { calls: book.tally.calls + 1, changed: book.tally.changed + Number(changed), redos: book.tally.redos + Number(isRedo) } });
 var later = (book, line) => line && !book.lines.includes(line) ? { ...book, lines: [...book.lines, line].slice(-LINES2) } : book;
 var unbriefed = ({ isBriefed: _, ...book }) => book;
-var ruled = (book, setup) => ({ ...book, rule: ruleOf(setup) });
-function atRule(book, setup) {
-  const isSame4 = book.rule === void 0 || book.rule === ruleOf(setup);
-  return { book: isSame4 ? book : ruled(book, setup), said: isSame4 ? [] : [guideNote(setup, true)] };
+var guided = (book, setup) => ({ ...book, rule: guideMark(setup) });
+function atGuide(book, setup) {
+  const isSame4 = book.rule === void 0 || book.rule === guideMark(setup);
+  return { book: isSame4 ? book : guided(book, setup), said: isSame4 ? [] : [guideNote(setup, true)] };
 }
 function owed(book, verifyGate, isBack, now) {
   const work = byClock(book.work, now);
@@ -6661,18 +6661,18 @@ var MACHINE = /^\s*<(?:task-notification|command-[\w-]+|bash-[\w-]+|local-comman
 var REPORT2 = /^\s*<task-notification(?![\w-])/;
 var ALONE = /^(?:sdk-|claude-code-github-action$)/;
 var isPersons = (source, text2) => (source === void 0 || source === "user" || source === "sdk") && !DELIVERED.test(text2) && !MACHINE.test(text2);
-var RULE = /^Model Router: (?:(?:how to choose|from now on, choose) the `model`|what stands under "Which model")/m;
+var GUIDE = /^Model Router: (?:(?:how to choose|from now on, choose) the `model`|what stands under "Which model")/m;
 function standing({ notes, from }, { isOpen: isOpen2, book, stood }, setup) {
   if (from === null) return isOpen2 ? book.rule : void 0;
   if (from !== "note") return from === "known" ? stood?.rule : void 0;
   const gave = [setup, ...[null, ...setup.inside()].map((model) => under2(setup, model))].find((one) => notes.at(-1).includes(guideOf(one) ?? "\0"));
-  return gave ? ruleOf(gave) : /^Model Router: what stands/m.test(notes.at(-1)) ? null : "other";
+  return gave ? guideMark(gave) : /^Model Router: what stands/m.test(notes.at(-1)) ? null : "other";
 }
 function serves(rule, setup) {
   if (rule === null) return false;
-  if (!setup.input.sessionModel) return setup.inside().some((model) => rule === ruleOf(under2(setup, model)));
+  if (!setup.input.sessionModel) return setup.inside().some((model) => rule === guideMark(under2(setup, model)));
   const [early, now] = [under2(setup, null), guideOf(setup)];
-  return !!now && rule === ruleOf(early) && now.split("\n").every((line) => !line.startsWith("- ") || guideOf(early).includes(line));
+  return !!now && rule === guideMark(early) && now.split("\n").every((line) => !line.startsWith("- ") || guideOf(early).includes(line));
 }
 async function tell(hook, change) {
   let said = [];
@@ -6701,12 +6701,12 @@ async function onPrompt(hook) {
   const text2 = typeof prompt === "string" ? prompt : "";
   const found = await look(hook);
   const { setup, session, session: { isOpen: isOpen2 }, world: { options: { mode, verifyGate } } } = found;
-  const told2 = await toldIn(transcript_path, session.stood?.at ?? null, (note) => RULE.test(note));
+  const told2 = await toldIn(transcript_path, session.stood?.at ?? null, (note) => GUIDE.test(note));
   const rule = standing(told2, session, setup);
   const lost = told2.from ? session.brought.filter((line) => !told2.notes.some((note) => note.includes(line))) : [];
   const stood = told2.last ? { at: told2.last, ...rule === void 0 ? {} : { rule } } : null;
   const isServed = rule !== void 0 && serves(rule, setup);
-  const guide = (book) => rule === void 0 ? { book: ruled(book, setup), said: [guideNote(setup) ?? []].flat() } : isServed ? { book: { ...book, rule }, said: [] } : atRule({ ...book, rule }, setup);
+  const guide = (book) => rule === void 0 ? { book: guided(book, setup), said: [guideNote(setup) ?? []].flat() } : isServed ? { book: { ...book, rule }, said: [] } : atGuide({ ...book, rule }, setup);
   if (mode !== "auto") return isOpen2 || rule !== void 0 ? { said: await tell(hook, ({ book }) => ({ ...guide(book), stood, brought: lost })) } : null;
   const greeted = isOpen2 ? [] : await greeting(hook, found);
   const isReport = REPORT2.test(text2) || isHandBack(text2);
@@ -6774,7 +6774,7 @@ async function onSkill(hook) {
 async function onCompact(hook) {
   if (hook.agentId) return null;
   const { setup } = await look(hook);
-  await hook.store.edit((was) => ({ ...seen(hook, was), isOpen: true, book: ruled(unbriefed(was.book), setup), stood: null, brought: [] }));
+  await hook.store.edit((was) => ({ ...seen(hook, was), isOpen: true, book: guided(unbriefed(was.book), setup), stood: null, brought: [] }));
   const guide = guideNote(setup);
   return guide ? { said: [guide] } : null;
 }

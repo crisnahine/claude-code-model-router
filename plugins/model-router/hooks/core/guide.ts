@@ -1,9 +1,9 @@
-// The rule Claude chooses an agent's model by. It stands under the list of agents, which Claude has read as it writes the call, with the work
+// The guide Claude chooses an agent's model by. It stands under the list of agents, which Claude has read as it writes the call, with the work
 // in view. The router can't see the work, so it chooses only where nobody did.
 import type { Setup } from './setup'
 import { hashOf } from './text'
 
-/** The work a weaker model gets, as the rule says it and in a few words for the view. */
+/** The work a weaker model gets, as the guide says it and in a few words for the view. */
 const LINES = [
   ['haiku', 'to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print', 'finding one thing, running checks'],
   ['sonnet', 'to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a worked-out answer, figure or quote against the files it came from, or write, move or fix something to a brief that settles the approach (for a fix, the cause too), where tests or a comparison would show a fault', 'full lists, rules, clear briefs'],
@@ -17,7 +17,7 @@ const JUDGMENT = 'a design or review and each part of one (a search for defects 
 const ownOf = (setup: Setup): string | null => setup.reg.family(setup.input.parent) ?? setup.own()
 
 export type Work = readonly [name: string, work: string, short: string]
-/** The open models the rule names, each weaker than `top`, with its work. Where `haiku` is closed, an old one or one no agent reaches, the next
+/** The open models the guide names, each weaker than `top`, with its work. Where `haiku` is closed, an old one or one no agent reaches, the next
  *  takes its work too. Only a Fable session has a line for `opus`. */
 export function worksUnder(setup: Setup, open: readonly string[], top: string | null): Work[] {
   const { reg } = setup
@@ -36,10 +36,10 @@ function weaker(setup: Setup): Work[] {
   return worksUnder(setup, open, own ? reg.clamp(own, open) : reg.strongest(open))
 }
 
-/** The heading the rule stands under. */
+/** The heading the guide stands under. */
 export const HEAD = '## Which model'
 
-/** The rule under the limits as they stand, or null where Claude has nothing to choose: with routing off, with one model for every agent, and
+/** The guide under the limits as they stand, or null where Claude has nothing to choose: with routing off, with one model for every agent, and
  *  where the person's own variable chooses. It names a model by its alias, so a new version changes nothing here. */
 export function guideOf(setup: Setup): string | null {
   const { reg, input: { parent, isAliasOnly, options: { mode, force, cap, floor, subagentModel } } } = setup
@@ -80,7 +80,7 @@ export const stagesGuide = (setup: Setup): string | null => (setup.input.options
 
 const GONE = 'Model Router: what stands under "Which model", beside the list of agents or in a later note, holds no longer. Choose the `model` of a call as if it weren\'t there.'
 
-/** The whole rule as Claude reads it in a conversation. `isChange`: it has read another one or none, and hears where none holds any more too. */
+/** The whole guide as Claude reads it in a conversation. `isChange`: it has read another one or none, and hears where none holds any more too. */
 export function guideNote(setup: Setup, isChange = false): string | null {
   const guide = guideOf(setup)
   if (!guide) return isChange ? GONE : null
@@ -88,21 +88,21 @@ export function guideNote(setup: Setup, isChange = false): string | null {
   return `Model Router: ${isChange ? `from now on, choose ${what} by this, in place of any earlier rule under "Which model"` : `how to choose ${what}`}.\n\n${guide}`
 }
 
-/** What tells one rule from another in a conversation's record: a short hash of its text, or null for none. */
-export function ruleOf(setup: Setup): string | null {
+/** What tells one guide from another in a conversation's record: a short hash of its text, or null for none. */
+export function guideMark(setup: Setup): string | null {
   const guide = guideOf(setup)
   return guide ? hashOf(guide) : null
 }
 
-/** The last rule in what Claude read, as `ruleOf` has it: null where a note took it back, 'other' for one that isn't today's, undefined where none stands there. */
-export function ruleIn(text: string, setup: Setup): string | null | undefined {
+/** The mark of the last guide in what Claude read: null where a note took it back, 'other' for one that isn't today's, undefined where none stands there. */
+export function markIn(text: string, setup: Setup): string | null | undefined {
   const last = [...text.matchAll(/Model Router: (?:(?:how to choose|from now on, choose) the `model`|(what stands under "Which model"))/g)].at(-1)
   if (!last) return undefined
-  return last[1] ? null : text.slice(last.index).includes(guideOf(setup) ?? '\0') ? ruleOf(setup) : 'other'
+  return last[1] ? null : text.slice(last.index).includes(guideOf(setup) ?? '\0') ? guideMark(setup) : 'other'
 }
 
 export const UNNAMED = 'agents no model is named for'
-/** The work each model gets by the rule, in a few words for the view: a weaker one's own, and the session's model what needs judgment. */
+/** The work each model gets by the guide, in a few words for the view: a weaker one's own, and the session's model what needs judgment. */
 export function worksOf(setup: Setup): Map<string, string> {
   const { reg } = setup
   const works = new Map<string, string>(guideOf(setup) ? weaker(setup).map(([name, , short]) => [name, short]) : [])

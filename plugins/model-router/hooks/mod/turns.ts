@@ -1,6 +1,6 @@
 // The main conversation's prompts and turns, and each agent's requests.
 import type { ApiMessage, ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, SkillPromptInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
-import { asking, atRule, atStop, delegates, heldEffort, limitsIn, owed, unread } from '../core/book'
+import { asking, atGuide, atStop, delegates, heldEffort, limitsIn, owed, unread } from '../core/book'
 import type { Book, Want } from '../core/book'
 import { isEffort } from '../core/levels'
 import { hookNotice, moverText, notices } from '../core/notes'
@@ -14,7 +14,7 @@ import { beforeShell } from './changes'
 import type { Counter } from './delegation'
 import { askedBy, callsOf, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
-import { hasNewRule } from './guide'
+import { hasNewGuide } from './guide'
 import { edit, effortNow, keepSession, load, look, loopOf, noteChosen, noteRun, newRun, optionsAt, switches, tell, unheld, wantFor } from './live'
 import type { Chosen, Held, Live, Loop, Picked } from './live'
 import { commandLine } from './machine'
@@ -129,14 +129,14 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
   if (isOn && isPersons && modelsIn(setup.reg, text).length) void edit($, live, book => asking(book, setup.reg, text))
   const isReport = isOn && (origin.kind === 'task-notification' || (origin.kind === 'peer' && isHandBack(text)))
   const offers = isReport ? await afterReport($, live, text) : []
-  const isMoved = await hasNewRule($, live, setup)
+  const isMoved = await hasNewGuide($, live, setup)
   if (!isReport && !live.book.lines.length && !isMoved) return { said: policy }
   let before: Book | undefined
   const said = await tell($, live, book => {
     before = book
-    const rule = atRule(book, setup)
-    const due = owed(rule.book, verifyGate, isReport, Date.now())
-    return { book: due.book, said: [...rule.said, ...due.said] }
+    const guide = atGuide(book, setup)
+    const due = owed(guide.book, verifyGate, isReport, Date.now())
+    return { book: due.book, said: [...guide.said, ...due.said] }
   })
   if (before && said.length && isPersons && turnId !== undefined) live.queued = { said: said.at(-1)!, before, from: (await messagesNow($)).length || Infinity }
   return { said: [...policy, ...offers, ...said], before }

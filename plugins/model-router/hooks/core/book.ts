@@ -2,7 +2,7 @@
 // after. Also how Claude Code was started, read from its command line. Nothing here does I/O.
 import { choiceIn, stayIn } from './conversation'
 import type { Choice, Stay } from './conversation'
-import { guideNote, ruleOf } from './guide'
+import { guideMark, guideNote } from './guide'
 import { above, highest, isEffort } from './levels'
 import { BRIEFS, handOff } from './notes'
 import { NO_RUNS } from './records'
@@ -24,7 +24,7 @@ export type Want = { effort?: string; raiseOnly?: boolean; most?: string; isChos
 export type Book = {
   switched: 'auto' | 'off' | null // /model-router on or off
   asked: readonly string[] // the models the person's own words asked for
-  rule?: string | null // the rule for choosing a model that Claude read last (`ruleOf`), null for none; not there before it could read one
+  rule?: string | null // which guide for agents Claude read last (`guideMark`), null for none; not there before it could read one
   stay?: Stay // the model this conversation runs on, not there while nothing chose one
   choice?: Choice // who chooses it, not there while nobody said
   isCompacted?: true // the conversation was compacted while nothing had chosen a model for it, and no request of it was answered since
@@ -125,12 +125,12 @@ export const unbriefed = ({ isBriefed: _, ...book }: Book): Book => book
 /** The conversation was compacted, so its next prompt may choose its model anew. */
 export const freed = (book: Book): Book => (book.stay ? { ...book, stay: { ...book.stay, isFree: true } } : { ...book, isCompacted: true })
 
-/** Claude has read the rule for choosing a model as it stands now. */
-export const ruled = (book: Book, setup: Setup): Book => ({ ...book, rule: ruleOf(setup) })
-/** The rule as a prompt enters, where another one holds than the one Claude read last: the session's model, a limit or a switch changed. */
-export function atRule(book: Book, setup: Setup): Said {
-  const isSame = book.rule === undefined || book.rule === ruleOf(setup)
-  return { book: isSame ? book : ruled(book, setup), said: isSame ? [] : [guideNote(setup, true)!] }
+/** Claude has read the guide for agents as it stands now. */
+export const guided = (book: Book, setup: Setup): Book => ({ ...book, rule: guideMark(setup) })
+/** The guide as a prompt enters, where another one holds than the one Claude read last: the session's model, a limit or a switch changed. */
+export function atGuide(book: Book, setup: Setup): Said {
+  const isSame = book.rule === undefined || book.rule === guideMark(setup)
+  return { book: isSame ? book : guided(book, setup), said: isSame ? [] : [guideNote(setup, true)!] }
 }
 
 /** What waits to be said, as a prompt enters the main conversation or an agent's call answers. `isBack`: an agent's work came back with it,

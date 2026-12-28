@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
-const { atRule, NO_BOOK, ruled } = await import('../../plugins/model-router/hooks/core/book.ts')
+const { atGuide, guided, NO_BOOK } = await import('../../plugins/model-router/hooks/core/book.ts')
 const { build } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { layerOf } = await import('../../plugins/model-router/hooks/core/lists.ts')
 const { guideNote, guideOf, stagesGuide, worksOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
@@ -163,11 +163,11 @@ test('the rule and the view follow each limit, variable and list by itself', () 
 
 test('a conversation is told of a changed rule only where Claude has read one', () => {
   const [before, after] = [setup(), setup({ max_tier: 'sonnet' })]
-  const first = atRule(NO_BOOK, before)
-  assert.deepEqual([first.said, atRule(first.book, after).said], [[], []])
-  const read = ruled(NO_BOOK, before)
-  assert.deepEqual([atRule(read, before).said, atRule(read, after).said], [[], [guideNote(after, true)]])
-  assert.deepEqual(atRule(atRule(read, after).book, after).said, [], 'and once')
+  const first = atGuide(NO_BOOK, before)
+  assert.deepEqual([first.said, atGuide(first.book, after).said], [[], []])
+  const read = guided(NO_BOOK, before)
+  assert.deepEqual([atGuide(read, before).said, atGuide(read, after).said], [[], [guideNote(after, true)]])
+  assert.deepEqual(atGuide(atGuide(read, after).book, after).said, [], 'and once')
 })
 
 test('the hand-off note says what was moved and what agents are good for', () => {

@@ -57,9 +57,9 @@ export type Session = {
   ends: Readonly<Record<string, End>> // by agent
   mates: Readonly<Record<string, Mate>> // by agent
   shell: ShellLine | null // the last line about files that agents' shells changed
-  stood: { at: string; rule?: string | null } | null // the message the conversation ended with at the last prompt, and the rule that stood above it
+  stood: { at: string; rule?: string | null } | null // the message the conversation ended with at the last prompt, and the mark of the guide that stood above it
   process: string | null // the Claude Code it runs in
-  brought: readonly string[] // what Claude was told with that prompt, beside a rule
+  brought: readonly string[] // what Claude was told with that prompt, beside a guide
 }
 type Shared = { marks: Servers; told: number } // `told`: when a person was last told that the mod isn't running
 
