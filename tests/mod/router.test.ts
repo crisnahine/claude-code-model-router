@@ -607,9 +607,9 @@ test('a fork and a resumed run pass as they came, with no note in their brief', 
   assert.deepEqual(await fire('agent.spawn', resumed, async sent => ({ agentId: 'a9', sent })), { agentId: 'a9', sent: resumed })
 })
 
-test('in plan mode on opusplan an agent takes over the Opus its conversation runs on, inside the limits', async () => {
-  const [OPUS, SONNET] = ['claude-opus-5-6', 'claude-sonnet-5-6']
-  /** The model a call goes out for, `null` where it names none, and the one its line names. Claude Code says Sonnet, and the conversation's request went out on `asked`. */
+test('in plan mode on opusplan or haiku an agent takes over the model its conversation runs on, inside the limits', async () => {
+  const [OPUS, SONNET, HAIKU] = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']
+  /** The model a call goes out for, `null` where it names none, and the one its line names. Claude Code says `model`, and the conversation's request went out on `asked`. */
   const goes = async (options: Record<string, string>, { asked = OPUS as string | null, mode = 'plan', from, input = {}, files = {}, model = SONNET }: any = {}): Promise<unknown[]> => {
     const s = await play({ isInteractive: true, options, files, model })
     if (asked) await s.step({ model: asked })
@@ -632,7 +632,14 @@ test('in plan mode on opusplan an agent takes over the Opus its conversation run
   for (const more of [{ mode: 'default' }, { from: 'a9' }, { asked: SONNET }, { asked: null }, { asked: 'claude-haiku-5-5' }]) assert.equal((await goes(top, more))[0], plain[0], JSON.stringify(more))
   const small = { model: 'claude-haiku-5-5' }
   assert.equal((await goes(top, small))[0], (await goes(top, { ...small, mode: 'default' }))[0])
+  const other = { model: OPUS, asked: 'corp-llm' }
+  assert.deepEqual(await goes({}, { ...other, input: { subagent_type: 'fork' } }), [null, OPUS])
   assert.deepEqual([(await goes(top, { input: { subagent_type: 'fork' } }))[1], (await goes(top, { input: { subagent_type: 'fork' }, mode: 'default' }))[1]], [OPUS, SONNET])
+  // `haiku` runs on Sonnet there, and its full ID on Haiku.
+  const [plan, full] = [{ model: HAIKU, asked: SONNET }, { model: HAIKU, asked: HAIKU }]
+  assert.deepEqual([await goes({}, plan), await goes({}, { ...plan, input: { subagent_type: 'fork' } }), await goes({}, full)], [[null, 'sonnet'], [null, SONNET], [null, 'haiku']])
+  const onSonnet = await goes({ max_tier: 'sonnet' }, { mode: 'default', model: SONNET, asked: SONNET })
+  assert.deepEqual([await goes({ max_tier: 'sonnet' }, plan), (await goes({ max_tier: 'haiku' }, plan))[0], (await goes({ max_tier: 'sonnet' }, full))[0]], [onSonnet, 'haiku', 'haiku'])
 })
 
 test('a variable that pins workflow agents decides a stage whatever model its script names', async () => {

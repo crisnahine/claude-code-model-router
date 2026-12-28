@@ -1117,6 +1117,41 @@ def conversation_model(h):
 
 
 @case
+def plan_mode(h):
+    """In plan mode a session on `haiku` runs on Sonnet and one on `opusplan` on Opus, and so do an agent and a skill with `context: fork` that name no model. `$.session.model()` and the `parentModel` of `agent.spawn` still say Haiku and Sonnet, `turn.step` and the settings hooks' `model` what runs. A session on the full ID stays on Haiku, and so does one on `haiku` where a list leaves no Sonnet open."""
+    h.put("work/.claude/skills/forks/SKILL.md", "---\nname: forks\ndescription: d\ncontext: fork\n---\nSay PROBE-SKILL-BODY.\n")
+    log = os.path.join(h.folder, "calls.jsonl")
+    h.put("config/settings.json", {"useAutoModeDuringPlan": False,  # else a check that no local endpoint has denies each agent
+                                   "hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": f"cat >> '{log}'; echo >> '{log}'"}]}]}})
+    notes = h.mod("notes", """export const register = on => {
+  on('agent.spawn', async ($, e, next) => { $.ui.log(`NOTED ${e.parentModel} ${await $.session.model()} END`, { to: 'debug' }); return next(e) })
+  on('turn.step', async function* ($, e, next) { $.ui.log(`STEPPED ${e.model} END`, { to: 'debug' }); return yield* next(e) })
+}""")
+    calls = (agent("A"), agent("B", "haiku"), skill("forks"))
+
+    def ran(model: str, mode: str = "plan", **more) -> tuple:
+        """What the conversation and what it started ran on, what a mod's `agent.spawn` and `turn.step` said, and what the settings hooks were told."""
+        Path(log).unlink(missing_ok=True)
+        done = h.session(*calls, model=model, args=["--permission-mode", mode, *notes], **more)
+        return done, re.findall(r"NOTED (\S+) (\S+) END", done.log), re.findall(r"STEPPED (\S+) END", done.log), [json.loads(line)["model"] for line in lines(log) if line.strip()]
+    for name, says_so, runs_on in (("haiku", "claude-haiku-5-5", "sonnet"), ("opusplan", "claude-sonnet-5-6", "opus")):
+        done, spawns, steps, told = ran(name)
+        yield f"on {name} the conversation, an agent and a skill's agent run on {runs_on.title()}", all(done.on(who, runs_on) for who in ("main", "A", "SKILL"))
+        yield "and an agent whose call names Haiku on that", done.on("B", "haiku")
+        yield f"a mod's agent.spawn and $.session.model() say {says_so}", spawns == [(says_so, says_so)] * 2
+        yield "turn.step and the settings hooks what runs", steps == [str(row["model"]) for row in done.rows] and len(told) == 3 and all(runs_on in one for one in told)
+    for label, model, more in (("outside plan mode all run on Haiku", "haiku", {"mode": "dontAsk"}), ("as in plan mode on the full ID", "claude-haiku-5-5", {}),
+                               ("and where a list opens Haiku alone", "haiku", {"managed": {"availableModels": ["haiku"]}})):
+        done, *_ = ran(model, **more)
+        yield label, all(done.on(who, "haiku") for who in ("main", "A", "SKILL"))
+    for router in ("mod", "hooks"):
+        done, *_ = ran("haiku", router=router, options=CAP)
+        yield f"under max_tier sonnet the router leaves an agent on Sonnet there ({router})", done.on("A", "sonnet")
+        done, *_ = ran("haiku", router=router, options={"max_tier": "haiku"})
+        yield f"and under max_tier haiku none runs on it ({router})", done.on("main", "sonnet") and not any("sonnet" in one for who in ("A", "SKILL") for one in done.models(who))
+
+
+@case
 def stopped_answer(h):
     """Where a safety classifier stops an answer in the middle, Claude Code asks once more on the same model. Where it stops that too, Claude Code puts the session on a fallback model for good: Sonnet 5 after Sonnet 5.6, Opus 4.8 after Opus 5.6. Of a prompt that `session_routing` had moved, the second try goes to the session's own model, and so do the prompts after it. Where that is stopped as well, its fallback model answers. A command right before the stop doesn't run. A model that an app sets while the moved request has no answer, and that then fails, is the person's pick, also under managed settings."""
     sorts, moved, own, older, last = {"list": "sonnet", "design": "opus"}, "claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-5", "claude-opus-4-8"

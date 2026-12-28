@@ -41,7 +41,7 @@ export type Away = Readonly<Record<string, { check: Check; at: number }>>
 export type End = { at: number; ran: { model: string; effort: string | null; level: string | null; isMoved?: true } | null; answered: boolean; isEmpty?: true; hasChanged?: true; isToldMoved?: true; stopped?: string; stays?: string; strayed?: string; by?: string; sent?: Pick<Sent, 'asked' | 'cap'>; away?: Away }
 /** A teammate, by the type it was started as. Claude Code lists it as running also while it waits for work. */
 type Mate = { type: string; isWorking: boolean }
-/** `other` where only a session's start has named the model: of `opusplan` it says Sonnet in plan mode too, where that runs Opus (measured on 2.1.358). */
+/** `other` where only a session's start has named the model: in plan mode `opusplan` and `haiku` run another than it says (measured on 2.1.358). */
 export const OPUSPLAN = 'opusplan'
 export type Session = {
   book: Book

@@ -4,7 +4,7 @@ import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
 import { meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
-import { bare } from '../core/ids'
+import { bare, inPlanMode } from '../core/ids'
 import { asksIn, startsLean, together } from '../core/lean'
 import type { Asks } from '../core/lean'
 import { ROLE_AGENTS, skillsNote, startNote } from '../core/notes'
@@ -40,15 +40,16 @@ function isMovedOn({ reg }: Setup, trace: Next['trace'], sent: string | undefine
 const isForked = (live: Live, { parentAgentId }: AgentSpawnInput): boolean => !!parentAgentId && !!live.loops.get(parentAgentId)?.isForked
 
 /** What the call finds from the conversation it comes from. A main one that was resumed counts as on the person's own model, but a fork takes the one that
- *  Claude Code put it on. In plan mode Claude Code names Sonnet for a main one on `opusplan`, though that one's
- *  requests go out on Opus, and so does an agent that takes over its model (measured on 2.1.355 and 2.1.358). */
+ *  Claude Code put it on. In plan mode Claude Code names Sonnet for a main one on `opusplan` and Haiku for one on `haiku`, though its requests
+ *  go out on Opus and on Sonnet, and so do those of an agent that takes over its model (measured on 2.1.358). */
 async function lookFrom($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<{ found: Look; from: Sent['from'] }> {
   const isNested = !!e.parentAgentId
   // One that a skill's agent starts comes from the person's own model too, where that agent does.
   const from = { parent: (isNested && !isForked(live, e)) || e.fork ? e.parentModel : ownOf(live, e.parentModel), isNested }
   const found = await look($, live, from)
   const [{ reg, input }, { model }] = [found.setup, live.turn]
-  if (!model || from.isNested || e.permissionMode !== 'plan' || reg.family(e.parentModel) !== 'sonnet' || reg.family(model) !== 'opus') return { found, from }
+  const planned = e.permissionMode === 'plan' ? inPlanMode(reg.family(e.parentModel)) : null
+  if (!model || !planned || from.isNested || reg.family(model) !== planned) return { found, from }
   return { found: { ...found, setup: new Setup({ ...input, parent: model, sessionModel: model }) }, from: { ...from, parent: model } }
 }
 

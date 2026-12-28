@@ -852,7 +852,7 @@ test('a model that a typed skill or a fallback gave one turn is not taken for th
   assert.match(await calm.m.said('prompt', { prompt: 'go', session_id: 's2', transcript_path: 'none' }), /how to choose/)
 })
 
-test('a session that starts on opusplan in plan mode may run a skill\'s agent on Opus, though its start says Sonnet', async () => {
+test('a session that starts in plan mode may run a skill\'s agent on the model that opusplan or haiku has there, though its start names a weaker one', async () => {
   const typed = async (permission_mode: string, { model = 'claude-sonnet-5-6', options = { max_tier: 'sonnet' }, to = '', isCleared = false }: { model?: string; options?: Dict; to?: string; isCleared?: boolean } = {}) => {
     const m = machine({ env: { CLAUDE_PID: '7' }, files: { 'repo/.claude/skills/fk/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n' }, options })
     await m.send('opened', { source: 'startup', model })
@@ -867,6 +867,10 @@ test('a session that starts on opusplan in plan mode may run a skill\'s agent on
   assert.equal(await typed('plan', { options: { min_tier: 'sonnet' } }), '')
   assert.equal(await typed('plan', { model: 'claude-opus-5-6', to: 'claude-sonnet-5-6' }), '', 'a switch says which it is')
   assert.match(await typed('plan', { isCleared: true }), /may start/)
+  const small = { model: 'claude-haiku-5-5', options: { max_tier: 'haiku' } }
+  assert.match(await typed('plan', small), /this skill may start an agent of its own on sonnet, above the max_tier you set \(haiku\)/)
+  assert.match(await typed('plan', { ...small, isCleared: true }), /may start/)
+  assert.deepEqual([await typed('default', small), await typed('plan', { ...small, model: 'claude-sonnet-5-6', to: 'claude-haiku-5-5' })], ['', ''])
 })
 
 test('a named call starts a teammate only with agent teams on, which the variable for subagents\' effort skips', async () => {

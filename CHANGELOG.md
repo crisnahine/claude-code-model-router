@@ -93,6 +93,7 @@
 - **`max_tier` now holds where a project's `availableModels` closes the model that your own variable names.** With an `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` of yours on another family's model, such a list could leave an agent on your session's model, above the limit. The agent no longer starts there, and the message names the list.
 - **`max_tier` now always holds the short requests on what a running agent is at.** They could still go out above it in three cases: with a `min_tier` above `max_tier`, with a model whose rank you changed, or where the plugin couldn't read the process ID of Claude Code.
 - **An agent that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` runs outside your limits is refused with the right reason.** The message could blame `availableModels`, a list that nobody had set. It now names `CLAUDE_CODE_SUBAGENT_MODEL`. A redo is also no longer refused there where the first run could start.
+- **In plan mode on `haiku`, agents and your limits now go by Sonnet, which Claude Code runs there.** With `max_tier` at `sonnet`, an agent that takes over the conversation's model stays on Sonnet. The pane names Sonnet for it too.
 - With `session_family` set, a request or a hook on your session's model above `max_tier` is now told. An agent that stayed on that model is no longer told as moved.
 
 #### Agents, redos and checks
@@ -115,6 +116,7 @@
 
 - **`max_tier` now holds an agent on a Claude model of a newer family where mods are blocked too.** The plugin had no rank for such a family there and let the agent go on. It now counts as the strongest, the agent stops at its next tool call, and with Node.js no message wakes it there. Your session's own model stays, and so does one that a variable of yours forces on agents.
 - **Where mods are blocked, `max_tier` now holds a running agent whatever its name is.** A project could have an agent of one certain name that went on above the limit to its end. It now stops at its next tool call, as any other.
+- **Where mods are blocked, `max_tier` at `haiku` now holds a skill's agent in plan mode too.** A skill with `context: fork` that names no model is refused there until Claude has answered once.
 - **`max_tier` now holds in every Git worktree that Claude Code takes for one.** The plugin missed the `modelOverrides` of the main copy in some, and an agent could go on above the limit to its end. Without Node.js no agent and no skill starts there under a limit.
 - **An agent or a skill that a worktree has from its main copy is now always found.** One that the plugin missed could run above your session's model with no limit set, or above `max_tier` for a request.
 - Where mods are blocked, a project can no longer take an agent past `max_tier` or under `min_tier` for one request by two of its model settings together. The agent was stopped only after that request.
@@ -136,7 +138,7 @@
 - The mod and the settings hooks are held to the same tables of cases: `readers.test.ts` for what they read of a machine, and `asks.test.ts` for when Claude is asked for a check.
 - A test names each list kept by hand that lacks a new model family (`families.test.ts`), option, settings key or variable (`keys.test.ts`), and each name on the architecture page that the source no longer has.
 - The tests' stand-in for Claude Code plays `/clear`, `/resume`, `/branch`, a rewind and a reload as 2.1.358 does. The type check finds an event or a field in the mod's tests that Claude Code doesn't have.
-- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has eleven new cases, such as `worktree-agents`, `stopped-answer` and `limit-set-later`.
+- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has thirteen new cases, such as `plan-mode`, `worktree-agents`, `stopped-answer` and `limit-set-later`.
 - The test of the short reasons in the pane holds a redo to a step up only where the settings surely allow one, so it passes on other seeds too.
 - The pane asks one table for its look: the picture over the list, the marks and the sign. [The architecture page](docs/ARCHITECTURE.md#hooksviewlooks-the-looks-of-the-pane) says how a look is added.
 - A picture of a look can say the counts for the pane, and a look can draw the list in an app as rows.

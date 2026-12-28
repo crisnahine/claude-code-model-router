@@ -7,6 +7,10 @@ type Version = readonly number[]
 /** The families, the weakest first, as in `config/models.json`, for where nothing can read that. `families.test.ts` holds the two together. */
 export const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
 
+const PLANS = new Map([['sonnet', 'opus'], ['haiku', 'sonnet']]) // of a session on `opusplan` and of one on `haiku` (measured on 2.1.358)
+/** The family that a session may run on in plan mode where Claude Code names `family` for it, or null. Nothing tells `opusplan` from `sonnet` there, nor `haiku` from its full ID. */
+export const inPlanMode = (family: string | null): string | null => PLANS.get(family ?? '') ?? null
+
 /** A model name as the tables key it: lower case, with no blanks around it and no [1m] at its end. Claude Code cuts nothing else off one in a list
  *  (measured on 2.1.358). */
 export const bare = (model: unknown): string => (typeof model === 'string' ? model.trim().toLowerCase().replace(/\[1m\]$/, '') : '')

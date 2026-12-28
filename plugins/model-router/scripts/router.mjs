@@ -30,6 +30,8 @@ var listed = (items) => items.length < 3 ? items.join(" and ") : `${items.slice(
 
 // hooks/core/ids.ts
 var TIERS = ["haiku", "sonnet", "opus", "fable"];
+var PLANS = /* @__PURE__ */ new Map([["sonnet", "opus"], ["haiku", "sonnet"]]);
+var inPlanMode = (family) => PLANS.get(family ?? "") ?? null;
 var bare = (model) => typeof model === "string" ? model.trim().toLowerCase().replace(/\[1m\]$/, "") : "";
 function tidy(model) {
   const name = model.replace(/\[1m\]/gi, "");
@@ -6323,7 +6325,7 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
 function mayBeOn({ model, input }, { setup: { reg, input: { sessionModel } }, session: { other } }) {
   if (model || !sessionModel) return null;
   if (other !== OPUSPLAN) return other;
-  return input.permission_mode === "plan" && reg.family(sessionModel) === "sonnet" ? "opus" : null;
+  return input.permission_mode === "plan" ? inPlanMode(reg.family(sessionModel)) : null;
 }
 async function startsSkill(hook, name) {
   const found = await look(hook, true);

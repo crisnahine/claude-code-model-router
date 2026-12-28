@@ -8,7 +8,7 @@ import type { Skill } from '../hooks/core/agents'
 import { routeCall } from '../hooks/core/call'
 import type { Call } from '../hooks/core/call'
 import { blind, placed, SESSION, surelyDecided, unrankedText } from '../hooks/core/claude'
-import { bare, plainly } from '../hooks/core/ids'
+import { bare, inPlanMode, plainly } from '../hooks/core/ids'
 import { isEffort } from '../hooks/core/levels'
 import { bounds, byTheirs } from '../hooks/core/limits'
 import { LIST, MAPS } from '../hooks/core/lists'
@@ -388,7 +388,7 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
 function mayBeOn({ model, input }: Hook, { setup: { reg, input: { sessionModel } }, session: { other } }: Look): string | null {
   if (model || !sessionModel) return null
   if (other !== OPUSPLAN) return other
-  return input.permission_mode === 'plan' && reg.family(sessionModel) === 'sonnet' ? 'opus' : null
+  return input.permission_mode === 'plan' ? inPlanMode(reg.family(sessionModel)) : null
 }
 
 /** What a skill's start brings: a refusal, for one that forks that its agent comes next, and for one that runs in the conversation the effort it sets for the
