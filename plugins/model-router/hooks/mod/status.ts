@@ -46,7 +46,7 @@ async function pin($: EngineInterface, desk: Desk, board: Board | undefined): Pr
 }
 
 /** Reads the agents again in a second. A drawing of an agent at work asks for it, and what is read draws it again, with the
- *  line under an app's prompt, so the clock runs only while the pane is drawn and something works. */
+ *  line under an app's prompt, so the clock ends within a minute once nothing draws the pane or nothing works. */
 export function again($: EngineInterface, desk: Desk): void {
   if (desk.isTicking) return
   desk.isTicking = true

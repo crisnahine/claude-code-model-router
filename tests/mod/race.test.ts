@@ -1,4 +1,4 @@
-// Agents that end while the record is slow to write: `edit` runs each change several times, on the record as others left it.
+// Agents that end while the record is slow to write: `edit` runs each change twice, the second time on the record as others left it.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
