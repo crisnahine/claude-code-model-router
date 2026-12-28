@@ -128,15 +128,26 @@ if [ "$why" = missing ]; then need="Model Router needs Node.js 18 or later on PA
 else need="Model Router's check failed, $old"; fi
 fix="install Node.js 18 or later, let Model Router's mod run, or set max_tier and min_tier to none in Model Router's options (/config in a terminal)"
 
+# The input, cut by the sed command $1, with each string on a line of its own: with a ? for each escaped mark, every quote left opens or
+# closes one.
+strings() { printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\/?/g' -e 's/\\"/?/g' -e "$1" -e 's/" *: *"/":"/g' | tr '"' '\n'; }
+# Prints the text that strings on stdin give each key named $1.
+given() { sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'; }
+# Prints the path of the conversation's transcript.
+transcript() { strings 's/"tool_input".*//' | given transcript_path | tr '?' '/'; }
+
 if [ "$event" = prompt ]; then
   [ "$mode" != off ] || exit 0
   id=${CLAUDE_CODE_SESSION_ID-}
   case $id in ''|*[!A-Za-z0-9-]*) exit 0 ;; esac
   umask 077
-  [ -n "$data" ] && mkdir -p "$data/sessions" 2>/dev/null || exit 0
-  # The file is this session's mark, so its second prompt says nothing.
-  (set -C; : >"$data/sessions/$id.guard") 2>/dev/null || exit 0
-  find "$data/sessions" -name '*.guard' -mtime +2 -exec rm -f {} + 2>/dev/null
+  # The file is this session's mark, so its second prompt says nothing. Where none can be made, an answer in the transcript shows that it isn't the first.
+  mark=${data:+$data/sessions/$id.guard}
+  if [ -z "$mark" ] || ! mkdir -p "$data/sessions" 2>/dev/null || ! (set -C; : >"$mark") 2>/dev/null; then
+    [ ! -e "$mark" ] || exit 0
+    ! grep -q '"type":"assistant"' "$(transcript)" 2>/dev/null || exit 0
+  fi
+  [ -z "$mark" ] || find "$data/sessions" -name '*.guard' -mtime +2 -exec rm -f {} + 2>/dev/null
   if [ "$why" = missing ]; then off="Model Router is off in this session. $need." back='Installing Node.js 18 or later brings it back'
   else off="Model Router's check failed at this prompt, $old. No agent is routed where it fails." back='If it goes on, installing Node.js 18 or later brings routing back'; fi
   held=
@@ -152,11 +163,6 @@ refuse() {
   else printf '%s\n' '{'"$stops"'"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'; fi
   exit 0
 }
-# The input, cut by the sed command $1, with each string on a line of its own: with a ? for each escaped mark, every quote left opens or
-# closes one.
-strings() { printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\/?/g' -e 's/\\"/?/g' -e "$1" -e 's/" *: *"/":"/g' | tr '"' '\n'; }
-# Prints the text that strings on stdin give each key named $1.
-given() { sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'; }
 call='s/.*"tool_input" *: *{//'
 # Sets `family` to the strongest tier that a model's name says itself, and to nothing where it says none. Mythos counts as Fable.
 family() {
@@ -210,7 +216,7 @@ latest= turns=
 # wherever that changes, and none where a skill or a fallback puts one turn on another (measured on 2.1.356 and 2.1.358). Without one, the last asked is both.
 own_model() {
   [ -z "$latest" ] || return 0
-  talk=$(strings 's/"tool_input".*//' | given transcript_path | tr '?' '/')
+  talk=$(transcript)
   [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o -E '"(requestedModel|attachment":\{"type":"model","identity":\{"modelId)":"[^"]*"' |
     awk -F '"' '$2 == "attachment" { own = $(NF - 1); turn = ""; next } { turn = $(NF - 1) } END { print turn; print (own == "" ? turn : own) }' | names)
   turns=${latest%%"$nl"*} latest=${latest##*"$nl"}

@@ -863,6 +863,17 @@ class Prompts(Guarded):
             self.assertEqual(sorted(path.name for path in self.data.glob("sessions/*")), ["s-2.guard", "s-3.guard", "s-5.guard", "s-6.guard"], "the marks of old sessions go")
             shutil.rmtree(self.data)
 
+    def test_the_person_is_told_where_the_data_folder_takes_no_mark_too(self):
+        first = self.write(self.top / "first.jsonl", '{"type":"user","message":{"content":"\\"type\\":\\"assistant\\""}}\n')
+        later = self.write(self.top / "later.jsonl", first.read_text(encoding="utf-8") + '{"type":"assistant","requestedModel":"claude-opus-5-6"}\n')
+        blocked = self.write(self.top / "a file", "x")
+        for env in ({"CLAUDE_PLUGIN_DATA": str(blocked)}, {"CLAUDE_PLUGIN_DATA": ""}):
+            for path, told in ((first, True), (self.top / "none.jsonl", True), (later, False)):
+                out = self.guard("prompt", {"transcript_path": str(path), "prompt": "x"}, **env)
+                self.assertEqual("off in this session" in (out or {}).get("systemMessage", ""), told, (env, path.name))
+        self.assertIsNone(self.guard("prompt", {"transcript_path": str(first), "prompt": "x"}, CLAUDE_PLUGIN_DATA=str(blocked), **{MODE: "off"}))
+        self.assertEqual(blocked.read_text(encoding="utf-8"), "x")
+
 
 class Hook(Guarded):
     def hook(self, event: str, given, node: str | None = None, says: str = "", **env) -> dict | None:
