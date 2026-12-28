@@ -226,7 +226,7 @@ function folded(kit: Kit, shown: Sized, { rowOf, foldAt }: Once, width: number, 
   const isWhole = !shown.board!.past?.length && sized(ended.length, agentRow, drawEnded(agentRow)) <= room
   const over = drawEnded(isWhole ? agentRow : cutRow)
   const row = isWhole || sized(Math.min(FEWEST, over.length), agentRow, over) <= room ? agentRow : cutRow
-  let [most, top] = [Math.min(FEWEST, over.length), over.length]
+  let [most, top] = [Math.min(isApart && draw === cutRow ? 1 : FEWEST, over.length), over.length] // the hours have the others, so they give way before the empty rows
   while (most < top) {
     const more = Math.ceil((most + top) / 2)
     if (sized(more, row, over) <= room) most = more
@@ -320,8 +320,14 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const alone = bare ?? low
   const [space, foot, lowTools] = [blank(kit), rows < LEAST ? [] : [buttons(kit, shown, width, lowTrouble, rows)], buttons(kit, shown, width, lowTrouble)]
   const [over, below, apartBelow] = [headed(tallest), [...said, tools], [...said, apartTools]]
+  // The line with each count and the cost of all stands over the largest picture that it has room for, then the head alone does.
+  const each = pictures.length ? pictures.map(picture => [picture]) : [[]]
+  const aboves = [...(tally ? each.map(some => [tally, ...some]) : []), ...each.map(headed)]
   // Each with whether an empty row parts its sections. The first that shows everything is taken. Of a few agents the names stay whole before that.
-  const tight: (readonly [above: readonly Block[], below: readonly Block[], draw: Row, isApart: boolean])[] = [[summed, apartBelow, card, true], [over, apartBelow, card, true], [summed, apartBelow, agentRow, true], [over, apartBelow, agentRow, true], ...(board.past?.length ? [] : [[over, below, agentRow, false] as const]), ...[over, ...pictures.slice(1).map(picture => headed([picture]))].flatMap(above => [[above, apartBelow, cutRow, true], [above, below, cutRow, false]] as const),
+  const tight: (readonly [above: readonly Block[], below: readonly Block[], draw: Row, isApart: boolean])[] = [
+    ...(board.past?.length ? [card, agentRow].map(draw => [summed, apartBelow, draw, true] as const)
+      : [...[card, agentRow].flatMap(draw => [[summed, apartBelow, draw, true], [over, apartBelow, draw, true]] as const), [over, below, agentRow, false] as const]),
+    ...aboves.flatMap(above => [[above, apartBelow, cutRow, true], [above, below, cutRow, false]] as const),
     [[low], [...said, lowTools], cutRow, false], [[low], [lowTools], cutRow, false], [[alone], [], cutRow, false]]
   const drawn = ([above, under, draw, isApart]: (typeof tight)[number]): { isWhole: boolean; pane: () => RenderElement; free: number } => {
     const [first, last] = isApart ? [[...above, space], [space, ...under]] : [above, under]
@@ -335,7 +341,6 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   }
   // The list scrolls. The tallest picture stays that leaves room for those at work and for the failed.
   const { working, trouble } = sorted
-  const aboves = pictures.length ? pictures.map(picture => headed([picture])) : [[head]]
   for (const [at, above] of aboves.entries()) {
     const { free, pane } = drawn([above, apartBelow, cutRow, true])
     if (free >= (at === aboves.length - 1 ? SCROLLED : Math.max(SCROLLED, working.length + trouble.length + 2))) return pane()

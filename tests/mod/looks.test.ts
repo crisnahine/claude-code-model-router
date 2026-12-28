@@ -282,6 +282,21 @@ test('a pane with rows to spare says what all agents cost, whatever the look', (
   }
 })
 
+test('beside a chat of 120 columns the pane says how many are done and what all cost, also over a list too long for it, whatever the look', () => {
+  for (const [count, working] of [[45, 4], [45, 0], [200, 4], [500, 6]] as const) {
+    const { board, gone } = session(count, working)
+    const late = new Set(board.agents.slice(-14).map(({ id }) => id)) // of the others none failed
+    const agents = board.agents.map(one => (one.status === 'running' || late.has(one.id) ? one : { ...one, status: 'completed' }))
+    const calm = { board: { ...board, agents, past: board.past!.map(one => ({ ...one, status: 'completed' })) }, gone: gone.map(({ row, past }) => ({ row: { ...row, status: 'completed' }, past: { ...past, status: 'completed' } })) }
+    for (const look of Object.values(LOOKS)) for (const rows of [32, 34, 40]) {
+      const pane = terminalPane(kit(), shown(look, calm), 45, rows)
+      const drawn = said(pane).join(' ')
+      assert.ok(drawn.includes(` ${sceneOf({ view: VIEW, ...calm, now: NOW, manner: 'bars' }).cost} `) && /\d+ done/.test(drawn), `${look.name}, ${count}, ${working} at ${rows}: ${drawn.slice(0, 200)}`)
+      assert.ok(isAll(pane, calm.board), `${look.name}, ${count} at ${rows}`)
+    }
+  }
+})
+
 test('beside a chat of 120 columns the board and the tide name each model, also with 200 agents', () => {
   const { board, gone } = session(200, 4)
   for (const look of [LOOKS.board, LOOKS.tide]) for (const colorless of [{}, { colorless: true as const }]) {
