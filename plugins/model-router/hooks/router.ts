@@ -22,7 +22,7 @@ import { answered, blindHold, isLimited } from './mod/requests'
 import { giveBack } from './mod/searches'
 import { notStarted, spawn, withSkillsNote } from './mod/spawns'
 import { heldSettings, holdAdvisor, lateNow } from './mod/settings'
-import { again, notice, refresh, watchModel } from './mod/status'
+import { again, notice, refresh, tellGone, watchModel } from './mod/status'
 import { written } from './mod/storage'
 import { toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
@@ -44,6 +44,7 @@ function afterwards($: EngineInterface, task: () => Promise<unknown>): void {
 async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   refresh($, live, desk)
   await openAtStart($, desk)
+  await tellGone($, live)
 }
 
 /** Draws the pane again after a button's work, and says in a toast what it can't show: that nothing changed, or that something does only later. */

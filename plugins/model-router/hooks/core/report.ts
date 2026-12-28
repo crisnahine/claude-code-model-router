@@ -100,6 +100,15 @@ export const toSet = (option: string, place: Place): string => ({
 /** What the person reads in the first session whose model `session_routing: auto` chooses. */
 export const autoText = (own: string, place: Place): string => `Model Router chooses the model of this conversation by the work your prompts ask for, up to ${titled(own)}, the session's own. "Use ${own} for this." in a prompt gets a stronger model. Another model that you pick with /model stands. To turn this off, ${toSet('Session routing', place)}.`
 
+/** The options that are gone, each with the value that did something and what to do instead. */
+const GONE = {
+  session_check: ['ask', "Model Router no longer asks about your session's model and effort at its start: the option `session_check` is gone. `/model-router` says how the session stands, and `/model` and `/effort` change it."],
+  delegation: ['on', 'Model Router no longer tells Claude on long work what agents are good for: the option `delegation` is gone. Ask for agents in your prompt, or write a line about them into your `CLAUDE.md`.'],
+} as const
+/** What somebody who had one of them on reads once, by its name. */
+export const goneText = (options: Readonly<Record<string, unknown>>): Map<string, string> =>
+  new Map(Object.entries(GONE).filter(([name, [value]]) => options[name] === value).map(([name, [, text]]) => [name, text]))
+
 /** The answer to a bare /model-router. `isSeen`: the latest request shows the effort, where else it is an estimate. `routing` says how `session_routing` stands. */
 export function statusText(setup: Setup, about: About, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean, place: Place, routing: string | null = null): string {
   const { options, options: { mode, savedMode } } = setup.input

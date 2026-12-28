@@ -2,7 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { Call } from '../core/call'
 import { ROLE_AGENTS, type Around } from '../core/notes'
-import { policyText } from '../core/report'
+import { goneText, policyText } from '../core/report'
 import { running } from '../core/session'
 import type { Running } from '../core/session'
 import type { Setup } from '../core/setup'
@@ -16,8 +16,10 @@ import type { Desk } from './board'
 import { noteChange } from './effort'
 import { aroundOf, idOf, look, offerOf, ownEffort, ownOf, saidOf, sceneOf, shownEffort, staysOf } from './live'
 import type { Live } from './live'
+import { saves } from './storage'
 
 const NOTICED = { plugin: 'model-router', key: 'noticed' } as const
+const GONE_TOLD = 'gone-told' // in the store: the options that are gone of which the person was told
 const TICK_MS = 1000
 const WATCH_MS = 2000
 
@@ -107,6 +109,17 @@ export async function notice($: EngineInterface, live: Live, lines: readonly str
   if (!fresh.length) return
   for (const line of fresh) $.ui.log(unmarked(line))
   await $.state.set(NOTICED, { lines: [...seen, ...fresh] }).catch(() => {})
+}
+
+/** Tells whoever had turned on an option that is gone, once for each. */
+export async function tellGone($: EngineInterface, live: Live): Promise<void> {
+  const gone = goneText(live.options)
+  if (!gone.size) return
+  const told = await $.store.get(GONE_TOLD).then((names): string[] => (Array.isArray(names) ? names : []))
+  const names = [...gone.keys()].filter(name => !told.includes(name))
+  if (!names.length) return
+  await notice($, live, names.map(name => gone.get(name)!))
+  await saves(() => $.store.set(GONE_TOLD, [...told, ...names]))
 }
 
 /** A call of the main conversation as it would be made now. */

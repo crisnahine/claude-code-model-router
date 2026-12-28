@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import './load.ts'
 import { table } from './host.ts'
+import { play } from './play.ts'
 
 const { begin, edit, forgetSession, keepSession, load, takeSession, tell } = await import('../../plugins/model-router/hooks/mod/live.ts')
 const { later } = await import('../../plugins/model-router/hooks/core/book.ts')
@@ -114,4 +115,21 @@ test('where the record can\'t be kept, this load of the mod still knows it', asy
 test('the role agents that the code names are those that ship', () => {
   const shipped = readdirSync(resolve(import.meta.dirname, '../../plugins/model-router/agents')).filter(name => name.endsWith('.md')).map(name => name.slice(0, -3)).sort()
   assert.deepEqual(ROLE_AGENTS.map(name => name.replace('model-router:', '')).sort(), shipped)
+})
+
+test('whoever had turned on an option that is gone reads once what to do instead, and nobody else reads a word', async () => {
+  const reads = async (options: object, how: object = {}, told?: string[]) => {
+    const s = await play({ options, isInteractive: true, begin: false, ...how })
+    if (told) await s.$.store.set('gone-told', told)
+    await s.fire('session.start', { cwd: '/repo', surface: null, isInteractive: true, ...how })
+    await s.rest()
+    return [s.seen.logs.filter((line: string) => / is gone/.test(line)).map((line: string) => /\b(session_check|delegation)\b/.exec(line)![0]), await s.$.store.get('gone-told')]
+  }
+  assert.deepEqual(await reads({ session_check: 'ask' }), [['session_check'], ['session_check']])
+  assert.deepEqual(await reads({ session_check: 'ask', delegation: 'on' }), [['session_check', 'delegation'], ['session_check', 'delegation']])
+  assert.deepEqual(await reads({ session_check: 'ask', delegation: 'on' }, {}, ['session_check']), [['delegation'], ['session_check', 'delegation']])
+  assert.deepEqual(await reads({ session_check: 'ask' }, {}, ['session_check']), [[], ['session_check']])
+  // The default did nothing, and neither did a value that the option didn't take.
+  for (const options of [{}, { session_check: 'off', delegation: 'off' }, { session_check: 'Ask', delegation: 'strict' }]) assert.deepEqual(await reads(options), [[], undefined], JSON.stringify(options))
+  assert.deepEqual(await reads({ delegation: 'on' }, { isInteractive: false }), [[], undefined], 'with nobody there to read it')
 })
