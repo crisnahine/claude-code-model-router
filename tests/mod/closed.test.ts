@@ -24,13 +24,13 @@ async function merge({ fire }: Session, sources: Record<string, any>): Promise<a
 
 /** An agent's search that has begun, with what the variable says to it, and how it ends. */
 async function search({ tool, variables }: Session, agentId: string | undefined, more: object = {}) {
-  let [at, end] = [undefined as string | undefined, (_?: Error): void => {}]
+  let [at, isRun, end] = [undefined as string | undefined, false, (_?: Error): void => {}]
   const over = new Promise<void>((done, fail) => { end = error => (error ? fail(error) : done()) })
-  const answer = tool('WebSearch', { query: 'q' }, { agentId, run: async () => { at = variables[NAME]; await over }, ...more })
+  const answer = tool('WebSearch', { query: 'q' }, { agentId, run: async () => { [at, isRun] = [variables[NAME], true]; await over }, ...more })
   answer.catch(() => {})
   await moment()
   await moment()
-  return { at, ends: async () => { end(); await answer }, fails: async () => { end(new Error('no')); await assert.rejects(answer) } }
+  return { at, isRun, ends: async () => { end(); await answer }, fails: async () => { end(new Error('no')); await assert.rejects(answer) } }
 }
 
 test("an agent's web search runs on a model inside max_tier, and afterwards the variable is as it was, also after one that failed or was cut off", async () => {
@@ -712,7 +712,9 @@ test('where Claude Code refuses to set a variable, nothing says or notes that th
   assert.deepEqual([agents.tried, left(agents)], [[`${QUIET}=1`], []])
   const one = await search(agents, 'a1')
   await one.ends()
-  assert.deepEqual([one.at, agents.tried.slice(1)], [undefined, [`${NAME}=sonnet`]], 'the search goes on, and nothing is put back')
+  assert.deepEqual([one.isRun, one.at, agents.tried.slice(1)], [true, undefined, [`${NAME}=sonnet`]], 'the search goes on, and nothing is put back')
+  agents.$.env.get = async () => { throw new Error('gone') }
+  assert.equal((await search(agents, 'a1')).isRun, true, 'as it does where the variable cannot be read')
 })
 
 test("a skill's hook of type prompt above max_tier brings one notice as the skill loads, and one of type agent none before it ran", async () => {

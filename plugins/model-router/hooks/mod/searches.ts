@@ -45,20 +45,23 @@ async function without($: EngineInterface, kept: Kept | null): Promise<string | 
   return kept && kept.set === now ? kept.was : now ?? null
 }
 
-/** What the variable is to say for an agent's search: a model, null where it may stay as it is, or undefined where no model inside is open to it. What managed
- *  settings name stays. Where the lists close each model inside to what the variable names, the agent's own can still be one, and `inherit` is that. */
-async function modelFor($: EngineInterface, live: Live, agentId: string | undefined, was: string | null): Promise<string | null | undefined> {
+/** What becomes of the variable for an agent's search: it names this model, it stays as it is, or no model inside is open and the search is refused. */
+type Change = { to: string } | 'stays' | 'refused'
+
+/** What managed settings name stays. Where the lists close each model inside to what the variable names, the agent's own can still be one: `inherit`. */
+async function changeFor($: EngineInterface, live: Live, agentId: string | undefined, was: string | null): Promise<Change> {
   const named = was?.trim()
   const isNamed = !!named && named.toLowerCase() !== 'inherit'
   const holdOf = (model: string): Promise<Hold> => hold($, live, { model, first: null, sent: null, again: false })
   const theirs = isNamed ? await holdOf(named) : null
   const policy = live.seen.settings.policy as { env?: Record<string, unknown> } | undefined
-  if (isNamed && (!theirs || policy?.env?.CLAUDE_CODE_WEB_SEARCH_MODEL)) return null
-  if (theirs && 'model' in theirs) return theirs.model
+  if (isNamed && (!theirs || policy?.env?.CLAUDE_CODE_WEB_SEARCH_MODEL)) return 'stays'
+  if (theirs && 'model' in theirs) return { to: theirs.model }
   // No request of the agent was held yet where the one that asked for the search went out before the limit did. A model that nothing tells counts as the strongest.
   const { held: last, first } = heldBy(live, agentId)
   const own = last === undefined ? await holdOf(first ?? await modelOf($, agentId) ?? '') : last
-  return !own ? theirs && 'inherit' : 'model' in own ? own.model : undefined
+  if (!own) return theirs ? { to: 'inherit' } : 'stays'
+  return 'model' in own ? { to: own.model } : 'refused'
 }
 
 async function putBack($: EngineInterface, live: Live, kept: Kept | null): Promise<void> {
@@ -85,19 +88,18 @@ export async function heldSearch($: EngineInterface, live: Live, agentId: string
   const cap = capOf(live)
   if (!cap) return run()
   const { searches } = live
-  const isHeld = await inLine(live, async () => {
+  const outcome = await inLine(live, async (): Promise<'held' | 'stays' | 'refused'> => {
     const was = await without($, searches.kept)
-    const model = await modelFor($, live, agentId, was)
-    if (model === undefined) return null
-    if (model === null) return false
-    const kept = { was, set: model }
+    const change = await changeFor($, live, agentId, was)
+    if (typeof change === 'string') return change
+    const kept = { was, set: change.to }
     await $.state.set(KEPT, kept)
-    if ('deny' in await $.env.set('CLAUDE_CODE_WEB_SEARCH_MODEL', model)) return false
+    if ('deny' in await $.env.set('CLAUDE_CODE_WEB_SEARCH_MODEL', change.to)) return 'stays'
     Object.assign(searches, { kept, open: searches.open + 1 })
-    return true
-  }).catch(() => false)
-  if (isHeld === null) return { deny: noSearch(cap) }
-  if (!isHeld) return run()
+    return 'held'
+  }).catch(() => 'stays' as const)
+  if (outcome === 'refused') return { deny: noSearch(cap) }
+  if (outcome === 'stays') return run()
   let isOver = false
   const over = async (): Promise<void> => {
     if (isOver) return
