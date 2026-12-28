@@ -49,6 +49,12 @@ class Docs(unittest.TestCase):
                 with self.subTest(path.relative_to(ROOT).as_posix()):
                     self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?m)^(?:<{7}|={7}|>{7})(?: |$)")
 
+    def test_the_newest_part_of_the_changelog_says_nothing_twice(self):
+        newest = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ", 2)[1]
+        starts = [" ".join(line.split()[1:9]) for line in newest.splitlines() if line.lstrip().startswith("- ")]
+        self.assertGreater(len(starts), 0)
+        self.assertEqual([start for start in {*starts} if starts.count(start) > 1], [], "two lines of the newest section begin alike")
+
     def test_each_page_names_the_version_of_opus_that_auto_acts_on(self):
         major, minor = re.search(r"\bisTested = .*\[(\d+), (\d+)\]", (PLUGIN / "hooks/core/ids.ts").read_text(encoding="utf-8")).groups()
         for path in (ROOT / "README.md", *(ROOT / "docs" / name for name in ("GUIDE.md", "FAQ.md", "TESTING.md")), ROOT / "site/index.html",
