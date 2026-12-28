@@ -72,7 +72,7 @@ export type Theirs = { fallback?: { models: readonly string[]; file: string }; a
   pages?: { key: string; model: string; file: string }; checks?: { model: string; file: string }; session?: { key: string; value: string; file: string }[]; hooks?: { model: string; file: string }[]; vast?: readonly string[] }
 /** What the router holds here beyond an agent's start: running agents' requests and searches, the hooks that settings name, and a project's advisor, which
  *  it takes `out` of the settings or for which it turns the tool `off`. */
-export type Holds = { steps: boolean; hooks: boolean; advisor: 'out' | 'off' | null }
+type Holds = { steps: boolean; hooks: boolean; advisor: 'out' | 'off' | null }
 /** What the person is told as a session opens: limits that cross, and a variable or a project's setting that moves subagents past what the router holds. */
 export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: true, hooks: false, advisor: null }): string[] {
   const { reg, input: { sessionModel, options, options: { cap, floor, force, subagentModel, workflowModel } } } = setup

@@ -205,7 +205,7 @@ export function short(count: number): string {
   return count < 999_950 ? `${(count / 1000).toFixed(1)}k` : `${(count / 1e6).toFixed(1)}M`
 }
 
-export type Kit = Elements[keyof Elements]
+type Kit = Elements[keyof Elements]
 type Wrap = 'wrap' | 'truncate-end'
 
 /** One line of text. The parts nest in one Text, so a surface lays them out as the one line they are. */

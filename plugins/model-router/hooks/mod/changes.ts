@@ -149,7 +149,7 @@ const listedIn = ({ changes, revision, branch }: Told, was: Listed | null, moved
 
 /** Where an agent's next command works, and what was changed or gone there already, so that only what goes or is put back later counts as that
  *  command's. */
-export type Before = { place: Place; listed: Listed | null }
+type Before = { place: Place; listed: Listed | null }
 
 /** What holds before an agent's next command, or null outside Git. Git takes 0.2 s to say what is changed in a repository of 50,000 files. So it is
  *  asked as an agent starts, while nothing waits, and from then on the look after each command tells the next one. Before one that `movesIn` counts
