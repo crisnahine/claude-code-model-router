@@ -78,7 +78,7 @@ export type Facts = Moves & {
   effortCaps: ReadonlyMap<string, string> // maxEffortLevel per registry model
   takes: ReadonlyMap<string, string> // the most effort the agent takes over on each model, and as '' on one nobody can place; empty where it takes all, as where somebody chose its effort or may have
   saved: ReadonlyMap<string, string | null> | null // the most effort the settings may save for the version of each model that runs; null with the mod, whose least leaves a request that has more
-  isOtherVersion: boolean // the call or its agent's file names another version of the model that `parent` is of
+  isOtherVersion: boolean // the call runs another version of the model that `parent` is of, by an exact ID
   isSame: boolean // where the agent runs on `parent`, that is for sure its conversation's own version
   isGuessed: boolean // nothing tells for sure that the conversation runs on `parent`
   effortLock: string | null // lockedEffortLevel

@@ -2430,6 +2430,22 @@ function isSame2({ reg, settings, input: { parent } }, { toolInput, isGuessed },
   const name = String(named3 || settings().subagentModel || parent);
   return !!family && !isGuessed && (bare(name) === bare(parent) || !!named3 && bare(name) === family);
 }
+function versionsOf(setup, facts) {
+  const { reg, lists, input: { parent, isAliasOnly } } = setup;
+  const { agent, toolInput, definition, asked } = facts;
+  const settings = setup.settings();
+  const isRouted = !isAliasOnly && routed({ facts, reg, settings });
+  const sent = [isRouted && !asked.includes(reg.family(toolInput.model) ?? "") ? reg.data.rules.get(agent)?.model : null, isRouted && takesVariable(reg, facts) ? settings.subagentModel : null];
+  const [ruled, variable2] = sent.map((id2) => id2 && lists.permits(reg.family(id2) ?? "", id2) ? id2 : null);
+  const idOf = (name) => [ruled, toolInput.model || definition?.model, variable2].find((id2) => !!name && typeof id2 === "string" && familyIn(reg, id2) === name && version(id2, name).length > 0);
+  const caps = reg.names.flatMap((name) => {
+    const cap = lists.effortCap(name, idOf(name) ?? setup.runsAs(name));
+    return cap ? [[name, cap]] : [];
+  });
+  const own2 = familyIn(reg, parent);
+  const id = idOf(own2);
+  return { effortCaps: new Map(caps), isOtherVersion: !!id && compare(version(id, own2), version(parent, own2)) !== 0 };
+}
 function factsOf(setup, call) {
   const { reg, lists, input: { nested, parent, sessionModel } } = setup;
   const options = setup.settings();
@@ -2437,12 +2453,6 @@ function factsOf(setup, call) {
   const workflow = call.kind === "workflow";
   const definition = call.definition ?? (call.kind === "subagent" ? null : { name: agent, source: call.kind, model: null });
   const common = commonOf(setup);
-  const own2 = toolInput.model || definition?.model;
-  const exact = typeof own2 === "string" && version(own2, reg.family(own2) ?? "").length ? familyIn(reg, own2) : null;
-  const caps = reg.names.flatMap((name) => {
-    const cap = lists.effortCap(name, name === exact ? own2 : setup.runsAs(name));
-    return cap ? [[name, cap]] : [];
-  });
   const sessionEffort = !nested && isEffort(call.sessionEffort) ? call.sessionEffort : null;
   const { closed, opened, usable: inUse } = usableFor(setup, call);
   let usable = inUse;
@@ -2456,9 +2466,9 @@ function factsOf(setup, call) {
   const family = reg.family(suggested2);
   const listed5 = !!family && closed.has(family) && suggested2.toLowerCase() !== family && lists.permits(family, suggested2);
   const takes = takesOf(setup, call, definition);
-  const savedOn = (name) => [own2, options.subagentModel].filter((id) => typeof id === "string" && version(id, name).length > 0).map((id) => lists.savedEffort(name, id)).reduce((most, its) => above(its, most ?? DEFAULT_EFFORT) ? its : most, lists.savedEffort(name, null));
+  const savedOn = (name) => [toolInput.model || definition?.model, options.subagentModel].filter((id) => typeof id === "string" && version(id, name).length > 0).map((id) => lists.savedEffort(name, id)).reduce((most, its) => above(its, most ?? DEFAULT_EFFORT) ? its : most, lists.savedEffort(name, null));
   const saved = setup.input.isAliasOnly ? new Map(reg.names.map((name) => [name, savedOn(name)])) : null;
-  const found = {
+  const known = {
     agent,
     toolInput,
     definition,
@@ -2473,11 +2483,12 @@ function factsOf(setup, call) {
     teammate: call.kind === "teammate",
     workflow,
     sessionEffort,
-    effortCaps: new Map(caps),
+    effortCaps: /* @__PURE__ */ new Map(),
+    isOtherVersion: false,
     effortLock: lists.lockedEffort,
+    // the two by `versionsOf`
     takes,
     saved,
-    isOtherVersion: !!exact && exact === familyIn(reg, parent) && compare(version(own2, exact), version(parent, exact)) !== 0,
     isGuessed: !!call.isGuessed,
     isSame: isSame2(setup, call, definition),
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== "teammate" ? call.spawnerEffort : null,
@@ -2496,8 +2507,9 @@ function factsOf(setup, call) {
     firstRun: null,
     asked: call.asked,
     hasOldHaiku: setup.hasOldHaiku(),
-    opensNoOther: !!lists.allow?.every((entry) => [parent, sessionModel].some((own3) => own3 && bare(own3) === bare(entry)))
+    opensNoOther: !!lists.allow?.every((entry) => [parent, sessionModel].some((own2) => own2 && bare(own2) === bare(entry)))
   };
+  const found = { ...known, ...versionsOf(setup, known) };
   if (workflow || !markedRedo(toolInput)) return found;
   const inherited = (run) => {
     if (!nested || isEffort(run.effort)) return run;

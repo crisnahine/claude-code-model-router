@@ -106,7 +106,7 @@ function movedPast(out: Decision, call: Case): Decision {
 
 /** Routing is on, the user's own rule doesn't leave this agent alone, and no pin decides the model whatever the call names. A pin that
  *  nothing places decides where it is the user's own and no limit asks what it is. */
-function routed({ facts, reg, settings }: Case): boolean {
+export function routed({ facts, reg, settings }: Case): boolean {
   const pin = facts.workflow ? settings.workflowModel : null
   const decides = !!pin && (!!reg.family(pin) || isShut(reg, facts, pin) || !(settings.cap || settings.floor))
   return settings.mode === 'auto' && !settings.force && !decides && !leftAlone(facts, reg)

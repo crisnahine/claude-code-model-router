@@ -1026,6 +1026,21 @@ test('a rule\'s level brings its effort as the least where the agent gets less, 
   assert.deepEqual(at({ own: { unnamed: { needs: 2, effort: 'medium' } } }, {}), ['sonnet', 'medium', false], 'what `unnamed` gives is no least')
 })
 
+test('a rule\'s level brings its effort where the rule names another version of the session\'s model, as where a file does', () => {
+  const ruled = { model: 'claude-opus-5-5', level: 'complex' }
+  const at = (machine: Machine, ask: Ask = {}, rule: object = ruled) => goes({ own: { agents: { mine: rule } }, ...machine }, { agent: 'mine', ...ask })
+  for (const effort of ['low', 'medium', 'high', 'max']) assert.equal(at({ effort }), 'claude-opus-5-5 high', effort)
+  assert.equal(at({ effort: 'high' }, {}, { ...ruled, model: 'claude-opus-7-1' }), 'claude-opus-7-1 null', 'the session\'s own version runs at the session\'s effort')
+  assert.equal(at({ effort: 'high', policy: { modelSettings: { 'claude-opus-5-5': { maxEffortLevel: 'medium' } } } }), 'claude-opus-5-5 medium', 'and an organization\'s cap for that version holds')
+  assert.equal(at({ effort: 'high', policy: { modelSettings: { 'claude-opus-7-1': { maxEffortLevel: 'medium' } } } }), 'claude-opus-5-5 high', 'where one for the session\'s has no say')
+  // Where something else decides the version, the rule's says nothing of the effort.
+  assert.equal(at({ effort: 'xhigh', mine: { [`${AGENTS}_FORCE`]: '1' } }), 'null high')
+  assert.equal(at({ effort: 'high', asked: 'opus' }, { model: 'opus' }), 'as it came')
+  assert.equal(at({ effort: 'high', isAliasOnly: true }), 'claude-opus-5-5 null', 'the settings hooks write the alias in its place, which runs the session\'s version')
+  assert.equal(at({ effort: 'high', isAliasOnly: true }, {}, { ...ruled, model: 'claude-sonnet-5' }), 'opus high')
+  assert.equal(at({ effort: 'max', isChosen: true, mine: { [AGENTS]: 'claude-opus-5-5' } }, {}, { level: 'complex' }), 'claude-opus-5-5 high', 'nor does the version that the variable names take over the session\'s effort')
+})
+
 test('`default` counts as the strongest model, since no one here can tell what it runs', () => {
   assert.equal(runs({}, { model: 'default' }), 'fable')
 })

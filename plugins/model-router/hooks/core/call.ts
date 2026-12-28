@@ -8,7 +8,7 @@ import { LIST, MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
 import { leftAlone, leveled } from './pick'
-import { decide } from './route'
+import { decide, routed } from './route'
 import { Setup } from './setup'
 import { agentName, given, OPTIONS } from './text'
 import type { Because, Case, Decision, Definition, Earlier, Facts } from './types'
@@ -133,6 +133,26 @@ function isSame({ reg, settings, input: { parent } }: Setup, { toolInput, isGues
   return !!family && !isGuessed && (bare(name) === bare(parent!) || (!!named && bare(name) === family))
 }
 
+/** What goes by the version that a call runs: the most effort on each model, and whether it is another version of its conversation's. An exact ID tells it, in
+ *  the order that counts: the user's rule's, the call's or its agent's file's, then the variable's. The settings hooks write the rule's as an alias. */
+function versionsOf(setup: Setup, facts: Facts): Pick<Facts, 'effortCaps' | 'isOtherVersion'> {
+  const { reg, lists, input: { parent, isAliasOnly } } = setup
+  const { agent, toolInput, definition, asked } = facts
+  const settings = setup.settings()
+  const isRouted = !isAliasOnly && routed({ facts, reg, settings })
+  const sent = [isRouted && !asked.includes(reg.family(toolInput.model) ?? '') ? reg.data.rules.get(agent)?.model : null, isRouted && takesVariable(reg, facts) ? settings.subagentModel : null]
+  const [ruled, variable] = sent.map(id => (id && lists.permits(reg.family(id) ?? '', id) ? id : null))
+  const idOf = (name: string | null): string | undefined => [ruled, toolInput.model || definition?.model, variable]
+    .find((id): id is string => !!name && typeof id === 'string' && familyIn(reg, id) === name && version(id, name).length > 0)
+  const caps = reg.names.flatMap(name => {
+    const cap = lists.effortCap(name, idOf(name) ?? setup.runsAs(name))
+    return cap ? [[name, cap] as const] : []
+  })
+  const own = familyIn(reg, parent)
+  const id = idOf(own)
+  return { effortCaps: new Map(caps), isOtherVersion: !!id && compare(version(id, own!), version(parent, own!)) !== 0 }
+}
+
 function factsOf(setup: Setup, call: Call): Facts {
   const { reg, lists, input: { nested, parent, sessionModel } } = setup
   const options = setup.settings()
@@ -141,12 +161,6 @@ function factsOf(setup: Setup, call: Call): Facts {
   // Claude Code makes these agents itself: a workflow stage, or a teammate role with no file of its own.
   const definition = call.definition ?? (call.kind === 'subagent' ? null : { name: agent, source: call.kind, model: null })
   const common = commonOf(setup)
-  const own = toolInput.model || definition?.model // a version it names is the one its family's cap is for
-  const exact = typeof own === 'string' && version(own, reg.family(own) ?? '').length ? familyIn(reg, own) : null
-  const caps = reg.names.flatMap(name => {
-    const cap = lists.effortCap(name, name === exact ? own as string : setup.runsAs(name))
-    return cap ? [[name, cap] as const] : []
-  })
   const sessionEffort = !nested && isEffort(call.sessionEffort) ? call.sessionEffort : null
   const { closed, opened, usable: inUse } = usableFor(setup, call)
   let usable = inUse
@@ -163,15 +177,14 @@ function factsOf(setup: Setup, call: Call): Facts {
   const listed = !!family && closed.has(family) && suggested!.toLowerCase() !== family && lists.permits(family, suggested!)
   const takes = takesOf(setup, call, definition)
   // What is saved for whichever version the alias runs, or for one that the call, the file or the variable names, where that is more.
-  const savedOn = (name: string): string | null => [own, options.subagentModel].filter((id): id is string => typeof id === 'string' && version(id, name).length > 0)
+  const savedOn = (name: string): string | null => [toolInput.model || definition?.model, options.subagentModel].filter((id): id is string => typeof id === 'string' && version(id, name).length > 0)
     .map(id => lists.savedEffort(name, id)).reduce((most, its) => (above(its, most ?? DEFAULT_EFFORT) ? its : most), lists.savedEffort(name, null))
   const saved = setup.input.isAliasOnly ? new Map(reg.names.map(name => [name, savedOn(name)])) : null
-  const found: Facts = {
+  const known: Facts = {
     agent, toolInput, definition, usable, closed, opened, closedByProject: setup.closedByProject(), ...common, listed: new Set(listed ? [family] : []),
     blocked: names.blocked, unplaced: unplacedOf(setup, call, names),
-    teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps: new Map(caps), effortLock: lists.lockedEffort,
+    teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps: new Map(), isOtherVersion: false, effortLock: lists.lockedEffort, // the two by `versionsOf`
     takes, saved,
-    isOtherVersion: !!exact && exact === familyIn(reg, parent) && compare(version(own as string, exact), version(parent, exact)) !== 0,
     isGuessed: !!call.isGuessed, isSame: isSame(setup, call, definition),
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== 'teammate' ? call.spawnerEffort : null,
     // An agent whose model takes no effort hands the turn's on, though it shows none (measured).
@@ -183,6 +196,7 @@ function factsOf(setup: Setup, call: Call): Facts {
     asked: call.asked, hasOldHaiku: setup.hasOldHaiku(),
     opensNoOther: !!lists.allow?.every(entry => [parent, sessionModel].some(own => own && bare(own) === bare(entry))),
   }
+  const found: Facts = { ...known, ...versionsOf(setup, known) }
   // A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
   if (workflow || !markedRedo(toolInput)) return found
   // A nested run with no effort on record ran at its parent's, so a redo moves to the next stronger model, not an effort step. Where nothing tells
