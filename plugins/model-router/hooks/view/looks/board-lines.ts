@@ -1,6 +1,6 @@
 // The board's lines in a terminal: the large numbers, the line that says what happened last, and one of the models. Pure, since `Client` draws them on its own thread.
 import type { RenderElement } from 'claude-code'
-import { cellsOf, clipped, clock, cut, lettersOf, markOf, modelMark, modelName, money, paneLine, stateColor, styleOf } from '../marks'
+import { cellsOf, clipped, clock, cut, dollars, lettersOf, markOf, modelMark, modelName, money, paneLine, stateColor, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import type { TerminalKit } from './look'
 import type { Scene } from './scene'
@@ -83,7 +83,7 @@ const LARGE = /^(at least )?\$([\d,]+(?:\.\d+)?)$/
 function costOf(spent: string, manner: Manner, hasCents: boolean): Block | undefined {
   const [, least, sum] = LARGE.exec(spent) ?? []
   if (!sum) return undefined
-  const text = hasCents ? sum : money(Math.round(Number(sum.replaceAll(',', '')))).slice(1).replace(/\.\d+$/, '')
+  const text = hasCents ? sum : dollars(Number(sum.replaceAll(',', ''))).slice(1)
   return beside([even([[{ text: '$', strong: true }], [{ text: least ? 'at least' : '', dim: true }], [{ text: 'est.', dim: true }]], true), large(text, manner).map(row => [{ text: row, strong: true }])], 1)
 }
 
@@ -113,7 +113,7 @@ function numbers(face: Face, width: number, manner: Manner, turn?: Turn): Cell[]
 
 // ---- the models
 
-const roughly = (usd: number): string => (usd < 10 ? money(usd) : money(Math.round(usd)).replace(/\.\d+$/, ''))
+const roughly = (usd: number): string => (usd < 10 ? money(usd) : dollars(usd))
 /** One line of the models, the weakest first, each with its agents and their cost as far as there is room. */
 function modelsLine({ models }: Face, width: number, manner: Manner): Cell[] {
   const said = (one: Tally, hasName: boolean, usd: (usd: number) => string): Cell[] => {

@@ -1,6 +1,7 @@
 // The words, marks and colors every drawing shares, so that a model or a state looks the same wherever it is shown.
 // Nothing here holds a model's version or price: a version shown is read from the name of the model that ran.
 import type { Elements, RenderElement } from 'claude-code'
+import { money } from '../core/text'
 export { isTelling, money } from '../core/text'
 
 // `bars` draws in a terminal, `plain` in one where only ASCII is sure to draw, `spoken` in one that a screen reader reads, `app` everywhere
@@ -188,6 +189,9 @@ export function lasted(ms: number): string {
   if (hours) return `${hours}h ${minutes % 60}m`
   return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`
 }
+
+/** A cost in whole dollars. */
+export const dollars = (usd: number): string => money(Math.round(usd)).replace(/\.\d+$/, '')
 
 /** The time of day, on the person's own clock. */
 export const clock = (at: number): string => [new Date(at).getHours(), new Date(at).getMinutes()].map(part => String(part).padStart(2, '0')).join(':')

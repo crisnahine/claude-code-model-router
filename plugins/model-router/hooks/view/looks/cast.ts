@@ -1,6 +1,6 @@
 // The cast: a small figure for each model, the weakest on the left. One with an agent at work has its colour and moves now and then, and one with nothing to do
 // sleeps. A moved agent is a parcel that goes over their heads.
-import { BAD, chip, cut, familyOf, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, paneLine, rowsIn, sign, size, stateColor, stateMark, styleOf } from '../marks'
+import { BAD, chip, cut, dollars, familyOf, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, paneLine, rowsIn, sign, size, stateColor, stateMark, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { folded } from '../ladder'
 import { altOf, plays, svg } from '../svg'
@@ -19,7 +19,7 @@ const NONE = 'no agent'
 const TOLD: readonly State[] = ['working', 'failed', 'stopped', 'waiting']
 
 /** A sum in full, then in fewer letters: "$14.51", "$15". */
-const briefly = (usd: number): string[] => [money(usd), ...(usd >= 0.01 ? [`$${usd.toFixed(2)}`] : []), ...(usd >= 10 ? [`$${Math.round(usd)}`] : [])]
+const briefly = (usd: number): string[] => [money(usd), ...(usd >= 0.01 && usd < 1 ? [`$${usd.toFixed(2)}`] : []), ...(usd >= 10 ? [dollars(usd)] : [])]
 const costsOf = ({ usd, isShort }: Model): string[] => (usd ? briefly(usd).map(text => `${isShort ? '>' : ''}${text}`) : [''])
 const fits = (words: readonly Part[], room: number): boolean => size(words) <= room
 /** The first that has room, else the last, cut. */
