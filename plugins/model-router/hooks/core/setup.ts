@@ -301,6 +301,20 @@ export class Setup {
   placed(model: string | null, session = false): string | null {
     return this.given(model)?.family ?? (session ? this.input.options.sessionFamily : null)
   }
+  private isSessions(model: string): boolean {
+    return bare(model) === bare(this.input.sessionModel)
+  }
+  /** The family that a name counts as: by itself, by the person's own settings, or by `session_family` where it is the session's. Null where none of them tells it. */
+  known(model: string | null | undefined): string | null {
+    const family = this.reg.family(model)
+    return model ? (this.reg.trusted(family) ? family : null) ?? this.placed(model, this.isSessions(model)) : null
+  }
+  /** The family of a model that a run used, also of one that a project added. Without `twins` a name such as Mythos isn't Fable: it is another model, whose
+   *  answer doesn't show that Fable works. */
+  ranFamily(model: string, twins = true): string | null {
+    const { reg } = this
+    return reg.family(model, twins) ?? this.placed(model, !reg.family(model) && this.isSessions(model))
+  }
   /** The same with all that the user's own settings say of the name, null where they don't name it. */
   given(model: string | null): Given | null {
     const { declared } = this.input

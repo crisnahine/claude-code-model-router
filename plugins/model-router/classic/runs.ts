@@ -264,7 +264,7 @@ async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, defin
 }
 
 /** What the requests of a transcript ran on, by family where one is known. An answer names that itself, so no override moves it on. */
-const ranIn = (setup: Setup, { models }: Log): string[] => models.map(({ name, isAsked }) => (isAsked ? ranOn(setup, name) : setup.reg.family(name) ?? setup.placed(name) ?? name))
+const ranIn = (setup: Setup, { models }: Log): string[] => models.map(({ name, isAsked }) => (isAsked ? ranOn(setup, name) : setup.ranFamily(name) ?? name))
 
 /** The model that a call in the background said its agent would run on, null where nothing did. */
 const startedOn = ({ sent }: Session, agentId: string): string | null => Object.values(sent).find(one => one.agentId === agentId)?.ranAs ?? null

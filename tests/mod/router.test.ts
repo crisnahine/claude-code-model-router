@@ -885,6 +885,16 @@ test('a run whose model answers under another name than the request\'s switched 
   assert.deepEqual([said(await goes(ARN, 'claude-opus-5-6'), 'switched models'), said(await goes('claude-haiku-5-5', 'claude-haiku-5-5', { modelsUsed: [ARN, 'claude-haiku-5-5'] }), 'to claude-haiku-5-5')], [false, true])
 })
 
+test('an answer by Mythos to a call for Fable doesn\'t clear a failure of Fable', async () => {
+  const s = await play({ model: 'claude-fable-5-2' })
+  const fails = async () => Object.values(await s.store.get('health') as Record<string, any>)[0].fable.fails
+  await s.agent({ model: 'fable' }, { fails: 'not_found_error' })
+  await s.agent({ model: 'fable' }, { runs: () => 'claude-mythos-5-2' })
+  assert.equal(await fails(), 1)
+  await s.agent({ model: 'fable' }, { runs: () => 'claude-fable-5-2' })
+  assert.equal(await fails(), 0)
+})
+
 test('an agent whose last request failed on a version that Claude Code fell back to shows no effort, since nothing tells it', async () => {
   const { agent, step, state, rest } = await play({ isInteractive: true })
   const effort = async (id: string) => { await rest(); return ((await state.get('model-router.board')) as any).agents.find((row: any) => row.id === id).effort }

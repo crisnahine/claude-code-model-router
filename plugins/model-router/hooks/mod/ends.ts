@@ -146,9 +146,9 @@ function ranOn(loop: Loop, run: Run, agent: AgentInfo | undefined, used?: string
 /** Puts on the record what a run leaves: its end, for a redo to climb from, and what Claude reads beside its report. Nothing goes there
  *  twice, so its report and its end each bring what is still left. `text` is its answer, null for a run that came to none. */
 function settle($: EngineInterface, live: Live, agentId: string, { setup, run, agent, used, text }: { setup: Setup; run: Run; agent: AgentInfo | undefined; used?: string; text: string | null }): Promise<void> {
-  const [loop, now, { reg }] = [loopOf(live, agentId), Date.now(), setup]
+  const [loop, now] = [loopOf(live, agentId), Date.now()]
   const { name, model, isAsked, effort } = ranOn(loop, run, agent, used)
-  const familyOf = (model: string): string => reg.family(model) ?? setup.placed(model) ?? model
+  const familyOf = (model: string): string => setup.ranFamily(model) ?? model
   const oneModel = new Set(run.models.map(familyOf)).size <= 1
   const at = ranAt(setup, model, effort, isAsked)
   const { mode, cap, floor } = setup.input.options

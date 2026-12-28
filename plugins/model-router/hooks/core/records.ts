@@ -146,7 +146,7 @@ export function lastRun(runs: Runs, task: string | null, now: number): Earlier |
 
 /** The models a run switched between, in order, each said once; none for a run that stayed on one. One model can have several names there: the
  *  provider's own, the plain one that answered to it, and an alias, which names no version. `family` tells whose a name is. */
-export function switched(models: readonly unknown[], family: (model: string) => string | null = () => null): string[] {
+export function switched(models: readonly unknown[], family: (model: string) => string | null): string[] {
   const seen: string[] = []
   for (const name of models.filter(isPlain)) {
     const at = seen.findIndex(was => isSame(was, name, family))

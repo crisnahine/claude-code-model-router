@@ -68,6 +68,14 @@ test('only a model the agent moved to counts, by its family', () => {
   assert.match(movedOutside(made({ max_tier: 'sonnet' }, shared).setup, 'x', ['claude-sonnet-5-6', 'corp-llm[1m]', 'corp-llm'])!, /from sonnet to opus mid-run/)
 })
 
+test('an agent that moved to or from the session\'s own model is told by the family that session_family gives it', () => {
+  const on = (options: object) => made(options, {}, {}, {}, 'corp-llm').setup
+  assert.match(movedOutside(on({ max_tier: 'sonnet', session_family: 'opus' }), 'x', ['claude-sonnet-5-6', 'corp-llm'])!, /switched from sonnet to opus mid-run, above/)
+  assert.equal(movedOutside(on({ max_tier: 'sonnet', session_family: 'opus' }), 'x', ['corp-llm', 'claude-opus-5-6']), null, 'the model that answers to it')
+  assert.match(movedOutside(on({ max_tier: 'sonnet', session_family: 'sonnet' }), 'x', ['corp-llm', 'claude-opus-5-6'])!, /was sent to `corp-llm`, which is set as sonnet here, and answered as opus/)
+  assert.equal(movedOutside(on({ max_tier: 'sonnet' }), 'x', ['claude-sonnet-5-6', 'corp-llm']), null)
+})
+
 test('where a project\'s file holds too much to work through, an agent counts as outside whatever name its request asked for, but for one that managed settings pin', () => {
   const many = Object.fromEntries(Array.from({ length: 1_000 }, (_, at) => [`m${at}`, 'x']))
   const pin = { CLAUDE_CODE_SUBAGENT_MODEL: 'fable', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }

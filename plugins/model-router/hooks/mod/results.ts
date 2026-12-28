@@ -35,7 +35,7 @@ async function judge($: EngineInterface, live: Live, sent: Sent, ranAs: string, 
   const { asked, isMoved } = sent
   if (!asked || isMoved) return
   const { setup, server, now } = await look($, live)
-  const family = setup.reg.family(ranAs, false) ?? setup.placed(ranAs)
+  const family = setup.ranFamily(ranAs, false)
   if (!family || setup.isTheirs(asked) || models.some(model => (setup.reg.family(model) ?? family) !== family)) return
   void mark($, server, marks => ran(marks, sent, ranAs, family, now))
 }
@@ -54,10 +54,9 @@ export async function afterAgent($: EngineInterface, live: Live, { id, isMain }:
   const { status, agentId, resolvedModel, modelsUsed } = recordOf(done)
   // Claude Code names every model a request asked for, also one that the router kept the agent off.
   const { models: went = [], isStopped = false } = (typeof agentId === 'string' && live.loops.get(agentId)?.run) || {}
-  const { setup: { reg } } = await look($, live)
-  const family = (name: string): string | null => reg.family(name)
+  const { setup } = await look($, live)
   // It names none where it switched none itself. Then a name with no family in it, such as an ARN, is the model that answered to it.
-  const models = switched(!Array.isArray(modelsUsed) ? went.filter(family) : went.length ? went : modelsUsed, family)
+  const models = switched(!Array.isArray(modelsUsed) ? went.filter(name => setup.reg.family(name)) : went.length ? went : modelsUsed, name => setup.ranFamily(name))
   const ranAs = typeof resolvedModel === 'string' ? resolvedModel : undefined
   if (sent && status === 'async_launched') remember(live.sent, id, { ...sent, ...(typeof agentId === 'string' ? { agentId } : {}), ...(ranAs ? { ranAs } : {}) })
   else if (sent && ranAs && status === 'completed' && !models.length && !isStopped) await judge($, live, sent, ranAs)
@@ -84,7 +83,7 @@ export async function afterReport($: EngineInterface, live: Live, text: string):
   const named = all.filter(name => !reg.has(name))
   const last = named.at(-1) ?? sent.ranAs
   // The mod can send again what goes on record, so that is the name the provider took and not the one it answered with. An ARN goes by its family.
-  const ranAs = named.find(name => isSame(name, last, one => reg.family(one) ?? setup.placed(one))) ?? last
+  const ranAs = named.find(name => isSame(name, last, one => setup.ranFamily(one))) ?? last
   await judge($, live, sent, ranAs, all)
   return []
 }

@@ -5,7 +5,6 @@ import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
 import { meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
-import { bare } from '../core/ids'
 import { asksIn, startsLean, together } from '../core/lean'
 import type { Asks } from '../core/lean'
 import { skillsNote, startNote } from '../core/notes'
@@ -78,13 +77,13 @@ function shows(desk: Desk, e: AgentSpawnInput, done: Spawned, now: number): void
  *  answered with why it stops, it doesn't start. */
 async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<Route | { deny: string }> {
   const { found: { setup, world }, from: { parent: model } } = await lookFrom($, live, e)
-  const { reg, input: { options: { cap, floor }, sessionModel } } = setup
+  const { reg, input: { options: { cap, floor } } } = setup
   const reason = saidOf(live, setup, "a fork runs on its conversation's model")
   const held = holdStep(setup, world, { model, first: null, sent: null, again: false })
   if (held && 'answer' in held) return { deny: held.answer.replace('this agent stopped', "a fork can't start") }
   if (!held) return { model, why: saidOf(live, setup, whyOf({ because: { kind: 'caller' } })!), reason }
   // Only a setting can tell which family a name such as a cloud deployment's is of.
-  const own = reg.family(model) ?? setup.placed(model, bare(model) === bare(sessionModel))
+  const own = setup.known(model)
   const isRaised = !cap || (!!own && reg.stronger(reg.family(held.model), own))
   const [kind, on, name] = isRaised ? ['floor', floor, 'min_tier'] as const : ['cap', cap, 'max_tier'] as const
   return { model: held.model, was: own ?? model, why: whyOf({ because: { kind, on: on! } }), reason: `${reason}, and ${name}, ${on}, holds each of its requests` }

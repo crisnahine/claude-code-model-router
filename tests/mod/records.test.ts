@@ -149,8 +149,8 @@ test('each of as many agents as Claude Code runs at once is followed to its end'
 })
 
 test('a run that stayed on one model switched none', () => {
-  assert.deepEqual(switched(['claude-opus-5-6', 'claude-opus-5-6']), [])
-  assert.deepEqual(switched(['claude-opus-5-6', 'bad name!', null, 'claude-haiku-5-5', 'claude-opus-5-6']), ['claude-opus-5-6', 'claude-haiku-5-5'])
+  assert.deepEqual(switched(['claude-opus-5-6', 'claude-opus-5-6'], () => null), [])
+  assert.deepEqual(switched(['claude-opus-5-6', 'bad name!', null, 'claude-haiku-5-5', 'claude-opus-5-6'], () => null), ['claude-opus-5-6', 'claude-haiku-5-5'])
   // The names of one model: the provider's, the plain one that answers to it, one with its date and an alias.
   const [aws, plain, dated] = ['us.anthropic.claude-opus-5-6-v1:0', 'claude-opus-5-6', 'claude-opus-5-6-20261001']
   const family = (name: string): string | null => (name.includes('opus') ? 'opus' : null)
@@ -161,7 +161,7 @@ test('a run that stayed on one model switched none', () => {
   assert.deepEqual(switched(['claude-opus-4-0', 'claude-opus-4-20250514'], family), [])
   // Another version is another model, however it is spelled, and so is a name of another family.
   for (const name of ['claude-opus-5.5', 'claude-opus-5', 'anthropic/claude-opus-5.5', 'claude-opus-5-20260301', 'claude-opus-5-60', 'claude-haiku-5.6', 'gpt-5.6']) assert.deepEqual(switched([plain, name], family), [plain, name], name)
-  assert.deepEqual([switched(['gpt-5.6', 'gpt-5-6']), switched(['gpt-5.6', 'gpt-5.5'])], [[], ['gpt-5.6', 'gpt-5.5']])
+  assert.deepEqual([switched(['gpt-5.6', 'gpt-5-6'], () => null), switched(['gpt-5.6', 'gpt-5.5'], () => null)], [[], ['gpt-5.6', 'gpt-5.5']])
   for (const first of [[aws, plain], ['opus', plain]]) assert.deepEqual(switched([...first, 'claude-opus-5-5'], family), [first[0] === aws ? aws : plain, 'claude-opus-5-5'], first.join())
 })
 

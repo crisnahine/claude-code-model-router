@@ -2021,6 +2021,30 @@ test('a run on another model than its alias counts against it, and one that swit
   assert.equal(existsSync(join(m.data, 'health.json')), false)
 })
 
+test('a run that was answered under another name of its model switched none, and shows that the model works', async () => {
+  for (const [names, env, options] of [[['prod-sonnet', 'claude-sonnet-5-6'], {}, {}], [['sonnet', 'claude-sonnet-5-6'], {}, {}], [['corp-llm', 'claude-sonnet-5-6'], { ANTHROPIC_DEFAULT_SONNET_MODEL: 'corp-llm' }, {}],
+    [['corp-own', 'claude-sonnet-5-6'], {}, { session_family: 'sonnet' }]] as [string[], Dict, Dict][]) {
+    const m = machine({ env, options })
+    const session = { model: names[0] === 'corp-own' ? 'corp-own' : 'claude-opus-5-6' }
+    await inBackground(m, 'a0', 'failed', { given: { model: 'sonnet' } })
+    await m.agent({ model: 'sonnet' }, session)
+    const answered = { ...session, tool_response: { status: 'completed', agentId: 'a1', resolvedModel: names[0], modelsUsed: names } }
+    assert.doesNotMatch(await m.said('answered', report('a1', answered)), /switched models/, names.join())
+    assert.equal(marksOf(m).sonnet.fails, 0, names.join())
+  }
+})
+
+test('an answer by Mythos to a call for Fable doesn\'t clear a failure of Fable', async () => {
+  const m = machine()
+  await inBackground(m, 'a0', 'failed', { given: { model: 'fable' } })
+  await m.agent({ model: 'fable' })
+  await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-mythos-5-2' } }))
+  assert.equal(marksOf(m).fable.fails, 1)
+  await m.agent({ model: 'fable' })
+  await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-fable-5-2' } }))
+  assert.equal(marksOf(m).fable.fails, 0)
+})
+
 /** The transcript of an agent that ran on Sonnet first and then on `model`. */
 const movedTo = (m: Machine, model: string) => m.write('moved.jsonl', `${transcript([['Read', {}, 1, 2]])}\n${transcript([['Read', {}, 3, 4]], { model, from: NOW + 1 })}`)
 

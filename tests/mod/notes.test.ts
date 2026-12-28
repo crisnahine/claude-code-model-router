@@ -11,7 +11,7 @@ const { guideNote, guideOf, stagesGuide, worksOf } = await import('../../plugins
 const { optionsOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
-const { BRIEFS, handOff, HANDOFF, isAbove, notices, PRINCIPLE, skillsNote, startNote } = await import('../../plugins/model-router/hooks/core/notes.ts')
+const { BRIEFS, handOff, HANDOFF, hookNotice, isAbove, notices, PRINCIPLE, skillsNote, startNote, unseenText } = await import('../../plugins/model-router/hooks/core/notes.ts')
 const { holdStep } = await import('../../plugins/model-router/hooks/core/steps.ts')
 
 const setup = (options: object = {}, env: Record<string, string> = {}, { sources = {}, session = 'claude-opus-5-6', user, isCloud = false, pins = {} }: { pins?: Record<string, string>; sources?: Record<string, Record<string, unknown>>; session?: string; user?: object; isCloud?: boolean } = {}) => {
@@ -230,6 +230,19 @@ test("a project's settings that run a model above max_tier are named, with the f
 test('a fallbackModel alias whose newest version is blocked is named, since Claude Code runs one the lists permit', () => {
   const made = setup({ max_tier: 'sonnet' }, {}, { sources: { policy: { deniedModels: ['claude-opus-5-6'] } } })
   assert.match(notices(made, { fallback: { models: ['opus', 'claude-opus-5-6'], file: 'x' } }).join('\n'), /^The fallbackModel chain in x holds opus, above/)
+})
+
+test('the session\'s own model counts as the family that session_family gives it, in what is told of a request, a hook and the session', () => {
+  const on = (model: string, options: Record<string, string>) => {
+    const world = worldOf({ files: { shipped }, options: { max_tier: 'sonnet', ...options }, env: new Map(), settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} }, marks: {}, now: 1 })
+    const made = new Setup(world.from({ parent: model, nested: false, sessionModel: model }))
+    return [unseenText(made, 'x', ['corp-llm']), hookNotice(made, 'x', ['corp-llm'])[0] ?? null, notices(made, { session: [{ key: 'model', value: 'corp-llm', file: 'x' }] })[0] ?? null]
+  }
+  const [request, hook, session] = on('corp-llm', { session_family: 'opus' })
+  assert.match(request!, /went out on corp-llm, above the user's max_tier \(sonnet\)/)
+  assert.match(hook!, /^A hook in x runs on corp-llm, above the max_tier/)
+  assert.match(session!, /^This session itself runs on corp-llm, above the max_tier/)
+  for (const [model, options] of [['corp-llm', {}], ['corp-llm', { session_family: 'sonnet' }], ['corp-other', { session_family: 'haiku' }]] as [string, Record<string, string>][]) assert.deepEqual(on(model, options), [null, null, null], model)
 })
 
 test('an advisorModel alias that a variable points above max_tier is named', () => {

@@ -2,7 +2,6 @@
 import { closedName, mayHold, mayRise, routeCall } from './call'
 import type { Call, Routed } from './call'
 import { builtInModel, movedText, runsAs, SESSION, surelyDecided, unrankedText } from './claude'
-import { bare } from './ids'
 import type { Setup } from './setup'
 import { holdStep } from './steps'
 import { plain } from './text'
@@ -16,7 +15,7 @@ const ANY = 'a-name-no-family-has'
 /** What the limits make of such an agent's requests, which ask for `model` where Claude Code has said it. Null for any other call, on the settings
  *  hooks' path, which holds no request, and where the agent runs as its call says. */
 export function sparedRun(setup: Setup, call: Call, { facts, decision }: Routed, model?: string): Spared | null {
-  const { reg, input: { parent, sessionModel, layers, isAliasOnly, options: { cap, floor } } } = setup
+  const { reg, input: { parent, layers, isAliasOnly, options: { cap, floor } } } = setup
   if (decision.because?.kind !== 'spared' || isAliasOnly || !(cap || floor)) return null
   const found = surelyDecided(reg, facts, setup.settings(), call.toolInput.model)
   // The family stands in a whole ID, since a setting that moves its alias is weighed already.
@@ -24,7 +23,7 @@ export function sparedRun(setup: Setup, call: Call, { facts, decision }: Routed,
   // Where nothing tells the model, what all that it may be come to is sure all the same. Under Fable, Explore runs on Opus or on Fable.
   const asks = named ? [named] : (builtInModel(reg, facts) === null ? ['opus', 'fable'] : [...reg.names, ANY]).map(name => (name === ANY ? name : `claude-${name}`))
   const ends = asks.map(asked => {
-    const from = reg.family(asked) ?? setup.placed(asked, bare(asked) === bare(sessionModel))
+    const from = setup.known(asked)
     const held = holdStep(setup, { layers, theirs: {}, around: call }, { model: asked, first: null, sent: null, again: false })
     if (!held || 'answer' in held) return { from, to: held ? null : from, isMoved: !!held }
     const moves = setup.byVariable()

@@ -106,7 +106,7 @@ export async function neverStarted({ input }: Hook, { book, sent }: Session): Pr
 
 /** What the model an agent ran on shows of the one it was meant for. */
 async function judge({ store, now }: Hook, { setup, server }: Look, sent: Sent, ranAs: string): Promise<void> {
-  const family = setup.reg.family(ranAs, false) ?? setup.placed(ranAs)
+  const family = setup.ranFamily(ranAs, false)
   if (!sent.asked || !family || setup.isTheirs(sent.asked)) return
   await store.editShared(shared => {
     const marks = markedAt(shared.marks, server, was => ran(was, sent, ranAs, family, now))
@@ -141,7 +141,8 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
   const { mode, verifyGate } = found.world.options
   if (mode !== 'auto') return null
   const sent = found.session.sent[call]
-  const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [])
+  const familyOf = (model: string): string | null => found.setup.ranFamily(model)
+  const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [], familyOf)
   // It names the model of a first request that failed too, which the agent's transcript doesn't.
   const outside = movedOutside(found.setup, String(result.agentType ?? ''), models)
   const ranAs = typeof result.resolvedModel === 'string' ? result.resolvedModel : undefined
@@ -156,7 +157,6 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
     const agentId = typeof result.agentId === 'string' ? result.agentId : call
     const end = was.ends[agentId]
     // It names the model the agent was started on, on which a message wakes it. Where a first request that failed moved it, that is another.
-    const familyOf = (model: string): string | null => found.setup.reg.family(model) ?? found.setup.placed(model)
     // Either name can be the one that `modelOverrides` then run on another.
     const isMoved = !!end?.stays && !!ranAs && ![end.stays, ranOn(found.setup, end.stays)].map(familyOf).includes(familyOf(ranAs))
     const ends = isMoved ? { ...was.ends, [agentId]: { ...end, stays: undefined } } : was.ends

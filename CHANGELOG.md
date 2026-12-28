@@ -19,6 +19,8 @@
 - With the mod, a redo climbs from the model that `modelOverrides` ran the last run on. Before, one that did get more effort was told that it got nothing new.
 - A call that goes out at the model and effort it had no longer counts as changed. One whose model the router can't place, and replaces, now does.
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
+- With `session_family` set, what you and Claude are told of an agent, a hook or the session outside your limits counts your session's own model as that family. So a request or a hook on that name above `max_tier` is now told. An agent that starts on that name and gets its answers from the same family is no longer told as moved.
+- Without the mod, an agent whose request and answer name one model in two ways, such as `opus` and `claude-opus-5-6`, is no longer told as one that switched models. Its run counts as proof that the model works.
 
 ### For contributors
 
@@ -37,6 +39,7 @@
 - `tools/facts.py` has a case for the order in which a woken agent's last run ends and its next one starts.
 - Where a variable or `modelOverrides` runs a model's name on another family, `explain`, the policy, the status, the pane, the offer after a failed call and the note after a redo name the model that really runs. So they do for an agent that stays on your conversation's own model where an entry moves that one.
 - Where `modelOverrides` may run a named model on a weaker family, `explain` says so, and the note after a redo names no model.
+- One method tells which family a name counts as, and one which family a run used.
 - `routeCall` says once what a call ends on, where it may end instead and whether the router changed it.
 
 ## 0.3.3 - 2026-12-28

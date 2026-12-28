@@ -28,9 +28,6 @@ export const skillsNote = (agent: string): string | null => (agent === 'fork' ||
 
 const named = (value: string | null | undefined, instead: string): string => (isPlain(value) ? value : instead)
 
-/** The family that `model` is, by its own name or by what the person's settings give that name to. */
-const placed = (setup: Setup, model: string): string | null => setup.reg.family(model) ?? setup.placed(model)
-
 /** Characters this session's own tool calls may move with no agent started before the note, and the more once a call has acted: what
  *  the session read is spent by then, so a hand-off saves less. One call counts for `each` at most. */
 export const HANDOFF = { after: 100_000, acted: 200_000, each: 4_000 }
@@ -54,7 +51,7 @@ export const handOff = (acted: boolean, isBriefed = false): string => `Model Rou
  *  one of them is above `max_tier`; null where none is. */
 export function unseenText(setup: Setup, agent: string | null, models: readonly string[]): string | null {
   const { reg, input: { options: { cap } } } = setup
-  const above = cap ? models.filter(model => { const family = placed(setup, model); return family && reg.stronger(family, cap) }) : []
+  const above = cap ? models.filter(model => { const family = setup.known(model); return family && reg.stronger(family, cap) }) : []
   return above.length ? `Model Router: a request of ${isPlain(agent) ? `agent \`${agent}\`` : 'an agent'} that the router isn't told of, such as the summary of its own conversation or an advisor, went out on `
     + `${above.map(model => named(model, 'a stronger model')).join(' and ')}, above the user's max_tier (${cap}). Say so when you report its result.` : null
 }
@@ -68,7 +65,7 @@ export const moverText = (plugin: string, isGuarded: boolean): string => `The mo
  *  Code runs a blocked alias on a version they permit. */
 export function isAbove(setup: Setup, model: string, moves = false): boolean {
   const { reg, lists, input: { options: { cap } } } = setup
-  const [name, family, by] = [model.trim().toLowerCase(), placed(setup, model), setup.byVariable()]
+  const [name, family, by] = [model.trim().toLowerCase(), setup.known(model), setup.byVariable()]
   // A variable that moves an alias moves none of its versions.
   if (!cap || !family || !reg.stronger(runsAs(reg, { runs: by.runs, byVariable: by }, model) ?? family, cap) || !setup.permitted().has(family)) return false
   const id = setup.runsAs(model)
@@ -119,7 +116,7 @@ export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: tr
       + `whose model is overloaded can move to it. ${holds.steps ? "The router's step guard holds that request to your limits. " : ''}Lower or remove those entries, or raise max_tier.`)
   }
   // Both are said, since nothing tells whether the person named that model too.
-  const by = sessionModel && above(sessionModel) ? theirs.session?.find(({ key, value }) => key === 'agent' || placed(setup, value) === placed(setup, sessionModel)) : undefined
+  const by = sessionModel && above(sessionModel) ? theirs.session?.find(({ key, value }) => key === 'agent' || setup.known(value) === setup.known(sessionModel)) : undefined
   if (by) {
     found.push(`This session itself runs on ${named(sessionModel, 'a model')}, above the max_tier you set (${cap}), which holds agents alone, and this project's ${by.file} sets \`${by.key}\`. /model changes the model for this session.`)
   }

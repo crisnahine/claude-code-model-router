@@ -30,10 +30,7 @@ const movedText = (model: string, bySession: boolean): string => {
  *  stronger than the session's, along a fallback chain a project's settings set. */
 export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, 'layers' | 'theirs' | 'around'>, step: Request): Hold {
   const { reg, input: { options, sessionModel } } = setup
-  const placed = (model: string | null): string | null => {
-    const family = reg.family(model)
-    return (family && reg.trusted(family) ? family : null) ?? setup.placed(model, !!model && bare(model) === bare(sessionModel))
-  }
+  const placed = (model: string | null): string | null => setup.known(model)
   const own = !!(options.cap || options.floor)
   // With no limit nothing was sent in the first model's place, so one sent again on it is still the user's own choice.
   const isOther = step.first !== null && step.first !== step.model

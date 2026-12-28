@@ -1739,6 +1739,20 @@ var Setup = class {
   placed(model, session = false) {
     return this.given(model)?.family ?? (session ? this.input.options.sessionFamily : null);
   }
+  isSessions(model) {
+    return bare(model) === bare(this.input.sessionModel);
+  }
+  /** The family that a name counts as: by itself, by the person's own settings, or by `session_family` where it is the session's. Null where none of them tells it. */
+  known(model) {
+    const family = this.reg.family(model);
+    return model ? (this.reg.trusted(family) ? family : null) ?? this.placed(model, this.isSessions(model)) : null;
+  }
+  /** The family of a model that a run used, also of one that a project added. Without `twins` a name such as Mythos isn't Fable: it is another model, whose
+   *  answer doesn't show that Fable works. */
+  ranFamily(model, twins = true) {
+    const { reg } = this;
+    return reg.family(model, twins) ?? this.placed(model, !reg.family(model) && this.isSessions(model));
+  }
   /** The same with all that the user's own settings say of the name, null where they don't name it. */
   given(model) {
     const { declared } = this.input;
@@ -2482,15 +2496,10 @@ function offerAfter(setup, call, asked) {
   return offer ? `The '${asked}' model looks unavailable here. This agent call re-issued with model: "${offer}" runs on a usable model.` + (setup.rests(asked) ? " Model Router will route around it for up to a day." : "") : null;
 }
 var ranOn2 = (setup, model) => setup.requested(model) ?? model;
-function placedIn(setup, name) {
-  const { reg, input: { sessionModel } } = setup;
-  const family = reg.family(name);
-  return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel));
-}
-var isManaged = (setup, around2, family) => managedPins(setup.input.options, around2).some((name) => [placedIn(setup, name), setup.requested(name)].includes(family));
+var isManaged = (setup, around2, family) => managedPins(setup.input.options, around2).some((name) => [setup.known(name), setup.requested(name)].includes(family));
 function strayedTo(setup, { around: around2 }, model) {
   const { reg, input: { options } } = setup;
-  const family = placedIn(setup, model);
+  const family = setup.known(model);
   const where = family && bounds(reg, options, family);
   if (!where || isManaged(setup, around2, family)) return null;
   return reg.stronger(options.floor, family) && setup.isShort() ? null : `${family}, ${where}`;
@@ -2504,11 +2513,11 @@ function toldOutside(setup, world, model) {
   const { reg, input } = setup;
   const { vast } = world.theirs;
   if (vast) {
-    const [family, seems] = [placedIn(setup, model), unrankedAs(setup, true)];
+    const [family, seems] = [setup.known(model), unrankedAs(setup, true)];
     return !seems || family && isManaged(setup, world.around, family) ? null : `a model that nothing here tells, with too much in this folder's ${vast.join(" and ")} to work through, ${seems}`;
   }
   const { subagentModel } = input.options;
-  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel, bare(subagentModel) === bare(input.sessionModel));
+  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !setup.known(subagentModel);
   const odd = new Map([...isTheirs ? [[bare(subagentModel), VARIABLE]] : [], ...setup.unrankable()]);
   const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find((one) => odd.has(bare(one)));
   if (!name) return strayedTo(setup, world, ranOn2(setup, model));
@@ -2521,17 +2530,16 @@ var wakesText = (agent, where, isStopped) => `Model Router: ${named(agent)} ${is
 var ranText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}. Nothing showed that as it started. Say so when you report its result.`;
 function movedOutside(setup, agent, models) {
   const { reg, input: { options: { cap, floor } } } = setup;
-  const familyOf = (model) => reg.family(model) || setup.placed(model);
-  const start = models[0] ? familyOf(models[0]) : null;
+  const start = setup.known(models[0]);
   for (const [at, model] of [...models.entries()].reverse()) {
-    const family = familyOf(model);
+    const family = setup.known(model);
     const asked = models[at - 1];
     if (!family || family === start || bare(asked) === bare(model)) continue;
     const where = cap && reg.stronger(family, cap) ? `above the user's max_tier (${cap})` : floor && reg.stronger(floor, family) ? `below the user's min_tier (${floor})` : null;
     if (!where) continue;
     const who = named(agent);
     if (asked && !reg.family(asked)) {
-      return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : "a deployment"}${setup.placed(asked) ? `, which is set as ${setup.placed(asked)} here,` : ""} and answered as ${family}, ${where}. Either that deployment serves ${family}, or Claude Code moved the agent along a fallbackModel chain. Say so when you report its result.`;
+      return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : "a deployment"}${setup.known(asked) ? `, which is set as ${setup.known(asked)} here,` : ""} and answered as ${family}, ${where}. Either that deployment serves ${family}, or Claude Code moved the agent along a fallbackModel chain. Say so when you report its result.`;
     }
     return `Model Router: ${who} switched ${start ? `from ${start} ` : ""}to ${family} mid-run, ${where}. Claude Code moves an agent along a fallbackModel chain when its model is overloaded, and to a fallback model when a safety classifier flags a request. Say so when you report its result.`;
   }
@@ -2692,12 +2700,11 @@ function startNote(agent, verifyGate) {
 }
 var skillsNote = (agent) => agent === "fork" || agent.startsWith("model-router:") ? null : PRINCIPLE;
 var named2 = (value, instead) => isPlain(value) ? value : instead;
-var placed2 = (setup, model) => setup.reg.family(model) ?? setup.placed(model);
 var BRIEF = "Each brief gives the goal, the files, what done means, the check to run and how long a report to send back.";
 var BRIEFS = `Model Router: an agent starts from its brief alone, unless it is a fork. ${PRINCIPLE} ${BRIEF}`;
 function isAbove(setup, model, moves = false) {
   const { reg, lists, input: { options: { cap } } } = setup;
-  const [name, family, by] = [model.trim().toLowerCase(), placed2(setup, model), setup.byVariable()];
+  const [name, family, by] = [model.trim().toLowerCase(), setup.known(model), setup.byVariable()];
   if (!cap || !family || !reg.stronger(runsAs(reg, { runs: by.runs, byVariable: by }, model) ?? family, cap) || !setup.permitted().has(family)) return false;
   const id = setup.runsAs(model);
   return !id || moves && name === family || lists.permits(family, id);
@@ -2728,7 +2735,7 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
   if (chain.length) {
     found.push(`The fallbackModel chain in ${fallback.file} holds ${chain.map((model2) => named2(model2, "a model")).join(", ")}, above the max_tier you set (${cap}): a subagent whose model is overloaded can move to it. ${holds.steps ? "The router's step guard holds that request to your limits. " : ""}Lower or remove those entries, or raise max_tier.`);
   }
-  const by = sessionModel && above2(sessionModel) ? theirs.session?.find(({ key, value }) => key === "agent" || placed2(setup, value) === placed2(setup, sessionModel)) : void 0;
+  const by = sessionModel && above2(sessionModel) ? theirs.session?.find(({ key, value }) => key === "agent" || setup.known(value) === setup.known(sessionModel)) : void 0;
   if (by) {
     found.push(`This session itself runs on ${named2(sessionModel, "a model")}, above the max_tier you set (${cap}), which holds agents alone, and this project's ${by.file} sets \`${by.key}\`. /model changes the model for this session.`);
   }
@@ -2818,7 +2825,7 @@ function lastRun(runs2, task, now) {
   const run = task === null ? void 0 : runs2.done[task];
   return run && now - run.at >= 0 && now - run.at < REDO2 ? run : null;
 }
-function switched(models, family = () => null) {
+function switched(models, family) {
   const seen2 = [];
   for (const name of models.filter(isPlain)) {
     const at = seen2.findIndex((was) => isSame(was, name, family));
@@ -4283,7 +4290,7 @@ function runs(command, where, deep) {
 }
 var NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/;
 var among = (check, isMixed) => ({ ...check, isOneOf: true, isMixed });
-function placed3(group) {
+function placed2(group) {
   let at = group;
   while (at && at.cwd === void 0) at = at.up;
   return at;
@@ -4298,7 +4305,7 @@ function checkIn(line, where, posix, deep = 0) {
   for (const [n, command] of commands.slice(0, COMMANDS).entries()) {
     if (command.isSent && n > waits) continue;
     const before = commands[n - 1];
-    const [group, from] = [command.group, placed3(command.group)];
+    const [group, from] = [command.group, placed2(command.group)];
     const at = from ? { ...where, cwd: from.cwd } : where;
     const fed = command.piped && before?.input !== void 0 && before.words.join(" ") === "cat";
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep);
@@ -4582,18 +4589,15 @@ var movedText2 = (model, bySession) => {
 };
 function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const { reg, input: { options, sessionModel } } = setup;
-  const placed4 = (model2) => {
-    const family = reg.family(model2);
-    return (family && reg.trusted(family) ? family : null) ?? setup.placed(model2, !!model2 && bare(model2) === bare(sessionModel));
-  };
+  const placed3 = (model2) => setup.known(model2);
   const own2 = !!(options.cap || options.floor);
   const isOther = step2.first !== null && step2.first !== step2.model;
   const isMoved = own2 && step2.again || isOther;
   const chain = PRECEDENCE.map((source) => layers[source]?.fallback).find((models) => models) ?? [];
-  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed4).includes(placed4(step2.model)));
+  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed3).includes(placed3(step2.model)));
   if (!own2 && !isTheirs) return null;
   const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true);
-  const known = (model2) => placed4(model2) ?? bare(model2);
+  const known = (model2) => placed3(model2) ?? bare(model2);
   if (managedPins(options, around2).some((name) => known(name) === known(step2.model))) return null;
   if (own2 && around2.unread.length) return { answer: unreadStop(around2.unread) };
   const most = options.cap ?? reg.strongest([(setup.unrankable().has(bare(sessionModel)) ? null : session) ?? reg.trustedModel("complex"), setup.leastOpen()]);
@@ -4605,7 +4609,7 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const inside = tiers.filter((name) => fits(name) && !(most && reg.stronger(name, most)));
   const aim = (model2) => {
     const [isTheirs2, top] = [own2 && setup.unrankable().has(bare(model2)), reg.strongest(tiers)];
-    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed4(model2) ?? (options.cap && top);
+    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed3(model2) ?? (options.cap && top);
     if (!family) return null;
     const ran2 = !isTheirs2 && model2 && setup.requested(model2) || family;
     if (fits(ran2)) return null;
@@ -4635,8 +4639,8 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   }
   const isByChain = !options.cap && goes.isOver;
   const began = step2.first ?? step2.model;
-  const spent = [placed4(began), placed4(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
-  const model = open3([...new Set(chain.map(placed4))].filter((name) => !!name && !spent.includes(name) && fits(name)));
+  const spent = [placed3(began), placed3(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
+  const model = open3([...new Set(chain.map(placed3))].filter((name) => !!name && !spent.includes(name) && fits(name)));
   return model ? { model, isOver: goes.isOver } : { answer: movedText2(step2.model, isByChain) };
 }
 var unreadStop = (files) => `Model Router: ${unreadWhy(files)}, and this agent stopped. Start it again, or where that doesn't help, ask the user to look at the file.`;
@@ -5652,7 +5656,7 @@ async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, de
   const agent = await nameOf3(name);
   return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where;
 }
-var ranIn = (setup, { models }) => models.map(({ name, isAsked }) => isAsked ? ranOn2(setup, name) : setup.reg.family(name) ?? setup.placed(name) ?? name);
+var ranIn = (setup, { models }) => models.map(({ name, isAsked }) => isAsked ? ranOn2(setup, name) : setup.ranFamily(name) ?? name);
 var startedOn = ({ sent }, agentId) => Object.values(sent).find((one) => one.agentId === agentId)?.ranAs ?? null;
 async function onStep(hook) {
   const { agentId, model, input: { agent_type: called } } = hook;
@@ -5868,7 +5872,7 @@ async function neverStarted({ input }, { book, sent }) {
   return calls.filter((id) => failed2.includes(id));
 }
 async function judge({ store, now }, { setup, server }, sent, ranAs) {
-  const family = setup.reg.family(ranAs, false) ?? setup.placed(ranAs);
+  const family = setup.ranFamily(ranAs, false);
   if (!sent.asked || !family || setup.isTheirs(sent.asked)) return;
   await store.editShared((shared) => {
     const marks = markedAt(shared.marks, server, (was) => ran(was, sent, ranAs, family, now));
@@ -5895,7 +5899,8 @@ async function afterAgent(hook) {
   const { mode, verifyGate } = found.world.options;
   if (mode !== "auto") return null;
   const sent = found.session.sent[call];
-  const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : []);
+  const familyOf = (model) => found.setup.ranFamily(model);
+  const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [], familyOf);
   const outside3 = movedOutside(found.setup, String(result.agentType ?? ""), models);
   const ranAs = typeof result.resolvedModel === "string" ? result.resolvedModel : void 0;
   const own2 = [...models.length ? [swapped(models)] : [], ...sent?.note ? [sent.note] : []];
@@ -5908,7 +5913,6 @@ async function afterAgent(hook) {
     const { [call]: _, ...rest } = was.sent;
     const agentId = typeof result.agentId === "string" ? result.agentId : call;
     const end = was.ends[agentId];
-    const familyOf = (model) => found.setup.reg.family(model) ?? found.setup.placed(model);
     const isMoved = !!end?.stays && !!ranAs && ![end.stays, ranOn2(found.setup, end.stays)].map(familyOf).includes(familyOf(ranAs));
     const ends2 = isMoved ? { ...was.ends, [agentId]: { ...end, stays: void 0 } } : was.ends;
     const { lines } = was.book;
@@ -6447,13 +6451,13 @@ async function beforeWorkflow(hook) {
 // hooks/core/spared.ts
 var ANY = "a-name-no-family-has";
 function sparedRun(setup, call, { facts, decision }, model) {
-  const { reg, input: { parent, sessionModel, layers, isAliasOnly, options: { cap, floor } } } = setup;
+  const { reg, input: { parent, layers, isAliasOnly, options: { cap, floor } } } = setup;
   if (decision.because?.kind !== "spared" || isAliasOnly || !(cap || floor)) return null;
   const found = surelyDecided(reg, facts, setup.settings(), call.toolInput.model);
   const named3 = model ?? (found?.name === SESSION ? parent : reg.has(found?.ran) ? `claude-${found.ran}` : found?.name);
   const asks = named3 ? [named3] : (builtInModel(reg, facts) === null ? ["opus", "fable"] : [...reg.names, ANY]).map((name) => name === ANY ? name : `claude-${name}`);
   const ends2 = asks.map((asked) => {
-    const from2 = reg.family(asked) ?? setup.placed(asked, bare(asked) === bare(sessionModel));
+    const from2 = setup.known(asked);
     const held2 = holdStep(setup, { layers, theirs: {}, around: call }, { model: asked, first: null, sent: null, again: false });
     if (!held2 || "answer" in held2) return { from: from2, to: held2 ? null : from2, isMoved: !!held2 };
     const moves = setup.byVariable();

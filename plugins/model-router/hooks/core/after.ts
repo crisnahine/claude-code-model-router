@@ -39,22 +39,16 @@ export function offerAfter(setup: Setup, call: Call, asked: string): string | nu
  *  an alias took it from there (measured on 2.1.358 and 2.1.355). The name itself where nothing places it. */
 export const ranOn = (setup: Setup, model: string): string => setup.requested(model) ?? model
 
-/** The family that a name counts as, null where nothing the person vouches for tells it. */
-function placedIn(setup: Setup, name: string | null): string | null {
-  const { reg, input: { sessionModel } } = setup
-  const family = reg.family(name)
-  return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && bare(name) === bare(sessionModel))
-}
 /** Whether managed settings pin agents to `family`, or may, which outranks the user's limits. */
 const isManaged = (setup: Setup, around: World['around'], family: string): boolean =>
-  managedPins(setup.input.options, around).some(name => [placedIn(setup, name), setup.requested(name)].includes(family))
+  managedPins(setup.input.options, around).some(name => [setup.known(name), setup.requested(name)].includes(family))
 
 /** Where the model that an agent's last request went out on stands outside the user's limits, as a clause; null where the agent may stay on it: one
  *  inside or that nobody can place, one that managed settings pin, and one under the floor where the lists leave nothing open from there up
  *  to the conversation that `setup` is for. */
 export function strayedTo(setup: Setup, { around }: Pick<World, 'around'>, model: string): string | null {
   const { reg, input: { options } } = setup
-  const family = placedIn(setup, model)
+  const family = setup.known(model)
   const where = family && bounds(reg, options, family)
   if (!where || isManaged(setup, around, family)) return null
   return reg.stronger(options.floor, family) && setup.isShort() ? null : `${family}, ${where}`
@@ -76,11 +70,11 @@ export function toldOutside(setup: Setup, world: Pick<World, 'around' | 'theirs'
   const { vast } = world.theirs
   if (vast) {
     // Any name may run on another model there.
-    const [family, seems] = [placedIn(setup, model), unrankedAs(setup, true)]
+    const [family, seems] = [setup.known(model), unrankedAs(setup, true)]
     return !seems || (family && isManaged(setup, world.around, family)) ? null : `a model that nothing here tells, with too much in this folder's ${vast.join(' and ')} to work through, ${seems}`
   }
   const { subagentModel } = input.options
-  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel, bare(subagentModel) === bare(input.sessionModel))
+  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !setup.known(subagentModel)
   const odd = new Map([...(isTheirs ? [[bare(subagentModel), VARIABLE] as const] : []), ...setup.unrankable()])
   const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find(one => odd.has(bare(one)))
   if (!name) return strayedTo(setup, world, ranOn(setup, model))
@@ -105,10 +99,9 @@ export const ranText = (agent: string, where: string): string =>
  *  outside the user's limits; null when none did. */
 export function movedOutside(setup: Setup, agent: string | null, models: readonly string[]): string | null {
   const { reg, input: { options: { cap, floor } } } = setup
-  const familyOf = (model: string): string | null => reg.family(model) || setup.placed(model)
-  const start = models[0] ? familyOf(models[0]) : null
+  const start = setup.known(models[0])
   for (const [at, model] of [...models.entries()].reverse()) {
-    const family = familyOf(model)
+    const family = setup.known(model)
     const asked = models[at - 1]
     // A dated ID, a [1m] name or an alias of the family it began on, or an answer to a [1m] name, which leaves that out (measured on 2.1.355 and 2.1.358).
     if (!family || family === start || bare(asked) === bare(model)) continue
@@ -118,7 +111,7 @@ export function movedOutside(setup: Setup, agent: string | null, models: readonl
     const who = named(agent)
     // A deployment's own name says nothing of the model behind it, and its answers name that one from the first on.
     if (asked && !reg.family(asked)) {
-      return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : 'a deployment'}${setup.placed(asked) ? `, which is set as ${setup.placed(asked)} here,` : ''} and answered as ${family}, ${where}. `
+      return `Model Router: ${who} was sent to ${isPlain(asked) ? `\`${asked}\`` : 'a deployment'}${setup.known(asked) ? `, which is set as ${setup.known(asked)} here,` : ''} and answered as ${family}, ${where}. `
         + `Either that deployment serves ${family}, or Claude Code moved the agent along a fallbackModel chain. Say so when you report its result.`
     }
     return `Model Router: ${who} switched ${start ? `from ${start} ` : ''}to `
