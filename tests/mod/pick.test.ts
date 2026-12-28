@@ -838,6 +838,8 @@ test('a call counts as changed where it is refused, moved, given an effort or ri
   assert.deepEqual([changed({ options: { max_tier: 'sonnet' }, policy: { availableModels: [] } }), changed({ options: { max_tier: 'sonnet' } }), changed({}, after('opus', 'medium')),
     changed({ session: 'fable', options: { min_tier: 'fable' }, project: { availableModels: ['opus', 'sonnet'] } }, { model: 'sonnet' })], [true, true, true, true])
   assert.deepEqual([changed({}), changed({}, { model: 'sonnet' }), changed({ options: { max_tier: 'opus' } })], [false, false, false])
+  // Claude Code itself runs a name that the lists close on the conversation's model, here Opus.
+  assert.deepEqual([{}, { agent: 'nowhere', file: null }].map(ask => changed({ user: { availableModels: ['opus'] } }, { model: 'sonnet', ...ask })), [false, false], 'also for an agent nobody finds')
   // Without the listed ID that the router sends, this one's alias would run its conversation's Opus.
   const bedrock = (availableModels: string[]) => ({ session: 'us.anthropic.claude-opus-5-6', mine: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-east-1' }, user: { availableModels } })
   assert.deepEqual([changed(bedrock(['opus', 'claude-sonnet-5-6']), { model: 'sonnet' }), changed(bedrock(['opus', 'sonnet']), { model: 'sonnet' })], [true, false])

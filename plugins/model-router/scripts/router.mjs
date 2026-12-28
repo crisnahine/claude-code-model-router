@@ -2626,7 +2626,8 @@ function routeCall(whole, call) {
   const note = redoNote(setup, facts, decision, outcome) ?? pastNote(call, outcome);
   const isSent = action === "rewrite" || !!listed5 || dropModel || decision.isHeld;
   const answer2 = isSent ? { effort: decision.effort, ...model ? { model } : {}, ...dropModel ? { dropModel } : {}, ...note ? { note } : {} } : note ? { effort: null, note } : null;
-  return { facts, decision, answer: answer2, ...outcome, isChanged: isChanged(setup, { facts, decision, answer: answer2 }) };
+  const routed3 = { facts, decision, answer: answer2, ...outcome };
+  return { ...routed3, isChanged: isChanged(setup, routed3) };
 }
 function outcomeOf(setup, facts, decision, sent) {
   const { reg, input: { isAliasOnly } } = setup;
@@ -2648,14 +2649,13 @@ function closedName({ reg, settings }, { facts, decision: { action, model, was }
   const alone2 = claudeRuns(reg, facts, settings(), facts.toolInput.model);
   return (alone2 === SESSION ? facts.parent : alone2) === model ? null : name;
 }
-function isChanged(setup, routed3) {
-  const { reg } = setup;
-  const { facts, facts: { toolInput }, decision, decision: { action, model, was, effort, isHeld: isHeld2 }, answer: answer2 } = routed3;
+function isChanged(setup, { facts, decision, answer: answer2, ends: ends2 }) {
+  const { action, model, was, effort, isHeld: isHeld2 } = decision;
   if (isHeld2 || action !== "rewrite") return isHeld2 || !!answer2?.model;
-  const alone2 = claudeRuns(reg, facts, setup.settings(), toolInput.model);
-  const isUnplaced = !!alone2 && ![SESSION, "inherit"].includes(alone2) && !reg.has(alone2);
-  const isWritten2 = !!answer2?.model && goesAs(setup, facts, decision) !== toolInput.model;
-  return !!answer2?.dropModel || isWritten2 && (model !== was || isUnplaced || !!closedName(setup, routed3)) || !!effort && effort !== effortAt(setup, facts, null, was);
+  const alone2 = surelyDecided(setup.reg, facts, setup.settings(), facts.toolInput.model)?.ran;
+  const isOther = alone2 === void 0 ? model !== was : (alone2 === SESSION || alone2 === "inherit" ? mainOn(setup, facts) : alone2) !== ends2;
+  const isWritten2 = !!answer2?.model && goesAs(setup, facts, decision) !== facts.toolInput.model;
+  return !!answer2?.dropModel || isWritten2 && isOther || !!effort && effort !== effortAt(setup, facts, null, was);
 }
 function exactId({ lists }, { action, model, version: id }) {
   return action === "rewrite" && id && lists.permits(model ?? "", id) ? id : null;

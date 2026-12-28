@@ -418,7 +418,8 @@ export function routeCall(whole: Setup, call: Call): Routed {
   const note = redoNote(setup, facts, decision, outcome) ?? pastNote(call, outcome)
   const isSent = action === 'rewrite' || !!listed || dropModel || decision.isHeld
   const answer = isSent ? { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } : note ? { effort: null, note } : null
-  return { facts, decision, answer, ...outcome, isChanged: isChanged(setup, { facts, decision, answer }) }
+  const routed = { facts, decision, answer, ...outcome }
+  return { ...routed, isChanged: isChanged(setup, routed) }
 }
 
 /** Where the call ends that goes out naming `sent`, or none: on what the name that decides it runs here, which a setting can point at another family. */
@@ -450,15 +451,15 @@ export function closedName({ reg, settings }: Setup, { facts, decision: { action
 }
 
 /** Whether a call that isn't refused runs otherwise than without the router. One that it leaves on the model it names has a model in its `answer` only
- *  where a listed ID goes out, since that model's alias would run its conversation's. */
-function isChanged(setup: Setup, routed: Parts): boolean {
-  const { reg } = setup
-  const { facts, facts: { toolInput }, decision, decision: { action, model, was, effort, isHeld }, answer } = routed
+ *  where a listed ID goes out, since that model's alias would run its conversation's. Where nobody can tell what it runs on
+ *  without the router, the name counts. */
+function isChanged(setup: Setup, { facts, decision, answer, ends }: Parts & Outcome): boolean {
+  const { action, model, was, effort, isHeld } = decision
   if (isHeld || action !== 'rewrite') return isHeld || !!answer?.model
-  const alone = claudeRuns(reg, facts, setup.settings(), toolInput.model)
-  const isUnplaced = !!alone && ![SESSION, 'inherit'].includes(alone) && !reg.has(alone)
-  const isWritten = !!answer?.model && goesAs(setup, facts, decision) !== toolInput.model
-  return !!answer?.dropModel || (isWritten && (model !== was || isUnplaced || !!closedName(setup, routed))) || (!!effort && effort !== effortAt(setup, facts, null, was))
+  const alone = surelyDecided(setup.reg, facts, setup.settings(), facts.toolInput.model)?.ran
+  const isOther = alone === undefined ? model !== was : (alone === SESSION || alone === 'inherit' ? mainOn(setup, facts) : alone) !== ends
+  const isWritten = !!answer?.model && goesAs(setup, facts, decision) !== facts.toolInput.model
+  return !!answer?.dropModel || (isWritten && isOther) || (!!effort && effort !== effortAt(setup, facts, null, was))
 }
 
 /** The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's alias. */

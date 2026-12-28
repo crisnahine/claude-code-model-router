@@ -47,6 +47,7 @@
 - Without Node.js and with `session_family` set, an agent on your session's own model above `max_tier` now stops also while a skill or a `fallbackModel` runs the turn on another model.
 - Where mods are blocked and Node.js is there, `max_tier` and `min_tier` now hold a running agent by the `strength` that your `model-router.json` gives its model. An agent went on where the plugin's own rank for that model was inside.
 - Without Node.js you now read that Model Router is off also where the plugin's data folder takes no file. No message came there.
+- `/model-router` no longer counts a call as changed that goes out as it came, or that Claude Code would run on the same model without the plugin. It does count one whose model the plugin can't place and replaces.
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
 - Each page that says when `session_routing` at `auto` acts now says all of it, or links to [the guide](docs/GUIDE.md#session-routing). Some left out that it does nothing in `claude -p`, or where a project's settings name a model.
 - The guide's "Your first session" now says that your first prompt is sorted on the default settings, and where an ordinary one then runs.

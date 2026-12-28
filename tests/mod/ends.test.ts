@@ -82,6 +82,16 @@ test('a redo that goes out at what the call already named counts as no change', 
   assert.match(await asked(s), /So far: 2 calls routed, 1 second try\./)
 })
 
+test('a call for a model that the lists close counts as no change where Claude Code runs it on the same model by itself', async () => {
+  for (const [model, availableModels, variable, count] of [[ID.opus!, ['opus'], '', ''], [ID.fable!, ['fable', 'opus'], '', ', 1 changed or refused'], [ID.opus!, ['opus', 'haiku'], 'haiku', '']] as const) {
+    const s = await play({ model, settings: { user: { availableModels: [...availableModels] } }, env: variable ? { CLAUDE_CODE_SUBAGENT_MODEL: variable } : {} })
+    const said = await asked(s, 'explain --model sonnet')
+    assert.equal(/The router changes the call\./.test(said), !!count, said)
+    await s.agent({ model: 'sonnet', description: 'Fix it' })
+    assert.ok((await asked(s)).includes(`So far: 1 call routed${count}.`), availableModels.join())
+  }
+})
+
 test('a call whose model the router can\'t place counts as changed where another goes out', async () => {
   const s = await play({ model: ID.opus!, options: { max_tier: 'opus' }, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'my-deployment' } })
   assert.match(await asked(s, 'explain'), /The router changes the call\.\nWhy: [^\n]*the router writes opus on the call/)
