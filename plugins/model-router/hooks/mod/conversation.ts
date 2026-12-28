@@ -8,7 +8,7 @@ import type { Choice, Stay } from '../core/conversation'
 import { bare, claudeForm } from '../core/ids'
 import { above, isEffort } from '../core/levels'
 import { autoText } from '../core/report'
-import { given, isPlain } from '../core/text'
+import { given, isPlain, unmarked } from '../core/text'
 import { startEffort, titled, usualEffort } from '../core/session'
 import type { Setup } from '../core/setup'
 import { asked, NO_ASKED, withAsked } from '../core/usage'
@@ -311,13 +311,15 @@ async function choose($: EngineInterface, live: Live, setup: Setup, asked: Asked
   return signal.aborted ? null : goesTo(setup, choices, own, name, words)
 }
 
-/** Tells the person once what `auto` does, with the first prompt that it has sorted. The store is asked once a session, since it answers behind its writes. Never throws. */
+/** Tells the person once what `auto` does, with the first prompt that it has sorted. Escape before the answer takes the line off the screen, so only an answer settles that
+ *  (`mainRequest`). The store isn't asked after that, since it answers behind its writes. Never throws. */
 async function tellFirst($: EngineInterface, live: Live, own: string): Promise<void> {
+  const { turn } = live
   if (live.isTold) return
-  live.isTold = true
-  if (await $.store.get(TOLD).catch(() => false)) return
-  await notice($, live, [autoText(own, await optionsAt($))])
-  void saves(() => $.store.set(TOLD, true))
+  live.isTold = !!await $.store.get(TOLD).catch(() => false)
+  if (live.isTold) return
+  turn.tells = true
+  $.ui.log(unmarked(autoText(own, await optionsAt($))))
 }
 
 const answersIn = (rows: readonly SessionMessage[]): SessionMessage[] => rows.filter(({ role }) => role === 'assistant')
@@ -473,6 +475,10 @@ export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e
   const isAlone = isIdle(live)
   const done = yield* isAlone ? next(e) : givenIn($, live, desk, e, next, yield* routed($, live, desk, e, next))
   if (!done.usage) return done
+  if (live.turn.tells && !live.isTold) {
+    live.isTold = true
+    void saves(() => $.store.set(TOLD, true))
+  }
   if (live.turn.undo) {
     live.turn.undo = undefined
     keepSession($, live) // the choice that the person gave back is used up

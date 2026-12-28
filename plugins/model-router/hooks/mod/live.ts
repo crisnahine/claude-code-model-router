@@ -134,6 +134,7 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   isFreed?: boolean // the person gave the choice of the model back in it
   undo?: (() => void) | undefined // takes back what its prompt chose, there until an answer came
   isPlanned?: boolean // plan mode began in it, and its requests were moved for that
+  tells?: boolean // the person reads in it what `auto` does
   way?: Way | undefined
   open?: { from: string; to: string | null } | undefined // a request of it that has no answer yet: the model Claude Code named, and the one that the router sent it on, null for that
   ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out
@@ -206,7 +207,7 @@ export type Live = {
   rows: Set<string> // the answers of /model that were read
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   unsorted: string | null // why the conversation stays on the session's own model though no prompt was found to need it, null where nothing here tells
-  isTold?: boolean | undefined // the store was asked whether the person read what `auto` does, and they have by now
+  isTold?: boolean | undefined // whether the person read what `auto` does and got an answer, undefined before the store was asked
   // The model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell. `isFallen`: it did so as an answer was stopped that the router had moved.
   resumed?: { on: string; own?: string; isFallen?: boolean } | undefined
   fell?: { on: string; to: string | null; isHeard?: boolean } | undefined // the model Claude Code put the session on by itself, until its model shows that, and where the request before had been sent

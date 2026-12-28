@@ -643,6 +643,22 @@ test('`auto` acts only where nobody named a model, for a person, in an Opus 5.6 
   await s.clear()
   await s.says('list it')
   assert.deepEqual(s.seen.logs, [TOLD, RUNS, RUNS])
+  // Escape before the answer takes it off the screen with the prompt, so it comes again until one is answered.
+  for (const isSent of [false, true]) {
+    const one = await talk({ options: auto, answers: { list: 'sonnet' }, isInteractive: true })
+    await one.prompt('list it')
+    one.engine.messages.push({ role: 'user', text: 'list it', toolUses: [] })
+    await one.fire('turn.start', { text: 'list it', turnId: 'x' })
+    const stop = new AbortController()
+    if (isSent) await one.asks({ index: 0 }, { answer: '', stopReason: null, usage: null }, { signal: stop.signal, waits: async () => stop.abort() })
+    else await one.signs()
+    await one.ends('x', 'aborted')
+    assert.deepEqual([one.seen.logs.splice(0)[0], await one.$.store.get('auto-told')], [TOLD, undefined], `${isSent}`)
+    await one.says('list it')
+    await one.clear()
+    await one.says('list it')
+    assert.deepEqual([one.seen.logs, await one.$.store.get('auto-told')], [[TOLD, RUNS, RUNS], true], `${isSent}`)
+  }
   // It comes with a prompt that is sorted, so a conversation that had an answer before, or a plan, doesn't use it up.
   for (const [what, begins, ends] of [
     ['an answer from before', async (one: typeof s) => { one.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] }) }, async () => {}],
