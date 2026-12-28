@@ -9,7 +9,7 @@ import type { Desk, Given } from '../../plugins/model-router/hooks/mod/board.ts'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent, Board, Gone, Past, Route, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Manner, Part } from '../../plugins/model-router/hooks/view/marks.ts'
-import { all, below, kit, listed, past, plainly, raw, rooms, said, sizeOf, stillOf } from './drawing.ts'
+import { ACTS, all, below, kit, listed, past, plainly, raw, rooms, said, sizeOf, stillOf } from './drawing.ts'
 import type { Node } from './drawing.ts'
 import { play } from './play.ts'
 import type { Marks } from '../../plugins/model-router/hooks/core/records.ts'
@@ -66,7 +66,7 @@ const drawCall = ($: any, e: any, row: any) => draws.drawCall($, e, row, LADDER)
 const drawPane = ($: any, e: any, acts: any, again: () => void) => draws.drawPane($, e, acts, again, LADDER)
 const drawStatus = ($: any, e: any, own: any) => draws.drawStatus($, e, own, LADDER)
 const none = async (): Promise<void> => {}
-const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, board: BOARD, now: more.board?.now ?? NOW, manner: 'bars', look: LADDER, acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }, ...more })
+const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, board: BOARD, now: more.board?.now ?? NOW, manner: 'bars', look: LADDER, acts: ACTS, ...more })
 const lines = (parts: readonly (readonly Part[])[]): string[] => parts.map(textOf)
 
 const inTerminal = (more: Partial<Shown> = {}, columns = 100, rows = 40): string[] => said(terminalPane(kit(), shown(more), columns, rows))

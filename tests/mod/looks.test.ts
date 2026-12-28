@@ -5,7 +5,7 @@ import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent, Board, Gone, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Look } from '../../plugins/model-router/hooks/view/looks/look.ts'
 import type { Manner } from '../../plugins/model-router/hooks/view/marks.ts'
-import { all, kit, listed, MOVING, raw, said, sizeOf, stillOf } from './drawing.ts'
+import { ACTS, all, kit, listed, MINUTE, MOVING, NOW, raw, said, sizeOf, stillOf } from './drawing.ts'
 import type { Node } from './drawing.ts'
 
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
@@ -13,8 +13,6 @@ const { terminalPane } = await import('../../plugins/model-router/hooks/view/ter
 const { LOOKS, lookNamed, safe } = await import('../../plugins/model-router/hooks/view/looks/index.ts')
 const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/scene.ts')
 
-const NOW = new Date(2026, 11, 28, 15, 20).getTime()
-const MINUTE = 60_000
 const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable'] as const
 const VIEW: Routes = {
   session: { model: 'opus', effort: 'medium' }, rungs: FAMILIES.map(name => ({ name })),
@@ -30,8 +28,7 @@ function session(count: number, working: number): { board: Board; gone: Gone[] }
   const gone = agents.slice(0, -30).map(row => ({ row, past: { at: new Date(row.started! + row.ms!).setMinutes(0, 0, 0), status: row.status, model: FAMILIES[MODELS.indexOf(row.model!)]!, count: 1, usd: 0.25 } }))
   return { board: { model: 'claude-opus-5-6', routing: true, ...(working ? { now: NOW } : {}), agents: agents.slice(-30), ...(gone.length ? { past: gone.map(({ past }) => past) } : {}) }, gone }
 }
-const none = async (): Promise<void> => {}
-const shown = (look: Look, more: Partial<Shown> = {}): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look, acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }, ...more })
+const shown = (look: Look, more: Partial<Shown> = {}): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look, acts: ACTS, ...more })
 const has = (pane: Node, key: string): boolean => buttons(pane).some(one => one.split('-')[0] === key)
 const buttons = (pane: Node): string[] => all(pane, 'Button').map(({ props }) => String(props.key))
 const text = (words: string): any => kit().Text({ children: words })

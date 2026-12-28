@@ -3,14 +3,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Agent, Board, Gone, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Manner } from '../../plugins/model-router/hooks/view/marks.ts'
-import { all, kit, MOVING, raw, said, sizeOf } from './drawing.ts'
+import { all, kit, MINUTE, MOVING, NOW, raw, said, sizeOf } from './drawing.ts'
 
 const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/scene.ts')
 const { tide } = await import('../../plugins/model-router/hooks/view/looks/tide.ts')
 const { endsOf, longOf, tideOf } = await import('../../plugins/model-router/hooks/view/looks/tide-curve.ts')
 
-const NOW = new Date(2026, 11, 28, 15, 20).getTime()
-const [SECOND, MINUTE, HOUR] = [1000, 60_000, 3_600_000]
+const [SECOND, HOUR] = [1000, 3_600_000]
 const [HAIKU, SONNET, OPUS, FABLE] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'] as const
 const VIEW: Routes = { session: { model: 'opus' }, rungs: [{ name: 'haiku', work: 'finding one thing' }, { name: 'sonnet', work: 'clear briefs' }, { name: 'opus', work: 'design' }, { name: 'fable', work: 'when named' }], routes: { moved: { model: 'haiku', was: 'opus', why: 'x' } } }
 

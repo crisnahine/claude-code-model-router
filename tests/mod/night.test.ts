@@ -5,7 +5,7 @@ import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent, Board, Gone, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Look } from '../../plugins/model-router/hooks/view/looks/look.ts'
 import type { Manner } from '../../plugins/model-router/hooks/view/marks.ts'
-import { all, kit, MOVING, past, raw, said, sizeOf } from './drawing.ts'
+import { ACTS, all, kit, MINUTE, MOVING, NOW, past, raw, said, sizeOf } from './drawing.ts'
 
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
 const { drawStatus } = await import('../../plugins/model-router/hooks/view/draw.ts')
@@ -16,8 +16,6 @@ const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/sc
 const { houseOf, night } = await import('../../plugins/model-router/hooks/view/looks/night.ts')
 const { houseRows, lampOf, NIGHT, SAID, windowsOf } = await import('../../plugins/model-router/hooks/view/looks/night-house.ts')
 
-const NOW = new Date(2026, 11, 28, 15, 20).getTime()
-const MINUTE = 60_000
 const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable']
 const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6']
 const VIEW: Routes = { session: { model: 'opus', effort: 'medium' }, rungs: FAMILIES.map(name => ({ name, work: `work for ${name}` })), routes: { moved: { model: 'haiku', was: 'opus', why: 'it only finds' } } }
@@ -34,8 +32,7 @@ function session(count: number, working = Math.min(count, 3)): { board: Board; g
 const COUNTS = [0, 1, 5, 45, 200, 500]
 const scene = (count: number, manner: Manner = 'bars', working?: number, seen?: string[]) => sceneOf({ view: VIEW, ...session(count, working), now: NOW, manner, ...(seen ? { seen } : {}) })
 const drawing = (count: number, width: number, size: 'tall' | 'low' = 'tall', manner: Manner = 'bars'): string[] | undefined => houseRows(houseOf(scene(count, manner)), width, size, manner)?.map(cells => cells.map(({ text }) => text).join(''))
-const none = async (): Promise<void> => {}
-const shown = (look: Look, more: Partial<Shown>): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look, acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }, ...more })
+const shown = (look: Look, more: Partial<Shown>): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look, acts: ACTS, ...more })
 
 test('the house keeps its size from one agent to 500, and its windows with the number beside them are all of them', () => {
   for (const width of [34, 44, 66, 95, 160]) {

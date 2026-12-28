@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
 import type { Agent, Board, Past, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Manner } from '../../plugins/model-router/hooks/view/marks.ts'
-import { all, kit, listed, MOVING, past, raw, said } from './drawing.ts'
+import { ACTS, all, kit, listed, MINUTE, MOVING, NOW, past, raw, said } from './drawing.ts'
 import type { Node } from './drawing.ts'
 
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
@@ -16,12 +16,9 @@ const { boardLines, faceOf } = await import('../../plugins/model-router/hooks/vi
 const [BOARD, LADDER] = [lookNamed('board'), lookNamed('ladder')]
 const Moving = MOVING['./board-moving.ts']!
 
-const NOW = new Date(2026, 11, 28, 15, 20).getTime()
-const MINUTE = 60_000
 const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2']
 const VIEW: Routes = { session: { model: 'opus', effort: 'medium' }, rungs: ['haiku', 'sonnet', 'opus', 'fable'].map(name => ({ name, work: `work for ${name}` })), routes: { t0: { model: 'haiku', was: 'opus', why: 'it only finds and reads' } } }
-const none = async (): Promise<void> => {}
-const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look: BOARD, acts: { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }, ...more })
+const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look: BOARD, acts: ACTS, ...more })
 /** A session of `count` agents, the last three at work. Those over 30 are counted alone. */
 function session(count: number, usd = 0.25): Board {
   const agents = Array.from({ length: Math.min(30, count) }, (_, at): Agent => ({
