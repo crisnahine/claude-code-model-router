@@ -54,6 +54,7 @@ export type Desk = {
   isWatching?: boolean // that is compared again within two seconds
   isOpened?: true // the pane had its turn as the session began, so where it isn't on the screen it is offered
   isOffered?: boolean // the line above the prompt stood there as it was drawn last
+  faulted?: string // the look whose moving picture failed. The pane is drawn without one until another is chosen, or the mod loaded again
   isClosed?: boolean // the person closed the pane in this window, or opened it again
   isQuiet?: () => boolean // this mod has Claude Code's summaries of what agents are at turned off
   stale?: Map<string, string> // the one that each agent had then, which stands until the next

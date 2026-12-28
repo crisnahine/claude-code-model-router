@@ -223,6 +223,21 @@ test('the command goes to the next look or to the one named and saves it, and a 
   assert.ok(said(await draw(s)).length)
 })
 
+test('where the file that moves a picture fails, the pane goes on without it, until another look is chosen', async () => {
+  const { s } = await opened()
+  await s.turn()
+  await s.agent({ description: 'map the module', model: 'haiku' })
+  await s.rest()
+  const pictures = async (): Promise<string[]> => all(await draw(s), 'Client').map(({ props }) => props.key)
+  assert.deepEqual(await pictures(), ['cast'])
+  await s.fire('ui.fault', { surface: 'terminal', component: 'Pane', requestId: 'model-router', element: 'cast', module: 'hooks/view/looks/cast-moving.ts', phase: 'render', reason: 'boom' }, async () => ({}))
+  assert.deepEqual(await pictures(), [])
+  assert.ok(said(await draw(s)).some(line => line.includes('map the module')))
+  assert.ok(s.seen.debug.some(line => line.includes('cast-moving.ts') && line.includes('boom')))
+  await press(s)
+  assert.deepEqual(await pictures(), ['night'])
+})
+
 test("a drawing that Claude Code refuses leaves the pane with its list and its buttons, in every look, and the debug log says why", async () => {
   const { s } = await opened()
   await s.agent({ prompt: 'p', description: 'read the parser', subagentType: 'general-purpose', model: 'haiku' })

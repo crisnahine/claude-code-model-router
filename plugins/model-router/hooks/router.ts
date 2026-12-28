@@ -324,12 +324,19 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     if (e.surface === 'desktop') watchModel($, live, desk)
     withdraw($, desk)
-    return drawPane($, e, actsOf($, live, desk), () => again($, desk), await lookOf($, live))
+    const look = await lookOf($, live)
+    return drawPane($, e, actsOf($, live, desk), () => again($, desk), look.name === desk.faulted ? bare(look) : look)
   })
     .catch(async ($, e, next) => {
       noteFailure($, next.error)
       return drawPane($, e, actsOf($, live, desk), () => again($, desk), bare(await lookOf($, live)))
     })
+  // What moves a picture runs apart from the mod, so no `.catch` hears of its failure. Claude Code draws the pane again after this.
+  on('ui.fault', async ($, e, next) => {
+    desk.faulted = (await lookOf($, live)).name
+    $.ui.log(`Model Router: the pane goes on without its picture, since ${e.module} failed (${e.phase}): ${e.reason}`, { to: 'debug' })
+    return next(e)
+  }).catch(passed)
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const under = await next(e)
     return await isOffered($, desk, e.props) ? drawOffer($, e, desk.plain, () => bringBack($, desk), under) : under
