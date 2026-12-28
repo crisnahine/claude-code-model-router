@@ -84,7 +84,7 @@
     "look": {
       "type": "string",
       "title": "Look of the pane",
-      "description": "What the pane draws over its list of agents. Its button named look goes to the next one and saves it here. cast: a figure for each model. night: a house with a floor for each model. board: large numbers and a table. tide: a curve over time. ladder: a line for each model.",
+      "description": "What the pane draws over its list of agents. Its button named look goes to the next one and keeps it for new sessions. cast: a figure for each model. night: a house with a floor for each model. board: large numbers and a table. tide: a curve over time. ladder: a line for each model.",
       "default": "cast",
       "options": [
         "cast",
