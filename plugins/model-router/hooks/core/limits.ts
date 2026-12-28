@@ -11,6 +11,8 @@ import type { Because, Decision, Facts, Settings } from './types'
 /** The part of a reason that says where the effort is from. */
 export const RULED = '; a rule in model-router.json sets its effort'
 export const unheldFloor = (floor: string): string => `; the floor the user set (${floor}) could not be held`
+/** The same, with what pins the model where that is why. */
+export const UNHELD = /; the floor the user set \(\w+\) could not be held(?: \([^)]*\))?/
 /** The half of a reason that names the model the router writes. */
 export const WRITTEN = /; the router writes \S+ on the call/
 export const FORCE = 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE'

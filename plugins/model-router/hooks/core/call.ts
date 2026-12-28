@@ -3,7 +3,7 @@ import { blind, claudeRuns, isFork, isShut, mainOn, meantBy, runsAs, runsAt, sen
 import type { Meant } from './claude'
 import { bare, compare, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
-import { bounds, byTheirs, denied, ownToo, RULED, unheldFloor, VARIABLE, WORKFLOW, WRITTEN } from './limits'
+import { bounds, byTheirs, denied, ownToo, RULED, UNHELD, unheldFloor, VARIABLE, WORKFLOW, WRITTEN } from './limits'
 import { LIST, MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
@@ -334,13 +334,15 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
   if (!past && (!other || ![SESSION, other].includes(surelyDecided(reg, facts, settings, other)!.name))) return decision
   if (isIn(other)) {
     const [end] = past ?? []
-    const isShort = !!floor && reg.stronger(floor, other)
+    const ends = [...mayEnd(setup, facts, other)?.keys() ?? []]
+    const isHeld = !!floor && ends.length > 0 && !ends.some(end => reg.stronger(floor, end)) // wherever the call may end
+    const isShort = !!floor && !isHeld && reg.stronger(floor, other)
     const because: Because | null = isShort ? { kind: 'short', on: floor! } : !end || !bounds(reg, settings, end) ? decision.because : cap && reg.stronger(end, cap) ? { kind: 'cap', on: cap } : { kind: 'floor', on: floor! }
-    const before = decision.reason.replace(WRITTEN, '')
+    const before = decision.reason.replace(WRITTEN, '').replace(isHeld ? UNHELD : '', '')
     const written = (said: string): string => `${said}${isShort && !said.includes(unheldFloor(floor)) ? unheldFloor(floor) : ''}; the router writes ${other} on the call`
     const moved: Decision = { ...decision, action: 'rewrite', model: other, version: null, noModel: false, because, reason: written(before) }
     if (other === decision.model || (decision.effort && !decision.isFloor)) return moved
-    return leveled({ ...moved, reason: written(before.split(RULED)[0]!), effort: null, isFloor: false }, facts, reg, settings, other, ...mayEnd(setup, facts, other)?.keys() ?? []) // the user's level is weighed again on another model
+    return leveled({ ...moved, reason: written(before.split(RULED)[0]!), effort: null, isFloor: false }, facts, reg, settings, other, ...ends) // the user's level is weighed again on another model
   }
   const [end, by] = past!
   return denied({ ...decision }, `${byTheirs(facts, by)} may run ${agentName(facts.agent)} on ${end}, ${bounds(reg, settings, end) || `past ${top}`}, so it can't start. Ask the user ${ownToo(facts, by)}, `

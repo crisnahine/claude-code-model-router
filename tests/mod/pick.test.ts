@@ -1280,6 +1280,11 @@ test('where no model from the floor up is open, a call says so whether or not it
   const blocked = call({ ...crossed, options: both, isAliasOnly: true })
   assert.deepEqual([blocked.ran, blocked.decision.because?.kind], ['haiku', 'short'])
   assert.match(blocked.reason, /; the floor the user set \(sonnet\) could not be held; the router writes haiku on the call$/)
+  // And no longer where the one it writes instead is inside the limits.
+  const mended = call({ session: 'opus', project: { availableModels: ['haiku', 'fable'] }, options: { max_tier: 'opus', min_tier: 'sonnet' } }, { model: 'haiku', agent: 'worker', file: { source: 'project', model: 'haiku' } })
+  assert.deepEqual([mended.ran, mended.decision.because?.kind, /could not be held/.test(mended.reason)], ['opus', 'floor', false])
+  const back = call({ session: 'fable', project: { availableModels: ['haiku', 'opus'] }, options: { min_tier: 'fable' } }, { model: 'haiku' })
+  assert.deepEqual([back.ran, back.decision.because?.kind, /could not be held/.test(back.reason)], ['fable', 'floor', false])
   // Only what the lists leave above the bound is inside the floor.
   const deny = (ask: Ask) => call({ session: 'sonnet', policy: { deniedModels: ['opus'] }, options: { min_tier: 'opus' } }, ask).deny
   assert.equal(deny({ description: 'Redo: x', last: { level: 'lookup', model: 'sonnet', effort: 'max' } }), deny({}))

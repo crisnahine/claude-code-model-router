@@ -640,6 +640,7 @@ var Lists = class {
 // hooks/core/limits.ts
 var RULED = "; a rule in model-router.json sets its effort";
 var unheldFloor = (floor) => `; the floor the user set (${floor}) could not be held`;
+var UNHELD = /; the floor the user set \(\w+\) could not be held(?: \([^)]*\))?/;
 var WRITTEN = /; the router writes \S+ on the call/;
 var FORCE = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE";
 var VARIABLE = "CLAUDE_CODE_SUBAGENT_MODEL";
@@ -2626,13 +2627,15 @@ function settled(setup, facts, decision) {
   if (!past2 && (!other || ![SESSION, other].includes(surelyDecided(reg, facts, settings, other).name))) return decision;
   if (isIn(other)) {
     const [end2] = past2 ?? [];
-    const isShort3 = !!floor && reg.stronger(floor, other);
+    const ends2 = [...mayEnd(setup, facts, other)?.keys() ?? []];
+    const isHeld2 = !!floor && ends2.length > 0 && !ends2.some((end3) => reg.stronger(floor, end3));
+    const isShort3 = !!floor && !isHeld2 && reg.stronger(floor, other);
     const because = isShort3 ? { kind: "short", on: floor } : !end2 || !bounds(reg, settings, end2) ? decision.because : cap && reg.stronger(end2, cap) ? { kind: "cap", on: cap } : { kind: "floor", on: floor };
-    const before = decision.reason.replace(WRITTEN, "");
+    const before = decision.reason.replace(WRITTEN, "").replace(isHeld2 ? UNHELD : "", "");
     const written2 = (said) => `${said}${isShort3 && !said.includes(unheldFloor(floor)) ? unheldFloor(floor) : ""}; the router writes ${other} on the call`;
     const moved = { ...decision, action: "rewrite", model: other, version: null, noModel: false, because, reason: written2(before) };
     if (other === decision.model || decision.effort && !decision.isFloor) return moved;
-    return leveled({ ...moved, reason: written2(before.split(RULED)[0]), effort: null, isFloor: false }, facts, reg, settings, other, ...mayEnd(setup, facts, other)?.keys() ?? []);
+    return leveled({ ...moved, reason: written2(before.split(RULED)[0]), effort: null, isFloor: false }, facts, reg, settings, other, ...ends2);
   }
   const [end, by] = past2;
   return denied({ ...decision }, `${byTheirs(facts, by)} may run ${agentName(facts.agent)} on ${end}, ${bounds(reg, settings, end) || `past ${top}`}, so it can't start. Ask the user ${ownToo(facts, by)}, or to change max_tier or min_tier in ${OPTIONS}.`, { was: end });
