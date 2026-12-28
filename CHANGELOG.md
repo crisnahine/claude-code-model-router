@@ -144,6 +144,7 @@ This release gives the pane five looks to choose from, opens it in every new ses
 - Without Node.js and with `session_family` set, an agent on your session's own model above `max_tier` now stops also while a skill or a `fallbackModel` runs the turn on another model.
 - **Without Node.js, `max_tier` now goes by the entries of your `modelOverrides` that Claude Code goes by, and by no other.** An agent could run above the limit to its end by an entry that Claude Code passes over.
 - Where mods are blocked, an effort variable in managed settings no longer lets an agent start under your `min_tier` where a project's lists leave no model that is sure to stay inside. The call is refused there, as it is without that variable.
+- Where mods are blocked, a skill whose agent you didn't let start no longer costs the next agent of a workflow its sentence on a real check. The plugin took that agent for the skill's.
 - Without Node.js you now read that Model Router is off also where the plugin's data folder takes no file. No message came there.
 
 #### The pages
