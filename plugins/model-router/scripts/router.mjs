@@ -283,7 +283,7 @@ function layerOf(raw, policy) {
   const { availableModels: allow, deniedModels: deny, availableModelsMatch: match, modelOverrides: map, modelSettings } = raw;
   const given2 = /* @__PURE__ */ new Map();
   for (const [key, to] of Object.entries(isDict(map) ? map : {})) if (key && typeof to === "string" && to.trim()) given2.set(key, to.trim());
-  const ids = new Map([...given2].filter(([key]) => key === key.trim().toLowerCase() && !key.includes("[1m]")));
+  const ids = new Map([...given2].filter(([key]) => /^claude-[a-z0-9-]+$/.test(key)));
   const account = [...Object.entries(isDict(raw.env) ? raw.env : {}).filter(([name]) => ACCOUNT.test(name)), ...HELPERS.filter((key) => key in raw).map((key) => [key, raw[key]])];
   const models = Object.entries(isDict(modelSettings) ? modelSettings : {}).filter(([key]) => key.length <= CHARS).slice(0, ENTRIES);
   return {

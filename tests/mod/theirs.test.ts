@@ -188,6 +188,8 @@ const [LISTED, UNLISTED] = [{ 'claude-sonnet-5-6': 'claude-opus-5-5' }, { 'claud
 const FAULTS: Fault[] = [
   ...['opusplan', 'best', 'claude', 'default', 'gw/claude-sonnet-5-6', `${ARN}sonnet`].map((to): Fault => ({ of: `an override to ${to}`, at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', project: { availableModels: ['sonnet', 'opus'], modelOverrides: { 'claude-sonnet-5-6': to } } },
     call: everywhere(REFUSED), skill: { 'as it is': REFUSED, sonnet: REFUSED }, request: { 'claude-opus-5-6': STOPPED } })),
+  { of: 'the person\'s own override whose key has the provider\'s form', at: { provider: 'bedrock', limits: { max_tier: 'sonnet' }, session: 'us.anthropic.claude-opus-5-6', user: { modelOverrides: { 'us.anthropic.claude-opus-5-6': 'us.anthropic.claude-sonnet-5-6' } } },
+    call: { 'as it is': /sonnet/, opus: /sonnet/ }, skill: { opus: /sonnet|^refused/ }, request: { 'us.anthropic.claude-opus-5-6': /sonnet|^stopped/ } },
   { of: 'the person\'s own override to a mode', at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', user: { availableModels: ['sonnet', 'opus'], modelOverrides: { 'claude-sonnet-5-6': 'opusplan' } } },
     call: everywhere(REFUSED), request: { 'claude-opus-5-6': STOPPED } },
   { of: 'an override of Opus to best', at: { limits: { max_tier: 'opus' }, session: 'claude-fable-5-2', project: { availableModels: ['opus', 'fable'], modelOverrides: { 'claude-opus-5-6': 'best' } } }, call: everywhere(REFUSED), request: { 'claude-fable-5-2': STOPPED } },

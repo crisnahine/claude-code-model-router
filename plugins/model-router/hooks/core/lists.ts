@@ -96,8 +96,8 @@ export function layerOf(raw: Dict, policy: boolean): Layer {
   const { availableModels: allow, deniedModels: deny, availableModelsMatch: match, modelOverrides: map, modelSettings } = raw
   const given = new Map<string, string>()
   for (const [key, to] of Object.entries(isDict(map) ? map : {})) if (key && typeof to === 'string' && to.trim()) given.set(key, to.trim())
-  // Claude Code matches a key as written, so one with a capital, a space or a [1m] maps nothing (measured on 2.1.358).
-  const ids = new Map([...given].filter(([key]) => key === key.trim().toLowerCase() && !key.includes('[1m]')))
+  // Claude Code matches a key as written with the plain ID, so one with a capital, a space, a [1m] or a provider's form maps nothing (measured on 2.1.358).
+  const ids = new Map([...given].filter(([key]) => /^claude-[a-z0-9-]+$/.test(key)))
   const account = [...Object.entries(isDict(raw.env) ? raw.env : {}).filter(([name]) => ACCOUNT.test(name)), ...HELPERS.filter(key => key in raw).map(key => [key, raw[key]] as const)]
   const models = Object.entries(isDict(modelSettings) ? modelSettings : {}).filter(([key]) => key.length <= CHARS).slice(0, ENTRIES)
   return {
