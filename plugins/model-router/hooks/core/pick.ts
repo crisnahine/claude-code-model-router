@@ -8,7 +8,7 @@ import { blank, bounds, boundText, byTheirs, denied, FORCE, keptBy, movedWhy, on
 import type { Pin } from './limits'
 import { lower } from './registry'
 import type { Registry } from './registry'
-import { agentName, given, OPTIONS, plain, withNote } from './text'
+import { agentName, given, OPTIONS, OWN_FILE, plain, withNote } from './text'
 import type { Because, Decision, Earlier, Facts, Rule, Settings } from './types'
 
 /** The exact ID a call goes out with for `final`: the first of `names` for that model, where it runs on nothing stronger than that does or than
@@ -466,7 +466,7 @@ export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decisi
   }
   if (start) return held(facts, reg, settings, { ...asked, ...start, out, top })
   if (!out.was) {
-    const unweighed = rule.level ? `; your rule's level for it (${rule.level}) can't be weighed, since nothing here tells that model${facts.parent || facts.session ? '' : `: set session_family in ${OPTIONS}`}` : ''
+    const unweighed = rule.level ? `; your rule's level for it (${rule.level}) can't be weighed, since nothing here tells that model${facts.parent || facts.session ? '' : `: set session_family in ${OWN_FILE}`}` : ''
     return left({ kind: facts.parent ? 'claude' : 'unknown' }, `${unnamedBy(definition)}, so it runs on Claude Code's own choice${unweighed}${heldClause(out)}`, { level })
   }
   const [rests, short] = [restsOn(facts, asked, out.was), movedWhy(reg, facts, settings, out.was, out.was)]

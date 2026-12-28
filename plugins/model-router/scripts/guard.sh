@@ -204,7 +204,8 @@ gather() {
 }
 # Sets `family` to what the model $1 counts as, as in the router: what its name says, else what the person's own settings give it for, one inside
 # the limits before the others. The name counts as it is written, and only one that nobody wrote so goes by its other form, with [1m] or without.
-# Else the session's own model is what `session_family` says. That one is the last that its transcript names.
+# Else the session's own model is what `session_family` says, in the person's model-router.json or as an option that an older version saved. That one
+# is the last that its transcript names.
 latest=
 # Sets `latest` to the session's own model, behind a `=`, once.
 own_model() {
@@ -214,6 +215,16 @@ own_model() {
   latest="=${latest%"[1m]"}"
 }
 said=
+# Sets `said` to that family, once, and to `none` where nothing says one.
+own_family() {
+  [ -z "$said" ] || return 0
+  said=$(plain "$(flat "$config/model-router.json" | sed -n 's/.*"session_family" *: *"\([^"]*\)".*/\1/p')"); rank "$said"
+  [ "$rank" = 0 ] && [ "$said" != none ] || return 0
+  # That a saved one isn't above max_tier takes the person's own settings, as above. One under min_tier would keep an agent running too.
+  said=$(plain "${CLAUDE_PLUGIN_OPTION_SESSION_FAMILY-}"); rank "$said"
+  if [ "$rank" != 0 ] && { [ "$cap" = 0 ] || [ "$rank" -le "$cap" ]; } && theirs_set SESSION_FAMILY; then said=$(plain "$(saved session_family)"); rank "$said"; fi
+  [ "$rank" != 0 ] || said=none
+}
 stands() {
   family "$1"
   [ -z "$family" ] && [ -n "$1" ] || return 0
@@ -226,14 +237,9 @@ stands() {
     done
   done
   unset IFS
-  if [ -z "$found" ] && [ -n "${CLAUDE_PLUGIN_OPTION_SESSION_FAMILY-}" ]; then
-    own_model
-    if [ -z "$said" ]; then
-      # That it isn't above max_tier takes the person's own settings, as above. One under min_tier would keep an agent running too.
-      said=$(plain "$CLAUDE_PLUGIN_OPTION_SESSION_FAMILY"); rank "$said"
-      if { [ "$cap" = 0 ] || [ "$rank" -le "$cap" ]; } && theirs_set SESSION_FAMILY; then said=$(plain "$(saved session_family)"); fi
-    fi
-    [ "$latest" != "=$short" ] || found=$said
+  if [ -z "$found" ]; then
+    own_family
+    if [ "$said" != none ]; then own_model; [ "$latest" != "=$short" ] || found=$said; fi
   fi
   family=$found
 }

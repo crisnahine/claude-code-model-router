@@ -54,6 +54,9 @@ const KIN: Offer = { agent: 'kit:kin', source: 'plugin', plugin: 'kit@market' }
 const LATER = 'project: unread' // before the first request the mod looks through a project's and the person's files alone
 const THEIRS = Object.fromEntries(Object.entries({ routing_mode: 'off', min_tier: 'opus', agent_effort: 'session', verify_gate: 'false', session_family: 'opus' }).map(([name, value]) => [`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`, value]))
 const THEIR_MAX = { CLAUDE_PLUGIN_OPTION_MAX_TIER: 'haiku' }
+/** What only the person's own model-router.json sets, with what each value counts as. One that 0.3.3 saved as an option goes on counting. */
+const OWN: [key: string, option: string, usual: string | null, values: Record<string, string | null>][] = [
+  ['agent_effort', 'agentEffort', 'high', { high: 'high', medium: 'medium', session: 'session' }], ['session_family', 'sessionFamily', null, { none: null, haiku: 'haiku', sonnet: 'sonnet', opus: 'opus', fable: 'fable' }]]
 const EVERY = Object.fromEntries((VARIABLES as string[]).map(name => [name, `v-${name}`]))
 const UNTOLD = 'null has `/model-router models` tell of the file, which only the mod has, and none of it counts either way'
 // Claude Code then has no such agent and starts none.
@@ -128,6 +131,18 @@ const machines: Machine[] = [
   { name: 'options that a project\'s settings set', files: { [`repo/${SETTINGS}`]: { env: THEIRS } }, settings: { project: { env: THEIRS } }, env: THEIRS, expects: { options: { mode: 'auto', floor: null, agentEffort: 'high', verifyGate: true, sessionFamily: null } } },
   { name: 'a max_tier that a project\'s settings set', files: { [`repo/${SETTINGS}`]: { env: THEIR_MAX } }, settings: { project: { env: THEIR_MAX } }, env: THEIR_MAX, expects: { options: { cap: null } },
     hooks: { options: { cap: 'haiku' } }, why: 'it can\'t be told from one of --settings, and one limit more does no harm' },
+  ...OWN.flatMap(([key, option, usual, values]) => {
+    const other = Object.keys(values).at(-1)!
+    const row = (name: string, file: Dict | null, options: Dict, to: string | null, more: Partial<Machine> = {}): Machine => ({ name: `${key}: ${name}`, options, ...more, files: { ...more.files, ...(file ? { [`home/${FILE}`]: file } : {}) }, expects: { options: { [option]: to } } })
+    return [
+      row('in no place', null, {}, usual),
+      ...Object.entries(values).flatMap(([value, to]) => [row(`${value}, saved as an option`, null, { [key]: value }, to), row(`${value} in the person's file`, { [key]: value }, {}, to),
+        row(`${value} in the person's file, and another saved`, { [key]: ` ${value.toUpperCase()}` }, { [key]: value === other ? Object.keys(values)[1] : other }, to)]),
+      ...['x', 5, null, ['opus'], {}].map(value => row(`${JSON.stringify(value)} in the person's file, and ${other} saved`, { [key]: value }, { [key]: other }, values[other]!)),
+      row('in a project\'s file', null, {}, usual, { files: { [`repo/${FILE}`]: { [key]: other } } }),
+      row('in a project\'s file, and another saved', null, { [key]: 'medium' }, key === 'agent_effort' ? 'medium' : null, { files: { [`repo/${FILE}`]: { [key]: other } } }),
+    ]
+  }),
 ]
 
 /** An agent's definition in short: whose it is and its model, with a `?` where nothing tells for sure whose. */

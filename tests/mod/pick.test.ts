@@ -272,7 +272,7 @@ test('a rule\'s level lowers no agent whose conversation\'s model nobody knows, 
   for (const level of ['lookup', 'standard']) {
     const { ran, effort, reason } = at(level)
     assert.deepEqual([ran, effort], ['session', null], level)
-    assert.match(reason, new RegExp(`; your rule's level for it \\(${level}\\) can't be weighed, since nothing here tells that model: set session_family in Model Router's options`))
+    assert.match(reason, new RegExp(`; your rule's level for it \\(${level}\\) can't be weighed, since nothing here tells that model: set session_family in ~/.claude/model-router.json`))
     assert.deepEqual([at(level, { options: { max_tier: 'opus' } }).ran, at(level, { session: 'fable', mine: { CLAUDE_CODE_USE_BEDROCK: '1' } }, { agent: 'Explore' }).ran], ['opus', 'fable'], `${level}: under a limit, and for Explore in a Fable session`)
     assert.doesNotMatch(at(level, { session: 'fable', mine: { CLAUDE_CODE_USE_BEDROCK: '1' } }, { agent: 'Explore' }).reason, /session_family/)
   }
@@ -1542,7 +1542,7 @@ test('an agent nobody chose an effort for takes over at most high from the sessi
   assert.deepEqual([redo('sonnet', 'medium'), redo('opus', 'high'), redo('opus', 'xhigh')].map(ask => runs({ effort: 'xhigh' }, ask)), ['opus high', 'opus xhigh', 'opus max'], 'and its redo climbs from there')
   const { sent, reason, decision } = call(max)
   assert.deepEqual([sent, decision.isHeld], [null, true], 'the call still names no model')
-  assert.match(reason, /, opus; nobody chose its effort, so it runs at high, the most that the option agent_effort allows, and not at the session's max$/)
+  assert.match(reason, /, opus; nobody chose its effort, so it runs at high, the most that agent_effort allows, and not at the session's max$/)
 })
 
 test('a redo runs at no less than the effort its call or its agent\'s file names', () => {

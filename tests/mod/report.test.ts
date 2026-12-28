@@ -296,9 +296,9 @@ test('an effort held to agent_effort is said in the policy and in a dry run, but
     const { input } = setup(options, undefined, more)
     return /by model-router\.json(.*?)\.\n/.exec(policyText(new Setup({ ...input, isAliasOnly }), []))?.[1]
   }
-  assert.equal(held(), ', and where nobody chose one, an agent runs at high at most, as the option agent_effort says')
-  assert.equal(held({ agent_effort: 'medium' }), ', and where nobody chose one, an agent runs at medium at most, or high on fable, as the option agent_effort says')
-  assert.equal(held({}, {}, true), ', and where nobody chose one, an agent that the main conversation starts on its own model runs at high at most, as the option agent_effort says', 'settings hooks hold no other')
+  assert.equal(held(), ', and where nobody chose one, an agent runs at high at most, as agent_effort says')
+  assert.equal(held({ agent_effort: 'medium' }), ', and where nobody chose one, an agent runs at medium at most, or high on fable, as agent_effort says')
+  assert.equal(held({}, {}, true), ', and where nobody chose one, an agent that the main conversation starts on its own model runs at high at most, as agent_effort says', 'settings hooks hold no other')
   const force = { env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'opus' } }
   assert.equal(held({}, force), held(), 'also where one model is forced for all')
   const ownId = { env: { ...force.env, CLAUDE_CODE_SUBAGENT_MODEL: 'claude-opus-5-6' } }
@@ -306,11 +306,11 @@ test('an effort held to agent_effort is said in the policy and in a dry run, but
   assert.doesNotMatch(policyText(setup({}, undefined, { ...force, switched: 'off' }), []), /sets an effort/)
   assert.deepEqual([held({ agent_effort: 'session' }), held({}, { settings: { policy: { lockedEffortLevel: 'xhigh' } } }), held({}, { env: { CLAUDE_CODE_EFFORT_LEVEL: 'max' } })], ['', '', ''])
   const [made, taken] = [setup(), { ...call('general-purpose'), sessionEffort: 'max', isUnchosen: true }]
-  assert.match(explainText(made, taken), /^`general-purpose` runs on \*\*opus\*\*, at \*\*high\*\* effort\. The router changes the call\.\nWhy: .*nobody chose its effort, so it runs at high, the most that the option agent_effort allows, and not at the session's max\.\n/)
+  assert.match(explainText(made, taken), /^`general-purpose` runs on \*\*opus\*\*, at \*\*high\*\* effort\. The router changes the call\.\nWhy: .*nobody chose its effort, so it runs at high, the most that agent_effort allows, and not at the session's max\.\n/)
   assert.deepEqual([explainData(made, taken).action, explainData(made, taken).effort], ['rewrite', 'high'])
   assert.deepEqual([explainData(setup({ agent_effort: 'session' }), taken).action, explainData(made, { ...taken, isUnchosen: false }).action], ['keep', 'keep'])
   // Where nothing tells yet whether it is held, that is said, and only there.
-  const may = (more: object = {}, options: object = {}, rest: More = {}) => /; where nobody chose its effort, it runs at (\S+) at most, as the option agent_effort says\.\n/.exec(explainText(setup(options, undefined, rest), { ...taken, ...more }))?.[1]
+  const may = (more: object = {}, options: object = {}, rest: More = {}) => /; where nobody chose its effort, it runs at (\S+) at most, as agent_effort says\.\n/.exec(explainText(setup(options, undefined, rest), { ...taken, ...more }))?.[1]
   const file = (more: object) => ({ definition: { source: 'user', name: 'mine', ...more } })
   const saved = (level: string, model = 'sonnet') => ({ settings: { user: { modelSettings: { [model]: { effortLevel: level } } } } })
   assert.deepEqual([may({ sessionEffort: null }), may({ sessionEffort: null }, { agent_effort: 'medium' }), may({ sessionEffort: 'medium' })], ['high', 'medium', undefined], 'before the first request nothing tells the session\'s')
@@ -318,7 +318,7 @@ test('an effort held to agent_effort is said in the policy and in a dry run, but
   assert.deepEqual([may({ toolInput: { model: 'claude-opus-5-5' } }), may({ toolInput: { model: 'claude-opus-5-5' } }, {}, saved('xhigh', 'claude-opus-5-5')), may({ toolInput: { model: 'sonnet' } }), may({ toolInput: { model: 'sonnet' } }, {}, saved('high')), may({ toolInput: { model: 'sonnet' } }, {}, saved('xhigh'))], [undefined, 'high', undefined, undefined, 'high'], 'another version or model, by what is saved for it')
   assert.deepEqual([may({ sessionEffort: null, toolInput: { effort: 'max' } }), may({ sessionEffort: null, turnEffort: 'max' }), may({ sessionEffort: null }, { routing_mode: 'off' }), may({ sessionEffort: null }, {}, { settings: { user: { maxEffortLevel: 'medium' } } })], [undefined, undefined, undefined, undefined])
   assert.doesNotMatch(explainText(made, { ...taken, sessionEffort: null }), /The router/)
-  assert.match(explainText(setup({}, 'my-own-model'), { ...taken, sessionEffort: null }), /; where nobody chose its effort, it runs at high at most, as the option agent_effort says\.\n/, 'also on a model that nothing places')
+  assert.match(explainText(setup({}, 'my-own-model'), { ...taken, sessionEffort: null }), /; where nobody chose its effort, it runs at high at most, as agent_effort says\.\n/, 'also on a model that nothing places')
 })
 
 test('a dry run says that a rule\'s level is the least effort where the agent may take over more, and how much', () => {

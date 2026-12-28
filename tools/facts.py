@@ -380,7 +380,7 @@ def handed_effort(h):
     def ran(first: dict, **more) -> dict:
         return {row["who"]: row["effort"] for row in h.session(first, agents=calls, args=["--effort", "xhigh"], **more).rows}
     for label, more, kept in (("with no plugin", {}, "xhigh"), ("with the mod", {"router": "mod"}, "high"), ("with the hooks", {"router": "hooks"}, "high"),
-                              ("with agent_effort at session", {"router": "mod", "options": {"agent_effort": "session"}}, "xhigh")):
+                              ("with a saved agent_effort of session", {"router": "mod", "options": {"agent_effort": "session"}}, "xhigh")):
         yield f"{label} both run at {kept} in a session at xhigh", ran(agent("A"), **more) == {"main": "xhigh", "A": kept, "B": kept}
     for own, other in (("opus", "sonnet"), ("opus", "haiku"), ("fable", "opus")):
         for label, router, first, second in (("with no plugin", None, "xhigh", "medium"), ("with the mod", "mod", "high", "medium"), ("with the hooks", "hooks", "high", "high")):
@@ -790,7 +790,7 @@ def dropped_settings(h):
         yield f"where their own file {'is dropped' if sets else 'stands'} beside a project's list, an agent named sonnet runs on {model} (hooks)", h.session(agent("A", "sonnet"), router="hooks", options=CAP).on("A", model)
     yield "where it stops after one request if it uses a tool", h.session(agent("A", "sonnet"), router="hooks", options=CAP, agents={"A": [TRY]}).stopped("A", "opus")
     h.put("work/.claude/settings.json", {})
-    values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "agent_effort": True, "session_routing": 5, "session_family": 0}
+    values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "session_routing": 5}
     for name, value, loads in (*((name, value, True) for name, value in values.items()), ("verify_gate", False, True), ("verify_gate", "false", False), ("verify_gate", 0, False)):
         h.put("config/settings.json", option(name, value))
         try:
@@ -1742,8 +1742,8 @@ def later_hooks(h):
 
 @case
 def option_gone(h):
-    """A saved value for an option that the plugin doesn't have, such as one it had once, leaves the plugin's others as they are."""
-    call, gone = agent("A", "opus"), {"option_it_had_once": "ask"}
+    """A saved value for an option that the plugin doesn't have, such as one it had once, leaves the plugin's others as they are. Claude Code goes on giving it to the mod and the hooks, and there `agent_effort` and `session_family` count by it, but where the person's own file has them."""
+    call, gone, kept = agent("A", "opus"), {"option_it_had_once": "ask"}, {"agent_effort": "session", "session_family": "sonnet"}
     for router in ("mod", "hooks"):
         yield f"max_tier holds beside it, from --settings ({router})", h.session(call, router=router, options={**CAP, **gone}).on("A", "sonnet")
     own = "model-router@claude-code-model-router"
@@ -1753,6 +1753,15 @@ def option_gone(h):
     for label, more in (("beside it", gone), ("beside one that was a yes or no", {"option_it_had_once": True}), ("alone", {})):
         h.put("config/settings.json", {**saved, "pluginConfigs": {own: {"options": {**CAP, **more}}}})
         yield f"max_tier holds {label}, from the user's settings", h.session(call).on("A", "sonnet")
+    # An agent that names no model stays on the session's own only where something says that this one is inside the limit.
+    for value, mine, model, effort in (({}, {}, "claude-sonnet", "high"), (kept, {}, "my-own-model", "xhigh"), ({}, kept, "my-own-model", "xhigh"),
+                                       (kept, {"agent_effort": "high", "session_family": "none"}, "claude-sonnet", "high")):
+        h.put("config/model-router.json", mine)
+        for router in ("mod", "hooks"):
+            h.put("config/settings.json", {"model": "my-own-model", **router_options({**CAP, **value})})
+            label = f"{json.dumps(value)} saved and {json.dumps(mine)} in the person's file ({router})"
+            yield f"{label}: an agent runs on {model}", h.session(agent("A"), router=router, model=None).on("A", model)
+            yield f"{label}: at {effort} in an Opus session at xhigh", h.session(agent("A"), router=router, options={**value, "max_tier": "none"}, args=["--effort", "xhigh"]).efforts("A") == [effort]
 
 
 @case

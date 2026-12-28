@@ -232,7 +232,7 @@ test('at xhigh explain says of the effort what the requests go out at: an agent 
     await s.offers()
     return [first, known, await says(), (await s.start()).steps[0]!.effort]
   }
-  const [may, theirs] = ['; where nobody chose its effort, it runs at high at most, as the option agent_effort says', "; a project's runs at high at most where nobody chose its effort"]
+  const [may, theirs] = ['; where nobody chose its effort, it runs at high at most, as agent_effort says', "; a project's runs at high at most where nobody chose its effort"]
   assert.deepEqual(await asks('home', {}), [[null, may], ['high', ''], ['high', ''], 'high'], 'its file names no effort')
   assert.deepEqual(await asks('home', ruled()), [[null, theirs], [null, ''], [null, ''], 'xhigh'])
   assert.deepEqual(await asks('repo', ruled()), [[null, theirs], [null, ''], ['high', ''], 'high'], 'the rule doesn\'t count for a project\'s')

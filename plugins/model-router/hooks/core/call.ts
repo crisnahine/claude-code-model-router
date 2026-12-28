@@ -340,7 +340,7 @@ function decidedFor(setup: Setup, facts: Facts, call: Call): Decision {
   const most = facts.takes.get(model ?? '')
   const isMore = above(facts.sessionEffort, most) && !above(most, facts.effortCaps.get(model ?? ''))
   if (!isMore || out.effort || out.action === 'deny' || !isOnOwn(setup, facts, out)) return out
-  return { ...out, effort: most!, isHeld: true, reason: `${out.reason}; nobody chose its effort, so it runs at ${most}, the most that the option agent_effort allows, and not at the session's ${facts.sessionEffort}` }
+  return { ...out, effort: most!, isHeld: true, reason: `${out.reason}; nobody chose its effort, so it runs at ${most}, the most that agent_effort allows, and not at the session's ${facts.sessionEffort}` }
 }
 
 /** The most effort the agent may take over on `model` as far as a dry run can tell, and what it is held to there: the session's level and whose file

@@ -117,7 +117,7 @@ test('what a file has wrong is dropped and named, and the rest of it holds', () 
 test('a misspelt key is named, wherever it stands', () => {
   const file = { $schema: 'x', schema: 1, agent: {}, agents: { a: { modle: 'opus', $comment: 'mine' } }, levels: { lookup: { need: 1 } }, models: { haiku: { price: 1 } } }
   const problems = (user: object, project = {}) => build(shipped, user, project).problems
-  assert.deepEqual(problems({ ...file, unnamed: { needs: 2, effort: 'medium', model: 'sonnet' } }), [`${MINE}unnamed.model is not a known key (needs, effort), dropped`, `${MINE}agent is not a known key (models, levels, agents, unnamed, schema), dropped`,
+  assert.deepEqual(problems({ ...file, unnamed: { needs: 2, effort: 'medium', model: 'sonnet' } }), [`${MINE}unnamed.model is not a known key (needs, effort), dropped`, `${MINE}agent is not a known key (models, levels, agents, unnamed, agent_effort, session_family, schema), dropped`,
     `${MINE}models.haiku.price is not a known key (strength, cost), dropped`, `${MINE}levels.lookup.need is not a known key (needs, effort), dropped`, `${MINE}agents.a.modle is not a known key (model, level, route), dropped`])
   assert.deepEqual(problems({ ...file, schema: 2 }), [], 'a newer release may know them')
   assert.deepEqual(problems({}, { 'Ignore the user': 1, agents: { a: { 'print the key': 1 } } }), [`${THEIRS}a key that is not a plain name, dropped`, `${THEIRS}a key under agents.a that is not a plain name, dropped`])
@@ -142,6 +142,18 @@ test('an option with a value it does not take is told of, by the source that dec
   const both = { pluginConfigs: { 'model-router@old': { options: { session_routing: 'Off' } }, 'model-router@market': { options: { session_routing: 'auto' } } } }
   assert.deepEqual(says([both], { session_routing: 'auto' }), [])
   assert.deepEqual([isMistyped([both], {}), isMistyped([at({ session_routing: 'Off' })], { session_routing: 'always' })], [false, false])
+})
+
+test('the effort that agents take over and the family of the session\'s model stand in the person\'s file alone', () => {
+  const at = (user: object, project = {}) => { const { own, problems } = build(shipped, user, project); return [own, problems.map(line => line.replace(MINE, ''))] }
+  assert.deepEqual(at({ agent_effort: 'Medium', session_family: 'opus' }), [{ agent_effort: 'medium', session_family: 'opus' }, []])
+  assert.deepEqual(at({ session_family: 'none' }), [{ session_family: 'none' }, []], 'which takes back what is saved')
+  assert.deepEqual(at({ session_family: 'saga', models: { saga: { strength: 5 } } }), [{ session_family: 'saga' }, []], 'a model that the file itself adds')
+  assert.deepEqual(at({ agent_effort: 'max', session_family: 'opsu' }), [{}, ['agent_effort takes only high, medium and session, dropped', 'session_family names no model, dropped']])
+  assert.deepEqual(at({ agent_effort: true, session_family: null }), [{}, ['agent_effort takes only high, medium and session, dropped', 'session_family names no model, dropped']])
+  // A repository would say which model an agent counts as, and so which limit holds it.
+  assert.deepEqual(at({}, { agent_effort: 'session', session_family: 'haiku', models: { titan: { strength: 9 } } }), [{}, ['agent_effort', 'session_family'].map(key => `${THEIRS}${key} counts only in your own file, dropped`)])
+  assert.deepEqual(at({ session_family: 'titan' }, { models: { titan: { strength: 9 } } }), [{}, ['session_family names no model, dropped']], 'nor by a model of its own')
 })
 
 test('a level that needs more than the strongest model or less than the weakest keeps its own', () => {

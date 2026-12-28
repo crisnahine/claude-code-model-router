@@ -64,17 +64,6 @@
         "fable"
       ]
     },
-    "agent_effort": {
-      "type": "string",
-      "title": "Agent effort",
-      "description": "The most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. high: in a session at xhigh or max, an agent runs at high. On published tests of Opus 5.6, xhigh solves little more than high and costs much more. Opus 5.5 and Fable can gain more from xhigh, so for them consider session. medium: it runs at medium, and at high on Fable or a model Model Router can't place. session: it runs at the session's own level. Where mods run, none of them raises an effort. One you ask for, or one that a skill, the agent's file or a variable sets, holds with each. These keep theirs: workflow stages, teammates, forks, the agent of a skill with context: fork, one your rule leaves alone, and one whose file can't be read.",
-      "default": "high",
-      "options": [
-        "high",
-        "medium",
-        "session"
-      ]
-    },
     "verify_gate": {
       "type": "boolean",
       "title": "Check before finishing",
@@ -90,19 +79,6 @@
         "off",
         "auto",
         "always"
-      ]
-    },
-    "session_family": {
-      "type": "string",
-      "title": "Session model family",
-      "description": "The family of your session's model, for a gateway's or a cloud provider's name that Model Router can't place. Leave it at none otherwise.",
-      "default": "none",
-      "options": [
-        "none",
-        "haiku",
-        "sonnet",
-        "opus",
-        "fable"
       ]
     }
   }

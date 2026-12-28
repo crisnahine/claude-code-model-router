@@ -9,7 +9,7 @@ import manifest from '../../plugins/model-router/.claude-plugin/plugin.json' wit
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import { ROOT } from './load.ts'
 
-const { CHOICES } = await import('../../plugins/model-router/hooks/core/config.ts')
+const { CHOICES, OWN_KEYS } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { KEYS } = await import('../../plugins/model-router/hooks/core/lists.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
@@ -20,8 +20,8 @@ const world = (settings: Dict, options: Dict = {}) => worldOf({ files: { shipped
 test('each option that plugin.json declares stands in the table, and the shell guard names each that sets a limit', () => {
   assert.deepEqual(Object.keys(CHOICES).sort(), Object.keys(manifest.userConfig).sort(), 'hooks/core/config.ts: CHOICES')
   const read = Object.entries(CHOICES).filter(([, one]) => !('modOnly' in one)).map(([name]) => name)
-  // It starts no agent on another effort and asks for no check, so these two say nothing to it.
-  assert.deepEqual(read.filter(name => !guard.includes(`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`)).sort(), ['agent_effort', 'verify_gate'], 'scripts/guard.sh: the options')
+  // What was an option once counts by a value that somebody saved. The guard starts no agent on another effort and asks for no check, so two of all say nothing to it.
+  assert.deepEqual([...read, ...Object.keys(OWN_KEYS)].filter(name => !guard.includes(`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`)).sort(), ['agent_effort', 'verify_gate'], 'scripts/guard.sh: the options')
 })
 
 test('each key of a settings file that the core reads stands in the table, or is one that chooses no agent\'s model', () => {

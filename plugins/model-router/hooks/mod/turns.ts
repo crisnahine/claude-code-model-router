@@ -271,8 +271,10 @@ async function askList($: EngineInterface, live: Live, agentId: string, loop: Lo
 async function wantNow($: EngineInterface, live: Live, { want, first }: Loop, model: string): Promise<Want | undefined> {
   if (!want?.most) return want
   const { most, ...set } = want
-  const { mode, agentEffort } = switches(live)
-  if (mode !== 'auto' || agentEffort === 'session') return set
+  if (switches(live).mode !== 'auto') return set
+  const agentEffort = live.agentEffort ?? await look($, live).then(({ world }) => world.options.agentEffort, () => null)
+  if (!agentEffort) return want
+  if (agentEffort === 'session') return set
   if (agentEffort === most && first === model) return want
   const reg = await look($, live).then(({ setup }) => setup.reg, () => null)
   return { ...want, most: reg?.takesOn(reg.family(model), agentEffort) ?? most }

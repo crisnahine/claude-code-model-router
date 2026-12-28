@@ -86,10 +86,11 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | :- | :- |
 | Keep agents off costly models | Set `max_tier`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
-| Have agents run at your session's own effort, also over `high` | Set `agent_effort` to `session` ([more](#effort)) |
+| Have agents run at your session's own effort, also over `high` | `{"agent_effort": "session"}` in your [override file](#override-files) ([more](#effort)) |
 | Use a certain model for one piece of work | Say so in your prompt: "Use opus for the review." ([More](#asking-for-a-model)) |
 | Leave the built-in Explore on the model Claude Code gives it: your session's own, or from Fable mostly Opus | `{"agents": {"Explore": {"route": false}}}` in your [override file](#override-files) |
 | Have ordinary requests of your own run on Sonnet | Nothing to set if you never changed Claude Code's default and it is Opus 5.6 at `medium` effort ([not on every account](#session-routing)): `session_routing` is at `auto`. If you saved a model or an effort above `medium`, or your default is another one, set it to `always` ([more](#session-routing)) |
+| Set limits in a session whose model has a gateway's or a cloud provider's own name | `{"session_family": "opus"}` in your override file, with the family that the model is of ([more](#third-party-providers)) |
 | Skip the check at the end of a turn | Set `verify_gate` to `false` |
 | Fix one agent's model | In your override file: `{"agents": {"my-agent": {"model": "opus"}}}` |
 | Leave one agent alone | `{"agents": {"my-agent": {"route": false}}}` in your override file |
@@ -106,10 +107,8 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes, the checks and [session routing](#session-routing) stop too |
 | `max_tier` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The strongest model an agent may run on. A stronger one is lowered to it. With the mod it also holds [hooks that ask a model](#what-max_tier-holds-beside-agents) |
 | `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. If `max_tier` is weaker, `max_tier` wins |
-| `agent_effort` | `high`, `medium`, `session` | The most [effort](#effort) an agent takes over from your session when nobody chose one for it. `session` is all of it |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `session_routing` | `auto`, `off`, `always` | Which model [your own conversation](#session-routing) runs on. `always` chooses it by the work your prompts ask for, and `auto` only in an Opus 5.6 session at `medium` effort or below for which nothing names a model, and not in `claude -p` |
-| `session_family` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The family of your session's model, when its name is a gateway's or a cloud ID that Model Router can't place |
 
 To set options in a file, put them in `~/.claude/settings.json` under the plugin's name:
 
@@ -122,7 +121,7 @@ Write a value as the table has it. In a terminal, an open session takes a change
 - `verify_gate` takes only `true` or `false`, without quotes. With `"false"`, `0` or a list of texts, Claude Code doesn't load the mod, and the [settings hooks](#where-mods-are-blocked) take over.
 - With `null`, a map, or a list that holds anything but text as the value of any option, of any plugin, Claude Code drops that whole settings file. A `max_tier` in it then holds nothing.
 
-A project's settings can't set these options. The exception: [where mods are blocked](#where-mods-are-blocked), a project's `max_tier` counts if you set none, and without Node.js so does a `session_family` above `max_tier`.
+A project's settings can't set these options. The exception: [where mods are blocked](#where-mods-are-blocked), a project's `max_tier` counts if you set none.
 
 ### Override files
 
@@ -136,7 +135,8 @@ Your override file is `~/.claude/model-router.json`, or `model-router.json` in `
     "my-agent": {"route": false}
   },
   "levels": {"complex": {"effort": "xhigh"}},
-  "unnamed": {"needs": 2, "effort": "high"}
+  "unnamed": {"needs": 2, "effort": "high"},
+  "agent_effort": "medium"
 }
 ```
 
@@ -149,12 +149,16 @@ Your override file is `~/.claude/model-router.json`, or `model-router.json` in `
 | `levels.<level>.effort` | The level's effort: `low`, `medium`, `high`, `xhigh` or `max`. `null` leaves it to Claude Code |
 | `models.<name>` | Adds or re-ranks a model, with a `strength` from 0 up and a `cost`, which are ranks and not prices. A level and `unnamed` take the model with the lowest `cost` of those strong enough. The name must be one the Agent tool accepts |
 | `unnamed` | Both `needs` and `effort`, for a call that names neither a model nor an effort, in a session on a stronger model. With one of them missing, or a `needs` that only the strongest model meets, the setting is left out. Without it, such a call runs on your session's model. It leaves out workflow stages, teammates, and the built-in agents that [`CLAUDE_CODE_SUBAGENT_MODEL`](#who-decides-the-model) leaves out. It also leaves out agents whose file names a model or an effort, says `inherit` or can't be found. Where its model is closed, resting or outside your limits, the setting does nothing |
+| `agent_effort` | The most [effort](#effort) an agent takes over from your session when nobody chose one for it: `high`, `medium`, or `session` for all of it. Without the key it is `high` |
+| `session_family` | The family of your session's model: `haiku`, `sonnet`, `opus` or `fable`. Set it where that model's name is a gateway's or a cloud provider's, and doesn't say it. Your limits then hold an agent on that model too. `none` is as without the key |
 
 A key that starts with `$`, such as `$comment`, is for your own notes. `schema` is the number of the file's format, `1` now, and you can leave it out.
 
+`agent_effort` and `session_family` also count as options in your `settings.json`, for whoever saved them there. The file goes before that. They don't show in `/config`.
+
 With `unnamed` set, the guide tells Claude to name your session's model for the work that [stays on it](#your-first-session), since leaving the model out no longer means that one.
 
-A project can have a `.claude/model-router.json` too, with the same keys except `unnamed`. The nearest one from your start folder up to the repository's root counts. One over 64 KiB is not read.
+A project can have a `.claude/model-router.json` too, with the same keys except `unnamed`, `agent_effort` and `session_family`. The nearest one from your start folder up to the repository's root counts. One over 64 KiB is not read.
 
 This file of a project can only raise an agent:
 
@@ -180,7 +184,7 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 | Claude never picks a cheaper model | Claude may have had no work for one, or it has no guide because [there is nothing to choose](#the-guide-claude-reads). `/model-router policy` prints the guide where there is one |
 | A project's rule or agent file names a stronger model than your session's, and the agent doesn't get it | With no `max_tier`, a project raises no agent above your session's model, or a stronger one that this turn runs on. Set `max_tier` to the model you allow |
 | An agent runs on a stronger model than you want | Claude or the agent's file named it, or it is a [redo](#redo). Set `max_tier` |
-| An agent runs at a lower effort than your session, or than the level you saved for its model | Nobody chose an effort for it, so Model Router holds it to `high`, or to what [`agent_effort`](#effort) says. Ask for the effort in your prompt, put it in the agent's file, or set `agent_effort` to `session` |
+| An agent runs at a lower effort than your session, or than the level you saved for its model | Nobody chose an effort for it, so Model Router holds it to `high`, or to what [`agent_effort`](#effort) says. Ask for the effort in your prompt, put it in the agent's file, or set `agent_effort` to `session` in your [override file](#override-files) |
 | Every agent runs on one model | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is `1`, and the model is in `CLAUDE_CODE_SUBAGENT_MODEL`. Unset both. With the second alone, only agents that nothing names a model for run on it |
 | "… can't start" | The message names the setting that would run the agent outside your limits, or the list that leaves no model open. Change that one, or `max_tier` or `min_tier`. Where a project's file holds it, the message names the file, and the same setting in your own `settings.json` [lets the agent start](#a-projects-model-settings-under-a-limit) |
 | "this folder's … can't be read" | You set a limit, and a project's settings file that can't be opened could hide a model setting. Make the file readable. Where the mod runs, Claude Code's read of it failed or took too long, so try again first. With "(too much in it)", its models, variables and hooks come to over 1,000 entries or 100,000 characters, where one hook can make four entries. No real project has so many, so look at what it holds |
@@ -257,7 +261,7 @@ It gives the model, why, the effort, and once the agent has run, its time and co
 | the default for agents | `CLAUDE_CODE_SUBAGENT_MODEL` sets the model of an agent that nothing else names one for |
 | set for every agent | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is on. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` does the same for every workflow agent |
 | its file can't be read here, this folder's settings can't be read | Model Router can't see what the file says, so the call stays as it is. An agent's file is then one of your own or a plugin's, or a project's that can name no model above your session's |
-| its conversation's model isn't known | Model Router can't place your session's model, as with some gateways. `session_family` tells it |
+| its conversation's model isn't known | Model Router can't place your session's model, as with some gateways. `session_family` in your [override file](#override-files) tells it |
 | your limits don't know the model Claude named | The call named one Model Router can't place, so it runs on one that is inside your limits |
 | a second try, one step up | It is a [redo](#redo). It can also say "no step left", or what else decided it, such as "your limit is Sonnet" |
 | resting after failed calls | The router went around a model that [wasn't available](#fix-a-surprise) |
@@ -480,7 +484,7 @@ Claude Code gives an agent its effort. One that somebody chose comes first: on t
 
 Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. With the mod, the hold never raises an effort. These keep theirs: workflow stages, teammates, a fork of your conversation, the agent of a skill with `context: fork` and the agents it starts, and an agent that your rule leaves alone with `route: false`. So does an agent whose file the router can't find or read. A fork that an agent starts runs at that agent's effort.
 
-You chose `xhigh` and want it for agents too? For one piece of work, say so in your prompt: "Run the review at xhigh." For one agent, put `effort: xhigh` in its file. For all of them, set `agent_effort` to `session`. With `agent_effort` at `medium` they run at `medium` at most, which costs less still. On Fable, and on a model whose name the router doesn't know, that setting holds them at `high` instead.
+You chose `xhigh` and want it for agents too? For one piece of work, say so in your prompt: "Run the review at xhigh." For one agent, put `effort: xhigh` in its file. For all of them, set `agent_effort` to `session` in your [override file](#override-files). With `agent_effort` at `medium` they run at `medium` at most, which costs less still. On Fable, and on a model whose name the router doesn't know, that setting holds them at `high` instead.
 
 `ultrathink` [raises the effort](https://code.claude.com/docs/en/model-config#use-ultrathink-for-one-off-deep-reasoning) of its turn to `xhigh` in some places only. Model Router holds no agent that starts in a turn whose prompt has the word, whether it raised the effort or not. With the mod that is so even where `CLAUDE_CODE_DISABLE_ULTRATHINK` turns the word off. Typed while Claude works, it counts from Claude's next step on.
 
@@ -681,7 +685,7 @@ Model Router follows it, and your limits go by the model it names. A name with a
 
 In plan mode on `opusplan`, `/model-router`, the pane and the guide take your session for Sonnet, since Claude Code says so. Limits and agents go by the model that really runs then, which is Opus.
 
-If your session's own model has a name that doesn't say its family, such as an inference profile's ARN, set `session_family`. Without it, Explore stays on your session's model, and a rule's `level` of `lookup` or `standard` counts only for an agent whose model is known. With `max_tier` or `min_tier` set, an agent that names no model runs on Opus or the nearest model inside them. With `session_family` it stays on your session's model where that is inside, if your own settings, your `ANTHROPIC_MODEL` or your `ANTHROPIC_DEFAULT_MODEL` name that model. Nothing tells Model Router of a `--model`, so one that only this flag names doesn't count. [Where mods are blocked](#where-mods-are-blocked), set `ANTHROPIC_DEFAULT_OPUS_MODEL` too: without it Claude Code runs `opus` on your session's own model there. So under a limit the router takes another one, unless `session_family` says that your session's model is inside. It also takes another one where only a project's `modelOverrides` names that model, since Claude Code may not have loaded that entry. Put the same entry in your own settings. `session_family` helps too, if you name that model as above, but not with the session set to plain `opus`. There only the entry helps, or an `ANTHROPIC_DEFAULT_OPUS_MODEL` of your own that holds the ARN or another such name, not a model's plain ID.
+If your session's own model has a name that doesn't say its family, such as an inference profile's ARN, set `session_family` in your [override file](#override-files). Without it, Explore stays on your session's model, and a rule's `level` of `lookup` or `standard` counts only for an agent whose model is known. With `max_tier` or `min_tier` set, an agent that names no model runs on Opus or the nearest model inside them. With `session_family` it stays on your session's model where that is inside, if your own settings, your `ANTHROPIC_MODEL` or your `ANTHROPIC_DEFAULT_MODEL` name that model. Nothing tells Model Router of a `--model`, so one that only this flag names doesn't count. [Where mods are blocked](#where-mods-are-blocked), set `ANTHROPIC_DEFAULT_OPUS_MODEL` too: without it Claude Code runs `opus` on your session's own model there. So under a limit the router takes another one, unless `session_family` says that your session's model is inside. It also takes another one where only a project's `modelOverrides` names that model, since Claude Code may not have loaded that entry. Put the same entry in your own settings. `session_family` helps too, if you name that model as above, but not with the session set to plain `opus`. There only the entry helps, or an `ANTHROPIC_DEFAULT_OPUS_MODEL` of your own that holds the ARN or another such name, not a model's plain ID.
 
 **Where mods are blocked, set `session_family` above all for such a name.** Without it, nothing stops an agent that runs on your session's own model, even if that model is outside your limits.
 
@@ -750,7 +754,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 **What the hooks can't see or hold:**
 
 - A skill from `--plugin-dir` or `--add-dir` starts its agent on whatever model it names, for one request. [SECURITY.md](SECURITY.md#only-where-mods-are-blocked) lists the other gaps.
-- An agent on your session's own model goes on, also outside your limits, where that model's name doesn't say its family. Set [`session_family`](#options), and it is held.
+- An agent on your session's own model goes on, also outside your limits, where that model's name doesn't say its family. Set [`session_family`](#override-files), and it is held.
 - An agent from `--agents` that shares its name with an agent file here runs on the model that file names. With no limit set, a file of your own counts only where it names a family, such as `sonnet`, and not a full ID.
 - An agent named `Explore` from `--agents` or `--add-dir` is taken for the built-in one, which runs on Haiku. To keep its model, put it in a file in `~/.claude/agents`.
 - An effort that the hooks write on a call holds as long as the agent lives, since Claude Code takes it for a chosen one. An agent held at `high` stays there after you lower the session with `/effort`, where Claude Code falls back to another model, and in a later turn whose skill sets an effort. It also hands that effort on to an agent it starts, on another model too, which would run at `medium` there. So an agent can run at more than it would without the hold, or at less.

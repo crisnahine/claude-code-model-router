@@ -292,6 +292,23 @@ class Agents(Guarded):
         self.write(theirs, {"env": {family: "opus"}})
         self.assertIsNotNone(self.guard("step", step, **{CAP: "sonnet", family: "opus"}))
 
+    def test_the_persons_own_file_says_the_sessions_family_and_a_projects_does_not(self):
+        family, own, theirs = "CLAUDE_PLUGIN_OPTION_SESSION_FAMILY", self.home / ".claude/model-router.json", self.repo / ".claude/model-router.json"
+        talk = self.write(self.top / "talk.jsonl", '{"type":"assistant","requestedModel":"corp-big"}\n')
+        stops = lambda **env: self.guard("step", {"transcript_path": str(talk), "agent_id": "a1", "model": "corp-big", "tool_input": {}}, **{CAP: "sonnet", **env}) is not None  # noqa: E731
+        for value, saved, held in (("opus", None, True), (" Opus", None, True), ("fable", "haiku", True), ("sonnet", "opus", False), ("none", "opus", False), ("opsu", "opus", True), ("", "opus", True)):
+            for text in ({"session_family": value}, json.dumps({"$comment": 'a "session_family": "haiku" of old', "agents": {"session_family": {"model": "haiku"}}, "session_family": value}, indent=2)):
+                self.write(own, text)
+                self.assertEqual(stops(**({family: saved} if saved else {})), held, (text, saved))
+        for text in ({"session_family": 5}, {"agents": {}}, "no", ""):
+            self.write(own, text)
+            self.assertEqual([stops(), stops(**{family: "opus"})], [False, True], text)
+        own.unlink()
+        self.write(theirs, {"session_family": "opus"})
+        self.assertFalse(stops())
+        self.write(theirs, {"session_family": "sonnet"})
+        self.assertTrue(stops(**{family: "opus"}))
+
     def test_the_last_saved_value_of_this_plugins_own_options_counts(self):
         saved = lambda plugin, tier: {"pluginConfigs": {plugin: {"options": {"min_tier": tier}}}}  # noqa: E731
         self.write(self.repo / ".claude/settings.json", {"env": {FLOOR: "opus"}})

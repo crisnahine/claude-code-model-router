@@ -151,6 +151,7 @@ export type Listed = { revision: string | undefined; branch: string | null | und
 export type Live = {
   options: PluginOptions // as Claude Code gives them
   isMistyped?: boolean // the settings have a `session_routing` that it doesn't take, at the last look
+  agentEffort?: string // the most effort that an agent takes over, at the last look
   seen: Seen
   reading?: Promise<Reads> // what a look reads, while it is read
   offers: Map<string, Offered>
@@ -226,7 +227,7 @@ const ofConversation = () => facts({
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
-  options, isMistyped: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, ids: new Map(), isPicking: undefined, skills: undefined, isTold: undefined,
+  options, isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, ids: new Map(), isPicking: undefined, skills: undefined, isTold: undefined,
 })
 /** Those that a reload leaves too: `keepSession` keeps them. */
 const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined })
@@ -451,6 +452,7 @@ export async function look($: EngineInterface, live: Live, { parent, isNested = 
   const server = serverOf(machine)
   const marks = settled(marksAt(all, server), now)
   const world = worldOf({ ...machine, options: optionsNow(live), marks, now, switched: live.book.switched, sessionModel })
+  live.agentEffort = world.options.agentEffort
   return { world, setup: new Setup(world.from({ parent: parent || (isNested ? null : sessionModel), nested: isNested, sessionModel })), server, marks, now }
 }
 

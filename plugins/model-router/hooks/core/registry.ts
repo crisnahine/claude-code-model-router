@@ -107,7 +107,7 @@ export class Registry {
     return step(effort) < step(this.data.models.get(model)?.climbs ?? 'high')
   }
 
-  /** The most effort an agent on `model` takes over where the agent_effort option says `most`; null for all of it. A model nobody can place may be the
+  /** The most effort an agent on `model` takes over where `agent_effort` says `most`; null for all of it. A model nobody can place may be the
    *  strongest. */
   takesOn(model: string | null, most: string): string | null {
     const { starts } = this.data.models.get(model ?? this.strongest(this.names.filter(name => this.trusted(name)))!) ?? {}

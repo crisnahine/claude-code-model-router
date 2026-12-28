@@ -167,7 +167,7 @@ function takesText(setup: Setup, about: About): string {
   const more = reg.byStrength().filter(name => reg.takesOn(name, most) !== most).map(name => `, or ${reg.takesOn(name, most)} on ${name}`)
   // The settings hooks can hold only what the main conversation starts, at an effort they know.
   const what = isAliasOnly ? 'an agent that the main conversation starts on its own model' : 'an agent'
-  return `, and where nobody chose one, ${what} runs at ${most} at most${more.join('')}, as the option agent_effort says`
+  return `, and where nobody chose one, ${what} runs at ${most} at most${more.join('')}, as agent_effort says`
 }
 
 /** How an agent comes by its model and effort here, and which of the person's variables decides over that. */

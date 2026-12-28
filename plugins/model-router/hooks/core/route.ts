@@ -3,7 +3,7 @@ import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, r
 import { blank, bounds, boundText, byTheirs, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
 import { canLeave, exactly, leftAlone, leveled, pickFor, shown } from './pick'
 import { UNSET } from './lists'
-import { agentName, given, OPTIONS, plain } from './text'
+import { agentName, given, OPTIONS, OWN_FILE, plain } from './text'
 import type { Because, Case, Decision } from './types'
 
 export function decide(call: Case): Decision {
@@ -98,7 +98,7 @@ function movedPast(out: Decision, call: Case): Decision {
   }
   if (setting === UNSET && facts.parent === null) {
     return denied(out, `opus may run on this conversation's own model here, and nothing shows that it stays ${past ? `at or under ${boundText(settings, facts.bound)}` : `from ${settings.floor} up, the min_tier the user set`}, `
-      + `so ${agentName(facts.agent)} can't start on it. Ask the user to set session_family in ${OPTIONS} to the family of that model, or ANTHROPIC_DEFAULT_OPUS_MODEL to the model that opus is to run.`)
+      + `so ${agentName(facts.agent)} can't start on it. Ask the user to set session_family in ${OWN_FILE} to the family of that model, or ANTHROPIC_DEFAULT_OPUS_MODEL to the model that opus is to run.`)
   }
   return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${to}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
     + `so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past)}`)
@@ -206,7 +206,7 @@ export function forkHeld(call: Case, isNamed: boolean, canStart: boolean): Decis
   const refusal = (why: string, change: string, retry = ''): Decision => denied(blank(facts), `a fork runs on its conversation's model, ${why}, so it can't start. `
     + `${retry}To go on, ${canStart ? 'name an agent in the call, or ' : ''}ask the user to ${change}.`)
   if (facts.parent === null && isNamed) {
-    return refusal("which Model Router doesn't know and can't hold to the max_tier or min_tier the user set", `set session_family in ${OPTIONS} to the family of that model`)
+    return refusal("which Model Router doesn't know and can't hold to the max_tier or min_tier the user set", `set session_family in ${OWN_FILE} to the family of that model`)
   }
   const why = sessionLine(reg, facts, settings, facts.parent)
   return why ? refusal(why, `change the session's model, or max_tier or min_tier in ${OPTIONS}`, facts.parent === null ? "Try again once the session's first reply is in. " : '') : null

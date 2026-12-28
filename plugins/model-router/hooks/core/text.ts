@@ -2,6 +2,8 @@
 const HIDDEN = 'not a plain name' // shown in place of a name that isn't plain
 /** Where the person sets max_tier and the others, in words that hold wherever they read them: VS Code's own /config is another one. */
 export const OPTIONS = "Model Router's options (/config in a terminal)"
+/** The person's own override file, in a text that says what to write into it. */
+export const OWN_FILE = '~/.claude/model-router.json'
 const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
 
 export type Dict = Record<string, unknown>

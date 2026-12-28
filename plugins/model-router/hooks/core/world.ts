@@ -44,7 +44,7 @@ export const FILES = { project: '.claude/settings.json', local: '.claude/setting
 
 export type Raw = {
   files: { shipped: unknown; user?: unknown; project?: unknown } // models.json and the two model-router.json files
-  options: Readonly<Dict> // as the user set them in /config
+  options: Readonly<Dict> // as the user set them in /config, with what they saved for one that is gone
   env: ReadonlyMap<string, string>
   settings: Partial<Record<Source, unknown>> // each settings source that could be read
   apart?: readonly unknown[] // each settings file of the project's by itself, where a source joins two
@@ -202,7 +202,7 @@ export function worldOf(raw: Raw, isBounded = true): World {
 
   const theirOwn = [...env].filter(([name, value]) => !THEIRS.some(source => text(source, name) === value)).map(([, value]) => value)
   const whole = build(raw.files.shipped, raw.files.user, raw.files.project, textsIn([raw.sessionModel, theirOwn, MINE.map(source => NAMING.map(key => settings[source]?.[key]))]))
-  const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null)
+  const options = optionsOf(whole.registry, { ...raw.options, ...whole.own }, env, raw.switched ?? null)
   if (large.length && !(options.cap || options.floor)) return worldOf(raw, false)
   // Under a limit only models whose strength the person vouches for count, and any other name is one that nobody can place.
   const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole

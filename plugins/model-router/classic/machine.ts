@@ -5,7 +5,7 @@ import { constants, createReadStream } from 'node:fs' // node:fs/promises has th
 import { access, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { CHOICES } from '../hooks/core/config'
+import { CHOICES, OWN_KEYS } from '../hooks/core/config'
 import { TIERS } from '../hooks/core/ids'
 import { isEffort, lowest } from '../hooks/core/levels'
 import { KEYS, keysOf } from '../hooks/core/lists'
@@ -36,7 +36,7 @@ type Theirs = { project: Dict | null; local: Dict | null; apart: (Dict | null)[]
 type Lost = unknown[]
 
 const PLUGIN = 'model-router'
-const OPTIONS = Object.entries(CHOICES).filter(([, one]) => !('modOnly' in one)).map(([name]) => name)
+const OPTIONS = [...Object.entries(CHOICES).filter(([, one]) => !('modOnly' in one)).map(([name]) => name), ...Object.keys(OWN_KEYS)]
 const SETTINGS_MAX = 2_097_152 // Claude Code ignores a larger settings file
 const LINK_MAX = 16_384 // more than a path can have on any system
 const ADDED = 1_000 // the most added folders that are looked at

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 // hooks/core/text.ts
 var HIDDEN = "not a plain name";
 var OPTIONS = "Model Router's options (/config in a terminal)";
+var OWN_FILE = "~/.claude/model-router.json";
 var PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/;
 var isDict = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 var dicts = (value) => Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter(([, one]) => isDict(one)));
@@ -855,7 +856,7 @@ var Registry = class _Registry {
   climbsOn(model, effort) {
     return step(effort) < step(this.data.models.get(model)?.climbs ?? "high");
   }
-  /** The most effort an agent on `model` takes over where the agent_effort option says `most`; null for all of it. A model nobody can place may be the
+  /** The most effort an agent on `model` takes over where `agent_effort` says `most`; null for all of it. A model nobody can place may be the
    *  strongest. */
   takesOn(model, most) {
     const { starts: starts2 } = this.data.models.get(model ?? this.strongest(this.names.filter((name) => this.trusted(name)))) ?? {};
@@ -1209,7 +1210,7 @@ function pickFor(facts, reg, settings) {
   }
   if (start) return held(facts, reg, settings, { ...asked, ...start, out, top });
   if (!out.was) {
-    const unweighed = rule.level ? `; your rule's level for it (${rule.level}) can't be weighed, since nothing here tells that model${facts.parent || facts.session ? "" : `: set session_family in ${OPTIONS}`}` : "";
+    const unweighed = rule.level ? `; your rule's level for it (${rule.level}) can't be weighed, since nothing here tells that model${facts.parent || facts.session ? "" : `: set session_family in ${OWN_FILE}`}` : "";
     return left({ kind: facts.parent ? "claude" : "unknown" }, `${unnamedBy(definition)}, so it runs on Claude Code's own choice${unweighed}${heldClause(out)}`, { level });
   }
   const [rests, short] = [restsOn(facts, asked, out.was), movedWhy(reg, facts, settings, out.was, out.was)];
@@ -1439,7 +1440,7 @@ function movedPast(out, call) {
     return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${ranOn(reg, at, name)}, so nothing holds ${agentName(facts.agent)} to ${past2 ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past2, rankIt(reg, from, at.unranked.get(name), setting))}`);
   }
   if (setting === UNSET && facts.parent === null) {
-    return denied(out, `opus may run on this conversation's own model here, and nothing shows that it stays ${past2 ? `at or under ${boundText(settings, facts.bound)}` : `from ${settings.floor} up, the min_tier the user set`}, so ${agentName(facts.agent)} can't start on it. Ask the user to set session_family in ${OPTIONS} to the family of that model, or ANTHROPIC_DEFAULT_OPUS_MODEL to the model that opus is to run.`);
+    return denied(out, `opus may run on this conversation's own model here, and nothing shows that it stays ${past2 ? `at or under ${boundText(settings, facts.bound)}` : `from ${settings.floor} up, the min_tier the user set`}, so ${agentName(facts.agent)} can't start on it. Ask the user to set session_family in ${OWN_FILE} to the family of that model, or ANTHROPIC_DEFAULT_OPUS_MODEL to the model that opus is to run.`);
   }
   return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${to}, ${past2 ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past2)}`);
 }
@@ -1521,7 +1522,7 @@ function forkHeld(call, isNamed4, canStart) {
   }
   const refusal = (why2, change, retry = "") => denied(blank(facts), `a fork runs on its conversation's model, ${why2}, so it can't start. ${retry}To go on, ${canStart ? "name an agent in the call, or " : ""}ask the user to ${change}.`);
   if (facts.parent === null && isNamed4) {
-    return refusal("which Model Router doesn't know and can't hold to the max_tier or min_tier the user set", `set session_family in ${OPTIONS} to the family of that model`);
+    return refusal("which Model Router doesn't know and can't hold to the max_tier or min_tier the user set", `set session_family in ${OWN_FILE} to the family of that model`);
   }
   const why = sessionLine(reg, facts, settings, facts.parent);
   return why ? refusal(why, `change the session's model, or max_tier or min_tier in ${OPTIONS}`, facts.parent === null ? "Try again once the session's first reply is in. " : "") : null;
@@ -1536,11 +1537,10 @@ var CHOICES = {
   routing_mode: { takes: ["auto", "off"] },
   max_tier: {},
   min_tier: {},
-  session_family: {},
   verify_gate: {},
-  agent_effort: { takes: ["high", "medium", "session"] },
   session_routing: { takes: ["auto", "off", "always"], wrong: "off", modOnly: true }
 };
+var OWN_KEYS = { agent_effort: { takes: ["high", "medium", "session"] }, session_family: {} };
 var dict = (value) => new Map(isDict(value) ? Object.entries(value) : []);
 var isNumber = (value) => Number.isFinite(value);
 function clean(file, source, problems, project2 = false) {
@@ -1568,9 +1568,10 @@ function clean(file, source, problems, project2 = false) {
   }
   const named3 = (key) => project2 && !isPlain(key) ? "a plain name" : null;
   if (override.has("routing_mode")) bad("routing_mode", `is set only in ${OPTIONS}`);
-  if (project2 && override.has("unnamed")) bad("unnamed", "counts only in your own file");
-  else known("unnamed", dict(override.get("unnamed")), "needs effort");
-  known("", new Map([...override].filter(([key]) => key !== "routing_mode" && !(project2 && key === "unnamed"))), `models levels agents ${project2 ? "" : "unnamed "}schema`);
+  const mine = ["unnamed", ...Object.keys(OWN_KEYS)];
+  if (project2) for (const key of mine.filter((key2) => override.has(key2))) bad(key, "counts only in your own file");
+  if (!project2) known("unnamed", dict(override.get("unnamed")), "needs effort");
+  known("", new Map([...override].filter(([key]) => key !== "routing_mode" && !(project2 && mine.includes(key)))), `models levels agents ${project2 ? "" : `${mine.join(" ")} `}schema`);
   for (const [name, spec] of section("models", named3, "is not an object")) {
     const kept2 = {};
     known(`models.${name}`, spec, "strength cost");
@@ -1656,6 +1657,16 @@ function unnamedOf(raw, standard, shipped, models, problems) {
   if (needs > second.strength) return drop(`needs ${needs} runs on ${strongest.name}, the strongest model, so no session is above it`);
   return { needs, effort };
 }
+function ownKeys(user, registry2, problems) {
+  const { takes } = OWN_KEYS.agent_effort;
+  const wrong = (key, value) => key === "agent_effort" ? takes.includes(value) ? null : `takes only ${listed(takes)}` : value === "none" || registry2.trusted(value) ? null : "names no model";
+  return Object.fromEntries(Object.keys(OWN_KEYS).filter((key) => user.has(key)).flatMap((key) => {
+    const value = asText(user.get(key))?.trim().toLowerCase() ?? "";
+    const why = wrong(key, value);
+    if (why) problems.push(`${USER_FILE}: ${key} ${why}, dropped`);
+    return why ? [] : [[key, value]];
+  }));
+}
 var isNewer = (file) => {
   const schema = dict(file).get("schema");
   return typeof schema === "number" && Number.isInteger(schema) && schema > SCHEMA;
@@ -1713,7 +1724,7 @@ function build(shipped, user = {}, project2 = {}, named3 = []) {
       problems.push(`${USER_FILE}: agents.${name}.model ${isPlain(model) ? model : "a value"} names no model, ignored`);
     }
   }
-  return { registry: registry2, problems, held: held2, session: new Map(Object.entries(base2.session).filter(([, effort]) => isEffort(effort))) };
+  return { registry: registry2, problems, held: held2, own: ownKeys(dict(user), registry2, problems), session: new Map(Object.entries(base2.session).filter(([, effort]) => isEffort(effort))) };
 }
 
 // hooks/core/setup.ts
@@ -1730,7 +1741,6 @@ function switchesOf(options, switched2 = null) {
     mode: CHOICES.routing_mode.takes.find((value) => value === switched2) ?? savedMode,
     savedMode,
     sessionRouting: valueOf("session_routing"),
-    agentEffort: valueOf("agent_effort"),
     verifyGate: !["false", "0", "no", "off"].includes(chosen(options, "verify_gate") ?? "")
   };
 }
@@ -1741,12 +1751,14 @@ function optionsOf(reg, options, env, switched2) {
   const weakest = reg.byStrength().find((n) => reg.trusted(n));
   const floor = reg.strength(model("min_tier")) > reg.strength(weakest) ? model("min_tier") : null;
   const held2 = !!cap && reg.stronger(floor, cap);
+  const { takes } = OWN_KEYS.agent_effort;
   return {
     ...switchesOf(options, switched2),
     cap,
     floor: held2 ? null : floor,
     floorIgnored: held2 ? floor : null,
     sessionFamily: model("session_family"),
+    agentEffort: takes.find((value) => value === chosen(options, "agent_effort")) ?? takes[0],
     subagentModel: env.get("CLAUDE_CODE_SUBAGENT_MODEL") || null,
     force: truthy(env.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")),
     subagentEffort: env.get("CLAUDE_CODE_SUBAGENT_EFFORT") || null,
@@ -1934,7 +1946,7 @@ var Setup = class {
     return well.length ? well : this.inside();
   });
   /** The family of a model the registry can't place, as the user's own settings declare it; for the session's own model (`session`)
-   *  the session_family option stands in. */
+   *  `session_family` stands in. */
   placed(model, session = false) {
     return this.given(model)?.family ?? (session ? this.input.options.sessionFamily : null);
   }
@@ -2568,7 +2580,7 @@ function decidedFor(setup, facts, call) {
   const most = facts.takes.get(model ?? "");
   const isMore = above(facts.sessionEffort, most) && !above(most, facts.effortCaps.get(model ?? ""));
   if (!isMore || out.effort || out.action === "deny" || !isOnOwn(setup, facts, out)) return out;
-  return { ...out, effort: most, isHeld: true, reason: `${out.reason}; nobody chose its effort, so it runs at ${most}, the most that the option agent_effort allows, and not at the session's ${facts.sessionEffort}` };
+  return { ...out, effort: most, isHeld: true, reason: `${out.reason}; nobody chose its effort, so it runs at ${most}, the most that agent_effort allows, and not at the session's ${facts.sessionEffort}` };
 }
 function mayTake(setup, call, facts, model) {
   const definition = call.definition?.isLost ? { ...call.definition, unread: false } : call.definition;
@@ -3786,7 +3798,7 @@ function worldOf(raw, isBounded = true) {
   const byProject = (name) => !text2("policy", name) && !text2("flag", name) && THEIRS.some((source) => !sets[source] || ![void 0, null, ""].includes(sets[source].get(name)));
   const theirOwn = [...env].filter(([name, value]) => !THEIRS.some((source) => text2(source, name) === value)).map(([, value]) => value);
   const whole = build(raw.files.shipped, raw.files.user, raw.files.project, textsIn([raw.sessionModel, theirOwn, MINE.map((source) => NAMING.map((key) => settings[source]?.[key]))]));
-  const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null);
+  const options = optionsOf(whole.registry, { ...raw.options, ...whole.own }, env, raw.switched ?? null);
   if (large.length && !(options.cap || options.floor)) return worldOf(raw, false);
   const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole;
   const layered = /* @__PURE__ */ new Map();
@@ -4609,7 +4621,7 @@ import { access, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { basename, dirname, join, resolve as resolve2 } from "node:path";
 var PLUGIN = "model-router";
-var OPTIONS2 = Object.entries(CHOICES).filter(([, one]) => !("modOnly" in one)).map(([name]) => name);
+var OPTIONS2 = [...Object.entries(CHOICES).filter(([, one]) => !("modOnly" in one)).map(([name]) => name), ...Object.keys(OWN_KEYS)];
 var SETTINGS_MAX = 2097152;
 var LINK_MAX = 16384;
 var ADDED2 = 1e3;
@@ -6190,7 +6202,7 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
   const isHidden = model === void 0 || !isParents && (agent === void 0 || !model && blind(definition));
   if (isHidden || ends2.some(([one]) => one === null)) {
     const isEarly = !isHidden && !setup.input.sessionModel;
-    return `${says} a model that can't be told${isEarly ? " before Claude has answered here once" : ""}, so nothing shows it stays inside your max_tier and min_tier, and it can't run${isEarly ? " yet. Ask Claude for it in words, or send another prompt first" : ""}.${isEarly && shown2 === null ? "" : ` ${change}`}` + (isHidden || !setup.input.sessionModel || setup.own() !== null ? "" : ` So may session_family in ${OPTIONS}, set to the family of this conversation's model.`);
+    return `${says} a model that can't be told${isEarly ? " before Claude has answered here once" : ""}, so nothing shows it stays inside your max_tier and min_tier, and it can't run${isEarly ? " yet. Ask Claude for it in words, or send another prompt first" : ""}.${isEarly && shown2 === null ? "" : ` ${change}`}` + (isHidden || !setup.input.sessionModel || setup.own() !== null ? "" : ` So may session_family in ${OWN_FILE}, set to the family of this conversation's model.`);
   }
   const [past2, below2] = [ends2.find(([one]) => cap && reg.stronger(one, cap)), ends2.find(([one]) => floor && reg.stronger(floor, one))];
   if (past2 || below2) {
@@ -6529,7 +6541,7 @@ function oneEnd(setup, call, routed3) {
     level,
     effort,
     model: spared ? spared.model : lost ? null : ends2,
-    reason: `${why}${moved}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${lost ? `; availableModels or deniedModels may close the version that ${lost} runs here, and Claude Code then runs the agent on its conversation's model` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
+    reason: `${why}${moved}${listed5 ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed5}` : ""}${lost ? `; availableModels or deniedModels may close the version that ${lost} runs here, and Claude Code then runs the agent on its conversation's model` : ""}${most ? `; where nobody chose its effort, it runs at ${most} at most, as agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
     isChanged: routed3.isChanged || (most ? null : false),
     isStopped: !!spared?.isStopped,
     isOpen: false,
@@ -6591,7 +6603,7 @@ function takesText(setup, about) {
   if (isAliasOnly && force && !tried(setup, { ...about, sessionEffort: "max", isUnchosen: true }).decision.isHeld) return "";
   const more = reg.byStrength().filter((name) => reg.takesOn(name, most) !== most).map((name) => `, or ${reg.takesOn(name, most)} on ${name}`);
   const what = isAliasOnly ? "an agent that the main conversation starts on its own model" : "an agent";
-  return `, and where nobody chose one, ${what} runs at ${most} at most${more.join("")}, as the option agent_effort says`;
+  return `, and where nobody chose one, ${what} runs at ${most} at most${more.join("")}, as agent_effort says`;
 }
 function orderText(setup, about) {
   const { reg, input: { options } } = setup;

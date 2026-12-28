@@ -1,6 +1,6 @@
 // What this machine and session run: the user's options, which models are usable, and which model each name really runs.
 import { placed as placedIn } from './claude'
-import { CHOICES } from './config'
+import { CHOICES, OWN_KEYS } from './config'
 import type { Config } from './config'
 import { areaOf, bare, claudeForm, compare, familyIn, formOf, isWhole, plainly, tidy, version } from './ids'
 import { EMPTY, lazy, LIST, Lists, MODES, MAPS, overridesOf, THEIRS, TRIED, UNSET } from './lists'
@@ -21,8 +21,8 @@ export const chosen = (options: Readonly<Record<string, unknown>>, name: string)
 
 /** The options that take no model, which need nothing read to be known. `switched` is this session's own routing switch. */
 export function switchesOf(options: Readonly<Record<string, unknown>>, switched: string | null = null):
-  Pick<Options, 'mode' | 'savedMode' | 'sessionRouting' | 'verifyGate' | 'agentEffort'> {
-  const valueOf = (name: 'routing_mode' | 'session_routing' | 'agent_effort'): string => {
+  Pick<Options, 'mode' | 'savedMode' | 'sessionRouting' | 'verifyGate'> {
+  const valueOf = (name: 'routing_mode' | 'session_routing'): string => {
     const set = chosen(options, name)
     const { takes, wrong = takes[0] }: { takes: readonly [string, ...string[]]; wrong?: string } = CHOICES[name]
     return set === null ? takes[0] : takes.includes(set) ? set : wrong
@@ -30,7 +30,7 @@ export function switchesOf(options: Readonly<Record<string, unknown>>, switched:
   const savedMode = valueOf('routing_mode')
   return {
     mode: CHOICES.routing_mode.takes.find(value => value === switched) ?? savedMode, savedMode,
-    sessionRouting: valueOf('session_routing'), agentEffort: valueOf('agent_effort'),
+    sessionRouting: valueOf('session_routing'),
     verifyGate: !['false', '0', 'no', 'off'].includes(chosen(options, 'verify_gate') ?? ''),
   }
 }
@@ -46,8 +46,10 @@ export function optionsOf(reg: Registry, options: Readonly<Record<string, unknow
   const weakest = reg.byStrength().find(n => reg.trusted(n))
   const floor = reg.strength(model('min_tier')) > reg.strength(weakest) ? model('min_tier') : null
   const held = !!cap && reg.stronger(floor, cap)
+  const { takes } = OWN_KEYS.agent_effort
   return {
     ...switchesOf(options, switched), cap, floor: held ? null : floor, floorIgnored: held ? floor : null, sessionFamily: model('session_family'),
+    agentEffort: takes.find(value => value === chosen(options, 'agent_effort')) ?? takes[0],
     subagentModel: env.get('CLAUDE_CODE_SUBAGENT_MODEL') || null, force: truthy(env.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')),
     subagentEffort: env.get('CLAUDE_CODE_SUBAGENT_EFFORT') || null,
     workflowModel: stagePin(env.get('CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL')), effortLevel: env.get('CLAUDE_CODE_EFFORT_LEVEL') || null,
@@ -299,7 +301,7 @@ export class Setup {
   })
 
   /** The family of a model the registry can't place, as the user's own settings declare it; for the session's own model (`session`)
-   *  the session_family option stands in. */
+   *  `session_family` stands in. */
   placed(model: string | null, session = false): string | null {
     return this.given(model)?.family ?? (session ? this.input.options.sessionFamily : null)
   }

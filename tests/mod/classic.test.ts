@@ -2546,6 +2546,13 @@ test('an agent may stay on its session\'s own model where nobody can place that,
     await m.agent({ model: 'sonnet' }, { model: 'corp-llm-large' }) // which puts the session's model on record
     assert.equal(isStopped(await steps(m, 'a2', 'corp-llm-large')), !stays, `${session_family} ${max_tier}`)
   }
+  // The person's own file goes before what is saved, and a project's says nothing.
+  for (const [mine, theirs, saved, stays] of [['opus', null, undefined, false], ['sonnet', null, 'opus', true], ['none', null, 'opus', true], ['opsu', null, 'opus', false], [null, 'opus', undefined, true], [null, 'sonnet', 'opus', false]] as const) {
+    const files = Object.fromEntries([['home', mine], ['repo', theirs]].filter(([, family]) => family).map(([at, session_family]) => [`${at}/.claude/model-router.json`, { session_family }]))
+    const m = machine({ options: { max_tier: 'sonnet', ...(saved ? { session_family: saved } : {}) }, files })
+    await m.agent({ model: 'sonnet' }, { model: 'corp-llm-large' })
+    assert.equal(isStopped(await steps(m, 'a2', 'corp-llm-large')), !stays, `${mine} ${theirs} ${saved}`)
+  }
 })
 
 test('a stage that names a model nobody can place is refused under max_tier, as an Agent call that names one goes to another', async () => {
@@ -4110,7 +4117,7 @@ test('a fork that a rule leaves alone starts outside the limits, and one whose m
   assert.equal(await fork({ 'home/.claude/model-router.json': { agents: { fork: { route: false } } } }, 'claude-opus-5-6'), undefined)
   assert.match(await fork({}), /Try again once the session's first reply is in\./)
   const byGateway = await fork({}, 'corp-llm')
-  assert.match(byGateway, /, which Model Router doesn't know and can't hold to .* ask the user to set session_family in Model Router's options \(\/config in a terminal\) to the family of that model\.$/)
+  assert.match(byGateway, /, which Model Router doesn't know and can't hold to .* ask the user to set session_family in ~\/\.claude\/model-router\.json to the family of that model\.$/)
   assert.doesNotMatch(byGateway, /Try again/, 'since no later try can tell more')
   // A resumed session can go on with another model than the one on record, and a hook that names only an effort doesn't tell.
   const m = machine({ options: { max_tier: 'sonnet' }, files: { 'home/.claude/skills/apart/SKILL.md': '---\nname: apart\ndescription: x\ncontext: fork\n---\nGo.\n' } })

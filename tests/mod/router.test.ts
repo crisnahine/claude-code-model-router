@@ -462,6 +462,10 @@ test('an agent at work goes by the options as they stand: held no more once rout
   assert.deepEqual(await after(option('medium'), { model: 'claude-fable-5-2' }), ['high', 'high', 'high'], 'Fable not under high')
   assert.deepEqual(await after(option('high'), { options: { agent_effort: 'medium' } }), ['medium', 'high', 'high'])
   assert.deepEqual(await after(option('medium'), {}, { effort: 'max' }).then(efforts => efforts[0]), 'max')
+  // The person's own file goes before what is saved, and a change to it counts once the person sends a prompt.
+  const file = (agent_effort: string) => async (s: Awaited<ReturnType<typeof inTurn>>) => { s.write('home/.claude/model-router.json', { agent_effort }); await s.prompt('go on') }
+  assert.deepEqual(await after(file('medium')), ['high', 'medium', 'medium'])
+  assert.deepEqual(await after(file('session'), { options: { agent_effort: 'medium' } }), ['medium', 'xhigh', 'xhigh'])
   // What nothing held as it started keeps its effort, since nobody looked then whether somebody chose it.
   assert.deepEqual(await after(option('high'), { options: { agent_effort: 'session' } }), ['xhigh', 'xhigh', 'high'])
   assert.deepEqual(await after(run('on'), { options: { routing_mode: 'off' } }), ['xhigh', 'xhigh', 'high'])
