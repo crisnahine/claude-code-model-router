@@ -30,19 +30,19 @@ const movedText = (model: string, bySession: boolean): string => {
  *  stronger than the session's, along a fallback chain a project's settings set. */
 export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, 'layers' | 'theirs' | 'around'>, step: Request): Hold {
   const { reg, input: { options, sessionModel } } = setup
-  const placed = (model: string | null): string | null => setup.known(model)
+  const known = (model: string | null): string | null => setup.known(model)
   const own = !!(options.cap || options.floor)
   // With no limit nothing was sent in the first model's place, so one sent again on it is still the user's own choice.
   const isOther = step.first !== null && step.first !== step.model
   const isMoved = (own && step.again) || isOther
   const chain = PRECEDENCE.map(source => layers[source]?.fallback).find(models => models) ?? []
   // Where a project's file wasn't read, its chain may have moved the agent, unless the person's own has that model.
-  const isTheirs = isOther && (!!theirs.fallback || (around.unread.length > 0 && !chain.map(placed).includes(placed(step.model))))
+  const isTheirs = isOther && (!!theirs.fallback || (around.unread.length > 0 && !chain.map(known).includes(known(step.model))))
   if (!own && !isTheirs) return null
   const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true)
   // Managed settings outrank the user's limits. A name of theirs that nothing places stands for itself alone.
-  const known = (model: string): string => placed(model) ?? bare(model)
-  if (managedPins(options, around).some(name => known(name) === known(step.model))) return null
+  const counted = (model: string): string => known(model) ?? bare(model)
+  if (managedPins(options, around).some(name => counted(name) === counted(step.model))) return null
   if (own && around.unread.length) return { answer: unreadStop(around.unread) }
   // With no `max_tier` a project takes no agent above the session's model, as for a call, or above the weakest that the person's own settings leave from
   // `min_tier` up. A name that a project gives says nothing of the session's.
@@ -58,7 +58,7 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
    *  project's settings give counts as outside the floor too. */
   const aim = (model: string | null): { to: string[]; isOver: boolean } | null => {
     const [isTheirs, top] = [own && setup.unrankable().has(bare(model)), reg.strongest(tiers)]
-    const family = isTheirs ? (under(top) ? tiers.find(name => !fits(name)) : top) : placed(model) ?? (options.cap && top)
+    const family = isTheirs ? (under(top) ? tiers.find(name => !fits(name)) : top) : known(model) ?? (options.cap && top)
     if (!family) return null
     const ran = (!isTheirs && model && setup.requested(model)) || family
     if (fits(ran)) return null
@@ -96,8 +96,8 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   // Past the session's model alone, by a project's chain, nothing held the first one.
   const isByChain = !options.cap && goes.isOver
   const began = step.first ?? step.model
-  const spent = [placed(began), placed(step.sent) ?? (isByChain ? null : aim(began)?.to[0])]
-  const model = open([...new Set(chain.map(placed))].filter((name): name is string => !!name && !spent.includes(name) && fits(name)))
+  const spent = [known(began), known(step.sent) ?? (isByChain ? null : aim(began)?.to[0])]
+  const model = open([...new Set(chain.map(known))].filter((name): name is string => !!name && !spent.includes(name) && fits(name)))
   return model ? { model, isOver: goes.isOver } : { answer: movedText(step.model, isByChain) }
 }
 

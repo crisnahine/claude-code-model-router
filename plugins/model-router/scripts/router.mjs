@@ -6437,16 +6437,16 @@ var movedText2 = (model, bySession) => {
 };
 function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const { reg, input: { options, sessionModel } } = setup;
-  const placed3 = (model2) => setup.known(model2);
+  const known = (model2) => setup.known(model2);
   const own2 = !!(options.cap || options.floor);
   const isOther = step2.first !== null && step2.first !== step2.model;
   const isMoved = own2 && step2.again || isOther;
   const chain = PRECEDENCE.map((source) => layers[source]?.fallback).find((models) => models) ?? [];
-  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(placed3).includes(placed3(step2.model)));
+  const isTheirs = isOther && (!!theirs.fallback || around2.unread.length > 0 && !chain.map(known).includes(known(step2.model)));
   if (!own2 && !isTheirs) return null;
   const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true);
-  const known = (model2) => placed3(model2) ?? bare(model2);
-  if (managedPins(options, around2).some((name) => known(name) === known(step2.model))) return null;
+  const counted2 = (model2) => known(model2) ?? bare(model2);
+  if (managedPins(options, around2).some((name) => counted2(name) === counted2(step2.model))) return null;
   if (own2 && around2.unread.length) return { answer: unreadStop(around2.unread) };
   const most = options.cap ?? reg.strongest([(setup.unrankable().has(bare(sessionModel)) ? null : session) ?? reg.trustedModel("complex"), setup.leastOpen()]);
   const [cap, floor] = own2 ? [options.cap ?? (isTheirs ? most : null), options.floor] : [session, null];
@@ -6457,7 +6457,7 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const inside = tiers.filter((name) => fits(name) && !(most && reg.stronger(name, most)));
   const aim = (model2) => {
     const [isTheirs2, top] = [own2 && setup.unrankable().has(bare(model2)), reg.strongest(tiers)];
-    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed3(model2) ?? (options.cap && top);
+    const family = isTheirs2 ? under3(top) ? tiers.find((name) => !fits(name)) : top : known(model2) ?? (options.cap && top);
     if (!family) return null;
     const ran2 = !isTheirs2 && model2 && setup.requested(model2) || family;
     if (fits(ran2)) return null;
@@ -6487,8 +6487,8 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   }
   const isByChain = !options.cap && goes.isOver;
   const began = step2.first ?? step2.model;
-  const spent = [placed3(began), placed3(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
-  const model = open3([...new Set(chain.map(placed3))].filter((name) => !!name && !spent.includes(name) && fits(name)));
+  const spent = [known(began), known(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
+  const model = open3([...new Set(chain.map(known))].filter((name) => !!name && !spent.includes(name) && fits(name)));
   return model ? { model, isOver: goes.isOver } : { answer: movedText2(step2.model, isByChain) };
 }
 var unreadStop = (files) => `Model Router: ${unreadWhy(files)}, and this agent stopped. Start it again, or where that doesn't help, ask the user to look at the file.`;
