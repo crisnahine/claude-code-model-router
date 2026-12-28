@@ -2500,6 +2500,19 @@ test('what an agent used before a message woke it isn\'t counted again after a r
   assert.equal((await day()).tokens.sonnet, 160)
 })
 
+test('an agent that failed keeps its row while others can go in its place, and many that failed don\'t push those out', async () => {
+  const s = await play({ isInteractive: true })
+  const failed = async (count: number): Promise<number> => {
+    for (let n = 0; n < count; n++) await s.agent({ model: 'sonnet' }, { fails: 'API Error: 500' })
+    for (let n = 0; n < 40; n++) await s.agent({ model: 'sonnet' })
+    await s.book()
+    const { agents } = await drawn(s)
+    assert.equal(agents.length, 30)
+    return agents.filter(({ status }: any) => status === 'failed').length
+  }
+  assert.deepEqual([await failed(2), await failed(20)], [2, 10])
+})
+
 test('one of many agents that a message wakes long after it ended counts once, in the usage and in the pane, also after reloads of the mod', async () => {
   const used = (tokens: number) => [{ model: 'sonnet', input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }]
   for (const reloads of [0, 1, 2]) {
