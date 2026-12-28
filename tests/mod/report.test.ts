@@ -74,15 +74,15 @@ test('an agent that goes by `opusplan` runs on Sonnet and is said to, but where 
 })
 
 test('where the forced model is outside the limits, how the routing stands and the policy say that no agent can start, and why', () => {
-  const [force, outside] = [{ CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, "so this agent can't start. A way out is to unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
+  const [force, outside] = [{ CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, 'A way out is to unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE']
   for (const [options, env, runs] of [[{ max_tier: 'sonnet' }, { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }, 'opus, above the max_tier you set (sonnet)'],
     [{ min_tier: 'sonnet' }, { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }, 'haiku, below the min_tier you set (sonnet)'],
     [{ max_tier: 'sonnet' }, force, 'opus, above the max_tier you set (sonnet)']] as const) {
-    const [made, why] = [setup(options, undefined, { env }), `no agent can start: CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${runs}, ${outside}`]
+    const [made, why] = [setup(options, undefined, { env }), `no agent can start: CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${runs}. ${outside}`]
     const [status, policy] = [statusText(made, { calls: 0, changed: 0, redos: 0 }, null, true), policyText(made, [call('general-purpose')])]
     assert.ok(status.startsWith(`**Routing is on**. N${why.slice(1)}`), status)
     assert.ok(policy.includes(`\n\nCLAUDE_CODE_SUBAGENT_MODEL_FORCE is set, and ${why}`), policy)
-    for (const text of [status, policy]) assert.doesNotMatch(text, /very agent runs on|no higher than|no lower than|the user\b|\btheir\b/)
+    for (const text of [status, policy]) assert.doesNotMatch(text, /very agent runs on|no higher than|no lower than|the user\b|\btheir\b|this agent/)
   }
   // One that managed settings set stays, whatever the limits are.
   const kept = report.statusText(setup({ max_tier: 'sonnet' }, undefined, { env: { ...force, CLAUDE_CODE_SUBAGENT_MODEL: 'opus' } }),
@@ -93,8 +93,8 @@ test('where the forced model is outside the limits, how the routing stands and t
 test('how the routing stands says that no agent can start where a project\'s settings can\'t be read under a limit, or the lists leave no model inside it', () => {
   const says = (options: object, call_: object, more: More = {}): string => report.statusText(setup(options, undefined, more), { ...call(''), ...call_ }, { calls: 0, changed: 0, redos: 0 }, null, true, 'config').split('\n')[0]!
   const [unread, picks] = [{ unread: ['.claude/settings.json (too much in it)'] }, "**Routing is on**. Claude picks the model that fits each agent's work"]
-  assert.match(says({ max_tier: 'sonnet' }, unread), /^\*\*Routing is on\*\*\. No agent can start: this folder's \.claude\/settings\.json \(too much in it\) can't be read, so .* you set, and this agent can't start\. A way out is to look at the file\.$/)
-  assert.match(says({ max_tier: 'sonnet' }, {}, { settings: { policy: { availableModels: ['opus'] } } }), /^\*\*Routing is on\*\*\. No agent can start: max_tier is sonnet, and availableModels /)
+  assert.match(says({ max_tier: 'sonnet' }, unread), /^\*\*Routing is on\*\*\. No agent can start: this folder's \.claude\/settings\.json \(too much in it\) can't be read, so .* you set\. A way out is to look at the file\.$/)
+  assert.match(says({ max_tier: 'sonnet' }, {}, { settings: { policy: { availableModels: ['opus'] } } }), /^\*\*Routing is on\*\*\. No agent can start: max_tier is sonnet, and availableModels (?!.*this agent)/)
   assert.equal(says({}, unread), `${picks}.`, 'with no limit every call goes out')
   assert.equal(says({ max_tier: 'sonnet' }, unread, { user: { agents: { mine: { route: false } } } }), `${picks}, no higher than **sonnet**.`, 'an agent that a rule leaves alone still starts')
 })
@@ -439,7 +439,7 @@ test('the model that variable names is said to run only where workflow agents ru
   assert.equal(says('team-large', {}), `${pins} team-large, ${always}`)
   assert.equal(says('opus', { max_tier: 'sonnet' }, {}, { ...call(''), managed: new Set(['CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']) }), `${pins} opus, ${always}`, 'managed settings set it')
   // Refused.
-  assert.match(says('opus', { max_tier: 'sonnet' })!, /^No workflow agent can start: CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on opus, above the max_tier you set \(sonnet\), so this agent can't start\. A way out is to unset .* your environment, /)
+  assert.match(says('opus', { max_tier: 'sonnet' })!, /^No workflow agent can start: CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on opus, above the max_tier you set \(sonnet\)\. A way out is to unset .* your environment, /)
   assert.match(says('haiku', { min_tier: 'sonnet' })!, /^No workflow agent can start: .* on haiku, below the min_tier you set \(sonnet\)/)
   assert.match(says('team-large', { max_tier: 'sonnet' })!, /^No workflow agent can start: /)
   assert.match(says('opus', { max_tier: 'sonnet', routing_mode: 'off' })!, /^No workflow agent can start: /, 'the answer says what holds once routing is on again')

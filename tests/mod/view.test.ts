@@ -754,11 +754,11 @@ test('the lowest pane with no agent says in one short row what the whole one say
     for (const columns of [44, 60, 70]) assert.equal(inTerminal(more, columns, 2).slice(1).filter(line => line !== '!' && !line.startsWith('routing o')).join(), says, `${columns}`)
   }
   assert.ok(inTerminal(none(false, capped), 76, 5).join(' ').includes("Your limits don't hold until it is on again."), 'where there is room it is all there')
-  const blocked = inTerminal({ board: { routing: true, blocked: 'each has to run on Opus, above your limit', agents: [] } }, 76, 2).join(' ')
+  const blocked = inTerminal({ board: { routing: true, blocked: 'each has to run on Opus, above your limit. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change max_tier', agents: [] } }, 76, 2).join(' ')
   assert.match(blocked, /each has to run on Opus/)
   // Where the reason has no room, Claude Code would cut it off in the middle.
   for (const [columns, rows] of [[56, 2], [36, 2], [28, 3]] as const) {
-    const lines = inTerminal({ board: { routing: true, blocked: 'each has to run on Opus, above your limit', agents: [] } }, columns, rows)
+    const lines = inTerminal({ board: { routing: true, blocked: 'each has to run on Opus, above your limit. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change max_tier', agents: [] } }, columns, rows)
     assert.deepEqual([lines.some(line => line.includes('no agent can start')), lines.at(-1)], [true, '/model-router says why'], `${columns}x${rows}`)
   }
 })
@@ -773,11 +773,12 @@ test('with routing off no limit is shown as one that holds', () => {
 })
 
 test('where every call is refused, the pane and the line say that no agent can start, and why, in place of what will show here', async () => {
-  const board: Board = { routing: true, blocked: 'each has to run on Opus, above your limit', agents: [] }
-  const said = 'No agent can start: each has to run on Opus, above your limit.'
+  const board: Board = { routing: true, blocked: 'each has to run on Opus, above your limit. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change max_tier', agents: [] }
+  const said = 'No agent can start: each has to run on Opus, above your limit. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change max_tier.'
   const drawn = [...[[100, 40], [40, 40], [40, 12], [40, 6]].map(([columns, rows]) => inTerminal({ board }, columns, rows)), inTerminal({ board, manner: 'spoken' }), ...(['desktop', 'vscode', 'mobile'] as const).map(surface => inApp({ board }, surface))]
-  for (const texts of drawn) {
-    assert.deepEqual([texts.filter(text => text === said).length, texts.some(text => text.includes('routing on') || text.includes('it shows here'))], [1, false], texts.join('\n'))
+  for (const [at, texts] of drawn.entries()) {
+    // The lowest one has room for the cause alone.
+    assert.deepEqual([texts.filter(text => text === (at === 3 ? 'No agent can start: each has to run on Opus, above your limit.' : said)).length, texts.some(text => text.includes('routing on') || text.includes('it shows here'))], [1, false], texts.join('\n'))
   }
   assert.ok(inTerminal({ board: { ...BOARD, blocked: board.blocked! } }).includes(said), 'also over agents that started before')
   const line = (agents: Agent[], manner: Manner): string => textOf(statusParts({ ...board, agents }, manner))
@@ -801,13 +802,13 @@ test('no agent is said to be able to start only where the router refuses every c
   }
   const force = (model: string) => ({ CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: model })
   assert.deepEqual([says('claude-opus-5-6'), says('claude-opus-5-6', { max_tier: 'sonnet' }), says('claude-opus-5-6', { max_tier: 'sonnet' }, force('haiku'))], [undefined, undefined, undefined])
-  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus')), 'each has to run on Opus, above your limit')
-  assert.equal(says('claude-opus-5-6', { min_tier: 'sonnet' }, force('haiku')), 'each has to run on Haiku, below your minimum')
-  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus'), {}, {}, { agents: { fork: { level: 'lookup' } } }), 'each has to run on Opus, above your limit', 'a fork is left out, also where a rule names it')
-  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, { availableModels: ['opus', 'fable'] }), 'no model inside your limits is allowed here')
+  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus')), 'each has to run on Opus, above your limit. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change max_tier')
+  assert.equal(says('claude-opus-5-6', { min_tier: 'sonnet' }, force('haiku')), 'each has to run on Haiku, below your minimum. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change min_tier')
+  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus'), {}, {}, { agents: { fork: { level: 'lookup' } } }), 'each has to run on Opus, above your limit. Unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE, or change max_tier', 'a fork is left out, also where a rule names it')
+  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, { availableModels: ['opus', 'fable'] }), 'no model inside your limits is allowed here. Change max_tier, or open another model in availableModels or deniedModels')
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet', routing_mode: 'off' }, force('opus')), undefined)
-  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, {}, { local: undefined }), "this folder's settings can't be read")
-  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus'), {}, { local: undefined }), "this folder's settings can't be read")
+  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, {}, { local: undefined }), "this folder's settings can't be read. Look at the settings files in its .claude folder")
+  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus'), {}, { local: undefined }), "this folder's settings can't be read. Look at the settings files in its .claude folder")
   const denied = { deniedModels: ['sonnet', 'haiku'] }
   assert.equal(says('claude-haiku-5-5', { max_tier: 'haiku' }, { CLAUDE_CODE_SUBAGENT_MODEL: 'mythos' }, denied), undefined, 'an agent whose file says inherit still starts')
   const COUNT = Number(process.env.SWEEP ?? 5000)
@@ -819,7 +820,7 @@ test('no agent is said to be able to start only where the router refuses every c
     if (!why || call.agent === 'fork') continue
     blocked++
     assert.deepEqual(rungsOf(setup, aroundOf(begin(options), world), {}, NOW).filter(({ work }) => work), [], `${why}: the ladder promises no agent either`)
-    assert.match(why, /^(each has to run on (Haiku|Sonnet|Opus|Fable), |each has to run on a model your|no model inside|this folder's settings)/)
+    assert.match(why, /^(each has to run on (Haiku|Sonnet|Opus|Fable), .*|each has to run on a model your .*|no model inside .*|this folder's settings .*)\. (Unset|Change|Open|Look at) /)
     for (const kind of ['subagent', 'teammate'] as const) {
       const { facts, decision } = routeCall(setup, { ...call, kind, last: null, ...world.around } as Parameters<typeof routeCall>[1])
       if (!facts.opened.size) assert.equal(decision.action, 'deny', `${why}; ${JSON.stringify(call)}: ${decision.reason}`)

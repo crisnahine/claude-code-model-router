@@ -256,14 +256,18 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const tallest = pictures.slice(0, 1)
   /** A picture under the head. One that says the counts has the title over it, and the tallest an empty row between them. */
   const headed = ([picture]: readonly Block[]): Block[] => (!picture?.hasSums ? [head, ...(picture ? [picture] : [])] : [title, ...(picture === pictures[0] ? [blank(kit)] : []), picture])
-  const notes = notices(shown).map((text): Block => (manner === 'spoken' ? words(kit, [{ text }], width)
-    : { rows: rowsOf(text, width - 2), drawn: kit.Box({ columnGap: 1, children: [line(kit, [{ text: '!', color: ROUTE, strong: true }]), line(kit, [{ text }], 'wrap')] }) }))
-  const said = notes.length ? [column(kit, notes)] : []
+  const noted = (isShort = false): Block[] => {
+    const notes = notices(shown, isShort).map((text): Block => (manner === 'spoken' ? words(kit, [{ text }], width)
+      : { rows: rowsOf(text, width - 2), drawn: kit.Box({ columnGap: 1, children: [line(kit, [{ text: '!', color: ROUTE, strong: true }]), line(kit, [{ text }], 'wrap')] }) }))
+    return notes.length ? [column(kit, notes)] : []
+  }
+  const said = noted()
   const tools = buttons(kit, shown, width)
   if (!agents.length && !board.past?.length) {
     const none = isOff(shown) || board.blocked ? [] : [quiet(kit, NO_AGENTS, width)]
     const bare = none.length ? none : said
-    for (const [some, rowGap] of [[[top, ...tallest, ...said, ...none, ...end, tools], gap], ...pictures.map(picture => [[...headed([picture]), ...none, ...said, tools], 0] as const), [[head, ...none, ...said, tools], 0], [[head, ...bare, tools], 0], [[head, ...bare], 0]] as const) {
+    for (const [some, rowGap] of [[[top, ...tallest, ...said, ...none, ...end, tools], gap], ...pictures.map(picture => [[...headed([picture]), ...none, ...said, tools], 0] as const), [[head, ...none, ...said, tools], 0], [[head, ...bare, tools], 0], [[head, ...bare], 0],
+      ...(board.blocked ? [[[head, ...noted(true), tools], 0], [[head, ...noted(true)], 0]] as const : [])] as const) {
       if (height(some, rowGap) <= rows) return page(kit, some, rowGap).drawn
     }
     // Claude Code would cut a longer text off without a sign.

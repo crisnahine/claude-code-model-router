@@ -6639,7 +6639,7 @@ function endOf2(setup, call, routed3) {
 var variableModel = ({ subagentModel }) => subagentModel && subagentModel.toLowerCase() !== "inherit" ? plain(subagentModel) : null;
 var CONVERSATIONS = "its conversation's own model";
 var tried = (setup, about, more = {}) => routeCall(setup, { ...about, agent: "", toolInput: {}, definition: { source: "builtin" }, kind: "subagent", last: null, ...more });
-var refusalOf = ({ action, reason }) => action === "deny" ? toPerson(reason) : null;
+var refusalOf = ({ action, reason }) => action === "deny" ? toPerson(reason).replace(/(?:, so|,? and) this agent can't start(?=[. ])/, "") : null;
 function byVariable(setup, about) {
   const { reg, input: { options } } = setup;
   const { decision, ends: ends2 } = tried(setup, about);

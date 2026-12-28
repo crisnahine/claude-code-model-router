@@ -1,5 +1,6 @@
 // What the router decided, in the few plain words a drawing has room for. The full reason is the router's own.
 import { UNNAMED, worksOf } from '../core/guide'
+import { FORCE } from '../core/limits'
 import type { Marks } from '../core/records'
 import { byVariable, modelsOf, startsNone, stateOf, tried, variableModel } from '../core/report'
 import type { About } from '../core/report'
@@ -44,15 +45,17 @@ function workOf(setup: Setup, about: About): Map<string, string> {
   return new Map(ends && !refusal ? [[ends, force || setup.inside().length === 1 ? 'every agent' : UNNAMED]] : [])
 }
 
-/** Why no agent can start here, in a few words; undefined where one can. */
+/** Why no agent can start here and what to do about it, in a few words; undefined where one can. */
 export function blockOf(setup: Setup, about: About, marks: Marks, now: number): string | undefined {
-  const { reg, input: { options: { force } } } = setup
+  const { reg, input: { options: { force, cap, floor } } } = setup
   if (!startsNone(setup, about)) return undefined
   const { facts, decision } = tried(setup, about)
-  if (facts.unread.length) return WORDS.settings
-  if (!force || !setup.inside().length) return 'no model inside your limits is allowed here'
+  if (facts.unread.length) return `${WORDS.settings}. Look at the settings files in its .claude folder`
+  const limits = [cap && 'max_tier', floor && 'min_tier'].filter(Boolean).join(' or ')
+  if (!force || !setup.inside().length) return `no model inside your limits is allowed here. ${limits ? `Change ${limits}, or open` : 'Open'} another model in availableModels or deniedModels`
   const forced = reg.family(decision.was)
-  return forced ? `each has to run on ${modelName(forced)}, ${OUT[stateOf(setup, marks, forced, now)[0]] ?? 'outside your limits'}` : "each has to run on a model your limits don't know"
+  const way = `Unset ${FORCE}${limits ? `, or change ${limits}` : ''}`
+  return `${forced ? `each has to run on ${modelName(forced)}, ${OUT[stateOf(setup, marks, forced, now)[0]] ?? 'outside your limits'}` : "each has to run on a model your limits don't know"}. ${way}`
 }
 
 /** The models from the weakest up, with the work each one gets, or why it gets none. With routing off only Claude Code's own lists hold. */

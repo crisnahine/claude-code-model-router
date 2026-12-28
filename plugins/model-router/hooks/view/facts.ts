@@ -124,12 +124,12 @@ export function statusParts(board: Board, manner: Manner, room = Infinity, fits:
   return joined([answers, ...(lead.color || !states.length ? [[lead]] : []), ...facts], manner)
 }
 
-/** What the person may want to act on. */
-export function notices(shown: Shown): string[] {
+/** What the person may want to act on. `isShort` leaves out what to do about it. */
+export function notices(shown: Shown, isShort = false): string[] {
   const [left, kept] = [resting(shown, true), resting(shown, false)]
   return [
     ...(isOff(shown) ? [IS_OFF + (shown.view?.cap || shown.view?.floor ? NO_LIMITS : '')] : []),
-    ...(shown.board?.blocked ? [`No agent can start: ${shown.board.blocked}.`] : []),
+    ...(shown.board?.blocked ? [`No agent can start: ${isShort ? shown.board.blocked.split('. ')[0] : shown.board.blocked}.`] : []),
     ...(left.length ? [`${listed(left)} ${left.length > 1 ? 'rest' : 'rests'} after failed calls${shown.board?.blocked ? '' : ', so other models take the work'}.`] : []),
     ...(kept.length ? [`Calls to ${listed(kept)} failed. No other model can take them here, so agents still run on ${kept.length > 1 ? 'them' : 'it'}.`] : []),
   ]

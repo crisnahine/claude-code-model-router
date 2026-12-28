@@ -46,8 +46,8 @@ export function startsNone(setup: Setup, about: About): boolean {
     ...[...reg.data.rules.keys()].map(agent => ({ agent, definition: { source: 'user' } })), { definition: { source: 'user', inherits: true } }]
   return others.every(more => tried(setup, about, more).decision.action === 'deny')
 }
-/** Why a call is refused, in words for the person; null for one that goes out. */
-const refusalOf = ({ action, reason }: Decision): string | null => (action === 'deny' ? toPerson(reason) : null)
+/** Why no call goes out, in words for the person, or null where one does. What a refusal says of the one agent it is for is left out. */
+const refusalOf = ({ action, reason }: Decision): string | null => (action === 'deny' ? toPerson(reason).replace(/(?:, so|,? and) this agent can't start(?=[. ])/, '') : null)
 /** What an agent runs on that only the variables name a model for (`ends`, where it is known), and whether that is the one they name; or why it can't start. */
 export function byVariable(setup: Setup, about: About): { runs: string | null; ends: string | null; isNamed: boolean; refusal: string | null } {
   const { reg, input: { options } } = setup

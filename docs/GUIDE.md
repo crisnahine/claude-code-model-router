@@ -232,7 +232,7 @@ An app can cut this line short, so there it starts with what failed: `1 failed Â
 
 While [session routing](#session-routing) has your conversation on another model than your session's, the line names that one, as in `â–ƒ Sonnet 5.6 answers`. That stays however narrow the terminal is, and in an app it comes first.
 
-Where the router refuses every call, such as when a variable forces all agents onto a model above your limit, the line says "no agent can start", and the pane says why.
+Where the router refuses every call, such as when a variable forces all agents onto a model above your limit, the line says "no agent can start", and the pane says why and what to do.
 
 ### The line under an Agent call
 
