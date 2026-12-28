@@ -58,9 +58,10 @@ def raises(fn, *args) -> bool:
     return False
 
 
-def answer(work: Path, name: str, encoding: str = "utf-8") -> dict:
+def answer(work: Path, name: str) -> dict:
+    """The JSON object in a file of the work dir, with or without a byte order mark, or {} for anything else."""
     try:
-        data = json.loads((Path(work) / name).read_text(encoding=encoding))
+        data = json.loads((Path(work) / name).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError):  # JSON nested too deep raises RecursionError
         return {}
     return data if isinstance(data, dict) else {}
@@ -87,11 +88,8 @@ def numeric(value):
 
 def finding(work: Path, target: str, lines: set) -> bool:
     """FINDING.json is one finding, exactly {"file", "line"} plus an optional "why" string, naming target at one of lines."""
-    try:
-        d = json.loads((Path(work) / "FINDING.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        d = None
-    return bool(isinstance(d, dict) and set(d) - {"why"} == {"file", "line"} and isinstance(d.get("why", ""), str)
+    d = answer(work, "FINDING.json")
+    return bool(set(d) - {"why"} == {"file", "line"} and isinstance(d.get("why", ""), str)
                 and isinstance(d["file"], str) and ("/" + d["file"].replace("\\", "/")).endswith("/" + target)
                 and type(d["line"]) is int and d["line"] in lines)
 

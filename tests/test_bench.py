@@ -2930,6 +2930,25 @@ class Tasks(unittest.TestCase):
                 shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
                 self.assertTrue(task_check(task, work))
 
+    def test_neither_a_byte_order_mark_nor_a_broken_link_fails_a_right_answer(self):
+        """Some editors put the mark at the start of a JSON file, and a run can leave a link whose target is gone."""
+        marked = 0
+        for task in run.load_tasks():
+            with self.subTest(task=task["id"]), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp) / "work"
+                shutil.copytree(task["dir"] / "repo", work)
+                shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
+                for path in work.glob("*.json"):
+                    if not (task["dir"] / "repo" / path.name).exists():
+                        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+                        marked += 1
+                for folder in [work, *(p for p in work.iterdir() if p.is_dir())]:
+                    (folder / "latest-log").symlink_to(Path(tmp) / "no-such-file")
+                (Path(tmp) / "answer.txt").write_text("", encoding="utf-8")
+                graded = run.grade(task["dir"] / "check.py", work, Path(tmp) / "answer.txt", timeout=GRADE_GUARD)
+                self.assertEqual(graded.verdict, "pass", graded.reason)
+        self.assertGreaterEqual(marked, 21)
+
     def test_a_task_whose_revision_is_not_an_integer_is_refused_naming_its_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             task = Path(tmp) / "tasks" / "t"

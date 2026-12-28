@@ -258,7 +258,7 @@ While no row of a task is on record, a change to its check needs no new `revisio
 Rules for a check:
 
 - It gives the same grade every time, and names what is wrong in the last line it prints. End it with `passcheck.finish(ok, reason)`.
-- It reads a JSON answer with `passcheck.answer` or `passcheck.finding`, with fixed keys, so a list of guesses fails.
+- It asks for fixed keys in a JSON answer, so a list of guesses fails, and takes a file with a byte order mark. `passcheck.answer` and `passcheck.finding` read an object that way. A check whose answer is a list reads it by itself, with `utf-8-sig`.
 - It exits 2 only by raising, which means that the check itself broke. So it never catches `Exception`.
 - It runs the work's code in a child, through `passcheck.probe`, since that code could exit 0 for the check. A probe never holds the answer. It writes its result as the last thing and ends with `os._exit(0)`, so nothing that the work prints as it exits can come after it.
 - `passcheck.tests_pass` runs a shipped test, and fails when the run changed, removed or hid it.
@@ -297,7 +297,7 @@ The first four were built to tell a small model from a strong one. No published 
 | `FROZEN.json` | The hashes that the rule, the scripts, the tasks and Claude Code had before the first paid run. Every row carries the first three. |
 | `tasks/` | The two tasks that aren't in `bench/tasks/`, about 135 KB. The other 15 are there. |
 
-The transcripts aren't published. The scripts differ from the hash in `FROZEN.json` in 4 lines that named folders of one machine. The rule and the tasks still match theirs. `run.check_hash` covers more files now than it did then, so `--grade` says of every run that its check has changed since.
+The transcripts aren't published. The scripts differ from the hash in `FROZEN.json` in 4 lines that named folders of one machine. The rule still matches its hash, and so do all briefs, all files that a task starts from and the two checks in `tasks/`. The checks in `bench/tasks/` have changed since. `run.check_hash` also covers more files now, so `--grade` says of every run that its check has changed.
 
 To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `1c24e3d5`. The proofs can't run inside your home folder, so copy the scripts out of it:
 

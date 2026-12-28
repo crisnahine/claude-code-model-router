@@ -52,6 +52,7 @@
 - `bench/run.py` keeps a reply that holds a rare line break, such as U+2028. Such a run used to count as one without an answer.
 - The check of the benchmark task `deadlock-three-modules` takes a right answer that prints something as it exits.
 - The hash that says two benchmark runs met the same check covers the whole folder of the task, but for the known answers, the brief and the generator. A new file in it counts by itself.
+- A benchmark check no longer fails a right JSON answer for a byte order mark at its start.
 
 ## 0.3.3 - 2026-12-28
 
