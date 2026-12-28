@@ -65,6 +65,7 @@ export type Facts = Moves & {
   listed: ReadonlySet<string> // a closed family whose exact ID a project's rule names and the lists permit
   definition: Definition | null
   parent: string | null // the model an agent without one inherits
+  parentId: string | null // the ID of that model, where one tells its family
   isOwnName: boolean // that model has a name that tells no family, as at a gateway, where Claude's own names may not work
   earlier: Earlier | null
   onRecord: boolean // false when `earlier` is what a marked redo would run at unmarked, not a finished run

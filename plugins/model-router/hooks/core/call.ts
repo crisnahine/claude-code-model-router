@@ -1,5 +1,5 @@
 // One Agent call: the facts its routing needs, and what the mod sets on it.
-import { blind, claudeRuns, isFork, isShut, meantBy, runsAs, runsAt, sendsNone, SESSION, surely, surelyDecided, takenOver, takesVariable } from './claude'
+import { blind, claudeRuns, isFork, isShut, mainOn, meantBy, runsAs, runsAt, sendsNone, SESSION, surely, surelyDecided, takenOver, takesVariable } from './claude'
 import type { Meant } from './claude'
 import { bare, compare, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
@@ -67,13 +67,13 @@ function onlyFamily(reg: Registry, lists: Lists): string | null {
 /** What every call of one conversation has in common: the parent's family, the main session's, and with no cap the most a call may run on where
  *  nobody outside the project chose more: the session's model, or a stronger one that this turn runs on, as by a typed skill, or that the floor sets. Where nothing tells the session's, as with
  *  a gateway's own name, the one for work that needs judgment stands in, so a project can't raise a call to the costliest. */
-export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'isOwnName' | 'session' | 'bound'> {
+export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'parentId' | 'isOwnName' | 'session' | 'bound'> {
   const { reg, lists, input: { parent, nested, sessionModel, options } } = setup
   const main = (model: string | null): string | null => (model ? reg.family(model) : onlyFamily(reg, lists)) ?? setup.placed(model, true)
   const from = parent ? setup.own() : nested ? null : main(sessionModel)
   const session = nested ? main(sessionModel) : from
   const own = main(sessionModel)
-  return { parent: from, isOwnName: !!parent && !reg.family(parent) && (!(options.cap || options.floor) || setup.input.ownNames.has(bare(parent))), session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, setup.given(sessionModel)?.most, setup.least()]) }
+  return { parent: from, parentId: reg.family(parent) && !reg.has(bare(parent)) ? parent : null, isOwnName: !!parent && !reg.family(parent) && (!(options.cap || options.floor) || setup.input.ownNames.has(bare(parent))), session, bound: options.cap ? null : reg.strongest([session ?? own ?? reg.trustedModel('complex'), reg.trusted(own) ? own : null, setup.given(sessionModel)?.most, setup.least()]) }
 }
 
 /** The usable models and the families the lists close for this call. `opened` has each family whose alias they close and an exact ID opens, with
@@ -247,15 +247,10 @@ function getsMore(setup: Setup, facts: Facts, call: Call, decision: Decision, ea
   // The same name went out for the run on record, which shows where it ends.
   const isShown = isNamed && !!ran && facts.onRecord && name === (earlier.as ?? ran) && (!!unsure || !!earlier.isMoved || !!among?.has(ran))
   const least = reg.byStrength([...among?.keys() ?? [], ...(unsure ? [unsure] : [])])[0]
-  const model = isShown ? ran : least ?? (isLeft ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes))
+  const model = isShown ? ran : least ?? (isLeft ? mainOn(reg, facts) : surely(reg, facts, setup.settings(), goes))
   if (!model || !ran || !parseLevel(earlier.level)) return null
   const at = (level: string | null): string | null => capped(level, facts.effortCaps.get(model), facts.effortLock)[0]
   return model === ran ? !earlier.noEffort && above(at(effort), at(isEffort(earlier.effort) ? earlier.effort : DEFAULT_EFFORT)) : reg.stronger(model, ran)
-}
-
-/** The family the conversation runs on: on an ID that an override moves, what it moves to (measured on 2.1.358). */
-function mainOn({ reg, input: { parent } }: Setup, facts: Facts): string | null {
-  return (!reg.has(bare(parent)) && facts.runs.get(bare(parent))) || facts.parent
 }
 
 /** The effort a call runs at as far as the router can tell: one that somebody chose, else what the agent takes over on the session's own model. */
@@ -319,7 +314,7 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
   const isForced = ['force', 'stage'].includes(decision.because?.kind ?? '')
   const bound = cap ? null : isForced ? reg.strongest([facts.bound, ran]) : decision.bound || facts.bound
   // What its conversation really runs on is no step past the bound: where that is the session, or the call stays on it.
-  const top = bound && (isLeft || bound === facts.parent) ? reg.strongest([bound, mainOn(setup, facts)]) : bound
+  const top = bound && (isLeft || bound === facts.parent) ? reg.strongest([bound, mainOn(reg, facts)]) : bound
   /** Where an agent may end outside that goes out naming `name`, and the setting that takes it there. */
   const outside = (name: unknown, most = top): readonly [string, string] | null => {
     const [end, way] = [...mayEnd(setup, facts, name) ?? []].find(([end, { isShort }]) => (bounds(reg, settings, end) && !(isShort && reg.stronger(floor, end))) || (!!most && reg.stronger(end, most))) ?? []
@@ -329,6 +324,9 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
   // The settings hooks can't tell either whether Claude Code loaded the person's own file, one wrong value in which drops it too. That matters to no call that
   // names nothing, and on a name of the person's own such a call keeps its conversation's model.
   if (!past && !(isAliasOnly && isLeft && !(facts.isOwnName && !goes))) return decision
+  // The alias of its conversation's model may end outside where that model itself doesn't.
+  const strays = (name: unknown): boolean => [...mayEnd(setup, facts, name)?.keys() ?? []].some(end => bounds(reg, settings, end))
+  if (!past && !strays(goes) && strays(facts.parent)) return decision
   const isIn = (one: string | null): one is string => reg.has(one) && !outside(one)
   const [open = []] = [setup.usable(), reg.byStrength().filter(name => reg.trusted(name) && !setup.isClosed(name))].map(names => names.filter(isIn)).filter(names => names.length)
   const other = isIn(facts.parent) && (isLeft || !open.length) ? facts.parent : past && reg.clamp(decision.model ?? ran, open)
@@ -451,9 +449,9 @@ function outcomeOf(setup: Setup, facts: Facts, decision: Decision, sent: unknown
   // The settings hooks write the alias in place of an ID.
   const goes = isAliasOnly && sent && sent !== facts.toolInput.model && !runsUnwritten(setup, facts, decision) ? decision.model : sent
   const found = surelyDecided(reg, facts, setup.settings(), goes)
-  if (found?.name === SESSION) return { ends: mainOn(setup, facts) ?? family }
+  if (found?.name === SESSION) return { ends: mainOn(reg, facts) ?? family }
   const name = bare(found?.name)
-  if (name === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family)) return { ends: family, orElse: mainOn(setup, facts), mayStay: true }
+  if (name === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family)) return { ends: family, orElse: mainOn(reg, facts), mayStay: true }
   const other = reg.has(name) && [goes, facts.definition?.model].includes(found!.name) ? setup.mayMove(name) : null
   if (other) return { ends: name, orElse: other.end }
   const isWritten = decision.action === 'rewrite' || goes !== facts.toolInput.model
@@ -478,7 +476,7 @@ function isChanged(setup: Setup, { facts, decision, answer, ends }: Parts & Outc
   const { action, model, was, effort, isHeld } = decision
   if (isHeld || action !== 'rewrite') return isHeld || !!answer?.model
   const alone = surelyDecided(setup.reg, facts, setup.settings(), facts.toolInput.model)?.ran
-  const isOther = alone === undefined ? model !== was : (alone === SESSION || alone === 'inherit' ? mainOn(setup, facts) : alone) !== ends
+  const isOther = alone === undefined ? model !== was : (alone === SESSION || alone === 'inherit' ? mainOn(setup.reg, facts) : alone) !== ends
   const isWritten = !!answer?.model && goesAs(setup, facts, decision) !== facts.toolInput.model
   return !!answer?.dropModel || (isWritten && isOther) || (!!effort && effort !== effortAt(setup, facts, null, was))
 }

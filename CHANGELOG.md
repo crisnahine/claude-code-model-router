@@ -48,6 +48,7 @@
 
 ### Fixed
 
+- **An agent is left on your session's model only where that model itself is inside `max_tier` and `min_tier`.** The router judged it by what the family's alias runs. In an Opus session with `max_tier` at `sonnet`, `ANTHROPIC_DEFAULT_OPUS_MODEL` on Sonnet and a `modelOverrides` entry that gives your session's ID for Sonnet, a redo ran Opus, and so did a fork where mods are blocked. A session that is inside while its alias isn't now keeps its agents.
 - **`max_tier` now holds an agent on a Claude model of a newer family where mods are blocked too.** The plugin had no rank for such a family there and let the agent go on. It now counts as the strongest, the agent stops at its next tool call, and with Node.js no message wakes it there. Your session's own model stays, and so does one that a variable of yours forces on agents.
 - **Where mods are blocked, `max_tier` now holds a running agent whatever its name is.** A project could have an agent of one certain name that went on above the limit to its end. It now stops at its next tool call, as any other.
 - **Where mods are blocked, `max_tier` now holds in a Git worktree whose `.git` file isn't written as Git writes it.** Claude Code took the `modelOverrides` of the worktree's main copy, the plugin missed them, and an agent could go on above the limit to its end. Without Node.js no agent and no skill starts there under a limit.

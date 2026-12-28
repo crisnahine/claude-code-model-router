@@ -187,6 +187,9 @@ export function takenOver({ parent, sessionEffort, takes, isOtherVersion }: Pick
   return most && above(sessionEffort, most) ? most : sessionEffort
 }
 
+/** The family the conversation runs on: on an ID that an override moves, what it moves to (measured on 2.1.358). */
+export const mainOn = (reg: Registry, facts: Facts): string | null => (facts.parentId && runsAs(reg, facts, facts.parentId)) || facts.parent
+
 /** The weakest family that the alias `name` may run on. The run that a redo climbs from shows where the one it was sent out on ends. */
 export function leastOf({ unsure, runs }: Pick<Moves, 'unsure' | 'runs'>, name: string, { as, model, isMoved }: Earlier): string {
   const least = unsure.get(name)

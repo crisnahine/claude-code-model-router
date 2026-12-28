@@ -1,5 +1,5 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { authored, blind, builtInModel, claudeRuns, effortsOf, envEffort, inVariable, isFork, isShut, leastOf, mayRun, movedKey, movedText, mover, ranOn, runsAs, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
+import { authored, blind, builtInModel, claudeRuns, effortsOf, envEffort, inVariable, isFork, isShut, leastOf, mainOn, mayRun, movedKey, movedText, mover, ranOn, runsAs, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
 import { bare } from './ids'
 import { above, below, capped, DEFAULT_EFFORT, highest, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
@@ -469,7 +469,8 @@ export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decisi
     const unweighed = rule.level ? `; your rule's level for it (${rule.level}) can't be weighed, since nothing here tells that model${facts.parent || facts.session ? '' : `: set session_family in ${OWN_FILE}`}` : ''
     return left({ kind: facts.parent ? 'claude' : 'unknown' }, `${unnamedBy(definition)}, so it runs on Claude Code's own choice${unweighed}${heldClause(out)}`, { level })
   }
-  const [rests, short] = [restsOn(facts, asked, out.was), movedWhy(reg, facts, settings, out.was, out.was)]
+  const ran = claudeRuns(reg, facts, settings, toolInput.model) === SESSION ? mainOn(reg, facts) : runsAs(reg, facts, out.was)
+  const [rests, short] = [restsOn(facts, asked, out.was), movedWhy(reg, facts, settings, out.was, out.was, ran!)]
   return left(short.because ?? rests.because, rests.why + short.why + heldClause(out), { level })
 }
 
@@ -540,7 +541,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): 
     out.held = withNote(out.held, `a project's model-router.json raises ${agentName(agent)} to ${target}, held to ${clamped}: an exact ID a list `
       + "names opens its closed family only when the call, your own rule or the agent's file names it")
   }
-  const move = movedWhy(reg, facts, settings, projectId ? clamped : target, clamped, runsAs(reg, facts, out.version ?? clamped)!)
+  const move = movedWhy(reg, facts, settings, projectId ? clamped : target, clamped, (own ? mainOn(reg, facts) : runsAs(reg, facts, out.version ?? clamped))!)
   why += own ? own.why : move.why
   // What moved the call last is what decided where it ends, whatever chose the model it was moved from.
   const because = move.because ?? (target !== start.target || projectId ? { kind: 'project' as const } : start.because)
@@ -641,24 +642,24 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
     }
   }
   // It may end on the last run's own model, where only more effort is a step.
-  if (own && mayBeUp(final)) {
+  if (own && !left && mayBeUp(final)) {
     const [taken, most] = [facts.spawnerEffort ?? facts.sessionEffort, facts.takes.get(final)]
     effort = highest([own, ...[effort, above(taken, most) ? most : taken].filter(isEffort)])
     fallback += `; modelOverrides may run ${final} on ${ran}, so it runs at no less than a redo there would`
   }
   // What stays on `ran` goes out by the alias that the last run went by, or by one that surely ends there.
-  const isLess = reg.stronger(ran, least(final))
-  if (final === ran || isLess) {
+  const lands = (): string | null => (left ? mainOn(reg, facts) : least(final))
+  if ((final === ran && !left) || reg.stronger(ran, lands())) {
     const last = done.as && !facts.closed.has(done.as) && !bounds(reg, settings, ran) ? [done.as] : []
     const home = [...last.filter(n => usable.includes(n)), ...(usable.includes(ran) ? [ran] : []), ...usable, ...last].find(n => least(n) === ran)
     if (home && final !== ran) effort = own
     final = home ?? final
     if (final !== facts.parent) left = null
   }
-  const isOn = least(final) === ran
+  const isOn = lands() === ran
   const variable = takesVariable(reg, facts) && !facts.projectPins.has(VARIABLE) ? settings.subagentModel : null
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable], final, settings.cap ?? out.bound, settings.floor)
-  const goesOn = left ? final : runsAs(reg, facts, out.version ?? final)!
+  const goesOn = (left ? mainOn(reg, facts) : runsAs(reg, facts, out.version ?? final))!
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded
   // Any effort of the call may decide where the redo names none.
   const kept = keeps && isOn && !done.noEffort && !effortsOf(facts, settings).every(one => above(one, before)) ? before : null

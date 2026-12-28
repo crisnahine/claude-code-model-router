@@ -679,6 +679,23 @@ test('under a limit, a model that nobody here can place is refused where a proje
   for (const machine of [{ ...max, mine: both }, { ...max, policy: { env: both }, theirs: both }, { theirs: both }]) assert.equal(goes(machine), 'as it came')
 })
 
+test('a call is left on its conversation\'s model only where that is inside the limits, whatever its family\'s alias runs', () => {
+  const at = (machine: Machine, ask: Ask) => {
+    const { ends, sent, deny, answer } = call(machine, ask)
+    return deny ? 'refused' : `${sent ?? (answer?.dropModel ? 'none' : ask.model ?? 'none')} on ${ends}`
+  }
+  const last = { level: 'standard', model: 'sonnet', as: 'opus', effort: 'medium', isRedo: true }
+  // The entry gives the session's own ID for Sonnet, so the alias goes by its variable and not by the session.
+  const over: Machine = { session: NOW.opus, options: { max_tier: 'sonnet' }, user: { modelOverrides: { 'claude-sonnet-5-5': NOW.opus } }, mine: { ANTHROPIC_DEFAULT_OPUS_MODEL: NOW.sonnet } }
+  const under: Machine = { session: NOW.sonnet, options: { min_tier: 'opus' }, user: { modelOverrides: { 'claude-opus-5-5': NOW.sonnet } }, mine: { ANTHROPIC_DEFAULT_SONNET_MODEL: NOW.opus } }
+  for (const isAliasOnly of [true, false]) {
+    for (const model of ['haiku', 'sonnet', 'opus', undefined]) assert.equal(at({ ...over, isAliasOnly }, { description: REDO, last, ...(model ? { model } : {}) }), 'opus on sonnet', `${model} ${isAliasOnly}`)
+    assert.doesNotMatch(at({ ...under, isAliasOnly }, { model: 'haiku' }), /none|on (?:haiku|sonnet)/)
+    const own: Machine = { session: NOW.fable, options: { min_tier: 'fable' }, user: { modelOverrides: { 'claude-opus-5-5': NOW.fable } }, mine: { ANTHROPIC_DEFAULT_FABLE_MODEL: NOW.haiku }, isAliasOnly }
+    assert.equal(at(own, {}), 'none on fable', 'and there it stays, since its alias runs a model outside them')
+  }
+})
+
 test('a model above the limit that is forced on every agent stops the call, unless managed settings may have set all of it', () => {
   const [variable, force] = ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE']
   const both = { [variable]: 'opus', [force]: '1' }

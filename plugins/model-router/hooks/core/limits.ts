@@ -199,8 +199,9 @@ export function pinned(out: Decision, pin: Pin, model: string | null, effort: st
  *  settings move, since a variable moves an alias and not a session that runs. */
 export function sessionLine(reg: Registry, facts: Facts, settings: Settings, model: string | null): string {
   if (model === null) return "which the router can't tell here and can't hold to the max_tier or min_tier the user set"
-  const at = [facts, unmoved(facts)].find(each => bounds(reg, settings, runsAs(reg, each, model)))
-  return at ? `${model}${movedText(reg, at, model)}, ${bounds(reg, settings, runsAs(reg, at, model))}` : ''
+  const name = reg.family(facts.parentId) === model ? facts.parentId : model // its family's alias can go by a variable
+  const at = [facts, unmoved(facts)].find(each => bounds(reg, settings, runsAs(reg, each, name)))
+  return at ? `${model}${movedText(reg, at, name)}, ${bounds(reg, settings, runsAs(reg, at, name))}` : ''
 }
 
 /** Why nothing is sure to run inside a limit where project settings files can't be read. */

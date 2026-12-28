@@ -693,6 +693,10 @@ test('a fork starts only where its conversation\'s model is inside the limits', 
   const files = { 'repo/.claude/settings.json': JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-sonnet-5-6' } }) }
   const env = { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-sonnet-5-6' }
   assert.match((await machine({ options: { max_tier: 'sonnet' }, files, env }).agent({ subagent_type: 'fork' }, { model: 'claude-opus-5-6' }))!.hookSpecificOutput.permissionDecisionReason, /a fork runs on its conversation's model/)
+  // An entry that gives the session's ID for another family leaves its own alias to the variable.
+  const given = { 'home/.claude/settings.json': { modelOverrides: { 'claude-sonnet-5-5': 'claude-opus-5-6' } } }
+  const crossed = await machine({ options: { max_tier: 'sonnet' }, files: given, env }).agent({ subagent_type: 'fork' }, { model: 'claude-opus-5-6' })
+  assert.match(crossed!.hookSpecificOutput.permissionDecisionReason, /^Model Router: a fork runs on its conversation's model, opus, above the max_tier the user set \(sonnet\)/)
 })
 
 test('a file named like Claude Code\'s own fork takes its place only where Claude Code surely loads it', async () => {

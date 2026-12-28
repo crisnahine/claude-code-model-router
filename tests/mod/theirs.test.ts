@@ -62,7 +62,7 @@ function hooks(at: Machine) {
   return {
     async call(model?: string, type = 'helper'): Promise<string> {
       const said = await send('agent', { tool_input: { description: 'Look', prompt: 'x', subagent_type: type, ...(model ? { model } : {}) } })
-      return said?.permissionDecision === 'deny' ? `refused: ${said.permissionDecisionReason}` : said?.updatedInput?.model ?? model ?? 'none'
+      return said?.permissionDecision === 'deny' ? `refused: ${said.permissionDecisionReason}` : (said?.updatedInput ?? { model }).model ?? 'none'
     },
     /** What Claude reads with the result of a call. */
     async told(model?: string): Promise<string> {
@@ -411,7 +411,7 @@ const FAULTS: Fault[] = [
   ...['sonnet', 'claude-sonnet-5-6'].map((file): Fault => ({ of: `a project's override of what the person's own gives, for a file's ${file}`, at: { limits: { max_tier: 'opus' }, session: 'claude-opus-4-8', file,
     user: { modelOverrides: { 'claude-sonnet-5-6': 'claude-opus-5-6' } }, project: { modelOverrides: { 'claude-opus-5-6': 'claude-fable-5-2' } } }, call: everywhere(/^haiku$|^refused/), skill: { sonnet: REFUSED, opus: REFUSED, haiku: /^starts$/ } })),
   { of: 'the same downwards, under min_tier', at: { limits: { min_tier: 'opus' }, session: 'claude-opus-4-8', user: { modelOverrides: { 'claude-fable-5-2': 'claude-opus-5-6' } }, project: { modelOverrides: { 'claude-opus-5-6': 'claude-haiku-5-5' } } },
-    call: { fable: REFUSED, opus: REFUSED }, skill: { fable: REFUSED, opus: REFUSED } },
+    call: { fable: /^none$/, opus: /^none$/ }, skill: { fable: REFUSED, opus: REFUSED }, request: { 'claude-opus-4-8': /^left$/ } },
   ...['bedrock', 'foundry', 'vertex', 'mantle'].map((provider): Fault => {
     const pin = `${formOf(provider)}claude-sonnet-5-6`
     return { of: `a project's override of a closed model to the ID that the person's variable gives an open one (${provider})`, at: { provider, limits: { max_tier: 'sonnet' }, session: `${formOf(provider)}claude-fable-5-2`,
