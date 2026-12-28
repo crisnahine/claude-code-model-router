@@ -13,7 +13,7 @@ import { whyOut } from './records'
 import type { Marks } from './records'
 import { isPinned, setupsText, titled } from './session'
 import type { Running } from './session'
-import { Setup } from './setup'
+import { crossedText, Setup } from './setup'
 import type { Options } from './setup'
 import { endOf } from './spared'
 import type { End } from './spared'
@@ -121,7 +121,7 @@ export function statusText(setup: Setup, about: About, { calls, changed, redos }
     + `${running.recommended ? '.' : `, below the recommended setups (${setupsText(setup)}).`}\n`
   const forGood = mode === savedMode ? ` To turn it ${other} for good, ${toSwitch(other, place)}.` : ''
   return [
-    `**Routing is ${state}**${mode === savedMode ? '' : ' for this session'}.${mode === 'auto' ? ` ${picksText(setup, about)}` : unheld(options)}`,
+    `**Routing is ${state}**${mode === savedMode ? '' : ' for this session'}.${mode === 'auto' ? ` ${[picksText(setup, about), crossedText(options)].filter(part => !!part).join(' ')}` : unheld(options)}`,
     `${session ?? ''}${routing ? `${routing}\n` : ''}So far: ${counts}.`,
     `\`/model-router ${other}\` turns it ${other} for this session.${forGood} \`/model-router help\` lists the rest.`,
   ].join('\n\n')

@@ -58,9 +58,9 @@ export function again($: EngineInterface, desk: Desk): void {
 
 async function draw($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   const { setup, running, on, rungs, blocked } = await standingOf($, live)
-  const { sessionModel, options: { cap, floor } } = setup.input
+  const { sessionModel, options: { cap, floor, floorIgnored } } = setup.input
   desk.model = sessionModel
-  const board = await publish($, desk, { cap, floor, session: { model: running?.model ?? null, effort: running?.effort ?? null }, on: on && idOf(live, setup, on), rungs, blocked })
+  const board = await publish($, desk, { cap, floor, floorIgnored, session: { model: running?.model ?? null, effort: running?.effort ?? null }, on: on && idOf(live, setup, on), rungs, blocked })
   await pin($, desk, board)
   if ((await $.session.surfaces()).includes('desktop')) watchModel($, live, desk)
 }

@@ -39,6 +39,12 @@ test('how the routing stands: the limits, what the session runs on, and the call
   assert.match(statusText(setup({ max_tier: 'sonnet' }, undefined, { switched: 'off' }), { calls: 0, changed: 0, redos: 0 }, null, true), /^\*\*Routing is off\*\* for this session\. Your limits don't hold until it is on again\.\n/)
 })
 
+test('how the routing stands says which limit holds where the two cross', () => {
+  const says = (options: object): string => statusText(setup({ max_tier: 'haiku', min_tier: 'opus', ...options }), { calls: 0, changed: 0, redos: 0 }, null, true).split('\n')[0]!
+  assert.match(says({}), /, no higher than \*\*haiku\*\*\. min_tier \(opus\) is stronger than max_tier \(haiku\), so only max_tier holds\. Change one of the two in /)
+  assert.doesNotMatch(says({ min_tier: 'haiku' }) + says({ routing_mode: 'off' }), /only max_tier/)
+})
+
 test('how the routing stands names the variable that picks the models in Claude\'s place', () => {
   const says = (env: Record<string, string>, options = {}): string =>
     statusText(setup(options, undefined, { env }), { calls: 0, changed: 0, redos: 0 }, null, true).split('\n')[0]!

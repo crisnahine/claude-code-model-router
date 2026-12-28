@@ -27,6 +27,7 @@
 - The look [`night`](docs/GUIDE.md#the-night-shift): a house at night with a floor for each model and a window for each agent. A lit one works, a dark one is done, and a porter in the lift takes a moved agent to its floor.
 - **The look `board`**: large numbers for the agents at work, the failed and the done and for the cost, and the agents as a table under them. The numbers, and a line that says what happened last, flip where an agent starts, is moved, ends or fails, for less than a second. In an app the tile with an agent's state turns over.
 - **The pane now shows four small figures, one for each model.** One is awake and in color while an agent works on its model, and sleeps when none does. A moved agent goes over their heads as a parcel. This look is `cast`, the default, and [the guide](docs/GUIDE.md#the-cast) says what each move means. The lines that stood there before are the look `ladder`.
+- A `min_tier` above the `max_tier` is said as a session opens, in the answer of `/model-router` and in the pane. Only `max_tier` holds then, as before, and until now `models` and `policy` alone told it.
 
 ### Changed
 

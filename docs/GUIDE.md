@@ -106,7 +106,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | :- | :- | :- |
 | `session_routing` | `auto`, `always`, `off` | Which model [your own conversation](#session-routing) runs on. `always` chooses it by the work your prompts ask for. `auto` does so only in an Opus 5.6 session at `medium` effort or below for which nothing names a model, and not in `claude -p`. `off` never changes it |
 | `max_tier` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The strongest model an agent may run on. A stronger one is lowered to it. Your own conversation may still run on a stronger one, but only on the model you chose for your session. With the mod it also holds [hooks that ask a model](#what-max_tier-holds-beside-agents) |
-| `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. Session routing goes to none below it either, so with `opus` no prompt goes to Sonnet. If `max_tier` is weaker, `max_tier` wins |
+| `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. Session routing goes to none below it either, so with `opus` no prompt goes to Sonnet. If `max_tier` is weaker, `max_tier` wins, and a line at the start says so |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes, the checks and [session routing](#session-routing) stop too |
 | `look` | `cast`, `night`, `board`, `ladder` | [What the pane draws](#the-looks) over its list of agents |

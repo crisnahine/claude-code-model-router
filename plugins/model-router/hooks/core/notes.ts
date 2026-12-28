@@ -2,6 +2,7 @@
 import type { Call } from './call'
 import { runsAs } from './claude'
 import { bounds } from './limits'
+import { crossedText } from './setup'
 import type { Setup } from './setup'
 import { isPlain } from './text'
 import type { Definition } from './types'
@@ -72,10 +73,11 @@ export type Theirs = { fallback?: { models: readonly string[]; file: string }; a
 /** What the router holds here beyond an agent's start: running agents' requests and searches, the hooks that settings name, and a project's advisor, which
  *  it takes `out` of the settings or for which it turns the tool `off`. */
 export type Holds = { steps: boolean; hooks: boolean; advisor: 'out' | 'off' | null }
-/** What the person is told as a session opens: a variable or a project's setting that moves subagents past what the router holds. */
+/** What the person is told as a session opens: limits that cross, and a variable or a project's setting that moves subagents past what the router holds. */
 export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: true, hooks: false, advisor: null }): string[] {
-  const { reg, input: { sessionModel, options: { cap, floor, force, subagentModel, workflowModel } } } = setup
-  const found: string[] = []
+  const { reg, input: { sessionModel, options, options: { cap, floor, force, subagentModel, workflowModel } } } = setup
+  const crossed = crossedText(options)
+  const found = crossed ? [crossed] : []
   const model = subagentModel && subagentModel.toLowerCase() !== 'inherit' ? subagentModel : null
   if (force) {
     found.push(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${model ? named(model, 'one model') : "its conversation's own model"}, whatever model a call names, so nothing can be chosen for one. ${cap || floor ? 'The router refuses each one if that model is outside your limits, unless managed settings set it. ' : ''}`

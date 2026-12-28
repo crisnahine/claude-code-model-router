@@ -6,7 +6,7 @@ import { areaOf, bare, claudeForm, compare, familyIn, formOf, isWhole, plainly, 
 import { EMPTY, lazy, LIST, Lists, MODES, MAPS, overridesOf, THEIRS, TRIED, UNSET } from './lists'
 import type { Layer, Layers } from './lists'
 import type { Registry } from './registry'
-import { truthy } from './text'
+import { OPTIONS, truthy } from './text'
 import type { Moves, Settings } from './types'
 
 /** What stands before a model's name on Mantle, in every region. */
@@ -15,6 +15,9 @@ export const MANTLE = 'anthropic.'
 /** What the user set in /config, `off` or `auto` from this session's switch first. */
 export type Options = Settings & { savedMode: string; sessionRouting: string; sessionFamily: string | null
   verifyGate: boolean; agentTeams: boolean; floorIgnored: string | null; agentEffort: string }
+/** What the person is told where their `min_tier` is above their `max_tier`; null where it isn't. */
+export const crossedText = ({ cap, floorIgnored: floor }: Options): string | null =>
+  (floor ? `min_tier (${floor}) is stronger than max_tier (${cap}), so only max_tier holds. Change one of the two in ${OPTIONS}.` : null)
 
 /** An option as the user set it, null where it is empty. */
 export const chosen = (options: Readonly<Record<string, unknown>>, name: string): string | null => String(options[name] ?? '').trim().toLowerCase() || null

@@ -280,17 +280,18 @@ function fresh(desk: Desk, key: string, value: Routes | Board, held: Routes | Bo
 export type Given = {
   cap: string | null
   floor: string | null
+  floorIgnored: string | null // a `min_tier` above the `max_tier`
   session: { model: string | null; effort: string | null }
   on?: string | null
   rungs: NonNullable<Routes['rungs']>
   blocked?: string
 }
 
-function routesOf({ cap, floor, session, rungs }: Given, routes: readonly (readonly [id: string, route: Route])[], plain: boolean): Routes {
+function routesOf({ cap, floor, floorIgnored, session, rungs }: Given, routes: readonly (readonly [id: string, route: Route])[], plain: boolean): Routes {
   const named = <K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> => (value ? { [key]: value } as Record<K, string> : {})
   const model = plainName(session.model)
   return {
-    ...named('cap', plainName(cap)), ...named('floor', plainName(floor)), ...(model ? { session: { model, ...named('effort', word(session.effort)) } } : {}),
+    ...named('cap', plainName(cap)), ...named('floor', plainName(floor)), ...named('ignored', plainName(floorIgnored)), ...(model ? { session: { model, ...named('effort', word(session.effort)) } } : {}),
     ...(plain ? { plain: true as const } : {}),
     rungs: rungs.filter(({ name }) => plainName(name)),
     routes: Object.fromEntries(routes.map(([id, { model, was, effort, why, reason, ran, ...run }]) => [id, { ...named('model', plainName(model)), ...named('was', plainName(was)),

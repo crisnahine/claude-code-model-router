@@ -8,6 +8,7 @@ declare module 'claude-code' {
       routes: {
         cap?: string
         floor?: string
+        ignored?: string // a minimum above the limit, which doesn't hold
         session?: { model: string; effort?: string }
         plain?: true
         // The models from the weakest up, with the work each one gets, or why it gets none.

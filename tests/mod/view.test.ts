@@ -763,6 +763,16 @@ test('the lowest pane with no agent says in one short row what the whole one say
   }
 })
 
+test('the pane says which limit holds where the two cross, unless the routing is off', async () => {
+  const { $, did } = engine()
+  await publish($, desk(), given({ cap: 'haiku', floorIgnored: 'opus' }))
+  const view = did.sets.map(([, value]) => value).find(value => 'rungs' in value)
+  assert.deepEqual([view.cap, view.floor, view.ignored], ['haiku', undefined, 'opus'])
+  assert.deepEqual(notices(shown({ view })), ['Your minimum, Opus, is stronger than your limit, Haiku, so only the limit holds. Change max_tier or min_tier.'])
+  assert.ok(inTerminal({ view, board: { routing: true, agents: [] } }, 60, 40).join(' ').includes('so only the limit holds.'))
+  assert.equal(notices(shown({ view, board: { routing: false, agents: [] } })).join().includes('holds. Change'), false)
+})
+
 test('with routing off no limit is shown as one that holds', () => {
   const [off, view] = [{ board: { ...BOARD, routing: false } }, { ...VIEW, cap: 'opus', floor: 'sonnet' }]
   assert.equal(textOf(sessionParts(shown({ ...off, view }))), 'This session: ▅ Opus 5.5, medium effort')
@@ -1602,7 +1612,7 @@ test('the short reason says what decided where a call ended, on any machine and 
 })
 
 const desk = (calls: [string, string][] = []): Desk => ({ routes: new Map(), calls: new Map(calls), seen: new Map(), past: [], routing: () => true, asked: () => undefined, sent: {} })
-const given = (more: Partial<Given> = {}): Given => ({ cap: null, floor: null, session: { model: null, effort: null }, rungs: [], ...more })
+const given = (more: Partial<Given> = {}): Given => ({ cap: null, floor: null, floorIgnored: null, session: { model: null, effort: null }, rungs: [], ...more })
 const LISTED = (id: string, more: object = {}): any => ({ id, type: 'general-purpose', status: 'running', description: `task ${id}`, startTime: 1, model: 'claude-sonnet-5-5', ...more })
 const start = (mine: Desk, id: string, call?: string, name = `task ${id}`): void => began(mine, id, call, { name, type: 'general-purpose', now: NOW })
 

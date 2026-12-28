@@ -171,6 +171,12 @@ test("a session with nothing set and nothing of a project's opens without a word
   assert.deepEqual(notices(setup(), { advisor: { model: 'fable', file: 'x' } }), []) // no max_tier to be above
 })
 
+test('a min_tier above the max_tier is named, and limits that go together are not', () => {
+  const says = "min_tier (opus) is stronger than max_tier (haiku), so only max_tier holds. Change one of the two in Model Router's options (/config in a terminal)."
+  assert.deepEqual(notices(setup({ max_tier: 'haiku', min_tier: 'opus' }), {}), [says])
+  for (const options of [{ max_tier: 'opus', min_tier: 'opus' }, { max_tier: 'opus', min_tier: 'haiku' }, { min_tier: 'opus' }]) assert.deepEqual(notices(setup(options), {}), [], JSON.stringify(options))
+})
+
 test('a variable that moves every subagent is named', () => {
   const told = (options: object, env: Record<string, string>) => notices(setup(options, env), {}).join('\n')
   assert.match(told({}, { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }), /^CLAUDE_CODE_SUBAGENT_MODEL is haiku, so an agent whose call and file name no model runs on it, and Claude isn't told how/)

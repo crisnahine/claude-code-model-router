@@ -1751,6 +1751,7 @@ function build(shipped, user = {}, project2 = {}, named3 = []) {
 
 // hooks/core/setup.ts
 var MANTLE = "anthropic.";
+var crossedText = ({ cap, floorIgnored: floor }) => floor ? `min_tier (${floor}) is stronger than max_tier (${cap}), so only max_tier holds. Change one of the two in ${OPTIONS}.` : null;
 var chosen = (options, name) => String(options[name] ?? "").trim().toLowerCase() || null;
 function switchesOf(options, switched2 = null) {
   const valueOf = (name) => {
@@ -2981,8 +2982,9 @@ function hookNotice(setup, where, models) {
   return model ? [`A hook in ${where} runs on ${named2(model, "a model")}, above the max_tier you set (${setup.input.options.cap}), which the router can't hold there. Remove its \`model\`, or lower it, or raise max_tier.`] : [];
 }
 function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: null }) {
-  const { reg, input: { sessionModel, options: { cap, floor, force, subagentModel, workflowModel } } } = setup;
-  const found = [];
+  const { reg, input: { sessionModel, options, options: { cap, floor, force, subagentModel, workflowModel } } } = setup;
+  const crossed = crossedText(options);
+  const found = crossed ? [crossed] : [];
   const model = subagentModel && subagentModel.toLowerCase() !== "inherit" ? subagentModel : null;
   if (force) {
     found.push(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on ${model ? named2(model, "one model") : "its conversation's own model"}, whatever model a call names, so nothing can be chosen for one. ${cap || floor ? "The router refuses each one if that model is outside your limits, unless managed settings set it. " : ""}Unset it to let each agent run on the model that fits its work.`);
