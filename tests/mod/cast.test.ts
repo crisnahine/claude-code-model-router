@@ -147,6 +147,21 @@ test('only marks and figures have a color, and the sign shows which models have 
   assert.deepEqual([...new Set(all(app, 'Text').map(({ props }) => props.color).filter(Boolean))].sort(), ['#D06A45', 'error'])
 })
 
+test("in an app no words under a figure are wider than its part, so none wraps, and each model with a cost says it", () => {
+  const states = ['running', 'failed', 'killed'].flatMap(status => [1, 2].map(n => agent(`${status}${n}`, 'opus', { status })))
+  const agents = [...states, ...Array.from({ length: 4 }, (_, n) => agent(`h${n}`, 'haiku', { usd: 0.0955 })), ...Array.from({ length: 32 }, (_, n) => agent(`o${n}`, 'opus', { usd: 8.5 })), agent('x', 'nova')]
+  for (const width of [240, 300, 380, 540]) {
+    const drawn = cast.app(kit(), scene(agents, { manner: 'app' }), width) as any
+    const columns = all(drawn, 'Box').filter(({ props }) => /%$/.test(String(props.width)))
+    assert.ok(columns.length >= 4)
+    for (const column of columns) for (const row of said(column)) assert.ok(row.length * (/\d/.test(row) ? 7.6 : 6.5) <= width / columns.length, `${width}: ${row}`)
+    const words = said(drawn).join(' ')
+    assert.match(words, /\$0\.38/, `${width}`)
+    assert.match(words, /\$275/, `${width}`)
+    if (width >= 300) assert.match(words, /no agent/, `${width}`)
+  }
+})
+
 test('who sleeps is dimmed with no color of its own, and the shut eyes are gaps, so that both show in 16 colors on dark and on light', () => {
   const at = (more: Partial<Agent>): any[] => {
     const stage = stageOf([agent('a', 'opus', more)])
@@ -173,6 +188,13 @@ test('an app\'s picture moves only while an agent works or has just ended, and r
   const icons = (['working', 'done', 'failed', 'stopped'] as const).map(state => cast.stateIcon(state, 'claude-opus-5-6').source)
   assert.equal(new Set(icons).size, 4)
   assert.equal(new Set(FAMILIES.map(name => cast.stateIcon('done', name).source)).size, 4)
+})
+
+test('in an app the sums under the figures stand apart, however narrow the pane', () => {
+  const agents = FAMILIES.flatMap((name, at) => Array.from({ length: at ? 15 : 8 }, (_, n) => agent(`${name}${n}`, name, { usd: [0.24, 0.0463, 0.0987, 4.52][at]! })))
+  const sums = (width: number): string[] => all(cast.app(kit(), scene(agents, { manner: 'app' }), width) as any, 'Text').map(one => said(one).join('')).filter(text => /^\d+ \$/.test(text))
+  for (let width = 220; width <= 420; width += 20) for (const text of sums(width)) assert.ok(text.length * 7.2 + 4 <= width / 4, `${width}: ${text}`) // a figure of this size takes 7.2 pixels (measured in the desktop app)
+  assert.deepEqual([...new Set(sums(420))], ['8 $1.92', '15 $0.695', '15 $1.48', '15 $67.80'])
 })
 
 test('an app plays an event once, also where another comes while it is still in sight', () => {

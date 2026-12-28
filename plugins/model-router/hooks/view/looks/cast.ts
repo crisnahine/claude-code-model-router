@@ -57,8 +57,8 @@ function eventsIn({ models, agents, now }: Scene, since = now - LATELY): Event[]
   })
 }
 
-/** What stands beside a figure: the name, how its agents do, and how many there were at what cost. */
-function saysOf(model: Model, isLit: boolean, room: number, manner: Manner, isNew: boolean): Part[][] {
+/** What stands beside a figure: the name, how its agents do, and how many there were at what cost. `letters`: the room of words without a digit. */
+function saysOf(model: Model, isLit: boolean, room: number, manner: Manner, isNew: boolean, letters = room): Part[][] {
   const { name, count, out } = model
   const dim = { dim: true } as const
   const title: Part = { text: cut(modelName(name), Math.min(MODEL, room), manner), ...(isLit ? { strong: true } : dim) }
@@ -66,7 +66,9 @@ function saysOf(model: Model, isLit: boolean, room: number, manner: Manner, isNe
   const states = statesIn(model, manner)
   const quiet = (out ? [out, 'not used'] : [count ? IDLE : NONE]).map((text): Part[] => [{ text, ...dim }])
   const sums = costsOf(model).map((cost): Part[] => [{ text: String(count) }, ...(cost ? [{ text: ` ${cost}`, ...dim }] : [])])
-  return [[title], first(states.length ? states : quiet, room, manner), ...(count ? [first([...sums, [{ text: String(count) }]], room, manner)] : [])]
+  const isApart = manner === 'app' && !!model.usd && !sums.some(words => fits(words, room)) // an app has room for one more row
+  const told = isApart ? [[{ text: String(count) }], first(costsOf(model).map(text => [{ text, ...dim }]), room, manner)] : count ? [first([...sums, [{ text: String(count) }]], room, manner)] : []
+  return [[title], states.length ? first(states, room, manner) : first(quiet, letters, manner), ...told]
 }
 
 /** The figures side by side in `width` cells, with their words beside them or, where they have no room there, under them. Undefined where they have none at all. */
@@ -122,6 +124,7 @@ function lineOf({ models, manner }: Scene, width: number): Part[] {
 }
 
 const PIXELS = 48 // the least an app's figure needs for itself and its name
+const [DIGIT, LETTER, SPACE] = [7.6, 6.5, 4] // pixels, about: a digit or a mark of an app's small text, a letter, and between the words of two figures
 const GROUND = 10 // under the figures
 const [BEAT, TURN, EVENT] = [0.12, 2.4, 3] // seconds: a step, a turn of one figure at work, and how long an event stays in the picture
 const [PARCEL, STRING] = ['#E0A21B', '#7A4B00']
@@ -228,7 +231,7 @@ export const cast: Look = {
     if (!all.length) return undefined
     const text = (parts: readonly Part[]) => kit.Text({ size: 'footnote', tabular: true, children: parts.map(({ text, color, dim, strong }) => kit.Text({ ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), children: text })) })
     const isNew = !scene.counts.length
-    const room = Math.floor(width / all.length / 6.5)
+    const [room, letters] = [DIGIT, LETTER].map(one => Math.floor((width / all.length - SPACE) / one)) as [number, number]
     if (width / all.length < PIXELS || isNew) {
       // Numbers, since down a column VS Code draws the steps `xs` and `sm` as none.
       const lines = kit.Box({ flexDirection: 'column', rowGap: 0.5, children: scene.models.map(({ name, work, out, count }) => kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [kit.Svg({ ...face('working', name), alt: '' }),
@@ -236,7 +239,7 @@ export const cast: Look = {
       return width / all.length < PIXELS ? lines : kit.Box({ flexDirection: 'column', rowGap: 0.8, children: [kit.Svg(pictureOf(scene, width)), lines] })
     }
     return kit.Box({ flexDirection: 'column', children: [kit.Svg(pictureOf(scene, width)), kit.Box({ flexWrap: 'nowrap', alignItems: 'flex-start', children: all.map((model, spot) =>
-      kit.Box({ flexDirection: 'column', alignItems: 'center', width: `${Math.floor(100 / all.length)}%`, flexShrink: 1, children: saysOf(model, faceOf(scene, scene.models.length - 1 - spot).isLit, room, 'app', false).map(text) })) })] })
+      kit.Box({ flexDirection: 'column', alignItems: 'center', width: `${Math.floor(100 / all.length)}%`, flexShrink: 1, children: saysOf(model, faceOf(scene, scene.models.length - 1 - spot).isLit, room, 'app', false, letters).map(text) })) })] })
   },
   sign: ({ manner, models }) => {
     const busy = new Set(models.filter(({ states }) => states.working).map(({ name }) => familyOf(name)))
