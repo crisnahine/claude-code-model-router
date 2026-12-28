@@ -30,6 +30,7 @@ import { toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
 import { drawAnswer, drawCall, drawOffer, drawPane, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
+import { bare } from './view/looks/index'
 
 /** The `.catch` of a hook that holds no limit: the event goes on as it came. */
 function passed<E, R>($: EngineInterface, e: E, next: ((e: E) => R) & Caught): R {
@@ -323,7 +324,10 @@ export const register: Register = (on, options) => {
     withdraw($, desk)
     return drawPane($, e, actsOf($, live, desk), () => again($, desk), await lookOf($, live))
   })
-    .catch(passed)
+    .catch(async ($, e, next) => {
+      noteFailure($, next.error)
+      return drawPane($, e, actsOf($, live, desk), () => again($, desk), bare(await lookOf($, live)))
+    })
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const under = await next(e)
     return await isOffered($, desk, e.props) ? drawOffer($, e, desk.plain, () => bringBack($, desk), under) : under

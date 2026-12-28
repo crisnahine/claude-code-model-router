@@ -35,8 +35,8 @@ async function opened(options: Record<string, string> = {}, more: Record<string,
   s.$.ui.resolve = () => kit()
   return { s, saves, options: now }
 }
-const draw = (s: Session, surface = 'terminal', columns = 100, rows = 40): Promise<Node> =>
-  s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface, viewport: { columns: 200 }, props: { placement: 'dock', bodyColumns: columns, scroll: { offset: 0, bodyRows: rows }, view: {} } }) as Promise<Node>
+const draw = (s: Session, surface = 'terminal', columns = 100, rows = 40, how: Parameters<Session['fire']>[3] = {}): Promise<Node> =>
+  s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface, viewport: { columns: 200 }, props: { placement: 'dock', bodyColumns: columns, scroll: { offset: 0, bodyRows: rows }, view: {} } }, undefined, how) as Promise<Node>
 const button = (pane: Node): any => all(pane, 'Button').find(({ props }) => props.key === 'look')?.props
 const onIn = async (s: Session): Promise<string> => button(await draw(s)).label.replace('look: ', '')
 const press = async (s: Session): Promise<void> => { await button(await draw(s)).onPress() }
@@ -160,4 +160,21 @@ test('the command goes to the next look or to the one named and saves it, and a 
   for (const name of NAMES) assert.ok(no.includes(`\`${name}\``), no)
   assert.equal(await onIn(s), before)
   assert.ok(said(await draw(s)).length)
+})
+
+test("a drawing that Claude Code refuses leaves the pane with its list and its buttons, in every look, and the debug log says why", async () => {
+  const { s } = await opened()
+  await s.agent({ prompt: 'p', description: 'read the parser', subagentType: 'general-purpose', model: 'haiku' })
+  await s.turn()
+  await s.rest()
+  for (const name of NAMES) {
+    await ask(s, `look ${name}`)
+    for (const surface of ['terminal', 'desktop', 'vscode']) {
+      const told = s.seen.debug.length
+      const pane = await draw(s, surface, 100, 40, { isLate: 'after' }) // what comes of a refusal too: its `.catch` is asked once the hook has answered
+      assert.match(said(pane).join(' '), /read the parser/, `${name}, ${surface}`)
+      assert.match(button(pane).label, new RegExp(`look: ${name}$`, 'i'), `${name}, ${surface}`)
+      assert.deepEqual([all(pane, 'Client').length, s.seen.debug.length - told], [0, 1], `${name}, ${surface}`)
+    }
+  }
 })
