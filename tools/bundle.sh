@@ -2,6 +2,7 @@
 # Builds plugins/model-router/scripts/router.mjs, the plain JavaScript that the settings hooks run, from classic. With --check it
 # writes nothing and fails where the committed file isn't what the source builds to. esbuild goes to a temporary folder.
 set -eu
+case $* in ""|--check) ;; *) echo "usage: sh tools/bundle.sh [--check]" >&2; exit 2 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd)
 plugin=$root/plugins/model-router
 work=$(mktemp -d)
