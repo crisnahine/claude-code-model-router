@@ -204,6 +204,16 @@ class Agents(Guarded):
                 for skill in ("plain", "forks"):
                     self.assertEqual(self.refusal("skill", {"tool_input": {"skill": skill}}, **limit, **{key: name}) == "", skill == "plain", (key, name))
 
+    @unittest.skipIf(os.name == "nt", "no folder there has such a name")
+    def test_a_line_feed_in_the_name_of_a_projects_folder_hides_none_of_its_settings(self):
+        for root in (self.top / "a\nb", self.top / "b\n"):
+            self.write(root / ".claude/settings.json", {"modelOverrides": {"claude-haiku-5-5": "claude-fable-5-2"}})
+            (root / ".git").mkdir()
+            tree = self.top / "a tree"
+            self.write(tree / ".git", f"gitdir: {root}/.git/worktrees/a\n")
+            for folder in (root, tree):
+                self.assertNotEqual(self.refusal("agent", call(model="haiku"), **{CAP: "sonnet"}, CLAUDE_PROJECT_DIR=str(folder)), "", folder)
+
     def test_the_variable_of_each_family_counts(self):
         for tier in ("haiku", "sonnet", "opus", "fable"):
             name = f"ANTHROPIC_DEFAULT_{tier.upper()}_MODEL"

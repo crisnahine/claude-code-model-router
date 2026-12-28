@@ -81,6 +81,7 @@ while [ -n "$d" ] && { [ -z "$folders" ] || ! [ "$d" -ef "${HOME-}" ]; } && ! [ 
     [ -z "$main" ] || folders="$folders$main/.claude$nl"
   fi
   main=${main:-$d}
+  case $d$main in *"$nl"*) lost=1 ;; esac # the lists here have a folder to a line
   for kind in skills commands; do
     if [ -d "$d/.claude/$kind" ]; then kinds="$kinds$d/.claude/$kind$nl"; else kinds="$kinds$main/.claude/$kind$nl"; fi
   done
