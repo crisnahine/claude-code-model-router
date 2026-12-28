@@ -221,6 +221,11 @@ class DocsAssets(unittest.TestCase):
         self.assertLess({"logo-mark.svg", "works.svg"}, named)
         self.assertEqual([name for name in named if not (ROOT / "docs/assets" / name).exists()], [])
 
+    def test_each_chart_of_a_round_is_on_a_page(self):
+        pages = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "README.md", *(ROOT / "docs").glob("*.md"), ROOT / "site/index.html"))
+        left = [path.name for path in (ROOT / "docs/assets").glob("bench-*.svg") if f"assets/{path.name}" not in pages]
+        self.assertEqual(left, [], "the first page shows this chart of the newest round alone, so take the older one out")
+
     def test_no_flag_that_a_reader_types_from_the_site_breaks_after_its_hyphens(self):
         page = (ROOT / "site/index.html").read_text(encoding="utf-8")
         self.assertIn("\n.whole { white-space: nowrap; }", page)
