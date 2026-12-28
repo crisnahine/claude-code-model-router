@@ -20,6 +20,7 @@
 - **The option `delegation` is gone**, with the note on long work that told Claude what agents are good for. To have agents, ask for them in your prompt or in your `CLAUDE.md`. Claude still reads which model fits which work, and with its first agent what a brief needs.
 - **`agent_effort` and `session_family` left `/config`.** Set them in your own `~/.claude/model-router.json`, such as `{"agent_effort": "session"}`. What you saved for them goes on counting, with the mod, with the settings hooks and without Node.js, until that file has the key. A project's `model-router.json` can't set either.
 - Whoever had `session_check` at `ask` or `delegation` at `on` reads once, at a session's start, that it is gone and what to do instead.
+
 ### Changed
 
 - **The pane stays readable after many agents.** Those at work stand on top and stay in sight. Those that failed or were stopped come next, until you press **seen**. The others are listed by when they ended, and what has no room folds into a line for its hour or its day, which a click opens. The pane used to leave out all but 30 agents without a word, also those that failed. [The guide](docs/GUIDE.md#many-agents) shows it.
@@ -41,7 +42,6 @@
 - **With `session_routing`, your conversation no longer ends up on an older model after a safety classifier stopped the chosen one.** Where Claude Code gave up on Sonnet 5.6 in the middle of an answer, it put the session on Sonnet 5. The conversation, its agents and all later prompts then stayed there. [They now go on with your session's own model](docs/GUIDE.md#when-a-safety-classifier-stops-an-answer), and a line says so.
 - With `opusplan` and `session_routing` at `always`, turning plan mode on or off counted as picking a model, so no prompt was sorted from then on.
 - The line that tells once what `session_routing` at `auto` does was lost for good if you pressed Escape before the first answer. It now comes again with your next prompt.
-- With `max_tier` set, a project's advisor could stay off after you turned the plugin off, until you closed Claude Code. That took a failure at the moment the plugin turned it off.
 - With the mod, a background agent that switched models could count as proof that the model of its call works again. That took Claude waking the agent before it read the report.
 - With `max_tier` set, a project's advisor could stay off after you turned the plugin off, until you closed Claude Code. That took a failure as the plugin turned the advisor off, or later as it gave the advisor back.
 - An effort set on the slider of `/effort` in a terminal was forgotten where an option of the plugin changed before your next prompt was done. The pane showed the old effort, and `session_routing` at `auto` went by it.
@@ -55,7 +55,6 @@
 - With `modelOverrides` on your conversation's model, the line under a fork's call could name the wrong limit, or one that you hadn't set.
 - With `session_family` set, a request or a hook on your session's model above `max_tier` is now told. An agent that stayed on that model is no longer told as moved.
 - Where mods are blocked, an agent whose request says `opus` and whose answer says `claude-opus-5-6` is no longer told as one that switched models.
-- `/model-router` no longer counts a call as changed that goes out as it came. It does count one whose model the plugin can't place and replaces.
 - Where mods are blocked, a message no longer wakes an agent that a `fallbackModel` moved from one model outside your limits to another. It went back to the first of them.
 - Without Node.js and with `session_family` set, an agent on your session's own model above `max_tier` now stops also while a skill or a `fallbackModel` runs the turn on another model.
 - Where mods are blocked and Node.js is there, `max_tier` and `min_tier` now hold a running agent by the `strength` that your `model-router.json` gives its model. An agent went on where the plugin's own rank for that model was inside.
@@ -73,12 +72,8 @@
 - The mod and the settings hooks are held to the same tables of cases: `readers.test.ts` for what they read of a machine, and `asks.test.ts` for when Claude is asked for a check.
 - A test names each list kept by hand that lacks a new model family (`families.test.ts`), option, settings key or variable (`keys.test.ts`), and each name on the architecture page that the source no longer has.
 - The tests' stand-in for Claude Code plays `/clear`, `/resume`, `/branch`, a rewind and a reload as 2.1.358 does. The type check finds an event or a field in the mod's tests that Claude Code doesn't have.
-- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has seven new cases, such as `worktree-agents`, `stopped-answer` and `limit-set-later`.
-- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has seven new cases, such as `worktree-agents`, `stopped-answer` and `limit-set-later`.
-- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has four new cases: `worktree-agents`, `agent-file-size`, `folder-of-a-command` and `woken-order`.
+- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has nine new cases, such as `worktree-agents`, `stopped-answer` and `limit-set-later`.
 - The test of the short reasons in the pane holds a redo to a step up only where the settings surely allow one, so it passes on other seeds too.
-- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has five new cases: `worktree-agents`, `agent-file-size`, `folder-of-a-command`, `woken-order` and `answer-names`.
-- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has six new cases: `worktree-agents`, `agent-file-size`, `folder-of-a-command`, `woken-order`, `answer-names` and `version-before`.
 - `routeCall` says what a call ends on and whether the router changed it. `known` and `ranFamily` tell which family a name counts as, and which one a run used.
 - Benchmark checks no longer fail three kinds of right answer: JSON with a byte order mark, work that prints as it exits, and a folder that a tool left behind. `bench/run.py` keeps a reply with a rare line break in it.
 - The hash of a benchmark check covers all that can change its verdict. A test compares each generated task with what its generator writes.
