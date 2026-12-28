@@ -398,6 +398,7 @@ At most 3 agents at once
 - Fable's area has a pattern of its own, since its color is near Sonnet's. Where `NO_COLOR` is set, each model has one, and without Unicode each has its mark.
 - The router knows when an agent ran only while it has the agent on record. The top line counts those that are missing, and the curve begins where the record does.
 - As an agent starts, ends or fails, the right edge goes to its new height and a small wave runs back from it. For an agent that was moved, a line beside the names shows from which model to which. Then nothing moves.
+- A narrow pane has the models in a line under the curve, without those that no agent ran on where they have no room.
 - With fewer rows the curve is lower, then one line. An app draws the same curve as a picture.
 
 ##### The ladder look

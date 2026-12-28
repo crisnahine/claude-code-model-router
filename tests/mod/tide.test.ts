@@ -145,6 +145,12 @@ test('the names stand in the color of text, and each row beside the curve names 
   assert.match(said(drawn).join('\n'), /Fable +0[\s\S]*Opus +1 +\$0.250[\s\S]*Sonnet +1[\s\S]*Haiku +1/)
 })
 
+test('in a narrow pane the line under the curve names the models that ran, and only without room for that has marks alone', () => {
+  const under = (width: number, more: More = {}): string => lines(FIVE.slice(0, 3), width, more).at(-1)!
+  for (const more of [{}, { colorless: true }] as More[]) for (const width of [32, 38]) assert.match(under(width, more), /Opus 1 .*Sonnet 1 .*Haiku 1/, `${width}`)
+  assert.doesNotMatch(under(24), /Opus/)
+})
+
 test('a curve keeps its shape while time goes on, and one that rests is drawn the same at any time', () => {
   const [now, later] = [curve(FIVE, 60), curve(FIVE, 60, NOW + 3 * SECOND)]
   assert.deepEqual(heights(now).slice(0, 40), heights(later).slice(0, 40))

@@ -161,10 +161,11 @@ function keysUnder(drawing: Drawing): Part[] {
   const named = (key: Key): Part[] => [swatch(key.name, key.isOn, drawing), { text: ` ${modelName(key.name)}`, ...quiet(key) }]
   // The mark is the one that the list has, but for a terminal without color, where the curve has nothing else to be known by.
   const marked = (key: Key): Part[] => [{ ...fillOf(key.name, drawing).color && key.isOn ? { color: fillOf(key.name, drawing).color! } : {}, ...quiet(key), text: isColorless ? fillOf(key.name, drawing).texture : modelMark(key.name, isPlain ? 'plain' : 'bars') }]
+  const known = (key: Key): Part[] => [...marked(key), { text: ` ${modelName(key.name)}`, ...quiet(key) }]
   const lined = (some: readonly Key[], lead: (key: Key) => Part[], gap: number, space = ' '): Part[] =>
     some.flatMap((key, at): Part[] => [{ text: at ? ' '.repeat(gap) : '' }, ...lead(key), { text: `${space}${key.count}`, ...quiet(key) }])
   const used = keys.filter(({ isOn }) => isOn)
-  const all = [lined(keys, named, 2), lined(keys, marked, 2), lined(used, marked, 2), lined(used, marked, 1), lined(used, marked, 1, '')]
+  const all = [lined(keys, named, 2), lined(keys, known, 2), lined(used, known, 2), lined(keys, marked, 2), lined(used, marked, 2), lined(used, marked, 1), lined(used, marked, 1, '')]
   return all.find(cells => size(cells) <= width) ?? all.at(-1)!
 }
 
