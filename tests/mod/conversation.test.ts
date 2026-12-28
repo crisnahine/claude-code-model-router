@@ -1687,6 +1687,13 @@ test('after a resume the view names the person\'s own model as the session\'s, a
   await app.says('list it')
   await app.rest()
   assert.equal(app.seen.lines.at(-1)!.replaceAll('\u00a0', ' '), 'Sonnet 5.6 answers · routing on')
+  // Claude Code loads the mod anew for an option that is saved, as a look is.
+  await app.reload()
+  for (const args of ['off', 'on']) {
+    await app.fire('command.run', { command: 'model-router', args })
+    await app.rest()
+  }
+  assert.equal(app.seen.lines.at(-1)!.replaceAll('\u00a0', ' '), 'Sonnet 5.6 answers · routing on', 'also after a reload of the mod')
 })
 
 test('after a resume the status answer and a dry run go by the effort of the person\'s own model, not of the one the session was put on', async () => {

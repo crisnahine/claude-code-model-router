@@ -61,7 +61,7 @@ declare module 'claude-code' {
       types: Record<string, string>
       // What Claude Code tells of the session only once, such as the model a resume put it on beside the person's own. `isMate`: a teammate in a pane.
       // `advisor`: the project's that a terminal started with, null for none. `isFreed`: the person gave the choice of the model back.
-      session: { resumed?: { on: string; own?: string }; own?: string | null; logo?: string | null; typed?: string | null; flagged?: unknown; isFreed?: boolean; isMate?: boolean; advisor?: string | null }
+      session: { resumed?: { on: string; own?: string }; own?: string | null; logo?: string | null; typed?: string | null; flagged?: unknown; isFreed?: boolean; isMate?: boolean; advisor?: string | null; ids?: Record<string, string> }
       // The notices that the person has read in this session, which a reload of the mod would show again.
       noticed: { lines: string[] }
       // What CLAUDE_CODE_WEB_SEARCH_MODEL said before an agent's search was held, null where it was unset, and what the mod set it to until the search is over.

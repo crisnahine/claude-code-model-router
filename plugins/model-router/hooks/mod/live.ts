@@ -234,10 +234,10 @@ const ofConversation = () => facts({
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
-  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, ids: new Map(), isPicking: undefined, skills: undefined, isTold: undefined,
+  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined,
 })
 /** Those that a reload leaves too: `keepSession` keeps them. */
-const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined })
+const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined, ids: new Map() })
 export const begin = (options: PluginOptions): Live => ({ ...ofConversation(), ...ofLoad(options), ...ofSession() })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {
@@ -363,8 +363,8 @@ export const unheld = (): Held => ({ first: null, sent: null, count: null, held:
  *  one is about to begin. A /clear empties this, so it is written again after it. What comes before the record was read waits for that, since a resume can still put it back. Never throws. */
 export function keepSession($: EngineInterface, live: Live): void {
   void live.loading?.then(() => {
-    const { resumed, own, logo, typed, flagged, mate, turn: { isFreed }, isTerminal, advisor } = live
-    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, logo, typed, flagged, isFreed, isMate: !!mate, ...(isTerminal ? { advisor } : {}) })))
+    const { resumed, own, logo, typed, flagged, mate, turn: { isFreed }, isTerminal, advisor, ids } = live
+    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, logo, typed, flagged, isFreed, isMate: !!mate, ids: Object.fromEntries(ids), ...(isTerminal ? { advisor } : {}) })))
   }).catch(() => {})
 }
 
@@ -381,6 +381,7 @@ export async function takeSession($: EngineInterface, live: Live): Promise<void>
   live.resumed ??= value.resumed
   live.logo ??= value.logo ?? null
   live.flagged ??= value.flagged
+  live.ids = new Map([...Object.entries(value.ids ?? {}), ...live.ids])
   if (value.isMate) live.mate ??= unheld()
   if (value.isFreed) live.turn.isFreed = true
   if (value.advisor === undefined || live.advisor !== undefined) return
