@@ -1,6 +1,5 @@
 // The families stand in `config/models.json`. Some lists of them are written by hand all the same: the shell scripts and the hold of a request work where
 // nothing can be read, and Claude Code loads a mod only where each variable it asks for is spelled out. Each such list has to name every family, by its strength.
-import './load.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

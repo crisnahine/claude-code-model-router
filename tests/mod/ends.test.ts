@@ -17,7 +17,8 @@ const GONE = "Agent terminated early due to an API error: There's an issue with 
 const ID = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6', fable: 'claude-fable-5-2' } as Record<string, string>
 const COUNT = Number(process.env.SWEEP ?? 6000)
 const asked = async (s: Awaited<ReturnType<typeof play>>, args = ''): Promise<string> => (await s.fire('command.run', { command: 'model-router', args })).text
-const moves = (from: string, to: string) => ({ settings: { user: { modelOverrides: { [ID[from] ?? from]: ID[to]! } } } })
+/** Entries of `modelOverrides`, by family or ID, as the person set them. */
+const entries = (moved: Record<string, string>) => ({ settings: { user: { modelOverrides: Object.fromEntries(Object.entries(moved).map(([from, to]) => [ID[from] ?? from, ID[to] ?? to])) } } })
 
 test('a failed call is offered no model whose alias a setting runs on the one that failed', async () => {
   const env = { ANTHROPIC_DEFAULT_OPUS_MODEL: ID.sonnet! }
@@ -39,10 +40,10 @@ test('the note after a redo names the model that ran', async () => {
 })
 
 test('an agent left on a conversation whose own ID modelOverrides moves is said to run on what that gives', async () => {
-  const s = await play({ model: ID.opus!, ...moves('opus', 'sonnet') })
+  const s = await play({ model: ID.opus!, ...entries({ opus: 'sonnet' }) })
   assert.match(await asked(s, 'explain'), /^`general-purpose` runs on \*\*sonnet\*\*[^\n]*\nWhy: no model is named, so it runs on its conversation's model, opus; its conversation runs claude-opus-5-6, which modelOverrides runs on sonnet;/)
   assert.match(await asked(s, 'policy'), /\| general-purpose \| sonnet \|/)
-  const plain = await play({ model: ID.opus!, ...moves('claude-opus-4-5-20251101', 'sonnet') })
+  const plain = await play({ model: ID.opus!, ...entries({ 'claude-opus-4-5-20251101': 'sonnet' }) })
   assert.match(await asked(plain, 'explain'), /runs on \*\*opus\*\*[^\n]*\nWhy: no model is named, so it runs on its conversation's model, opus; where nobody/)
 })
 
@@ -50,9 +51,6 @@ test('a refused call is said to run on nothing', async () => {
   const s = await play({ model: ID.opus!, options: { max_tier: 'haiku' }, settings: { user: { availableModels: ['sonnet', 'opus'], modelOverrides: { [ID.opus!]: ID.sonnet! } } } })
   assert.match(await asked(s, 'explain'), /^The router refuses this call [^\n]*\nWhy: max_tier is haiku, [^\n]* in availableModels or deniedModels\.\n/)
 })
-
-/** Entries of `modelOverrides`, by family or ID, as the person set them. */
-const entries = (moved: Record<string, string>) => ({ settings: { user: { modelOverrides: Object.fromEntries(Object.entries(moved).map(([from, to]) => [ID[from] ?? from, ID[to] ?? to])) } } })
 
 test('a redo climbs from the model that modelOverrides ran the last run on, in a session on an ID that an entry moves', async () => {
   // Only one entry counts for that ID, though the model it gives has one of its own.
@@ -142,12 +140,12 @@ test('one that fell back to another model, or after an answer, is said to have s
 })
 
 test('where modelOverrides may move the alias that goes out, explain says so and the note after a redo names no model', async () => {
-  const down = await play({ model: ID.fable!, options: { max_tier: 'opus' }, ...moves('opus', 'sonnet') })
+  const down = await play({ model: ID.fable!, options: { max_tier: 'opus' }, ...entries({ opus: 'sonnet' }) })
   assert.match(await asked(down, 'explain'), /runs on \*\*opus\*\*[^]*; the call goes out as opus, and modelOverrides runs one version of opus on sonnet\./)
   const said = []
   for (let n = 0; n < 5; n++) said.push(...(await down.agent({ description: `${n ? 'Redo: ' : ''}Fix it` })).context.filter(text => /This redo/.test(text)))
   assert.deepEqual(said.map(text => /This redo ran on its model at max\./.test(text)), [true])
-  const up = await play({ model: ID.opus!, ...moves('claude-haiku-4-5-20251001', 'sonnet') })
+  const up = await play({ model: ID.opus!, ...entries({ 'claude-haiku-4-5-20251001': 'sonnet' }) })
   assert.match(await asked(up, 'explain --model haiku'), /runs on \*\*haiku\*\*[^]*\nWhy: the call names a model; modelOverrides runs one version of haiku on sonnet\./)
 })
 

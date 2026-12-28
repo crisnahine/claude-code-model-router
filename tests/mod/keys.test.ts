@@ -1,7 +1,6 @@
 // What chooses a model or an effort from outside the conversation: the options, the keys of a settings file and the variables. Each stands in one table
 // (`CHOICES`, `KEYS`, `VARIABLES`), from which the settings hooks take what they look for. These tests name one that a table lacks, or a list that has to
 // stay by hand.
-import './load.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
