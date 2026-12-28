@@ -67,7 +67,7 @@ function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
     unfold: id => unfold($, id),
     open: key => openGroup($, key),
     putAway: sights => putAway($, sights),
-    look: () => nextLook($, live),
+    look: isUnnamed => nextLook($, live, isUnnamed),
   }
 }
 

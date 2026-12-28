@@ -123,7 +123,7 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48, 
   const session = kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', children: [
     kit.Box({ flexDirection: 'column', width: 20, flexGrow: 1, flexShrink: 1, children: line(kit, loosened(sessionParts(shown), columns < TINY), 'wrap') }),
     kit.Button({ key: 'route', label: isOff(shown) ? 'Turn routing on' : 'Turn routing off', ...(isOff(shown) ? { variant: 'primary' as const } : {}), onPress: () => shown.acts.route(isOff(shown) ? 'auto' : 'off') }),
-    kit.Button({ key: 'look', label: `Look: ${shown.look.name}`, onPress: shown.acts.look }),
+    kit.Button({ key: 'look', label: `Look: ${shown.look.name}`, onPress: () => shown.acts.look() }),
   ] })
   const picture = shown.look.app(kit, scene, width)
   const map = picture ? [picture] : []

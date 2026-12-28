@@ -130,7 +130,7 @@ const cutRow = (kit: Kit, agent: Agent, shown: Sized, width: number): Block => a
 type Made = { key: string; label: string; onPress: () => Promise<unknown> }
 /** Puts the failed and the stopped among the others that are over. */
 const seenOf = (trouble: readonly Agent[], { acts, manner }: Shown): Made => ({ key: 'seen', label: manner === 'spoken' ? 'mark failed and stopped agents as seen' : 'seen', onPress: () => acts.putAway(trouble.map(sightOf)) })
-const turnOf = ({ look, acts }: Shown): Made => ({ key: `look-${look.name}`, label: 'look', onPress: acts.look })
+const turnOf = ({ look, acts }: Shown): Made => ({ key: `look-${look.name}`, label: 'look', onPress: () => acts.look(true) })
 /** A line that ends with buttons, `NEAR` cells before each. */
 const withButtons = (kit: Kit, parts: readonly Part[], made: readonly Made[], paddingLeft = 0): Block => ({ rows: 1, drawn: kit.Box({ paddingLeft, justifyContent: 'space-between', columnGap: NEAR, children: [
   paneLine(kit, parts), ...made.map(one => kit.Button(one)),
@@ -175,7 +175,7 @@ function buttons(kit: Kit, shown: Shown, width: number, trouble: readonly Agent[
   const seen = trouble.length ? [seenOf(trouble, shown)] : []
   const retry: Made[] = rests.length ? [{ key: 'retry', label: `retry ${rests.join(', ')}`, onPress: acts.retry }] : []
   const short: Made[] = manner === 'spoken' ? [] : [turnOf(shown)] // a screen reader hears the same under each look
-  const looks = short.map(one => ({ ...one, label: `look: ${look.name}` }))
+  const looks = short.map(one => ({ ...one, label: `look: ${look.name}`, onPress: () => acts.look() }))
   const close: Made = { key: 'close', label: 'close', onPress: acts.close }
   // Right after the routing's button, the one for the look keeps its place from look to look, so that a second click meets it again.
   const all = [route, ...looks, ...seen, ...retry, close]

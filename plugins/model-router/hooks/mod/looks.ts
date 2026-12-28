@@ -69,12 +69,14 @@ async function save($: EngineInterface, live: Live): Promise<string | null> {
   return why === null ? null : `Only this session shows ${lookNamed(on).title}. ${why}`
 }
 
-/** Saves once no other press came for a moment, one save after the other. Where it can't, the person is told once. */
-function saveSoon($: EngineInterface, live: Live): void {
+/** Saves once no other press came for a moment, one save after the other. Where it can't, the person is told once. `isUnnamed`: nothing in the pane names
+ *  the look, so a line does. */
+function saveSoon($: EngineInterface, live: Live, isUnnamed = false): void {
   live.lookSoon?.cancel()
   live.lookSoon = $.clock.after(SAVE_MS, () => {
     live.lookSaved = live.lookSaved.then(async () => {
       const { value: kept } = await $.state.get(LOOK)
+      if (isUnnamed && kept) $.ui.toast(`The pane shows ${lookNamed(kept.on).title} now.`)
       const why = await save($, live)
       if (why && !kept?.isHeld) $.ui.toast(unmarked(why))
     }).catch(() => {})
@@ -82,10 +84,10 @@ function saveSoon($: EngineInterface, live: Live): void {
 }
 
 /** The pane's own button: the next look, at once. */
-export async function nextLook($: EngineInterface, live: Live): Promise<void> {
+export async function nextLook($: EngineInterface, live: Live, isUnnamed?: boolean): Promise<void> {
   const on = await turn($, live, nextTo)
   if (!live.look?.isHeld) void saves(() => $.store.set(UNSAVED, live.look))
-  saveSoon($, live)
+  saveSoon($, live, isUnnamed)
   focusOn($, `look-${on}`)
 }
 

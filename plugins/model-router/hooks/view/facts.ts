@@ -8,8 +8,8 @@ import { chip, clock, held, joined, lasted, modelName, short, size, stateColor, 
 import type { Manner, Part, State } from './marks'
 import { effortPart, whyParts } from './parts'
 
-/** What a press runs. */
-export type Acts = { route: (to: 'auto' | 'off') => Promise<unknown>; retry: () => Promise<unknown>; close: () => Promise<unknown>; unfold: (id: string) => Promise<unknown>; open: (group: string) => Promise<unknown>; putAway: (sights: readonly string[]) => Promise<unknown>; look: () => Promise<unknown> }
+/** What a press runs. `look` takes whether its button had no room for the name of the look. */
+export type Acts = { route: (to: 'auto' | 'off') => Promise<unknown>; retry: () => Promise<unknown>; close: () => Promise<unknown>; unfold: (id: string) => Promise<unknown>; open: (group: string) => Promise<unknown>; putAway: (sights: readonly string[]) => Promise<unknown>; look: (isUnnamed?: boolean) => Promise<unknown> }
 /** `gone`: the agents with no row on the board, read where the person opened a group (`open`). `seen`: the failures they put away. */
 export type Shown = { view?: Routes; board?: Board; gone?: readonly Gone[]; unfolded?: string | null; open?: string | null; seen?: readonly string[]; now: number; manner: Manner; look: Look; acts: Acts }
 

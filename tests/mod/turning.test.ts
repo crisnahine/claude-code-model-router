@@ -202,6 +202,21 @@ test('what the person then sets in /config, or saves in another session, counts 
   assert.equal(await onIn(s), FIRST)
 })
 
+test('where the button has no room for the name of the look, a line says which one is on once the presses end', async () => {
+  const { s } = await opened()
+  await s.turn()
+  for (let n = 0; n < 12; n++) await s.agent({ description: `part ${n}`, model: 'haiku' })
+  await s.rest()
+  const low = async (): Promise<any> => button(await draw(s, 'terminal', 76, 5))
+  assert.equal((await low()).label, 'look')
+  for (let n = 0; n < 3; n++) await (await low()).onPress()
+  await wait(SAVED)
+  assert.deepEqual(s.seen.toasts, [`The pane shows ${lookNamed(after(FIRST, 3) as typeof FIRST).title} now.`])
+  await press(s)
+  await wait(SAVED)
+  assert.equal(s.seen.toasts.length, 1, 'a button that names it needs no line')
+})
+
 test('the command goes to the next look or to the one named and saves it, and a wrong name gets the names', async () => {
   const { s, saves } = await opened()
   s.engine.hasRoom = true
