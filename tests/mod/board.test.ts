@@ -41,8 +41,8 @@ function figures(rows: readonly string[], manner: 'bars' | 'plain'): string {
   const wide = manner === 'bars' ? 2 : 3
   let [text, at] = ['', 0]
   while (at < rows[0]!.length) {
-    const dot = rows[2]![at]!
-    if ('▖.,'.includes(dot) && rows[0]![at] === ' ' && rows[1]![at] === ' ') { text += dot === ',' ? '' : '.'; at += 2; continue }
+    const mark = ({ '▖': '.', '.': '.', '▞': ',', ',': ',' } as Record<string, string>)[rows[2]![at]!]
+    if (mark && rows[0]![at] === ' ' && rows[1]![at] === ' ') { text += mark; at += 2; continue }
     const one = SHAPES[manner]![rows.map(row => row.slice(at, at + wide)).join('')]
     assert.ok(one, `no figure: ${JSON.stringify(rows.map(row => row.slice(at, at + wide)))}`)
     text += one
@@ -73,6 +73,15 @@ test('the large figures are the counts and the cost of the session, however many
       const failed = [...Array(Math.min(30, count) - 3).keys()].filter(at => at % 11 === 4).length
       assert.deepEqual(read(boardLines(props.face, 'airy', 110, manner), manner), { working: '3', failed: `${failed}`, done: `${count - 3 - failed}`, cost: (count * 1.27).toFixed(2) }, `${count} as ${manner}`)
     }
+  }
+})
+
+test('a sum of thousands has a comma that nobody can read as a point, with its cents and without', () => {
+  const face = { counts: { working: 3 }, spent: '$1,285.57', models: [] }
+  for (const manner of ['bars', 'plain'] as const) {
+    const widths = [...Array(90).keys()].map(at => at + 30)
+    const costs = widths.map(width => boardLines(face, 'airy', width, manner)).filter(lines => lines[0]?.some(({ text }) => text === '$')).map(lines => read(lines, manner).cost)
+    assert.deepEqual([...new Set(costs)], ['1,286', '1,285.57'], manner)
   }
 })
 
