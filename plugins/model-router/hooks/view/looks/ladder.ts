@@ -3,7 +3,7 @@ import { ladderLines } from '../ladder'
 import type { Ladder } from '../ladder'
 import { paneLine } from '../marks'
 import { mapOf, WIDEST } from '../svg'
-import { MARKS, SLIM, workLines } from './look'
+import { MARKS, modelLines, SLIM } from './look'
 import type { Look } from './look'
 import type { Scene } from './scene'
 
@@ -21,6 +21,6 @@ export const ladder: Look = {
   },
   app: (kit, scene, width, room = width) => {
     if (!scene.models.length) return undefined
-    return !scene.counts.length && room < SLIM ? workLines(kit, scene.models) : kit.Svg({ ...mapOf(ladderIn(scene), width), width: WIDEST })
+    return room < SLIM ? modelLines(kit, scene) : kit.Svg({ ...mapOf(ladderIn(scene), width), width: WIDEST })
   },
 }

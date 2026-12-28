@@ -520,7 +520,7 @@ test('an app\'s narrowest map has room for its words and for each mark, and coun
   assert.match(alt, /Sonnet: 20 done, 20 moved from Opus\. Haiku: 20 done\.$/)
   const board = { ...BOARD, agents: [DONE, FAILED] }
   // A side bar of VS Code as it opens has 29 columns for the pane, two of them its own padding.
-  const maps = [20, 29, 40, 120].map(columns => all(appPane(kit(), shown({ manner: 'app', board }), 'vscode', columns), 'Svg').find(({ props }) => props.alt.startsWith('Where'))!.props)
+  const maps = [24, 29, 40, 120].map(columns => all(appPane(kit(), shown({ manner: 'app', board }), 'vscode', columns), 'Svg').find(({ props }) => props.alt.startsWith('Where'))!.props)
   assert.deepEqual(maps.map(({ source }) => /^<svg [^>]*? width="(\d+)"/.exec(source)![1]), ['220', '220', '300', '940'])
   assert.ok(maps.every(({ width }) => width === 2000), 'an app shrinks it to the pane, as wide as the cards under it')
   assert.deepEqual(maps.map(({ source }) => source.includes('$0.061')), [false, false, true, true], 'a narrow one leaves the costs to the cards')
@@ -869,7 +869,7 @@ test('in an app the same stands above the buttons in each look and at each size,
 test("above VS Code's prompt the pane is as high as it can be there in each look, since it stands on its lower edge and a lower one would move the buttons", () => {
   const [HIGHEST, ROW] = [273, 19.4] // pixels, measured in VS Code: the most that the pane has there, and a row
   for (const name of ['cast', 'night', 'board', 'tide', 'ladder']) for (const board of [BOARD, { ...BOARD, agents: [] }]) {
-    const least = appPane(kit(), shown({ manner: 'app', look: lookNamed(name), board }), 'vscode', 90, 14).props.minHeight * ROW
+    const least = (appPane(kit(), shown({ manner: 'app', look: lookNamed(name), board }), 'vscode', 90, 14) as any).props.minHeight * ROW
     assert.ok(least >= HIGHEST && least < HIGHEST + 0.5, `${name}: ${least}, and with more the pane would scroll for nothing`)
     assert.equal((appPane(kit(), shown({ manner: 'app', look: lookNamed(name), board }), 'desktop', 90, 14) as any).props.minHeight, undefined, 'the desktop app has it beside the chat')
   }

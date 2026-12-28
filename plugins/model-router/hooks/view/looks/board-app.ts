@@ -5,7 +5,7 @@ import { cut, familyOf, modelName, money } from '../marks'
 import type { State } from '../marks'
 import { LESS, modelIcon, svg } from '../svg'
 import { faceOf, PAIRS } from './board-lines'
-import { SLIM, workLines } from './look'
+import { modelLines, SLIM } from './look'
 import type { AppKit, Line } from './look'
 import type { Scene } from './scene'
 
@@ -51,7 +51,7 @@ const LETTER = 8 // about, of the words beside them
 export function appBoard(kit: AppKit, scene: Scene, width: number, room = width): RenderElement | undefined {
   const { models, cost, whole } = scene
   if (!models.length) return undefined
-  if (!scene.counts.length && room < SLIM) return workLines(kit, models)
+  if (!scene.counts.length && room < SLIM) return modelLines(kit, scene)
   const mark = (name: string): RenderElement => kit.Svg({ source: modelIcon(name), width: 14, height: 17, alt: '' })
   if (!scene.counts.length) {
     return kit.Box({ flexDirection: 'column', rowGap: 0.3, children: models.map(({ name, work, out }) => kit.Box({ columnGap: 0.6, alignItems: 'flex-start', flexWrap: 'nowrap', children: [mark(name),

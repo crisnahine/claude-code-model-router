@@ -1,6 +1,6 @@
 // The cast: a small figure for each model, the weakest on the left. One with an agent at work has its colour and moves now and then, and one with nothing to do
 // sleeps. A moved agent is a parcel that goes over their heads.
-import { BAD, chip, cut, dollars, familyOf, isBad, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, paneLine, rowsIn, sign, size, stateColor, stateMark, styleOf } from '../marks'
+import { BAD, chip, cut, dollars, familyOf, isBad, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, paneLine, rowsIn, sign, size } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { shortSumOf, wrapped } from '../ladder'
 import { altOf, plays, svg } from '../svg'
@@ -8,16 +8,14 @@ import { ASLEEP, castRows, lengthOf, moveOf, overOf, restOf } from './cast-lines
 import type { Act, Event, Player, Stage, Stance } from './cast-lines'
 import { acrossOf, figureOf, REST, shapesOf, sizeOf, SORRY } from './figures'
 import type { Eyes } from './figures'
-import { linesFor, MARKS, smallText } from './look'
+import { MARKS, modelLines, NONE, smallText, statesIn } from './look'
 import type { Icon, Look, Picture } from './look'
 import type { Model, Scene } from './scene'
 
 const LATELY = 3000 // an event this old is over. The pane is drawn once a second
 const TOGETHER = 500 // events of an app that are no further apart play at once
 const [WORDS, MOST] = [8, 16] // the cells beside a figure
-const NONE = 'no agent'
 const IDLE = 'asleep' // a model that rests is one that failed calls
-const TOLD: readonly State[] = ['working', 'failed', 'stopped', 'waiting']
 
 /** A sum in full, then in fewer letters: "$14.51", "$15". */
 const briefly = (usd: number): string[] => [money(usd), ...(usd >= 0.01 && usd < 1 ? [`$${usd.toFixed(2)}`] : []), ...(usd >= 10 ? [dollars(usd)] : [])]
@@ -29,16 +27,6 @@ function first(of: readonly (readonly Part[])[], room: number, manner: Manner): 
   return some ? [...some] : [{ ...of.at(-1)![0]!, text: cut(of.at(-1)!.map(({ text }) => text).join(''), room, manner) }]
 }
 
-/** How many of a model's agents work, failed, were stopped or wait, each number after its mark: with gaps, without, and with the last left out one by one. */
-function statesIn({ name, states }: Model, manner: Manner): Part[][] {
-  const each = (gap: string): Part[][] => TOLD.flatMap(state => {
-    const color = stateColor(state) ?? styleOf(name)?.[manner === 'app' ? 'mid' : 'color'] // an app has no theme color for some of the models
-    return states[state] ? [[{ text: `${stateMark(state, manner)}${gap}`, ...(color ? { color } : {}), strong: true as const }, { text: String(states[state]), strong: true as const }]] : []
-  })
-  const [wide, tight] = [each(' '), each('')]
-  return [wide, ...tight.map((_, left) => tight.slice(0, tight.length - left))].filter(({ length }) => length).map(spaced)
-}
-const spaced = (groups: readonly Part[][]): Part[] => groups.flatMap((group, at) => (at ? [{ text: ' ' }, ...group] : group))
 const unseen = ({ agents }: Scene, at: number, state: State): boolean => agents.some(one => one.at === at && one.state === state && !one.isSeen)
 /** What a model's figure shows of its agents. */
 function faceOf(scene: Scene, at: number): { isLit: boolean; isBusy: boolean; eyes: Eyes } {
@@ -233,11 +221,7 @@ export const cast: Look = {
     const [cells, letters] = [DIGIT, LETTER].map(one => Math.floor((width / all.length - SPACE) / one)) as [number, number]
     const isNarrow = Math.min(width, room) / all.length < PIXELS
     if (isNarrow || isNew) {
-      const lines = linesFor(kit, scene.models, name => face('working', name), model => {
-        const [{ name, work, out, count }, [, told]] = [model, statesIn(model, 'app')]
-        const rest = out ?? (count ? `${count} in all` : isNew ? work ?? NONE : NONE)
-        return [{ text: modelName(name), strong: true }, ...(told ? [{ text: ' ' }, ...told] : []), { text: `\u00a0· ${rest}`, dim: true }]
-      })
+      const lines = modelLines(kit, scene, name => face('working', name))
       return isNarrow ? lines : kit.Box({ flexDirection: 'column', rowGap: 0.8, children: [kit.Svg(pictureOf(scene, width)), lines] })
     }
     return kit.Box({ flexDirection: 'column', children: [kit.Svg(pictureOf(scene, width)), kit.Box({ flexWrap: 'nowrap', alignItems: 'flex-start', children: all.map((model, spot) =>

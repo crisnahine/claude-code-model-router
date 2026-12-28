@@ -2,7 +2,7 @@
 // screen reader are the pane's own, the same under each look.
 import type { Elements, RenderElement } from 'claude-code'
 import type { LookName } from '../../core/config'
-import { markOf, modelName, sign } from '../marks'
+import { markOf, modelName, sign, stateColor, stateMark, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { modelIcon, stateIcon } from '../svg'
 import type { Model, Scene } from './scene'
@@ -51,17 +51,30 @@ export type Look = {
 export const smallText = (kit: AppKit, parts: readonly Part[]): RenderElement => kit.Text({ size: 'footnote', tabular: true, children: parts.map(({ text, color, dim, strong }) =>
   kit.Text({ ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), children: text })) })
 
-/** Each model in a line of its own beside its mark, where an app has no room for more. */
-export const linesFor = (kit: AppKit, models: readonly Model[], iconOf: (name: string) => Icon, says: (model: Model) => readonly Part[]): RenderElement =>
-  // Numbers, since down a column VS Code draws the steps `xs` and `sm` as none.
-  kit.Box({ flexDirection: 'column', rowGap: 0.5, children: models.map(model => kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [
-    kit.Svg({ ...iconOf(model.name), alt: '' }), kit.Box({ flexDirection: 'column', flexShrink: 1, children: smallText(kit, says(model)) })] })) })
+export const NONE = 'no agent'
+const TOLD: readonly State[] = ['working', 'failed', 'stopped', 'waiting']
+/** How many of a model's agents work, failed, were stopped or wait, each number after its mark: with gaps, without, and with the last left out one by one. */
+export function statesIn({ name, states }: Model, manner: Manner): Part[][] {
+  const each = (gap: string): Part[][] => TOLD.flatMap(state => {
+    const color = stateColor(state) ?? styleOf(name)?.[manner === 'app' ? 'mid' : 'color'] // an app has no theme color for some of the models
+    return states[state] ? [[{ text: `${stateMark(state, manner)}${gap}`, ...(color ? { color } : {}), strong: true as const }, { text: String(states[state]), strong: true as const }]] : []
+  })
+  const [wide, tight] = [each(' '), each('')]
+  return [wide, ...tight.map((_, left) => tight.slice(0, tight.length - left))].filter(({ length }) => length).map(spaced)
+}
+const spaced = (groups: readonly Part[][]): Part[] => groups.flatMap((group, at) => (at ? [{ text: ' ' }, ...group] : group))
 
 /** With less of an app's room than this, in pixels, two columns of words don't fit beside each other, nor does a picture with words keep them readable. */
 export const SLIM = 176
-/** Before the first agent: which work each model gets. */
-export const workLines = (kit: AppKit, models: readonly Model[]): RenderElement =>
-  linesFor(kit, models, MARKS.modelIcon, ({ name, work, out }) => [{ text: modelName(name), strong: true }, { text: `\u00a0· ${out ?? work ?? 'no agent'}`, dim: true }])
+/** Each model in a line of its own beside its mark, where an app has no room for more: how its agents do, or before the first one which work it gets. */
+export const modelLines = (kit: AppKit, { models, counts }: Scene, iconOf: (name: string) => Icon = MARKS.modelIcon): RenderElement =>
+  // Numbers, since down a column VS Code draws the steps `xs` and `sm` as none.
+  kit.Box({ flexDirection: 'column', rowGap: 0.5, children: models.map(model => {
+    const [{ name, work, out, count }, [, told]] = [model, statesIn(model, 'app')]
+    const rest = out ?? (count ? `${count} in all` : counts.length ? NONE : work ?? NONE)
+    const says: Part[] = [{ text: modelName(name), strong: true }, ...(told ? [{ text: ' ' }, ...told] : []), { text: `\u00a0· ${rest}`, dim: true }]
+    return kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [kit.Svg({ ...iconOf(name), alt: '' }), kit.Box({ flexDirection: 'column', flexShrink: 1, children: smallText(kit, says) })] })
+  }) })
 
 /** The marks of a look that brings none of its own. */
 export const MARKS: Pick<Look, 'sign' | 'mark' | 'stateIcon' | 'modelIcon'> = {

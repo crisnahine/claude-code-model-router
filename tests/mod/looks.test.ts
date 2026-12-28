@@ -332,3 +332,12 @@ test("before the first agent the narrowest pane of an app has each look's words 
     assert.ok(all(drawn, 'Svg').every(({ props }) => !props.source.includes('<text')), `${look.name}: no picture shrinks its words`)
   }
 })
+
+test("with agents too no look shrinks its words in an app's narrowest pane, and each says how many ran on a model", () => {
+  const { board, gone } = session(45, 4)
+  for (const look of Object.values(LOOKS)) {
+    const drawn = look.app(kit(), sceneOf({ view: VIEW, board, gone, now: NOW, manner: 'app' }), 220, 104) as any
+    assert.ok(all(drawn, 'Svg').every(({ props }) => !props.source.includes('<text') || props.width <= 104), `${look.name}: no picture shrinks its words`)
+    for (const [name, count] of [['Opus', 11], ['Haiku', 12]] as const) assert.match(said(drawn).join(' ').split(name).at(-1)!, new RegExp(`^[^A-Z]*\\b${count}\\b`), look.name)
+  }
+})
