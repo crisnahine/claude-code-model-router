@@ -893,7 +893,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 - A `claude -p` run with a limit on turns or dollars gets no ask at all, since nothing here tells how much of it is used.
 - A conversation forked with `--fork-session` starts without the first one's record: the runs a redo climbs from, the models you asked for and the unchecked work. Claude is also told again what a brief needs.
 
-**In Claude Code's auto mode**, the hook sets an agent's model and effort after the call was reviewed. Claude Code can then deny the call with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again with both in place ([changed calls](https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode)). In a session above `high` this goes for each agent whose effort the hook holds. A call that names a model inside your limits and an effort goes out as it is.
+**In Claude Code's auto mode**, the hook sets an agent's model and effort after the call was reviewed. In some cases Claude Code then denies the call with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again with both in place ([changed calls](https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode)). In a session above `high` this goes for each agent whose effort the hook holds. A call that names a model inside your limits and an effort goes out as it is.
 
 ### Without Node.js
 
