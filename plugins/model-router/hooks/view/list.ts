@@ -4,7 +4,7 @@ import { counts, total } from './facts'
 import type { Shown } from './facts'
 import { endOf } from './ladder'
 import type { Agent, Gone, Past, Route } from './ladder'
-import { clock, stateOf } from './marks'
+import { clock, isBad, stateOf } from './marks'
 
 const HOUR = 3_600_000
 const HOURS = 12 // for as long an hour has a group of its own, and an older one goes into its day's
@@ -15,7 +15,7 @@ const dayOf = (at: number): number => new Date(at).setHours(0, 0, 0, 0)
 
 /** What tells that the person has seen how an agent ended. One that goes on after that and fails again is new. */
 export const sightOf = ({ id, ms }: Agent): string => `${id} ${ms ?? '-'}`
-export const isTrouble = ({ status }: Pick<Agent, 'status'>): boolean => ['failed', 'stopped'].includes(stateOf(status))
+export const isTrouble = ({ status }: Pick<Agent, 'status'>): boolean => isBad(stateOf(status))
 
 export type Sorted = { working: Agent[]; trouble: Agent[]; ended: Agent[] }
 /** `working` has those that wait for a message too, after the ones at work. */

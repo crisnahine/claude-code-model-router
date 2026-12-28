@@ -1,5 +1,5 @@
 // The session over time: how many agents of each model worked at each moment, in as many columns as a drawing has. Nothing here draws.
-import { clock } from '../marks'
+import { clock, isBad } from '../marks'
 import type { Run, Scene } from './scene'
 
 /** `counts` go as the scene's models do, at the moment of the column when the most agents worked. Null stands for a pause that is folded away. */
@@ -93,7 +93,7 @@ export function tideOf({ models, runs, now }: Pick<Scene, 'models' | 'runs' | 'n
     }
   }
   for (const { run: { state, ended, isSeen } } of drawn) {
-    if (ended === undefined || (state !== 'failed' && state !== 'stopped')) continue
+    if (ended === undefined || !isBad(state)) continue
     const place = columnAt(ended - 1)
     const one = columns[place]
     const weight = (mark?: string, seen?: true): number => (mark ? (seen ? 0 : 2) + (mark === 'failed' ? 2 : 1) : 0)

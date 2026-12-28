@@ -1,7 +1,7 @@
 // The tide in an app: the curve as a picture with no ground and no words of its own, since an app doesn't say whether its page is dark, and around it the words
 // in the app's own text. The picture is the same until the curve changes.
 import type { RenderElement } from 'claude-code'
-import { BAD, FAMILIES, familyOf, HALTED, modelName, NEUTRAL } from '../marks'
+import { BAD, FAMILIES, familyOf, HALTED, isBad, modelName, NEUTRAL } from '../marks'
 import type { Part } from '../marks'
 import { shortSumOf } from '../ladder'
 import { plays, svg, WIDEST } from '../svg'
@@ -33,7 +33,7 @@ function changeOf({ runs, agents, now }: Scene): Change | undefined {
   const started = agents.filter(one => one.state === 'working' && isNew(one.started)).at(-1)
   if (started) return { kind: 'start', at: started.at, ...(started.from === undefined ? {} : { from: started.from }) }
   const ended = runs.filter(one => isNew(one.ended)).at(-1)
-  return ended && { kind: ended.state === 'failed' || ended.state === 'stopped' ? 'failed' : 'end', at: ended.at }
+  return ended && { kind: isBad(ended.state) ? 'failed' : 'end', at: ended.at }
 }
 
 const round = (n: number): number => Math.round(n * 10) / 10

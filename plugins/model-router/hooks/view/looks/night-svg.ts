@@ -2,7 +2,7 @@
 // as the picture of an agent that has just started or ended is shown, and the picture then stands as it would without.
 import { sumOf } from '../../core/usage'
 import { wrapped } from '../ladder'
-import { cut, MODEL, modelName } from '../marks'
+import { cut, isBad, MODEL, modelName } from '../marks'
 import type { State } from '../marks'
 import { bars, EDGE, FACE, FAILED, FAINT, GROUND, INK, plays, shadeOf, svg, words } from '../svg'
 import { DARK, floorSum, lampOf, NIGHT, PORTER, STOPPED, WALL, windowsOf } from './night-house'
@@ -32,7 +32,7 @@ const FRESH = 4000 // the picture of an event is drawn again until then, always 
 function eventOf({ agents, now }: Scene): Event | undefined {
   const all = agents.flatMap((agent): Event[] => [
     ...(agent.started === undefined || agent.state !== 'working' ? [] : [{ agent, kind: 'start' as const, at: agent.started }]),
-    ...(agent.ended === undefined || agent.state === 'working' ? [] : [{ agent, kind: agent.state === 'failed' || agent.state === 'stopped' ? 'fail' as const : 'over' as const, at: agent.ended }]),
+    ...(agent.ended === undefined || agent.state === 'working' ? [] : [{ agent, kind: isBad(agent.state) ? 'fail' as const : 'over' as const, at: agent.ended }]),
   ])
   const last = all.reduce<Event | undefined>((late, one) => (late && late.at >= one.at ? late : one), undefined)
   return last && now - last.at < FRESH ? last : undefined
@@ -52,7 +52,7 @@ function windowAt(light: Light, x: number, y: number, color: string, event?: Eve
 /** The first of these that a floor has says how it stands. */
 const standsOf = ({ rooms, count, isOut }: Floor, working: number): [text: string, isLit?: true] => {
   if (working) return [`${working} working`, true]
-  const [bad, waits] = [rooms.filter(({ light }) => light === 'failed' || light === 'stopped').length, rooms.filter(({ light }) => light === 'waiting').length]
+  const [bad, waits] = [rooms.filter(({ light }) => isBad(light)).length, rooms.filter(({ light }) => light === 'waiting').length]
   return [bad ? `${bad} to look at` : waits ? `${waits} waiting` : isOut ? 'not in use' : count ? 'quiet' : '']
 }
 

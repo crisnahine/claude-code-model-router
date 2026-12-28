@@ -1,7 +1,7 @@
 // The tide: the session as a curve over time, the newest at its right edge. Its height is how many agents worked at once, with an area for each model.
 import type { RenderElement } from 'claude-code'
 import { wrapped } from '../ladder'
-import { modelName, rowsIn, styleOf } from '../marks'
+import { isBad, modelName, rowsIn, styleOf } from '../marks'
 import { MARKS } from './look'
 import type { Look, Picture, TerminalKit } from './look'
 import type { Scene } from './scene'
@@ -21,7 +21,7 @@ const countOf = ({ models }: Scene): number => models.reduce((sum, { count }) =>
 /** What the file that moves the curve goes by: a change of it is an agent that started, was moved, ended or failed. */
 function newsOf({ runs, agents, now }: Scene): News {
   const last = agents.filter(({ state, started }) => state === 'working' && started !== undefined).reduce<Scene['agents'][number] | undefined>((one, other) => (one && one.started! > other.started! ? one : other), undefined)
-  return { trouble: runs.filter(({ state }) => state === 'failed' || state === 'stopped').length, isFresh: !!last && now - last.started! < FRESH_MS,
+  return { trouble: runs.filter(({ state }) => isBad(state)).length, isFresh: !!last && now - last.started! < FRESH_MS,
     ...(last ? { last: { id: last.id, at: last.at, ...(last.from === undefined ? {} : { from: last.from }) } } : {}) }
 }
 

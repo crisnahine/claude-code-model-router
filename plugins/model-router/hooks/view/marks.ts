@@ -42,6 +42,9 @@ export function stateOf(status: string): State {
   return status === 'idle' || status === 'waiting' ? 'waiting' : 'working'
 }
 
+/** Whether an agent, or its light, stands for a failure or a stop. */
+export const isBad = (state: string): state is 'failed' | 'stopped' => state === 'failed' || state === 'stopped'
+
 /** Before a group that a press opens, and one that is open. */
 export const foldMark = (isOpen: boolean, manner: Manner): string => (manner === 'plain' ? (isOpen ? '-' : '+') : isOpen ? '▾' : '▸')
 export const stateMark = (state: State, manner: Manner): string => STATES[state][manner === 'plain' ? 'plain' : 'mark']

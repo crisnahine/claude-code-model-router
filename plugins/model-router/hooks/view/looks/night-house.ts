@@ -1,7 +1,7 @@
 // The house of the night shift in a terminal's cells: a floor for each model, a window for each agent, and the porter in the lift. The moving part draws
 // it too, so nothing here asks for more than what it is given.
 import { wrapped } from '../ladder'
-import { chip, cut, dollars, MODEL, modelName, money, styleOf } from '../marks'
+import { chip, cut, dollars, isBad, MODEL, modelName, money, styleOf } from '../marks'
 import type { Manner, Part } from '../marks'
 
 /** What a window shows. `dark`: the agent is over, or the person has seen how it ended. */
@@ -67,7 +67,7 @@ function windowCell({ light }: Room, model: string, manner: Manner, up?: number)
   const { windows, up: steps } = glyphsOf(manner)
   if (up === undefined ? light === 'dark' : up < 0) return { text: windows.dark, color: DARK }
   if (up !== undefined) return { text: steps[Math.min(up, 2)]!, color: lampOf(model) }
-  return { text: windows[light], color: light === 'failed' ? FAILED : light === 'stopped' ? STOPPED : lampOf(model), ...(light === 'failed' || light === 'stopped' ? { strong: true as const } : {}) }
+  return { text: windows[light], color: light === 'failed' ? FAILED : light === 'stopped' ? STOPPED : lampOf(model), ...(isBad(light) ? { strong: true as const } : {}) }
 }
 
 // He looks ahead, or to the side as he rides. `eyes`: the cells of his lower row with a black eye in them.

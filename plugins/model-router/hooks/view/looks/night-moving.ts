@@ -2,7 +2,7 @@
 // file on its own drawing thread. Between two events no timer runs, so a house at rest costs nothing.
 import type { ClientModule } from 'claude-code'
 import type { Manner } from '../marks'
-import { rowsIn } from '../marks'
+import { isBad, rowsIn } from '../marks'
 import { houseRows } from './night-house'
 import type { House, Light, Motion, Size } from './night-house'
 
@@ -44,7 +44,7 @@ function note(shift: Shift, house: House, isStill: boolean): void {
       const from = old?.light === 'working' ? old.floor : house.from[id]
       shift.events.set(id, { kind: 'start', at: shift.beat })
       if (id === house.last) shift.ride = { stops: from === undefined ? [here, floor] : [here, from, floor], at: shift.beat, id, isMoved: from !== undefined }
-    } else if (old?.light === 'working' && light !== 'working') shift.events.set(id, { kind: light === 'failed' || light === 'stopped' ? 'fail' : 'over', at: shift.beat })
+    } else if (old?.light === 'working' && light !== 'working') shift.events.set(id, { kind: isBad(light) ? 'fail' : 'over', at: shift.beat })
   }
   Object.assign(shift, { known: next, lift: house.lift })
 }

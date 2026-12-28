@@ -1,6 +1,6 @@
 // The cast: a small figure for each model, the weakest on the left. One with an agent at work has its colour and moves now and then, and one with nothing to do
 // sleeps. A moved agent is a parcel that goes over their heads.
-import { BAD, chip, cut, dollars, familyOf, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, paneLine, rowsIn, sign, size, stateColor, stateMark, styleOf } from '../marks'
+import { BAD, chip, cut, dollars, familyOf, isBad, MODEL, modelMark, modelName, money, NEUTRAL, ORDER, paneLine, rowsIn, sign, size, stateColor, stateMark, styleOf } from '../marks'
 import type { Manner, Part, State } from '../marks'
 import { shortSumOf, wrapped } from '../ladder'
 import { altOf, plays, svg } from '../svg'
@@ -197,7 +197,7 @@ const BADGE = { failed: BAD, stopped: '#E0A21B' } as const
 function face(state: State, model: string | undefined): Icon {
   const name = model ?? ''
   const { width, height } = sizeOf(name)
-  const isLit = state === 'working' || state === 'failed' || state === 'stopped'
+  const isLit = state === 'working' || isBad(state)
   const scale = FACE.height / (height - 16)
   const drawn = shapesOf(name, state === 'failed' ? SORRY : REST, state === 'failed' ? 'cross' : state === 'working' || state === 'waiting' ? 'open' : 'shut', isLit ? figureOf(name).body : NEUTRAL)
   const badge = state === 'failed' ? `<circle cx="18" cy="4" r="4" fill="${BADGE.failed}"/><path d="M16.4 2.4l3.2 3.2m0-3.2l-3.2 3.2" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round"/>`
