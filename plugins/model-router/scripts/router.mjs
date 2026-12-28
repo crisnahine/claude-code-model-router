@@ -4292,7 +4292,6 @@ function checkIn(line, where, posix, deep = 0) {
   }
   return first;
 }
-var isCheckAnyway = (line, where, posix) => checkIn(line, { ...where, changed: /* @__PURE__ */ new Set() }, posix) !== null;
 var REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error|<tool_use_error>|\[Tool call |Exit code 137\n(?:[^]*\n)?\[Request interrupted )/;
 var UNSTARTED = [
   /^(?:.{0,200}: )?[Cc]ommand not found(?:: \S+)?$/m,
@@ -4528,8 +4527,15 @@ function showsPass(check, output) {
   return rest.every((row) => AROUND.test(row)) && isQuiet(check) && !pipe.some((one) => SHORT.test(one)) || !check.isElse && TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !HELP.test(shown2) && !isTroubled(0);
 }
 var isOpen = (check, output) => BACKGROUND.test(output) || (check.isLost || check.isElse) && !showsPass(check, output);
-var backgroundOf = (output) => BACKGROUND.exec(output)?.[1] ?? null;
-function hasPassed(check, read3) {
+function verdictOn(line, { tool, output, isError = false }, where) {
+  const isPosix = tool === "Bash";
+  const check = checkIn(line, where, isPosix);
+  if (!check || neverRan(check, output, isError)) return null;
+  return { check, isPassed: !isError && !isOpen(check, output), away: BACKGROUND.exec(output)?.[1] ?? null, isAnyway: checkIn(line, { ...where, changed: /* @__PURE__ */ new Set() }, isPosix) !== null };
+}
+var settles = ({ isPassed, away }, hasChanged) => isPassed || !hasChanged && !away;
+function sawPass(check, id, named3, read3) {
+  if (!named3.includes(`${id}.output`)) return false;
   const text2 = plain2(read3).replace(/^ *\d+\t/gm, "");
   const codes = [...text2.matchAll(/^\[(?:exited with code (\d+)|killed)\]$/gm)].map(([, code]) => code);
   const own2 = text2.replace(/^\[exited with code 0\]$/gm, "");
@@ -5515,10 +5521,10 @@ async function checksIn({ host: host2, input }, { steps }, root, writes, work, l
   let next = 0;
   for (const step2 of [...steps].sort((a, b) => a.at - b.at)) {
     const { tool, input: { command }, cwd, output, at } = step2;
-    for (const [id2, { check, at: started2, ran: ran3 }] of LOOKS.includes(tool) ? away : []) {
-      if (!String(fileOf(step2) ?? command).includes(`${id2}.output`) || !hasPassed(check, output)) continue;
-      away.delete(id2);
-      if (ran3) ran3.isError = false;
+    for (const [id, { check, at: started2, ran: ran3 }] of LOOKS.includes(tool) ? away : []) {
+      if (!sawPass(check, id, String(fileOf(step2) ?? command), output)) continue;
+      away.delete(id);
+      if (ran3) ran3.isPassed = true;
       else passed.push(started2);
     }
     if (!SHELLS.includes(tool) || typeof command !== "string") continue;
@@ -5526,13 +5532,12 @@ async function checksIn({ host: host2, input }, { steps }, root, writes, work, l
     const folder = cwd || String(input.cwd ?? root);
     if (!folders.has(folder)) folders.set(folder, await real2(folder));
     const where = { cwd: folders.get(folder), root, home: slashed(host2.home), changed };
-    const ran2 = checkIn(command, where, tool === "Bash");
-    if (!ran2 || neverRan(ran2, output, step2.isError)) continue;
-    const own2 = { ...step2, isError: step2.isError || isOpen(ran2, output), isAnyway: isCheckAnyway(command, where, tool === "Bash") };
-    found.push(own2);
-    const id = backgroundOf(output);
-    if (id) away.set(id, { check: ran2, at, ran: own2 });
-    if (!own2.isError) changed.clear();
+    const verdict = verdictOn(command, step2, where);
+    if (!verdict) continue;
+    const ran2 = { ...step2, ...verdict };
+    found.push(ran2);
+    if (ran2.away) away.set(ran2.away, { check: ran2.check, at, ran: ran2 });
+    if (ran2.isPassed) changed.clear();
   }
   return { found, passed, away };
 }
@@ -5709,9 +5714,9 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const changed = watches ? await byItsShell(hook, log, where) : [];
   const { found: checks, passed, away } = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work, last?.away) : { found: [], passed: [], away: /* @__PURE__ */ new Map() };
   const others = changers([...log.steps, ...log.underWay]).filter((step2) => !checks.some(({ at: at2, isAnyway }) => isAnyway && at2 === step2.at));
-  const unpassed = checks.filter(({ isAnyway, isError }) => isAnyway && isError);
+  const unpassed = checks.filter(({ isAnyway, isPassed }) => isAnyway && !isPassed);
   const shell = changed.filter((file) => others.some((step2) => isDuring(file, step2)) || unpassed.some((step2) => isBefore(file, step2)));
-  const settled3 = [...passed, ...checks.filter(({ isError, at: at2, output }) => !isError || !(last?.hasChanged || backgroundOf(output) || [...edits, ...shell].some((one) => one.at <= at2))).map(({ at: at2 }) => at2)];
+  const settled3 = [...passed, ...checks.filter((check) => settles(check, !!last?.hasChanged || [...edits, ...shell].some((one) => one.at <= check.at))).map(({ at: at2 }) => at2)];
   const open3 = Object.fromEntries([...away].map(([id, { check, at: at2, ran: ran2 }]) => [id, { check, at: Math.max(at2, ...ran2 ? shell.filter((file) => isBefore(file, ran2)).map((file) => file.at) : []) }]).filter(([, one]) => JSON.stringify(one).length <= LINE3));
   const reviewed = isWritten2 && isReviewer(name) && log.steps.some(({ tool, isError }) => LOOKS.includes(tool) && !isError);
   const [copy, latest] = [isApart ? own2 : void 0, Math.max(0, ...settled3)];

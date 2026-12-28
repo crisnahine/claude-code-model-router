@@ -6,7 +6,8 @@ import { movedOutside, ranOn, ranText, stoppedText, toldOutside, wakesText } fro
 import { loose } from '../hooks/core/agents'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
-import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
+import { sawPass, settles, verdictOn } from '../hooks/core/checks'
+import type { Verdict } from '../hooks/core/checks'
 import { hookNotice, skillsNote, startNote } from '../hooks/core/notes'
 import { taskOf } from '../hooks/core/call'
 import { lazy } from '../hooks/core/lists'
@@ -107,7 +108,7 @@ async function writesIn(log: Log, within: Within): Promise<Change[]> {
   return found.filter((one): one is Change => one.path !== null && !isMemory(one.path))
 }
 
-type Ran = Step & { isAnyway: boolean }
+type Ran = Step & Verdict
 type Open = Away[string] & { ran?: Ran } // `ran` for one of this log
 type Checks = { found: Ran[]; passed: number[]; away: Map<string, Open> }
 /** The check commands in the log. To run a file that was written since the last check, in this log (`writes`) or before it, is a check too,
@@ -123,9 +124,9 @@ async function checksIn({ host, input }: Hook, { steps }: Log, root: string, wri
   for (const step of [...steps].sort((a, b) => a.at - b.at)) {
     const { tool, input: { command }, cwd, output, at } = step
     for (const [id, { check, at: started, ran }] of LOOKS.includes(tool) ? away : []) {
-      if (!String(fileOf(step) ?? command).includes(`${id}.output`) || !hasPassed(check, output)) continue
+      if (!sawPass(check, id, String(fileOf(step) ?? command), output)) continue
       away.delete(id)
-      if (ran) ran.isError = false
+      if (ran) ran.isPassed = true
       else passed.push(started)
     }
     if (!SHELLS.includes(tool) || typeof command !== 'string') continue
@@ -133,13 +134,12 @@ async function checksIn({ host, input }: Hook, { steps }: Log, root: string, wri
     const folder = cwd || String(input.cwd ?? root)
     if (!folders.has(folder)) folders.set(folder, await real(folder))
     const where = { cwd: folders.get(folder)!, root, home: slashed(host.home), changed }
-    const ran = checkIn(command, where, tool === 'Bash')
-    if (!ran || neverRan(ran, output, step.isError)) continue
-    const own = { ...step, isError: step.isError || isOpen(ran, output), isAnyway: isCheckAnyway(command, where, tool === 'Bash') }
-    found.push(own)
-    const id = backgroundOf(output)
-    if (id) away.set(id, { check: ran, at, ran: own })
-    if (!own.isError) changed.clear()
+    const verdict = verdictOn(command, step, where)
+    if (!verdict) continue
+    const ran = { ...step, ...verdict }
+    found.push(ran)
+    if (ran.away) away.set(ran.away, { check: ran.check, at, ran })
+    if (ran.isPassed) changed.clear()
   }
   return { found, passed, away }
 }
@@ -381,11 +381,9 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const { found: checks, passed, away } = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work, last?.away) : { found: [], passed: [], away: new Map<string, Open>() }
   // What a check writes itself, such as a report or a snapshot, needs none. But code that the line of an unpassed one names was changed there first.
   const others = changers([...log.steps, ...log.underWay]).filter(step => !checks.some(({ at, isAnyway }) => isAnyway && at === step.at))
-  const unpassed = checks.filter(({ isAnyway, isError }) => isAnyway && isError)
+  const unpassed = checks.filter(({ isAnyway, isPassed }) => isAnyway && !isPassed)
   const shell = changed.filter(file => others.some(step => isDuring(file, step)) || unpassed.some(step => isBefore(file, step)))
-  // One that failed on the agent's own work, of this run or one before it, settles nothing, since Claude has only that agent's word on it. Nor
-  // does one that an agent leaves running, until it reads that it passed.
-  const settled = [...passed, ...checks.filter(({ isError, at, output }) => !isError || !(last?.hasChanged || backgroundOf(output) || [...edits, ...shell].some(one => one.at <= at))).map(({ at }) => at)]
+  const settled = [...passed, ...checks.filter(check => settles(check, !!last?.hasChanged || [...edits, ...shell].some(one => one.at <= check.at))).map(({ at }) => at)]
   // One that goes on covers what its own command changed before it, as in the mod.
   const open: Away = Object.fromEntries([...away].map(([id, { check, at, ran }]) => [id, { check, at: Math.max(at, ...(ran ? shell.filter(file => isBefore(file, ran)).map(file => file.at) : [])) }] as const)
     .filter(([, one]) => JSON.stringify(one).length <= LINE))

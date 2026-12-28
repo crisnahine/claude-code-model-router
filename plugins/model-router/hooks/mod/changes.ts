@@ -1,6 +1,6 @@
 // What agents change in the project and what checks it: the files a tool or an agent's shell wrote, and the check commands that ran.
 import type { EngineInterface, ProcessRunResult, VcsChange } from 'claude-code'
-import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../core/checks'
+import { sawPass, settles, verdictOn } from '../core/checks'
 import { byShell, checked, edited, EDITS, isCode, isMemory, isNamed, isWork, LOOKS, noPrograms, SHELLS, unsettled, wrote } from '../core/work'
 import type { Changed } from '../core/work'
 import { isSame, joined, pathIn, slashed, under } from '../core/world'
@@ -256,15 +256,11 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const early = await Promise.all([...live.early].filter(([, at]) => at > (work.settled ?? 0)).map(([path]) => fileAt($, path)))
   const changed = new Set([...[...unsettled(work), ...byShells].map(path => joined(root, path)), ...early])
   const where = { cwd: slashed(cwd), root, home, changed }
-  const check = checkIn(line, where, tool === 'Bash')
-  const isCheck = check !== null && !neverRan(check, text, isError)
+  const verdict = verdictOn(line, { tool, output: text, isError }, where)
   const copy = isApart ? own : undefined
   const isMain = agentId === undefined
-  // One that failed for the agent whose work it checks settles nothing, since Claude has only that agent's word on it. Nor does one that an
-  // agent leaves running, until it reads that it passed.
-  const [isUnpassed, id] = isCheck ? [isError || isOpen(check, text), backgroundOf(text)] : [false, null]
-  if (id && !isMain) loopOf(live, agentId).checks.set(id, { check: check!, startedAt, copy })
-  else if (isCheck && (isMain || !isUnpassed || !loopOf(live, agentId).hasChanged)) await settle($, live, startedAt, copy)
+  if (verdict?.away && !isMain) loopOf(live, agentId).checks.set(verdict.away, { check: verdict.check, startedAt, copy })
+  if (verdict && (isMain || settles(verdict, loopOf(live, agentId).hasChanged))) await settle($, live, startedAt, copy)
   const was = isMain ? await live.listed.get(own) ?? { revision: undefined, branch: undefined, moved: undefined, changes: new Map() } : before?.listed ?? null
   if (isMain && !isReadOnly) live.listed.clear()
   if (isReadOnly || !isCopy || (isMain && ![...live.underWay].some(one => one.agentId !== undefined && one.command !== undefined))) return
@@ -290,13 +286,13 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   }
   // The report or snapshot a check writes needs no check of its own, nor does a document. But code that the line of an unpassed one names was
   // changed there first.
-  const isOwn = check !== null && isCheck && isCheckAnyway(line, where, tool === 'Bash')
-  const named = files.filter(({ path }) => found.includes(path) && isCode(path) && isUnpassed && isNamed(line, path))
-  if (isOwn ? !named.length : !found.some(isCode)) return
+  const anyway = verdict?.isAnyway ? verdict : null
+  const named = anyway && !anyway.isPassed ? files.filter(({ path }) => found.includes(path) && isCode(path) && isNamed(line, path)) : []
+  if (anyway ? !named.length : !found.some(isCode)) return
   // The check began once they were written. It can go on for long before this, and covers nothing that others change by then. On Linux the time
   // of a file can lie before that of the command that wrote it.
-  const at = isOwn ? Math.max(startedAt + 1, ...named.map(({ mtime }) => mtime)) : Date.now()
-  if (isOwn && id) loop.checks.set(id, { check, startedAt: at, copy })
+  const at = anyway ? Math.max(startedAt + 1, ...named.map(({ mtime }) => mtime)) : Date.now()
+  if (anyway?.away) loop.checks.set(anyway.away, { check: anyway.check, startedAt: at, copy })
   loop.hasChanged = true
   changedCode(loop, at, copy)
   for (const path of found) remember(live.byShells, path, at)
@@ -306,7 +302,7 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
 /** An agent looked at something: the end of the output of its own check in the background tells how that went. */
 async function afterLook($: EngineInterface, live: Live, { path, command }: Ran, { text = '' }: Done, { checks }: Loop): Promise<void> {
   for (const [id, { check, startedAt, copy }] of checks) {
-    if (!String(path ?? command).includes(`${id}.output`) || !hasPassed(check, text)) continue
+    if (!sawPass(check, id, String(path ?? command), text)) continue
     checks.delete(id)
     await settle($, live, startedAt, copy)
   }

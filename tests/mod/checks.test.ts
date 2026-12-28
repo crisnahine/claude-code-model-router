@@ -3,15 +3,22 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SLOWDOWN } from './load.ts'
 
-const { backgroundOf, checkIn, hasPassed, isOpen, neverRan } = await import('../../plugins/model-router/hooks/core/checks.ts')
+const { sawPass, verdictOn } = await import('../../plugins/model-router/hooks/core/checks.ts')
 
 const WHERE = { cwd: '/w', root: '/w', home: '/home/me', changed: new Set<string>() }
-const isCheck = (line: string, where: Partial<typeof WHERE> = {}, isPosix = true): boolean => checkIn(line, { ...WHERE, ...where }, isPosix) !== null
-const checkOf = (line: string) => {
-  const check = checkIn(line, WHERE, true)
-  assert.ok(check, line)
-  return check
+type Where = Partial<typeof WHERE>
+const verdictOf = (line: string, output = 'ok', isError = false, where: Where = {}, tool = 'Bash') => verdictOn(line, { tool, output, isError }, { ...WHERE, ...where })
+const isCheck = (line: string, where: Where = {}, isPosix = true): boolean => verdictOf(line, 'ok', false, where, isPosix ? 'Bash' : 'PowerShell') !== null
+/** The line itself, once it is plain that it runs a check. */
+const checkOf = (line: string): string => {
+  assert.ok(isCheck(line), line)
+  return line
 }
+/** Whether its result says that nothing was checked. */
+const neverRan = (line: string, output: string, isError = false): boolean => verdictOf(line, output, isError) === null
+/** Whether its result shows no pass, as one that never ran shows none either. */
+const isOpen = (line: string, output: string): boolean => !verdictOf(line, output)?.isPassed
+const hasPassed = (line: string, read: string): boolean => sawPass(verdictOf(line)!.check, 'b1', '/t/b1.output', read)
 
 const CHECKS = [
   'npm run ci', 'make ci', 'just ci', './scripts/ci.sh', 'bash tests/run.sh', './test/run', 'npx tsx --test src/x.test.ts', 'forge test', 'npx hardhat test', 'wasm-pack test --node',
@@ -451,9 +458,9 @@ test('a line that hides its exit code counts only where its output shows a pass,
   for (const [text, id] of [['Command running in background with ID: b0f9. Output is being written to: /t/b0f9.output', 'b0f9'], ['Command was manually backgrounded by user with ID: b1', 'b1'], ['Command was moved to the background (ID: b2)', 'b2'],
     ['1..1\n# fail 0\nCommand did not complete within its 120s timeout and was moved to the background (ID: b3). Output is being written to: /t/b3.output', 'b3']] as const) {
     assert.equal(isOpen(checkOf('npm test'), text), true, text)
-    assert.equal(backgroundOf(text), id)
+    assert.equal(verdictOf('npm test', text)?.away, id)
   }
-  assert.equal(backgroundOf('3 passed'), null)
+  assert.equal(verdictOf('npm test', '3 passed')?.away, null)
 })
 
 // What node --test, make 3.81, just and unittest print here is their own, and the rest is typed.
@@ -632,8 +639,7 @@ test('a long or odd command gets an answer at once', () => {
     `bash -${'c'.repeat(100_000)}! x`, `python3 -c "${'\n'.repeat(31_000)}x"`]) assert.equal(asks(text, where), false, text.slice(0, 20))
   for (const line of ['echo ', 'echo "$', '$?', '; ', 'echo $?;', 'echo a;', '&& echo a ', '| ', '(', 'npm test;']) for (const head of ['npm test; ', 'npm test | tail; ']) {
     const text = head + line.repeat(20_000)
-    const check = quick(text, () => checkIn(text, WHERE, true))
-    if (check) for (const output of ['1', 'a\n'.repeat(19_000)]) for (const reads of [isOpen, neverRan]) quick(text, () => reads(check, output))
+    if (asks(text)) for (const output of ['1', 'a\n'.repeat(19_000)]) quick(text, () => isOpen(text, output))
   }
   const piped = checkOf('npm test | tail; echo exit=$?')
   const [made, odd] = ['make: a is up to date is up to date is up to date\n', 'x']
@@ -641,7 +647,7 @@ test('a long or odd command gets an answer at once', () => {
     assert.equal(quick(text, () => neverRan(piped, text)) || quick(text, () => isOpen(checkOf('npm test'), text)), false, text.slice(0, 20))
     quick(text, () => isOpen(piped, text))
   }
-  for (const piece of ['Summary [ 1.0s] 1/2 ', 'Timeout:   ', '\nTimeout:    1 ', 'nox > * a: ', '*** 1 SUITE ', 'Suites: completed 1', '  1 test remained ', '1 hook_', 'Test Run ', 'Expected Fail: 1', '1/2 passed ','1,1 passed of ', 'passed 1/1.', '1 a a of 2 ', '\n\u2717 a a ', '\n2/2 passed', 'Usage: /', '.s', 's.\n', '  1 skipped\n', 'ok 1 a\n   --', '1 skipped, 2 warnings', '\u00B7', 'make: ', 'make: x\n', '\n', ' ', '=', 'exit ', '1 ', 'sh', 'python', 'a: ', 'error', '\u001B[', 'no tests ', '1', 'Command "', '\r', '\u2028', '1 failed ', '1 error, ', 'with ', 'Summary [ 1', 'a.', 'a:1:2 ', '  a\nb.', "thread '", ' PASSED [', 'error[a', 'a failed ', 'Test run with 1 failed after', '1 | ERROR ', '1 issue found', 'FOUND 1 ', 'Result: 1/', '1 , 1 invalid ', '(no files to check) ', '...Passed', 'Passed: Total ', 'Command background ', '1\t', '[killed]\n', 'all ', 'no a ', '0 a ', 'exit ', 'test ', 'error 1:', '> Task :', '1 skipped, ', 'Tests: 1 skipped, ', '!!!!! ', 'coverage ', '\u001B[1;', 'a: ok ', '1 a ']) for (const text of [piece.repeat(20_000), `x${piece.repeat(20_000)}`]) for (const reads of [isOpen, neverRan, hasPassed, (_: unknown, output: string) => backgroundOf(output)]) quick(text, () => reads(piped, text))
+  for (const piece of ['Summary [ 1.0s] 1/2 ', 'Timeout:   ', '\nTimeout:    1 ', 'nox > * a: ', '*** 1 SUITE ', 'Suites: completed 1', '  1 test remained ', '1 hook_', 'Test Run ', 'Expected Fail: 1', '1/2 passed ','1,1 passed of ', 'passed 1/1.', '1 a a of 2 ', '\n\u2717 a a ', '\n2/2 passed', 'Usage: /', '.s', 's.\n', '  1 skipped\n', 'ok 1 a\n   --', '1 skipped, 2 warnings', '\u00B7', 'make: ', 'make: x\n', '\n', ' ', '=', 'exit ', '1 ', 'sh', 'python', 'a: ', 'error', '\u001B[', 'no tests ', '1', 'Command "', '\r', '\u2028', '1 failed ', '1 error, ', 'with ', 'Summary [ 1', 'a.', 'a:1:2 ', '  a\nb.', "thread '", ' PASSED [', 'error[a', 'a failed ', 'Test run with 1 failed after', '1 | ERROR ', '1 issue found', 'FOUND 1 ', 'Result: 1/', '1 , 1 invalid ', '(no files to check) ', '...Passed', 'Passed: Total ', 'Command background ', '1\t', '[killed]\n', 'all ', 'no a ', '0 a ', 'exit ', 'test ', 'error 1:', '> Task :', '1 skipped, ', 'Tests: 1 skipped, ', '!!!!! ', 'coverage ', '\u001B[1;', 'a: ok ', '1 a ']) for (const text of [piece.repeat(20_000), `x${piece.repeat(20_000)}`]) for (const reads of [isOpen, hasPassed]) quick(text, () => reads(piped, text))
   const far = { cwd: 'C:/w', root: 'C:/w', changed: new Set(Array.from({ length: 2_000 }, (_, n) => `C:/w/src/part/f${n}.py`)) }
   for (let n = 0; n < 200; n++) asks(`python3 other${n}.py`, far)
   for (const piece of ['a\\', 'C:\\a', '\\ ', '\\', 'a ']) asks(`python3 '${piece.repeat(20_000)}?'`, far)
