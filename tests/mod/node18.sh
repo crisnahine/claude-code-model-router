@@ -5,6 +5,7 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM  # dash runs the EXIT trap at no signal of its own
 npm install --ignore-scripts --prefix "$work" --no-save --no-package-lock --no-audit --no-fund esbuild@0.28.2 >/dev/null
 mkdir "$work/repo"
 cp -R "$root/plugins" "$root/tests" "$work/repo"
