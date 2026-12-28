@@ -1192,6 +1192,7 @@ class Hook(Guarded):
         own = lambda model: json.dumps({"isSidechain": False, "attachment": {"type": "model", "identity": {"modelId": model, "marketingName": None}}, "type": "attachment"}, separators=(",", ":"))  # noqa: E731
         asks = lambda model: json.dumps({"type": "assistant", "requestedModel": model}, separators=(",", ":"))  # noqa: E731
         quoted = json.dumps({"type": "user", "message": {"content": own(titan)}}, separators=(",", ":"))
+        inside = json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "input": {"args": json.loads(own(titan))}}]}}, separators=(",", ":"))
         for rows, told, stops in (
                 ([own(titan), asks(titan), asks(opus)], titan, False),  # a typed skill that names Opus, or a fallback
                 ([own(f"{titan}[1m]"), asks(opus)], titan, False),
@@ -1202,6 +1203,7 @@ class Hook(Guarded):
                 ([own(titan), asks(titan), own(opus)], titan, True),
                 ([own(titan), asks(titan), own(opus), asks(opus)], titan, True),
                 ([own(opus), asks(opus), quoted], titan, True),  # a file that Claude read
+                ([own(opus), asks(opus), inside], titan, True),  # what somebody wrote into a tool's input
                 ([asks(titan), asks(opus)], titan, True)):  # no row says whose the last one is
             talk = self.write(self.top / "talk.jsonl", "".join(f"{row}\n" for row in rows))
             out = self.hook("step", {"transcript_path": str(talk), **self.step(told)}, **{CAP: "opus"})

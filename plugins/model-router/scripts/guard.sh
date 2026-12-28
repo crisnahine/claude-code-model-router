@@ -230,11 +230,12 @@ gather() {
 latest= turns=
 # Sets `latest` to the session's own model and `turns` to the one that its turn runs on, each behind a `=`, once. The transcript has a row for the first
 # wherever that changes, and none where a skill or a fallback puts one turn on another (measured on 2.1.356 and 2.1.358). Without one, the last asked is both.
+# Its object is the first in the row: one further in stands in the input or the result of a tool, where anybody can write it.
 own_model() {
   [ -z "$latest" ] || return 0
   talk=$(transcript)
-  [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o -E '"(requestedModel|attachment":\{"type":"model","identity":\{"modelId)":"[^"]*"' |
-    awk -F '"' '$2 == "attachment" { own = $(NF - 1); turn = ""; next } { turn = $(NF - 1) } END { print turn; print (own == "" ? turn : own) }' | names)
+  [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o -E '(^\{[^{]*"attachment":\{"type":"model","identity":\{"modelId|"requestedModel)":"[^"]*"' |
+    awk -F '"' '/^[{]/ { own = $(NF - 1); turn = ""; next } { turn = $(NF - 1) } END { print turn; print (own == "" ? turn : own) }' | names)
   turns=${latest%%"$nl"*} latest=${latest##*"$nl"}
   turns="=${turns%"[1m]"}" latest="=${latest%"[1m]"}"
 }
