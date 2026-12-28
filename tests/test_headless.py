@@ -148,7 +148,8 @@ class RunLimited(unittest.TestCase):
     def test_a_signal_that_lands_while_the_child_is_being_started_ends_it_too(self):
         # A shell starts a background job with Ctrl-C ignored, and the tests may be one.
         self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
-        for sent, ends in ((signal.SIGTERM, SystemExit), (signal.SIGINT, KeyboardInterrupt)):
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, signal.SIG_DFL))
+        for sent, ends in ((signal.SIGTERM, SystemExit), (signal.SIGHUP, SystemExit), (signal.SIGINT, KeyboardInterrupt)):
             started = []
 
             class Starting(_REAL_POPEN):
@@ -266,6 +267,18 @@ class SigtermExits(unittest.TestCase):
                         headless._exit(signal.SIGTERM, None)
                     self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
                 self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL if before is None else before)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGHUP")
+    def test_a_closed_terminal_ends_it_like_sigterm_but_not_under_nohup(self):
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.getsignal(signal.SIGHUP) or signal.SIG_DFL)
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        with self.assertRaises(SystemExit) as caught, headless.sigterm_exits():
+            os.kill(os.getpid(), signal.SIGHUP)
+        self.assertEqual((caught.exception.code, signal.getsignal(signal.SIGHUP)), (128 + signal.SIGHUP, signal.SIG_DFL))
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        with headless.sigterm_exits():
+            os.kill(os.getpid(), signal.SIGHUP)
+        self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
 
     def test_on_windows_the_handler_is_left_as_it_was(self):
         before = signal.getsignal(signal.SIGTERM)

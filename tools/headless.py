@@ -12,6 +12,7 @@ import tempfile
 import threading
 
 VERSION_TIMEOUT = 30  # seconds for one `claude --version`
+ENDS = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]  # Windows has no SIGHUP
 
 
 def session_env(home: str, config: str, given: dict) -> dict:
@@ -76,13 +77,13 @@ def end_group(proc) -> None:
 
 @contextlib.contextmanager
 def held():
-    """Keeps a SIGINT or SIGTERM until the block ends, and hands it to its own handler then."""
+    """Keeps a SIGINT, SIGTERM or SIGHUP until the block ends, and hands it to its own handler then."""
     if threading.current_thread() is not threading.main_thread():  # handlers run in the main thread only, and only it can set one
         yield
         return
     noted = []
     had = {one: signal.signal(one, lambda signum, frame: noted.append(signum))
-           for one in (signal.SIGINT, signal.SIGTERM) if callable(signal.getsignal(one))}
+           for one in (signal.SIGINT, *ENDS) if callable(signal.getsignal(one))}
     try:
         yield
     finally:
@@ -138,18 +139,21 @@ def run_limited(argv: list[str], timeout: int, input: str | None = None, windows
 
 
 def _exit(signum, frame) -> None:
-    signal.signal(signum, signal.SIG_IGN)  # a second SIGTERM must not cut short the cleanup the first one started
+    for one in ENDS:  # a second signal must not cut short the cleanup the first one started
+        signal.signal(one, signal.SIG_IGN)
     raise SystemExit(128 + signum)
 
 
 @contextlib.contextmanager
 def sigterm_exits(windows: bool = os.name == "nt"):
-    """While inside, SIGTERM raises SystemExit(143), so `run_limited` ends the session's tree and `finally` blocks run."""
+    """While inside, SIGTERM and the SIGHUP of a closed terminal raise SystemExit, so `run_limited` ends the session's tree and `finally` blocks run."""
     if windows:  # Windows ends a process without running a SIGTERM handler
         yield
         return
-    before = signal.signal(signal.SIGTERM, _exit)
+    # A tool started by nohup ignores SIGHUP, and goes on doing so.
+    had = {one: signal.signal(one, _exit) for one in ENDS if one == signal.SIGTERM or signal.getsignal(one) != signal.SIG_IGN}
     try:
         yield
     finally:
-        signal.signal(signal.SIGTERM, signal.SIG_DFL if before is None else before)  # None: not set from Python
+        for one, before in had.items():
+            signal.signal(one, signal.SIG_DFL if before is None else before)  # None: not set from Python

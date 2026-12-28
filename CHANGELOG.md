@@ -81,6 +81,7 @@
 - The test of the short reasons in the pane holds a redo to a step up only where the settings surely allow one, so it passes on other seeds too.
 - `routeCall` says what a call ends on and whether the router changed it. `known` and `ranFamily` tell which family a name counts as, and which one a run used.
 - Benchmark checks no longer fail three kinds of right answer: JSON with a byte order mark, work that prints as it exits, and a folder that a tool left behind. `bench/run.py` keeps a reply with a rare line break in it.
+- The probes and `tools/facts.py` end their Claude Code session also where the terminal is closed. It went on running.
 - The hash of a benchmark check covers all that can change its verdict. A test compares each generated task with what its generator writes.
 - [The bench page](bench/README.md#renewing-the-figures) says what the scripts of a new round must answer. The table of all rounds is in `bench/all_rounds.py`, and a chart that no page shows fails a test.
 - The benchmark and the repository's tools mend small faults: two tasks take a helper file, a third fails scores cut to whole numbers, a grade ends what graded code started, and a wrong path ends in a sentence.
