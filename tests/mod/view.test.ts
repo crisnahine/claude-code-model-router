@@ -151,14 +151,14 @@ test('an agent that runs on another model than its call went out with says so, n
 
 function engine(state: Record<string, unknown> = {}, { agents = [], panes = [], env = {}, platform = 'macos', store = {} }: { agents?: object[]; panes?: { id: string; isPlaced: boolean }[]
   env?: Record<string, string>; platform?: string; store?: Record<string, unknown> } = {}) {
-  const did = { sets: [] as [string, any][], opened: 0, closed: 0, lists: 0, timers: [] as (() => void)[] }
+  const did = { sets: [] as [string, any][], scrolled: [] as object[], opened: 0, closed: 0, lists: 0, timers: [] as (() => void)[] }
   const $: any = {
     state: {
       get: async ({ key }: { key: string }) => ({ value: state[key], version: 1 }),
       set: async ({ key }: { key: string }, value: unknown) => { state[key] = value; did.sets.push([key, value]) },
     },
     ui: {
-      resolve: kit, panes: async () => panes, close: async () => { did.closed++; panes.splice(0) },
+      scroll: async (to: object) => { did.scrolled.push(to); return {} }, resolve: kit, panes: async () => panes, close: async () => { did.closed++; panes.splice(0) },
       open: async ({ id }: { id: string }) => { did.opened++; panes.splice(0, panes.length, { id, isPlaced: true }); return { isPlaced: true } },
     },
     agent: { list: async () => { did.lists++; return agents } },
@@ -2166,7 +2166,7 @@ test('only a short plain model name is drawn, and a task\'s name as one clean li
 })
 
 test('what the person opened and what they have seen are kept apart, and a second press closes a group', async () => {
-  const { $, state } = engine()
+  const { $, state, did } = engine()
   await unfold($, 'a1')
   await openGroup($, 'hour-1')
   await putAway($, ['a2 5', 'a3 6'])
@@ -2175,4 +2175,5 @@ test('what the person opened and what they have seen are kept apart, and a secon
   await openGroup($, 'hour-1')
   await unfold($, 'a1')
   assert.deepEqual(state.unfolded, { id: null, group: null, seen: ['a2 5', 'a3 6'] })
+  assert.deepEqual(did.scrolled, [{ in: PANE, to: { key: 'hour-1' }, block: 'start' }], 'what it opened is brought into view')
 })

@@ -343,7 +343,7 @@ Failed or stopped                                                [ seen ]
 - Agents at work stand on top, and stay there while you scroll the rest. Where they leave the rest too little room, they scroll too.
 - Agents that failed or were stopped come next, and stay until you press **seen**. That button is there once some agents are folded.
 - Then come the others, the one that ended last first. As many as fit have a line each, with a long task cut. A click shows all of it.
-- What has no room is folded into a line for the hour it ended in, or for the day where that is over 11 hours ago. The line counts how those agents ended and what they cost. A click opens it and shows them.
+- What has no room is folded into a line for the hour it ended in, or for the day where that is over 11 hours ago. The line counts how those agents ended and what they cost. A click opens it and brings it into view.
 
 So each agent has a line or is counted in one. The pane keeps lines for about 30 agents, and more while more are at work. An open hour also lists the older ones, 200 at most in a terminal and 100 in an app, and counts the rest.
 

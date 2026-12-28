@@ -372,7 +372,9 @@ export async function unfold($: EngineInterface, id: string): Promise<void> {
 /** Opens a group of earlier agents in the pane, or closes it again. */
 export async function openGroup($: EngineInterface, key: string): Promise<void> {
   const { value } = await $.state.get(UNFOLDED)
-  await $.state.set(UNFOLDED, { id: null, ...value, group: value?.group === key ? null : key })
+  const isOpen = value?.group !== key
+  await $.state.set(UNFOLDED, { id: null, ...value, group: isOpen ? key : null })
+  if (isOpen) await $.ui.scroll({ in: PANE, to: { key }, block: 'start' }) // most of its agents would stand below the list's edge
 }
 
 /** The person has seen how these agents ended, so they go among the others that are over. */
