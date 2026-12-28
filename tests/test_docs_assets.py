@@ -132,6 +132,13 @@ class DocsAssets(unittest.TestCase):
         self.assertEqual(sorted({name for name in ids if ids.count(name) > 1}), [])
         self.assertEqual([target for target in re.findall(r'href="#([^"]*)"', site) if target not in ids], [])
 
+    def test_every_settings_snippet_on_a_page_is_json(self):
+        found = {(page, text) for page in self.pages() for found in re.findall(r"(?ms)^[ \t]*```json\n(.*?)^[ \t]*```|`(\{[^`]*\})`|'(\{[^'`]*\})'", (ROOT / page).read_text(encoding="utf-8")) for text in found if text}
+        self.assertGreater(len(found), 8)
+        for page, text in sorted(found):
+            with self.subTest(page=page, text=text):
+                json.loads(text)
+
     def test_every_path_of_this_repository_in_code_exists(self):
         # A command to run, or a file named in backticks. A page about the user's own project names `.claude/`, which isn't here.
         missing = []
