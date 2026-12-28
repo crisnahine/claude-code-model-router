@@ -1,6 +1,6 @@
 // The drawings an app shows as pictures. The map keeps its own dark ground, like the plugin's logo, so it reads the same on a light page
 // and a dark one; the small marks use one shade that reads on both. A picture changes only when an agent starts, ends or moves.
-import { crosses, folded } from './ladder'
+import { crosses, folded, sharesOf } from './ladder'
 import type { Bead, Ladder } from './ladder'
 import { cut, MODEL, modelName, money, styleOf } from './marks'
 import type { State } from './marks'
@@ -66,9 +66,10 @@ export function mapOf({ rungs, beads }: Ladder, width: number): { source: string
   // In a narrow pane the rails need that room, and the cards under the map have the costs.
   const hasCosts = isAtRest && rungs.some(({ usd }) => usd) && most - COSTS - rails >= 5 * APART
   const end = most - (hasCosts ? COSTS : 0)
-  // The newest that fit are drawn. The counts and the text for a reader have them all.
+  // Where not all have room each rung shows its share. The text for a reader counts them.
   const room = end - rails - 12
-  const drawn = beads.slice(-Math.floor(room / APART))
+  const shares = sharesOf({ rungs, beads }, Math.floor(room / APART))
+  const drawn = shares ? [] : beads
   const step = Math.min(ROW, room / Math.max(1, drawn.length))
   const x = (at: number): number => Math.round(rails + 4 + step * (at + 0.5))
   const color = (row: number): string => styleOf(rungs[row]!.name)?.dark ?? FAINT
@@ -87,6 +88,13 @@ export function mapOf({ rungs, beads }: Ladder, width: number): { source: string
       + (hasCosts && usd ? words(`${isShort ? '>' : ''}${money(usd)}`, width - LEFT, y(row) + 4.5, QUIET + AT_END) : '')
   })
   const height = rungs.length * high + 16
+  const parts = (shares ?? []).map(({ share, working }, row) => {
+    if (!share) return ''
+    const marks = Math.min(working, Math.floor(room / APART) - 1)
+    const length = Math.max(6, Math.min(room - marks * APART, share * room - marks * APART))
+    return `<rect x="${rails}" y="${y(row) - 3}" width="${Math.round(length)}" height="6" rx="3" fill="${color(row)}"/>`
+      + Array.from({ length: marks }, (_, at) => `<g transform="translate(${Math.round(rails + length + APART * (at + 0.6))} ${y(row)})">${shape('working', color(row), GROUND)}</g>`).join('')
+  }).join('')
   const body = drawn.map((bead, at) => wayOf(bead, x(at), y)).join('')
     + drawn.map(({ state, at }, column) => `<g transform="translate(${x(column)} ${y(at)})">${shape(state, state === 'failed' ? FAILED : state === 'stopped' ? ROUTE : color(at), GROUND)}</g>`).join('')
   // What the drawing says, for a reader that can't see it.
@@ -99,5 +107,5 @@ export function mapOf({ rungs, beads }: Ladder, width: number): { source: string
     return `${modelName(name)}: ${facts.join(', ')}`
   })
   return { alt: `${beads.length ? 'Where the agents ran' : 'The models, the strongest first'}. ${told.join('. ')}.`,
-    source: svg(width, height, `${isAtRest ? '' : MOTION}<rect x=".5" y=".5" width="${width - 1}" height="${height - 1}" rx="12" fill="${GROUND}" stroke="${EDGE}"/><g ${FACE}>${lines.join('')}</g>${body}`) }
+    source: svg(width, height, `${isAtRest ? '' : MOTION}<rect x=".5" y=".5" width="${width - 1}" height="${height - 1}" rx="12" fill="${GROUND}" stroke="${EDGE}"/><g ${FACE}>${lines.join('')}</g>${parts}${body}`) }
 }

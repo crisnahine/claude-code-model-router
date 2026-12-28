@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import './load.ts'
 import type { Desk, Given } from '../../plugins/model-router/hooks/mod/board.ts'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
-import type { Agent, Board, Route, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
+import type { Agent, Board, Past, Route, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Look, Part } from '../../plugins/model-router/hooks/view/marks.ts'
 import { play } from './play.ts'
 import type { Marks } from '../../plugins/model-router/hooks/core/records.ts'
@@ -318,8 +318,19 @@ test('a ladder keeps to its width, whatever stands on it', () => {
     assert.ok(odd!.length <= width && odd!.startsWith(look === 'bars' ? '◆ deepseek-ch…  ──' : '? deepseek-...  --'), odd)
     assert.deepEqual(rest, lines(ladderLines(ladderOf(named('twelve-cells'), BOARD.agents), width, look)).slice(1))
   }
-  const [, , sonnet, haiku] = lines(ladderLines(ladderOf(VIEW, [...Array(40).fill(DONE), ...Array(40).fill(FAILED)]), 60, 'bars'))
-  assert.deepEqual([sonnet!.includes('✗'), haiku!.includes('✓')], [true, false], 'the newest are drawn where not all fit')
+})
+
+test('a ladder with more agents than it has marks for shows the share that ran on each model, and a mark for each at work', () => {
+  const [busy, done] = [[1, 2].map(at => agent(`w${at}`, { ...WORKING, id: `w${at}` })), Array.from({ length: 57 }, (_, at) => ({ ...DONE, id: `d${at}` }))]
+  const past: Past[] = [{ status: 'completed', model: 'sonnet', count: 1, usd: 1 }]
+  const [fable, opus, sonnet, haiku] = lines(ladderLines(ladderOf(VIEW, [...done, ...busy], past), 60, 'bars'))
+  const run = (line: string): number => line.split('━').length - 1
+  assert.deepEqual([run(fable!), run(opus!), run(sonnet!), run(haiku!) > 25, opus!.split('●').length - 1], [0, 1, 1, true, 2])
+  assert.ok([sonnet, haiku].every(line => !/[●✓]/.test(line!)) && /  1 +\$1\.00$/.test(sonnet!) && / 57 /.test(haiku!))
+  assert.match(lines(ladderLines(ladderOf(VIEW, [...done, ...busy]), 60, 'plain')).join('\n'), /^= Opus.* =\*\*-|Opus {4}=\*\*-/m)
+  const lit = Array.from({ length: 40 }, (_, frame) => lines(ladderLines(ladderOf(VIEW, [...done, ...busy, ...busy, ...busy, ...busy, ...busy]), 60, 'bars', frame)))
+  assert.ok(new Set(lit.map(rows => rows[1])).size > 1 && new Set(lit.map(rows => rows[3])).size === 1, 'the light runs only where an agent works')
+  assert.ok(!lines(ladderLines(ladderOf(VIEW, done.slice(0, 15)), 60, 'bars')).join('').includes('━'), 'where each has a mark there are no shares')
 })
 
 test('an agent on a model that is on no rung stands on one of its own, and its cost at another model\'s rates is not counted', () => {
@@ -490,9 +501,12 @@ test('the mark of a model fills as many bars as the model is strong', () => {
 test('an app\'s narrowest map has room for its words and for each mark, and counts the agents it has no room to draw', () => {
   const many = Array.from({ length: 40 }, (_, at) => agent(`${at}`, { call: at < 20 ? 't1' : 't2', model: at < 20 ? 'haiku' : 'sonnet' }))
   const { source, alt } = mapOf(ladderOf(VIEW, many), 320)
-  const places = [...source.matchAll(/<g transform="translate\((\d+) (\d+)\)">/g)].map(([, x, y]) => [Number(x), Number(y)] as const)
-  assert.ok(places.length > 5 && places.every(([x], at) => !at || x - places[at - 1]![0] >= 13), JSON.stringify(places))
-  assert.deepEqual([...new Set(places.map(([, y]) => y))], [93], 'the newest, which all ran on Sonnet')
+  const marks = (drawn: string): (readonly [number, number])[] => [...drawn.matchAll(/<g transform="translate\((\d+) (\d+)\)">/g)].map(([, x, y]) => [Number(x), Number(y)] as const)
+  const few = marks(mapOf(ladderOf(VIEW, many.slice(0, 8)), 320).source)
+  assert.ok(few.length === 8 && few.every(([x], at) => !at || x - few[at - 1]![0] >= 13), JSON.stringify(few))
+  const shares = [...source.matchAll(/height="6" rx="3"/g)].length
+  assert.deepEqual([marks(source), shares], [[], 2], 'where not all have room each rung shows its share')
+  assert.equal(marks(mapOf(ladderOf(VIEW, [...many, WORKING]), 320).source).length, 1, 'and one at work keeps its mark')
   assert.match(source, />20<\/text>[^]*>20<\/text>/)
   assert.match(alt, /Sonnet: 20 done, 20 moved from Opus\. Haiku: 20 done\.$/)
   const board = { ...BOARD, agents: [DONE, FAILED] }

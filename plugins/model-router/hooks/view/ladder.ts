@@ -1,5 +1,5 @@
 // The ladder: a rung for each model, the strongest on top, and on it a bead for each agent that ran there, in the order they started.
-// An agent that was moved hangs from the rung it would have run on.
+// An agent that was moved hangs from the rung it would have run on. Where the beads have no room, each rung shows its share of the agents.
 import type { PluginState } from 'claude-code'
 import { chip, cut, familyOf, isTelling, MODEL, modelName, money, ROUTE, size, stateColor, stateMark, stateOf, styleOf } from './marks'
 import type { Look, Part, State } from './marks'
@@ -18,7 +18,7 @@ type Rung = { name: string; work?: string; out?: string; count: number; usd: num
 export type Bead = { state: State; at: number; from?: number }
 export type Ladder = { rungs: Rung[]; beads: Bead[] }
 
-const WIDEST = 4 // the cells a bead takes where there is room
+const [WIDEST, LEAST] = [4, 2] // the cells a bead takes where there is room, and those it needs to stand apart from the next
 const OTHER = 'other'
 
 export const runsOn = (route: Route | undefined): string | undefined => route?.ran ?? route?.model ?? route?.was
@@ -77,6 +77,14 @@ export function ladderOf(view: Routes | undefined, agents: readonly Agent[], pas
 /** Whether the way of an agent that was moved starts at a rung, ends there or passes it. */
 export const crosses = ({ at, from }: Bead, row: number): boolean => from !== undefined && row >= Math.min(at, from) && row <= Math.max(at, from)
 
+/** What each rung has where not every agent has a bead of its own, or `most` is fewer than there are: the part of all agents that ran there, and how many
+ *  of them work now. Undefined where the beads show it. */
+export function sharesOf({ rungs, beads }: Ladder, most: number): { share: number; working: number }[] | undefined {
+  const all = rungs.reduce((sum, { count }) => sum + count, 0)
+  if (all <= Math.min(most, beads.length)) return undefined
+  return rungs.map(({ count }, row) => ({ share: count / all, working: beads.filter(({ at, state }) => at === row && state === 'working').length }))
+}
+
 /** One cell of a rung for one bead: the bead, the way past it, or the bare rail. */
 function markAt(ladder: Ladder, bead: Bead, row: number, look: Look): Part | undefined {
   const isPlain = look === 'plain'
@@ -111,6 +119,17 @@ export function folded(text: string, room: number): string[] {
   return lines
 }
 
+/** A rung's share of the agents as a heavy rail of that length, with a mark at its end for each at work. The light is a gap that runs to them. */
+function shareCells(name: string, { share, working }: { share: number; working: number }, room: number, look: Look, frame?: number): Part[] {
+  const color = styleOf(name)?.color
+  const tint = color ? { color } : {}
+  const [heavy, rail] = look === 'plain' ? ['=', '-'] : ['━', '─']
+  const marks = Math.min(working, room - 1)
+  const length = Math.max(1, Math.min(room - marks, Math.round(share * room) - marks))
+  const lit = working && frame !== undefined ? frame % (length + 1) : -1
+  return [...Array.from({ length }, (_, at): Part => ({ text: at === lit ? rail : heavy, ...tint })), ...Array.from({ length: marks }, (): Part => ({ text: stateMark('working', look), ...tint, strong: true }))]
+}
+
 /** The ladder's lines in a terminal, each `width` cells: one for each model, or more where its words need them. `frame` moves a light along the rail to each agent at work; without one it is still. */
 export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: number): Part[][] {
   const { rungs, beads } = ladder
@@ -120,8 +139,9 @@ export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: n
   const isWide = width >= 44
   const right = beads.length ? 2 + counts + (isWide && costs ? 2 + costs : 0) : 0
   const room = Math.max(4, width - names - 4 - right)
-  const step = Math.max(1, Math.min(WIDEST, Math.floor((room - 1) / Math.max(1, beads.length))))
-  const shown = beads.slice(-Math.floor((room - 1) / step))
+  const step = Math.max(LEAST, Math.min(WIDEST, Math.floor((room - 1) / Math.max(1, beads.length))))
+  const shares = sharesOf(ladder, Math.floor((room - 1) / step))
+  const shown = shares ? [] : beads
   const [rail, light, gap] = look === 'plain' ? ['-', '=', '.'] : ['─', '━', '╌']
   return rungs.flatMap((rung, row): Part[][] => {
     const [mark, name] = chip(rung.name, look, !!rung.out)
@@ -137,6 +157,7 @@ export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: n
       const lead = Array.from({ length: step - 1 }, (_, at): Part => (isLit && frame % (step + 1) === at ? { text: light, ...(color ? { color } : {}) } : bare))
       return [...lead, markAt(ladder, bead, row, look) ?? bare]
     })
+    if (shares && rung.count) cells.push(...shareCells(rung.name, shares[row]!, room, look, frame))
     const tail: Part = { ...bare, text: bare.text.repeat(Math.max(0, room - size(cells))) }
     const tally = tallies[row]!
     const sums: Part[] = right ? [{ text: `  ${tally.count.padStart(counts)}` }, ...(isWide && costs ? [{ text: `  ${tally.cost.padStart(costs)}`, dim: true as const }] : [])] : []
