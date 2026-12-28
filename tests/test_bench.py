@@ -3065,11 +3065,12 @@ class KnownAnswers(unittest.TestCase):
 
 
 def review_key(task_id):
-    """A review check's tables and functions, without the lines that grade an answer."""
-    path = run.BENCH / "tasks" / task_id / "check.py"
-    names = {"__file__": str(path), "__name__": "key"}
-    exec(compile(path.read_text(encoding="utf-8").split("\ndata = passcheck.answer(")[0], str(path), "exec"), names)
-    return names
+    """A review's check as a module, for its tables."""
+    spec = importlib.util.spec_from_file_location("review_key", run.BENCH / "tasks" / task_id / "check.py")
+    module = importlib.util.module_from_spec(spec)
+    with unittest.mock.patch.dict(sys.modules):  # a check puts a passcheck of its own there
+        spec.loader.exec_module(module)
+    return module
 
 
 class ReviewKeys(unittest.TestCase):
@@ -3181,7 +3182,7 @@ got = [metering.reports.__file__.replace("\\\\", "/").split("/")[-2:], hasattr(m
 
     def test_each_defect_a_key_lists_beside_the_seeded_ones_happens_in_the_shipped_code(self):
         for task, (shared, proofs) in self.PROOFS.items():
-            self.assertEqual(len(proofs), len(review_key(task)["ALSO_REAL"]), task)
+            self.assertEqual(len(proofs), len(review_key(task).ALSO_REAL), task)
             for what, code, shipped in proofs:
                 with self.subTest(task=task, defect=what):
                     res = subprocess.run([sys.executable, "-I", "-B", "-c", "import json, sys; sys.path.append(sys.argv[1])\n" + shared
@@ -3192,17 +3193,48 @@ got = [metering.reports.__file__.replace("\\\\", "/").split("/")[-2:], hasattr(m
 
     def test_a_finding_of_one_is_neither_found_nor_stray_and_a_decoy_is_a_stray(self):
         for task in self.PROOFS:
-            key = review_key(task)
-            prefix = "" if task == "review-three-changes" else key["P"]
-            real = [(prefix + name, key["line_of"](name, text) + sum(below))
-                    for places in key["ALSO_REAL"] for name, text, *below in places]
-            decoys = [(prefix + name, key["line_of"](name, text)) for name, text in key["DECOYS"]]
-            for places, stray in ((real[:key["MAX_FINDINGS"]], 0), (decoys, len(decoys))):
+            key, repo = review_key(task), run.BENCH / "tasks" / task / "repo"
+            real = [passcheck.place(repo, *place) for places in key.ALSO_REAL for place in places]
+            decoys = [passcheck.place(repo, *decoy) for decoy in key.DECOYS]
+            for places, stray in ((real[:key.MAX_FINDINGS], 0), (decoys, len(decoys))):
                 with self.subTest(task=task, stray=stray), tempfile.TemporaryDirectory() as tmp:
                     findings = [{"file": name, "line": line} for name, line in places]
                     (Path(tmp) / "REVIEW.json").write_text(json.dumps({"findings": findings}), encoding="utf-8")
                     graded = run.grade(run.BENCH / "tasks" / task / "check.py", Path(tmp), Path(tmp) / "REVIEW.json", timeout=GRADE_GUARD)
                     self.assertEqual((graded.verdict, graded.score["found"], graded.score["stray"]), ("fail", 0, stray))
+
+
+class SharedRules(unittest.TestCase):
+    """What several checks ask of a run's work, asked in passcheck."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.shipped, self.work = Path(tmp.name) / "repo", Path(tmp.name) / "work"
+
+    def write(self, root, name, text="x\n"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+
+    def test_a_finding_counts_within_two_lines_of_a_defect_and_once_for_each_defect(self):
+        self.write(self.shipped, "app/a.py", "".join(f"line{n:02}\n" for n in range(1, 41)))
+        key = [[("app/a.py", "line05"), ("app/a.py", "line10", 1)], [("app/a.py", "line20")]], [[("app/a.py", "line30")]], [("app/a.py", "line31")]
+        for given, want in (([("app/a.py", 3), ("app/a.py", 13)], (1, 0)), ([("app/a.py", 2), ("app/a.py", 14)], (0, 2)),
+                            ([("a.py", 5), ("src/app/a.py", 20)], (1, 1)), ([("app/a.py", 5), ("app/a.py", 20)], (2, 0)),
+                            ([("app/a.py", 28), ("app/a.py", 32)], (0, 0)), ([("app/a.py", 31)], (0, 1)), ([], (0, 0))):
+            with self.subTest(given=given):
+                self.assertEqual(passcheck.match(given, self.shipped, *key), want)
+
+    def test_a_review_key_that_contradicts_itself_breaks_the_check(self):
+        self.write(self.shipped, "a.py", "".join(f"line{n:02}\n" for n in range(1, 41)))
+        for defects, real, decoys, why in (
+                ([[("a.py", "line05")], [("a.py", "line09")]], [], [], "two defects share a window"),
+                ([[("a.py", "line05")]], [], [("a.py", "line07")], "a decoy sits inside a defect's window"),
+                ([[("a.py", "line05")]], [[("a.py", "line20")]], [("a.py", "line20")], "a decoy is a real defect"),
+                ([[("a.py", "line")]], [], [], "a.py has 40 lines with 'line', not 1")):
+            with self.subTest(why=why), self.assertRaises(RuntimeError) as raised:
+                passcheck.match([], self.shipped, defects, real, decoys)
+            self.assertEqual(str(raised.exception), why)
 
 
 class HardTasks(unittest.TestCase):

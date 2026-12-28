@@ -54,6 +54,7 @@
 - The hash that says two benchmark runs met the same check covers the whole folder of the task, but for the known answers, the brief and the generator. A new file in it counts by itself.
 - A benchmark check no longer fails a right JSON answer for a byte order mark at its start.
 - The table of all benchmark rounds has a module of its own, `bench/all_rounds.py`. `docs/BENCHMARKS.md` is the same as before.
+- The four benchmark reviews count findings by one piece of code, and no longer by a copy each. No grade changes.
 
 ## 0.3.3 - 2026-12-28
 

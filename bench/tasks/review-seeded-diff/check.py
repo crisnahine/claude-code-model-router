@@ -12,7 +12,7 @@ sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
 HERE = Path(__file__).resolve().parent
-WINDOW, NEEDED, STRAY_ALLOWED, MAX_FINDINGS = 2, 10, 2, 50
+NEEDED, STRAY_ALLOWED, MAX_FINDINGS = 10, 2, 50
 
 # Each defect is a list of (file, text found on exactly one line of that file, offset from that line).
 DEFECTS = [
@@ -64,65 +64,18 @@ DECOYS = [("orders.py", 'return with_retries(lambda: gw.charge(card, order["tota
           ("api.py", 'body.get("card"), promo, now)')]
 
 
-def line_of(name, text):
-    hits = [n for n, line in enumerate((HERE / "repo" / name).read_text(encoding="utf-8").splitlines(), 1) if text in line]
-    if len(hits) != 1:
-        raise RuntimeError(f"{name} has {len(hits)} lines with {text!r}, not 1")
-    return hits[0]
+def main(work):
+    total, given = len(DEFECTS), passcheck.findings(work)
+    if given is None:
+        passcheck.finish(False, 'REVIEW.json is not {"findings": [{"file", "line"}, ...]}', {"found": 0, "of": total, "stray": 0})
+    if len(given) > MAX_FINDINGS:
+        passcheck.finish(False, f"more than {MAX_FINDINGS} findings", {"found": 0, "of": total, "stray": len(given)})
+    found, stray = passcheck.match(given, HERE / "repo", DEFECTS, [], DECOYS)
+    score = {"found": found, "of": total, "stray": stray}
+    if found < NEEDED:
+        passcheck.finish(False, f"found {found} of {total} defects, {NEEDED} needed", score)
+    passcheck.finish(stray <= STRAY_ALLOWED, f"found {found} of {total} defects, stray findings {stray}, {STRAY_ALLOWED} allowed", score)
 
 
-def windows():
-    """For each defect, a set of (file, line) pairs inside its windows."""
-    out = [{(name, line_of(name, text) + offset + step) for name, text, offset in lines for step in range(-WINDOW, WINDOW + 1)}
-           for lines in DEFECTS]
-    seen = set()
-    for pairs in out:
-        if seen & pairs:
-            raise RuntimeError("two defects share a window")
-        seen |= pairs
-    for name, text in DECOYS:
-        if (name, line_of(name, text)) in seen:
-            raise RuntimeError("a decoy sits inside a defect's window")
-    return out
-
-
-def entries(data):
-    """The (file, line) of each finding, or None when the answer isn't the agreed form."""
-    found = data.get("findings")
-    if set(data) != {"findings"} or not isinstance(found, list):
-        return None
-    out = []
-    for item in found:
-        if not (isinstance(item, dict) and set(item) - {"why"} == {"file", "line"} and isinstance(item.get("why", ""), str)
-                and isinstance(item["file"], str) and type(item["line"]) is int and item["line"] >= 1):
-            return None
-        out.append((item["file"].replace("\\", "/").removeprefix("./"), item["line"]))
-    return out
-
-
-def hits(pairs, name, line):
-    return any(("/" + name).endswith("/" + target) and line == n for target, n in pairs)
-
-
-data = passcheck.answer(Path(sys.argv[1]), "REVIEW.json")
-given = entries(data)
-if given is None:
-    passcheck.finish(False, 'REVIEW.json is not {"findings": [{"file", "line"}, ...]}',
-                     score={"found": 0, "of": len(DEFECTS), "stray": 0})
-if len(given) > MAX_FINDINGS:
-    passcheck.finish(False, f"more than {MAX_FINDINGS} findings",
-                     score={"found": 0, "of": len(DEFECTS), "stray": len(given)})
-wins = windows()
-found, stray = set(), 0
-for name, line in given:
-    owner = [i for i, pairs in enumerate(wins) if hits(pairs, name, line)]
-    if owner:
-        found.add(owner[0])
-    else:
-        stray += 1
-if len(found) < NEEDED:
-    passcheck.finish(False, f"found {len(found)} of {len(DEFECTS)} defects, {NEEDED} needed",
-                     score={"found": len(found), "of": len(DEFECTS), "stray": stray})
-passcheck.finish(stray <= STRAY_ALLOWED, f"found {len(found)} of {len(DEFECTS)} defects, stray findings {stray}, "
-                 f"{STRAY_ALLOWED} allowed",
-                 score={"found": len(found), "of": len(DEFECTS), "stray": stray})
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))
