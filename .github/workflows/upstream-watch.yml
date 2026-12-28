@@ -10,10 +10,12 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   check:
+    permissions:
+      contents: read
+      issues: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -48,9 +50,7 @@ jobs:
           fi
 
   newest:
-    # It runs whatever npm and GitHub serve as newest, so it gets no issue rights.
-    permissions:
-      contents: read
+    # It runs whatever npm and GitHub serve as newest, so it gets no more than the rights at the top.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

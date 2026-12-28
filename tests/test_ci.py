@@ -157,7 +157,7 @@ workflow_dispatch:
 RIGHTS = {
     "ci.yml": ["contents: read\n"],
     "pages.yml": ["contents: read\n", "pages: write\nid-token: write\n"],
-    "upstream-watch.yml": ["contents: read\nissues: write\n", "contents: read\n"],
+    "upstream-watch.yml": ["contents: read\n", "contents: read\nissues: write\n"],
 }
 SYSTEMS = "os: [ubuntu-latest, macos-latest, windows-latest]\n"
 MATRICES = {
