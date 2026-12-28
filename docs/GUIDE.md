@@ -602,7 +602,7 @@ If your project's check isn't recognized, give it a name such as `run_checks.sh`
 
 A check that failed counts too, since Claude then knows. So does one that failed for an agent's own agent, though only the agent that started that one hears of it. A check that an agent ran in a worktree of its own covers its work there alone. One in the project's own copy also covers what an agent changed in a worktree of its own, once that agent has ended, since its work is brought in there. So bring the work in before you check. These don't count:
 
-- a failed check of an agent that had changed something in the project before that check, even only a document. Claude hears of that failure only from the agent's report
+- a failed check of an agent that had changed something in the project with an earlier command or edit, even only a document. Claude hears of that failure only from the agent's report
 - a check that an agent left in the background, until that agent has read the end of its output file and it passed. It can read it in a later run too, once Claude has sent it a message. A notice that the run is over isn't enough. One that the shell's own `&` sends off counts only where a `wait` follows in the same command
 - a check that was refused, never started, was cut off or found no tests, as far as its output says so
 - a run of pytest, unittest, Jest, Vitest, Mocha, `node --test`, RSpec or Minitest that skipped all its tests. With Jest, Vitest and `node --test`, one with only `todo` tests doesn't count either. With most other tools, such as `go test`, Cargo or Playwright, a run that skipped everything counts as passed
