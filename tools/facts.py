@@ -1921,6 +1921,30 @@ def dropped_floor(h):
     yield "with the mod it holds", h.session(call, router="mod", options={"min_tier": "opus"}).on("A", "opus")
 
 
+@case
+def woken_order(h):
+    """An agent's run ends for the mods before the next one starts, whether its own background work or a message wakes it. A mod that waits in its `turn.complete` puts that end off for the mods below it, and Claude Code starts the next run meanwhile."""
+    notes = """const seen = new Map()
+const note = ($, what, e) => {
+  if (!e.agentId || !e.turnId) return
+  seen.set(e.turnId, seen.get(e.turnId) ?? seen.size + 1)
+  $.ui.log(`NOTED ${what} ${seen.get(e.turnId)}`, { to: 'debug' })
+}
+export const register = on => {
+  on('turn.start', ($, e, next) => { note($, 'start', e); return next(e) })
+  on('turn.complete', ($, e, next) => { note($, 'end', e); return next(e) })
+}"""
+    holds = "export const register = on => { on('turn.complete', async ($, e, next) => { if (e.agentId) await $.clock.sleep(4000); return next(e) }) }"
+    more = tool("SendMessage", to="worker", message="Go on.", summary="go on")
+    for what, calls, agents in (
+        ("its background work", [background(agent("A")), shell("sleep 8")], {"A": [background(shell("sleep 1"))]}),
+        ("a message", [agent("A", name="worker"), more, shell("sleep 7")], {}),
+    ):
+        for mods, order in (([h.mod("notes", notes)], "start 1, end 1, start 2, end 2"), ([h.mod("holds", holds), h.mod("notes", notes)], "start 1, start 2, end 1, end 2")):
+            h.session(*calls, agents=agents, args=["--allowedTools", "SendMessage", *(one for mod in mods for one in mod)])
+            yield f"woken by {what}, {'with a mod above that waits' if len(mods) > 1 else 'with no other mod'}: {order}", ", ".join(re.findall(r"NOTED (\w+ \d+)", h.debug())) == order
+
+
 def play(name: str) -> int:
     """Runs one case in this process, prints a line per check, and what its sessions did where one failed."""
     folder, failed, checks = os.path.realpath(tempfile.mkdtemp(prefix="facts-")), 0, 0
