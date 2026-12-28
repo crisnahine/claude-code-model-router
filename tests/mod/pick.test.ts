@@ -1672,7 +1672,7 @@ test('the exact version the user\'s rule names goes out whatever else is set, an
 
 test('a redo stays on the model of the run it repeats where a list closes the alias it would go to', () => {
   // `haiku` runs Fable here, which makes it the next step up, and the list closes it.
-  const at = { policy: { modelOverrides: { 'claude-haiku-7-1': 'claude-fable-7-1' }, availableModels: ['sonnet', 'opus'] } }
+  const at = { session: 'haiku', options: { max_tier: 'fable' }, policy: { modelOverrides: { 'claude-haiku-7-1': 'claude-fable-7-1' }, availableModels: ['sonnet', 'opus'] } }
   const { ran, effort, reason } = call(at, { description: REDO, last: { level: 'complex', model: 'opus', effort: 'xhigh' } })
   assert.deepEqual([ran, effort], ['opus', 'max'])
   assert.match(reason, /; that is weaker than the opus run it redoes, so it stays on opus$/)

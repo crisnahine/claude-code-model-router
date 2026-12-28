@@ -124,7 +124,9 @@ export const without = (runs: Runs, calls: readonly string[]): Runs => ({ ...run
 export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level' | 'model' | 'effort'>): Runs {
   const run = runs.out[agentId]
   // No effort sent: the model takes none, so only a stronger model is a step up from it.
-  return run ? { ...runs, out: { ...runs.out, [agentId]: { ...run, ...at, noEffort: !isEffort(at.effort) } } } : runs
+  if (!run) return runs
+  const { as = run.model, ...rest } = run
+  return { ...runs, out: { ...runs.out, [agentId]: { ...rest, ...at, noEffort: !isEffort(at.effort), ...(typeof as === 'string' && as !== at.model ? { as } : {}) } } }
 }
 
 /** The agent stopped. A run that answered, on one model all through, is what a redo of its task climbs from. Past `KEPT` the oldest goes, and one
@@ -132,9 +134,9 @@ export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level'
 export function ended(runs: Runs, agentId: string, now: number, answered: boolean): Runs {
   const { [agentId]: run, ...out } = runs.out
   if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs, out }
-  const { level, model, effort, noEffort, isRedo } = run
+  const { level, model, as, effort, noEffort, isRedo } = run
   const recent = Object.fromEntries(Object.entries(runs.done).filter(([, { at }]) => now - at < REDO))
-  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...(noEffort ? { noEffort } : {}), ...(isRedo ? { isRedo } : {}), at: now }, Infinity))
+  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...(as === undefined ? {} : { as }), ...(noEffort ? { noEffort } : {}), ...(isRedo ? { isRedo } : {}), at: now }, Infinity))
   const gone = done.slice(0, -1).sort(([, a], [, b]) => Number(!!a.isRedo) - Number(!!b.isRedo)).slice(0, Math.max(0, done.length - KEPT))
   return { out, done: Object.fromEntries(done.filter(entry => !gone.includes(entry))) }
 }

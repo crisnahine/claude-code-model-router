@@ -1,7 +1,7 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { authored, blind, builtInModel, claudeRuns, effortsOf, envEffort, inVariable, isFork, isShut, mayRun, movedKey, movedText, mover, ranOn, runsAs, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
+import { authored, blind, builtInModel, claudeRuns, effortsOf, envEffort, inVariable, isFork, isShut, leastOf, mayRun, movedKey, movedText, mover, ranOn, runsAs, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
 import { bare } from './ids'
-import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
+import { above, below, capped, DEFAULT_EFFORT, highest, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
 import { blank, bounds, boundText, byTheirs, denied, FORCE, keptBy, movedWhy, onSession, outside, pinned as pinnedTo, projectAbove, rankIt, refused,
   effortOn, sessionLine, unknownForce, unplacedForce, VARIABLE, WORKFLOW } from './limits'
@@ -580,8 +580,11 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
       bounded = `; with no max_tier set, a redo climbs no higher than ${top}`
     }
   }
-  // An alias the settings point at a weaker model is no step up.
-  const isUp = (n: string): boolean => reg.trusted(n) && reg.stronger(facts.runs.get(n) ?? n, ran)
+  // An alias the settings point at a weaker model is no step up. One that they may point at `ran` is tried at an effort step more, or where no surer one is left.
+  const least = (n: string): string => (facts.onRecord ? leastOf(facts, n, done) : facts.unsure.get(n) ?? facts.runs.get(n) ?? n)
+  const isSure = (n: string): boolean => reg.trusted(n) && reg.stronger(least(n), ran)
+  const mayBeUp = (n: string): boolean => reg.trusted(n) && least(n) === ran && facts.unsure.has(n) && n !== done.as && reg.stronger(facts.runs.get(n) ?? n, ran)
+  const isUp = (n: string): boolean => isSure(n) || (mayBeUp(n) && ((gains && !done.inherited) || !usable.some(isSure)))
   const stronger = stays ? undefined : opened.find(isUp)
   const own = gains ? up : done.noEffort ? null : before // what a redo left on `ran` runs at
   let model = ran
@@ -612,7 +615,7 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
   const next = usable.find(isUp) // the weakest usable model above the run it redoes
   // Settings can run an alias on a stronger model, and where a list closes that one, what is left can be under a run whose own model is open.
   const isBack = !next && usable.includes(ran) && reg.stronger(ran, final)
-  const left = isBack || (next && ![ran, facts.parent].includes(model)) ? null : betterLeft(facts, reg, settings, model, final, out.bound, ran)
+  let left = isBack || (next && ![ran, facts.parent].includes(model)) ? null : betterLeft(facts, reg, settings, model, final, out.bound, ran)
   if (!left && isShut && !usable.includes(final)) return refused(out, facts, model, boundText(settings, out.bound), settings.floor)
   if (left) {
     if (model !== facts.parent) effort = reg.stronger(facts.parent, ran) ? null : own
@@ -635,15 +638,31 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
       }
     }
   }
+  // It may end on the last run's own model, where only more effort is a step.
+  if (own && mayBeUp(final)) {
+    const [taken, most] = [facts.spawnerEffort ?? facts.sessionEffort, facts.takes.get(final)]
+    effort = highest([own, ...[effort, above(taken, most) ? most : taken].filter(isEffort)])
+    fallback += `; modelOverrides may run ${final} on ${ran}, so it runs at no less than a redo there would`
+  }
+  // What stays on `ran` goes out by the alias that the last run went by, or by one that surely ends there.
+  const isLess = reg.stronger(ran, least(final))
+  if (final === ran || isLess) {
+    const last = done.as && !facts.closed.has(done.as) && !bounds(reg, settings, ran) ? [done.as] : []
+    const home = [...last.filter(n => usable.includes(n)), ...(usable.includes(ran) ? [ran] : []), ...usable, ...last].find(n => least(n) === ran)
+    if (home && final !== ran) effort = own
+    final = home ?? final
+    if (final !== facts.parent) left = null
+  }
+  const isOn = least(final) === ran
   const variable = takesVariable(reg, facts) && !facts.projectPins.has(VARIABLE) ? settings.subagentModel : null
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable], final, settings.cap ?? out.bound, settings.floor)
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final)!
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded
   // Any effort of the call may decide where the redo names none.
-  const kept = keeps && final === ran && !done.noEffort && !effortsOf(facts, settings).every(one => above(one, before)) ? before : null
+  const kept = keeps && isOn && !done.noEffort && !effortsOf(facts, settings).every(one => above(one, before)) ? before : null
   const [last, changed] = effortOn(free ? effort : kept, final, facts)
   // The session's effort floor can lift a kept effort, which is a step too.
-  out.noStep = final === ran && !(last && above(last, before))
+  out.noStep = isOn && !(last && above(last, before))
   const definition = facts.definition
   // Under the run it redoes, or what the call would have run on, no step up is what decided it.
   const lost = [ran, out.was].find((n): n is string => reg.stronger(n, final) && !usable.includes(n!))

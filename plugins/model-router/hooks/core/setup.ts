@@ -632,10 +632,14 @@ export class Setup {
    *  say here. */
   private movesOf(isNamed: boolean): Moves {
     const { reg } = this
-    const moves = { runs: new Map<string, string>(), movedBy: new Map<string, string>(), unranked: new Map<string, string>(), projectMoves: new Map<string, string>() }
+    const moves = { runs: new Map<string, string>(), movedBy: new Map<string, string>(), unranked: new Map<string, string>(), projectMoves: new Map<string, string>(), unsure: new Map<string, string>() }
     const ids = new Set([...this.lists.ids.keys(), ...this.theirs().given.map(([id]) => id)].filter(id => !reg.has(id) && reg.family(id)))
     for (const name of [...reg.names, ...ids]) {
       const [own, ends] = [reg.family(name)!, this.endsOf(name, this.lists, isNamed)]
+      // In a conversation of its own family an alias runs that very ID by its entry, whatever its variable says (tools/facts.py, answer-names).
+      const given = isNamed && this.parents().has(name) ? reg.family(this.lists.ids.get(bare(this.near))) : null
+      const may = new Set([...ends.keys(), ...(given ? [given] : [])])
+      if (reg.has(name) && may.size > 1 && (given || [...ends.values()].some(({ by }) => by === MAPS)) && [...ends.values()].every(({ to }) => to === undefined)) moves.unsure.set(name, reg.byStrength(may)[0]!)
       if (ends.size === 1 && ends.has(own)) continue
       const without = this.endsOf(name, this.ownLists(), isNamed)
       const top = this.worst(ends)

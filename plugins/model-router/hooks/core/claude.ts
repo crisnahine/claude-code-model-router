@@ -3,7 +3,7 @@ import { bare, plainly } from './ids'
 import { above, DEFAULT_EFFORT, highest, isEffort } from './levels'
 import type { Registry } from './registry'
 import { given, isPlain } from './text'
-import type { Decision, Definition, Facts, Moves, Settings } from './types'
+import type { Decision, Definition, Earlier, Facts, Moves, Settings } from './types'
 
 export const SESSION = 'session' // the session's model, where nothing says which that is
 const OWN: Readonly<Record<string, string>> = { 'web-fetch': 'haiku', 'claude-code-guide': 'haiku', 'statusline-setup': 'sonnet' }
@@ -185,6 +185,12 @@ export function takenOver({ parent, sessionEffort, takes, isOtherVersion }: Pick
   if (!model || model !== parent || isOtherVersion) return undefined
   const most = takes.get(model)
   return most && above(sessionEffort, most) ? most : sessionEffort
+}
+
+/** The weakest family that the alias `name` may run on. The run that a redo climbs from shows where the one it was sent out on ends. */
+export function leastOf({ unsure, runs }: Pick<Moves, 'unsure' | 'runs'>, name: string, { as, model }: Earlier): string {
+  const least = unsure.get(name)
+  return (least && model && (as ?? model) === name ? model : least) ?? runs.get(name) ?? name
 }
 
 /** The most effort that one which the settings hooks write may take the place of: the turn's, else what the agent takes over, what is saved for the

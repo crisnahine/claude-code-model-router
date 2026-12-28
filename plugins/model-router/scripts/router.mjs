@@ -209,6 +209,10 @@ function takenOver({ parent, sessionEffort, takes, isOtherVersion }, model) {
   const most = takes.get(model);
   return most && above(sessionEffort, most) ? most : sessionEffort;
 }
+function leastOf({ unsure, runs: runs2 }, name, { as, model }) {
+  const least = unsure.get(name);
+  return (least && model && (as ?? model) === name ? model : least) ?? runs2.get(name) ?? name;
+}
 function replaced({ parent, saved, takes, teammate, turnEffort, sessionEffort, spawnerEffort, isSame: isSame4 }, model) {
   if (!saved) return null;
   const [most, isOwn2] = [takes.get(model ?? ""), model === parent];
@@ -1296,7 +1300,10 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
       bounded = `; with no max_tier set, a redo climbs no higher than ${top}`;
     }
   }
-  const isUp = (n) => reg.trusted(n) && reg.stronger(facts.runs.get(n) ?? n, ran2);
+  const least = (n) => facts.onRecord ? leastOf(facts, n, done) : facts.unsure.get(n) ?? facts.runs.get(n) ?? n;
+  const isSure = (n) => reg.trusted(n) && reg.stronger(least(n), ran2);
+  const mayBeUp = (n) => reg.trusted(n) && least(n) === ran2 && facts.unsure.has(n) && n !== done.as && reg.stronger(facts.runs.get(n) ?? n, ran2);
+  const isUp = (n) => isSure(n) || mayBeUp(n) && (gains && !done.inherited || !usable.some(isSure));
   const stronger = stays ? void 0 : opened.find(isUp);
   const own2 = gains ? up : done.noEffort ? null : before;
   let model = ran2;
@@ -1322,7 +1329,7 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
   const isShut3 = facts.closed.has(model);
   const next = usable.find(isUp);
   const isBack = !next && usable.includes(ran2) && reg.stronger(ran2, final);
-  const left = isBack || next && ![ran2, facts.parent].includes(model) ? null : betterLeft(facts, reg, settings, model, final, out.bound, ran2);
+  let left = isBack || next && ![ran2, facts.parent].includes(model) ? null : betterLeft(facts, reg, settings, model, final, out.bound, ran2);
   if (!left && isShut3 && !usable.includes(final)) return refused(out, facts, model, boundText(settings, out.bound), settings.floor);
   if (left) {
     if (model !== facts.parent) effort = reg.stronger(facts.parent, ran2) ? null : own2;
@@ -1345,13 +1352,27 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
       }
     }
   }
+  if (own2 && mayBeUp(final)) {
+    const [taken2, most] = [facts.spawnerEffort ?? facts.sessionEffort, facts.takes.get(final)];
+    effort = highest([own2, ...[effort, above(taken2, most) ? most : taken2].filter(isEffort)]);
+    fallback += `; modelOverrides may run ${final} on ${ran2}, so it runs at no less than a redo there would`;
+  }
+  const isLess = reg.stronger(ran2, least(final));
+  if (final === ran2 || isLess) {
+    const last2 = done.as && !facts.closed.has(done.as) && !bounds(reg, settings, ran2) ? [done.as] : [];
+    const home = [...last2.filter((n) => usable.includes(n)), ...usable.includes(ran2) ? [ran2] : [], ...usable, ...last2].find((n) => least(n) === ran2);
+    if (home && final !== ran2) effort = own2;
+    final = home ?? final;
+    if (final !== facts.parent) left = null;
+  }
+  const isOn = least(final) === ran2;
   const variable2 = takesVariable(reg, facts) && !facts.projectPins.has(VARIABLE) ? settings.subagentModel : null;
   out.version = exactly(reg, facts, [...namesIn(reg, facts, rule), variable2], final, settings.cap ?? out.bound, settings.floor);
   const goesOn = left ? final : runsAs(reg, facts, out.version ?? final);
   const notes = (left ? left.why : movedWhy(reg, facts, settings, model, moved || final, moved || goesOn).why) + fallback + bounded;
-  const kept2 = keeps2 && final === ran2 && !done.noEffort && !effortsOf(facts, settings).every((one) => above(one, before)) ? before : null;
+  const kept2 = keeps2 && isOn && !done.noEffort && !effortsOf(facts, settings).every((one) => above(one, before)) ? before : null;
   const [last, changed] = effortOn(free2 ? effort : kept2, final, facts);
-  out.noStep = final === ran2 && !(last && above(last, before));
+  out.noStep = isOn && !(last && above(last, before));
   const definition = facts.definition;
   const lost = [ran2, out.was].find((n) => reg.stronger(n, final) && !usable.includes(n));
   const isRule = !!out.was && reg.stronger(out.was, final) && !!reg.family(rule.model);
@@ -2255,10 +2276,13 @@ var Setup = class {
    *  say here. */
   movesOf(isNamed4) {
     const { reg } = this;
-    const moves = { runs: /* @__PURE__ */ new Map(), movedBy: /* @__PURE__ */ new Map(), unranked: /* @__PURE__ */ new Map(), projectMoves: /* @__PURE__ */ new Map() };
+    const moves = { runs: /* @__PURE__ */ new Map(), movedBy: /* @__PURE__ */ new Map(), unranked: /* @__PURE__ */ new Map(), projectMoves: /* @__PURE__ */ new Map(), unsure: /* @__PURE__ */ new Map() };
     const ids = new Set([...this.lists.ids.keys(), ...this.theirs().given.map(([id]) => id)].filter((id) => !reg.has(id) && reg.family(id)));
     for (const name of [...reg.names, ...ids]) {
       const [own2, ends2] = [reg.family(name), this.endsOf(name, this.lists, isNamed4)];
+      const given2 = isNamed4 && this.parents().has(name) ? reg.family(this.lists.ids.get(bare(this.near))) : null;
+      const may = /* @__PURE__ */ new Set([...ends2.keys(), ...given2 ? [given2] : []]);
+      if (reg.has(name) && may.size > 1 && (given2 || [...ends2.values()].some(({ by: by2 }) => by2 === MAPS)) && [...ends2.values()].every(({ to: to2 }) => to2 === void 0)) moves.unsure.set(name, reg.byStrength(may)[0]);
       if (ends2.size === 1 && ends2.has(own2)) continue;
       const without2 = this.endsOf(name, this.ownLists(), isNamed4);
       const top = this.worst(ends2);
@@ -2496,9 +2520,14 @@ function getsMore(setup, facts, call, decision, earlier) {
   const { reg, input: { isAliasOnly } } = setup;
   const efforts2 = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map((at2) => runsAt(decision.effort, at2, setup.settings()));
   const effort = !decision.isHeld && efforts2.every(isEffort) ? lowest(efforts2) : null;
-  const [goes, ran2] = [goesAs(setup, facts, decision), reg.family(earlier.model)];
-  const [among2, isLeft2] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION];
-  const model = among2 ? reg.byStrength(among2.keys())[0] : isLeft2 ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes);
+  const goes = goesAs(setup, facts, decision);
+  const [among2, found] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)];
+  const [name, ran2] = [bare(found?.name), reg.family(earlier.model)];
+  const isNamed4 = [goes, facts.definition?.model].includes(found?.name);
+  const unsure = (isNamed4 ? facts : facts.byVariable).unsure.get(name);
+  const isShown = isNamed4 && !!ran2 && facts.onRecord && name === (earlier.as ?? ran2) && (!!unsure || !!among2?.has(ran2));
+  const least = reg.byStrength([...among2?.keys() ?? [], ...unsure ? [unsure] : []])[0];
+  const model = isShown ? ran2 : least ?? (found?.ran === SESSION ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes));
   if (!model || !ran2 || !parseLevel(earlier.level)) return null;
   const at = (level) => capped(level, facts.effortCaps.get(model), facts.effortLock)[0];
   return model === ran2 ? !earlier.noEffort && above(at(effort), at(isEffort(earlier.effort) ? earlier.effort : DEFAULT_EFFORT)) : reg.stronger(model, ran2);
@@ -2683,9 +2712,16 @@ function meantOf(setup, { facts }, goes) {
   const version2 = isLeft2 && asked !== facts.parent ? asked : meant2.version;
   return isUnsure ? { ...meant2, version: version2, isUnsure } : meant2;
 }
+function sentAs(setup, facts, decision) {
+  const goes = goesAs(setup, facts, decision);
+  const name = surelyDecided(setup.reg, facts, setup.settings(), goes)?.name;
+  if (name === SESSION) return facts.parent ?? "";
+  return [goes, facts.definition?.model].includes(name) && setup.reg.has(bare(name)) ? bare(name) : "";
+}
 function runOf(setup, { facts, decision }) {
   const model = isFork(facts.agent, facts.definition) ? null : decision.model || decision.was;
-  return { level: decision.level, model, effort: effortAt(setup, facts, decision.effort, model), ...decision.escalatedFrom ? { isRedo: true } : {} };
+  const as = model ? sentAs(setup, facts, decision) : model;
+  return { level: decision.level, model, ...typeof as === "string" && as !== model ? { as } : {}, effort: effortAt(setup, facts, decision.effort, model), ...decision.escalatedFrom ? { isRedo: true } : {} };
 }
 
 // hooks/core/after.ts
@@ -3035,14 +3071,16 @@ var started = (runs2, agentId, run) => ({ ...runs2, out: newest(runs2.out, agent
 var without = (runs2, calls) => ({ ...runs2, out: Object.fromEntries(Object.entries(runs2.out).filter(([id]) => !calls.includes(id))) });
 function requested(runs2, agentId, at) {
   const run = runs2.out[agentId];
-  return run ? { ...runs2, out: { ...runs2.out, [agentId]: { ...run, ...at, noEffort: !isEffort(at.effort) } } } : runs2;
+  if (!run) return runs2;
+  const { as = run.model, ...rest } = run;
+  return { ...runs2, out: { ...runs2.out, [agentId]: { ...rest, ...at, noEffort: !isEffort(at.effort), ...typeof as === "string" && as !== at.model ? { as } : {} } } };
 }
 function ended(runs2, agentId, now, answered) {
   const { [agentId]: run, ...out } = runs2.out;
   if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs2, out };
-  const { level, model, effort, noEffort, isRedo } = run;
+  const { level, model, as, effort, noEffort, isRedo } = run;
   const recent = Object.fromEntries(Object.entries(runs2.done).filter(([, { at }]) => now - at < REDO2));
-  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...noEffort ? { noEffort } : {}, ...isRedo ? { isRedo } : {}, at: now }, Infinity));
+  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...as === void 0 ? {} : { as }, ...noEffort ? { noEffort } : {}, ...isRedo ? { isRedo } : {}, at: now }, Infinity));
   const gone = done.slice(0, -1).sort(([, a], [, b]) => Number(!!a.isRedo) - Number(!!b.isRedo)).slice(0, Math.max(0, done.length - KEPT));
   return { out, done: Object.fromEntries(done.filter((entry) => !gone.includes(entry))) };
 }

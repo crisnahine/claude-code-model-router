@@ -179,6 +179,8 @@ A call whose `description` starts with "Redo:" climbs from the run it redoes, fo
 3. From that effort up it moves to the next stronger usable model, one effort step lower and never under `medium`. With no `max_tier` that model is no stronger than the bound.
 4. With no stronger model it gets one more effort step, up to `max`. Where no step is left, Claude is told so with the result.
 
+An entry of `modelOverrides` can run an alias on another model, and nothing tells the router which version the alias stands for. So the run on record keeps the alias it went out by, beside the model that answered. A redo to an alias that may end on the last run's model runs one effort step above that run. It goes to no alias that may end on a weaker model.
+
 A redo that names a model stronger than the one it redoes, or the same model at more effort, runs like a first call that names it, so the user's rule for the agent's model comes first. So does one that names another model than the last run's because the user's own words asked for it. One that names none goes by the steps above, whatever a setting or the agent's file gives a call without one, unless that is as strong as the conversation's own. Where they named the model that ran, the redo stays on it and only the effort climbs. Workflow stages are never redone.
 
 ## What Claude is told

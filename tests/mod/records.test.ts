@@ -104,7 +104,7 @@ test('a redo climbs from what the last request carried, for half an hour after t
   runs = requested(runs, 'a1', { level: 'complex', model: 'opus', effort: 'high' })
   runs = ended(runs, 'a1', NOW, true)
   assert.deepEqual(runs.out, {})
-  assert.deepEqual(lastRun(runs, run().task, NOW + 29 * MINUTE), { level: 'complex', model: 'opus', effort: 'high', at: NOW })
+  assert.deepEqual(lastRun(runs, run().task, NOW + 29 * MINUTE), { level: 'complex', model: 'opus', as: 'sonnet', effort: 'high', at: NOW })
   for (const at of [NOW + 30 * MINUTE, NOW - 1]) assert.equal(lastRun(runs, run().task, at), null)
   assert.equal(lastRun(runs, 'another task', NOW), null)
   assert.equal(lastRun(runs, null, NOW), null)

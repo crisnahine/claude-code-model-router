@@ -72,6 +72,27 @@ test('a redo climbs from the model that modelOverrides ran the last run on, in a
   assert.deepEqual(got, [['medium', false], ['high', false], ['xhigh', false], ['max', false]])
 })
 
+test('a redo sent to an alias that an entry may run on the model of the last run gets more there, and then the next model up', async () => {
+  const redone = async (moved: Record<string, string>, { options = {}, named = [], n = 5, model = ID.fable! }: { options?: object; named?: (string | undefined)[]; n?: number; model?: string } = {}) => {
+    const [s, got] = [await play({ model, options, ...entries(moved) }), [] as string[]]
+    for (let i = 0; i < n; i++) {
+      const { sent, steps, context } = await s.agent({ description: `${i ? 'Redo: ' : ''}Fix it`, ...(named[i] ? { model: named[i] } : {}) })
+      const [ran] = Object.values((await s.book()).runs.done) as { model: string }[]
+      got.push(`${sent.model ?? 'none'}: ${ran!.model} ${steps[0]!.effort}${context.some(text => /brings nothing new/.test(text)) ? ', no more' : ''}`)
+    }
+    return got
+  }
+  const capped = { options: { max_tier: 'opus' } }
+  const climbs = ['opus: sonnet medium', 'opus: sonnet high', 'opus: sonnet xhigh', 'opus: sonnet max', 'opus: sonnet max, no more']
+  assert.deepEqual(await redone({ opus: 'sonnet' }, capped), climbs)
+  assert.deepEqual(await redone({ opus: 'sonnet' }, { ...capped, named: Array(5).fill('opus') }), climbs)
+  // Where the entry is for another version than the alias runs, the step to Opus is one.
+  assert.deepEqual(await redone({ 'claude-opus-5-5': 'sonnet' }, { ...capped, named: ['sonnet'], n: 6 }),
+    ['sonnet: sonnet medium', 'opus: opus high', 'opus: opus xhigh', 'opus: opus max', 'opus: opus max, no more', 'opus: opus max, no more'])
+  assert.deepEqual(await redone({ opus: 'sonnet' }, { named: ['sonnet'], n: 6 }),
+    ['sonnet: sonnet medium', 'opus: sonnet high', 'fable: fable medium', 'fable: fable high', 'fable: fable xhigh', 'fable: fable max'])
+})
+
 test('an agent whose requests a setting alone sends on to another model is not said to have switched, and one that did switch is', async () => {
   const [old, older] = ['claude-opus-5-5', 'claude-sonnet-4-6']
   const fork = { call: { subagent_type: 'fork' }, model: ID.fable!, options: { max_tier: 'opus' } }
@@ -123,8 +144,9 @@ test('one that fell back to another model, or after an answer, is said to have s
 test('where modelOverrides may move the alias that goes out, explain says so and the note after a redo names no model', async () => {
   const down = await play({ model: ID.fable!, options: { max_tier: 'opus' }, ...moves('opus', 'sonnet') })
   assert.match(await asked(down, 'explain'), /runs on \*\*opus\*\*[^]*; the call goes out as opus, and modelOverrides runs one version of opus on sonnet\./)
-  await down.agent({ description: 'Fix it' }, { runs: () => ID.sonnet! })
-  assert.match((await down.agent({ description: 'Redo: Fix it' }, { runs: () => ID.sonnet! })).context.join('\n'), /This redo ran on its model/)
+  const said = []
+  for (let n = 0; n < 5; n++) said.push(...(await down.agent({ description: `${n ? 'Redo: ' : ''}Fix it` })).context.filter(text => /This redo/.test(text)))
+  assert.deepEqual(said.map(text => /This redo ran on its model at max\./.test(text)), [true])
   const up = await play({ model: ID.opus!, ...moves('claude-haiku-4-5-20251001', 'sonnet') })
   assert.match(await asked(up, 'explain --model haiku'), /runs on \*\*haiku\*\*[^]*\nWhy: the call names a model; modelOverrides runs one version of haiku on sonnet\./)
 })

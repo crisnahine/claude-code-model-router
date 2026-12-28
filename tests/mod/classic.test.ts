@@ -3775,6 +3775,26 @@ test('a redo of a redo climbs on without the mod too, however many other agents 
   assert.deepEqual([...efforts, await runs('a3', redo, NOW + 1000)], ['low', 'medium', 'high'])
 })
 
+test('a redo sent to an alias that an entry may run on the model of the last run gets more there without the mod too', async () => {
+  const [sonnet, fable] = ['claude-sonnet-5-6', 'claude-fable-5-2']
+  const climbs = async (options: Dict, first: Dict) => {
+    const m = machine({ options, files: { 'home/.claude/settings.json': { modelOverrides: { 'claude-opus-5-6': sonnet } } } })
+    const got: string[] = []
+    for (let n = 0; n < 5; n++) {
+      const [at, tool_use_id, more] = [NOW + n * 1000, `t${n}`, { model: fable, effort: { level: 'medium' } }]
+      const input = n ? { description: 'Redo: Fix it' } : first
+      const sent = (await m.agent(input, { ...more, tool_use_id }, at))?.hookSpecificOutput.updatedInput ?? input
+      const [model, effort] = [{ opus: sonnet, sonnet, fable }[sent.model as string] ?? fable, sent.effort ?? 'medium']
+      await stops(m, `a${n}`, [], { model, effort: { level: effort } }, at + 100)
+      const said = await m.said('answered', report(`a${n}`, { ...more, tool_use_id, tool_response: { status: 'completed', agentId: `a${n}`, resolvedModel: model } }), at + 200)
+      got.push(`${model.split('-')[1]} ${effort}${said.includes('brings nothing new') ? ', no more' : ''}`)
+    }
+    return got
+  }
+  assert.deepEqual(await climbs({ max_tier: 'opus' }, {}), ['sonnet medium', 'sonnet high', 'sonnet xhigh', 'sonnet max', 'sonnet max, no more'])
+  assert.deepEqual(await climbs({}, { model: 'sonnet' }), ['sonnet medium', 'sonnet high', 'fable medium', 'fable high', 'fable xhigh'])
+})
+
 test('a redo by an agent of a run that isn\'t on record gets no less than a first run would', async () => {
   for (const [session, own, effort] of [['max', 'medium', 'max'], ['xhigh', 'medium', 'max'], ['medium', 'medium', 'high'], ['low', 'high', 'xhigh']] as const) {
     const m = machine()

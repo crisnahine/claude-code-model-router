@@ -39,16 +39,19 @@ export type Definition = {
 }
 
 /** Where settings run a name on another family's model than its own: that family, the setting that does it, and for the names a project's settings
- *  move, the family without them. `unranked`: those that run as a name nobody can place, with that name, for which the family only stands in. */
+ *  move, the family without them. `unranked`: those that run as a name nobody can place, with that name, for which the family only stands in. `unsure`: the
+ *  weakest family that an alias may run on, where entries of modelOverrides leave more than one and nothing here tells which. */
 export type Moves = {
   runs: ReadonlyMap<string, string>
   movedBy: ReadonlyMap<string, string>
   unranked: ReadonlyMap<string, string>
   projectMoves: ReadonlyMap<string, string>
+  unsure: ReadonlyMap<string, string>
 }
 
-/** The run a marked redo climbs from. */
-export type Earlier = { level?: string | null; model?: string | null; effort?: string | null; noEffort?: boolean; inherited?: boolean; isRedo?: boolean }
+/** The run a marked redo climbs from. `as` is the alias that its call or file named, where another model answered: empty for
+ *  any other name, which tells nothing of an alias. */
+export type Earlier = { level?: string | null; model?: string | null; as?: string; effort?: string | null; noEffort?: boolean; inherited?: boolean; isRedo?: boolean }
 
 export type Facts = Moves & {
   byVariable: Moves // the same for a name in a variable, which goes by its pin in a conversation of its own family too

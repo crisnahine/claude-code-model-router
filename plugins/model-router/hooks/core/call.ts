@@ -224,9 +224,15 @@ function getsMore(setup: Setup, facts: Facts, call: Call, decision: Decision, ea
   const { reg, input: { isAliasOnly } } = setup
   const efforts = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map(at => runsAt(decision.effort, at, setup.settings()))
   const effort = !decision.isHeld && efforts.every(isEffort) ? lowest(efforts) : null
-  const [goes, ran] = [goesAs(setup, facts, decision), reg.family(earlier.model)]
-  const [among, isLeft] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION]
-  const model = among ? reg.byStrength(among.keys())[0] : isLeft ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes)
+  const goes = goesAs(setup, facts, decision)
+  const [among, found] = [mayEnd(setup, facts, goes), surelyDecided(reg, facts, setup.settings(), goes)]
+  const [name, ran] = [bare(found?.name), reg.family(earlier.model)]
+  const isNamed = [goes, facts.definition?.model].includes(found?.name)
+  const unsure = (isNamed ? facts : facts.byVariable).unsure.get(name)
+  // The same name went out for the run on record, which shows where it ends.
+  const isShown = isNamed && !!ran && facts.onRecord && name === (earlier.as ?? ran) && (!!unsure || !!among?.has(ran))
+  const least = reg.byStrength([...among?.keys() ?? [], ...(unsure ? [unsure] : [])])[0]
+  const model = isShown ? ran : least ?? (found?.ran === SESSION ? mainOn(setup, facts) : surely(reg, facts, setup.settings(), goes))
   if (!model || !ran || !parseLevel(earlier.level)) return null
   const at = (level: string | null): string | null => capped(level, facts.effortCaps.get(model), facts.effortLock)[0]
   return model === ran ? !earlier.noEffort && above(at(effort), at(isEffort(earlier.effort) ? earlier.effort : DEFAULT_EFFORT)) : reg.stronger(model, ran)
@@ -504,8 +510,17 @@ export function meantOf(setup: Setup, { facts }: Routed, goes: unknown): Meant {
   return isUnsure ? { ...meant, version, isUnsure } : meant
 }
 
+/** The alias a call goes out by, on its own or in its agent's file, or the family of the conversation it is left on. Empty for any other name. */
+function sentAs(setup: Setup, facts: Facts, decision: Decision): string {
+  const goes = goesAs(setup, facts, decision)
+  const name = surelyDecided(setup.reg, facts, setup.settings(), goes)?.name
+  if (name === SESSION) return facts.parent ?? ''
+  return [goes, facts.definition?.model].includes(name) && setup.reg.has(bare(name)) ? bare(name) : ''
+}
+
 /** The model and effort a run goes on record with, for the redo that may follow. */
 export function runOf(setup: Setup, { facts, decision }: Routed): Earlier {
   const model = isFork(facts.agent, facts.definition) ? null : decision.model || decision.was
-  return { level: decision.level, model, effort: effortAt(setup, facts, decision.effort, model), ...(decision.escalatedFrom ? { isRedo: true } : {}) }
+  const as = model ? sentAs(setup, facts, decision) : model
+  return { level: decision.level, model, ...(typeof as === 'string' && as !== model ? { as } : {}), effort: effortAt(setup, facts, decision.effort, model), ...(decision.escalatedFrom ? { isRedo: true } : {}) }
 }
