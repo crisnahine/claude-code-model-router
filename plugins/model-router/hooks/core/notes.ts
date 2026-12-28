@@ -66,10 +66,10 @@ export function hookNotice(setup: Setup, where: string, models: readonly string[
   return model ? [`A hook in ${where} runs on ${named(model, 'a model')}, above the max_tier you set (${setup.input.options.cap}), which the router can't hold there. Remove its \`model\`, or lower it, or raise max_tier.`] : []
 }
 
-/** What a project's settings set, with the file that sets each. `session` is what can name the session's own model, and `vast` names the files that hold too
- *  much to work through. */
+/** What a project's settings set, with the file that sets each. `pages` is what reads a web page for a WebFetch, `checks` what checks calls in auto mode,
+ *  `session` what can name the session's own model, and `vast` names the files that hold too much to work through. */
 export type Theirs = { fallback?: { models: readonly string[]; file: string }; advisor?: { model: string; file: string }; webSearch?: { model: string; file: string }
-  session?: { key: string; value: string; file: string }[]; hooks?: { model: string; file: string }[]; vast?: readonly string[] }
+  pages?: { key: string; model: string; file: string }; checks?: { model: string; file: string }; session?: { key: string; value: string; file: string }[]; hooks?: { model: string; file: string }[]; vast?: readonly string[] }
 /** What the router holds here beyond an agent's start: running agents' requests and searches, the hooks that settings name, and a project's advisor, which
  *  it takes `out` of the settings or for which it turns the tool `off`. */
 export type Holds = { steps: boolean; hooks: boolean; advisor: 'out' | 'off' | null }
@@ -98,7 +98,7 @@ export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: tr
   }
   if (!cap) return found
   const above = (model: string, moves = false): boolean => isAbove(setup, model, moves)
-  const { fallback, advisor, webSearch } = theirs
+  const { fallback, advisor, webSearch, pages, checks } = theirs
   const chain = fallback?.models.filter(model => above(model, true)) ?? []
   if (chain.length) {
     found.push(`The fallbackModel chain in ${fallback!.file} holds ${chain.map(model => named(model, 'a model')).join(', ')}, above the max_tier you set (${cap}): a subagent `
@@ -125,6 +125,9 @@ export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: tr
   if (webSearch && above(webSearch.model)) {
     found.push(`The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's ${webSearch.file} is ${named(webSearch.model, 'a model')}, above the max_tier you set (${cap}): every `
       + `${holds.steps ? "WebSearch of the main conversation runs on it, while a subagent's is held to your limits" : "WebSearch runs on it, a subagent's too, which the router can't hold"}. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`)
+  }
+  for (const [key, by, work] of [[pages?.key, pages, "the request that reads a web page for a subagent's WebFetch runs on it"], ['CLAUDE_CODE_AUTO_MODE_MODEL', checks, 'in auto mode the requests that check calls can run on it']] as const) {
+    if (by && above(by.model)) found.push(`The ${key} in this project's ${by.file} is ${named(by.model, 'a model')}, above the max_tier you set (${cap}): ${work}, which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`)
   }
   return found
 }

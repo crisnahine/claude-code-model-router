@@ -223,6 +223,18 @@ test("a project's settings that run a model above max_tier are named, with the f
   }
 })
 
+test("a project's settings that have a page read or a call checked above max_tier are named, with the variable and its file", () => {
+  const told = (cap: string, theirs: object) => notices(setup({ max_tier: cap }), theirs)
+  for (const key of ['ANTHROPIC_SMALL_FAST_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL']) {
+    const pages = { key, model: 'claude-opus-5-6', file: '.claude/settings.json' }
+    assert.deepEqual(told('sonnet', { pages }), [`The ${key} in this project's .claude/settings.json is claude-opus-5-6, above the max_tier you set (sonnet): the request that reads a web page for a subagent's WebFetch runs on it, which the router can't hold. Remove it, or lower it to sonnet or below, or raise max_tier.`])
+    assert.deepEqual(told('opus', { pages }), [])
+  }
+  const checks = { model: 'claude-opus-4-8', file: 'x' }
+  assert.deepEqual(told('sonnet', { checks }), ["The CLAUDE_CODE_AUTO_MODE_MODEL in this project's x is claude-opus-4-8, above the max_tier you set (sonnet): in auto mode the requests that check calls can run on it, which the router can't hold. Remove it, or lower it to sonnet or below, or raise max_tier."])
+  assert.deepEqual(told('opus', { checks }), [])
+})
+
 test('a fallbackModel alias whose newest version is blocked is named, since Claude Code runs one the lists permit', () => {
   const made = setup({ max_tier: 'sonnet' }, {}, { sources: { policy: { deniedModels: ['claude-opus-5-6'] } } })
   assert.match(notices(made, { fallback: { models: ['opus', 'claude-opus-5-6'], file: 'x' } }).join('\n'), /^The fallbackModel chain in x holds opus, above/)

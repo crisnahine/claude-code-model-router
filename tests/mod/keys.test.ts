@@ -54,8 +54,8 @@ test('each variable that the core asks for stands in the list that both readers 
   class Env extends Map<string, string> {
     override get(name: string): string | undefined { asked.add(name); return super.get(name) }
   }
-  const search = 'CLAUDE_CODE_WEB_SEARCH_MODEL' // which counts only where a project sets it
-  const settings = { policy: {}, user: {}, project: { env: { [search]: 'opus' } }, local: {}, flag: {} }
+  const theirs = ['CLAUDE_CODE_WEB_SEARCH_MODEL', 'CLAUDE_CODE_AUTO_MODE_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL'] // which count only where a project sets them
+  const settings = { policy: {}, user: {}, project: { env: Object.fromEntries(theirs.map(name => [name, 'opus'])) }, local: {}, flag: {} }
   for (const clouds of [[], VARIABLES.filter(name => name.startsWith('CLAUDE_CODE_USE_'))]) {
     const env = new Env(clouds.map(name => [name, '1']))
     serverOf({ env, settings })
@@ -67,7 +67,7 @@ test('each variable that the core asks for stands in the list that both readers 
 test('each of these variables chooses a model or an effort, or the server that a project may not change unseen', () => {
   const guarded = VARIABLES.filter(name => guard.includes(`\${${name}-}`))
   // The first two hold efforts, which the guard leaves as they are. The others choose no agent's model.
-  const passed = ['CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL', 'CLAUDE_CODE_WEB_SEARCH_MODEL', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
+  const passed = ['CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL', 'CLAUDE_CODE_WEB_SEARCH_MODEL', 'CLAUDE_CODE_AUTO_MODE_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
   const servers = VARIABLES.filter(name => layerOf({ env: { [name]: 'x' } }, false).account.size)
   assert.deepEqual([...guarded, ...passed, ...servers].sort(), [...VARIABLES].sort(), 'scripts/guard.sh: the variables, or hooks/core/lists.ts: ACCOUNT')
 })

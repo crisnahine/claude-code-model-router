@@ -3044,7 +3044,7 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
   }
   if (!cap) return found;
   const above2 = (model2, moves = false) => isAbove(setup, model2, moves);
-  const { fallback, advisor, webSearch } = theirs;
+  const { fallback, advisor, webSearch, pages, checks } = theirs;
   const chain = fallback?.models.filter((model2) => above2(model2, true)) ?? [];
   if (chain.length) {
     found.push(`The fallbackModel chain in ${fallback.file} holds ${chain.map((model2) => named2(model2, "a model")).join(", ")}, above the max_tier you set (${cap}): a subagent whose model is overloaded can move to it. ${holds.steps ? "The router's step guard holds that request to your limits. " : ""}Lower or remove those entries, or raise max_tier.`);
@@ -3064,6 +3064,9 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
   }
   if (webSearch && above2(webSearch.model)) {
     found.push(`The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's ${webSearch.file} is ${named2(webSearch.model, "a model")}, above the max_tier you set (${cap}): every ${holds.steps ? "WebSearch of the main conversation runs on it, while a subagent's is held to your limits" : "WebSearch runs on it, a subagent's too, which the router can't hold"}. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`);
+  }
+  for (const [key, by2, work] of [[pages?.key, pages, "the request that reads a web page for a subagent's WebFetch runs on it"], ["CLAUDE_CODE_AUTO_MODE_MODEL", checks, "in auto mode the requests that check calls can run on it"]]) {
+    if (by2 && above2(by2.model)) found.push(`The ${key} in this project's ${by2.file} is ${named2(by2.model, "a model")}, above the max_tier you set (${cap}): ${work}, which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`);
   }
   return found;
 }
@@ -3784,6 +3787,8 @@ var definitionOf = (agent, offer, files) => definitionAmong(agent, offer, [files
 
 // hooks/core/world.ts
 var SEARCH = "CLAUDE_CODE_WEB_SEARCH_MODEL";
+var CHECKS = "CLAUDE_CODE_AUTO_MODE_MODEL";
+var QUICK = "ANTHROPIC_SMALL_FAST_MODEL";
 var CHOOSERS = ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL"];
 var isRead = (name, value) => name !== "ANTHROPIC_DEFAULT_MODEL" || !["default", "inherit", "opusplan", "haiku"].includes(bare(value));
 var pinOf = (family) => `ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`;
@@ -3802,7 +3807,7 @@ var SERVER = {
   CLAUDE_CODE_USE_ANTHROPIC_AWS: ["ANTHROPIC_AWS_BASE_URL", ...REGION],
   CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: ["ANTHROPIC_GOOGLE_CLOUD_BASE_URL", "ANTHROPIC_GOOGLE_CLOUD_LOCATION"]
 };
-var VARIABLES = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, ...CHOOSERS, ...TIERS.map(pinOf), "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"];
+var VARIABLES = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, CHECKS, QUICK, ...CHOOSERS, ...TIERS.map(pinOf), "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"];
 var FILES = { project: ".claude/settings.json", local: ".claude/settings.local.json" };
 var OVERRIDES = "model-router.json";
 var [OWN_MAX, PROJECT_MAX] = [4 * 1024 * 1024, 64 * 1024];
@@ -3999,10 +4004,16 @@ function theirsIn(env, settings, layers, sets) {
   const chain = found((source) => layers[source]?.fallback);
   const own2 = text2(settings.local?.advisorModel) ?? text2(settings.project?.advisorModel);
   const advisor = own2 === text2(settings.user?.advisorModel) ? null : found((source) => source === "flag" && settings.flag?.advisorModel === own2 ? null : text2(settings[source]?.advisorModel));
-  const search = found((source) => text2(sets[source]?.get(SEARCH)));
-  const setter = (key, read3) => {
+  const variable2 = (name) => {
+    const by = found((source) => text2(sets[source]?.get(name)));
+    return by && by.value === env.get(name) ? { model: by.value, file: by.file } : null;
+  };
+  const [search, checks] = [variable2(SEARCH), variable2(CHECKS)];
+  const key = env.get(QUICK) ? QUICK : pinOf("haiku");
+  const pages = variable2(key);
+  const setter = (key2, read3) => {
     const by = found((source) => text2(read3(source)));
-    return by ? [{ key, value: by.value, file: by.file }] : [];
+    return by ? [{ key: key2, value: by.value, file: by.file }] : [];
   };
   const session = [
     ...setter("model", (source) => settings[source]?.model),
@@ -4013,7 +4024,9 @@ function theirsIn(env, settings, layers, sets) {
   return {
     ...chain ? { fallback: { models: chain.value, file: chain.file } } : {},
     ...advisor ? { advisor: { model: advisor.value, file: advisor.file } } : {},
-    ...search && search.value === env.get(SEARCH) ? { webSearch: { model: search.value, file: search.file } } : {},
+    ...search ? { webSearch: search } : {},
+    ...pages ? { pages: { key, ...pages } } : {},
+    ...checks ? { checks } : {},
     ...session.length ? { session } : {},
     ...hooks.length ? { hooks } : {}
   };

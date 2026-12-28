@@ -137,6 +137,18 @@ test('what a project sets counts as its own only where nothing higher sets it', 
   assert.deepEqual(world({ settings: { project: { env: chain.env } } }).theirs, {}) // the session runs without it
 })
 
+test("the variable that has a page read is a project's only where it is the one that counts", () => {
+  const [OLD, HAIKU] = ['ANTHROPIC_SMALL_FAST_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL']
+  const of = (env: Record<string, string>, mine: object = {}, project: object = env) => world({ env, settings: { user: { env: mine }, project: { env: project } } }).theirs
+  const file = '.claude/settings.json'
+  assert.deepEqual(of({ [OLD]: 'claude-opus-5-6' }), { pages: { key: OLD, model: 'claude-opus-5-6', file } })
+  assert.deepEqual(of({ [HAIKU]: 'claude-opus-5-6' }), { pages: { key: HAIKU, model: 'claude-opus-5-6', file } })
+  assert.deepEqual(of({ [OLD]: 'claude-haiku-5-5', [HAIKU]: 'claude-opus-5-6' }).pages, { key: OLD, model: 'claude-haiku-5-5', file }, 'the older name goes first')
+  assert.deepEqual(of({ [OLD]: 'claude-haiku-5-5', [HAIKU]: 'claude-opus-5-6' }, { [OLD]: 'claude-haiku-5-5' }, { [HAIKU]: 'claude-opus-5-6' }).pages, undefined, "the person's own counts")
+  assert.deepEqual(of({}, {}, { [OLD]: 'claude-opus-5-6' }), {}, 'the session runs without it')
+  assert.deepEqual(of({ CLAUDE_CODE_AUTO_MODE_MODEL: 'claude-opus-4-8' }), { checks: { model: 'claude-opus-4-8', file } })
+})
+
 test('an env that is no map leaves its source unread, and a number or a boolean in one counts as its text', () => {
   const pins = (project: object) => sorted(world({ env: { [MODEL]: 'haiku' }, settings: { project } }).around.projectPins)
   assert.deepEqual([pins({ env: 'x' }), pins({ env: null }), pins({}), pins({ env: {} })], [[MODEL], [MODEL], [], []])
