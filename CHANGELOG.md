@@ -55,6 +55,7 @@
 - With the mod, an agent is no longer told as one that switched models where your provider doesn't know the newest version of its model. Claude Code then runs the version before from the start. `/model-router models` now names that version under "Last ran as". Before, it said that no run had finished.
 - Where a variable or `modelOverrides` runs a model's name on another family, `/model-router`, the pane and the notes to Claude now name the model that really runs. Where the plugin can't be sure of it, `/model-router explain` says so.
 - On Amazon Bedrock, where `availableModels` names a model in a form that doesn't open it there, Claude could be told after a failed call to try a model that led back to the one which had just failed.
+- A file's name in a project could stand like a sentence of its own in the summary that the mod writes for an agent whose conversation is full. Such a name is now in quotes, and one with hidden characters is left out.
 - With `modelOverrides` on your conversation's model, the line under a fork's call could name the wrong limit, or one that you hadn't set.
 - With `session_family` set, a request or a hook on your session's model above `max_tier` is now told. An agent that stayed on that model is no longer told as moved.
 - Where mods are blocked, an agent whose request says `opus` and whose answer says `claude-opus-5-6` is no longer told as one that switched models.
