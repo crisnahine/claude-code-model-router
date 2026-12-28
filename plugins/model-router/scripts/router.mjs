@@ -1533,7 +1533,7 @@ function namedOnCall(out, call) {
       ...facts,
       definition: { ...definition ?? unseen(facts.agent), source: "project", model: null, passed: own2 ?? null, inherits: false, modelUnread: true }
     } });
-    return fork && again.action !== "deny" ? forked(again) : again;
+    return !fork ? again : again.action === "deny" ? out : forked(again);
   }
   return unheld({ ...out }, call);
 }

@@ -680,6 +680,10 @@ test('a fork starts only where its conversation\'s model is inside the limits', 
   assert.match(lowered!.hookSpecificOutput.permissionDecisionReason, /a fork runs on its conversation's model/, 'a project\'s entry brings none inside')
   assert.equal((await fork({ max_tier: 'sonnet' }, 'claude-haiku-5-5'))?.hookSpecificOutput.permissionDecision, undefined)
   assert.equal((await fork({}))?.hookSpecificOutput.permissionDecision, undefined)
+  // It takes no model from the call, so a setting that leaves the call none to name doesn't stop it.
+  const listed = (model: string) => machine({ options: { max_tier: 'opus' }, files: { 'home/.claude/settings.json': { availableModels: [] } } }).agent({ subagent_type: 'fork' }, { model })
+  assert.equal((await listed('claude-opus-5-6'))?.hookSpecificOutput.permissionDecision, undefined)
+  assert.match((await listed('claude-fable-5-2'))!.hookSpecificOutput.permissionDecisionReason, /^Model Router: a fork runs on its conversation's model, fable, above the max_tier the user set \(opus\)/)
   const started = machine()
   await started.agent({ subagent_type: 'fork' })
   assert.deepEqual([started.session().book.tally.calls, started.session().book.runs.out], [1, {}], 'and no redo climbs from it')

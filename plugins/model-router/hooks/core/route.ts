@@ -175,7 +175,7 @@ function namedOnCall(out: Decision, call: Case): Decision {
     // As a project's, so that the call gets a pick or a refusal and is never left as it came.
     const again = decided({ ...call, facts: { ...facts,
       definition: { ...(definition ?? unseen(facts.agent)), source: 'project', model: null, passed: own ?? null, inherits: false, modelUnread: true } } })
-    return fork && again.action !== 'deny' ? forked(again) : again
+    return !fork ? again : again.action === 'deny' ? out : forked(again) // `forkHeld` holds a fork to the limits by its conversation's model
   }
   return unheld({ ...out }, call)
 }
