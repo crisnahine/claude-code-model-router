@@ -284,16 +284,16 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
     const one = listed?.changes.get(ownPath)
     if (one) one.by = makerOf(was, ownPath, agentId)
   }
-  // The report or snapshot a check writes needs no check of its own, nor does a document. But code that the line of an unpassed one names was
-  // changed there first.
+  // The report or snapshot a check writes is no work of the agent's own. But what the line of an unpassed one names was changed there first.
   const anyway = verdict?.isAnyway ? verdict : null
-  const named = anyway && !anyway.isPassed ? files.filter(({ path }) => found.includes(path) && isCode(path) && isNamed(line, path)) : []
-  if (anyway ? !named.length : !found.some(isCode)) return
+  const did = files.filter(({ path }) => found.includes(path) && (!anyway || (!anyway.isPassed && isNamed(line, path))))
+  if (did.length) loop.hasChanged = true
+  const code = did.filter(({ path }) => isCode(path))
+  if (!code.length) return
   // The check began once they were written. It can go on for long before this, and covers nothing that others change by then. On Linux the time
   // of a file can lie before that of the command that wrote it.
-  const at = anyway ? Math.max(startedAt + 1, ...named.map(({ mtime }) => mtime)) : Date.now()
+  const at = anyway ? Math.max(startedAt + 1, ...code.map(({ mtime }) => mtime)) : Date.now()
   if (anyway?.away) loop.checks.set(anyway.away, { check: anyway.check, startedAt: at, copy })
-  loop.hasChanged = true
   changedCode(loop, at, copy)
   for (const path of found) remember(live.byShells, path, at)
   await edit($, live, book => ({ ...book, work: edited(book.work, at, copy) }))

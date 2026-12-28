@@ -12,6 +12,7 @@
 - Where an agent's own background work woke it just as it ended, the end of one run could be put down to the next. A redo could then start from the wrong run, and a review could count for changes that it hadn't covered. What a run leaves is now filed with that run.
 - Where something failed just as the plugin turned a project's advisor off under `max_tier`, the advisor could stay off after you turned the plugin off, until you closed Claude Code. It comes back now.
 - In a terminal, an effort that you set on the slider of `/effort` was forgotten where an option of the plugin changed before your next prompt was done. The pane then showed the effort from before, and `auto` went by that one.
+- The mod now asks for a check where an agent's shell command wrote a document and the agent's own check then failed. That failed check used to count for the code that other agents had changed. Where mods are blocked, and where the agent wrote the document with a file tool, the ask came already.
 
 ### For contributors
 

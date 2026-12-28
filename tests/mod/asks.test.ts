@@ -57,6 +57,9 @@ const ROWS: Row[] = [
 
   // An agent's failed check settles nothing once that agent has changed something itself.
   { when: 'another agent writes a document, and its check fails', life: [open, ['agent', saves('notes.md'), fails]], asks: true },
+  { when: "another agent's command writes a document, and its check fails", life: [open, ['agent', runs('./gen.sh', 'ok', { writes: 'notes.md' }), fails]], asks: true },
+  { when: 'another agent writes a document in the command whose check fails, and fails again once more code was changed',
+    life: [open, ['agent', runs('echo x > notes.md && npm test', FAILED, { writes: 'notes.md', beside: [saves('c.ts')] }), fails]], asks: true, settledBy: 'echo x > notes.md && npm test' },
   { when: "another agent's command writes code, and its check fails", life: [open, ['agent', runs('./gen.sh', 'ok', { writes: 'b.ts' }), fails]], asks: true },
   { when: 'another agent fails one check, and one that passes follows', life: [open, ['agent', saves('notes.md'), fails, runs('npm run lint')]], asks: false, settledBy: 'npm run lint' },
 
