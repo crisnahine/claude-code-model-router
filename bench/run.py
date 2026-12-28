@@ -932,11 +932,11 @@ def wakeup_wait(folder: Path, ended: float) -> int | None:
 
 
 def router_kept(env: dict) -> dict | None:
-    """What the router kept of a run: its counts (tools/record.py `usage`) and what it `told` the conversation, None where it
-        counted no call."""
+    """What the router kept of a run: its counts (tools/record.py `usage`), and `told`, which holds `work` where the conversation
+        was told that nothing had checked an agent's work. None where it counted no call."""
     config = Path(env["CLAUDE_CONFIG_DIR"])
     kept = router_record.usage(config)
-    return kept and {**kept, "told": router_record.told(router_record.books(config))}
+    return kept and {**kept, "told": ["work"] if router_record.warned(router_record.books(config)) else []}
 
 
 def agent_types(env: dict) -> dict[str, str]:

@@ -1685,6 +1685,10 @@ class Recorder(unittest.TestCase):
             store.parent.mkdir(parents=True)
             store.write_text(json.dumps({"usage:2026-12-23": {"agents": KEPT["agents"], "redos": {"lookup": 1}}}), encoding="utf-8")
             self.assertEqual(run.router_kept(env), {**KEPT, "told": []})
+            talk = Path(tmp) / "projects" / "run" / "talk.jsonl"
+            talk.parent.mkdir(parents=True)
+            talk.write_text(json.dumps({"pluginRow": {"plugin": "model-router", "data": {"key": "book", "value": {"work": {"warned": True}}}}}), encoding="utf-8")
+            self.assertEqual(run.router_kept(env)["told"], ["work"])
 
     def test_the_schedule_is_shuffled_by_its_seed_and_numbers_runs(self):
         tasks, configs = [{"id": "t"}, {"id": "u"}], [{"id": "a"}, {"id": "b"}, {"id": "c"}]

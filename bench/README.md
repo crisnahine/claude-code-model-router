@@ -245,7 +245,7 @@ Most fields say what they are. These need a word:
 | `agent_calls` | Each Agent call: the agent, the model and effort it named, and the model it ran on. |
 | `agent_costs` | Spend by agent type at list price, from the transcripts. `agent_cost_gap_usd` is Claude Code's total minus those parts. |
 | `routed`, `redos` | Each call the router counted, with its level, and how many were redos. |
-| `router_told` | What the router told the main conversation. |
+| `router_told` | `work` where the router told the main conversation that nothing had checked an agent's work. |
 | `tests_broken` | Shipped tests that passed before the run and fail after it, but for those the brief names. |
 | `visible_pass`, `silent_wrong` | Whether the tests that the brief names pass, and whether a failed run passes them. |
 | `diff_stats` | The size of the change. |
