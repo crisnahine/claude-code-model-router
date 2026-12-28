@@ -668,3 +668,24 @@ test('a runner that only lists its tests, or its tasks, checks nothing', () => {
   for (const command of ['tox -l', 'tox -av', 'tox --notest', 'nox -l', 'nox -rl', './gradlew -m test']) assert.equal(isCheck(command), false, command)
   for (const command of ['tox -e py312', 'nox -s tests']) assert.equal(isCheck(command), true, command)
 })
+
+test('what a whole line does with a check, and what it prints, settle together whether that shows a pass', () => {
+  const passes: [line: string, output: string][] = [
+    ['npm test \\\n  -q', ''], ['echo a >&2; npm test', ''], ['(eslint .)', ''], ['npm test;', 'ok'], ['npm run lint; npx jest', ''], ['bash <<EOF\nnpm test\nEOF', ''],
+    ["sh -c 'sh -c \"npm test\"'", 'ok'], ['cmd /c npm test', 'ok'], ['eslint . | tail -5', ''], ['tsc --noEmit | tail -5', ''], ['eslint .; echo done', 'done'], ['eslint . || echo failed', ''],
+  ]
+  const open: [line: string, output: string][] = [
+    ['x=$(npx tsc --noEmit)', 'ok'], ['x=$(eslint .); echo "$x"', ''], ['diff <(npm test) <(echo a)', ''], ['npm test |& tee log', ''], ['bats t | tail', ''], ["bash -c 'npm test; echo done'", ''],
+    ['eslint . &> log; echo $?', ''], ['{ make check; }', 'exit: 1'], ['npm run lint; echo "lint: $?"', 'exit: 0'], ['eslint . | grep passed', ''], ['npm test | grep passed', 'PASS'],
+    ['npm test > out.txt; grep passed out.txt', 'PASS'], ['node --test | tail -3; ruff check .', 'PASS'],
+  ]
+  for (const [line, output] of passes) assert.equal(verdictOf(line, output)?.isPassed, true, line)
+  for (const [line, output] of open) assert.equal(verdictOf(line, output)?.isPassed, false, line)
+  const sent = 'Command running in background with ID: b1. Output is being written to: /t/b1.output'
+  assert.deepEqual([sent, 'ok'].map(output => verdictOf('npm test', output)?.away), ['b1', null])
+})
+
+test('a script that is a check only since it was changed is told from one that always is', () => {
+  const changed = { changed: new Set(['/w/app.js']) }
+  assert.deepEqual(['npm test', 'node app.js'].map(line => verdictOf(line, 'ok', false, changed)?.isAnyway), [true, false])
+})
