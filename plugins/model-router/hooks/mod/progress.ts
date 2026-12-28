@@ -7,6 +7,7 @@ import { truthy } from '../core/text'
 import type { Live } from './live'
 import { capOf } from './requests'
 import { inLine, inSettings, isInherited } from './searches'
+import { ownId } from './settings'
 
 /** Whether an agent whose own model is above the limit runs, by what this mod heard of it and by Claude Code's list. The list has an agent before its
  *  first request, and names no workflow's agent, for which no summary is made (measured on 2.1.355 and 2.1.358). Of one that sent no request under
@@ -30,18 +31,18 @@ async function release($: EngineInterface, live: Live, was: string | undefined):
 
 /** Turns the summaries off while a held agent runs, and on again after it, or at once where `isLast`. A value of the person's that turns them off
  *  stays, and any other comes back. The note holds the process ID and that value, so a `claude` that a shell command starts knows that it inherited
- *  both, and drops them. Never throws. */
+ *  both, and drops them. Where that ID can't be read, this load of the mod keeps the note. Never throws. */
 export async function holdProgress($: EngineInterface, live: Live, isLast = false): Promise<void> {
   await inLine(live, async () => {
-    const [note, isHeld] = [await $.env.get('MODEL_ROUTER_PROGRESS'), !isLast && await isAnyHeld($, live)]
+    const [note, isHeld] = [await $.env.get('MODEL_ROUTER_PROGRESS') || live.unwritten, !isLast && await isAnyHeld($, live)]
     if (!note && !isHeld) return
-    const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
+    const own = await ownId($)
     const [writer, was] = note?.split(/ (.*)/s) ?? []
-    const isOurs = !!note && writer === own
+    const isOurs = !!note && (note === live.unwritten || writer === own)
     if (note && !(isHeld && isOurs)) {
       if (isOurs || await isInherited($, live, 'MODEL_ROUTER_PROGRESS')) await release($, live, was)
       await $.env.set('MODEL_ROUTER_PROGRESS', undefined)
-      live.isQuiet = false
+      Object.assign(live, { isQuiet: false, unwritten: undefined })
     }
     if (!isHeld) return
     const now = await $.env.get('CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES')
@@ -50,8 +51,12 @@ export async function holdProgress($: EngineInterface, live: Live, isLast = fals
       return
     }
     // The note comes first, so that a load of the mod that ends between the two leaves nothing unnoted.
-    await $.env.set('MODEL_ROUTER_PROGRESS', now === undefined ? own : `${own} ${now}`)
+    const next = `${own ?? '-'}${now === undefined ? '' : ` ${now}`}`
+    if (own) await $.env.set('MODEL_ROUTER_PROGRESS', next)
+    else live.unwritten = next
     live.isQuiet = !('deny' in await $.env.set('CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES', '1'))
-    if (!live.isQuiet) await $.env.set('MODEL_ROUTER_PROGRESS', undefined)
+    if (live.isQuiet) return
+    live.unwritten = undefined
+    await $.env.set('MODEL_ROUTER_PROGRESS', undefined)
   }).catch(() => {})
 }

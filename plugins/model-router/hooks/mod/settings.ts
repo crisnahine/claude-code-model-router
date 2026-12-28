@@ -136,7 +136,7 @@ async function noted($: EngineInterface): Promise<{ note: string; isOurs: boolea
 }
 
 /** The ID of this process, null where it can't be read. */
-async function ownId($: EngineInterface): Promise<string | null> {
+export async function ownId($: EngineInterface): Promise<string | null> {
   return $.process.hookEnv().then(({ CLAUDE_PID }) => CLAUDE_PID || null, () => null)
 }
 

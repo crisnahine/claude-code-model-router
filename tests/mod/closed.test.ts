@@ -896,6 +896,20 @@ test('the summaries go by max_tier alone, also beside a stronger min_tier, for a
   }
 })
 
+test("the summaries are turned off and on again also where the process ID can't be read", async () => {
+  for (const reads of [async () => { throw new Error('gone') }, async () => ({})]) for (const was of [undefined, '0']) {
+    const session = await play({ options: { max_tier: 'sonnet' }, env: was ? { [QUIET]: was } : {} })
+    session.$.process.hookEnv = reads
+    for (const id of ['a1', 'a2']) await asks(session, id, FABLE)
+    await session.fire('session.end', { reason: 'clear' })
+    assert.deepEqual([session.variables[QUIET], OURS in session.variables], ['1', false])
+    await ends(session, 'a1')
+    assert.equal(session.variables[QUIET], '1', 'the other one still runs')
+    await ends(session, 'a2')
+    assert.deepEqual([session.variables[QUIET], OURS in session.variables], [was, false])
+  }
+})
+
 test("an agent whose end nothing told of, or that Claude Code doesn't list, as a workflow's, turns no summaries off", async () => {
   const session = await play({ options: { max_tier: 'sonnet' } })
   const { variables, step, engine, fire } = session
