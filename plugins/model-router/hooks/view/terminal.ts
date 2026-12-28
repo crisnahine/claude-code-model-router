@@ -17,7 +17,7 @@ type Kit = Elements['terminal']
 /** A part of the pane and the rows it takes. What unfolded lines add to an agent's is told apart: a press on one moves nothing else. */
 type Block = { rows: number; drawn: RenderElement; unfolded?: number; hasMargins?: true; hasSums?: true }
 
-const LEAST = 9 // where not all agents have room, a pane with fewer rows than this has no buttons
+const LEAST = 9 // where not all agents have room, a pane with fewer rows than this has no buttons but those in its head
 const ROOMY = 12 // with fewer rows than this its buttons keep to one
 const COUNTED = 3 // with fewer rows than this, Claude Code draws no line under a list that says how much more it holds
 const TINY = 10 // no pane is counted narrower
@@ -131,11 +131,12 @@ const cutRow = (kit: Kit, agent: Agent, shown: Sized, width: number): Block => a
 type Made = { key: string; label: string; onPress: () => Promise<unknown> }
 /** Puts the failed and the stopped among the others that are over. */
 const seenOf = (trouble: readonly Agent[], { acts, manner }: Shown): Made => ({ key: 'seen', label: manner === 'spoken' ? 'mark failed and stopped agents as seen' : 'seen', onPress: () => acts.putAway(trouble.map(sightOf)) })
-const SEEN = 10 // the cells of its button with the two before it
-/** A line that ends with that button. */
-const withSeen = (kit: Kit, parts: readonly Part[], trouble: readonly Agent[], shown: Shown, paddingLeft: number): Block => ({ rows: 1, drawn: kit.Box({ paddingLeft, justifyContent: 'space-between', columnGap: 2, children: [
-  paneLine(kit, parts), kit.Button(seenOf(trouble, shown)),
+const lookOf = ({ look, acts }: Shown): Made => ({ key: `look-${look.name}`, label: 'look', onPress: acts.look })
+/** A line that ends with buttons, and the cells that they take with the two before each. */
+const withButtons = (kit: Kit, parts: readonly Part[], made: readonly Made[], paddingLeft = 0): Block => ({ rows: 1, drawn: kit.Box({ paddingLeft, justifyContent: 'space-between', columnGap: 2, children: [
+  paneLine(kit, parts), ...made.map(one => kit.Button(one)),
 ] }) })
+const cellsFor = (made: readonly Made[]): number => made.reduce((sum, { label }) => sum + label.length + BRACKETS + 2, 0)
 
 /** A group as a press on it opens it: when its agents ended, how, and what they cost. */
 function groupBlocks(kit: Kit, group: Group, shown: Sized, width: number, draw: Row): Block[] {
@@ -176,8 +177,8 @@ function buttons(kit: Kit, shown: Shown, width: number, trouble: readonly Agent[
   const turned = isOff(shown) ? 'auto' : 'off'
   const route: Made[] = [{ key: `route-${turned}`, label: `turn routing ${isOff(shown) ? 'on' : 'off'}`, onPress: () => acts.route(turned) }, ...(trouble.length ? [seenOf(trouble, shown)] : [])]
   const retry: Made[] = rests.length ? [{ key: 'retry', label: `retry ${rests.join(', ')}`, onPress: acts.retry }] : []
-  const looks: Made[] = manner === 'spoken' ? [] : [{ key: `look-${look.name}`, label: `look: ${look.name}`, onPress: acts.look }]
-  const short = looks.map(one => ({ ...one, label: 'look' }))
+  const short: Made[] = manner === 'spoken' ? [] : [lookOf(shown)]
+  const looks = short.map(one => ({ ...one, label: `look: ${look.name}` }))
   const close: Made = { key: 'close', label: 'close', onPress: acts.close }
   const all = [...route, ...retry, ...looks, close]
   const made = most === Infinity ? all : [all, [...route, ...retry, ...looks], [...route, ...retry, ...short], [...route, ...short], route].find(some => wide(some) - APART <= width) ?? (most < ROOMY ? route.slice(0, 1) : [...route, ...short, close])
@@ -218,7 +219,7 @@ function folded(kit: Kit, shown: Sized, { rowOf, foldAt }: Once, width: number, 
   const { working, trouble, ended } = foldAt(Infinity)
   const works = working.map(agent => rowOf(draw, agent))
   const drawEnded = (row: Row): Block[] => ended.map(agent => rowOf(row, agent))
-  const drawTrouble = (row: Row): Block[] => [...(isApart && trouble.length && width >= SLIM ? [withSeen(kit, [{ text: 'Failed or stopped', strong: true }], trouble, shown, BAR)] : []), ...trouble.map(agent => rowOf(row, agent))]
+  const drawTrouble = (row: Row): Block[] => [...(isApart && trouble.length && width >= SLIM ? [withButtons(kit, [{ text: 'Failed or stopped', strong: true }], [seenOf(trouble, shown)], BAR)] : []), ...trouble.map(agent => rowOf(row, agent))]
   const sized = (most: number, row: Row, over: readonly Block[]): number => {
     const { rows } = foldAt(most)
     const sections = [height(works), height(drawTrouble(row)), height(over.slice(0, most)), rows].filter(Boolean)
@@ -256,7 +257,7 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const shown: Sized = { ...given, board, models: modelCells(given) }
   const width = Math.max(TINY, columns - LEFT - RIGHT)
   const scene = sceneOf(shown)
-  const { top, pictures, sums, head, title = head, tally, low: lowHead, draws, end, gap } = manner === 'spoken' ? spokenParts(kit, shown, width, scene) : drawnParts(kit, shown, width, scene)
+  const { top, pictures, sums, head, title = head, tally, low: lowHead, bare, draws, end, gap } = manner === 'spoken' ? spokenParts(kit, shown, width, scene) : drawnParts(kit, shown, width, scene)
   const tallest = pictures.slice(0, 1)
   /** A picture under the head. One that says the counts has the title over it, and the tallest an empty row between them. */
   const headed = ([picture]: readonly Block[]): Block[] => (!picture?.hasSums ? [head, ...(picture ? [picture] : [])] : [title, ...(picture === pictures[0] ? [blank(kit)] : []), picture])
@@ -318,11 +319,12 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
   const roomy = folded(kit, shown, once, width, wide, card, true)
   if (roomy.rows <= wide && roomy.most >= LATEST) return page(kit, [top, ...tallest, ...said, ...sums, together(kit, [...heading, ...roomy.blocks()]), ...end, apartTools], gap).drawn
   const [low, lowTrouble] = lowHead ? [lowHead, []] : [head, sorted.trouble]
+  const alone = bare ?? low
   const [space, foot, lowTools] = [blank(kit), rows < LEAST ? [] : [buttons(kit, shown, width, lowTrouble, rows)], buttons(kit, shown, width, lowTrouble)]
   const [over, below, apartBelow] = [headed(tallest), [...said, tools], [...said, apartTools]]
   // Each with whether an empty row parts its sections. The first that shows everything is taken. Of a few agents the names stay whole before that.
   const tight: (readonly [above: readonly Block[], below: readonly Block[], draw: Row, isApart: boolean])[] = [[summed, apartBelow, card, true], [over, apartBelow, card, true], [summed, apartBelow, agentRow, true], [over, apartBelow, agentRow, true], ...(board.past?.length ? [] : [[over, below, agentRow, false] as const]), ...[over, ...pictures.slice(1).map(picture => headed([picture]))].flatMap(above => [[above, apartBelow, cutRow, true], [above, below, cutRow, false]] as const),
-    [[low], [...said, lowTools], cutRow, false], [[low], [lowTools], cutRow, false], [[low], [], cutRow, false]]
+    [[low], [...said, lowTools], cutRow, false], [[low], [lowTools], cutRow, false], [[alone], [], cutRow, false]]
   const drawn = ([above, under, draw, isApart]: (typeof tight)[number]): { isWhole: boolean; pane: () => RenderElement; free: number } => {
     const [first, last] = isApart ? [[...above, space], [space, ...under]] : [above, under]
     const free = room([...first, ...last])
@@ -341,19 +343,21 @@ export function terminalPane(kit: Kit, given: Shown, columns = 80, rows = 40): R
     if (free >= (at === aboves.length - 1 ? SCROLLED : Math.max(SCROLLED, working.length + trouble.length + 2))) return pane()
   }
   const brief = words(kit, briefly(board, manner, width), width)
-  const least = [[low, ...foot], [brief], []].find(some => room(some) > 0) ?? [] // an agent at work has to be in sight, so the counts give way
-  if (least[0] !== low) return page(kit, [...least, ...folded(kit, shown, once, width, room(least), cutRow, false).blocks()], 0).drawn
-  const { blocks } = folded(kit, shown, once, width, room([low, ...foot]), cutRow, false)
+  const lowest = foot.length ? [low, ...foot] : [alone]
+  const least = [lowest, [brief], []].find(some => room(some) > 0) ?? [] // an agent at work has to be in sight, so the counts give way
+  if (least !== lowest) return page(kit, [...least, ...folded(kit, shown, once, width, room(least), cutRow, false).blocks()], 0).drawn
+  const { blocks } = folded(kit, shown, once, width, room(lowest), cutRow, false)
   const all = agents.length + (board.past ?? []).reduce((sum, { count }) => sum + count, 0)
-  const isUncounted = all > 1 && room([low, ...foot]) === COUNTED - 1
-  return page(kit, [low, ...blocks(), ...(isUncounted ? [quiet(kit, `${all - 1} more`, width)] : []), ...foot], 0).drawn
+  const isUncounted = all > 1 && room(lowest) === COUNTED - 1
+  return page(kit, [...lowest.slice(0, 1), ...blocks(), ...(isUncounted ? [quiet(kit, `${all - 1} more`, width)] : []), ...foot], 0).drawn
 }
 
 type Draw = readonly [Row, rowGap: number]
 /** What a pane is made of. `pictures` has the look's, the tallest first. `head` stands for the top, the picture and the counts where there is little room, and
  *  the last of `draws` takes the fewest rows. For the head stand `title` over a picture that says the counts, `tally`, which wraps to say each count and
- *  the cost, where there are rows for it, and `low` where it alone is over the list and has room for the button of the failed. */
-type Parts = { top: Block; pictures: readonly Block[]; sums: Block[]; head: Block; title?: Block; tally?: Block; low?: Block; draws: readonly Draw[]; end: Block[]; gap: number }
+ *  the cost, where there are rows for it, and `low` where it alone is over the list and has room for the button of the failed. `bare` has the one for the look
+ *  too, for a pane with no row of buttons. */
+type Parts = { top: Block; pictures: readonly Block[]; sums: Block[]; head: Block; title?: Block; tally?: Block; low?: Block; bare?: Block; draws: readonly Draw[]; end: Block[]; gap: number }
 
 function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts {
   const { board = { agents: [] }, manner, look } = shown
@@ -366,9 +370,16 @@ function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts 
   const inHead = (room: number): Part[] => [...title, ...(agents.length ? fitted(counts(agents, past), cost, manner, room - size(title)) : [name])]
   const short = inHead(width - (isUrgent ? size([state]) + 2 : 0))
   const { trouble } = sortedOut(agents, shown.seen)
-  const room = width - SEEN
-  const ways = [isUrgent ? joined([inHead(room - size([state]) - 3), [state]], manner) : inHead(room), briefly(board, manner, room)]
-  const low = ways.find(parts => size(parts) <= room && parts.some(({ text }) => /failed|stopped/.test(text))) // the button needs the word it speaks of
+  const seen = trouble.length ? [seenOf(trouble, shown)] : []
+  /** The head with these buttons at its end, where they leave its words the room. The one of the failed needs the word it speaks of, and no count gives
+   *  way to the one for the look. */
+  const headWith = (made: readonly Made[], isForLook = false): Block | undefined => {
+    const room = width - cellsFor(made)
+    const ways = [isUrgent ? joined([inHead(room - size([state]) - 3), [state]], manner) : inHead(room), ...(isForLook ? [] : [briefly(board, manner, room)])]
+    const parts = ways.find(some => size(some) <= room && (!seen.length || some.some(({ text }) => /failed|stopped/.test(text))))
+    return parts && withButtons(kit, parts, made)
+  }
+  const [low, bare] = [seen.length ? headWith(seen) : undefined, headWith([...seen, lookOf(shown)], true)]
   const pictures = look.terminal(kit, scene, width)
   return {
     top: column(kit, [ends(kit, width, [...title, name], [state]), words(kit, sessionParts(shown), width)]),
@@ -377,7 +388,7 @@ function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts 
     head: ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []),
     title: ends(kit, width, [...title, name], [state]),
     ...(spent && !pictures[0]?.hasSums ? { tally: ends(kit, width, [...title, ...joined([isUrgent ? [state] : [], countParts(agents, shown)], manner)], cost) } : {}),
-    ...(trouble.length && low ? { low: withSeen(kit, low, trouble, shown, 0) } : {}),
+    ...(low ? { low } : {}), ...(bare ? { bare } : {}),
     draws: look.table && width >= NARROW ? [[agentRow, 0]] : [[agentCard, 1], [agentCard, 0], ...(width < NARROW ? [[shortCard, 0]] as const : [])], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
   }
 }

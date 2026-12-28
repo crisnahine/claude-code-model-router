@@ -1064,10 +1064,13 @@ test('the rows of a name are counted as Claude Code wraps it, whatever letters i
   assert.deepEqual(Object.fromEntries(Object.keys(drawn).map(name => [name, least(name) - least('x') + 1])), drawn)
 })
 
-test('where not all agents have room, a pane of fewer than 9 rows has no row of buttons', () => {
-  const agents = Array.from({ length: 30 }, (_, at) => ({ ...FAILED, id: `f${at}` }))
-  const keys = (rows: number): string[] => all(terminalPane(kit(), shown({ board: { ...BOARD, agents } }), 100, rows), 'Button').map(({ props }) => props.key).filter(key => !key.startsWith('agent-'))
-  assert.deepEqual([keys(6), keys(8), keys(9)], [['seen'], ['seen'], ['seen', 'route-off', 'look-ladder', 'close']])
+test('where not all agents have room, a pane of fewer than 9 rows has no row of buttons, but the one for the look in its head', () => {
+  const keys = (rows: number, one: Agent = FAILED, columns = 100): string[] => {
+    const agents = Array.from({ length: 30 }, (_, at) => ({ ...one, id: `f${at}` }))
+    return all(terminalPane(kit(), shown({ board: { ...BOARD, agents } }), columns, rows), 'Button').map(({ props }) => props.key).filter(key => !key.startsWith('agent-'))
+  }
+  assert.deepEqual([keys(6), keys(8), keys(9)], [['seen', 'look-ladder'], ['seen', 'look-ladder'], ['seen', 'route-off', 'look-ladder', 'close']])
+  assert.deepEqual([[76, 6], [60, 6], [40, 4], [24, 6]].map(([columns, rows]) => keys(rows!, WORKING, columns)), [['look-ladder'], ['look-ladder'], ['look-ladder'], []], 'in a terminal of 80 by 24 the pane has six rows')
 })
 
 test('in a narrow pane an agent\'s time and cost end its second line, so its name has the row and all four have their reasons', () => {
@@ -1085,7 +1088,7 @@ test('in a narrow pane an agent\'s time and cost end its second line, so its nam
 test('a pane of 4 rows is the count and one line for each agent, and a narrow one drops what is done before what needs the person', () => {
   const short = inTerminal({}, 100, 4)
   assert.equal(short[0], '▁▃▅▇ 1 working · 1 failed · 1 done · $0.265 est.')
-  assert.deepEqual(short.filter(line => line.startsWith('[')), ['[seen]'], 'no button that would take a row')
+  assert.deepEqual(short.filter(line => line.startsWith('[')), ['[seen]', '[look]'], 'no button that would take a row')
   assert.ok(short.includes('fix the flaky test') && short.includes('failed  ▃ Sonnet 5.5   1m 37s    $0.061'))
   assert.ok(inTerminal({}, 40, 6).includes('▃ Sonnet 5.5'), 'a narrow one leaves the figures out')
   assert.equal(inTerminal({}, 40, 6)[0], '▁▃▅▇ 1 working · 1 failed')
