@@ -254,7 +254,7 @@ Sessions and hooks write at the same time. The mod writes with a version. It tri
 
 ## Decisions that may surprise you
 
-**`$` goes only to top-level function declarations.** Claude Code reads the mod's source before it loads it. When `$` is passed to a method, to a function inside another one or to an arrow function of another file, it drops the whole mod. Of an installed mod only the debug log says why. The names given to `$.env.get` must be string literals for the same reason. `claude plugin validate` reports both.
+**`$` goes only to top-level function declarations.** Claude Code reads the mod's source before it loads it. When `$` is passed to a method, to a function inside another one or to an arrow function of another file, it drops the whole mod. Of an installed mod only the debug log says why. For the same reason the names given to `$.env.get` must be string literals, and so must the plugin and the key given to `$.state`. The keys that the pane reads stand in `mod/board.ts` and in `view/draw.ts` therefore. `claude plugin validate` reports all of these.
 
 **A failure lets the event go on.** Each handler in `router.ts` that does more than note a name has a `.catch` that passes the event on as it came, so a bug costs routing and never a session. The reason goes to the debug log (`noteFailure`), since Claude Code names only the kind of error there. The exceptions hold the limits. Under a limit a failed `agent.spawn` refuses the start, and a failed compaction is skipped. A failed `turn.step` still holds a request by its model's name.
 
