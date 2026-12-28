@@ -23,7 +23,7 @@ const { drawAnswer, drawCall, drawOffer, drawPane, drawStatus, labelled } = awai
 const { goneRoutes, groupsOf, inOrder, listOf, sightOf, whenOf, within } = await import('../../plugins/model-router/hooks/view/list.ts')
 const { ALL, counts, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
-const { chip, familyOf, lasted, modelName, money, plainName, rowsOf, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
+const { chip, cut, familyOf, lasted, modelName, money, plainName, rowsOf, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
 const { default: Moving } = await import('../../plugins/model-router/hooks/view/motion.ts')
 const { callParts, line } = await import('../../plugins/model-router/hooks/view/parts.ts')
 const { mapOf, modelIcon, stateIcon } = await import('../../plugins/model-router/hooks/view/svg.ts')
@@ -130,6 +130,7 @@ test('the line under a call: where it runs, where from and why, then for how lon
   assert.equal(textOf(callParts({ ...ran, unpriced: true }, 'bars')).split(' · ').at(-1), 'no price')
   assert.equal(textOf(callParts({ ...ran, usd: undefined }, 'bars')).split(' · ').at(-1), '1m 37s', 'a cost not known is not made up')
   assert.equal(textOf(callParts({ model: 'claude-sonnet-5-5', was: 'sonnet' }, 'bars')), '▃ Sonnet 5.5', 'another version of the family is no move')
+  assert.equal(textOf(callParts({ model: 'sonnet', was: 'opus' }, 'bars')), '▃ Sonnet · from Opus', 'with no reason, none is hinted at')
   assert.deepEqual([callParts(undefined, 'bars'), callParts({ effort: 'high' }, 'bars')], [[], []])
 })
 
@@ -680,6 +681,10 @@ test('the pane in an app: the same facts, with the map as a picture and a card f
   }
   const label = (unfolded: string): string => inApp({ unfolded }, 'vscode').find(line => line.endsWith('details]'))!
   assert.deepEqual([label('a1'), label('all')], ['[Show details]', '[Hide details]'], 'one agent that a terminal unfolded is not all of them')
+  const pressed: string[] = []
+  const pane = appPane(kit(), shown({ look: 'app', acts: { ...shown().acts, unfold: async id => { pressed.push(id) } } }), 'vscode')
+  for (const { props } of all(pane, 'Button').filter(({ props }) => props.key === 'details')) props.onPress()
+  assert.deepEqual(pressed, ['all'])
 })
 
 test('an agent is shown at the effort its requests carry, not the one its call went out at', () => {
@@ -2211,4 +2216,23 @@ test('what the person opened and what they have seen are kept apart, and a secon
   await unfold($, 'a1')
   assert.deepEqual(state.unfolded, { id: null, group: null, seen: ['a2 5', 'a3 6'] })
   assert.deepEqual(did.scrolled, [{ in: PANE, to: { key: 'hour-1' }, block: 'start' }], 'what it opened is brought into view')
+})
+
+test('a name too long for its column keeps its last part, also where a slash ends it', () => {
+  assert.deepEqual(['bars', 'plain'].map(look => cut(`team/${'x'.repeat(20)}/tail`, 12, look as Look)), ['…/tail', '.../tail'])
+  assert.deepEqual(['bars', 'plain'].map(look => cut(`${'x'.repeat(20)}/`, 12, look as Look)), [`${'x'.repeat(11)}…`, `${'x'.repeat(9)}...`])
+})
+
+test('a run in the past that names no model stands on no rung', () => {
+  const { rungs } = ladderOf(VIEW, [], [{ status: 'completed', count: 2, usd: 1 }, { status: 'completed', model: 'claude-opus-5-5', count: 1, usd: 0.5 }])
+  assert.deepEqual(rungs.map(({ name, count, usd }) => [name, count, usd]), [['fable', 0, 0], ['opus', 1, 0.5], ['sonnet', 0, 0], ['haiku', 0, 0]])
+})
+
+test('the status line says that the routing is on where not even that has room', () => {
+  assert.equal(textOf(statusParts({ routing: true, agents: [] }, 'bars', 5, () => false)), 'routing on')
+})
+
+test('for a screen reader a model without an agent says so once others have one, and else what it is for', () => {
+  const says = (agents: Agent[]) => inTerminal({ look: 'spoken', board: { ...BOARD, agents } }).filter(line => line.startsWith('Fable: '))
+  assert.deepEqual([says([DONE]), says([])], [['Fable: no agent'], [`Fable: ${RUNGS[3]!.work}`]])
 })
