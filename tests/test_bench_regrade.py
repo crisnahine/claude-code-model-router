@@ -163,6 +163,18 @@ class Rows(unittest.TestCase):
                 self.assertEqual(regrade.main(argv), 0)
         self.assertTrue(all(rowfile.read(path)[0]["passed"] for path in paths))
 
+    def test_the_command_counts_the_rows_that_have_todays_grade_already(self):
+        path = self.tmp / "r.jsonl"
+        full = dict(OLD, verdict="stopped", check_hash=run.check_hash(self.task["dir"] / "check.py"))
+        for row in (self.row(), self.row("wrong", run=1), self.row(run=2, grade=full)):  # a stopped run has no grade of the check
+            rowfile.append(path, row)
+        said = []
+        for _ in range(2):
+            with unittest.mock.patch.object(run, "load_tasks", lambda: [self.task]), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(regrade.main([str(path), "--tasks", "t"]), 0)
+            said.append([line for line in out.getvalue().splitlines() if "today's grade" in line])
+        self.assertEqual(said, [[], ["rows that have today's grade already: 2"]])
+
     def test_a_wrong_path_or_a_broken_line_ends_in_one_sentence_and_no_lock_is_left_for_a_path(self):
         broken = self.tmp / "r.jsonl"
         broken.write_text("{\n", encoding="utf-8")
