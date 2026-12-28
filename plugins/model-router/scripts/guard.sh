@@ -133,8 +133,10 @@ fix="install Node.js 18 or later, let Model Router's mod run, or set max_tier an
 strings() { printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\/?/g' -e 's/\\"/?/g' -e "$1" -e 's/" *: *"/":"/g' | tr '"' '\n'; }
 # Prints the text that strings on stdin give each key named $1.
 given() { sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'; }
+# What stands before the call's own parameters says who calls. An agent can be named `tool_input` too, but no value has a colon behind it.
+head='s/"tool_input" *:.*//'
 # Prints the path of the conversation's transcript.
-transcript() { strings 's/"tool_input".*//' | given transcript_path | tr '?' '/'; }
+transcript() { strings "$head" | given transcript_path | tr '?' '/'; }
 
 if [ "$event" = prompt ]; then
   [ "$mode" != off ] || exit 0
@@ -195,7 +197,7 @@ models() {
 # project gives every agent stands behind `=:`, and what it gives every stage is left out, since Claude Code takes that from none (measured on 2.1.357). So
 # is the value of the variable that forces the one for every agent on them, which is no model.
 gather() {
-  told=$(strings 's/"tool_input".*//' | given model | names)
+  told=$(strings "$head" | given model | names)
   id=${told%"[1m]"}
   project=$nl$(models "$theirs" | sed -e 's/^\(claude_code_workflow_.*\)=.*/\1=-/' -e 's/^\(claude_code_subagent_model_force\)=.*/\1=-/' -e 's/^claude_code_subagent_model=/&:/')$nl
   mine=$nl$(models "$own" | sed '/^claude_code_/d')$nl
@@ -278,7 +280,7 @@ judge() { if odd "$1"; then family=; else stands "$1"; fi; }
 if [ "$event" = step ]; then
   case $cap in 0|4) exit 0 ;; esac # nothing is above the strongest
   gather
-  case ${input%%'"tool_input"'*} in *'"model":"'[!\"]*) [ -n "$told" ] || exit 1 ;; esac
+  case ${input%%'"tool_input":'*} in *'"model":"'[!\"]*) [ -n "$told" ] || exit 1 ;; esac
   most=0 ran= open= unranked= isMoved= moves=0
   # A whole ID in none of the families here is of a newer one, and nothing shows that it is inside. The session's own stays, as any name nobody can
   # place, and so does its turn's.

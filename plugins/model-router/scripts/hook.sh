@@ -16,6 +16,8 @@ if [ "$stands" ]; then
   case $input in *'"agent_id":"hook-agent-'*) ;; *) exit 0 ;; esac
 fi
 dir=${0%/*}
+# The key of the call's own parameters. What stands before it says who calls. An agent can be named `tool_input` too, but no value has a colon behind it.
+call='"tool_input":'
 stop() { printf '%s\n' '{"continue":false,"stopReason":"'"$1"'","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'; }
 # A shell that the system lets start no more processes ends with an error, which would let an agent go on that nothing was asked about. It can still
 # read and write by itself.
@@ -23,7 +25,7 @@ ended() {
   [ "$?" != 0 ] || return 0
   kill -9 "$job" 2>/dev/null || :
   [ -n "$input" ] || read -r input || :
-  case ${input%%'"tool_input"'*} in *'"agent_type":""'*) ;; *'"agent_id"'*'"agent_type":"'*)
+  case ${input%%"$call"*} in *'"agent_type":""'*) ;; *'"agent_id"'*'"agent_type":"'*)
     stop "Model Router: its check ended early, as it does where the system starts no more processes, so nothing shows that this agent runs inside the max_tier the user set. It was stopped before its next tool call and its work isn't done. Try once more." ;;
   esac
   exit 0
@@ -35,7 +37,7 @@ case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in step-none|step-fable) ;; step-
 # request ahead of the call. A quote inside a text has a backslash before it there.
 if [ "$1" = step ]; then
   # The call's own parameters can have any name. Claude Code's own side runs have an empty type, and a hook of type `agent` has none.
-  head=${input%%'"tool_input"'*}
+  head=${input%%"$call"*}
   case $head in *'"agent_type":""'*) exit 0 ;; *'"agent_id"'*'"agent_type":"'*) ;; *) exit 0 ;; esac
   # Sets `at` to the place of the model $1, to $2 for none and to 9 for a name that doesn't show it.
   place() { case $1 in haiku|haiku-*) at=1 ;; sonnet|sonnet-*) at=2 ;; opus|opus-*) at=3 ;; fable|fable-*) at=4 ;; ''|none) at=$2 ;; *) at=9 ;; esac; }

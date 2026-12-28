@@ -961,6 +961,15 @@ class Hook(Guarded):
             self.assertIsNone(self.hook("step", given, "exit 1", **{CAP: "sonnet"}), given)
         self.assertEqual(self.hook("step", self.step(tool_input={"agent_type": ""}), node, **{CAP: "sonnet"}), {"ran": True}, "a parameter says nothing of who calls")
 
+    def test_an_agent_type_named_as_a_key_of_the_hooks_input_is_held_too(self):
+        node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "sonnet"}
+        # A name can also stand at the end of a longer text, with a quote ahead of it.
+        for more in (*({"agent_type": kind} for kind in ("tool_input", "agent_id", "agent_type", "model", ':', 'x"tool_input', '","tool_input":{"')), *({"agent_id": name} for name in ("tool_input", "agent_type")),
+                     {"session_id": "tool_input"}, {"tool_name": "tool_input"}):
+            given = {name: more.get(name, value) for name, value in self.step().items()}
+            self.assertEqual(self.hook("step", given, node, **held), {"ran": True}, more)
+            self.assertIn("stopReason", self.guard("step", given, **held) or {}, more)
+
     def test_a_model_that_settings_may_run_on_another_is_not_judged_by_its_name(self):
         node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "opus"}
         old, text = self.step("claude-opus-5-5"), '{"modelOverrides":{"claude-opus-5-5":"claude-fable-5-2"}}'
@@ -1508,7 +1517,7 @@ class Hook(Guarded):
         self.write(self.scripts / "guard.sh", "exec sleep 60\n")
         for shell in SHELLS:
             # As a shell ends where it may start no process: with the input read, or before.
-            for early, (cap, given, stops) in itertools.product(("wait() { exit 2; }", "set -e; cat() { exit 2; }"), (("sonnet", self.step(), True), ("fable", self.step(), False), ("", self.step(), False), ("sonnet", {"tool_input": {}}, False))):
+            for early, (cap, given, stops) in itertools.product(("wait() { exit 2; }", "set -e; cat() { exit 2; }"), (("sonnet", self.step(), True), ("sonnet", self.step(kind="tool_input"), True), ("fable", self.step(), False), ("", self.step(), False), ("sonnet", {"tool_input": {}}, False))):
                 command = shell_command(shell, "-c", early + '; . "$0"', str(self.scripts / "hook.sh"), "step")
                 out = subprocess.run(command, input=json.dumps(given, separators=(",", ":")), env={**env, CAP: cap}, capture_output=True, encoding="utf-8", timeout=60 * SLOWDOWN).stdout
                 if stops:
