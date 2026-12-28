@@ -10,6 +10,10 @@ Short answers. The [guide](GUIDE.md) has the details.
 
 A free, open-source plugin for Claude Code that helps choose a Claude model for each piece of work. For the agents that Claude starts, it helps Claude choose, holds that choice to your limits, and shows you what ran and why. With the option [`session_routing`](GUIDE.md#session-routing), off by default, it also picks the model of your own conversation: in an Opus session Sonnet for ordinary requests, and Opus for the hard ones. It needs Claude Code 2.1.355 or later ([install it](GUIDE.md#install-update-and-uninstall)). It is an independent project by Cris Nahine, not made or endorsed by Anthropic.
 
+## Can Claude Code switch models by itself?
+
+By mode, but not by how hard a request is: its [docs on models](https://code.claude.com/docs/en/model-config) name no such choice. `/model opusplan` runs Opus in plan mode and Sonnet outside it. Claude Code can also go to another model when yours isn't available. Model Router adds the choice by request. With [`session_routing`](GUIDE.md#session-routing) on, a short request to Sonnet sorts your prompts by the work they ask for. Ordinary work then runs on Sonnet, and hard work stays on Opus. From there a conversation only moves up to a stronger model, until `/clear` or a compaction.
+
 ## Does it pick the model, or does Claude?
 
 For an agent Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find single things and run checks, Sonnet to make complete lists, apply written rules and write to a clear brief (the task as Claude words it for the agent). The rest gets no model, so it runs on your session's own. In a Fable session Claude names Opus for it. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
@@ -21,6 +25,10 @@ There are three usual reasons. Claude took the work for something that written r
 ## Does it make Claude start more agents?
 
 No. Claude decides that. Where it starts none, the plugin as installed only adds its guide and the descriptions of its five agents to what Claude reads. With `session_routing` on, it also tells Claude which model your conversation runs on. If you want Claude told once, on long work, what agents are good for, set [`delegation`](GUIDE.md#delegation) to `on`.
+
+## How can I spend less in Claude Code?
+
+It depends on your work. If nearly all of it is ordinary, type `/model sonnet`: that was the cheapest in our benchmark. If small and hard requests mix, use Model Router with `session_routing` on: a task cost <!--f saved-->25% less<!--/f--> on average than on Opus alone. If Claude starts agents in a Fable session, install the plugin: that work cost <!--f agents_fable-->50% less<!--/f--> per task there. The next answer has the ranges and the limits. Claude Code's own docs also advise `/clear` between unrelated tasks, and a lower effort for simple ones ([costs](https://code.claude.com/docs/en/costs)).
 
 ## Does it save money?
 

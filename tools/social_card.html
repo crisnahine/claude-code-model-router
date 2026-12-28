@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- The picture that a shared link shows: docs/assets/social-card.png, 1280 x 640. It has no measured figure, so no round makes it old.
+     After a change here, draw it again from the repository's root, with any Chromium:
+     chromium --headless --hide-scrollbars --window-size=1280,640 --screenshot=docs/assets/social-card.png tools/social_card.html
+     The repository's own preview is set by hand, in GitHub under Settings, Social preview. -->
+<html lang="en"><head><meta charset="utf-8"><title>Model Router, card for shared links</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1280px; height: 640px; padding: 64px 76px; background: #0A101B; color: #E7EDF6; font-family: -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+  .name { display: flex; align-items: center; gap: 22px; font-size: 38px; font-weight: 600; }
+  .name img { width: 70px; height: 70px; }
+  h1 { margin: 42px 0 44px; font-size: 78px; line-height: 1.08; letter-spacing: -.025em; font-weight: 750; }
+  .row { display: flex; align-items: center; height: 72px; padding: 0 26px; margin-top: 16px; background: #0F1828; border: 1.5px solid #26344B; border-radius: 14px; font-size: 30px; color: #C9D4E4; }
+  .row i { flex: 1; height: 2px; margin: 0 24px; background: #26344B; }
+  .row b { font-size: 32px; }
+  .opus { color: #AA8BFF; } .sonnet { color: #45B4F2; }
+</style></head><body>
+<div class="name"><img src="../docs/assets/logo-mark.svg" alt="">Model Router for Claude Code</div>
+<h1>Opus for the hard work.<br>Sonnet for the rest.</h1>
+<div class="row">Find the race in this queue<i></i><b class="opus">Opus</b></div>
+<div class="row">Add a test for this function<i></i><b class="sonnet">Sonnet</b></div>
+</body></html>
