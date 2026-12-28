@@ -35,6 +35,8 @@ export type Desk = {
   past: Past[]
   dropped?: Map<string, Gone> // the agents with no row any more
   isCarried?: true // the last board, which outlives a reload of the mod, was taken over
+  load?: number // when this load of the mod began
+  ends?: Map<string, Ended> // the ends of agents whose row this load doesn't have yet
   routing: () => boolean
   blocked?: string // why no agent can start, while none can
   on?: string | undefined // the model the conversation runs on where that isn't the session's own
@@ -57,7 +59,7 @@ export type Desk = {
   stale?: Map<string, string> // the one that each agent had then, which stands until the next
 }
 
-type Rows = Pick<Desk, 'seen' | 'past' | 'dropped' | 'old' | 'routes' | 'stages'>
+type Rows = Pick<Desk, 'seen' | 'past' | 'dropped' | 'old' | 'routes' | 'stages' | 'ends'>
 
 const routeOf = ({ routes, stages }: Rows, call: string | undefined): Route | undefined => (call ? routes.get(call) ?? stages?.get(call) : undefined)
 
@@ -146,6 +148,7 @@ const REPORT = '<task-notification>' // in the text of a turn that the end of th
  *  counts it too. One that a message wakes goes on from the time it had, so what it was idle doesn't count. */
 export function woke(desk: Rows, id: string, text: string, now: number): void {
   const before = desk.seen.get(id) ?? takeBack(desk, id)
+  desk.ends?.delete(id)
   // One of a cleared conversation starts anew, as its cost does.
   if (!before && desk.old?.has(id) && !text.includes(REPORT)) desk.old.set(id, { started: now })
   if (!before) return
@@ -172,10 +175,14 @@ const effortShown = (desk: Pick<Desk, 'asked'>, id: string, shown: string | unde
 
 /** What an agent's run came to, as it ends, from the figures its usage is counted from. */
 type Ended = { status: string; now: number; cost?: object; model?: unknown; effort?: unknown }
-export function noted(desk: Desk, id: string, { status, now, cost, model, effort }: Ended): void {
+export function noted(desk: Rows, id: string, ended: Ended): void {
+  const { status, now, cost, model, effort } = ended
   const hasRow = desk.seen.has(id)
   const before = desk.seen.get(id) ?? takeBack(desk, id)
-  if (!before) return
+  if (!before) {
+    remember(desk.ends ??= new Map(), id, ended, KEPT_OLD)
+    return
+  }
   const [ran, at] = [plainName(model), word(effort)]
   const ms = before.started === undefined ? undefined : now - before.started
   const spent = costIn(cost, before.earlier)
@@ -213,7 +220,7 @@ const clockOf = (rows: readonly Agent[], prior: number | undefined, now: number)
 
 /** The session's agents, oldest first: the ones Claude Code lists now over the ones this mod saw start, and over `prior`, the last
  *  board, which outlives a reload of the mod, as does `gone`, the agents that had no row on it any more. */
-export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'calls' | 'routing' | 'blocked' | 'on' | 'asked' | 'isCarried' | 'isQuiet' | 'stale'>, model: string | undefined,
+export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'calls' | 'routing' | 'blocked' | 'on' | 'asked' | 'isCarried' | 'isQuiet' | 'stale' | 'load'>, model: string | undefined,
   prior: Board | undefined, now: number, gone: readonly Gone[] = []): Board {
   const last = desk.isCarried ? undefined : prior
   desk.isCarried = true
@@ -224,12 +231,17 @@ export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'call
     desk.dropped = new Map([...gone.filter(({ row }) => !shown.has(row.id)).map(one => [one.row.id, one] as const), ...desk.dropped ?? []])
   }
   if (last?.old) desk.old = new Map([...last.old.map(id => [id, {}] as const), ...desk.old ?? []])
-  const earlier = (last?.agents ?? []).filter(row => !desk.seen.has(row.id) && !desk.old?.has(row.id))
+  // The load before this one can still add a row after that (`handOver`).
+  const earlier = (prior?.agents ?? []).filter(row => !desk.seen.has(row.id) && !desk.old?.has(row.id) && !desk.dropped?.has(row.id))
   if (earlier.length) {
     // The last board's rows go before any agent seen to start since the reload.
     const since = [...desk.seen.values()]
     desk.seen.clear()
     for (const row of [...earlier, ...since]) keep(desk, row)
+    for (const { id } of earlier) {
+      const end = desk.ends?.get(id)
+      if (end) noted(desk, id, end)
+    }
   }
   const live = new Set(agents.map(agent => agent.id))
   for (const agent of [...agents].sort((a, b) => a.startTime - b.startTime)) {
@@ -269,7 +281,7 @@ export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'call
   const old = [...desk.old?.keys() ?? []].filter(id => live.has(id) && !desk.seen.has(id))
   // The mod loaded again knows nothing of it at first, and then only its family until the next answer. The last board has its whole name.
   const on = !('on' in desk) || (desk.on && prior?.on && modelName(prior.on).startsWith(`${modelName(desk.on)} `)) ? prior?.on : desk.on
-  return { ...(model ? { model } : {}), ...(on ? { on } : {}), routing: desk.routing(), ...(desk.blocked && desk.routing() ? { blocked: desk.blocked } : {}), ...(rows.some(isWorking) ? { now: clockOf(rows, prior?.now, now) } : {}), agents: rows, ...(desk.past.length ? { past: desk.past } : {}), ...(old.length ? { old } : {}) }
+  return { ...(desk.load ? { load: desk.load } : {}), ...(model ? { model } : {}), ...(on ? { on } : {}), routing: desk.routing(), ...(desk.blocked && desk.routing() ? { blocked: desk.blocked } : {}), ...(rows.some(isWorking) ? { now: clockOf(rows, prior?.now, now) } : {}), agents: rows, ...(desk.past.length ? { past: desk.past } : {}), ...(old.length ? { old } : {}) }
 }
 
 /** Whether only ASCII is sure to draw: a console with no Unicode face, or a locale that is not UTF-8. */
@@ -281,11 +293,25 @@ async function plainTerminal($: EngineInterface): Promise<boolean> {
   return !!locale && !/utf-?8/i.test(locale)
 }
 
-// The value as text when it differs from what the atom last took, so an unchanged one redraws nothing. An atom that holds
-// nothing takes it again: each session has its own, and a write just before a clear switches the session went to the old one.
-function fresh(desk: Desk, key: string, value: Routes | Board, held: Routes | Board | undefined): string | undefined {
-  const text = JSON.stringify(value)
-  return held !== undefined && desk.sent[key] === text ? undefined : text
+/** A load of the mod lives on after the next one until its last hook has returned. What it would draw is old by then. But it alone knows of a
+ *  workflow's agent whose start or end it was hearing, so the board of the next load gets that row. */
+async function handOver($: EngineInterface, desk: Desk, board: Board): Promise<void> {
+  const rows = new Map(board.agents.map(row => [row.id, row]))
+  const late = [...desk.seen.values()].filter(row => {
+    const other = rows.get(row.id)
+    return isStage(row) && (other ? isWorking(other) && row.ms !== undefined : isWorking(row))
+  })
+  for (const row of late) rows.set(row.id, row)
+  desk.seen = rows
+  if (late.length) await $.state.set(BOARD, { ...board, now: board.now ?? Date.now(), agents: [...rows.values()] })
+}
+
+/** Takes in how a workflow's agent ended where the load before this one wrote that on the board. */
+function takeEnds(desk: Desk, board: Board): void {
+  for (const row of board.agents) {
+    const mine = desk.seen.get(row.id)
+    if (mine && isStage(row) && isWorking(mine) && row.ms !== undefined) keep(desk, row)
+  }
 }
 
 /** What the drawings take of the routing. Each name goes in only as a plain one: a model's can come from a repository's settings. */
@@ -311,19 +337,32 @@ function routesOf({ cap, floor, floorIgnored, session, rungs }: Given, routes: r
   }
 }
 
+/** A mod that was just loaded draws from now on. A clock that was put back doesn't make it older than the load before. */
+export async function takeBoard($: EngineInterface, desk: Desk): Promise<void> {
+  const last = await $.state.get(BOARD).then(({ value }) => value?.load, () => undefined)
+  if (last && last >= (desk.load ?? 0)) desk.load = last + 1
+}
+
 /** Reads the agents as they stand now. A failure leaves the last board up. */
 export async function snapshot($: EngineInterface, desk: Desk): Promise<Board | undefined> {
   try {
     const [agents, model, prior, gone] = await Promise.all([$.agent.list(), $.session.model(), $.state.get(BOARD), desk.isCarried ? undefined : $.state.get(GONE)])
-    const board = boardOf(agents, desk, plainName(desk.own ? desk.own(model) : model), desk.cleared ? undefined : prior.value, Date.now(), gone?.value)
+    const held = desk.cleared ? undefined : prior.value
+    if (held?.load && held.load > (desk.load ?? 0)) {
+      await handOver($, desk, held)
+      return undefined
+    }
+    const heldText = JSON.stringify(held)
+    if (held && desk.sent.board && heldText !== desk.sent.board) takeEnds(desk, held)
+    const board = boardOf(agents, desk, plainName(desk.own ? desk.own(model) : model), held, Date.now(), gone?.value)
     const dropped = [...desk.dropped?.values() ?? []]
     const kept = JSON.stringify(dropped)
     if (kept !== (desk.sent.gone ?? '[]')) {
       await $.state.set(GONE, dropped)
       desk.sent.gone = kept
     }
-    const text = fresh(desk, 'board', board, prior.value)
-    if (text !== undefined) {
+    const text = JSON.stringify(board)
+    if (text !== heldText) {
       await $.state.set(BOARD, board)
       desk.sent.board = text
       desk.cleared = false
@@ -364,8 +403,10 @@ export async function publish($: EngineInterface, desk: Desk, given: Given): Pro
     const drawn = new Set([...desk.seen.values()].map(({ call }) => call))
     const shown = [...[...desk.routes].filter(([id], at) => at >= desk.routes.size - SHOWN || drawn.has(id)), ...[...desk.stages ?? []].filter(([id]) => drawn.has(id))]
     const view = { ...routesOf(given, shown, desk.plain), ...(desk.isColorless ? { colorless: true as const } : {}) }
-    const text = fresh(desk, 'routes', view, held)
-    if (text !== undefined) {
+    const text = JSON.stringify(view)
+    // One that says the same redraws nothing. An atom that holds nothing takes it again: each session has its own, and a write just before a
+    // clear switches the session went to the old one.
+    if (held === undefined || text !== desk.sent.routes) {
       await $.state.set(ROUTES, view)
       desk.sent.routes = text
     }

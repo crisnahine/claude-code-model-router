@@ -19,6 +19,7 @@ declare module 'claude-code' {
       }
       // The session's agents, as they were last read.
       board: {
+        load?: number // when the load of the mod began that wrote it
         model?: string // the session's own
         on?: string // what its conversation runs on in place of that
         routing?: boolean

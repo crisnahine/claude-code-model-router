@@ -77,6 +77,7 @@
 - `/model-router models` says in words why a model rests, with the error's code behind them, and names the button in the pane that tries it again now.
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
 - With `modelOverrides` on your conversation's model, the line under a fork's call could name the wrong limit, or one that you hadn't set.
+- **The pane no longer loses agents of a workflow as an option changes.** Claude Code loads the mod again then, and an agent that started or ended at that moment could be missing or count as working to the session's end.
 - The pane now also says why a skill's agent runs on another model than the skill names, such as "from Opus: your limit is Sonnet". It gave the model alone.
 - After you changed an option, the pane and the line under the prompt named the model of your conversation without its version, "Sonnet" for "Sonnet 5.6", until Claude's next answer.
 - The time of an agent in the pane is often no longer a second more than in Claude Code's own list. Both count only seconds that are over.

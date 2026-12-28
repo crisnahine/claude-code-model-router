@@ -4,7 +4,7 @@ import type { Caught, EngineInterface, Register } from 'claude-code'
 import { unmarked } from './core/text'
 import { reset, switchTo } from './mod/actions'
 import type { Outcome } from './mod/actions'
-import { bringBack, forget, keepClosed, labelNow, leaveStages, openAtStart, openGroup, PANE, putAway, shut, unfold, woke } from './mod/board'
+import { bringBack, forget, keepClosed, labelNow, leaveStages, openAtStart, openGroup, PANE, putAway, shut, takeBoard, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
@@ -76,10 +76,11 @@ export const register: Register = (on, options) => {
     const loop = live.loops.get(id)
     return loop && { models: loop.run.models, effort: effortNow(loop) }
   }
-  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, own: model => ownOf(live, model), sent: {}, isQuiet: () => !!live.isQuiet }
+  const desk: Desk = { load: Date.now(), routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, own: model => ownOf(live, model), sent: {}, isQuiet: () => !!live.isQuiet }
 
   on('session.start', async ($, e, next) => {
     const done = await next(e)
+    await takeBoard($, desk)
     await wake($, live)
     await settleLook($, live).catch(() => {})
     // Not `immediate`: Claude reads the answer of a command that ran during its turn.

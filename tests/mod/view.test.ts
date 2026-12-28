@@ -2018,6 +2018,82 @@ test('an agent in the pane keeps the reason for its model, however many calls ca
   assert.deepEqual([Object.keys(routes).length, !!routes.t0, !!routes.t1, !!routes.t59], [51, true, false, true])
 })
 
+test('the pane goes on after a clear that comes before the mod loaded again has drawn', async () => {
+  const s = await play({ isInteractive: true })
+  await s.agent({ description: 'before' })
+  await s.reload()
+  const spawn = { tool_use_id: 'toolu_w', prompt: 'w', description: 'w', subagentType: 'workflow-subagent', parentModel: s.engine.model, background: false, provider: { plugin: 'engine' }, workflow: { runId: 'wf_1', agentIndex: 1 } }
+  // The load before answers last, and draws what it knows.
+  await s.fire('agent.spawn', spawn, async () => {
+    s.load()
+    await s.clear()
+    await s.starts()
+    await s.rest()
+    return { model: 'claude-haiku-5-5', agentId: 'w' }
+  })
+  await s.agent({ description: 'after it' })
+  await s.rest()
+  const { agents } = (await s.state.get('model-router.board')) as any
+  assert.deepEqual(agents.map((one: Agent) => one.name).filter((name: string) => name !== 'w'), ['after it'])
+})
+
+test('the pane goes on where the clock was put back before the mod loaded again', async () => {
+  const s = await play({ isInteractive: true })
+  await s.agent({ description: 'before' })
+  await s.rest()
+  const board = (await s.state.get('model-router.board')) as any
+  await s.state.set('model-router.board', { ...board, load: Date.now() + 3_600_000 })
+  await s.reload()
+  await s.agent({ description: 'after it' })
+  await s.rest()
+  const { agents } = (await s.state.get('model-router.board')) as any
+  assert.deepEqual(agents.map((one: Agent) => one.name), ['before', 'after it'])
+})
+
+test('the pane loses no start and no end of a workflow\'s agent that comes as the mod loads again', async () => {
+  const s = await play({ isInteractive: true })
+  const shown = async (): Promise<[string[], boolean]> => {
+    await s.rest()
+    const { agents, now } = (await s.state.get('model-router.board')) as any
+    return [agents.map((one: Agent) => one.status), now !== undefined]
+  }
+  const stage = (work: () => Promise<unknown>, more: object = {}): Promise<any> => s.agent({ subagent_type: 'workflow-subagent' }, { workflow: true, work, ...more })
+  // One ends before the new load has read the last board.
+  await stage(async () => {
+    await s.rest()
+    s.load()
+  })
+  await s.starts()
+  assert.deepEqual(await shown(), [['completed'], false])
+  // The end of another is heard by the load before, which has not answered yet.
+  const { completes } = await stage(() => s.rest(), { isLate: true })
+  const { agent } = s.$
+  const { list } = agent
+  agent.list = async () => {
+    agent.list = list
+    await s.reload()
+    return list()
+  }
+  await completes()
+  assert.deepEqual(await shown(), [['completed', 'completed'], false])
+  // The start of the last is too, and meanwhile the new load hears the end of an agent of the conversation, which Claude Code lists no more.
+  let ends!: () => void
+  const waits = new Promise<void>(done => { ends = done })
+  const other = s.agent({}, { work: () => waits })
+  await s.rest()
+  const spawn = { tool_use_id: 'toolu_w', prompt: 'w', description: 'w', subagentType: 'workflow-subagent', parentModel: s.engine.model, background: false, provider: { plugin: 'engine' }, workflow: { runId: 'wf_1', agentIndex: 1 } }
+  await s.fire('agent.spawn', spawn, async () => {
+    await s.reload()
+    ends()
+    await other
+    await s.rest()
+    return { model: 'claude-haiku-5-5', agentId: 'w' }
+  })
+  assert.deepEqual(await shown(), [['completed', 'completed', 'completed', 'running'], true])
+  await s.fire('turn.complete', { agentId: 'w', turnId: 'w', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+  assert.deepEqual(await shown(), [['completed', 'completed', 'completed', 'completed'], false])
+})
+
 test('a workflow\'s stage says why it runs where it does, and many of them leave the earlier calls their lines', async () => {
   const s = await play({ isInteractive: true, options: { max_tier: 'sonnet' } })
   const routes = async (): Promise<any> => {
