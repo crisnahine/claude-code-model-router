@@ -489,6 +489,8 @@ export class Setup {
       if (!isTaken) this.run(ends, lists, own, sent ?? (version && bare(version)), !sent)
       if (isTaken || (!sent && this.mayTake(set))) this.run(ends, lists, family, bare(set), false, { by: family === own ? '' : variable, isTheirs })
     }
+    // Where an entry gives the parent's ID for another family, its alias goes by the variable (measured on 2.1.358), and nothing tells whether a project's counts.
+    if (isLimited && version && lists !== this.ownLists() && this.theirKeysOf(near!).some(key => reg.family(key) !== own)) for (const [end, way] of this.endsOf(name, lists, false)) add(ends, [end], way)
     if (isLimited && set && isTheirs) for (const [end, way] of this.endsOf(name, this.ownLists(), isNamed)) add(ends, [end], way)
     return ends
   }

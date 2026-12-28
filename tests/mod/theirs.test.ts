@@ -206,6 +206,8 @@ const FAULTS: Fault[] = [
     call: { 'as it is': /^sonnet$/, opus: /^sonnet$/, haiku: /^haiku$/ }, skill: { sonnet: /^starts$/, 'as it is': REFUSED }, request: { 'claude-opus-5-6': /^sonnet$/ } },
   ...['bedrock', 'foundry'].map((provider): Fault => ({ of: `an override of no known version, ${provider}`, at: { provider, limits: { max_tier: 'sonnet' }, session: `${formOf(provider)}claude-opus-5-6`,
     project: { availableModels: ['haiku', 'opus', 'fable', 'my-sonnet'], modelOverrides: { 'claude-sonnet-9-9': 'my-sonnet' } } }, call: everywhere(/^haiku$/), skill: { sonnet: REFUSED, haiku: /^starts$/ } })),
+  ...([['max_tier', 'claude-fable-5-2'], ['min_tier', 'claude-haiku-5-5']] as const).map(([limit, id]): Fault => ({ of: `an override to the session's own model, whose family a variable moves, under ${limit}`, path: 'hooks',
+    at: { limits: { [limit]: 'opus' }, session: 'claude-opus-5-6', project: { modelOverrides: { 'claude-sonnet-5-6': 'claude-opus-5-6' }, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: id } } }, call: { 'as it is': /^(?!opus$)/, opus: /^(?!opus$)/ } })),
   { of: 'an override of the session\'s own model', at: { limits: { max_tier: 'opus' }, session: 'claude-opus-5-6', project: { modelOverrides: { 'claude-opus-5-6': 'claude-fable-5-2' } } }, call: { 'as it is': /^(haiku|sonnet)$/, opus: /^(haiku|sonnet)$/ },
     skill: { 'as it is': REFUSED, inherit: REFUSED, opus: REFUSED, sonnet: /^starts$/ } },
   { of: 'an entry of the API\'s form at Bedrock', at: { ...BEDROCK, limits: { max_tier: 'opus' }, project: { availableModels: ['claude-opus', 'my-opus', 'fable'], modelOverrides: { 'claude-opus-4-8': 'my-opus' } } },

@@ -2152,6 +2152,7 @@ var Setup = class {
       if (!isTaken4) this.run(ends2, lists, own2, sent ?? (version2 && bare(version2)), !sent);
       if (isTaken4 || !sent && this.mayTake(set)) this.run(ends2, lists, family, bare(set), false, { by: family === own2 ? "" : variable2, isTheirs });
     }
+    if (isLimited2 && version2 && lists !== this.ownLists() && this.theirKeysOf(near).some((key) => reg.family(key) !== own2)) for (const [end, way] of this.endsOf(name, lists, false)) add(ends2, [end], way);
     if (isLimited2 && set && isTheirs) for (const [end, way] of this.endsOf(name, this.ownLists(), isNamed4)) add(ends2, [end], way);
     return ends2;
   }
