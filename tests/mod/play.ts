@@ -56,6 +56,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const seen = { sorted: [] as Input[], toasts: [] as string[], logs: [] as string[], debug: [] as string[], lines: [] as string[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
   const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
     agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], histories: new Map<string, Input[]>(), args: '', usd: 0, panes: [] as { id: string; isPlaced: boolean }[], hasRoom: false,
+    catchMs: 15_000, // what a `.catch` has of its own time (tools/facts.py, catch-time)
     agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }) }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
   const uuids = new Map<Input, string>() // of the conversation's rows, which Claude Code tells only where it is asked for so many (seen live on 2.1.355 and 2.1.358)
@@ -140,7 +141,8 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     mod(on, now)
   }
   /** What Claude Code tells a `.catch` of why its hook failed. */
-  const failure = (error: unknown): Input => ((error as Error).message === 'timeout' ? { kind: 'timeout', budget: 1_000 } : { kind: 'throw', message: (error as Error).message, budget: 1_000 })
+  const failure = (error: unknown): Input => ((error as Error).message === 'timeout' ? { kind: 'timeout', budget: engine.catchMs } : { kind: 'throw', message: (error as Error).message, budget: engine.catchMs })
+  const caughtWith = (error: unknown): Input => ({ error: failure(error), budget: { ms: engine.catchMs, remainingMs: engine.catchMs } })
   /** An event as a hook gets it: frozen to every depth (Types), so that writing to it throws. */
   const given = <T>(e: T): T => frozen(structuredClone(e))
   /** Fires one event through the mod down to `core`, as Claude Code answers it. With `isLate` the hook ran out of its time before or after it went on, so
@@ -167,7 +169,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     } catch (error) {
       if (!hook.caught) throw error
       isCaught = true
-      return hook.caught(heard, given(e), Object.assign(next, { error: failure(error) }))
+      return hook.caught(heard, given(e), Object.assign(next, caughtWith(error)))
     }
   }
 
@@ -219,7 +221,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       return { sent, went }
     }
     const late = async (): Promise<never> => { throw new Error('timeout') }
-    const done = await (isLate === 'before' ? late() : drive(hook.run(heard, given(event), next)).then(done => (isLate ? late() : done))).catch(error => { isCaught = true; return drive(hook.caught!(heard, given(event), Object.assign(next, { error: failure(error) }))) })
+    const done = await (isLate === 'before' ? late() : drive(hook.run(heard, given(event), next)).then(done => (isLate ? late() : done))).catch(error => { isCaught = true; return drive(hook.caught!(heard, given(event), Object.assign(next, caughtWith(error)))) })
     if (e.agentId === undefined && done.usage !== null) engine.messages.push({ role: 'assistant', text: done.answer, toolUses: [] })
     return { sent, done, went }
   }

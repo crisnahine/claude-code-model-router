@@ -94,6 +94,7 @@
 - **`max_tier` now always holds the short requests on what a running agent is at.** They could still go out above it in three cases: with a `min_tier` above `max_tier`, with a model whose rank you changed, or where the plugin couldn't read the process ID of Claude Code.
 - **An agent that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` runs outside your limits is refused with the right reason.** The message could blame `availableModels`, a list that nobody had set. It now names `CLAUDE_CODE_SUBAGENT_MODEL`. A redo is also no longer refused there where the first run could start.
 - **In plan mode on `haiku`, agents and your limits now go by Sonnet, which Claude Code runs there.** With `max_tier` at `sonnet`, an agent that takes over the conversation's model stays on Sonnet. The pane names Sonnet for it too.
+- Under a limit, an agent is no longer stopped without need where a check of its request failed while a project's settings took over 0.7 seconds to read. The mod now waits up to 3 seconds for them.
 - With `session_family` set, a request or a hook on your session's model above `max_tier` is now told. An agent that stayed on that model is no longer told as moved.
 
 #### Agents, redos and checks

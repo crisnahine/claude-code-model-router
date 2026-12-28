@@ -1117,6 +1117,25 @@ def conversation_model(h):
 
 
 @case
+def catch_time(h):
+    """A mod's `.catch` handler reads in `next.budget` how much time of its own it has, and what it sends on within that time goes out: here a request on another model after a wait."""
+    late = h.mod("late", """export const register = on => {
+  on('turn.step', async function* ($, e, next) { throw new Error('PROBE') }).catch(async function* ($, e, next) {
+    const { ms, remainingMs } = next.budget
+    const waits = Math.min(3000, remainingMs - 300)
+    await new Promise(done => setTimeout(done, waits))
+    $.ui.log(`HAD ${ms} ${remainingMs} WAITED ${waits} LEFT ${next.budget.remainingMs} END`, { to: 'debug' })
+    return yield* next({ ...e, model: 'claude-haiku-5-5' })
+  })
+}""")
+    done = h.session(model="sonnet", args=late)
+    had = [tuple(map(float, found)) for found in re.findall(r"HAD (\S+) (\S+) WAITED (\S+) LEFT (\S+) END", done.log)]
+    yield "it has a second or more, and next.budget says how long", bool(had) and all(ms >= 1000 and 0 < left <= ms for ms, left, *_ in had)
+    yield "the time it waits counts", all(before - after >= waits * 0.9 for _, before, waits, after in had)
+    yield "what it sends on in time goes out", done.on("main", "haiku")
+
+
+@case
 def plan_mode(h):
     """In plan mode a session on `haiku` runs on Sonnet and one on `opusplan` on Opus, and so do an agent and a skill with `context: fork` that name no model. `$.session.model()` and the `parentModel` of `agent.spawn` still say Haiku and Sonnet, `turn.step` and the settings hooks' `model` what runs. A session on the full ID stays on Haiku, and so does one on `haiku` where a list leaves no Sonnet open."""
     h.put("work/.claude/skills/forks/SKILL.md", "---\nname: forks\ndescription: d\ncontext: fork\n---\nSay PROBE-SKILL-BODY.\n")

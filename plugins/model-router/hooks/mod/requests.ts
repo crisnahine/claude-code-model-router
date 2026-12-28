@@ -32,9 +32,10 @@ export function closedRequest(live: Live, model: string): ReturnType<typeof clos
   return switches(live).mode === 'auto' ? closedStep(model, cap, floor) : null
 }
 
-/** The same, but a stop where a project's settings may run that name on another model. Those that no read has brought yet have `ms` for it. */
-export async function blindHold($: EngineInterface, live: Live, model: string, ms = AGAIN): Promise<Hold> {
-  if (isLimited(live)) await askAgain($, live.seen, ms).catch(() => {})
+/** The same, but a stop where a project's settings may run that name on another model. Those that no read has brought yet are asked for once more,
+ *  within the time `left`. */
+export async function blindHold($: EngineInterface, live: Live, model: string, left = Infinity): Promise<Hold> {
+  if (isLimited(live)) await askAgain($, live.seen, Math.min(AGAIN, left - 300)).catch(() => {})
   const answer = isLimited(live) ? blindStop(live.seen.settings) : null
   return answer ? { answer } : closedRequest(live, model)
 }

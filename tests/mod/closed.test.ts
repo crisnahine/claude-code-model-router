@@ -1081,17 +1081,30 @@ test("a request whose check takes too long stops where a project's settings may 
   assert.deepEqual([await late({}, SONNET), await late({}, FABLE), await late({ modelOverrides: { [SONNET]: FABLE } }, SONNET, {})], [SONNET, 'sonnet', SONNET])
   assert.equal(await late({ modelOverrides: { [SONNET]: FABLE } }, SONNET, { max_tier: 'sonnet', routing_mode: 'off' }), SONNET, 'with the routing off the limit stops too')
   assert.equal(await late({ env: { ANTHROPIC_DEFAULT_SONNET_MODEL: SONNET } }, HAIKU, undefined, 'after'), HAIKU, 'one that had gone out')
-  // Claude Code gives this 1,000 ms (`HookBudget.catchMs`), and past that the request goes out as it came.
+  // Past the time that Claude Code gives this (`HookBudget.catchMs`), the request goes out as it came.
   const slow = await play({ options: { max_tier: 'sonnet' }, begin: false })
   const [{ read }, { after }, waits] = [slow.$.settings, slow.$.clock, [] as number[]]
   slow.$.settings.read = (how: any) => (how.source === 'project' ? new Promise(() => {}) : read(how))
   slow.$.clock.after = (ms: number, run: () => void) => { waits.push(ms); return after(Math.min(ms, 5), run) }
   await slow.step({ agentId: 'a0', model: SONNET }) // the read that hangs is another hook's
-  waits.splice(0)
-  const { sent, done } = await slow.step({ agentId: 'a1', model: SONNET }, {}, { isLate: 'before' })
-  assert.equal(sent, undefined)
-  assert.match(done.answer, /^Model Router: its check of this agent's next request failed or took too long/)
-  assert.ok(waits.length && waits.every(ms => ms < 1_000), String(waits))
+  for (const catchMs of [15_000, 1_000]) {
+    waits.splice(0)
+    slow.engine.catchMs = catchMs
+    const { sent, done } = await slow.step({ agentId: 'a1', model: SONNET }, {}, { isLate: 'before' })
+    assert.equal(sent, undefined)
+    assert.match(done.answer, /^Model Router: its check of this agent's next request failed or took too long/)
+    assert.ok(waits.length && waits.every(ms => ms < catchMs), String(waits))
+  }
+  // A read that takes two seconds is waited for.
+  const tardy = await play({ options: { max_tier: 'sonnet' }, begin: false })
+  const [reads, clock] = [tardy.$.settings.read, tardy.$.clock.after]
+  let comes = (): void => {}
+  tardy.$.settings.read = (how: any) => (how.source === 'project' ? new Promise(resolve => { comes = () => resolve(reads(how)) }) : reads(how))
+  tardy.$.clock.after = (ms: number, run: () => void) => {
+    if (ms > 2_000) comes()
+    return clock(ms, run)
+  }
+  assert.equal((await tardy.step({ agentId: 'a1', model: SONNET }, {}, { isLate: 'before' })).sent?.model, SONNET)
   // After a restart of the hooks nothing has read the settings yet.
   for (const [project, goes] of [[{}, SONNET], [new Error('no'), undefined]] as const) {
     const session = await play({ options: { max_tier: 'sonnet' }, settings: { project }, begin: false })

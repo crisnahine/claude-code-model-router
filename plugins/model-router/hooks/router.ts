@@ -222,7 +222,7 @@ export const register: Register = (on, options) => {
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {
     noteFailure($, next.error)
-    const held = next.called || (e.agentId === undefined && !live.mate) ? null : await blindHold($, live, e.model, 700) // of the second it has
+    const held = next.called || (e.agentId === undefined && !live.mate) ? null : await blindHold($, live, e.model, next.budget.remainingMs)
     if (held && 'answer' in held) return yield* answered(e, held.answer)
     return yield* next(held ? { ...e, model: held.model } : e)
   })
