@@ -1125,6 +1125,27 @@ def agents_list(h):
 
 
 @case
+def folder_of_a_command(h):
+    """Through all of a tool call, also once its command is done, `$.session.cwd()` gives a mod the folder that the command began in. A `cd` in the main conversation moves its next command, and one of an agent's moves none."""
+    os.makedirs(os.path.join(h.work, "sub"))
+    looks = h.mod("looks", """export const register = on => {
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const began = await $.session.cwd()
+    const done = await next(e)
+    $.ui.log('NOTED ' + JSON.stringify([began, await $.session.cwd()]), { to: 'debug' })
+    return done
+  })
+}""")
+    moves = [shell("cd sub && pwd"), shell("pwd")]
+    for whose, calls, then in (("the main conversation", moves, "sub"), ("an agent", [agent("A")], ".")):
+        ran = h.session(*calls, args=looks, agents={"A": moves})
+        seen = [[os.path.relpath(one, h.work) for one in json.loads(row)] for row in re.findall(r"NOTED (.*)", h.debug())]
+        yield f"a mod reads the folder that a command of {whose} began in, before and after it", seen == [[".", "."], [then, then]]
+        printed = max((row["results"] for row in ran.rows if row["who"] == ("main" if calls is moves else "A")), key=len)
+        yield f"and after a cd the next one {'begins there' if then == 'sub' else 'begins where the agent did'}", [os.path.relpath(one, h.work) for one in printed] == ["sub", then]
+
+
+@case
 def skill_list(h):
     """Each agent's first request lists every skill, and again once its conversation was compacted. A `prompt.attachment` hook can shorten that list or leave it out, but not where the built-in guard loads. A skill that isn't listed still runs. The router takes out those of Claude Code's own that the agent isn't told of."""
     h.agents(skilled="opus\nskills: init", plain="opus")

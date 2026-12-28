@@ -25,6 +25,7 @@
 - The effort of the session itself, and the one that a request showed, are each worked out in one place (`live.ts`).
 - One table of cases says when Claude is asked for a check of an agent's work. The mod and the settings hooks are both held to it.
 - The mod and the settings hooks ask one function what a finished command says of the check in it. Before, each put the same six together by itself.
+- `tools/facts.py` has the case `folder-of-a-command`: a mod reads the folder that a command began in, also once a `cd` in it is done.
 
 ## 0.3.3 - 2026-12-28
 

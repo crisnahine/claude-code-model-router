@@ -250,6 +250,7 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const line = typeof command === 'string' ? command : ''
   const place = before?.place ?? await placeOf($, agentId)
   const { root, own, isCopy, isApart } = place
+  // The folder that the command began in, though it is done and may hold a `cd` that lasts.
   const [cwd, { home }] = await Promise.all([$.session.cwd(), homes($)])
   const { work } = live.book
   const byShells = [...live.byShells].filter(([, at]) => at > (work.settled ?? 0)).map(([path]) => path)
