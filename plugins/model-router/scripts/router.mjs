@@ -6945,7 +6945,7 @@ async function onStop(hook) {
   const said = await tell(hook, (was) => {
     const book = counting(was, checks);
     const runs2 = without(book.runs, Object.keys(book.runs.out).filter(isOver2));
-    return { ...atStop({ ...book, runs: runs2 }, found.world.options, isPaused, hook.now), ...own2 };
+    return { ...atStop({ ...book, runs: runs2 }, found.world.options, isPaused, hook.now), ...own2, ...isBusy ? {} : { forks: false } };
   });
   return hook.store.isKept ? { said: atEnd(said, !isAlone) } : null;
 }

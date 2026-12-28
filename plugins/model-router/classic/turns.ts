@@ -201,7 +201,7 @@ export async function onStop(hook: Hook): Promise<Answer> {
     const book = counting(was, checks)
     // Nor of a call that was refused.
     const runs = without(book.runs, Object.keys(book.runs.out).filter(isOver))
-    return { ...atStop({ ...book, runs }, found.world.options, isPaused, hook.now), ...own }
+    return { ...atStop({ ...book, runs }, found.world.options, isPaused, hook.now), ...own, ...(isBusy ? {} : { forks: false }) }
   })
   // An ask that isn't on record would come again at every end of the turn.
   return hook.store.isKept ? { said: atEnd(said, !isAlone) } : null

@@ -4033,6 +4033,16 @@ test('a session writes under the plugin\'s own data folder alone, keeps no word 
   for (const answer of answers) assert.ok([undefined, 'deny'].includes(answer?.hookSpecificOutput?.permissionDecision))
 })
 
+test('a skill that was let through and never started its agent leaves the next turn as it is', async () => {
+  const m = machine({ files: { 'repo/.claude/skills/own/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n' } })
+  const starts = async (id: string) => /is done only once a real check/.test(await m.said('started', { agent_id: id, agent_type: 'general-purpose' }))
+  await m.send('skill', { tool_input: { skill: 'own' } })
+  assert.equal(await starts('a1'), false, "the skill's agent has the skill's own text")
+  await m.send('skill', { tool_input: { skill: 'own' } })
+  await m.send('stop', {})
+  assert.equal(await starts('a2'), true, 'the person said no to the second one')
+})
+
 test('an agent starts with its note, and an event no one knows is an error', async () => {
   assert.match(await machine().said('started', { agent_id: 'a1', agent_type: 'general-purpose' }), /is done only once a real check/)
   assert.doesNotMatch(await machine({ options: { verify_gate: 'false' } }).said('started', { agent_id: 'a1', agent_type: 'general-purpose' }), /^$|check/)
